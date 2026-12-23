@@ -8540,12 +8540,11 @@ fn memory_fork_can_erase_after_its_last_open_ancestor_ends() {
 
     let Evidence::Applied { erasures: other, .. } = apply(&mut sibling, 4, vec![erase]) else { panic!("sibling's erase applies") };
     assert_eq!(erasures, other);
-    assert!(matches!(promoted.erase_status(&erasures[0]).unwrap(), rtdb_typed::purge::ErasureState::Pending { .. }));
-    assert!(matches!(sibling.erase_status(&other[0]).unwrap(), rtdb_typed::purge::ErasureState::Purged { .. }));
+    let (issuer, below) = (DatabaseId(promoted.id), DatabaseId(descendant.id));
+    assert_eq!(promoted.purged_members(&erasures[0]), [(issuer, Some(Timestamp(3))), (below, None)]);
+    assert_eq!(sibling.purged_members(&other[0]), [(DatabaseId(sibling.id), Some(Timestamp(4)))]);
     descendant.purge(Timestamp(5)).unwrap();
-    let rtdb_typed::purge::ErasureState::Purged { evidence, .. } = promoted.erase_status(&erasures[0]).unwrap()
-        else { panic!("promoted lineage settles") };
-    assert_eq!(evidence.databases, [DatabaseId(promoted.id), DatabaseId(descendant.id)]);
+    assert_eq!(promoted.purged_members(&erasures[0]), [(issuer, Some(Timestamp(3))), (below, Some(Timestamp(5)))]);
 }
 
 #[test]
@@ -8619,10 +8618,9 @@ fn memory_purge_waits_for_each_fork_and_removes_retained_change_images() {
     fork.purge(Timestamp(3)).unwrap();
     assert!(matches!(root.erase_status(id).unwrap(), ErasureState::Pending { .. }));
     fork.purge(Timestamp(5)).unwrap();
-    let ErasureState::Purged { erased, observed, evidence, .. } = root.erase_status(id).unwrap() else { panic!("purged family") };
+    let ErasureState::Pending { erased, family_masked: true, .. } = root.erase_status(id).unwrap() else { panic!("the keys stay") };
     assert_eq!(erased, erased_at);
-    assert_eq!(observed, Timestamp(5));
-    assert_eq!(evidence.databases, [DatabaseId(root.id), DatabaseId(fork.id)]);
+    assert_eq!(root.purged_members(id), [(DatabaseId(root.id), Some(Timestamp(4))), (DatabaseId(fork.id), Some(Timestamp(5)))]);
     assert!(fork.history.values().flat_map(|entry| entry.state.events()).all(|event| event.row().is_none()));
 }
 
@@ -8665,8 +8663,8 @@ fn memory_erase_removes_ranked_hits_and_corpus_statistics_at_its_cut() {
         units: BTreeSet::from([b"unit/removed".to_vec()]), permit: [9; 32], hold: None,
         requested_at: None,
     })]) else { panic!("applied erase") };
-    let rtdb_typed::purge::ErasureState::Purged { erased, .. } = db.erase_status(&erasures[0]).unwrap()
-        else { panic!("purged erase") };
+    let rtdb_typed::purge::ErasureState::Pending { erased, .. } = db.erase_status(&erasures[0]).unwrap()
+        else { panic!("the key of the row stays") };
     let at = erased.basis.position();
     let mut comparison = MemoryDatabase::create([2; 16], [9; 32]);
     apply(&mut comparison, 1, vec![definition()]);

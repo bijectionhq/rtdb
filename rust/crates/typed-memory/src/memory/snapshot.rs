@@ -220,7 +220,7 @@ impl MemoryDatabase {
         if birth > floor || floor > head || restores.iter().any(|&(cap, marker)| cap < birth || cap >= marker || marker > head)
             || restores.windows(2).any(|pair| pair[0].1 >= pair[1].1) { return Err(invalid()); }
         let retention = retention::Retention::decode_snapshot(input, floor, head)?;
-        let (family, member) = purge::Family::decode_full_snapshot(DatabaseId(id), head, input)?;
+        let (mut family, member) = purge::Family::decode_full_snapshot(DatabaseId(id), head, input)?;
         let settled_closed = family.settled_closed_units(DatabaseId(id));
         let receipts = decode_receipts(input, id, head, family.erase_epoch())?;
         let book = decode_book(input)?;
@@ -249,6 +249,7 @@ impl MemoryDatabase {
         }
         let state = Arc::clone(&history.get(&head).ok_or_else(invalid)?.state);
         if !input.is_empty() || state.reaction_history_after().is_some_and(|v| v.0 < floor) { return Err(invalid()); }
+        family.recall_keys(DatabaseId(id), &state);
         Ok(Self {
             id, key, row_iids, birth, head, retention, binding_proposal_window: window,
             state, history, keyed_history, named_global_history: Shared(Arc::new(globals)), receipts,
@@ -266,7 +267,7 @@ impl MemoryDatabase {
         if birth > floor || floor > head || restores.iter().any(|&(cap, marker)| cap < birth || cap >= marker || marker > head)
             || restores.windows(2).any(|pair| pair[0].1 >= pair[1].1) { return Err(invalid()); }
         let retention = retention::Retention::decode_snapshot(input, floor, head)?;
-        let (family, member) = purge::Family::decode_snapshot(DatabaseId(id), head, input)?;
+        let (mut family, member) = purge::Family::decode_snapshot(DatabaseId(id), head, input)?;
         let closed = family.closed_units(DatabaseId(id));
         let receipts = decode_receipts(input, id, head, family.erase_epoch())?;
         let book = decode_book(input)?;
@@ -295,6 +296,7 @@ impl MemoryDatabase {
         }
         let state = Arc::clone(&history.get(&head).ok_or_else(invalid)?.state);
         if !input.is_empty() || state.reaction_history_after().is_some_and(|v| v.0 < floor) { return Err(invalid()); }
+        family.recall_keys(DatabaseId(id), &state);
         Ok(Self {
             id, key, row_iids, birth, head, retention, binding_proposal_window: window,
             state, history, keyed_history, named_global_history: Shared(Arc::new(globals)), receipts,

@@ -1984,10 +1984,11 @@ impl Universe {
             .db
             .erase_status(&erase_id)
             .expect("erase_status must exist");
-        if live_descendants.is_empty() {
+        if live_descendants.is_empty() && !had_unit_before {
+            // An earlier version or an earlier erase of the unit can have left a key too.
             assert!(
-                matches!(status, ErasureState::Purged { .. }),
-                "standalone erase must settle as Purged, got {status:?}"
+                matches!(status, ErasureState::Purged { .. } | ErasureState::Pending { family_masked: true, .. }),
+                "standalone erase must be masked, got {status:?}"
             );
         } else {
             assert!(
@@ -1998,7 +1999,7 @@ impl Universe {
                         ..
                     }
                 ),
-                "erase with live descendants must be Pending(family_masked=true), got {status:?}"
+                "an erase that reached a row or has live descendants must be Pending(family_masked=true), got {status:?}"
             );
         }
 

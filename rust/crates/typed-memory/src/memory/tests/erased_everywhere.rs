@@ -1,4 +1,5 @@
-//! Once an erase has its receipt, a snapshot of the database holds none of what was erased, in either form and in any cut.
+//! After the purge of an erase, a snapshot of the database holds none of the erased content except the keys of rows, in either
+//! form and in any cut. An erase that left such a key is not answered as purged.
 //!
 //! A snapshot is written without compression or encryption, so the search looks for the markers in its bytes. It sees no value
 //! that is stored only in a computed form, and nothing of a snapshot that a client exported before the erase.
@@ -64,27 +65,66 @@ fn erase(db: &mut MemoryDatabase, time: u8) -> [u8; 16] {
 }
 
 #[test]
-fn no_snapshot_holds_erased_content_after_the_receipt() {
+fn no_snapshot_holds_erased_content_after_the_purge_except_the_keys_that_keep_the_erase_pending() {
     let mut db = written();
     let all: Vec<_> = ERASED.into_iter().chain([KEPT]).collect();
     assert_eq!(found(&db.export_full_snapshot_bytes().unwrap()), all, "the search is blind");
 
     let id = erase(&mut db, 4);
-    assert!(matches!(db.erase_status(&id).unwrap(), ErasureState::Purged { .. }));
-    assert_eq!(found(&db.export_full_snapshot_bytes().unwrap()), [KEPT]);
-    assert_eq!(found(&db.export_snapshot_bytes().unwrap()), [KEPT]);
+    let (full, materialized) = (db.export_full_snapshot_bytes().unwrap(), db.export_snapshot_bytes().unwrap());
+    let key = rtdb_value::place::row_key(b"one", &[1]);
+    for bytes in [&full, &materialized] {
+        assert_eq!(found(bytes), [KEPT]);
+        assert!(bytes.windows(key.len()).any(|window| window == key), "without the key the erase could settle");
+    }
+    let state = db.erase_status(&id).unwrap();
+    assert!(matches!(state, ErasureState::Pending { family_masked: true, .. }));
+    assert_eq!(MemoryDatabase::from_full_snapshot_bytes(db.key, &full).unwrap().erase_status(&id).unwrap(), state);
+    assert_eq!(MemoryDatabase::from_snapshot_bytes(db.key, &materialized).unwrap().erase_status(&id).unwrap(), state);
 }
 
-/// The control: a fork that has not settled the erase of its parent still holds the content, and the receipt says so.
+/// A second erase of the unit finds no version, and the key that the first one left is still there.
 #[test]
-fn a_fork_holds_erased_content_until_its_purge_and_the_receipt_waits_for_it() {
+fn an_erase_repeated_over_a_kept_key_is_not_purged_either() {
     let mut db = written();
+    erase(&mut db, 4);
+    let again = erase(&mut db, 5);
+    assert!(matches!(db.erase_status(&again).unwrap(), ErasureState::Pending { .. }));
+}
+
+#[test]
+fn an_erase_that_reached_only_samples_is_purged_in_every_member() {
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    let series = Mutation::Define(TableDef {
+        table: samples(), valid_mode: ValidMode::Instant, expires: true, indexes: vec![], place_by: None, domain: None,
+        columns: ["value", "label"].map(|name| ColumnDef {
+            name: name.into(), ty: ColumnType::Binary, nullable: false, backfill: None,
+        }).into(),
+    });
+    for (time, ops) in (1..).zip([vec![definition(), series], vec![put(3, KEPT, b"unit/kept"), sample()]]) {
+        assert!(matches!(apply(&mut db, time, ops), Evidence::Applied { .. }));
+    }
     let mut fork = db.fork([2; 16], db.head, db.key, ForkShare::Branch(None)).unwrap();
     let id = erase(&mut db, 4);
     assert!(matches!(db.erase_status(&id).unwrap(), ErasureState::Pending { .. }));
+    fork.purge(Timestamp(5)).unwrap();
+    let state = db.erase_status(&id).unwrap();
+    let ErasureState::Purged { observed, evidence, .. } = &state else { panic!("purged family") };
+    assert_eq!((*observed, &evidence.databases[..]), (Timestamp(5), &[DatabaseId(db.id), DatabaseId(fork.id)][..]));
+    let reopened = MemoryDatabase::from_full_snapshot_bytes(db.key, &db.export_full_snapshot_bytes().unwrap()).unwrap();
+    assert_eq!(reopened.erase_status(&id).unwrap(), state);
+}
+
+/// The control: a fork that has not settled the erase of its parent still holds the content.
+#[test]
+fn a_fork_holds_erased_content_until_its_purge() {
+    let mut db = written();
+    let mut fork = db.fork([2; 16], db.head, db.key, ForkShare::Branch(None)).unwrap();
+    let id = erase(&mut db, 4);
+    assert_eq!(db.purged_members(&id), [(DatabaseId(db.id), Some(Timestamp(4))), (DatabaseId(fork.id), None)]);
     assert!(found(&fork.export_full_snapshot_bytes().unwrap()).contains(&ERASED[1]), "the search is blind");
 
     fork.purge(Timestamp(5)).unwrap();
-    assert!(matches!(db.erase_status(&id).unwrap(), ErasureState::Purged { .. }));
+    assert_eq!(db.purged_members(&id)[1].1, Some(Timestamp(5)));
     for member in [&db, &fork] { assert_eq!(found(&member.export_full_snapshot_bytes().unwrap()), [KEPT]); }
 }

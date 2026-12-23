@@ -251,6 +251,9 @@ enum MemberPurge {
 pub(super) struct PurgeWork {
     snapshots: u64,
     sections: u64,
+    /// Whether the erase reached a version of a row. The row's key stays in the row history, in the change feed and in each
+    /// snapshot, so such an erase is not settled.
+    keeps_keys: bool,
 }
 
 impl Family {
@@ -315,6 +318,26 @@ impl Family {
 
     fn lineage(&self, id: DatabaseId) -> impl Iterator<Item = (DatabaseId, &Member)> {
         std::iter::successors(Some(id), |id| self.members[id].parent.map(|(parent, _)| parent)).map(|id| (id, &self.members[&id]))
+    }
+
+    /// Whether `issuer`, or a live member that `erase` reached, keeps the key of a row that lost a version under one of the
+    /// units. An earlier erase of the same unit can have taken the version, and then `erase` finds none.
+    fn keeps_keys(&self, issuer: DatabaseId, erase: &CommittedErase) -> bool {
+        let live = |id: DatabaseId| id == issuer || self.members.get(&id).is_some_and(|member| member.lease.strong_count() > 0);
+        self.erases.values().filter(|other| !other.units.is_disjoint(&erase.units)).flat_map(|other| &other.members)
+            .any(|(id, purge)| matches!(purge, MemberPurge::Settled { work, .. } if work.keeps_keys)
+                && erase.members.contains_key(id) && live(*id))
+    }
+
+    /// Finds again after a snapshot was read which erases left keys in `id`. A snapshot names the tables that an erase reached.
+    /// Only the samples of an instant series lose their address, so every other table counts, and one that is dropped or
+    /// defined again counts too, because its kind is not known any more.
+    pub(super) fn recall_keys(&mut self, id: DatabaseId, head: &State) {
+        for ((_, at), erase) in self.erases.iter_mut() {
+            let keeps_keys = erase.tables.iter().any(|name| head.tables.get(name)
+                .is_none_or(|table| !table.def.def.instant_series() || table.generation > at.0));
+            if let Some(MemberPurge::Settled { work, .. }) = erase.members.get_mut(&id) { work.keeps_keys = keeps_keys; }
+        }
     }
 
     /// Whether `id` has no ancestor whose erase could mask it without a commit of its own.
@@ -615,6 +638,9 @@ impl StoredRows for PurgedRows<'_> {
 
 impl MemoryDatabase {
     /// Read the outcome of an erase this database recorded, even after its commit cut is reclaimed.
+    ///
+    /// An erase that reached a row stays pending, also past `erase_by`: its content is gone, and this engine still keeps the
+    /// row's key. Asking again does not change the answer.
     pub fn erase_status(&self, id: &[u8; 16]) -> Result<ErasureState> {
         self.require_live()?;
         let (position, _) = erasure_of(*id).ok_or_else(|| {
@@ -626,7 +652,9 @@ impl MemoryDatabase {
             .ok_or_else(|| Anomaly::from_code(Kind::NotFound(NotFoundKind::NotFound).code(), "No such erase was recorded"))?;
         let (erased, requested_at) = (all_copies.erased, all_copies.requested_at);
         let (target, erase_by) = (all_copies.target, all_copies.erase_by);
-        if all_copies.members.values().any(|member| matches!(member, MemberPurge::Awaiting(lease) if lease.strong_count() > 0)) {
+        if all_copies.members.values().any(|member| matches!(member, MemberPurge::Awaiting(lease) if lease.strong_count() > 0))
+            || family.keeps_keys(DatabaseId(self.id), all_copies)
+        {
             return Ok(ErasureState::Pending {
                 erased, requested_at, target, erase_by, family_masked: true, replica_unavailable_regions: Default::default(),
             });
@@ -649,6 +677,17 @@ impl MemoryDatabase {
         let observed = evidence.record_at().ok_or_else(|| Anomaly::from_code(
             Kind::Fault(FaultKind::Internal).code(), "An in-memory purge settles every line with its time"))?;
         Ok(ErasureState::Purged { erased, requested_at, observed, target, erase_by, evidence })
+    }
+
+    /// Each member that the erase `id` reached, with the time at which its content was purged.
+    #[cfg(test)]
+    pub(super) fn purged_members(&self, id: &[u8; 16]) -> Vec<(DatabaseId, Option<Timestamp>)> {
+        let (position, _) = erasure_of(*id).expect("an erasure id");
+        self.erasures.lock().expect("memory erase ledger").erases[&(DatabaseId(self.id), position)].members.iter()
+            .map(|(member, purge)| (*member, match purge {
+                MemberPurge::Settled { observed, .. } => Some(*observed),
+                MemberPurge::Awaiting(_) => None,
+            })).collect()
     }
 
     /// Publish one ordered resolution for the witnessed outstanding ancestor erases and settle their storage.
@@ -810,7 +849,7 @@ impl MemoryDatabase {
         self.answers.get_mut().expect("memory answer holds").retain(|_, held| !held.erasure.intersects(|unit| units.contains(unit), |_, _| false));
         self.masked_armings.extend(self.state.erased_armings(units));
         let versions: BTreeSet<_> = self.history.values().flat_map(|entry| entry.state.erased_events(units)).map(|event| event.version).collect();
-        let mut work = PurgeWork::default();
+        let mut work = PurgeWork { keeps_keys: !versions.is_empty(), ..PurgeWork::default() };
         let series = SeriesInstants::of(&self.history, units);
         let mut before: Option<Arc<State>> = None;
         let masked = &self.masked_armings;
@@ -915,7 +954,7 @@ impl Family {
             }
             family.record(cut, requested_at, &ids, units, tables, held, totals, Default::default(), cover)?;
             let erase = family.erases.get_mut(&(id, Version(at))).ok_or_else(super::snapshot::invalid)?;
-            erase.members.insert(id, MemberPurge::Settled { observed, work: PurgeWork { snapshots, sections } });
+            erase.members.insert(id, MemberPurge::Settled { observed, work: PurgeWork { snapshots, sections, keeps_keys: false } });
             previous = at;
         }
         let member = family.members.get_mut(&id).ok_or_else(super::snapshot::invalid)?;
@@ -1056,7 +1095,7 @@ impl Family {
                         if observed < erased.system_time {
                             return Err(super::snapshot::invalid());
                         }
-                        MemberPurge::Settled { observed, work: PurgeWork { snapshots, sections } }
+                        MemberPurge::Settled { observed, work: PurgeWork { snapshots, sections, keeps_keys: false } }
                     }
                 };
                 if purge_members.insert(member_id, status).is_some() {

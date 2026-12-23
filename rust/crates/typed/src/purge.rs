@@ -12,7 +12,8 @@ use serde::{Deserialize, Serialize};
 pub enum ErasureState {
     /// Masked at commit at `erased`; its physical purge aims at `target` and is owed by `erase_by`. It stays pending
     /// while any region still holds a copy, the recovery region's included, and while any member of the issuer's fork
-    /// family has not purged its own resolution of an erase by unit. `family_masked` acknowledges the issuer's
+    /// family has not purged its own resolution of an erase by unit. The embedded engine keeps the key of each erased row, so
+    /// there an erase that reached a row stays pending. `family_masked` acknowledges the issuer's
     /// committed family mask. Physical settlement continues to require each member's purge evidence. `requested_at` is
     /// when the erasure was asked for, where the submit said so: `erase_by` runs from it, and an erase past `erase_by` is
     /// late.

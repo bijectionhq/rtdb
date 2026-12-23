@@ -1650,6 +1650,9 @@ rule FamilyEraseCompletesInTwoPhases {
 -- The embedded decision closes the same digests for every family member before acknowledgement.
 -- Embedded purge rewrites retained snapshots, change images and derived sections while preserving uncovered history and erased-version tombstones.
 -- Its receipt settles after every reached member has purged or released its copies and uses the common receipt projection and wire codec.
+-- A key of a row is erased content, and the embedded engine keeps it. So an erase that reached a version of a row, in the issuer or in a member that is still open, stays pending with its mask acknowledged, also past its legal deadline.
+-- No job is stuck then: the content is gone, nothing more runs, and only a later build that takes the key away can settle the erase.
+-- An erase that reached only samples of instant series, or nothing, keeps no key and settles.
 -- Volatile copies report deletion without a pool seal.
 -- A hosted receipt covers stored copies only. RTDB.Erase.PlaintextPlaces names the places in a running process and which of them have a bound.
 -- A followed replica that ended, or that could not read its log for ten minutes, leaves memory at once, because it applies no later erase.
