@@ -516,7 +516,7 @@ impl<A> InterestIndex<A> {
     pub fn next_lapse(&self) -> Option<WallTime> { self.lapses.first().map(|(at, _)| *at) }
 
     pub fn lapsed(&self, at: WallTime) -> Vec<AuthorityHandle> {
-        self.lapses.iter().take_while(|(lapses, _)| *lapses <= at).map(|(_, handle)| *handle).collect()
+        self.lapses.iter().take_while(|(lapses, _)| super::lapse_step::micros_until_lapse(lapses.as_micros(), at.as_micros()) == 0).map(|(_, handle)| *handle).collect()
     }
 
     /// The tables some interest reads, ascending.

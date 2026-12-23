@@ -39,7 +39,7 @@ use crate::protocol::release::{UnaryAnswer, released_reply};
 use crate::protocol::{
     RefusalEffect, Verb, anomaly_refusal, proto, requirement::require_known_features,
     status::{
-        RefusalVerbExt, cancelled_status, forbidden_status, order_status, status_before_handoff, status_from_anomaly, status_from_external, status_from_refusal,
+        RefusalVerbExt, cancelled_status, forbidden_status, lost_effect, order_status, status_before_handoff, status_from_anomaly, status_from_external, status_from_refusal,
         unauthorized_status, unsupported_status, write_of,
     },
     watch_bytes_refusal, watch_memory, watch_subscription_refusal,
@@ -169,11 +169,6 @@ async fn next<T>(admitted: &Admitted, replies: &mut (impl Stream<Item = Result<T
         .map_err(|error| status_from_external(error, RefusalEffect::NotApplied))
 }
 
-/// The effect a lifecycle action's cancellation carries: a mutating action may have applied once dispatched.
-fn lifecycle_effect(verb: Verb) -> RefusalEffect {
-    if verb.is_mutating() { RefusalEffect::MayHaveApplied } else { RefusalEffect::NotApplied }
-}
-
 /// What the call asks of a capability, before the request is read. The directory routes check a configured principal.
 fn capability_admits(admitted: &Admitted, call: CellCall) -> Result<(), Status> {
     let Some(capability) = admitted.principal().capability() else { return Ok(()) };
@@ -194,7 +189,7 @@ macro_rules! lifecycle {
             let _charged = charge(admitted.memory(), body.encoded_len(), 32).map_err(before)?;
             let backend = self.lifecycle(&admitted).map_err(before)?;
             $(let backend = backend.$part();)?
-            let answer = run(&admitted, verbs::$name(&backend, body), lifecycle_effect(Verb::$verb)).await?;
+            let answer = run(&admitted, verbs::$name(&backend, body), lost_effect(Verb::$verb)).await?;
             Ok(Response::new(answer.map_err(|status| order_status(Verb::$verb, status))?))
         }
     };
@@ -465,7 +460,7 @@ impl CellService {
             Some(Ok(rotated)) => Outcome::Rotated(rotated),
             Some(Err(reason)) => Outcome::Refusal(proto::Refusal::for_verb(Verb::RotateGrantRoot, reason, handed_off)),
             None => {
-                let effect = if handed_off { lifecycle_effect(Verb::RotateGrantRoot) } else { RefusalEffect::NotApplied };
+                let effect = if handed_off { lost_effect(Verb::RotateGrantRoot) } else { RefusalEffect::NotApplied };
                 return Err(cancelled_status(effect));
             }
         };
@@ -781,10 +776,10 @@ mod tests {
     fn a_mutating_lifecycle_action_cancelled_after_dispatch_may_have_applied() {
         for verb in [Verb::Create, Verb::Drop, Verb::Fork, Verb::DiscardFork, Verb::Attach, Verb::Restore,
             Verb::SealTerminal, Verb::Suspend, Verb::Resume, Verb::DecideLossHolds, Verb::RotateGrantRoot] {
-            assert_eq!(lifecycle_effect(verb), RefusalEffect::MayHaveApplied, "{verb:?}");
+            assert_eq!(lost_effect(verb), RefusalEffect::MayHaveApplied, "{verb:?}");
         }
         for verb in [Verb::ReadSuspension, Verb::ListForks, Verb::ReadLossHolds] {
-            assert_eq!(lifecycle_effect(verb), RefusalEffect::NotApplied, "{verb:?}");
+            assert_eq!(lost_effect(verb), RefusalEffect::NotApplied, "{verb:?}");
         }
     }
 }

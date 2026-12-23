@@ -48,6 +48,7 @@ use crate::protocol::{
     interests::{Admission, AuthorityHandle, InterestId, InterestIndex, KeyedInterest, Target, owner_row_interest},
     proto,
     status::{
+        lost_effect,
         FeedPin, RefusalVerbExt as _, attach_read_evidence, ends_submit_session, feed_refusal, internal_status, limit_exceeded_status, status_after_handoff,
         status_from_refusal,
     },
@@ -1551,10 +1552,6 @@ pub(crate) fn pool_watch_reply(result: Outcome<proto::PoolWatchPage>) -> proto::
     proto::PoolWatchReply { outcome: Some(outcome) }
 }
 
-fn post_effect(verb: Verb) -> RefusalEffect {
-    if verb.is_mutating() { RefusalEffect::MayHaveApplied } else { RefusalEffect::NotApplied }
-}
-
 pub async fn create(backend: &BoundLifecycle, request: proto::CreateRequest) -> Result<proto::CreateReply, Status> {
     use proto::create_reply::Outcome;
     let verb = Verb::Create;
@@ -1588,7 +1585,7 @@ pub async fn drop_database(backend: &BoundLifecycle, request: proto::DropRequest
     let outcome = match backend.drop_database(decoded).await {
         Ok(dropped) => {
             if dropped.database_id != database {
-                return Err(internal_status("adapter drop ended another database", post_effect(verb)));
+                return Err(internal_status("adapter drop ended another database", lost_effect(verb)));
             }
             Outcome::Dropped(dropped)
         }
@@ -1629,7 +1626,7 @@ pub async fn discard_fork(backend: &BoundLifecycle, request: proto::ForkRequest)
     let child = request.child_database_id;
     let outcome = match backend.discard_fork(decoded).await {
         Ok(discarded) if discarded.database_id == child => Outcome::Discarded(discarded),
-        Ok(_) => return Err(internal_status("adapter discarded another child", post_effect(verb))),
+        Ok(_) => return Err(internal_status("adapter discarded another child", lost_effect(verb))),
         Err(refused) => Outcome::Refusal(proto::Refusal::for_order(verb, refused)),
     };
     Ok(proto::ForkDiscardReply { database_id: child, outcome: Some(outcome) })

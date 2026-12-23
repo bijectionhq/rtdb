@@ -1,7 +1,10 @@
 {
-  "summary": "What a data call may ask beyond the right that bound it. Without the writer epoch, only a caller that may read every row reads every place, and only one that may also write and span guards every place. A publication part never spans, and the writer epoch alone describes no table. A change runs only under a verb that changes, and a lineage swap also needs Write over every label. Both need a permit that only these functions make. That the epoch is current is confirmed at delivery, and what the principal holds is read from the source. A submission without Write only erases, and a client tag is recorded beside a grant or refused.",
+  "summary": "What a data call may ask beyond the right that bound it. Without the writer epoch, only a caller that may read every row reads every place, and only one that may also write and span guards every place. A publication part never spans, and the writer epoch alone describes no table. A change runs only under a verb that changes, and a lineage swap also needs Write over every label. Both need a permit that only these functions make. That the epoch is current is confirmed at delivery, and what the principal holds is read from the source. A submission without Write only erases, and a client tag is recorded beside a grant or refused. A renewed credential of a feed names the same epoch and caller and gains no place, and the authority of an interest has lapsed exactly when the wait for its end is over.",
   "caller_sources": [
-    "rust/crates/adapter-server/src/data/adapter.rs"
+    "rust/crates/adapter-server/src/data/adapter.rs",
+    "rust/crates/adapter-server/src/data/adapter/change_feed.rs",
+    "rust/crates/adapter-server/src/cell/heads/route/owner_feed.rs",
+    "rust/crates/adapter-server/src/protocol/interests.rs"
   ],
   "flags": [
     "--no-external-by-default"
@@ -22,7 +25,11 @@
     "proof::authority_step::submits": "rust/crates/adapter-server/src/data/adapter/authority_step.rs",
     "proof::authority_step::attributed": "rust/crates/adapter-server/src/data/adapter/authority_step.rs",
     "proof::laws::only_an_erasure_goes_without_write": "verification/verus/place_authority/laws.rs",
-    "proof::laws::no_tag_is_dropped": "verification/verus/place_authority/laws.rs"
+    "proof::laws::no_tag_is_dropped": "verification/verus/place_authority/laws.rs",
+    "proof::authority_step::renews": "rust/crates/adapter-server/src/data/adapter/authority_step.rs",
+    "proof::lapse_step::micros_until_lapse": "rust/crates/adapter-server/src/protocol/lapse_step.rs",
+    "proof::laws::a_wait_ends_when_the_authority_lapses": "verification/verus/place_authority/laws.rs",
+    "proof::laws::a_renewal_gains_nothing": "verification/verus/place_authority/laws.rs"
   },
   "controls": {
     "a_scoped_reader_reads_every_place": {
@@ -157,6 +164,40 @@
         {
           "file": "rust/crates/adapter-server/src/data/adapter/authority_step.rs",
           "function": "part_guards",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_renewal_gains_every_place": {
+      "defect": "A renewed credential reads every place although the one before it could not.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/data/adapter/authority_step.rs",
+          "find": "    same_epoch && same_caller && read_every == reads_every\n",
+          "replace": "    same_epoch && same_caller\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/data/adapter/authority_step.rs",
+          "function": "renews",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_leaf_lives_at_its_end": {
+      "defect": "An authority still counts as alive at the instant of its expiry.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/lapse_step.rs",
+          "find": "(at as i128 - now as i128) as u64 } else { 0 }",
+          "replace": "(at as i128 - now as i128) as u64 } else { 1 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/lapse_step.rs",
+          "function": "micros_until_lapse",
           "category": "postcondition not satisfied"
         }
       ]

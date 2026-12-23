@@ -19,6 +19,7 @@ use rtdb_typed::{
 };
 use rtdb_value::{coord::Version, timestamp::Timestamp};
 
+use crate::protocol::lapse_step::micros_until_lapse;
 use crate::protocol::principal::principal_pin_name;
 use crate::protocol::{
     ChangeFeedPort, FeedPage, FeedRead, RowChangeResponse, SealedChangeResponse, database::to_wire,
@@ -435,8 +436,8 @@ impl ChangeFeedPort for OwnerFeedPort {
     }
 
     async fn lapse(&self, at: WallTime) {
-        let wait = at.as_micros().saturating_sub(self.wall.now().as_micros());
-        self.monotonic.sleep(Duration::from_micros(u64::try_from(wait).unwrap_or(0))).await;
+        let wait = micros_until_lapse(at.as_micros(), self.wall.now().as_micros());
+        self.monotonic.sleep(Duration::from_micros(wait)).await;
     }
 
     async fn floor_raised(&self, _: u64) -> Reply<u64> { pending().await }

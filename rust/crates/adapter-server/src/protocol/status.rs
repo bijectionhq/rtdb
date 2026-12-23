@@ -371,6 +371,11 @@ pub(crate) fn order_status(verb: Verb, status: Status) -> Status {
     if verb.is_order() { unsettled_write_status(status) } else { status }
 }
 
+/// What a client is told of a call of `verb` that was handed on and has no answer.
+pub(crate) fn lost_effect(verb: Verb) -> RefusalEffect {
+    told_of(super::ingress_step::handed_on(Some(verb.is_mutating())))
+}
+
 /// How far the write of a call of `path` may be, once its handler had the request. A call that can change something may
 /// have been handed on by then.
 pub(crate) fn write_of(path: &str) -> WriteState {

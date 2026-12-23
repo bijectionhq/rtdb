@@ -15,6 +15,7 @@ pub mod fences;
 pub mod fields;
 pub mod errors;
 pub mod interests;
+pub(crate) mod lapse_step;
 pub mod lifecycle;
 pub mod pages;
 pub mod principal;

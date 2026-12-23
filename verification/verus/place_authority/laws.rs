@@ -1,6 +1,7 @@
 use vstd::prelude::*;
 
-use crate::authority_step::{attributed, change, describes, guard, lineage_swap, part_guards, reads_every_place, submits, Guard, Held};
+use crate::authority_step::{attributed, change, describes, guard, lineage_swap, part_guards, reads_every_place, renews, submits, Guard, Held};
+use crate::lapse_step::micros_until_lapse;
 
 verus! {
 
@@ -55,6 +56,23 @@ pub fn a_swap_needs_a_change_and_every_label(changes: bool, every_label: bool) {
 pub fn only_an_erasure_goes_without_write(erases_only: bool) {
     let out = submits(false, erases_only);
     assert(out == erases_only);
+}
+
+/// A caller that waits as long as it is told finds the authority lapsed, and one that waits less finds it alive.
+pub fn a_wait_ends_when_the_authority_lapses(at: i64, now: i64, later: i64)
+    requires now <= later,
+{
+    let wait = micros_until_lapse(at, now);
+    let left = micros_until_lapse(at, later);
+    assert((left == 0) == (later - now >= wait));
+}
+
+/// No renewal lets a feed read every place that could not before, or under another epoch.
+pub fn a_renewal_gains_nothing(same_epoch: bool, same_caller: bool, read_every: bool, reads_every: bool)
+    requires reads_every && !read_every || !same_epoch || !same_caller,
+{
+    let out = renews(same_epoch, same_caller, read_every, reads_every);
+    assert(!out);
 }
 
 /// A client learns of a tag that cannot be recorded.

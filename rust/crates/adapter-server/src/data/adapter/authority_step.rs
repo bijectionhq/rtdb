@@ -64,6 +64,13 @@ pub(super) fn describes(at_epoch: bool, held: Held) -> bool {
     held.hands_off || (at_epoch && held.writes)
 }
 
+/// Whether a renewed credential takes the place of the one before it: it names the same epoch and the same caller, and it
+/// neither gains nor loses the right to read every place.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (same_epoch && same_caller && read_every == reads_every)))]
+pub(super) fn renews(same_epoch: bool, same_caller: bool, read_every: bool, reads_every: bool) -> bool {
+    same_epoch && same_caller && read_every == reads_every
+}
+
 /// Permits one change under a verb that the verb table calls a change. Only [`change`] makes one.
 pub(crate) struct Change {
     _sealed: (),

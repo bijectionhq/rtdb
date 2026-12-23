@@ -4,7 +4,7 @@ use rtdb_adapter_api::evidence::edep;
 use super::*;
 use crate::cell::heads::route::FloorsSealer;
 use rtdb_adapter_api::typed::changes::keyed::KeyedRows;
-use crate::protocol::{interests::{Recheck, WatchedWitness}, change_feed::{changes_read_refusal, require_feed_visibility}};
+use crate::protocol::{interests::{Recheck, WatchedWitness}, lapse_step::micros_until_lapse, change_feed::{changes_read_refusal, require_feed_visibility}};
 use rtdb_typed::{
     changes::{KeySelector, WriterChangeCursor, lanes::Lane},
     read::ReadReport,
@@ -384,9 +384,11 @@ impl ChangeFeedPort for FeedPort {
     }
 
     fn same_authority(&self, previous: &ReadCall, next: &ReadCall) -> bool {
-        previous.writer_epoch == next.writer_epoch
-            && submit_principal(&previous.principal) == submit_principal(&next.principal)
-            && previous.admit_every_place(true).is_ok() == next.admit_every_place(true).is_ok()
+        super::authority_step::renews(
+            previous.writer_epoch == next.writer_epoch,
+            submit_principal(&previous.principal) == submit_principal(&next.principal),
+            previous.admit_every_place(true).is_ok(), next.admit_every_place(true).is_ok(),
+        )
     }
 
     async fn admit(&self, admission: &Admission<ReadCall>, selection: &rtdb_typed::interest::Selection) -> Outcome<()> {
@@ -501,8 +503,8 @@ impl ChangeFeedPort for FeedPort {
     }
 
     async fn lapse(&self, at: WallTime) {
-        let wait = at.as_micros().saturating_sub(self.opened.wall.now().as_micros());
-        self.opened.monotonic.sleep(Duration::from_micros(u64::try_from(wait).unwrap_or(0))).await;
+        let wait = micros_until_lapse(at.as_micros(), self.opened.wall.now().as_micros());
+        self.opened.monotonic.sleep(Duration::from_micros(wait)).await;
     }
 
     async fn floor_raised(&self, observed: u64) -> Outcome<u64> { self.opened.wait_for_floor(observed).await }
