@@ -4683,7 +4683,7 @@ class TransactionShellTests(ShellCase):
             ("aggregate capture and replay evaluate the same bounded signed prefix page",
              "read.first_counted_key(&remaining)", "read.entries(&remaining, ScanDirection::Forward).next().map(|entry| entry.key.as_slice())"),
             ("aggregate capture and replay evaluate the same bounded signed prefix page",
-             "let through = successor(next);", "let through = next.clone();"),
+             "&(Vec::new(), successor(next))", "&(Vec::new(), next.clone())"),
             ("only an observation flagged by its matcher requests a signed comparison",
              "let agrees = replays.request(key,", "let agrees = agree_without_read(key,"),
             ("an aggregate page matches prefix changes independently of valid time",

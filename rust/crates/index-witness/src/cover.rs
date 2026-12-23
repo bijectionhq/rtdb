@@ -6,7 +6,7 @@
 
 use std::cmp::Ordering;
 
-use rtdb_value::{algebra::cut, index_key::KeySpan, lex_native};
+use rtdb_value::{algebra::cut, index_key::{KeySpan, intersection}, lex_native};
 #[cfg(verus_keep_ghost)]
 use rtdb_value::{index_key::{ends_above, lies_in}, lex};
 #[cfg(verus_keep_ghost)]
@@ -446,6 +446,68 @@ pub(crate) fn is_separated(ranges: &[Range]) -> bool {
     true
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == bytes@))]
+fn copied(bytes: &[u8]) -> Vec<u8> {
+    let mut copy = Vec::with_capacity(bytes.len());
+    copy.extend_from_slice(bytes);
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(copy@ =~= bytes@); }
+    copy
+}
+
+/// The keys of `ranges` that `part` holds, in the order of `ranges`.
+///
+/// An answer that starts or stops inside its ranges depends on this part of them.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures forall|key: Seq<u8>| #[trigger] covers(out@, key) == (covers(ranges@, key) && lies_in(*part, key)),
+))]
+pub fn clipped(ranges: &[Range], part: &Range) -> Vec<Range> {
+    let mut out: Vec<Range> = Vec::with_capacity(ranges.len());
+    let mut next = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            next <= ranges@.len(),
+            forall|key: Seq<u8>| #[trigger] covers(out@, key) == (covers(ranges@.take(next as int), key) && lies_in(*part, key)),
+        decreases ranges@.len() - next,
+    ))]
+    while next < ranges.len() {
+        let range = &ranges[next];
+        let held = (copied(range.0.as_slice()), copied(range.1.as_slice()));
+        #[cfg(verus_keep_ghost)]
+        proof_decl! {
+            let ghost before = out@;
+            let ghost whole = held;
+        }
+        let kept = intersection(held, (copied(part.0.as_slice()), copied(part.1.as_slice())));
+        #[cfg(verus_keep_ghost)]
+        proof_decl! { let ghost both = kept; }
+        let open = KeySpan::of(&kept).is_open();
+        if open { out.push(kept); }
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert(ranges@.take(next + 1) =~= ranges@.take(next as int).push(ranges@[next as int]));
+            assert forall|key: Seq<u8>| #[trigger] covers(out@, key)
+                == (covers(ranges@.take(next + 1), key) && lies_in(*part, key)) by {
+                assert(covers(before, key) == (covers(ranges@.take(next as int), key) && lies_in(*part, key)));
+                covers_pushed(ranges@.take(next as int), ranges@[next as int], key);
+                assert(lies_in(whole, key) == lies_in(ranges@[next as int], key));
+                assert(lies_in(both, key) == (lies_in(whole, key) && lies_in(*part, key)));
+                if open {
+                    covers_pushed(before, both, key);
+                } else {
+                    lex::order(both.0@, both.0@);
+                    three(both.0@, key, both.1@);
+                    assert(!lies_in(both, key));
+                }
+            }
+        }
+        next += 1;
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(ranges@.take(next as int) =~= ranges@); }
+    out
+}
+
 /// Whether `outer` holds every key of `inner`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out ==> forall|key: Seq<u8>| #[trigger] lies_in(*inner, key) ==> lies_in(*outer, key),
@@ -598,12 +660,15 @@ mod tests {
                     let input = vec![first.clone(), second.clone(), third.clone()];
                     let exact = merged(descending(input.clone()));
                     assert!(is_separated(&exact));
+                    let part = clipped(&exact, first);
+                    assert!(is_separated(&part));
                     let pairs = paired(exact.iter().rev().cloned().collect(), |_, _| true);
                     assert!(pairs.len() == exact.len().div_ceil(2));
                     for key in keys {
                         let held = input.iter().any(|range| KeySpan::of(range).holds(key.as_bytes()));
                         assert_eq!(contains(&exact, key.as_bytes()), held, "{key} in {input:?}");
                         assert!(!held || contains(&pairs, key.as_bytes()), "{key} in {pairs:?}");
+                        assert_eq!(contains(&part, key.as_bytes()), held && KeySpan::of(first).holds(key.as_bytes()), "{key} in {part:?}");
                         let (start, end) = sharing(&exact, first);
                         for (at, range) in exact.iter().enumerate() {
                             let shared = KeySpan::of(range).holds(key.as_bytes()) && KeySpan::of(first).holds(key.as_bytes());

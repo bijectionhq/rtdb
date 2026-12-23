@@ -28,7 +28,7 @@ use rtdb_value::{
     coord::{TimedCut as Cut, Version},
     error::{Anomaly, Result},
     id::TableRef,
-    index_key::{KeyRange, KeySpan, split_ordered_place_cow, successor},
+    index_key::{KeyRange, split_ordered_place_cow, successor},
     labels::{ReaderScope, RowAccess},
     place::{family_of, row_key, split_key},
 };
@@ -2347,10 +2347,7 @@ fn aggregate_ranges(
         let SectionPosition::Aggregate { next } = &after.position else {
             return Err(invalid_predicate("The section cursor names a row page"));
         };
-        ranges.retain_mut(|(lo, hi)| {
-            if lo.as_slice() < next.as_slice() { lo.clone_from(next); }
-            KeySpan::new(lo, hi).is_open()
-        });
+        ranges = rtdb_index_witness::clipped(&ranges, &(next.clone(), Vec::new()));
     }
     Ok(ranges)
 }
@@ -2519,13 +2516,8 @@ fn aggregate_page(
     }
     if let Some(work) = &mut work { work.section(work.index_entries > 0); }
     if let Some(SectionCursor { position: SectionPosition::Aggregate { next }, .. }) = &resume {
-        let through = successor(next);
-        ranges.retain_mut(|(lo, hi)| {
-            if !through.is_empty() && (hi.is_empty() || hi.as_slice() > through.as_slice()) {
-                hi.clone_from(&through);
-            }
-            KeySpan::new(lo, hi).is_open()
-        });
+        // The page depends on the first key that it leaves too, because its continuation says that this key is there.
+        ranges = rtdb_index_witness::clipped(&ranges, &(Vec::new(), successor(next)));
     }
     let residual = if plan.predicate_in_ranges { None } else { query.predicate.row_filter().cloned() };
     let covered = || CoveredInputs::new(plan.fields(), residual);

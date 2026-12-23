@@ -1,8 +1,9 @@
 {
-  "summary": "The key ranges of a footprint as one ascending list. The union of the ranges that a read used holds exactly their keys. A step to fewer ranges, for a witness that is too large, may add keys and loses none. The question whether a changed key lies in the footprint is answered over the whole list by one bisection. The ranges that can share a key with a place are one run of the list. A stored list is taken as it is only if it is in the form that the lookup reads, and any other list is joined again.",
+  "summary": "The key ranges of a footprint as one ascending list. The union of the ranges that a read used holds exactly their keys. A step to fewer ranges, for a witness that is too large, may add keys and loses none. The question whether a changed key lies in the footprint is answered over the whole list by one bisection. The ranges that can share a key with a place are one run of the list. A stored list is taken as it is only if it is in the form that the lookup reads, and any other list is joined again. An answer that starts or pauses inside its ranges depends on exactly the part of them that it read.",
   "caller_sources": [
     "rust/crates/index-witness/src/spans.rs",
-    "rust/crates/index-witness/src/footprint.rs"
+    "rust/crates/index-witness/src/footprint.rs",
+    "rust/crates/typed/src/read.rs"
   ],
   "flags": [
     "--no-external-by-default"
@@ -18,7 +19,10 @@
     "proof::cover::sharing": "rust/crates/index-witness/src/cover.rs",
     "proof::laws::a_held_key_of_a_place_is_registered": "verification/verus/footprint_cover/laws.rs",
     "proof::cover::is_separated": "rust/crates/index-witness/src/cover.rs",
-    "proof::laws::a_stored_list_is_read_right": "verification/verus/footprint_cover/laws.rs"
+    "proof::laws::a_stored_list_is_read_right": "verification/verus/footprint_cover/laws.rs",
+    "proof::cover::clipped": "rust/crates/index-witness/src/cover.rs",
+    "proof::cover::copied": "rust/crates/index-witness/src/cover.rs",
+    "proof::laws::a_paused_answer_and_its_continuation_miss_no_key": "verification/verus/footprint_cover/laws.rs"
   },
   "controls": {
     "a_union_keeps_the_nearer_end": {
@@ -137,6 +141,23 @@
           "file": "rust/crates/index-witness/src/cover.rs",
           "function": "is_separated",
           "category": "assertion failed"
+        }
+      ]
+    },
+    "a_part_drops_the_open_ranges": {
+      "defect": "A page of an aggregate forgets the ranges that it read, and a row that joins one of its groups is a conflict that nobody sees.",
+      "mutate": [
+        {
+          "file": "rust/crates/index-witness/src/cover.rs",
+          "find": "if open { out.push(kept); }",
+          "replace": "if !open { out.push(kept); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index-witness/src/cover.rs",
+          "function": "clipped",
+          "category": "invariant not satisfied at end of loop body"
         }
       ]
     }

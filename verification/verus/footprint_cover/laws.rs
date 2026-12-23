@@ -1,6 +1,6 @@
 //! Laws of the ranges of a footprint, over the functions that build, widen and ask it.
 
-use crate::{cover::{contains, covers, descending, is_separated, merged, paired, reversed, separated, sharing}, span::lies_in};
+use crate::{cover::{clipped, contains, covers, descending, is_separated, merged, paired, reversed, separated, sharing}, lex, span::{ends_above, lies_in}};
 use vstd::prelude::*;
 
 verus! {
@@ -54,6 +54,25 @@ fn a_stored_list_is_read_right(ranges: &[Range], key: &[u8])
     if is_separated(ranges) {
         let found = contains(ranges, key);
         assert(found == covers(ranges@, key@));
+    }
+}
+
+/// READ-COVER-6: an answer that pauses at `next` and the answer that goes on from there depend together on each key of the
+/// ranges, and the first one depends on `next` itself.
+fn a_paused_answer_and_its_continuation_miss_no_key(ranges: &[Range], next: Vec<u8>, through: Vec<u8>, key: Ghost<Seq<u8>>)
+    requires ends_above(through@, next@), covers(ranges@, key@),
+{
+    let ghost (at, end) = (next@, through@);
+    let first = clipped(ranges, &(Vec::new(), through));
+    let rest = clipped(ranges, &(next, Vec::new()));
+    proof {
+        let none = Seq::<u8>::empty();
+        lex::order(none, key@);
+        assert(!lex::before(key@, none));
+        assert(!lex::before(at, none));
+        if lex::before(key@, at) && end.len() > 0 { lex::transitive(key@, at, end); }
+        assert(covers(first@, key@) || covers(rest@, key@));
+        assert(covers(ranges@, at) ==> covers(first@, at));
     }
 }
 
