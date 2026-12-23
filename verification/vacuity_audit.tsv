@@ -71,7 +71,7 @@ control	rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retenti
 control	rust/crates/fold-persisted/src/persisted/timeseries_store/slot_end.rs	owed	SlotEnds::displace SlotEnds::live SlotEnds::of SlotEnds::seal		No negative control breaks the promise yet.
 control	rust/crates/fold-persisted/src/persisted/timeseries_store/undone.rs	owed	UndoneVersions::new UndoneVersions::starting_below		No negative control breaks the promise yet.
 control	rust/crates/fold-persisted/src/persisted/visible/gather.rs	owed	settles		No negative control breaks the promise yet.
-control	rust/crates/fold-persisted/src/sections/fields.rs	owed	bool::put bool::take i64::put i64::take put read_one read_three read_two take u64::put u64::take		No negative control breaks the promise yet.
+control	rust/crates/fold-persisted/src/sections/fields.rs	owed	bool::put bool::take i64::put i64::take put read_maybe read_one read_text read_three read_two take u32::put u64::put u64::take write_many write_maybe write_text		No negative control breaks the promise yet.
 control	rust/crates/fold-persisted/src/sections/plain.rs	owed	HistoryFloorRaised::read_payload HistoryPinRequestRefused::read_payload HistoryWindow::read_payload Punctured::read_payload RootCovered::payload		No negative control breaks the promise yet.
 control	rust/crates/format/src/arrow_tail.rs	owed	footer_in		No negative control breaks the promise yet.
 control	rust/crates/format/src/batch/legs.rs	owed	Legs::columns Legs::new		No negative control breaks the promise yet.
