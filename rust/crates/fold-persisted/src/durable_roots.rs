@@ -2989,9 +2989,12 @@ pub(crate) mod tests {
             records.write_root_register(db, 1, [(4, [3; 32]), (7, [8; 32])], None).await.unwrap();
             assert_eq!(newest_replay_base(store, db, None).await.unwrap().or_older().0.unwrap().through, Lsn(4));
 
-            // Once the register lets the older root go, its files can be gone, and nothing answers.
+            // Once the register lets the older root go, its files can be gone. The empty birth root names no file, so it answers,
+            // and the walk of the log above it finds a missing record.
             records.write_root_register(db, 1, [(7, [8; 32])], None).await.unwrap();
-            assert!(newest_replay_base(store, db, None).await.unwrap().or_older().0.is_none());
+            let (image, damage) = newest_replay_base(store, db, None).await.unwrap().or_older();
+            assert!(damage.is_some());
+            assert!(matches!(image.unwrap().decode().unwrap(), ColdRoot::Empty { .. }));
             assert!(newest_replay_base(store, db, None).await.unwrap().undamaged().is_err(), "a damaged root is never read as absent");
         }
 

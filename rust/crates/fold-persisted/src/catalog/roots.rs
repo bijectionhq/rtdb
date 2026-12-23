@@ -1302,7 +1302,9 @@ mod tests {
         assert!(!resealed.matches_publication(&publish).unwrap());
         let second = RootPublish { root: again.digest, fold: resealed.fold_digest(through).unwrap(), ..publish.clone() };
         assert!(adopted.clone().for_publication(adopted.next_page(), &second).await.unwrap().unwrap().matches_publication(&second).unwrap());
-        retirement.retire(&store, &crate::catalog::root_key(&again, catalogs.lineage_keys.object_names()).unwrap()).await.unwrap();
+        let top = crate::catalog::root_key(&again, catalogs.lineage_keys.object_names()).unwrap();
+        assert!(RetirementProbe::begin(&store, &top).await.unwrap().close(&store).await.unwrap());
+        retirement.retire(&store, &top).await.unwrap();
         assert_eq!(adopted.clone().for_publication(adopted.next_page(), &second).await.unwrap_err().code, crate::errors::ROOT_COLLECTED);
 
         // The rebased root also installs cleanly from storage.
