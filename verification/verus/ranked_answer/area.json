@@ -1,0 +1,149 @@
+{
+  "summary": "The digest of a ranked snapshot. It hashes every field of the snapshot, each after its length or of a fixed one, so equal bytes are of snapshots that show the same, and equal digests are where SHA-256 separates the inputs. A row stands in the snapshot by its own digest.",
+  "caller_sources": [
+    "rust/crates/typed/src/maintained/ranked_state.rs",
+    "rust/crates/typed/src/maintained/ranked_answer.rs",
+    "rust/crates/typed/src/maintained/ranked_answer/leaf.rs",
+    "rust/crates/typed/src/maintained/fused_top_k.rs",
+    "rust/crates/typed/src/maintained/top_k.rs",
+    "rust/crates/typed/src/read.rs",
+    "rust/crates/typed/src/model.rs",
+    "rust/crates/text/src/score/stability.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent",
+    "--rlimit",
+    "60"
+  ],
+  "required_functions": {
+    "proof::framing::count_word": "rust/crates/value/src/framing.rs",
+    "proof::framing::half_binds": "rust/crates/value/src/framing.rs",
+    "proof::framing::framed_ends": "rust/crates/value/src/framing.rs",
+    "proof::framing::joined_push": "rust/crates/value/src/framing.rs",
+    "proof::framing::each_push": "rust/crates/value/src/framing.rs",
+    "proof::framing::Framing::new": "rust/crates/value/src/framing.rs",
+    "proof::framing::Framing::fixed": "rust/crates/value/src/framing.rs",
+    "proof::framing::Framing::tag": "rust/crates/value/src/framing.rs",
+    "proof::framing::Framing::word": "rust/crates/value/src/framing.rs",
+    "proof::framing::Framing::half": "rust/crates/value/src/framing.rs",
+    "proof::framing::Framing::count": "rust/crates/value/src/framing.rs",
+    "proof::framing::Framing::bytes": "rust/crates/value/src/framing.rs",
+    "proof::framing::Framing::into_bytes": "rust/crates/value/src/framing.rs",
+    "proof::layout::a_word_ends": "rust/crates/typed/src/maintained/ranked_answer/layout.rs",
+    "proof::layout::a_tag_ends": "rust/crates/typed/src/maintained/ranked_answer/layout.rs",
+    "proof::layout::items_end": "rust/crates/typed/src/maintained/ranked_answer/layout.rs",
+    "proof::layout::an_answer_ends": "rust/crates/typed/src/maintained/ranked_answer/layout.rs",
+    "proof::layout::equal_bytes_show_equal_answers": "rust/crates/typed/src/maintained/ranked_answer/layout.rs",
+    "proof::layout::put_answer": "rust/crates/typed/src/maintained/ranked_answer/layout.rs",
+    "proof::layout::digest": "rust/crates/typed/src/maintained/ranked_answer/layout.rs",
+    "proof::laws::equal_digests_show_equal_answers": "verification/verus/ranked_answer/laws.rs"
+  },
+  "controls": {
+    "statistics_left_out": {
+      "defect": "The digest leaves the corpus statistics out.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/ranked_answer/layout.rs",
+          "find": "            mode.put(to);\n            statistics.put(to);",
+          "replace": "            mode.put(to);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/ranked_answer/layout.rs",
+          "function": "put_answer",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "more_pairs_left_out": {
+      "defect": "The digest does not say that more pairs exist.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/ranked_answer/layout.rs",
+          "find": "            omitted.put(to);\n            has_more.put(to);",
+          "replace": "            omitted.put(to);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/ranked_answer/layout.rs",
+          "function": "put_answer",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "legs_swapped": {
+      "defect": "The digest writes the counters of the legs before their truncation.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/ranked_answer/layout.rs",
+          "find": "            leg_truncated.put(to);\n            leg_served.put(to);",
+          "replace": "            leg_served.put(to);\n            leg_truncated.put(to);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/ranked_answer/layout.rs",
+          "function": "put_answer",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "kinds_confused": {
+      "defect": "An incomplete join has the kind of a complete one.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/ranked_answer/layout.rs",
+          "find": "            to.tag(5);",
+          "replace": "            to.tag(6);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/ranked_answer/layout.rs",
+          "function": "put_answer",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "one_kind_for_two": {
+      "defect": "The layout gives two kinds of snapshot one byte.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/ranked_answer/layout.rs",
+          "find": "        RankedSnapshot::Vector { .. } => 2,",
+          "replace": "        RankedSnapshot::Vector { .. } => 1,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/ranked_answer/layout.rs",
+          "function": "an_answer_ends",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "domain_left_out": {
+      "defect": "The digest leaves out the domain of its hash.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/ranked_answer/layout.rs",
+          "find": "let mut to = Framing::new(domain);",
+          "replace": "let mut to = Framing::new(&[]);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/ranked_answer/layout.rs",
+          "function": "digest",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

@@ -2565,7 +2565,9 @@ entity ReadWithEpoch {
 -- The deltas of a batch that restores the answer start from the groups published before the overflow, so they may be empty.
 -- A failed state refuses every later batch and read, and only a new baseline replaces it.
 -- A maintained ranked step is quiet when the answers at the two ends of its page have equal digests, so only a page of one commit group names the commit that changed the answer.
--- That digest covers all that the snapshot shows: the text statistics, the fused hits that require_all drops, and the left hits without a pair.
+-- That digest is of the snapshot itself, every field of it: the text statistics, the fused hits that require_all drops, and the left hits without a pair.
+-- Equal digests are of snapshots that show the same, where SHA-256 separates their encodings, but for the origins that the projection excludes (READ-PAGE-13, Verus ranked_answer).
+-- A projection that excludes the text statistics leaves them out of the snapshot too, so a change of the corpus that moves no hit and no score is quiet and hides nothing.
 -- It leaves out only the commit origins that the projection does not include.
 -- Discard state on refusal or loss of stream continuity and reopen from a newly admitted baseline.
 -- Maintained sums and averages fold the read subsystem's exact linear measure, including integer contributors to a floating measure.

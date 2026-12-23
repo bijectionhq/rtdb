@@ -8,6 +8,7 @@ mod counts;
 pub mod coverage;
 pub mod fused_top_k;
 mod publication;
+mod ranked_answer;
 mod ranked_plan;
 pub mod ranked_state;
 pub mod relational;

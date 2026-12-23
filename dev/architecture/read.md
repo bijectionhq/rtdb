@@ -1996,7 +1996,8 @@ A refused grant or cancellation discards the session, including comparison field
 The seed drops its comparison fields before building live state.
 Same-table legs share one `Arc<RankedEntry<Row>>` per `(table, id, place)` with pointer-deduplicated byte accounting.
 Complete snapshots strip private fields, while a guard-only left intermediate keeps the key for the caller's right probe.
-The ranked projection separately records whether origin participates in the answer fingerprint.
+The ranked projection separately records whether origin participates in the answer fingerprint (`include_origin`), and whether the snapshot of a text watch and its fingerprint hold the corpus statistics (`include_statistics`).
+One function builds the snapshot and what the fingerprint reads, and `ranked_answer/layout.rs` writes every field of it.
 `MaintainedRankedJoinState` maintains a bounded partner index keyed by `(join_key, right_keyset)` and `(id, place)` for complete untruncated left rankings across `Inner`, `Left`, `Semi`, and `Anti` modes (`Semi`/`Anti` store zero-payload markers), distinguishing proven quiet mutations, in-place local partner repair, bounded refill on uncached left join keys (`RefillReason::PartnerKeyUncached`), mandatory rebaseline (`PartnerMutation`, `MissingPriorImage`, `MemoryBound`, `IndexVersionChanged`), and honest guard-only fallback when partner fanout or pagination bounds are exceeded.
 
 ### Disaggregated stateless analytical readers

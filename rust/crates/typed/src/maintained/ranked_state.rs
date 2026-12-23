@@ -14,10 +14,7 @@
 //! `Projection::All` and imposing no artificial row-count cliff.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::io::Write;
 use std::sync::Arc;
-
-use sha2::{Digest, Sha256};
 
 use crate::{
     filter::{Column, Filter, Keyset, OrderKey, Predicate, ValidSelect, check_order, collect_filter_fields},
@@ -35,6 +32,7 @@ use crate::{
 pub use super::fused_top_k::{
     DEFAULT_MAX_PARTNER_FANOUT_PER_KEY, DEFAULT_MAX_TOTAL_PARTNER_ROWS, JoinedMode,
 };
+pub use super::ranked_answer::{RankedEntry, RankedSnapshot};
 use super::{
     byte_sums::{admit_bytes, sum_bytes, times},
     fused_top_k::{
@@ -42,6 +40,7 @@ use super::{
         JoinedPartnerRowChange, MaintainedExactFusedTopK, MaintainedRankedJoinState,
         PartnerRepairStep, PartnerStored, keyset_held_bytes,
     },
+    ranked_answer::digest,
     ranked_plan::check_window,
     text_top_k::{
         ExactTextChange, ExactTextStep, MaintainedExactTextTopK, TextCorpusMode, TextQuery,
@@ -73,14 +72,6 @@ pub const INITIAL_DESCRIBE_PAGE_BYTES: u64 = 16 * 1024;
 /// Maximum ranked hits one non-spatial RTDB ranked page returns (`MAX_RANKED_HITS`).
 const RANKED_PAGE_LIMIT: usize = MAX_FUSE_WINDOW as usize;
 
-/// Canonical `(row, origin)` entry preserved inside native maintained ranked state so
-/// callers retain row commit provenance (`_pos`) without side maps or re-reads.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct RankedEntry<R = Row> {
-    pub row: R,
-    pub origin: AdapterOrigin,
-}
-
 impl RankedEntry<Row> {
     /// Conservative held memory of this entry (row payload plus origin metadata).
     pub fn held_bytes(&self) -> u64 {
@@ -102,6 +93,9 @@ pub struct RankedProjection {
     /// `Projection::All` or whenever `_pos` is explicitly picked; `false` for narrow
     /// column picks omitting `_pos` so writes to unprojected columns stay `Quiet`.
     pub include_origin: bool,
+    /// True iff the corpus statistics of a `Text` watch are observable. Where they are not, the snapshot holds none, and a
+    /// change of the corpus that moves no hit and no score is `Quiet`.
+    pub include_statistics: bool,
 }
 
 impl RankedProjection {
@@ -110,6 +104,7 @@ impl RankedProjection {
             output: Projection::All,
             per_table: BTreeMap::new(),
             include_origin: true,
+            include_statistics: true,
         }
     }
 
@@ -118,6 +113,7 @@ impl RankedProjection {
             output: Projection::Columns(columns),
             per_table: BTreeMap::new(),
             include_origin: true,
+            include_statistics: true,
         }
     }
 
@@ -126,6 +122,7 @@ impl RankedProjection {
             output: Projection::Columns(columns),
             per_table: BTreeMap::new(),
             include_origin,
+            include_statistics: true,
         }
     }
 
@@ -134,6 +131,7 @@ impl RankedProjection {
             output: Projection::Columns(BTreeSet::new()),
             per_table,
             include_origin,
+            include_statistics: true,
         }
     }
 
@@ -1726,54 +1724,6 @@ pub enum RankedStateStep {
     NeedsRefill(RefillReason),
 }
 
-/// Complete materialised top-`limit` snapshot emitted by [`MaintainedRankedState::snapshot_answer`].
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum RankedSnapshot<R = Row> {
-    Spatial {
-        entries: Vec<(RankedEntry<R>, F64)>,
-        truncated: bool,
-    },
-    Vector {
-        entries: Vec<(RankedEntry<R>, F64)>,
-        truncated: bool,
-        /// The counters at the current cut where the leg tracks them, else those of the seed.
-        served: ExactVectorCounter,
-    },
-    Text {
-        entries: Vec<(RankedEntry<R>, F64)>,
-        truncated: bool,
-        mode: TextCorpusMode,
-        statistics: TextStatistics,
-    },
-    Fused {
-        /// Pre-`require_all` top-`limit` fused window (ordered by `RankOrder::Fused`),
-        /// matching RTDB `fuse_rank` before host `require_all` filtering so direct-answer
-        /// delivery preserves exact `observe_fact_content` / `txn.admit_read` parity (`F06-01`).
-        entries: Vec<FusedTopEntry<RankedEntry<R>>>,
-        /// True iff pre-`require_all` fused candidates exceeded `limit`.
-        pre_require_all_truncated: bool,
-        leg_truncated: Vec<bool>,
-        /// Per vector leg, as `served` of [`Self::Vector`].
-        leg_served: Vec<Option<ExactVectorCounter>>,
-    },
-    JoinedLeft {
-        left: Box<RankedSnapshot<R>>,
-        left_complete: bool,
-    },
-    Joined {
-        left: Box<RankedSnapshot<R>>,
-        /// Joined `(left_ordinal, right_entry)` pairs in exact left-rank, right-index order,
-        /// where `left_ordinal` indexes into the post-`require_all` left ranking hits.
-        pairs: Vec<(usize, Option<RankedEntry<R>>)>,
-        /// Number of settled left hits that produced no pair (`Inner`/`Semi` unmatched, `Anti` matched).
-        omitted: u64,
-        /// True iff additional pairs exist past `pair_limit` (caller must fall back to Store
-        /// to seal a real continuation rather than synthesizing one).
-        has_more: bool,
-        left_complete: bool,
-    },
-}
-
 struct FusedCeiling {
     table: TableName,
     column: String,
@@ -1979,10 +1929,15 @@ impl RankedInner {
     }
 
     fn snapshot_answer(&self, projection: &RankedProjection) -> RankedSnapshot<Row> {
-        let project = |output: &Projection, entry: &RankedEntry<Row>| RankedEntry {
-            row: output.copy(&entry.row),
-            origin: entry.origin,
-        };
+        self.shown(projection, &|output, _, entry| RankedEntry { row: output.copy(&entry.row), origin: entry.origin })
+    }
+
+    /// The snapshot under `projection`, whose entries are what `show` makes of each held entry, its output projection and
+    /// whether its origin is observable. The answer and its digest are both built here.
+    fn shown<R>(
+        &self, projection: &RankedProjection, show: &impl Fn(&Projection, bool, &RankedEntry<Row>) -> RankedEntry<R>,
+    ) -> RankedSnapshot<R> {
+        let project = |output: &Projection, entry: &RankedEntry<Row>| show(output, projection.include_origin, entry);
         match self {
             Self::Spatial { leg, operator, .. } => {
                 let output = projection.output_for_table(&leg.predicate.table);
@@ -2014,7 +1969,7 @@ impl RankedInner {
                         .collect(),
                     truncated: operator.truncated(),
                     mode: operator.mode(),
-                    statistics: operator.statistics().clone(),
+                    statistics: projection.include_statistics.then(|| operator.statistics().clone()),
                 }
             }
             Self::Fused { operator, .. } => RankedSnapshot::Fused {
@@ -2044,11 +1999,11 @@ impl RankedInner {
                     && let Some(out) = join_state.current_output()
                 {
                     RankedSnapshot::Joined {
-                        left: Box::new(left.snapshot_answer(projection)),
+                        left: Box::new(left.shown(projection, show)),
                         pairs: out
                             .pairs
                             .iter()
-                            .map(|(ord, r)| (*ord, r.as_ref().map(|arc| (**arc).clone())))
+                            .map(|(ord, right)| (*ord, right.as_ref().map(|entry| show(&Projection::All, true, entry))))
                             .collect(),
                         omitted: out.omitted,
                         has_more: out.has_more,
@@ -2056,7 +2011,7 @@ impl RankedInner {
                     }
                 } else {
                     RankedSnapshot::JoinedLeft {
-                        left: Box::new(left.snapshot_answer(guard_projection)),
+                        left: Box::new(left.shown(guard_projection, show)),
                         left_complete: join_state.is_left_complete() && !left.truncated(),
                     }
                 }
@@ -4682,213 +4637,29 @@ fn extract_partner_row_batch(
     Ok(changes)
 }
 
-// ── Zero-clone canonical answer fingerprinting ──────────────────────────────
+// ── Canonical answer fingerprinting, which clones no row ─────────────────────
 
-struct ShaWriter<'a>(&'a mut Sha256);
-
-impl Write for ShaWriter<'_> {
-    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
-        self.0.update(buf);
-        Ok(buf.len())
-    }
-
-    fn flush(&mut self) -> std::io::Result<()> {
-        Ok(())
-    }
+/// The digest of what a reader sees of `row`. No field of a row is left out but the columns that `output` does not keep.
+fn row_digest(output: &Projection, row: &Row) -> [u8; 32] {
+    let Row { id, place, units, valid, expires, columns } = row;
+    let kept = || columns.iter().filter(|(name, _)| output.keeps(name));
+    let mut writer = crate::Sha256Writer::with_prefix(b"rtdb.maintained.ranked-answer-row.v1\0");
+    writer.value(&(id, place, units, valid, expires, kept().count() as u64));
+    for column in kept() { writer.value(&column); }
+    writer.finalize()
 }
 
-fn canonical_f64_bits(value: f64) -> u64 {
-    if value.is_nan() {
-        f64::NAN.to_bits()
-    } else {
-        value.to_bits()
-    }
-}
-
-fn hash_bytes(hasher: &mut Sha256, bytes: &[u8]) {
-    hasher.update((bytes.len() as u64).to_be_bytes());
-    hasher.update(bytes);
-}
-
-fn hash_origin(hasher: &mut Sha256, origin: AdapterOrigin) {
-    match origin {
-        AdapterOrigin::Committed { database, position } => {
-            hasher.update([1u8]);
-            match database {
-                Some(db) => {
-                    hasher.update([1u8]);
-                    hasher.update(db);
-                }
-                None => hasher.update([0u8]),
-            }
-            hasher.update(position.to_be_bytes());
-        }
-        AdapterOrigin::Staged => hasher.update([2u8]),
-    }
-}
-
-fn hash_entry(
-    hasher: &mut Sha256,
-    entry: &RankedEntry<Row>,
-    output: &Projection,
-    include_origin: bool,
-) {
-    hash_bytes(hasher, &entry.row.id);
-    hash_bytes(hasher, &entry.row.place);
-    if include_origin {
-        hash_origin(hasher, entry.origin);
-    }
-    let kept_count = entry
-        .row
-        .columns
-        .keys()
-        .filter(|name| output.keeps(name))
-        .count() as u64;
-    hasher.update(kept_count.to_be_bytes());
-    let mut writer = ShaWriter(hasher);
-    for (name, value) in &entry.row.columns {
-        if output.keeps(name) {
-            let _ = bincode::serialize_into(&mut writer, &(name.as_str(), value));
-        }
-    }
-}
-
-fn hash_vector_counter(hasher: &mut Sha256, counter: ExactVectorCounter) {
-    hasher.update(counter.examined.to_be_bytes());
-    hasher.update(counter.beyond.to_be_bytes());
-    match counter.within {
-        Some(w) => {
-            hasher.update([1u8]);
-            hasher.update(canonical_f64_bits(w.0).to_be_bytes());
-        }
-        None => hasher.update([0u8]),
-    }
-}
-
-fn hash_statistics(hasher: &mut Sha256, statistics: &TextStatistics) {
-    hasher.update(statistics.documents.to_be_bytes());
-    hasher.update(statistics.length.to_be_bytes());
-    hasher.update((statistics.frequencies.len() as u64).to_be_bytes());
-    for frequency in &statistics.frequencies {
-        hasher.update(frequency.to_be_bytes());
-    }
-}
-
-/// Hashes everything that [`RankedInner::snapshot_answer`] shows under the same projection, except an origin that the
-/// projection does not include.
-fn hash_inner_answer(hasher: &mut Sha256, inner: &RankedInner, projection: &RankedProjection) {
-    match inner {
-        RankedInner::Spatial { leg, operator, .. } => {
-            let output = projection.output_for_table(&leg.predicate.table);
-            hasher.update([1u8, u8::from(operator.truncated())]);
-            let mut count = 0u64;
-            for (_, rank, entry) in operator.top_entries() {
-                count += 1;
-                hasher.update(canonical_f64_bits(rank.score.0).to_be_bytes());
-                hasher.update(rank.cell.to_be_bytes());
-                hash_entry(hasher, entry, output, projection.include_origin);
-            }
-            hasher.update(count.to_be_bytes());
-        }
-        RankedInner::Vector { leg, operator, .. } => {
-            let output = projection.output_for_table(&leg.predicate.table);
-            hasher.update([2u8, u8::from(operator.truncated())]);
-            hash_vector_counter(hasher, operator.counter());
-            let mut count = 0u64;
-            for (_, score, entry) in operator.top_entries() {
-                count += 1;
-                hasher.update(canonical_f64_bits(score.0).to_be_bytes());
-                hash_entry(hasher, entry, output, projection.include_origin);
-            }
-            hasher.update(count.to_be_bytes());
-        }
-        RankedInner::Text { leg, operator, .. } => {
-            let output = projection.output_for_table(&leg.predicate.table);
-            hasher.update([3u8, u8::from(operator.truncated())]);
-            hasher.update([match operator.mode() {
-                TextCorpusMode::Exact => 0u8,
-                TextCorpusMode::PublishedEpoch => 1u8,
-            }]);
-            hash_statistics(hasher, operator.statistics());
-            let mut count = 0u64;
-            for (_, score, entry) in operator.top_entries() {
-                count += 1;
-                hasher.update(canonical_f64_bits(score.0).to_be_bytes());
-                hash_entry(hasher, entry, output, projection.include_origin);
-            }
-            hasher.update(count.to_be_bytes());
-        }
-        RankedInner::Fused { operator, .. } => {
-            hasher.update([4u8, u8::from(operator.pre_require_all_truncated())]);
-            hasher.update((operator.leg_truncated().len() as u64).to_be_bytes());
-            for &flag in operator.leg_truncated() {
-                hasher.update([u8::from(flag)]);
-            }
-            hasher.update((operator.leg_served().len() as u64).to_be_bytes());
-            for served in operator.leg_served() {
-                match served {
-                    Some(counter) => {
-                        hasher.update([1u8]);
-                        hash_vector_counter(hasher, *counter);
-                    }
-                    None => hasher.update([0u8]),
-                }
-            }
-            let window = operator.pre_require_all_window();
-            hasher.update((window.len() as u64).to_be_bytes());
-            for entry in window {
-                let output = projection.output_for_table(&entry.table);
-                hash_bytes(hasher, entry.table.schema.as_bytes());
-                hash_bytes(hasher, entry.table.name.as_bytes());
-                hasher.update(canonical_f64_bits(entry.score.0).to_be_bytes());
-                hasher.update((entry.ranks.len() as u64).to_be_bytes());
-                for rank in &entry.ranks {
-                    match rank {
-                        Some(r) => {
-                            hasher.update([1u8]);
-                            hasher.update(r.to_be_bytes());
-                        }
-                        None => hasher.update([0u8]),
-                    }
-                }
-                hash_entry(hasher, &entry.row, output, projection.include_origin);
-            }
-        }
-        RankedInner::Joined { left, guard_projection, join_state, .. } => {
-            if join_state.is_partner_complete()
-                && left.is_complete()
-                && !left.truncated()
-                && let Some(out) = join_state.current_output()
-            {
-                hasher.update([6u8, u8::from(out.has_more)]);
-                hasher.update(out.omitted.to_be_bytes());
-                hash_inner_answer(hasher, left, projection);
-                hasher.update((out.pairs.len() as u64).to_be_bytes());
-                for (ordinal, right) in &out.pairs {
-                    hasher.update((*ordinal as u64).to_be_bytes());
-                    match right {
-                        Some(right) => {
-                            hasher.update([1u8]);
-                            hash_entry(hasher, right, &Projection::All, true);
-                        }
-                        None => hasher.update([0u8]),
-                    }
-                }
-            } else {
-                hasher.update([5u8, u8::from(join_state.is_left_complete())]);
-                hash_inner_answer(hasher, left, guard_projection);
-            }
-        }
-    }
-}
-
+/// The digest of the snapshot that [`RankedInner::snapshot_answer`] gives under the same projection, with the digest of
+/// each row in its place, and with one origin for all entries where the projection does not include origins.
 fn compute_answer_fingerprint(
     inner: &RankedInner,
     projection: &RankedProjection,
 ) -> RankedAnswerFingerprint {
-    let mut hasher = Sha256::new_with_prefix(b"rtdb.maintained.ranked-answer-fingerprint.v2\0");
-    hash_inner_answer(&mut hasher, inner, projection);
-    RankedAnswerFingerprint(hasher.finalize().into())
+    let shown = inner.shown(projection, &|output, origins, entry| {
+        let RankedEntry { row, origin } = entry;
+        RankedEntry { row: row_digest(output, row), origin: if origins { *origin } else { AdapterOrigin::Staged } }
+    });
+    RankedAnswerFingerprint(digest(b"rtdb.maintained.ranked-answer-fingerprint.v3\0", &shown))
 }
 
 // ── Adversarial & positive unit tests ───────────────────────────────────────
@@ -5496,8 +5267,35 @@ mod tests {
         ));
         assert!(matches!(
             empty_state.snapshot_answer(),
-            RankedSnapshot::Text { entries, statistics, .. } if entries.is_empty() && statistics.documents == 1
+            RankedSnapshot::Text { entries, statistics: Some(statistics), .. } if entries.is_empty() && statistics.documents == 1
         ));
+
+        // A reader that does not show the statistics is not woken by a corpus that moves no hit, and its snapshot has none.
+        let RankedStateSpec::Text { projection, .. } = &spec else { panic!() };
+        let hidden = RankedStateSpec::Text {
+            leg: leg.clone(), limit: 2, lookahead: 2,
+            projection: RankedProjection { include_statistics: false, ..projection.clone() },
+        };
+        let mut session = RankedSeedSession::new(hidden, 1 << 20).unwrap();
+        session.ingest_ranked_page(0, RankedPage {
+            rows: Vec::new(),
+            resume: None,
+            footprint: ReadFootprint::from(&leg.predicate),
+            meta: Some(RankedPageMeta {
+                index_version: ver(3, 5),
+                text_served: Some(TextServed {
+                    statistics: TextStatistics { documents: 0, length: 0, frequencies: vec![0] },
+                    mode: TextCorpusMode::Exact,
+                }),
+            }),
+        }, None).unwrap();
+        let mut hidden_state = session.finish().unwrap();
+        let put = |row: &Row, at| clear_page(vec![RankedChangeEvent::Put {
+            table: table("docs"), after: RankedEntry { row: row.clone(), origin: origin(at) }, before: Vec::new(),
+        }]);
+        assert_eq!(hidden_state.step_page(&put(&unrelated, 2)), RankedStateStep::Quiet);
+        assert!(matches!(hidden_state.snapshot_answer(), RankedSnapshot::Text { statistics: None, .. }));
+        assert!(matches!(hidden_state.step_page(&put(&d1, 3)), RankedStateStep::Changed { .. }));
 
         // 2. PublishedEpoch mode: same unrelated doc insert forces CorpusStatsDrifted refill!
         let mut pub_sess = RankedSeedSession::new(spec, 1 << 20).unwrap();
