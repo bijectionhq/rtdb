@@ -689,8 +689,23 @@ pub struct ArmedRowDeadline {
     pub timer: EventTimer,
 }
 
-/// Where a page of [`DueRegisters::armed_row_deadlines`] stopped: the shard it was paging and the last time-index key
-/// it examined there.
+/// Decides whether a caller may see the armed deadlines of one database.
+#[async_trait::async_trait]
+pub trait ArmedDueGate: Send {
+    async fn admits(&mut self, db: Db) -> Result<bool>;
+}
+
+#[cfg(test)]
+pub(crate) struct RefusedDatabases(pub(crate) Vec<Db>);
+
+#[cfg(test)]
+#[async_trait::async_trait]
+impl ArmedDueGate for RefusedDatabases {
+    async fn admits(&mut self, db: Db) -> Result<bool> { Ok(!self.0.contains(&db)) }
+}
+
+/// Where a page of [`DueRegisters::armed_row_deadlines`] stopped: the shard it was paging and a place in its time index. The
+/// place is the key of a deadline that the caller may see, or a time alone.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ArmedDeadlinePosition {
     shard: DueBucket,
@@ -708,7 +723,7 @@ impl ArmedDeadlinePosition {
 
     pub fn bucket(&self) -> &DueBucket { &self.shard }
 
-    /// The examined key, less its shard index's prefix, which [`Self::from_parts`] takes back.
+    /// The place, less its shard index's prefix, which [`Self::from_parts`] takes back.
     pub fn suffix(&self, pool: &Pool) -> &str {
         self.after.strip_prefix(&queue_prefix(pool, &self.shard)).unwrap_or(&self.after)
     }
@@ -1403,11 +1418,15 @@ impl DueRegisters<'_> {
     /// stops at the window's end, and examines at most `scan` index keys and returns at most `limit` deadlines; a page
     /// that stops early names where the next one resumes. A key is listed only while its subject still indexes that
     /// generation at that shard, so a retired invitation or the earlier copy of a relocated one is never listed.
+    ///
+    /// `admits` is the caller's authority. A deadline that it refuses takes no place among `limit` and gives no name to a
+    /// position, and neither does a due of another kind. Where the budget ends at one of those, the position is its time
+    /// alone. A page that would then stop where it began goes on past `scan` to the end of that one millisecond.
     /// A page sequence is no snapshot: a deadline armed, fired, moved or re-sharded while it runs may be listed twice or
     /// not at all, so a reader polls.
     pub async fn armed_row_deadlines(
         &self, pool: &Pool, window: (Millis, Millis), resume: Option<&ArmedDeadlinePosition>, limit: usize, scan: usize,
-        select: impl Fn(Db, &EventTimer) -> bool,
+        mut admits: impl ArmedDueGate, select: impl Fn(Db, &EventTimer) -> bool,
     ) -> Result<ArmedDeadlinePage> {
         check_component(pool.as_str())?;
         let (from, through) = (window.0.max(0), window.1);
@@ -1417,15 +1436,18 @@ impl DueRegisters<'_> {
         let mut examined = 0usize;
         for shard in shards.into_iter().filter(|shard| resume.is_none_or(|resume| *shard >= resume.shard)) {
             let prefix = queue_prefix(pool, &shard);
-            let mut after = match resume.filter(|resume| resume.shard == shard) {
-                Some(resume) => resume.after.clone(),
-                None => format!("{prefix}{from:020}"),
-            };
+            let resumed = resume.filter(|resume| resume.shard == shard).map(|resume| resume.after.clone());
+            let mut after = resumed.clone().unwrap_or_else(|| format!("{prefix}{from:020}"));
+            // `after` walks the index. `told` is the furthest place that names nothing the caller may not see.
+            let mut told = after.clone();
             'shard: loop {
-                let request = crate::scan_step::scan_request(scan, examined, REPAIR_PAGE);
-                if request == 0 {
-                    return Ok(ArmedDeadlinePage { deadlines, resume: Some(ArmedDeadlinePosition { shard, after }) });
-                }
+                let request = match crate::scan_step::scan_request(scan, examined, REPAIR_PAGE) {
+                    0 if resumed.as_ref().is_none_or(|start| told > *start) => {
+                        return Ok(ArmedDeadlinePage { deadlines, resume: Some(ArmedDeadlinePosition { shard, after: told }) });
+                    }
+                    0 => REPAIR_PAGE,
+                    request => request,
+                };
                 let keys = self.store.list(&prefix, Some(&after), request).await?;
                 let complete = crate::scan_step::list_reached_end(keys.len(), request);
                 for key in keys {
@@ -1433,8 +1455,11 @@ impl DueRegisters<'_> {
                     let work = DueWork::select(pool, &shard, &key)?;
                     if work.marker.at > through { break 'shard; }
                     after = key;
+                    told = told.max(format!("{prefix}{:020}", work.marker.at.max(0)));
                     if work.marker.kind != DueKind::RowDeadline { continue; }
                     let Some((db, id)) = work.marker.row_deadline_subject() else { continue };
+                    if !admits.admits(db).await? { continue; }
+                    told.clone_from(&after);
                     let Some(entry) = self.entry(&work.marker).await? else { continue };
                     if entry.generation != work.generation || entry.shard != work.shard { continue; }
                     let Some(payload) = entry.body.name else { continue };
@@ -1442,7 +1467,7 @@ impl DueRegisters<'_> {
                     if timer.id != id || !select(db, &timer) { continue; }
                     deadlines.push(ArmedRowDeadline { db, due_at: work.marker.at, timer });
                     if deadlines.len() >= limit {
-                        return Ok(ArmedDeadlinePage { deadlines, resume: Some(ArmedDeadlinePosition { shard, after }) });
+                        return Ok(ArmedDeadlinePage { deadlines, resume: Some(ArmedDeadlinePosition { shard, after: told }) });
                     }
                 }
                 if complete { break; }
@@ -2430,7 +2455,8 @@ mod tests {
         timers.arm_in_pool(&DueMarker::of_db(pool.clone(), 1_200, DueKind::Fork, db(5)), "n", None).await.unwrap();
 
         let owners = |_: Db, timer: &EventTimer| timer.role == "owner";
-        let page = timers.armed_row_deadlines(&pool, (0, 3_000), None, 64, 1024, owners).await.unwrap();
+        let everyone = || RefusedDatabases(Vec::new());
+        let page = timers.armed_row_deadlines(&pool, (0, 3_000), None, 64, 1024, everyone(), owners).await.unwrap();
         assert_eq!(page.resume, None);
         let mut listed: Vec<_> = page.deadlines.iter().map(|armed| (armed.db, armed.timer.id, armed.due_at)).collect();
         listed.sort();
@@ -2439,7 +2465,7 @@ mod tests {
         let mut paged = Vec::new();
         let mut resume = None;
         loop {
-            let page = timers.armed_row_deadlines(&pool, (0, 3_000), resume.as_ref(), 1, 1024, owners).await.unwrap();
+            let page = timers.armed_row_deadlines(&pool, (0, 3_000), resume.as_ref(), 1, 1024, everyone(), owners).await.unwrap();
             assert!(page.deadlines.len() <= 1);
             paged.extend(page.deadlines.into_iter().map(|armed| armed.db));
             match page.resume { Some(next) => resume = Some(next), None => break }
@@ -2448,12 +2474,50 @@ mod tests {
         paged.dedup();
         assert_eq!(paged, [db(1), db(2)], "pages of one cover the window");
 
-        let narrow = timers.armed_row_deadlines(&pool, (0, 3_000), None, 64, 1, owners).await.unwrap();
+        let narrow = timers.armed_row_deadlines(&pool, (0, 3_000), None, 64, 1, everyone(), owners).await.unwrap();
         assert!(narrow.deadlines.len() <= 1 && narrow.resume.is_some(), "a page examines at most its scan budget");
 
         timers.clear(&owner_a).await.unwrap();
-        let page = timers.armed_row_deadlines(&pool, (0, 3_000), None, 64, 1024, owners).await.unwrap();
+        let page = timers.armed_row_deadlines(&pool, (0, 3_000), None, 64, 1024, everyone(), owners).await.unwrap();
         assert_eq!(page.deadlines.iter().map(|armed| armed.db).collect::<Vec<_>>(), [db(2)], "a cleared deadline is not armed");
+    }
+
+    #[tokio::test]
+    async fn an_armed_page_neither_counts_nor_names_the_deadline_of_a_database_that_its_caller_may_not_see() {
+        use rtdb_value::id::TableRef;
+
+        let registers = DueStore::in_memory();
+        let pool = Pool::new("p");
+        let timers = registers.timers();
+        let (own, other) = (db(1), db(2));
+        for (owner, at_millis, id) in [(other, 1_000, 21), (other, 1_000, 22), (other, 1_000, 23), (own, 2_000, 11), (other, 2_500, 24)] {
+            let row = EventTimer {
+                target: rtdb_row_deadlines::DueTarget::Unsharded, id: TimerId::of_test(id),
+                table: TableRef::new("app", "ranges"), role: "owner".into(), at_micros: at_millis * 1_000,
+            };
+            let marker = DueMarker::of_row_deadline(pool.clone(), owner, &row);
+            timers.arm_in_pool(&marker, "n", Some(&serde_json::to_string(&row).unwrap())).await.unwrap();
+        }
+        let gate = || RefusedDatabases(vec![other]);
+        let hidden = other.to_string();
+        for (limit, scan) in [(1, 1024), (64, 1), (64, 2)] {
+            let mut listed = Vec::new();
+            let mut resume = None;
+            let mut pages = 0;
+            loop {
+                let page = timers.armed_row_deadlines(&pool, (0, 3_000), resume.as_ref(), limit, scan, gate(), |_, _| true).await.unwrap();
+                listed.extend(page.deadlines.into_iter().map(|armed| (armed.db, armed.timer.id)));
+                let Some(next) = page.resume else { break };
+                assert!(!next.suffix(&pool).contains(&hidden), "limit {limit}, scan {scan}: {}", next.suffix(&pool));
+                resume = Some(next);
+                pages += 1;
+                assert!(pages < 64, "limit {limit}, scan {scan}: the walk goes on");
+            }
+            listed.dedup();
+            assert_eq!(listed, [(own, TimerId::of_test(11))], "limit {limit}, scan {scan}");
+        }
+        let first = timers.armed_row_deadlines(&pool, (0, 3_000), None, 1, 1024, gate(), |_, _| true).await.unwrap();
+        assert_eq!(first.deadlines.len(), 1, "the refused deadlines before it take no place on the page");
     }
 
     #[test]

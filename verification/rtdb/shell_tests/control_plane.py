@@ -621,7 +621,7 @@ class ControlPlaneShellTests(ShellCase):
             ("a pool feed page judges its row dues and names each database it could not judge",
              "clipped.extend(standing.beyond);", ""),
             ("armed, fired and pool feed deadlines pass one judgement",
-             "self.heads.clear_deadlines(request.pool.as_str(), readable, |row| {", "old(readable, |row| {"),
+             "self.heads.clear_deadlines(request.pool.as_str(), page.deadlines, |row| {", "old(page.deadlines, |row| {"),
             ("armed, fired and pool feed deadlines pass one judgement",
              "self.heads.clear_deadlines(request.pool.as_str(), page.dues, |_| true).await?.split()", "old(page.dues)"),
             ("a pool feed page judges its row dues and names each database it could not judge",

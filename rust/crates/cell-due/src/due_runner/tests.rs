@@ -1,6 +1,7 @@
 use std::collections::VecDeque;
 
 use super::*;
+use crate::due_queue::RefusedDatabases;
 use rtdb_row_deadlines::EventTimer;
 use rtdb_value::{coord::Lsn, id::TableRef};
 
@@ -356,9 +357,9 @@ async fn a_retired_erase_key_does_not_strand_a_home_deadline_on_rebuild_or_repai
 
     let timers = restarted.timers();
     assert_eq!(timers.invitation(&retired).await.unwrap(), Invitation::Armed { claim: None });
-    let page = timers.armed_row_deadlines(&pool, (0, 0), None, 1, 1, |_, _| true).await.unwrap();
+    let page = timers.armed_row_deadlines(&pool, (0, 0), None, 1, 1, RefusedDatabases(Vec::new()), |_, _| true).await.unwrap();
     assert!(page.deadlines.is_empty());
-    let next = timers.armed_row_deadlines(&pool, (0, 0), page.resume.as_ref(), 1, 1, |_, _| true).await.unwrap();
+    let next = timers.armed_row_deadlines(&pool, (0, 0), page.resume.as_ref(), 1, 1, RefusedDatabases(Vec::new()), |_, _| true).await.unwrap();
     assert_eq!(next.deadlines[0].timer, row);
 
     let rebuilt = timers.repair_page(&pool, &bucket, None, QueueScan::Acquire, &mut String::new()).await.unwrap().work;
@@ -370,7 +371,7 @@ async fn a_retired_erase_key_does_not_strand_a_home_deadline_on_rebuild_or_repai
     assert!(repaired.through.is_none());
     assert_eq!(timers.due(&pool, &bucket, 0, 1).await.unwrap(), rebuilt);
 
-    let page = timers.armed_row_deadlines(&pool, (0, 0), None, 1, 1, |_, _| true).await.unwrap();
+    let page = timers.armed_row_deadlines(&pool, (0, 0), None, 1, 1, RefusedDatabases(Vec::new()), |_, _| true).await.unwrap();
     assert_eq!(page.deadlines[0].timer, row);
 
     runner.fire_work(&rebuilt[0], false).await.unwrap();

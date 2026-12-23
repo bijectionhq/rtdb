@@ -84,8 +84,9 @@ message PoolHeadReplayPage {
 // delivered by the pool watch's row_dues.
 // Requires a capability of this cell and pool; a deadline is listed only when
 // the capability reads its database's feed (as the pool feed delivers it), and
-// the others are left out unnamed.
-// A page examines at most 1024 index entries and returns at most limit
+// the others are left out unnamed, take no place on the page and are not named
+// by its continuation.
+// A page examines about 1024 index entries and returns at most limit
 // deadlines, in shard order and by due time within a shard; a page that
 // stops early carries a continuation. A page sequence is no snapshot: a
 // deadline armed, fired, moved or re-sharded while it runs may be listed

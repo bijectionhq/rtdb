@@ -224,13 +224,14 @@ impl HeadAccess {
     /// never from a database's own log, so a page costs one list per due shard it reaches and one subject read per
     /// listed entry, at most [`ARMED_DEADLINE_SCAN`] entries, whatever the number of databases. The queue names no row and
     /// may still name an ended deadline, so a page leaves only through [`Self::clear_deadlines`], which resolves the rows.
+    /// `admits` is the caller's authority: a deadline that it refuses is neither counted nor named by the resume position.
     pub async fn armed_row_deadlines(
         &self, pool: &str, window: (i64, i64), resume: Option<&ArmedDeadlinePosition>, limit: usize,
-        select: impl Fn(Db, &EventTimer) -> bool,
+        admits: impl ArmedDueGate, select: impl Fn(Db, &EventTimer) -> bool,
     ) -> Result<ArmedDeadlinePage> {
         let window = (rtdb_cell_due::pacing::pacing_millis(window.0), window.1.div_euclid(1_000));
         self.registers.timers()
-            .armed_row_deadlines(&Pool::new(pool), window, resume, limit, ARMED_DEADLINE_SCAN, select).await
+            .armed_row_deadlines(&Pool::new(pool), window, resume, limit, ARMED_DEADLINE_SCAN, admits, select).await
     }
 
     /// One page of `pool`'s fired, unclaimed row deadlines for one table or a table-name prefix, purpose and row-key prefix.

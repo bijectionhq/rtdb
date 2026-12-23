@@ -88,7 +88,7 @@
         "rust/crates/adapter-server/src/cell/heads/route/row_deadlines.rs"
       ],
       "require": {
-        "armed, fired and pool feed deadlines pass one judgement": "self\\.access\\.clear_deadlines\\(reader, pool, listed, admits\\)\\.await[\\s\\S]*?self\\.heads\\.clear_deadlines\\(request\\.pool\\.as_str\\(\\), readable, \\|row\\| \\{\\s*row\\.row_key\\.starts_with\\(&request\\.row_key_prefix\\)\\s*\\}\\)\\.await\\?\\.split\\(\\);\\s*let standing = standing\\.within_bound\\(\\)[\\s\\S]*?self\\.heads\\.clear_deadlines\\(request\\.pool\\.as_str\\(\\), page\\.dues, \\|_\\| true\\)\\.await\\?\\.split\\(\\);\\s*let standing = standing\\.within_bound\\(\\)"
+        "armed, fired and pool feed deadlines pass one judgement": "self\\.access\\.clear_deadlines\\(reader, pool, listed, admits\\)\\.await[\\s\\S]*?self\\.heads\\.clear_deadlines\\(request\\.pool\\.as_str\\(\\), page\\.deadlines, \\|row\\| \\{\\s*row\\.row_key\\.starts_with\\(&request\\.row_key_prefix\\)\\s*\\}\\)\\.await\\?\\.split\\(\\);\\s*let standing = standing\\.within_bound\\(\\)[\\s\\S]*?self\\.heads\\.clear_deadlines\\(request\\.pool\\.as_str\\(\\), page\\.dues, \\|_\\| true\\)\\.await\\?\\.split\\(\\);\\s*let standing = standing\\.within_bound\\(\\)"
       }
     },
     {

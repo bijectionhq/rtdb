@@ -1,7 +1,7 @@
 use rtdb_history::row_deadline::{FiredKey, RowAddress, RowRange};
 use prost::Message;
 use rtdb_cell::head_access::{PendingResume, PendingRowDuesError, PendingRowPosition, PendingScope, PendingWatermark, SealedChangesError};
-use rtdb_cell::head_access::{ArmedDeadlinePosition, Db, EventTimer, FiredDatabasePage, FiredDatabasePosition, FiredDue, FiredDueGate, FiredDuePosition, FiredRowDue, FiredSelection, FiredTables, HeadAccess, ListedDeadline, Pool, StandingDeadlines};
+use rtdb_cell::head_access::{ArmedDeadlinePosition, ArmedDueGate, Db, EventTimer, FiredDatabasePage, FiredDatabasePosition, FiredDue, FiredDueGate, FiredDuePosition, FiredRowDue, FiredSelection, FiredTables, HeadAccess, ListedDeadline, Pool, StandingDeadlines};
 use rtdb_database::feeds::{ExpiredRestore, MissedRestores};
 use rtdb_trust::trust_roots::AdmittedCapability;
 use rtdb_value::{coord::WriterEpoch, id::TableRef, labels::ReaderScope, timestamp::Timestamp};
@@ -223,11 +223,8 @@ struct CapabilityGate<'a> {
     readable: std::collections::BTreeMap<Db, bool>,
 }
 
-#[async_trait::async_trait]
-impl FiredDueGate for CapabilityGate<'_> {
-    async fn admits(&mut self, due: &FiredDue) -> rtdb_value::error::Result<bool> {
-        // Read authority for the due's table is the same feed right as for an exact selection.
-        let db = due.db;
+impl CapabilityGate<'_> {
+    async fn reads(&mut self, db: Db) -> rtdb_value::error::Result<bool> {
         if let Some(&known) = self.readable.get(&db) { return Ok(known); }
         let birth_key = self.access.admitted_birth_feed_key(db.0, self.member).await?;
         let reads = match birth_key.as_deref() {
@@ -237,6 +234,17 @@ impl FiredDueGate for CapabilityGate<'_> {
         self.readable.insert(db, reads);
         Ok(reads)
     }
+}
+
+#[async_trait::async_trait]
+impl FiredDueGate for CapabilityGate<'_> {
+    // Read authority for the due's table is the same feed right as for an exact selection.
+    async fn admits(&mut self, due: &FiredDue) -> rtdb_value::error::Result<bool> { self.reads(due.db).await }
+}
+
+#[async_trait::async_trait]
+impl ArmedDueGate for CapabilityGate<'_> {
+    async fn admits(&mut self, db: Db) -> rtdb_value::error::Result<bool> { self.reads(db).await }
 }
 
 impl BoundHeads {
@@ -278,25 +286,14 @@ impl BoundHeads {
         let selected = |_: Db, timer: &EventTimer| {
             timer.table == request.table && request.purpose.as_ref().is_none_or(|purpose| &timer.role == purpose)
         };
+        let admits = CapabilityGate {
+            access: &self.heads.access, capability, member: self.principal.tenant_member(), now: watch.wall.now(),
+            readable: std::collections::BTreeMap::new(),
+        };
         let page = self.heads.access
-            .armed_row_deadlines(request.pool.as_str(), request.window, resume.as_ref(), request.limit, selected)
+            .armed_row_deadlines(request.pool.as_str(), request.window, resume.as_ref(), request.limit, admits, selected)
             .await.map_err(|error| refusal(&error))?;
-        let now = watch.wall.now();
-        let mut birth_keys = std::collections::BTreeMap::new();
-        let mut readable = Vec::with_capacity(page.deadlines.len());
-        for armed in page.deadlines {
-            let database = armed.db.0;
-            if !birth_keys.contains_key(&database) {
-                let key = self.heads.access.admitted_birth_feed_key(database, self.principal.tenant_member())
-                    .await.map_err(|error| refusal(&error))?;
-                birth_keys.insert(database, key);
-            }
-            let Some(birth_key) = birth_keys.get(&database).and_then(|key| key.as_deref()) else { continue };
-            let target = AccessTarget::FeedOf { id: *database.as_bytes(), birth_key };
-            if !capability.rights_on(target, now).map_err(|error| refusal(&error))?.contains(Right::Read) { continue; }
-            readable.push(armed);
-        }
-        let (standing, closure) = self.heads.clear_deadlines(request.pool.as_str(), readable, |row| {
+        let (standing, closure) = self.heads.clear_deadlines(request.pool.as_str(), page.deadlines, |row| {
             row.row_key.starts_with(&request.row_key_prefix)
         }).await?.split();
         let standing = standing.within_bound().map_err(|error| refusal(&error))?;

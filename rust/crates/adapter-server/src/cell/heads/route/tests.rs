@@ -1370,6 +1370,43 @@ async fn the_end_of_a_disposed_database_is_told_only_to_its_audience_under_a_gra
 }
 
 #[tokio::test]
+async fn an_armed_deadline_page_says_nothing_of_the_database_of_another_tenant() {
+    use rtdb_cell_due::{database_dues::DatabaseDue, due_queue::DueMarker};
+    use rtdb_database::attached::TenantAccess;
+    use rtdb_row_deadlines::{DueTarget, EventTimer, TimerId};
+    use rtdb_trust::capability::{Coverage, LabelCoverage};
+
+    let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
+    let storage = crate::cell::test_support::hosted_cell::HostedCell::new(Arc::new(|| Timestamp(0)));
+    let fixture = Fixture::with_sealed_changes(DueStore::new(store.clone()), storage.storage().clone());
+    let access = TenantAccess::for_local(
+        rtdb_domain::names::CellName::try_from("cell".to_owned()).unwrap(), "other", rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]),
+    ).unwrap();
+    let db = fixture.bind_with_birth_access("other", 63, Some(access)).await;
+    let (cell, pool) = (Cell::new("cell"), Pool::new("pool"));
+    let dues: Vec<_> = (0..3_u128).map(|n| {
+        let timer = EventTimer {
+            target: DueTarget::Unsharded, id: TimerId::of_test(64 + n), table: rtdb_value::id::TableRef::new("app", "leases"),
+            role: "owner".into(), at_micros: 1_000_000,
+        };
+        DatabaseDue::named(DueMarker::of_row_deadline(pool.clone(), db, &timer), "n", serde_json::to_string(&timer).unwrap())
+    }).collect();
+    fixture.registers.arm_database_dues(&cell, db, Some(&pool), &dues).await.unwrap();
+    let issue = route_feed_chains(&fixture, store).await;
+    let rights = RightSet::only(Right::Read).with(Right::ReadProtected);
+    let narrowed = Coverage::Database { id: db.0.into_bytes(), birth_key: db.0.as_bytes().to_vec(), labels: LabelCoverage::All };
+    for coverage in [Coverage::Cell, narrowed] {
+        let page = Arc::clone(&fixture.heads).bind(issue(coverage, rights), None).armed_deadlines(proto::ArmedDeadlinesRequest {
+            pool: "pool".into(), table: Some(proto::Table { schema: "app".into(), name: "leases".into() }),
+            through_micros: 2_000_000, limit: 1, ..Default::default()
+        }.try_into().unwrap()).await.unwrap().0.split().0;
+        assert_eq!(page, proto::ArmedDeadlinesPage {
+            deadlines: Vec::new(), remainder: Some(proto::armed_deadlines_page::Remainder::Complete(Empty {})),
+        });
+    }
+}
+
+#[tokio::test]
 async fn a_reader_of_a_reserved_fork_hears_whether_an_attach_can_still_take_it() {
     use proto::ForkAttachState as State;
     use rtdb_cell_records::records::{ForkDisposition, ForkSource};
