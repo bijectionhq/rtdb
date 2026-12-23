@@ -64,7 +64,7 @@ impl Read for SparseFile {
         if buffer.is_empty() || self.position >= self.length { return Ok(0); }
         let ranges = self.ranges.lock().map_err(|_| std::io::Error::other("Sparse file ranges are poisoned"))?;
         let found = ranges.iter().rev().find(|(start, bytes)| *start <= self.position && self.position < start + bytes.as_ref().as_ref().len() as u64);
-        let Some((start, bytes)) = found else { return Err(std::io::Error::new(std::io::ErrorKind::UnexpectedEof, "Read outside the ranges fetched of a sparse file")) };
+        let Some((start, bytes)) = found else { return Err(std::io::Error::other("Read outside the ranges fetched of a sparse file")) };
         let bytes = bytes.as_ref().as_ref();
         let offset = (self.position - start) as usize;
         let count = bytes.get(offset..).unwrap_or_default().read(buffer)?;

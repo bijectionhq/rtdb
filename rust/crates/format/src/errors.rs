@@ -137,6 +137,8 @@ pub const PAGE_DIRECTORY: Code = Code::new(
 );
 /// A stored page directory that does not decode, or a data file that differs from it.
 pub const CORRUPT_PAGE_DIRECTORY: Damage = Damage::of("rtdb.format/corrupt-page-directory");
+/// A stored Parquet file that does not decode, or whose layout or columns no writer makes.
+pub const CORRUPT_PARQUET: Damage = Damage::of("rtdb.format/corrupt-parquet");
 pub const PATCHED_PAGE_OUTGROWN: Code = Code::new(
     "rtdb.format/patched-page-outgrown",
     Kind::Fault(FaultKind::Internal),

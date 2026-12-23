@@ -17,7 +17,7 @@ use arrow_buffer::{NullBuffer, ScalarBuffer, i256};
 use arrow_schema::{DataType, Field};
 use rtdb_value::{decimal_arrow::INTERNAL_DECIMAL_PRECISION_KEY, error::Result};
 
-use super::invalid;
+use super::{damaged, invalid};
 
 /// The byte width of a decimal whose parameters Parquet cannot declare, or nothing for any other type.
 ///
@@ -90,7 +90,7 @@ pub(super) fn from_stored(data_type: &DataType, array: &ArrayRef) -> Result<Arra
         DataType::Decimal64(_, _) => binary_to_coefficients::<Decimal64Type, 8>(data_type, array, i64::from_le_bytes),
         DataType::Decimal128(_, _) => binary_to_coefficients::<Decimal128Type, 16>(data_type, array, i128::from_le_bytes),
         DataType::Decimal256(_, _) => binary_to_coefficients::<Decimal256Type, 32>(data_type, array, i256::from_le_bytes),
-        _ => Err(invalid("Expected a decimal column")),
+        _ => Err(damaged("Expected a decimal column")),
     }
 }
 
@@ -113,19 +113,19 @@ fn binary_to_coefficients<T: DecimalType, const N: usize>(
     let src = array
         .as_any()
         .downcast_ref::<FixedSizeBinaryArray>()
-        .ok_or_else(|| invalid("Expected fixed-size binary decimal coefficients"))?;
+        .ok_or_else(|| damaged("Expected fixed-size binary decimal coefficients"))?;
     let mut values = Vec::with_capacity(src.len());
     for row in 0..src.len() {
         if src.is_null(row) {
             values.push(<T as ArrowPrimitiveType>::default_value());
         } else {
             let coefficient = <[u8; N]>::try_from(src.value(row))
-                .map_err(|_| invalid("Decimal coefficient disagrees with its declared width"))?;
+                .map_err(|_| damaged("Decimal coefficient disagrees with its declared width"))?;
             values.push(read(coefficient));
         }
     }
     let out = PrimitiveArray::<T>::try_new(ScalarBuffer::from(values), src.nulls().cloned())
-        .map_err(invalid)?;
+        .map_err(damaged)?;
     Ok(Arc::new(out.with_data_type(data_type.clone())))
 }
 

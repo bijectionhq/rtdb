@@ -493,7 +493,7 @@ pub fn write_redacted_row_group_padded(
     }
     let (_, tail) = standalone.split_last_chunk::<TAIL_BYTES>().ok_or_else(|| invalid("Standalone Parquet file has no footer"))?;
     let footer_start = footer_place(standalone.len() as u64, *tail).map_err(invalid)?.start;
-    let spans = row_group_column_spans(&metadata, footer_start)?;
+    let spans = row_group_column_spans(&metadata, footer_start).map_err(invalid)?;
     let (rg_start, rg_end) = spans.first().map(|(start, end, _)| (*start, *end))
         .ok_or_else(|| invalid("Standalone Parquet file has no row group"))?;
     if rg_start != 4 {

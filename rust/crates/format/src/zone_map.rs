@@ -611,7 +611,7 @@ impl PageZoneMap {
 
     /// Refuses a stored summary that no writer makes: with an unknown flag, with a flag that says other than its field, or
     /// with bounds out of order. A read passes over pages by a summary, so a wrong one hides rows.
-    pub fn validate(&self) -> Result<(), &'static str> {
+    pub fn validate(&self) -> std::result::Result<(), &'static str> {
         if (self.flags & !KNOWN_FLAGS) != 0 {
             return Err("Unknown PageZoneMap flags");
         }

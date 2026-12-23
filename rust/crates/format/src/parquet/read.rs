@@ -21,21 +21,38 @@ use parquet::{
 };
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_columnar::FundedBatch;
-use rtdb_value::error::Result;
+use rtdb_value::error::{Anomaly, Result};
 
 use super::tail::{TAIL_BYTES, footer_place};
 use super::{
-    PARQUET_MAGIC, allocation_add, allocation_mul, invalid, pages::row_group_column_spans,
-    read_error, schema::EventParquetSchema,
+    PARQUET_MAGIC, allocation_add, allocation_mul, damaged, invalid, pages::row_group_column_spans,
+    schema::EventParquetSchema,
 };
 
 trait ReadSeekSend: Read + Seek + Send {}
 impl<T: Read + Seek + Send> ReadSeekSend for T {}
 
+/// The first read that failed while one row group was decoded. The Parquet crate passes on only its text.
+#[derive(Clone, Default)]
+struct FailedRead(Arc<Mutex<Option<std::io::Error>>>);
+
+impl FailedRead {
+    fn note<T>(&self, read: std::io::Result<T>) -> std::io::Result<T> {
+        read.map_err(|error| {
+            let kind = error.kind();
+            if kind != std::io::ErrorKind::Interrupted && let Ok(mut first) = self.0.lock() { first.get_or_insert(error); }
+            kind.into()
+        })
+    }
+}
+
+fn unread(error: std::io::Error) -> Anomaly { crate::errors::CORRUPT_PARQUET.unread(error) }
+
 #[derive(Clone)]
 struct SeekChunkReader {
     inner: Arc<Mutex<Box<dyn ReadSeekSend>>>,
     length: u64,
+    failed: FailedRead,
 }
 
 impl Length for SeekChunkReader {
@@ -48,6 +65,7 @@ struct SeekSliceRead {
     inner: Arc<Mutex<Box<dyn ReadSeekSend>>>,
     position: u64,
     length: u64,
+    failed: FailedRead,
 }
 
 impl Read for SeekSliceRead {
@@ -57,15 +75,21 @@ impl Read for SeekSliceRead {
         }
         let remaining = usize::try_from(self.length - self.position).unwrap_or(usize::MAX);
         let limit = buf.len().min(remaining);
-        let mut guard = self
-            .inner
-            .lock()
-            .map_err(|_| std::io::Error::other("Parquet reader lock is poisoned"))?;
-        guard.seek(SeekFrom::Start(self.position))?;
-        let read = guard.read(buf.split_at_mut(limit).0)?;
+        let read = self.failed.note(read_shared(&self.inner, |reader| {
+            reader.seek(SeekFrom::Start(self.position))?;
+            reader.read(buf.split_at_mut(limit).0)
+        }))?;
         self.position += read as u64;
         Ok(read)
     }
+}
+
+fn read_shared<T>(
+    inner: &Mutex<Box<dyn ReadSeekSend>>,
+    read: impl FnOnce(&mut dyn ReadSeekSend) -> std::io::Result<T>,
+) -> std::io::Result<T> {
+    let mut reader = inner.lock().map_err(|_| std::io::Error::other("Parquet reader lock is poisoned"))?;
+    read(&mut **reader)
 }
 
 impl ChunkReader for SeekChunkReader {
@@ -82,6 +106,7 @@ impl ChunkReader for SeekChunkReader {
             inner: Arc::clone(&self.inner),
             position: start,
             length: self.length,
+            failed: self.failed.clone(),
         })
     }
 
@@ -95,13 +120,11 @@ impl ChunkReader for SeekChunkReader {
                 self.length
             )));
         }
-        let mut guard = self
-            .inner
-            .lock()
-            .map_err(|_| ParquetError::General("Parquet reader lock is poisoned".to_owned()))?;
-        guard.seek(SeekFrom::Start(start))?;
         let mut bytes = vec![0u8; length];
-        guard.read_exact(&mut bytes)?;
+        self.failed.note(read_shared(&self.inner, |reader| {
+            reader.seek(SeekFrom::Start(start))?;
+            reader.read_exact(&mut bytes)
+        }))?;
         Ok(Bytes::from(bytes))
     }
 }
@@ -110,6 +133,16 @@ impl ChunkReader for SeekChunkReader {
 enum ParquetSource {
     Bytes(Bytes),
     Seek(SeekChunkReader),
+}
+
+impl ParquetSource {
+    /// This source with `failed` for the reads of one row group.
+    fn noting(&self, failed: &FailedRead) -> Self {
+        match self {
+            Self::Bytes(bytes) => Self::Bytes(bytes.clone()),
+            Self::Seek(seek) => Self::Seek(SeekChunkReader { failed: failed.clone(), ..seek.clone() }),
+        }
+    }
 }
 
 enum ParquetSourceRead {
@@ -217,26 +250,26 @@ fn inspect_reader<R: Read + Seek + ?Sized>(
     reader: &mut R,
     mut reserve: impl FnMut(usize) -> Result<Arc<MemoryReservation>>,
 ) -> Result<(ParquetFileLayout, Arc<MemoryReservation>)> {
-    let file_length = reader.seek(SeekFrom::End(0)).map_err(read_error)?;
+    let file_length = reader.seek(SeekFrom::End(0)).map_err(unread)?;
     if file_length < 12 {
-        return Err(invalid("Parquet file shorter than its header and footer magic"));
+        return Err(damaged("Parquet file shorter than its header and footer magic"));
     }
-    reader.seek(SeekFrom::Start(0)).map_err(read_error)?;
+    reader.seek(SeekFrom::Start(0)).map_err(unread)?;
     let mut head = [0u8; 4];
-    reader.read_exact(&mut head).map_err(read_error)?;
+    reader.read_exact(&mut head).map_err(unread)?;
     if &head != PARQUET_MAGIC {
-        return Err(invalid("Parquet file has no leading PAR1 magic"));
+        return Err(damaged("Parquet file has no leading PAR1 magic"));
     }
 
-    reader.seek(SeekFrom::Start(file_length - 8)).map_err(read_error)?;
+    reader.seek(SeekFrom::Start(file_length - 8)).map_err(unread)?;
     let mut tail = [0u8; TAIL_BYTES];
-    reader.read_exact(&mut tail).map_err(read_error)?;
-    let footer = footer_place(file_length, tail).map_err(invalid)?;
-    let footer_usize = usize::try_from(footer.end - footer.start).map_err(invalid)?;
+    reader.read_exact(&mut tail).map_err(unread)?;
+    let footer = footer_place(file_length, tail).map_err(damaged)?;
+    let footer_usize = usize::try_from(footer.end - footer.start).map_err(damaged)?;
     let footer_charge = reserve(allocation_add(footer_usize, 4096)?)?;
-    reader.seek(SeekFrom::Start(footer.start)).map_err(read_error)?;
+    reader.seek(SeekFrom::Start(footer.start)).map_err(unread)?;
     let mut footer_bytes = vec![0u8; footer_usize];
-    reader.read_exact(&mut footer_bytes).map_err(read_error)?;
+    reader.read_exact(&mut footer_bytes).map_err(unread)?;
 
     let layout = decode_layout(&footer_bytes, file_length, footer.start)?;
     Ok((layout, footer_charge))
@@ -248,16 +281,16 @@ fn inspect_bytes<T>(
 ) -> Result<(ParquetFileLayout, T)> {
     let file_length = bytes.len() as u64;
     if file_length < 12 {
-        return Err(invalid("Parquet file shorter than its header and footer magic"));
+        return Err(damaged("Parquet file shorter than its header and footer magic"));
     }
     if !bytes.starts_with(PARQUET_MAGIC) {
-        return Err(invalid("Parquet file has no leading PAR1 magic"));
+        return Err(damaged("Parquet file has no leading PAR1 magic"));
     }
     let (_, tail) = bytes.split_last_chunk::<TAIL_BYTES>()
-        .ok_or_else(|| invalid("Parquet file shorter than its header and footer magic"))?;
-    let footer = footer_place(file_length, *tail).map_err(invalid)?;
+        .ok_or_else(|| damaged("Parquet file shorter than its header and footer magic"))?;
+    let footer = footer_place(file_length, *tail).map_err(damaged)?;
     let footer_bytes = bytes.get(footer.start as usize..footer.end as usize)
-        .ok_or_else(|| invalid("Parquet footer passes its file"))?;
+        .ok_or_else(|| damaged("Parquet footer passes its file"))?;
     let charge = reserve(allocation_add(footer_bytes.len(), 4096)?)?;
     let layout = decode_layout(footer_bytes, file_length, footer.start)?;
     Ok((layout, charge))
@@ -268,9 +301,9 @@ fn decode_layout(
     file_length: u64,
     footer_start: u64,
 ) -> Result<ParquetFileLayout> {
-    let metadata = Arc::new(ParquetMetaDataReader::decode_metadata(footer_bytes).map_err(invalid)?);
+    let metadata = Arc::new(ParquetMetaDataReader::decode_metadata(footer_bytes).map_err(damaged)?);
     let (plan, schema_bytes) = EventParquetSchema::from_parquet_metadata(&metadata)?;
-    let spans = row_group_column_spans(&metadata, footer_start)?;
+    let spans = row_group_column_spans(&metadata, footer_start).map_err(damaged)?;
     let mut row_group_ranges = Vec::with_capacity(spans.len());
     let mut encoded_page_sizes = Vec::with_capacity(spans.len());
     let mut page_decoding_bounds = Vec::with_capacity(spans.len());
@@ -281,10 +314,10 @@ fn decode_layout(
             None => *rg_end,
         };
         row_group_ranges.push(*rg_start..page_end);
-        let compressed = usize::try_from(page_end - *rg_start).map_err(invalid)?;
+        let compressed = usize::try_from(page_end - *rg_start).map_err(damaged)?;
         encoded_page_sizes.push(compressed);
         let rg = metadata.row_group(idx);
-        let bound = row_group_decode_bound(rg, &ProjectionMask::all())?;
+        let bound = row_group_decode_bound(rg, &ProjectionMask::all()).map_err(damaged)?;
         page_decoding_bounds.push(bound);
     }
 
@@ -304,15 +337,15 @@ fn row_group_decode_bound(
     rg: &parquet::file::metadata::RowGroupMetaData,
     mask: &ProjectionMask,
 ) -> Result<usize> {
-    let num_rows = usize::try_from(rg.num_rows()).map_err(invalid)?;
+    let num_rows = usize::try_from(rg.num_rows()).map_err(damaged)?;
     let mut uncompressed = 0usize;
     let mut compressed = 0usize;
     for (leaf_idx, col) in rg.columns().iter().enumerate() {
         if !mask.leaf_included(leaf_idx) {
             continue;
         }
-        let u = usize::try_from(col.uncompressed_size()).map_err(invalid)?;
-        let c = usize::try_from(col.compressed_size()).map_err(invalid)?;
+        let u = usize::try_from(col.uncompressed_size()).map_err(damaged)?;
+        let c = usize::try_from(col.compressed_size()).map_err(damaged)?;
         uncompressed = allocation_add(uncompressed, u)?;
         compressed = allocation_add(compressed, c)?;
     }
@@ -397,6 +430,7 @@ impl ParquetEventFile {
         let source = ParquetSource::Seek(SeekChunkReader {
             inner: Arc::new(Mutex::new(Box::new(reader))),
             length,
+            failed: FailedRead::default(),
         });
         Self::from_source_and_layout(source, layout)
     }
@@ -406,7 +440,7 @@ impl ParquetEventFile {
             Arc::clone(&layout.metadata),
             ArrowReaderOptions::default(),
         )
-        .map_err(invalid)?;
+        .map_err(damaged)?;
         let projection = Projection {
             mask: ProjectionMask::all(),
             schema: Arc::clone(&layout.plan.logical_schema),
@@ -561,7 +595,7 @@ impl ParquetEventFile {
         if row_group_index >= self.page_count() {
             return Err(invalid("Parquet page exceeds its file"));
         }
-        usize::try_from(self.layout.metadata.row_group(row_group_index).num_rows()).map_err(invalid)
+        usize::try_from(self.layout.metadata.row_group(row_group_index).num_rows()).map_err(damaged)
     }
 
     fn read_row_group_inner(
@@ -574,26 +608,32 @@ impl ParquetEventFile {
             return Ok(RecordBatch::new_empty(schema));
         }
 
+        let failed = FailedRead::default();
+        let undecoded = |error: &dyn std::fmt::Display| match failed.0.lock().map(|mut first| first.take()) {
+            Ok(None) => damaged(error),
+            Ok(Some(error)) => unread(error),
+            Err(_) => unread(std::io::Error::other("Parquet reader lock is poisoned")),
+        };
         let mut reader = ParquetRecordBatchReaderBuilder::new_with_metadata(
-            self.source.clone(),
+            self.source.noting(&failed),
             self.arrow_metadata.clone(),
         )
         .with_row_groups(vec![row_group_index])
         .with_projection(mask)
         .with_batch_size(num_rows)
         .build()
-        .map_err(invalid)?;
+        .map_err(|error| undecoded(&error))?;
 
-        let Some(first) = reader.next().transpose().map_err(invalid)? else {
+        let Some(first) = reader.next().transpose().map_err(|error| undecoded(&error))? else {
             return Ok(RecordBatch::new_empty(schema));
         };
-        let physical_batch = if let Some(second) = reader.next().transpose().map_err(invalid)? {
+        let physical_batch = if let Some(second) = reader.next().transpose().map_err(|error| undecoded(&error))? {
             let physical = first.schema();
             let mut batches = vec![first, second];
             for next in reader {
-                batches.push(next.map_err(invalid)?);
+                batches.push(next.map_err(|error| undecoded(&error))?);
             }
-            arrow_select::concat::concat_batches(&physical, &batches).map_err(invalid)?
+            arrow_select::concat::concat_batches(&physical, &batches).map_err(damaged)?
         } else {
             first
         };

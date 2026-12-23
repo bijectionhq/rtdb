@@ -716,7 +716,8 @@ fn leased_parquet_open_charges_once_and_preserves_projection_across_pages() {
     assert!(ParquetEventFile::from_bytes_reserved(bytes.clone(), &limited).is_err());
     assert_eq!(limited.used_bytes(), 0);
     let truncated = bytes.slice(..bytes.len() - 8);
-    assert!(ParquetEventFile::from_bytes_reserved(truncated, &memory).is_err());
+    let refused = ParquetEventFile::from_bytes_reserved(truncated, &memory).err().unwrap();
+    assert_eq!(refused.code, crate::errors::CORRUPT_PARQUET.code());
     assert_eq!(memory.used_bytes(), 0);
 
     let (mut reader, opening) = ParquetEventFile::from_bytes_reserved(bytes, &memory).unwrap();
@@ -805,6 +806,41 @@ fn parquet_paging_tiles_header_row_groups_and_footer_and_refuses_malformed_files
         rtdb_layout::FIXED.layout_bytes(&bytes).unwrap(),
         PageLayout::fixed(bytes.len() as u64)
     );
+}
+
+/// Fails each read that starts between the header and the footer.
+struct LostPages { file: std::io::Cursor<Vec<u8>>, pages: std::ops::Range<u64>, error: std::io::ErrorKind }
+
+impl std::io::Read for LostPages {
+    fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+        if self.pages.contains(&self.file.position()) { return Err(self.error.into()); }
+        self.file.read(buffer)
+    }
+}
+
+impl std::io::Seek for LostPages {
+    fn seek(&mut self, to: std::io::SeekFrom) -> std::io::Result<u64> { self.file.seek(to) }
+}
+
+#[test]
+fn a_page_that_could_not_be_read_is_no_damaged_page() {
+    let fields = StructFields::from([("_id".into(), LogicalType::Scalar(ScalarType::I64))]);
+    let mut event = put_event(1, 100, 1, "payload", None);
+    event.operation = StoredOperation::Put(StructFields::from([("_id".into(), Value::I64(1))]));
+    let batch = build_event_batch(&[event], Some(fields), None).unwrap();
+    let bytes = write_parquet_file(batch.schema_ref(), std::slice::from_ref(&batch)).unwrap();
+    let page = ParquetEventFile::open(bytes.clone().into()).unwrap().page_range(0).unwrap();
+    let read = |error| {
+        let file = LostPages { file: std::io::Cursor::new(bytes.clone()), pages: page.clone(), error };
+        ParquetEventFile::from_reader(file).unwrap().read_page(0).unwrap_err().code
+    };
+    assert_eq!(read(std::io::ErrorKind::TimedOut), crate::errors::READ_FAILED);
+    assert_eq!(read(std::io::ErrorKind::UnexpectedEof), crate::errors::CORRUPT_PARQUET.code());
+
+    let mut damaged = bytes.clone();
+    damaged[page.start as usize..page.end as usize].fill(0xff);
+    let refused = ParquetEventFile::open(damaged.into()).unwrap().read_page(0).unwrap_err();
+    assert_eq!(refused.code, crate::errors::CORRUPT_PARQUET.code());
 }
 
 #[test]

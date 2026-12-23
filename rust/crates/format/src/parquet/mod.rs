@@ -174,12 +174,8 @@ pub(crate) fn invalid(error: impl std::fmt::Display) -> Anomaly {
     Anomaly::from_code(crate::errors::INVALID_PARQUET, error.to_string())
 }
 
-pub(crate) fn read_error(error: std::io::Error) -> Anomaly {
-    match error.downcast::<Anomaly>() {
-        Ok(anomaly) => anomaly,
-        Err(error) => invalid(error),
-    }
-}
+/// What a stored file says that does not decode. [`invalid`] is what a writer cannot store.
+pub(crate) fn damaged(error: impl std::fmt::Display) -> Anomaly { crate::errors::CORRUPT_PARQUET.because(error) }
 
 pub(crate) fn allocation_add(left: usize, right: usize) -> rtdb_value::error::Result<usize> {
     left.checked_add(right)

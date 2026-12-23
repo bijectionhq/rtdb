@@ -75,50 +75,50 @@ fn read_at(reader: &mut dyn ReadSeek, at: u64, length: usize) -> Result<Vec<u8>>
 pub(crate) fn row_group_column_spans(
     metadata: &parquet::file::metadata::ParquetMetaData,
     footer_start: u64,
-) -> Result<Vec<(u64, u64, Vec<(u64, u64, u16)>)>> {
+) -> std::result::Result<Vec<(u64, u64, Vec<(u64, u64, u16)>)>, &'static str> {
     let mut groups = Vec::with_capacity(metadata.num_row_groups());
-    for (rg_idx, rg) in metadata.row_groups().iter().enumerate() {
+    for rg in metadata.row_groups() {
         if rg.num_columns() == 0 {
-            return Err(invalid(format!("Parquet row group {rg_idx} has no columns")));
+            return Err("Parquet row group has no columns");
         }
         if rg.num_columns() > usize::from(u16::MAX) {
-            return Err(invalid("Parquet row group exceeds addressable column count"));
+            return Err("Parquet row group exceeds addressable column count");
         }
         let mut cols = Vec::with_capacity(rg.num_columns());
         for (col_idx, col) in rg.columns().iter().enumerate() {
             if col.file_path().is_some() {
-                return Err(invalid("External Parquet column chunk file paths are not supported"));
+                return Err("External Parquet column chunk file paths are not supported");
             }
             let data_offset = u64::try_from(col.data_page_offset())
-                .map_err(|_| invalid("Negative Parquet data page offset"))?;
+                .map_err(|_| "Negative Parquet data page offset")?;
             let start = match col.dictionary_page_offset() {
                 Some(dict) => {
                     let dict = u64::try_from(dict)
-                        .map_err(|_| invalid("Negative Parquet dictionary page offset"))?;
+                        .map_err(|_| "Negative Parquet dictionary page offset")?;
                     if dict > data_offset {
-                        return Err(invalid("Parquet dictionary page follows data page"));
+                        return Err("Parquet dictionary page follows data page");
                     }
                     dict
                 }
                 None => data_offset,
             };
             let compressed = u64::try_from(col.compressed_size())
-                .map_err(|_| invalid("Negative Parquet column chunk compressed size"))?;
+                .map_err(|_| "Negative Parquet column chunk compressed size")?;
             let end = start
                 .checked_add(compressed)
-                .ok_or_else(|| invalid("Parquet column chunk byte range overflows"))?;
+                .ok_or("Parquet column chunk byte range overflows")?;
             if start < 4 || end > footer_start {
-                return Err(invalid("Parquet column chunk falls outside file data bounds"));
+                return Err("Parquet column chunk falls outside file data bounds");
             }
             cols.push((start, end, col_idx as u16));
         }
         cols.sort_unstable_by_key(|(start, end, col_idx)| (*start, *end, *col_idx));
         let rg_start = cols.first().map(|(start, _, _)| *start)
-            .ok_or_else(|| invalid("Parquet row group has no columns"))?;
+            .ok_or("Parquet row group has no columns")?;
         let mut cursor = rg_start;
         for &(start, end, _) in &cols {
             if start < cursor {
-                return Err(invalid("Parquet column chunks overlap within a row group"));
+                return Err("Parquet column chunks overlap within a row group");
             }
             cursor = end;
         }
@@ -129,7 +129,7 @@ pub(crate) fn row_group_column_spans(
     let mut prev_end = 4u64;
     for &(start, end, _) in &groups {
         if start < prev_end {
-            return Err(invalid("Parquet row groups overlap or precede the PAR1 header"));
+            return Err("Parquet row groups overlap or precede the PAR1 header");
         }
         prev_end = end;
     }
@@ -157,7 +157,7 @@ fn parquet_pages(reader: &mut dyn ReadSeek, length: u64) -> Result<PageLayout> {
     )?;
     let metadata = ParquetMetaDataReader::decode_metadata(&footer_bytes).map_err(invalid)?;
 
-    let groups = row_group_column_spans(&metadata, footer_start)?;
+    let groups = row_group_column_spans(&metadata, footer_start).map_err(invalid)?;
 
     let mut pages = Vec::with_capacity(groups.len() + 2);
     // Page 0: leading PAR1 magic (4 bytes).

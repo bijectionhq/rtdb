@@ -40,7 +40,7 @@ use crate::field;
 
 use super::{
     decimals, OP_DELETE, OP_ERASE, OP_PUT, OP_REDACTED, PHYSICAL_EMPTY_STRUCT_FIELD, PHYSICAL_OP_FIELD,
-    PHYSICAL_PUT_FIELD, PHYSICAL_TAG_FIELD, RTDB_LOGICAL_SCHEMA_META_KEY, invalid,
+    PHYSICAL_PUT_FIELD, PHYSICAL_TAG_FIELD, RTDB_LOGICAL_SCHEMA_META_KEY, damaged, invalid,
 };
 
 /// Bidirectional schema plan between an `EventBatch` logical schema and its Parquet physical schema.
@@ -116,12 +116,12 @@ impl EventParquetSchema {
                     .and_then(|kv| kv.value.as_deref())
             })
             .ok_or_else(|| {
-                invalid(format!(
+                damaged(format!(
                     "Parquet event file is missing {RTDB_LOGICAL_SCHEMA_META_KEY} metadata"
                 ))
             })?;
-        let parsed: Schema = serde_json::from_str(json).map_err(invalid)?;
-        Ok((Self::from_logical_schema(&parsed)?, json.len()))
+        let parsed: Schema = serde_json::from_str(json).map_err(damaged)?;
+        Ok((Self::from_logical_schema(&parsed).map_err(damaged)?, json.len()))
     }
 
     /// Computes the projected logical schema for `put_columns` (keeping all event system columns,
@@ -254,24 +254,24 @@ impl EventParquetSchema {
             if logical_field.name() == "op" {
                 let op_idx = phys_schema
                     .index_of(PHYSICAL_OP_FIELD)
-                    .map_err(|_| invalid("Decoded Parquet batch is missing _op column"))?;
+                    .map_err(|_| damaged("Decoded Parquet batch is missing _op column"))?;
                 let op_codes = physical_batch
                     .column(op_idx)
                     .as_any()
                     .downcast_ref::<Int8Array>()
-                    .ok_or_else(|| invalid("Parquet _op column must be Int8"))?;
+                    .ok_or_else(|| damaged("Parquet _op column must be Int8"))?;
                 let phys_put = phys_schema
                     .index_of(PHYSICAL_PUT_FIELD)
                     .ok()
                     .map(|idx| physical_batch.column(idx));
                 let DataType::Union(op_legs, UnionMode::Dense) = logical_field.data_type() else {
-                    return Err(invalid("Target op column must be a dense union"));
+                    return Err(damaged("Target op column must be a dense union"));
                 };
                 let union_array = decode_op_column(op_codes, phys_put, op_legs, num_rows)?;
                 logical_columns.push(union_array);
             } else {
                 let phys_idx = phys_schema.index_of(logical_field.name()).map_err(|_| {
-                    invalid(format!(
+                    damaged(format!(
                         "Decoded Parquet batch is missing required column {}",
                         logical_field.name()
                     ))
@@ -282,7 +282,7 @@ impl EventParquetSchema {
         }
 
         let options = RecordBatchOptions::new().with_row_count(Some(num_rows));
-        RecordBatch::try_new_with_options(target_schema, logical_columns, &options).map_err(invalid)
+        RecordBatch::try_new_with_options(target_schema, logical_columns, &options).map_err(damaged)
     }
 
     fn encode_op_column(
@@ -661,7 +661,7 @@ fn expand_run_end_array(array: &ArrayRef) -> Result<ArrayRef> {
 }
 
 fn interval_field<const N: usize>(bytes: &mut &[u8]) -> Result<[u8; N]> {
-    field::array(bytes).ok_or_else(|| invalid("Interval binary value is shorter than its fields"))
+    field::array(bytes).ok_or_else(|| damaged("Interval binary value is shorter than its fields"))
 }
 
 fn logical_array_to_physical(logical_field: &Field, array: &ArrayRef) -> Result<ArrayRef> {
@@ -881,7 +881,7 @@ fn physical_array_to_logical(logical_field: &Field, array: &ArrayRef) -> Result<
             let src = array
                 .as_any()
                 .downcast_ref::<Int32Array>()
-                .ok_or_else(|| invalid("Expected Int32Array for IntervalYearMonth"))?;
+                .ok_or_else(|| damaged("Expected Int32Array for IntervalYearMonth"))?;
             Ok(Arc::new(IntervalYearMonthArray::new(
                 src.values().clone(),
                 src.nulls().cloned(),
@@ -891,9 +891,9 @@ fn physical_array_to_logical(logical_field: &Field, array: &ArrayRef) -> Result<
             let src = array
                 .as_any()
                 .downcast_ref::<FixedSizeBinaryArray>()
-                .ok_or_else(|| invalid("Expected FixedSizeBinary(8) for IntervalDayTime"))?;
+                .ok_or_else(|| damaged("Expected FixedSizeBinary(8) for IntervalDayTime"))?;
             if src.value_length() != 8 {
-                return Err(invalid("IntervalDayTime binary column must have width 8"));
+                return Err(damaged("IntervalDayTime binary column must have width 8"));
             }
             let mut values = Vec::with_capacity(src.len());
             for row in 0..src.len() {
@@ -915,9 +915,9 @@ fn physical_array_to_logical(logical_field: &Field, array: &ArrayRef) -> Result<
             let src = array
                 .as_any()
                 .downcast_ref::<FixedSizeBinaryArray>()
-                .ok_or_else(|| invalid("Expected FixedSizeBinary(16) for IntervalMonthDayNano"))?;
+                .ok_or_else(|| damaged("Expected FixedSizeBinary(16) for IntervalMonthDayNano"))?;
             if src.value_length() != 16 {
-                return Err(invalid("IntervalMonthDayNano binary column must have width 16"));
+                return Err(damaged("IntervalMonthDayNano binary column must have width 16"));
             }
             let mut values = Vec::with_capacity(src.len());
             for row in 0..src.len() {
@@ -940,7 +940,7 @@ fn physical_array_to_logical(logical_field: &Field, array: &ArrayRef) -> Result<
             let src = array
                 .as_any()
                 .downcast_ref::<StructArray>()
-                .ok_or_else(|| invalid("Expected StructArray"))?;
+                .ok_or_else(|| damaged("Expected StructArray"))?;
             if logical_children.is_empty() {
                 return Ok(Arc::new(StructArray::new_empty_fields(
                     src.len(),
@@ -948,7 +948,7 @@ fn physical_array_to_logical(logical_field: &Field, array: &ArrayRef) -> Result<
                 )));
             }
             if src.num_columns() != logical_children.len() {
-                return Err(invalid("Physical struct column count disagrees with logical schema"));
+                return Err(damaged("Physical struct column count disagrees with logical schema"));
             }
             let cols = logical_children
                 .iter()
@@ -961,14 +961,14 @@ fn physical_array_to_logical(logical_field: &Field, array: &ArrayRef) -> Result<
                 src.nulls().cloned(),
                 src.len(),
             )
-            .map_err(invalid)?;
+            .map_err(damaged)?;
             Ok(Arc::new(out))
         }
         DataType::List(child_field) => {
             let src = array
                 .as_any()
                 .downcast_ref::<ListArray>()
-                .ok_or_else(|| invalid("Expected ListArray"))?;
+                .ok_or_else(|| damaged("Expected ListArray"))?;
             let logical_values = physical_array_to_logical(child_field, src.values())?;
             let out = ListArray::try_new(
                 Arc::clone(child_field),
@@ -976,14 +976,14 @@ fn physical_array_to_logical(logical_field: &Field, array: &ArrayRef) -> Result<
                 logical_values,
                 src.nulls().cloned(),
             )
-            .map_err(invalid)?;
+            .map_err(damaged)?;
             Ok(Arc::new(out))
         }
         DataType::FixedSizeList(child_field, size) => {
             let src = array
                 .as_any()
                 .downcast_ref::<FixedSizeListArray>()
-                .ok_or_else(|| invalid("Expected FixedSizeListArray"))?;
+                .ok_or_else(|| damaged("Expected FixedSizeListArray"))?;
             let logical_values = physical_array_to_logical(child_field, src.values())?;
             let out = FixedSizeListArray::try_new_with_length(
                 Arc::clone(child_field),
@@ -992,20 +992,20 @@ fn physical_array_to_logical(logical_field: &Field, array: &ArrayRef) -> Result<
                 src.nulls().cloned(),
                 src.len(),
             )
-            .map_err(invalid)?;
+            .map_err(damaged)?;
             Ok(Arc::new(out))
         }
         DataType::Map(entries_field, sorted) => {
             let src = array
                 .as_any()
                 .downcast_ref::<MapArray>()
-                .ok_or_else(|| invalid("Expected MapArray"))?;
+                .ok_or_else(|| damaged("Expected MapArray"))?;
             let entries_arc: ArrayRef = Arc::new(src.entries().clone());
             let logical_entries = physical_array_to_logical(entries_field, &entries_arc)?;
             let logical_entries_struct = logical_entries
                 .as_any()
                 .downcast_ref::<StructArray>()
-                .ok_or_else(|| invalid("Decoded map entries must be a StructArray"))?
+                .ok_or_else(|| damaged("Decoded map entries must be a StructArray"))?
                 .clone();
             let out = MapArray::try_new(
                 Arc::clone(entries_field),
@@ -1014,22 +1014,22 @@ fn physical_array_to_logical(logical_field: &Field, array: &ArrayRef) -> Result<
                 src.nulls().cloned(),
                 *sorted,
             )
-            .map_err(invalid)?;
+            .map_err(damaged)?;
             Ok(Arc::new(out))
         }
         DataType::Union(legs, UnionMode::Dense) => {
             let src = array
                 .as_any()
                 .downcast_ref::<StructArray>()
-                .ok_or_else(|| invalid("Expected tagged StructArray for polymorphic union"))?;
+                .ok_or_else(|| damaged("Expected tagged StructArray for polymorphic union"))?;
             if src.num_columns() != legs.len() + 1 {
-                return Err(invalid("Tagged union struct column count disagrees with union legs"));
+                return Err(damaged("Tagged union struct column count disagrees with union legs"));
             }
             let tags = src
                 .column(0)
                 .as_any()
                 .downcast_ref::<Int8Array>()
-                .ok_or_else(|| invalid("Tagged union _tag column must be Int8"))?;
+                .ok_or_else(|| damaged("Tagged union _tag column must be Int8"))?;
             let len = src.len();
 
             let leg_entries: Vec<(i8, FieldRef)> = legs
@@ -1040,7 +1040,7 @@ fn physical_array_to_logical(logical_field: &Field, array: &ArrayRef) -> Result<
                 .iter()
                 .position(|(_, field)| field.data_type() == &DataType::Null)
                 .unwrap_or(0);
-            let no_legs = || invalid("Polymorphic union has no legs");
+            let no_legs = || damaged("Polymorphic union has no legs");
             let (fallback_type_id, fallback_is_null) = leg_entries
                 .get(fallback_leg_pos)
                 .map(|(id, field)| (*id, field.data_type() == &DataType::Null))
@@ -1048,8 +1048,8 @@ fn physical_array_to_logical(logical_field: &Field, array: &ArrayRef) -> Result<
 
             let mut leg_pos_by_id = [None::<usize>; 128];
             for (pos, (id, _)) in leg_entries.iter().enumerate() {
-                let idx = usize::try_from(*id).map_err(invalid)?;
-                *leg_pos_by_id.get_mut(idx).ok_or_else(|| invalid("Polymorphic union type id out of range"))? = Some(pos);
+                let idx = usize::try_from(*id).map_err(damaged)?;
+                *leg_pos_by_id.get_mut(idx).ok_or_else(|| damaged("Polymorphic union type id out of range"))? = Some(pos);
             }
 
             let mut type_ids = Vec::with_capacity(len);
@@ -1063,7 +1063,7 @@ fn physical_array_to_logical(logical_field: &Field, array: &ArrayRef) -> Result<
                     type_ids.push(fallback_type_id);
                     if fallback_is_null {
                         let (count, _) = held.get_mut(fallback_leg_pos).ok_or_else(no_legs)?;
-                        let offset = i32::try_from(*count).map_err(invalid)?;
+                        let offset = i32::try_from(*count).map_err(damaged)?;
                         *count += 1;
                         offsets.push(offset);
                     } else {
@@ -1076,10 +1076,10 @@ fn physical_array_to_logical(logical_field: &Field, array: &ArrayRef) -> Result<
                         .ok()
                         .and_then(|idx| leg_pos_by_id.get(idx).copied().flatten())
                         .and_then(|pos| held.get_mut(pos))
-                        .ok_or_else(|| invalid(format!("Unknown polymorphic union tag {id}")))?;
-                    let offset = i32::try_from(*count).map_err(invalid)?;
+                        .ok_or_else(|| damaged(format!("Unknown polymorphic union tag {id}")))?;
+                    let offset = i32::try_from(*count).map_err(damaged)?;
                     *count += 1;
-                    *mask.get_mut(row).ok_or_else(|| invalid("Tagged union struct is shorter than its rows"))? = true;
+                    *mask.get_mut(row).ok_or_else(|| damaged("Tagged union struct is shorter than its rows"))? = true;
                     type_ids.push(id);
                     offsets.push(offset);
                 }
@@ -1101,7 +1101,7 @@ fn physical_array_to_logical(logical_field: &Field, array: &ArrayRef) -> Result<
                     let mask = BooleanArray::from(mask);
                     let filtered =
                         arrow_select::filter::filter(src.column(pos + 1).as_ref(), &mask)
-                            .map_err(invalid)?;
+                            .map_err(damaged)?;
                     physical_array_to_logical(leg_field, &filtered)?
                 };
                 children.push(child);
@@ -1113,11 +1113,11 @@ fn physical_array_to_logical(logical_field: &Field, array: &ArrayRef) -> Result<
                 Some(ScalarBuffer::from(offsets)),
                 children,
             )
-            .map_err(invalid)?;
+            .map_err(damaged)?;
             Ok(Arc::new(out))
         }
         DataType::Union(_, UnionMode::Sparse) => {
-            Err(invalid("RTDB event batches only support dense Arrow unions"))
+            Err(damaged("RTDB event batches only support dense Arrow unions"))
         }
         _ => Ok(Arc::clone(array)),
     }
@@ -1130,9 +1130,9 @@ fn decode_op_column(
     num_rows: usize,
 ) -> Result<ArrayRef> {
     if op_codes.len() != num_rows || op_codes.null_count() != 0 {
-        return Err(invalid("Parquet _op column must be non-null and match row count"));
+        return Err(damaged("Parquet _op column must be non-null and match row count"));
     }
-    let (put_leg_field, has_redacted) = validate_op_legs(op_legs)?;
+    let (put_leg_field, has_redacted) = validate_op_legs(op_legs).map_err(damaged)?;
     let redacted_tag = if put_leg_field.is_some() { 3i8 } else { 2i8 };
 
     // Fast path: all rows are puts (`_op == 2`).
@@ -1143,7 +1143,7 @@ fn decode_op_column(
         let type_ids = ScalarBuffer::from(vec![2i8; num_rows]);
         let offsets = ScalarBuffer::from(
             (0..num_rows)
-                .map(|row| i32::try_from(row).map_err(invalid))
+                .map(|row| i32::try_from(row).map_err(damaged))
                 .collect::<Result<Vec<_>>>()?,
         );
         let put_child = decode_put_struct(put_field, phys_put, None, num_rows)?;
@@ -1156,7 +1156,7 @@ fn decode_op_column(
             children.push(Arc::new(NullArray::new(0)));
         }
         let union = UnionArray::try_new(op_legs.clone(), type_ids, Some(offsets), children)
-            .map_err(invalid)?;
+            .map_err(damaged)?;
         return Ok(Arc::new(union));
     }
 
@@ -1172,7 +1172,7 @@ fn decode_op_column(
         match code {
             OP_DELETE => {
                 type_ids.push(0i8);
-                offsets.push(i32::try_from(deletes).map_err(invalid)?);
+                offsets.push(i32::try_from(deletes).map_err(damaged)?);
                 deletes += 1;
                 if put_leg_field.is_some() {
                     put_mask.push(false);
@@ -1180,7 +1180,7 @@ fn decode_op_column(
             }
             OP_ERASE => {
                 type_ids.push(1i8);
-                offsets.push(i32::try_from(erases).map_err(invalid)?);
+                offsets.push(i32::try_from(erases).map_err(damaged)?);
                 erases += 1;
                 if put_leg_field.is_some() {
                     put_mask.push(false);
@@ -1188,26 +1188,26 @@ fn decode_op_column(
             }
             OP_PUT => {
                 if put_leg_field.is_none() {
-                    return Err(invalid("Parquet row has _op=put but schema has no put leg"));
+                    return Err(damaged("Parquet row has _op=put but schema has no put leg"));
                 }
                 type_ids.push(2i8);
-                offsets.push(i32::try_from(puts).map_err(invalid)?);
+                offsets.push(i32::try_from(puts).map_err(damaged)?);
                 puts += 1;
                 put_mask.push(true);
             }
             OP_REDACTED => {
                 if !has_redacted {
-                    return Err(invalid("Parquet row has _op=redacted but schema has no redacted leg"));
+                    return Err(damaged("Parquet row has _op=redacted but schema has no redacted leg"));
                 }
                 type_ids.push(redacted_tag);
-                offsets.push(i32::try_from(redacted).map_err(invalid)?);
+                offsets.push(i32::try_from(redacted).map_err(damaged)?);
                 redacted += 1;
                 if put_leg_field.is_some() {
                     put_mask.push(false);
                 }
             }
             other => {
-                return Err(invalid(format!("Unknown Parquet _op code: {other}")));
+                return Err(damaged(format!("Unknown Parquet _op code: {other}")));
             }
         }
     }
@@ -1230,7 +1230,7 @@ fn decode_op_column(
         Some(ScalarBuffer::from(offsets)),
         children,
     )
-    .map_err(invalid)?;
+    .map_err(damaged)?;
     Ok(Arc::new(union))
 }
 
@@ -1241,7 +1241,7 @@ fn decode_put_struct(
     put_count: usize,
 ) -> Result<ArrayRef> {
     let DataType::Struct(logical_children) = put_field.data_type() else {
-        return Err(invalid("Put leg must be a Struct"));
+        return Err(damaged("Put leg must be a Struct"));
     };
     if logical_children.is_empty() {
         return Ok(Arc::new(StructArray::new_empty_fields(put_count, None)));
@@ -1249,17 +1249,17 @@ fn decode_put_struct(
     if put_count == 0 {
         return Ok(new_empty_array(put_field.data_type()));
     }
-    let phys_put = phys_put.ok_or_else(|| invalid("Decoded Parquet batch is missing _put column"))?;
+    let phys_put = phys_put.ok_or_else(|| damaged("Decoded Parquet batch is missing _put column"))?;
     let filtered: ArrayRef = match put_mask {
-        Some(mask) => arrow_select::filter::filter(phys_put.as_ref(), mask).map_err(invalid)?,
+        Some(mask) => arrow_select::filter::filter(phys_put.as_ref(), mask).map_err(damaged)?,
         None => Arc::clone(phys_put),
     };
     let phys_struct = filtered
         .as_any()
         .downcast_ref::<StructArray>()
-        .ok_or_else(|| invalid("Decoded _put column must be a StructArray"))?;
+        .ok_or_else(|| damaged("Decoded _put column must be a StructArray"))?;
     if phys_struct.null_count() != 0 {
-        return Err(invalid("A put row in Parquet has a null _put payload"));
+        return Err(damaged("A put row in Parquet has a null _put payload"));
     }
     // Zero-copy fast path when no child requires logical reconstruction and the struct has no null bitmap.
     if !needs_array_transform(put_field)
@@ -1273,7 +1273,7 @@ fn decode_put_struct(
         let phys_col = phys_struct
             .column_by_name(logical_child.name())
             .ok_or_else(|| {
-                invalid(format!(
+                damaged(format!(
                     "Decoded Parquet _put struct is missing projected column {}",
                     logical_child.name()
                 ))
@@ -1286,6 +1286,6 @@ fn decode_put_struct(
         None,
         put_count,
     )
-    .map_err(invalid)?;
+    .map_err(damaged)?;
     Ok(Arc::new(out))
 }
