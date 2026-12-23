@@ -3,7 +3,8 @@
 //! How many parts there are is a guess about size and never about the answer. [`Split::of`] checks a guess, and a row's
 //! part then depends on its hash alone, so all rows of one key share a part. A join may cut its probe side finer than its
 //! build side. [`Nesting`] checks the two splits and pairs their parts: while one build part is loaded, every probe row
-//! that can match it is read, and each probe part is read once. `verification/verus/hash_split` mounts this file.
+//! that can match it is read, and each probe part is read once. [`Walk`] takes the pairs in turn and closes a build part
+//! only past its last probe part, so its unmatched rows are known then. `verification/verus/hash_split` mounts this file.
 
 #![allow(unexpected_cfgs)]
 
@@ -26,8 +27,52 @@ pub struct Nesting {
     probe: Split,
 }
 
+/// What a walk over the pairs does next.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub enum Step {
+    /// Read this probe part beside the loaded build part.
+    Probe(usize),
+    /// Every probe part of the loaded build part is read.
+    Close,
+    /// Every build part is closed.
+    Done,
+}
+
+/// The place of a join in the pairs of its parts.
+#[derive(Clone, Copy)]
+pub struct Walk {
+    nesting: Nesting,
+    part: usize,
+    turn: usize,
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
+
+impl Walk {
+    pub closed spec fn sound(self) -> bool {
+        &&& self.nesting.sound()
+        &&& self.part <= self.nesting.build.count() && self.turn <= self.nesting.turns_of()
+        &&& self.part == self.nesting.build.count() ==> self.turn == 0
+    }
+
+    pub closed spec fn nesting(self) -> Nesting { self.nesting }
+
+    /// The build part, and how many of its probe parts are read.
+    pub closed spec fn place(self) -> (nat, nat) { (self.part as nat, self.turn as nat) }
+
+    pub open spec fn step_of(self) -> Step {
+        let (part, turn) = self.place();
+        if part == self.nesting().build().count() {
+            Step::Done
+        } else if turn == self.nesting().turns_of() {
+            Step::Close
+        } else {
+            Step::Probe(self.nesting().read_at(part, turn) as usize)
+        }
+    }
+}
 
 impl Split {
     /// The split names bits that a hash has.
@@ -213,6 +258,59 @@ impl Nesting {
     }
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Walk {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires nesting.sound(),
+        ensures out.sound(), out.nesting() == nesting, out.place() == (0nat, 0nat),
+    ))]
+    pub fn new(nesting: Nesting) -> Self { Self { nesting, part: 0, turn: 0 } }
+
+    /// The build part that is loaded, or that is to be loaded for the next step.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.place().0))]
+    pub fn part(self) -> usize { self.part }
+
+    /// Each row of a probe part to read belongs to the build part of [`Self::part`].
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires self.sound(),
+        ensures
+            out == self.step_of(),
+            out matches Step::Probe(read) ==> forall|hash: u32| #[trigger] self.nesting().probe().part_of(hash) == read
+                ==> self.nesting().build().part_of(hash) == self.place().0,
+    ))]
+    pub fn step(self) -> Step {
+        if self.part == self.nesting.build.parts() {
+            Step::Done
+        } else if self.turn == self.nesting.turns() {
+            Step::Close
+        } else {
+            Step::Probe(self.nesting.probe_part(self.part, self.turn))
+        }
+    }
+
+    /// Moves past the step once its work is done.
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        requires old(self).sound(),
+        ensures
+            final(self).sound(), final(self).nesting() == old(self).nesting(),
+            final(self).place() == match old(self).step_of() {
+                Step::Probe(_) => (old(self).place().0, old(self).place().1 + 1),
+                Step::Close => (old(self).place().0 + 1, 0nat),
+                Step::Done => old(self).place(),
+            },
+    ))]
+    pub fn advance(&mut self) {
+        match self.step() {
+            Step::Probe(_) => self.turn = self.turn + 1,
+            Step::Close => {
+                self.part = self.part + 1;
+                self.turn = 0;
+            }
+            Step::Done => {}
+        }
+    }
+}
+
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
@@ -252,6 +350,17 @@ mod tests {
                 assert!((0..nesting.turns()).any(|turn| nesting.probe_part(build.part(hash), turn) == probe.part(hash)));
             }
         }
+        let nesting = Nesting::of(Split::of(2, 0).unwrap(), Split::of(4, 0).unwrap()).unwrap();
+        let mut walk = Walk::new(nesting);
+        let steps: Vec<(usize, Step)> = std::iter::from_fn(|| {
+            let step = (walk.part(), walk.step());
+            walk.advance();
+            (step.1 != Step::Done).then_some(step)
+        }).collect();
+        assert_eq!(steps, [
+            (0, Step::Probe(0)), (0, Step::Probe(2)), (0, Step::Close),
+            (1, Step::Probe(1)), (1, Step::Probe(3)), (1, Step::Close),
+        ]);
         assert!(Nesting::of(Split::of(4, 0).unwrap(), Split::of(2, 0).unwrap()).is_none());
         assert!(Nesting::of(Split::of(2, 0).unwrap(), Split::of(2, 4).unwrap()).is_none());
     }

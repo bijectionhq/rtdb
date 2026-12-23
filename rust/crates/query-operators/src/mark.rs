@@ -15,7 +15,7 @@ use rtdb_value::{
     value::Value,
 };
 
-use crate::hash_split::Nesting;
+use crate::hash_split::{Step, Walk};
 use crate::join_sides::BuildKeys;
 use crate::{
     batch_join::{JoinWork, ProbeInput},
@@ -118,10 +118,8 @@ enum MembershipState {
 struct MembershipSpill {
     build: Partitions,
     probe: Partitions,
-    nesting: Nesting,
+    walk: Walk,
     index: Option<BatchKeyIndex>,
-    build_partition: usize,
-    probe_partition: usize,
     ready: Option<(std::collections::VecDeque<ColumnBatch>, Arc<rtdb_budget::memory::MemoryReservation>)>,
 }
 
@@ -222,7 +220,7 @@ impl BatchMembership {
             writer.append(batch, context).await?;
         }
         let probe = writer.finish(context).await?.shuffle(build.count(), context, |batch, row| membership_hash(batch, row, probe_key, context)).await?;
-        let disk = MembershipSpill { nesting: build.nesting(&probe)?, build, probe, index: None, build_partition: 0, probe_partition: 0, ready: None };
+        let disk = MembershipSpill { walk: Walk::new(build.nesting(&probe)?), build, probe, index: None, ready: None };
         Ok(MembershipState::Spill(disk))
     }
 
@@ -252,21 +250,24 @@ impl MembershipSpill {
             context.check_cancelled()?;
             if let Some(batch) = self.ready.as_mut().and_then(|(batches, _)| batches.pop_front()) { return Ok(Some(batch)); }
             self.ready = None;
-            if self.build_partition == self.build.count() { return Ok(None); }
-            if self.probe_partition == self.nesting.turns() {
-                self.index = None;
-                self.build_partition += 1;
-                self.probe_partition = 0;
-                continue;
-            }
+            let part = self.walk.part();
+            let partition = match self.walk.step() {
+                Step::Done => return Ok(None),
+                Step::Close => {
+                    self.index = None;
+                    self.walk.advance();
+                    continue;
+                }
+                Step::Probe(partition) => partition,
+            };
             if self.index.is_none() {
                 let mut index = BatchKeyIndex::membership(context)?;
                 if let Some(stats) = &mut mark.spill_replay {
                     stats.start_build_partition();
                 }
-                for frame in 0..self.build.frames(self.build_partition)? {
+                for frame in 0..self.build.frames(part)? {
                     context.check_cancelled()?;
-                    let batch = self.build.read(self.build_partition, frame).await?;
+                    let batch = self.build.read(part, frame).await?;
                     if let Some(stats) = &mut mark.spill_replay {
                         stats.build_frame(batch.len);
                     }
@@ -275,7 +276,6 @@ impl MembershipSpill {
                 self.index = Some(index);
             }
             let index = self.index.as_mut().ok_or_else(|| crate::broken("The build partition is not loaded"))?;
-            let partition = self.nesting.probe_part(self.build_partition, self.probe_partition);
             let count = self.probe.frames(partition)?;
             let bytes = count.checked_mul(2 * std::mem::size_of::<ColumnBatch>()).and_then(|bytes| bytes.checked_add(256)).ok_or_else(mark_size)?;
             let reservation = context.memory().reserve(bytes)?;
@@ -287,7 +287,7 @@ impl MembershipSpill {
                 }
                 ready.push_back(mark.mark_batch(batch, index, BatchShape::Native)?);
             }
-            self.probe_partition += 1;
+            self.walk.advance();
             self.ready = Some((ready, reservation));
         }
     }

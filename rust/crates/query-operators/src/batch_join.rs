@@ -16,7 +16,7 @@ use {
 };
 use crate::expression_execution::ExpressionExecution;
 use crate::flat_keys::KeyColumn;
-use crate::hash_split::Nesting;
+use crate::hash_split::{Step, Walk};
 use crate::invalid;
 use crate::join_key::JoinLayout;
 use crate::join_sides::{self, KeyFamily, Kept};
@@ -318,10 +318,8 @@ impl Table {
 struct DiskJoin {
     build: Partitions,
     probe: Partitions,
-    nesting: Nesting,
+    walk: Walk,
     table: Option<Table>,
-    build_partition: usize,
-    probe_partition: usize,
     ready: Option<(VecDeque<ColumnBatch>, Arc<MemoryReservation>)>,
 }
 
@@ -335,18 +333,21 @@ impl DiskJoin {
                 return Ok(Some(batch));
             }
             self.ready = None;
-            if self.build_partition == self.build.count() { return Ok(None); }
-            if self.probe_partition == self.nesting.turns() {
-                let table = self.table.take().ok_or_else(|| crate::broken("The completed partition has no build table"))?;
-                self.build_partition += 1;
-                self.probe_partition = 0;
-                if let Some(unmatched) = spec.unmatched_build(&table)? { return Ok(Some(unmatched)); }
-                continue;
-            }
+            let part = self.walk.part();
+            let partition = match self.walk.step() {
+                Step::Done => return Ok(None),
+                Step::Close => {
+                    let table = self.table.take().ok_or_else(|| crate::broken("The completed partition has no build table"))?;
+                    self.walk.advance();
+                    if let Some(unmatched) = spec.unmatched_build(&table)? { return Ok(Some(unmatched)); }
+                    continue;
+                }
+                Step::Probe(partition) => partition,
+            };
             let inventory = |frames: usize| frames.checked_mul(2 * std::mem::size_of::<ColumnBatch>())
                 .and_then(|bytes| bytes.checked_add(256)).ok_or_else(size_error);
             if self.table.is_none() {
-                let count = self.build.frames(self.build_partition)?;
+                let count = self.build.frames(part)?;
                 let reservation = memory.reserve(inventory(count)?)?;
                 let mut batches = Vec::with_capacity(count);
                 let mut rows = 0usize;
@@ -355,7 +356,7 @@ impl DiskJoin {
                 }
                 for frame in 0..count {
                     context.check_cancelled()?;
-                    let batch = self.build.read(self.build_partition, frame).await?;
+                    let batch = self.build.read(part, frame).await?;
                     if let Some(stats) = &mut spec.spill_stats {
                         stats.replay.build_frame(batch.len);
                     }
@@ -371,7 +372,6 @@ impl DiskJoin {
                 self.table = Some(table);
             }
             let table = self.table.as_mut().ok_or_else(|| crate::broken("The build partition is not loaded"))?;
-            let partition = self.nesting.probe_part(self.build_partition, self.probe_partition);
             let count = self.probe.frames(partition)?;
             let reservation = memory.reserve(inventory(count)?)?;
             let mut ready = VecDeque::with_capacity(count);
@@ -389,7 +389,7 @@ impl DiskJoin {
                 }
             }
             self.ready = Some((ready, reservation));
-            self.probe_partition += 1;
+            self.walk.advance();
         }
     }
 }
@@ -643,7 +643,7 @@ impl Spec {
         }
         let probe = probe.finish_counted(context, bytes_written.as_deref_mut()).await?;
         let probe = probe.shuffle_keys(build.count(), context, &self.probe_keys, self.shape[1], self.hash, bytes_written).await?;
-        Ok(DiskJoin { nesting: build.nesting(&probe)?, build, probe, table: None, build_partition: 0, probe_partition: 0, ready: None })
+        Ok(DiskJoin { walk: Walk::new(build.nesting(&probe)?), build, probe, table: None, ready: None })
     }
 
     fn key_hash(&self, batch: &ColumnBatch, row: usize, side: usize) -> Result<u32> {

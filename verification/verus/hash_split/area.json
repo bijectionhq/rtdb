@@ -1,5 +1,5 @@
 {
-  "summary": "The split of spilled rows by their hash: any admitted count of parts gives a part that the hash alone chooses, a split again reads the next bits, and a join with a finer probe side reads every probe row beside the build part of its hash and no probe part twice.",
+  "summary": "The split of spilled rows by their hash: any admitted count of parts gives a part that the hash alone chooses, a split again reads the next bits, and a join with a finer probe side reads every probe row beside the build part of its hash and no probe part twice. A walk over the pairs closes a build part only once each of its probe parts is read, and goes on to the next.",
   "caller_sources": [
     "rust/crates/query-operators/src/batch_join.rs",
     "rust/crates/query-operators/src/hash_spill.rs",
@@ -24,7 +24,11 @@
     "proof::hash_split::Split::part": "rust/crates/query-operators/src/hash_split.rs",
     "proof::hash_split::Nesting::of": "rust/crates/query-operators/src/hash_split.rs",
     "proof::hash_split::Nesting::turns": "rust/crates/query-operators/src/hash_split.rs",
-    "proof::hash_split::Nesting::probe_part": "rust/crates/query-operators/src/hash_split.rs"
+    "proof::hash_split::Nesting::probe_part": "rust/crates/query-operators/src/hash_split.rs",
+    "proof::hash_split::Walk::new": "rust/crates/query-operators/src/hash_split.rs",
+    "proof::hash_split::Walk::part": "rust/crates/query-operators/src/hash_split.rs",
+    "proof::hash_split::Walk::step": "rust/crates/query-operators/src/hash_split.rs",
+    "proof::hash_split::Walk::advance": "rust/crates/query-operators/src/hash_split.rs"
   },
   "controls": {
     "three_parts_are_admitted": {
@@ -108,6 +112,40 @@
         {
           "file": "rust/crates/query-operators/src/hash_split.rs",
           "function": "probe_part",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_build_part_closes_early": {
+      "defect": "A build part is closed before its last probe part is read, so matched rows come out as unmatched.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/hash_split.rs",
+          "find": "        } else if self.turn == self.nesting.turns() {",
+          "replace": "        } else if self.turn + 1 >= self.nesting.turns() {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/hash_split.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_next_build_part_keeps_the_turn": {
+      "defect": "The next build part starts at the turn where the last one ended, so its probe parts are not read.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/hash_split.rs",
+          "find": "                self.turn = 0;\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/hash_split.rs",
+          "function": "advance",
           "category": "postcondition not satisfied"
         }
       ]
