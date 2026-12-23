@@ -988,6 +988,7 @@ entity TypedRead {
     -- Fused and staged Arrow cells preserve explicit null independently of omission.
     -- The page byte limit charges each hit at the projection of its source.
     -- Row filters can read borrowed columns across the selected image and private witnesses.
+    -- A filter that names an unknown compare operator or keyset side is refused InvalidRequest, in a read, a guard, a condition and an interest.
     -- The same evaluator observes absent fields as null and compares keysets through the first difference.
     -- Fusion borrows complete component images for agreement and ceilings in both capture and replay.
     -- Repeated legs in the expanded batch share their table's complete answer definition including its backfills.

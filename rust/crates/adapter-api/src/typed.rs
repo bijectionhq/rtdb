@@ -523,7 +523,7 @@ pub fn filter(filter: &proto::Filter) -> Result<Filter, Status> {
     Ok(match filter.filter.as_ref().ok_or_else(|| invalid("missing typed filter"))? {
         Wire::Compare(compare) => Filter::Compare {
             column: column(compare.column.as_ref())?,
-            op: match compare.op() {
+            op: match proto::CompareOp::try_from(compare.op).map_err(|_| invalid("unknown compare operator"))? {
                 proto::CompareOp::Eq => Compare::Eq,
                 proto::CompareOp::Ne => Compare::Ne,
                 proto::CompareOp::Lt => Compare::Lt,
@@ -543,7 +543,7 @@ pub fn filter(filter: &proto::Filter) -> Result<Filter, Status> {
         Wire::Keyset(bound) => Filter::Keyset {
             order: order(&bound.order)?,
             key: keyset(bound.key.as_ref().ok_or_else(|| invalid("missing keyset"))?)?,
-            side: match bound.side() {
+            side: match proto::KeysetSide::try_from(bound.side).map_err(|_| invalid("unknown keyset side"))? {
                 proto::KeysetSide::After => KeysetSide::After,
                 proto::KeysetSide::Through => KeysetSide::Through,
             },
@@ -1201,6 +1201,25 @@ pub fn typed_read_cursor_cut(request: &proto::ReadRequest) -> Result<Option<Cut>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_filter_with_an_unknown_operator_or_side_is_refused() {
+        use proto::filter::Filter as Wire;
+        let column = Some(proto::Column { column: Some(proto::column::Column::Field("n".into())) });
+        let compare = |op| proto::Filter { filter: Some(Wire::Compare(proto::filter::Compare {
+            column: column.clone(), op, value: Some(value_to_wire(&Value::Int64(7))),
+        })) };
+        let keyset = |side| proto::Filter { filter: Some(Wire::Keyset(proto::filter::KeysetBound {
+            order: Vec::new(), key: Some(proto::Keyset { values: vec![value_to_wire(&Value::Int64(7))] }), side,
+        })) };
+        let refused = |wire: &proto::Filter| filter(wire).unwrap_err().code() == tonic::Code::InvalidArgument;
+        assert!(filter(&compare(proto::CompareOp::Ge as i32)).is_ok());
+        assert!(filter(&keyset(proto::KeysetSide::Through as i32)).is_ok());
+        assert!(refused(&compare(6)));
+        assert!(refused(&keyset(2)));
+        let nested = proto::Filter { filter: Some(Wire::Not(Box::new(compare(6)))) };
+        assert!(refused(&nested), "a Not over an unknown operator selects no row");
+    }
 
     #[test]
     fn stage_and_describe_round_trip_without_row_selection() {
