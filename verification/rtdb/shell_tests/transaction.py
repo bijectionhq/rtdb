@@ -277,7 +277,7 @@ class TransactionShellTests(ShellCase):
             self.check_rejected_replacements(shell, law, original, mutants)
 
     def test_scoped_erase_registration_anchors_and_carries(self):
-        """SHARD-v2 §5.1 (R56) X12, K2, K3, K13: registration, the anchor path, routing and the Place carry."""
+        """SHARD-v2 §5.1 (R56) X12, K2, K3: registration, the anchor path and routing."""
         shell = "scoped-erase"
         for law, original, mutants in (
             ('an anchor under a freeze or a closure registers no new place, and holds at most one plan (SHARD-v2 §5.1 K2, K4)',

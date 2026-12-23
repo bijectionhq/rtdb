@@ -6718,3 +6718,14 @@ The seat roll and restorable floor manifests are rebound separately.
 
 The control `mute` of the dependency area `receipt_lifetime` named a line of `lease.rs` that neither revision holds.
 It now names the line in `Lease::expire` that both hold.
+
+## Laws of the retired place handoff
+
+No owner hands a place to another one, and the functions that carried its state had no caller.
+
+| Prior law | Status | Reason |
+| --- | --- | --- |
+| `home-unit-prefix`: a Place carries anchors by decoded cell. | Retired. | `UnitScopes::moved` is deleted. The law that forbids a numeric cell from an anchor prefix stays, with a control in `rtdb-tx`. |
+| `r97-shard-anchor`: R97 handoff selects whole anchors by their bound cells. | Retired. | The same function. |
+| `kept-settlement`: an absorbed grouped partial is set under its own (giver, Place version). | Retired. | `with_absorbed_grouped_carries` is deleted. A stored residue with an origin still opens, and a read sums it. |
+| `held-copy-subject-erase`: a handoff carries a held copy's hold and generation units with its source place. | Retired. | It named only a test of the deleted functions. |

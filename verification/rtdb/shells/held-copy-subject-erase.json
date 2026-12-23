@@ -65,7 +65,6 @@
         "rust/crates/fold-persisted/src/history/unit_scope.rs"
       ],
       "require": {
-        "a held copy is registered, indexed and selected by its hold's unit at its source row's cell, and held state that predates it is refused, never backfilled: a handoff carries a held copy's hold and generation units with its source place and no other place's": "fn a_held_copy_s_hold_and_generation_units_follow_its_source_place_through_a_handoff\\(\\)[\\s\\S]*?assert_eq!\\(away\\.markers, BTreeSet::from\\(\\[\\(subject, place\\(0x70\\)\\)\\]\\)",
         "a held copy is registered, indexed and selected by its hold's unit at its source row's cell, and held state that predates it is refused, never backfilled: a restore installs a hold's registrations as they stood at the cut": "fn a_restore_installs_a_hold_s_registrations_as_they_stood_at_the_cut\\(\\)[\\s\\S]*?assert_eq!\\(installed, at_cut,"
       }
     },

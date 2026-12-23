@@ -106,7 +106,6 @@
         "rust/crates/fold-persisted/src/history/expiry_carries.rs"
       ],
       "require": {
-        "an absorbed grouped partial is set under its own (giver, Place version) and never overwrites the owner's own or another absorption (SHARD-v2 R44, R57 §3.1)": "held\\.drop_at\\(&keep, \\|held\\| held == Some\\(origin\\)\\);\\s*held\\.install\\(&keep, Some\\(origin\\), &carries\\);",
         "a grouped read sums the owner's own and absorbed partials of the place (SHARD-v2 R44, R57 §3.1)": "let start = \\(section\\.clone\\(\\), prefix\\.to_vec\\(\\), \\(Timestamp::MIN, Version\\(0\\)\\), false, None\\);"
       }
     },

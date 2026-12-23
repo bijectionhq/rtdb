@@ -2,14 +2,6 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/fold-persisted/src/history/unit_scope.rs"
-      ],
-      "require": {
-        "R97 handoff selects whole anchors by their bound cells (K13)": "anchors:\\ self\\.anchors\\.iter\\(\\)\\.filter\\(\\|\\(unit,\\ _\\)\\|\\ holds\\(unit\\.cell\\(\\)\\)\\)\\.map\\(\\|\\(unit,\\ anchor\\)\\|\\ \\(\\*unit,\\ anchor\\.clone\\(\\)\\)\\)\\.collect\\(\\),"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/fold-persisted/src/catalog/roots.rs"
       ],
       "require": {

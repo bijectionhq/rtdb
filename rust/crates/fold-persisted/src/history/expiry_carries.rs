@@ -24,14 +24,9 @@ use crate::{
 };
 
 /// The shard and `Place` version a grouped partial was absorbed from (SHARD-v2 R44, R57 §3.1); `None` for this owner's own.
-pub type GroupedOrigin = Option<(u32, u64)>;
+type GroupedOrigin = Option<(u32, u64)>;
 
 type Admission = (SectionKey, Vec<u8>, (Timestamp, Version), bool, GroupedOrigin);
-
-/// The payload-free grouped residues of some logical places, keyed as a head holds them: projection section, ordered
-/// place-and-group, admission coordinate and whether a live erase admitted it, own and absorbed summed under one key. What a
-/// handoff of those places carries (SHARD-v2 R44, R57 §3.1).
-pub type GroupedCarries = BTreeMap<(SectionKey, Vec<u8>, (Timestamp, Version), bool), WideSummary>;
 
 /// Payload-free residues, indexed by section, ordered place-and-group, settlement coordinate and origin: this owner's own
 /// partial under `None`, and the partials it absorbed from the owners that handed it their last cell of a place under the
@@ -97,48 +92,6 @@ impl GroupedExpiryCarries {
         }
         Ok(())
     }
-
-    /// The admissions, own and absorbed, at the logical places `keep` holds, summed by coordinate.
-    fn moved(&self, keep: &dyn Fn(&TableRef, &[u8]) -> bool) -> Result<GroupedCarries> {
-        let mut moved = GroupedCarries::new();
-        for ((section, group, at, live_erase, _), summary) in self.0.iter().filter(|(key, _)| kept_at(keep, &key.0, &key.1)) {
-            let key = (section.clone(), group.clone(), *at, *live_erase);
-            let total = match moved.get(&key) {
-                Some(held) => held.add_expiry(summary)?,
-                None => summary.clone(),
-            };
-            moved.insert(key, total);
-        }
-        Ok(moved)
-    }
-
-    /// The entries absorbed under `origin` at the places `keep` holds.
-    fn absorbed_from(&self, keep: &dyn Fn(&TableRef, &[u8]) -> bool, origin: (u32, u64)) -> GroupedCarries {
-        self.0.iter().filter(|(key, _)| key.4 == Some(origin) && kept_at(keep, &key.0, &key.1))
-            .map(|((section, group, at, live_erase, _), summary)| ((section.clone(), group.clone(), *at, *live_erase), summary.clone()))
-            .collect()
-    }
-
-    /// Drops the entries at the places `keep` holds whose origin `stale` selects.
-    fn drop_at(&mut self, keep: &dyn Fn(&TableRef, &[u8]) -> bool, stale: impl Fn(GroupedOrigin) -> bool) {
-        let dropped: Vec<Admission> = self.0.keys().filter(|key| kept_at(keep, &key.0, &key.1) && stale(key.4)).cloned().collect();
-        for key in dropped { self.0.remove(&key); }
-    }
-
-    /// Installs `carries` at the places `keep` holds under `origin`.
-    fn install(&mut self, keep: &dyn Fn(&TableRef, &[u8]) -> bool, origin: GroupedOrigin, carries: &GroupedCarries) {
-        for ((section, group, at, live_erase), summary) in carries {
-            if summary.rows != 0 && kept_at(keep, section, group) {
-                self.0.insert((section.clone(), group.clone(), *at, *live_erase, origin), summary.clone());
-            }
-        }
-    }
-}
-
-/// Whether the ordered group `group` of `section` lies at a logical place `keep` holds: its place is the group's leading
-/// ordered field.
-fn kept_at(keep: &dyn Fn(&TableRef, &[u8]) -> bool, section: &SectionKey, group: &[u8]) -> bool {
-    split_ordered_place(group).is_some_and(|(place, _)| keep(&section.table, &place))
 }
 
 fn invalid(message: &'static str) -> Anomaly {
@@ -280,78 +233,6 @@ impl DbHead {
     }
 }
 
-impl DbHead {
-    /// The grouped residues at the logical places `keep` holds, own and absorbed, as this head's root and tail hold them now
-    /// (SHARD-v2 R44, R57 §3.1): what a handoff of those places carries, beside the scalar kept counts
-    /// ([`Self::moved_carries`]) and the settle-once ledger ([`Self::moved_settlements`]) that keeps each carried event
-    /// settled once. A residue is named under its table and the ordered group whose leading field is its place.
-    pub fn moved_grouped_carries(&self, keep: impl Fn(&TableRef, &[u8]) -> bool) -> Result<GroupedCarries> {
-        self.index.grouped_expiry_carries.moved(&keep)
-    }
-
-    /// This head with the grouped residues at the places `keep` holds made exactly `carries`, the giver's (SHARD-v2 R44, R57
-    /// §3.1): a receiver that held no cell of the place takes the giver's partial as its own, and drops its own and absorbed
-    /// entries there, stale copies of an earlier ownership. Idempotent: a repeated handoff changes nothing.
-    pub fn with_handed_grouped_carries(&self, keep: impl Fn(&TableRef, &[u8]) -> bool, carries: &GroupedCarries) -> Result<Self> {
-        if self.moved_grouped_carries(&keep)? == *carries {
-            return Ok(self.clone());
-        }
-        let mut next = self.clone();
-        let held = &mut next.index_mut().grouped_expiry_carries;
-        held.drop_at(&keep, |_| true);
-        held.install(&keep, None, carries);
-        Ok(next)
-    }
-
-    /// This head, a birth's child (SHARD-v2 R60 P1 §4, "Other head-meta at birth"), with `listing`'s grouped residues at the
-    /// logical places `keep` holds, its share, through `through`, the birth's cut, joined into its own: each admission keeps
-    /// its coordinate and origin, and one the child already holds under the same key, another listing's partial of the same
-    /// place, is summed with it, since a place's total is the sum of its holders' partials. A partial absorbed under a
-    /// `Place` above `u` came after the cut and is not taken. The child's own head starts with none, so folding home's image
-    /// and every `P*` owner's root in turn gives the child the residues of every place at the cut.
-    pub fn with_birth_grouped_carries(
-        &self, listing: &DbHead, keep: impl Fn(&TableRef, &[u8]) -> bool, through: TimedCut, u: Version,
-    ) -> Result<Self> {
-        let cut = (through.system_time, through.basis.version());
-        let taken: Vec<(Admission, WideSummary)> = listing.index.grouped_expiry_carries.0.iter()
-            .filter(|((section, group, at, _, origin), summary)| summary.rows != 0 && *at <= cut
-                && origin.is_none_or(|(_, place)| place <= u.0) && kept_at(&keep, section, group))
-            .map(|(key, summary)| (key.clone(), summary.clone()))
-            .collect();
-        if taken.is_empty() { return Ok(self.clone()); }
-        let mut next = self.clone();
-        let held = &mut next.index_mut().grouped_expiry_carries.0;
-        for (key, summary) in taken {
-            let total = match held.get(&key) {
-                Some(already) => already.add_expiry(&summary)?,
-                None => summary,
-            };
-            held.insert(key, total);
-        }
-        Ok(next)
-    }
-
-    /// This head with the giver's grouped partial at the places `keep` holds absorbed under `origin`, the giver's shard and the
-    /// version of the `Place` that moved it (SHARD-v2 R44, R57 §3.1): beside this receiver's own partial of the place, which a
-    /// read sums with it before overflow applies. The entries under `origin` are **set** to `carries`, so a replayed handoff
-    /// changes nothing and an absorption under another `Place` version never overwrites this one.
-    pub fn with_absorbed_grouped_carries(
-        &self, keep: impl Fn(&TableRef, &[u8]) -> bool, origin: (u32, u64), carries: &GroupedCarries,
-    ) -> Self {
-        let carries: GroupedCarries = carries.iter()
-            .filter(|((section, group, _, _), summary)| summary.rows != 0 && kept_at(&keep, section, group))
-            .map(|(key, summary)| (key.clone(), summary.clone())).collect();
-        if self.index.grouped_expiry_carries.absorbed_from(&keep, origin) == carries {
-            return self.clone();
-        }
-        let mut next = self.clone();
-        let held = &mut next.index_mut().grouped_expiry_carries;
-        held.drop_at(&keep, |held| held == Some(origin));
-        held.install(&keep, Some(origin), &carries);
-        next
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -479,11 +360,9 @@ mod tests {
         assert_eq!(read(&replayed, 8, cut(3, 30)).rows, 1);
     }
 
-    /// SHARD-v2 R44, R57 §3.1 (unrun): a placed grouped residue moves with its place. A receiver that held no cell of the
-    /// place takes the giver's partial whole, one that did absorbs it under (giver, `Place` version) beside its own, a
-    /// replayed handoff changes nothing, another place stays, and the absorbed entry survives a checkpoint.
+    /// No build hands a place over any more, but a stored head can name the origin of a residue.
     #[test]
-    fn grouped_residues_hand_off_and_absorb_by_place_once() {
+    fn a_stored_residue_of_another_origin_is_summed_with_the_own_one() {
         let database = [4; 16];
         let table = TableRef::new("app", "events");
         let projection = Projection {
@@ -506,44 +385,17 @@ mod tests {
             };
             head.settle_erased_contribution(&event, &carry, Timestamp::MIN).unwrap()
         };
-        let giver = settle(settle(giver, b"eu", 1, 5), b"us", 2, 9);
-        let eu = |_: &TableRef, place: &[u8]| place == b"eu";
-        let moved = giver.moved_grouped_carries(eu).unwrap();
-        assert_eq!(moved.len(), 1, "only the moved place's residue travels");
-
         let prefix = { let mut prefix = ordered_place(b"eu"); assert!(ordered_field(&FieldValue::Int64(7), &mut prefix)); prefix };
         let read = |head: &DbHead| head.grouped_carries_at(&section, &prefix, head.head(), Timestamp::MAX, 1).unwrap().0;
 
-        let receiver = fresh(10).with_handed_grouped_carries(eu, &moved).unwrap();
-        assert_eq!(read(&receiver), read(&giver), "a receiver new to the place holds the giver's partial whole");
-        assert_eq!(receiver.with_handed_grouped_carries(eu, &moved).unwrap().moved_grouped_carries(eu).unwrap(), moved,
-            "a replayed handoff changes nothing");
-
-        let holder = settle(fresh(10), b"eu", 3, 2);
-        let absorbed = holder.with_absorbed_grouped_carries(eu, (1, 6), &moved);
-        assert_eq!(read(&absorbed).rows, 2, "the absorbed partial sums beside the receiver's own");
-        assert_eq!(read(&absorbed).sums, vec![i256::from_i128(7)]);
-        let again = absorbed.with_absorbed_grouped_carries(eu, (1, 6), &moved);
-        assert_eq!(read(&again), read(&absorbed), "the same Place absorbed again sets the same entries");
-        let round_trip = again.with_absorbed_grouped_carries(eu, (1, 9), &moved);
-        assert_eq!(read(&round_trip).rows, 3, "another Place version never overwrites an earlier absorption");
-
-        let reopened = DbHead::restore(&absorbed.snapshots().unwrap(), &crate::catalog::roots::base_inventory()).unwrap();
-        assert_eq!(read(&reopened), read(&absorbed), "an absorbed residue survives its checkpoint");
-
-        // SHARD-v2 R60 P1 §4 (unrun): a birth folds each listing's residues at its share, summing two holders of one place,
-        // and takes no partial absorbed under a Place above u.
-        let child = fresh(10);
-        let at = child.head();
-        let all = |_: &TableRef, _: &[u8]| true;
-        let born = child.with_birth_grouped_carries(&giver, eu, at, Version(1)).unwrap()
-            .with_birth_grouped_carries(&holder, eu, at, Version(1)).unwrap();
-        assert_eq!(read(&born).rows, 2, "the giver's and the holder's partials of the place sum");
-        let us = |_: &TableRef, place: &[u8]| place == b"us";
-        assert_eq!(child.with_birth_grouped_carries(&giver, us, at, Version(1)).unwrap().moved_grouped_carries(eu).unwrap().len(), 0,
-            "a place outside the listing's share is not taken");
-        assert_eq!(read(&child.with_birth_grouped_carries(&absorbed, all, at, Version(5)).unwrap()).rows, 1,
-            "a partial absorbed under the Place at 6, above u, came after the cut");
-        assert_eq!(read(&child.with_birth_grouped_carries(&absorbed, all, at, Version(6)).unwrap()).rows, 2);
+        let mut held = settle(settle(giver, b"eu", 1, 5), b"us", 2, 9);
+        let ((of, group, at, live_erase, _), summary) = held.index.grouped_expiry_carries.0.iter()
+            .find(|(key, _)| key.1.starts_with(&prefix)).map(|(key, summary)| (key.clone(), summary.clone())).unwrap();
+        for place in [6, 9] {
+            held.index_mut().grouped_expiry_carries.0.insert((of.clone(), group.clone(), at, live_erase, Some((1, place))), summary.clone());
+        }
+        assert_eq!((read(&held).rows, read(&held).sums), (3, vec![i256::from_i128(15)]), "each partial of the place counts");
+        let reopened = DbHead::restore(&held.snapshots().unwrap(), &crate::catalog::roots::base_inventory()).unwrap();
+        assert_eq!(read(&reopened), read(&held), "an absorbed residue survives its checkpoint");
     }
 }

@@ -30,14 +30,6 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/history/unit_scope.rs"
-      ],
-      "require": {
-        "a Place carries anchors by decoded cell (HP-2, HP-3)": "anchors: self\\.anchors\\.iter\\(\\)\\.filter\\(\\|\\(unit, _\\)\\| holds\\(unit\\.cell\\(\\)\\)\\)"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/value/src/cell.rs",
         "rust/crates/domain/src/cell.rs"
       ],

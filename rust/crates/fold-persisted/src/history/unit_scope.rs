@@ -13,8 +13,7 @@
 //! - **Registration (K3).** The first write or stage of a row carrying `U` into a place `X`, at the owner of the writing
 //!   cell, attaches: in one `Xact` with `a(U)`'s owner it registers `(U, X)` at the anchor ([`AnchorChange::Register`]) and
 //!   writes a marker `(U, X)` at the writing owner ([`UnitScopes::fold_marker`]). A marker never exists without its
-//!   registration. A `Place` copies every marker of a moved place to its receiver, and moves the anchors of the cells it
-//!   moves ([`UnitScopes::moved`], [`UnitScopes::with_carried`]).
+//!   registration.
 //! - **The freeze (K4).** `Erasing{plan}` stands at the anchor from the freeze until the erase closes the unit or the
 //!   anchor's owner clears it after `slot_window_max` (X8); an attach at or above it is refused, and each anchor holds at
 //!   most one plan.
@@ -29,11 +28,9 @@
 use rtdb_value::coord::HOME_OWNER;
 use std::collections::{BTreeMap, BTreeSet};
 
-use rtdb_domain::cell::{CellMask, CellRange};
 use rtdb_format::log_record::scope::{FreezeAttempt};
 use rtdb_typed::erase::binding::{BindingPoint, BoundUnit};
 use rtdb_value::{error::{Anomaly, Result}, id::Place, unit_digest::UnitAnchorKey};
-use rtdb_value::cell::{Cell};
 use serde::{Deserialize, Serialize};
 
 use crate::errors::ANCHOR_INVALID;
@@ -255,20 +252,6 @@ impl ScopedGrantEntry {
     pub fn participants(&self) -> BTreeSet<u32> { self.participants.iter().map(|&shard| shard).collect() }
 }
 
-/// What a `Place` carries of the giver's unit scopes to its receiver (K13): the anchors of the cells it moves, every marker
-/// of a place any range it moves meets, and every closure the giver folded.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct CarriedScopes {
-    pub anchors: BTreeMap<UnitAnchorKey, UnitAnchor>,
-    pub markers: BTreeSet<([u8; 32], Place)>,
-    pub closures: BTreeMap<[u8; 32], u64>,
-    binding_premises: BindingPremises,
-}
-
-impl CarriedScopes {
-    pub fn is_empty(&self) -> bool { self.anchors.is_empty() && self.markers.is_empty() && self.closures.is_empty() }
-}
-
 /// Positive live bindings authenticated by this owner's fold, indexed for lookup and erasure.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BindingPremises {
@@ -422,47 +405,6 @@ impl UnitScopes {
         next
     }
 
-    /// What a `Place` that moves the cells `moved` or `Home` (`moves_home`) carries from this giver (K13): the anchors
-    /// whose cells it moves, the markers of every place a moved range meets, and every closure. No handoff calls it yet.
-    #[allow(clippy::indexing_slicing, reason = "`BindingPremises` inserts and removes a point together with its unit.")]
-    pub fn moved(&self, moved: &CellMask, moves_home: bool, closures: &BTreeMap<[u8; 32], u64>) -> CarriedScopes {
-        let holds = |cell: Cell| if cell == Cell::Home { moves_home } else { moved.holds(cell) };
-        let meets = |place: Place| CellRange::of_place(place).map_or(moves_home, |cells| moved.meets(&cells));
-        let markers: BTreeSet<_> = self.markers.iter().filter(|(_, place)| meets(*place)).copied().collect();
-        let mut binding_premises = BindingPremises::default();
-        for (digest, _) in &markers {
-            if let Some(point) = self.binding_premises.by_unit.get(digest) {
-                binding_premises.insert(*point, self.binding_premises.by_point[point]);
-            }
-        }
-        CarriedScopes {
-            anchors: self.anchors.iter().filter(|(unit, _)| holds(unit.cell())).map(|(unit, anchor)| (*unit, anchor.clone())).collect(),
-            markers,
-            closures: closures.clone(),
-            binding_premises,
-        }
-    }
-
-    /// These scopes with `carried` joined, the receiver's side of a `Place` (K13): a moved anchor replaces the receiver's
-    /// row of it (the receiver owned none of its cell before), and the markers join. A carry folded twice changes nothing.
-    pub fn with_carried(&self, carried: &CarriedScopes, closed: &BTreeMap<[u8; 32], u64>) -> Self {
-        let mut next = self.clone();
-        for (unit, anchor) in &carried.anchors {
-            next.anchors.insert(*unit, anchor.clone());
-        }
-        next.markers.extend(carried.markers.iter().copied());
-        for digest in carried.closures.keys() {
-            next.erase_binding(digest);
-        }
-        for (point, unit) in carried.binding_premises.iter() {
-            if !closed.contains_key(&unit.anchor().digest().0) {
-                // The receiver's own positive evidence remains authoritative on a clash.
-                next.binding_premises.insert(*point, *unit);
-            }
-        }
-        next
-    }
-
     /// The scopes a placement snapshot records, which hold no anchor: an install restores those from the root's anchor-table
     /// page ([`Self::with_anchors`]).
     pub fn from_snapshot(
@@ -485,7 +427,6 @@ mod tests {
 
     fn place(byte: u8) -> Place { Place::At([byte, 0, 0, 0]) }
 
-    fn cells(start: u64, end: u64) -> CellMask { CellMask::of([CellRange::new(start, Some(end)).unwrap()]) }
 
     #[test]
     fn positional_unit_scopes_write_empty_binding_premises_before_the_next_field() {
@@ -597,52 +538,15 @@ mod tests {
 
     /// A held copy's registered units (legal-hold contract, final rule, R75): its hold's unit and its image's exact generation unit (its held units are registered the same way),
     /// by digest, each registered at the place of the copy's source row and no other, as a live write of the copy marks them.
-    fn held_registered(source: Place) -> (UnitScopes, UnitAnchorKey, UnitAnchorKey, [u8; 32]) {
-        use rtdb_value::unit_digest::{GenerationUnit, UnitDigest};
+    fn held_registered(source: Place) -> (UnitScopes, UnitAnchorKey, UnitAnchorKey) {
+        use rtdb_value::unit_digest::GenerationUnit;
         let hold = UnitAnchorKey::of(&rtdb_typed::erase::hold_unit(b"legal")).unwrap();
         let generation = UnitAnchorKey::of(&GenerationUnit { protection: [3; 32], generation: 2 }.to_unit()).unwrap();
-        let subject = UnitDigest::of(b"subject").0;
         let scopes = UnitScopes::default()
             .fold_anchor(&hold, &AnchorChange::Register { place: source }).unwrap()
             .fold_anchor(&generation, &AnchorChange::Register { place: source }).unwrap()
             .fold_marker(&hold.digest().0, source).fold_marker(&generation.digest().0, source);
-        (scopes, hold, generation, subject)
-    }
-
-    /// Legal-hold contract over R57 §6, R75, K13: a `Place` that moves the source place of a held copy carries the copy's hold unit
-    /// and its generation unit with it, keyed by those units and never by a subject unit, which the copy does not carry; a place the
-    /// copy is not at carries neither. Folded twice a carry changes nothing, so a repeated handoff is the same handoff.
-    #[test]
-    fn a_held_copy_s_hold_and_generation_units_follow_its_source_place_through_a_handoff() {
-        let (scopes, hold, generation, subject) = held_registered(place(0x20));
-        let scopes = scopes.fold_marker(&subject, place(0x70));
-        let carried = scopes.moved(&cells(0x2000_0000_0000_0000, 0x2100_0000_0000_0000), false, &BTreeMap::new());
-        assert_eq!(carried.markers, BTreeSet::from([(hold.digest().0, place(0x20)), (generation.digest().0, place(0x20))]),
-            "the copy's units follow its place; the subject's marker at another place stays");
-        let receiver = UnitScopes::default().with_carried(&carried, &carried.closures);
-        assert!(receiver.is_marked(&hold.digest().0, place(0x20)) && receiver.is_marked(&generation.digest().0, place(0x20)));
-        assert!(!receiver.is_marked(&subject, place(0x20)) && !receiver.is_marked(&subject, place(0x70)), "no subject unit is carried for the copy");
-        assert_eq!(receiver.with_carried(&carried, &carried.closures), receiver, "a carry folded twice");
-        let away = scopes.moved(&cells(0x7000_0000_0000_0000, 0x7100_0000_0000_0000), false, &BTreeMap::new());
-        assert_eq!(away.markers, BTreeSet::from([(subject, place(0x70))]), "a place the copy is not at carries none of its units");
-    }
-
-    /// Legal-hold contract over R57 §6, R75: the anchor of a hold's unit lies at its R97 cell, whichever place its copies are
-    /// at, and it moves with that cell. Its family, the places its copies lie at, is carried whole, so a hold erased after the move
-    /// still reaches the owners of every place its copies are at.
-    #[test]
-    fn a_hold_s_anchor_moves_with_its_cell_and_keeps_every_place_its_copies_lie_at() {
-        let hold = UnitAnchorKey::of(&rtdb_typed::erase::hold_unit(b"legal")).unwrap();
-        let scopes = UnitScopes::default()
-            .fold_anchor(&hold, &AnchorChange::Register { place: place(0x20) }).unwrap()
-            .fold_anchor(&hold, &AnchorChange::Register { place: place(0x70) }).unwrap();
-        let cell = hold.cell_number();
-        let moved = scopes.moved(&cells(cell, cell + 1), false, &BTreeMap::new());
-        let receiver = UnitScopes::default().with_carried(&moved, &moved.closures);
-        assert_eq!(receiver.anchor(&hold).map(|anchor| anchor.places.clone()), Some(BTreeSet::from([place(0x20), place(0x70)])),
-            "the receiver of the anchor's cell holds the hold's whole family");
-        let elsewhere = scopes.moved(&cells(0, 1), false, &BTreeMap::new());
-        assert!(elsewhere.anchors.is_empty(), "a range that does not hold the anchor's cell moves no anchor");
+        (scopes, hold, generation)
     }
 
     /// Legal-hold contract over R60 restore in place, R75: the scopes a restore installs at the cut are the scopes the cut recorded:
@@ -650,7 +554,7 @@ mod tests {
     /// registered above the cut is not there. Keyed by the hold's unit and the exact generation unit.
     #[test]
     fn a_restore_installs_a_hold_s_registrations_as_they_stood_at_the_cut() {
-        let (at_cut, hold, generation, _) = held_registered(place(0x20));
+        let (at_cut, hold, generation) = held_registered(place(0x20));
         let later = UnitAnchorKey::of(&rtdb_typed::erase::hold_unit(b"later")).unwrap();
         let above = at_cut.fold_anchor(&later, &AnchorChange::Register { place: place(0x20) }).unwrap().fold_marker(&later.digest().0, place(0x20));
         let installed = UnitScopes::from_snapshot(at_cut.registration(), at_cut.markers().clone(), at_cut.grants().clone(), at_cut.binding_premises().clone())
@@ -702,28 +606,5 @@ mod tests {
         let marked = scopes.granted(20, entry.clone(), 10);
         assert_eq!(marked.grants().keys().copied().collect::<Vec<_>>(), vec![14, 20], "the mark passed 10");
         assert_eq!(marked.granted(20, entry, 10), marked, "a grant folded twice");
-    }
-
-    #[test]
-    fn k13_a_place_carries_the_moved_anchors_every_marker_of_a_place_it_meets_and_every_closure() {
-        use rtdb_value::unit_digest::UnitDigest;
-        let low = UnitAnchorKey::from_parts(0x1000_0000_0000_0000, UnitDigest([0x90; 32]));
-        let high = UnitAnchorKey::from_parts(0x9000_0000_0000_0000, UnitDigest([0x10; 32]));
-        let scopes = UnitScopes::default()
-            .fold_anchor(&low, &AnchorChange::Register { place: place(0x10) }).unwrap()
-            .fold_anchor(&high, &AnchorChange::Register { place: place(0x90) }).unwrap()
-            .fold_marker(&low.digest().0, place(0x10)).fold_marker(&high.digest().0, place(0x90)).fold_marker(&high.digest().0, Place::Home);
-        let closures = BTreeMap::from([(unit(9), 4)]);
-        // Half of place 0x10 moves: its every marker is carried, though the marker's writing cell may stay.
-        let carried = scopes.moved(&cells(0x1000_0000_8000_0000, 0x1100_0000_0000_0000), false, &closures);
-        assert!(carried.anchors.is_empty(), "the anchor of `low` lies at cell 0x1000_0000_0000_0000, which stays");
-        assert_eq!(carried.markers, BTreeSet::from([(low.digest().0, place(0x10))]));
-        assert_eq!(carried.closures, closures);
-        let whole = scopes.moved(&cells(0x1000_0000_0000_0000, 0x1100_0000_0000_0000), true, &BTreeMap::new());
-        assert_eq!(whole.anchors.keys().copied().collect::<Vec<_>>(), vec![low]);
-        assert_eq!(whole.markers, BTreeSet::from([(low.digest().0, place(0x10)), (high.digest().0, Place::Home)]));
-        let receiver = UnitScopes::default().with_carried(&whole, &whole.closures);
-        assert!(receiver.is_marked(&low.digest().0, place(0x10)) && receiver.anchor(&low).is_some());
-        assert_eq!(receiver.with_carried(&whole, &whole.closures), receiver, "a carry folded twice");
     }
 }

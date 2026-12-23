@@ -202,9 +202,6 @@ class HistoryShellTests(ShellCase):
 
     def test_r97_shard_anchor_routes_and_recovers_the_bound_cell(self):
         for law, original, mutants in (
-            ('R97 handoff selects whole anchors by their bound cells (K13)',
-             'anchors: self.anchors.iter().filter(|(unit, _)| holds(unit.cell())).map(|(unit, anchor)| (*unit, anchor.clone())).collect(),',
-             ('anchors: self.anchors.iter().map(|(unit, anchor)| (*unit, anchor.clone())).collect(),', 'anchors: self.anchors.iter().filter(|(unit, _)| holds(unit.cell().place().anchor_cell())).map(|(unit, anchor)| (*unit, anchor.clone())).collect(),')),
             ("every transaction batch is framed under the current descriptor",
              "entry.push(Framed::encode(&batch)?);",
              ("entry.push(Framed::from_parts(TxBatch::NAME.into(), SchemaId([0; 32]), batch.encode()?));",)),
@@ -231,9 +228,6 @@ class HistoryShellTests(ShellCase):
              ("match self.cell {\n            HOME_UNIT_PREFIX => Cell::At(u64::MAX),",)),
             ("the anchor key stores the raw prefix beside the unit digest (HP-3)",
              "Self::from_parts(unit_prefix_number(unit)?, UnitDigest::of(unit))", ("Self::from_parts(0, UnitDigest::of(unit))",)),
-            ("a Place carries anchors by decoded cell (HP-2, HP-3)",
-             "anchors: self.anchors.iter().filter(|(unit, _)| holds(unit.cell()))",
-             ("anchors: self.anchors.iter().filter(|(unit, _)| holds(Cell::At(unit.cell_number())))",)),
             ("a minter writes the Home prefix or the exact row cell (HP-4)",
              "Self::Home => HOME_UNIT_PREFIX,", ("Self::Home => 0,",)),
             ("Place publishes the prefix from the same authorized cell capture (HP-4)",
@@ -252,8 +246,8 @@ class HistoryShellTests(ShellCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
         self.check_forbidden_replacements(shell, "routing cannot reconstruct a numeric cell from a durable anchor prefix (HP-3)",
-            "anchors: self.anchors.iter().filter(|(unit, _)| holds(unit.cell()))",
-            ("anchors: self.anchors.iter().filter(|(unit, _)| holds(Cell::At(unit.cell_number())))",))
+            "set.anchors.insert(*unit, head.unit_anchor(unit).cloned());",
+            ("let _ = Cell::At(unit.cell_number()); set.anchors.insert(*unit, head.unit_anchor(unit).cloned());",))
         self.check_forbidden_replacements(shell, "the numeric-only R97 assertion is obsolete (HP-1)",
             "Ok(Self::from_parts(unit_prefix_number(unit)?, UnitDigest::of(unit)))",
             ('unreachable!("R97 cells are numeric")',))
@@ -3681,9 +3675,6 @@ class HistoryShellTests(ShellCase):
             ("a masked row's group is one of its own projections, once, at the row's own place (SHARD-v2 R44)",
              "if !projections.contains(&projection) || groups.iter().any(|held| held.projection == projection)",
              ("if groups.iter().any(|held| held.projection == projection)",)),
-            ("an absorbed grouped partial is set under its own (giver, Place version) and never overwrites the owner's own or another absorption (SHARD-v2 R44, R57 §3.1)",
-             "held.drop_at(&keep, |held| held == Some(origin));",
-             ("held.drop_at(&keep, |_| true);",)),
             ("a grouped read sums the owner's own and absorbed partials of the place (SHARD-v2 R44, R57 §3.1)",
              "let start = (section.clone(), prefix.to_vec(), (Timestamp::MIN, Version(0)), false, None);",
              ("let start = (section.clone(), prefix.to_vec(), (Timestamp::MIN, Version(0)), false, Some((0, 0)));",)),

@@ -30,14 +30,9 @@ pub(crate) struct Erasure {
     pub(crate) applied_lineage_erases: Map<([u8; 16], u64), Version>,
     /// The signed summary residue, indexed by projection, logical place and admission time.
     pub(crate) kept_counts: Map<(SectionKey, Vec<u8>, (Timestamp, u64)), u64>,
-    /// The kept-count partials this head absorbed from the owners that handed it their last cell of a place (SHARD-v2 R57 §3.1),
-    /// keyed by projection section, place, origin shard, the version of the `Place` that moved them, and admission time: the
-    /// key is never the origin alone, so a G to S to G to S round trip never overwrites, and a replayed handoff sets the same
-    /// entries. Summed with `kept_counts` at the place, never carried apart from it.
     /// The settle-once ledger (SHARD-v2 R44): each kept event this head's partial settled, keyed by projection section,
     /// logical place and the event's identity ([`rtdb_index::kept_total::KeptEvent::id`]), with the system time it was
-    /// settled at. An event it holds is never counted again at the place: not by a replay, a repeated copy or share, nor
-    /// after a handoff, which carries the entries of the places it moves ([`DbHead::with_carried_settlements`]).
+    /// settled at. An event it holds is never counted again at the place, by a replay or a repeated copy.
     pub(crate) settled_events: Map<(SectionKey, Vec<u8>, [u8; 32]), (Timestamp, u64)>,
     /// The settle-once ledger of owner corrections (SHARD-v2 R51): each owner's numeric text-erase corrections this head
     /// applied, keyed by the version of the decision (the `Xact`'s, or the erase's own) and the owner whose evidence they
@@ -78,7 +73,6 @@ impl Erasure {
 }
 
 /// The settle-once ledger entries of some logical places, keyed as a head holds them: projection section, place, event identity.
-pub type SettledEvents = std::collections::BTreeMap<(SectionKey, Vec<u8>, [u8; 32]), (Timestamp, u64)>;
 
 /// What an inherited family mask ends of one counted row, captured at the row's owner **before** the mask makes the row's image
 /// unreachable (SHARD-v2 R44): the identity of the counted event and its expiry evidence, with no content. A folded total's signed
@@ -232,32 +226,6 @@ impl DbHead {
         self.index.erasure.settled_events.get(&(section, event.place.clone(), event.id())).copied()
     }
 
-    /// The settle-once ledger entries at the logical places `keep` holds: what a handoff of those places carries with their
-    /// partials (SHARD-v2 R44, R57 §3.1).
-    pub fn moved_settlements(&self, keep: impl Fn(&TableRef, &[u8]) -> bool) -> SettledEvents {
-        self.index.erasure.settled_events.iter()
-            .filter(|((section, place, _), _)| keep(&section.table, place))
-            .map(|(key, time)| (key.clone(), *time)).collect()
-    }
-
-    /// This head with a giver's settle-once ledger entries at the places `keep` holds joined to its own (SHARD-v2 R44): an
-    /// event settled by any owner of a place is settled at it, so the join is a union, and a repeated handoff changes nothing.
-    pub fn with_carried_settlements(&self, keep: impl Fn(&TableRef, &[u8]) -> bool, carried: &SettledEvents) -> Self {
-        let fresh: Vec<_> = carried.iter()
-            .filter(|((section, place, _), _)| keep(&section.table, place))
-            .filter(|(key, _)| !self.index.erasure.settled_events.contains_key(*key))
-            .collect();
-        if fresh.is_empty() {
-            return self.clone();
-        }
-        let mut next = self.clone();
-        let settled = &mut next.index_mut().erasure.settled_events;
-        for (key, time) in fresh {
-            settled.insert(key.clone(), *time);
-        }
-        next
-    }
-
 
     /// The record's removal and its payload-free summary take effect at one cut.
     pub fn keep_total_count(&self, table: &TableRef, place: &[u8], projection: [u8; 32], count: u64, floor: Timestamp) -> Result<Self> {
@@ -325,11 +293,6 @@ impl DbHead {
     /// The count at the exact admission coordinate.
     pub fn kept_count_at(&self, section: &SectionKey, place: &[u8], at: (Timestamp, u64)) -> Option<u64> {
         self.index.erasure.kept_counts.get(&(section.clone(), place.to_vec(), at)).copied()
-    }
-
-    #[cfg(test)]
-    pub fn moved_carries(&self, keep: impl Fn(&TableRef, &[u8]) -> bool) -> KeptCarries {
-        self.kept_carries_as_of((Timestamp::MAX, u64::MAX), keep)
     }
 
     /// The kept counts at the selected logical places through the admission coordinate.
@@ -635,7 +598,7 @@ mod tests {
         let mut restored = compact.clone();
         restored.index_mut().erasure = Erasure::try_decode(&image).unwrap();
         assert_eq!(restored.compact_expiry_carries(floor).erasure().encode().unwrap(), image);
-        assert_eq!(restored.moved_carries(|_, _| true).len(), 20);
+        assert_eq!(restored.kept_carries_as_of((Timestamp::MAX, u64::MAX), |_, _| true).len(), 20);
         for section in [&folded, &folded_kept] {
             for place in [b"home".as_slice(), b"away".as_slice()] {
                 assert_eq!(restored.kept_count_at(section, place, (Timestamp(10), 0)), None);
@@ -818,10 +781,9 @@ mod tests {
     }
 
     /// SHARD-v2 R44: a kept event settles its count once per place; settling it again (a replay, a repeated share, another
-    /// ending of the same event) is a no-op; the ledger is durable, and a handoff carries it with the place, so a receiver
-    /// that is presented the event again settles nothing.
+    /// ending of the same event) is a no-op, and the ledger is durable.
     #[test]
-    fn a_kept_event_settles_once_per_place_and_its_ledger_is_durable_and_carried_with_the_place() {
+    fn a_kept_event_settles_once_per_place_and_its_ledger_is_durable() {
         use rtdb_index::kept_total::KeptEvent;
         use rtdb_value::schema::Schema;
         let table = TableRef::new("app", "rows");
@@ -846,15 +808,6 @@ mod tests {
         let restored = Erasure::try_decode(&other.erasure().encode().unwrap()).unwrap();
         assert_eq!(restored.settled_events, other.erasure().settled_events, "the ledger is durable");
 
-        let moved = |_: &TableRef, place: &[u8]| place == b"eu";
-        let carried = other.moved_settlements(moved);
-        assert_eq!(carried.len(), 2);
-        let receiver = meta.with_carried_settlements(moved, &carried);
-        assert!(receiver.kept_event_settled(&event));
-        assert_eq!(total(&receiver.settle_kept_event(&event, Timestamp::MIN).unwrap()), 0, "a receiver never settles a carried event");
-        assert_eq!(receiver.with_carried_settlements(moved, &carried).erasure().settled_events, receiver.erasure().settled_events,
-            "a repeated handoff changes nothing");
-        assert!(meta.with_carried_settlements(|_, place| place == b"us", &carried).erasure().settled_events.is_empty());
     }
 
     /// SHARD-v2 R51: an owner's corrections apply once per (decision version, owner): applying them again is a no-op, another

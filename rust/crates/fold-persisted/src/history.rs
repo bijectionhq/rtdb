@@ -73,7 +73,7 @@ mod value_line;
 pub(crate) use {definitions::{Definitions, line::{Line as DefinitionLine, shown as shown_definition}}, erasure::Erasure, lineage::Lineage, retention::Retention, scoped_hold::HeldScope};
 pub use retention::RaisedFloor;
 pub(crate) use retention::floor_passes;
-pub use erasure::{KeptCarries, MaskedGroup, MaskedRow, SettledEvents};
+pub use erasure::{KeptCarries, MaskedGroup, MaskedRow};
 pub use staging::{StagedFoldSet, StagedUnchangedPrefix, StagingDisposition, StagingRelease, StagingPageReader, StagingPartRef,
     StagingRoot, StagingRootEdit, unit_custody_address, unit_custody_key, staging_range};
 pub use text_epochs::{
@@ -97,13 +97,12 @@ pub use fence_edits::{FenceEdits, FoldedFences, decode_fence_operation, encode_f
 pub use fences_enrolled::FencesEnrolled;
 pub use unit_scope::{
     AnchorAttempt,
-    AnchorChange, AnchorRefusal, BindingPremises, CarriedScopes, Erasing, Registration, ScopedGrantEntry, UnitAnchor, UnitScopes, path_refusal,
+    AnchorChange, AnchorRefusal, BindingPremises, Erasing, Registration, ScopedGrantEntry, UnitAnchor, UnitScopes, path_refusal,
     reparent_cycle,
 };
 pub(crate) use text_epochs::TextEpochs;
 pub(crate) use address_history::RowAddressHistory;
 pub(crate) use expiry_carries::GroupedExpiryCarries;
-pub use expiry_carries::{GroupedCarries, GroupedOrigin};
 pub use edits::{HoldChange, ScopedHoldEdit, TableDefinitions};
 pub use addresses::Addresses;
 pub use signed_line::Coverage as AddressCoverage;
