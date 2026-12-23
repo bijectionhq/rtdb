@@ -1,4 +1,4 @@
-import Std
+import RTDB.Read.EraseNotice
 
 set_option autoImplicit false
 
@@ -18,6 +18,12 @@ would pass the mark ends the feed (`erase_notice`). An edit over an erased sampl
   the first two are left.
 * `one_mark_covers_each_erase`: the table keeps no mark of an older erase, and a page can pass its version in silence. The
   newest mark lies at or above it and ends the feed later.
+* `a_reader_compares_only_beside_an_erase`: a page that no erase touched gives a copy without a second read.
+* `a_named_edit_beside_an_erase_has_a_standing_sample`: so a series is named beside an erase only where a sample of it is still
+  there to read.
+
+`named` is that of `rtdb_typed::changes::told`, linked by the area `feed_told`. `EraseNotice.notice` is what the contract of
+`erase_notice` states.
 
 ## The range
 
@@ -38,6 +44,8 @@ would pass the mark ends the feed (`erase_notice`). An edit over an erased sampl
 | `rising`, `bound` | As in `Read.FeedCopy`: a page is served by a head at or above its end, and a later page by the same head or a later one. |
 | `marked` | Read: each erase of a sample moves the mark of its table to its version (`InstantSeriesManifest::erased_at`). A mark never falls, and it goes only when the floor of the feed has passed it, and then each cursor below it has expired. |
 | the edits | Read: `collect_touches` gives each edit of `manifest.events` in the window, in the order of the submission, and refuses a cursor below the oldest one. |
+| what an edit sees | Read: `altered`, `erased` and `stands` are of the head that serves the page (`RemovalSeen`), and an edit that is not named gives an address without a key. |
+| `asked`, `holder` | Read: a page that would pass the mark asks `erase_notice` with no name of a row, and ends on its answer. A reader who can have read a sample of the table reads its label or may have read it (`reads_erased_sample`). |
 | an erased put | Read: a sample that an erase took does not uncover the one that it had replaced. |
 -/
 
@@ -45,14 +53,28 @@ namespace RTDB.Read.SeriesCopy
 
 variable {V : Type}
 
-/-- One edit as it concerns one address. `told` says of a head whether it gives the edit with its series. -/
+/-- An edit that shows no sample is told with its series. -/
+def named (altered erased stands : Bool) : Bool := !altered && (stands || !erased)
+
+/-- What a head sees of an edit that shows no sample. -/
+structure Seen where
+  /-- An erase took the key of the edit. -/
+  altered : Bool
+  /-- An erase took a sample that the edit removed, or a sample of the table since the edit. -/
+  erased : Bool
+  /-- A sample that the edit removed is in the history, and no erase reached it. -/
+  stands : Bool
+
+def Seen.told (seen : Seen) : Bool := named seen.altered seen.erased seen.stands
+
+/-- One edit as it concerns one address. `seen` is what each head sees of it. -/
 inductive Edit (V : Type) where
   /-- A sample at the address, and the version of the erase that takes it. -/
   | put (v : V) (gone : Option Nat)
   /-- A removal of a point or a span that covers the address. -/
-  | remove (told : Nat → Bool)
+  | remove (seen : Nat → Seen)
   /-- An edit of another address. -/
-  | elsewhere (told : Nat → Bool)
+  | elsewhere (seen : Nat → Seen)
 
 def taken (gone : Option Nat) (n : Nat) : Bool :=
   match gone with
@@ -71,9 +93,9 @@ def follow (start : Option V) : List (Nat × Edit V) → Option V × Bool
   | [] => (start, false)
   | (h, .put v gone) :: older =>
     if taken gone h then ((follow start older).1, true) else (some v, (follow start older).2)
-  | (h, .remove told) :: older =>
-    if told h then (none, (follow start older).2) else ((follow start older).1, true)
-  | (h, .elsewhere told) :: older => ((follow start older).1, (follow start older).2 || !told h)
+  | (h, .remove seen) :: older =>
+    if (seen h).told then (none, (follow start older).2) else ((follow start older).1, true)
+  | (h, .elsewhere seen) :: older => ((follow start older).1, (follow start older).2 || !(seen h).told)
 
 /-- An erase after head `m` and through head `n` takes a sample of the address. -/
 def Lost (m n : Nat) (log : List (Edit V)) : Prop := ∃ v g, Edit.put v (some g) ∈ log ∧ m < g ∧ g ≤ n
@@ -89,7 +111,7 @@ theorem stands_later {m h n : Nat} (mh : m ≤ h) (hn : h ≤ n) : ∀ log : Lis
     stands h log = stands n log ∨ Lost m n log
   | [] => Or.inl rfl
   | .remove _ :: _ => Or.inl rfl
-  | .elsewhere told :: older => by
+  | .elsewhere _ :: older => by
     rcases stands_later mh hn older with same | lost
     · exact Or.inl same
     · exact Or.inr (lost_under _ lost)
@@ -119,18 +141,18 @@ theorem exact_or_compares_or_lost (old : List (Edit V)) (m : Nat) : ∀ (events 
       · refine Or.inl ?_
         cases e with
         | put v gone => cases hides : taken gone h <;> simp [follow, hides, compares]
-        | remove told => cases names : told h <;> simp [follow, names, compares]
-        | elsewhere told => simp [follow, compares]
+        | remove seen => cases names : (seen h).told <;> simp [follow, names, compares]
+        | elsewhere seen => simp [follow, compares]
       · cases e with
         | put v gone =>
           cases hides : taken gone h with
           | true => exact Or.inl (by simp [follow, hides])
           | false => exact Or.inr (Or.inl (by simp [follow, stands, hides]))
-        | remove told =>
-          cases names : told h with
+        | remove seen =>
+          cases names : (seen h).told with
           | true => exact Or.inr (Or.inl (by simp [follow, stands, names]))
           | false => exact Or.inl (by simp [follow, names])
-        | elsewhere told => exact Or.inr (Or.inl exact_)
+        | elsewhere seen => exact Or.inr (Or.inl exact_)
       · exact Or.inr (Or.inr (lost_under e lost))
     rcases now with compares | exact_ | lost
     · exact Or.inl compares
@@ -158,17 +180,51 @@ theorem a_copy_is_exact_or_the_reader_reads_again {old : List (Edit V)} {events 
   · exact Or.inr (Or.inl exact_)
   · exact Or.inr (Or.inr (one_mark_covers_each_erase marked lost))
 
-/-- **A feed that reached its head and did not end** leaves an exact copy, or a reader who compares. `open_` is what
-`erase_notice` gives: no page of a reader who may hold a sample passes the mark. -/
+/-- **A feed that reached its head and did not end** leaves an exact copy, or a reader who compares. `asked` says that a page
+passes the mark only where `erase_notice` does not end the feed, and `holder` that the reader may hold a sample. -/
 theorem a_reader_past_the_mark_is_exact_or_compares {old : List (Edit V)} {events : List (Nat × Edit V)} {m n mark : Nat}
     (rising : events.Pairwise fun a b => b.1 ≤ a.1) (bound : ∀ x, x ∈ events → m ≤ x.1 ∧ x.1 ≤ n) (le : m ≤ n)
     (marked : ∀ v g, Edit.put v (some g) ∈ events.map Prod.snd ++ old → g ≤ n → g ≤ mark ∧ mark ≤ n)
-    (open_ : ¬ (m < mark ∧ mark ≤ n)) :
+    {reads mayRead : Bool} (asked : m < mark → mark ≤ n → EraseNotice.notice reads mayRead false false ≠ .ended)
+    (holder : EraseNotice.mayHold reads mayRead false = true) :
     (follow (stands m old) events).2 = true ∨ (follow (stands m old) events).1 = stands n (events.map Prod.snd ++ old) := by
   rcases a_copy_is_exact_or_the_reader_reads_again rising bound le marked with compares | exact_ | ends
   · exact Or.inl compares
   · exact Or.inr exact_
-  · exact absurd ends open_
+  · exact (asked ends.1 ends.2 (by simp [EraseNotice.notice, EraseNotice.shows, holder])).elim
+
+theorem an_edit_beside_no_erase_is_named {seen : Seen} (kept : seen.altered = false) (none_ : seen.erased = false) :
+    seen.told = true := by
+  simp [Seen.told, named, kept, none_]
+
+/-- **An edit beside an erase is named only where a sample that it removed still stands.** -/
+theorem a_named_edit_beside_an_erase_has_a_standing_sample {seen : Seen} (told : seen.told = true) (beside : seen.erased = true) :
+    seen.altered = false ∧ seen.stands = true := by
+  simpa [Seen.told, named, beside] using told
+
+/-- Head `h` sees no erase at the edit. -/
+def Untouched (h : Nat) : Edit V → Prop
+  | .put _ gone => taken gone h = false
+  | .remove seen => (seen h).altered = false ∧ (seen h).erased = false
+  | .elsewhere seen => (seen h).altered = false ∧ (seen h).erased = false
+
+/-- **A reader compares only beside an erase.** -/
+theorem a_reader_compares_only_beside_an_erase (start : Option V) : ∀ events : List (Nat × Edit V),
+    (∀ x, x ∈ events → Untouched x.1 x.2) → (follow start events).2 = false
+  | [], _ => rfl
+  | (h, e) :: rest, untouched => by
+    have before := a_reader_compares_only_beside_an_erase start rest fun x mem => untouched x (List.mem_cons_of_mem _ mem)
+    have here : Untouched h e := untouched (h, e) List.mem_cons_self
+    cases e with
+    | put v gone =>
+      have shown : taken gone h = false := here
+      simp [follow, shown, before]
+    | remove seen =>
+      have both : (seen h).altered = false ∧ (seen h).erased = false := here
+      simp [follow, an_edit_beside_no_erase_is_named both.1 both.2, before]
+    | elsewhere seen =>
+      have both : (seen h).altered = false ∧ (seen h).erased = false := here
+      simp [follow, an_edit_beside_no_erase_is_named both.1 both.2, before]
 
 /-! ## Controls -/
 
@@ -187,5 +243,7 @@ theorem without_the_mark_an_erase_is_silent :
 #print axioms a_copy_is_exact_or_the_reader_reads_again
 #print axioms one_mark_covers_each_erase
 #print axioms a_reader_past_the_mark_is_exact_or_compares
+#print axioms a_named_edit_beside_an_erase_has_a_standing_sample
+#print axioms a_reader_compares_only_beside_an_erase
 
 end RTDB.Read.SeriesCopy
