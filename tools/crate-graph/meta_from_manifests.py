@@ -45,6 +45,7 @@ def dependencies(manifest, directory, workspace_deps, root):
                 yield {
                     "name": name,
                     "rename": alias if name != alias else None,
+                    "source": None if path else f"git+{fields['git']}" if "git" in fields else "registry",
                     "kind": kind,
                     "optional": fields.get("optional", False),
                     "target": target,
