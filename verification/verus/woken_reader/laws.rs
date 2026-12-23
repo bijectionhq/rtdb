@@ -1,4 +1,4 @@
-// What the end of an answer tells its reader (Lean `RTDB.Read.Visibility.hidden_payload_noninterference`).
+// What the end of an answer tells its reader. The link area `woken_reader` ties `first_end` to Lean `RTDB.Read.Visibility`.
 
 use crate::woken::{ends, first_end, Image};
 use vstd::prelude::*;

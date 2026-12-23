@@ -1,0 +1,23 @@
+[
+  {
+    "name": "a_hidden_image_ends",
+    "file": "rust/crates/typed/src/judge/woken.rs",
+    "find": "-> bool { since < image.at && image.asked && image.read }",
+    "replace": "-> bool { since < image.at && image.asked }",
+    "theorem": "link_ends"
+  },
+  {
+    "name": "an_unasked_image_ends",
+    "file": "rust/crates/typed/src/judge/woken.rs",
+    "find": "-> bool { since < image.at && image.asked && image.read }",
+    "replace": "-> bool { since < image.at && image.read }",
+    "theorem": "link_ends"
+  },
+  {
+    "name": "a_later_commit_is_the_end",
+    "file": "rust/crates/typed/src/judge/woken.rs",
+    "find": "ends(#[trigger] images[i], since) ==> at <= images[i].at",
+    "replace": "ends(#[trigger] images[i], since) ==> images[i].at <= at",
+    "theorem": "link_first_end"
+  }
+]

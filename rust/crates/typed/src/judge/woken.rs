@@ -2,7 +2,8 @@
 //!
 //! A commit ends or puts images of rows. One that the reader may not see must not end the reader's answer, because the end
 //! would tell of a row that is hidden. The hosted and the embedded judge of a witness both decide here.
-//! The Verus area is `woken_reader`. Lean `RTDB.Read.Visibility.hidden_payload_noninterference` is the same law of a read.
+//! The Verus area is `woken_reader`. Its link area ties `first_end` to Lean `RTDB.Read.Visibility.WokenAt` over the projection of
+//! the images, where `hidden_payload_noninterference` is the law.
 
 #![allow(unexpected_cfgs)]
 
@@ -12,6 +13,7 @@ use vstd::prelude::*;
 /// One image of a row that a commit ended or put.
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+// lean-link: woken_reader
 pub struct Image {
     /// The position of the commit.
     pub at: u64,
@@ -25,9 +27,11 @@ pub struct Image {
 verus! {
 
 /// The image ends an answer that was read at `since`.
+// lean-link: woken_reader
 pub open spec fn ends(image: Image, since: u64) -> bool { since < image.at && image.asked && image.read }
 
 /// `out` is the first commit among the images before `upto` that ends the answer.
+// lean-link: woken_reader = RTDB.Read.Visibility.WokenAt
 pub open spec fn first_end(images: Seq<Image>, upto: int, since: u64, out: Option<u64>) -> bool {
     match out {
         None => forall|i: int| 0 <= i < upto ==> !ends(#[trigger] images[i], since),

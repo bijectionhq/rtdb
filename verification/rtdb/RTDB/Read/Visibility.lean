@@ -43,6 +43,22 @@ theorem hidden_payload_noninterference (allows : Label → Bool)
       projectState allows (preceding ++ .put rightLabel right :: remaining) := by
   simp [projectState, projectWinner, project, leftHidden, rightHidden]
 
+/-- The commit that ends an answer read at `since`: the first later one among the images that its reader sees and that it
+asked for. An image is its position and whether the answer asked for it. -/
+def WokenAt (shown : List (Nat × Bool)) (since : Nat) : Option Nat → Prop
+  | none => ∀ image ∈ shown, ¬ (since < image.1 ∧ image.2 = true)
+  | some first =>
+    (∃ image ∈ shown, (since < image.1 ∧ image.2 = true) ∧ image.1 = first) ∧
+      ∀ image ∈ shown, since < image.1 ∧ image.2 = true → first ≤ image.1
+
+/-- One hidden image in the place of another moves the end of no answer. -/
+theorem hidden_image_wakes_nobody (allows : Label → Bool) (preceding remaining : List (Winner Label (Nat × Bool)))
+    (leftLabel rightLabel : Label) (left right : Nat × Bool) (leftHidden : allows leftLabel = false)
+    (rightHidden : allows rightLabel = false) (since : Nat) (out : Option Nat) :
+    WokenAt (projectState allows (preceding ++ .put leftLabel left :: remaining)) since out ↔
+      WokenAt (projectState allows (preceding ++ .put rightLabel right :: remaining)) since out := by
+  rw [hidden_payload_noninterference allows preceding remaining leftLabel rightLabel left right leftHidden rightHidden]
+
 theorem transitions_ignore_stutter [DecidableEq State] (preceding remaining : List State)
     (previous state : State) :
     transitionsFrom previous (preceding ++ state :: state :: remaining) =
@@ -768,6 +784,7 @@ theorem matching_mask_cannot_grant :
 
 #print axioms hidden_winner_projects_to_absence
 #print axioms hidden_payload_noninterference
+#print axioms hidden_image_wakes_nobody
 #print axioms transitions_ignore_stutter
 #print axioms project_history_ignores_hidden_steps
 #print axioms hidden_winner_closes_visible_row
