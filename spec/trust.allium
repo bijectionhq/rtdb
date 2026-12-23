@@ -864,7 +864,14 @@ invariant AdmittedConfiguredPrincipalHasAnAccount {
 -- Typed Submit consumes that projection for its exact database birth and the rights of its possible effects.
 -- A write also requires Read exactly when its resolution reads stored rows that its caller did not supply, because its answer then tells the caller about those rows.
 -- Those are a guard, a put only of an absent row, a condition on a unique tuple, an observation named among the effects, and a delta, which requires a live row.
+-- An edit of a row deadline is one of them when it names the event that the row must hold, as a move and a cancel do.
+-- A set of a row deadline is one of them unless the same arm puts the row over all valid time or adds to it, because its refusal tells whether the row is there.
+-- A staged part is judged alone, so a set in one part and the put of its row in another requires Read.
 -- A put of given values, a delete or an erase of given identities, and a bounded add require no Read, although a table's own limits can refuse them.
+-- A bounded add tells its caller about one stored value: its effective delta under a clamp, or its refusal, places the counter against bounds that the caller chose.
+-- That is deliberate: a counter's writers must learn whether their amount was taken, the add names the one counter that it changes under the counter's write label, and it tells nothing about another row.
+-- The answer to a removal lists the deadlines that ended with the row, so it tells a caller without Read that a row with a deadline was there.
+-- That is a known disclosure, kept because the list is part of the stored receipt and its silent omission would mislead the caller.
 -- A staged part and the terminal part of a publication require the same rights as a typed Submit of their operations.
 -- Publish judges the joined parts as one submission, under the rights and labels that its own caller holds then: the write label, place and unit of every staged row are judged again, and a staged part that reads stored rows requires Read again.
 -- So a capability that was revoked, expired or narrowed after the staging lands nothing that it could not submit at the Publish.

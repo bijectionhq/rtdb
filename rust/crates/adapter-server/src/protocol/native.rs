@@ -344,8 +344,7 @@ impl SubmitTransaction {
         RightSet::of_write(WritePath::Typed, WriteUse {
             erases: ops().any(|op| matches!(op, tx::Mutation::Erase(_))),
             writes: !tx::erases_only(&self.ops, self.alternative.as_ref()),
-            reads: !self.guards.is_empty() || self.alternative.is_some()
-                || ops().any(tx::Mutation::reads_rows),
+            reads: !self.guards.is_empty() || self.alternative.is_some() || tx::reads_rows(&self.ops),
         })
     }
 
@@ -998,6 +997,13 @@ mod tests {
         for (op, reads) in [
             (tx::Mutation::Observe(guard.clone()), true),
             (tx::Mutation::RequireUnique(probe), true),
+            (tx::Mutation::RowDeadline(tx::RowDeadlineEdit {
+                address: tx::RowDeadlineAddress {
+                    key: tx::Key { table: table.table_ref(), bytes: rtdb_value::place::row_key(b"home", b"probed").into() },
+                    role: "wake".into(),
+                },
+                edit: rtdb_history::row_deadline::Edit::Set { at_micros: 75 },
+            }), true),
             (tx::Mutation::Add(bounded.clone()), false),
         ] {
             let wire = typed_wire::submit_to_wire(&tx::Submit { ops: vec![op], ..single.clone() }, database, "named", Some(4), None).unwrap();

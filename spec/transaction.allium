@@ -1591,6 +1591,7 @@ rule RefuseDeadlineOnAbsentRow {
     -- in any order, or one expired at the commit does not.
     -- Otherwise the batch is refused RowAbsent naming the edit (rtdb.data.v1 Refusal.row_absent = 71, rtdb.error.v1
     -- ERROR_KIND_CONFLICT_ROW_ABSENT = 120): nothing is applied, and the same batch is refused again.
+    -- That refusal tells whether the row is there, so a set on a row that its arm does not write requires Read (trust.allium).
     when: TypedSubmitJudged(submit)
     requires: submit.arms_deadline_on_absent_row
     ensures:

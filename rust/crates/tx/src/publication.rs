@@ -215,7 +215,8 @@ impl Part {
 
     /// Whether the answer to its publication tells the caller about stored rows, as a typed submission's does.
     pub fn reads_rows(&self) -> bool {
-        !self.guards.is_empty() || self.condition.is_some() || self.ops().any(Mutation::reads_rows)
+        !self.guards.is_empty() || self.condition.is_some()
+            || rtdb_typed::submit::reads_rows(&self.primary) || rtdb_typed::submit::reads_rows(&self.on_false)
     }
 
     pub fn carries_erasure(&self) -> bool {

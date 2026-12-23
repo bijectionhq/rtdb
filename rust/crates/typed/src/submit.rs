@@ -144,6 +144,15 @@ pub struct RowDeadlineEdit {
 }
 
 impl RowDeadlineEdit {
+    /// Whether it applies only to the event it names, so its refusal compares the event that the row holds.
+    fn names_event(&self) -> bool {
+        use rtdb_history::row_deadline::Edit;
+        match self.edit {
+            Edit::Move { .. } | Edit::MoveAtCommit { .. } | Edit::Cancel { .. } => true,
+            Edit::Set { .. } | Edit::SetAtCommit { .. } | Edit::SetMinimum { .. } => false,
+        }
+    }
+
     /// Previews a selected edit on the slots left after the batch's row removals.
     /// Relative edits use the absolute time from the selected receipt.
     pub fn preview_slots(&self, mut slots: Slots, receipt: &RowDeadlineEdited) -> Result<Slots, DeadlinePreviewError> {
@@ -456,10 +465,41 @@ pub enum Mutation {
     Delta(FieldDelta),
 }
 
+/// Whether the answer to `arm` tells the caller about stored rows that the request does not give. Such an arm needs Read.
+/// A deadline set on a row that the arm does not write whole tells whether that row is there.
+pub fn reads_rows(arm: &[Mutation]) -> bool {
+    if arm.iter().any(Mutation::reads_rows) { return true; }
+    let mut armed = arm.iter().filter_map(|op| match op {
+        Mutation::RowDeadline(edit) => Some(&edit.address.key),
+        _ => None,
+    }).peekable();
+    if armed.peek().is_none() { return false; }
+    let written: BTreeSet<Key> = arm.iter().filter_map(Mutation::live_row).collect();
+    armed.any(|key| !written.contains(key))
+}
+
 impl Mutation {
-    /// Whether its answer tells the caller about stored rows that the request does not give. Such an operation needs Read.
-    pub fn reads_rows(&self) -> bool {
-        matches!(self, Self::Delta(_) | Self::Observe(_) | Self::RequireUnique(_))
+    fn reads_rows(&self) -> bool {
+        match self {
+            Self::Delta(_) | Self::Observe(_) | Self::RequireUnique(_) => true,
+            Self::RowDeadline(edit) => edit.names_event(),
+            Self::InstantSeries(_) | Self::Define(_) | Self::DefineGoverned { .. } | Self::DefineWithCoverage { .. }
+            | Self::PrepareIndex { .. } | Self::ExpireIndexStage(_) | Self::DropTable { .. } | Self::Put { .. }
+            | Self::PutBound { .. } | Self::Delete { .. } | Self::Retract { .. } | Self::Add(_) | Self::Erase(_)
+            | Self::Reaction(_) | Self::SweepExpired(_) | Self::ReclaimBounds(_) | Self::SeedBound(_) | Self::Fence(_)
+            | Self::SetGlobal { .. } | Self::AddOwnerCounter(_) | Self::SettleOwnerCounter(_) => false,
+        }
+    }
+
+    /// The row that it leaves live at the commit, whatever is stored.
+    fn live_row(&self) -> Option<Key> {
+        let (table, place, id) = match self {
+            Self::Put { table, row } | Self::PutBound { table, row, .. } if row.valid_from.is_none() && row.valid_to.is_none() =>
+                (table, &row.place, &row.id),
+            Self::Add(add) => (&add.table, &add.place, &add.id),
+            _ => return None,
+        };
+        Some(Key { table: table.table_ref(), bytes: row_key(place, id).into() })
     }
 
     /// Binding references in their original order within the carrier.
@@ -2098,6 +2138,38 @@ mod tests {
         assert!(address("app", "family_claim_handles").is_none(), "only the internal schema holds projections");
         assert!(ScopedUnique::awaiting(TableName::new("sys", "handles").unwrap(), String::new(), b"scope".to_vec()).is_none());
         assert!(ScopedUnique::awaiting(TableName::new("sys", "handles").unwrap(), "by_claim".into(), Vec::new()).is_none());
+    }
+
+    #[test]
+    fn a_deadline_edit_reads_unless_its_arm_writes_the_whole_row() {
+        use rtdb_history::row_deadline::Edit;
+
+        let table = TableName::new("app", "notes").unwrap();
+        let put = |id: &[u8], valid_from| Mutation::Put { table: table.clone(), row: PutRow {
+            id: id.to_vec(), place: b"home".to_vec(), units: BTreeSet::new(), valid_from, valid_to: None, expires: None,
+            columns: BTreeMap::new(), bound_debits: Default::default(),
+        } };
+        let edit = |id: &[u8], edit| Mutation::RowDeadline(RowDeadlineEdit {
+            address: RowDeadlineAddress {
+                key: Key { table: table.table_ref(), bytes: row_key(b"home", id).into() }, role: "due".into(),
+            },
+            edit,
+        });
+        let event_id = uuid::Uuid::from_u128(1);
+        let sets = [Edit::Set { at_micros: 5 }, Edit::SetAtCommit { plus_micros: 5 }, Edit::SetMinimum { at_micros: 5, plus_micros: 5 }];
+        for set in sets {
+            assert!(reads_rows(&[edit(b"a", set)]));
+            assert!(reads_rows(&[put(b"b", None), edit(b"a", set)]));
+            assert!(reads_rows(&[put(b"a", Some(Instant::At(9))), edit(b"a", set)]));
+            assert!(!reads_rows(&[put(b"a", None), edit(b"a", set)]));
+            assert!(!reads_rows(&[edit(b"a", set), put(b"a", None)]));
+        }
+        for named in [
+            Edit::Move { event_id, at_micros: 5 }, Edit::MoveAtCommit { event_id, plus_micros: 5 }, Edit::Cancel { event_id },
+        ] {
+            assert!(reads_rows(&[put(b"a", None), edit(b"a", named)]));
+        }
+        assert!(!reads_rows(&[put(b"a", None)]));
     }
 
     #[test]
