@@ -2311,7 +2311,6 @@ rust/crates/unit-store/src/record_payload.rs	puncture	shell	names the record and
 rust/crates/unit-store/src/record_payload.rs	restore_digest	shell	passes the salt and the fields to restore_digest
 rust/crates/unit-store/src/record_payload.rs	restore_open_salt	shell	passes the salt to restore_open_salt
 rust/crates/unit-store/src/record_payload.rs	salt	shell	projects the salt of the parts; open callees: parts (this file)
-rust/crates/unit-store/src/retirement.rs	admission_names	shell	collects the names that fold_admission_names gives; open callees: fold_admission_names (this file)
 rust/crates/unit-store/src/retirement.rs	admit_object	shell	passes the admission to change_admission, which decides; open callees: change_admission (this file)
 rust/crates/unit-store/src/retirement.rs	begin_create	shell	records one send through change_admission, which decides; open callees: change_admission (this file)
 rust/crates/unit-store/src/retirement.rs	covers_custody	shell	passes the call to covered_by, which decides

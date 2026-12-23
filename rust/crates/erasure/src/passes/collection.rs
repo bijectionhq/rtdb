@@ -1686,7 +1686,7 @@ impl Reclamation<'_> {
         {
             let store = self.storage.store().as_ref();
             let directory = durable_roots::roots_prefix_key(log.database())?;
-            let names = store.admission_names(&directory).await?;
+            let names = store.unsettled_names(&directory).await?;
             root_objects::resume_closed(store, self.storage.object_retirement(), &names).await?;
         }
         let observed = match log.observe_head().await {

@@ -980,6 +980,7 @@ rule CollectBelowARaisedFloor {
     -- Among independent holds, prefer the registration, fork edge, birth reference, pin and upload claim in that order.
     -- Only the key paired with a Delete verdict passes to the later retirement checks.
     -- Reconcile directory entries and permanent admission names once per key before ranking.
+    -- A pass reads the admission of every name that the listing does not show as settled, whatever its place in the order.
     -- Projection from entries to a set of deletion keys preserves every permission exactly when occurrences of a key agree on deletion.
     -- Rank listed roots by physical through position, epoch and object key.
     -- Return one verdict for each key in that order, using the same failover window, restore anchor and claim evidence throughout.

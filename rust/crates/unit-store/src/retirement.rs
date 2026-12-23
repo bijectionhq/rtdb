@@ -184,7 +184,17 @@ fn admission_key(object: &ObjectKey) -> StorageResult<ObjectKey> {
     }
 }
 
+/// A pass tells a settled register by its listed size, which includes this tag, and does not read it. A later version whose
+/// tag has the same length must give no other state a body of one byte.
 const ADMISSION_REGISTER: &[u8] = rtdb_value::format_tag::named(b"rtdb/object-admission/v1\0");
+
+/// How many registers a pass reads at once.
+const ADMISSION_READS: usize = 16;
+
+/// Whether the listing shows a settled register. No edit leaves that state, so an older listing is right about it too.
+fn listed_settled(row: &rtdb_blob::BlobMeta) -> bool {
+    row.size.checked_sub(ADMISSION_REGISTER.len() as u64).is_some_and(Admission::settled_length)
+}
 
 /// The register that holds the admission encoded as `record`.
 fn stored(record: Vec<u8>) -> Bytes { [ADMISSION_REGISTER, &record].concat().into() }
@@ -309,7 +319,14 @@ impl UnitStore {
     /// Return the fold only after explicit exhaustion of the inventory.
     /// Keep the accumulator in this future so a failed listing drops it.
     pub async fn fold_admission_names<T>(
-        &self, directory: &ObjectKey, mut state: T, step: impl Fn(T, ObjectKey) -> T,
+        &self, directory: &ObjectKey, state: T, step: impl Fn(T, ObjectKey) -> T,
+    ) -> StorageResult<T> {
+        self.fold_admissions(directory, state, |state, name, _| step(state, name)).await
+    }
+
+    /// `step` also takes whether the name is settled.
+    async fn fold_admissions<T>(
+        &self, directory: &ObjectKey, mut state: T, step: impl Fn(T, ObjectKey, bool) -> T,
     ) -> StorageResult<T> {
         let root = ObjectKey::new(permanent::ADMISSION)?;
         let prefix = root.join(directory)?;
@@ -322,18 +339,18 @@ impl UnitStore {
                 let object = permanent::project(&row.key, &root, directory)
                     .map_err(|key| Error::UnsealedKeyFamily { key: key.to_string() })?
                     .ok_or_else(|| Error::InvalidKey(row.key.to_string()))?;
-                state = step(state, object);
+                state = step(state, object, listed_settled(&row));
             }
             after = page.next;
             if after.is_none() { return Ok(state); }
         }
     }
 
-    /// Keep discovery separate from observation so one unavailable register
-    /// need not prevent independent closed names from being revisited.
-    pub async fn admission_names(&self, directory: &ObjectKey) -> StorageResult<Vec<ObjectKey>> {
-        self.fold_admission_names(directory, Vec::new(), |mut names, object| {
-            names.push(object);
+    /// The names under `directory` that the listing does not show as settled. No register is read, so one that is
+    /// unavailable does not keep the other closed names from being revisited.
+    pub async fn unsettled_names(&self, directory: &ObjectKey) -> StorageResult<Vec<ObjectKey>> {
+        self.fold_admissions(directory, Vec::new(), |mut names, object, settled| {
+            if !settled { names.push(object); }
             names
         }).await
     }
@@ -341,9 +358,10 @@ impl UnitStore {
     /// A failed read cannot be treated as removal because these rows are never deleted.
     pub async fn unsettled_admissions(&self, directory: &ObjectKey) -> StorageResult<Vec<ObjectKey>> {
         let mut owed = Vec::new();
-        for object in self.admission_names(directory).await? {
-            if self.retirement_state(&object).await? != RetirementState::Settled {
-                owed.push(object);
+        for names in self.unsettled_names(directory).await?.chunks(ADMISSION_READS) {
+            let states = futures::future::join_all(names.iter().map(|object| self.retirement_state(object))).await;
+            for (object, state) in names.iter().zip(states) {
+                if state? != RetirementState::Settled { owed.push(object.clone()); }
             }
         }
         Ok(owed)
@@ -566,6 +584,7 @@ mod tests {
             let bytes = state.payload().unwrap();
             assert_eq!(bytes, expected);
             assert_eq!(decode(&bytes).unwrap().payload().unwrap(), expected);
+            assert_eq!(Admission::settled_length(bytes.len() as u64), matches!(state, Admission::Settled));
             for end in 0..bytes.len() { assert!(decode(&bytes[..end]).is_none()); }
             for tag in [0, 10, 18, 255] {
                 if tag == bytes[0] { continue; }
@@ -607,6 +626,34 @@ mod tests {
             assert!(matches!(RetirementProbe::begin(&store, &object).await, Err(Error::ConflictingObject(_))));
             assert!(matches!(store.admit_object(&object).await, Err(Error::ConflictingObject(_))));
         }
+    }
+
+    #[tokio::test]
+    async fn a_pass_reads_every_name_that_is_not_settled_and_no_settled_one() {
+        let leaf = MemoryBlobStore::content_tagged("settled-names");
+        let store = crate::memory::units_of(&leaf, rtdb_keys::memory::boot_clock_keyrings());
+        let directory = ObjectKey::new("catalog").unwrap();
+        let name = |at: u32| ObjectKey::new(format!("catalog/{at}")).unwrap();
+        let (_, deletion) = leaf.open_with_retirement(&StorageRoot::root()).unwrap();
+        let retirement = ObjectRetirement::new(Arc::new(deletion));
+        for at in 1..=40 {
+            store.admit_object(&name(at)).await.unwrap();
+            assert!(RetirementProbe::begin(&store, &name(at)).await.unwrap().close(&store).await.unwrap());
+        }
+        // A pass that stops after the close leaves the name closed, at any place of the order.
+        for at in (1..=40).filter(|at| *at != 7) { retirement.retire(&store, &name(at)).await.unwrap(); }
+        assert_eq!(store.unsettled_names(&directory).await.unwrap(), [name(7)]);
+        // A name that is opened late sorts below every settled one.
+        store.admit_object(&name(0)).await.unwrap();
+        let reopened = crate::memory::units_of(&leaf, rtdb_keys::memory::boot_clock_keyrings());
+        assert_eq!(reopened.unsettled_admissions(&directory).await.unwrap(), [name(0), name(7)]);
+        // A register that no pass can read stops only a pass that reads it.
+        let damaged = |body: &[u8]| Bytes::from([ADMISSION_REGISTER, body].concat());
+        let mount = store.admission_mount();
+        mount.create(&admission_key(&name(41)).unwrap(), damaged(&[99])).await.unwrap();
+        assert_eq!(store.unsettled_admissions(&directory).await.unwrap(), [name(0), name(7)], "a settled size is not read");
+        mount.create(&admission_key(&name(42)).unwrap(), damaged(&[99, 99])).await.unwrap();
+        assert!(store.unsettled_admissions(&directory).await.is_err());
     }
 
     #[tokio::test]

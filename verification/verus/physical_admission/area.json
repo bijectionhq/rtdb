@@ -31,6 +31,7 @@
     "proof::admission::RecoveryTarget::read": "rust/crates/unit-store/src/retirement/codec.rs",
     "proof::admission::Admission::valid_record": "rust/crates/unit-store/src/retirement/codec.rs",
     "proof::admission::Admission::payload": "rust/crates/unit-store/src/retirement/codec.rs",
+    "proof::admission::Admission::settled_length": "rust/crates/unit-store/src/retirement/codec.rs",
     "proof::admission::Admission::restore": "rust/crates/unit-store/src/retirement/codec.rs",
     "proof::submessage::split": "rust/crates/value/src/submessage.rs",
     "proof::submessage::append": "rust/crates/value/src/submessage.rs",
@@ -409,6 +410,23 @@
         {
           "file": "rust/crates/unit-store/src/retirement/codec.rs",
           "function": "payload",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "closed_listed_settled": {
+      "defect": "Take a closed name without a recovery copy for a settled one, so that no pass pays for its deletion.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/codec.rs",
+          "find": "        length == 1\n",
+          "replace": "        length <= 2\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/codec.rs",
+          "function": "settled_length",
           "category": "postcondition not satisfied"
         }
       ]

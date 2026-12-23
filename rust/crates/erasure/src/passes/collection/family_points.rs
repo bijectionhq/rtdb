@@ -114,8 +114,8 @@ impl Reclamation<'_> {
         claims.newest = records.read_root_register(db).await?.and_then(|register| register.root_published().max());
         if claims.newest.is_none() || records.has_final_retirement(db).await? { return Ok(claims); }
         let mut roots = Vec::new();
-        // Every object that was ever sent has an admission.
-        for key in store.admission_names(&durable_roots::roots_prefix_key(db)?).await? {
+        // Every object that was ever sent has an admission. The copy of a settled one was withdrawn before it settled.
+        for key in store.unsettled_names(&durable_roots::roots_prefix_key(db)?).await? {
             durable_roots::require_root_key(db, &key)?;
             if let Some(root) = durable_roots::root_key_identity(db, &key) { roots.push((root, key)); }
         }

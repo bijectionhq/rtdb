@@ -467,7 +467,11 @@ A concurrent change after that read still races the transfer admission on the ph
 
 RootInventory reads the permanent admission directory and the descriptor directory, then freshly opens their outstanding names once each.
 The position reader uses the same two directories restricted to one cut and probes additional names before returning them.
-Before head lookup, collect_db visits the permanent root admission names and reads each state without creating a row.
+Before head lookup, `collect_db` lists the permanent root admissions and pays for each closed name, sixteen at once, without creating a row.
+An admission is never deleted, so a pass reads only the names that the listing does not show as settled.
+A settled register is shorter than every other state (`Admission::settled_length`), and no edit leaves that state, so the listed size is enough and no mark is stored.
+A name that was opened late, or closed by a pass that stopped, has another size at any place of the order, and the next pass reads it.
+The listing itself still walks every name, one request for each 1,000.
 This costs one additional directory traversal and one tagged read per historical root name, with linear temporary name storage.
 Only an irreversible unpaid close can resume even when the head, root register or descriptor has gone.
 A listed miss with an open row refuses inventory. An unlisted open reservation with no body remains pending.

@@ -283,7 +283,7 @@ So a point that the answer lacks is of a root that was the newest at that time o
 |---|---|---|
 | The root register of the database (`CollectionKey::RootRegister`) | by its writer, with a compare-and-set | by both sides with `read_root_register`. It is one tagged `GET` to the provider, and no copy answers it |
 | The announcement, which is the `Bucket` target in the permanent admission of the root object's name | by the sender with `announce_recovery_point`, a compare-and-set that has succeeded before the sender goes on | by the pass with one tagged `GET` for each admission |
-| Which admissions exist | before the root object is stored, so before its root is published | by the pass with `admission_names`, a listing that starts after its read of the register |
+| Which admissions exist | before the root object is stored, so before its root is published | by the pass with `unsettled_names`, a listing that starts after its read of the register |
 
 Both rest on the premise X-24 of `spec/rtdb.allium`: a read or a listing that begins after a write was acknowledged observes it.
 A write whose answer is lost never counts as done. Where the announcement is unclear, the sender stops and sends nothing, and an announcement that lands late only adds a claim. Where the shipment is unclear, it was announced before, so it is counted already. Where the withdrawal of a copy is unclear, the pass reads until it sees the tombstone or fails, and no object goes in between.

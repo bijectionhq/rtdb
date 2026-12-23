@@ -30,6 +30,9 @@ use super::*;
 use super::history_floor::{root_identity, root_serves_pruned_floor};
 use rtdb_fold_persisted::durable_roots::{self, ColdRoot};
 
+/// How many closed names one pass pays for at once.
+const RESUMED_AT_ONCE: usize = 16;
+
 /// Each irreversible close authorizes only its own continuation. Keep the
 /// first error for the caller without blocking unrelated closed names.
 /// It asks for no reader. Only a deletion with evidence closes a name, and a closed name never opens or takes an object again.
@@ -37,10 +40,9 @@ pub(super) async fn resume_closed(
     store: &UnitStore, retirement: &rtdb_unit_store::retirement::ObjectRetirement, names: &[ObjectKey],
 ) -> Result<()> {
     let mut first = None;
-    for key in names {
-        if let Err(error) = retirement.resume_if_owed(store, key).await {
-            first.get_or_insert(error);
-        }
+    for names in names.chunks(RESUMED_AT_ONCE) {
+        let paid = futures::future::join_all(names.iter().map(|key| retirement.resume_if_owed(store, key))).await;
+        for error in paid.into_iter().filter_map(|paid| paid.err()) { first.get_or_insert(error); }
     }
     first.map_or(Ok(()), Err)
 }
