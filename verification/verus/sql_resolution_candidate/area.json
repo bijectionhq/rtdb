@@ -1,5 +1,5 @@
 {
-  "summary": "The typed counter admits exactly the sums within its inclusive bounds, and a clamping add applies all of a request that fits and otherwise exactly what reaches the bound it moves toward. A replay accepts what some counter gives, and nothing else.",
+  "summary": "The typed counter admits exactly the sums within its inclusive bounds, and a clamping add applies all of a request that fits and otherwise exactly what reaches the bound it moves toward. A replay accepts what some counter gives, and nothing else. The stamp of a counter is the last commit that wrote it, and no later one changed its value.",
   "flags": [
     "--edition=2024",
     "--no-external-by-default"
@@ -17,9 +17,32 @@
     "proof::bounded_add::may_apply": "rust/crates/typed/src/judge/bounded_add.rs",
     "proof::bounded_add::may_reach": "rust/crates/typed/src/judge/bounded_add.rs",
     "proof::a_clamped_add_replays": "verification/verus/sql_resolution_candidate/proof.rs",
-    "proof::a_checked_add_replays": "verification/verus/sql_resolution_candidate/proof.rs"
+    "proof::a_checked_add_replays": "verification/verus/sql_resolution_candidate/proof.rs",
+    "proof::the_stamp_is_the_last_commit_that_moved_the_counter": "verification/verus/sql_resolution_candidate/proof.rs"
   },
   "controls": {
+    "a_counter_moves_without_its_stamp": {
+      "defect": "An add that changes the value writes no put, so the stamp stays behind it.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/bounded_add.rs",
+          "find": "    before != next || carrier_changed || bound\n",
+          "replace": "    before == next || carrier_changed || bound\n"
+        },
+        {
+          "file": "rust/crates/typed/src/judge/bounded_add.rs",
+          "find": "    out == (before != next || carrier_changed || bound),",
+          "replace": "    out == (before == next || carrier_changed || bound),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/sql_resolution_candidate/proof.rs",
+          "function": "the_stamp_is_the_last_commit_that_moved_the_counter",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "zero_delta_drops_a_bound_carrier": {
       "defect": "A bound counter omits its unchanged carrier.",
       "mutate": [

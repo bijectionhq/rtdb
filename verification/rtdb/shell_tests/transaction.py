@@ -5844,6 +5844,9 @@ class TransactionShellTests(ShellCase):
 
     def test_a_delta_respects_closing_units_and_enters_the_overlay(self):
         for law, original, mutants in (
+            ("a put carries the basis of the commit that decides it",
+             "Value::Binary(self.cut.basis.to_bytes().to_vec())",
+             ("Value::Binary(Basis::new(self.cut.basis.database_id(), 0).to_bytes().to_vec())",)),
             ("each reached selected field or add is charged before evaluation and its puts enter the overlay",
              ("unclosed(view, &closing, &row.units, mutation)?;\n"
               "                let Some(Value::Int64(value))"),
