@@ -5,5 +5,19 @@
     "find": "read: used.reads || (path is Native && !used.erases && !used.writes),",
     "replace": "read: used.reads || (path is Native || !used.erases && !used.writes),",
     "theorem": "link_needs"
+  },
+  {
+    "name": "an_erase_counts_as_a_write",
+    "file": "rust/crates/tx/src/model/effect_use.rs",
+    "find": "writes: used.writes || does is Writes }",
+    "replace": "writes: used.writes || does is Erases }",
+    "theorem": "link_grown"
+  },
+  {
+    "name": "the_other_branch_writes_unseen",
+    "file": "rust/crates/tx/src/model/effect_use.rs",
+    "find": "writes: first.writes || second.writes }",
+    "replace": "writes: first.writes }",
+    "theorem": "link_joined"
   }
 ]

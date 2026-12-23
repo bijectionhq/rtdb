@@ -80,11 +80,7 @@ impl OrderedTransaction {
     /// row. Its answer then tells the caller about them.
     pub fn reads_rows(&self) -> bool { self.request.reads_for_decision() }
 
-    pub fn uses_other_writes(&self) -> bool {
-        [&self.request.then, &self.request.otherwise].into_iter().any(|branch| {
-            !branch.catalog.is_empty() || branch.rows.iter().any(|effect| !effect.is_erase())
-        })
-    }
+    pub fn uses_other_writes(&self) -> bool { self.request.effect_use().writes }
 
     /// Records the admitting Permit's provenance with the request's client tag for the writer to commit with each
     /// event. A tagged request needs that provenance; its caller refuses one without it before ordering.

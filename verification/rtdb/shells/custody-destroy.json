@@ -21,8 +21,8 @@
     {
       "paths": ["rust/crates/tx/src/model.rs", "rust/crates/typed/src/submit.rs"],
       "require": {
-        "possible erases include both native arms and the typed submit": "self\\.then\\.erases\\(\\) \\|\\| self\\.otherwise\\.erases\\(\\) \\|\\| self\\.adapter_submit\\(\\)\\.is_some_and\\(\\|\\(_, submit\\)\\| submit\\.erases\\(\\)\\)",
-        "native effects include placed erases": "(?s)matches!\\(self, Self::Erase \\{ \\.\\. \\} \\| Self::ErasePlaced \\{ \\.\\. \\}\\).*?self\\.rows\\.iter\\(\\)\\.any\\(RowEffect::is_erase\\)",
+        "possible erases include both native arms and the typed submit": "(?s)self\\.effect_use\\(\\)\\.erases \\|\\| self\\.adapter_submit\\(\\)\\.is_some_and\\(\\|\\(_, submit\\)\\| submit\\.erases\\(\\)\\).*?fn effect_use\\(&self\\) -> EffectUse \\{ self\\.then\\.used\\(\\)\\.and\\(self\\.otherwise\\.used\\(\\)\\) \\}",
+        "native effects include placed erases": "(?s)Self::Erase \\{ \\.\\. \\} \\| Self::ErasePlaced \\{ \\.\\. \\} => Does::Erases,.*?self\\.rows\\.iter\\(\\)\\.fold\\(catalog, \\|used, effect\\| used\\.with\\(effect\\.does\\(\\)\\)\\)",
         "typed erases include the false arm": "(?s)self\\.ops\\.iter\\(\\)\\.chain\\(self\\.alternative\\.iter\\(\\)\\.flat_map\\(\\|alternative\\| &alternative\\.on_false\\)\\).*?self\\.all_ops\\(\\)\\.any\\(\\|op\\| matches!\\(op, Mutation::Erase\\(_\\)\\)\\)"
       }
     },

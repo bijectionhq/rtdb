@@ -41,6 +41,9 @@ pub(crate) mod reaction_layout;
 pub use reaction_layout::{LayoutRead, seal_layout_read};
 pub(crate) use reaction_layout::{LayoutWitness, open_layout_witness};
 
+mod effect_use;
+pub use effect_use::{Does, EffectUse};
+
 mod identity;
 mod slot_order;
 pub use identity::TxKey;
@@ -549,8 +552,11 @@ impl GuardedWrite {
     /// units. Such a request is decided only at a keeper-witnessed grant, where its time is stamped at the witness
     /// ceiling ([`crate::time_window::erase_stamp`]).
     pub fn uses_erasure(&self) -> bool {
-        self.then.erases() || self.otherwise.erases() || self.adapter_submit().is_some_and(|(_, submit)| submit.erases())
+        self.effect_use().erases || self.adapter_submit().is_some_and(|(_, submit)| submit.erases())
     }
+
+    /// What the effects of both branches do. A typed submission names its own.
+    pub fn effect_use(&self) -> EffectUse { self.then.used().and(self.otherwise.used()) }
 
     /// Carries the trusted adapter's authorization to request a SPAN turn.
     pub fn with_span(mut self, span: bool) -> Self {
@@ -835,7 +841,15 @@ impl RowEffect {
         }
     }
 
-    pub fn is_erase(&self) -> bool { matches!(self, Self::Erase { .. } | Self::ErasePlaced { .. }) }
+    /// What the effect does, as far as the rights of its write depend on it.
+    pub fn does(&self) -> Does {
+        match self {
+            Self::Erase { .. } | Self::ErasePlaced { .. } => Does::Erases,
+            Self::Put { .. } | Self::Delete { .. } | Self::DeletePlaced { .. } => Does::Writes,
+        }
+    }
+
+    pub fn is_erase(&self) -> bool { matches!(self.does(), Does::Erases) }
 }
 
 impl CatalogEffect {
@@ -868,7 +882,11 @@ impl Effects {
         self.catalog.iter().map(CatalogEffect::table).chain(self.rows.iter().map(RowEffect::table))
     }
 
-    pub fn erases(&self) -> bool { self.rows.iter().any(RowEffect::is_erase) }
+    /// What the effects of the branch do. Each catalog effect writes.
+    pub fn used(&self) -> EffectUse {
+        let catalog = EffectUse { erases: false, writes: !self.catalog.is_empty() };
+        self.rows.iter().fold(catalog, |used, effect| used.with(effect.does()))
+    }
 }
 
 /// Several branches as one: their catalog effects, then their row effects, each in the order given.

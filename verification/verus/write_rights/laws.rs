@@ -1,5 +1,6 @@
 // What the rights of a write are for, and where the paths agree.
 
+use crate::effect_use::{Does, EffectUse};
 use crate::grant_step::{Grant, Told, grant, granted, holds};
 use crate::write_step::{WriteBits, WritePath, WriteUse, holds_needs, needed_bits, needs};
 use crate::set::{Right, RightSet};
@@ -121,6 +122,14 @@ pub fn a_grant_grows_by_what_is_named(held: RightSet, right: Right, other: Right
     let before = held.contains(other);
     let after = held.with(right).contains(other);
     assert(after == (before || other == right));
+}
+
+/// An effect that was counted asks for its right on every path, whatever is counted after it and whatever the other branch does.
+pub fn a_counted_effect_is_asked(before: EffectUse, does: Does, later: Does, other: EffectUse, path: WritePath, reads: bool) {
+    let used = before.with(does).with(later).and(other);
+    let ghost asked = needs(path, WriteUse { erases: used.erases, writes: used.writes, reads });
+    assert(does is Erases ==> asked.erase);
+    assert(does is Writes ==> asked.write);
 }
 
 }
