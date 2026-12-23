@@ -3102,17 +3102,18 @@ class WriterShellTests(ShellCase):
             (binding.replace("RequestKind::Erasure", "RequestKind::Write"),
              binding.replace("self.database.require_admitted(rtdb_tx::request::RequestKind::Erasure)?;\n        ", "")),
         )
-        append = "for write in writes { self.require_append_admitted(&write.entry.record, write.sections())?; }"
+        append = ("            crate::pipeline::suspension::require_append_admitted(self.admission, &self.db_log, &write.entry.record, "
+                  "write.sections())\n                .map_err(AttemptError::BeforeAppend)?;")
         self.check_rejected_replacements(
             "suspension", "the append admission judges each write of a group", append, ("",),
         )
         self.check_rejected_replacements(
             "suspension", "both commit paths enforce the append backstop",
-            "self.database.write_view().admit_group(writer_epoch, &writes) {",
-            ("self.database.write_view().admit_group(writer_epoch, &[]) {",),
+            "self.land(writer_epoch, writes).await.map(",
+            ("self.append_unjudged(writer_epoch, writes).await.map(",),
         )
         filter_record = ("WriterAdmission::Suspended { .. } if commits_beyond_erasure("
-                         "record, sections, self.database.db_log.record_facts())? => self.database.require_unsuspended(),")
+                         "record, sections, log.record_facts())? => refused(),")
         self.check_rejected_replacements(
             "suspension", "the append backstop rejects records that commit more than an erase",
             filter_record, ("", filter_record.replace("record, sections,", "record, &[],")),

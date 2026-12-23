@@ -1677,6 +1677,7 @@ entity CensusFencedAppend {
 -- They may drop once a root covers them only if that scan found nothing but erasure.
 -- The lapse of a turn counts as erasure, as does a staging edit that only expires releases: neither commits anything for a client.
 -- An older server does not count them so, and a suspended writer therefore records neither (erasure.allium `PurgeWaitsForTurns`).
+-- A suspended writer asks the same of every record before it appends it, of a client's commit as of its own records. It reads the record itself, which can commit something that the request did not name, and refuses `rtdb/suspended` with nothing appended.
 -- The drop of the writer's own segments ends at the last boundary up to that limit at which the register keeps a root. A recovery takes from that root what the first kept record may use, and without it a trust record there refuses the opening.
 -- A segment that could not be read waits for the next drop, and one that holds any other record stays as evidence, so the park refuses while either is held.
 -- A segment that is kept keeps its key, and so keeps erased plaintext readable to the holder of that key.

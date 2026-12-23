@@ -5,7 +5,7 @@
 use logkeeper_contract::Lsn;
 use super::grant::WriterAdmission;
 use rtdb_format::log_record::ContinuingRecord as Record;
-use rtdb_log::{SegmentLogError, segment_log::{FindTxError, ScanError, next, segment_log_error}};
+use rtdb_log::{SegmentLogError, segment_log::{FindTxError, ScanError, SegmentLog, next, segment_log_error}};
 use rtdb_value::{error::{Anomaly, FaultKind, Kind, Result}, coord::Version};
 
 use rtdb_tx::log_entry::{RecordLog, commits_beyond_erasure, commits_beyond_erasure_to_an_older_server};
@@ -52,10 +52,6 @@ impl WriterCore {
     pub(super) fn require_admitted(&self, kind: rtdb_tx::request::RequestKind) -> Result<()> {
         self.require_locally_clear()?;
         Admission::check(&self.seat.admission, self.db_log.seat(), kind)
-    }
-
-    fn require_unsuspended(&self) -> Result<()> {
-        Admission::require_unsuspended(&self.seat.admission, self.db_log.seat())
     }
 
     /// Checks the scope at admission and after taking a scoped read's snapshot.
@@ -252,20 +248,23 @@ fn suspended_scan_error(error: FindTxError) -> Result<Option<u64>> {
     }
 }
 
-impl WriteView<'_> {
-    /// The append-time backstop of [`WriterCore::require_admitted`]: refuses [`rtdb_value::error::SUSPENDED`] a record that
-    /// commits more than an erase while the database is suspended.
-    pub(super) fn require_append_admitted(&self, record: &Record, sections: &rtdb_history::Entry) -> Result<()> {
-        let admission = self.database.seat.admission.suspension;
-        match admission {
-            WriterAdmission::Serving { .. } => Ok(()),
-            WriterAdmission::Suspended { .. } if commits_beyond_erasure(record, sections, self.database.db_log.record_facts())? => self.database.require_unsuspended(),
-            WriterAdmission::Suspended { .. } if !LAPSES_COUNT_AS_ERASURE_EVERYWHERE
-                && commits_beyond_erasure_to_an_older_server(record, sections)? => self.database.require_unsuspended(),
-            WriterAdmission::Suspended { .. } => Ok(()),
-        }
+/// The append-time backstop of [`WriterCore::require_admitted`]: refuses [`rtdb_value::error::SUSPENDED`] a record that
+/// commits more than an erase while the database is suspended. A request is admitted by what it asks for, and its record can
+/// commit something else. The park would mark such a record, and no resume follows that mark.
+pub(super) fn require_append_admitted(
+    admission: WriterAdmission, log: &SegmentLog, record: &Record, sections: &rtdb_history::Entry,
+) -> Result<()> {
+    let refused = || -> Result<()> { admission.require_unsuspended(&log.seat().ok_or_else(rtdb_log::no_writer)?.log.db) };
+    match admission {
+        WriterAdmission::Serving { .. } => Ok(()),
+        WriterAdmission::Suspended { .. } if commits_beyond_erasure(record, sections, log.record_facts())? => refused(),
+        WriterAdmission::Suspended { .. } if !LAPSES_COUNT_AS_ERASURE_EVERYWHERE
+            && commits_beyond_erasure_to_an_older_server(record, sections)? => refused(),
+        WriterAdmission::Suspended { .. } => Ok(()),
     }
+}
 
+impl WriteView<'_> {
     /// The settled head's position and the digest of its frame, as a read at that cut reports it; `None` at position
     /// zero, and where the log no longer holds the frame, as at a head the writer opened at and never wrote past.
     pub async fn settled_frame(&self) -> Result<Option<(u64, [u8; 32])>> {

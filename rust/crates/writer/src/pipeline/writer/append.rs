@@ -71,6 +71,8 @@ impl Append {
 
 pub(in crate::pipeline) struct Authority {
     pub(super) db_log: SegmentLog,
+    /// What the seat admits, which stands as long as the seat does.
+    pub(super) admission: crate::WriterAdmission,
     pub(super) hold_gate: Option<Arc<HoldGate>>,
     pub(super) row_deadline_store: Option<DeadlineStore>,
     pub(super) reaction_head: Option<rtdb_tx::transact::HeadState>,
@@ -429,6 +431,11 @@ impl Authority {
             let at = frame.write.at;
             frames.push(Frame::new(frame.write, &frame.record.bytes, frame.digest, frame.record.plain_commit));
             records.push(at, frame.record);
+        }
+        // Read here, because the sections of a decided record are empty until its frame is sealed.
+        for Frame { write, .. } in &frames {
+            crate::pipeline::suspension::require_append_admitted(self.admission, &self.db_log, &write.entry.record, write.sections())
+                .map_err(AttemptError::BeforeAppend)?;
         }
         let lower = self.witnessed_lower();
         let cutoff = frames.iter().filter_map(|frame| frame.write.admit_before).min();
@@ -1115,7 +1122,7 @@ impl Writes<'_> {
     pub(super) async fn land(
         &mut self, writer_epoch: AppendAuthority, writes: Vec<Append>,
     ) -> Result<(Published, Option<rtdb_history::frame_header::RestoredRecordOpening>)> {
-        let mut authority = match self.database.write_view().admit_group(writer_epoch, &writes) {
+        let mut authority = match self.database.write_view().append_authority(writer_epoch.epoch) {
             Ok(authority) => authority,
             Err(error) => return Err(self.begin_write_recovery(AttemptError::BeforeAppend(error))),
         };
@@ -1411,6 +1418,27 @@ mod tests {
         assert!(matches!(authority.prepare(vec![write]).await, Err(AttemptError::BeforeAppend(_))));
         assert_eq!(authority.next, first);
         assert_eq!(authority.budget.retained_bytes, 17);
+    }
+
+    #[tokio::test]
+    async fn a_decided_write_is_refused_before_its_append_under_a_suspension() {
+        let cell = TestCell::new();
+        cell.create(DATABASE).await;
+        let mut writer = cell.writer(DATABASE, 1).await;
+        let epoch = writer.authority().unwrap();
+        let claims = rtdb_unit_store::crypt::tokens::VerifiedClaims::default();
+        let request = crate::pipeline::tests::put(1, 1, "slipped past admission");
+        let planned = writer.writes().decide_one(&request, TransactionOrder::Local, &claims, None, rtdb_tx::adapter::FreshPremises::NONE).await.unwrap();
+        let Planned::Append(write) = planned else { panic!("expected a fresh decision") };
+        let mut authority = writer.write_view().append_authority(epoch.epoch).unwrap();
+        let first = authority.next;
+        authority.admission = crate::WriterAdmission::Suspended {
+            scope: crate::ScopeRef { database_id: rtdb_store::register::Db(DATABASE), writer_epoch: epoch.epoch.0 },
+            fence: None, retired_through: 0,
+        };
+        assert!(matches!(authority.prepare(vec![write]).await,
+            Err(AttemptError::BeforeAppend(error)) if error.code.name == rtdb_value::error::SUSPENDED));
+        assert_eq!(authority.next, first);
     }
 
     #[tokio::test]

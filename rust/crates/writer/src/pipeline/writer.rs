@@ -3455,12 +3455,7 @@ impl WriteView<'_> {
         Ok(pipeline)
     }
 
-    /// The authority to append `writes`, each of which the seat's admission allows.
-    fn admit_group(&self, epoch: AppendAuthority, writes: &[Append]) -> Result<Authority> {
-        for write in writes { self.require_append_admitted(&write.entry.record, write.sections())?; }
-        self.append_authority(epoch.epoch)
-    }
-
+    /// The authority to append records. Its [`Authority::prepare`] asks the seat's admission for each of them.
     pub(super) fn append_authority(&self, epoch: WriterEpoch) -> Result<Authority> {
         let writer_epoch = self.database.authority()?;
         if writer_epoch.epoch != epoch {
@@ -3469,6 +3464,7 @@ impl WriteView<'_> {
         let writer = self.database.seat.phase.writer().ok_or_else(no_writer)?;
         Ok(Authority {
             db_log: self.database.db_log.clone(),
+            admission: self.database.admission(),
             hold_gate: writer.hold_gate.clone(),
             row_deadline_store: self.database.options.row_deadline_store.clone(),
             reaction_head: Some(self.database.applied_head()?),
