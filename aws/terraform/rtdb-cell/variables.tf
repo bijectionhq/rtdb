@@ -59,9 +59,9 @@ variable "recovery_region" {
 variable "identity" {
   description = <<-EOT
     Optional. An existing issuance function's URL and ARN, in this account, and the cell's AWS Private CA, whose
-    certificate and chain become every process's trust anchors. `ca_trust_pem` replaces those anchors: during a CA
-    rotation it holds the old and the new CA, and afterwards the new one alone. Every CA in it may connect; a former CA
-    whose evidence the cell retains goes to `retired_ca_pem` instead. When null (the default), identity.tf creates the cell's
+    certificate and chain become every process's trust anchors. `ca_trust_pem` replaces those anchors: from a CA
+    rotation on it holds the old and the new CA. Every CA in it may connect, and the old one stays, because databases
+    whose evidence it signed do not open without it. When null (the default), identity.tf creates the cell's
     CA (`ca`) and issuance function (`issuer`). A supplied CA must have an EC key that signs with SHA256WITHECDSA.
     A supplied issuer must authenticate the cell's keeper instance role, confirm the signed AZ ID against EC2 placement,
     and issue the stable instance node, cell, keeper pool and AZ ID SANs over the CSR's key.
@@ -86,15 +86,9 @@ variable "identity" {
 
 variable "retired_ca_pem" {
   description = <<-EOT
-    The former CAs of the cell: the PEM anchors of each and the time it was retired, in RFC 3339 form. RTDB still
-    accepts the roots, geneses and fork boundaries that were signed under one of them by then, and accepts none of their
-    certificates for a connection. A database that rests on evidence of a CA that is neither here nor among the trust
-    anchors does not open. The keepers do not read this list: before you move a CA here from the trust anchors, read the
-    warning in the README ("Rotate the cell's CA"), or databases stop taking writes.
-    `retired_at` is compared with the time at which a segment was opened or a root was signed. Set the end of the last
-    certificate that the CA issued plus five minutes, and apply only after that: a time in the future is refused. If the
-    CA's key leaked, set the time of the leak at the latest. That also refuses honest evidence signed after it, so the
-    databases that rest on such evidence do not open. Remove an entry only when no retained evidence rests on it.
+    Must be empty for now. It is meant for the former CAs of the cell, which would certify kept evidence and open no
+    connection. RTDB cannot yet tell kept evidence from a fresh reply, and the keepers do not have this list. So a former
+    CA stays in `identity.ca_trust_pem` for as long as the cell has data (README, "Rotate the cell's CA").
   EOT
   type = list(object({
     pem        = string
@@ -102,6 +96,10 @@ variable "retired_ca_pem" {
   }))
   default  = []
   nullable = false
+  validation {
+    condition     = length(var.retired_ca_pem) == 0
+    error_message = "No CA can be retired yet. Keep the former CA in identity.ca_trust_pem; the README says why (\"Rotate the cell's CA\")."
+  }
   validation {
     condition = alltrue([
       for ca in var.retired_ca_pem : strcontains(ca.pem, "-----BEGIN CERTIFICATE-----") && can(formatdate("YYYY", ca.retired_at))

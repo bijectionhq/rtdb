@@ -1387,24 +1387,15 @@ run "a_supplied_identity_is_the_trust_anchor" {
   }
 }
 
-run "a_retired_ca_reaches_the_deployment_and_no_trust_anchor" {
-  command = apply
+run "no_ca_can_be_retired_yet" {
+  command = plan
   variables {
     retired_ca_pem = [{
       pem        = "-----BEGIN CERTIFICATE-----\nformer\n-----END CERTIFICATE-----"
       retired_at = "2026-03-01T12:00:00Z"
     }]
   }
-  assert {
-    condition = (
-      yamldecode(output.pool_contract.deployment).deployment.cloud.retiredTrust == [
-        { caPem = var.retired_ca_pem[0].pem, retiredAt = "2026-03-01T12:00:00Z" }
-      ] &&
-      !strcontains(output.pool_contract.trust, "former") &&
-      !strcontains(output.identity.ca_certificate, "former")
-    )
-    error_message = "A retired CA certifies retained evidence alone and is no trust anchor of any process or keeper."
-  }
+  expect_failures = [var.retired_ca_pem]
 }
 
 run "a_retired_ca_states_when_it_was_retired" {

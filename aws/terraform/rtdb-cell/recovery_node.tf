@@ -49,8 +49,8 @@ variable "recovery_source" {
     The source Cell this Cell is the commissioned partner of, in that Cell's recovery region (this Cell's own region):
     its Cell name, account and storage domain, its recovery witness table and history bucket, its recovery-region key
     bucket and domain-key replica, its declared-loss reader role `role/rtdb-loss/<cell>` (the source's
-    recovery_reader.tf, which trusts this Cell's designated node role), and its CA anchors, PEM, with the CAs it has
-    retired (its own `retired_ca_pem`). Requires `recovery_node`. Null commissions nothing.
+    recovery_reader.tf, which trusts this Cell's designated node role), and its CA anchors, PEM, the
+    former ones included. `retired_ca_pem` must be empty, as the source's own. Requires `recovery_node`. Null commissions nothing.
   EOT
   type = object({
     cell                = string
@@ -80,6 +80,11 @@ variable "recovery_source" {
       length(var.recovery_source.trust_pem) > 0
     )
     error_message = "Name another Cell, its 12-digit account, domain, witness, buckets, domain-key replica in that account, its declared-loss reader role/rtdb-loss/<cell> and trust anchors."
+  }
+
+  validation {
+    condition     = var.recovery_source == null ? true : length(var.recovery_source.retired_ca_pem) == 0
+    error_message = "No CA can be retired yet. Keep the source's former CAs in recovery_source.trust_pem."
   }
 }
 

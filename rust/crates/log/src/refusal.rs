@@ -90,7 +90,7 @@ const OBJECT_OPERATIONS: [ObjectOperation; 5] =
 pub fn unverified(what: &str) -> String {
     format!(
         "{what}. The data need not be damaged: if the cell's CA was changed, its former CA may be missing here. The log of \
-         this process then names that CA as the issuer. Add it to deployment.cloud.retiredTrust and restart the process"
+         this process then names that CA as the issuer. Put it back into the trust bundle of the deployment and restart the process"
     )
 }
 
@@ -298,7 +298,7 @@ mod tests {
     fn evidence_that_does_not_verify_says_how_to_bring_back_a_former_ca() {
         for refusal in [Refusal::Corrupted, Refusal::InvalidBasis, Refusal::InvalidFence] {
             for error in [log_error(refusal.clone()), log_anomaly(refusal)] {
-                assert!(error.message.unwrap().contains("deployment.cloud.retiredTrust"));
+                assert!(error.message.unwrap().contains("back into the trust bundle"));
             }
         }
     }

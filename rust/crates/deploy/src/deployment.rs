@@ -28,8 +28,8 @@ pub enum Deployment {
 pub struct Cloud {
     /// The cell CA's anchors, PEM. They decide who may connect, and they certify evidence of any time.
     pub trust: PathBuf,
-    /// The CAs that the cell no longer trusts to connect, whose evidence it still retains. Without one of them, a
-    /// database whose root, genesis or fork boundary was signed under it does not open.
+    /// The CAs that the cell no longer trusts to connect, whose evidence it still retains. It must be empty for now
+    /// ([`no_retired_ca`]), so a former CA stays in `trust`.
     #[serde(default)]
     pub retired_trust: Vec<RetiredCa>,
     #[serde(with = "serde_yaml::with::singleton_map")]
@@ -87,6 +87,17 @@ impl RetiredAt {
 
     #[cfg(test)]
     pub(crate) fn from_epoch_ms(epoch_ms: u64) -> Self { Self(epoch_ms) }
+}
+
+/// Refuses a list that names a CA. The log client takes one verifier for the evidence that it keeps and for the reply that
+/// it just asked for, and a signature states its own time. So whoever holds the key of a listed CA could sign a reply of
+/// today with an old date. The keepers have no such list either, so none of them would accept what this one is for.
+fn no_retired_ca(field: &str, retired: &[RetiredCa]) -> Result<()> {
+    if retired.is_empty() { return Ok(()); }
+    Err(invalid(format!(
+        "{field} must be empty: the log client cannot yet tell kept evidence from a fresh reply. Keep the former CA in the \
+         trust bundle. If its key leaked, stop its issuer and close the network path and the bucket access"
+    )))
 }
 
 /// The anchors of each retired CA, with its retirement.
@@ -169,7 +180,8 @@ pub struct RecoveryPartner {
     pub reader_role_arn: String,
     /// The source Cell's CA anchors, PEM, which its keepers' writer tenure evidence chains to.
     pub source_trust_pem: String,
-    /// The CAs that the source Cell has retired, whose tenure evidence its witness may still hold.
+    /// The CAs that the source Cell has retired, whose tenure evidence its witness may still hold. It must be empty for
+    /// now, as the source's own list must.
     #[serde(default)]
     pub source_retired_trust: Vec<RetiredCa>,
 }
@@ -192,7 +204,7 @@ impl RecoveryPartner {
         if self.source_domain == cloud.domain || self.source_witness.table == cloud.recovery_witness.table {
             return Err(invalid("recoveryPartner names another Cell's domain and witness"));
         }
-        retired_anchors(&self.source_retired_trust)?;
+        no_retired_ca("recoveryPartner.sourceRetiredTrust", &self.source_retired_trust)?;
         self.source_witness.validate()
     }
 }
@@ -455,7 +467,7 @@ impl Deployment {
                 {
                     return Err(invalid("Recovery history needs its own bucket"));
                 }
-                retired_anchors(&cloud.retired_trust)?;
+                no_retired_ca("deployment.cloud.retiredTrust", &cloud.retired_trust)?;
                 cloud.recovery_witness.validate()?;
                 if let Some(shipping) = &cloud.recovery_shipping {
                     shipping.validate(cloud, objects)?;

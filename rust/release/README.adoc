@@ -216,10 +216,10 @@ Select the credential source explicitly with `RTDB_AWS_CREDENTIALS`: `supplied`,
 There is no default credential chain, and an executable `credential_process` profile is refused before it can run.
 The deployment's separate `trust` bundle verifies the issued node certificates.
 Every CA in it can let a process, a keeper or an operator connect.
-When the cell's CA changes, a former CA goes to `deployment.cloud.retiredTrust`, a list of `{caPem, retiredAt}`: RTDB then still opens databases whose roots, geneses and fork boundaries were signed under it by `retiredAt`, and accepts none of its certificates.
-`retiredAt` is compared with the time at which a segment was opened or a root was signed. It is the end of the last certificate that the CA issued plus five minutes, and a time in the future is refused, so the change waits until then.
-If the CA's key leaked, it is the time of the leak at the latest, which also refuses honest evidence signed after it.
-Without the entry such a database does not open. link:../../aws/terraform/rtdb-cell/README.adoc[The cell module's README] has the order of a rotation, under "Rotate the cell's CA".
+When the cell's CA changes, the former CA stays in the bundle beside the new one: adding a CA is safe, and removing one from a cell that has data is not.
+The logs keep signatures from the time they were made, and a process or keeper believes them only under a CA of its bundle. Without it, databases do not open until it is back.
+`deployment.cloud.retiredTrust` must be absent or empty: a process refuses to start with an entry.
+If the CA's key leaked, stop its issuer, close the network path and the bucket access, and keep the bundle. link:../../aws/terraform/rtdb-cell/README.adoc[The cell module's README] has the details under "Rotate the cell's CA".
 Operator commands use `--trust FILE` and either `--certificate FILE --private-key FILE` or `--identity-url URL --identity-ca FILE`.
 The certificate names `{node, cell, pool}`; the control process's certificate names the cell's reserved pool `control`.
 Renewal installs a new chain over the same key, so writers never release because of it.

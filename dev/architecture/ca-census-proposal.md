@@ -1,6 +1,6 @@
 # Proposal: which evidence still needs a former CA
 
-**This is a proposal. None of it is built.** It answers the two questions of an operator who rotates a cell's CA ("Rotate the cell's CA" in `aws/terraform/rtdb-cell/README.adoc`):
+**This is a proposal. None of it is built, and no CA can be retired yet:** RTDB refuses an entry of `retired_ca_pem` until Logkeeper has its part ([proposal](logkeeper-retired-ca-proposal.md)). This page answers the two questions of an operator who rotates a cell's CA ("Rotate the cell's CA" in `aws/terraform/rtdb-cell/README.adoc`):
 
 1. Which databases would take no write if the old CA left the trust anchors now?
 2. May an entry of `retired_ca_pem` be removed?
@@ -16,6 +16,7 @@ Evidence that names a CA lies in more places than one process can read today:
 | Sealed batches of the retained history, each with its segment's genesis | seal archive, for every segment since the floor | a node of the storage domain |
 | The parent's boundary that a fork keeps | the child's birth root, encrypted under the parent's keys | a node that may open the family |
 | Founder entries | cell register, with their own history of trust roots | Control; not judged by `retired_ca_pem` |
+| Pool directory: its last snapshot and the deltas since | the keepers' register | a keeper of the pool |
 | Tenure evidence of a recovered region | the source's witness, read by the partner cell | the partner cell |
 
 A command that reads only the first row and says "none left" would be believed, and an operator would remove an entry that a fork or an old segment still needs.
@@ -24,7 +25,7 @@ So the two questions get two answers, and only the first is simple.
 
 ## Part A: what the keepers would refuse
 
-**Recommended first, and enough for the warning in the rotation.**
+**Recommended first.** It is not enough to remove a CA: it does not see forks, declared losses, older segments or the pool directory.
 
 `rtdb ca-census OPERATOR --control ADDR --pool POOL [--after UUID]`
 

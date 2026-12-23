@@ -179,12 +179,15 @@ The certificate's URI SANs name the cell and each authorized pool.
 The selected pool still admits each protected RPC's capability chain against the TLS client key.
 Keepers verify node certificates by chain and URN, and RTDB verifies keepers' fence replies the same way (`CaIdentityVerifier` over the cell's anchors), so neither side caches the other's key and either may renew or rotate.
 Two sets of anchors decide two questions.
-`deployment.trust` decides who may connect, and `deployment.cloud.retiredTrust` adds former CAs for retained evidence alone.
+`deployment.trust` decides who may connect, and `deployment.cloud.retiredTrust` is meant to add former CAs for retained evidence alone.
+A process refuses to start while that list names a CA, so a former CA stays in `deployment.trust`.
+Logkeeper's client takes one verifier for what it keeps and for the reply that it just asked for (`Appended::verify` judges the writer binding and the votes with it), and both kinds of keeper statement are signed as `SignKind::Position`.
+So a listed CA would also certify a reply of this moment that states an old time.
 `EvidenceVerifier` in `rtdb-deploy` holds both and is the only reader of the second set, which never enters an identity, a TLS configuration or an operator check.
 It accepts a signature under a retired CA only if its stated time is no later than the retirement, so a live signature under a retired CA is refused.
-The stated time is the signer's own, so the bound does not hold against a holder of the retired key who writes an earlier time.
+No signature binds the stated time, so the list does not protect against a leaked key: write access to the registers and buckets does.
 When no configured CA certifies the signer of refused evidence, the process log names the CA once.
-Keepers judge predecessor evidence under their one bundle, which has no retired set ([proposal to Logkeeper](logkeeper-retired-ca-proposal.md)).
+Keepers judge predecessor evidence and their pool's directory under their one bundle, which has no retired set ([proposal to Logkeeper](logkeeper-retired-ca-proposal.md)).
 
 ### Store network admission
 

@@ -3,6 +3,9 @@
 //! The deployment's `trust` decides who may connect, and its CAs certify evidence of any time. A CA of `retiredTrust`
 //! certifies evidence that was signed no later than its retirement, and no connection: it never enters a [`Trust`] that
 //! a TLS configuration, an identity or an operator check reads.
+//!
+//! The log client hands this one verifier the replies of this moment too, and both carry the same kind of signature. So the
+//! deployment refuses a `retiredTrust` that names a CA until the client has a type for each.
 
 use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -88,7 +91,7 @@ impl EvidenceVerifier {
         tracing::error!(
             %issuer, signed_at_ms = at_ms,
             "No configured CA certifies the signer of this evidence at its time, so what rests on it does not open. \
-             If the cell's CA was changed, add the former CA to deployment.cloud.retiredTrust with the time it was retired",
+             If the cell's CA was changed, put the former CA back into the trust bundle of the deployment",
         );
     }
 }

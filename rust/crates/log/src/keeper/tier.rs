@@ -201,7 +201,7 @@ pub fn node_ports(effects: &rtdb_effects::Effects) -> NodePorts {
 
 impl LogTier {
     /// Segments through `keepers`, heads in `registers`, written under `config`, fence certificates checked
-    /// under `verifier`, which in production holds the cell's CA and its retired CAs, segment keys in `segment_keys`, and checkpoint roots fetched
+    /// under `verifier`, which in production holds the CAs of the cell's trust bundle, segment keys in `segment_keys`, and checkpoint roots fetched
     /// through `roots`, every client constructed with `ports` ([`node_ports`]). `config.quiet` must be the cell's `q` of `quiet_ms`, the keepers' own, and more than zero, and
     /// `config.call_timeout` at most [`MAX_CALL_TIMEOUT`]; otherwise the tier is refused with its [`TierRefusal`].
     #[allow(clippy::too_many_arguments)]
