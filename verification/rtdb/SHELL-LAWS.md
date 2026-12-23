@@ -111,7 +111,7 @@ Between `rtdb-log` and `rtdb-reclaim-ledger` the edge does not separate modules:
 
 | Prior law on a pending merge of the bounded catalog | What enforces it now |
 | --- | --- |
-| Three laws of `owned-mask`, and one each of `birth-compose`, `merge-readmission` and `sealed-changes` | Nothing: only tests made a merge pending, no stored image can hold one, and the code is deleted. `decode_top` refuses the retired image formats that did. |
+| Seven laws of `owned-mask`, three of `merge-readmission`, and one each of `birth-compose` and `sealed-changes` | Nothing: only tests made a merge pending, no stored image can hold one, and the code is deleted. `decode_top` refuses the retired image formats that did. |
 
 | Prior law of `copied-tail` | What enforces it now |
 | --- | --- |

@@ -662,13 +662,13 @@ class ReclamationShellTests(ShellCase):
             "            DueKind::Erasure => DuePurpose::Erase { due_at_micros: Some(at_micros) },\n",
             ("            DueKind::Erasure => DuePurpose::Erase { due_at_micros: Some(at_micros) },\n            DueKind::ResolveFamily => return Ok(FireOutcome::Superseded),\n",))
 
-    def test_a_re_admitted_file_keeps_its_whole_descriptor_and_so_its_unit_filter(self):
-        law = "a merge re-admits the giver's live file with its whole descriptor, so a segment's unit filter survives a range-filtered adopt by reference (SHARD-v2 R53, R57)"
+    def test_an_admitted_file_keeps_its_whole_descriptor_and_so_its_unit_filter(self):
+        law = "a publication admits each file with its whole descriptor, so a segment's unit filter stays with it"
         for original, replacement in (
             ("leaf.live.insert(name, file);", "leaf.live.insert(name, LiveFile::new(Default::default()).unwrap());"),
             ("leaf.live.insert(name, file);", ""),
-            ("let leaf = next.leaves.admit(file.clone(), Life {",
-             "let leaf = next.leaves.admit(LiveFile::new(Default::default()).unwrap(), Life {"),
+            ("next.leaves.admit(file.clone(), Life { admitted: at,",
+             "next.leaves.admit(LiveFile::new(Default::default()).unwrap(), Life { admitted: at,"),
         ):
             self.check_rejected_replacements("segment-unit-filter", law, original, (replacement,))
 

@@ -29,9 +29,6 @@ pub enum Decision {
     HorizonInputMissing(ObjectName),
     /// A `Removed` record names a file that is still live.
     RemovedLive(ObjectName),
-    /// SHARD-v2 R60 P1 (R1): an input admitted before the `Place` of a merge still pending at this version reads cells the
-    /// merge moves; it is decided again once the merge's `Adopted` composed it.
-    MergePending(Version),
     /// SHARD-v2 R60 P1 (T2): an input's owned-cells mask changed after the publication's planning cut.
     InputMaskChanged(ObjectName),
 }

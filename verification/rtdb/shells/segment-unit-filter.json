@@ -71,7 +71,7 @@
         "rust/crates/catalog/src/publish.rs"
       ],
       "require": {
-        "a merge re-admits the giver's live file with its whole descriptor, so a segment's unit filter survives a range-filtered adopt by reference (SHARD-v2 R53, R57)": "fn admit\\(&mut self, file: LiveFile, life: Life\\) -> &mut Leaf \\{[\\s\\S]*?leaf\\.live\\.insert\\(name, file\\);[\\s\\S]*?let Some\\(\\(given, giver_id\\)\\) = giver else[\\s\\S]*?let leaf = next\\.leaves\\.admit\\(file\\.clone\\(\\), Life \\{"
+        "a publication admits each file with its whole descriptor, so a segment's unit filter stays with it": "fn admit\\(&mut self, file: LiveFile, life: Life\\) -> &mut Leaf \\{[\\s\\S]*?leaf\\.live\\.insert\\(name, file\\);[\\s\\S]*?for file in record\\.files\\(\\) \\{\\s*next\\.leaves\\.admit\\(file\\.clone\\(\\), Life \\{"
       }
     },
     {

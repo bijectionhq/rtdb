@@ -2022,25 +2022,18 @@ class HistoryShellTests(ShellCase):
         ):
             self.check_rejected_replacements("version-time", law, original, (mutant,))
 
-    def test_merge_composition_keeps_producer_relative_erase_checks_sound(self):
+    def test_producer_relative_erase_checks_stay_sound(self):
         shell = "merge-readmission"
-        admitted = ("a composed giver file comes live as this catalog's own, admitted at 0 where the giver's erase taints it and at "
-                    "the Adopted otherwise, first unchanged, keeping its source version line (SHARD-v2 R60 P1, R70)")
         for law, original, replacement in (
-            (admitted, "first: life.first, producer: own,", "first: life.first, producer: giver_id,"),
-            (admitted, "source_catalog: life.source_catalog,", "source_catalog: own,"),
-            (admitted, "admitted: if erased { Version(0) } else { at },", "admitted: at,"),
             ("a fork starts a separate version line and persists it in the root",
              "next.root.version_line = child;", ""),
             ("a publication takes the logical version line from the catalog separately from its admission producer",
-             ".publish(at, self.root.database_id, self.root.version_line, record, MergeFence::NONE)",
-             ".publish(at, self.root.database_id, self.root.database_id, record, MergeFence::NONE)"),
+             ".publish(at, self.root.database_id, self.root.version_line, record)",
+             ".publish(at, self.root.database_id, self.root.database_id, record)"),
             ("catalog pages retain the original publication catalog through checkpoint and install",
              "source_catalog: life.source_catalog.0,", "source_catalog: life.producer.0,"),
             ("catalog pages retain the original publication catalog through checkpoint and install",
              "source_catalog: SpaceId(life.source_catalog)", "source_catalog: SpaceId(life.producer)"),
-            ("the composed last erase is the later of the two (SHARD-v2 R60 P1)",
-             "next.last_erase = self.last_erase.max(given.last_erase);", "next.last_erase = self.last_erase;"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
@@ -2065,26 +2058,14 @@ class HistoryShellTests(ShellCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
-    def test_owned_masks_compose_merges_once_fence_them_and_hide_masked_rows(self):
-        """SHARD-v2 R60 P1: the composition, the fence, T2, the masked format and the reads that honour masks."""
+    def test_owned_masks_refuse_stale_plans_and_hide_masked_rows(self):
+        """SHARD-v2 R60 P1: T2, the masked format and the reads that honour masks."""
         shell = "owned-mask"
         for law, original, replacement in (
-            ("composition step 1 narrows each file admitted before the Place to its cells less the moved ones (SHARD-v2 R60 P1 §3)",
-             "normalized(reads.minus(replaced), &span)", "normalized(reads.intersect(replaced), &span)"),
-            ("composition step 1 narrows each file admitted before the Place to its cells less the moved ones (SHARD-v2 R60 P1 §3)",
-             "life.admitted_in(own) < place)", "life.admitted_in(own) <= at)"),
-            ("composition step 2 reads a giver file at its owned cells within the moved ones, joining the mask of a file both list (SHARD-v2 R60 P1 §3)",
-             "let joined = reads.union(&contributed);", "let joined = reads.intersect(&contributed);"),
-            ("composition step 2 reads a giver file at its owned cells within the moved ones, joining the mask of a file both list (SHARD-v2 R60 P1 §3)",
-             "owned_cells(given.owned_of(&name), &span).intersect(received)", "owned_cells(None, &span).intersect(received)"),
-            ("every mask a composition changes takes the Adopted's version (SHARD-v2 R60 P1 §3)",
-             "updated.masks.insert(name, OwnedCells { owned, mask_at: at });", "updated.masks.insert(name, OwnedCells { owned, mask_at: place });"),
             ("a publication over an input whose mask changed after its plan is refused, narrowing or widening (SHARD-v2 R60 P1 T2)",
              "owned.mask_at.0 > base.0", "owned.mask_at.0 > base.0 && owned.owned.is_some()"),
-            ("a pending merge fences every publication over an input admitted before its Place whose owned rows meet the moved cells (SHARD-v2 R60 P1 R1)",
-             "life.admitted_in(own) < **place &&", "life.admitted_in(own) < Version(0) &&"),
-            ("both file and derived publications are judged by the merge fence at decide (SHARD-v2 R60 P1 R1)",
-             "if let Some(refusal) = self.merge_refusal(own, p.base, &p.inputs, fence) { return refusal; }", ""),
+            ("both file and derived publications are refused over an input whose mask changed (SHARD-v2 R60 P1 T2)",
+             "if let Some(refusal) = self.mask_refusal(p.base, &p.inputs) { return refusal; }", ""),
             ("a publication's inputs lose their masks and its outputs carry none (SHARD-v2 R60 P1 §5)",
              "                leaf.masks.remove(input);\n", ""),
             ("every read of a masked file skips each event at a cell outside its mask, erases included (SHARD-v2 R60 P1 §5)",

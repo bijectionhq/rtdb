@@ -209,7 +209,7 @@
         "rust/crates/catalog/src/publish.rs"
       ],
       "require": {
-        "a publication takes a file from the live ones only as an input that it accounted for": "match self\\.decide\\(at, own, record, fence\\) \\{\\s*Decision::Applied => \\{\\}\\s*other => return Err\\(CatalogRefusal\\(other\\)\\),\\s*\\}[\\s\\S]*?for input in &p\\.inputs \\{\\s*next\\.leaves\\.edit\\(input, \\|leaf\\| \\{\\s*leaf\\.live\\.remove\\(input\\);",
+        "a publication takes a file from the live ones only as an input that it accounted for": "match self\\.decide\\(at, own, record\\) \\{\\s*Decision::Applied => \\{\\}\\s*other => return Err\\(CatalogRefusal\\(other\\)\\),\\s*\\}[\\s\\S]*?for input in &p\\.inputs \\{\\s*next\\.leaves\\.edit\\(input, \\|leaf\\| \\{\\s*leaf\\.live\\.remove\\(input\\);",
         "a publication that leaves a row without a reason is refused": "\\n        self\\.unaccounted\\(own, record, \\|_, _\\| Grants::every\\(\\)\\)\\.unwrap_or\\(Decision::Applied\\)\\n    \\}",
         "a catalog names the partition of each live file, and none has two": "if leaf\\.live\\.iter\\(\\)\\.any\\(\\|\\(name, file\\)\\| !leaf\\.life\\.contains_key\\(name\\) \\|\\| file\\.meta\\(\\)\\.part != \\*prefix\\) \\{\\s*return Err\\("
       },

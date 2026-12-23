@@ -13,7 +13,7 @@
         "rust/crates/fold-persisted/src/catalog/pages.rs"
       ],
       "require": {
-        "a publication takes the logical version line from the catalog separately from its admission producer": "\\.publish\\(at, self\\.root\\.database_id, self\\.root\\.version_line, record, MergeFence::NONE\\)\\?;"
+        "a publication takes the logical version line from the catalog separately from its admission producer": "\\.publish\\(at, self\\.root\\.database_id, self\\.root\\.version_line, record\\)\\?;"
       }
     },
     {
@@ -31,9 +31,7 @@
       "require": {
         "admitted_in reads the admission only for this catalog's own file and 0 for an inherited one": "pub\\s+fn\\s+admitted_in\\(\\&self,\\s+own:\\s+SpaceId\\)\\s+\\->\\s+Version\\s+\\{\\s+if\\s+self\\.producer\\s+==\\s+own\\s+\\{\\s+self\\.admitted\\s+\\}\\s+else\\s+\\{\\s+Version\\(0\\)\\s+\\}\\s+\\}",
         "a derived publication's erase check judges each extended trie by its admission in this catalog": "\\.find\\(\\|trie\\|\\s+self\\.life_of\\(trie\\)\\.is_some_and\\(\\|life\\|\\s+!erase_witness_covers_input\\(life\\.admitted_in\\(own\\),\\s+erase,\\s+witness\\)\\)\\)",
-        "a file publication's erase check judges each input by its admission in this catalog": "if\\s+let\\s+Some\\(erase\\)\\s+=\\s+self\\.last_erase\\s+\\{\\s*let\\s+witness\\s+=\\s+p\\.absorbs_erase;[\\s\\S]*?self\\.life_of\\(name\\)\\.is_some_and\\(\\|life\\|\\s+!erase_witness_covers_input\\(life\\.admitted_in\\(own\\),\\s+erase,\\s+witness\\)\\)",
-        "a composed giver file comes live as this catalog's own, admitted at 0 where the giver's erase taints it and at the Adopted otherwise, first unchanged, keeping its source version line (SHARD-v2 R60 P1, R70)": "let\\s+erased\\s*=\\s*given\\.last_erase\\s*\\.is_some_and\\(\\|erase\\|\\s*!erase_witness_covers_input\\(life\\.admitted_in\\(giver_id\\),\\s*erase,\\s*None\\)\\);\\s*let\\s+leaf\\s*=\\s*next\\.leaves\\.admit\\(file\\.clone\\(\\),\\s*Life\\s*\\{\\s*admitted:\\s*if\\s+erased\\s*\\{\\s*Version\\(0\\)\\s*\\}\\s*else\\s*\\{\\s*at\\s*\\},\\s*removed:\\s*None,\\s*first:\\s*life\\.first,\\s*producer:\\s*own,\\s*source_catalog:\\s*life\\.source_catalog,\\s*\\}\\);",
-        "the composed last erase is the later of the two (SHARD-v2 R60 P1)": "next\\.last_erase\\s*=\\s*self\\.last_erase\\.max\\(given\\.last_erase\\);"
+        "a file publication's erase check judges each input by its admission in this catalog": "if\\s+let\\s+Some\\(erase\\)\\s+=\\s+self\\.last_erase\\s+\\{\\s*let\\s+witness\\s+=\\s+p\\.absorbs_erase;[\\s\\S]*?self\\.life_of\\(name\\)\\.is_some_and\\(\\|life\\|\\s+!erase_witness_covers_input\\(life\\.admitted_in\\(own\\),\\s+erase,\\s+witness\\)\\)"
       }
     },
     {

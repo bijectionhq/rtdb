@@ -49,7 +49,7 @@ use rtdb_catalog::{Decision, NoSuccessors, Successors};
 use super::{BoundedCatalogDecision, CatalogRefusal};
 use crate::history::HeadWitness;
 
-use rtdb_catalog::publish::{CatalogEvent, Leaf, Life, LiveFile, MergeFence, OwnedCells, TableCat, TableLeaves, TableRetirement};
+use rtdb_catalog::publish::{CatalogEvent, Leaf, Life, LiveFile, OwnedCells, TableCat, TableLeaves, TableRetirement};
 use rtdb_domain::cell::CellMask;
 use rtdb_fold_core::publish::{accepts_erase_position, covers_cut};
 use rtdb_catalog::{SketchDrop, SketchGeneration, TableCatalog};
@@ -674,7 +674,7 @@ impl BoundedCatalog {
             Ok(found) => found,
             Err(refusal) => return refusal.0,
         };
-        let decision = cat.decide(at, self.root.database_id, record, MergeFence::NONE);
+        let decision = cat.decide(at, self.root.database_id, record);
         if decision == Decision::Applied && publication.horizon.is_some() && let Some(name) = cat.life().filter(|(name, life)| {
             covers_cut(life.admitted_in(self.root.database_id), life.removed, publication.base_version())
                 && !publication.inputs.contains(name)
@@ -710,7 +710,7 @@ impl BoundedCatalog {
             CatalogEvent::Publish(record) => {
                 let table = self.published_table(record)?;
                 let cat = self.tables.table_cat(table, &self.store, &self.cache)?
-                    .publish(at, self.root.database_id, self.root.version_line, record, MergeFence::NONE)?;
+                    .publish(at, self.root.database_id, self.root.version_line, record)?;
                 next.tables.put_table(table, cat, &mut next.root, &next.store, &next.cache)?;
                 if let Some(horizon) = record.pruning_horizon() {
                     next.tables.edit_scalars(table, |scalars| Scalars {

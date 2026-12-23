@@ -41,7 +41,7 @@ pub use publish_record::{
     ColdEraseSettlement, ColdReplacement, ColdSuccession, ColdSuccessor, Derivation, PublishRecord, Retirement, Rewrite, derived_publication, derived_retirement, file_meta, index_backfill, recorded_rows,
     sealed_under,
 };
-pub use publish::{CatalogEvent, CatalogRefusal, Leaf, Life, LiveFile, MergeFence, OwnedCells, TableCat, TableRetirement, file_span, owned_cells};
+pub use publish::{CatalogEvent, CatalogRefusal, Leaf, Life, LiveFile, OwnedCells, TableCat, TableRetirement, file_span, owned_cells};
 pub use registry::{
     DefinitionEvent, DefinitionKey, DefinitionRow, HeldDefinition, SketchDrop, SketchGeneration,
     TableCatalog, TableMeta, TableOids,
