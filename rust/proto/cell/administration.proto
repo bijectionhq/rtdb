@@ -159,10 +159,18 @@ message RegionLoss {
   uint64 expected_writer_generation = 6;
 }
 
+// The settled fence of a lost Cell. It never changes.
 message RegionLossWriterFence {
+  reserved 3;
+  reserved "reader_expires_at_micros";
   RegionLoss loss = 1;
   uint64 writer_generation = 2;
-  int64 reader_expires_at_micros = 3;
+}
+
+// The settled fence with the current expiry of the partner reader's grant. The same loss may renew that grant to a later expiry.
+message RegionLossReaderGrant {
+  RegionLossWriterFence fence = 1;
+  int64 reader_expires_at_micros = 2;
 }
 
 // A declared loss Control admitted against the serving generation, with its reader grant's current expiry.
@@ -192,9 +200,11 @@ message CellRecoveryView {
   optional bytes latest_manifest_digest = 4;
   repeated RecoveryLiveBucket live_buckets = 5;
   // The Cell writer generation at the same observation: serving, or retired by the settled fence.
+  reserved 6;
+  reserved "writer_fence";
   oneof writer {
-    RegionLossWriterFence writer_fence = 6;
     RecoveryServingWriter serving_writer = 7;
+    RegionLossReaderGrant reader_grant = 8;
   }
 }
 

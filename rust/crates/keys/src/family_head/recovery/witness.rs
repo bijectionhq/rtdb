@@ -14,7 +14,7 @@
 //! Witness time is the local wall clock read after the strongly consistent read returns, raised by the configured
 //! clock-error bound and never below the newest time written into the record it read.
 //! Witness time admits no reader: a recovery reader is admitted only on a fresh keeper round
-//! ([`super::cell::WriterFence::admit_reader`]). Its remaining uses stamp records (`written_at`), order observations and
+//! ([`super::cell::ReaderGrant::admit_reader`]). Its remaining uses stamp records (`written_at`), order observations and
 //! refuse a loss decision or fence whose reader grant it reads as expired: refuse-only and liveness-only.
 //! It destroys nothing either: a bucket's keys go only on a keeper round past its expiry ([`super::buckets::ExpiredBucket`]),
 //! and only such a round rules out the newest publication of a database.
@@ -42,7 +42,7 @@ use super::{
     buckets::DestroyedBucket,
     cell::{
         AdmittedLoss, BarrierDatabase, CellBarrier, CellCertificate, CellCoverageRead, CellManifest, CellRecoveryRead,
-        CellRecoveryView, CoverageJournal, DatabaseCut, LiveBucket, RegionLoss, ShippedDatabaseCut, WriterFence,
+        CellRecoveryView, CoverageJournal, DatabaseCut, LiveBucket, ReaderGrant, RegionLoss, ShippedDatabaseCut, WriterFence,
         WriterGeneration, WriterJournal,
     },
 };
@@ -400,7 +400,7 @@ struct AdmittedRecord {
 #[serde(deny_unknown_fields)]
 enum WriterRecord {
     Serving { generation: NonZeroU64, admitted: Option<AdmittedRecord> },
-    Retired(WriterFence),
+    Retired(ReaderGrant),
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
@@ -417,7 +417,7 @@ struct CellRecord {
 enum CellChange<'a> {
     AdmitLoss(&'a AdmittedRecord),
     RenewReader(&'a AdmittedRecord),
-    Retire(&'a WriterFence),
+    Retire(&'a ReaderGrant),
 }
 
 impl CellRecord {
@@ -442,7 +442,7 @@ impl CellRecord {
                     loss: admitted.loss.clone(), reader_expires_at: admitted.reader_expires_at,
                 }),
             },
-            WriterRecord::Retired(fence) => WriterGeneration::Retired(fence.clone()),
+            WriterRecord::Retired(grant) => WriterGeneration::Retired(grant.clone()),
         }
     }
 
@@ -917,8 +917,8 @@ impl WriterJournal for RecoveryWitness {
     }
 
     /// Record Control's admitted loss decision against the serving generation, with its still-live reader grant.
-    /// While the writer still serves, the same loss may renew its grant to a strictly later expiry; a grant no later
-    /// than the recorded one is already covered. Once the fence settles, no renewal applies.
+    /// The same loss may renew its grant to a strictly later expiry, before its fence settles and after it. A grant no later
+    /// than the recorded one is already covered. The settled fence itself never changes.
     /// The loss names the newest certified cut, and no later one is published over an admitted loss: an import reads only the newest
     /// cut, so a fence that names an older one would bring back nothing.
     async fn admit_loss(&self, admitted: &AdmittedLoss) -> Result<()> {
@@ -926,8 +926,13 @@ impl WriterJournal for RecoveryWitness {
         let reader_expires_at = *reader_expires_at;
         let admitted = AdmittedRecord { loss: loss.clone(), reader_expires_at };
         self.change_cell(&loss.source_cell, |record, now| {
-            let WriterRecord::Serving { generation, admitted: held } = &record.writer else { return Err(writer_fenced()) };
-            let held = held.as_ref().map(|current| (current.loss == *loss, current.reader_expires_at.0));
+            // A settled fence took the generation that its loss expected.
+            let (generation, held) = match &record.writer {
+                WriterRecord::Serving { generation, admitted } =>
+                    (*generation, admitted.as_ref().map(|current| (current.loss == *loss, current.reader_expires_at.0))),
+                WriterRecord::Retired(ReaderGrant { fence, expires_at }) =>
+                    (fence.loss.expected_writer_generation, Some((fence.loss == *loss, expires_at.0))),
+            };
             let newest = record.latest.as_ref().is_some_and(|latest| latest.digest == loss.manifest_digest);
             let change = match record_step::grant_step(
                 generation.get(), loss.expected_writer_generation.get(), held, newest, reader_expires_at.0, now.0,
@@ -940,13 +945,16 @@ impl WriterJournal for RecoveryWitness {
                 )),
                 GrantStep::Refuse => return Err(writer_fenced()),
             };
-            record.writer = WriterRecord::Serving { generation: loss.expected_writer_generation, admitted: Some(admitted.clone()) };
+            match &mut record.writer {
+                WriterRecord::Serving { admitted: held, .. } => *held = Some(admitted.clone()),
+                WriterRecord::Retired(grant) => grant.expires_at = reader_expires_at,
+            }
             record.link(&change, now)?;
             Ok(())
         }, |record| match &record.writer {
             WriterRecord::Serving { admitted: Some(current), .. }
                 if current.loss == *loss && current.reader_expires_at >= reader_expires_at => Some(()),
-            WriterRecord::Retired(fence) if fence.loss == *loss && fence.reader_expires_at >= reader_expires_at => Some(()),
+            WriterRecord::Retired(grant) if grant.fence.loss == *loss && grant.expires_at >= reader_expires_at => Some(()),
             _ => None,
         }).await
     }
@@ -954,24 +962,24 @@ impl WriterJournal for RecoveryWitness {
     /// The lost writer's single retirement: the serving generation is exactly the loss's expected generation,
     /// the admitted decision and reader grant are exactly the receipt's, the grant is still live, and the
     /// receipt's generation is the expected one plus one. Only one compare from that serving state can apply.
-    async fn compare_and_retire(&self, receipt: &WriterFence) -> Result<()> {
-        let loss = &receipt.loss;
-        if !record_step::revision_follows(Some(loss.expected_writer_generation.get()), receipt.generation.get()) {
+    async fn compare_and_retire(&self, receipt: &ReaderGrant) -> Result<()> {
+        let loss = &receipt.fence.loss;
+        if !record_step::revision_follows(Some(loss.expected_writer_generation.get()), receipt.fence.generation.get()) {
             return Err(writer_fenced());
         }
-        let admitted = AdmittedRecord { loss: loss.clone(), reader_expires_at: receipt.reader_expires_at };
+        let admitted = AdmittedRecord { loss: loss.clone(), reader_expires_at: receipt.expires_at };
         self.change_cell(&loss.source_cell, |record, now| {
             match &record.writer {
                 WriterRecord::Serving { generation, admitted: Some(current) } if record_step::retires(
                     generation.get(), loss.expected_writer_generation.get(), *current == admitted,
-                    receipt.reader_expires_at.0, now.0,
+                    receipt.expires_at.0, now.0,
                 ) => {}
                 _ => return Err(writer_fenced()),
             }
             record.writer = WriterRecord::Retired(receipt.clone());
             record.link(&CellChange::Retire(receipt), now)?;
             Ok(())
-        }, |record| matches!(&record.writer, WriterRecord::Retired(fence) if fence == receipt).then_some(())).await
+        }, |record| matches!(&record.writer, WriterRecord::Retired(grant) if grant.fence == receipt.fence).then_some(())).await
     }
 }
 

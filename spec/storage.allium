@@ -69,7 +69,8 @@
 -- The number of databases of a cell bounds no witness record: barriers and manifests that exceed one item are stored in parts under their digest.
 -- A write that fails other than by its condition has an unknown outcome, which applies only if the next version holds its exact bytes.
 -- Exactly one successor commits at each family revision, and the lost writer fence retires exactly the expected generation to its successor while the reader grant is live.
--- While the lost writer still serves, an admitted loss's reader grant only moves to a later live expiry, and after the fence settles it never moves.
+-- An admitted loss's reader grant only moves to a later live expiry, before the fence settles and after it.
+-- The settled fence itself never changes, and what names it stays valid when the grant moves.
 -- The Cell recovery view names the serving writer generation, with its admitted loss, or the settled fence, from the same observation as the latest manifest.
 -- Witness time is the local clock after the strongly consistent read plus the declared clock-error bound, never below the newest time the read item committed.
 -- Witness time admits no reader: the partner reader is admitted only on a fresh keeper round of the reading node's pool, judged by Logkeeper's judge_witness at the grant's expiry, and only a round whose ceiling lies strictly before the expiry admits it (Phase 20 G20).

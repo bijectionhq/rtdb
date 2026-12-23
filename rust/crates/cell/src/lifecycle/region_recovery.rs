@@ -9,7 +9,7 @@ use rtdb_keys::family_head::recovery::{
     RegionalFamilyRead,
     cell::{
         AdmittedLoss, BirthBinding, CellCertificate, CellCoverageRead, CellRecoveryRead, CellRecoveryView,
-        DeclaredLossBirth, KeeperClock, RegionLoss, VerifiedCellCut, WriterAuthority, WriterFence,
+        DeclaredLossBirth, KeeperClock, ReaderGrant, RegionLoss, VerifiedCellCut, WriterAuthority, WriterFence,
         reader_live, verify_cell_cut, verify_fenced_database_cut,
     },
     replaced::DestroyedRegion,
@@ -68,7 +68,7 @@ pub trait RegionalRecovery: CellCoverageRead {
         &self, request: SurvivingCertificateRequest,
     ) -> std::result::Result<SurvivingCertificate, CertificateReadRefusal>;
     /// Admit Control's loss decision with its expiring partner reader grant, then fence the lost writer.
-    async fn fence(&self, admitted: AdmittedLoss, certificate: CellCertificate) -> Result<WriterFence>;
+    async fn fence(&self, admitted: AdmittedLoss, certificate: CellCertificate) -> Result<ReaderGrant>;
     async fn import(&self, request: ImportRequest) -> Result<DeclaredLossBirth>;
     /// Sign and record an operator's statement that a Cell this one replaced is destroyed, for a loss the family of
     /// `database` was imported from. The statement that stands is returned, an earlier one included.
@@ -289,7 +289,7 @@ impl RegionalRecovery for RecoveryLifecycle {
         })
     }
 
-    async fn fence(&self, admitted: AdmittedLoss, certificate: CellCertificate) -> Result<WriterFence> {
+    async fn fence(&self, admitted: AdmittedLoss, certificate: CellCertificate) -> Result<ReaderGrant> {
         let loss = &admitted.loss;
         self.destination(loss)?;
         let view = self.view.read_index(&certificate.manifest).await?;
@@ -302,11 +302,11 @@ impl RegionalRecovery for RecoveryLifecycle {
         }
         let receipt = self.writer.fence(&admitted).await?;
         let verify = async {
-            if receipt.loss != *loss || receipt.reader_expires_at != admitted.reader_expires_at {
+            if receipt.fence.loss != *loss || receipt.expires_at < admitted.reader_expires_at {
                 return Err(out_of_scope("The writer receipt belongs to a different declared loss"));
             }
             let view = self.view.read_index(cut.manifest()).await?;
-            receipt.verify(&cut, &view)
+            receipt.fence.verify(&cut, &view).map(|_| ())
         };
         verify.await.map_err(Anomaly::with_prior_use_unknown)?;
         Ok(receipt)
@@ -436,17 +436,19 @@ mod tests {
             now: Timestamp(10),
             latest: Some([3; 32]),
             live_buckets: Vec::new(),
-            writer: WriterGeneration::Retired(WriterFence {
-                loss: RegionLoss {
-                    operation: Uuid::from_u128(4),
-                    source_cell: "source".into(),
-                    replacement_cell: "partner".into(),
-                    partner_region: "region-b".into(),
-                    manifest_digest: [3; 32],
-                    expected_writer_generation: std::num::NonZeroU64::MIN,
+            writer: WriterGeneration::Retired(ReaderGrant {
+                fence: WriterFence {
+                    loss: RegionLoss {
+                        operation: Uuid::from_u128(4),
+                        source_cell: "source".into(),
+                        replacement_cell: "partner".into(),
+                        partner_region: "region-b".into(),
+                        manifest_digest: [3; 32],
+                        expected_writer_generation: std::num::NonZeroU64::MIN,
+                    },
+                    generation: std::num::NonZeroU64::new(2).unwrap(),
                 },
-                generation: std::num::NonZeroU64::new(2).unwrap(),
-                reader_expires_at: Timestamp(20),
+                expires_at: Timestamp(20),
             }),
         };
         let first = view();

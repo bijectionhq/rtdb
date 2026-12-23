@@ -31,7 +31,7 @@ pub const REGIONAL_HEAD_NOT_CURRENT: Code =
 
 pub use rtdb_keys::family_head::recovery::cell::{
     AdmittedLoss, BirthBinding, CellCertificate, CertifiedDatabase, CellCoverageRead, CellManifest, CellRecoveryRead, CellRecoveryView, DatabaseCut,
-    DeclaredLossBirth, LiveBucket, RegionLoss, VerifiedCellCut, VerifiedCoverage, WriterFence, WriterGeneration, verify_cell_cut,
+    DeclaredLossBirth, LiveBucket, ReaderGrant, RegionLoss, VerifiedCellCut, VerifiedCoverage, WriterFence, WriterGeneration, verify_cell_cut,
     verify_latest_cell_cut,
 };
 
@@ -217,7 +217,6 @@ pub fn decode_fence(wire: &wire::RegionLossWriterFence) -> Result<WriterFence> {
     Ok(WriterFence {
         loss: decode_loss(required(&wire.loss)?)?,
         generation: nonzero(wire.writer_generation)?,
-        reader_expires_at: Timestamp(wire.reader_expires_at_micros),
     })
 }
 
@@ -225,23 +224,36 @@ pub fn encode_fence(fence: &WriterFence) -> wire::RegionLossWriterFence {
     wire::RegionLossWriterFence {
         loss: Some(encode_loss(&fence.loss)),
         writer_generation: fence.generation.get(),
-        reader_expires_at_micros: fence.reader_expires_at.0,
     }
 }
 
+pub fn decode_grant(wire: &wire::RegionLossReaderGrant) -> Result<ReaderGrant> {
+    Ok(ReaderGrant {
+        fence: decode_fence(required(&wire.fence)?)?,
+        expires_at: Timestamp(wire.reader_expires_at_micros),
+    })
+}
+
+pub fn encode_grant(grant: &ReaderGrant) -> wire::RegionLossReaderGrant {
+    wire::RegionLossReaderGrant {
+        fence: Some(encode_fence(&grant.fence)),
+        reader_expires_at_micros: grant.expires_at.0,
+    }
+}
+
+/// The grant that the fence has in `view`. Its loss may have renewed the grant since the fence was read.
 pub fn verify_writer_fence(
     wire: &wire::RegionLossWriterFence,
     expected: &RegionLoss,
     certificate: &CellCertificate,
     view: &CellRecoveryView,
-) -> Result<WriterFence> {
+) -> Result<ReaderGrant> {
     let fence = decode_fence(wire)?;
     if fence.loss != *expected {
         return Err(invalid());
     }
     let cut = verify_cell_cut(certificate, &expected.source_cell, view)?;
-    fence.verify(&cut, view)?;
-    Ok(fence)
+    fence.verify(&cut, view).cloned()
 }
 
 /// Decodes the declared-loss birth of a replacement database, and verifies nothing. The signature is checked by
@@ -420,7 +432,7 @@ pub fn encode_view(view: &CellRecoveryView) -> wire::CellRecoveryView {
 fn decode_writer(wire: &wire::cell_recovery_view::Writer) -> Result<WriterGeneration> {
     use wire::cell_recovery_view::Writer;
     Ok(match wire {
-        Writer::WriterFence(fence) => WriterGeneration::Retired(decode_fence(fence)?),
+        Writer::ReaderGrant(grant) => WriterGeneration::Retired(decode_grant(grant)?),
         Writer::ServingWriter(serving) => WriterGeneration::Serving {
             generation: nonzero(serving.generation)?,
             admitted_loss: serving.admitted_loss.as_ref().map(|admitted| Ok::<_, Anomaly>(AdmittedLoss {
@@ -434,7 +446,7 @@ fn decode_writer(wire: &wire::cell_recovery_view::Writer) -> Result<WriterGenera
 fn encode_writer(writer: &WriterGeneration) -> wire::cell_recovery_view::Writer {
     use wire::cell_recovery_view::Writer;
     match writer {
-        WriterGeneration::Retired(fence) => Writer::WriterFence(encode_fence(fence)),
+        WriterGeneration::Retired(grant) => Writer::ReaderGrant(encode_grant(grant)),
         WriterGeneration::Serving { generation, admitted_loss } => Writer::ServingWriter(wire::RecoveryServingWriter {
             generation: generation.get(),
             admitted_loss: admitted_loss.as_ref().map(|admitted| wire::RecoveryAdmittedLoss {
@@ -553,7 +565,7 @@ mod tests {
         let manifest = certificate.manifest.digest().unwrap();
         let database = Uuid::from_u128(1);
         assert!(verify_fenced_database_cut(&certificate, "source", manifest, database, &view).is_err());
-        let fence = WriterFence {
+        let fence = |generation| WriterFence {
             loss: RegionLoss {
                 operation: Uuid::from_u128(3),
                 source_cell: "source".into(),
@@ -562,15 +574,15 @@ mod tests {
                 manifest_digest: manifest,
                 expected_writer_generation: NonZeroU64::MIN,
             },
-            generation: NonZeroU64::new(2).unwrap(),
-            reader_expires_at: Timestamp(25),
+            generation: NonZeroU64::new(generation).unwrap(),
         };
-        view.writer = WriterGeneration::Retired(fence.clone());
+        let grant = |generation| ReaderGrant { fence: fence(generation), expires_at: Timestamp(25) };
+        view.writer = WriterGeneration::Retired(grant(2));
         let opened = verify_fenced_database_cut(&certificate, "source", manifest, database, &view).unwrap();
         assert_eq!(opened.database().bucket.database, database);
-        assert_eq!(opened.fence(), &fence);
+        assert_eq!((opened.fence(), opened.grant()), (&fence(2), &grant(2)));
         assert!(verify_fenced_database_cut(&certificate, "source", [0; 32], database, &view).is_err());
-        view.writer = WriterGeneration::Retired(WriterFence { generation: NonZeroU64::new(3).unwrap(), ..fence.clone() });
+        view.writer = WriterGeneration::Retired(grant(3));
         assert!(verify_fenced_database_cut(&certificate, "source", manifest, database, &view).is_err());
     }
 
@@ -589,7 +601,9 @@ mod tests {
         for writer in [
             WriterGeneration::Serving { generation: NonZeroU64::new(7).unwrap(), admitted_loss: None },
             WriterGeneration::Serving { generation: NonZeroU64::new(7).unwrap(), admitted_loss: Some(admitted) },
-            WriterGeneration::Retired(WriterFence { loss, generation: NonZeroU64::new(8).unwrap(), reader_expires_at: Timestamp(30) }),
+            WriterGeneration::Retired(ReaderGrant {
+                fence: WriterFence { loss, generation: NonZeroU64::new(8).unwrap() }, expires_at: Timestamp(30),
+            }),
         ] {
             view.writer = writer.clone();
             let reopened = wire::CellRecoveryView::decode(encode_view(&view).encode_to_vec().as_slice()).unwrap();
@@ -712,9 +726,8 @@ mod tests {
                 expected_writer_generation: NonZeroU64::MIN,
             },
             generation: NonZeroU64::new(2).unwrap(),
-            reader_expires_at: Timestamp(35),
         };
-        view.writer = WriterGeneration::Retired(fence.clone());
+        view.writer = WriterGeneration::Retired(ReaderGrant { fence: fence.clone(), expires_at: Timestamp(35) });
         let signer = PoolSigner::new(1, &[19; 32]);
         let replacement = Uuid::from_u128(3);
         let committed_digest = [7; 32];

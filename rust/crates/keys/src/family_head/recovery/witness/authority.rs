@@ -227,9 +227,9 @@ impl WitnessRecoveryAuthority {
     /// lineage to a partner.
     pub async fn source_lineage(&self, bucket: &Bucket, now: OnlineBounds) -> Result<Key32> {
         let view = self.witness.view(&self.cell, &[]).await?;
-        let fence = view.fence()
+        let grant = view.grant()
             .ok_or_else(|| Anomaly::from_code(KEY_HOME, "The source lineage opens only behind a settled writer fence"))?;
-        fence.admit_reader(now)?;
+        grant.admit_reader(now)?;
         self.witness.live_bucket(&self.cell, bucket).await?;
         self.keys.source_lineage(bucket).await
     }
@@ -278,10 +278,9 @@ impl RecoveryAuthority for WitnessRecoveryAuthority {
             return Err(fault("Recovery exposure names another Cell, region or replacement"));
         }
         let view = self.witness.view(&self.cell, &[cut.bucket.database]).await?;
-        if view.fence() != Some(fence) {
-            return Err(Anomaly::from_code(KEY_HOME, "Recovery exposure needs the settled writer fence"));
-        }
-        fence.admit_reader(now)?;
+        let grant = view.grant().filter(|grant| grant.fence == *fence)
+            .ok_or_else(|| Anomaly::from_code(KEY_HOME, "Recovery exposure needs the settled writer fence"))?;
+        grant.admit_reader(now)?;
         let live = view.live_buckets.iter().find(|live| live.bucket == cut.bucket).ok_or_else(|| Anomaly::from_code(
             rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::KeyExpired).code(),
             "The certified recovery generation is not live",

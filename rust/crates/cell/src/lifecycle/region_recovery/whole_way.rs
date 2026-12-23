@@ -287,7 +287,7 @@ async fn after_the_loss_of_a_region_exactly_the_newest_complete_point_comes_back
     let writers = JournalWriterAuthority::new(active.clone(), partner_witness.clone());
     let outdated = writers.fence(&declared(older.digest().unwrap())).await.unwrap_err();
     assert!(outdated.is(&Kind::Conflict(ConflictKind::Conflict)));
-    let fence = writers.fence(&declared(newest.digest().unwrap())).await.unwrap();
+    let fence = writers.fence(&declared(newest.digest().unwrap())).await.unwrap().fence;
 
     // The source still runs and could ship every database again. Its later point must not replace the named one.
     clock.store(40, Ordering::SeqCst);

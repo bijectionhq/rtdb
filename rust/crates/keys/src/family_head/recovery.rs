@@ -44,7 +44,7 @@ const CHAIN: &[u8] = b"rtdb.recovery-issuer-chain/v1\0";
 
 /// The owner releases this gate after the qualification recorded in VERIFY-DEBT.
 ///
-/// Three defects must be fixed first, and `dev/architecture/storage.md` lists what else is not built.
+/// Two defects must be fixed first, and `dev/architecture/storage.md` lists what else is not built.
 ///
 /// - Witness time is a host clock, and each change of the Cell record keeps the highest reading (`RecoveryWitness`). One clock
 ///   that runs fast destroys no bucket any more (`buckets::ExpiredBucket`), but until true time catches up every certificate
@@ -53,8 +53,6 @@ const CHAIN: &[u8] = b"rtdb.recovery-issuer-chain/v1\0";
 /// - One database refuses the certified cut of its whole Cell (`verified::verify_cell_cut`): its bucket expires, or its
 ///   restorable floor rises above its cut, which a tenant can ask for at any time. A loss before the next publication then
 ///   brings back no database. Refuse the import of that database alone.
-/// - The reader grant of a loss cannot be renewed once the fence is settled (`cell::WriterGeneration`), so a database that was
-///   not imported before the grant ended never comes back, although its image is still there.
 pub struct RecoveryActivation(());
 
 impl RecoveryActivation {
@@ -729,7 +727,7 @@ pub trait RecoveryAuthority: Send + Sync {
     async fn closure_interval(&self, base: IssuerMark, target: IssuerMark) -> Result<Vec<ClosureReplay>>;
     /// Register the verified restore at this exact family revision after checking the live bucket, floor and expiry.
     /// Also compare the settled Cell loss and admit the recovery reader on the exposure's fresh keeper round
-    /// ([`cell::WriterFence::admit_reader`]), and register the replacement's exact custody
+    /// ([`cell::ReaderGrant::admit_reader`]), and register the replacement's exact custody
     /// for later erasures before returning. A changed family revision retries the closure check.
     /// Recover an ambiguous outcome by the exact registration before returning.
     async fn register_exposure(&self, exposure: RecoveryExposure<'_>) -> Result<Exposure>;
@@ -765,7 +763,7 @@ pub trait RecoveryImageBuilder: Send + Sync {
 pub struct RestoreRequest<'a> {
     pub verified: &'a cell::VerifiedCellCut<'a>,
     pub source: Uuid,
-    pub fence: &'a cell::WriterFence,
+    pub grant: &'a cell::ReaderGrant,
     pub member: Uuid,
 }
 
@@ -956,24 +954,25 @@ pub async fn admit_restore<B: RecoveryImageBuilder>(
     active: &RecoveryActivation, family: &RegionalFamilyRead, request: RestoreRequest<'_>,
     reader: &dyn RecoveryRead, authority: &dyn RecoveryAuthority, builder: &B, clock: &dyn cell::KeeperClock,
 ) -> Result<B::Image> {
-    request.fence.loss.check(request.verified)?;
+    let fence = &request.grant.fence;
+    fence.loss.check(request.verified)?;
     let cut = request.verified.database(request.source)?;
     let bucket = &cut.bucket;
     require_bucket_family(&family.family, bucket)?;
-    if family.material.region() != request.fence.loss.partner_region {
+    if family.material.region() != fence.loss.partner_region {
         return Err(fault("Family material is outside the admitted recovery region"));
     }
-    let regional = bucket.regional_keys.iter().find(|key| key.region == request.fence.loss.partner_region).ok_or_else(invalid_bucket)?;
+    let regional = bucket.regional_keys.iter().find(|key| key.region == fence.loss.partner_region).ok_or_else(invalid_bucket)?;
     if request.member.is_nil() || request.verified.database(request.member).is_ok() { return Err(invalid_bucket()); }
     for _ in 0..16 {
         let (image, opening) = open_regional_image(active, family, cut, regional, reader, authority, builder).await?;
         let now = clock.round().await?;
         match authority.register_exposure(RecoveryExposure {
-            cut, region: regional, fence: request.fence, observed_family: opening.observed, replacement: request.member, now,
+            cut, region: regional, fence, observed_family: opening.observed, replacement: request.member, now,
         }).await? {
             // A round begun after the registration admits the image, dropped on refusal; the registration stays, as a
             // record of custody.
-            Exposure::Registered => return request.fence.keep_after(clock, image).await,
+            Exposure::Registered => return request.grant.keep_after(clock, image).await,
             Exposure::HeadChanged => continue,
         }
     }

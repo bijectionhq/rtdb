@@ -248,7 +248,6 @@ fn proof(digest: [u8; 32]) -> DeclaredLossBirth {
                     expected_writer_generation: NonZeroU64::MIN,
                 },
                 generation: NonZeroU64::new(2).unwrap(),
-                reader_expires_at: Timestamp(30),
             },
             source_database: SOURCE,
             covered_position: 5,

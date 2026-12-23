@@ -416,7 +416,6 @@ Not built, and each blocks the activation of regional recovery:
 - The birth root of a replacement asks for no masking mark, unlike every other root, and the certificate does not state how far the source's mark had come.
   So the newest erase of the image may never have been published to the source's descendants, and nobody publishes it after the import. Either the certificate states the mark and the image is refused above it, or the birth owes that erase.
 - One database can take the certified cut from its whole Cell. The cut of a Cell is refused as a whole when the bucket of one database expired, or when the restorable floor of one database rose above its cut. A caller of `RaiseFloor` can do the second at any time. A loss before the next publication then brings back no database.
-- The reader grant of a loss cannot be renewed once the fence is settled. A database that was not imported when the grant ends never comes back. Until that is built, the admission has to name an expiry at the end of the images' buckets.
 
 ### Where the way back can stop
 
@@ -443,13 +442,14 @@ A region loss is a Control-declared event; RTDB decides nothing about it.
 A cell rebuilt in the recovery region is a new RTDB cell: it gets fresh registers, a fresh deployment and identity, fresh pool signers and fresh grant roots, and its callers mint fresh roots of their own.
 It receives history, never keys (RG-673(2)): whatever Control restores into it arrives as history, which the new cell seals under its own keys.
 `ReadCellRecovery` obtains the latest certificate and its live key-home view on the surviving Control operator connection.
-The view carries the Cell writer generation from the same observation: the serving generation, which a declared loss must name as its expected generation, with any loss already admitted against it and that loss's current reader expiry, or the settled fence.
+The view carries the Cell writer generation from the same observation: the serving generation, which a declared loss must name as its expected generation, with any loss already admitted against it and that loss's current reader expiry, or the settled fence with the current expiry of its grant.
 Control reads the expected generation there; no operator supplies it.
 `FenceRegionLoss` carries Control's admitted loss decision with the expiry of its partner-region reader grant; the writer authority records that decision in the writer journal against exactly the generation the loss expects (`WriterJournal::admit_loss`), and only if the loss names the newest certified cut, then compares the admitted loss and the enrolled Cell-wide writer generation.
-While the writer still serves, the same admitted loss may renew its reader grant: a `FenceRegionLoss` naming a strictly later, still-live expiry records the renewal (`CellChange::RenewReader`) and fences with it, so a grant that expired before the compare no longer strands the loss.
+The same admitted loss may renew its reader grant, before its fence settles and after it: a `FenceRegionLoss` naming a strictly later, still-live expiry records the renewal (`CellChange::RenewReader`). So a grant that ended strands neither the loss nor a database that is still to be imported.
+The fence itself (`WriterFence`) carries no expiry and never changes, so a birth, an import record and an exposure that name it stay valid across a renewal. The end of the grant is in the witness alone (`ReaderGrant`), and each reader takes it from there.
 An import reads only the newest cut, and only if the loss names it. So a loss that names an older one is refused with a conflict, and the caller reads the certificate again. Once a loss is admitted, the source Cell publishes no further cut, even while it still runs. Lean `RTDB.System.RegionReturn` proves from the two that a fenced Cell always brings back its newest complete cut.
-Renewal is monotone and retry-stable: a retry naming the recorded expiry is applied, an earlier expiry never lowers it and fences only under the recorded one, and once the fence settles a later expiry is fenced, as is any other loss.
-The committed receipt permanently retires the lost Cell's writer generation and binds the exact manifest and expiring partner reader.
+Renewal is monotone and retry-stable: a retry naming the recorded expiry is applied, an earlier expiry never lowers it and fences only under the recorded one, and any other loss is fenced.
+The committed receipt permanently retires the lost Cell's writer generation and binds the exact manifest.
 Enrolled writers read the same authority before sending and before returning an acknowledgement.
 A keeper acknowledgement received across a failed authority check has an indeterminate outcome.
 
@@ -464,7 +464,7 @@ The operator read answers unavailable while E2 is disabled.
 The reader grants only exact object reads under the manifest prefix in the partner bucket.
 Reader admission is a keeper judgement, never a host-clock one (Phase 20 G20).
 The designated recovery node takes a fresh cell-clock round of its own pool's keepers (`rtdb_cell` `PoolKeeperClock` over `rtdb_log::KeeperTime::scope_round`).
-`WriterFence::admit_reader` (`rtdb-keys` `reader_live`) then judges the grant's expiry with Logkeeper's `judge_witness`, and only `NotYet` admits: the round's ceiling lies strictly before the expiry.
+`ReaderGrant::admit_reader` (`rtdb-keys` `reader_live`) then judges the grant's expiry with Logkeeper's `judge_witness`, and only `NotYet` admits: the round's ceiling lies strictly before the expiry.
 It judges at opening, at exposure (`RecoveryExposure.now`), at the lineage hand-off (`inherited_lineage`), and before and after every object read (`ScopedReader`).
 The judgement that admits each act is the one on a round begun after the act completed, and the act's result is discarded on refusal: the regional opening, the exposure's image, the lineage key and each object read (Logkeeper `Lease.use_precedes_end` covers only an act at or before the admitting round's start).
 The round before an act only refuses early; an exposure registration that a later round refuses stays recorded, which over-states custody and never under-states it.

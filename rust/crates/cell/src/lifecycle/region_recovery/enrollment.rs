@@ -188,7 +188,7 @@ impl ObservedGeneration {
         let begun = (monotonic.now(), RelayAnchor::sample(&monotonic));
         let (expected, observed) = match journal.read_generation(cell.as_str()).await? {
             WriterGeneration::Serving { generation, .. } => (generation, Observed { replaced: false, serving: Some(begun) }),
-            WriterGeneration::Retired(fence) => (fence.generation, Observed { replaced: true, serving: None }),
+            WriterGeneration::Retired(grant) => (grant.fence.generation, Observed { replaced: true, serving: None }),
         };
         Ok(Self { journal, cell, expected, monotonic, observed: Mutex::new(observed) })
     }

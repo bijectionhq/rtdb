@@ -271,19 +271,21 @@ async fn a_lost_writer_fence_has_one_winner_across_a_cross_region_write_conflict
     table.fault_next_put(SERVING, WriteFault::ReplicatedWriteConflict);
     table.fault_next_put(RECOVERY, WriteFault::AppliedReplyLost);
     assert!(from_serving.fence(&declared).await.unwrap_err().prior_use_unknown());
-    let fence = from_recovery.fence(&declared).await.unwrap();
-    assert_eq!(fence.generation.get(), 5);
+    let grant = from_recovery.fence(&declared).await.unwrap();
+    assert_eq!(grant.fence.generation.get(), 5);
 
-    assert_eq!(from_serving.fence(&declared).await.unwrap(), fence);
-    assert_eq!(from_recovery.fence(&declared).await.unwrap(), fence);
+    assert_eq!(from_serving.fence(&declared).await.unwrap(), grant);
+    assert_eq!(from_recovery.fence(&declared).await.unwrap(), grant);
     assert!(from_recovery.fence(&admitted(loss("elsewhere"))).await.is_err());
-    let skipped = WriterFence { generation: NonZeroU64::new(6).unwrap(), ..fence.clone() };
+    let skipped = ReaderGrant {
+        fence: WriterFence { generation: NonZeroU64::new(6).unwrap(), ..grant.fence.clone() }, ..grant.clone()
+    };
     assert!(recovery.compare_and_retire(&skipped).await.is_err());
     for replica in [&serving, &recovery] {
         let generation = replica.read_generation(CELL).await.unwrap();
-        assert!(matches!(&generation, WriterGeneration::Retired(settled) if *settled == fence));
+        assert!(matches!(&generation, WriterGeneration::Retired(settled) if *settled == grant));
         assert!(generation.admit(NonZeroU64::new(4).unwrap()).is_err());
-        assert!(generation.admit(fence.generation).is_err());
+        assert!(generation.admit(grant.fence.generation).is_err());
     }
 }
 
@@ -305,10 +307,10 @@ async fn a_loss_names_the_newest_cut_and_no_later_one_is_published_over_it() {
     let (reserved, later) = reserve(&source, 3, 12).await;
     let refused = publish_cell_cut(&activation_for_test(), CELL, reserved, vec![later], source.as_ref()).await.unwrap_err();
     assert!(refused.is(&Kind::Conflict(ConflictKind::Fenced)));
-    let fence = JournalWriterAuthority::new(Arc::new(activation_for_test()), partner.clone()).fence(&declared).await.unwrap();
+    let grant = JournalWriterAuthority::new(Arc::new(activation_for_test()), partner.clone()).fence(&declared).await.unwrap();
     let (certificate, view) = partner.latest(CELL).await.unwrap().unwrap();
     let selected = verify_fenced_database_cut(&certificate, CELL, newest, bucket(1).database, &view).unwrap();
-    assert_eq!((selected.fence(), selected.database().covered_position), (&fence, 11));
+    assert_eq!((selected.grant(), selected.database().covered_position), (&grant, 11));
 }
 
 #[tokio::test]
@@ -381,7 +383,7 @@ async fn a_replayed_exposure_registers_one_replacement_birth_per_loss_and_source
     let serving = enrolled(&table, &clock).await;
     let declared = declared_loss(&serving).await;
     serving.admit_loss(&declared).await.unwrap();
-    let fence = JournalWriterAuthority::new(Arc::new(activation_for_test()), serving.clone()).fence(&declared).await.unwrap();
+    let fence = JournalWriterAuthority::new(Arc::new(activation_for_test()), serving.clone()).fence(&declared).await.unwrap().fence;
     let first = HeadIdentity { revision: 1, digest: [1; 32] };
     serving.compare_and_advance(&family(), None, first).await.unwrap();
 
@@ -421,6 +423,11 @@ async fn a_replayed_exposure_registers_one_replacement_birth_per_loss_and_source
         authority.register_exposure(exposure(40, second)).await.unwrap_err().is(&Kind::NotFound(NotFoundKind::KeyExpired)),
         "the keeper round decides, whatever the witness's host clock reads",
     );
+    serving.admit_loss(&AdmittedLoss { reader_expires_at: Timestamp(900), ..declared }).await.unwrap();
+    assert_eq!(
+        authority.register_exposure(exposure(40, second)).await.unwrap(), Exposure::Registered,
+        "a renewed grant admits the reader again, under the fence that the exposure already names",
+    );
 }
 
 #[tokio::test]
@@ -432,7 +439,7 @@ async fn a_lost_region_leaves_coverage_fence_and_family_reads_and_writes_in_the_
     let digest = declared.loss.manifest_digest;
     serving.advance_floor(CELL, &bucket(1), Version(5)).await.unwrap();
     serving.admit_loss(&declared).await.unwrap();
-    let fence = JournalWriterAuthority::new(Arc::new(activation_for_test()), serving.clone()).fence(&declared).await.unwrap();
+    let grant = JournalWriterAuthority::new(Arc::new(activation_for_test()), serving.clone()).fence(&declared).await.unwrap();
     let head = HeadIdentity { revision: 1, digest: [1; 32] };
     serving.compare_and_advance(&family(), None, head).await.unwrap();
 
@@ -441,7 +448,7 @@ async fn a_lost_region_leaves_coverage_fence_and_family_reads_and_writes_in_the_
     let recovery = witness(&table, RECOVERY, &clock);
     let (certificate, view) = recovery.latest(CELL).await.unwrap().unwrap();
     assert_eq!(view.latest, Some(digest));
-    assert_eq!(view.writer, WriterGeneration::Retired(fence));
+    assert_eq!(view.writer, WriterGeneration::Retired(grant));
     assert_eq!(certificate.successors.len(), 2, "the admission and the fence");
     assert!(verify_latest_cell_cut(&certificate, CELL, &view).is_ok());
     assert_eq!(FamilyWitnessRead::read_index(recovery.as_ref(), &family()).await.unwrap(), Some(head));
@@ -484,10 +491,17 @@ async fn the_fence_admits_controls_loss_decision_once_and_refuses_another_reader
     let longer = AdmittedLoss { reader_expires_at: Timestamp(600), ..declared.clone() };
 
     table.fault_next_put(SERVING, WriteFault::AppliedReplyLost);
-    let fence = authority.fence(&declared).await.unwrap();
-    assert_eq!(fence.reader_expires_at, declared.reader_expires_at);
-    assert_eq!(authority.fence(&declared).await.unwrap(), fence);
-    assert!(authority.fence(&longer).await.unwrap_err().is(&Kind::Conflict(ConflictKind::Fenced)));
+    let grant = authority.fence(&declared).await.unwrap();
+    assert_eq!(grant.expires_at, declared.reader_expires_at);
+    assert_eq!(authority.fence(&declared).await.unwrap(), grant);
+    clock.set(500);
+    table.fault_next_put(SERVING, WriteFault::AppliedReplyLost);
+    let renewed = authority.fence(&longer).await.unwrap();
+    assert_eq!(renewed, ReaderGrant { expires_at: longer.reader_expires_at, ..grant.clone() }, "a grant that ended comes back");
+    let (certificate, view) = serving.latest(CELL).await.unwrap().unwrap();
+    let cut = verify_latest_cell_cut(&certificate, CELL, &view).unwrap();
+    assert_eq!(grant.fence.verify(cut.cut(), &view).unwrap(), &renewed, "what named the fence before the renewal still stands");
+    clock.set(150);
 
     let fresh = MemoryWitnessTable::new([SERVING, RECOVERY, THIRD]);
     let source = enrolled(&fresh, &clock).await;
@@ -514,13 +528,13 @@ async fn the_recovery_view_carries_the_serving_generation_and_its_admitted_loss(
     let (_, view) = recovery.latest(CELL).await.unwrap().unwrap();
     assert_eq!(view.writer, WriterGeneration::Serving { generation, admitted_loss: Some(declared.clone()) });
 
-    let fence = JournalWriterAuthority::new(Arc::new(activation_for_test()), recovery.clone()).fence(&declared).await.unwrap();
+    let grant = JournalWriterAuthority::new(Arc::new(activation_for_test()), recovery.clone()).fence(&declared).await.unwrap();
     let (_, view) = recovery.latest(CELL).await.unwrap().unwrap();
-    assert_eq!(view.fence(), Some(&fence));
+    assert_eq!(view.grant(), Some(&grant));
 }
 
 #[tokio::test]
-async fn an_unfenced_loss_renews_its_reader_grant_only_later_and_never_after_the_fence() {
+async fn a_loss_renews_its_reader_grant_only_later_and_also_after_the_fence() {
     let table = MemoryWitnessTable::new([SERVING, RECOVERY, THIRD]);
     let clock = Clock::at(150);
     let source = enrolled(&table, &clock).await;
@@ -547,13 +561,14 @@ async fn an_unfenced_loss_renews_its_reader_grant_only_later_and_never_after_the
     source.admit_loss(&earlier).await.unwrap();
     assert!(authority.fence(&earlier).await.unwrap_err().is(&Kind::Conflict(ConflictKind::Fenced)), "only the recorded grant fences");
 
-    let fence = authority.fence(&renewed).await.unwrap();
-    assert_eq!((fence.generation.get(), fence.reader_expires_at), (5, Timestamp(900)));
+    let grant = authority.fence(&renewed).await.unwrap();
+    assert_eq!((grant.fence.generation.get(), grant.expires_at), (5, Timestamp(900)));
     let later = AdmittedLoss { reader_expires_at: Timestamp(1_000), ..declared.clone() };
-    assert!(source.admit_loss(&later).await.unwrap_err().is(&Kind::Conflict(ConflictKind::Fenced)));
-    assert!(authority.fence(&later).await.unwrap_err().is(&Kind::Conflict(ConflictKind::Fenced)));
+    source.admit_loss(&later).await.unwrap();
     source.admit_loss(&renewed).await.unwrap();
-    assert_eq!(source.read_generation(CELL).await.unwrap(), WriterGeneration::Retired(fence));
+    assert!(source.admit_loss(&AdmittedLoss { reader_expires_at: Timestamp(2_000), ..elsewhere }).await.is_err());
+    let longer = ReaderGrant { expires_at: Timestamp(1_000), ..grant };
+    assert_eq!(source.read_generation(CELL).await.unwrap(), WriterGeneration::Retired(longer));
 }
 
 mod tenures {

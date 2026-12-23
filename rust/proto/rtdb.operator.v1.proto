@@ -14,7 +14,7 @@ import "rtdb.admission.v1.proto";
 service Operator {
   rpc ReadCellRecovery(ReadCellRecoveryRequest) returns (ReadCellRecoveryReply);
   rpc ReadSurvivingRecoveryCertificate(ReadSurvivingRecoveryCertificateRequest) returns (ReadSurvivingRecoveryCertificateReply);
-  rpc FenceRegionLoss(FenceRegionLossRequest) returns (rtdb.cell.v1.RegionLossWriterFence);
+  rpc FenceRegionLoss(FenceRegionLossRequest) returns (rtdb.cell.v1.RegionLossReaderGrant);
   rpc ImportRegionLoss(RegionRecoveryImportRequest) returns (rtdb.cell.v1.DeclaredLossBirth);
   rpc RecordDestroyedRegion(RecordDestroyedRegionRequest) returns (DestroyedRegion);
   rpc SetCellAccount(SetCellAccountRequest) returns (SetCellAccountReply);
@@ -191,6 +191,7 @@ message FenceRegionLossRequest {
   rtdb.cell.v1.RegionLoss loss = 1;
   rtdb.cell.v1.CellRecoveryCertificate certificate = 2;
   // Control's admitted decision: the expiry of the partner-region reader grant for this loss operation.
+  // The same loss with a later expiry renews the grant, also after its fence has settled.
   int64 reader_expires_at_micros = 3;
 }
 

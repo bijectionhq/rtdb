@@ -6,7 +6,7 @@ use rtdb_keys::{
     Generation,
     family_head::recovery::{
         Bucket, ClosureLink, IssuerMark, RegionalKey, Window,
-        cell::{AdmittedLoss, CellCertificate, CellManifest, CellRecoveryView, DatabaseCut, LiveBucket, RegionLoss, WriterFence},
+        cell::{AdmittedLoss, CellCertificate, CellManifest, CellRecoveryView, DatabaseCut, LiveBucket, ReaderGrant, RegionLoss, WriterFence},
     },
 };
 use rtdb_value::timestamp::Timestamp;
@@ -15,15 +15,12 @@ use super::*;
 
 const ONE: NonZeroU64 = NonZeroU64::MIN;
 
-fn fence() -> WriterFence {
-    WriterFence {
-        loss: RegionLoss {
-            operation: uuid::Uuid::from_u128(1), source_cell: "cell".into(), replacement_cell: "replacement".into(),
-            partner_region: "eu-west-1".into(), manifest_digest: [7; 32], expected_writer_generation: ONE,
-        },
-        generation: ONE.checked_add(1).unwrap(),
-        reader_expires_at: Timestamp(1),
-    }
+fn grant() -> ReaderGrant {
+    let loss = RegionLoss {
+        operation: uuid::Uuid::from_u128(1), source_cell: "cell".into(), replacement_cell: "replacement".into(),
+        partner_region: "eu-west-1".into(), manifest_digest: [7; 32], expected_writer_generation: ONE,
+    };
+    ReaderGrant { fence: WriterFence { loss, generation: ONE.checked_add(1).unwrap() }, expires_at: Timestamp(1) }
 }
 
 /// The witness as one node reaches it: no answer while cut off.
@@ -45,7 +42,7 @@ impl WriterJournal for Witness {
 
     async fn admit_loss(&self, _: &AdmittedLoss) -> Result<()> { unreachable!("a node declares no loss") }
 
-    async fn compare_and_retire(&self, _: &WriterFence) -> Result<()> { unreachable!("a node retires no cell") }
+    async fn compare_and_retire(&self, _: &ReaderGrant) -> Result<()> { unreachable!("a node retires no cell") }
 }
 
 /// A host whose suspends the test adds: they move only the clock that counts them.
@@ -149,7 +146,7 @@ async fn open(witness: &Arc<Witness>, clock: &Arc<Suspending>) -> Result<Observe
 #[tokio::test]
 async fn a_region_that_returns_answers_nothing_from_its_first_statement() {
     let witness = Witness::serving();
-    witness.set(Some(WriterGeneration::Retired(fence())));
+    witness.set(Some(WriterGeneration::Retired(grant())));
     let generation = open(&witness, &Suspending::new()).await.expect("a node of a replaced cell starts, for its maintenance");
     assert_eq!(generation.answer(), RegionAnswer::Replaced);
     assert!(!generation.read().await.unwrap(), "nor does it write");
@@ -161,7 +158,7 @@ async fn a_serving_node_stops_answering_at_its_next_observation_of_the_replaceme
     let generation = open(&witness, &Suspending::new()).await.unwrap();
     assert_eq!(generation.answer(), RegionAnswer::Served);
 
-    witness.set(Some(WriterGeneration::Retired(fence())));
+    witness.set(Some(WriterGeneration::Retired(grant())));
     generation.observe().await.unwrap();
     assert_eq!(generation.answer(), RegionAnswer::Replaced);
 

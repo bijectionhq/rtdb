@@ -258,12 +258,17 @@ pub struct CellRecoveryView {
 }
 
 impl CellRecoveryView {
-    /// The settled fence of the lost writer, if the Cell is retired.
-    pub fn fence(&self) -> Option<&WriterFence> {
+    /// The settled fence of the lost writer with the grant that its loss has now, if the Cell is retired.
+    pub fn grant(&self) -> Option<&ReaderGrant> {
         match &self.writer {
-            WriterGeneration::Retired(fence) => Some(fence),
+            WriterGeneration::Retired(grant) => Some(grant),
             WriterGeneration::Serving { .. } => None,
         }
+    }
+
+    /// The settled fence of the lost writer, if the Cell is retired.
+    pub fn fence(&self) -> Option<&WriterFence> {
+        self.grant().map(|grant| &grant.fence)
     }
 }
 
@@ -305,7 +310,17 @@ pub struct RegionLoss {
 pub struct WriterFence {
     pub loss: RegionLoss,
     pub generation: NonZeroU64,
-    pub reader_expires_at: Timestamp,
+}
+
+/// A settled fence and the end of the partner reader's grant.
+///
+/// The fence never changes, so births, imports and exposures name it alone. Its loss may move the end of the grant to a later
+/// time, so a reader takes that end from the witness and never from a request.
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReaderGrant {
+    pub fence: WriterFence,
+    pub expires_at: Timestamp,
 }
 
 impl RegionLoss {
@@ -324,24 +339,24 @@ impl RegionLoss {
 }
 
 impl WriterFence {
-    pub fn verify(&self, cut: &VerifiedCellCut<'_>, view: &CellRecoveryView) -> Result<()> {
+    /// The grant that this fence has in `view`, if it is the settled fence of the lost Cell and names the certified cut.
+    pub fn verify<'v>(&self, cut: &VerifiedCellCut<'_>, view: &'v CellRecoveryView) -> Result<&'v ReaderGrant> {
         self.loss.check(cut)?;
-        if view.cell != self.loss.source_cell
-            || view.fence() != Some(self)
-            || self.loss.expected_writer_generation.checked_add(1) != Some(self.generation)
-        {
-            return Err(Anomaly::from_code(
+        view.grant()
+            .filter(|grant| view.cell == self.loss.source_cell && grant.fence == *self
+                && self.loss.expected_writer_generation.checked_add(1) == Some(self.generation))
+            .ok_or_else(|| Anomaly::from_code(
                 Kind::Conflict(ConflictKind::Fenced).code(),
                 "The declared loss has no matching settled writer fence",
-            ));
-        }
-        Ok(())
+            ))
     }
+}
 
+impl ReaderGrant {
     /// Admits the partner-region reader on `now`, a fresh online keeper round, only while its grant has not ended:
     /// [`reader_live`] at the grant's expiry. No host clock decides it (Phase 20 G20).
     pub fn admit_reader(&self, now: OnlineBounds) -> Result<()> {
-        reader_live(self.reader_expires_at, now)
+        reader_live(self.expires_at, now)
     }
 
     /// Keeps `done`, the result of an act the reader just completed, only if a round of `clock` begun after it still
@@ -431,8 +446,9 @@ pub trait WriterAuthority: Send + Sync {
     /// Admit Control's loss decision with its reader grant against the serving generation, then compare the Cell
     /// generation and the admitted loss. Revoke the source Cell for every database, including new seats and in-flight
     /// authorizations, then commit the receipt in the key-home view.
-    /// The exact operation ID returns its original receipt and cannot select a different intent or reader grant.
-    async fn fence(&self, admitted: &AdmittedLoss) -> Result<WriterFence>;
+    /// The exact operation ID returns its original fence and cannot select a different intent. The same loss with a later
+    /// live expiry renews the grant, before the fence and after it.
+    async fn fence(&self, admitted: &AdmittedLoss) -> Result<ReaderGrant>;
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -445,7 +461,7 @@ pub struct AdmittedLoss {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum WriterGeneration {
     Serving { generation: NonZeroU64, admitted_loss: Option<AdmittedLoss> },
-    Retired(WriterFence),
+    Retired(ReaderGrant),
 }
 
 impl WriterGeneration {
@@ -456,19 +472,22 @@ impl WriterGeneration {
         }
     }
 
-    fn select_fence(&self, loss: &RegionLoss) -> Result<WriterFence> {
+    fn select_fence(&self, loss: &RegionLoss) -> Result<ReaderGrant> {
         let writers = match self {
             Self::Serving { generation, admitted_loss } => CellWriters::Serving {
                 generation: generation.get(), admitted: admitted_loss.as_ref().is_some_and(|admitted| admitted.loss == *loss),
             },
-            Self::Retired(fence) => CellWriters::Retired { generation: fence.generation.get(), same_loss: fence.loss == *loss },
+            Self::Retired(ReaderGrant { fence, .. }) =>
+                CellWriters::Retired { generation: fence.generation.get(), same_loss: fence.loss == *loss },
         };
         match (fence_step(writers, loss.expected_writer_generation.get()), self) {
-            (FenceStep::Standing, Self::Retired(fence)) => Ok(fence.clone()),
-            (FenceStep::Retire(generation), Self::Serving { admitted_loss: Some(admitted), .. }) => Ok(WriterFence {
-                loss: loss.clone(),
-                generation: NonZeroU64::new(generation).ok_or_else(writer_fenced)?,
-                reader_expires_at: admitted.reader_expires_at,
+            (FenceStep::Standing, Self::Retired(grant)) => Ok(grant.clone()),
+            (FenceStep::Retire(generation), Self::Serving { admitted_loss: Some(admitted), .. }) => Ok(ReaderGrant {
+                fence: WriterFence {
+                    loss: loss.clone(),
+                    generation: NonZeroU64::new(generation).ok_or_else(writer_fenced)?,
+                },
+                expires_at: admitted.reader_expires_at,
             }),
             (FenceStep::Broken, _) =>
                 Err(fault("The retired generation does not succeed the selected loss").with_prior_use_unknown()),
@@ -483,15 +502,15 @@ pub trait WriterJournal: Send + Sync {
     async fn read_generation(&self, source_cell: &str) -> Result<WriterGeneration>;
 
     /// Record Control's admitted loss decision and its still-live reader grant against exactly the generation the
-    /// loss expects, and only if the loss names the newest certified cut. While the writer still serves, the same loss may renew its grant to a strictly later live expiry.
-    /// A retry no later than the recorded grant, or than the grant of a fence already settled for this loss, is
-    /// applied; a renewal after the fence settles, and any other decision, is fenced.
+    /// loss expects, and only if the loss names the newest certified cut. The same loss may renew its grant to a strictly
+    /// later live expiry, also once its fence has settled: the fence stays as it is, and only the end of the grant moves.
+    /// A retry no later than the recorded grant is applied. Any other decision is fenced.
     async fn admit_loss(&self, admitted: &AdmittedLoss) -> Result<()>;
 
     /// Compare the live generation and complete admitted operator decision with its still-live reader grant,
     /// then permanently retire the Cell.
     /// The witnessed receipt becomes visible to both writer checks and the Cell recovery view.
-    async fn compare_and_retire(&self, receipt: &WriterFence) -> Result<()>;
+    async fn compare_and_retire(&self, receipt: &ReaderGrant) -> Result<()>;
 }
 
 pub struct JournalWriterAuthority {
@@ -507,15 +526,16 @@ impl JournalWriterAuthority {
 
 #[async_trait]
 impl WriterAuthority for JournalWriterAuthority {
-    async fn fence(&self, admitted: &AdmittedLoss) -> Result<WriterFence> {
+    async fn fence(&self, admitted: &AdmittedLoss) -> Result<ReaderGrant> {
         let loss = &admitted.loss;
-        // Admit the loss, or renew its reader grant to a later expiry, while the writer still serves.
+        // Admit the loss, or renew its reader grant to a later expiry.
         let unrecorded = |current: &WriterGeneration| match current {
             WriterGeneration::Serving { admitted_loss: None, .. } => true,
             WriterGeneration::Serving { admitted_loss: Some(recorded), .. } => {
                 recorded.loss == *loss && recorded.reader_expires_at < admitted.reader_expires_at
             }
-            WriterGeneration::Retired(_) => false,
+            WriterGeneration::Retired(grant) =>
+                grant.fence.loss == *loss && grant.expires_at < admitted.reader_expires_at,
         };
         let mut current = self.journal.read_generation(&loss.source_cell).await?;
         if unrecorded(&current) {
@@ -527,7 +547,7 @@ impl WriterAuthority for JournalWriterAuthority {
             }
         }
         let selected = current.select_fence(loss)?;
-        if selected.reader_expires_at != admitted.reader_expires_at {
+        if selected.expires_at != admitted.reader_expires_at {
             return Err(writer_fenced());
         }
         if matches!(current, WriterGeneration::Retired(_)) {
@@ -537,7 +557,7 @@ impl WriterAuthority for JournalWriterAuthority {
         let observed =
             self.journal.read_generation(&loss.source_cell).await.map_err(Anomaly::with_prior_use_unknown)?;
         if let WriterGeneration::Retired(receipt) = observed
-            && receipt == selected
+            && receipt.fence == selected.fence
         {
             return Ok(receipt);
         }
@@ -643,13 +663,19 @@ mod tests {
                 WriterGeneration::Serving { generation, admitted_loss } => {
                     WriterGeneration::Serving { generation: *generation, admitted_loss: admitted_loss.clone() }
                 }
-                WriterGeneration::Retired(fence) => WriterGeneration::Retired(fence.clone()),
+                WriterGeneration::Retired(grant) => WriterGeneration::Retired(grant.clone()),
             })
         }
 
         async fn admit_loss(&self, admitted: &AdmittedLoss) -> Result<()> {
             let mut state = self.0.lock();
-            match &*state {
+            match &mut *state {
+                WriterGeneration::Retired(grant)
+                    if grant.fence.loss == admitted.loss && grant.expires_at < admitted.reader_expires_at =>
+                {
+                    grant.expires_at = admitted.reader_expires_at;
+                    Err(fault("Renewal committed before reply loss"))
+                }
                 WriterGeneration::Serving { generation, admitted_loss }
                     if *generation == admitted.loss.expected_writer_generation
                         && admitted_loss.as_ref().is_none_or(|current| {
@@ -664,9 +690,9 @@ mod tests {
             }
         }
 
-        async fn compare_and_retire(&self, receipt: &WriterFence) -> Result<()> {
+        async fn compare_and_retire(&self, receipt: &ReaderGrant) -> Result<()> {
             let mut state = self.0.lock();
-            assert_eq!(state.select_fence(&receipt.loss)?, *receipt);
+            assert_eq!(state.select_fence(&receipt.fence.loss)?, *receipt);
             *state = WriterGeneration::Retired(receipt.clone());
             Err(fault("Fence committed before reply loss"))
         }
@@ -702,15 +728,17 @@ mod tests {
             operation: Uuid::from_u128(12), source_cell: "source".into(), replacement_cell: "replacement".into(),
             partner_region: "west".into(), manifest_digest: [17; 32], expected_writer_generation: NonZeroU64::new(4).unwrap(),
         };
-        let fence = WriterFence { loss, generation: NonZeroU64::new(5).unwrap(), reader_expires_at: Timestamp(500) };
+        let grant = ReaderGrant {
+            fence: WriterFence { loss, generation: NonZeroU64::new(5).unwrap() }, expires_at: Timestamp(500),
+        };
         let crossing = KeeperSteps { next: std::sync::atomic::AtomicI64::new(499), step: 1 };
-        fence.admit_reader(crossing.round().await.unwrap()).unwrap();
+        grant.admit_reader(crossing.round().await.unwrap()).unwrap();
         let expired = Kind::NotFound(NotFoundKind::KeyExpired);
-        assert!(fence.keep_after(&crossing, "opened").await.unwrap_err().is(&expired),
+        assert!(grant.keep_after(&crossing, "opened").await.unwrap_err().is(&expired),
             "an act admitted before it began but completed at the expiry is dropped");
         let inside = KeeperSteps { next: std::sync::atomic::AtomicI64::new(497), step: 1 };
-        fence.admit_reader(inside.round().await.unwrap()).unwrap();
-        assert_eq!(fence.keep_after(&inside, "opened").await.unwrap(), "opened");
+        grant.admit_reader(inside.round().await.unwrap()).unwrap();
+        assert_eq!(grant.keep_after(&inside, "opened").await.unwrap(), "opened");
     }
 
     #[tokio::test]
@@ -729,17 +757,14 @@ mod tests {
         assert!(journal.read_generation("source").await.unwrap().admit(generation).is_ok());
         let admitted = AdmittedLoss { loss: loss.clone(), reader_expires_at: Timestamp(60) };
 
-        let fence = authority.fence(&admitted).await.unwrap();
-        assert_eq!(fence.generation.get(), 5);
-        assert_eq!(fence.reader_expires_at, Timestamp(60));
+        let grant = authority.fence(&admitted).await.unwrap();
+        assert_eq!((grant.fence.generation.get(), grant.expires_at), (5, Timestamp(60)));
         let state = journal.read_generation("source").await.unwrap();
         assert!(state.admit(generation).is_err());
-        assert!(state.admit(fence.generation).is_err());
-        assert_eq!(authority.fence(&admitted).await.unwrap(), fence);
-        let longer = AdmittedLoss { reader_expires_at: Timestamp(61), ..admitted.clone() };
-        assert!(authority.fence(&longer).await.unwrap_err().is(&Kind::Conflict(ConflictKind::Fenced)));
-        let mut third = fence.clone();
-        third.generation = NonZeroU64::new(6).unwrap();
+        assert!(state.admit(grant.fence.generation).is_err());
+        assert_eq!(authority.fence(&admitted).await.unwrap(), grant);
+        let mut third = grant.clone();
+        third.fence.generation = NonZeroU64::new(6).unwrap();
         *journal.0.lock() = WriterGeneration::Retired(third);
         assert!(authority.fence(&admitted).await.unwrap_err().prior_use_unknown());
         let rebound = AdmittedLoss { loss: RegionLoss { replacement_cell: "elsewhere".into(), ..loss }, ..admitted };
@@ -768,7 +793,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_renewed_reader_grant_fences_the_unfenced_writer_once_and_no_renewal_follows() {
+    async fn a_reader_grant_is_renewed_before_the_fence_and_after_it_and_the_fence_stays_the_same() {
         let generation = NonZeroU64::new(4).unwrap();
         let loss = RegionLoss {
             operation: Uuid::from_u128(14),
@@ -785,11 +810,15 @@ mod tests {
         let authority = JournalWriterAuthority::new(std::sync::Arc::new(RecoveryActivation(())), journal.clone());
         let renewed = AdmittedLoss { loss: loss.clone(), reader_expires_at: Timestamp(90) };
 
-        let fence = authority.fence(&renewed).await.unwrap();
-        assert_eq!((fence.generation.get(), fence.reader_expires_at), (5, Timestamp(90)));
-        assert_eq!(authority.fence(&renewed).await.unwrap(), fence);
-        let later = AdmittedLoss { loss, reader_expires_at: Timestamp(120) };
-        assert!(authority.fence(&later).await.unwrap_err().is(&Kind::Conflict(ConflictKind::Fenced)));
-        assert!(matches!(journal.read_generation("source").await.unwrap(), WriterGeneration::Retired(settled) if settled == fence));
+        let settled = authority.fence(&renewed).await.unwrap();
+        assert_eq!((settled.fence.generation.get(), settled.expires_at), (5, Timestamp(90)));
+        assert_eq!(authority.fence(&renewed).await.unwrap(), settled);
+        let later = AdmittedLoss { loss: loss.clone(), reader_expires_at: Timestamp(120) };
+        let longer = ReaderGrant { expires_at: Timestamp(120), ..settled };
+        assert_eq!(authority.fence(&later).await.unwrap(), longer);
+        assert!(authority.fence(&renewed).await.unwrap_err().is(&Kind::Conflict(ConflictKind::Fenced)));
+        let other = AdmittedLoss { loss: RegionLoss { operation: Uuid::from_u128(15), ..loss }, reader_expires_at: Timestamp(150) };
+        assert!(authority.fence(&other).await.unwrap_err().is(&Kind::Conflict(ConflictKind::Fenced)));
+        assert_eq!(journal.read_generation("source").await.unwrap(), WriterGeneration::Retired(longer));
     }
 }

@@ -13,7 +13,7 @@ use uuid::Uuid;
 
 use super::{
     ClosureLink,
-    cell::{CellCertificate, CellManifest, CellRecoveryView, DatabaseCut, WriterFence, buckets_by_database},
+    cell::{CellCertificate, CellManifest, CellRecoveryView, DatabaseCut, ReaderGrant, WriterFence, buckets_by_database},
     fault, verify_issuer_interval,
 };
 use crate::errors::KEY_HOME;
@@ -138,18 +138,19 @@ impl<'a> VerifiedCoverage<'a> {
 }
 
 /// One database selected by the current Cell manifest and its independently witnessed loss fence.
-/// The selection judges no time: a caller reads under it only once [`WriterFence::admit_reader`] admits a fresh keeper
+/// The selection judges no time: a caller reads under it only once [`ReaderGrant::admit_reader`] admits a fresh keeper
 /// round.
 pub struct FencedDatabaseCut<'a> {
     cut: VerifiedCellCut<'a>,
     database: &'a DatabaseCut,
-    fence: &'a WriterFence,
+    grant: &'a ReaderGrant,
 }
 
 impl<'a> FencedDatabaseCut<'a> {
     pub fn cell_cut(&self) -> &VerifiedCellCut<'a> { &self.cut }
     pub fn database(&self) -> &'a DatabaseCut { self.database }
-    pub fn fence(&self) -> &'a WriterFence { self.fence }
+    pub fn fence(&self) -> &'a WriterFence { &self.grant.fence }
+    pub fn grant(&self) -> &'a ReaderGrant { self.grant }
 }
 
 pub fn verify_fenced_database_cut<'a>(
@@ -161,9 +162,9 @@ pub fn verify_fenced_database_cut<'a>(
     }
     let fence = view.fence()
         .ok_or_else(|| Anomaly::from_code(KEY_HOME, "The source writer is not fenced"))?;
-    fence.verify(&cut, view).map_err(|_| fault("Witnessed writer fence disagrees with the settled loss"))?;
+    let grant = fence.verify(&cut, view).map_err(|_| fault("Witnessed writer fence disagrees with the settled loss"))?;
     let database = cut.database(database).map_err(|_| Anomaly::from_code(
         Kind::NotFound(NotFoundKind::IncompleteHistory).code(), "The selected manifest has no cut for the requested database",
     ))?;
-    Ok(FencedDatabaseCut { cut, database, fence })
+    Ok(FencedDatabaseCut { cut, database, grant })
 }
