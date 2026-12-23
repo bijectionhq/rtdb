@@ -35,7 +35,7 @@ entry that hides it, and a marker at the version of each entry that names the ro
 | Premise | Where it comes from |
 | --- | --- |
 | `Kept.later` | Read: an entry names versions that the head held when it was decided, and one of an ancestor stands at its reflection. |
-| `Kept.named` | Read: the resolution of an erase by unit names each row that the closed unit hid. `Erase.Exec` states when it is due. |
+| `Kept.named` | Read: the resolution of an erase by unit names each row that the closed unit hid. `Erase.Exec` states when it is due, and `Erase.NamingEntries` (`every_ended_row_is_named`) that it misses none whose units are posted. A typed submission posts them, and no other write takes a unit. Rows that an earlier build took from a native write are the exception. |
 | an entry is known | Read: a head shows no page past an entry that its masks lack (`check_erasure_pending`), and a cursor before a retired entry expires (`erases_named_from`). |
 | `marks` | Read: the page has one marker for each version at which an entry names the row (`RangeErasures::boundaries_of`). The masks and these names come from one function, `LineageErasures::record_boundaries`. |
 | the range | That of `FeedCopy` and `FeedLog`, without the premise that no batch erases. |

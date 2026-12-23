@@ -450,6 +450,9 @@ message RowChangePage {
   // a reader refuses it. The statement speaks of interests in a keyed lane, whose
   // changes are listed by their signed addresses. The rows of every other interest
   // are read in full.
+  // A client built without these fields skips them. It believes that the page holds
+  // every change of its keyed lane after the cursor, resumes after the page and
+  // keeps a state that lacks the changes left out. No later page names them.
   oneof left_out {
     // The server looked, and the page holds every selected change.
     Empty nothing_left_out = 19;

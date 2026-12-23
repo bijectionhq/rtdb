@@ -4266,6 +4266,44 @@ async fn a_family_erase_purges_idle_members_without_waking_or_resolving_them() {
     node.kill().await;
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn a_maintenance_pass_tells_the_feeds_of_an_awake_fork_of_its_parents_erase() {
+    use rtdb_cell_due::due_runner::FireOutcome;
+    use rtdb_database::feeds::{ChangeImages, ChangeOrder, Changes};
+    use rtdb_value::coord::Cut;
+
+    let cell = Cell::new();
+    let node = cell.start_node().await.unwrap();
+    let parent = cell.create("root", &node).await.unwrap();
+    let (cut, _) = node.put_recorded(parent, &[(1, "inherited"), (2, "kept")]).await.unwrap();
+    let (fork, _) = node.fork(parent, "fork", Some(cut), None).await.unwrap();
+    let awake = node.session(fork).await.unwrap();
+    let (after, _) = node.put_recorded(fork, &[(3, "own")]).await.unwrap();
+    let request = Changes {
+        tables: Default::default(), after: Some(Cut::new(fork.0.into_bytes(), after)), until: None,
+        order: ChangeOrder::Ascending, images: ChangeImages::Both, limit: 8, wait: Duration::ZERO,
+    };
+    let cancel = tokio_util::sync::CancellationToken::new();
+    let attached = node.attached(fork).unwrap();
+    assert!(attached.serving().feed().changes(request.clone(), &cancel).await.is_ok(), "nothing was erased yet");
+
+    node.erase(parent, &[1]).await.unwrap();
+    // Nothing writes, parks or moves the fork. The pass alone records the erase in it.
+    tokio::time::timeout(Duration::from_secs(60), async {
+        loop {
+            let fired = node.agent().due_runner().fire_purpose(fork, &DuePurpose::ReceiptReclamation { at_micros: 0 }).await.unwrap();
+            assert!(!matches!(fired, FireOutcome::Superseded | FireOutcome::Rerouted), "the fork is maintained here");
+            match attached.serving().feed().changes(request.clone(), &cancel).await {
+                Err(ended) => break assert_eq!(ended.code.name, "rtdb/cursor-expired"),
+                Ok(_) => tokio::time::sleep(Duration::from_millis(100)).await,
+            }
+        }
+    }).await.expect("the feed of the awake fork hears of the erase");
+    assert_eq!(awake.docs(None).await.unwrap(), docs(&[(2, "kept"), (3, "own")]));
+    drop(awake);
+    node.kill().await;
+}
+
 // Suspended erasure through pool ingress.
 #[tokio::test(flavor = "multi_thread")]
 async fn two_erase_only_submits_back_to_back_on_a_parked_suspended_database_both_record() {

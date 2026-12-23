@@ -489,6 +489,24 @@ impl OpenErases {
     }
 }
 
+/// The last version of a history at which an erase of one issuer at or below `through` can have taken effect. The history
+/// shares the versions of the issuer through `shared`, and an erase there takes effect at its own version. A later one takes
+/// effect at a reflection, and `reflected` is that of the last of them.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> shared is Some || reflected is Some,
+    shared matches Some(shared) ==> (if shared < through { shared } else { through }) <= out->0,
+    (reflected is Some && (shared matches Some(shared) ==> shared < through)) ==> reflected->0 <= out->0,
+    out is Some ==> out == reflected || out == shared || out == Some(through),
+))]
+pub(crate) fn last_effect(shared: Option<u64>, through: u64, reflected: Option<u64>) -> Option<u64> {
+    let Some(shared) = shared else { return reflected; };
+    if through <= shared { return Some(through); }
+    match reflected {
+        Some(reflected) if shared < reflected => Some(reflected),
+        _ => Some(shared),
+    }
+}
+
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
@@ -540,23 +558,5 @@ mod tests {
         ] {
             assert_eq!(OpenErases::restored(closed, entries), None);
         }
-    }
-}
-
-/// The last version of a history at which an erase of one issuer at or below `through` can have taken effect. The history
-/// shares the versions of the issuer through `shared`, and an erase there takes effect at its own version. A later one takes
-/// effect at a reflection, and `reflected` is that of the last of them.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out is Some <==> shared is Some || reflected is Some,
-    shared matches Some(shared) ==> (if shared < through { shared } else { through }) <= out->0,
-    (reflected is Some && (shared matches Some(shared) ==> shared < through)) ==> reflected->0 <= out->0,
-    out is Some ==> out == reflected || out == shared || out == Some(through),
-))]
-pub(crate) fn last_effect(shared: Option<u64>, through: u64, reflected: Option<u64>) -> Option<u64> {
-    let Some(shared) = shared else { return reflected; };
-    if through <= shared { return Some(through); }
-    match reflected {
-        Some(reflected) if shared < reflected => Some(reflected),
-        _ => Some(shared),
     }
 }
