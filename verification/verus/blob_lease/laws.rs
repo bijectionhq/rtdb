@@ -5,7 +5,7 @@ use vstd::prelude::*;
 
 verus! {
 
-/// READ-LEASE-1: once a file was deleted, no earlier than the lease ended, the lease no longer runs, so its absence is never
+/// BLOB-LEASE-1: once a file was deleted, no earlier than the lease ended, the lease no longer runs, so its absence is never
 /// reported as a loss.
 fn a_permitted_deletion_is_no_loss(deadline: u64, deleted: u64, now: u64)
     requires deadline <= deleted <= now,
@@ -15,7 +15,7 @@ fn a_permitted_deletion_is_no_loss(deadline: u64, deleted: u64, now: u64)
     assert(!running);
 }
 
-/// READ-LEASE-2: before the deadline the lease runs, so an absent file is reported as lost and not as a late read.
+/// BLOB-LEASE-2: before the deadline the lease runs, so an absent file is reported as lost and not as a late read.
 fn an_absence_under_the_lease_is_a_loss(deadline: u64, now: u64)
     requires now < deadline,
 {

@@ -1,4 +1,4 @@
-//! What a read under a lease concludes from the time that is left. Verus area `read_lease`.
+//! What a read under a lease concludes from the time that is left. Verus area `blob_lease`.
 
 #![allow(unexpected_cfgs)]
 

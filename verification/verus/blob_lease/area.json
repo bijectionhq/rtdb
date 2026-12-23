@@ -8,8 +8,8 @@
   ],
   "required_functions": {
     "proof::verdict::admits": "rust/crates/blob/src/read_lease/verdict.rs",
-    "proof::laws::a_permitted_deletion_is_no_loss": "verification/verus/read_lease/laws.rs",
-    "proof::laws::an_absence_under_the_lease_is_a_loss": "verification/verus/read_lease/laws.rs"
+    "proof::laws::a_permitted_deletion_is_no_loss": "verification/verus/blob_lease/laws.rs",
+    "proof::laws::an_absence_under_the_lease_is_a_loss": "verification/verus/blob_lease/laws.rs"
   },
   "controls": {
     "a_lease_runs_at_its_cutoff": {
