@@ -1,6 +1,6 @@
 //! Whether a caller may write a row under the label that governs it.
 //!
-//! This is the one answer about write labels in the judge. A label authorizes a write where it is not empty and the caller's
+//! This is the one answer about write labels, for the judge and for a native transaction. A label authorizes a write where it is not empty and the caller's
 //! scope admits it. A caller that may write every label may also write a row that states none. The Verus area is `write_gate`.
 
 #![allow(unexpected_cfgs, clippy::len_zero)]

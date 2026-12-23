@@ -698,8 +698,7 @@ impl<'a> Candidate<'a> {
     fn erase_entity(&mut self, table: &TableRef, id: &EntityId, definition: &BranchTable) -> Result<()> {
         if let Some(visibility) = &definition.visibility {
             let labels = self.history(table, id)?.iter()
-                .filter_map(|version| visibility.label(version.cells.as_ref()?))
-                .map(<[u8]>::to_vec).collect();
+                .filter_map(|version| Some(visibility.label(version.cells.as_ref()?).map(<[u8]>::to_vec))).collect();
             self.authorize_labels(definition, labels)?;
         }
         self.erase(table, id)
@@ -741,19 +740,26 @@ impl<'a> Candidate<'a> {
         let Some(visibility) = &definition.visibility else { return Ok(()); };
         let history = self.history(table, id)?;
         let mut labels = visible_segments(&history, valid)
-            .filter_map(|(_, _, version)| visibility.label(version.cells.as_ref()?))
-            .map(<[u8]>::to_vec).collect::<BTreeSet<_>>();
+            .filter_map(|(_, _, version)| Some(visibility.label(version.cells.as_ref()?).map(<[u8]>::to_vec)))
+            .collect::<BTreeSet<_>>();
         if let Some(cells) = cells {
-            labels.insert(visibility.label(cells).ok_or_else(invalid_label)?.to_vec());
+            labels.insert(Some(visibility.label(cells).ok_or_else(invalid_label)?.to_vec()));
         }
         self.authorize_labels(definition, labels)
     }
 
-    fn authorize_labels(&mut self, definition: &BranchTable, labels: BTreeSet<Vec<u8>>) -> Result<()> {
-        if self.scope.is_some_and(|scope| labels.is_empty() || !labels.is_subset(&scope.write)) {
+    /// Admits a change of rows with `labels`, `None` for a stored row that states none. A scoped writer that changes no row
+    /// gets the refusal of a row that it may not change, so the answer does not tell whether the row is there.
+    fn authorize_labels(&mut self, definition: &BranchTable, labels: BTreeSet<Option<Vec<u8>>>) -> Result<()> {
+        use rtdb_typed::judge::write_gate;
+
+        let every = self.scope.is_none();
+        let admits = |label: &[u8]| self.scope.is_some_and(|scope| scope.write.contains(label));
+        let may_change = |label: &Option<Vec<u8>>| write_gate::may_change(write_gate::Written::Row(label.as_deref()), every, admits);
+        if !every && labels.is_empty() || !labels.iter().all(may_change) {
             return Err(write_scope_error());
         }
-        self.affected_labels.extend(labels);
+        self.affected_labels.extend(labels.into_iter().flatten());
         self.single_label |= definition.single_label_per_tx;
         if self.single_label && self.affected_labels.len() > 1 {
             return Err(Anomaly::from_code(crate::errors::MIXED_VISIBILITY_LABELS, "The transaction must use a single visibility label"));
@@ -1346,6 +1352,26 @@ mod registration_tests {
             cells: StructFields::from([(rtdb_typed::model::UNITS.to_owned(), Cell::Value(units))]),
         }], if_absent: false }]);
         assert_eq!(ClearedArm::of(&effects).err().unwrap().code, write_scope_error().code);
+    }
+
+    #[test]
+    fn a_scoped_writer_changes_only_rows_whose_every_label_it_may_write() {
+        let head = head();
+        let set = rtdb_fold_persisted::persisted::ReadSet::empty(head.cut());
+        let reads = Reads::new(&set, &head);
+        let view = View { head: &head, cut: head.cut(), reads: &reads };
+        let scope = LabelScope { read: BTreeSet::new(), write: [b"low".to_vec(), Vec::new()].into() };
+        let labels = |labels: &[Option<&[u8]>]| labels.iter().map(|label| label.map(<[u8]>::to_vec)).collect::<BTreeSet<_>>();
+        let admitted = |scope: Option<&LabelScope>, labels: BTreeSet<Option<Vec<u8>>>| {
+            Candidate::new(&view, head.cut(), scope).unwrap().authorize_labels(&BranchTable::default(), labels).is_ok()
+        };
+        assert!(admitted(Some(&scope), labels(&[Some(b"low")])));
+        let beyond: [&[Option<&[u8]>]; 6] =
+            [&[], &[None], &[Some(b"")], &[Some(b"high")], &[Some(b"low"), None], &[Some(b"high"), Some(b"low")]];
+        for refused in beyond {
+            assert!(!admitted(Some(&scope), labels(refused)), "{refused:?}");
+            assert!(admitted(None, labels(refused)), "{refused:?}");
+        }
     }
 
     #[test]

@@ -1,7 +1,9 @@
 {
   "summary": "A write into a labelled table is refused unless its label is not empty and the caller may write it, or the caller may write every label.",
   "caller_sources": [
-    "rust/crates/typed/src/judge.rs"
+    "rust/crates/typed/src/judge.rs",
+    "rust/crates/tx/src/transact/candidate.rs",
+    "rust/crates/tx/src/transact/decide.rs"
   ],
   "flags": [
     "--no-external-by-default"

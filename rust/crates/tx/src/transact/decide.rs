@@ -309,9 +309,13 @@ impl WrittenRows {
             let RowEffect::Put { table, rows, .. } = effect else { continue };
             let declaration = meta.visibility(table);
             for row in rows {
-                let authorized = declaration.is_none_or(|declaration| matches!(row.cells.get(declaration.column.as_str()),
-                    Some(Cell::Value(Value::Binary(label) | Value::FixedSizeBinary(label)))
-                        if !label.is_empty() && visibility.admits_write_label(label)));
+                let authorized = declaration.is_none_or(|declaration| {
+                    let label = match row.cells.get(declaration.column.as_str()) {
+                        Some(Cell::Value(Value::Binary(label) | Value::FixedSizeBinary(label))) => Some(label.as_slice()),
+                        _ => None,
+                    };
+                    rtdb_typed::judge::write_gate::authorized(label, |label| visibility.admits_write_label(label))
+                });
                 if authorized { written.entry(table.clone()).or_default().insert(row.id.clone()); }
             }
         }

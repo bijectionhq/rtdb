@@ -18,7 +18,7 @@ use sha2::{Digest as _, Sha256};
 
 mod bounded_add;
 mod fence;
-mod write_gate;
+pub mod write_gate;
 pub use fence::judge_fence_claims;
 mod bounds;
 pub use bounds::{StoredRows, settle_erased};
