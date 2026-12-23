@@ -1554,6 +1554,9 @@ entity TypedFeedPage {
     -- no single key range.
     -- Ledger erases become feed events at their version on the receiving history, including a recorded local reflection of an ancestor erase.
     -- An unreflected ancestor erase already masks admitted reads and has no ordered event on the receiving feed yet.
+    -- A read below an erase refuses with `rtdb/erased-since-basis` while its masks lack the ledger entry of that erase and a file or the live index can hold a version from before it.
+    -- An erase of exact versions writes no event to the live index, so each version there from before the erase counts.
+    -- A page therefore never passes an erase that it does not name because the entry was not read yet.
     -- A reflected erase can re-send a surviving image at its local cut.
     -- A ledger erasure with no readable key counts as unnamed in an interest when the ledger proves the key lies inside that interest's half-open range.
     -- An erasure known to lie outside the interest's range triggers no range erase for that interest.

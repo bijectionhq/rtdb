@@ -907,6 +907,10 @@ fn a_live_table_holding_an_erase_says_so_and_one_without_does_not() {
     let put = || StoredOperation::Put(StructFields::from([("v".into(), Value::I64(7))]));
     assert!(!live_of(vec![put(), StoredOperation::DELETE]).holds_erase().unwrap());
     assert!(live_of(vec![put(), StoredOperation::Erase]).holds_erase().unwrap());
+    let written = live_of(vec![put()]);
+    for (erase, reached) in [(0, false), (1, true), (2, true)] {
+        assert_eq!(written.may_hold_erased_by(rtdb_value::coord::Version(erase)).unwrap(), reached, "an erase of exact versions at {erase}");
+    }
 }
 
 #[test]

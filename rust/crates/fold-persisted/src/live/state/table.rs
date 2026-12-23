@@ -552,6 +552,17 @@ impl LiveTable {
         Ok(false)
     }
 
+    /// Whether an erase at `erase` can reach a version here. An erase of exact versions writes no event, so every version
+    /// from before the erase counts.
+    pub fn may_hold_erased_by(&self, erase: Version) -> Result<bool> {
+        for batch in self.batches() {
+            for row in 0..batch.len() {
+                if batch.header(row)?.version().transaction_version() <= erase { return Ok(true); }
+            }
+        }
+        Ok(false)
+    }
+
     pub fn block_metadata(&self, seed: rtdb_value::id::StatsSeed) -> Result<(TableMeta, Option<Arc<MemoryReservation>>)> {
         self.block_metadata_with_sketches(None, seed)
     }
