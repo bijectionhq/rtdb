@@ -75,6 +75,8 @@ SAME_TYPE = {"clone", "cloned", "copied", "by_ref", "to_owned", "as_mut", "as_re
              "as_slice"}
 RESULT, OPTION, FUTURE = ("std", "result", "Result"), ("std", "option", "Option"), ("std", "future", "Future")
 UNIT = ("tuple", ())
+# These pass a value on. On a constant their answer is one as well, which `closed` does not see.
+STEPS = {"map", "and_then", "map_err", "ok_or", "ok_or_else", "transpose", "collect", "to_string", "copied", "cloned"}
 ITER = ("std", "iter", "Iter")  # any iterator of the library that gives each element it was made from
 
 
@@ -1232,6 +1234,8 @@ class Judge:
     def on_method(self, e, want):
         receiver, name, args, given = e[1:]
         ty = self.eval(receiver)
+        if name in STEPS and self.constant(receiver):
+            raise Decides(f"calls .{name}() on a value fixed in code")
         if name == "collect" and not args and short(ty) == "std:Iter":
             return self.collected(self.x.type(given[0], self.scope) if given else want)
         return self.method_on(ty, name, args, want)
@@ -1305,6 +1309,18 @@ class Judge:
                 return self.trusted(ty, kind, held, name)
             raise Decides(f"calls {show(ty)}.{name}(), which is not a listed decision-free library operation")
         raise Decides(f"calls .{name}() through too many dereferences")
+
+    def constant(self, e) -> bool:
+        """Whether the code fixes a receiver, also through methods that take nothing given."""
+        if e[0] in ("ref", "deref", "try", "await"):
+            return self.constant(e[1])
+        if e[0] == "method":
+            return self.constant(e[1]) and all(a[0] != "closure" and self.constant(a) for a in e[3])
+        if e[0] in ("tuple", "array"):
+            return all(map(self.constant, e[1]))
+        if e[:2] == ("macro", "vec"):
+            return all(map(self.constant, e[2]))
+        return self.closed(e, self.fixed)
 
     def shown(self, kind, name, args):
         """What a hand-written `Debug` or `Display` hands to its formatter."""

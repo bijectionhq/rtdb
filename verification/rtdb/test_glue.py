@@ -201,6 +201,15 @@ class Rejected(unittest.TestCase):
         self.reject("fn f(&self, n: u64) -> u64 { self.names.iter().map(|x| checked(*x)); checked(n) }", "discards")
         self.reject("fn f(&self, n: u64) -> u64 { let _ = self.names.iter().map(|x| checked(*x)); checked(n) }", "discards")
 
+    def test_a_step_on_a_constant(self):
+        extra = 'pub const NAMES: [u64; 2] = [1, 2];\npub const NAME: &str = "x";\n'
+        for answer, body in (("Vec<String>", '["a", "b"].into_iter().map(str::to_owned).collect()'),
+                             ("Vec<u64>", "NAMES.iter().copied().collect()"), ("Vec<u64>", "NAMES.iter().map(|x| checked(*x)).collect()"),
+                             ("Vec<u64>", "let all = [1, 2]; all.iter().map(|x| checked(*x)).collect()"),
+                             ("Vec<State>", "vec![1, 2].into_iter().map(State::Closed).collect()"),
+                             ("String", "NAME.to_string()"), ("String", "7.to_string()"), ("Option<State>", "Some(3).map(State::Closed)")):
+            self.reject(f"fn f(&self) -> {answer} {{ {body} }}", "", extra=extra)
+
     def test_absent_values(self):
         self.reject("fn f(&self) -> Result<u64, Failure> { self.maybe.ok_or(Failure) }", "fixed in code")
         self.reject("fn f(&self) -> Result<u64, State> { self.maybe.ok_or(State::Closed(3)) }", "fixed in code")
