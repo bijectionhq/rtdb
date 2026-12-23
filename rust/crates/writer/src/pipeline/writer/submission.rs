@@ -341,6 +341,16 @@ fn estimate_bytes(mutations: u64, canonical: Option<u64>) -> u64 {
     canonical.unwrap_or_else(|| mutations.saturating_mul(512).saturating_add(1024)).max(512)
 }
 
+impl Work {
+    /// Without the evidence of a decision that was withdrawn, and with a time that only a round gives.
+    fn decided_again(mut self) -> Self {
+        self.force_stamped = true;
+        self.prefetched = None;
+        self.preparation = Preparation::Pinned;
+        self
+    }
+}
+
 impl Staged {
     fn estimated_cost(&self) -> (u64, u64) {
         let count = mutations(&self.work.request);
@@ -966,16 +976,11 @@ async fn retry_wall_ahead(
     let decided_wall_us = again.iter().filter_map(|(_, batch)| batch.decided_wall_us).min();
 
     // Drop every seal and admission before reserving room again, in original order.
-    let mut retry = again.into_iter().chain(unclaimed.drain(..))
+    let retry = again.into_iter().chain(unclaimed.drain(..))
         .flat_map(|(waiters, _)| waiters)
         .chain(pending_waiters)
         .chain(staged.drain(..).map(|item| item.work))
-        .map(|mut work| {
-            work.force_stamped = true;
-            work.prefetched = None;
-            work.preparation = Preparation::Pinned;
-            work
-        }).collect();
+        .map(Work::decided_again).collect();
     tracing::debug!(target: "rtdb::writer::burst", one_rtt_wall_ahead_retries = 1u64);
     let rewinding = clock.now();
     let rewound = match first {
@@ -989,6 +994,7 @@ async fn retry_wall_ahead(
     }
     status.publish(database);
     let retry_start = clock.now();
+    let mut retry = joined.rejoin(retry);
     prepare_rewound(database, &mut retry).await;
     tracing::debug!(target: "rtdb::writer::burst", database = %database.options.database,
         rewind_us = (retry_start - rewinding).as_micros() as u64,
@@ -1683,6 +1689,15 @@ impl JoinedRetries {
         }
     }
 
+    /// These writes are decided again. Each retry that joined one follows it in the order: it joins again when the write is
+    /// staged again, and is decided on its own when the write now ends without an append.
+    fn rejoin(&mut self, works: Vec<Work>) -> Vec<Work> {
+        works.into_iter().flat_map(|work| {
+            let retries = self.retries.remove(&work.key()).unwrap_or_default();
+            std::iter::once(work).chain(retries.into_iter().map(Work::decided_again))
+        }).collect()
+    }
+
     async fn answer_parts(
         &mut self,
         database: &WriterCore,
@@ -2007,6 +2022,47 @@ mod tests {
         assert!(original.system_time < later.system_time);
         assert_eq!(later.basis.position(), original.basis.position() + 1);
         assert_eq!(duplicate, Receipt { replayed: true, ..original });
+    }
+
+    /// The keepers' clock is past the window of the first write, so the second decision refuses it, and the unit that the
+    /// second write takes is never there. The retry of the second write joined it when both were still to be applied.
+    #[tokio::test]
+    async fn a_retry_is_answered_when_the_write_it_joined_is_decided_again_and_refused() {
+        use super::super::decisions::tests::{typed_items_def, typed_items_table, typed_put, typed_submit};
+        use rtdb_typed::submit::{Evidence, FieldDelta, HistoryWindow, Mutation, Refusal, WindowSide};
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let mut database = cell.writer(DATABASE, 1).await;
+        cell.at(1_000);
+        let epoch = database.writes().adapter_writer().await.unwrap().epoch;
+        let id = database.database_id();
+        let vis = rtdb_value::labels::DecisionVisibility::unrestricted();
+        for setup in [
+            typed_submit(id, 1, vec![Mutation::Define(typed_items_def())], None),
+            typed_submit(id, 2, vec![typed_put(b"p", b"hot", b"same", 0)], None),
+        ] {
+            database.writes().adapter_submit(epoch, [4; 32], setup, vis.clone()).await.unwrap();
+        }
+        let writer = WriterHandle::new(database);
+        cell.set_keeper_interval(60_000_000, 60_000_000);
+        let change = |key, delta, within| {
+            let delta = Mutation::Delta(FieldDelta {
+                table: typed_items_table(), place: b"p".to_vec(), id: b"hot".to_vec(), column: "count".into(),
+                delta, min_bound: Some(0), max_bound: None,
+            });
+            let (reply, result) = oneshot::channel();
+            let origin = Origin::Typed { epoch, grant: None, options: AdapterSubmitOptions::default(), reply };
+            ((GuardedWrite::adapter_admitted([4; 32], typed_submit(id, key, vec![delta], within), vis.clone()), origin), result)
+        };
+        let (add, added) = change(3, 1, Some(HistoryWindow::Before(Timestamp(30_000_000))));
+        let (take, taken) = change(4, -1, None);
+        let (retry, retried) = change(4, -1, None);
+        writer.enqueue_ready_writes([add, take, retry]).await;
+        assert_eq!(added.await.unwrap().unwrap().0.adapter, Some(Evidence::Refused(Refusal::OutsideWindow(WindowSide::Late))));
+        for reply in [taken, retried] {
+            let refused = reply.await.expect("the writer answers each caller").unwrap().0;
+            assert_eq!(refused.adapter, Some(Evidence::Unrecorded(Refusal::CounterBound { mutation: 0 })));
+        }
     }
 
     #[tokio::test]
