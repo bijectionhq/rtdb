@@ -365,7 +365,8 @@ impl SessionState {
     /// Starts a statement under the `statement_timeout` that is set now.
     pub fn begin_statement(&mut self) -> StatementTime {
         self.renew_work();
-        StatementTime::start(self.settings().statement_timeout(), self.service.monotonic(), self.work.clone())
+        let monotonic = self.service.monotonic();
+        StatementTime::start(self.settings().statement_timeout(), monotonic.now(), monotonic, self.work.clone())
     }
     pub fn status(&self) -> TransactionStatus { self.txn.status() }
     pub fn is_read_only(&self) -> bool { self.txn.is_read_only() }

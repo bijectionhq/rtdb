@@ -11,8 +11,10 @@ use crate::shared_plans::{SharedPlan, SharedPlanKey, SharedPlans};
 use rtdb_sql::{DeferredStatementSyntax, ParsedStatement, PrepareOptions, RowUse, StatementKind, StatementSyntaxBatch};
 use rtdb_tx::{scheduled_operation::ScheduledWrite, values::{SqlArguments, TxOp}};
 use {rtdb_value::{error::{Anomaly, BusyKind, Kind, Result}, logical::{LogicalType, ScalarType}, value::Value}, rtdb_budget::memory::MemoryBudget};
+use prepared_result::PreparedResult;
 use rebind_step::{Rebinds, plans_in_the_query, rebinds};
 
+mod prepared_result;
 mod rebind_step;
 
 /// The search path and parameter types a protocol binds for a request.
@@ -68,11 +70,6 @@ struct PreparedData {
     _reservation: Arc<MemoryReservation>,
     plan: parking_lot::Mutex<Option<CachedPlan>>,
 }
-enum PreparedResult {
-    Query { schema: Schema, parameter_projection: bool, iid_scan_confinable: bool },
-    Dml { returning: Option<Schema>, used: RowUse },
-}
-
 /// Syntax evidence travels with the exact operations it describes, never with a connection or a plan key.
 pub(crate) struct SessionWrites<T> {
     writes: T,
@@ -466,14 +463,11 @@ impl PreparedSql {
     pub fn ordered_index_command_tag(&self) -> Option<&'static str> { self.data.ordered_index_command_tag }
     pub fn selects_read_settings(&self) -> bool { self.data.snapshot_selector.snapshot_token.is_some() }
     pub fn supports_iid_scan_confinement(&self) -> bool {
-        matches!(&self.data.result, PreparedResult::Query { iid_scan_confinable: true, .. })
+        self.data.result.confines_iid_scan()
     }
-    pub fn is_dml(&self) -> bool { matches!(&self.data.result, PreparedResult::Dml { .. }) }
+    pub fn is_dml(&self) -> bool { self.data.result.is_dml() }
     pub fn prepared_schema(&self) -> Option<&Schema> {
-        match &self.data.result {
-            PreparedResult::Query { schema, .. } => Some(schema),
-            PreparedResult::Dml { returning, .. } => returning.as_ref(),
-        }
+        self.data.result.schema()
     }
 
     /// ADBC parameters are positional, have empty field names, and publish unknown nullable types.
@@ -715,7 +709,7 @@ impl PreparedSql {
 
     /// Uses the first Arrow parameter row directly when the query only projects parameters.
     pub async fn try_open_parameter_projection(&self, context: Arc<QueryContext>, arguments: &FundedBatch, types: &[LogicalType]) -> Result<Option<QueryCursor>> {
-        if !matches!(&self.data.result, PreparedResult::Query { parameter_projection: true, .. })
+        if !self.data.result.projects_parameters()
             || !self.data.options.parameter_types.is_empty()
             || arguments.as_record_batch().num_rows() == 0 || types.len() != self.parameter_count() {
             return Ok(None);
@@ -770,7 +764,7 @@ impl PreparedSql {
     }
 
     pub(crate) fn scheduled_dml(&self, arguments: Option<SqlArguments>) -> Result<SessionWrites<TxOp>> {
-        let PreparedResult::Dml { used, .. } = &self.data.result else { return Err(kind_error()); };
+        let Some(used) = self.data.result.row_use() else { return Err(kind_error()); };
         Ok(SessionWrites {
             writes: TxOp::sql(self.data.source.clone(), arguments),
             used: UseCheck::Parsed(*used),
@@ -1192,10 +1186,7 @@ fn retained_bytes(source: &String, options: &PrepareOptions, parameters: &Vec<Lo
     bytes = bytes.checked_add(options.search_path.capacity().checked_mul(std::mem::size_of::<String>()).ok_or_else(size_error)?).and_then(|n| n.checked_add(parameters.capacity().checked_mul(std::mem::size_of::<LogicalType>())?)).ok_or_else(size_error)?;
     bytes = bytes.checked_add(notices.capacity().checked_mul(std::mem::size_of::<SqlNotice>()).ok_or_else(size_error)?).ok_or_else(size_error)?;
     for notice in notices { bytes = bytes.checked_add(notice.message.capacity()).ok_or_else(size_error)?; }
-    if let Some(schema) = match result {
-        PreparedResult::Query { schema, .. } => Some(schema),
-        PreparedResult::Dml { returning, .. } => returning.as_ref(),
-    } {
+    if let Some(schema) = result.schema() {
         for field in schema.fields() { bytes = bytes.checked_add(field.data_type.retained_bytes()?).and_then(|n| n.checked_add(field.name.capacity())).and_then(|n| n.checked_add(256)).ok_or_else(size_error)?; }
     }
     Ok(bytes)

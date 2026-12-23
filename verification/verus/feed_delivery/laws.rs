@@ -671,4 +671,14 @@ fn the_first_stop_is_told(erase: u64, drop: u64)
     assert(end is Dropped <==> drop < erase);
 }
 
+/// A lane that stands within a commit reads on in that commit, and one that took it whole reads on after it.
+pub fn a_cursor_leaves_the_rest_of_its_commit(version: crate::coord::Version, receipt: [u8; 32])
+    requires version.0 < u64::MAX,
+{
+    let within = crate::writer_cursor::WriterChangeCursor::after(version, Some(receipt)).first_version();
+    let whole = crate::writer_cursor::WriterChangeCursor::after(version, None).first_version();
+    assert(within == version);
+    assert(whole.0 == version.0 + 1);
+}
+
 } // verus!

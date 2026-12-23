@@ -1,5 +1,5 @@
 {
-  "summary": "Which cut a statement asks for and the basis that its head has to cover, where the reads of a handle take their head from, and how many databases a budget lets open at once. That the head covers the required basis is checked where the selector is resolved. Which tenure of a database an attachment is of, and whether a push can be of a quorum.",
+  "summary": "Which cut a statement asks for and the basis that its head has to cover, where the reads of a handle take their head from, and how many databases a budget lets open at once. That the head covers the required basis is checked where the selector is resolved. Which tenure of a database an attachment is of, and whether a push can be of a quorum. Where a read may be served, and what a replica must have applied before it answers (`bound`).",
   "caller_sources": [
     "rust/crates/database/src/lib.rs",
     "rust/crates/database/src/read.rs",
@@ -20,14 +20,19 @@
     "proof::open_limit::placed_opens_for": "rust/crates/database/src/attached/open_limit.rs",
     "proof::placement::AttachmentGeneration::continues": "rust/crates/database/src/attached/placement.rs",
     "proof::quorum_proof::is_well_formed": "rust/crates/database/src/replica/quorum_proof.rs",
-    "proof::laws::a_required_basis_covers_the_floor_and_the_cut": "verification/verus/read_selection/laws.rs",
-    "proof::laws::a_seat_follows_nobody": "verification/verus/read_selection/laws.rs",
-    "proof::laws::a_new_tenure_continues_no_other": "verification/verus/read_selection/laws.rs",
     "proof::read_selector::ReadSelector::latest": "rust/crates/database/src/read_selector.rs",
     "proof::read_selector::ReadSelector::linearizable": "rust/crates/database/src/read_selector.rs",
     "proof::read_selector::ReadSelector::at_least": "rust/crates/database/src/read_selector.rs",
     "proof::read_selector::ReadSelector::exact": "rust/crates/database/src/read_selector.rs",
-    "proof::read_selector::ReadSelector::as_of": "rust/crates/database/src/read_selector.rs"
+    "proof::read_selector::ReadSelector::as_of": "rust/crates/database/src/read_selector.rs",
+    "proof::bound::ReadConsistency::of": "rust/crates/database/src/read/bound.rs",
+    "proof::bound::ReplicaRead::from_read_index": "rust/crates/database/src/read/bound.rs",
+    "proof::bound::ReplicaRead::cut": "rust/crates/database/src/read/bound.rs",
+    "proof::bound::ReplicaRead::applied_through": "rust/crates/database/src/read/bound.rs",
+    "proof::laws::a_required_basis_covers_the_floor_and_the_cut": "verification/verus/read_selection/laws.rs",
+    "proof::laws::a_seat_follows_nobody": "verification/verus/read_selection/laws.rs",
+    "proof::laws::a_new_tenure_continues_no_other": "verification/verus/read_selection/laws.rs",
+    "proof::laws::a_read_of_the_writer_goes_to_no_replica": "verification/verus/read_selection/laws.rs"
   },
   "controls": {
     "a_reader_goes_back_below_its_floor": {
@@ -196,6 +201,40 @@
         {
           "file": "rust/crates/database/src/read_selector.rs",
           "function": "exact",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_read_of_an_epoch_is_served_by_a_replica": {
+      "defect": "A read that is bound to a writer epoch is answered by a replica, which may lag that writer.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/read/bound.rs",
+          "find": "if writer_epoch.is_some() {",
+          "replace": "if false {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/read/bound.rs",
+          "function": "of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_exact_read_waits_for_nothing": {
+      "defect": "A replica answers an exact read before it has applied the position.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/read/bound.rs",
+          "find": "ReplicaCut::AtLeast(position) | ReplicaCut::Exact(position) => position,",
+          "replace": "ReplicaCut::AtLeast(position) => position,\n            ReplicaCut::Exact(_) => 0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/read/bound.rs",
+          "function": "applied_through",
           "category": "postcondition not satisfied"
         }
       ]

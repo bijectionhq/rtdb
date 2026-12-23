@@ -1,5 +1,5 @@
 {
-  "summary": "What a session's statement does by the facts that its shell reads: which attachment a request takes or waits for (`placement_step`), what a SHOW reads of the progress of a database and who may (`show_step`), whether a prepared statement binds the arguments of a call and where it is planned (`rebind_step`), and how a query opens over an Arrow row (`arrow_step`). That each fact is read as its name says is in the shell and not proved.",
+  "summary": "What a session's statement does by the facts that its shell reads: which attachment a request takes or waits for (`placement_step`), what a SHOW reads of the progress of a database and who may (`show_step`), whether a prepared statement binds the arguments of a call and where it is planned (`rebind_step`), and how a query opens over an Arrow row (`arrow_step`). That each fact is read as its name says is in the shell and not proved. What a prepared statement gives (`prepared_result`).",
   "caller_sources": [
     "rust/crates/session/src/connection/attached_connection.rs",
     "rust/crates/session/src/statement.rs",
@@ -19,13 +19,19 @@
     "proof::show_step::tells_progress": "rust/crates/session/src/connection/control/show_step.rs",
     "proof::show_step::needs_progress_authority": "rust/crates/session/src/connection/control/show_step.rs",
     "proof::show_step::progress_shown": "rust/crates/session/src/connection/control/show_step.rs",
+    "proof::prepared_result::PreparedResult::is_dml": "rust/crates/session/src/statement/prepared_result.rs",
+    "proof::prepared_result::PreparedResult::schema": "rust/crates/session/src/statement/prepared_result.rs",
+    "proof::prepared_result::PreparedResult::projects_parameters": "rust/crates/session/src/statement/prepared_result.rs",
+    "proof::prepared_result::PreparedResult::confines_iid_scan": "rust/crates/session/src/statement/prepared_result.rs",
+    "proof::prepared_result::PreparedResult::row_use": "rust/crates/session/src/statement/prepared_result.rs",
     "proof::laws::an_unbound_request_never_hears_that_a_placement_is_gone": "verification/verus/statement_choices/laws.rs",
     "proof::laws::a_bound_request_takes_no_other_attachment": "verification/verus/statement_choices/laws.rs",
     "proof::laws::a_show_of_progress_needs_the_authority": "verification/verus/statement_choices/laws.rs",
     "proof::laws::a_statement_binds_with_all_its_arguments": "verification/verus/statement_choices/laws.rs",
     "proof::laws::a_plan_is_made_again_only_in_another_budget": "verification/verus/statement_choices/laws.rs",
     "proof::laws::a_tracked_query_records_its_reads": "verification/verus/statement_choices/laws.rs",
-    "proof::laws::a_row_that_no_rule_binds_is_read_as_values": "verification/verus/statement_choices/laws.rs"
+    "proof::laws::a_row_that_no_rule_binds_is_read_as_values": "verification/verus/statement_choices/laws.rs",
+    "proof::laws::a_write_is_no_query": "verification/verus/statement_choices/laws.rs"
   },
   "controls": {
     "an_unbound_request_hears_a_lost_placement": {
@@ -211,6 +217,40 @@
         {
           "file": "rust/crates/session/src/connection/control/show_step.rs",
           "function": "needs_progress_authority",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_write_is_run_as_a_query": {
+      "defect": "A write is described as a query, so its client asks for its rows and it is never sent.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/statement/prepared_result.rs",
+          "find": "matches!(self, Self::Dml { .. })",
+          "replace": "false"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/statement/prepared_result.rs",
+          "function": "is_dml",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_rows_of_a_write_are_not_described": {
+      "defect": "A write that returns rows says that it returns none.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/statement/prepared_result.rs",
+          "find": "Self::Dml { returning: Some(schema), .. } => Some(schema),",
+          "replace": "Self::Dml { returning: Some(_), .. } => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/statement/prepared_result.rs",
+          "function": "schema",
           "category": "postcondition not satisfied"
         }
       ]

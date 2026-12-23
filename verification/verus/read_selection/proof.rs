@@ -33,6 +33,8 @@ mod open_limit;
 mod placement;
 #[path = "../../../rust/crates/database/src/replica/quorum_proof.rs"]
 mod quorum_proof;
+#[path = "../../../rust/crates/database/src/read/bound.rs"]
+mod bound;
 
 mod laws;
 

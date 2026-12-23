@@ -20,7 +20,7 @@
     },
     {
       "paths": [
-        "rust/crates/database/src/attached.rs"
+        "rust/crates/database/src/attached/tenant_access.rs"
       ],
       "require": {
         "a stored access names its own audience": "Self::Hidden\\s+=>\\s+Audience::Closed,\\s+Self::Open\\s+=>\\s+Audience::Open,\\s+Self::Restricted\\s+\\{\\s+identities,\\s+ceilings\\s+\\}\\s+=>\\s+Audience::Restricted\\s+\\{\\s+identities,\\s+ceilings\\s+\\},"

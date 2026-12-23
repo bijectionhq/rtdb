@@ -1,3 +1,4 @@
+use crate::bound::ReadConsistency;
 use crate::coord::Cut;
 use crate::head_source::Source;
 use crate::placement::AttachmentGeneration;
@@ -31,6 +32,17 @@ pub fn a_new_tenure_continues_no_other(earlier: AttachmentGeneration, now: Attac
     let goes_on = now.continues(&earlier);
     assert(itself);
     assert(goes_on ==> (now.writer_epoch == earlier.writer_epoch && now.database == earlier.database));
+}
+
+// LAW: a read that names a writer epoch or no cut goes to the writer, and a replica answers any other once it has applied
+// the cut that the read names.
+pub fn a_read_of_the_writer_goes_to_no_replica(writer_epoch: Option<u64>, at: Option<u64>, min_cut: Option<u64>) {
+    let consistency = ReadConsistency::of(writer_epoch, at, min_cut);
+    assert(writer_epoch is Some ==> consistency is Linearizable);
+    if let ReadConsistency::Bounded(read) = consistency {
+        let through = read.applied_through();
+        assert(min_cut == Some(through) || (min_cut is None && at == Some(through)));
+    }
 }
 
 }

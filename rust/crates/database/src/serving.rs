@@ -1,8 +1,12 @@
 //! Kernel-facing serving for a placed database.
 
+mod access;
 mod family_member;
 mod feed_wait;
 mod owner_counters;
+mod role;
+pub use access::AttachmentAccess;
+pub use role::ServingRole;
 pub use owner_counters::CounterCoverage;
 pub use family_member::{
     FamilyPointGrant, FamilySubjectGrant, FamilySubjectHistory, MemberRead, MemberSubjectPage,
@@ -24,7 +28,6 @@ use rtdb_value::{
     timestamp::Timestamp,
 };
 use rtdb_domain::{
-    names::CellName,
     tenant::TenantMember,
 };
 use tokio::time::Instant;
@@ -177,23 +180,7 @@ impl AdapterWitnessHead {
     }
 }
 
-/// Access to one published attachment.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum AttachmentAccess {
-    Open,
-    Closed,
-    Restricted { realm: CellName, identities: rtdb_domain::tenant::TenantSelectors, ceilings: rtdb_domain::tenant::ExplicitCeilings },
-}
-
 impl AttachmentAccess {
-    pub fn from_birth(realm: CellName, tenant: crate::attached::TenantAccess) -> Self {
-        match tenant {
-            crate::attached::TenantAccess::Hidden => Self::Closed,
-            crate::attached::TenantAccess::Open => Self::Open,
-            crate::attached::TenantAccess::Restricted { identities, ceilings } => Self::Restricted { realm, identities, ceilings },
-        }
-    }
-
     /// The birth's explicit Erase and Export extensions, under which a capability is authorized at this attachment.
     pub fn explicit_ceilings(&self) -> &rtdb_domain::tenant::ExplicitCeilings {
         static NONE: rtdb_domain::tenant::ExplicitCeilings = rtdb_domain::tenant::ExplicitCeilings::NONE;
@@ -202,49 +189,13 @@ impl AttachmentAccess {
             Self::Open | Self::Closed => &NONE,
         }
     }
-
-    /// The audience the database's birth signed: the same as [`crate::attached::TenantAccess::audience`] of its birth access.
-    pub fn audience(&self) -> rtdb_history::lineage::Audience<'_> {
-        use rtdb_history::lineage::Audience;
-        match self {
-            Self::Closed => Audience::Closed,
-            Self::Open => Audience::Open,
-            Self::Restricted { identities, ceilings, .. } => Audience::Restricted { identities, ceilings },
-        }
-    }
-
-    pub fn is_hidden(&self) -> bool {
-        matches!(self, Self::Closed)
-    }
-
-    pub fn contains_audience(&self, audience: &rtdb_domain::tenant::TenantSelectors) -> bool {
-        match self {
-            Self::Open => true,
-            Self::Restricted { identities, .. } =>
-                identities.contains_audience(audience),
-            Self::Closed => false,
-        }
-    }
-
-    pub fn admits(&self, principal: Option<TenantMember<'_>>) -> bool {
-        match self {
-            Self::Open => true,
-            Self::Closed => false,
-            Self::Restricted { realm, identities, .. } => principal.is_some_and(|member| identities.admits(realm, member)),
-        }
-    }
-}
-
-impl Default for AttachmentAccess {
-    fn default() -> Self {
-        Self::Closed
-    }
 }
 
 #[cfg(test)]
 mod attachment_access_tests {
     use super::*;
     use crate::attached::TenantAccess;
+    use rtdb_domain::names::CellName;
 
     #[test]
     fn missing_tenant_access_denies_by_default_and_explicit_grants_take_priority() {
@@ -327,17 +278,6 @@ pub struct PlannedJoinOrder {
     pub delivery: Arc<dyn crate::feeds::AdapterReadDelivery>,
     pub custody_edep: Option<u64>,
     pub served_by_replica: bool,
-}
-
-/// Sealed serving role of a placed database handle.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum ServingRole {
-    /// Standard node serving reads and (when seated as writer) writes.
-    #[default]
-    ReadWrite,
-    /// Stateless read-only analytical reader holding no writer tenure or Logkeeper write seat.
-    /// Executes cut-pinned reads under an isolated analytical `MemoryBudget` and refuses all writes.
-    StatelessAnalytical,
 }
 
 pub struct HostedDatabase {
@@ -426,7 +366,7 @@ impl HostedDatabase {
     pub fn serving_role(&self) -> ServingRole { self.role }
 
     pub fn is_stateless_analytical(&self) -> bool {
-        self.role == ServingRole::StatelessAnalytical
+        self.role.is_stateless_analytical()
     }
 
     /// Refuses any write or mutation on a stateless analytical reader handle.

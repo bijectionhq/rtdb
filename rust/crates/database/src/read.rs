@@ -1,3 +1,6 @@
+mod bound;
+pub use bound::{ReadConsistency, ReplicaCut, ReplicaRead};
+
 use std::sync::Arc;
 
 use logkeeper_contract::effects::Tick;
@@ -30,33 +33,6 @@ impl MinCut {
         }
         Ok(())
     }
-}
-
-/// Where a read of a database may be served, decided once from its request by [`ReadConsistency::of`]: the database's
-/// writer, or a followed replica that has applied through the read's cut.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum ReadConsistency {
-    /// The database's latest commit, as its writer confirms it now: every read naming neither a min cut nor an exact
-    /// position (a head read, with any seal evidence), and every read bound to a writer epoch.
-    /// A follower can serve a head read once it carries the writer's certified exact cut.
-    Linearizable,
-    /// A read bounded by a cut it names, which a replica may serve once it has applied through that cut.
-    Bounded(ReplicaRead),
-}
-
-/// A read a followed replica may serve, bounded by the request or by the writer's certified read index.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct ReplicaRead(ReplicaCut);
-
-/// The cut a replica read is bounded by.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum ReplicaCut {
-    /// Answered at the replica's applied head once that head is at or above the cut.
-    AtLeast(u64),
-    /// Answered at exactly this retained position, once the replica has applied it.
-    Exact(u64),
-    /// Answered at exactly the database and version the writer certified for this request.
-    Certified(Basis),
 }
 
 /// The current floor and durable erasure masks a captured read must use, independently of its replica's applied cut,
@@ -99,38 +75,6 @@ fn require_floor(floor: u64, position: u64) -> Result<()> {
             .with_context("position", position.into()).with_context("floor", floor.into()));
     }
     Ok(())
-}
-
-impl ReadConsistency {
-    /// The consistency a read asks for: `Linearizable` when it is bound to a writer epoch or names no cut, and
-    /// otherwise bounded by its min cut, or else by its exact position.
-    pub fn of(writer_epoch: Option<u64>, at: Option<u64>, min_cut: Option<u64>) -> Self {
-        if writer_epoch.is_some() {
-            return Self::Linearizable;
-        }
-        match (min_cut, at) {
-            (Some(cut), _) => Self::Bounded(ReplicaRead(ReplicaCut::AtLeast(cut))),
-            (None, Some(at)) => Self::Bounded(ReplicaRead(ReplicaCut::Exact(at))),
-            (None, None) => Self::Linearizable,
-        }
-    }
-}
-
-impl ReplicaRead {
-    /// Admits the read index received from the writer over an authenticated pool relay.
-    pub fn from_read_index(basis: Basis) -> Self {
-        Self(ReplicaCut::Certified(basis))
-    }
-
-    pub fn cut(&self) -> ReplicaCut { self.0 }
-
-    /// The least position the replica must have applied before it answers.
-    pub fn applied_through(&self) -> u64 {
-        match self.0 {
-            ReplicaCut::AtLeast(position) | ReplicaCut::Exact(position) => position,
-            ReplicaCut::Certified(basis) => basis.position(),
-        }
-    }
 }
 
 impl DatabaseHandle {

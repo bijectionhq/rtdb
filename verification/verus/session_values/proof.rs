@@ -20,6 +20,7 @@ pub mod instant_text { pub use crate::instant::Instant; }
 
 /// What the shipped values carry and no checked function inspects.
 mod carried {
+    use std::sync::Arc;
     use vstd::prelude::*;
 
     verus! {
@@ -31,6 +32,36 @@ mod carried {
     pub struct WriteBuffer(pub Vec<u8>);
     pub struct WriteOptions(pub Vec<u8>);
     pub struct OpenWrite(pub bool);
+    pub struct ClaimReads(pub Vec<u8>);
+    pub struct LogQueryCapture<A>(pub Option<A>);
+    pub struct TransactionCapture<A> { pub attachment: Option<A>, pub claim_reads: Arc<ClaimReads> }
+
+    /// Nanoseconds.
+    #[derive(Clone, Copy)]
+    pub struct Duration(pub u64);
+
+    /// Nanoseconds of a clock that never goes back. The real tick is opaque: that it adds and compares as this one
+    /// does is assumed.
+    #[derive(Clone, Copy)]
+    pub struct Tick(pub u64);
+
+    impl Duration {
+        pub fn is_zero(self) -> (out: bool) ensures out == (self.0 == 0) { self.0 == 0 }
+    }
+
+    impl Tick {
+        pub open spec fn after(self, passed: Duration) -> Option<Tick> {
+            if self.0 + passed.0 <= u64::MAX { Some(Tick((self.0 + passed.0) as u64)) } else { None }
+        }
+        pub fn checked_add(self, passed: Duration) -> (out: Option<Tick>) ensures out == self.after(passed) {
+            if passed.0 <= u64::MAX - self.0 { Some(Tick(self.0 + passed.0)) } else { None }
+        }
+        pub fn saturating_duration_since(self, earlier: Tick) -> (out: Duration)
+            ensures out.0 == if earlier.0 <= self.0 { self.0 - earlier.0 } else { 0 },
+        {
+            if earlier.0 <= self.0 { Duration(self.0 - earlier.0) } else { Duration(0) }
+        }
+    }
 
     impl OpenWrite {
         pub fn is_confirmed(&self) -> (out: bool) { self.0 }
@@ -40,7 +71,7 @@ mod carried {
     pub enum TransactionStatus { Idle, Pending, Reading, Writing, Failed }
     }
 }
-use carried::{ClientKey, HeldReadFloor, ReadOptions, RetainedBasis, Scope, WriteBuffer, WriteOptions};
+use carried::{ClaimReads, ClientKey, Duration, HeldReadFloor, LogQueryCapture, ReadOptions, RetainedBasis, Scope, Tick, TransactionCapture, WriteBuffer, WriteOptions};
 mod connection { pub use crate::carried::OpenWrite; }
 mod session { pub use crate::carried::TransactionStatus; }
 mod txn {
@@ -64,6 +95,10 @@ mod phase;
 mod applied;
 #[path = "../../../rust/crates/session/src/snapshot_token/named.rs"]
 mod named;
+#[path = "../../../rust/crates/session/src/statement_time/limit.rs"]
+mod limit;
+#[path = "../../../rust/crates/session/src/capture/kind.rs"]
+mod capture_kind;
 
 mod laws;
 

@@ -127,10 +127,7 @@ impl AdapterChangesRequest {
 
     /// Where the request itself stands, beside any lane.
     fn stands_at(&self) -> WriterChangeCursor {
-        match self.after_event {
-            Some(receipt) => WriterChangeCursor::event(Version(self.after), receipt),
-            None => WriterChangeCursor::commit(Version(self.after)),
-        }
+        WriterChangeCursor::after(Version(self.after), self.after_event)
     }
 
     fn scan_after(&self, after: WriterChangeCursor) -> Bound<(Version, [u8; 32])> {

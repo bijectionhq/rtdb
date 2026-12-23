@@ -1,5 +1,5 @@
 {
-  "summary": "The small values that a session decides by: whose key a write commits under, what a transaction is declared as, the clock of its queries, what a statement does to an option, and the phase of its transaction with what each phase shows of itself. The payloads that no function inspects are opaque carriers. That each phase is entered at the right statement is the matter of `transaction_basis` and of the shell. Whether an applied history covers the time that a reader asks for, and whether an admitted read is the one that a snapshot token names.",
+  "summary": "The small values that a session decides by: whose key a write commits under, what a transaction is declared as, the clock of its queries, what a statement does to an option, and the phase of its transaction with what each phase shows of itself. The payloads that no function inspects are opaque carriers. That each phase is entered at the right statement is the matter of `transaction_basis` and of the shell. Whether an applied history covers the time that a reader asks for, and whether an admitted read is the one that a snapshot token names. When the time of a statement has run out, and whether a held read records the claims of a transaction.",
   "caller_sources": [
     "rust/crates/session/src/txn.rs",
     "rust/crates/session/src/settings.rs",
@@ -30,10 +30,16 @@
     "proof::instant::Instant::at_or_before": "rust/crates/value/src/instant_text/instant.rs",
     "proof::applied::head_covers": "rust/crates/session/src/session/state/applied.rs",
     "proof::named::is_named": "rust/crates/session/src/snapshot_token/named.rs",
+    "proof::limit::Limit::of": "rust/crates/session/src/statement_time/limit.rs",
+    "proof::limit::Limit::end": "rust/crates/session/src/statement_time/limit.rs",
+    "proof::limit::Limit::lapsed": "rust/crates/session/src/statement_time/limit.rs",
+    "proof::capture_kind::QueryCapture::is_log": "rust/crates/session/src/capture/kind.rs",
+    "proof::capture_kind::QueryCapture::claim_reads": "rust/crates/session/src/capture/kind.rs",
     "proof::laws::a_clock_keeps_its_instant": "verification/verus/session_values/laws.rs",
     "proof::laws::a_read_only_transaction_has_no_key": "verification/verus/session_values/laws.rs",
     "proof::laws::a_client_hears_the_phase_that_stands": "verification/verus/session_values/laws.rs",
-    "proof::laws::a_later_head_covers_what_an_earlier_one_did": "verification/verus/session_values/laws.rs"
+    "proof::laws::a_later_head_covers_what_an_earlier_one_did": "verification/verus/session_values/laws.rs",
+    "proof::laws::a_statement_has_its_whole_time": "verification/verus/session_values/laws.rs"
   },
   "controls": {
     "a_minted_key_outlives_its_call": {
@@ -270,6 +276,57 @@
         {
           "file": "rust/crates/session/src/txn/characteristics.rs",
           "function": "is_read_only",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_statement_runs_past_its_last_instant": {
+      "defect": "A statement without a limit is ended at once.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/statement_time/limit.rs",
+          "find": "            None => false,",
+          "replace": "            None => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/statement_time/limit.rs",
+          "function": "lapsed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unnamed_limit_ends_now": {
+      "defect": "A statement without a limit ends at the instant it starts.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/statement_time/limit.rs",
+          "find": "None => Self(None)",
+          "replace": "None => Self(Some(now))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/statement_time/limit.rs",
+          "function": "of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_held_log_read_is_a_transaction": {
+      "defect": "A read inside an open transaction is taken for one of the log, so its claims are not recorded.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/capture/kind.rs",
+          "find": "matches!(self, Self::Log(_))",
+          "replace": "true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/capture/kind.rs",
+          "function": "is_log",
           "category": "postcondition not satisfied"
         }
       ]

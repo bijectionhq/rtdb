@@ -12,6 +12,8 @@ mod transition;
 pub use transition::{ChangeTransition, transition_binding, transition_columns, transition_image};
 mod hash_range;
 pub use hash_range::KeyedSelection;
+mod writer_cursor;
+pub use writer_cursor::WriterChangeCursor;
 mod after_erase;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod window_step;
@@ -167,42 +169,9 @@ impl LeftOut {
     }
 }
 
-/// A hosted lane's exclusive cursor in the writer's signed receipt order.
-#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, serde::Deserialize, serde::Serialize)]
-pub struct WriterChangeCursor {
-    version: Version,
-    end: WriterCommitEnd,
-}
-
-#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, serde::Deserialize, serde::Serialize)]
-enum WriterCommitEnd {
-    Receipt([u8; 32]),
-    Complete,
-}
-
 impl WriterChangeCursor {
-    pub fn commit(version: Version) -> Self { Self { version, end: WriterCommitEnd::Complete } }
-
-    pub fn event(version: Version, receipt: [u8; 32]) -> Self {
-        Self { version, end: WriterCommitEnd::Receipt(receipt) }
-    }
-
-    pub fn version(self) -> Version { self.version }
-
-    pub fn receipt(self) -> Option<[u8; 32]> {
-        match self.end {
-            WriterCommitEnd::Receipt(receipt) => Some(receipt),
-            WriterCommitEnd::Complete => None,
-        }
-    }
-
-    /// The first version that a range after this cursor can hold a change of.
-    pub fn first_version(self) -> Version {
-        Version(self.version.0.saturating_add(u64::from(self.receipt().is_none())))
-    }
-
     pub fn unconsumed(self) -> Bound<(Version, [u8; 32])> {
-        Bound::Excluded((self.version, self.receipt().unwrap_or([u8::MAX; 32])))
+        Bound::Excluded((self.version(), self.last_receipt()))
     }
 }
 

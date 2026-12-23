@@ -110,8 +110,15 @@
         "rust/crates/database/src/read.rs"
       ],
       "require": {
-        "a read bound to a writer epoch or naming no cut is linearizable; only a min cut or an exact position bounds it": "(?s)pub fn of\\(writer_epoch: Option<u64>, at: Option<u64>, min_cut: Option<u64>\\) -> Self \\{\\s*if writer_epoch\\.is_some\\(\\) \\{\\s*return Self::Linearizable;\\s*\\}\\s*match \\(min_cut, at\\) \\{\\s*\\(Some\\(cut\\), _\\) => Self::Bounded\\(ReplicaRead\\(ReplicaCut::AtLeast\\(cut\\)\\)\\),\\s*\\(None, Some\\(at\\)\\) => Self::Bounded\\(ReplicaRead\\(ReplicaCut::Exact\\(at\\)\\)\\),\\s*\\(None, None\\) => Self::Linearizable,\\s*\\}",
         "a followed replica refuses a head read, which only the writer confirms": "(?s)pub async fn confirm_head_read\\(&self\\) -> Result<\\(\\)> \\{\\s*if !self\\.is_seat\\(\\) \\{\\s*return Err\\(Anomaly::from_code\\(\\s*crate::errors::DATABASE_NOT_HELD,.*?\\)\\);\\s*\\}\\s*self\\.confirm_linearizable\\(\\)\\.await\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/database/src/read/bound.rs"
+      ],
+      "require": {
+        "a read bound to a writer epoch or naming no cut is linearizable; only a min cut or an exact position bounds it": "(?s)pub fn of\\(writer_epoch: Option<u64>, at: Option<u64>, min_cut: Option<u64>\\) -> Self \\{\\s*if writer_epoch\\.is_some\\(\\) \\{\\s*return Self::Linearizable;\\s*\\}\\s*match \\(min_cut, at\\) \\{\\s*\\(Some\\(cut\\), _\\) => Self::Bounded\\(ReplicaRead\\(ReplicaCut::AtLeast\\(cut\\)\\)\\),\\s*\\(None, Some\\(at\\)\\) => Self::Bounded\\(ReplicaRead\\(ReplicaCut::Exact\\(at\\)\\)\\),\\s*\\(None, None\\) => Self::Linearizable,\\s*\\}"
       }
     },
     {

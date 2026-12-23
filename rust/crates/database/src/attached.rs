@@ -3,10 +3,12 @@
 mod driver;
 mod open_limit;
 mod placement;
+mod tenant_access;
 
 pub use driver::{LocalCatalogDriver, AttachmentPort, AttachmentOpenPermit};
 pub use open_limit::placed_opens_for;
 pub use placement::AttachmentGeneration;
+pub use tenant_access::TenantAccess;
 
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
@@ -14,7 +16,6 @@ use imbl::OrdMap;
 use parking_lot::RwLock;
 use {rtdb_value::error::{Anomaly, Result}, rtdb_budget::memory::MemoryBudget};
 use tokio::sync::Notify;
-use serde::{Deserialize, Serialize};
 
 use crate::DatabaseHandle;
 
@@ -276,39 +277,7 @@ pub const AWAKE_IDLE_FOOTPRINT: u64 = 8 << 20;
 
 const _: () = assert!(open_limit::PLACED_OPEN_FOOTPRINT == 8 * AWAKE_IDLE_FOOTPRINT);
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "state", rename_all = "snake_case", deny_unknown_fields)]
-pub enum TenantAccess {
-    Hidden,
-    Open,
-    Restricted {
-        identities: rtdb_domain::tenant::TenantSelectors,
-        /// The birth's explicit Erase and Export extensions for stable assigned keys of `identities`.
-        #[serde(default, skip_serializing_if = "rtdb_domain::tenant::ExplicitCeilings::is_empty")]
-        ceilings: rtdb_domain::tenant::ExplicitCeilings,
-    },
-}
-
 impl TenantAccess {
-    /// The audience a birth with this access signs.
-    pub fn audience(&self) -> rtdb_history::lineage::Audience<'_> {
-        use rtdb_history::lineage::Audience;
-        match self {
-            Self::Hidden => Audience::Closed,
-            Self::Open => Audience::Open,
-            Self::Restricted { identities, ceilings } => Audience::Restricted { identities, ceilings },
-        }
-    }
-
-    /// The audience of a birth record, which stores no access when no tenant is served.
-    pub fn stored(access: Option<&Self>) -> rtdb_history::lineage::Audience<'_> {
-        access.map_or(rtdb_history::lineage::Audience::Closed, Self::audience)
-    }
-
-    pub fn restricted(identities: rtdb_domain::tenant::TenantSelectors, ceilings: rtdb_domain::tenant::ExplicitCeilings) -> Self {
-        Self::Restricted { identities, ceilings }
-    }
-
     pub fn for_local(
         realm: rtdb_domain::names::CellName, subject: &str, incarnation: rtdb_domain::tenant::AccountIncarnation,
     ) -> Result<Self> {

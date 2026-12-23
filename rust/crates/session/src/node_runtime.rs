@@ -186,7 +186,7 @@ impl Node {
     }
 
     pub fn is_stateless_analytical(&self) -> bool {
-        self.serving_role == rtdb_database::serving::ServingRole::StatelessAnalytical
+        self.serving_role.is_stateless_analytical()
     }
 
     /// Refuses write operations when this node operates in stateless analytical reader mode.

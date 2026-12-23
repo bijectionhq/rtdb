@@ -1,9 +1,10 @@
 use crate::applied::head_covers;
-use crate::carried::TransactionStatus;
+use crate::carried::{Duration, Tick, TransactionStatus};
 use crate::characteristics::TxnCharacteristics;
 use crate::clock::SessionClock;
 use crate::instant::Instant;
 use crate::key::TransactionKey;
+use crate::limit::Limit;
 use crate::phase::TxnState;
 use crate::stands::Stands;
 use vstd::prelude::*;
@@ -50,6 +51,18 @@ pub fn a_later_head_covers_what_an_earlier_one_did(head: TransactionKey, later: 
     let covered = head_covers(Some(head), requested);
     let still_covered = head_covers(Some(later), requested);
     assert(covered ==> still_covered);
+}
+
+// LAW: a statement has not run out of its time when it starts, unless it was given none, and never comes back once it has.
+pub fn a_statement_has_its_whole_time(limit: Option<Duration>, start: Tick, now: Tick, later: Tick)
+    requires now.0 <= later.0, limit matches Some(limit) ==> limit.0 > 0,
+{
+    let limit = Limit::of(limit, start);
+    let at_start = limit.lapsed(start);
+    let lapsed = limit.lapsed(now);
+    let still = limit.lapsed(later);
+    assert(!at_start);
+    assert(lapsed ==> still);
 }
 
 }

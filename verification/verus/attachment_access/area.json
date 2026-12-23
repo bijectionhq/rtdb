@@ -1,0 +1,77 @@
+{
+  "summary": "Whom an attachment admits, the audience that its birth signed, and whether its node may write. What a set of tenant identities answers for one identity or for another set is assumed.",
+  "caller_sources": [
+    "rust/crates/database/src/serving.rs",
+    "rust/crates/database/src/attached.rs",
+    "rust/crates/session/src/node_runtime.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::access::AttachmentAccess::from_birth": "rust/crates/database/src/serving/access.rs",
+    "proof::access::AttachmentAccess::audience": "rust/crates/database/src/serving/access.rs",
+    "proof::access::AttachmentAccess::is_hidden": "rust/crates/database/src/serving/access.rs",
+    "proof::access::AttachmentAccess::contains_audience": "rust/crates/database/src/serving/access.rs",
+    "proof::access::AttachmentAccess::admits": "rust/crates/database/src/serving/access.rs",
+    "proof::tenant_access::TenantAccess::audience": "rust/crates/database/src/attached/tenant_access.rs",
+    "proof::tenant_access::TenantAccess::stored": "rust/crates/database/src/attached/tenant_access.rs",
+    "proof::tenant_access::TenantAccess::restricted": "rust/crates/database/src/attached/tenant_access.rs",
+    "proof::role::ServingRole::is_stateless_analytical": "rust/crates/database/src/serving/role.rs",
+    "proof::laws::an_attachment_keeps_the_audience_of_its_birth": "verification/verus/attachment_access/laws.rs",
+    "proof::laws::a_hidden_attachment_admits_nobody": "verification/verus/attachment_access/laws.rs"
+  },
+  "controls": {
+    "a_caller_without_an_identity_is_admitted": {
+      "defect": "A caller that is no tenant reads a database that names its tenants.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/serving/access.rs",
+          "find": "                None => false,",
+          "replace": "                None => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/serving/access.rs",
+          "function": "admits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_hidden_birth_is_served_open": {
+      "defect": "A database that its birth hides is open to every tenant.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/serving/access.rs",
+          "find": "TenantAccess::Hidden => Self::Closed,",
+          "replace": "TenantAccess::Hidden => Self::Open,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/serving/access.rs",
+          "function": "from_birth",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_analytical_reader_may_write": {
+      "defect": "A reader without a writer seat takes writes.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/serving/role.rs",
+          "find": "matches!(self, Self::StatelessAnalytical)",
+          "replace": "false"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/serving/role.rs",
+          "function": "is_stateless_analytical",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

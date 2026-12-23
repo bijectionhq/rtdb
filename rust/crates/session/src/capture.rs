@@ -1,3 +1,6 @@
+mod kind;
+pub use kind::QueryCapture;
+
 use std::{pin::pin, sync::{Arc, Weak}};
 
 use futures::{StreamExt, future::select, stream::FuturesUnordered};
@@ -5,6 +8,7 @@ use rtdb_database::read_files::DatabaseFiles;
 use rtdb_database::held_read::HeldRead;
 use rtdb_keys::claims::Claim;
 use rtdb_query::{DatabaseSnapshot, HeldJudgement};
+use rtdb_domain::claim::ClaimReads;
 use rtdb_value::labels::ReaderScope;
 use rtdb_database::read_capture::{DatabaseCapture, ReadCut};
 use rtdb_database::{read_progress::InflightBasis, serving::ServingAttachment};
@@ -57,7 +61,7 @@ pub async fn admitted_snapshot(read: HeldRead, storage: &DatabaseFiles) -> Resul
 pub struct TransactionCapture<A> {
     pub(crate) attachment: Weak<A>,
     pub(crate) capture: DatabaseCapture,
-    pub(crate) claim_reads: Arc<rtdb_domain::claim::ClaimReads>,
+    pub(crate) claim_reads: Arc<ClaimReads>,
 }
 
 impl<A> std::fmt::Debug for TransactionCapture<A> {
@@ -175,14 +179,7 @@ pub async fn judge_in_rounds<F: Future<Output = ()>>(monotonic: Arc<dyn Monotoni
     }
 }
 
-pub enum QueryCapture<A> {
-    Log(Arc<LogQueryCapture<A>>),
-    Transaction(Arc<TransactionCapture<A>>),
-}
-
 impl<A> QueryCapture<A> {
-    pub fn is_log(&self) -> bool { matches!(self, Self::Log(_)) }
-
     /// The cut that the read answers at.
     pub fn cut(&self) -> ReadCut {
         match self {
@@ -196,14 +193,6 @@ impl<A> QueryCapture<A> {
         match self {
             Self::Log(db_log) => db_log.read.cut().recorded_time.map(Into::into),
             Self::Transaction(_) => None,
-        }
-    }
-
-    /// The claim recorder of an open read-write transaction's reads.
-    pub fn claim_reads(&self) -> Option<&Arc<rtdb_domain::claim::ClaimReads>> {
-        match self {
-            Self::Log(_) => None,
-            Self::Transaction(tx) => Some(&tx.claim_reads),
         }
     }
 }
