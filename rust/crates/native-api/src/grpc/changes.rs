@@ -120,10 +120,9 @@ impl NativeService {
         let memory = Arc::clone(call.memory());
         let stream: Output<proto::ChangesFrame> = Box::pin(async_stream::try_stream! {
             let through = page.through;
-            let generation = page.key_generation;
             let handoff = || async {
                 let grant = delivery.grant().await.map_err(rtdb_wire::grpc::anomaly)?;
-                let release = service.check_query_delivery(&call, &database, through, generation).await?;
+                let release = service.check_query_delivery(&call, &database).await?;
                 service.check_attachment(&call, &database)?;
                 call.handoff(grant, release, cutoff.clone()).map_err(status::map_status)
             };

@@ -32,14 +32,13 @@ pub struct AdmittedQuery {
     pub claim: Option<Claim>,
     /// The explicit reader scope placed from auth admission; unrestricted reads carry `ReaderScope::Unrestricted`.
     pub reader_scope: ReaderScope,
-    pub key_generation: Option<u64>,
 }
 
 impl AdmittedQuery {
     /// An unscoped read at the admitted read's own cut.
     pub fn unscoped(read: HeldRead, claim: Option<Claim>) -> Self {
         let cut = read.cut();
-        Self { read, cut, claim, reader_scope: ReaderScope::Unrestricted, key_generation: None }
+        Self { read, cut, claim, reader_scope: ReaderScope::Unrestricted }
     }
 }
 

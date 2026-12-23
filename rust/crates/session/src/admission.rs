@@ -6,7 +6,7 @@ use {
     rtdb_database::read_selector::ReadSelector,
     logkeeper_contract::effects::WallTime,
     rtdb_tx::transaction_api::{NativeReceipt, request},
-    rtdb_value::{coord::Cut as Basis, error::{Anomaly, Result}, timestamp::Timestamp},
+    rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp},
 };
 use tokio_util::sync::CancellationToken;
 
@@ -300,12 +300,9 @@ impl Admitted<'_> {
     }
 
     /// Consumes the admission into the release of one query or change page, once the page's read is still deliverable.
-    pub async fn check_query_delivery(self, _basis: Basis, generation: Option<u64>) -> Result<AnswerRelease> {
+    pub async fn check_query_delivery(self) -> Result<AnswerRelease> {
         self.check_still_attached()?;
-        if generation.is_some() {
-            let ports = &self.ports;
-            ports.database.serving().placed().check_read_delivery(generation, ports.cancellation).await?;
-        }
+        self.ports.database.serving().placed().check_read_delivery(self.ports.cancellation).await?;
         self.into_answer_release()
     }
 
@@ -447,7 +444,7 @@ fn interrupted() -> Anomaly {
 #[test]
 fn native_reply_failure_preserves_the_reason_and_leaves_prior_use_unknown() {
     use rtdb_tx::transaction_api::NativeOutcome;
-    use rtdb_value::error::{OutcomeEffect, Retry};
+    use rtdb_value::{coord::Cut as Basis, error::{OutcomeEffect, Retry}};
 
     let detached = Anomaly::gone("The original attachment moved");
     assert_eq!(detached.effect(), OutcomeEffect::NotApplied);

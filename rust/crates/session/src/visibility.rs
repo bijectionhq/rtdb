@@ -32,7 +32,7 @@ impl ServingScope {
     ) -> Result<(AdmittedQuery, Basis)> {
         let (read, cut, raw) =
             admit_scoped(head, storage, memory, &self.labels, self.receipt_namespace, self.hold, at, now).await?;
-        let query = AdmittedQuery { read, cut, claim: None, reader_scope: ReaderScope::scoped(self.labels.clone()), key_generation: None };
+        let query = AdmittedQuery { read, cut, claim: None, reader_scope: ReaderScope::scoped(self.labels.clone()) };
         Ok((query, raw))
     }
 
@@ -160,7 +160,6 @@ impl ServingScope {
 
             through: Basis::new(projected_head.database_id(), coverage.through()),
             coverage,
-            key_generation: source.generation,
         })
     }
 }

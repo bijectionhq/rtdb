@@ -651,9 +651,7 @@ class ReadShellTests(ShellCase):
 
     def test_replica_delivery_has_no_default(self):
         required = (
-            "async fn check_read_delivery(\n"
-            "        &self, generation: Option<u64>, cancellation: &CancellationToken,\n"
-            "    ) -> Result<()>;"
+            "async fn check_read_delivery(&self, cancellation: &CancellationToken) -> Result<()>;"
         )
         self.check_rejected_replacements(
             "view-cache", "exact replica reads require an explicit delivery check",
@@ -664,7 +662,7 @@ class ReadShellTests(ShellCase):
     def test_replica_delivery_must_use_the_query_port(self):
         self.check_rejected_replacements(
             "view-cache", "the replica attachment forwards delivery to the placed database",
-            "self.placed().check_read_delivery(generation, cancellation).await", ("Ok(())",),
+            "self.placed().check_read_delivery(cancellation).await", ("Ok(())",),
             control_id="view-cache/replica-delivery-forwards-to-query-port",
         )
 

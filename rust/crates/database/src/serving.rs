@@ -505,7 +505,7 @@ impl HostedDatabase {
     }
 
     fn change_source_with<'a>(&'a self, head: &'a CapturedHead, storage: &'a DatabaseFiles, floor: u64) -> ChangeSource<'a> {
-        ChangeSource { head, storage, memory: &self.memory, floor, generation: None }
+        ChangeSource { head, storage, memory: &self.memory, floor }
     }
 
     /// The log stream number of this database when this node is its writer.
@@ -665,8 +665,8 @@ impl AdapterLifecyclePort<'_> {
 }
 
 impl HostedDatabase {
-    pub async fn check_read_delivery(&self, _generation: Option<u64>, cancellation: &CancellationToken) -> Result<()> {
-        self.release_read(None, cancellation).await.map(drop)
+    pub async fn check_read_delivery(&self, cancellation: &CancellationToken) -> Result<()> {
+        self.release_read(cancellation).await.map(drop)
     }
 
     /// Returns the evidence that the cell's region still answers, which clears one delivery.
@@ -682,9 +682,7 @@ impl HostedDatabase {
         Ok(crate::delivery::cleared::Cleared::checked((), region))
     }
 
-    pub async fn release_read(
-        &self, _generation: Option<u64>, cancellation: &CancellationToken,
-    ) -> Result<Option<crate::delivery::ReleaseHold>> {
+    pub async fn release_read(&self, cancellation: &CancellationToken) -> Result<Option<crate::delivery::ReleaseHold>> {
         cancellation.run_until_cancelled(async {
             let admitted = self.enter()?;
             let monotonic = self.handle.monotonic();

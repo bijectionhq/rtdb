@@ -67,7 +67,7 @@ impl<A: ServingAttachment> rtdb_query::QueryDeliveryGuard for HeldQueryDelivery<
         let attachment = self.delivering().await?;
         self.catalog.with_current_attachment(&attachment, || Ok(()))?;
         let placed = attachment.placed();
-        placed.check_read_delivery(None, cancellation).await?;
+        placed.check_read_delivery(cancellation).await?;
         let region = placed.check_erased_since(&self.inflight, cancellation).await?;
         self.catalog.with_current_attachment(&attachment, || Ok(region))
     }
@@ -76,7 +76,7 @@ impl<A: ServingAttachment> rtdb_query::QueryDeliveryGuard for HeldQueryDelivery<
         let attachment = self.delivering().await?;
         self.catalog.with_current_attachment(&attachment, || Ok(()))?;
         let placed = attachment.placed();
-        let permit = placed.release_read(None, cancellation).await?;
+        let permit = placed.release_read(cancellation).await?;
         let region = placed.check_erased_since(&self.inflight, cancellation).await?;
         self.catalog.with_current_attachment(&attachment, || Ok((permit, region)))
     }

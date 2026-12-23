@@ -17,7 +17,7 @@ async fn page_from_the_cap(until: u64) -> rtdb_database::feeds::ChangePage {
     let database = FlushedDocs::without_the_later_file().await;
     let (head, storage) = (database.restored(Some(Cut { basis: Basis::new([1; 16], 10), system_time: Timestamp(100) })), database.storage());
     let memory = MemoryBudget::new(1 << 20);
-    let source = ChangeSource { head: &head, storage, memory: &memory, floor: 0, generation: None };
+    let source = ChangeSource { head: &head, storage, memory: &memory, floor: 0 };
     let request = Changes {
         tables: BTreeSet::from([TableRef::new("public", "untouched")]),
         after: Some(Basis::new([1; 16], 2)), until: Some(Basis::new([1; 16], until)),
@@ -48,7 +48,7 @@ async fn a_scoped_change_page_from_the_cap_with_the_record_past_the_head_advance
     let cap = storage.projected(&head, &memory, &labels,
         Cut { basis: Basis::new(database_id, 2), system_time: Timestamp(20) }).await.unwrap();
     let scope = ServingScope { labels, receipt_namespace: [0; 32], hold: None };
-    let source = ChangeSource { head: &head, storage, memory: &memory, floor: 0, generation: None };
+    let source = ChangeSource { head: &head, storage, memory: &memory, floor: 0 };
     let request = Changes {
         tables: BTreeSet::new(), after: Some(cap), until: None,
         order: ChangeOrder::Ascending, images: ChangeImages::None, limit: 1, wait: std::time::Duration::ZERO,
@@ -81,7 +81,7 @@ async fn page_over_the_restore(after: u64, until: Option<u64>, order: ChangeOrde
     let database = FlushedDocs::without_the_later_file().await;
     let head = database.restored(Some(Cut { basis: Basis::new([1; 16], 12), system_time: Timestamp(120) }));
     let memory = MemoryBudget::new(1 << 20);
-    let source = ChangeSource { head: &head, storage: database.storage(), memory: &memory, floor: 0, generation: None };
+    let source = ChangeSource { head: &head, storage: database.storage(), memory: &memory, floor: 0 };
     let request = Changes {
         tables: BTreeSet::from([TableRef::new("public", "untouched")]),
         after: Some(Basis::new([1; 16], after)), until: until.map(|until| Basis::new([1; 16], until)),
@@ -136,7 +136,7 @@ async fn a_scoped_cursor_that_a_restore_undid_is_refused_and_no_number_is_given_
 
     let scope = ServingScope { labels, receipt_namespace: [0; 32], hold: None };
     let page = async |after: u64, order| scope.changes(
-        ChangeSource { head: &head, storage, memory: &memory, floor: 0, generation: None },
+        ChangeSource { head: &head, storage, memory: &memory, floor: 0 },
         &Changes {
             tables: BTreeSet::from([TableRef::new("public", "untouched")]), after: Some(number(after)), until: None,
             order, images: ChangeImages::None, limit: 1, wait: std::time::Duration::ZERO,

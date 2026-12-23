@@ -106,13 +106,13 @@ async fn a_writer_gate_drains_after_read_delivery() {
     let writer = HostedDatabase::new(DatabaseHandle::open(std::sync::Arc::new(cell.writer(id, 1).await)), Arc::clone(&cell.memory))
         .with_writer_gate(Arc::clone(&gate));
     let cancellation = CancellationToken::new();
-    let permit = writer.release_read(None, &cancellation).await.unwrap().unwrap();
+    let permit = writer.release_read(&cancellation).await.unwrap().unwrap();
 
     gate.close();
     let drain = gate.wait_drained();
     tokio::pin!(drain);
     assert!(futures::poll!(drain.as_mut()).is_pending());
-    assert!(matches!(writer.release_read(None, &cancellation).await,
+    assert!(matches!(writer.release_read(&cancellation).await,
         Err(error) if matches!(error.kind, rtdb_value::error::Kind::Route(rtdb_value::error::RouteRefusal::WriterClosing))));
 
     drop(permit);
@@ -821,12 +821,12 @@ async fn a_materialized_changes_page_releases_its_source_pin_before_egress_drain
     #[async_trait::async_trait]
     impl QueryDeliveryGuard for WriterRelease {
         async fn check(&self, cancellation: &CancellationToken) -> Result<RegionServed> {
-            self.0.check_read_delivery(None, cancellation).await?;
+            self.0.check_read_delivery(cancellation).await?;
             self.0.handle().require_region()
         }
 
         async fn release_hold(&self, cancellation: &CancellationToken) -> Result<(Option<ReleaseHold>, RegionServed)> {
-            Ok((self.0.release_read(None, cancellation).await?, self.0.handle().require_region()?))
+            Ok((self.0.release_read(cancellation).await?, self.0.handle().require_region()?))
         }
     }
 

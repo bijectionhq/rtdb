@@ -428,7 +428,6 @@ value CapturedRead {
     statement_instant_micros: Integer
     census_register_version: Integer
     census_register_digest: Bytes
-    key_generation: Integer
     tracked: Boolean
     claim: QueryClaim?
 }
@@ -1989,6 +1988,7 @@ entity FollowedRead {
     -- A page whose authority no longer holds is refused before any of its bytes leave.
     -- Flight SQL action replies carry no database answer and take no release.
     -- A sealed page is released by the caller's authority re-confirmed after the read, and Place, which reads no row, takes no release.
+    -- A native page takes its release only after its placed database still admits the delivery, whether the caller reads all rows or the rows of its labels, on the database itself or on an exact replica.
     -- Every successful Heads or ConfirmScopes entry contributes its release after confirmation, including any recovery coverage.
     -- Seal history, restore chains, fork openings and serving scopes recheck the answering pool and the caller's authority over the database after observation.
     -- Pending row dues, including restore results, reaction debt and pending owner counter wakes spend the caller's current database release.
@@ -2189,7 +2189,6 @@ rule CaptureReadAtCut {
             statement_instant_micros: statement_instant,
             census_register_version: census_ver,
             census_register_digest: census_digest,
-            key_generation: key_gen,
             tracked: tracked,
             claim: if tracked then QueryClaim {
                 basis: b,

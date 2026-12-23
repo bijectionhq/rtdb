@@ -1665,8 +1665,8 @@ class ProtocolsShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "change-feed", law,
-            "service.check_query_delivery(&call, &database, through, generation).await?;\n                service.check_attachment(&call, &database)?;",
-            ("service.check_attachment(&call, &database)?;", "service.check_query_delivery(&call, &database, through, generation).await?;"),
+            "service.check_query_delivery(&call, &database).await?;\n                service.check_attachment(&call, &database)?;",
+            ("service.check_attachment(&call, &database)?;", "service.check_query_delivery(&call, &database).await?;"),
         )
         for indent, frame in (
             (12, "schema_frame"), (16, "restored_frame(through.database_id(), mark)"),

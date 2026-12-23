@@ -99,7 +99,6 @@ struct OpenedQuery {
     page: PageToken,
     limit: u64,
     trailer: proto::QueryTrailer,
-    key_generation: Option<u64>,
     inflight: InflightBasis,
     held: HeldJudgement,
 }
@@ -122,7 +121,7 @@ impl NativeService {
         request: proto::QueryRequest,
     ) -> Result<Response<Output<proto::QueryFrame>>, Status> {
         let (opened, first) = self.open_first_batch(&call, request).await?;
-        let OpenedQuery { mut cursor, target, issuer, labels, page, limit, trailer: mut trailer_msg, key_generation, inflight, held } = opened;
+        let OpenedQuery { mut cursor, target, issuer, labels, page, limit, trailer: mut trailer_msg, inflight, held } = opened;
         let memory = match &target {
             QueryTarget::Catalog(_) => call.memory().clone(),
             QueryTarget::ExactReplica(replica) => Arc::clone(&replica.memory),
@@ -141,7 +140,7 @@ impl NativeService {
         let stream: Output<proto::QueryFrame> = Box::pin(async_stream::try_stream! {
             let mut encoder = wire::Encoder::new(&schema, &memory).map_err(status::map_status)?;
             let schema_frame = query_ipc(wire::schema_data(&schema, &memory).map_err(status::map_status)?, &memory)?;
-            let (release, closure) = service.check_target_delivery(&call, &target, page.basis, key_generation, &inflight).await?;
+            let (release, closure) = service.check_target_delivery(&call, &target, &inflight).await?;
             call.handoff(initial.cleared(closure), release, cutoff.clone()).map_err(status::map_status)?;
             yield schema_frame;
             let mut skip = page.offset;
@@ -179,7 +178,7 @@ impl NativeService {
                 for item in data {
                     if let Some(issuer) = &issuer { issuer.check_readable().await.map_err(rtdb_wire::grpc::anomaly)?; }
                     let grant = cursor.custody_grant().await.map_err(rtdb_wire::grpc::anomaly)?;
-                    let (release, closure) = service.check_target_delivery(&call, &target, page.basis, key_generation, &inflight).await?;
+                    let (release, closure) = service.check_target_delivery(&call, &target, &inflight).await?;
                     call.handoff(grant.cleared(closure), release, cutoff.clone()).map_err(status::map_status)?;
                     yield item;
                 }
@@ -193,7 +192,7 @@ impl NativeService {
             if skip != 0 { Err(cursor_expired())?; }
             if let Some(issuer) = &issuer { issuer.check_readable().await.map_err(rtdb_wire::grpc::anomaly)?; }
             let grant = cursor.custody_grant().await.map_err(rtdb_wire::grpc::anomaly)?;
-            let (release, closure) = service.check_target_delivery(&call, &target, page.basis, key_generation, &inflight).await?;
+            let (release, closure) = service.check_target_delivery(&call, &target, &inflight).await?;
             call.handoff(grant.cleared(closure), release, cutoff).map_err(status::map_status)?;
             yield proto::QueryFrame { frame: Some(proto::query_frame::Frame::Trailer(trailer_msg)) };
         });
@@ -251,20 +250,18 @@ impl NativeService {
         &self,
         call: &NativeCall,
         target: &QueryTarget,
-        basis: Basis,
-        generation: Option<u64>,
         inflight: &InflightBasis,
     ) -> Result<(AnswerRelease, Cleared<()>), Status> {
         match target {
             QueryTarget::Catalog(database) => {
-                let release = self.check_query_delivery(call, database, basis, generation).await?;
+                let release = self.check_query_delivery(call, database).await?;
                 let closure = database.serving().placed().clear_erased_since(inflight, &call.cancellation).await.map_err(rtdb_wire::grpc::anomaly)?;
                 self.check_attachment(call, database)?;
                 Ok((release, closure))
             }
             QueryTarget::ExactReplica(replica) => {
                 self.check_target_attachment(call, target)?;
-                replica.read.check_read_delivery(generation, &call.cancellation).await.map_err(rtdb_wire::grpc::anomaly)?;
+                replica.read.check_read_delivery(&call.cancellation).await.map_err(rtdb_wire::grpc::anomaly)?;
                 let closure = replica.read.clear_erased_since(inflight, &call.cancellation).await.map_err(rtdb_wire::grpc::anomaly)?;
                 self.check_target_attachment(call, target)?;
                 let release = self.admit_exact_replica(call, replica)?.into_answer_release().map_err(rtdb_wire::grpc::anomaly)?;
@@ -283,11 +280,9 @@ impl NativeService {
         &self,
         call: &NativeCall,
         database: &Arc<Database>,
-        basis: Basis,
-        generation: Option<u64>,
     ) -> Result<AnswerRelease, Status> {
         self.admit_attached(call, database, Right::Read)?
-            .check_query_delivery(basis, generation)
+            .check_query_delivery()
             .await
             .map_err(rtdb_wire::grpc::anomaly)
     }
@@ -352,7 +347,7 @@ impl NativeService {
         let now = self.node().now();
         let exact = continuation.is_none() && matches!(selection, Some(Selection::Exactly(_)));
         let (at, clock, offset) = applied_at(selection, continuation, now)?;
-        let AdmittedQuery { read, cut: read_cut, key_generation, .. } = replica
+        let AdmittedQuery { read, cut: read_cut, .. } = replica
             .read
             .admit_sql(at, &call.database, &request.sql, now, &call.cancellation)
             .await
@@ -411,7 +406,6 @@ impl NativeService {
             page,
             limit,
             trailer,
-            key_generation,
             inflight,
             held,
         })
@@ -504,7 +498,7 @@ impl NativeService {
         let exact = continuation.is_none() && matches!(selection, Some(Selection::Exactly(_)));
         let (at, clock, offset) = applied_at(selection, continuation, now)?;
         let scoped_clock = continuation.map_or(now, |page| page.clock);
-        let AdmittedQuery { read, cut: view_cut, claim: view_claim, reader_scope, key_generation } =
+        let AdmittedQuery { read, cut: view_cut, claim: view_claim, reader_scope } =
             self.admit_query(&admitted, at, &request, now, scoped_clock).await?;
         let cut = view_cut.recorded_time.unwrap_or(Timestamp::MIN);
         let erasure = continued_erasure(continuation.as_ref(), &read)?;
@@ -603,7 +597,6 @@ impl NativeService {
             page,
             limit,
             trailer,
-            key_generation,
             inflight,
             held,
         })

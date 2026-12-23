@@ -94,7 +94,6 @@ pub struct ChangePage {
     pub through: Basis,
     /// What the page gives of the interval that was asked. `through` is its position.
     pub coverage: Coverage,
-    pub key_generation: Option<u64>,
 }
 
 impl AsRef<ChangePage> for ChangePage {
@@ -315,7 +314,6 @@ pub struct ChangeSource<'a> {
     pub storage: &'a DatabaseFiles,
     pub memory: &'a Arc<MemoryBudget>,
     pub floor: u64,
-    pub generation: Option<u64>,
 }
 
 impl ChangeSource<'_> {
@@ -452,6 +450,5 @@ pub async fn change_page(source: ChangeSource<'_>, request: &Changes, scope: &Re
 
         through: Basis::new(database_id, coverage.through()),
         coverage,
-        key_generation: source.generation,
     })
 }

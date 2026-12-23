@@ -236,8 +236,8 @@ async fn exact_replica_reads_serve_only_exact_queries_of_databases_outside_the_w
             self.inner.admit_sql(at, database, sql, now, cancel).await
         }
 
-        async fn check_read_delivery(&self, generation: Option<u64>, cancel: &CancellationToken) -> Result<()> {
-            self.inner.check_read_delivery(generation, cancel).await
+        async fn check_read_delivery(&self, cancel: &CancellationToken) -> Result<()> {
+            self.inner.check_read_delivery(cancel).await
         }
 
         async fn clear_erased_since(&self, basis: &InflightBasis, cancel: &CancellationToken) -> Result<rtdb_database::delivery::cleared::Cleared<()>> {
@@ -643,23 +643,17 @@ async fn exact_replica_mid_stream_erasure_and_revocation_abort_delivery() {
             now: Timestamp,
             cancellation: &tokio_util::sync::CancellationToken,
         ) -> Result<rtdb_session::AdmittedQuery> {
-            let mut query = self.inner.query().admit_sql(at, database, sql, now, cancellation).await?;
-            query.key_generation = Some(self.active_generation.load(Ordering::SeqCst) as u64);
-            Ok(query)
+            self.inner.query().admit_sql(at, database, sql, now, cancellation).await
         }
 
-        async fn check_read_delivery(
-            &self,
-            generation: Option<u64>,
-            _cancellation: &tokio_util::sync::CancellationToken,
-        ) -> Result<()> {
+        async fn check_read_delivery(&self, _cancellation: &tokio_util::sync::CancellationToken) -> Result<()> {
             let call = self.delivery_calls.fetch_add(1, Ordering::SeqCst) + 1;
             if call == self.pause_on_call.load(Ordering::SeqCst) {
                 self.paused.notify_one();
                 self.resume.notified().await;
             }
-            if let Some(number) = generation
-                && self.keys.state(self.data_generations[number as usize]).await? == rtdb_keys::GenerationState::Destroyed {
+            let active = self.data_generations[self.active_generation.load(Ordering::SeqCst)];
+            if self.keys.state(active).await? == rtdb_keys::GenerationState::Destroyed {
                 return Err(rtdb_blob::error::Error::ErasedUnderView.into());
             }
             Ok(())
