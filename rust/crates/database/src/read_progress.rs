@@ -20,23 +20,50 @@ use watched::{Gaps, Look};
 pub(crate) const READ_CUT_WAIT: Duration = Duration::from_secs(30);
 
 /// Progress of an attached database, without a lease on the attachment.
-pub struct AppliedProgress(AppliedWatch);
+pub struct AppliedProgress(Applied);
+
+enum Applied {
+    Seat(AppliedWatch),
+    /// A replica drives its own log reads and publishes what it applied. A record that it has not published is no progress
+    /// here: a waiter that asked the log for one would find it again at once, for as long as the replica holds it back.
+    Replica { applied: watch::Receiver<AppliedHead>, seen: (Lsn, bool) },
+}
+
+/// What a waiter for a replica can notice: the position it published, and that it follows no further.
+fn published(head: &AppliedHead) -> (Lsn, bool) { (head.position, head.ended) }
 
 impl AppliedProgress {
     pub(crate) fn watch(applied: AppliedWatch) -> Self {
-        Self(applied)
+        Self(Applied::Seat(applied))
+    }
+
+    pub(crate) fn follow(applied: watch::Receiver<AppliedHead>) -> Self {
+        let seen = published(&applied.borrow());
+        Self(Applied::Replica { applied, seen })
     }
 
     pub fn mark_seen(&mut self) {
-        self.0.mark_seen();
+        match &mut self.0 {
+            Applied::Seat(applied) => applied.mark_seen(),
+            Applied::Replica { applied, seen } => *seen = published(&applied.borrow()),
+        }
     }
 
     pub async fn changed(&mut self, until: Instant) -> Result<()> {
-        self.0.changed(until).await
+        if let Applied::Seat(applied) = &mut self.0 { return applied.changed(until).await; }
+        tokio::select! {
+            biased;
+            changed = self.local_changed() => changed,
+            () = tokio::time::sleep_until(until) => Ok(()),
+        }
     }
 
     pub async fn local_changed(&mut self) -> Result<()> {
-        self.0.local_changed().await
+        match &mut self.0 {
+            Applied::Seat(applied) => applied.local_changed().await,
+            Applied::Replica { applied, seen } => applied.wait_for(|head| published(head) != *seen).await
+                .map(drop).map_err(|_| crate::replica::replica_closed()),
+        }
     }
 }
 

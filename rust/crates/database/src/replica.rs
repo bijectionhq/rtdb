@@ -41,7 +41,7 @@ use rtdb_effects::{HeldSince, plaintext_hold::{LastSeen, PlaintextPlace, fits}};
 use rtdb_fold_persisted::head::HeadState;
 use rtdb_log::{
     sealed_frame::SealedFrame,
-    segment_log::{AppliedWatch, Observed, SegmentLog},
+    segment_log::{Observed, SegmentLog},
     served::{SERVED_CLAIM_LEASE, ServedStanding},
 };
 use rtdb_tx::follower::Follower;
@@ -461,7 +461,6 @@ struct Replica {
     services: Arc<FollowedServices>,
     monotonic: Arc<dyn Monotonic>,
     applied: watch::Sender<AppliedHead>,
-    positions: watch::Sender<Lsn>,
     commands: mpsc::Receiver<ReplicaCommand>,
     certified: watch::Receiver<u64>,
     push: Option<PushSubscription>,
@@ -542,12 +541,6 @@ impl Replica {
             }
         }
         self.shown = self.last_seen;
-        let applied = snapshot.position;
-        self.positions.send_if_modified(|position| {
-            let moved = *position != applied;
-            *position = applied;
-            moved
-        });
         let _ = self.applied.send_replace(snapshot);
     }
 
@@ -756,7 +749,6 @@ pub struct ReplicaHandle {
     commands: mpsc::Sender<ReplicaCommand>,
     certified: watch::Sender<u64>,
     applied: watch::Receiver<AppliedHead>,
-    positions: watch::Receiver<Lsn>,
     db_log: SegmentLog,
     services: Arc<FollowedServices>,
     monotonic: Arc<dyn Monotonic>,
@@ -784,7 +776,6 @@ impl ReplicaHandle {
         let claimed = Claimed::keep(&observed, follower.position(), monotonic.as_ref()).await?;
         let initial = AppliedHead::of(&follower, &services, ended, claimed.standing);
         let db_log = follower.db_log().clone();
-        let (positions_tx, positions_rx) = watch::channel(initial.position);
         let (applied_tx, applied_rx) = watch::channel(initial);
         let (commands_tx, commands_rx) = mpsc::channel(REPLICA_CAPACITY);
         let (certified, hints) = watch::channel(0);
@@ -794,7 +785,6 @@ impl ReplicaHandle {
             services: Arc::clone(&services),
             monotonic: Arc::clone(&monotonic),
             applied: applied_tx,
-            positions: positions_tx,
             commands: commands_rx,
             certified: hints,
             push,
@@ -808,7 +798,6 @@ impl ReplicaHandle {
             commands: commands_tx,
             certified,
             applied: applied_rx,
-            positions: positions_rx,
             db_log,
             services,
             monotonic,
@@ -871,14 +860,6 @@ impl ReplicaHandle {
             Answer::Unclaimed => Err(claim_lapsed()),
             Answer::Behind => Err(behind(min_cut, state.cut_position())),
         }
-    }
-
-    /// Wakes a waiter when the replica applies a position it has not marked seen, or once the log holds a record past
-    /// the applied position: the change feed's wait over a followed database.
-    pub fn watch_applied(&self) -> AppliedWatch {
-        let mut positions = self.positions.clone();
-        let _ = positions.borrow_and_update();
-        self.db_log.watch_applied(positions)
     }
 
     pub(crate) fn watch_head(&self) -> watch::Receiver<AppliedHead> {
@@ -958,7 +939,7 @@ mod tests {
     use futures::FutureExt;
 
     use super::*;
-    use crate::read_progress::{READ_CUT_WAIT, ReadCutProgress};
+    use crate::read_progress::{AppliedProgress, READ_CUT_WAIT, ReadCutProgress};
 
     #[test]
     fn concurrent_certificates_coalesce_without_replaying_an_older_prefix() {
@@ -1078,6 +1059,23 @@ mod tests {
         assert_eq!(error.code, behind(1, 0).code);
         assert_eq!(attempts.get(), 3);
         assert!(started.elapsed() < READ_CUT_WAIT + last_second);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_feed_waits_for_what_the_replica_publishes_and_not_for_what_the_log_holds() {
+        let (head, watch) = watch::channel(applied(1, false));
+        let mut progress = AppliedProgress::follow(watch);
+        progress.mark_seen();
+        let until = tokio::time::Instant::now() + READ_CUT_WAIT;
+        let mut waiting = Box::pin(progress.changed(until));
+        assert!(futures::poll!(&mut waiting).is_pending());
+        head.send_replace(applied(1, false));
+        assert!(futures::poll!(&mut waiting).is_pending(), "a turn that published the same position is no progress");
+        head.send_replace(applied(2, false));
+        waiting.await.unwrap();
+        progress.mark_seen();
+        head.send_replace(applied(2, true));
+        progress.changed(until).now_or_never().expect("the end of the replica wakes the feed").unwrap();
     }
 
     #[tokio::test(start_paused = true)]

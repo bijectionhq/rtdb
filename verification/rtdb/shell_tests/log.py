@@ -842,8 +842,6 @@ class LogShellTests(ShellCase):
              "let head = state.head;", "let head = state.head.0;"),
             ("writer publishes the applied LSN from the installed state",
              "self.seat.phase.install(state);\n        self.publish_exact_mirror();", ""),
-            ("replica publishes the applied LSN from the installed snapshot",
-             "let applied = snapshot.position;", "let applied = snapshot.position.0;"),
             ("the mirror stores the confirmed LSN beside the versioned head",
              "committed_lsn: Lsn,\n    pub probe:", "committed_lsn: u64,\n    pub probe:"),
         ):

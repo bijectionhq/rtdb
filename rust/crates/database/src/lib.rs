@@ -336,7 +336,7 @@ impl DatabaseHandle {
     /// Wakes a waiter as the writer applies, or as a followed database's replica applies, a new log position.
     pub async fn watch_applied(&self) -> AppliedProgress {
         match self.followed() {
-            Some(followed) => AppliedProgress::watch(followed.replica.watch_applied()),
+            Some(followed) => AppliedProgress::follow(followed.replica.watch_head()),
             None => AppliedProgress::watch(self.writes.watch_applied()),
         }
     }

@@ -2976,3 +2976,9 @@ No writer changes an anchor and no head holds one. `effect_of` in `rtdb-tx` refu
 | `reservation-order`: a ticket of the succeeded database names the successor and the cut | The same law. The lineage of the head names the predecessor, so no opener has to. |
 | `database-runtime`: the aligned bundle invokes aligned turn admission directly | Retired with `WritePipeline::turns`. |
 | `multi-replay`: the base writer projects both receipt paths identically | Retired with `WritePipeline::{receipt, anchored_receipt}`. `resumable requests stop on an uncertain status before resolution` and the law on the simulated status hold the projection where it is called. |
+
+## The position that a replica tells its feeds
+
+| Prior law | What enforces it now |
+| --- | --- |
+| `log-progress-coordinates`: replica publishes the applied LSN from the installed snapshot | The type `Lsn` of `AppliedHead::position`. A feed waits for the published head itself, and no second channel repeats its position. |
