@@ -1,0 +1,69 @@
+{
+  "summary": "Whether a reader of a pinned feed may acknowledge a cursor, so that the writer releases the history before it. An acknowledgement never goes back and never passes what the feed delivered, a commit delivered in part is not acknowledged as a whole, and a feed of whole commits takes no cursor inside one. That the delivered cursor is the one the feed sent, and how two events of a commit are ordered, is read from the source.",
+  "caller_sources": [
+    "rust/crates/adapter-server/src/verbs.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::acknowledge_step::covers": "rust/crates/adapter-server/src/verbs/acknowledge_step.rs",
+    "proof::acknowledge_step::may_acknowledge": "rust/crates/adapter-server/src/verbs/acknowledge_step.rs",
+    "proof::laws::an_acknowledgement_stays_in_delivered_coverage": "verification/verus/cursor_acknowledgement/laws.rs",
+    "proof::laws::a_part_delivered_does_not_release_its_commit": "verification/verus/cursor_acknowledgement/laws.rs",
+    "proof::laws::a_feed_of_whole_commits_takes_no_event": "verification/verus/cursor_acknowledgement/laws.rs"
+  },
+  "controls": {
+    "undelivered_history_is_released": {
+      "defect": "A cursor that the feed has not delivered is acknowledged.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/acknowledge_step.rs",
+          "find": "covers(position, last, from_last) && covers(delivered, position, from_delivered)\n}",
+          "replace": "covers(position, last, from_last)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/acknowledge_step.rs",
+          "function": "may_acknowledge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_acknowledgement_goes_back": {
+      "defect": "A cursor before the last acknowledged one is accepted.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/acknowledge_step.rs",
+          "find": "    formed && covers(position, last, from_last) && covers(",
+          "replace": "    formed && covers("
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/acknowledge_step.rs",
+          "function": "may_acknowledge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_part_covers_its_commit": {
+      "defect": "A part of a commit covers the whole.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/acknowledge_step.rs",
+          "find": "        Reach::Whole | Reach::Reaches => true,\n        Reach::Part | Reach::Short => false,",
+          "replace": "        Reach::Whole | Reach::Reaches | Reach::Part => true,\n        Reach::Short => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/acknowledge_step.rs",
+          "function": "covers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

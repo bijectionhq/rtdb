@@ -5,6 +5,7 @@
 //! only decodes the request and encodes the reply (Pass N §3.3: decode, then port). A cell verb's port is its bound
 //! route ([`BoundHeads`], [`BoundLifecycle`]); a data verb's port is the bound data call's method the service passes in.
 
+use acknowledge_step::{Event, Reach, may_acknowledge};
 use rtdb_typed::interest::PlaceFamilyRows;
 use rtdb_typed::read::ReadReport;
 use rtdb_adapter_api::status::invalid_request_status;
@@ -275,18 +276,24 @@ pub(crate) fn floors_rose(previous: &proto::RestorableFloors, next: &proto::Rest
             .is_some_and(|before| position(entry.floor.as_ref()) > position(before.floor.as_ref())))
 }
 
-fn cursor_covers(through: &proto::ChangeCursor, after: &proto::ChangeCursor) -> bool {
-    match through.position.cmp(&after.position) {
-        std::cmp::Ordering::Greater => true,
-        std::cmp::Ordering::Less => false,
-        std::cmp::Ordering::Equal => match (&through.event, &after.event) {
-            (None, _) => true,
-            (Some(_), None) => false,
-            (Some(through), Some(after)) => {
-                (through.event_key.as_ref(), through.interest) >= (after.event_key.as_ref(), after.interest)
-            }
-        },
+/// How the event that `through` ends at stands to the one that `after` ends at, for two cursors of one commit.
+fn reach(through: &proto::ChangeCursor, after: &proto::ChangeCursor) -> Reach {
+    match (&through.event, &after.event) {
+        (None, _) => Reach::Whole,
+        (Some(_), None) => Reach::Part,
+        (Some(through), Some(after)) => {
+            if (through.event_key.as_ref(), through.interest) >= (after.event_key.as_ref(), after.interest) { Reach::Reaches } else { Reach::Short }
+        }
     }
+}
+
+/// Whether a reader that acknowledged `last` may acknowledge `cursor` once the feed has delivered through `delivered`.
+fn acknowledges(cursor: &proto::ChangeCursor, last: &proto::ChangeCursor, delivered: &proto::ChangeCursor, splits: bool) -> bool {
+    let event = cursor.event.as_ref()
+        .map_or(Event::None, |event| Event::Named { key_is_digest: event.event_key.len() == 32 });
+    may_acknowledge(
+        cursor.position, event, splits, last.position, reach(cursor, last), delivered.position, reach(delivered, cursor),
+    )
 }
 
 /// Passive state of the feed. Only witnesses still owing rows enter this
@@ -535,10 +542,7 @@ pub fn change_feed<P: ChangeFeedPort>(
                         let (id, grant) = open.cursor_pin_id.zip(grant)
                             .ok_or_else(|| invalid_request_status("A cursor acknowledgement requires a pinned feed"))?;
                         let delivered = proto::ChangeCursor { position, event: after_event.clone() };
-                        let partial_ok = cursor.event.as_ref().is_none_or(|event| {
-                            open.event_limits.is_some() && cursor.position != 0 && event.event_key.len() == 32
-                        });
-                        if !partial_ok || !cursor_covers(&cursor, &acknowledged) || !cursor_covers(&delivered, &cursor) {
+                        if !acknowledges(&cursor, &acknowledged, &delivered, open.event_limits.is_some()) {
                             Err(invalid_request_status("A cursor acknowledgement must advance through delivered coverage"))?;
                         }
                         let command = CursorPinCommand::Acknowledge {
@@ -1963,6 +1967,7 @@ where
     }.boxed()
 }
 
+mod acknowledge_step;
 pub(crate) mod data;
 pub(crate) mod directory;
 pub(crate) mod lifecycle;

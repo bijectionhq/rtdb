@@ -144,7 +144,7 @@
         "rust/crates/adapter-server/src/verbs.rs"
       ],
       "require": {
-        "a hosted cursor pin advances only on a valid acknowledgement through delivered coverage": "(?s)Some\\(Command::AcknowledgeCursor\\(cursor\\)\\).*?if !partial_ok \\|\\| !cursor_covers\\(&cursor, &acknowledged\\) \\|\\| !cursor_covers\\(&delivered, &cursor\\).*?CursorPinCommand::Acknowledge.*?port\\.update_cursor_pin\\(id, command\\)\\.await.*?acknowledged = cursor\\.clone\\(\\);",
+        "a hosted cursor pin advances only on a valid acknowledgement through delivered coverage": "(?s)Some\\(Command::AcknowledgeCursor\\(cursor\\)\\).*?if !acknowledges\\(&cursor, &acknowledged, &delivered, open\\.event_limits\\.is_some\\(\\)\\).*?CursorPinCommand::Acknowledge.*?port\\.update_cursor_pin\\(id, command\\)\\.await.*?acknowledged = cursor\\.clone\\(\\);",
         "a hosted feed races the fixed keeper warning against its delivery work even while idle": "(?s)grant\\.window\\.warn_at\\.0\\.saturating_sub\\(grant\\.witnessed_upper\\.0\\).*?tokio::select! \\{\\s*biased;\\s*\\(\\) = monotonic\\.sleep_until\\(\\*deadline\\) => Delivery::Warning,\\s*next = feed\\.next\\(\\) => Delivery::Feed\\(next\\),.*?warning\\.take\\(\\).*?yield FeedFrame::Control\\(reply\\(Reply::CursorPinLapsing\\(notice\\)\\)\\);"
       }
     },

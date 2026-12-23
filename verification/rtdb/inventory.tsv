@@ -3968,6 +3968,13 @@ verification/verus/log_relief/laws.rs	-	verus	keep	r-w1-core	RTDB.Writer.LogReli
 verification/verus/log_relief/laws.rs	log_relief	verus	keep	r-w1-core	RTDB.Writer.LogRelief relief/settles/releases: the next step that releases retained log from ten facts of the load (log_relief)	design	active
 verification/verus/log_relief/proof.rs	-	verus	keep	r-w1-core	RTDB.Writer.LogRelief relief/settles/releases: the next step that releases retained log from ten facts of the load (log_relief)	design	active
 verification/verus/log_relief/proof.rs	log_relief	verus	keep	r-w1-core	RTDB.Writer.LogRelief relief/settles/releases: the next step that releases retained log from ten facts of the load (log_relief)	design	active
+rust/crates/adapter-server/src/verbs/acknowledge_step.rs	cursor_acknowledgement	verus	keep	r-w1-core	Whether a reader of a pinned change feed may acknowledge a cursor [rtdb-adapter-server]	design	active
+verification/verus/cursor_acknowledgement/area.json	-	verus	keep	r-w1-core	Whether a reader of a pinned change feed may acknowledge a cursor [rtdb-adapter-server]	design	active
+verification/verus/cursor_acknowledgement/area.json	cursor_acknowledgement	verus	keep	r-w1-core	Whether a reader of a pinned change feed may acknowledge a cursor [rtdb-adapter-server]	design	active
+verification/verus/cursor_acknowledgement/laws.rs	-	verus	keep	r-w1-core	Whether a reader of a pinned change feed may acknowledge a cursor [rtdb-adapter-server]	design	active
+verification/verus/cursor_acknowledgement/laws.rs	cursor_acknowledgement	verus	keep	r-w1-core	Whether a reader of a pinned change feed may acknowledge a cursor [rtdb-adapter-server]	design	active
+verification/verus/cursor_acknowledgement/proof.rs	-	verus	keep	r-w1-core	Whether a reader of a pinned change feed may acknowledge a cursor [rtdb-adapter-server]	design	active
+verification/verus/cursor_acknowledgement/proof.rs	cursor_acknowledgement	verus	keep	r-w1-core	Whether a reader of a pinned change feed may acknowledge a cursor [rtdb-adapter-server]	design	active
 rust/crates/adapter-server/src/data/service/index_step.rs	peer_read_index	verus	keep	r-w1-core	Which cut a relayed read takes from the certificate of the writer [rtdb-adapter-server]	design	active
 verification/verus/peer_read_index/area.json	-	verus	keep	r-w1-core	Which cut a relayed read takes from the certificate of the writer [rtdb-adapter-server]	design	active
 verification/verus/peer_read_index/area.json	peer_read_index	verus	keep	r-w1-core	Which cut a relayed read takes from the certificate of the writer [rtdb-adapter-server]	design	active
