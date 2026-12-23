@@ -799,6 +799,8 @@ class ReadShellTests(ShellCase):
             ("production node attaches sealed changes reader from the configured writer storage",
              "pool.clone(), own_log.clone(), databases.opener().clone(),",
              "pool.clone(), own_log.clone(), opener.clone(),"),
+            ("production node attaches sealed changes reader from the configured writer storage",
+             "sealed_changes_reader: Some(reader),", "sealed_changes_reader: None,"),
         ):
             self.check_rejected_replacements("sealed-changes", law, original, (replacement,))
 
