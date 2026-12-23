@@ -354,8 +354,9 @@ impl HeadAccess {
     }
 
     async fn row_deadline_read(
-        &self, reader: &SealedChangesReader, pool: &str, database: Uuid, admit_terminal: bool,
+        &self, reader: &SealedChangesReader, pool: &str, admitted: AdmittedDatabase, admit_terminal: bool,
     ) -> std::result::Result<RowDeadlineRead, SealedChangesError> {
+        let database = admitted.uuid();
         if reader.views.pool().as_str() != pool { return Err(keeper_refusal(Refusal::Unreachable).into()); }
         let records = self.registers.control_records();
         self.require_unquarantined(reader.views.pool(), Db(database)).await?;
@@ -377,7 +378,7 @@ impl HeadAccess {
         };
         let db_id = rtdb_value::coord::DatabaseId::from(database);
         let selector = if terminal {
-            let hold = self.confirm_sealed_hold(reader, pool, database).await?;
+            let hold = self.confirm_sealed_hold(reader, pool, admitted).await?;
             if hold.head != observed.head { return Err(changed().into()); }
             HeadSelector::Sealed(hold)
         } else {
@@ -388,7 +389,7 @@ impl HeadAccess {
     }
 
     pub async fn pending_row_dues(
-        &self, reader: &SealedChangesReader, pool: &str, database: Uuid,
+        &self, reader: &SealedChangesReader, pool: &str, database: AdmittedDatabase,
         scope: PendingScope<'_>, resume: Option<PendingResume>, limit: usize,
     ) -> std::result::Result<PendingRowDues, PendingRowDuesError> {
         self.open_pending_row_dues(reader, pool, database, scope).await?.page(resume, limit).await
@@ -396,13 +397,13 @@ impl HeadAccess {
 
     /// Certify the selected reaction's slot debt from exactly one authoritative deadline holder.
     pub async fn reaction_debt(
-        &self, reader: &SealedChangesReader, pool: &str, database: Uuid, place: &ReactionDebtSelection,
+        &self, reader: &SealedChangesReader, pool: &str, database: AdmittedDatabase, place: &ReactionDebtSelection,
     ) -> std::result::Result<Cleared<ReactionDebtRead>, SealedChangesError> {
         let read = self.row_deadline_read(reader, pool, database, false).await?;
         let head = read.view.handle().applied_head().await?;
         let admission = read.view.handle().admit_replica_read(Some(head.cut().basis.position())).await?;
         let head = admission.mask(&head);
-        let holder = Db(database);
+        let holder = Db(database.uuid());
         let tables = std::slice::from_ref(&place.ordinary().table);
         head.check_erasure_pending(head.cut(), tables).await?;
         let roots = read.roots;
@@ -414,7 +415,7 @@ impl HeadAccess {
     }
 
     pub async fn open_pending_row_dues<'a>(
-        &'a self, reader: &'a SealedChangesReader, pool: &str, database: Uuid, scope: PendingScope<'a>,
+        &'a self, reader: &'a SealedChangesReader, pool: &str, database: AdmittedDatabase, scope: PendingScope<'a>,
     ) -> std::result::Result<PendingDuesRead<'a>, PendingRowDuesError> {
         let read = self.row_deadline_read(reader, pool, database, true).await?;
         let head = read.view.handle().applied_head().await?;
@@ -430,7 +431,7 @@ impl HeadAccess {
 pub struct PendingDuesRead<'a> {
     access: &'a HeadAccess,
     reader: &'a SealedChangesReader,
-    database: Uuid,
+    database: AdmittedDatabase,
     scope: PendingScope<'a>,
     read: RowDeadlineRead,
     head: CapturedHead,
@@ -471,7 +472,7 @@ impl PendingDuesRead<'_> {
             return Err(Anomaly::from_code(rtdb_cell_records::errors::PENDING_ROW_DUES, "Invalid pending row due page size").into());
         }
         let Self { access, reader, database, scope, read, head, suspended, .. } = self;
-        let (database, suspended) = (*database, *suspended);
+        let (database, suspended) = (database.uuid(), *suspended);
         let selection = scope.rows;
         let raw_progress = *scope.reader == ReaderScope::Unrestricted;
         let cut = head.cut().basis.position();

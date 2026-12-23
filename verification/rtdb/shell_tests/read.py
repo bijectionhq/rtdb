@@ -738,8 +738,8 @@ class ReadShellTests(ShellCase):
             ("sealed hold confirmation checks quarantine, disposal, retained end root, settled terminal decision, keeper-witnessed hold deadline, and frozen restorable floor",
              "if rtdb_value::lapse::lapsed(retain_until, Some(now.lower())) {", "if rtdb_value::lapse::lapsed(retain_until, Some(now.upper())) {"),
             ("opening a sealed changes reader confirms the hold before opening the closing root",
-             "let hold = self.confirm_sealed_hold(reader, pool, database).await?;\n        let log = self.logs.of(reader.views.pool()).await?",
-             "let hold = self.confirm_sealed_hold(reader, pool, database).await.ok().unwrap();\n        let log = self.logs.of(reader.views.pool()).await?"),
+             "let hold = self.confirm_sealed_hold(reader, pool, database).await?;\n        let database = database.uuid();",
+             "let hold = self.confirm_sealed_hold(reader, pool, database).await.ok().unwrap();\n        let database = database.uuid();"),
             ("opening a sealed reader refreshes erase and custody ledgers afresh",
              ("database.seat.opening_root = Some(opening);\n"
               "        database.seat.register"), ("database.seat.opening_root = Some(OpeningRoot { root: opening.root, last_masking: Lsn(0) });\n"
@@ -768,8 +768,8 @@ class ReadShellTests(ShellCase):
              "if matches!(change, AdapterChange::Put { .. } | AdapterChange::Delete)",
              "if !matches!(change, AdapterChange::Erase { .. })"),
             ("sealed changes read refuses above terminal, enforces the pinned floor, attaches Exact seals, and re-confirms hold and auth before replying",
-             "self.heads.access.confirm_sealed_hold(reader, &pool, id).await.map_err(sealed_error())?;",
-             "let _ = (reader, &pool, id);"),
+             "self.heads.access.confirm_sealed_hold(reader, &pool, admitted).await.map_err(sealed_error())?;",
+             "let _ = (reader, &pool, admitted);"),
             ("sealed changes read refuses above terminal, enforces the pinned floor, attaches Exact seals, and re-confirms hold and auth before replying",
              "&request, self.sealed.pinned_floor().position)",
              "&request, 0)"),

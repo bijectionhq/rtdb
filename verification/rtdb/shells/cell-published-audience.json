@@ -1,21 +1,35 @@
 {
   "checks": [
     {
-      "paths": ["rust/crates/adapter-server/src/cell/heads/route.rs"],
+      "paths": [
+        "rust/crates/adapter-server/src/cell/heads/route.rs"
+      ],
       "require": {
         "a capability route proves published membership before matching its coverage": "let member = self\\.principal\\.tenant_member\\(\\);\\s*let found = self\\.heads\\.access\\.route\\(db, \\|access\\| access\\.admits\\(member\\), \\|_\\| Ok\\(true\\), covers\\(capability, db, now\\)\\)[\\s\\S]+?capability\\.rights_on"
       }
     },
     {
-      "paths": ["rust/crates/adapter-server/src/cell/heads/route/pool_watch/subscription.rs"],
+      "paths": [
+        "rust/crates/adapter-server/src/cell/heads/route/pool_watch/subscription.rs"
+      ],
       "require": {
-        "a capability feed obtains the birth key only for its proved member": "let key = self\\.member_birth_key\\(node, principal, db\\)\\.await\\?;\\s*self\\.confirm_key\\(node, principal, db, labels, key\\)\\s*\\}\\s*(?:///[^\\n]*\\s*)*pub\\(super\\) async fn member_birth_key\\([^)]*\\) -> Result<Option<Vec<u8>>> \\{\\s*node\\.access\\.admitted_birth_feed_key\\(db, principal\\.tenant_member\\(\\)\\)\\.await\\s*\\}[\\s\\S]*?fn release_sealed_page\\([\\s\\S]*?let key = self\\.member_birth_key\\(node, principal, db\\)\\.await\\?\\.ok_or_else\\(forbidden\\)\\?;"
+        "a capability feed obtains the birth key only for its proved member": "let \\(admitted, key\\) = self\\.member_birth_key\\(node, principal, db\\)\\.await\\?\\s+\\.ok_or_else\\(\\|\\| denied\\(\"The capability does not admit this database\"\\)\\)\\?;\\s*Ok\\(\\(admitted, self\\.confirm_key\\(node, principal, db, labels, key\\)\\?\\)\\)\\s*\\}\\s*(?:///[^\\n]*\\s*)*pub\\(super\\) async fn member_birth_key\\([^)]*\\) -> Result<Option<\\(AdmittedDatabase, Vec<u8>\\)>> \\{\\s*node\\.access\\.admitted_birth_feed_key\\(db, principal\\.tenant_member\\(\\)\\)\\.await\\s*\\}[\\s\\S]*?fn release_sealed_page\\([\\s\\S]*?let \\(_, key\\) = self\\.member_birth_key\\(node, principal, db\\)\\.await\\?\\.ok_or_else\\(forbidden\\)\\?;"
       }
     },
     {
-      "paths": ["rust/crates/cell/src/head_access.rs"],
+      "paths": [
+        "rust/crates/cell/src/head_access.rs"
+      ],
       "require": {
         "a move disclosure checks tenant membership before reading departure evidence": "pub async fn moved_from\\([\\s\\S]+?let Some\\(named\\) = records\\.binding\\(&self\\.cell, db\\)\\.await\\? else \\{ return Ok\\(None\\); \\};\\s*if named\\.access\\.is_hidden\\(\\) \\|\\| !admits\\(&named\\.access\\) \\{ return Ok\\(None\\); \\}\\s*if !records\\.has_move_from[\\s\\S]+?if !covers\\(&route\\.value\\.pool, [^;{}]+\\)\\? \\{ return Ok\\(None\\); \\}\\s*let log = self\\.logs\\.of"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/head_access/audience.rs"
+      ],
+      "require": {
+        "only an audience check makes the proof that a read of the cell demands": "pub struct AdmittedDatabase\\(Uuid\\);\\s*impl AdmittedDatabase \\{\\s*pub\\(super\\) fn admitted\\(database: Uuid\\) -> Self \\{ Self\\(database\\) \\}\\s*(?:///[^\\n]*\\s*)*#\\[cfg\\(any\\(test, feature = \\\"test-support\\\"\\)\\)\\]\\s*pub fn unasked\\(database: Uuid\\)"
       }
     }
   ]

@@ -50,8 +50,9 @@ impl HeadAccess {
     /// every committed erase of the family, checked last. They refuse `rtdb.census/masks-changed` otherwise, until the
     /// writer commits the inherited mask and so advances the head.
     pub async fn logical_census(
-        &self, pool: &str, database: Uuid, expected: u64, inventory: Option<&FootprintInventory>,
+        &self, pool: &str, database: AdmittedDatabase, expected: u64, inventory: Option<&FootprintInventory>,
     ) -> Result<Cleared<Census>> {
+        let database = database.uuid();
         let db = Db(database);
         let here = Pool::new(pool);
         let pool = self.logs.of(&here).await?;

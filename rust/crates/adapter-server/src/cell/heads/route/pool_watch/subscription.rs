@@ -61,27 +61,29 @@ impl PoolWatch {
 
     pub(in crate::cell::heads::route) async fn confirm_interval(
         &self, node: &NodeHeads, principal: &Principal, db: uuid::Uuid,
-    ) -> Result<FeedInterval> {
+    ) -> Result<(AdmittedDatabase, FeedInterval)> {
         self.confirm_database(node, principal, db, &LabelCoverage::All).await
     }
 
     pub(in crate::cell::heads::route) async fn confirm_database(
         &self, node: &NodeHeads, principal: &Principal, db: uuid::Uuid, labels: &LabelCoverage,
-    ) -> Result<FeedInterval> {
-        let key = self.member_birth_key(node, principal, db).await?;
-        self.confirm_key(node, principal, db, labels, key)
+    ) -> Result<(AdmittedDatabase, FeedInterval)> {
+        let (admitted, key) = self.member_birth_key(node, principal, db).await?
+            .ok_or_else(|| denied("The capability does not admit this database"))?;
+        Ok((admitted, self.confirm_key(node, principal, db, labels, key)?))
     }
 
     /// The birth key of `db`, read only for the caller's proved tenant member.
-    pub(super) async fn member_birth_key(&self, node: &NodeHeads, principal: &Principal, db: uuid::Uuid) -> Result<Option<Vec<u8>>> {
+    pub(super) async fn member_birth_key(&self, node: &NodeHeads, principal: &Principal, db: uuid::Uuid) -> Result<Option<(AdmittedDatabase, Vec<u8>)>> {
         node.access.admitted_birth_feed_key(db, principal.tenant_member()).await
     }
 
     pub(in crate::cell::heads::route) async fn confirm_fork_opening(
         &self, node: &NodeHeads, principal: &Principal, db: uuid::Uuid,
-    ) -> Result<()> {
-        let key = node.access.fork_opening_birth_feed_key(db, principal.tenant_member()).await?;
-        self.confirm_key(node, principal, db, &LabelCoverage::All, key).map(drop)
+    ) -> Result<ForkOpening> {
+        let (child, key) = node.access.fork_opening_birth_feed_key(db, principal.tenant_member()).await?
+            .ok_or_else(|| denied("The capability does not admit this database"))?;
+        self.confirm_key(node, principal, db, &LabelCoverage::All, key).map(|_| child)
     }
 
     /// Mints the release of one sealed page of `db` from the caller's chain, admitted for Read on the database's birth
@@ -90,7 +92,7 @@ impl PoolWatch {
         &self, node: &NodeHeads, principal: &Principal, db: uuid::Uuid,
     ) -> Result<rtdb_auth::AnswerRelease> {
         let forbidden = || denied("The capability does not admit this database");
-        let key = self.member_birth_key(node, principal, db).await?.ok_or_else(forbidden)?;
+        let (_, key) = self.member_birth_key(node, principal, db).await?.ok_or_else(forbidden)?;
         self.release_birth(node, principal, db, key)
     }
 
@@ -98,7 +100,7 @@ impl PoolWatch {
     pub(in crate::cell::heads::route) async fn release_fork_page(
         &self, node: &NodeHeads, principal: &Principal, db: uuid::Uuid,
     ) -> Result<AnswerRelease> {
-        let key = node.access.fork_opening_birth_feed_key(db, principal.tenant_member()).await?
+        let (_, key) = node.access.fork_opening_birth_feed_key(db, principal.tenant_member()).await?
             .ok_or_else(|| denied("The capability does not admit this database"))?;
         self.release_birth(node, principal, db, key)
     }
@@ -121,21 +123,21 @@ impl PoolWatch {
     /// capability holds Read on its birth in this pool. The head answers, a database subscription and a database that a
     /// pool feed follows by id all take this one decision. It does not say whether the database serves in this pool.
     pub(super) async fn covered_birth(&self, node: &NodeHeads, principal: &Principal, db: uuid::Uuid) -> Result<Option<Vec<u8>>> {
-        let key = self.member_birth_key(node, principal, db).await?;
+        let Some((_, key)) = self.member_birth_key(node, principal, db).await? else { return Ok(None) };
         Ok(self.covered_key(node, principal, db, &LabelCoverage::All, key)?.map(|interval| interval.start))
     }
 
     fn confirm_key(
-        &self, node: &NodeHeads, principal: &Principal, db: uuid::Uuid, labels: &LabelCoverage, key: Option<Vec<u8>>,
+        &self, node: &NodeHeads, principal: &Principal, db: uuid::Uuid, labels: &LabelCoverage, key: Vec<u8>,
     ) -> Result<FeedInterval> {
         self.covered_key(node, principal, db, labels, key)?
             .ok_or_else(|| denied("The capability does not admit this database"))
     }
 
     fn covered_key(
-        &self, node: &NodeHeads, principal: &Principal, db: uuid::Uuid, labels: &LabelCoverage, key: Option<Vec<u8>>,
+        &self, node: &NodeHeads, principal: &Principal, db: uuid::Uuid, labels: &LabelCoverage, key: Vec<u8>,
     ) -> Result<Option<FeedInterval>> {
-        let (Some(capability), Some(key)) = (principal.capability(), key) else { return Ok(None) };
+        let Some(capability) = principal.capability() else { return Ok(None) };
         if capability.cell().as_str() != node.access.cell() || capability.pool().as_str() != self.pool.as_str() {
             return Ok(None);
         }
@@ -155,7 +157,7 @@ impl PoolWatch {
             .map_err(|_| invalid("Invalid subscription database id"))?;
         let from = request.from.as_ref().map(|cut| cut.position)
             .ok_or_else(|| invalid("Missing subscription starting cut"))?;
-        let interval = self.confirm_interval(&node, &principal, id).await?;
+        let (_, interval) = self.confirm_interval(&node, &principal, id).await?;
         node.access.pool_feed(&self.pool)
             .ok_or_else(|| feed_unavailable("The pool change feed is unavailable"))?;
         let resume = Resume::decode(request.resume_cursor).map_err(|_| invalid("Invalid subscription cursor"))?;

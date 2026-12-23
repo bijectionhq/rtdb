@@ -52,7 +52,7 @@ struct OwnerAuthority {
 }
 
 impl OwnerAuthority {
-    fn database(&self) -> DatabaseId { DatabaseId::from(self.binding.database) }
+    fn database(&self) -> DatabaseId { DatabaseId::from(self.binding.database.uuid()) }
 
     fn name(&self) -> Reply<&str> { self.binding.name.as_deref().ok_or(Reason::Internal(Empty {})) }
 
@@ -105,7 +105,7 @@ impl OwnerAuthority {
         if !capability.leaf().pool_ceiling.admits(&home) {
             return Err(Reason::Forbidden(Empty {}));
         }
-        let birth_key = rtdb_log::feed_key::at_birth(&self.binding.feed_key, self.binding.database);
+        let birth_key = rtdb_log::feed_key::at_birth(&self.binding.feed_key, self.binding.database.uuid());
         capability.authorize_database(owner_pool, self.database().0, &birth_key,
             &rtdb_domain::tenant::ExplicitCeilings::NONE, RightSet::only(Right::Read), now)
             .map_err(|error| refusal(&error))
@@ -473,7 +473,7 @@ mod tests {
 
     fn home() -> OwnerAuthority {
         OwnerAuthority {
-            binding: Binding { database: uuid::Uuid::from_u128(1), name: Some("orders".into()), pool: "home".into(), feed_key: vec![] },
+            binding: Binding { database: AdmittedDatabase::unasked(uuid::Uuid::from_u128(1)), name: Some("orders".into()), pool: "home".into(), feed_key: vec![] },
             generation: rtdb_cell_records::records::RouteGeneration(3),
         }
     }
@@ -576,8 +576,8 @@ mod tests {
         let now = WallTime::from_micros(1);
         let admit = |coverage| auth.admit_capability_chain(&chain_for(coverage, KEY, Timestamp(20)).encode_cbor(),
             ConnectionProof::Keyed(KEY), ChainBearer::KeyOnly, &roots, now).unwrap();
-        authority.admit_reader(&admit(coverage(authority.binding.database)), "owner", now).unwrap();
-        assert!(authority.admit_reader(&admit(coverage(authority.binding.database)), "third", now).is_err());
+        authority.admit_reader(&admit(coverage(authority.binding.database.uuid())), "owner", now).unwrap();
+        assert!(authority.admit_reader(&admit(coverage(authority.binding.database.uuid())), "third", now).is_err());
         assert!(authority.admit_reader(&admit(coverage(owner_db)), "owner", now).is_err());
         let wrong_birth = Coverage::Database { id: authority.database().0, birth_key: vec![0], labels: LabelCoverage::All };
         assert!(authority.admit_reader(&admit(wrong_birth), "owner", now).is_err());
@@ -592,13 +592,13 @@ mod tests {
         let owner_roots = roots(pool("owner"), &PoolSigner::new(1, &[6; 32]));
         let proof = ConnectionProof::Keyed(KEY);
         let now = WallTime::from_micros(1);
-        let raw = chain_for(coverage(authority.binding.database), KEY, Timestamp(20)).encode_cbor();
+        let raw = chain_for(coverage(authority.binding.database.uuid()), KEY, Timestamp(20)).encode_cbor();
         let at_home = auth.admit_capability_chain(&raw, proof, ChainBearer::KeyOnly, &home_roots, now).unwrap();
         let at_owner = auth.admit_capability_chain(&raw, proof, ChainBearer::KeyOnly, &owner_roots, now).unwrap();
         assert_eq!(at_home.receipt_namespace(), at_owner.receipt_namespace());
         assert_eq!(principal_pin_name(&at_home, 9), principal_pin_name(&at_owner, 9));
         let local = home_signer.issue(&CellName::try_from("cell".to_owned()).unwrap(), &pool("home"),
-            authority.database().0, rtdb_log::feed_key::at_birth(&[], authority.binding.database), KEY, Timestamp(1)).unwrap().encode_cbor();
+            authority.database().0, rtdb_log::feed_key::at_birth(&[], authority.binding.database.uuid()), KEY, Timestamp(1)).unwrap().encode_cbor();
         assert!(auth.admit_capability_chain(&local, proof, ChainBearer::KeyOnly, &home_roots, now).is_ok());
         assert!(auth.admit_capability_chain(&local, proof, ChainBearer::KeyOnly, &owner_roots, now).is_err());
     }

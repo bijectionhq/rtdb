@@ -12,7 +12,7 @@ use crate::protocol::proto::{self, Empty, head_evidence::Head as Kind, refusal::
 use crate::protocol::{Outcome as Reply, gone, seal_evidence::seal_evidence};
 use rtdb_adapter_api::evidence::recovery_certificate::{Observation, seal_regional_head};
 use rtdb_auth::{AccessTarget, LabelCoverage, Principal, Right, TrustRootLookup};
-use rtdb_cell::head_access::{Binding, ForkFilterReader, HeadAccess, SealedChangesReader, Served};
+use rtdb_cell::head_access::{AdmittedDatabase, Binding, FootprintAudience, ForkFilterReader, ForkOpening, HeadAccess, SealedChangesReader, Served};
 use rtdb_cell::head_evidence::BindingRefusal;
 use rtdb_cell_records::records::Pool;
 use rtdb_cell_records::standing::continuation::Continuation;
@@ -161,7 +161,7 @@ impl NodeHeads {
             if binding.pool != pool { return Err(Reason::Unavailable(Empty {})); }
             // The clock is read first, so the head is no older than the time says.
             let observation = challenge.map(|challenge| Observation { challenge, at: Timestamp(watch.wall.now().as_micros()) });
-            let confirmed = self.access.read(pool, db, writer_epoch, self.seal_history.as_ref())
+            let confirmed = self.access.read(pool, binding.database, writer_epoch, self.seal_history.as_ref())
                 .await.map_err(|error| refusal(&error))?;
             let mut reply = super::confirmed(database_id, pool, self.access.cell(), confirmed)?;
             let Some(proto::birth_evidence::Birth::Forked(frame)) = reply.birth.as_ref().and_then(|birth| birth.birth.as_ref()) else {
@@ -186,7 +186,7 @@ impl NodeHeads {
         } else {
             self.resolve_database(principal, db).await.map_err(|error| refusal(&error))??
         };
-        let Binding { database: db, pool, name: published, .. } = binding;
+        let Binding { database: admitted, pool, name: published, .. } = binding;
         let birth = match name {
             Some(name) => match self.access.name_birth_generation(name, &pool, db).await.map_err(|error| refusal(&error))? {
                 Some(birth) => Some(birth),
@@ -194,7 +194,7 @@ impl NodeHeads {
             },
             None => None,
         };
-        let confirmed = self.access.read(&pool, db, writer_epoch, self.seal_history.as_ref())
+        let confirmed = self.access.read(&pool, admitted, writer_epoch, self.seal_history.as_ref())
             .await.map_err(|error| refusal(&error))?;
         let mut reply = super::confirmed(database_id, &pool, self.access.cell(), confirmed)?;
         if let Some((name, birth)) = name.zip(birth) {
@@ -346,14 +346,14 @@ impl BoundHeads {
         configured_whole_release(&self.principal, current.name.as_deref())
     }
 
-    async fn fork_filter_pool(&self, id: uuid::Uuid) -> Reply<String> {
+    async fn fork_filter_pool(&self, id: uuid::Uuid) -> Reply<(ForkOpening, String)> {
         if self.principal.is_capability() {
             let watch = self.heads.pool_watch.as_ref().ok_or(Reason::Unavailable(Empty {}))?;
-            watch.confirm_fork_opening(&self.heads, &self.principal, id).await.map_err(|error| refusal(&error))?;
-            Ok(watch.serving_pool().to_owned())
+            let child = watch.confirm_fork_opening(&self.heads, &self.principal, id).await.map_err(|error| refusal(&error))?;
+            Ok((child, watch.serving_pool().to_owned()))
         } else {
             self.heads.resolve_database(&self.principal, id).await.map_err(|error| refusal(&error))?
-                .map(|binding| binding.pool)
+                .map(|binding| (binding.database.into(), binding.pool))
         }
     }
 }
@@ -421,10 +421,10 @@ impl BoundHeads {
 
     pub async fn fork_filter_opening(&self, database_id: DatabaseId) -> Reply<(proto::ForkFilterOpening, AnswerRelease)> {
         let id = uuid::Uuid::from_bytes(database_id.0);
-        let pool = self.fork_filter_pool(id).await?;
+        let (child, pool) = self.fork_filter_pool(id).await?;
         let reader = self.heads.fork_filter_reader.as_ref().ok_or(Reason::Unavailable(Empty {}))?;
-        let opening = self.heads.access.open_fork_filter(reader, &pool, id, self.writer_epoch).await;
-        if self.fork_filter_pool(id).await? != pool {
+        let opening = self.heads.access.open_fork_filter(reader, &pool, child, self.writer_epoch).await;
+        if self.fork_filter_pool(id).await?.1 != pool {
             return Err(Reason::Unavailable(Empty {}));
         }
         let opening = opening.map_err(|error| refusal(&error))?;
@@ -535,33 +535,37 @@ impl BoundHeads {
 
     /// The serving scope with the class recorded at the database's birth.
     pub(crate) async fn classed_scope(&self, database: DatabaseId) -> Reply<(proto::ServingScope, proto::DatabaseClass)> {
-        let scope = self.serving_scope(database).await?;
-        let class = self.heads.access.class(database.uuid()).await.map_err(|error| refusal(&error))?;
+        let (admitted, scope) = self.admitted_scope(database).await?;
+        let class = self.heads.access.class(admitted).await.map_err(|error| refusal(&error))?;
         Ok((scope, class_wire(class)))
     }
 
     /// The scope, the recorded class and the signed birth that binds it and the audience's digest.
     /// A birth signing another class or audience than the record refuses, and one not yet published is absent.
     pub(crate) async fn opened_scope(&self, database: DatabaseId) -> Reply<OpenedScope> {
-        let scope = self.serving_scope(database).await?;
-        let (binding, birth) = self.heads.access.signed_binding(&scope.pool, database.uuid()).await.map_err(|error| refusal(&error))?;
+        let (admitted, scope) = self.admitted_scope(database).await?;
+        let (binding, birth) = self.heads.access.signed_binding(&scope.pool, admitted).await.map_err(|error| refusal(&error))?;
         let birth = birth.as_ref().map(crate::protocol::seal_evidence::birth_evidence).transpose().map_err(|error| refusal(&error))?;
         Ok(OpenedScope { scope, class: class_wire(binding.birth.class), birth })
     }
 
     pub(crate) async fn serving_scope(&self, database: DatabaseId) -> Reply<proto::ServingScope> {
-        let (db, pool) = self.readable_address(database).await?;
-        let epoch = served(self.heads.access.serving_epoch(&pool, db).await)?;
-        Ok(self.placed_scope(database, epoch, &pool))
+        self.admitted_scope(database).await.map(|(_, scope)| scope)
+    }
+
+    async fn admitted_scope(&self, database: DatabaseId) -> Reply<(AdmittedDatabase, proto::ServingScope)> {
+        let (admitted, pool) = self.readable_address(database).await?;
+        let epoch = served(self.heads.access.serving_epoch(&pool, admitted).await)?;
+        Ok((admitted, self.placed_scope(database, epoch, &pool)))
     }
 
     /// Whether the writer that serves now continues the one of the asked epoch, with the scope that serves.
     pub(crate) async fn writer_continuation(&self, asked: DecodedWriterContinuation) -> Reply<(proto::ServingScope, Continuation)> {
         let DecodedWriterContinuation { scope, restored_at } = asked;
         let database = DatabaseId(*scope.database_id.0.as_bytes());
-        let (db, pool) = self.readable_address(database).await?;
+        let (admitted, pool) = self.readable_address(database).await?;
         let (epoch, continuation) = served(
-            self.heads.access.writer_continuation(&pool, db, scope.writer_epoch, restored_at).await,
+            self.heads.access.writer_continuation(&pool, admitted, scope.writer_epoch, restored_at).await,
         )?;
         Ok((self.placed_scope(database, epoch, &pool), continuation))
     }
@@ -573,7 +577,7 @@ impl BoundHeads {
     }
 
     /// The database and its pool, for a principal that may read its metadata.
-    async fn readable_address(&self, database: DatabaseId) -> Reply<(uuid::Uuid, String)> {
+    async fn readable_address(&self, database: DatabaseId) -> Reply<(AdmittedDatabase, String)> {
         let db = uuid::Uuid::from_bytes(database.0);
         Ok(if let Some(capability) = self.principal.capability() {
             let watch = self.heads.pool_watch.as_ref().ok_or(Reason::Unavailable(Empty {}))?;
@@ -582,8 +586,9 @@ impl BoundHeads {
             }
             let now = watch.wall.now();
             capability.check(now).map_err(|error| refusal(&error))?;
-            if admits_here(watch.confirm_interval(&self.heads, &self.principal, db).await).map_err(|error| refusal(&error))? {
-                (db, watch.serving_pool().to_owned())
+            let confirmed = admitted_here(watch.confirm_interval(&self.heads, &self.principal, db).await);
+            if let Some((admitted, _)) = confirmed.map_err(|error| refusal(&error))? {
+                (admitted, watch.serving_pool().to_owned())
             } else if let Some(route) = self.heads.access.moved_from(
                 capability.pool().as_str(), db, |access| access.admits(self.principal.tenant_member()), covers(capability, db, now),
             ).await.map_err(|error| refusal(&error))? {
@@ -595,8 +600,8 @@ impl BoundHeads {
                 return Err(self.heads.end_or_unknown(&self.principal, capability, db, now).await);
             }
         } else {
-            let Binding { database: db, pool, .. } = self.heads.resolve_database(&self.principal, db).await.map_err(|error| refusal(&error))??;
-            (db, pool)
+            let Binding { database: admitted, pool, .. } = self.heads.resolve_database(&self.principal, db).await.map_err(|error| refusal(&error))??;
+            (admitted, pool)
         })
     }
 }
@@ -629,12 +634,12 @@ fn served<T>(read: Result<Served<T>>) -> Reply<T> {
     }
 }
 
-/// Whether the pool of the caller's capability serves it the database that `confirmed` reads. Only a refusal says no, and
+/// What `confirmed` read of a database that the pool of the caller's capability serves it. Only a refusal gives `None`, and
 /// then the database may be covered elsewhere. A register that could not be read says neither, and the caller gets that error.
-fn admits_here<T>(confirmed: Result<T>) -> Result<bool> {
+fn admitted_here<T>(confirmed: Result<T>) -> Result<Option<T>> {
     match confirmed {
-        Ok(_) => Ok(true),
-        Err(error) if error.category() == AnomalyCategory::Forbidden => Ok(false),
+        Ok(read) => Ok(Some(read)),
+        Err(error) if error.category() == AnomalyCategory::Forbidden => Ok(None),
         Err(error) => Err(error),
     }
 }

@@ -111,7 +111,8 @@ async fn root_bytes(store: &UnitStore, database: Uuid, position: Lsn, image: &Co
 
 impl HeadAccess {
     /// Reads the admission floor and durable collection bound from the same head.
-    pub async fn retained_floor(&self, pool: &str, database: Uuid) -> Result<rtdb_log::restorable_floor::RetainedHistory> {
+    pub async fn retained_floor(&self, pool: &str, database: AdmittedDatabase) -> Result<rtdb_log::restorable_floor::RetainedHistory> {
+        let database = database.uuid();
         let here = Pool::new(pool);
         let log = self.logs.of(&here).await?.database(database);
         let observed = log.observe_head().await.map_err(keeper_refusal)?;
@@ -122,20 +123,25 @@ impl HeadAccess {
 
     /// Where `database` is bound in the cell, with the route generation that placed it there, for a capability's
     /// footprint and census reads: a chain names no pool, so the caller compares the route's pool with its own. A caller
-    /// whom the birth does not admit (`admits`) hears of no database. One whose grant does not cover the route's pool and
+    /// whom `audience` does not admit hears of no database. One whose grant does not cover the route's pool and
     /// the birth key (`covers`) is `Unauthorized`, whatever state the database is in.
     pub async fn footprint_binding(
-        &self, database: Uuid, admits: impl FnOnce(&AttachmentAccess) -> bool, covers: impl FnOnce(&Pool, &[u8]) -> Result<bool>,
-    ) -> Result<std::result::Result<head_evidence::Binding, BindingRefusal>> {
+        &self, database: Uuid, audience: FootprintAudience<'_>, covers: impl FnOnce(&Pool, &[u8]) -> Result<bool>,
+    ) -> Result<std::result::Result<(Binding, rtdb_cell_records::records::RouteGeneration), BindingRefusal>> {
+        let admits = |access: &AttachmentAccess| audience.admits(access);
         let told = head_evidence::binding_for(self.registers.directory(), &self.cell, Db(database), admits, |_| Ok(true), covers).await?;
-        self.judged(Db(database), told).await
+        Ok(self.judged(Db(database), told).await?.map(|binding| {
+            let generation = binding.route_generation;
+            (Binding::admitted(binding), generation)
+        }))
     }
 
     pub async fn retained_footprint(
-        &self, pool: &str, database: Uuid, inventory: Option<&FootprintInventory>,
+        &self, pool: &str, database: AdmittedDatabase, inventory: Option<&FootprintInventory>,
     ) -> Result<RetainedFootprint> {
         use FootprintUnknown::*;
 
+        let database = database.uuid();
         let db = Db(database);
         let here = Pool::new(pool);
         let pool = self.logs.of(&here).await?;

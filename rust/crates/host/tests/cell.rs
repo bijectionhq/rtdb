@@ -48,7 +48,7 @@ async fn head(node: &Node, db: Db) -> Head {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_pool_member_requests_an_idle_beacon_from_the_remote_held_owner() {
-    use rtdb_cell::{head_access::{IdleBeacon, RemoteIdleBeacon, SealedChangesReader}, peer::Dialer, pool_reads::HomeRoute};
+    use rtdb_cell::{head_access::{AdmittedDatabase, IdleBeacon, RemoteIdleBeacon, SealedChangesReader}, peer::Dialer, pool_reads::HomeRoute};
     use rtdb_cell_membership::{dispatch::DispatchBudget, membership::HomeWriter};
     use rtdb_history::certificate::{Selection, SingleLogTimeWitness};
     use rtdb_value::{coord::{DatabaseId, Version}, id::TableRef};
@@ -82,7 +82,7 @@ async fn a_pool_member_requests_an_idle_beacon_from_the_remote_held_owner() {
         rtdb_budget::memory::MemoryBudget::new(64 << 20), 1 << 20, 64,
     );
     let changes = SealedChangesReader::new(views).with_idle_beacon(beacon.clone());
-    let archive = access.open_owner_archive(&changes, pool.as_str(), db.0).await.unwrap();
+    let archive = access.open_owner_archive(&changes, pool.as_str(), AdmittedDatabase::unasked(db.0)).await.unwrap();
     let before = archive.home().cut();
     let at = before.basis.version();
     let table = archive.home().state().snapshot().table_entry(&TableRef::new("public", "docs")).unwrap().oid;
@@ -91,7 +91,7 @@ async fn a_pool_member_requests_an_idle_beacon_from_the_remote_held_owner() {
     cell.advance_witness(Duration::from_secs(2));
     tokio::time::sleep(Duration::from_secs(1)).await;
     assert!(access.advance_idle_owner_time(pool.as_str(), &archive, at, Version(u64::MAX)).await.unwrap());
-    let advanced = access.open_owner_archive(&changes, pool.as_str(), db.0).await.unwrap();
+    let advanced = access.open_owner_archive(&changes, pool.as_str(), AdmittedDatabase::unasked(db.0)).await.unwrap();
     assert_eq!(advanced.home().cut().basis.version(), at);
     let checked = advanced.certify(at, Version(u64::MAX), &selection, None, false).await.unwrap();
     assert!(checked.certificate.version() > at.0);
@@ -2114,7 +2114,7 @@ async fn an_equivocating_writer_is_marked_before_it_answers_and_released_by_its_
 #[tokio::test(flavor = "multi_thread")]
 async fn a_live_successor_stops_at_its_next_standing_read_and_clear_keeps_what_it_acknowledged() {
     use rtdb_cell::lifecycle::desk::DropScope;
-    use rtdb_cell::{head_access::{SealedChangesError, SealedChangesReader}, head_evidence::NameGone};
+    use rtdb_cell::{head_access::{AdmittedDatabase, SealedChangesError, SealedChangesReader}, head_evidence::NameGone};
     use rtdb_cell_records::records::{DropHolds, DropRecord, QuarantineEvidenceRecord, QuarantineRecord, QuarantineStatus};
     use rtdb_cell_records::standing::{Quarantine, Standing, StandingEvent, TerminalDecision};
 
@@ -2199,7 +2199,7 @@ async fn a_live_successor_stops_at_its_next_standing_read_and_clear_keeps_what_i
         pool.clone(), second.log().clone(), second.storage().clone(),
         rtdb_budget::memory::MemoryBudget::new(64 << 20), 1 << 20, 64,
     );
-    let told = second.head_access().confirm_sealed_hold(&SealedChangesReader::new(views), pool.as_str(), db.0).await;
+    let told = second.head_access().confirm_sealed_hold(&SealedChangesReader::new(views), pool.as_str(), AdmittedDatabase::unasked(db.0)).await;
     assert!(matches!(told, Err(SealedChangesError::Gone(NameGone::Dropped))));
     second.kill().await;
 }

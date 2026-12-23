@@ -61,7 +61,7 @@ A row can name several functions that ask one question.
 | `writer/src/pipeline/writer.rs` | `reload_writer_fold` | `unwrap_or(false)` | Does this entry change trust? | fixed | An entry that does not decode reloads the fold. |
 | `cell/src/head_access.rs` | `read_feed_head` | birth `.ok()` | Was this database forked? | fixed | An unreadable birth refuses the read (6c82e864ff). |
 | `pool-feed/src/lib.rs` | `decode_advances` | birth `.ok()` | Was this database forked? | fixed | The error stays with the entry until the entry is selected, then refuses it (6c82e864ff). |
-| `adapter-server/src/cell/heads/route.rs` | `serving_scope`, `admits_here` | `.is_ok()` | Does this pool admit the caller? | fixed | Only a `Forbidden` refusal says no. Any other error reaches the caller (b0184bea40). |
+| `adapter-server/src/cell/heads/route.rs` | `serving_scope`, `admitted_here` | `.is_ok()` | Does this pool admit the caller? | fixed | Only a `Forbidden` refusal says no. Any other error reaches the caller (b0184bea40). |
 | `adapter-server/src/cell/lifecycle/hosted.rs` | `render_discard` | `Err(_) => RetiredUnborn` | Was the discarded child ever born? | fixed | The receipt carries `ForkDiscardFence` as its type (e0e2b05717). |
 | `adapter-server/src/cell/lifecycle/reads.rs` | `resolve_name_for_db` | `if let Ok` | Which name does policy judge? | fixed | No lifecycle decision judges a name. It is deleted. |
 | `cell/src/decide.rs` | `owner_ended` | `Err(NotFound) => Ok(())` | Does the owner of a moving database hold nothing? | fixed | No production code called it. It is deleted (8299d41876). |

@@ -37,7 +37,7 @@
         "rust/crates/adapter-server/src/cell/heads/route/sealed_changes.rs"
       ],
       "require": {
-        "sealed feed refuses before archive open": "(?s)let \\(pool, scope\\) = self\\.sealed_read_scope\\(id\\)\\.await\\?;\\s*crate::protocol::change_feed::require_feed_visibility\\(&scope\\)\\?;.*?self\\.heads\\.access\\.open_sealed_changes\\("
+        "sealed feed refuses before archive open": "(?s)let \\(admitted, pool, scope\\) = self\\.sealed_read_scope\\(id\\)\\.await\\?;\\s*crate::protocol::change_feed::require_feed_visibility\\(&scope\\)\\?;.*?self\\.heads\\.access\\.open_sealed_changes\\("
       }
     },
     {

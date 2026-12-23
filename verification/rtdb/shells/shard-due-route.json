@@ -71,7 +71,7 @@
         "rust/crates/cell/src/head_access/row_deadlines.rs"
       ],
       "require": {
-        "fired and reaction-debt reads use the selected database's own slots": "(?s)async fn fired_standing\\([^\\n]*\\).*?let log = self\\.logs\\.of\\(pool\\)\\.await\\?\\.database\\(due\\.db\\.0\\);.*?RowDeadlineIndex::new\\(self\\.registers\\.deadlines\\(\\), &memory, self\\.cell\\.as_str\\(\\), due\\.db\\).*?pub async fn reaction_debt\\(.*?let holder = Db\\(database\\);.*?index\\.reaction_debt\\(roots, place\\)\\.await\\?;"
+        "fired and reaction-debt reads use the selected database's own slots": "(?s)async fn fired_standing\\([^\\n]*\\).*?let log = self\\.logs\\.of\\(pool\\)\\.await\\?\\.database\\(due\\.db\\.0\\);.*?RowDeadlineIndex::new\\(self\\.registers\\.deadlines\\(\\), &memory, self\\.cell\\.as_str\\(\\), due\\.db\\).*?pub async fn reaction_debt\\(.*?let holder = Db\\(database\\.uuid\\(\\)\\);.*?index\\.reaction_debt\\(roots, place\\)\\.await\\?;"
       }
     },
     {

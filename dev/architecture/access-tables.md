@@ -102,6 +102,24 @@ That proof is the audience in the birth record: the account, or the key of the f
 A configured account in the audience whose grant does not cover the name hears `Unauthorized`, where a stranger hears that the id is unknown.
 Only an account in the audience can see that difference.
 
+#### The proof that a read demands
+
+`AdmittedDatabase` (`rust/crates/cell/src/head_access/audience.rs`) says that the audience of a database admitted the caller.
+Only the audience checks of `HeadAccess` make one, and each read below takes it in place of an id, so a new call cannot forget the check:
+heads, serving scope, writer continuation, class and signed birth, seals, restore chain, sealed reads and changes, owner archives, pending row dues, reaction debt, footprint, census and floors.
+`ForkOpening` is the same for the one read of a child that its parent's audience may order before the child is attached.
+It does not prove the grant, which each call judges beside it, and a call checks both again before it releases an answer.
+
+These stay outside, because they take an id and answer no caller by themselves:
+
+- the head reads of the change feed (`read_feed_head`, `version_line`, `committed_end`): the feed checks each database before it tells of it;
+- `name_birth_generation`, `unnamed`, `birth_feed_key` and `feed_pin_witness`: their callers hold a binding already;
+- `told_end`, `moved_from`, `route` and the answers on ended and attachable databases: each asks the audience itself;
+- the listing of fired and armed deadlines: a gate asks the audience of each database;
+- positions of the pool feed, the route journal and the pool envelope: they name no database, or every one;
+- `FootprintAudience::CensusClient` and `Unreleased` make a proof without asking. The first is the configured exception, the second serves a feed that checks its caller before delivery;
+- the lifecycle orders and the Data service, which have their own one door.
+
 ### Cell: lifecycle orders
 
 | Call | Who | What proves that the caller may order it | What another caller learns |

@@ -38,7 +38,7 @@ impl Fixture {
     }
 
     async fn census(&self, version: HeadVersion) -> Census {
-        self.access.logical_census("pool", self.log.database(), version.0, Some(&self.inventory)).await.unwrap().split().0
+        self.access.logical_census("pool", AdmittedDatabase::unasked(self.log.database()), version.0, Some(&self.inventory)).await.unwrap().split().0
     }
 
     /// Parks as Cell does: seals the head Cold, then drops the sealed segment under the park's own checkpoint.
@@ -126,9 +126,9 @@ async fn a_database_without_a_head_is_gone_only_without_its_birth_record() {
     let records = fixture.access.registers.control_records();
     let birth = rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap();
     records.create_named(&cell, unborn, &rtdb_cell_records::records::NamedRecord::new("unborn", birth)).await.unwrap();
-    assert!(matches!(fixture.access.serving_epoch("pool", unborn.0).await.unwrap(), crate::head_access::Served::Gone(crate::head_evidence::NameGone::UnderWay)));
+    assert!(matches!(fixture.access.serving_epoch("pool", AdmittedDatabase::unasked(unborn.0)).await.unwrap(), crate::head_access::Served::Gone(crate::head_evidence::NameGone::UnderWay)));
     records.forget_named(&cell, unborn).await.unwrap();
-    assert!(matches!(fixture.access.serving_epoch("pool", unborn.0).await.unwrap(), crate::head_access::Served::Gone(crate::head_evidence::NameGone::Unknown)));
+    assert!(matches!(fixture.access.serving_epoch("pool", AdmittedDatabase::unasked(unborn.0)).await.unwrap(), crate::head_access::Served::Gone(crate::head_evidence::NameGone::Unknown)));
 }
 
 #[tokio::test]
@@ -358,7 +358,7 @@ async fn logical_census_refuses_an_ended_head_even_while_the_head_carries_suspen
         expected_end: Lsn(before.value.recorded().0), memo: bytes::Bytes::new(),
     }), bytes::Bytes::from(serde_json::json!({"predecessor": before.version.0}).to_string())).await.unwrap();
 
-    let ended = fixture.access.logical_census("pool", database, before.version.0, Some(&fixture.inventory)).await.unwrap_err();
+    let ended = fixture.access.logical_census("pool", AdmittedDatabase::unasked(database), before.version.0, Some(&fixture.inventory)).await.unwrap_err();
     assert_eq!(ended.code.name, rtdb_value::error::GONE);
     assert_eq!(ended.context.get("cause").and_then(|cause| cause.as_str()), Some("ended"));
 }
@@ -511,7 +511,7 @@ async fn logical_census_preserves_suspension_identity_totals_and_census_register
     let scope = ScopeRef { database_id: db, writer_epoch: epoch };
     assert_eq!(parked.version.0, cut.head_version);
 
-    let before = access.logical_census(from.as_str(), db.0, parked.version.0, Some(&inventory)).await.unwrap().split().0;
+    let before = access.logical_census(from.as_str(), AdmittedDatabase::unasked(db.0), parked.version.0, Some(&inventory)).await.unwrap().split().0;
     let Census::At(CensusAt { as_of: before_as_of, contents: CensusContents::Exact(ref before_aggregate), .. }) = before
         else { panic!("expected the parked census") };
     let before_aggregate = before_aggregate.clone();
@@ -528,19 +528,19 @@ async fn logical_census_preserves_suspension_identity_totals_and_census_register
     ).await.unwrap() else { panic!("expected a selected move") };
     let authority = MoveAuthority::Route(stamp);
     assert!(matches!(source.move_out(db, to.clone(), &authority).await.unwrap(), LifecycleOutcome::Moved { to_pool, .. } if to_pool == to));
-    let in_flight = access.logical_census(from.as_str(), db.0, parked.version.0, Some(&inventory)).await.unwrap_err();
+    let in_flight = access.logical_census(from.as_str(), AdmittedDatabase::unasked(db.0), parked.version.0, Some(&inventory)).await.unwrap_err();
     assert_eq!(in_flight.code, rtdb_log::errors::MOVING);
     assert_eq!(in_flight.context.get("move-id").and_then(|value| value.as_str()), Some(stamp.destination().to_string().as_str()));
     assert_eq!(source.wake(db, crate::lifecycle::acts::WakeBasis::Ordinary, SeatKind::Erasure).await.unwrap_err().code, rtdb_log::errors::MOVING);
-    assert_eq!(access.serving_epoch(from.as_str(), db.0).await.err().unwrap().code, rtdb_log::errors::MOVING);
-    assert_eq!(access.read(from.as_str(), db.0, None, None).await.err().unwrap().code, rtdb_log::errors::MOVING);
+    assert_eq!(access.serving_epoch(from.as_str(), AdmittedDatabase::unasked(db.0)).await.err().unwrap().code, rtdb_log::errors::MOVING);
+    assert_eq!(access.read(from.as_str(), AdmittedDatabase::unasked(db.0), None, None).await.err().unwrap().code, rtdb_log::errors::MOVING);
 
     assert!(matches!(destination.adopt(db, Some(&DatabaseName::parse("orders").unwrap()), from.clone(), &authority).await.unwrap(), LifecycleOutcome::Moved { .. }));
     assert_eq!(destination.wake(db, crate::lifecycle::acts::WakeBasis::Ordinary, SeatKind::Serving).await.unwrap_err().code, rtdb_log::errors::MOVING);
     assert_eq!(records.publish_route_move(&cell_name, &from, db, &order).await.unwrap(), Some(stamp));
     source.mark_moved(db, Some(&DatabaseName::parse("orders").unwrap()), to.clone(), &authority).await.unwrap();
     let route = records.read_route(&cell_name, db).await.unwrap().unwrap().value;
-    let moved = access.logical_census(from.as_str(), db.0, parked.version.0, Some(&inventory)).await.unwrap_err();
+    let moved = access.logical_census(from.as_str(), AdmittedDatabase::unasked(db.0), parked.version.0, Some(&inventory)).await.unwrap_err();
     assert_eq!(moved.code.name, rtdb_value::error::MOVED);
     assert_eq!(moved.moved_to(), Some((to.as_str(), route.generation.0)), "the stale pool names the route's pool and generation");
     let adopted = to_db.head().await.unwrap();
@@ -551,11 +551,11 @@ async fn logical_census_preserves_suspension_identity_totals_and_census_register
     assert_eq!(to_db.head().await.unwrap(), adopted);
 
     assert!(matches!(
-        access.logical_census(to.as_str(), db.0, parked.version.0, Some(&inventory)).await.unwrap().split().0,
+        access.logical_census(to.as_str(), AdmittedDatabase::unasked(db.0), parked.version.0, Some(&inventory)).await.unwrap().split().0,
         Census::HeadChanged(CensusHead { version, cut, held: Some(held), .. })
             if version == adopted.version.0 && cut == fence && held.scope == scope && held.retry_key == retry_key
     ));
-    let after = access.logical_census(to.as_str(), db.0, adopted.version.0, Some(&inventory)).await.unwrap().split().0;
+    let after = access.logical_census(to.as_str(), AdmittedDatabase::unasked(db.0), adopted.version.0, Some(&inventory)).await.unwrap().split().0;
     let Census::At(CensusAt { as_of: after_as_of, contents: CensusContents::Exact(ref after_aggregate), .. }) = after
         else { panic!("expected the adopted census") };
     assert!(after_as_of >= before_as_of);
@@ -587,7 +587,7 @@ async fn logical_census_preserves_suspension_identity_totals_and_census_register
         ColdRoot::Empty { census, .. } if census == register
     ));
     assert!(matches!(
-        access.logical_census(to.as_str(), empty_db.0, empty_parked.version.0, Some(&inventory)).await.unwrap().split().0,
+        access.logical_census(to.as_str(), AdmittedDatabase::unasked(empty_db.0), empty_parked.version.0, Some(&inventory)).await.unwrap().split().0,
         Census::HeadChanged(CensusHead { version, cut, held: Some(held), .. })
             if version == empty_adopted.version.0 && cut == TerminalCut { position: 0, time_micros: None }
                 && held.scope == empty_scope && held.retry_key == vec![6; 16]
@@ -618,7 +618,7 @@ async fn parent_erase_masking_a_suspended_child_advances_version_and_census_give
     let (before, fence, scope) = suspension_fixture(&child_log, &retry_key).await;
 
     assert_docs(
-        fixture.access.logical_census("pool", child, before.version.0, Some(&fixture.inventory)).await.unwrap().split().0,
+        fixture.access.logical_census("pool", AdmittedDatabase::unasked(child), before.version.0, Some(&fixture.inventory)).await.unwrap().split().0,
         &before, 2,
     );
     let mut reader = fixture.cell.storage().recorded_reader_at_head(child_log.clone(), before.clone()).await.unwrap();
@@ -630,7 +630,7 @@ async fn parent_erase_masking_a_suspended_child_advances_version_and_census_give
     })).await.unwrap();
     fixture.cell.past_lease();
 
-    let stale = fixture.access.logical_census("pool", child, before.version.0, Some(&fixture.inventory)).await.unwrap_err();
+    let stale = fixture.access.logical_census("pool", AdmittedDatabase::unasked(child), before.version.0, Some(&fixture.inventory)).await.unwrap_err();
     assert_eq!(stale.code.name, "rtdb.census/masks-changed",
         "census at the old version must never silently return erased totals before the child head advances");
 
@@ -656,7 +656,7 @@ async fn parent_erase_masking_a_suspended_child_advances_version_and_census_give
     assert!(after_cut.position > fence.position);
     let after = verify_fixture_erases(&child_log, after, after_cut.position).await;
 
-    let changed = fixture.access.logical_census("pool", child, before.version.0, Some(&fixture.inventory)).await.unwrap().split().0;
+    let changed = fixture.access.logical_census("pool", AdmittedDatabase::unasked(child), before.version.0, Some(&fixture.inventory)).await.unwrap().split().0;
     assert!(matches!(
         changed,
         Census::HeadChanged(CensusHead { version, cut, held: Some(held), .. })
@@ -664,7 +664,7 @@ async fn parent_erase_masking_a_suspended_child_advances_version_and_census_give
     ), "census at the old version must give HeadChanged with the exact same suspension identity");
 
     assert_docs(
-        fixture.access.logical_census("pool", child, after.version.0, Some(&fixture.inventory)).await.unwrap().split().0,
+        fixture.access.logical_census("pool", AdmittedDatabase::unasked(child), after.version.0, Some(&fixture.inventory)).await.unwrap().split().0,
         &after, 1,
     );
     let mut reader = fixture.cell.storage().recorded_reader_at_head(child_log, after).await.unwrap();

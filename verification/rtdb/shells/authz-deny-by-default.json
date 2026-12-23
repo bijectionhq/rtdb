@@ -161,7 +161,7 @@
         "rust/crates/adapter-server/src/cell/heads/route/sealed_changes.rs"
       ],
       "require": {
-        "sealed reads admit a configured scope and apply it to interests": "let\\s+\\(pool,\\s+name\\)\\s+=\\s+self\\.configured_sealed_binding\\(id\\)\\.await\\?;\\s+Ok\\(\\(pool,\\s+self\\.principal\\.reader_scope\\(\\&name\\)\\)\\)[\\s\\S]*?async fn configured_sealed_binding\\([\\s\\S]*?self\\.principal\\.authorize_scoped\\(name,\\s+Right::Read\\)\\.map\\(\\|_\\|\\s+true\\)[\\s\\S]*?let\\s+\\(mut\\s+interests,\\s+indexed\\)\\s+=\\s+decoded\\.interests\\.admit\\(scope\\.clone\\(\\)\\);"
+        "sealed reads admit a configured scope and apply it to interests": "let\\s+\\(admitted,\\s+pool,\\s+name\\)\\s+=\\s+self\\.configured_sealed_binding\\(id\\)\\.await\\?;\\s+Ok\\(\\(admitted,\\s+pool,\\s+self\\.principal\\.reader_scope\\(\\&name\\)\\)\\)[\\s\\S]*?async fn configured_sealed_binding\\([\\s\\S]*?self\\.principal\\.authorize_scoped\\(name,\\s+Right::Read\\)\\.map\\(\\|_\\|\\s+true\\)[\\s\\S]*?let\\s+\\(mut\\s+interests,\\s+indexed\\)\\s+=\\s+decoded\\.interests\\.admit\\(scope\\.clone\\(\\)\\);"
       }
     },
     {

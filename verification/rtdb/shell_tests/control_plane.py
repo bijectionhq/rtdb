@@ -91,7 +91,7 @@ class ControlPlaneShellTests(ShellCase):
         for original, mutant in (
             ("let log = self.logs.of(pool).await?.database(due.db.0);",
              "let log = self.logs.of(pool).await?.database(other.0);"),
-            ("let holder = Db(database);", "let holder = Db(other);"),
+            ("let holder = Db(database.uuid());", "let holder = Db(other);"),
             ("let debt = index.reaction_debt(roots, place).await?;", "let debt = default_debt();"),
         ):
             self.check_rejected_replacements(
@@ -1314,13 +1314,13 @@ class ControlPlaneShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "fork-filter-opening", "the feed grant must cover the childs birth key and database",
-            "let key = self.member_birth_key(node, principal, db).await?;\n        self.confirm_key(node, principal, db, labels, key)",
-            ("let key = node.access.birth_feed_key(db).await?;\n        self.confirm_key(node, principal, db, labels, key)",),
+            "let (admitted, key) = self.member_birth_key(node, principal, db)",
+            ("let (admitted, key) = self.any_birth_key(node, db)",),
         )
         self.check_rejected_replacements(
             "fork-filter-opening", "the feed grant must cover the childs birth key and database",
-            "let key = node.access.fork_opening_birth_feed_key(db, principal.tenant_member()).await?;\n        self.confirm_key(node, principal, db, &LabelCoverage::All, key)",
-            ("let key = node.access.birth_feed_key(db).await?;\n        self.confirm_key(node, principal, db, &LabelCoverage::All, key)",),
+            "let (child, key) = node.access.fork_opening_birth_feed_key(db, principal.tenant_member())",
+            ("let (child, key) = node.access.fork_opening_birth_feed_key(db, None)",),
         )
 
     def test_retirement_and_destination_admission_share_a_pool_cas(self):

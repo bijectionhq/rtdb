@@ -15,7 +15,7 @@ impl NodeHeads {
         self.pool_watch.as_ref().is_some() && self.sealed_changes_reader.as_ref().is_some()
     }
 
-    async fn counter_archive(&self, pool: &str, database: uuid::Uuid) -> Reply<OwnerArchive> {
+    async fn counter_archive(&self, pool: &str, database: AdmittedDatabase) -> Reply<OwnerArchive> {
         let reader = self
             .sealed_changes_reader
             .as_ref()
@@ -40,7 +40,7 @@ impl BoundHeads {
                 .map_err(|_| Reason::InvalidRequest(Empty {}))?,
         );
         let id = uuid::Uuid::from_bytes(database.0);
-        let (pool, scope) = self.sealed_read_scope(id).await?;
+        let (admitted, pool, scope) = self.sealed_read_scope(id).await?;
         if self.principal.capability().is_none()
             || scope != ReaderScope::Unrestricted
             || pool != request.pool
@@ -58,7 +58,7 @@ impl BoundHeads {
                 current_scope: Some(serving),
             }));
         }
-        let archive = self.heads.counter_archive(&pool, id).await?;
+        let archive = self.heads.counter_archive(&pool, admitted).await?;
         let meta = &archive.home().state().meta;
         let incarnation = meta.fence_incarnation().bytes();
         let tokens = archive.read_tokens();
@@ -103,7 +103,7 @@ impl BoundHeads {
                 current_scope: Some(current),
             }));
         }
-        if self.sealed_read_scope(id).await? != (pool, scope) {
+        if self.sealed_read_scope(id).await? != (admitted, pool, scope) {
             return Err(Reason::Unavailable(Empty {}));
         }
         let release = self.sealed_read_release(id).await?;
@@ -139,15 +139,21 @@ pub(super) async fn watch_wakes<'a>(
         }
         let database = uuid::Uuid::from_bytes(bytes);
         let read = async {
+            let (admitted, _) = heads
+                .access
+                .admitted_birth_feed_key(database, principal.tenant_member())
+                .await
+                .map_err(|error| refusal(&error))?
+                .ok_or(Reason::Unauthorized(Default::default()))?;
             let epoch = heads
                 .access
-                .serving_epoch(pool, database)
+                .serving_epoch(pool, admitted)
                 .await
                 .map_err(|error| refusal(&error))?;
             if !matches!(epoch, ServingEpoch::Current(epoch) if epoch == binding.writer_epoch) {
                 return Ok((Vec::new(), None));
             }
-            let archive = heads.counter_archive(pool, database).await?;
+            let archive = heads.counter_archive(pool, admitted).await?;
             wake_page(
                 &archive,
                 scope.clone(),

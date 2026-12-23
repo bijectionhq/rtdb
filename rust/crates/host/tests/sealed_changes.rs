@@ -26,7 +26,7 @@ use rtdb_auth::{
     Principal,
 };
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_cell::{PoolLogs, head_access::HeadAccess};
+use rtdb_cell::{PoolLogs, head_access::{AdmittedDatabase, HeadAccess}};
 use rtdb_cell_due::due_store::DueStore;
 use rtdb_fold_persisted::{meta::{DEFAULT_HISTORY_WINDOW}, durable_roots::ForkCut};
 use rtdb_history::writer_evidence::VerifiedSeal;
@@ -268,13 +268,13 @@ async fn remote_idle_beacon_requires_an_eligible_checked_archive_and_an_advanced
     let through = Version(at.0 + 1);
     let access = HeadAccess::new(DueStore::in_memory(), Arc::new(CellLogs(cell.logs().clone())), None, Cell::new("cell"));
     let reader = || sealed_changes_reader(&cell);
-    let passive = access.open_owner_archive(&reader(), "pool", database).await.unwrap();
+    let passive = access.open_owner_archive(&reader(), "pool", AdmittedDatabase::unasked(database)).await.unwrap();
     assert!(!access.advance_idle_owner_time("pool", &passive, at, through).await.unwrap());
 
     for (response, advanced) in [(Version(0), false), (at, false), (through, true)] {
         let beacon = Arc::new(Beacon { response, requests: Mutex::default() });
         let reader = reader().with_idle_beacon(beacon.clone());
-        let archive = access.open_owner_archive(&reader, "pool", database).await.unwrap();
+        let archive = access.open_owner_archive(&reader, "pool", AdmittedDatabase::unasked(database)).await.unwrap();
         assert_eq!(archive.home().cut().basis.version(), at);
         assert!(!access.advance_idle_owner_time("pool", &archive, Version(at.0 - 1), through).await.unwrap());
         assert!(!access.advance_idle_owner_time("pool", &archive, through, Version(through.0 + 1)).await.unwrap());

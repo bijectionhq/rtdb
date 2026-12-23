@@ -4050,7 +4050,7 @@ class HistoryShellTests(ShellCase):
             ("A live owner refreshes its archive only on eligible idle advance",
              "if !partial\n            && self.heads.access.advance_idle_owner_time", "if self.heads.access.advance_idle_owner_time"),
             ("A unary owner refreshes its archive after eligible idle advance",
-             "\n            archive = self.heads.access.open_owner_archive(reader, pool, id).await.map_err(sealed_error())?;",
+             "\n            archive = self.heads.access.open_owner_archive(reader, pool, admitted).await.map_err(sealed_error())?;",
              "\n            let _ = &archive;"),
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))

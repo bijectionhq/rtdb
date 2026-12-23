@@ -20,9 +20,9 @@ impl FootprintGrant<'_> {
     fn release(self, binding: &Binding) -> Reply<AnswerRelease> {
         match self {
             Self::Capability { capability, watch } => {
-                let key = rtdb_log::feed_key::at_birth(&binding.feed_key, binding.database);
+                let key = rtdb_log::feed_key::at_birth(&binding.feed_key, binding.database.uuid());
                 let (sampled, now) = (watch.monotonic.now(), watch.wall.now());
-                capability.authorize_footprint(&binding.pool, *binding.database.as_bytes(), &key, now)
+                capability.authorize_footprint(&binding.pool, *binding.database.uuid().as_bytes(), &key, now)
                     .and_then(|permit| permit.into_answer_release(sampled, now))
                     .map_err(|error| refusal(&error))
             }
@@ -115,23 +115,24 @@ impl BoundHeads {
                 let target = AccessTarget::Database { id: *database.as_bytes(), birth_key, labels: &LabelCoverage::All };
                 Ok(capability.rights_on(target, watch.wall.now()).is_ok_and(|rights| rights.contains(Right::ReadFootprint)))
             };
-            let admits = |access: &AttachmentAccess| match reach {
-                Reach::Audience => access.admits(self.principal.tenant_member()),
-                Reach::CensusClient => true,
+            let audience = match reach {
+                Reach::Audience => FootprintAudience::Member(self.principal.tenant_member()),
+                Reach::CensusClient => FootprintAudience::CensusClient,
             };
             // A chain names no pool: it covers the database in whichever pool of the cell binds it. A covered database
             // another pool binds, whether it moved there or was born there, is redirected to the route's pool and
             // generation (round 28 G3: the route says where a database lives).
-            match node.access.footprint_binding(database, admits, covers).await.map_err(|_| Reason::Unavailable(Empty {}))? {
-                Ok(binding) if binding.pool.as_str() == pool => Ok(binding.into()),
-                Ok(binding) => {
+            match node.access.footprint_binding(database, audience, covers).await.map_err(|_| Reason::Unavailable(Empty {}))? {
+                Ok((binding, _)) if binding.pool.as_str() == pool => Ok(binding),
+                Ok((binding, generation)) => {
+                    let placed = Pool::new(binding.pool);
                     node.access.confirm_database_route(database, &rtdb_cell::head_access::DatabaseRoute {
-                        pool: binding.pool.clone(), generation: binding.route_generation,
+                        pool: placed.clone(), generation,
                     }).await.map_err(|error| refusal(&error))?.map_err(crate::cell::heads::name_gone)?;
-                    Err(crate::cell::heads::moved(binding.pool, binding.route_generation))
+                    Err(crate::cell::heads::moved(placed, generation))
                 }
                 Err(_) => {
-                    let Some(route) = node.access.moved_from(pool, database, admits, covers)
+                    let Some(route) = node.access.moved_from(pool, database, |access: &AttachmentAccess| audience.admits(access), covers)
                         .await.map_err(|_| Reason::Unavailable(Empty {}))? else {
                         return Err(outside_reach());
                     };
@@ -315,21 +316,21 @@ impl NodeHeads {
     /// advances with (wave 46 R6), delivered only under an interest's own admission ([`BoundHeads::floors_sealer`]).
     pub async fn restorable_floors_unsealed(&self, database_id: &Bytes) -> Reply<proto::RestorableFloors> {
         let database = uuid::Uuid::from_slice(database_id).map_err(|_| Reason::InvalidRequest(Empty {}))?;
-        let binding = self.access.footprint_binding(database, |_| true, |_, _| Ok(true)).await.map_err(|error| refusal(&error))?
+        let (binding, _) = self.access.footprint_binding(database, FootprintAudience::Unreleased, |_, _| Ok(true)).await.map_err(|error| refusal(&error))?
             .map_err(|_| Reason::Unauthorized(Default::default()))?;
-        self.floors_at(binding.pool.as_str(), database, database_id).await
+        self.floors_at(binding.pool.as_str(), binding.database, database_id).await
     }
 
     /// One unsealed head observation for a held change feed.
     /// The feed checks its own interests before delivery.
     pub async fn retained_floor_unsealed(&self, database_id: &Bytes) -> Reply<proto::RetainedFloor> {
         let database = uuid::Uuid::from_slice(database_id).map_err(|_| Reason::InvalidRequest(Empty {}))?;
-        let binding = self.access.footprint_binding(database, |_| true, |_, _| Ok(true)).await.map_err(|error| refusal(&error))?
+        let (binding, _) = self.access.footprint_binding(database, FootprintAudience::Unreleased, |_, _| Ok(true)).await.map_err(|error| refusal(&error))?
             .map_err(|_| Reason::Unauthorized(Default::default()))?;
-        self.retained_floor_at(binding.pool.as_str(), database, database_id).await
+        self.retained_floor_at(binding.pool.as_str(), binding.database, database_id).await
     }
 
-    async fn retained_floor_at(&self, pool: &str, database: uuid::Uuid, database_id: &Bytes) -> Reply<proto::RetainedFloor> {
+    async fn retained_floor_at(&self, pool: &str, database: AdmittedDatabase, database_id: &Bytes) -> Reply<proto::RetainedFloor> {
         let history = self.access.retained_floor(pool, database).await.map_err(|error| refusal(&error))?;
         Ok(proto::RetainedFloor {
             floor: Some(proto::Cut {
@@ -342,7 +343,7 @@ impl NodeHeads {
         })
     }
 
-    async fn floors_at(&self, pool: &str, database: uuid::Uuid, database_id: &Bytes) -> Reply<proto::RestorableFloors> {
+    async fn floors_at(&self, pool: &str, database: AdmittedDatabase, database_id: &Bytes) -> Reply<proto::RestorableFloors> {
         let history = self.seal_history.as_ref().ok_or(Reason::Unavailable(Empty {}))?;
         let read = self.access.incarnation_floors(pool, database, history).await
             .map_err(|error| super::seal_history::chain_refusal(database_id, None, error))?;
