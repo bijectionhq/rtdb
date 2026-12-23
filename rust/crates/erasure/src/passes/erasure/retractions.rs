@@ -10,7 +10,7 @@ use std::{collections::BTreeMap, sync::Arc};
 use rtdb_catalog::proto::publication;
 use rtdb_fold_core::erasure::EraseMark;
 use rtdb_fold_persisted::{catalog::CatalogFile, persisted::HeldVersions};
-use rtdb_index::projection::VersionId;
+use rtdb_index::section::SignedEntry;
 use rtdb_store::ObjectRead;
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_value::{error::Result, id::{Iid, TableRef}, object::ObjectName, timestamp::Timestamp};
@@ -97,11 +97,13 @@ pub(super) struct LineVersions<'a> {
 }
 
 impl LineVersions<'_> {
-    /// Whether an entry that names `version` goes. Another line gives the same number to another commit past their fork, and
-    /// that one's row can stand.
-    pub(super) fn names(&self, version: &VersionId) -> bool {
+    /// Whether `entry` goes. Another line gives the number of its version to another commit past their fork, and that one's
+    /// row can stand. A read under a cap judges an entry by its own slice, and shows each that has none.
+    pub(super) fn names(&self, entry: &SignedEntry) -> bool {
+        let version = &entry.version;
+        let starts = entry.temporal_bounds().map_or(i64::MIN, |(slice, _)| slice.from);
         let mark = EraseMark { time: Timestamp(version.system_from), version: version.version, ordinal: version.ordinal };
-        hidden(self.shown, version.version) || self.files.iter().any(|(shared, held)| {
+        hidden(self.shown, version.version, starts) || self.files.iter().any(|(shared, held)| {
             line_step::means_one_commit(*shared, version.version)
                 && held.versions.get(&Iid(version.iid)).is_some_and(|versions| versions.contains(&mark))
         })
@@ -126,7 +128,7 @@ impl<'a> Beside<'a> {
             match store.read_object(&key, ObjectRead::Whole).await {
                 Ok(bytes) => {
                     let section = rtdb_index::section::Section::decode(&bytes)?;
-                    if section.entries().iter().any(|entry| named.names(&entry.version)) { return Ok(true) }
+                    if section.entries().iter().any(|entry| named.names(entry)) { return Ok(true) }
                 }
                 Err(rtdb_blob::error::Error::KeyPunctured { .. }) => {}
                 Err(error) => return Err(error.into()),

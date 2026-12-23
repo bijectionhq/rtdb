@@ -339,9 +339,11 @@ impl Erased<'_> {
                     if section_objects(&file.descriptor).next().is_none() { continue; }
                     let head = head.as_ref()
                         .ok_or_else(|| Anomaly::from_code(crate::errors::ERASE_JOB, "A root records no fold metadata"))?;
+                    let cap = head.inherited_file_cap(table, file.capped_at);
                     unseen.add(table, file, Shown {
                         from: dead_below(catalog, head, table),
-                        to: head.inherited_file_cap(table, file.capped_at).map_or(u64::MAX, |cap| cap.position),
+                        to: cap.map_or(u64::MAX, |cap| cap.position),
+                        until: cap.and_then(|cap| cap.valid_time).map_or(i64::MAX, |last| last.0),
                     });
                 }
             }

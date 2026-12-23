@@ -311,6 +311,7 @@ impl<'a> ContentAudit<'a> {
             for root in shown {
                 roots.update(root.from.to_be_bytes());
                 roots.update(root.to.to_be_bytes());
+                roots.update(root.until.to_be_bytes());
             }
             let name = format!("unseen:{}:{}:{}", source.audit_name(table, &trie.metadata_key()),
                 sections_digest(std::iter::once(file.descriptor.as_ref()))?, rtdb_value::ordered_hex::hex_bytes(&roots.finalize()));

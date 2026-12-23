@@ -396,7 +396,7 @@ impl<'a> Patcher<'a> {
             let section = rtdb_index::section::Section::decode(&bytes)?;
             let kept = section.retaining(|entry| {
                 subjects.slot(site.table, rtdb_value::id::Iid(entry.version.iid), Timestamp(entry.version.system_from), entry.version.version, entry.version.ordinal).is_none()
-                    && !retracted.names(&entry.version)
+                    && !retracted.names(entry)
             });
             if kept.entries().len() == section.entries().len() {
                 sections.push(held.clone());
