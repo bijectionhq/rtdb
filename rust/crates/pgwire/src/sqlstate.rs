@@ -48,10 +48,10 @@ pub const fn sqlstate(kind: &Kind) -> SqlState {
             IncorrectKind::InvalidArgText => SqlState("22P02"),
             IncorrectKind::InvalidArgBinary => SqlState("22P03"),
             IncorrectKind::ReservedColumn => SqlState("42939"),
-            IncorrectKind::LimitExceeded(LimitKind::MemoryBudget) => SqlState("XX000"),
             IncorrectKind::LimitExceeded(LimitKind::Configuration) => SqlState("53400"),
             IncorrectKind::LimitExceeded(
-                LimitKind::Program
+                LimitKind::MemoryBudget
+                | LimitKind::Program
                 | LimitKind::MessageSize
                 | LimitKind::RequestSize
                 | LimitKind::QuerySpill
@@ -295,7 +295,7 @@ mod tests {
         for leaf in [IncorrectKind::InvalidPredicate, IncorrectKind::PinConflict, IncorrectKind::OutOfWindow, IncorrectKind::MemberIpv4] {
             assert_eq!(sqlstate(&Kind::Incorrect(leaf)), sqlstate(&Kind::Incorrect(IncorrectKind::Invalid)));
         }
-        for limit in [LimitKind::RowDeadlines, LimitKind::SeriesBytes] {
+        for limit in [LimitKind::MemoryBudget, LimitKind::RowDeadlines, LimitKind::SeriesBytes] {
             assert_eq!(sqlstate(&Kind::Incorrect(IncorrectKind::LimitExceeded(limit))), SqlState("54000"));
         }
         for leaf in [NotFoundKind::KeyExpired, NotFoundKind::CutRetired, NotFoundKind::NotRetained, NotFoundKind::CutUnsealable, NotFoundKind::IncompleteHistory] {

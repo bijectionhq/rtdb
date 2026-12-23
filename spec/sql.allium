@@ -261,3 +261,5 @@
 -- No limit on raw nominations substitutes for the visible prefix, and projection alone never certifies IID provenance.
 -- Opening retains input, offset and fetch error precedence and the sort prefix saturates at the signed row-count ceiling.
 -- Each physical plan remains subject to memory admission, cancellation and deadline, independently of the visible row count.
+-- The execution of a query that alone needs more memory than its budget ever gives ends in LimitExceeded of MemoryBudget, which no retry repairs.
+-- The query of a write, a preparation and a binding of arguments end in ResourceExhausted in every case.

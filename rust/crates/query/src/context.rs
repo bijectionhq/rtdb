@@ -168,6 +168,8 @@ pub struct QueryContext {
     pub(crate) text_bindings: Option<Arc<crate::text_scores::TextBindings>>,
     pub(crate) snapshot_token: Option<Arc<str>>,
     pub(crate) query_cpu: Option<Arc<crate::QueryCpu>>,
+    /// Whether this is the context of one read, whose answer a client waits for ([`Self::as_one_read`]).
+    one_read: bool,
     delivery: QueryDelivery,
     visibility: rtdb_value::labels::ReadVisibility,
     read_ctx: rtdb_unit_store::ReadContextSlot,
@@ -357,7 +359,7 @@ impl QueryContext {
                 Some((name, reservation))
             });
         }
-        Ok(Arc::new(Self { catalog, memory, current_time, default_valid_time, default_valid_time_range, scan_iid_range, timezone, session_env, statement_instant, host, options, cancellation, owner_cancellation, spill, tracing, operator_root: None, text_bindings: None, snapshot_token, query_cpu: cpu, delivery, visibility, read_ctx, traffic_lane, deadline }))
+        Ok(Arc::new(Self { catalog, memory, current_time, default_valid_time, default_valid_time_range, scan_iid_range, timezone, session_env, statement_instant, host, options, cancellation, owner_cancellation, spill, tracing, operator_root: None, text_bindings: None, snapshot_token, query_cpu: cpu, one_read: false, delivery, visibility, read_ctx, traffic_lane, deadline }))
     }
 
     /// This statement's context under the settings its own `SETTING` clause resolved to (Pass J §3.2): the clock it
@@ -373,6 +375,22 @@ impl QueryContext {
         }
         cap_system_time(&mut context.catalog, system_time_cap)?;
         Ok(self)
+    }
+
+    /// This context for one read and nothing else: what the read holds adds up, and a refusal of memory that no retry repairs
+    /// ends it for good. The query of a write keeps the refusal that may be repeated.
+    pub fn as_one_read(mut self: Arc<Self>) -> Arc<Self> {
+        let context = Arc::make_mut(&mut self);
+        context.memory = context.memory.scope_of_read(usize::MAX);
+        context.one_read = true;
+        self
+    }
+
+    /// `error` as the end of this context's query ([`rtdb_budget::memory::end_of_read`]).
+    pub fn ended_by(&self, error: Anomaly) -> Anomaly {
+        if !self.one_read { return error; }
+        let sees_every_row = matches!(self.visibility, rtdb_value::labels::ReadVisibility::Query(rtdb_value::labels::ReaderScope::Unrestricted));
+        rtdb_budget::memory::end_of_read(error, sees_every_row)
     }
 
     pub fn side_indexes(&self) -> &Arc<crate::SideIndexes> { &self.host.side_indexes }

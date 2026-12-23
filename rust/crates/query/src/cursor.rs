@@ -915,7 +915,12 @@ impl QueryCursor {
                 };
                 Ok(batch)
             }
-            Err(error) => { self.position = Position::Lost(error.clone()); self.record_error(); Err(error) }
+            Err(error) => {
+                let error = self.context.ended_by(error);
+                self.position = Position::Lost(error.clone());
+                self.record_error();
+                Err(error)
+            }
         }
     }
     fn record_error(&self) { if let Some(observer) = &self.context.tracing.observer { observer.record_error(ExecutionError::Query); } }
@@ -1338,6 +1343,37 @@ mod tests {
             };
             for _ in 0..2 { assert_eq!(cursor.next_batch().await.unwrap_err().code, lost); }
         }
+        Ok(())
+    }
+
+    /// The answer to a client ends for good where no retry can help. The query of a write does not.
+    #[tokio::test]
+    async fn only_a_read_that_can_never_fit_ends_for_good() -> Result<()> {
+        use rtdb_columnar::{BatchCursor, ColumnBatch};
+        use rtdb_value::timestamp::Timestamp;
+
+        struct Asks(Arc<MemoryBudget>, usize);
+        #[async_trait]
+        impl BatchCursor for Asks {
+            async fn next_batch(&mut self) -> Result<Option<ColumnBatch>> { self.0.reserve(self.1).map(|_| None) }
+        }
+
+        let memory = MemoryBudget::new(1 << 20);
+        let write = QueryContext::new(empty_catalog()?, Arc::clone(&memory), Timestamp(10), "UTC", rtdb_value::labels::ReaderScope::Unrestricted, crate::QueryOptions::default(),
+            &tokio_util::sync::CancellationToken::new())?;
+        let read = Arc::clone(&write).as_one_read();
+        let other = memory.reserve(512 << 10)?;
+        for (context, bytes, lasts) in [(&write, 2 << 20, false), (&read, 768 << 10, false), (&read, 2 << 20, true)] {
+            let runtime = RuntimeSchema::fixed(&Schema::new(vec![])?, &context.memory)?;
+            let input = QueryInput::Columns(ColumnOutput { input: Box::new(Asks(Arc::clone(&context.memory), bytes)), limit: usize::MAX, pending: None });
+            let mut cursor = QueryCursor {
+                schema: Arc::clone(&runtime), runtime_schema: runtime, position: Position::At(PositionedInput::new(input)),
+                context: context.execution_child(), sample: None, trace: None, query_span: None, plan_reservation: None,
+            };
+            let expected = if lasts { rtdb_budget::errors::READ_OVER_MEMORY } else { rtdb_budget::errors::MEMORY_BUDGET_EXCEEDED };
+            assert_eq!(cursor.next_batch().await.unwrap_err().code, expected);
+        }
+        drop(other);
         Ok(())
     }
 }

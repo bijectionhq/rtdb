@@ -580,22 +580,23 @@ impl PreparedSql {
         let arguments = self.cast_arrow_arguments(arguments.clone(), types, binding)?;
         let query = deep(self.source(), || self.rebind(binding, types, true))?;
         let settings = arrow_execution_settings(&read, query.settings(), &arguments)?;
-        let context = read.start(settings)?;
+        let context = read.start(settings)?.as_one_read();
+        let ended = Arc::clone(&context);
         if let Some(reads) = claim_reads {
             reads.record(query.transaction_claim_footprint_arrow(&context, &arguments, 0, types)?);
         }
         if claim.is_some() && !self.notices().is_empty() && let Some(observer) = context.execution_observer() { observer.record_query_warning(); }
         if columnar && claim.is_none() && self.data.options.parameter_types.is_empty() && query.is_parameter_projection()
-            && let Some(cursor) = query.execute_parameter_projection(Arc::clone(&context), &arguments, types).await?
+            && let Some(cursor) = query.execute_parameter_projection(Arc::clone(&context), &arguments, types).await.map_err(|error| ended.ended_by(error))?
         {
             return Ok(cursor);
         }
         let cursor = if columnar {
-            query.execute_arrow_columns_with_claim(context, arguments, 0, types, claim).await?
+            query.execute_arrow_columns_with_claim(context, arguments, 0, types, claim).await
         } else {
-            query.execute_arrow_column_rows(context, arguments, 0, types).await?
+            query.execute_arrow_column_rows(context, arguments, 0, types).await
         };
-        Ok(cursor)
+        cursor.map_err(|error| ended.ended_by(error))
     }
 
     fn cast_arrow_arguments(&self, arguments: FundedBatch, types: &[LogicalType], binding: QueryBinding<'_>) -> Result<FundedBatch> {
@@ -742,18 +743,19 @@ impl PreparedSql {
         let settings = crate::statement_settings::execution_settings(
             query.settings(), rtdb_eval::Parameters::Values(&arguments), binding.timezone, read.clock(), read.snapshot_token(),
         )?;
-        let context = read.start(settings)?;
+        let context = read.start(settings)?.as_one_read();
+        let ended = Arc::clone(&context);
         if let Some(reads) = claim_reads {
             reads.record(query.transaction_claim_footprint(&context, rtdb_eval::Parameters::Values(&arguments)));
         }
         if !self.notices().is_empty() && let Some(observer) = context.execution_observer() { observer.record_query_warning(); }
         let footprint = if track { query.claim_footprint(&context, rtdb_eval::Parameters::Values(&arguments)) } else { Default::default() };
         let cursor = if columnar {
-            query.execute_columns(context, arguments).await?
+            query.execute_columns(context, arguments).await
         } else {
-            query.execute_column_rows(context, arguments).await?
+            query.execute_column_rows(context, arguments).await
         };
-        Ok((cursor, footprint))
+        cursor.map(|cursor| (cursor, footprint)).map_err(|error| ended.ended_by(error))
     }
 
     /// Preserves absent arguments and an explicitly empty argument batch as distinct source operations.
