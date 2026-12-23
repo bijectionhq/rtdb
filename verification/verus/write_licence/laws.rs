@@ -1,5 +1,16 @@
 // What the check of a record accepts, against what admission clears and what an earlier build replayed. `rtdb_typed::client_write::gate::may_touch` is the table by which
 // admission judges the operations of a client, and `licensed` the one by which that check judges the writes of a record.
+//
+// What these laws do not say, so that a decision could still be refused before its append (`rtdb.tx/unrecordable-decision`):
+// - `Asked` in `replay.rs` finds the operation that a write was made for. It searches maps by table and row key, by permit and
+//   unit, and compares the span of a retract. The laws take its answer as `named`.
+// - The frame ends the row of each event that a `FoldExpired` counts, and the event is due.
+// - A `SetGlobal` lies in no table, so `licensed` has no row for it. The check admits it in a batch alone, and compares the
+//   globals of the record with those that the operations declare.
+// - The judge meets the other checks of `check_record`: the results of adds and condition adds, the ids and held losses of
+//   erases, row deadlines and the cancelled ones, fences, generation floors, the owner counter, instant series, the writes of
+//   unit bindings, and the pages of the seed, the sweep, the reclamation and the index expiry.
+// The tests in `transact/tests/pairs.rs` and the model simulation run batches of each kind through all of these.
 use crate::gate::{may_touch, Act, Caller, Owner};
 use crate::licence::{licensed, ruling, By, Change, Occasion};
 use crate::own_write::{Ended, OwnTable, Span};
