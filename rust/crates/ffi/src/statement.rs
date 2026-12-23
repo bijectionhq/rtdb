@@ -33,6 +33,7 @@ impl SessionHandle {
             return Err(super::invalid("session_open requires a non-empty application_name"));
         }
         session.state_mut().set_application_name(application_name)?;
+        session.state_mut().finish_opening();
         let reservation = region.memory().reserve(std::mem::size_of::<Self>() + 4096)?;
         let cancellation = session.state().cancellation().clone();
         Ok(Arc::new(Self {
@@ -119,7 +120,7 @@ impl StatementHandle {
                     return Err(Anomaly::from_code(crate::errors::TX_CONTROL_AS_SQL, "BEGIN, START TRANSACTION, COMMIT and ROLLBACK aren't available as SQL here: use the transaction API (ADBC's autocommit, commit and rollback; Flight SQL's BeginTransaction and EndTransaction; Xtdb.Connection's begin, commitSync, commitAsync and rollbackTx), and SET TRANSACTION for a transaction's characteristics"));
                 }
                 ControlKind::SetTransaction | ControlKind::SetSessionCharacteristics | ControlKind::SetTimeZone
-                | ControlKind::SetClockTime | ControlKind::SetAwaitToken | ControlKind::SetParameter | ControlKind::SetRole => {
+                | ControlKind::SetClockTime | ControlKind::SetAwaitToken | ControlKind::SetParameter | ControlKind::Reset => {
                     Source::Set(control)
                 }
                 _ if statement.is_show() => Source::Show { statement: control, prepared: false },

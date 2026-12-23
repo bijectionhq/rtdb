@@ -1,5 +1,5 @@
 use rtdb_columnar::copy_format::CopyFormat;
-use rtdb_plan::{ControlAccessOptions, ControlCommitMode, ControlStatement, ControlValue, Expr};
+use rtdb_plan::{ControlAccessOptions, ControlCommitMode, ControlStatement, ControlValue, Expr, ResetTarget};
 use rtdb_sql::{ExecutableSyntax, ExtendedStatement, PrepareOptions, SqlPrepareChild, parse_admitted_control_in, parse_extended_statement, parse_statement_batch};
 use {rtdb_value::{logical::{LogicalType, ScalarType}, value::Value}, rtdb_budget::memory::MemoryBudget};
 
@@ -210,6 +210,32 @@ fn sql_parser_session_literals_and_typed_control_parameters() {
 }
 
 #[test]
+fn a_statement_about_the_user_of_the_session_is_a_setting_that_the_session_judges() {
+    let set = |name: &str, user: &str| ControlStatement::SetParameter { name: name.into(), value: Expr::Literal(Value::Utf8(user.into())) };
+    for (source, expected) in [
+        ("SET ROLE NONE", set("role", "none")),
+        ("SET ROLE DEFAULT", set("role", "default")),
+        ("SET SESSION ROLE Reader", set("role", "reader")),
+        ("SET ROLE \"Reader\"", set("role", "Reader")),
+        ("SET ROLE 'Reader'", set("role", "Reader")),
+        ("SET SESSION AUTHORIZATION DEFAULT", set("session_authorization", "default")),
+        ("SET SESSION AUTHORIZATION reader", set("session_authorization", "reader")),
+        ("RESET ROLE", ControlStatement::Reset(ResetTarget::Setting("role".into()))),
+        ("RESET SESSION AUTHORIZATION", ControlStatement::Reset(ResetTarget::Setting("session_authorization".into()))),
+        ("RESET ALL", ControlStatement::Reset(ResetTarget::All)),
+        ("RESET TIME ZONE", ControlStatement::Reset(ResetTarget::Setting("timezone".into()))),
+        ("RESET Search_Path", ControlStatement::Reset(ResetTarget::Setting("search_path".into()))),
+        ("SET search_path TO DEFAULT", ControlStatement::Reset(ResetTarget::Setting("search_path".into()))),
+    ] {
+        assert_eq!(parse(source), expected, "{source}");
+        assert_eq!(parse(&format!("PREPARE p AS {source}")), ControlStatement::Prepare { name: "p".into(), source: source.into() });
+    }
+    for source in ["RESET", "RESET AWAIT_TOKEN", "RESET ROLE reader", "SET SESSION AUTHORIZATION", "RESET SESSION"] {
+        assert_eq!(parse_control(source, &Default::default()).unwrap_err().code.name, "rtdb.sql/sql-error", "{source}");
+    }
+}
+
+#[test]
 fn session_literals_admit_the_contiguous_binary_string_form() {
     assert_eq!(parse("SET binary_value = X('00FF')"), ControlStatement::SetParameter {
         name: "binary_value".into(), value: Expr::Literal(Value::Binary(vec![0, 255])),
@@ -236,9 +262,6 @@ fn control_names_follow_the_reference_identifier_rule() {
     }
     assert_eq!(parse("SET LOCAL TIME ZONE 'Europe/Paris'"), parse("SET TRANSACTION TIME ZONE 'Europe/Paris'"));
     assert_eq!(parse("SET LOCAL TIME ZONE DEFAULT"), parse("SET TRANSACTION TIME ZONE DEFAULT"));
-    assert_eq!(parse("SET ROLE NONE"), ControlStatement::SetRole);
-    let refused = parse_control("SET ROLE reader", &PrepareOptions::default()).unwrap_err();
-    assert_eq!(refused.code, rtdb_sql::errors::SQL_UNSUPPORTED);
     assert!(matches!(parse("SET AWAIT_TOKEN = 'x'"), ControlStatement::SetAwaitToken(_)));
 }
 

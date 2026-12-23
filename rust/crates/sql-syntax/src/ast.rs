@@ -168,10 +168,6 @@ pub enum ControlStatement {
         access: Option<AccessMode>,
         span: Span,
     },
-    SetRole {
-        role: Option<Ident>,
-        span: Span,
-    },
     Commit {
         mode: Option<CommitMode>,
         span: Span,
@@ -208,6 +204,10 @@ pub enum ControlStatement {
         is_time_zone: bool,
         span: Span,
     },
+    Reset {
+        target: ResetTarget,
+        span: Span,
+    },
     Discard {
         target: DiscardTarget,
         span: Span,
@@ -235,6 +235,13 @@ pub enum TimeZoneSetting {
     Default,
     Local,
     Expr(Expr),
+}
+
+/// What `RESET` returns to its value of when the session opened; `CLOCK_TIME` is a [`ControlStatement::SetClockTime`].
+#[derive(Clone, Debug, PartialEq)]
+pub enum ResetTarget {
+    All,
+    Setting(Ident),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

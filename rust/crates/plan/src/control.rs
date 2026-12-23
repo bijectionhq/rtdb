@@ -55,6 +55,10 @@ pub enum ControlCommitMode { Sync, Async }
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum DiscardTarget { All, Plans, Temporary, Sequences }
 
+/// What `RESET` returns to its value of when the session opened.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ResetTarget { All, Setting(String) }
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum ControlStatement<E = Expr> {
     Begin(TransactionOptions<E>),
@@ -66,7 +70,7 @@ pub enum ControlStatement<E = Expr> {
     SetClockTime(ControlValue<E>),
     SetAwaitToken(E),
     SetParameter { name: String, value: E },
-    SetRole,
+    Reset(ResetTarget),
     Discard(DiscardTarget),
     Show { name: String },
     ShowTransactionIsolationLevel,
@@ -94,7 +98,7 @@ impl<E> ControlStatement<E> {
             ),
             Self::SetAwaitToken(value) => ControlStatement::SetAwaitToken(map(value)?),
             Self::SetParameter { name, value } => ControlStatement::SetParameter { name, value: map(value)? },
-            Self::SetRole => ControlStatement::SetRole,
+            Self::Reset(target) => ControlStatement::Reset(target),
             Self::Discard(target) => ControlStatement::Discard(target),
             Self::Show { name } => ControlStatement::Show { name },
             Self::ShowTransactionIsolationLevel => ControlStatement::ShowTransactionIsolationLevel,

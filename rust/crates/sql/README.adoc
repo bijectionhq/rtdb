@@ -387,7 +387,9 @@ Bare controls, extended Parse and SQL PREPARE bodies use the same control gramma
 Transaction characteristics use a comma-separated list with at most one access mode, or a list of `READ ONLY WITH (...)` and `READ WRITE WITH (...)` groups and isolation levels.
 Only BEGIN and START TRANSACTION accept WITH groups, and the final group supplies the access options while the last explicit timezone survives.
 `COMMIT` accepts an optional `SYNC` or `ASYNC` keyword, and `ROLLBACK` takes no suffix.
-`SHOW TRANSACTION ISOLATION LEVEL`, `SHOW AWAIT_TOKEN`, `SHOW SNAPSHOT_TOKEN`, `SHOW CLOCK_TIME`, `SET AWAIT_TOKEN` and `SET ROLE NONE` keep their dedicated reference productions; `SET SESSION AWAIT_TOKEN` is rejected.
+`SHOW TRANSACTION ISOLATION LEVEL`, `SHOW AWAIT_TOKEN`, `SHOW SNAPSHOT_TOKEN`, `SHOW CLOCK_TIME` and `SET AWAIT_TOKEN` keep their dedicated reference productions; `SET SESSION AWAIT_TOKEN` and `RESET AWAIT_TOKEN` are rejected.
+`SET ROLE` and `SET SESSION AUTHORIZATION` bind as the settings `role` and `session_authorization`, which the session accepts or refuses.
+`RESET` takes `ALL`, `ROLE`, `SESSION AUTHORIZATION`, `TIME ZONE`, `CLOCK_TIME` or the name of a setting, and `SET name TO DEFAULT` resets that setting.
 SET and SHOW session parameter names fold case and preserve punctuation.
 Quoted `"CLOCK_TIME"`, `"SNAPSHOT_TOKEN"`, and `"TIMEZONE"` in SHOW select the session parameter form and leave the transaction's read basis unresolved.
 `SET TIME ZONE <expression>` and `SET TIMEZONE <expression>` take their operand directly.

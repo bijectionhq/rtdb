@@ -2329,6 +2329,49 @@ async fn a_rolled_back_setting_does_not_reach_the_next_user_of_the_connection() 
 }
 
 #[tokio::test]
+async fn what_a_pooler_sends_between_two_users_is_answered_and_gives_no_rights_away() {
+    let running = Running::start(ServerConfig::default(), None).await;
+    let mut client = Client::connect_named(&running.server, None, Some("startup-app")).await;
+    let own = String::from_utf8(rows(&client.query("SELECT CURRENT_USER AS name").await)[0][0].clone().unwrap()).unwrap();
+    async fn shown(client: &mut Client, name: &str) -> Option<String> {
+        rows(&client.query(&format!("SHOW {name}")).await)[0][0].clone().map(|value| String::from_utf8(value).unwrap())
+    }
+    let timeout = shown(&mut client, "statement_timeout").await;
+    let zone = shown(&mut client, "timezone").await;
+    for sql in [
+        "RESET ROLE".to_owned(), "SET ROLE NONE".into(), "SET ROLE DEFAULT".into(), format!("SET ROLE \"{own}\""),
+        "RESET SESSION AUTHORIZATION".into(), "SET SESSION AUTHORIZATION DEFAULT".into(), format!("SET SESSION AUTHORIZATION '{own}'"),
+        format!("SET role = '{own}'"), "RESET ALL".into(), "DISCARD ALL".into(), "RESET ROLE; RESET ALL".into(),
+    ] {
+        for change in ["SET application_name = 'other'", "SET statement_timeout = '5s'", "SET TIME ZONE 'Asia/Tokyo'"] { client.query(change).await; }
+        let simple = client.query(&sql).await;
+        assert!(tags(&simple).contains(&b'C') && !tags(&simple).contains(&b'E'), "{sql}: {:?}", tags(&simple));
+        if sql.contains("ALL") {
+            assert_eq!(shown(&mut client, "statement_timeout").await, timeout, "{sql}");
+            assert_eq!(shown(&mut client, "timezone").await, zone, "{sql}");
+        }
+        if sql.contains("RESET ALL") {
+            assert_eq!(shown(&mut client, "application_name").await.as_deref(), Some("startup-app"), "{sql}");
+            assert!(simple.iter().any(|(tag, body)| *tag == b'S' && body == b"application_name\0startup-app\0"), "{sql}");
+        }
+        if sql.contains(';') { continue; }
+        client.parse("", &sql, &[]).await;
+        client.bind("", "").await;
+        client.execute("", 0).await;
+        client.send(b'S', &[]).await;
+        let extended = client.through(b'Z').await;
+        assert!(tags(&extended).contains(&b'C') && !tags(&extended).contains(&b'E'), "{sql}: {:?}", tags(&extended));
+    }
+    for sql in ["SET ROLE somebody_else", "SET SESSION AUTHORIZATION somebody_else", "SET role = 'somebody_else'"] {
+        let refused = client.query(sql).await;
+        assert_eq!(tags(&refused), b"EZ", "{sql}");
+        assert_eq!(error_fields(&refused[0].1).0, "0A000", "{sql}");
+    }
+    drop(client);
+    running.stop().await;
+}
+
+#[tokio::test]
 async fn a_local_time_zone_ends_with_its_transaction() {
     let running = Running::start(ServerConfig::default(), None).await;
     let mut client = Client::connect(&running.server, None).await;
@@ -2926,6 +2969,11 @@ async fn startup_sends_default_application_name_before_server_parameters() {
     let custom_apps: Vec<(&str, &str)> = custom_params.iter().filter(|(k, _)| k == "application_name").map(|(k, v)| (k.as_str(), v.as_str())).collect();
     assert_eq!(custom_apps, [("application_name", "custom-client")]);
     assert!(!custom_params.iter().any(|(_, v)| v == "RTDB PGWire"));
+
+    let own = String::from_utf8(rows(&default_client.query("SELECT CURRENT_USER AS name").await)[0][0].clone().unwrap()).unwrap();
+    let (mut own_client, _) = connect_params(&running.server, &[("role", &own), ("session_authorization", &own)]).await;
+    assert_eq!(tags(&own_client.query("SELECT 1 AS one").await), b"TDCZ", "a startup option that names the user who connects");
+    drop(own_client);
 
     let options = r"-c application_name=option\ worker --timezone=Europe/London";
     let (mut option_client, option_params) = connect_params(&running.server, &[("options", options)]).await;

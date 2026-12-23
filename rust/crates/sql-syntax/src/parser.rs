@@ -415,9 +415,28 @@ impl<'b> Parser<'b> {
             });
         }
         if self.eat_kw("RESET") {
-            self.expect_kw("CLOCK_TIME")?;
-            return Ok(ControlStatement::SetClockTime {
-                value: ClockTimeSetting::Default,
+            if self.eat_kw("CLOCK_TIME") {
+                return Ok(ControlStatement::SetClockTime {
+                    value: ClockTimeSetting::Default,
+                    span: start.merge(self.prev_span()),
+                });
+            }
+            if self.is_kw("AWAIT_TOKEN") {
+                return Err(self.detail_error(self.current().span, "RESET does not take AWAIT_TOKEN: SET AWAIT_TOKEN = NULL clears it"));
+            }
+            let target = if self.eat_kw("ALL") {
+                ResetTarget::All
+            } else if self.is_kw("TIME") && self.is_kw_at(1, "ZONE") {
+                let a = self.advance().span;
+                let b = self.advance().span;
+                ResetTarget::Setting(Ident { value: "timezone".into(), quoted: false, span: a.merge(b) })
+            } else if let Some(name) = self.eat_session_authorization() {
+                ResetTarget::Setting(name)
+            } else {
+                ResetTarget::Setting(self.parse_ident()?)
+            };
+            return Ok(ControlStatement::Reset {
+                target,
                 span: start.merge(self.prev_span()),
             });
         }
@@ -430,17 +449,8 @@ impl<'b> Parser<'b> {
                 span: start.merge(self.prev_span()),
             });
         }
-        if self.is_kw("ROLE") && !self.is_set_separator_at(1) {
-            self.advance();
-            let role = if self.eat_kw("NONE") {
-                None
-            } else {
-                Some(self.parse_ident()?)
-            };
-            return Ok(ControlStatement::SetRole {
-                role,
-                span: start.merge(self.prev_span()),
-            });
+        if let Some(name) = self.eat_session_authorization() {
+            return self.parse_set_identity(start, name);
         }
         let local = self.eat_kw("LOCAL");
         let session = !local && self.eat_kw("SESSION");
@@ -469,6 +479,10 @@ impl<'b> Parser<'b> {
                 access,
                 span: start.merge(self.prev_span()),
             });
+        }
+        if !local && self.is_kw("ROLE") && !self.is_set_separator_at(1) {
+            let name = self.parse_ident()?;
+            return self.parse_set_identity(start, name);
         }
         if !session && !local && self.eat_kw("CLOCK_TIME") {
             if !self.eat_punct(Punct::Equal) && !self.eat_kw("TO") {
@@ -549,6 +563,39 @@ impl<'b> Parser<'b> {
             name,
             values,
             is_default,
+            span: start.merge(self.prev_span()),
+        })
+    }
+
+    /// Eats `SESSION AUTHORIZATION`, whose name as a setting is `session_authorization`.
+    fn eat_session_authorization(&mut self) -> Option<Ident> {
+        let next = matches!(&self.peek(1).kind, TokenKind::Word { raw, .. } if raw.eq_ignore_ascii_case("AUTHORIZATION"));
+        if !self.is_kw("SESSION") || !next || self.is_set_separator_at(2) {
+            return None;
+        }
+        let a = self.advance().span;
+        let b = self.advance().span;
+        Some(Ident { value: "session_authorization".into(), quoted: false, span: a.merge(b) })
+    }
+
+    /// The user of `SET ROLE` or `SET SESSION AUTHORIZATION`, as the text of the setting `name`.
+    fn parse_set_identity(&mut self, start: Span, name: Ident) -> Result<ControlStatement, ParseError> {
+        let span = self.current().span;
+        let user = if self.eat_kw("NONE") {
+            "none".into()
+        } else if self.eat_kw("DEFAULT") {
+            "default".into()
+        } else if let TokenKind::SingleQuotedString(user) = self.current().kind.clone() {
+            self.advance();
+            user
+        } else {
+            self.parse_ident()?.normalized()
+        };
+        Ok(ControlStatement::SetGeneric {
+            local: false,
+            name: ObjectName { span: name.span, parts: vec![name] },
+            values: vec![Expr { kind: ExprKind::Literal(Literal::String(user)), span }],
+            is_default: false,
             span: start.merge(self.prev_span()),
         })
     }

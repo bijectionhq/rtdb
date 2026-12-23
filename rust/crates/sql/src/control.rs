@@ -4,7 +4,7 @@ use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_columnar::copy_format::CopyFormat;
 use rtdb_plan::{
     AccessMode, ControlAccessOptions, ControlCommitMode, ControlStatement, ControlValue, DiscardTarget,
-    ReadOnlyOptions, ReadWriteOptions, SourceSpan, TransactionOptions,
+    ReadOnlyOptions, ReadWriteOptions, ResetTarget, SourceSpan, TransactionOptions,
 };
 use rtdb_sql_syntax::{
     Lexer, ParseBudget, Punct, Span, Token, TokenKind, ast, parse_tokens_statement,
@@ -107,6 +107,7 @@ impl<'input> ParsedControl<'input> {
                 self.syntax,
                 ControlStatement::Begin(_)
                     | ControlStatement::Discard(_)
+                    | ControlStatement::Reset(ResetTarget::All)
                     | ControlStatement::SetTransaction(_)
                     | ControlStatement::SetClockTime(_)
                     | ControlStatement::CopyIn { .. }
@@ -273,11 +274,10 @@ pub(super) fn lower_control(input: &str, control: ast::ControlStatement) -> Resu
                 ast::AccessMode::ReadWrite => AccessMode::ReadWrite,
             })))
         }
-        ast::ControlStatement::SetRole { role: None, .. } => Ok(ControlStatement::SetRole),
-        // Accepted without a change of rights, it would show a client that gives rights up more than it asked for.
-        ast::ControlStatement::SetRole { role: Some(_), .. } => Err(crate::bind::unsupported(
-            "SET ROLE cannot change the rights of a session: connect as the principal that has the rights you want",
-        )),
+        ast::ControlStatement::Reset { target, .. } => Ok(ControlStatement::Reset(match target {
+            ast::ResetTarget::All => ResetTarget::All,
+            ast::ResetTarget::Setting(name) => ResetTarget::Setting(name.value.to_lowercase()),
+        })),
         ast::ControlStatement::Commit { mode, .. } => Ok(ControlStatement::Commit(mode.map(|m| match m {
             ast::CommitMode::Sync => ControlCommitMode::Sync,
             ast::CommitMode::Async => ControlCommitMode::Async,
@@ -311,18 +311,21 @@ pub(super) fn lower_control(input: &str, control: ast::ControlStatement) -> Resu
         }
         ast::ControlStatement::SetAwaitToken { value, .. } => Ok(ControlStatement::SetAwaitToken(value)),
         ast::ControlStatement::SetGeneric { name, values, is_default, span, .. } => {
-            let mut values = values.into_iter();
-            let (Some(value), None, false) = (values.next(), values.next(), is_default) else {
-                return Err(sql_error("Session parameter requires a literal", input, span));
-            };
-            if !is_literal(&value) {
-                return Err(sql_error("Session parameter requires a literal", input, value.span));
-            }
             let param_name = name
                 .parts
                 .first()
                 .map(|p| p.value.to_lowercase())
                 .unwrap_or_default();
+            if is_default {
+                return Ok(ControlStatement::Reset(ResetTarget::Setting(param_name)));
+            }
+            let mut values = values.into_iter();
+            let (Some(value), None) = (values.next(), values.next()) else {
+                return Err(sql_error("Session parameter requires a literal", input, span));
+            };
+            if !is_literal(&value) {
+                return Err(sql_error("Session parameter requires a literal", input, value.span));
+            }
             Ok(ControlStatement::SetParameter { name: param_name, value })
         }
         ast::ControlStatement::ShowTransactionIsolationLevel { .. } => {

@@ -231,11 +231,15 @@ pub struct ToldSettings(pub(crate) Arc<HeldSettings>);
 #[derive(Clone)]
 pub struct SessionSettingsHandle(pub(crate) Weak<HeldSettings>);
 
+/// Whether a setting names whose rights the session has.
+pub(crate) fn is_identity(name: &str) -> bool {
+    ["role", "session_authorization"].iter().any(|setting| name.eq_ignore_ascii_case(setting))
+}
+
 /// Refuses a setting that asks for the rights of someone else. Kept as a user setting it would change nothing, and a client
 /// that gives rights up would go on with all of them.
 fn refuse_identity(name: &str, value: &str) -> Result<()> {
-    let identity = ["role", "session_authorization"].iter().any(|setting| name.eq_ignore_ascii_case(setting));
-    if !identity || ["none", "default"].iter().any(|own| value.trim().eq_ignore_ascii_case(own)) { return Ok(()); }
+    if !is_identity(name) || ["none", "default"].iter().any(|own| value.trim().eq_ignore_ascii_case(own)) { return Ok(()); }
     Err(Anomaly::from_code(crate::errors::IDENTITY_SETTING, format!(
         "\"{name}\" cannot change the rights of a session: connect as the principal that has the rights you want")))
 }

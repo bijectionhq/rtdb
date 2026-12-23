@@ -5,7 +5,7 @@ use rtdb_database::read_selector::ReadSelector;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use {rtdb_budget::allocation::AllocationScope as EvaluationScope, rtdb_eval::Parameters};
 use rtdb_lang::{CatalogNamesAdapter, DeclaredLocale, NeverCancelled, PgCatalogLookup, ServerIdentity, SessionEnv, StatementInstant};
-use rtdb_plan::{Binder, ControlAccessOptions, ControlCommitMode, ControlStatement, ControlValue, DiscardTarget, Expr, Identifier, Schema, TransactionOptions};
+use rtdb_plan::{Binder, ControlAccessOptions, ControlCommitMode, ControlStatement, ControlValue, DiscardTarget, Expr, Identifier, ResetTarget, Schema, TransactionOptions};
 use rtdb_query::{QueryAdmission, QueryContext, QueryCursor};
 use rtdb_eval::parameters::BoundParameters;
 use rtdb_tx::transaction_api::submission::UserMetadata;
@@ -138,7 +138,7 @@ pub enum ControlKind<'a> {
     SetClockTime,
     SetAwaitToken,
     SetParameter,
-    SetRole,
+    Reset,
     DiscardAll,
     Show(&'a str),
     ShowTransactionIsolationLevel,
@@ -161,7 +161,7 @@ impl<'a> SessionControl<'a> {
             ControlStatement::SetClockTime(_) => ControlKind::SetClockTime,
             ControlStatement::SetAwaitToken(_) => ControlKind::SetAwaitToken,
             ControlStatement::SetParameter { .. } => ControlKind::SetParameter,
-            ControlStatement::SetRole => ControlKind::SetRole,
+            ControlStatement::Reset(_) => ControlKind::Reset,
             ControlStatement::Discard(DiscardTarget::All) => ControlKind::DiscardAll,
             ControlStatement::Show { name } => ControlKind::Show(name),
             ControlStatement::ShowTransactionIsolationLevel => ControlKind::ShowTransactionIsolationLevel,
@@ -393,7 +393,7 @@ impl Session {
         let catalog = catalog_context.as_ref().map(|context| &context.catalog as &dyn PgCatalogLookup);
         let entropy = self.state.service.entropy();
         let monotonic = Some(self.state.service.monotonic());
-        let principal = self.state.service.user().unwrap_or("rtdb");
+        let principal = self.state.user_name();
         match statement {
             ControlStatement::Begin(options) => {
                 self.state.check_begin()?;
@@ -445,7 +445,13 @@ impl Session {
                 self.state.set_parameter(name, value.clone())?;
                 Ok(ControlResult::Command { tag: "SET".into(), transaction: None, parameter_status: value.map(|value| (name.clone(), value)), allocation })
             }
-            ControlStatement::SetRole => Ok(command("SET ROLE", allocation)),
+            ControlStatement::Reset(target) => {
+                match target {
+                    ResetTarget::All => self.state.reset_settings()?,
+                    ResetTarget::Setting(name) => self.state.set_parameter(name, None)?,
+                }
+                Ok(command("RESET", allocation))
+            }
             ControlStatement::Discard(target) => {
                 if *target == DiscardTarget::All {
                     self.state.reset()?;

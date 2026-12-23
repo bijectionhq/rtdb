@@ -609,7 +609,6 @@ pub(crate) fn statement_span(statement: &ast::Statement) -> Span {
             ast::ControlStatement::Begin { span, .. }
             | ast::ControlStatement::SetTransaction { span, .. }
             | ast::ControlStatement::SetSessionCharacteristics { span, .. }
-            | ast::ControlStatement::SetRole { span, .. }
             | ast::ControlStatement::Commit { span, .. }
             | ast::ControlStatement::Rollback { span }
             | ast::ControlStatement::SetClockTime { span, .. }
@@ -618,6 +617,7 @@ pub(crate) fn statement_span(statement: &ast::Statement) -> Span {
             | ast::ControlStatement::SetGeneric { span, .. }
             | ast::ControlStatement::ShowTransactionIsolationLevel { span }
             | ast::ControlStatement::Show { span, .. }
+            | ast::ControlStatement::Reset { span, .. }
             | ast::ControlStatement::Discard { span, .. }
             | ast::ControlStatement::Prepare { span, .. }
             | ast::ControlStatement::Execute { span, .. } => *span,

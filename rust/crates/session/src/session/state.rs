@@ -13,7 +13,7 @@ use rtdb_value::{error::{Anomaly, Result}, position::{TimeBasis, TransactionKey}
 use crate::statement::SessionWrites;
 use crate::txn::{CHARACTERISTICS_FIXED, ClientKey, KEYED_READ_ONLY, LATE_KEY, basis::{Asks, Confirm, Declares, ReadAt, Rows, Shape, Stage, Stands, Zone, accept, confirm, moves_zone, read_at, rows, shape, stage}};
 use crate::portable::{ReadFloor, SessionImage};
-use crate::settings::{HeldSettings, SessionClock, SessionSettings, SessionSettingsHandle, ToldSettings};
+use crate::settings::{is_identity, HeldSettings, SessionClock, SessionSettings, SessionSettingsHandle, ToldSettings};
 use crate::statement_time::StatementTime;
 use crate::sql_preparation::{SqlPreparation, SqlPreparationImage, SqlPreparedBody};
 use rtdb_database::read_progress::InflightBasis;
@@ -361,6 +361,10 @@ impl SessionState {
         self.replace_settings(next)
     }
     pub fn user(&self) -> Option<&str> { self.service.user() }
+    /// The user that the session's statements see as the current one.
+    pub fn user_name(&self) -> &str { self.user().unwrap_or("rtdb") }
+    /// Whether a setting asks for the rights that the session has.
+    fn names_own_user(&self, name: &str, value: &str) -> bool { is_identity(name) && value == self.user_name() }
     pub fn auto_commit(&self) -> bool { self.auto_commit }
     pub fn effective_timezone(&self) -> &str { self.txn.scope().and_then(|scope| scope.timezone.as_ref()).map_or(self.settings().timezone(), |timezone| timezone) }
     pub fn session_timezone(&self) -> &str { self.settings().timezone() }
@@ -442,15 +446,32 @@ impl SessionState {
             let timezone = value.unwrap_or_else(|| self.initial.settings.timezone().to_owned());
             return self.set_timezone(timezone);
         }
+        let value = value.filter(|value| !self.names_own_user(name, value));
         let next = self.settings().clone().set(name, value.as_deref(), &self.initial.settings)?;
         self.replace_settings(next)
     }
     /// Applies a typed `rtdb.session.v1.Settings` message whole, or refuses it and changes nothing; `database` is the
     /// catalog its database resolved to.
-    pub fn apply_wire_settings(&mut self, wire: rtdb_wire::session::v1::Settings, database: Option<String>) -> Result<()> {
+    pub fn apply_wire_settings(&mut self, mut wire: rtdb_wire::session::v1::Settings, database: Option<String>) -> Result<()> {
         self.ensure_open()?;
         let named_zone = wire.timezone.is_some();
+        wire.user_gucs.retain(|name, value| !self.names_own_user(name, value));
         let next = self.settings().applying_wire(wire, database)?;
+        self.replace_all(next, named_zone)
+    }
+    /// `RESET ALL`: every setting but the database returns to its value of when the session opened. The await token is no
+    /// setting and stays.
+    pub fn reset_settings(&mut self) -> Result<()> {
+        self.ensure_open()?;
+        let next = self.initial.settings.clone().with_database(self.database());
+        let moves_zone = next.timezone() != self.effective_timezone();
+        self.replace_all(next, moves_zone)
+    }
+    /// Takes the settings of now as those that the session opened with: a front end calls it once it has applied what its
+    /// client opened the connection with.
+    pub fn finish_opening(&mut self) { self.initial = Arc::clone(&self.settings); }
+    /// Replaces every setting at once. A transaction may refuse another clock, and another zone where `named_zone`.
+    fn replace_all(&mut self, next: SessionSettings, named_zone: bool) -> Result<()> {
         if next.clock() != self.clock() && self.txn.is_open() {
             return Err(Anomaly::from_code(crate::errors::CLOCK_TIME_IN_TRANSACTION, "SET CLOCK_TIME requires an idle session"));
         }

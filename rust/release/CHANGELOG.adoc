@@ -374,8 +374,8 @@ A statement that runs at that moment is cancelled (`57014`).
 === `SET ROLE` to another role is refused
 
 `SET ROLE name` used to be accepted and changed nothing, so an application that gives up rights for a request went on with all the rights of its connection.
-It is now refused with `rtdb.sql/sql-unsupported` (`0A000`), and the settings `role` and `session_authorization` with `rtdb.session/identity-setting`.
-`SET ROLE NONE` is still accepted.
+It is now refused with `rtdb.session/identity-setting` (`0A000`), and so are `SET SESSION AUTHORIZATION name` and the settings `role` and `session_authorization`.
+`NONE`, `DEFAULT` and the name of the user who is connected are accepted and change nothing.
 Connect as the principal that has the rights you want.
 
 === `SET LOCAL TIME ZONE` ends with its transaction
@@ -384,6 +384,12 @@ Connect as the principal that has the rights you want.
 It now does what `SET TRANSACTION TIME ZONE` does: the zone holds until the transaction ends.
 It is refused outside a transaction, and after the first query or write of one.
 Use `SET TIME ZONE` for the session.
+
+=== `RESET` takes every setting
+
+`RESET` took only `CLOCK_TIME`, so the statements that a connection pool sends between two users failed.
+`RESET ALL`, `RESET ROLE`, `RESET SESSION AUTHORIZATION`, `RESET TIME ZONE`, `RESET name`, `SET name TO DEFAULT`, `SET ROLE DEFAULT` and `SET SESSION AUTHORIZATION DEFAULT` now work, and a setting returns to the value that the connection started with.
+`SET ROLE NONE` had no answer over the PostgreSQL protocol, where a client waits for one; it now answers `SET`.
 
 === A rollback puts back every setting
 

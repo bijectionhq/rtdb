@@ -1082,7 +1082,6 @@ impl ProtocolSession {
                             apply_startup(&mut self.session, &self.startup.parameters, writer).await?;
                             self.told = self.session.state().told();
                         }
-                        if matches!(statement.kind(), ControlKind::SetRole) { return Ok(()); }
                         writer.string(b'C', &tag).await
                     }
                     ControlResult::CopyIn { target, format, allocation: _allocation } => {

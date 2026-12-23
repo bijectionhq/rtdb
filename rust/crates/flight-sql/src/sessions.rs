@@ -285,6 +285,7 @@ impl FlightClientSession {
             .state_mut()
             .set_application_name("RTDB Flight SQL")
             .map_err(status)?;
+        native.state_mut().finish_opening();
         self.require_database(database, node)?;
         Ok(native)
     }
