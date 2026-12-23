@@ -135,6 +135,25 @@ impl UnopenedHead {
 
     pub fn contains_table(&self, table: &TableRef) -> bool { self.0.contains_table(table) }
 
+    /// `places` under the keys of this head's lineage.
+    pub(crate) fn erased_places(
+        &self, places: impl IntoIterator<Item = (TableRef, rtdb_value::id::Iid)>,
+    ) -> rtdb_keys::lineage::ErasedPlaces {
+        rtdb_keys::lineage::ErasedPlaces::of(self.0.fold().snapshot().lineage_keys().clone(), places)
+    }
+
+    /// The census entries of this head that name what the erase at `position` ended ([`rtdb_erasure::standing_names`]). It
+    /// answers the names that an operator gave and no row.
+    pub(crate) fn census_names_of(
+        &self, position: u64, ended: &rtdb_fold_core::erasure::ErasedSubjects, places: &rtdb_keys::lineage::ErasedPlaces,
+    ) -> BTreeSet<rtdb_erasure::CensusEntry> {
+        let head = self.0.fold();
+        let snapshot = head.snapshot();
+        rtdb_erasure::standing_names(
+            &head.meta, snapshot.table_catalog(), snapshot.lineage_erasures(), snapshot.lineage_keys(), position, ended, places,
+        )
+    }
+
     pub fn raised_floor(&self) -> Option<rtdb_fold_persisted::history::RaisedFloor> { self.0.raised_floor() }
 
     pub fn pins_before(&self, time: rtdb_value::timestamp::Timestamp) -> u64 { self.0.pins_before(time) }

@@ -1458,7 +1458,7 @@ impl WriteCall {
     /// covered it.
     async fn erase_status_bound(&self, request: DecodedEraseStatus) -> Outcome<EraseAnswer> {
         let (position, ordinal) = request.operation.ok_or(Reason::InvalidRequest(Default::default()))?;
-        let rtdb_database::serving::EraseStatusRead { state, held_losses, read_at } = self.lifecycle()
+        let rtdb_database::serving::EraseStatusRead { state, held_losses, holds, read_at } = self.lifecycle()
             .erase_status(position.0, ordinal, &self.cancellation).await
             .map_err(|error| {
                 // Only this code says that no erase is recorded. A missing object or a retired cut says nothing of it.
@@ -1470,6 +1470,9 @@ impl WriteCall {
             time_micros: Some(erased.system_time.0),
         };
         let held_losses = held_losses.map(held_losses_to_wire);
+        // The names belong to whoever may read the reactions and the census of the whole database.
+        let named = held(&self.principal, self.database.database_name()).reads && self.reader_scope() == ReaderScope::Unrestricted;
+        let holds = holds.map(|holds| standing_holds_to_wire(holds, named));
         let status = match state {
             rtdb_typed::purge::ErasureState::Pending { erased, requested_at, target, erase_by, family_masked, replica_unavailable_regions } => {
                 let replica_unavailable = (!replica_unavailable_regions.is_empty()).then(|| proto::erase_pending::ReplicaUnavailable {
@@ -1501,7 +1504,7 @@ impl WriteCall {
                 }
             }
         };
-        Ok(EraseAnswer { status, held_losses })
+        Ok(EraseAnswer { status, held_losses, holds })
     }
 
     /// The evidence of an answer read at `cut`, before its pool statement. The writer signed a tip at or past the cut after
@@ -1775,7 +1778,25 @@ fn refusal_of(error: &Anomaly) -> Reason {
     anomaly_refusal(error).unwrap_or(Reason::Unavailable(proto::Empty {}))
 }
 
-/// A capability's expiry and independently granted erasure authority for writer order.
+/// The holds as one caller may see them. Without `named` each kind stands once and says neither an enrollment nor a name.
+fn standing_holds_to_wire(standing: rtdb_database::standing_holds::StandingHolds, named: bool) -> proto::EraseHolds {
+    use proto::erase_holds::{CensusName, Hold, Wake, census_name::Name, hold::Held};
+    use rtdb_database::standing_holds::{CensusEntry, StandingHold};
+    let mut holds: Vec<_> = standing.holds.into_iter().map(|hold| Hold { held: Some(match hold {
+        StandingHold::Wake { enrollment } => Held::Wake(Wake {
+            enrollment: named.then(|| bytes::Bytes::copy_from_slice(enrollment.as_bytes())),
+        }),
+        StandingHold::Census(entry) => Held::Census(CensusName {
+            name: named.then(|| match entry {
+                CensusEntry::Counter(counter) => Name::Counter(counter),
+                CensusEntry::Group(group) => Name::Group(group),
+            }),
+        }),
+    }) }).collect();
+    holds.dedup();
+    proto::EraseHolds { holds, more: standing.more }
+}
+
 fn held_losses_to_wire(losses: rtdb_typed::held_losses::HeldLosses) -> proto::HeldLosses {
     use rtdb_typed::held_losses::LossKind;
     let kind = |kind: LossKind| match kind {
@@ -1791,6 +1812,7 @@ fn held_losses_to_wire(losses: rtdb_typed::held_losses::HeldLosses) -> proto::He
     }
 }
 
+/// A capability's expiry and independently granted erasure authority for writer order.
 fn submit_grant(principal: &Principal) -> Option<rtdb_typed::submit::SubmitGrant> {
     principal.capability().map(|cap| rtdb_typed::submit::SubmitGrant {
         expiry: rtdb_value::timestamp::Timestamp(cap.expires_at().as_micros()),
@@ -1919,6 +1941,30 @@ mod tests {
 
     use super::*;
 
+
+    #[test]
+    fn a_caller_who_may_not_read_learns_the_kind_of_each_hold_and_no_name() {
+        use proto::erase_holds::{CensusName, Hold, Wake, hold::Held};
+        use rtdb_database::standing_holds::{CensusEntry, StandingHold, StandingHolds};
+
+        let standing = StandingHolds {
+            holds: [
+                StandingHold::Wake { enrollment: uuid::Uuid::from_u128(1) }, StandingHold::Wake { enrollment: uuid::Uuid::from_u128(2) },
+                StandingHold::Census(CensusEntry::Counter("rows".into())), StandingHold::Census(CensusEntry::Group("rows".into())),
+            ].into(),
+            more: true,
+        };
+        let kinds = vec![
+            Hold { held: Some(Held::Wake(Wake { enrollment: None })) }, Hold { held: Some(Held::Census(CensusName { name: None })) },
+        ];
+        assert_eq!(standing_holds_to_wire(standing.clone(), false), proto::EraseHolds { holds: kinds, more: true });
+        let named = standing_holds_to_wire(standing, true);
+        assert_eq!(named.holds.len(), 4);
+        assert!(named.holds.iter().all(|hold| match hold.held.as_ref().unwrap() {
+            Held::Wake(wake) => wake.enrollment.is_some(),
+            Held::Census(census) => census.name.is_some(),
+        }));
+    }
 
     #[test]
     fn a_submit_decodes_a_dedicated_turn_ticket() {

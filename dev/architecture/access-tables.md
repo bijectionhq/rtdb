@@ -174,7 +174,7 @@ The rows say what a call asks for beyond that, and what is marked.
 | `Submit`, `AdmitPublicationPart`, `Publish`, `PublishPages`, `Abandon` | A grant to write. A submit that only erases needs the right to erase | Nothing, and not whether a receipt exists under the key |
 | `SwapFenceLineage`, `PinFeed`, `ReleaseFeedPin`, `ReadPinRegister` | A grant to write the whole name | Nothing |
 | `Handoff` | The right to hand off the writer, for the whole name | Nothing |
-| `EraseStatus` | The right to erase the name | Nothing |
+| `EraseStatus` | The right to erase the name. What can hold a pending erase is named only to a caller that may also read the whole database | The kinds of those holds, without an enrollment or the name of a counter or group |
 | `RaiseFloor` | A configured account that controls the name | Nothing |
 | `SealedRead`, `SealedChanges`, `PendingRowDues`, `ReactionDebt` | A grant to read. The audience is asked by the same rule as for the Cell reads, and no writer is needed | Nothing |
 | `RetainedFootprint`, `LogicalCensus`, `RetainedFloor`, `RestorableFloors` | The right to footprints. The audience is asked as for the Cell reads | Nothing. **Marked:** a grant root in `censusClientRoots` reads sizes, counts and floors of every database that it covers |

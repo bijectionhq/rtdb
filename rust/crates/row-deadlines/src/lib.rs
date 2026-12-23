@@ -12,7 +12,7 @@ pub use member::GatedLane;
 mod reaction_cuts;
 mod reaction_debt;
 mod ended_copies;
-pub use ended_copies::StoredIndex;
+pub use ended_copies::{StandingWakes, StoredIndex};
 mod store;
 pub use store::{DeadlineStore, EventTimer, NamedSlot, TimerId, TimerNames};
 pub use rtdb_keys::lineage::ErasedPlaces;

@@ -1128,6 +1128,45 @@ pub async fn places(store: &UnitStore, domain: &str, issuer: Uuid, position: u64
     read
 }
 
+/// Rows that one entry names, read from a bounded number of its pages.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NamedRows {
+    pub subjects: ErasedSubjects,
+    /// The places of these rows, as [`places`] gives them.
+    pub places: BTreeSet<(TableRef, Iid)>,
+    /// Whether these are all rows the erase ended in its own history: no page was left out, and no later entry names more.
+    pub whole: bool,
+}
+
+/// The rows that `issuer`'s erase at `position` names, from at most `most` pages of its entry. The pages of a table are read
+/// from the last one, since its places come last.
+pub async fn named_rows(store: &UnitStore, domain: &str, issuer: Uuid, position: u64, most: usize) -> Result<NamedRows> {
+    retirement::require_entry(store, domain, issuer, position).await?;
+    let read = async {
+        let entry = open_entry(store, domain, issuer, position).await?;
+        let mut subjects = ErasedSubjects { t_e: entry.t_e, version: position, tables: BTreeMap::new(), versions: BTreeMap::new() };
+        let mut places = BTreeSet::new();
+        let mut whole = !entry.rows_owed;
+        let pages = entry.tables.iter().enumerate()
+            .flat_map(|(index, (table, pages))| (0..*pages).rev().map(move |number| (index, table, number)));
+        for (count, (index, table, number)) in pages.enumerate() {
+            if count == most {
+                whole = false;
+                break;
+            }
+            let page = page(store, domain, issuer, position, entry.page_set, index, number).await?;
+            if !page.whole.is_empty() { subjects.tables.entry(table.clone()).or_default().extend(page.whole); }
+            for (iid, version) in page.exact {
+                subjects.versions.entry(table.clone()).or_default().entry(iid).or_default().insert(version);
+            }
+            places.extend(page.places.into_iter().map(|place| (table.clone(), place)));
+        }
+        Ok(NamedRows { subjects, places, whole })
+    }.await;
+    retirement::require_entry(store, domain, issuer, position).await?;
+    read
+}
+
 /// Every subject of `issuer`'s erase at `position`, with its admission time: the iids its entry names, each with its
 /// erase's ordinal.
 pub async fn subjects(store: &UnitStore, domain: &str, issuer: Uuid, position: u64) -> Result<(Entry, ErasedSubjects)> {

@@ -426,6 +426,10 @@ Only the series below have an alert so far.
 |`rtdb_erasure_images_held_late_total`
 |From one margin before the deadline of an erase on, a database still stores a root, a page or an upload that the erase covers.
 The error log names the database, what holds it and who keeps the root. In `damaged` it lists each root object that does not open. Such an object ends its wait when the database cuts its next root. The collection asks for that root: it wakes a parked database, and it tells the writer of one that is awake. A fork that has not yet resolved an erase of its parent is one cause.
+Two causes end only by an action of the app or its operator. The erase status names them from the first request on, in `holds`, to a caller that may read the whole database:
+`wake` with an enrollment: a reaction has not consumed its wake on a place of an erased row. Let its handler run and consume it with an `Advance`. If the handler cannot do the work, send an `Advance` alone in a submit, which ends this one wake without the work. Only a firing with effects may state `lost`, and only what its range lost. If nobody needs the reaction any more, withdraw the enrollment and give up what it owes.
+`census` with a counter or a group: the census declaration names the key or the place of an erased row. Replace the register without that entry, and raise the history floor past the edit if the erase must not wait for the floor.
+`holds` tells what stands now. An empty list does not say that nothing holds the erase, and an entry of a kind that the client does not know still holds it.
 |`RtdbErasureImagesHeldLate`
 
 |`rtdb_erasure_recovery_point_lost_total`

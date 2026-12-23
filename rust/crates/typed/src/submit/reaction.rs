@@ -656,6 +656,23 @@ mod gated_tests {
     }
 
     #[test]
+    fn an_advance_that_gives_history_up_ends_the_wake_like_one_that_consumed_it() {
+        let table = crate::model::TableName::new("app", "seats").unwrap();
+        let interest = ReactionInterest::new(Uuid::from_u128(1), table, None, None).unwrap();
+        let registry = ReactionRegistry::from_enrollments([AdmittedInterest::new([4; 32], interest, Version(1))]).unwrap();
+        let ended = |lost| {
+            let ops = [Mutation::Reaction(ReactionMutation::Advance {
+                interest: Uuid::from_u128(1), place: b"p".to_vec(), event: Uuid::from_u128(2), through: Version(3), lost,
+            })];
+            let decision = registry.decide(Version(5), Some(([4; 32], &ops)), |_, _| Ok(())).unwrap();
+            decision.slots().values().map(ReactionSlotEdit::consumed).collect::<Vec<_>>()
+        };
+        let given_up = LostHistory { through: Version(3), reason: crate::changes::LossReason::BelowFloor };
+        assert_eq!(ended(None), [Some((Uuid::from_u128(2), Version(3)))]);
+        assert_eq!(ended(Some(given_up)), ended(None));
+    }
+
+    #[test]
     fn only_an_arm_with_a_consume_and_an_effect_is_gated() {
         let erase = Mutation::Reaction(ReactionMutation::Withdraw { id: Uuid::from_u128(9), owed: OwedWork::GiveUp });
         assert_eq!(gated_consumes(&[advance()]), None, "a bare consume is not gated");

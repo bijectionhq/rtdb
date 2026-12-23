@@ -2876,11 +2876,21 @@ async fn adapter_erase_status_answers_pending_with_its_deadline_and_purged_with_
         }],
         omitted: 0,
     };
-    let answer = |status| Some(EraseAnswer { status, held_losses: Some(losses.clone()) });
+    let holds = proto::EraseHolds {
+        holds: vec![proto::erase_holds::Hold {
+            held: Some(proto::erase_holds::hold::Held::Wake(proto::erase_holds::Wake { enrollment: Some(Bytes::from_static(&[7; 16])) })),
+        }],
+        more: false,
+    };
+    let answer = |status| {
+        let holds = matches!(status, EraseStatus::Pending(_)).then(|| holds.clone());
+        Some(EraseAnswer { status, held_losses: Some(losses.clone()), holds })
+    };
     backend.erase_status = answer(EraseStatus::Pending(pending.clone()));
     let reply = erase_status_reply(backend.clone(), erase_status_request(ERASURE)).await.unwrap();
     assert_eq!(reply.database_id, to_wire(BOUND));
     assert_eq!(reply.held_losses.as_ref(), Some(&losses), "every status answers what the holds lost");
+    assert_eq!(reply.holds.as_ref(), Some(&holds), "a pending erase says what can hold it");
     assert_eq!(reply.outcome, Some(Outcome::Pending(pending)));
 
     let receipt = proto::PurgeReceipt {
@@ -2913,6 +2923,7 @@ async fn adapter_erase_status_answers_pending_with_its_deadline_and_purged_with_
     backend.erase_status = answer(EraseStatus::Purged(receipt.clone()));
     let reply = erase_status_reply(backend.clone(), erase_status_request(ERASURE)).await.unwrap();
     assert_eq!(reply.held_losses.as_ref(), Some(&losses), "every status answers what the holds lost");
+    assert_eq!(reply.holds, None);
     assert_eq!(reply.outcome, Some(Outcome::Purged(receipt.clone())));
 
     let mut retired = receipt;

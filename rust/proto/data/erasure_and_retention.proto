@@ -331,6 +331,41 @@ message EraseStatusReply {
   // erase's own decision fixed it. Absent beside a refusal, and where the erase counted nothing.
   // It is no part of the pending statement nor of the receipt's seal.
   HeldLosses held_losses = 5;
+  // What can hold the erase. Beside pending alone. It is no part of the pending statement, so no signature covers it.
+  EraseHolds holds = 6;
+}
+
+// What stands in the database of a pending erase NOW and can hold its purge, as far as a bounded look at its head finds it.
+// Each names something that only a person or a handler ends. It is not what the erase job has established: that job judges
+// the holds later, once every kept root reflects the erase. So an empty list never says that nothing holds the erase.
+// Not looked for: a wake that only an older checkpoint keeps, a kept root, an upload, a key lease, a log frame, and
+// whatever another database of the fork family holds. No row key and no place is told, since those are erased content.
+message EraseHolds {
+  // A reaction's wake names the place of an erased row. An Advance consumes it, whether or not its handler did
+  // the work, or the enrollment is withdrawn and gives up what it owes.
+  message Wake {
+    // 16 bytes. Absent where the caller may not read the reactions of the whole database.
+    optional bytes enrollment = 1;
+  }
+  // A census declaration names the key or the place of an erased row that no live row has. Replace the register without it.
+  message CensusName {
+    // Absent where the caller may not read the whole database.
+    oneof name {
+      string counter = 1;
+      string group = 2;
+    }
+  }
+  message Hold {
+    // Unset where this client does not know the kind: something stands that it cannot name, never nothing.
+    oneof held {
+      Wake wake = 1;
+      CensusName census = 2;
+    }
+  }
+  // At most 32. A caller who may not see the names gets each kind once.
+  repeated Hold holds = 1;
+  // More can stand than the list names: a bound ended the look, or a part of it could not be read.
+  bool more = 2;
 }
 
 // What one erase took from the legal holds. For the service that erases. A hold's id in it must never reach the caller of

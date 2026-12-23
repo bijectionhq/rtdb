@@ -185,6 +185,11 @@ entity EraseStatusAnswer {
     -- A missing object or a retired cut keeps its own refusal and never reads as NoDecision.
     -- Beside a pending, purged or retired erase the answer tells what the erase took from the holds, the same at every read. The commit's own answer and its retry tell nothing of it.
     -- A hold's id in that list is for the service that erases, never for the caller of the commit or an app.
+    -- Beside a pending erase alone the answer also names what stands in the issuer's head now and can hold the purge: the enrollment of a reaction's wake on an erased place, and a census counter or group that names an erased row or place without a live row.
+    -- Neither the pending statement nor any other signature covers that list, and it is not what the erase job has established. An empty list never says that nothing holds the erase.
+    -- It lists at most 32 and reads at most 16 pages of the erase's ledger entry and 4096 deadline slots. Where a bound or a failed read left something out it says that more can stand, and the status answers all the same.
+    -- It names no row key and no place. A caller who may erase but not read the whole database learns the kinds alone.
+    -- It does not look for a wake that only an older checkpoint keeps, a kept root, an upload, a key lease, a log frame, or what another member of the family holds.
     erased_at: history/Version
     covered: Boolean
     recovery_copies_punctured: Boolean

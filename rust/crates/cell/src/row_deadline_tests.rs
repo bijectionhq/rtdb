@@ -717,10 +717,20 @@ async fn the_copies_of_an_ended_deadline_are_cleared_and_a_live_one_keeps_its_ow
     assert!(timers.row_deadline_markers_of(&pool, db).await.unwrap().is_empty());
 }
 
-/// A reaction's wake names the place of the row that an erase ended, and its handler never consumes it. The erase stays
-/// pending and names the enrollment, however often the images are reviewed. It settles once the enrollment is withdrawn.
 #[tokio::test]
 async fn a_wake_that_is_never_consumed_keeps_an_erase_pending_until_its_enrollment_is_withdrawn() {
+    an_erase_settles_only_after(WakeEnd::Withdrawn).await;
+}
+
+#[tokio::test]
+async fn a_wake_holds_an_erase_until_a_bare_advance_consumes_it() { an_erase_settles_only_after(WakeEnd::Consumed).await; }
+
+#[derive(Clone, Copy)]
+enum WakeEnd { Consumed, Withdrawn }
+
+/// A reaction's wake names the place of the row that an erase ended. The erase stays pending and names the enrollment,
+/// however often the images are reviewed. It settles once `end` ended the wake and a later root is published.
+async fn an_erase_settles_only_after(end: WakeEnd) {
     use std::sync::atomic::AtomicI64;
 
     use crate::test_support::hosted_cell::HostedCell;
@@ -728,8 +738,9 @@ async fn a_wake_that_is_never_consumed_keeps_an_erase_pending_until_its_enrollme
     use rtdb_erasure::{Collector, ImageStanding, ImagesHeld, Reclamation};
     use rtdb_typed::{
         model::{ColumnDef, ColumnType, TableDef, TableName, Value as TypedValue},
-        submit::{EraseUnits, Evidence, Mutation, PutRow, Submit, Term, reaction::{ReactionInterest, ReactionMutation}},
+        submit::{EraseUnits, Evidence, Mutation, PutRow, Submit, Term, reaction::{ReactionAddress, ReactionInterest, ReactionMutation}},
     };
+    use rtdb_history::row_deadline::{REACTION_PURPOSE, Slot};
     use rtdb_value::timestamp::Timestamp;
 
     const DATABASE: Uuid = Uuid::from_u128(23);
@@ -764,9 +775,11 @@ async fn a_wake_that_is_never_consumed_keeps_an_erase_pending_until_its_enrollme
             alternative: None, ops,
         }, None, rtdb_value::labels::DecisionVisibility::unrestricted()).await.unwrap();
         assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })), "submit {retry}: {receipt:?}");
+        receipt.basis.version()
     };
 
     let table = TableName::new("app", "seats").unwrap();
+    let place = ReactionAddress::new(table.table_ref(), b"person", Uuid::from_u128(73)).unwrap().row().clone();
     let enrollment = Uuid::from_u128(73);
     submit(1, vec![Mutation::Define(TableDef {
         table: table.clone(),
@@ -780,7 +793,9 @@ async fn a_wake_that_is_never_consumed_keeps_an_erase_pending_until_its_enrollme
         valid_from: None, valid_to: None, expires: None,
         columns: [("value".into(), Term::Value(TypedValue::Binary(b"personal".to_vec())))].into(),
     } }]).await;
-    submit(4, vec![Mutation::Erase(EraseUnits { units: [b"unit/person".to_vec()].into(), permit: [7; 32], hold: None, requested_at: None })]).await;
+    let erased = submit(4, vec![
+        Mutation::Erase(EraseUnits { units: [b"unit/person".to_vec()].into(), permit: [7; 32], hold: None, requested_at: None }),
+    ]).await;
     writer.retained_root(None).await.unwrap();
 
     let log = logs.observer(DATABASE);
@@ -805,7 +820,22 @@ async fn a_wake_that_is_never_consumed_keeps_an_erase_pending_until_its_enrollme
         assert_eq!(held, ImagesHeld::Wake { enrollment });
     }
 
-    submit(5, vec![Mutation::Reaction(ReactionMutation::Withdraw { id: enrollment, owed: rtdb_typed::submit::reaction::OwedWork::GiveUp })]).await;
+    let ended = match end {
+        WakeEnd::Withdrawn => ReactionMutation::Withdraw { id: enrollment, owed: rtdb_typed::submit::reaction::OwedWork::GiveUp },
+        WakeEnd::Consumed => {
+            let index = RowDeadlineIndex::new(registers.deadlines(), &cell.memory, log.db.cell.as_str(), Db(DATABASE));
+            let head = log.head().await.unwrap();
+            let RowDeadlineHead::Open(roots) = log.read_row_deadline_head(&head).await.unwrap() else { panic!("expected an open head") };
+            let Some(Slot::Armed(armed)) = index.slots(roots, &place).await.unwrap().get(REACTION_PURPOSE) else { panic!("expected an armed wake") };
+            let (fired, _) = index.stage_fire(roots, place.clone(), REACTION_PURPOSE, armed.event_id, now.load(Ordering::SeqCst))
+                .await.unwrap().unwrap();
+            log.publish_row_deadline_fire(head, fired).await.unwrap();
+            ReactionMutation::Advance {
+                interest: enrollment, place: b"person".to_vec(), event: armed.event_id, through: erased, lost: None,
+            }
+        }
+    };
+    submit(5, vec![Mutation::Reaction(ended)]).await;
     writer.retained_root(None).await.unwrap();
     assert_eq!(reviewed(|standing| *standing == ImageStanding::Settled).await, ImageStanding::Settled);
 }

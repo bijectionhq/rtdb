@@ -178,6 +178,15 @@ The same register advances once from prepared to published after an issuer and p
 An early fire may publish that proposal itself.
 Once the receipt is published, status answers with it, before and after retirement.
 Until then an erase that settled is still pending, so nobody is told that an erase is purged without a stored receipt.
+
+Beside a pending erase the status names what can hold it (`EraseStatusReply.holds`, `rtdb-database::standing_holds`), so an app whose reaction always fails hears of it at its first question and not from an alert near the deadline.
+It is a bounded look at the head of the issuer: a wake on an erased place, by its enrollment, and a census counter or group that names an erased row or place without a live row.
+**No signature covers it.** The signed pending statement is a message of its own, and a new field in it would break older clients.
+It says what stands now and can hold the erase. What does hold it, the review of the images decides later, once every kept root reflects the erase. So an empty list never says that nothing holds the erase.
+The look leaves out what no bounded read of the head finds: a wake that is settled and that only an older checkpoint still keeps, a kept root, an upload, a key lease, a log frame, and everything of another member of the family.
+A wake ends in the head with the `Advance` that consumes it, also one that names lost history (`lost`), or with the withdrawal of its enrollment.
+The checkpoint of an older kept root holds the erase until that root has left. The next root comes with the next flush, a minute after the write at the default age (`flush_max_age`). After it the older root leaves with the log that needs it, collection runs every ten minutes, and the review comes back every hour.
+
 Status used to read the live settlement again even after publication, and that could turn a purged erase back to pending: a swap of a pass that was already running changes the set of keyrings, and the successor of a member that is lost later joins the members without evidence of its own.
 Neither brings content back, and whoever was told that their data is gone must not hear the opposite later.
 A reader without a reporter publishes too, and arms no review. An interrupted publication is completed by the next status.

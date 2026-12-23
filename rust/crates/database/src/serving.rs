@@ -520,6 +520,8 @@ pub struct EraseStatusRead {
     pub state: rtdb_typed::purge::ErasureState,
     /// Absent where the erase's record counted nothing. For the service that erases, never for the caller or an app.
     pub held_losses: Option<rtdb_typed::held_losses::HeldLosses>,
+    /// What can hold the erase, while it is pending.
+    pub holds: Option<crate::standing_holds::StandingHolds>,
     pub read_at: rtdb_value::coord::TimedCut,
 }
 
@@ -1648,11 +1650,15 @@ impl HostedDatabase {
         let recorded = self.handle.recorded_erase(position, ordinal).await?;
         let held_losses = recorded.held_losses;
         if let Some(state) = recorded.retired {
-            return Ok(EraseStatusRead { state, held_losses, read_at: current });
+            return Ok(EraseStatusRead { state, held_losses, holds: None, read_at: current });
         }
         let erased = rtdb_value::coord::Cut::new(current.basis.database_id(), position);
         let state = self.handle.erase_status(erased, &head).await?;
-        Ok(EraseStatusRead { state, held_losses, read_at: current })
+        let holds = match &state {
+            rtdb_typed::purge::ErasureState::Pending { .. } => Some(self.handle.standing_holds(position, &head).await),
+            rtdb_typed::purge::ErasureState::Purged { .. } => None,
+        };
+        Ok(EraseStatusRead { state, held_losses, holds, read_at: current })
     }
 
 }

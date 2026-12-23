@@ -1026,11 +1026,11 @@ where
 {
     use proto::erase_status_reply::Outcome;
     let database_id = to_wire(request.database);
-    let mut held_losses = None;
+    let (mut held_losses, mut holds) = (None, None);
     let (answered, _) = at_bound(bound, Some(request.database), || status(request)).await;
     let outcome = match answered {
         Ok(answer) => {
-            held_losses = answer.held_losses;
+            (held_losses, holds) = (answer.held_losses, answer.holds);
             match answer.status {
                 EraseStatus::Pending(pending) => Outcome::Pending(pending),
                 EraseStatus::Purged(receipt) => Outcome::Purged(receipt),
@@ -1039,7 +1039,7 @@ where
         }
         Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::EraseStatus, reason, false)),
     };
-    Ok(proto::EraseStatusReply { database_id, outcome: Some(outcome), held_losses })
+    Ok(proto::EraseStatusReply { database_id, outcome: Some(outcome), held_losses, holds })
 }
 
 /// A raise of the bound database's history floor, which `raise` records and answers sealed: where it went, the floor in

@@ -309,6 +309,15 @@ pub struct EraseSite {
     pub erase_inflight: rtdb_fold_core::erasure::EraseInflight,
     masking_marks: Option<rtdb_erase_ledger::erase_ledger::MaskingMarks>,
     retirement_due: Option<std::sync::Arc<dyn crate::due::DueReporter>>,
+    deadlines: Option<DeadlineSite>,
+}
+
+/// Passive: where the pending deadlines of a seated database are read beside its writer.
+#[derive(Clone)]
+struct DeadlineSite {
+    log: rtdb_log::DatabaseLog,
+    objects: rtdb_row_deadlines::DeadlineStore,
+    memory: std::sync::Arc<rtdb_budget::memory::MemoryBudget>,
 }
 
 impl EraseSite {
@@ -319,6 +328,21 @@ impl EraseSite {
 
     pub fn erase_dues(&self) -> Option<&dyn crate::due::DueReporter> {
         self.retirement_due.as_deref()
+    }
+
+    /// The enrollments of the wakes that stand in the head now on one of `places`
+    /// ([`RowDeadlineIndex::standing_wakes`](rtdb_row_deadlines::RowDeadlineIndex::standing_wakes)). `None` where this node
+    /// holds no seat of the database or no store of its deadlines.
+    pub async fn standing_wakes(
+        &self, erased: rtdb_value::coord::Version, places: &rtdb_keys::lineage::ErasedPlaces,
+        tables: &std::collections::BTreeSet<rtdb_value::id::TableRef>, rows: usize, most: usize,
+    ) -> Result<Option<rtdb_row_deadlines::StandingWakes>> {
+        let Some(DeadlineSite { log, objects, memory }) = &self.deadlines else { return Ok(None) };
+        let observed = log.head().await.map_err(rtdb_log::log_error)?;
+        let slots = log.retained_deadline_slots(&observed).await.map_err(rtdb_log::log_error)?;
+        rtdb_row_deadlines::RowDeadlineIndex::new(objects, memory, log.db.cell.as_str(), rtdb_store::register::Db(log.database()))
+            .standing_wakes(rtdb_log::deadline::RowDeadlineRoots { slots, fired: None }, erased, places, tables, rows, most).await
+            .map(Some)
     }
 }
 
@@ -332,6 +356,9 @@ impl super::erasure::ErasureView<'_> {
             erase_inflight: self.database.options.erase_inflight,
             masking_marks: self.database.options.masking_marks.clone(),
             retirement_due: self.database.options.due_reporter.clone(),
+            deadlines: self.database.db_log.seat().zip(self.database.options.row_deadline_store.as_ref()).map(|(seat, objects)| DeadlineSite {
+                log: seat.log.clone(), objects: objects.clone(), memory: std::sync::Arc::clone(&self.database.options.memory),
+            }),
         }
     }
 }

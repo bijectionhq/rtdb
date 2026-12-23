@@ -27,6 +27,8 @@ pub struct EraseAnswer {
     pub status: EraseStatus,
     /// Absent where the erase counted nothing.
     pub held_losses: Option<proto::HeldLosses>,
+    /// Present beside a pending erase alone. Its statement does not cover it.
+    pub holds: Option<proto::EraseHolds>,
 }
 
 /// What an erase's status is.
