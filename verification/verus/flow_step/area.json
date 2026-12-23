@@ -19,7 +19,6 @@
     "proof::flow_step::how_many": "rust/crates/writer/src/pipeline/flow/flow_step.rs",
     "proof::flow_step::arriving": "rust/crates/writer/src/pipeline/flow/flow_step.rs",
     "proof::flow_step::reaches_share": "rust/crates/writer/src/pipeline/flow/flow_step.rs",
-    "proof::flow_step::product_fits": "rust/crates/writer/src/pipeline/flow/flow_step.rs",
     "proof::flow_step::cut_due": "rust/crates/writer/src/pipeline/flow/flow_step.rs"
   },
   "controls": {

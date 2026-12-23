@@ -6,7 +6,7 @@
 #![allow(unexpected_cfgs)]
 
 #[cfg(verus_keep_ghost)]
-use vstd::prelude::*;
+use vstd::{arithmetic::mul::{lemma_mul_nonnegative, lemma_mul_upper_bound}, prelude::*};
 
 #[cfg(verus_keep_ghost)]
 verus! {
@@ -28,14 +28,6 @@ pub open spec fn ceiled(total: int, parts: int) -> int {
 /// Whether a cut begins before the usual size: never without a free place, and always where every place is free.
 pub open spec fn cuts_early(above: int, span: int, taken: u32, limit: u32) -> bool {
     taken == 0 || (taken < limit && above * limit >= span * taken)
-}
-
-proof fn product_fits(bytes: int, places: int)
-    requires 0 <= bytes <= 0xffff_ffff_ffff_ffff, 0 <= places <= 0xffff_ffff,
-    ensures 0 <= bytes * places <= 0xffff_ffff_ffff_ffff * 0xffff_ffff,
-{
-    assert(0 <= bytes * places <= 0xffff_ffff_ffff_ffff * 0xffff_ffff) by (nonlinear_arith)
-        requires 0 <= bytes <= 0xffff_ffff_ffff_ffff, 0 <= places <= 0xffff_ffff;
 }
 
 } // verus!
@@ -162,8 +154,10 @@ pub(super) fn arriving(per_second: u64, nanos: u128) -> u64 {
 fn reaches_share(above: u64, span: u64, taken: u32, limit: u32) -> bool {
     #[cfg(verus_keep_ghost)]
     proof! {
-        product_fits(above as int, limit as int);
-        product_fits(span as int, taken as int);
+        lemma_mul_nonnegative(above as int, limit as int);
+        lemma_mul_nonnegative(span as int, taken as int);
+        lemma_mul_upper_bound(above as int, 0xffff_ffff_ffff_ffff, limit as int, 0xffff_ffff);
+        lemma_mul_upper_bound(span as int, 0xffff_ffff_ffff_ffff, taken as int, 0xffff_ffff);
     }
     above as u128 * limit as u128 >= span as u128 * taken as u128
 }

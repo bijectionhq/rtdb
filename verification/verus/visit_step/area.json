@@ -15,8 +15,7 @@
     "proof::laws::a_seat_in_use_is_never_due_to_park": "verification/verus/visit_step/laws.rs",
     "proof::laws::a_head_is_read_within_the_longest_pause": "verification/verus/visit_step/laws.rs",
     "proof::laws::an_unfinished_chore_does_not_spin": "verification/verus/visit_step/laws.rs",
-    "proof::visit_step::crowded_pause": "rust/crates/cell/src/residency/visit_step.rs",
-    "proof::visit_step::share_fits": "rust/crates/cell/src/residency/visit_step.rs"
+    "proof::visit_step::crowded_pause": "rust/crates/cell/src/residency/visit_step.rs"
   },
   "controls": {
     "a_seat_in_use_parks": {

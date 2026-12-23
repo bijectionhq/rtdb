@@ -7,7 +7,7 @@
 #![allow(unexpected_cfgs)]
 
 #[cfg(verus_keep_ghost)]
-use vstd::prelude::*;
+use vstd::{arithmetic::mul::{lemma_mul_nonnegative, lemma_mul_upper_bound}, prelude::*};
 
 /// What a seat is used for right now.
 #[derive(Clone, Copy)]
@@ -45,19 +45,6 @@ pub(crate) struct Owed {
     pub(crate) standing_read: i64,
 }
 
-#[cfg(verus_keep_ghost)]
-verus! {
-
-proof fn share_fits(base: int, share: int)
-    requires 0 <= base <= 0xffff_ffff_ffff_ffff, 0 <= share <= 385 * 0xffff_ffff,
-    ensures 0 <= base * share <= 0xffff_ffff_ffff_ffff * (385 * 0xffff_ffff),
-{
-    assert(0 <= base * share <= 0xffff_ffff_ffff_ffff * (385 * 0xffff_ffff)) by (nonlinear_arith)
-        requires 0 <= base <= 0xffff_ffff_ffff_ffff, 0 <= share <= 385 * 0xffff_ffff;
-}
-
-} // verus!
-
 /// How many nanoseconds an idle seat stays where `open` of `most` places are taken, or `None` where it stays for all of `base`.
 /// Above three quarters the time falls evenly to a twentieth of `base` at the last place. It is never below `least`, unless
 /// `base` is.
@@ -77,7 +64,10 @@ pub(crate) fn crowded_pause(base: u64, least: u64, open: u32, most: u32) -> Opti
         (385 * (most as u64) - 380 * (open as u64), 100 * (most as u64))
     };
     #[cfg(verus_keep_ghost)]
-    proof! { share_fits(base as int, share as int); }
+    proof! {
+        lemma_mul_nonnegative(base as int, share as int);
+        lemma_mul_upper_bound(base as int, 0xffff_ffff_ffff_ffff, share as int, 385 * 0xffff_ffff);
+    }
     let shared = (base as u128) * (share as u128) / (whole as u128);
     if shared >= base as u128 { return Some(base); }
     let shared = shared as u64;
