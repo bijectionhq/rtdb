@@ -272,7 +272,8 @@ def install {V A : Type} (h : Decoded x)
 
 variable [DecidableEq R]
 
-/-- PublishedCheckpoint::published_reference in durable_roots/publication.rs.
+/-- PublishedCheckpoint::published_reference in
+`fold-persisted/src/durable_roots/publication/published.rs`.
 The optional sealed-object identity is a separate register projection,
 absent from NativePublication.Inventory. It must come from the same read.
 The reference is taken from the carried object, never the request. -/
