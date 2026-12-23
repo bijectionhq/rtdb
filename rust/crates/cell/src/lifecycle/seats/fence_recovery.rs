@@ -70,7 +70,8 @@ impl Seats {
         };
         absence.trace_nomination();
         let over = self.seal_over(db, &observed.head, Permit::from(&absence))?;
-        let sealed = self.seal_hot(db, over, &observed.head, None).await?.map_err(log_error)?.into_head();
+        let way = self.look_unopened(&self.log(db), &observed.head).await?;
+        let sealed = self.seal_hot(db, over, &observed.head, &way, None).await?.map_err(log_error)?.into_head();
         Ok(sealed.value.recorded())
     }
 

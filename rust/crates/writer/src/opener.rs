@@ -227,6 +227,13 @@ impl DatabaseOpener {
         Self { ports, ..self.clone() }
     }
 
+    /// The same opener, as a process of another build assembles it.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn with_interpreters(mut self, interpreters: OpenerInterpreters) -> Self {
+        self.interpreters = interpreters;
+        self
+    }
+
     pub fn head_codec(&self) -> &'static dyn rtdb_fold_persisted::HeadExtension {
         self.interpreters.head
     }

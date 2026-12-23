@@ -80,7 +80,7 @@ rtdb-cell-records = { workspace = true, features = ["test-fixtures"] }
 rtdb-keys = { workspace = true, features = ["test-support"] }
 logkeeper-testkit.workspace = true
 rtdb-fold-core.workspace = true
-rtdb-log = { workspace = true, features = ["test-fixtures"] }
+rtdb-log = { workspace = true, features = ["test-fixtures", "sim"] }
 tokio = { workspace = true, features = ["test-util"] }
 rtdb-effects = { workspace = true, features = ["deterministic"] }
 tempfile.workspace = true

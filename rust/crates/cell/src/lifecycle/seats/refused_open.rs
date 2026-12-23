@@ -1,4 +1,4 @@
-//! Tells an operator of a database that no writer opens because its history has a gap.
+//! Tells an operator of a database that no writer opens because its history has a gap or this build cannot read it.
 
 use std::collections::BTreeMap;
 
@@ -9,13 +9,15 @@ use rtdb_value::error::Code;
 
 use super::*;
 
-/// Databases that no writer opens, or whose loss cannot be declared, because a part of their log is missing. Counted once
+/// Databases that no writer opens, or whose loss cannot be declared, because a part of their log is missing or this build
+/// does not read their schemas. Counted once
 /// when it begins, and again after each [`TOLD_AGAIN_AFTER`] in which somebody tries.
 pub const OPEN_REFUSED_TOTAL: &str = "rtdb_open_refused_total";
 
 /// Metric name and anomaly code for each series a host registers at startup. A refusal with another code is not told here.
-pub const METRICS: [(&str, Code); 2] = [
+pub const METRICS: [(&str, Code); 4] = [
     (OPEN_REFUSED_TOTAL, rtdb_writer::errors::GENESIS_MISSING), (OPEN_REFUSED_TOTAL, rtdb_cell_records::errors::LOSS_UNCOVERED),
+    (OPEN_REFUSED_TOTAL, rtdb_writer::errors::SEGMENT_FORGOTTEN), (OPEN_REFUSED_TOTAL, rtdb_value::errors::BEHIND_SCHEMA),
 ];
 
 /// How long a refusal that lasts stays untold after it was told. The alert looks back twice as long.
@@ -34,10 +36,14 @@ impl RefusedOpens {
         let key = (db, refused.code.name);
         if told.contains_key(&key) { return None; }
         told.insert(key, now.saturating_add(TOLD_AGAIN_AFTER));
-        let detail = format!(
-            "{refused}. Do not declare a loss, do not drop the database, and leave the disks of its keepers as they are. Bring back \
-             every keeper that is down",
-        );
+        let next = if refused.code == rtdb_value::errors::BEHIND_SCHEMA {
+            "Its records are whole. A node of the build that wrote them, or a later one, opens it"
+        } else if refused.code == rtdb_writer::errors::SEGMENT_FORGOTTEN {
+            "Leave the disks of its keepers as they are and report this line. Its keepers must be repaired first"
+        } else {
+            "Leave the disks of its keepers as they are. Bring back every keeper that is down"
+        };
+        let detail = format!("{refused}. Do not declare a loss and do not drop the database. {next}");
         Some(Incident::new(OPEN_REFUSED_TOTAL, refused.code.name, detail).with_database(db.0.to_string()))
     }
 
@@ -45,7 +51,7 @@ impl RefusedOpens {
 }
 
 impl Seats {
-    /// Tells an operator when `refused` says that the history of `db` has a gap. No retry ends that by itself.
+    /// Tells an operator when `refused` says that no retry on this node opens `db`.
     pub(in crate::lifecycle) fn report_refused_open(&self, db: Db, refused: &Anomaly) {
         if let Some(incident) = self.refused_opens.incident(db, refused, self.own.monotonic().now()) {
             self.databases.opener().incidents().record(incident);

@@ -805,6 +805,31 @@ An operator does this, as read in the code and not tried:
 2. Put the object back under the same name and with the same bytes, from a version of the bucket or from another copy. An object with other bytes is refused, because it carries its own digest. The next attempt opens the database, with every acknowledged record.
 3. If no copy of the object is left, restore the database from its latest regional recovery image. That loses the records after the image. A fork that has published no root can instead be made again from its parent, without its own writes.
 
+## The look before a seal
+
+A seal replaces the head. A node that seals first and reads afterwards can take a database that it cannot open, and it can take the last copy of a genesis away.
+So `Seats::seat` reads first (`SeatLifecycle::look`), with the head as it stands: the root under this build's schemas, every genesis from the head's segment down to that root, and each record that a quorum holds.
+Only then does it seal, over exactly that head. The open goes on from the prefix that was read, so a failover reads the log once and then only what the old writer still added.
+A `Way` is the proof of such a look, and `Seats::seal_hot` takes one for every seal.
+
+A refusal leaves the head unchanged, so a later try, another node or another build can still open the database:
+
+- `rtdb/genesis-missing`: no keeper answers with a genesis on the way, or the head holds the last copy of one and no root covers the records below it.
+- `rtdb/segment-forgotten`: the keepers have forgotten the head's segment, so no quorum can fence it. It waits for the repair of the keepers.
+- `rtdb.history/behind-schema`: this build does not read a schema that the database has admitted.
+- Any other error, such as a silent keeper or a bucket that does not answer. The caller tries again after a pause.
+
+The seals that open nobody, for a Drop (`seal_unopened`) and for the fence of a writer that is gone (`seal_absent`), need no root that this build decodes. They ask only whether the head may be replaced (`Way::unopened`).
+
+The pinned Logkeeper gives up an empty copy after `segment_expiry_secs`, also where it is the only way to records that no root covers.
+Takeovers that stop before their first record for that long therefore end in the refusal. `EMPTY_COPY_EXPIRES` in `seats/look_tests.rs` states this, and the pin that keeps such a copy turns it to `false`.
+
+`DatabaseOpener::writerless_boundary` could put a root under such a head without a writer, and nothing uses it for that.
+It opens a reader at the end that the head's genesis records, replays the sealed predecessor exactly to that end, and certifies the root with the fence that the genesis carries (`Checkpoint::boundary`).
+It reads nothing of the head's segment and appends nothing, so it works even where the keepers have forgotten that segment.
+It publishes under the epoch of the head's own segment, so it fences no writer that still runs. The register holds its files from the staging on and keeps the first root that covers the position, and a later root of that writer refuses this one.
+It writes the whole database again (`Selection::Whole`), which is why a seat does not do it.
+
 ## Where a removal can stop
 
 Each row names a crash between two durable steps, and what the next writer opens from.
@@ -835,6 +860,7 @@ The collection that a writer starts inside another act still runs past the fault
 | Park | the root object, before the register edit | The root is pending. | Yes. The wake registers the seal that its genesis names. |
 | Park | the register edit, before the parked segment goes | The head is `Cold`, and the segment is alive, whole or with some of its record keys destroyed. | Yes, from the parked root. The wake drops the segment or records it as owed (`a_crash_before_the_parkers_drop_leaves_the_segment_for_wake`). |
 | Wake | its seal, before the writer opens | A `Hot` head over an empty segment. | Yes, from the parked root's object. |
+| Failover | its seal, before the first record | A `Hot` head over an empty segment, above records that a root may not cover. | Yes, while the keepers hold the genesis of each segment down to the root ([The look before a seal](#the-look-before-a-seal)). |
 | Restore of a parked database | the parked segment's drop, before the claim | The parked head. | Yes. The parked root covers the segment. |
 | Restore of a parked database | the restored head's seal, before its root object | The parked head alone holds the root. | Yes, as for a park. |
 | Restorable floor | the head's new floor, before the history below it goes | More history than the floor promises. | Yes. Collection takes the rest. |

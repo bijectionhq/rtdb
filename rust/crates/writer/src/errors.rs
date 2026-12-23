@@ -118,6 +118,9 @@ pub const CHANGES_UNSIGNED: Code = Code::new("rtdb/changes-unsigned", Kind::NotF
 /// The writer has no grant-root observation for its firing gate: every gated reaction arm withholds (fails closed).
 pub const FIRING_AUTHORITY: Code = Code::new("rtdb.writer/firing-authority", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const ROW_DEADLINE_TIMER: Code = Code::new("rtdb.cell/row-deadline-timer", Kind::Unsupported(UnsupportedKind::Unsupported));
+/// The keepers have forgotten the segment that a `Hot` head names, so no quorum can fence it and no seal can land. The head is
+/// left as it is.
+pub const SEGMENT_FORGOTTEN: Code = Code::new("rtdb/segment-forgotten", Kind::Fault(FaultKind::Internal));
 pub const SEAL_UNAVAILABLE: Code =
     Code::new("rtdb.adapter/seal-unavailable", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const SHARD_LATE_NAME: &str = "rtdb.shard/late";

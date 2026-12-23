@@ -1,5 +1,5 @@
 {
-  "summary": "The fenced tail a recovery replays. A walk from the segment a writer continues takes an older segment only when it ends right before the oldest one held, and opens only with a root that reaches the oldest segment. So for any walk every position above the root and below the writer's own segment is in exactly one segment of the tail: recovery misses no record and applies none twice. At each segment the walk opens the listed root only when that root reaches the segment.",
+  "summary": "The fenced tail a recovery replays. A walk from the segment a writer continues takes an older segment only when it ends right before the oldest one held, and opens only with a root that reaches the oldest segment. So for any walk every position above the root and below the writer's own segment is in exactly one segment of the tail: recovery misses no record and applies none twice. At each segment the walk opens the listed root only when that root reaches the segment. A seal replaces a Hot head only while a quorum can fence its segment, and only where the keepers still hold that segment or a root covers every record below it.",
   "caller_sources": [
     "rust/crates/writer/src/recovery.rs"
   ],
@@ -22,9 +22,44 @@
     "proof::laws::above": "verification/verus/recovery_tail/laws.rs",
     "proof::laws::once": "verification/verus/recovery_tail/laws.rs",
     "proof::laws::recovers": "verification/verus/recovery_tail/laws.rs",
-    "proof::step::next": "rust/crates/writer/src/recovery/step.rs"
+    "proof::step::next": "rust/crates/writer/src/recovery/step.rs",
+    "proof::step::before_seal": "rust/crates/writer/src/recovery/step.rs"
   },
   "controls": {
+    "the_last_copy_of_a_genesis_is_replaced": {
+      "defect": "A seal replaces the head that holds the last copy of a genesis, above records that no root covers.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/recovery/step.rs",
+          "find": "        Hot::Lapsed => if covered { Before::Seal } else { Before::LastCopy },",
+          "replace": "        Hot::Lapsed => Before::Seal,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/recovery/step.rs",
+          "function": "before_seal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_segment_that_nobody_can_fence_is_sealed": {
+      "defect": "A seal goes ahead over a segment that its keepers have forgotten.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/recovery/step.rs",
+          "find": "        Hot::Forgotten => Before::NoFence,",
+          "replace": "        Hot::Forgotten => Before::Seal,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/recovery/step.rs",
+          "function": "before_seal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_gap_is_walked_over": {
       "defect": "A segment that ends below the walk is taken, so the records between are never replayed.",
       "mutate": [

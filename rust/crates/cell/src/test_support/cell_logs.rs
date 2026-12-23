@@ -31,6 +31,7 @@ const QUIET: Duration = Duration::from_millis(100);
 #[derive(Clone)]
 pub struct CellLogs {
     keepers: KeeperCell,
+    monotonic: Arc<dyn logkeeper_contract::effects::Monotonic>,
     limits: CellLimits,
     storage: DatabaseOpener,
     jobs: Arc<rtdb_maintenance::jobs::DomainJobs>,
@@ -44,7 +45,24 @@ impl CellLogs {
     /// objects, as a node's log does.
     pub fn new(storage: DatabaseOpener, jobs: Arc<rtdb_maintenance::jobs::DomainJobs>, store: Arc<UnitStore>) -> Self {
         let keepers = KeeperCell::new(QUIET, Arc::new(logkeeper_testkit::MemorySegmentKeys::new())).expect("in-process keepers start");
-        Self { keepers, limits: CellLimits::TEST_DEFAULT, storage, jobs, store, scoped_heads: false }
+        Self::on(keepers, rtdb_effects::system::monotonic(), storage, jobs, store)
+    }
+
+    /// [`Self::new`] on simulated keepers that count the time of `effects`.
+    pub fn simulated(
+        storage: DatabaseOpener, jobs: Arc<rtdb_maintenance::jobs::DomainJobs>, store: Arc<UnitStore>, effects: &rtdb_effects::Effects,
+    ) -> Self {
+        let monotonic = Arc::clone(effects.monotonic());
+        let keys = Arc::new(logkeeper_testkit::MemorySegmentKeys::new());
+        let keepers = KeeperCell::simulated(QUIET, keys, Arc::clone(&monotonic), Arc::clone(effects.entropy())).expect("simulated keepers start");
+        Self::on(keepers, monotonic, storage, jobs, store)
+    }
+
+    fn on(
+        keepers: KeeperCell, monotonic: Arc<dyn logkeeper_contract::effects::Monotonic>, storage: DatabaseOpener,
+        jobs: Arc<rtdb_maintenance::jobs::DomainJobs>, store: Arc<UnitStore>,
+    ) -> Self {
+        Self { keepers, monotonic, limits: CellLimits::TEST_DEFAULT, storage, jobs, store, scoped_heads: false }
     }
 
     /// The same log, whose databases open from here on under `storage`, a reconfiguration of this cell's own.
@@ -125,7 +143,7 @@ impl CellLogs {
     where
         L: logkeeper_contract::LogNode + Heads + HeadReads + SegmentReads + Maintenance + Clock + 'static,
     {
-        rtdb_log::PoolLog::over(rtdb_effects::system::monotonic(), log, self.keepers.segment_keys(), self.verifier(), self.limits, Self::scope())
+        rtdb_log::PoolLog::over(Arc::clone(&self.monotonic), log, self.keepers.segment_keys(), self.verifier(), self.limits, Self::scope())
             .with_own_keepers(self.keepers.own_keepers(OBSERVER))
             .database(db_id)
     }

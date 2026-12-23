@@ -125,6 +125,7 @@ A row can name several functions that ask one question.
 | File | Where | Form | Question | Verdict | Why |
 | --- | --- | --- | --- | --- | --- |
 | `writer/src/recovery.rs` | `walk_through_mode` | `Err(NotFound, Punctured or Lapsed)` | Is the genesis readable? | safe | `GENESIS_MISSING`, an error. |
+| `writer/src/recovery.rs` | `kept` | `Lapsed or Punctured`, `NotFound` | May a seal replace the head? | safe | A tombstone alone allows no seal over uncovered records. `NotFound` from a quorum is `SEGMENT_FORGOTTEN`, an error. Any other refusal is returned. |
 | `writer/src/recovery.rs` | `check_fenced_image` | `.is_err()` | Does the fence admit this image? | safe | The image is refused. |
 | `writer/src/pipeline.rs` | `persist_census_snapshot_leased` | `let _` | Is the unsent record's log-tail claim withdrawn? | safe | Best effort. A claim that stays holds more, not less. |
 | `writer/src/pipeline.rs` | `publish_exact_mirror`, `raised_restorable_floor` | `.ok()?`, `if let Ok` | Is there a newer mirror or floor to show? | safe | The earlier one stays. |

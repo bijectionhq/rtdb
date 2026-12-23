@@ -48,7 +48,12 @@ pub async fn lose_erase_entry(registers: &rtdb_log::terminal_register::Registers
 impl HostedCell {
     /// A cell whose keepers start at `[0, 1]`, its writers stamping transactions with `clock`.
     pub fn new(clock: Arc<dyn Fn() -> Timestamp + Send + Sync>) -> Self {
-        Self::open(clock, None)
+        Self::open(clock, None, None)
+    }
+
+    /// A cell on simulated keepers, every part of which counts the time of `effects`.
+    pub fn simulated(clock: Arc<dyn Fn() -> Timestamp + Send + Sync>, effects: &rtdb_effects::Effects) -> Self {
+        Self::open(clock, None, Some(effects))
     }
 
     /// A cell whose collection keeps its reclaim registers and fork staging in `registers`.
@@ -58,10 +63,14 @@ impl HostedCell {
     }
 
     pub fn reclaiming_in(clock: Arc<dyn Fn() -> Timestamp + Send + Sync>, registers: rtdb_log::terminal_register::Registers) -> Self {
-        Self::open(clock, Some(registers))
+        Self::open(clock, Some(registers), None)
     }
 
-    fn open(clock: Arc<dyn Fn() -> Timestamp + Send + Sync>, registers: Option<rtdb_log::terminal_register::Registers>) -> Self {
+    fn open(
+        clock: Arc<dyn Fn() -> Timestamp + Send + Sync>, registers: Option<rtdb_log::terminal_register::Registers>,
+        simulated: Option<&rtdb_effects::Effects>,
+    ) -> Self {
+        let effects = simulated.cloned().unwrap_or_else(rtdb_effects::system::effects);
         struct ClosureWall(Arc<dyn Fn() -> Timestamp + Send + Sync>);
         impl logkeeper_contract::effects::WallClock for ClosureWall {
             fn now(&self) -> logkeeper_contract::effects::WallTime {
@@ -71,7 +80,7 @@ impl HostedCell {
         let memory = MemoryBudget::new(64 << 20);
         let settings = DatabaseSettings {
             staging_stock_bytes: 64 << 20,
-            monotonic: rtdb_effects::system::monotonic(),
+            monotonic: Arc::clone(effects.monotonic()),
             wall: Arc::new(ClosureWall(clock)),
             limits: Limits { unpublished_bytes: 16 << 20, l0_files_per_table: 64 },
             fold_meta_limits: rtdb_fold_persisted::meta::HeadLimits::default(),
@@ -87,12 +96,12 @@ impl HostedCell {
             hold_lease: rtdb_lineage::lineage::hold_fence::HOLD_LEASE,
         };
         let lease = Arc::new(ManualLeaseClock::default());
-        let keyrings = rtdb_keys::memory::memory_keyrings(lease.clone()).expect("a key home in memory opens");
+        let keyrings = rtdb_keys::memory::memory_keyrings_on(lease.clone(), &effects).expect("a key home in memory opens");
         let (opened, retirement) = MemoryBlobStore::new("test")
             .open_with_retirement(&StorageRoot::root())
             .expect("a memory leaf opens at its root");
         let (units, spaces) = UnitStore::open_provider(opened, keyrings, PlaintextTier::Off).expect("a unit store opens over the leaf");
-        let (keys, key_retirement) = LocalKeyService::new(rtdb_effects::system::entropy()).with_retirement();
+        let (keys, key_retirement) = LocalKeyService::new(Arc::clone(effects.entropy())).with_retirement();
         let domain = StorageDomain::new("test").unwrap();
         let incidents: Arc<dyn rtdb_observe::IncidentSink> = Arc::new(rtdb_observe::recording::IncidentRecorder::default());
         let collection = Arc::new(crate::erasure_bridge::DomainCollection::new(
@@ -132,7 +141,10 @@ impl HostedCell {
             rtdb_fold_core::erasure::ErasurePolicy::new(rtdb_fold_core::erasure::EraseInflight::DEFAULT), opener.masking_marks().cloned(),
         ));
         let store = Arc::clone(opener.store());
-        let logs = CellLogs::new(opener, jobs, store).with_limits(LIMITS);
+        let logs = match simulated {
+            Some(effects) => CellLogs::simulated(opener, jobs, store, effects),
+            None => CellLogs::new(opener, jobs, store),
+        }.with_limits(LIMITS);
         logs.set_keeper_interval(0, 1);
         Self { memory, buffers: logs.storage().buffers(), logs, collection, lease, marks }
     }

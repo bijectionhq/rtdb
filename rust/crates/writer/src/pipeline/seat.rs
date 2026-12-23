@@ -64,6 +64,8 @@ pub(super) enum FirstRecord {
 pub(super) struct OpeningRoot {
     pub(super) root: rtdb_fold_persisted::durable_roots::Opened<ColdRoot>,
     pub(super) last_masking: Lsn,
+    /// Whether the seat that opens from it read it itself, before its seal.
+    looked: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -690,7 +692,7 @@ impl WriterCore {
     }
 
     async fn hydrate_reader(&mut self, database: Uuid, image: ColdImage) -> Result<(OpeningRoot, Committed)> {
-        let opening = OpeningRoot { root: image.opened()?, last_masking: image.last_masking };
+        let opening = OpeningRoot { root: image.opened()?, last_masking: image.last_masking, looked: false };
         let state = Committed::from_cold(
             database, &self.catalogs, self.options.adapter_receipt_retention, &opening.root,
         ).await?;
@@ -768,6 +770,49 @@ impl SeatLifecycle<'_> {
             database.erasure_work().refresh_ledgers_now().await?;
         }
         Ok(())
+    }
+
+    /// Reads what a writer over `head` would open from, before a seal replaces `head`: this build decodes the root and
+    /// replays every record above it that a quorum holds now. It appends and records nothing. [`Self::open_writer`] then
+    /// goes on from this prefix, so only what the old writer still added is read after the seal.
+    ///
+    /// The erase ledgers are not read here. The open does that, and it can put a lost mark back.
+    pub async fn look(&mut self, log: DatabaseLog, head: Versioned<Head>) -> Result<crate::recovery::Way> {
+        rtdb_log::checked_head(&log, &head.value)?;
+        let database = &mut *self.database;
+        let version = head.version;
+        let epoch = WriterEpoch(version.0);
+        let (root, through, way) = match head.value {
+            cold @ Head::Cold(..) => {
+                let root = ColdImage::of_cold_head(&cold).ok_or_else(rtdb_log::no_writer)?;
+                rtdb_fold_persisted::durable_roots::restore_birth_object(
+                    database.store.as_ref(), log.database(), epoch.0, &root,
+                ).await?;
+                let through = root.through;
+                (root, through, crate::recovery::Way::parked(version))
+            }
+            Head::Hot { segment: id, writer, genesis } => {
+                if writer != genesis.writer { return Err(rtdb_log::no_writer()); }
+                let segment = logkeeper_contract::SegmentRef { id, genesis };
+                let looked = crate::recovery::look(&log, database.store.as_ref(), version, &segment).await?;
+                let monotonic = Arc::clone(&database.options.monotonic);
+                database.db_log = database.db_log.seated(SeatedLog {
+                    log: log.clone(), writer: Arc::new(Seat::reading(segment, looked.tail, move || monotonic.now().into_std())),
+                    epoch, witnessed: Arc::clone(&database.seat.witnessed),
+                });
+                (looked.root, looked.through, looked.way)
+            }
+            Head::End { .. } => return Err(rtdb_log::no_writer()),
+        };
+        let observed = database.db_log.observe();
+        let (opening, state) = database.hydrate_reader(log.database(), root).await?;
+        database.hold_birth_erases(opening.root.root())?;
+        database.seat.opening_root = Some(OpeningRoot { looked: true, ..opening });
+        database.install_committed(state, observed).await?;
+        if database.require_prefix()?.head < through {
+            database.catch_up(through).await?;
+        }
+        Ok(way)
     }
 
     /// A retained closing image is authoritative, including its owed birth erases.
@@ -920,6 +965,13 @@ impl SeatLifecycle<'_> {
         self.database.seat.writer_opening = None;
         let mut opening = None;
         self.database.clear_exact_mirror();
+        // A look before the seal of a clean wake read this very root, and no record can stand above it.
+        let looked = match &prewarmed_root {
+            Some(opening) if clean_cold && opening.last_masking == root.last_masking => take_reusable_prewarmed(
+                &mut self.database.seat.phase, Some(opening.root.root()), cold, opened, opened, writer_epoch.epoch,
+            ),
+            _ => None,
+        };
         // A clean wake can use the parallel ledger refresh as its only refresh.
         // Changing the birth set afterwards would invalidate the merged masks.
         self.database.hold_birth_erases(cold)?;
@@ -948,9 +1000,18 @@ impl SeatLifecycle<'_> {
                 _ => None,
             };
 
-            let state_fut = Committed::from_cold(
-                db_id, &self.database.catalogs, self.database.options.adapter_receipt_retention, &base,
-            );
+            let state_fut = async {
+                match looked {
+                    Some(mut state) => {
+                        self.database.create_keys().await?;
+                        state.set_recorded_cut(None);
+                        Ok(state)
+                    }
+                    None => Committed::from_cold(
+                        db_id, &self.database.catalogs, self.database.options.adapter_receipt_retention, &base,
+                    ).await,
+                }
+            };
             let claim_fut = claim_head(&self.database.db_log, writer_epoch.epoch);
             let reservation_fut = async {
                 match reservation_reader {
@@ -1008,6 +1069,7 @@ impl SeatLifecycle<'_> {
             }
             let claim = claim_head(&self.database.db_log, writer_epoch.epoch).await?.ok_or_else(fenced_claim)?;
             let through = Lsn(claim.head());
+            let own_look = prewarmed_root.as_ref().is_some_and(|opening| opening.looked);
             let prewarmed = match take_reusable_prewarmed(
                 &mut self.database.seat.phase,
                 prewarmed_root.as_ref().filter(|opening| opening.last_masking == root.last_masking).map(|opening| opening.root.root()),
@@ -1023,7 +1085,7 @@ impl SeatLifecycle<'_> {
                 Some(mut state) => {
                     self.database.create_keys().await?;
                     state.set_recorded_cut(None);
-                    opening = Some(WriterOpening::Prewarmed(state.head));
+                    if !own_look { opening = Some(WriterOpening::Prewarmed(state.head)); }
                     state
                 }
                 None => Committed::from_cold(self.database.options.database, &self.database.catalogs, self.database.options.adapter_receipt_retention, &base).await?,
@@ -1043,7 +1105,7 @@ impl SeatLifecycle<'_> {
         }
         if opening.is_none() && let ColdRoot::Root(root) = cold {
             opening = Some(WriterOpening::Checkpoint {
-                through: self.database.require_prefix()?.head,
+                through: opened,
                 digest: root.root_publish.root,
             });
         }

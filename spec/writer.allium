@@ -17,6 +17,15 @@
 -- It skips a root the register released, since collection deletes that root's files before its object, and replays the log above an older root instead.
 -- A parked root the register lacks is opened by the checkpoint its successor's genesis names.
 -- An open whose unpublished root the register released since the walk is refused rtdb/root-released and leaves the register as it was.
+-- Before a seal replaces a head, the node reads with that head as it stands: it decodes the starting root under its own schema inventory, holds every genesis from the head's segment down to that root, and replays what a quorum holds (SeatLifecycle::look).
+-- The seal is over exactly the head version that was read, and the open goes on from the prefix that was read.
+-- A failed read refuses before the seal and leaves the head unchanged, whether it can succeed later or not.
+-- A seal that opens no writer needs no readable root: it goes ahead while the keepers answer with the segment's genesis or a quorum holds a record of it (Way::unopened).
+-- Where the head holds the last copy of its segment's genesis, a seal needs a root that covers every record below that segment, and is refused rtdb/genesis-missing otherwise.
+-- A segment that its keepers have forgotten cannot be fenced, and a seal over it is refused rtdb/segment-forgotten.
+-- The read proves the way down and not the tail: a writer that still runs can append after it, and the tail is read again after the seal.
+-- None of these refusals declares a loss, ends the head or permits a disposal of the database.
+-- A feed that reads below the head through Logkeeper follows the same genesis chain and has no RTDB root to start from: where a genesis is gone it needs a checkpoint, and this read gives it none.
 -- Before walking a failover tail, the log database and pool must match the writer and the supplied seal result must equal its exact installed head, including the annex.
 -- Later annex changes do not replace this seal result.
 -- At promotion a matching opening root covers its own cut only.

@@ -2,6 +2,14 @@
 
 use super::*;
 use super::super::ledger_loss::LedgerReads;
+use rtdb_writer::WriterHandle;
+
+/// What a look before the seal read: the database that holds the replayed prefix, the way down from the head, and that head.
+pub(super) struct Looked {
+    database: WriterHandle,
+    way: Way,
+    head: Head,
+}
 
 impl Seats {
     /// Seals `db`'s head at `expected_version` to `Hot{me}` and opens its writer under the grant `next_standing`
@@ -73,6 +81,9 @@ impl Seats {
             Head::Cold(image) => loss_predecessor(image)?,
             _ => None,
         };
+        // The seal takes the head away, so what it opens is read first. A refusal leaves the head as it is, for a later try,
+        // another node or another build.
+        let looked = self.look(db, &log, &current.head).await?;
         let sealed = if is_resume {
             use rtdb_log::database_scope::ResumeSeat;
             match log.resume_seat_at(&current).await.map_err(write_error)? {
@@ -85,7 +96,7 @@ impl Seats {
                 ResumeSeat::Replayed(_) => return Err(head_moved(db, "the recorded Resume epoch differs from its selection")),
             }
         } else {
-            match self.seal_hot(db, over, &current.head, loss_predecessor).await? {
+            match self.seal_hot(db, over, &current.head, &looked.way, loss_predecessor).await? {
                 Ok(sealed) => sealed,
                 Err(refusal) => return Err(super::seat_refused_with_rate(db, refusal, log.clock_bounds().max_rate_ppm)),
             }
@@ -100,7 +111,7 @@ impl Seats {
             return Err(Anomaly::from_code(rtdb_cell_records::errors::SEAT_EPOCH, format!("{db}: the seat landed at writer epoch {seated_epoch}, below the retired floor's successor {writer_epoch}")));
         };
         let (sealed_at, recorded) = (won.version, won.value.recorded());
-        let (serving, opened) = self.open(db, log.clone(), won, writer, current.head.value, grant).await?;
+        let (serving, opened) = self.open(db, log.clone(), won, writer, looked, grant).await?;
         if let Some(report) = serving.writer().take_equivocation().await? {
             self.close(&self.residency.tenancy(db), &serving).await;
             return Ok(SealOutcome::Equivocated(report));
@@ -127,6 +138,13 @@ impl Seats {
         Ok(SealOutcome::Sealed { version: sealed_at.0, lsn: recorded.0, writer_epoch: tenure.epoch() })
     }
 
+    /// Reads what a seat over `head` opens from, down to a root that this build decodes, and changes nothing.
+    async fn look(&self, db: Db, log: &DatabaseLog, head: &Versioned<Head>) -> Result<Looked> {
+        let database = self.databases.writer_database(DatabaseId::from(db.0)).await?;
+        let way = database.look(log.clone(), head.clone()).await.inspect_err(|refused| self.report_damaged_root(db, refused))?;
+        Ok(Looked { database, way, head: head.value.clone() })
+    }
+
     /// The permission to seal over `head`, which must be the head `permit` covers.
     pub(super) fn seal_over(&self, db: Db, head: &Versioned<Head>, permit: Permit) -> Result<SealOver> {
         let hot = match &head.value {
@@ -149,9 +167,12 @@ impl Seats {
     /// No selection identifies a `Hot`, and one that landed gives this node nothing, so a definite refusal of a resend
     /// after an unknown send is the caller's answer as it is (Logkeeper `SealSends` is not needed here): a delayed
     /// original that lands later is an orphan the next seal fences, never a writer this node believes it holds.
+    ///
+    /// `way` is the look at `decided`, without which nothing is sealed.
     pub(super) async fn seal_hot(
-        &self, db: Db, over: SealOver, decided: &Versioned<Head>, loss_predecessor: Option<DatabaseId>,
+        &self, db: Db, over: SealOver, decided: &Versioned<Head>, way: &Way, loss_predecessor: Option<DatabaseId>,
     ) -> Result<std::result::Result<Sealed, Refusal>> {
+        if !way.is_of(decided.version) { return Err(head_moved(db, "the look before the seal was at another head")); }
         let log = self.log(db);
         let expected = HeadVersion(over.version());
         let next = Next::Hot { checkpoint: None, last_allowed: None };
@@ -199,8 +220,9 @@ impl Seats {
     /// segments above it. `writer` is the only capability that appends to the segment `won` names; any refusal
     /// here drops it, which zeroizes its keys.
     pub(super) async fn open(
-        &self, db: Db, log: DatabaseLog, won: Versioned<Head>, writer: Box<dyn LogWriter>, previous: Head, grant: SeatGrant,
+        &self, db: Db, log: DatabaseLog, won: Versioned<Head>, writer: Box<dyn LogWriter>, looked: Looked, grant: SeatGrant,
     ) -> Result<(Arc<Seat>, Opened)> {
+        let Looked { database, way, head: previous } = looked;
         let Some(segment) = won.value.segment() else {
             return Err(Anomaly::from_code(rtdb_cell_records::errors::OPEN, "A writer opens only on a Hot head"));
         };
@@ -226,18 +248,20 @@ impl Seats {
                 tail: Vec::new(),
             },
             Head::Hot { .. } => {
-                self.failed_over(db, log, writer, won).await?
+                self.failed_over(db, log, writer, won, Some(&way)).await?
             }
             Head::End { .. } => return Err(Anomaly::from_code(rtdb_cell_records::errors::OPEN, "An ended head has no writer to open")),
         };
-        self.open_won(db, won, grant).await
+        self.open_won(db, database, won, grant).await
     }
 
-    /// [`Won::failover`]. Tells an operator of each one that a damaged root object stops: no retry ends that by itself.
-    async fn failed_over(&self, db: Db, log: DatabaseLog, writer: Box<dyn LogWriter>, won: Versioned<Head>) -> Result<Won> {
+    /// [`Won::failover_by`]. Tells an operator of each one that a damaged root object stops: no retry ends that by itself.
+    async fn failed_over(
+        &self, db: Db, log: DatabaseLog, writer: Box<dyn LogWriter>, won: Versioned<Head>, way: Option<&Way>,
+    ) -> Result<Won> {
         let opener = self.databases.opener();
         let buffers = opener.buffers();
-        let opened = Won::failover(log, writer, buffers.object_store().as_ref(), won).await;
+        let opened = Won::failover_by(log, writer, buffers.object_store().as_ref(), won, way).await;
         opened.inspect_err(|refused| self.report_damaged_root(db, refused))
     }
 
@@ -248,15 +272,14 @@ impl Seats {
         ).with_database(db.0.to_string()));
     }
 
-    /// Opens a fresh writer of `db` on `won` under `grant`, answering what it opened on. A roll, a failover or a
+    /// Opens a fresh writer of `db` in `database` on `won` under `grant`, answering what it opened on. A roll, a failover or a
     /// move leaves fenced segments below the new one (`won`'s tail): a pending flush cut of another writer's carries
     /// its committed seal, so the new writer covers and drops them as it would its own.
-    pub(super) async fn open_won(&self, db: Db, won: Won, grant: SeatGrant) -> Result<(Arc<Seat>, Opened)> {
+    pub(super) async fn open_won(&self, db: Db, database: WriterHandle, won: Won, grant: SeatGrant) -> Result<(Arc<Seat>, Opened)> {
         let opened = Opened {
             feed_key: won.segment().genesis.feed_key.as_bytes().to_vec(),
             rolled: !won.tail.is_empty(),
         };
-        let database = self.databases.writer_database(DatabaseId::from(db.0)).await?;
         database.read_fresh(self.fresh.of(db)).await?;
         database.open_writer_with_grant(won, grant).await?;
         let seat = Arc::new(Seat::new(database));
@@ -325,14 +348,15 @@ impl Seats {
                 tracing::warn!(target: "rtdb_multi::cell", %db, code = %anomaly.code.name,
                     "A self-seal was refused before any fence; the writer reopens on its segment");
                 let head = kept.writer.installed_head().clone();
-                self.failed_over(db, kept.log, kept.writer, head).await?
+                self.failed_over(db, kept.log, kept.writer, head, None).await?
             }
             Err(ResealRefused { anomaly, withdrawn: None }) => {
                 self.report_damaged_root(db, &anomaly);
                 return Err(anomaly);
             }
         };
-        let (serving, opened) = self.open_won(db, won, grant).await?;
+        let database = self.databases.writer_database(DatabaseId::from(db.0)).await?;
+        let (serving, opened) = self.open_won(db, database, won, grant).await?;
         let Role::Writer(WriterEpoch(writer_epoch)) = serving.writer().status().role else {
             // The replay withdrew the writer. An equivocation it met is recorded by the act that rolled.
             self.close(&tenancy, &serving).await;

@@ -319,7 +319,8 @@
         "rust/crates/cell/src/lifecycle/seats/wake.rs"
       ],
       "require": {
-        "a wake reads the erase ledgers before it moves the head, and only a lost entry refuses it": "log\\.require_not_moving\\(\\&current\\.head\\),\\s*ledgers\\.lost_entry\\(db,\\s*\\&current\\.head\\.value\\),[\\s\\S]*?if\\s*let\\s*Ok\\(Some\\(lost\\)\\)\\s*=\\s*lost_entry\\s*\\{\\s*return\\s*Err\\(lost\\);\\s*\\}\\s*let\\s*over\\s*=\\s*self\\.seal_over\\(db,\\s*\\&current\\.head,\\s*permit\\)\\?;[\\s\\S]*?kept_root\\?;[\\s\\S]*?self\\.seal_hot\\(db,\\s*over,\\s*\\&current\\.head,\\s*loss_predecessor\\)\\.await\\?"
+        "a seat reads the way below the head before any seal replaces it, and the seal is over that head": "let\\s+looked\\s+=\\s+self\\.look\\(db,\\s+&log,\\s+&current\\.head\\)\\.await\\?;\\s+let\\s+sealed\\s+=\\s+if\\s+is_resume\\s+\\{[\\s\\S]*?self\\.seal_hot\\(db,\\s+over,\\s+&current\\.head,\\s+&looked\\.way,[\\s\\S]*?if\\s+!way\\.is_of\\(decided\\.version\\)\\s+\\{\\s+return\\s+Err\\(head_moved\\([^\\n]+\\)\\);\\s+\\}\\s+let\\s+log\\s+=\\s+self\\.log\\(db\\);",
+    "a wake reads the erase ledgers before it moves the head, and only a lost entry refuses it": "log\\.require_not_moving\\(\\&current\\.head\\),\\s*ledgers\\.lost_entry\\(db,\\s*\\&current\\.head\\.value\\),[\\s\\S]*?if\\s*let\\s*Ok\\(Some\\(lost\\)\\)\\s*=\\s*lost_entry\\s*\\{\\s*return\\s*Err\\(lost\\);\\s*\\}\\s*let\\s*over\\s*=\\s*self\\.seal_over\\(db,\\s*\\&current\\.head,\\s*permit\\)\\?;[\\s\\S]*?kept_root\\?;[\\s\\S]*?self\\.seal_hot\\(db,\\s*over,\\s*\\&current\\.head,\\s*&looked\\.way,\\s*loss_predecessor\\)\\.await\\?"
       }
     },
     {
@@ -335,7 +336,7 @@
         "rust/crates/cell/src/lifecycle/seats.rs"
       ],
       "require": {
-        "the empty segment of a Drop is sealed over the head that was judged, and keeps no writer": "found\\.require_unquarantined\\(db\\)\\?;\\s*found\\.require_not_resuming\\(\\)\\?;\\s*if\\s*observed\\.head\\.version\\.0\\s*!=\\s*version\\s*\\|\\|\\s*found\\s*!=\\s*\\*standing\\s*\\{\\s*return\\s*Err\\([\\s\\S]*?let\\s*over\\s*=\\s*self\\.seal_over\\(db,\\s*\\&observed\\.head,\\s*permit\\)\\?;\\s*let\\s*sealed\\s*=\\s*self\\.seal_hot\\(db,\\s*over,\\s*\\&observed\\.head,\\s*None\\)\\.await\\?\\.map_err\\(\\|refusal\\|\\s*seat_refused\\(db,\\s*refusal\\)\\)\\?;\\s*Ok\\(sealed\\.into_head\\(\\)\\.version\\.0\\)"
+        "the empty segment of a Drop is sealed over the head that was judged, and keeps no writer": "found\\.require_unquarantined\\(db\\)\\?;\\s*found\\.require_not_resuming\\(\\)\\?;\\s*if\\s*observed\\.head\\.version\\.0\\s*!=\\s*version\\s*\\|\\|\\s*found\\s*!=\\s*\\*standing\\s*\\{\\s*return\\s*Err\\([\\s\\S]*?let\\s*over\\s*=\\s*self\\.seal_over\\(db,\\s*\\&observed\\.head,\\s*permit\\)\\?;\\s*let\\s*way\\s*=\\s*self\\.look_unopened\\(&log,\\s*\\&observed\\.head\\)\\.await\\?;\\s*let\\s*sealed\\s*=\\s*self\\.seal_hot\\(db,\\s*over,\\s*\\&observed\\.head,\\s*&way,\\s*None\\)\\.await\\?\\.map_err\\(\\|refusal\\|\\s*seat_refused\\(db,\\s*refusal\\)\\)\\?;\\s*Ok\\(sealed\\.into_head\\(\\)\\.version\\.0\\)"
       }
     },
     {

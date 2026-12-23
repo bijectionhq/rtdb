@@ -338,6 +338,10 @@ pub(super) mod tests {
                 jobs: Arc::clone(cell.logs().jobs()),
             }
         }
+
+        pub(in crate::lifecycle::seats) fn with_interpreters(self, interpreters: rtdb_writer::OpenerInterpreters) -> Self {
+            Self { opener: self.opener.with_interpreters(interpreters), ..self }
+        }
     }
 
     #[async_trait::async_trait]

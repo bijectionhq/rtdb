@@ -290,7 +290,7 @@ impl Seats {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
 
     /// Nobody published the object at the end of the replaced segment, and it does not open. The birth root below it is no sign
@@ -310,6 +310,27 @@ mod tests {
         let refused = refuse_stored_end(store.as_ref(), db, Lsn(7)).await.unwrap_err();
         assert_ne!(refused.code, rtdb_writer::errors::LOSS_BOUNDARY_PENDING, "the object does not open: {refused}");
         refuse_stored_end(store.as_ref(), db, Lsn(6)).await.unwrap();
+    }
+
+    /// Commits one row, which no root covers.
+    pub(in crate::lifecycle::seats) async fn acknowledge(writer: &rtdb_writer::WriterHandle) {
+        use rtdb_tx::transact::{Cell as Written, Effects, GuardedWrite, Row, RowEffect, Window};
+        use rtdb_value::{id::{EntityId, TableRef}, retry_identity::RetryIdentity, value::Value};
+
+        writer.transact(GuardedWrite {
+            key: RetryIdentity::perpetual([1; 16]).unwrap(),
+            require: vec![], window: Window::default(), requires: vec![], guards: vec![],
+            then: Effects::rows(vec![RowEffect::Put {
+                table: TableRef::new("public", "docs"),
+                rows: vec![Row {
+                    id: EntityId::Integer(1), valid: None,
+                    cells: [("note".into(), Written::Value(Value::Utf8("acknowledged".into())))].into(),
+                }],
+                if_absent: false,
+            }]),
+            otherwise: Effects::default(), adapter: None, request_digest: None, request_memory: None,
+            client_admission_tag: None, write_admission: None, anchor: Default::default(),
+        }.into()).await.unwrap();
     }
 
     /// Puts an empty segment over the Hot head of `db` that no writer opens.
@@ -332,8 +353,6 @@ mod tests {
     /// the members of the second would be asked.
     #[tokio::test]
     async fn a_loss_is_refused_while_no_root_covers_the_segment_below_the_replaced_one() {
-        use rtdb_tx::transact::{Cell as Written, Effects, GuardedWrite, Row, RowEffect, Window};
-        use rtdb_value::{id::{EntityId, TableRef}, retry_identity::RetryIdentity, value::Value};
         use crate::test_support::hosted_cell::HostedCell;
         use super::super::movement::tests::TestDatabases;
 
@@ -341,20 +360,7 @@ mod tests {
         let db = Db(uuid::Uuid::from_u128(0x70b));
         cell.create(db.0).await;
         let writer = cell.writer(db.0, 1).await;
-        writer.transact(GuardedWrite {
-            key: RetryIdentity::perpetual([1; 16]).unwrap(),
-            require: vec![], window: Window::default(), requires: vec![], guards: vec![],
-            then: Effects::rows(vec![RowEffect::Put {
-                table: TableRef::new("public", "docs"),
-                rows: vec![Row {
-                    id: EntityId::Integer(1), valid: None,
-                    cells: [("note".into(), Written::Value(Value::Utf8("acknowledged".into())))].into(),
-                }],
-                if_absent: false,
-            }]),
-            otherwise: Effects::default(), adapter: None, request_digest: None, request_memory: None,
-            client_admission_tag: None, write_admission: None, anchor: Default::default(),
-        }.into()).await.unwrap();
+        acknowledge(&writer).await;
         drop(writer);
         let log = cell.logs().observer(db.0);
         let seats = Seats::new(SeatsParts {

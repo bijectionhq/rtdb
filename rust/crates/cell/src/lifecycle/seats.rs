@@ -29,7 +29,7 @@ use rtdb_cell_membership::membership::{HotWriter, Membership, NamedWriter};
 use rtdb_cell_records::standing::errors::STANDING_STATE;
 use rtdb_fold_persisted::persisted::history::ForkFrom;
 use rtdb_fold_persisted::durable_roots::{ColdImage as RootImage, ColdRoot};
-use rtdb_writer::recovery::{ResealRefused, Won};
+use rtdb_writer::recovery::{ResealRefused, Way, Won};
 use rtdb_history::fork_filter::ForkFilter;
 use rtdb_history::lineage::restore::RestoreScopeChange;
 use rtdb_log::fence_backed::FenceBacked;
@@ -58,6 +58,8 @@ mod movement;
 mod parking;
 pub mod refused_open;
 mod restore;
+#[cfg(test)]
+mod look_tests;
 mod wake;
 use super::acts::{Handed, RestoreFrontier, SealOutcome, VerifiedDiscardBirth, WriterSeat};
 use super::move_fence::MoveFence;
@@ -506,6 +508,12 @@ impl Seats {
         Ok(Some(Permit::from(&absence)))
     }
 
+    /// The look before a seal over `head` that opens nobody.
+    async fn look_unopened(&self, log: &DatabaseLog, head: &Versioned<Head>) -> Result<Way> {
+        let buffers = self.databases.opener().buffers();
+        Way::unopened(log, buffers.object_store().as_ref(), head).await
+    }
+
     /// Installs an empty segment over the `Hot` head of `db` at `version`, which no writer can open, and answers its epoch.
     /// The capability is dropped, so nothing is ever committed under that epoch. The seal compares the head judged here.
     pub(super) async fn seal_unopened(&self, db: Db, version: u64, permit: Permit, standing: &Standing) -> Result<u64> {
@@ -519,7 +527,8 @@ impl Seats {
             return Err(head_moved(db, "the head its Drop was judged at changed"));
         }
         let over = self.seal_over(db, &observed.head, permit)?;
-        let sealed = self.seal_hot(db, over, &observed.head, None).await?.map_err(|refusal| seat_refused(db, refusal))?;
+        let way = self.look_unopened(&log, &observed.head).await?;
+        let sealed = self.seal_hot(db, over, &observed.head, &way, None).await?.map_err(|refusal| seat_refused(db, refusal))?;
         Ok(sealed.into_head().version.0)
     }
 

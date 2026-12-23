@@ -103,6 +103,7 @@ pub(super) enum WriterControl {
     PinTime { name: String, time: Timestamp, expires: Timestamp, reply: Reply<HistoryPinState> },
     ReleasePin { name: String, reply: Reply<()> },
     RefusePinRequest { transaction_key: Vec<u8>, reply: Reply<bool> },
+    Look { log: Box<DatabaseLog>, head: Box<Versioned<Head>>, reply: Reply<crate::recovery::Way> },
     OpenWriter { won: Box<Won>, reply: Reply<Version> },
     OpenWriterWithGrant { won: Box<Won>, grant: SeatGrant, reply: Reply<Version> },
     SeatGrant(Reply<SeatGrant>),
@@ -493,6 +494,10 @@ impl WriterControl {
             }
             Self::RefusePinRequest { transaction_key, reply } => {
                 let result = db.forks().refuse_pin_request(&transaction_key).await;
+                finish(db, status, reply, result);
+            }
+            Self::Look { log, head, reply } => {
+                let result = db.seat_lifecycle().look(*log, *head).await;
                 finish(db, status, reply, result);
             }
             Self::OpenWriter { won, reply } => {
@@ -1245,6 +1250,12 @@ impl WriterHandle {
             }
         }
         Ok(())
+    }
+
+    /// Reads what a writer over `head` would open from, before a seal replaces `head`. The same handle then opens that
+    /// writer from what it read.
+    pub async fn look(&self, log: DatabaseLog, head: Versioned<Head>) -> Result<crate::recovery::Way> {
+        self.call_control(|reply| WriterControl::Look { log: Box::new(log), head: Box::new(head), reply }).await
     }
 
     pub async fn open_writer(&self, won: Won) -> Result<Version> {

@@ -31,6 +31,26 @@ pub(crate) enum Step {
     Missing,
 }
 
+/// What the keepers still hold of the segment that a head names.
+#[derive(Clone, Copy)]
+pub(crate) enum Hot {
+    /// The keepers answer with its genesis, or a quorum holds a record of it, so a seal takes no last copy away.
+    Held,
+    /// A quorum holds its tombstone, which can be fenced and tells no genesis.
+    Lapsed,
+    /// A quorum knows nothing of it, so nothing can fence it.
+    Forgotten,
+}
+
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub(crate) enum Before {
+    Seal,
+    /// The head holds the last copy of a genesis that the way to uncovered records needs.
+    LastCopy,
+    NoFence,
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
 
@@ -73,9 +93,31 @@ pub(crate) fn next(end: u64, listed: Option<u64>, link: Link, limit: Option<u64>
     }
 }
 
+/// Whether a seal may replace a head whose segment is `segment`. `covered` says that a root which can be opened holds every
+/// record below that segment. After a seal the records below are reached through the genesis at the keepers or not at all.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Seal <==> (segment is Held || (segment is Lapsed && covered)),
+    out is LastCopy <==> (segment is Lapsed && !covered),
+))]
+pub(crate) fn before_seal(segment: Hot, covered: bool) -> Before {
+    match segment {
+        Hot::Held => Before::Seal,
+        Hot::Lapsed => if covered { Before::Seal } else { Before::LastCopy },
+        Hot::Forgotten => Before::NoFence,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_seal_takes_a_head_away_only_while_the_records_below_it_stay_in_reach() {
+        assert_eq!(before_seal(Hot::Held, false), Before::Seal);
+        assert_eq!(before_seal(Hot::Lapsed, true), Before::Seal);
+        assert_eq!(before_seal(Hot::Lapsed, false), Before::LastCopy);
+        for covered in [false, true] { assert_eq!(before_seal(Hot::Forgotten, covered), Before::NoFence); }
+    }
 
     #[test]
     fn a_walk_opens_only_from_a_root_that_reaches_it() {

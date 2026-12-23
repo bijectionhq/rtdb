@@ -55,15 +55,133 @@ impl Won {
     /// above it answer, and otherwise refuses `rtdb/root-damaged`. Before reading storage, require the exact seal result for this
     /// capability and database. A later observation belongs to seat admission, even on the same segment.
     pub async fn failover(log: DatabaseLog, writer: Box<dyn Writer>, store: &UnitStore, won: Versioned<Head>) -> Result<Self> {
+        Self::failover_by(log, writer, store, won, None).await
+    }
+
+    /// [`Self::failover`] after the look `way` at the head that the CAS replaced. The walk takes each genesis that `way` holds from
+    /// there, because the keepers can have let it go since. It checks each one against its successor as it does a genesis
+    /// that a keeper answers, and it reads the newest root again.
+    pub async fn failover_by(
+        log: DatabaseLog, writer: Box<dyn Writer>, store: &UnitStore, won: Versioned<Head>, way: Option<&Way>,
+    ) -> Result<Self> {
         let current = writer.segment();
         if &won != writer.installed_head() || current.db() != &log.db || won.pool != log.db.pool
             || !current.consistent() || won.value != Head::hot(current.genesis.clone())
         {
             return Err(rtdb_log::no_writer());
         }
-        let (root, tail) = walk(&log, store, current).await?;
+        let (root, tail) = walk_by(&log, store, current, None, way).await?;
         Ok(Self { log, writer, version: won.version, root, tail })
     }
+}
+
+/// What a look at a head found before a seal replaces it. A seal needs one, and only [`Way::unopened`] and the look of a
+/// writer make one, so no seal takes the last copy of a genesis away while records below it have no root.
+#[derive(Clone, Debug)]
+pub struct Way {
+    version: HeadVersion,
+    /// The head's own segment and those below it down to the root, where the look walked.
+    segments: Vec<SegmentRef>,
+}
+
+impl Way {
+    /// Whether this look was at the head at `version`.
+    pub fn is_of(&self, version: HeadVersion) -> bool { self.version == version }
+
+    /// The way of a `Cold` head, which carries its own root.
+    pub(crate) fn parked(version: HeadVersion) -> Self { Self { version, segments: Vec::new() } }
+
+    /// The look before a seal that opens nobody. It needs no root that this build can decode: while the keepers hold the head's
+    /// segment, its genesis stays readable without the head.
+    pub async fn unopened(log: &DatabaseLog, store: &UnitStore, head: &Versioned<Head>) -> Result<Self> {
+        rtdb_log::checked_head(log, &head.value)?;
+        let segment = head.value.segment().ok_or_else(rtdb_log::no_writer)?;
+        let kept = kept(log, &segment).await?;
+        let covered = match kept {
+            Kept::Held(_) | Kept::Forgotten => false,
+            Kept::Lapsed => {
+                let (root, _) = walk_for_read(log, store, &segment).await?;
+                root.through >= segment.genesis.predecessor_end()
+            }
+        };
+        kept.require_sealable(log, covered)?;
+        Ok(Self { version: head.version, segments: vec![segment] })
+    }
+
+    fn segment(&self, id: logkeeper_contract::SegmentId) -> Option<&SegmentRef> {
+        self.segments.iter().find(|segment| segment.id == id)
+    }
+}
+
+/// What the keepers still hold of the segment that a head names.
+#[derive(Clone, Copy)]
+enum Kept {
+    /// The keepers answer with its genesis, or a quorum holds a record of it. This is the last such record.
+    Held(Option<Lsn>),
+    Lapsed,
+    Forgotten,
+}
+
+impl Kept {
+    fn require_sealable(self, log: &DatabaseLog, covered: bool) -> Result<()> {
+        let segment = match self {
+            Self::Held(_) => step::Hot::Held,
+            Self::Lapsed => step::Hot::Lapsed,
+            Self::Forgotten => step::Hot::Forgotten,
+        };
+        match step::before_seal(segment, covered) {
+            step::Before::Seal => Ok(()),
+            step::Before::LastCopy => Err(Anomaly::from_code(crate::errors::GENESIS_MISSING, format!(
+                "The head of {} holds the last copy of its segment's genesis, and no root covers the records below that segment. \
+                 Nothing was sealed, so the head still holds it", log.database(),
+            ))),
+            step::Before::NoFence => Err(Anomaly::from_code(crate::errors::SEGMENT_FORGOTTEN, format!(
+                "The keepers of the segment that the head of {} names have forgotten it, so no quorum can fence it. \
+                 Nothing was sealed, and the head still holds the way to the records below", log.database(),
+            ))),
+        }
+    }
+}
+
+async fn kept(log: &DatabaseLog, segment: &SegmentRef) -> Result<Kept> {
+    // A tombstone answers this query too, so an answer without a record does not say that the genesis is still there.
+    let refused = match log.segments.latest_seal(segment).await {
+        Ok(Some(seal)) => return Ok(Kept::Held(Some(seal.last))),
+        Ok(None) => match log.segments.genesis(segment.db(), segment.id, segment.members()).await {
+            Ok(_) => return Ok(Kept::Held(None)),
+            Err(refused) => refused,
+        },
+        Err(refused) => refused,
+    };
+    match refused {
+        Refusal::Lapsed | Refusal::Punctured => Ok(Kept::Lapsed),
+        Refusal::NotFound => Ok(Kept::Forgotten),
+        error => Err(log_anomaly(error)),
+    }
+}
+
+/// What a seat over a `Hot` head opens from.
+pub(crate) struct Looked {
+    pub root: ColdImage,
+    pub tail: Vec<SegmentRef>,
+    /// The last record at the look that a quorum held. A writer that still runs can append past it.
+    pub through: Lsn,
+    pub way: Way,
+}
+
+/// Walks down from `segment`, which the `Hot` head at `version` names, and writes nothing. Refuses where a seal over that head
+/// would leave no way down.
+pub(crate) async fn look(log: &DatabaseLog, store: &UnitStore, version: HeadVersion, segment: &SegmentRef) -> Result<Looked> {
+    let (root, tail) = walk_for_read(log, store, segment).await?;
+    let kept = kept(log, segment).await?;
+    let below = segment.genesis.predecessor_end();
+    kept.require_sealable(log, root.through >= below)?;
+    let through = match kept {
+        Kept::Held(Some(last)) => last.max(below),
+        Kept::Held(None) | Kept::Lapsed | Kept::Forgotten => below,
+    };
+    let segments = tail.iter().chain([segment]).cloned().collect();
+    Ok(Looked { root, tail, through, way: Way { version, segments } })
 }
 
 /// Stores the root object of the parked head `parked`, where none is stored. A park seals its head first and stores the
@@ -90,19 +208,19 @@ pub async fn walk(log: &DatabaseLog, store: &UnitStore, current: &SegmentRef) ->
 /// Opens the newest certified replay base and the fenced segments above it for a read-only reader,
 /// without running the below-root key-retirement sweep or mutating collection records.
 pub async fn walk_for_read(log: &DatabaseLog, store: &UnitStore, current: &SegmentRef) -> Result<(ColdImage, Vec<SegmentRef>)> {
-    walk_through_mode(log, store, current, None, WalkMode::ReadOnly).await
+    walk_through_mode(log, store, current, None, WalkMode::ReadOnly, None).await
 }
 
 /// Opens the recorded prefix of an awake head for a read-only reader, which ends at its genesis's predecessor.
 pub async fn walk_recorded(log: &DatabaseLog, store: &UnitStore, current: &SegmentRef) -> Result<(ColdImage, Vec<SegmentRef>)> {
-    walk_through_mode(log, store, current, None, WalkMode::Recorded).await
+    walk_through_mode(log, store, current, None, WalkMode::Recorded, None).await
 }
 
 /// Opens the newest certified replay base at or below a checked settled suffix for a read-only reader.
 pub async fn walk_through_for_read(
     log: &DatabaseLog, store: &UnitStore, current: &SegmentRef, through: Option<Lsn>,
 ) -> Result<(ColdImage, Vec<SegmentRef>)> {
-    walk_through_mode(log, store, current, through, WalkMode::ReadOnly).await
+    walk_through_mode(log, store, current, through, WalkMode::ReadOnly, None).await
 }
 
 /// Opens the newest certified replay base at or below a checked settled suffix for writer recovery,
@@ -110,10 +228,16 @@ pub async fn walk_through_for_read(
 pub async fn walk_through(
     log: &DatabaseLog, store: &UnitStore, current: &SegmentRef, through: Option<Lsn>,
 ) -> Result<(ColdImage, Vec<SegmentRef>)> {
+    walk_by(log, store, current, through, None).await
+}
+
+async fn walk_by(
+    log: &DatabaseLog, store: &UnitStore, current: &SegmentRef, through: Option<Lsn>, way: Option<&Way>,
+) -> Result<(ColdImage, Vec<SegmentRef>)> {
     if rtdb_effects::buggify!("writer.recovery.yield_before_walk", 150_000) {
         rtdb_effects::yield_now().await;
     }
-    walk_through_mode(log, store, current, through, WalkMode::WriterRecovery).await
+    walk_through_mode(log, store, current, through, WalkMode::WriterRecovery, way).await
 }
 
 /// An interrupted upload can supply a replay base while the root register holds it
@@ -212,7 +336,7 @@ fn check_fenced_image(
 }
 
 async fn walk_through_mode(
-    log: &DatabaseLog, store: &UnitStore, current: &SegmentRef, through: Option<Lsn>, mode: WalkMode,
+    log: &DatabaseLog, store: &UnitStore, current: &SegmentRef, through: Option<Lsn>, mode: WalkMode, way: Option<&Way>,
 ) -> Result<(ColdImage, Vec<SegmentRef>)> {
     check_anchor(log, &current.genesis)?;
     if !current.consistent() {
@@ -221,7 +345,7 @@ async fn walk_through_mode(
     let through = if mode == WalkMode::Recorded { Some(current.genesis.predecessor_end()) } else { through };
     let newest = newest_replay_base(store, log.database(), through).await?;
     let (image, damaged) = newest.or_older();
-    let walked = walk_from(log, store, current, through, mode, image).await;
+    let walked = walk_from(log, store, current, through, mode, image, way).await;
     match (walked, damaged) {
         (Err(error), Some(damaged)) if unanswered(&error, &damaged) => Err(root_damaged(log.database(), &damaged, &error)),
         (walked, _) => walked,
@@ -247,6 +371,7 @@ fn root_damaged(database: Uuid, damaged: &Anomaly, error: &Anomaly) -> Anomaly {
 /// below the walked segments joins them, so an older root answers for a newer one only where no record between is gone.
 async fn walk_from(
     log: &DatabaseLog, store: &UnitStore, current: &SegmentRef, through: Option<Lsn>, mode: WalkMode, newest: Option<ColdImage>,
+    way: Option<&Way>,
 ) -> Result<(ColdImage, Vec<SegmentRef>)> {
     let reads = log.segments.as_ref();
     let verifier = log.verifier.as_ref();
@@ -279,15 +404,22 @@ async fn walk_from(
                 &parked
             }
             (Step::WalkOlder, ..) => {
-                let older = match reads.predecessor(&segment).await {
-                    Ok(Some(older)) => older,
-                    Ok(None) | Err(Refusal::NotFound | Refusal::Punctured | Refusal::Lapsed) => {
-                        return Err(Anomaly::from_code(
-                            crate::errors::GENESIS_MISSING,
-                            "A segment's predecessor has no readable genesis",
-                        ));
-                    }
-                    Err(error) => return Err(log_anomaly(error)),
+                let seen = match predecessor {
+                    Predecessor::Segment { id, .. } => way.and_then(|way| way.segment(*id)),
+                    _ => None,
+                };
+                let older = match seen {
+                    Some(older) => older.clone(),
+                    None => match reads.predecessor(&segment).await {
+                        Ok(Some(older)) => older,
+                        Ok(None) | Err(Refusal::NotFound | Refusal::Punctured | Refusal::Lapsed) => {
+                            return Err(Anomaly::from_code(
+                                crate::errors::GENESIS_MISSING,
+                                "A segment's predecessor has no readable genesis",
+                            ));
+                        }
+                        Err(error) => return Err(log_anomaly(error)),
+                    },
                 };
                 let end = check_predecessor(log, &segment, &older)?;
                 extend_tail(&mut tail, &older, end)?;

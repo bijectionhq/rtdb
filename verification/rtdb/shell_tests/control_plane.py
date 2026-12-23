@@ -4435,6 +4435,10 @@ class ControlPlaneShellTests(ShellCase):
              "kept_root?;", ("let _ = kept_root;",)),
             ("an order over a head that nobody can suspend ends only an epoch without a commit",
              "(tail.is_some() || committed.sealed_at != committed.writer_epoch)", ("tail.is_some()", "true")),
+            ("a seat reads the way below the head before any seal replaces it, and the seal is over that head",
+             "let looked = self.look(db, &log, &current.head).await?;", ("let looked = todo!();",)),
+            ("a seat reads the way below the head before any seal replaces it, and the seal is over that head",
+             "if !way.is_of(decided.version) {", ("if false {",)),
             ("the empty segment of a Drop is sealed over the head that was judged, and keeps no writer",
              "|| found != *standing {", ("{",)),
             ("only an entry that the mark counts and the ledger lacks is answered as lost",
@@ -4736,7 +4740,7 @@ class ControlPlaneShellTests(ShellCase):
     def test_scoped_loss_and_fork_floors_read_the_destination_observation(self):
         for law, original, replacement in (
             ("waking a cold head passes its declared loss birth into seat acquisition",
-             "self.seal_hot(db, over, &current.head, loss_predecessor).await", "self.seal_hot(db, over, &current.head, None).await"),
+             "&looked.way, loss_predecessor).await", "&looked.way, None).await"),
             ("hot seal delegates directly to Seat::seal_hot",
              "rtdb_log::seat::Seat::seal_hot(&log, decided, loss_predecessor).await?",
              "log.seal(expected, next.clone()).await"),
