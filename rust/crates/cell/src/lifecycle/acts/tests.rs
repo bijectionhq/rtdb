@@ -65,6 +65,8 @@ struct Trace {
     fork_spent: Mutex<bool>,
     quiet_waits: Mutex<usize>,
     derived: Mutex<Vec<(Db, Disposition)>>,
+    /// The End that another node seals while an act derives the dues of the living database.
+    ends_while_deriving: Mutex<Option<TerminalDecision>>,
     /// The head version that each of `derived` was read at.
     derived_at: Mutex<Vec<u64>>,
     carried: Mutex<Standing>,
@@ -400,6 +402,11 @@ impl HeadAuthority for Trace {
         if !matches!(disposition, Disposition::Ended(_)) { self.require_visible_head()?; }
         self.derived.lock().push((db, disposition));
         self.derived_at.lock().push(self.standing.lock().0);
+        if let Some(end) = self.ends_while_deriving.lock().take() {
+            let mut state = self.standing.lock();
+            state.0 += 1;
+            state.2 = Standing::Ended(end);
+        }
         Ok(DueSet::empty())
     }
 
@@ -1450,6 +1457,49 @@ async fn a_quarantined_database_is_dropped_only_by_an_explicit_drop_of_the_quara
         .unwrap();
     assert_eq!(dropped, LifecycleOutcome::Dropped { database: db, end_position: 10, record: record.clone() });
     assert_eq!(*trace.events.lock(), vec!["cover:v5", "end:v5", "exact:v5", "hygiene"]);
+
+    for (named, scope) in [
+        ("orders", DropScope::Quarantined { version: 5, evidence_digest: [9; 32] }),
+        ("other", DropScope::Quarantined { version: 4, evidence_digest: [9; 32] }),
+    ] {
+        let late = acts.act(LifecycleAct::Drop { name: name(named), db, record: record.clone(), scope, lost: None }).await.unwrap_err();
+        assert!(late.is_gone(), "the database is dropped and in no quarantine: {late}");
+    }
+}
+
+/// The dues of an ended database are written only by the step that ends or disposes of it.
+#[tokio::test]
+async fn an_act_on_a_living_database_writes_no_due_once_the_head_has_ended() {
+    let db = Db(Uuid::from_u128(43));
+    let id = SuspensionId { database_id: db.0, writer_epoch: 4, retry_key: b"late".to_vec(), began_by: SuspensionParty::caller("owner") };
+    let cut = TerminalCut { position: 10, time_micros: None };
+    let sealed = TerminalDecision::Sealed { successor: Uuid::from_u128(44), capture_digest: [1; 32], end_position: 10, evidence_digest: [2; 32] };
+    let lost = TerminalDecision::Lost { successor: Uuid::from_u128(44), end_position: 10 };
+    for (end, gone) in [(TerminalDecision::Dropped { end_position: 10 }, true), (sealed, true), (lost, false)] {
+        let refused = |answer: Result<LifecycleOutcome>, act: &str| {
+            let error = answer.unwrap_err();
+            assert_eq!(error.is_gone(), gone, "{act} after {end:?}: {error}");
+            assert!(gone || error.code == STANDING_STATE, "{act} after {end:?}: {error}");
+        };
+        let (trace, acts, _, _) = harness((5, 10, Standing::Ended(end.clone())));
+        refused(acts.suspend(db, id.clone()).await, "a suspension");
+        refused(acts.resume(db, &lifts(4, b"late"), cut, test_resume_order(1)).await, "a resume");
+        assert!(trace.derived.lock().is_empty(), "nothing reads the storage of an ended database");
+        assert!(trace.events.lock().is_empty() && trace.reports.lock().is_empty());
+
+        // The Drop lands on another node after the act judged the head.
+        let (trace, acts, _, _) = harness((4, 10, Standing::default()));
+        *trace.ends_while_deriving.lock() = Some(end.clone());
+        refused(acts.suspend(db, id.clone()).await, "a suspension that began before the end");
+        assert_eq!(trace.standing.lock().2, Standing::Ended(end.clone()));
+        assert!(trace.events.lock().is_empty() && trace.reports.lock().is_empty(), "no due of a parked database is written");
+    }
+
+    // An End can still land between that read and the write of the cover. Its exact report outranks the cover.
+    let disposal = DueSet::from_iter([DuePurpose::Dispose { at_micros: 0 }]);
+    let late = DueSet::from_iter([DuePurpose::PinExpiry { at_micros: 7 }]);
+    let ended = ReportPosition::sealed(5, Lsn(10));
+    assert_eq!(DueSet::apply_report(Some((ended, &disposal)), ReportPosition::cover(5), late), rtdb_cell_due::due::ReportApplied::Ignored);
 }
 
 fn quarantine_evidence(db: Db) -> QuarantineEvidenceRecord {

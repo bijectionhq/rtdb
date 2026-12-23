@@ -99,6 +99,18 @@ impl<S> SealPlan<S> {
     }
 }
 
+impl SealOp {
+    /// Whether the seal ends the database.
+    fn ends(&self) -> bool {
+        match self {
+            Self::End { .. } | Self::Drop { .. } | Self::DropUnderRestore { .. } | Self::DeclareLost { .. } => true,
+            Self::RecordQuarantine { .. } | Self::BeginResume { .. } | Self::FinishResume { .. } | Self::CommitStanding { .. }
+            | Self::Seat { .. } | Self::Park { .. } | Self::Suspend { .. } | Self::Restore { .. } | Self::PrepareMove { .. }
+            | Self::Adopt { .. } => false,
+        }
+    }
+}
+
 /// Abstract seal action carried inside [`SealPlan`] and executed by [`HeadAuthority`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SealOp {
@@ -678,6 +690,10 @@ impl LifecycleActs {
 
         // 1. Pre-seal cover report (when needed).
         if let Some(cover) = &plan.cover {
+            // Only a step that ends the database writes the dues of an ended one. The head can end after the act judged it. An
+            // End that lands after this read stands above the cover: its exact report ranks higher and replaces the set, and an
+            // invitation that the cover armed asks the head again when it fires.
+            if !plan.seal.ends() { verbs::require_live(db, &self.heads.read_standing(db).await?.2)?; }
             self.due_reporter.report(db.0, plan.cover_position(), cover).await?;
         }
 

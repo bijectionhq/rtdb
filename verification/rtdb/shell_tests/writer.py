@@ -3318,9 +3318,9 @@ class WriterShellTests(ShellCase):
             ("a parked head takes the suspension at its own cut with the exact seal and by one compare",
              "let fence_sealed = self.suspension_seal(db, before, at, None).await?;", "let fence_sealed = None;"),
             ("suspend returns the original fence selected by the Park seal",
-             "        self.settle_left(db, &tenancy).await?;\n        let (version, _, current) = self.heads.read_standing(db).await?;\n"
+             "        self.settle_left(db, &tenancy).await?;\n        let (version, _, current) = self.heads.read_standing(db).await?;\n        require_live(db, &current)?;\n"
              "        if let Standing::Live { service: Service::Suspended { identity: held, fence: cut,",
-             "        let (version, _, current) = self.heads.read_standing(db).await?;\n"
+             "        let (version, _, current) = self.heads.read_standing(db).await?;\n        require_live(db, &current)?;\n"
              "        if let Standing::Live { service: Service::Suspended { identity: held, fence: cut,"),
             ("what another caller left on the head is ended before a Suspend, a Restore or a Drop reads it",
              "match self.finish_left_resume(db, tenancy).await {", "match Ok::<(), Anomaly>(()) {"),

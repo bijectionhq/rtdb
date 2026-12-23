@@ -1547,6 +1547,7 @@ rule CellIngressDispatchesEachAuthorizedRpc {
 -- It tells the kind that the head alone states, with the successor of a lost database, and says so where the End states no kind.
 -- Dropped is told only for an End that is a drop, or for the kept record of one. A name that is unbound, freed or bound to another database never tells it.
 -- A refusal for a writer epoch that a resume retired carries the scope in force, because the database lives. A Resume that selects a retired epoch is refused as a standing conflict.
+-- The record of a quarantine stands until the disposal. A sealed read of a database that was dropped or lost under it tells the end and not the quarantine.
 -- A read of a suspension whose epoch a resume retired answers Gone with the current scope of the database, which lives. If a later suspension stands, the answer names the suspended scope instead.
 -- A Gone that names a scope leads to an end in one step while the head stays as it is: the receipt of the suspension, the serving writer, or the refusal of a quarantined writer. The named epoch is always a later one. The end of a database is told for every epoch.
 -- While a suspension stands or its resume is under way, only the suspended epoch reads the receipt. Another epoch that no resume retired is refused Suspended.
@@ -1853,6 +1854,7 @@ rule RefuseLedgerRebuild {
 rule DropAndLossSelectOriginalEvidence {
     -- The lifecycle desk fixes the first authenticated Drop plan and retains the selected Drop record in the receipt.
     -- A scoped retry opens that plan before looking up the current name or keeper time.
+    -- Another order for a dropped database, under another name or quarantine scope, is told that it has ended.
     -- The plan includes the label, original keeper-witnessed unreadability deadline, and original authority.
     -- The local writer can park for Drop across annex-only revisions that preserve its selected writer and Standing.
     -- A Drop selects its immutable evidence in the exact End CAS, including when it disposes an occupied fork reservation.
@@ -2027,6 +2029,9 @@ rule SuspendDatabase {
     -- Whatever epoch is named, the head is frozen as it is now. A serving one parks: the exact Hot-to-Cold Park seal publishes suspended standing, retires the serving epoch and names the checked cut.
     -- A parked one keeps its cut, its writer epoch and its last seal, and takes the suspended standing by one compare of the head. A wake that wins that race moves the head, and the suspension is refused HeadMoved.
     -- A restore that another caller left pending is settled first.
+    -- A database that was dropped, sealed or split is told as ended, and nothing of it is read or written. A Resume and a Restore answer the same. A lost database goes on in its successor, so its caller is only asked to try again.
+    -- The dues of an ended database are written only by the step that ends or disposes of it. An act on a living one reads the head again before it reports the dues of the head that it plans, and an End that landed since the act began refuses the act.
+    -- An End that lands between that read and the report ranks above it, so the recorded dues stay those of the End. A timer that the report still armed finds the End when it fires.
     -- It stops commits and refuses calls that name a writer epoch. Reads, changes and holds that name none are served, by a replica and by the analytical and family readers too.
     -- A database born over the history of another one that no writer has opened is seated once, so that its birth record gives the fence an exact seal.
     -- Any other annex-only standing update can carry suspended standing only with the suspension identity and fence already selected.

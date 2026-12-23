@@ -139,13 +139,14 @@ impl LifecycleActs {
             if matches!(scope, DropScope::Quarantined { .. })
                 && !matches!(&evidence, DropEvidence::Named { scope: selected, .. } if *selected == scope)
             {
-                return Err(quarantined(db));
+                return Err(Anomaly::ended());
             }
             let outcome = Self::drop_outcome(db, name, &evidence, end_position)?;
             self.finish_standing_seal_locked(&tenancy, version, end_position, &dropped, super::drop_projections(db, evidence)).await?;
             return Ok(outcome);
         }
-        if scope != DropScope::observed(version, &current) {
+        // An ended database is in no quarantine. The step below refuses it.
+        if !current.is_ended() && scope != DropScope::observed(version, &current) {
             return Err(quarantined(db));
         }
         self.retain_completed_resume(db, &current).await?;
@@ -171,9 +172,9 @@ impl LifecycleActs {
 
     fn drop_outcome(db: Db, name: &DatabaseName, evidence: &DropEvidence, end_position: u64) -> Result<LifecycleOutcome> {
         let DropEvidence::Named { name: original, record, .. } = evidence else {
-            return Err(ended(db));
+            return Err(Anomaly::ended());
         };
-        if original != name { return Err(ended(db)); }
+        if original != name { return Err(Anomaly::ended()); }
         Ok(LifecycleOutcome::Dropped { database: db, end_position, record: record.clone() })
     }
 

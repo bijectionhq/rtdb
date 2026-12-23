@@ -5,6 +5,7 @@ use rtdb_value::error::{ConflictKind, Kind};
 
 use super::*;
 use super::pending_resume::{Left, left};
+use super::verbs::{over, require_live};
 use crate::seat::SeatKind;
 
 impl LifecycleActs {
@@ -27,6 +28,7 @@ impl LifecycleActs {
         let _turn = tenancy.lock_turn().await;
         self.settle_left(db, &tenancy).await?;
         let (version, _, current) = self.heads.read_standing(db).await?;
+        require_live(db, &current)?;
         if let Standing::Live { service: Service::Suspended { identity: held, fence: cut, fence_sealed, .. }, .. } = &current
             && held == &identity
         {
@@ -136,7 +138,8 @@ impl LifecycleActs {
                     _ => return Err(resume_unsettled()),
                 }
             }
-            Standing::Live { .. } | Standing::Ended(_) => {
+            Standing::Ended(decision) => return Err(over(db, decision)),
+            Standing::Live { .. } => {
                 // A quarantine retires a Resume that has not completed, so its retry finds no pending selection.
                 current.require_unquarantined(db)?;
                 return Err(Anomaly::from_code(STANDING_STATE, "Database is not suspended"));

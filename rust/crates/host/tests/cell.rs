@@ -2110,10 +2110,12 @@ async fn an_equivocating_writer_is_marked_before_it_answers_and_released_by_its_
 // 2. A fork of D is refused: it would carry the disputed history on.
 // 3. Clear installs nothing, because B's genesis continues the held batch. Every write B acknowledged is kept.
 // 4. A second incident marks D again. The Drop waits for the writer's silence and ends D from its Hot head.
+// 5. A sealed read of D says that it was dropped, although the record of the quarantine still stands.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_live_successor_stops_at_its_next_standing_read_and_clear_keeps_what_it_acknowledged() {
     use rtdb_cell::lifecycle::desk::DropScope;
-    use rtdb_cell_records::records::{DropHolds, DropRecord, QuarantineEvidenceRecord};
+    use rtdb_cell::{head_access::{SealedChangesError, SealedChangesReader}, head_evidence::NameGone};
+    use rtdb_cell_records::records::{DropHolds, DropRecord, QuarantineEvidenceRecord, QuarantineRecord, QuarantineStatus};
     use rtdb_cell_records::standing::{Quarantine, Standing, StandingEvent, TerminalDecision};
 
     let cell = Cell::new();
@@ -2188,6 +2190,17 @@ async fn a_live_successor_stops_at_its_next_standing_read_and_clear_keeps_what_i
     }).await.expect("the Drop ends the database once its writer is silent");
     let (_, _, ended) = second.acts().heads().read_standing(db).await.unwrap();
     assert!(matches!(ended, Standing::Ended(TerminalDecision::Dropped { .. })));
+
+    // The record of the quarantine stands until the disposal. A sealed read still hears of the Drop.
+    let incident = QuarantineRecord { genesis: vec![1], held: None, sent: vec![2], status: QuarantineStatus::Pending };
+    records.record_quarantine(second.acts().cell(), db, &incident).await.unwrap();
+    let pool = second.pool();
+    let views = rtdb_cell::cut_views::CutViews::new(
+        pool.clone(), second.log().clone(), second.storage().clone(),
+        rtdb_budget::memory::MemoryBudget::new(64 << 20), 1 << 20, 64,
+    );
+    let told = second.head_access().confirm_sealed_hold(&SealedChangesReader::new(views), pool.as_str(), db.0).await;
+    assert!(matches!(told, Err(SealedChangesError::Gone(NameGone::Dropped))));
     second.kill().await;
 }
 
