@@ -230,7 +230,9 @@ entity EraseStatusAnswer {
 -- The engine reserves _units for stored erasure attachments.
 -- SQL CREATE TABLE and CREATE OR ALTER TABLE refuse _units with Incorrect(ReservedColumn) before staging DDL.
 -- A native Transact refuses it in a put and in a declared schema, with the same error, before the request is ordered. SQL and document writes refuse it as they refuse every column of the engine.
+-- A SQL update that copies the unit of a row of an earlier build is refused with the same error (tx ClearedArm::of).
 -- So a client attaches a unit through a typed submission alone, which posts it in the unit index.
+-- No record is appended with a unit on a row or a delete of a table that has no unit index, whoever made it (tx Appendable::after). A record of the log is not asked, so one of an earlier build still replays.
 -- An erase by unit names rows through that index. A row that carried a unit without a posting would be hidden by the erase, and no ledger entry and no feed would tell of it.
 -- Typed definitions reserve it through their application column identifier grammar.
 -- A receipt row keeps entries beside raw units, under the prefix rtdb.receipt-dependency.v1 (ReceiptsRedactWhatErasureCovers).

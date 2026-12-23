@@ -380,6 +380,7 @@ impl<'a> Candidate<'a> {
                     cells.sort_keys();
                     let expires_at = self.admit_put_cells(&table, &id, valid, &definition, &mut cells)?;
                     self.key_placed(&table, &id, Some(&cells))?;
+                    // No write lands a row carrying a unit an erase ordered at or before this decision closed.
                     let units = erased_units::row_units(cells.get(rtdb_typed::model::UNITS));
                     rtdb_typed::erase::check_units(&*self, units.iter().map(Vec::as_slice))?;
                     self.write(&table, id, valid, Written::Put(cells, expires_at))?;
@@ -556,9 +557,6 @@ impl<'a> Candidate<'a> {
                 for row in rows {
                     let (valid, cells, expires_at) = self.put_cells(table, &definition, row)?;
                     self.key_placed(table, &row.id, Some(&cells))?;
-                    // No write lands a row carrying a unit an erase ordered at or before this decision closed.
-                    let units = erased_units::row_units(cells.get(rtdb_typed::model::UNITS));
-                    rtdb_typed::erase::check_units(&*self, units.iter().map(Vec::as_slice))?;
                     if *if_absent && self.present(table, &row.id, valid, visibility)? {
                         return Err(Anomaly::from_code(crate::errors::ALREADY_PRESENT, "The put overlaps an existing row"));
                     }
@@ -1367,13 +1365,15 @@ mod registration_tests {
     }
 
     #[test]
-    fn an_untyped_put_cannot_name_an_entry_of_a_receipt() {
-        let units = Value::list(vec![Value::Binary(rtdb_fold_core::erasure::dependency::withheld())]);
-        let effects = Effects::rows(vec![RowEffect::Put { table: TableRef::new("public", "docs"), rows: vec![Row {
+    fn an_untyped_put_cannot_name_a_unit() {
+        let put = |units: Value| Effects::rows(vec![RowEffect::Put { table: TableRef::new("public", "docs"), rows: vec![Row {
             id: EntityId::Binary(vec![1]), valid: None,
             cells: StructFields::from([(rtdb_typed::model::UNITS.to_owned(), Cell::Value(units))]),
         }], if_absent: false }]);
-        assert_eq!(ClearedArm::of(&effects).err().unwrap().code, write_scope_error().code);
+        assert!(ClearedArm::of(&put(Value::Null)).is_ok(), "a SQL update copies a null");
+        let effects = put(Value::list(vec![Value::Binary(b"unit/subject".to_vec())]));
+        let reserved = rtdb_value::unit_digest::require_application_column(rtdb_typed::model::UNITS).unwrap_err();
+        assert_eq!(ClearedArm::of(&effects).err().unwrap().code, reserved.code);
     }
 
     #[test]

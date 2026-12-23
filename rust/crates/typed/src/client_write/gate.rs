@@ -123,6 +123,18 @@ pub fn owner_of(named: Named) -> Owner {
     }
 }
 
+/// Whether the judge posts the units of a row of `owner`: `seek::put_row` and `seek::remove_row` write an entry for each
+/// unit beside the row, and an erase by unit names rows by these entries alone.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> owner is Bounds || owner is Bindings || owner is Hold || owner is Typed,
+))]
+pub fn posts_units(owner: Owner) -> bool {
+    match owner {
+        Owner::Bounds | Owner::Bindings | Owner::Hold | Owner::Typed => true,
+        Owner::Engine | Owner::Registry | Owner::Index | Owner::Untyped => false,
+    }
+}
+
 /// Whether `caller` may do `act` to a table of `owner`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures

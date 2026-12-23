@@ -1631,10 +1631,8 @@ class TransactionShellTests(ShellCase):
              "table && supplied_units(op).into_iter().flatten().all(|unit| may_name(used, unit_name(unit)))", "table"),
             ("no counter of a condition is created under an entry of a receipt",
              "|| !add.units_on_create.iter().all(|unit| may_name(UnitUse::Attach, unit_name(unit)))", ""),
-            ("no untyped put carries an entry of a receipt or a held unit as a unit",
-             "if !units.into_iter().all(|unit| may_name(UnitUse::Attach, unit_name(&unit)) && !is_held_unit(&unit) && !is_held_preparation(&unit)) { return Err(Denied::Unit); }", ""),
-            ("no untyped put carries an entry of a receipt or a held unit as a unit", " && !is_held_unit(&unit)", ""),
-            ("no untyped put carries an entry of a receipt or a held unit as a unit", " && !is_held_preparation(&unit)", ""),
+            ("an untyped put names no erasure unit, since no index would hold it",
+             "                require_application_column(UNITS)?;\n", ""),
         ):
             self.check_rejected_replacements("erased-units", law, original, (mutant,))
 
@@ -1736,8 +1734,6 @@ class TransactionShellTests(ShellCase):
             ("every row a decision puts is checked against the units closed at its head before it is written",
              "// No write lands a row carrying a unit an erase ordered at or before this decision closed.\n                    let units = erased_units::row_units(cells.get(rtdb_typed::model::UNITS));\n                    rtdb_typed::erase::check_units(&*self, units.iter().map(Vec::as_slice))?;\n",
              "// No write lands a row carrying a unit an erase ordered at or before this decision closed.\n                    let units = erased_units::row_units(cells.get(rtdb_typed::model::UNITS));\n                    let _ = rtdb_typed::erase::check_units(&*self, units.iter().map(Vec::as_slice));\n"),
-            ("every row a decision puts is checked against the units closed at its head before it is written",
-             "self.key_placed(&table, &id, Some(&cells))?;\n                    let units = erased_units::row_units(cells.get(rtdb_typed::model::UNITS));\n                    rtdb_typed::erase::check_units(&*self, units.iter().map(Vec::as_slice))?;\n", "self.key_placed(&table, &id, Some(&cells))?;\n                    let units = erased_units::row_units(cells.get(rtdb_typed::model::UNITS));\n"),
             ("a fork-family member closes a unit its chain's erase ledgers name, whenever it was forked or restored (R5b)",
              "if self.view.head.snapshot().lineage_erasures().closes(&digest) {", "if self.view.head.snapshot().lineage_erasures().closes(&[0; 32]) {"),
             ("an erase ledger entry names each unit its erase closed by digest alone (R5b)",
@@ -1802,8 +1798,9 @@ class TransactionShellTests(ShellCase):
             ("a put whose units meet the batch's own erases is refused whatever the order",
              "|unit| closing.contains(*unit), |unit| view.is_erased(unit)",
              "|_| false, |unit| view.is_erased(unit)"),
-            ("a plain or SQL put reads the marker of every unit its row carries in its first round, so a staged erase touches it",
-             "                            keys.extend(unit_markers(lineage_keys, Some(units)));\n", ""),
+            ("no record is appended with a unit in a table that posts none, and a record of the log is not asked", "        units_are_posted(&tx.effects)?;\n", ""),
+            ("no record is appended with a unit in a table that posts none, and a record of the log is not asked",
+             "=> units.is_empty() || posts_units(table),", "=> true,"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
@@ -4238,21 +4235,16 @@ class TransactionShellTests(ShellCase):
         self.check_rejected_replacements(
             shell, "an ordinary write checks every unit it lands, including the units of a held row",
             put, (filtered_put, judged + "let units = Vec::new();"))
-        staged = "self.key_placed(&table, &id, Some(&cells))?;\n                    "
-        self.check_rejected_replacements(
-            shell, "an ordinary write checks every unit it lands, including the units of a held row",
-            staged + "let units = erased_units::row_units(cells.get(rtdb_typed::model::UNITS));",
-            (staged + "let units = Vec::new();",))
         self.check_forbidden_replacements(
             shell, law + ": no decision exempts a held copy's units by its own erase (R75)", put, (filtered_put,))
 
     def test_native_row_and_catalog_effects_cannot_bypass_the_hold_judge(self):
         self.check_rejected_replacements(
             "held-image-erasure", "native row and catalog effects cannot bypass the typed hold judge",
-            "clear_untyped(effects.tables(), units)",
-            ("clear_untyped(effects.rows.iter().map(RowEffect::table), units)",
-             "clear_untyped(effects.catalog.iter().map(CatalogEffect::table), units)",
-             "clear_untyped([], units)"),
+            "clear_untyped(effects.tables())",
+            ("clear_untyped(effects.rows.iter().map(RowEffect::table))",
+             "clear_untyped(effects.catalog.iter().map(CatalogEffect::table))",
+             "clear_untyped([])"),
         )
         self.check_rejected_replacements(
             "held-image-erasure", "an untyped write is refused every schema of the engine and of the typed tables",

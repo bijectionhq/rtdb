@@ -6379,15 +6379,6 @@ async fn a_seek_at_the_head_holds_the_visible_versions_and_answers_as_the_retain
     assert_eq!(held(b"back"), Some(1), "a put after the erase is the newest version");
 }
 
-/// A plain put of the docs row `id` whose `_units` cell carries `units`.
-fn put_carrying(key: u8, id: i64, units: &[&[u8]]) -> GuardedWrite {
-    let mut transact = put(key, id, "carried");
-    let RowEffect::Put { rows, .. } = &mut transact.then.rows[0] else { unreachable!() };
-    let units = rtdb_value::list_value::ListValue::try_from_cells(units.iter().map(|unit| Ok(Value::Binary(unit.to_vec())))).unwrap();
-    rows[0].cells.insert(rtdb_typed::model::UNITS.into(), rtdb_tx::transact::Cell::Value(Value::List(units)));
-    transact
-}
-
 async fn under_publication(
     writer: &mut WriterCore, request: adapter::Submit, until: i64,
     allowed: impl IntoIterator<Item = rtdb_value::unit_digest::GenerationUnit>,
@@ -6476,28 +6467,18 @@ async fn a_typed_put_carrying_an_erased_unit_is_refused_and_an_unrelated_unit_st
     assert_eq!(adapter_rows(&writer).await, [(b"other".to_vec(), b"kept".to_vec())], "the refused put landed nothing");
 }
 
-/// R5: the rule binds every write path, not only typed submits: a plain (SQL DML) put whose `_units` carry an erased
-/// unit is recorded refused `Erased{unit}`, and one carrying an unrelated unit applies.
+/// No unit index holds the unit of a row in an untyped table, so a plain put that names one is refused by its column.
 #[tokio::test]
-async fn a_plain_put_carrying_an_erased_unit_is_refused_erased_naming_the_unit() {
+async fn a_plain_put_names_no_unit() {
     let cell = Cell::new();
     cell.create(DATABASE).await;
-    let (mut writer, epoch) = writer_with_history(&cell).await;
-    let erase = submission(&cell, &writer, 1, vec![], vec![erase_unit(UNIT)]);
-    assert!(matches!(submit(&mut writer, epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
-
-    let request = put_carrying(20, 20, &[b"unit/other", UNIT]);
-    let refused = writer.apply_transaction(&request).await.unwrap();
-    let Outcome::Refused { error } = &refused.outcome else { panic!("expected a refused outcome: {refused:?}") };
-    assert_eq!(error.erased_unit(), Some(UNIT));
-    assert_eq!(error.code.name, rtdb_value::error::ERASED_UNIT);
-    assert_eq!(error.kind, rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::Erased { unit: UNIT.to_vec() }));
-    let replay = writer.apply_transaction(&request).await.unwrap();
-    assert!(replay.replayed);
-    assert_eq!(replay.outcome, refused.outcome);
-
-    let applied = writer.apply_transaction(&put_carrying(21, 21, &[b"unit/other"])).await.unwrap();
-    assert_eq!(applied.outcome, Outcome::Then, "{applied:?}");
+    let (mut writer, _) = writer_with_history(&cell).await;
+    let mut request = put(20, 20, "carried");
+    let RowEffect::Put { rows, .. } = &mut request.then.rows[0] else { unreachable!() };
+    rows[0].cells.insert(rtdb_typed::model::UNITS.into(), rtdb_tx::transact::Cell::Value(Value::list(vec![Value::Binary(UNIT.to_vec())])));
+    let refused = writer.apply_transaction(&request).await.unwrap_err();
+    let reserved = rtdb_value::unit_digest::require_application_column(rtdb_typed::model::UNITS).unwrap_err();
+    assert_eq!(refused.code, reserved.code);
 }
 
 /// R5 on the group-commit path: a put whose reads were prefetched at a snapshot taken before an erase of its unit was
@@ -7749,7 +7730,7 @@ async fn stored_with_unit(cell: &Cell, writer: &WriterCore, unit: &[u8]) -> usiz
     let followed = head.catalog().clone();
     let stored = followed.with_successors(Arc::new(rtdb_catalog::NoSuccessors));
     let mut found = 0;
-    for table in [adapter_table().table_ref(), rtdb_typed::seek::Index::Units.of(&adapter_table()), TableRef::new("public", "docs")] {
+    for table in [adapter_table().table_ref(), rtdb_typed::seek::Index::Units.of(&adapter_table())] {
         let Some(slug) = followed.table_catalog().entry(&table).map(|entry| entry.slug.clone()) else { continue };
         for tries in [followed.erasure_tries(&table).await.unwrap(), stored.erasure_tries(&table).await.unwrap()] {
             for file in tries.files() {
@@ -8009,26 +7990,6 @@ async fn a_purge_finds_the_version_a_restore_undid_that_no_erase_entry_names() {
     purge_newest(&cell, &root).await;
     assert_eq!(stored_with_unit(&cell, &root, UNIT).await, 0);
     assert!(adapter_rows(&root).await.iter().any(|(id, _)| id == b"kept"), "the rows that stand are kept");
-}
-
-/// Unrun. A row of an untyped table has no unit index entry, so the erase of its unit hides it and names nothing. The purge
-/// finds it by its unit and reports the data gone only then.
-#[tokio::test]
-async fn a_purge_finds_the_row_of_an_untyped_table_that_no_erase_entry_names() {
-    let cell = Cell::new();
-    cell.create(DATABASE).await;
-    let (mut root, epoch) = writer_with_history(&cell).await;
-    assert_eq!(root.apply_transaction(&put_carrying(20, 20, &[UNIT])).await.unwrap().outcome, Outcome::Then);
-    assert_eq!(root.apply_transaction(&put_carrying(21, 21, &[b"unit/other"])).await.unwrap().outcome, Outcome::Then);
-    root.forks().retained_root(None).await.unwrap();
-    assert!(stored_with_unit(&cell, &root, UNIT).await > 0);
-
-    let erase = submission(&cell, &root, 1, vec![], vec![erase_unit(UNIT)]);
-    assert!(matches!(submit(&mut root, epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
-    root.forks().retained_root(None).await.unwrap();
-    purge_newest(&cell, &root).await;
-    assert_eq!(stored_with_unit(&cell, &root, UNIT).await, 0);
-    assert!(stored_with_unit(&cell, &root, b"unit/other").await > 0, "a row of another unit is kept");
 }
 
 #[tokio::test]

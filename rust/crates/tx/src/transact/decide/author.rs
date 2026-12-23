@@ -1,13 +1,13 @@
 //! Who wrote the effects that a decision stages.
 //!
 //! A decision reaches staging with its [`Author`]. A client's comes from [`rtdb_typed::client_write`], which cleared every
-//! table and unit it names. The database's own comes from the two writers in this directory, `resolve` and `router`.
+//! table it names and every unit of a typed one. The database's own comes from the two writers in this directory, `resolve` and `router`.
 
-use rtdb_typed::client_write::{Admitted, Cleared, Denied, clear_untyped};
-use rtdb_value::error::{Anomaly, Result};
+use rtdb_typed::{client_write::{Admitted, Cleared, clear_untyped}, model::UNITS};
+use rtdb_value::{error::{Anomaly, Result}, unit_digest::require_application_column};
 
 use crate::{errors::invalid_record, record_effect::Effect};
-use super::super::{Cell, Effects, RowEffect};
+use super::super::{Cell, Effects, Row, RowEffect};
 
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) enum Author {
@@ -45,20 +45,21 @@ pub(in crate::transact) struct ClearedArm<'a> {
     cleared: Cleared,
 }
 
+/// Whether `row` would store a unit. A SQL update copies the cells that it does not set, so it brings the unit of a row that an
+/// earlier build stored, or a null.
+fn names_a_unit(row: &Row) -> bool {
+    matches!(row.cells.get(UNITS), Some(Cell::Value(units)) if !crate::erased_units::row_units(Some(units)).is_empty())
+}
+
 impl<'a> ClearedArm<'a> {
     pub(in crate::transact) fn of(effects: &'a Effects) -> Result<Self> {
-        let units = effects.rows.iter().filter_map(|effect| match effect {
-            RowEffect::Put { rows, .. } => Some(rows),
-            _ => None,
-        }).flatten().filter_map(|row| match row.cells.get(rtdb_typed::model::UNITS) {
-            Some(Cell::Value(units)) => Some(crate::erased_units::row_units(Some(units))),
-            _ => None,
-        }).flatten();
-        let cleared = clear_untyped(effects.tables(), units).map_err(|denied| match denied {
-            Denied::Table => Anomaly::from_code(crate::errors::SYSTEM_TABLE,
-                "A system table takes no write of a transaction, and a typed table only a typed submission's"),
-            Denied::Unit => Anomaly::from_code(crate::errors::WRITE_SCOPE, "The row operation is outside the write scope"),
-        })?;
+        let cleared = clear_untyped(effects.tables()).ok_or_else(|| Anomaly::from_code(crate::errors::SYSTEM_TABLE,
+            "A system table takes no write of a transaction, and a typed table only a typed submission's"))?;
+        for effect in &effects.rows {
+            if let RowEffect::Put { rows, .. } = effect && rows.iter().any(names_a_unit) {
+                require_application_column(UNITS)?;
+            }
+        }
         Ok(Self { effects, cleared })
     }
 

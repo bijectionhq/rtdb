@@ -4,7 +4,7 @@
 //! what this module cleared: [`Admitted`] for a typed submission, [`Cleared`] for the effects of either kind. A new way
 //! in has no other source for them. The database's own writes carry a value of their own, which only the writer makes.
 
-use rtdb_value::{hash::Digest, id::TableRef, unit_digest::{is_held_preparation, is_held_unit, names_receipt_dependency}};
+use rtdb_value::{hash::Digest, id::TableRef, unit_digest::names_receipt_dependency};
 
 use crate::erase::binding::{BoundUnit, is_system_table};
 use crate::model::{SCHEMAS, TableName, typed_table};
@@ -33,7 +33,7 @@ fn unit_name(unit: &[u8]) -> UnitName {
     UnitName::Free
 }
 
-/// Effects whose tables and units this module admitted.
+/// Effects whose tables this module admitted.
 #[derive(Clone, Copy, Debug)]
 pub struct Cleared(());
 
@@ -121,20 +121,14 @@ pub fn untyped_may_write(table: &TableRef) -> bool {
     may_touch(Caller::Untyped, owner(&table.schema, &table.table), Act::Put)
 }
 
-/// Why an untyped write was not cleared.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum Denied {
-    Table,
-    Unit,
-}
+/// Whether the rows of `table` have their units in a unit index. Elsewhere no row carries a unit: an erase would hide the
+/// row, and neither a ledger entry nor a feed would tell of it.
+pub fn posts_units(table: &TableRef) -> bool { gate::posts_units(owner(&table.schema, &table.table)) }
 
-/// Clears the untyped effects that declare or write `tables` and attach `units`.
-pub fn clear_untyped<'t>(
-    tables: impl IntoIterator<Item = &'t TableRef>, units: impl IntoIterator<Item = Vec<u8>>,
-) -> Result<Cleared, Denied> {
-    if !tables.into_iter().all(untyped_may_write) { return Err(Denied::Table); }
-    if !units.into_iter().all(|unit| may_name(UnitUse::Attach, unit_name(&unit)) && !is_held_unit(&unit) && !is_held_preparation(&unit)) { return Err(Denied::Unit); }
-    Ok(Cleared(()))
+/// Clears the untyped effects that declare or write `tables`, unless one of them is not an untyped client's to write. Such
+/// a table has no unit index, so its rows name no unit, and the caller refuses the column of the units.
+pub fn clear_untyped<'t>(tables: impl IntoIterator<Item = &'t TableRef>) -> Option<Cleared> {
+    tables.into_iter().all(untyped_may_write).then_some(Cleared(()))
 }
 
 #[cfg(test)]
@@ -158,18 +152,17 @@ mod tests {
         ] {
             assert_eq!(owner(schema, name), expected, "{schema}.{name}");
             let table = TableRef::new(schema, name);
-            assert_eq!(clear_untyped([&table], []).is_ok(), expected == Owner::Untyped, "{schema}.{name}");
+            assert_eq!(clear_untyped([&table]).is_some(), expected == Owner::Untyped, "{schema}.{name}");
         }
     }
 
     #[test]
-    fn an_untyped_write_attaches_no_reserved_unit() {
-        let table = TableRef::new("public", "docs");
-        let bound = BoundUnit::new_dated(54, 0, [1; 10]).unwrap().bytes();
-        let entry = [rtdb_value::unit_digest::RECEIPT_DEPENDENCY, &[3]].concat();
-        assert!(clear_untyped([&table], [b"unit/subject".to_vec()]).is_ok());
-        for unit in [bound, entry] {
-            assert_eq!(clear_untyped([&table], [unit]).unwrap_err(), Denied::Unit);
+    fn units_are_posted_for_the_rows_of_declared_typed_tables_alone() {
+        for (schema, name, posted) in [
+            ("app", "docs", true), ("sys", "held", true), ("sys", "bounds", true), ("sys", "unit_bindings", true),
+            ("public", "docs", false), ("app", "docs$units", false), ("sys", "_tables", false), ("rtdb", "receipts", false),
+        ] {
+            assert_eq!(posts_units(&TableRef::new(schema, name)), posted, "{schema}.{name}");
         }
     }
 }

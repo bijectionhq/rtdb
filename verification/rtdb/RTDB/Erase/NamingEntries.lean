@@ -23,9 +23,14 @@ ended versions of the row erased that posting as well.
 * `an_erased_posting_over_an_own_version_loses_it`: the erase of a shared posting, taken by its time, also hides the posting
   that a fork wrote later with the same key. Then the resolution names nothing.
 
-Premises, read in the source: a put and a delete post each unit they carry at their own version (`unit_postings`), and a client
-attaches a unit through a typed submission alone (`decode_row` of `rtdb-native-api` refuses `_units`). A row that an earlier build
-took from a native write with a unit has no posting, and no entry names it. `whole`
+* `every_unit_is_posted`: each unit that a record from `first` on carries has its posting. `first` is the first record that a
+  build with the check appended. `before_the_check_a_unit_can_have_no_posting` is a record below it.
+
+Premises, read in the source: a put and a delete of a table with a unit index post each unit they carry at their own version
+(`posts`: `seek::put_row` and `seek::remove_row`, over the postings of Verus `change_reach`). No record is appended with a unit in
+another table (`checked`: `units_are_posted` in `Appendable::after`, without which no append can be made; `posts_units` is Verus
+`client_write`). So no client and no write of the engine has to be trusted here, but a row that an earlier build took from a
+native write with a unit has no posting, and no entry names it. `whole`
 holds for another database's erase because `for_family_resolution_reads` bounds it by the last version that the histories
 share, and the entry of that database, or an entry before it, named each of those. It holds for the member's own erase because
 that record names each version of the row that carries the unit. A dropped table and an earlier generation count: a drop removes
@@ -133,5 +138,27 @@ theorem an_erased_posting_over_an_own_version_loses_it :
   · intro through listed
     rw [List.mem_singleton.mp listed]
     decide
+
+/-! ## Every unit is posted -/
+
+/-- A put or a delete of one record: its table and the units that it carries. -/
+abbrev Change (Table Unit : Type) := Table × List Unit
+
+/-- **Every unit is posted**, from the first record on that was checked before its append. -/
+theorem every_unit_is_posted {Table Unit : Type} {indexed : Table → Prop} {log : Nat → List (Change Table Unit)}
+    {posting : Table → Unit → Nat → Prop} {first : Nat}
+    (checked : ∀ v, first ≤ v → ∀ c ∈ log v, c.2 ≠ [] → indexed c.1)
+    (posts : ∀ v, ∀ c ∈ log v, indexed c.1 → ∀ u ∈ c.2, posting c.1 u v)
+    {v : Nat} (recent : first ≤ v) {c : Change Table Unit} (listed : c ∈ log v) {u : Unit} (carried : u ∈ c.2) :
+    posting c.1 u v :=
+  posts v c listed (checked v recent c listed (List.ne_nil_of_mem carried)) u carried
+
+/-- Table 0 has a unit index and table 1 has none. The record at 1 puts a row with a unit into table 1. -/
+theorem before_the_check_a_unit_can_have_no_posting :
+    ∃ (log : Nat → List (Change Nat Nat)) (posting : Nat → Nat → Nat → Prop),
+      (∀ v, ∀ c ∈ log v, c.1 = 0 → ∀ u ∈ c.2, posting c.1 u v) ∧ (1, [7]) ∈ log 1 ∧ ¬ posting 1 7 1 :=
+  ⟨fun _ => [(1, [7])], fun _ _ _ => False,
+    fun _ c listed zero _ _ => by rw [List.mem_singleton.mp listed] at zero; exact absurd zero (by decide),
+    List.mem_singleton.mpr rfl, id⟩
 
 end RTDB.Erase.NamingEntries

@@ -3374,15 +3374,15 @@ All of this was read, and the tests that go with it were not run.
 | Rows of `app` and `sys` tables, with their index entries | Refused: `Owner::Typed` | The judge writes both. This is what the typed interface is for. |
 | `sys.held` | Refused: `Owner::Hold` | **Open to a typed put and a typed removal, by the specification.** A put must carry the hold's unit and an image, and a delete is admitted. No proof may say that only an erase writes this table. |
 | `_iid`, system times and event columns of any table | `validate_column`, and the resolver's list of the columns that a statement may set | `declared_identifier` |
-| Bound units (`BoundUnit`) in `_units` | Refused: `UnitName::Binding` | Refused wherever it is attached. An erase may name one. |
-| Entries of a receipt (`rtdb.receipt-dependency.v1`) in `_units` | Refused: `UnitName::Receipt` | Refused for every operation. |
+| Bound units (`BoundUnit`) in `_units` | Refused, as every unit is: `ClearedArm::of` refuses the column, since an untyped table has no unit index | Refused wherever it is attached. An erase may name one. |
+| Entries of a receipt (`rtdb.receipt-dependency.v1`) in `_units` | Refused in the same way | Refused for every operation. |
 
 An entry of a receipt was reachable.
 A closed unit stays closed, and `closes_dependency` asks that first, whatever the entry means.
 So one erase of the unit `rtdb.receipt-dependency.v1`, a zero byte and the kind 3 redacted the receipt of every decision that had read a total, earlier or later and whoever made it.
 A retry then learned only that its key was used. No key was decided twice.
 The kinds 0 and 2 did the same for other groups of receipts. The erase needed the right to erase, and no row had to carry the unit.
-Shell `erased-units`, with `no_mutation_names_an_entry_of_a_receipt_as_a_unit`, `an_untyped_put_cannot_name_an_entry_of_a_receipt`, and over gRPC `no_erase_over_grpc_names_an_entry_of_a_receipt_in_either_arm`.
+Shell `erased-units`, with `no_mutation_names_an_entry_of_a_receipt_as_a_unit`, `an_untyped_put_cannot_name_a_unit`, and over gRPC `no_erase_over_grpc_names_an_entry_of_a_receipt_in_either_arm`.
 
 | Register in the head | Who can change it |
 | --- | --- |

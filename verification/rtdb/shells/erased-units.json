@@ -158,7 +158,7 @@
         "rust/crates/tx/src/transact/candidate.rs"
       ],
       "require": {
-        "every row a decision puts is checked against the units closed at its head before it is written": "self\\.key_placed\\(&table,\\s*&id,\\s*Some\\(&cells\\)\\)\\?;\\s*let units = erased_units::row_units\\(cells\\.get\\(rtdb_typed::model::UNITS\\)\\);\\s*rtdb_typed::erase::check_units\\(&\\*self, units\\.iter\\(\\)\\.map\\(Vec::as_slice\\)\\)\\?;[\\s\\S]*?self\\.key_placed\\(table,\\s*&row\\.id,\\s*Some\\(&cells\\)\\)\\?;(?:\\s*//[^\\n]*)*\\s*let units = erased_units::row_units\\(cells\\.get\\(rtdb_typed::model::UNITS\\)\\);\\s*rtdb_typed::erase::check_units\\(&\\*self, units\\.iter\\(\\)\\.map\\(Vec::as_slice\\)\\)\\?;",
+        "every row a decision puts is checked against the units closed at its head before it is written": "self\\.key_placed\\(&table,\\s*&id,\\s*Some\\(&cells\\)\\)\\?;(?:\\s*//[^\\n]*)*\\s*let units = erased_units::row_units\\(cells\\.get\\(rtdb_typed::model::UNITS\\)\\);\\s*rtdb_typed::erase::check_units\\(&\\*self, units\\.iter\\(\\)\\.map\\(Vec::as_slice\\)\\)\\?;",
         "a fork-family member closes a unit its chain's erase ledgers name, whenever it was forked or restored (R5b)": "let\\s+digest\\s*=\\s*rtdb_value::unit_digest::UnitDigest::of\\(unit\\)\\.0;(?:\\s*//[^\\n]*)*\\s*if\\s+self\\.view\\.head\\.snapshot\\(\\)\\.lineage_erasures\\(\\)\\.closes\\(&digest\\)\\s*\\{\\s*return\\s+Ok\\(true\\);\\s*\\}",
         "an erase by unit closes each of its units in its own decision": "LoweredOp::CloseUnits\\(units\\) => \\{\\s*for unit in units \\{\\s*self\\.close_unit\\(&unit\\)\\?;\\s*\\}\\s*\\}"
       }
@@ -191,14 +191,6 @@
         "the typed judge refuses a put carrying a unit its batch or an earlier erase closed, initial writes included": "for\\s*\\(mutation,\\s*write\\)\\s+in\\s+initial\\.into_iter\\(\\)\\.enumerate\\(\\)\\s*\\{\\s*if let Write::Put \\{ table, row \\} = &write && !table\\.is_legal_hold\\(\\) \\{[\\s\\S]*?\\}\\s*unerased\\(view,\\s*&closing,\\s*&write,\\s*mutation\\)\\.map_err\\(\\|cause\\|\\s*\\{\\s*if condition\\.is_empty\\(\\) \\{ cause \\} else \\{ cause\\.at\\(SubmitSite::Condition\\) \\}\\s*\\}\\)\\?;(?:\\s*//[^\\n]*)*\\s*cancellations\\.removes\\(view,\\s*0,\\s*&write\\)\\?;[\\s\\S]*?append\\(",
         "the typed judge refuses a put carrying a unit its batch or an earlier erase closed, every emitted write included": "for\\s+write\\s+in\\s+emitted\\s*\\{\\s*//[^\\n]*\\s*if let Write::Put \\{ table, row \\} = &write && !table\\.is_legal_hold\\(\\) \\{\\s*raised\\.require\\(predecessor_floor, judged\\.generations, &row\\.units, mutation\\)\\?;\\s*\\}\\s*unerased\\(view,\\s*&closing,\\s*&write,\\s*mutation\\)\\?;\\s*cancellations\\.removes\\(view,\\s*ordinal,\\s*&write\\)\\?;\\s*append\\(",
         "a put whose units meet the batch's own erases is refused whatever the order": "open_units\\(&units, \\|unit\\| closing\\.contains\\(\\*unit\\), \\|unit\\| view\\.is_erased\\(unit\\)\\)\\.map_err\\(\\|barred\\| match barred \\{\\s*Barred::Closed\\(unit\\) => Refusal::Erased \\{ mutation, unit: unit\\.to_vec\\(\\) \\},"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/tx/src/transact/state.rs"
-      ],
-      "require": {
-        "a plain or SQL put reads the marker of every unit its row carries in its first round, so a staged erase touches it": "for\\s+row\\s+in\\s+put\\s*\\{\\s*if\\s+let\\s+Some\\(Cell::Value\\(units\\)\\)\\s*=\\s*row\\.cells\\.get\\(rtdb_typed::model::UNITS\\)\\s*\\{\\s*keys\\.extend\\(unit_markers\\(lineage_keys,\\s*Some\\(units\\)\\)\\);\\s*\\}\\s*\\}"
       }
     },
     {
@@ -375,8 +367,7 @@
       "require": {
         "no transaction writes the xt schema, so only an erase by unit closes a unit": "owner_of\\(Named \\{\\s*engine: TableRef::engine_schema\\(schema\\) \\|\\| TableRef::retired_owned_schema\\(schema\\),",
         "no typed operation names an entry of a receipt as a unit": "if names_receipt_dependency\\(unit\\) \\{ return UnitName::Receipt; \\}[\\s\\S]*?table && supplied_units\\(op\\)\\.into_iter\\(\\)\\.flatten\\(\\)\\.all\\(\\|unit\\| may_name\\(used, unit_name\\(unit\\)\\)\\)",
-        "no counter of a condition is created under an entry of a receipt": "\\|\\| !add\\.units_on_create\\.iter\\(\\)\\.all\\(\\|unit\\| may_name\\(UnitUse::Attach, unit_name\\(unit\\)\\)\\)",
-        "no untyped put carries an entry of a receipt or a held unit as a unit": "if !units\\.into_iter\\(\\)\\.all\\(\\|unit\\| may_name\\(UnitUse::Attach, unit_name\\(&unit\\)\\) && !is_held_unit\\(&unit\\) && !is_held_preparation\\(&unit\\)\\) \\{ return Err\\(Denied::Unit\\); \\}"
+        "no counter of a condition is created under an entry of a receipt": "\\|\\| !add\\.units_on_create\\.iter\\(\\)\\.all\\(\\|unit\\| may_name\\(UnitUse::Attach, unit_name\\(unit\\)\\)\\)"
       }
     },
     {
@@ -393,6 +384,22 @@
       ],
       "require": {
         "a resolution reads the unit postings under its own masks": "let\\s*head\\s*=\\s*if\\s*matches!\\(&kernel,\\s*Request::HeldCopies\\(record\\)\\s*if\\s*!record\\.removes\\(\\)\\)\\s*\\{\\s*head\\s*\\}\\s*else\\s*\\{\\s*let\\s*masks\\s*=\\s*head\\.snapshot\\(\\)\\.lineage_erasures\\(\\)\\.for_family_resolution_reads\\(rtdb_typed::seek::is_units\\);\\s*head\\.with_lineage_erasures\\(Arc::new\\(masks\\)\\)\\s*\\};"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/decide/author.rs"
+      ],
+      "require": {
+        "an untyped put names no erasure unit, since no index would hold it": "Some\\(Cell::Value\\(units\\)\\) if !crate::erased_units::row_units\\(Some\\(units\\)\\)\\.is_empty\\(\\)\\)[\\s\\S]*?rows\\.iter\\(\\)\\.any\\(names_a_unit\\) \\{\\s*require_application_column\\(UNITS\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/checked.rs"
+      ],
+      "require": {
+        "no record is appended with a unit in a table that posts none, and a record of the log is not asked": "fn after\\(before: &HeadState, tx: &ResolvedTransact\\) -> Result<Self> \\{\\s*units_are_posted\\(&tx\\.effects\\)\\?;[\\s\\S]*?\\*table == receipts \\|\\| posts_units\\(table\\)\\s*\\|\\| crate::erased_units::row_units\\(cells\\.get\\(rtdb_typed::model::UNITS\\)\\)\\.is_empty\\(\\),\\s*Effect::Delete \\{ table, units, \\.\\. \\} \\| Effect::DeletePlaced \\{ table, units, \\.\\. \\} => units\\.is_empty\\(\\) \\|\\| posts_units\\(table\\),[\\s\\S]*?fn after\\(before: &HeadState, position: u64, tx: &'a ResolvedTransact\\) -> Result<Self> \\{\\s*Ok\\(Self \\{ tx, records: check\\("
       }
     }
   ]

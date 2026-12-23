@@ -416,6 +416,7 @@ An erase of the unit hides such a row at once, and its purge removes the stored 
 Before this release the purge did not read the files of these tables, so a purge receipt of an earlier build does not cover them.
 A maintenance rewrite may have removed the row since. Erase the unit again to obtain a receipt that covers it.
 No ledger entry names the row and no change feed tells of it, so a copy that a feed built keeps it. Rebuild such a copy, or delete the row by its id before the erase.
+A SQL `UPDATE` or `PATCH` of such a row is refused with `rtdb.error/reserved-column`, since it would store the unit again. Delete the row, and put its content through a typed submission.
 
 === Erased deletes in change feeds
 

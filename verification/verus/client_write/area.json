@@ -1,5 +1,5 @@
 {
-  "summary": "What a client's write may touch: no client writes the engine's tables, the typed registry, an index table, a bound table or the rows of a binding; a typed caller only puts and removes a hold's copies; an untyped write reaches no typed storage; no client attaches a bound unit or names an entry of a receipt.",
+  "summary": "What a client's write may touch: no client writes the engine's tables, the typed registry, an index table, a bound table or the rows of a binding; a typed caller only puts and removes a hold's copies; an untyped write reaches no typed storage; no client attaches a bound unit or names an entry of a receipt; the units of each row that a typed submission writes are posted, and an untyped write reaches no table that posts units.",
   "flags": [
     "--no-external-by-default",
     "--triggers-mode",
@@ -23,7 +23,10 @@
     "proof::laws::no_client_attaches_a_bound_unit": "verification/verus/client_write/laws.rs",
     "proof::laws::no_client_names_an_entry_of_a_receipt": "verification/verus/client_write/laws.rs",
     "proof::gate::owner_of": "rust/crates/typed/src/client_write/gate.rs",
-    "proof::laws::an_untyped_write_reaches_no_reserved_name": "verification/verus/client_write/laws.rs"
+    "proof::laws::an_untyped_write_reaches_no_reserved_name": "verification/verus/client_write/laws.rs",
+    "proof::gate::posts_units": "rust/crates/typed/src/client_write/gate.rs",
+    "proof::laws::a_typed_row_has_its_units_posted": "verification/verus/client_write/laws.rs",
+    "proof::laws::an_untyped_write_reaches_no_posted_unit": "verification/verus/client_write/laws.rs"
   },
   "controls": {
     "engine_table_written": {
@@ -248,6 +251,23 @@
         {
           "file": "rust/crates/typed/src/client_write/gate.rs",
           "function": "owner_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "units_admitted_without_a_posting": {
+      "defect": "A row of an untyped table may carry a unit, which no index holds, so an erase hides the row and names it nowhere.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/client_write/gate.rs",
+          "find": "Owner::Engine | Owner::Registry | Owner::Index | Owner::Untyped => false,\n    }\n}",
+          "replace": "Owner::Untyped => true,\n        Owner::Engine | Owner::Registry | Owner::Index => false,\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/client_write/gate.rs",
+          "function": "posts_units",
           "category": "postcondition not satisfied"
         }
       ]

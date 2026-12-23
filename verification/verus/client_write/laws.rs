@@ -2,7 +2,7 @@
 // `rtdb_typed::client_write` reads a table's name into its `Owner` and a unit's bytes into its `UnitName`, and admits
 // nothing that these functions refuse. `owner_of` gives the owner from what the name says. That each name says it is tested
 // by name and is not proved here.
-use crate::gate::{may_name, may_touch, owner_of, Act, Caller, Named, Owner, UnitName, UnitUse};
+use crate::gate::{may_name, may_touch, owner_of, posts_units, Act, Caller, Named, Owner, UnitName, UnitUse};
 use vstd::prelude::*;
 
 verus! {
@@ -63,6 +63,22 @@ pub fn an_untyped_write_reaches_no_typed_storage(owner: Owner, act: Act) {
 pub fn a_typed_write_reaches_only_typed_storage(owner: Owner, act: Act) {
     let may = may_touch(Caller::Typed, owner, act);
     assert(may ==> owner is Bindings || owner is Hold || owner is Typed);
+}
+
+/// A row that a typed submission puts, and a delete that it makes, have an entry in the unit index for each of their units.
+pub fn a_typed_row_has_its_units_posted(owner: Owner, act: Act)
+    requires act is Put || act is PutBound || act is Remove,
+{
+    let may = may_touch(Caller::Typed, owner, act);
+    let posted = posts_units(owner);
+    assert(may ==> posted);
+}
+
+/// No untyped write reaches a table with a unit index, so none of them has a unit to post.
+pub fn an_untyped_write_reaches_no_posted_unit(owner: Owner, act: Act) {
+    let may = may_touch(Caller::Untyped, owner, act);
+    let posted = posts_units(owner);
+    assert(may ==> !posted);
 }
 
 /// Bound units in `_units`.

@@ -1125,24 +1125,38 @@ async fn a_replacement_writes_no_cell_that_an_unpurged_erase_closed() {
     use rtdb_fold_core::erasure::LineageErasures;
     use rtdb_format::event::EventOp;
 
+    use rtdb_typed::{model::{ColumnDef, ColumnType, TableDef, TableName}, submit::{self as adapter, Mutation, Submit}};
+    use rtdb_value::coord::{DatabaseId, LogId};
+
     let raw = b"unit/unpurged".to_vec();
-    let attached = |key: u8, id: i64| {
-        let mut write = put(key, id, "secret");
-        let RowEffect::Put { rows, .. } = &mut write.then.rows[0] else { unreachable!() };
-        rows[0].cells = StructFields::from([
-            ("text".into(), TxCell::Value(Value::Utf8("secret".into()))),
-            ("_units".into(), TxCell::Value(Value::List(vec![Value::Binary(raw.clone())].into()))),
-        ]);
-        write
-    };
+    let table = TableName::new("app", "notes").unwrap();
+    let typed = |key: u8, op| GuardedWrite::adapter([4; 32], Submit {
+        database_id: LogId::of(DatabaseId::from(DATABASE)).bytes(),
+        retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([key; 16]).unwrap(),
+        fence_lineage: None, blinding: None, guards: vec![], ops: vec![op], alternative: None, within: None,
+    });
+    let definition = || Mutation::Define(TableDef {
+        table: table.clone(),
+        columns: vec![ColumnDef { name: "text".into(), ty: ColumnType::Utf8, nullable: false, backfill: None }],
+        indexes: vec![], valid_mode: false.into(), expires: false, place_by: None, domain: None,
+    });
+    let note = |key: u8, unit: &[u8]| typed(key, Mutation::Put {
+        table: table.clone(),
+        row: adapter::PutRow {
+            id: vec![key], place: b"notes".to_vec(), units: [unit.to_vec()].into(), bound_debits: Default::default(),
+            valid_from: None, valid_to: None, expires: None,
+            columns: [("text".into(), adapter::Term::Value(rtdb_typed::model::Value::Utf8("secret".into())))].into(),
+        },
+    });
     for erased in [true, false] {
         let source = Cell::new();
         source.create(DATABASE).await;
         let mut writer = source.writer(DATABASE, 1).await;
-        writer.apply_transaction(&attached(1, 1)).await.unwrap();
-        writer.apply_transaction(&put(2, 2, "kept")).await.unwrap();
+        writer.apply_transaction(&typed(9, definition())).await.unwrap();
+        writer.apply_transaction(&note(1, &raw)).await.unwrap();
+        writer.apply_transaction(&note(2, b"unit/kept")).await.unwrap();
         writer.flush_writer().flush().await.unwrap().expect("live rows are due");
-        writer.apply_transaction(&attached(3, 3)).await.unwrap();
+        writer.apply_transaction(&note(3, &raw)).await.unwrap();
         let mut image = certified(&source, committed_cut(&source).await).await;
         if erased {
             let units = [rtdb_value::unit_digest::UnitDigest::of(&raw).0].into();
@@ -1157,7 +1171,7 @@ async fn a_replacement_writes_no_cell_that_an_unpurged_erase_closed() {
         let head = replacement.head().with_lineage_erasures(LineageErasures::none());
         let (cut, memory) = (head.cut(), rtdb_budget::memory::MemoryBudget::new(64 << 20));
         let rows = rtdb_fold_persisted::persisted::whole_rows_at_cut(
-            &head, &replacement.buffers, &memory, &docs(), cut.basis.position(), cut.system_time).await.unwrap().rows;
+            &head, &replacement.buffers, &memory, &table.table_ref(), cut.basis.position(), cut.system_time).await.unwrap().rows;
         let puts = rows.batches().flat_map(|batch| batch.headers()).filter(|row| row.op == EventOp::Put).count();
         assert_eq!(puts, if erased { 1 } else { 3 }, "erased: {erased}");
     }

@@ -16,6 +16,7 @@
 use std::{collections::BTreeSet, sync::Arc};
 
 use rtdb_fold_persisted::history::DbHead;
+use rtdb_typed::client_write::posts_units;
 use rtdb_value::error::Result;
 
 use super::{HeadState, Outcome, ResolvedTransact, adapter_resolve::Occasion, held::Records};
@@ -26,8 +27,23 @@ pub(super) struct Appendable(());
 
 impl Appendable {
     pub(super) fn after(before: &HeadState, tx: &ResolvedTransact) -> Result<Self> {
+        units_are_posted(&tx.effects)?;
         check(before, tx.receipt.basis.position(), tx, Occasion::BeforeAppend).map(|_| Self(()))
     }
+}
+
+/// Refuses a row or a delete with a unit in a table that posts none. An erase by unit names the rows that it finds in the unit
+/// index, so it would hide such a row and tell no reader. A record of an earlier build can hold one, and it still replays. The
+/// units of a receipt are what the receipt depends on, and no index has them.
+fn units_are_posted(effects: &[Effect]) -> Result<()> {
+    let receipts = rtdb_fold_core::temporal::time_map::receipts_table();
+    let is_posted = |effect: &Effect| match effect {
+        Effect::Put { table, cells, .. } => *table == receipts || posts_units(table)
+            || crate::erased_units::row_units(cells.get(rtdb_typed::model::UNITS)).is_empty(),
+        Effect::Delete { table, units, .. } | Effect::DeletePlaced { table, units, .. } => units.is_empty() || posts_units(table),
+        _ => true,
+    };
+    if effects.iter().all(is_posted) { Ok(()) } else { Err(invalid_record()) }
 }
 
 /// One record that the log holds and that passed every check a holder without its read set can make, over one head.

@@ -135,7 +135,7 @@
         "rust/crates/tx/src/transact/decide/author.rs"
       ],
       "require": {
-        "native row and catalog effects cannot bypass the typed hold judge": "let cleared = clear_untyped\\(effects\\.tables\\(\\), units\\)"
+        "native row and catalog effects cannot bypass the typed hold judge": "let cleared = clear_untyped\\(effects\\.tables\\(\\)\\)"
       }
     },
     {

@@ -2391,7 +2391,7 @@ async fn a_family_erase_resolution_refunds_the_bound_of_each_row_it_ends_once() 
 }
 
 /// Once a member has resolved an erase, none of its later frames carries content of the closed unit: neither the request a
-/// window refuses, nor the arm a condition did not select, nor what a native write asked for. Each keeps its position and
+/// window refuses, nor the arm a condition did not select. A native write names no unit. Each keeps its position and
 /// its answer, at the writer and at a follower that replayed the frame. This is the premise of
 /// `RTDB.Erase.FrameBound.reflecting_root_bounds`.
 #[tokio::test]
@@ -2433,30 +2433,17 @@ async fn a_frame_after_an_erase_carries_no_content_of_the_closed_unit() -> Resul
 
     let mut late = BoundedSeats::request(4, vec![named(3)], unrestricted());
     late.adapter.as_mut().unwrap().submit.within = Some(HistoryWindow::Before(Timestamp(1)));
-    // A native write under the unit is refused by name, so its answer has the unit and its frame must not have its row.
-    const WORDS: &[u8] = b"words-under-the-closed-unit";
-    let units = rtdb_value::list_value::ListValue::try_from_cells([Ok(Value::Binary(UNIT.to_vec()))].into_iter())?;
-    let mut native = late.clone();
-    (native.key, native.adapter) = (test_key(&[7; 16]), None);
-    native.then = Effects::rows(vec![RowEffect::Put { table: TableRef::new("public", "docs"), if_absent: false, rows: vec![Row {
-        id: EntityId::Integer(1), valid: None, cells: StructFields::from([
-            ("text".to_owned(), Cell::Value(Value::Utf8(std::str::from_utf8(WORDS).unwrap().into()))),
-            (rtdb_typed::model::UNITS.to_owned(), Cell::Value(Value::List(units))),
-        ]),
-    }] }]);
 
     let mut answers = Vec::new();
-    for (position, request, content) in [(4, &late, UNIT), (5, &chosen, UNIT), (6, &native, WORDS)] {
+    for (position, request) in [(4, &late), (5, &chosen)] {
         let canonical = request.canonical_request()?;
-        assert!(canonical.as_bytes().windows(content.len()).any(|window| window == content), "the request itself has the content");
+        assert!(canonical.as_bytes().windows(UNIT.len()).any(|window| window == UNIT), "the request itself has the content");
         let append = prepare_typed(&seats.author, &seats.buffers, request, position, None).await?;
-        assert!(!holds(&append, content), "the frame at {position} carries content of the closed unit");
+        assert!(!holds(&append, UNIT), "the frame at {position} carries content of the closed unit");
         answers.push((request, seats.adopt_and_replay_prepared(append, position).await?));
     }
     assert!(matches!(&answers[0].1.adapter, Some(Evidence::Refused { cause: Refusal::OutsideWindow(_), .. })));
     assert!(matches!(&answers[1].1.adapter, Some(Evidence::Applied { branch: Branch::Alternative, .. })));
-    let Outcome::Refused { error } = &answers[2].1.outcome else { panic!("a closed unit refuses a native write") };
-    assert_eq!(error.erased_unit(), Some(UNIT));
 
     let claims = rtdb_unit_store::crypt::tokens::VerifiedClaims::default();
     for owner in [&seats.author, &seats.follower] {
@@ -2810,6 +2797,29 @@ async fn a_scoped_typed_submit_replays_without_its_request_local_visibility() ->
     let scoped = ReaderScope::scoped(LabelScope { read: [b"low".to_vec()].into(), write: [b"low".to_vec()].into() }).for_decision();
     let request = BoundedSeats::request(2, vec![BoundedSeats::put(1, Some(2), 0)], scoped);
     assert_eq!(seats.adopt_and_replay(&request, 2).await?.outcome, Outcome::Then);
+    Ok(())
+}
+
+/// No unit index holds the unit of a row in an untyped table, so an erase would hide the row and name it nowhere. No new record
+/// has one. The log can hold one from an earlier build, and that record still replays.
+#[tokio::test]
+async fn a_unit_that_no_index_holds_is_refused_before_the_append_and_replays_from_the_log() -> Result<()> {
+    let seats = BoundedSeats::new().await?;
+    let mut native = BoundedSeats::request(2, vec![], DecisionVisibility::unrestricted());
+    native.adapter = None;
+    native.then = Effects::rows(vec![RowEffect::Put { table: TableRef::new("public", "docs"), if_absent: false, rows: vec![Row {
+        id: EntityId::Integer(1), valid: None,
+        cells: StructFields::from([("text".to_owned(), Cell::Value(Value::Utf8("words".into())))]),
+    }] }]);
+    let append = prepare_typed(&seats.author, &seats.buffers, &native, 2, None).await?;
+    let TransactionRecord::Tx(plain) = append.record();
+    super::checked::Appendable::after(seats.follower.head(), plain)?;
+
+    let mut attached = plain.clone();
+    let [Effect::Put { cells, .. }] = attached.effects.as_mut_slice() else { panic!("one put") };
+    cells.insert(rtdb_typed::model::UNITS.into(), Value::list(vec![Value::Binary(b"unit/subject".to_vec())]));
+    super::checked::Checked::after(seats.follower.head(), 2, &attached)?;
+    assert!(super::checked::Appendable::after(seats.follower.head(), &attached).is_err());
     Ok(())
 }
 
