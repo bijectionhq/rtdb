@@ -6,6 +6,7 @@
 //! route ([`BoundHeads`], [`BoundLifecycle`]); a data verb's port is the bound data call's method the service passes in.
 
 use acknowledge_step::{Event, Reach, may_acknowledge};
+use watch_step::{WatchAsk, WatchBounds, WatchVerdict, watch_command};
 use rtdb_typed::interest::PlaceFamilyRows;
 use rtdb_typed::read::ReadReport;
 use rtdb_adapter_api::status::invalid_request_status;
@@ -1828,11 +1829,11 @@ impl WatchRegistration {
 }
 
 /// The refusal a watch-session command whose encoding exceeds [`MAX_WATCH_COMMAND_BYTES`] meets before it is decoded.
-pub fn watch_command_too_large() -> Status {
+pub fn watch_command_too_large() -> Status { watch_command_past(MAX_WATCH_COMMAND_BYTES) }
+
+fn watch_command_past(limit: usize) -> Status {
     limit_exceeded_status(
-        proto::refusal::LimitKind::WatchFrameBytes,
-        Some(MAX_WATCH_COMMAND_BYTES as u64),
-        "Watch-session command exceeds its byte limit",
+        proto::refusal::LimitKind::WatchFrameBytes, Some(limit as u64), "Watch-session command exceeds its byte limit",
     )
 }
 
@@ -1873,19 +1874,16 @@ where
             let (id, reply) = match step {
                 WatchStep::Command(command) => {
                     let Some((request, frame_bytes)) = command.transpose()? else { break };
-                    if frame_bytes > MAX_WATCH_COMMAND_BYTES {
-                        Err(watch_command_too_large())?;
-                    }
                     let id = request.subscription_id;
-                    if !matches!(request.command, Some(Command::PoolFeed(_))) && frame_bytes > WATCH_FRAME_BYTES {
-                        Err(limit_exceeded_status(
-                            proto::refusal::LimitKind::WatchFrameBytes,
-                            Some(WATCH_FRAME_BYTES as u64),
-                            "Watch-session command exceeds its byte limit",
-                        ))?;
-                    }
-                    let request = match request.command {
-                        Some(Command::Subscribe(request)) if id > high => {
+                    let ask = match &request.command {
+                        Some(Command::Subscribe(_)) => WatchAsk::Subscribe,
+                        Some(Command::PoolFeed(_)) => WatchAsk::PoolFeed,
+                        Some(Command::Unsubscribe(_)) => WatchAsk::Unsubscribe,
+                        None => WatchAsk::Nothing,
+                    };
+                    let bounds = WatchBounds { command: MAX_WATCH_COMMAND_BYTES, frame: WATCH_FRAME_BYTES };
+                    let request = match (watch_command(ask, id, high, frame_bytes, bounds), request.command) {
+                        (WatchVerdict::Opens, Some(Command::Subscribe(request))) => {
                             if request.database_id.len() != 16
                                 || request.from.as_ref().is_none_or(|cut| cut.database_id != request.database_id)
                                 || request.resume_cursor.len() > watch_resume_bytes()
@@ -1894,7 +1892,7 @@ where
                             }
                             Some(WatchRequest::Database(request))
                         }
-                        Some(Command::PoolFeed(request)) if id > high => {
+                        (WatchVerdict::Opens, Some(Command::PoolFeed(request))) => {
                             let selection = request.selection
                                 .filter(|selection| selection.position.is_some())
                                 .ok_or_else(|| invalid_request_status("Pool feed requires a selection with a starting position"))?;
@@ -1904,11 +1902,13 @@ where
                             let selection = DecodedPoolWatch::try_from(selection)?;
                             Some(WatchRequest::PoolFeed { selection, capability_chain: request.capability_chain })
                         }
-                        Some(Command::Unsubscribe(_)) if id != 0 && id <= high => {
+                        (WatchVerdict::Ends, _) => {
                             if let Some(abort) = subscriptions.remove(&id) { abort.abort(); }
                             None
                         }
-                        _ => Err(invalid_request_status("Invalid watch-session subscription ID or command"))?,
+                        (WatchVerdict::PastLimit(limit), _) => Err(watch_command_past(limit))?,
+                        (WatchVerdict::Opens | WatchVerdict::Invalid, _) =>
+                            Err(invalid_request_status("Invalid watch-session subscription ID or command"))?,
                     };
                     let reply = if let Some(request) = request {
                         high = id;
@@ -1969,6 +1969,7 @@ mod acknowledge_step;
 pub(crate) mod data;
 pub(crate) mod directory;
 pub(crate) mod lifecycle;
+mod watch_step;
 
 #[cfg(test)]
 mod tests;

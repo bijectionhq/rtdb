@@ -4005,6 +4005,13 @@ verification/verus/spatial_key/laws.rs	-	verus	keep	r-w4-query	RTDB.Read.FileRea
 verification/verus/spatial_key/laws.rs	spatial_key	verus	keep	r-w4-query	RTDB.Read.FileReach (scan_reads_the_row): the key ranges that a spatial read seeks hold a key of every shape whose cover has a leaf in common with its own	design	active
 verification/verus/spatial_key/proof.rs	-	verus	keep	r-w4-query	RTDB.Read.FileReach (scan_reads_the_row): the key ranges that a spatial read seeks hold a key of every shape whose cover has a leaf in common with its own	design	active
 verification/verus/spatial_key/proof.rs	spatial_key	verus	keep	r-w4-query	RTDB.Read.FileReach (scan_reads_the_row): the key ranges that a spatial read seeks hold a key of every shape whose cover has a leaf in common with its own	design	active
+rust/crates/adapter-server/src/verbs/watch_step.rs	watch_commands	verus	keep	r-w1-core	What a watch session does with its next command [rtdb-adapter-server]	design	active
+verification/verus/watch_commands/area.json	-	verus	keep	r-w1-core	What a watch session does with its next command [rtdb-adapter-server]	design	active
+verification/verus/watch_commands/area.json	watch_commands	verus	keep	r-w1-core	What a watch session does with its next command [rtdb-adapter-server]	design	active
+verification/verus/watch_commands/laws.rs	-	verus	keep	r-w1-core	What a watch session does with its next command [rtdb-adapter-server]	design	active
+verification/verus/watch_commands/laws.rs	watch_commands	verus	keep	r-w1-core	What a watch session does with its next command [rtdb-adapter-server]	design	active
+verification/verus/watch_commands/proof.rs	-	verus	keep	r-w1-core	What a watch session does with its next command [rtdb-adapter-server]	design	active
+verification/verus/watch_commands/proof.rs	watch_commands	verus	keep	r-w1-core	What a watch session does with its next command [rtdb-adapter-server]	design	active
 rust/crates/log/src/segment_log/authority.rs	append_landing	verus	keep	r-w1-core	What the replies to a sent batch say of it	design	active
 rust/crates/log/src/segment_log/landing.rs	append_landing	verus	keep	r-w1-core	What the replies to a sent batch say of it	design	active
 verification/verus/append_landing/area.json	-	verus	keep	r-w1-core	What the replies to a sent batch say of it	design	active

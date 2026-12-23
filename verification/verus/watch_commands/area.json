@@ -1,0 +1,69 @@
+{
+  "summary": "What a watch session does with its next command. No subscription id opens twice, an id that was never opened does not end, zero names no subscription, and no command over the byte bound acts. That the session keeps the id of each command that opens as its highest, and that the byte size is that of the encoded command, is read from `verbs::watch_session`.",
+  "caller_sources": [
+    "rust/crates/adapter-server/src/verbs.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::watch_step::watch_command": "rust/crates/adapter-server/src/verbs/watch_step.rs",
+    "proof::laws::no_id_opens_twice": "verification/verus/watch_commands/laws.rs",
+    "proof::laws::an_unopened_id_does_not_end": "verification/verus/watch_commands/laws.rs",
+    "proof::laws::zero_is_no_id": "verification/verus/watch_commands/laws.rs",
+    "proof::laws::a_command_that_acts_is_bounded": "verification/verus/watch_commands/laws.rs"
+  },
+  "controls": {
+    "an_id_opens_again": {
+      "defect": "The highest id opens a second subscription.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/watch_step.rs",
+          "find": "if id > high { WatchVerdict::Opens }",
+          "replace": "if id >= high { WatchVerdict::Opens }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/watch_step.rs",
+          "function": "watch_command",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unopened_id_ends": {
+      "defect": "An unsubscribe of an id that was never opened is acknowledged.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/watch_step.rs",
+          "find": "if id != 0 && id <= high {",
+          "replace": "if id != 0 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/watch_step.rs",
+          "function": "watch_command",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_subscribe_takes_the_bound_of_a_pool_feed": {
+      "defect": "A command that is no pool feed passes the frame bound.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/watch_step.rs",
+          "find": "    if !matches!(ask, WatchAsk::PoolFeed) && bytes > bounds.frame {\n        return WatchVerdict::PastLimit(bounds.frame);\n    }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/watch_step.rs",
+          "function": "watch_command",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
