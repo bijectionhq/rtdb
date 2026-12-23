@@ -37,6 +37,9 @@ mod candidates;
 
 pub use candidates::{CandidateIids, IidScope};
 
+mod point_settling;
+pub use point_settling::{PointSettling, SoughtPage, resolution_order, share_a_row};
+
 pub mod visibility;
 pub use visibility::{RowVisibility, check_dropped_types, expiry_instant};
 

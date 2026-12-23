@@ -9,6 +9,7 @@
 use std::borrow::Borrow;
 
 use rtdb_format::event::StoredEvent;
+use rtdb_value::coord::Version;
 use rtdb_value::time::{EventHeader, EventOp, Interval};
 use rtdb_value::timestamp::Timestamp;
 
@@ -24,6 +25,17 @@ pub use receipt::ReceiptVersion;
 pub(super) use receipt::selected_receipt;
 pub(super) use believed::{BelievedHistory, Window, believed, changed_since, is_whole};
 pub(super) use gather::page_may_add;
+
+/// Whether a page whose newest version has the system time `newest` may hold a version no older than `stop`, the version at
+/// which the read of a row stops.
+pub fn page_reaches(stop: Option<EventHeader>, newest: Option<Timestamp>) -> bool {
+    gather::page_may_add(stop.map(|stop| stop.system_from.0), newest.map(|newest| newest.0))
+}
+
+/// Whether a file whose last position is `last` may hold a version no older than `stop`.
+pub fn file_reaches(stop: Option<EventHeader>, last: Option<Version>) -> bool {
+    gather::file_may_add(stop.and_then(believed::position), last.map(|last| last.0))
+}
 
 /// Select the newest event covering the requested valid time before
 /// the first erase at this system cut. Omit the system bound for a

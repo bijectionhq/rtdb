@@ -12,7 +12,7 @@ use rtdb_columnar::ColumnBatch;
 use rtdb_format::table_keys::{TableSlug, TrieKey};
 use rtdb_fold_persisted::{live::RowSource, persisted::point_cancelled, snapshot::Snapshot};
 use rtdb_plan::{Expr, Scan, Schema};
-use rtdb_query_scan::{IidScope, PointPages, PointRead as PointEventRead};
+use rtdb_query_scan::{IidScope, PointPages, PointRead as PointEventRead, PointSettling, resolution_order};
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{
     error::Result,
@@ -41,7 +41,13 @@ pub(crate) struct ScanRequest<'a> {
 }
 
 impl<'a> ScanRequest<'a> {
-    /// Resolves complete histories for the admitted point keys of this scan.
+    /// What this scan needs of the histories of `keys`, or None where it does not read one instant.
+    fn settling(&self, keys: &BTreeSet<Iid>) -> Result<Option<PointSettling>> {
+        let basis = self.basis.temporal_basis(self.bounds.system_time.upper())?;
+        PointSettling::new(self.bounds, self.scan.clamp_valid_time, basis, keys.iter().copied())
+    }
+
+    /// Resolves the versions of the admitted point keys, held down to the one at which each key's read stops.
     pub(crate) fn resolve_point<W: Copy>(
         &self,
         history: BTreeMap<Iid, Vec<LocatedHistoryEvent<W>>>,
@@ -82,12 +88,12 @@ pub(crate) struct LocatedHistoryEvent<W> {
 
 pub(crate) async fn primary_point_events(
     request: &ScanRequest<'_>, slug: &TableSlug, trie: &CatalogTrie, keys: Option<IidScope<'_>>, max_rows: usize,
-    read_ahead: bool, reuse: Option<&PointPages>,
+    read_ahead: bool, reuse: Option<&PointPages>, settling: Option<&PointSettling>,
     mut visit: impl FnMut(LocatedHistoryEvent<()>, Option<&[u8]>) -> Result<bool> + Send,
 ) -> Result<Option<usize>> {
     let source = request.read.source_for(request.storage);
     source.point_events(PointEventRead {
-        slug, trie, keys, max_rows, read_ahead, reuse, memory: request.memory,
+        slug, trie, keys, max_rows, read_ahead, reuse, settling, memory: request.memory,
         check_cancelled: &|| if request.cancellation.is_cancelled() { Err(point_cancelled()) } else { Ok(()) },
     }, &mut |event, key| visit(LocatedHistoryEvent {
         header: event.header, origin: event.origin, witness: None,
@@ -174,7 +180,7 @@ fn resolve_located_point_in<W: Copy>(
     };
     let mut visible = Vec::new();
     for events in history.values_mut() {
-        events.sort_unstable_by_key(|event| (std::cmp::Reverse(event.header.precedence()), event.header.valid_time.lower()));
+        events.sort_unstable_by_key(|event| resolution_order(event.header));
         if events.windows(2).any(|pair| {
             let [left, right] = pair else { return true };
             if left.header.version() != right.header.version() { return false; }

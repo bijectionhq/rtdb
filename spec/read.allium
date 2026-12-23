@@ -274,6 +274,10 @@
 -- A new sealed run records one sorted physical IID per row in each leaf, including repeated versions, deletes and erases.
 -- The authenticated prefix binds each block digest, page and row count and determines every block extent in leaf order before the statistics suffix.
 -- The catalog records no exact identities or plaintext block digests.
+-- A native point read at one valid and one system time holds the versions of a row down to the one that the resolver stops at: the first that holds the valid time at the cut, or an erase.
+-- It reads the live rows, then the file written last, then the page with the newest versions, but this order settles nothing: a file or a page is left out only where each of its versions is older than that one.
+-- A file under a fork's or a restore's cap names no last position and is always opened, and a page whose versions are all after the cut is still read where it may hold an erase.
+-- Where the memory of the query runs out the point read gives way to the scan, which gives the same answer.
 -- A cold point lookup verifies the routed blocks before reading data, omitting only pages disjoint from all requested identities.
 -- A malformed extent, failed authentication, wrong digest or unordered block refuses the read.
 -- A legacy run without these blocks traverses the ordinary data pages.

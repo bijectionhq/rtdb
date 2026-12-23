@@ -9,7 +9,7 @@ use rtdb_fold_persisted::live::IndexBatch;
 use crate::IidScope;
 use {rtdb_value::{error::Result, time::{EventHeader, EventOrigin}, id::Iid}, rtdb_format::table_keys::{TableSlug, TrieKey}};
 
-use crate::OpenedRange;
+use crate::{OpenedRange, PointSettling};
 
 pub const POINT_READ_AHEAD_WORKSPACE: usize = 32 << 10;
 
@@ -20,6 +20,8 @@ pub struct PointRead<'a> {
     pub max_rows: usize,
     pub read_ahead: bool,
     pub reuse: Option<&'a PointPages>,
+    /// Leaves out what the answer at one instant does not depend on. None visits every version of the rows.
+    pub settling: Option<&'a PointSettling>,
     pub memory: &'a Arc<MemoryBudget>,
     pub check_cancelled: &'a (dyn Fn() -> Result<()> + Sync),
 }

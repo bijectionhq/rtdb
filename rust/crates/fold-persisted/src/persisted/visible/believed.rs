@@ -37,7 +37,7 @@ impl Window {
     }
 }
 
-fn position(header: EventHeader) -> Option<u64> { header.position.and_then(|position| u64::try_from(position.transaction.0).ok()) }
+pub(super) fn position(header: EventHeader) -> Option<u64> { header.position.and_then(|position| u64::try_from(position.transaction.0).ok()) }
 
 /// How many of the versions, newest first, `window` asks for, and whether they settle it.
 fn standing(headers: &[EventHeader], window: Window) -> (usize, bool) {

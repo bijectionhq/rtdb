@@ -175,7 +175,7 @@ impl TemporalSummary {
             (valid.lower().0, valid.upper().0), (system.lower().0, system.upper().0))
     }
     fn intersects_system_time(self, bounds: TemporalBounds) -> bool { self.min_system_from < bounds.system_time.upper() }
-    fn may_hold_erase(self) -> bool { self.min_valid_from == Timestamp::MIN && self.max_valid_to == Timestamp::MAX }
+    pub fn may_hold_erase(self) -> bool { self.min_valid_from == Timestamp::MIN && self.max_valid_to == Timestamp::MAX }
     fn extent(self) -> Extent {
         Extent {
             valid: (self.min_valid_from.0, self.max_valid_to.0),

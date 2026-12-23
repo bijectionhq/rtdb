@@ -1,20 +1,20 @@
 mod range_scan;
 
 use crate::invalid;
-use std::sync::Arc;
+use std::{cmp::Reverse, collections::BTreeMap, sync::Arc};
 
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_columnar::FundedBatch;
 #[cfg(test)]
-use {rtdb_columnar::IidView, rtdb_value::id::Iid};
+use rtdb_columnar::IidView;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_format::batch::EventBatch;
+use rtdb_format::{batch::EventBatch, metadata::MetadataNode, trie::TemporalSummary};
 use rtdb_fold_persisted::persisted::{DataProjection, PageReader, RoutedPages, page_buffer, read_metadata, read_point_directory, route_pages};
 use rtdb_catalog::CatalogTrie;
 use rtdb_fold_persisted::live::IndexBatch;
-use rtdb_query_scan::{OpenedRange, RangeMetadata, POINT_READ_AHEAD_WORKSPACE, PointEvent, PointRead, PointRowRead, PointVisitor, ScanSource, visit_buffered_pages};
+use rtdb_query_scan::{OpenedRange, RangeMetadata, POINT_READ_AHEAD_WORKSPACE, PointEvent, PointRead, PointRowRead, PointSettling, PointVisitor, ScanSource, SoughtPage, share_a_row, visit_buffered_pages};
 
-use {rtdb_value::{error::{Anomaly, Result}, time::EventOp}, rtdb_format::table_keys::{TableSlug, TrieKey}};
+use {rtdb_value::{error::{Anomaly, Result}, id::Iid, time::EventOp, timestamp::Timestamp}, rtdb_format::table_keys::{TableSlug, TrieKey}};
 
 struct IndexScanSource {
     storage: Arc<BufferPool>,
@@ -27,26 +27,51 @@ pub fn open_source(storage: &Arc<BufferPool>) -> Arc<dyn ScanSource> {
 #[async_trait::async_trait]
 impl ScanSource for IndexScanSource {
     async fn point_events(&self, read: PointRead<'_>, visit: &mut PointVisitor<'_>) -> Result<Option<usize>> {
-        let PointRead { slug, trie, keys, max_rows, read_ahead, reuse, memory, check_cancelled } = read;
+        let PointRead { slug, trie, keys, max_rows, read_ahead, reuse, settling, memory, check_cancelled } = read;
         let mut routed = route_pages(&self.storage, memory, check_cancelled, slug, trie,
             |lower, upper| keys.is_none_or(|keys| keys.intersects(lower, upper))).await?;
+        // The rows that each page kept may hold, in the order of the pages. A file without membership blocks tells none.
+        let mut held = Vec::new();
         if let Some(keys) = keys {
-            routed.retain_matching(memory, check_cancelled, |block| keys.iter().any(|iid| block.contains(iid))).await?;
+            routed.retain_matching(memory, check_cancelled, |block| {
+                if settling.is_none() { return keys.iter().any(|iid| block.contains(iid)); }
+                let found: Vec<Iid> = keys.iter().filter(|iid| block.contains(*iid)).collect();
+                let holds = !found.is_empty();
+                if holds { held.push(found); }
+                holds
+            }).await?;
         }
         let RoutedPages { mut file, pages, .. } = routed;
+        let mut held = held.into_iter();
+        let mut unread: Vec<SoughtPage> = pages.iter().map(|(&page, &((lower, upper), _))| SoughtPage {
+            page,
+            iids: settling.map_or_else(Vec::new, |rows| held.next().unwrap_or_else(|| rows.within(lower, upper))),
+            newest: None,
+        }).collect();
+        if let Some(rows) = settling && share_a_row(&unread) {
+            newest_first(&self.storage, trie, memory, rows, &mut unread).await?;
+        }
+        let mut rows = settling.cloned();
         let mut inspected = 0usize;
         let put_columns = reuse.map_or(&[][..], |reuse| reuse.put_columns());
-        let mut visit_page = |page: usize, batch: &EventBatch, charge: Arc<MemoryReservation>| -> Result<bool> {
+        let mut visit_page = |page: usize, batch: &EventBatch, charge: Arc<MemoryReservation>, rows: &mut Option<PointSettling>| -> Result<bool> {
             let page = u32::try_from(page).map_err(|error| invalid(crate::errors::POINT_PAGE, error.to_string()))?;
             if batch.is_empty() { return Ok(true); }
-            let (ordinals, filter) = (0..batch.len(), keys);
             let iids = batch.iids()?;
+            let mut asked = Vec::new();
+            for row in 0..batch.len() {
+                if let Some(keys) = keys
+                    && !keys.contains(&iids.get(row)?) { continue; }
+                let Some(header) = trie.clip_header(batch.header(row)?) else { continue; };
+                asked.push((row, header));
+            }
+            if let Some(rows) = rows {
+                for (_, header) in &asked { rows.offer(*header); }
+                rows.settle()?;
+                asked.retain(|(_, header)| rows.keeps(*header));
+            }
             let mut matched_put = false;
-            for row in ordinals {
-                if let Some(filter) = filter
-                    && !filter.contains(&iids.get(row)?) { continue; }
-                let header = batch.header(row)?;
-                let Some(header) = trie.clip_header(header) else { continue; };
+            for (row, header) in asked {
                 matched_put |= header.op == EventOp::Put;
                 let event = PointEvent { header, origin: batch.origin(row)?, page,
                     row: u32::try_from(row).map_err(|error| invalid(crate::errors::POINT_ROW, error.to_string()))? };
@@ -57,62 +82,68 @@ impl ScanSource for IndexScanSource {
             }
             Ok(true)
         };
-        if read_ahead && max_rows == usize::MAX && keys.is_some() && pages.len() > 1
-            && let Ok(_buffering) = memory.reserve(POINT_READ_AHEAD_WORKSPACE)
-            && file.opened().is_some()
-        {
-            let file = &file;
-            let pages = &pages;
-            let complete = visit_buffered_pages(pages.keys().copied(), |page| Box::pin(async move {
-                check_cancelled()?;
-                file.storage().record_batch_requested();
-                decode_point_page(file, page, put_columns, memory).await
-            }), |page, (batch, charge)| {
-                check_cancelled()?;
-                if pages.get(&page).and_then(|(_, rows)| *rows).is_some_and(|rows| rows != batch.len()) {
-                    return Err(file.damaged("Data page differs from its published row count"));
-                }
-                inspected = inspected.saturating_add(batch.len());
-                visit_page(page, &batch, charge)
-            }).await?;
-            return Ok(complete.then_some(inspected));
-        }
-        for (page, (_, published_rows)) in pages {
-            check_cancelled()?;
-            let remaining = max_rows - inspected;
-            let preflight_rows = match published_rows {
-                Some(rows) => Some(rows),
-                None if max_rows != usize::MAX => Some(file.page_rows(page, memory).await?),
-                None => None,
+        loop {
+            let round = match &rows {
+                Some(rows) => rows.next_round(&mut unread),
+                None => std::mem::take(&mut unread),
             };
-            if let Some(rows) = preflight_rows {
-                check_cancelled()?;
-                if rows > remaining { return Ok(None); }
+            if round.is_empty() { return Ok(Some(inspected)); }
+            if read_ahead && max_rows == usize::MAX && keys.is_some() && round.len() > 1
+                && let Ok(_buffering) = memory.reserve(POINT_READ_AHEAD_WORKSPACE)
+                && file.opened().is_some()
+            {
+                let file = &file;
+                let complete = visit_buffered_pages(round.iter().map(|page| page.page), |page| Box::pin(async move {
+                    check_cancelled()?;
+                    file.storage().record_batch_requested();
+                    decode_point_page(file, page, put_columns, memory).await
+                }), |page, (batch, charge)| {
+                    check_cancelled()?;
+                    if pages.get(&page).and_then(|(_, rows)| *rows).is_some_and(|rows| rows != batch.len()) {
+                        return Err(file.damaged("Data page differs from its published row count"));
+                    }
+                    inspected = inspected.saturating_add(batch.len());
+                    visit_page(page, &batch, charge, &mut rows)
+                }).await?;
+                if !complete { return Ok(None); }
+                continue;
             }
-            let (batch, charge) = if file.ensure_parquet(memory).await?.is_some() {
-                let (record, charge) = file
-                    .decode_event_page(page, memory, DataProjection::PutColumns(put_columns), true)
-                    .await?;
-                (file.events(record)?, charge)
-            } else {
-                file.storage().record_batch_requested();
-                file.open(memory).await?;
-                decode_point_page(&file, page, put_columns, memory).await?
-            };
-            let rows = batch.len();
-            match preflight_rows {
-                Some(expected) if rows != expected => {
-                    return Err(file.damaged("Data page differs from its published row count"));
-                }
-                Some(_) => {}
-                None => {
+            for SoughtPage { page, .. } in round {
+                check_cancelled()?;
+                let remaining = max_rows - inspected;
+                let preflight_rows = match pages.get(&page).and_then(|(_, rows)| *rows) {
+                    Some(rows) => Some(rows),
+                    None if max_rows != usize::MAX => Some(file.page_rows(page, memory).await?),
+                    None => None,
+                };
+                if let Some(rows) = preflight_rows {
+                    check_cancelled()?;
                     if rows > remaining { return Ok(None); }
                 }
+                let (batch, charge) = if file.ensure_parquet(memory).await?.is_some() {
+                    let (record, charge) = file
+                        .decode_event_page(page, memory, DataProjection::PutColumns(put_columns), true)
+                        .await?;
+                    (file.events(record)?, charge)
+                } else {
+                    file.storage().record_batch_requested();
+                    file.open(memory).await?;
+                    decode_point_page(&file, page, put_columns, memory).await?
+                };
+                let count = batch.len();
+                match preflight_rows {
+                    Some(expected) if count != expected => {
+                        return Err(file.damaged("Data page differs from its published row count"));
+                    }
+                    Some(_) => {}
+                    None => {
+                        if count > remaining { return Ok(None); }
+                    }
+                }
+                inspected += count;
+                if !visit_page(page, &batch, charge, &mut rows)? { return Ok(None); }
             }
-            inspected += rows;
-            if !visit_page(page, &batch, charge)? { return Ok(None); }
         }
-        Ok(Some(inspected))
     }
 
     async fn point_rows(&self, read: PointRowRead<'_>, loaded: &mut Vec<((TrieKey, u32), Arc<IndexBatch>)>) -> Result<()> {
@@ -172,6 +203,32 @@ impl ScanSource for IndexScanSource {
         let metadata = RangeMetadata::new(metadata, point, reservation);
         Ok(OpenedRange { metadata, file: Box::new(range_scan::PrimaryRangeFile(file)) })
     }
+}
+
+/// Puts the page with the newest versions first and leaves out those that hold nothing that counts at the cut of `rows`.
+async fn newest_first(
+    storage: &Arc<BufferPool>, trie: &CatalogTrie, memory: &Arc<MemoryBudget>, rows: &PointSettling, pages: &mut Vec<SoughtPage>,
+) -> Result<()> {
+    let (metadata, _point, _charge) = read_metadata(storage, trie.metadata_key(), Some(trie), memory).await?.into_parts();
+    let _scratch = memory.reserve(pages.len().saturating_mul(96))?;
+    // One data page can have several leaves, and each of them must rule it out.
+    let mut times = pages.iter().map(|page| (page.page, None)).collect::<BTreeMap<usize, Option<(bool, Option<Timestamp>)>>>();
+    for node in metadata.nodes() {
+        let MetadataNode::Leaf { data_page_index, columns } = node else { continue; };
+        let Some(known) = times.get_mut(data_page_index) else { continue; };
+        let leaf = TemporalSummary::of_leaf(&columns.statistics()?.times());
+        let (admitted, newest) = (rows.admits(leaf), leaf.map(|leaf| leaf.max_system_from));
+        *known = Some(match *known {
+            Some((before, seen)) => (before || admitted, seen.zip(newest).map(|(seen, newest)| seen.max(newest))),
+            None => (admitted, newest),
+        });
+    }
+    pages.retain_mut(|page| match times.get(&page.page).copied().flatten() {
+        Some((admitted, newest)) => { page.newest = newest; admitted }
+        None => true,
+    });
+    pages.sort_by_key(|page| Reverse(page.newest.unwrap_or(Timestamp::MAX)));
+    Ok(())
 }
 
 fn unopened() -> Anomaly { invalid(crate::errors::PAGE_ROWS, "A page is read before its data file is open") }

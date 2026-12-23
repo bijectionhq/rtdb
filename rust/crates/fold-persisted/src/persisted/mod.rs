@@ -23,4 +23,4 @@ mod read_demand;
 pub use read_demand::{ScopedCut, basis_ahead, projected, read_admission, read_with_limit, replay_admission, scoped_cut, source_cut, visible_to_labels};
 pub use page_reader::*;
 pub use read_set::*;
-pub use visible::selected_event;
+pub use visible::{file_reaches, page_reaches, selected_event};
