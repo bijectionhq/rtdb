@@ -426,8 +426,11 @@ message FrozenFenceMember {
   // The epoch that the suspension names. The hold decision names it, and so does the Drop.
   uint64 writer_epoch = 1;
   int64 frozen_at_millis = 2;
-  // The position of the suspension's fence. A hold decision that was read from a list of holds carries it.
-  uint64 fence_position = 3;
+  // 3 held a log position.
+  reserved 3;
+  reserved "fence_position";
+  // The version of the suspension's fence. A hold decision that was read from a list of holds carries it.
+  uint64 fence_version = 4;
 }
 
 enum FenceMemberStanding {

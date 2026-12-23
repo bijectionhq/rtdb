@@ -1,6 +1,7 @@
 //! Drop evidence and its create-only storage.
 
 use super::*;
+use rtdb_value::coord::Version;
 
 /// Maximum byte length of the opaque caller label on a database drop.
 pub const MAX_DROP_CALLER_LABEL_BYTES: usize = 256;
@@ -34,20 +35,20 @@ pub struct DropRecord {
 pub enum HoldDecision {
     /// No hold stood at `position` of `database`, which records the owner's holds. For a quarantined installation that is
     /// its custody ledger, never the quarantined database. RTDB judges `position` only if `database` is the dropped one.
-    /// `fence` is the position of the suspension that stood when the holds were read, and `None` only for a database that
-    /// nothing can suspend ([`HoldStatement::fence_told`]). An order for a quarantined one names its quarantine instead, and
+    /// `fence_version` is the version at which the suspension stood when the holds were read, as its receipt told it. It is
+    /// `None` only for a database that nothing can suspend ([`HoldStatement::fence_told`]). An order for a quarantined one names its quarantine instead, and
     /// RTDB takes on trust that the holds were read after it.
     NoneStands {
         database: Db,
         position: u64,
         #[serde(deserialize_with = "Deserialize::deserialize")]
-        fence: Option<u64>,
+        fence_version: Option<Version>,
     },
-    /// The holds that still stood were released by the signed statement of this digest. `fence` is as in `NoneStands`.
+    /// The holds that still stood were released by the signed statement of this digest. `fence_version` is as in `NoneStands`.
     Released {
         statement: [u8; 32],
         #[serde(deserialize_with = "Deserialize::deserialize")]
-        fence: Option<u64>,
+        fence_version: Option<Version>,
     },
     /// The database belongs to no installation, so no hold can cover it.
     NoInstallation,
@@ -71,18 +72,18 @@ pub struct HoldStatement {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FenceTold {
     /// The fence of the suspension over which the holds were read.
-    pub fence: Option<u64>,
-    /// Where the holds were read, if that was the dropped database. No other position can be compared with its fence.
-    pub read: Option<u64>,
+    pub fence: Option<Version>,
+    /// The version at which the holds were read, if that was in the dropped database. No other one can be compared with its fence.
+    pub read: Option<Version>,
 }
 
 impl HoldStatement {
     /// The fence that this decision was taken over. `None` for a decision that read no list of holds.
     pub fn fence_told(&self) -> Option<FenceTold> {
         match self.decision {
-            HoldDecision::NoneStands { database, position, fence } =>
-                Some(FenceTold { fence, read: (database == self.dropped).then_some(position) }),
-            HoldDecision::Released { fence, .. } => Some(FenceTold { fence, read: None }),
+            HoldDecision::NoneStands { database, position, fence_version } =>
+                Some(FenceTold { fence: fence_version, read: (database == self.dropped).then_some(Version(position)) }),
+            HoldDecision::Released { fence_version, .. } => Some(FenceTold { fence: fence_version, read: None }),
             HoldDecision::NoInstallation | HoldDecision::BranchRetired { .. } => None,
         }
     }

@@ -1704,7 +1704,7 @@ class ReclamationShellTests(ShellCase):
             ("a branch is told the hold decision that its original was really dropped under",
              "&SelectedOrder::Record(record)))", "&SelectedOrder::Record(stored.clone().unwrap_or(record))))"),
             ("a branch is told the hold decision that its original was really dropped under",
-             "fence: stored?.holds.fence_told().and_then(|told| told.fence) }", "fence: Some(0) }"),
+             "fence: stored?.holds.fence_told().and_then(|told| told.fence).map(|at| at.0) }", "fence: Some(0) }"),
             ("only a stored order that decided over a list of holds clears an unread range",
              "writer_epoch: stored.origin.scope_epoch,", "writer_epoch: Some(stored.origin.scope_epoch.unwrap_or_default()),"),
             ("only a stored order that decided over a list of holds clears an unread range",
@@ -1714,9 +1714,9 @@ class ReclamationShellTests(ShellCase):
             self.check_rejected_replacements("disposal-tombstone", law, original, (replacement,))
         for law, original, replacement in (
             ("a drop is refused by the verified step unless it names the writer that the suspension froze",
-             "(Some(scope.writer_epoch), fence.map(|cut| cut.position))", "(None, fence.map(|cut| cut.position))"),
+             "(Some(scope.writer_epoch), fence.map(|cut| cut.version))", "(None, fence.map(|cut| cut.version))"),
             ("a drop is refused by the verified step unless its hold decision carries the fence of the suspension",
-             "!drop_fence_step(told.fence, told.read, fence, barred)", "false"),
+             "!drop_fence_step(told.fence.map(|at| at.0), told.read.map(|at| at.0), fence.map(|at| at.0), barred)", "false"),
             ("a drop is refused by the verified step unless it names the writer that the suspension froze",
              "Some(Unparkable::LostEntry) => suspended.is_none(),", "Some(Unparkable::LostEntry) => true,"),
             ("an ordered drop without a writer epoch is refused before its receipt", "            record.require_writer()?;\n", ""),

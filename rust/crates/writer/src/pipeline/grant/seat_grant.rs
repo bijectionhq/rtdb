@@ -5,7 +5,7 @@
 
 #![allow(unexpected_cfgs)]
 
-use super::{Db, ScopeRef, TerminalCut, scope_step::admits};
+use super::{Db, ScopeRef, SuspensionFence, scope_step::admits};
 #[cfg(verus_keep_ghost)]
 use super::scope_step::clears;
 #[cfg(verus_keep_ghost)]
@@ -18,7 +18,7 @@ pub enum WriterAdmission {
     /// Writes and calls naming the current, unretired writer epoch.
     Serving { retired_through: u64 },
     /// No commit but an erase, and no call naming a writer epoch. `fence` is absent while the suspension is decided.
-    Suspended { scope: ScopeRef, fence: Option<TerminalCut>, retired_through: u64 },
+    Suspended { scope: ScopeRef, fence: Option<SuspensionFence>, retired_through: u64 },
 }
 
 /// Admission grant held by a seated writer for the lifetime of its seat (Pass C §3.4).
@@ -32,7 +32,7 @@ pub enum SeatGrant {
     ErasureOnly {
         retired_through: u64,
         scope: Option<ScopeRef>,
-        fence: Option<TerminalCut>,
+        fence: Option<SuspensionFence>,
     },
 }
 

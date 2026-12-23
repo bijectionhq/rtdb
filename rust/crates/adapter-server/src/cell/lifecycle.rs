@@ -118,7 +118,7 @@ impl BoundLifecycle {
     pub fn reads(&self) -> BoundLifecycleReads {
         BoundLifecycleReads {
             reads: Arc::clone(&self.api.reads), caller: self.caller.clone(), capability: self.capability.clone(),
-            creator: self.creator.clone(), wall: Arc::clone(&self.wall),
+            creator: self.creator.clone(), wall: Arc::clone(&self.wall), frame_facts: self.api.frame_facts,
         }
     }
 

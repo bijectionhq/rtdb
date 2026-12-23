@@ -70,7 +70,7 @@ async fn suspension_fixture(log: &DatabaseLog, key: &[u8]) -> (Versioned<Head>, 
     let scope = ScopeRef { database_id: Db(log.database()), writer_epoch: observed.writer_epoch.0 };
     let fence = recorded_cut(&observed);
     let cut = SuspensionCut {
-        head_position: fence.position, head_version: observed.head.version.0 + 1,
+        head_position: fence.position, cut_version: rtdb_value::coord::Version(fence.position), head_version: observed.head.version.0 + 1,
         time_micros: fence.time_micros, frame_digest: observed.cut.frame_digest,
     };
     let standing = Standing::read_live(log, &observed.head).await.unwrap().suspend_at(
@@ -593,7 +593,7 @@ async fn logical_census_preserves_suspension_identity_totals_and_census_register
         else { panic!("expected a suspension"); };
     assert!(source_seats.held(db).is_none());
     assert_eq!(source.wake(db, crate::lifecycle::acts::WakeBasis::Ordinary, SeatKind::Serving).await.unwrap_err().code.name, rtdb_value::error::SUSPENDED);
-    let expected = TerminalCut { position: cut.head_position, time_micros: cut.time_micros };
+    let expected = cut.told();
     let resume_order = rtdb_cell_records::standing::ResumeOrder {
         key: rtdb_cell_records::standing::ReceiptKey { issued_at_millis: 1, principal: "fixture".into(), key: "resume".into() },
         fingerprint: [2; 32], retry_key: vec![1; 16],
@@ -613,7 +613,7 @@ async fn logical_census_preserves_suspension_identity_totals_and_census_register
     let LifecycleOutcome::Suspended { cut, .. } = source.suspend(db, identity).await.unwrap()
         else { panic!("expected a second suspension"); };
     let parked = from_db.head().await.unwrap();
-    let fence = TerminalCut { position: cut.head_position, time_micros: cut.time_micros };
+    let fence = cut.told();
     let scope = ScopeRef { database_id: db, writer_epoch: epoch };
     assert_eq!(parked.version.0, cut.head_version);
 
@@ -745,7 +745,9 @@ async fn parent_erase_masking_a_suspended_child_advances_version_and_census_give
         child,
         1,
         rtdb_writer::SeatGrant::from_admission(WriterAdmission::Suspended {
-            scope, fence: Some(fence), retired_through: 0,
+            scope, retired_through: 0, fence: Some(rtdb_value::coord::SuspensionFence {
+                at: rtdb_value::coord::Lsn(fence.position), version: rtdb_value::coord::Version(fence.position), time_micros: fence.time_micros,
+            }),
         }),
     ).await;
     assert_eq!(

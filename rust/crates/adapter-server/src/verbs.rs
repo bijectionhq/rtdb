@@ -1712,7 +1712,7 @@ pub async fn suspend(backend: &BoundLifecycle, request: proto::SuspendRequest) -
     let database_id = Bytes::copy_from_slice(decoded.scope.database_id.0.as_bytes());
     let result = match backend.suspend(decoded).await {
         Ok(receipt) => {
-            lifecycle::suspension_receipt(&receipt, request.scope.as_ref(), Some(request.retry_key.as_ref())).map_err(post)?;
+            lifecycle::suspension_receipt(&receipt, request.scope.as_ref(), Some(request.retry_key.as_ref()), backend.frame_facts()).map_err(post)?;
             Answer::Suspended(receipt)
         }
         Err(refused) => Answer::Refusal(proto::Refusal::for_order(verb, refused)),
@@ -1729,7 +1729,7 @@ pub async fn read_suspension(
     let database_id = Bytes::copy_from_slice(decoded.0.database_id.0.as_bytes());
     let state = match backend.read_suspension(decoded).await {
         Ok(SuspensionRead::Suspended(receipt)) => {
-            lifecycle::suspension_receipt(&receipt, request.scope.as_ref(), None)?;
+            lifecycle::suspension_receipt(&receipt, request.scope.as_ref(), None, backend.frame_facts())?;
             State::Suspended(receipt)
         }
         Ok(SuspensionRead::Running(running)) => {
@@ -1748,7 +1748,7 @@ pub async fn list_forks(backend: &BoundLifecycleReads, request: proto::ListForks
     let result = match backend.list_forks(decoded).await {
         Ok(page) => {
             if let Some(More::Suspended(receipt)) = &page.more {
-                lifecycle::suspension_receipt(receipt, request.scope.as_ref(), None)?;
+                lifecycle::suspension_receipt(receipt, request.scope.as_ref(), None, backend.frame_facts())?;
             }
             Answer::Page(page)
         }
@@ -1765,7 +1765,7 @@ pub async fn resume(backend: &BoundLifecycle, request: proto::ResumeRequest) -> 
     let database_id = Bytes::copy_from_slice(decoded.scope.database_id.0.as_bytes());
     let result = match backend.resume(decoded).await {
         Ok(receipt) => {
-            lifecycle::resumption_receipt(&receipt, &request).map_err(post)?;
+            lifecycle::resumption_receipt(&receipt, &request, backend.frame_facts()).map_err(post)?;
             Answer::Resumed(receipt)
         }
         Err(refused) => Answer::Refusal(proto::Refusal::for_order(verb, refused)),

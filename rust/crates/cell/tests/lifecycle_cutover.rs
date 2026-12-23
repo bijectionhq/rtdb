@@ -161,7 +161,7 @@ impl HeadAuthority for FakeHeads {
         self.drop_evidence.lock().get(&db).cloned().ok_or_else(Anomaly::ended)
     }
 
-    async fn resume_cut(&self, _: Db, _: u64, _: rtdb_cell_records::standing::SuspensionCut, _: Option<&[u8]>) -> Result<rtdb_cell::lifecycle::acts::ResumeCut> { unreachable!() }
+    async fn resume_cut(&self, _: Db, _: u64, _: rtdb_cell_records::standing::SuspensionCut, _: Option<&rtdb_cell_records::standing::KeptSeal>) -> Result<rtdb_cell::lifecycle::acts::ResumeCut> { unreachable!() }
     async fn selected_loss(&self, _: Db, _: u64) -> Result<rtdb_cell::lifecycle::acts::LossOrder> { unreachable!() }
     async fn admit_loss(&self, _: Db, _: u64, _: Db, _: &rtdb_cell::decide::LossEvidence) -> Result<()> { unreachable!() }
     async fn apply_seal(&self, db: Db, op: SealOp) -> Result<SealOutcome> {
@@ -184,7 +184,7 @@ impl HeadAuthority for FakeHeads {
                 assert_eq!(entry.2, identity.writer_epoch);
                 entry.0 += 1;
                 let cut = rtdb_cell_records::standing::SuspensionCut {
-                    head_position: entry.1, head_version: entry.0, time_micros: None, frame_digest: None,
+                    head_position: entry.1, cut_version: rtdb_value::coord::Version(entry.1), head_version: entry.0, time_micros: None, frame_digest: None,
                 };
                 entry.3 = entry.3.step(rtdb_cell_records::standing::StandingEvent::BeginSuspend { identity: identity.clone(), cut })
                     .and_then(|standing| standing.step(rtdb_cell_records::standing::StandingEvent::CompleteSuspend { identity, cut, fence_sealed: None }))
@@ -1264,7 +1264,7 @@ async fn restore_returns_cut_proof_receipt_handles_at_head_and_ends_only_the_sus
     // A suspended database takes only the restore that names its suspension.
     let suspended_db = Db(Uuid::from_u128(401));
     let id = rtdb_cell_records::standing::SuspensionId { database_id: suspended_db.0, writer_epoch: 1, retry_key: b"s".to_vec(), began_by: rtdb_cell_records::standing::SuspensionParty::caller("owner") };
-    let cut = rtdb_cell_records::standing::SuspensionCut { head_position: 5, head_version: 2, time_micros: None, frame_digest: None };
+    let cut = rtdb_cell_records::standing::SuspensionCut { head_position: 5, cut_version: rtdb_value::coord::Version(5), head_version: 2, time_micros: None, frame_digest: None };
     let standing = Standing::default()
         .step(rtdb_cell_records::standing::StandingEvent::BeginSuspend { identity: id.clone(), cut })
         .and_then(|s| s.step(rtdb_cell_records::standing::StandingEvent::CompleteSuspend { identity: id, cut, fence_sealed: None }))
@@ -1312,7 +1312,7 @@ async fn a_restore_that_is_refused_for_good_is_without_effect_on_every_repeat() 
     let db = Db(Uuid::from_u128(403));
     records.create_named(&Cell::new("c1"), db, &NamedRecord::new("orders", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())).await.unwrap();
     let id = SuspensionId { database_id: db.0, writer_epoch: 1, retry_key: b"s".to_vec(), began_by: rtdb_cell_records::standing::SuspensionParty::caller("owner") };
-    let cut = rtdb_cell_records::standing::SuspensionCut { head_position: 5, head_version: 2, time_micros: None, frame_digest: None };
+    let cut = rtdb_cell_records::standing::SuspensionCut { head_position: 5, cut_version: rtdb_value::coord::Version(5), head_version: 2, time_micros: None, frame_digest: None };
     heads.heads.lock().insert(db, (2, 5, 1, Standing::default().suspend_at(id, cut, None).unwrap()));
     let caller = CallerScope::Pool { principal: "alice".into(), pool: Pool::new("p1") };
     let order = |position, named: &[u8]| LifecycleRequest::Restore {
@@ -1887,7 +1887,7 @@ async fn a_due_finishes_the_resume_that_its_caller_left() {
 
     let (_records, heads, _acts, _work, executor, _runner) = due_harness();
     let db = Db(Uuid::from_u128(611));
-    let cut = SuspensionCut { head_position: 10, head_version: 6, time_micros: None, frame_digest: None };
+    let cut = SuspensionCut { head_position: 10, cut_version: rtdb_value::coord::Version(10), head_version: 6, time_micros: None, frame_digest: None };
     let resuming = Standing::Live {
         service: Service::Resuming {
             identity: SuspensionId { database_id: db.0, writer_epoch: 1, retry_key: b"s".to_vec(), began_by: SuspensionParty::caller("owner") },
@@ -1932,7 +1932,7 @@ async fn node_due_executor_classifies_heads_and_defers_suspended_rows() {
     heads.hot_dbs.lock().insert(hot_db);
 
     let id = SuspensionId { database_id: susp_db.0, writer_epoch: 1, retry_key: b"s".to_vec(), began_by: rtdb_cell_records::standing::SuspensionParty::caller("owner") };
-    let cut = SuspensionCut { head_position: 10, head_version: 2, time_micros: None, frame_digest: None };
+    let cut = SuspensionCut { head_position: 10, cut_version: rtdb_value::coord::Version(10), head_version: 2, time_micros: None, frame_digest: None };
     let suspended = Standing::default()
         .step(StandingEvent::BeginSuspend { identity: id.clone(), cut })
         .and_then(|s| s.step(StandingEvent::CompleteSuspend { identity: id, cut, fence_sealed: None }))

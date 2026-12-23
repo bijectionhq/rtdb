@@ -318,6 +318,19 @@ The refusal counts in `rtdb_open_refused_total`. It leaves the head as it is, so
 A pass that runs without an open database and meets such a record answers `rtdb/lineage-manifest-format`, `rtdb/seal-index-format` or `rtdb/staged-payload-format`. None of them means damage.
 Let each open erase of such a database end under the build that wrote it, take its receipt, and start from new databases.
 
+* The stored suspension of a head, the order of a drop, the receipts of `Suspend` and `Resume` and the frozen members of a fence rebuild name the fence by its version, in a required field.
+A record of an earlier build is refused, and nothing is deleted by that. Start the cell anew, and never run nodes of both builds across this step.
+
+=== The fence of a suspension is a version
+
+`Suspend`, `ReadSuspension` and `Resume` answered the place of the fence in the log. Everything else that a client reads or names is a version, and on a database that was imported from another region, or on a fork of one, the two differ.
+Each of these fields has a new number and holds the version now: `SuspensionReceipt.fence_cut` (7), `ResumptionReceipt.resumed_cut` (6), `ResumeRequest.expected_head` (5), `RestoreRequest.fence_cut` (13), `Suspended.fence_cut` (3), `HoldDecision.NoneStands.fence_version` (4), `HoldDecision.Released.fence_version` (3) and `FrozenFenceMember.fence_version` (4).
+The old numbers are reserved. A request with only the old field is refused: `Resume` and `Restore` as incomplete, and a `Drop` with `WriterEpochStale`, because its decision names no fence.
+
+* `HeadMoved.head` is the version when a `Resume` answers it.
+* `SuspensionReceipt.cut_evidence` has the frame at the fence, and `ResumptionReceipt.resumed_frame` (7) the one at the resumed head. Open the frame under `sealed` and compare its version with the cut. Do not compare the cut with the seal, which names places in the log.
+* A client must refuse a receipt above zero without a frame.
+
 === Databases of an earlier build do not open
 
 A stored record family has an id over the text of its messages, and a build opens only a database that admitted the ids that it has itself.

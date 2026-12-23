@@ -224,11 +224,11 @@ impl HeadAuthority for Trace {
         self.drop_evidence.lock().clone().ok_or_else(Anomaly::ended)
     }
 
-    async fn resume_cut(&self, _: Db, expected_version: u64, _: SuspensionCut, _: Option<&[u8]>) -> Result<ResumeCut> {
+    async fn resume_cut(&self, _: Db, expected_version: u64, _: SuspensionCut, _: Option<&rtdb_cell_records::standing::KeptSeal>) -> Result<ResumeCut> {
         let state = self.standing.lock();
         assert_eq!(state.0, expected_version);
         Ok(ResumeCut {
-            cut: SuspensionCut { head_version: state.0, head_position: state.1, time_micros: None, frame_digest: None },
+            cut: SuspensionCut { head_version: state.0, head_position: state.1, cut_version: rtdb_value::coord::Version(state.1), time_micros: None, frame_digest: None },
             sealed: None,
         })
     }
@@ -300,7 +300,7 @@ impl HeadAuthority for Trace {
             SealOp::Suspend { expected_version, identity } => {
                 assert_eq!(state.0, expected_version);
                 state.0 += 1;
-                let cut = SuspensionCut { head_position: state.1, head_version: state.0, time_micros: None, frame_digest: None };
+                let cut = SuspensionCut { head_position: state.1, cut_version: rtdb_value::coord::Version(state.1), head_version: state.0, time_micros: None, frame_digest: None };
                 state.2 = state.2.suspend_at(identity, cut, None)?;
                 self.events.lock().push(format!("seal:v{}", state.0));
             }
@@ -749,7 +749,7 @@ async fn acts_executes_cover_seal_records_exact_hygiene_and_amendment_8_suspend_
         .resume(db, &lifts(4, b"k"), TerminalCut { position: 10, time_micros: None }, test_resume_order(1))
         .await
         .unwrap();
-    assert!(matches!(resumed, LifecycleOutcome::Resumed { identity, successor_epoch: 7, resumed_position: 10, .. } if identity == id));
+    assert!(matches!(resumed, LifecycleOutcome::Resumed { identity, successor_epoch: 7, evidence } if identity == id && evidence.cut.head_position == 10));
 
     // Equivocation during a drop aborts before End and records quarantine in Standing + evidence.
     *trace.equivocate_next.lock() = true;
@@ -796,7 +796,7 @@ async fn resume_keeps_its_order_across_a_seat_failure_and_a_lost_completion() {
     *trace.fail_next_exact_report.lock() = true;
     assert!(acts.resume(db, &lifts(12, b"suspension"), cut, order.clone()).await.is_err());
     let replayed = acts.resume(db, &lifts(12, b"suspension"), cut, order.clone()).await.unwrap();
-    assert!(matches!(&replayed, LifecycleOutcome::Resumed { identity, successor_epoch: 23, resumed_position: 10, .. } if identity == &id));
+    assert!(matches!(&replayed, LifecycleOutcome::Resumed { identity, successor_epoch: 23, evidence } if identity == &id && evidence.cut.head_position == 10));
     let pool = Pool::new("p1");
     let rival = rtdb_cell_records::records::ReceiptRecord {
         request_fingerprint: [2; 32], planned: None, fork_expires_at: None, drop_plan: None, loss_plan: None, brought_by: None,
@@ -881,9 +881,10 @@ async fn a_resume_under_a_new_key_finishes_the_one_that_broke_off() {
         if woken { acts.wake(db, super::WakeBasis::Ordinary, crate::seat::SeatKind::Serving).await.unwrap(); }
 
         let answered = acts.resume(db, &named, cut, test_resume_order(2)).await.unwrap();
-        let LifecycleOutcome::Resumed { identity, successor_epoch: 23, resumed_position: 10, evidence } = answered else {
+        let LifecycleOutcome::Resumed { identity, successor_epoch: 23, evidence } = answered else {
             panic!("the one Resume answers")
         };
+        assert_eq!(evidence.cut.head_position, 10);
         assert_eq!((identity.retry_key, evidence.retry_key), (b"suspension".to_vec(), test_resume_order(2).retry_key));
         let resumed = trace.standing.lock().clone();
         assert!(matches!(&resumed.2, Standing::Live { service: Service::Serving { resumed: Some(done), .. }, .. }
@@ -1425,7 +1426,7 @@ async fn a_restore_runs_only_under_the_suspension_it_names_and_ends_it() {
     use rtdb_value::error::{ConflictKind, Kind};
 
     let db = Db(Uuid::from_u128(33));
-    let fence = SuspensionCut { head_position: 10, head_version: 4, time_micros: Some(700), frame_digest: Some([7; 32]) };
+    let fence = SuspensionCut { head_position: 10, cut_version: rtdb_value::coord::Version(10), head_version: 4, time_micros: Some(700), frame_digest: Some([7; 32]) };
     let suspended = |epoch: u64, key: &[u8]| Standing::default().suspend_at(
         SuspensionId { database_id: db.0, writer_epoch: epoch, retry_key: key.to_vec(), began_by: rtdb_cell_records::standing::SuspensionParty::caller("owner") }, fence, None,
     ).unwrap();
@@ -1827,7 +1828,7 @@ async fn accepting_quarantine_reseats_above_an_interrupted_resume_epoch() {
     let db = Db(Uuid::from_u128(54));
     let evidence = quarantine_evidence(db);
     let (trace, acts, _) = quarantined_harness(&evidence).await;
-    let fence = SuspensionCut { head_version: 4, head_position: 10, time_micros: None, frame_digest: None };
+    let fence = SuspensionCut { head_version: 4, head_position: 10, cut_version: rtdb_value::coord::Version(10), time_micros: None, frame_digest: None };
     let identity = SuspensionId { database_id: db.0, writer_epoch: 3, retry_key: b"suspend".to_vec(), began_by: rtdb_cell_records::standing::SuspensionParty::caller("owner") };
     let selected = ResumeSelection {
         order: test_resume_order(1), pool: Pool::new("p1"), fence, cut: fence,

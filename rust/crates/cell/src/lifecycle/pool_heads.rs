@@ -165,7 +165,7 @@ pub(super) enum PreparedTerminal {
     Loss {
         predecessor: u64,
         database: Db,
-        cut: rtdb_cell_records::standing::SuspensionCut,
+        cut: rtdb_cell_records::standing::ParkedCut,
         order: Box<super::acts::LossOrder>,
         /// What the collector destroys once the successor is rooted ([`rtdb_log::DatabaseLog::lost_segment`]).
         segment: rtdb_log::lost_end::LostSegment,
@@ -626,7 +626,7 @@ impl PoolHeads {
         let DropEvidence::Named { record, scope, .. } = evidence else { return Ok(()) };
         if *scope != DropScope::observed(version, &committed.standing) { return Err(rtdb_cell_records::standing::quarantined(db)); }
         let (suspended, fence) = match committed.standing.writer_admission() {
-            WriterAdmission::Suspended { scope, fence, .. } => (Some(scope.writer_epoch), fence.map(|cut| cut.position)),
+            WriterAdmission::Suspended { scope, fence, .. } => (Some(scope.writer_epoch), fence.map(|cut| cut.version)),
             WriterAdmission::Serving { .. } => (None, None),
         };
         // A suspension that stands over a lost entry keeps its own epoch and fence, and an order names those.
@@ -648,11 +648,13 @@ impl PoolHeads {
                     its legal holds again and order the drop with the suspended epoch"),
             ));
         }
-        if record.holds.fence_told().is_some_and(|told| !drop_fence_step(told.fence, told.read, fence, barred)) {
+        if record.holds.fence_told().is_some_and(|told| {
+            !drop_fence_step(told.fence.map(|at| at.0), told.read.map(|at| at.0), fence.map(|at| at.0), barred)
+        }) {
             return Err(rtdb_writer::errors::writer_epoch_stale(
                 &self.log(db).db, suspended.unwrap_or(committed.writer_epoch),
                 format!("The hold decision for the drop of {db} was not taken over the suspension that stands. Read its legal \
-                    holds now, and carry the position of the suspension's fence in the decision"),
+                    holds now, and carry the version of the suspension's fence in the decision"),
             ));
         }
         Ok(())
@@ -1269,7 +1271,8 @@ mod tests {
     use logkeeper_contract::{ColdImage, RootBasis};
 
     use super::*;
-    use rtdb_cell_records::standing::{SuspensionCut, SuspensionId};
+    use rtdb_cell_records::standing::{KeptSeal, ParkedCut, SuspensionCut, SuspensionId};
+    use rtdb_value::coord::Version;
 
     #[test]
     fn a_loss_that_keepers_did_not_answer_names_the_hint_bucket() {
@@ -1286,7 +1289,7 @@ mod tests {
 
     fn suspended() -> Standing {
         let id = SuspensionId { database_id: uuid::Uuid::from_u128(1), writer_epoch: 4, retry_key: b"k".to_vec(), began_by: rtdb_cell_records::standing::SuspensionParty::caller("owner") };
-        let cut = SuspensionCut { head_position: 9, head_version: 5, time_micros: None, frame_digest: None };
+        let cut = SuspensionCut { head_position: 9, cut_version: rtdb_value::coord::Version(9), head_version: 5, time_micros: None, frame_digest: None };
         Standing::default()
             .step(rtdb_cell_records::standing::StandingEvent::BeginSuspend { identity: id.clone(), cut })
             .and_then(|suspending| suspending.step(rtdb_cell_records::standing::StandingEvent::CompleteSuspend { identity: id, cut, fence_sealed: None }))
@@ -1329,7 +1332,7 @@ mod tests {
         let other_id = SuspensionId { retry_key: b"other".to_vec(), ..identity.clone() };
         let later_fence = SuspensionCut { head_version: fence.head_version + 1, ..*fence };
         for changed in [serving.suspend_at(other_id, *fence, None).unwrap(), serving.suspend_at(identity.clone(), later_fence, None).unwrap(),
-            serving.suspend_at(identity.clone(), *fence, Some(vec![1])).unwrap()] {
+            serving.suspend_at(identity.clone(), *fence, Some(KeptSeal { seal: vec![1], frame: vec![1] })).unwrap()] {
             assert_eq!(sealed.require_annex_preserves_suspension(&changed).unwrap_err().code, STANDING_STATE);
         }
     }
@@ -1417,7 +1420,7 @@ mod tests {
                 database: db, source: source.clone(), destination: destination.clone(), original_digest: None,
                 authority: MoveAuthority::Route(admission),
                 predecessor_head_version: before.head.version.0,
-                cut: SuspensionCut { head_version: before.head.version.0 + 1, head_position: 0, time_micros: None, frame_digest: None },
+                cut: ParkedCut { head_version: before.head.version.0 + 1, head_position: 0, time_micros: None, frame_digest: None },
                 standing: Standing::default(),
             };
             let encoded = fence.encode().unwrap();
@@ -1483,7 +1486,7 @@ mod tests {
         let fence = MoveFence {
             database: db, source: source.clone(), destination: destination.clone(), original_digest: None,
             authority: MoveAuthority::PreparedFork(owner), predecessor_head_version: before.head.version.0,
-            cut: SuspensionCut { head_version: before.head.version.0 + 1, head_position: 0, time_micros: None, frame_digest: None },
+            cut: ParkedCut { head_version: before.head.version.0 + 1, head_position: 0, time_micros: None, frame_digest: None },
             standing: Standing::default(),
         };
         let id = fence.id().unwrap();
@@ -1864,7 +1867,7 @@ mod tests {
             *store.armed.lock().unwrap() = None;
             if suspended {
                 let cold = log.head().await.unwrap();
-                let cut = SuspensionCut { head_position: 0, head_version: cold.version.0, time_micros: None, frame_digest: None };
+                let cut = SuspensionCut { head_position: 0, cut_version: rtdb_value::coord::Version(0), head_version: cold.version.0, time_micros: None, frame_digest: None };
                 let standing = Standing::default().suspend_at(SuspensionId {
                     database_id: db.0, writer_epoch: 0, retry_key: b"k".to_vec(),
                     began_by: rtdb_cell_records::standing::SuspensionParty::caller("owner"),
@@ -1946,7 +1949,7 @@ mod tests {
         let survivor = rtdb_log::lost_end::Survivor::of(&logkeeper_contract::RootBasis::Empty).unwrap();
         let bytes = encode_terminal(&PreparedTerminal::Loss {
             predecessor: 4, database: Db(uuid::Uuid::from_u128(1)),
-            cut: SuspensionCut { head_position: 3, head_version: 4, time_micros: None, frame_digest: None },
+            cut: ParkedCut { head_position: 3, head_version: 4, time_micros: None, frame_digest: None },
             order: Box::new(order.clone()), segment, survivor, given_up: None,
         }).unwrap();
         assert!(matches!(serde_json::from_slice(&bytes), Ok(PreparedTerminal::Loss { order: kept, .. }) if *kept == order));
@@ -2069,7 +2072,7 @@ mod tests {
     async fn a_lost_erase_entry_leaves_the_order_to_the_suspension_that_stands() {
         let (store, db, log, cold, _) = delayed_end().await;
         *store.armed.lock().unwrap() = None;
-        let cut = SuspensionCut { head_position: 0, head_version: cold.0, time_micros: None, frame_digest: None };
+        let cut = SuspensionCut { head_position: 0, cut_version: rtdb_value::coord::Version(0), head_version: cold.0, time_micros: None, frame_digest: None };
         let suspended = Standing::default()
             .suspend_at(SuspensionId { database_id: db.0, writer_epoch: 0, retry_key: b"k".to_vec(), began_by: rtdb_cell_records::standing::SuspensionParty::caller("owner") }, cut, None).unwrap();
         log.compare_control_annex(log.head().await.unwrap(), suspended.encode().unwrap()).await.unwrap();
@@ -2426,7 +2429,8 @@ mod tests {
         let db = Db(uuid::Uuid::from_u128(22));
         let log = world.log(1).database(db.0);
         let born = log.create(Bytes::new()).await.unwrap();
-        let cut = SuspensionCut { head_position: 0, head_version: born.version.0, time_micros: None, frame_digest: None };
+        // The versions of this database lie a hundred above its log positions, as after an import.
+        let cut = SuspensionCut { head_position: 0, cut_version: Version(100), head_version: born.version.0, time_micros: None, frame_digest: None };
         let suspended = Standing::default()
             .suspend_at(SuspensionId { database_id: db.0, writer_epoch: 0, retry_key: b"k".to_vec(), began_by: rtdb_cell_records::standing::SuspensionParty::caller("owner") }, cut, None).unwrap();
         log.compare_control_annex(born, suspended.encode().unwrap()).await.unwrap();
@@ -2448,19 +2452,24 @@ mod tests {
         let unfrozen = heads.drop_selected(db, parked.version(), order(parked.writer_epoch), unmarked()).await.unwrap_err();
         assert_eq!(unfrozen.code, rtdb_writer::errors::WRITER_EPOCH_STALE, "the suspension froze another epoch than the head's");
         // The decision was taken over an earlier suspension, or over none, and its order names the epoch that is frozen now.
-        let decided = |fence| {
+        let read_in = |ledger: Db, position, fence: Option<u64>| {
             use rtdb_cell_records::records::{DropHolds, HoldDecision, HoldStatement};
             let DropEvidence::Named { name, mut record, scope } = order(0) else { panic!("a named drop") };
             record.holds = DropHolds::ordered(HoldStatement {
-                dropped: db, decision: HoldDecision::NoneStands { database: Db(uuid::Uuid::from_u128(9)), position: 7, fence },
+                dropped: db, decision: HoldDecision::NoneStands { database: ledger, position, fence_version: fence.map(Version) },
             }, db).unwrap();
             DropEvidence::Named { name, record, scope }
         };
-        for fence in [None, Some(1)] {
-            let stale = heads.drop_selected(db, parked.version(), decided(fence), unmarked()).await.unwrap_err();
+        let decided = |fence| read_in(Db(uuid::Uuid::from_u128(9)), 7, fence);
+        // The fence is the version alone: its log position, 0, names nothing. Holds that were read in the dropped database itself
+        // count only from the fence on.
+        for order in [decided(None), decided(Some(0)), decided(Some(99)), decided(Some(101)), read_in(db, 0, Some(100)), read_in(db, 99, Some(100))] {
+            let stale = heads.drop_selected(db, parked.version(), order.clone(), unmarked()).await.unwrap_err();
             assert_eq!(stale.code, rtdb_writer::errors::WRITER_EPOCH_STALE);
-            assert!(heads.rely_for_drop(db, parked.version(), &decided(fence), unmarked()).await.is_err());
+            assert!(heads.rely_for_drop(db, parked.version(), &order, unmarked()).await.is_err());
         }
+        let selected = heads.read(db).await.unwrap().unwrap();
+        assert!(heads.judge_drop(db, selected.version(), &selected, None, &read_in(db, 100, Some(100))).is_ok());
         // A refused Drop leaves the suspension to the caller that began it. One that was judged keeps it, before the end is
         // sealed, so a Resume cannot come between.
         let resumable = |standing: &Standing| {
@@ -2473,13 +2482,13 @@ mod tests {
         let refused = heads.read(db).await.unwrap().unwrap();
         assert_eq!(refused.version(), parked.version(), "a refused Drop writes nothing");
         assert!(resumable(&refused.standing));
-        let (version, standing) = heads.rely_for_drop(db, parked.version(), &decided(Some(0)), unmarked()).await.unwrap();
+        let (version, standing) = heads.rely_for_drop(db, parked.version(), &decided(Some(100)), unmarked()).await.unwrap();
         assert_eq!(version, parked.version() + 1);
         assert!(!resumable(&standing));
         assert_eq!(heads.read(db).await.unwrap().unwrap().standing, standing);
-        assert_eq!(heads.rely_for_drop(db, version, &decided(Some(0)), unmarked()).await.unwrap(), (version, standing), "a repeat writes nothing");
-        heads.drop_selected(db, version, decided(Some(0)), unmarked()).await.unwrap();
-        assert_eq!(heads.selected_drop(db, version + 1).await.unwrap(), decided(Some(0)));
+        assert_eq!(heads.rely_for_drop(db, version, &decided(Some(100)), unmarked()).await.unwrap(), (version, standing), "a repeat writes nothing");
+        heads.drop_selected(db, version, decided(Some(100)), unmarked()).await.unwrap();
+        assert_eq!(heads.selected_drop(db, version + 1).await.unwrap(), decided(Some(100)));
     }
 
     /// Node 2 seals over node 1's silent writer, which had committed positions 1 and 2.
@@ -2502,7 +2511,7 @@ mod tests {
         let db = Db(uuid::Uuid::from_u128(21));
         let log = world.log(1).database(db.0);
         let born = log.create(Bytes::new()).await.unwrap();
-        let cut = SuspensionCut { head_position: 0, head_version: born.version.0, time_micros: None, frame_digest: None };
+        let cut = SuspensionCut { head_position: 0, cut_version: rtdb_value::coord::Version(0), head_version: born.version.0, time_micros: None, frame_digest: None };
         let suspended = Standing::default()
             .suspend_at(SuspensionId { database_id: db.0, writer_epoch: 0, retry_key: b"k".to_vec(), began_by: rtdb_cell_records::standing::SuspensionParty::caller("owner") }, cut, None).unwrap();
         log.compare_control_annex(born, suspended.encode().unwrap()).await.unwrap();

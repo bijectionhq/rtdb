@@ -191,6 +191,21 @@ pub struct TerminalCut {
     pub time_micros: Option<i64>,
 }
 
+/// Where a suspension stopped the database. The two numbers differ on a database that was imported from another region.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SuspensionFence {
+    /// The last record of the log under the fence.
+    pub at: Lsn,
+    /// The version of that record. Callers are told this number and no other.
+    pub version: Version,
+    pub time_micros: Option<i64>,
+}
+
+impl SuspensionFence {
+    /// The fence as callers are told it, and as they name it in a later order.
+    pub fn told(self) -> TerminalCut { TerminalCut { position: self.version.0, time_micros: self.time_micros } }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{Coord, Cut, DatabaseId, LogId, Lsn, SpaceId, Timestamp, Version};

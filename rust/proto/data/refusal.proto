@@ -564,10 +564,12 @@ message Refusal {
   // The database is suspended under scope.
   // Only erasure and database obligations may commit, and writer-scoped
   // operations are refused.
-  // fence_cut is absent while the suspension is still being decided.
+  // fence_cut names the version of the fence, as the receipt of the suspension does. It is absent while the suspension is
+  // still being decided. Number 2 held a cut with a log position.
   message Suspended {
+    reserved 2;
     ServingScope scope = 1;
-    Cut fence_cut = 2;
+    Cut fence_cut = 3;
   }
 
   // Whether the refused call may have mutated durable state.

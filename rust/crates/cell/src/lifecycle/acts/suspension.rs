@@ -110,20 +110,21 @@ impl LifecycleActs {
                 }
                 (current, view.version)
             }
-            Standing::Live { service: service @ Service::Suspended { identity, fence, verified_through, fence_sealed, relied_on, .. }, .. } => {
+            Standing::Live { service: service @ Service::Suspended { identity, fence, cut: stands, verified_through, fence_sealed, relied_on, .. }, .. } => {
                 current.require_unquarantined(db)?;
                 let retired_through = service.retired_through();
                 identity.admit_resume(db, suspension, *relied_on, retired_through, fence, &self.pool, &self.cell)?;
-                if expected_cut != (TerminalCut { position: view.position, time_micros: view.time_micros }) {
+                let head = stands.line()?.version(logkeeper_contract::Lsn(view.position))?;
+                if expected_cut != (TerminalCut { position: head.0, time_micros: view.time_micros }) {
                     return Err(Anomaly::head_moved(&MovedHead {
-                        database: *db.0.as_bytes(), position: view.position, time_micros: view.time_micros, version: view.version,
+                        database: *db.0.as_bytes(), position: head.0, time_micros: view.time_micros, version: view.version,
                         held: Some(HeldSuspension {
                             scope: identity.held_scope(&self.pool, &self.cell), retry_key: identity.retry_key.clone(),
                         }),
                     }));
                 }
                 let due = self.heads.derive(db, Disposition::Serving).await?;
-                let ResumeCut { cut, sealed } = self.heads.resume_cut(db, view.version, *fence, fence_sealed.as_deref()).await?;
+                let ResumeCut { cut, sealed } = self.heads.resume_cut(db, view.version, *fence, fence_sealed.as_ref()).await?;
                 let began = view.version.checked_add(1).ok_or_else(exhausted)?;
                 let successor_epoch = began.checked_add(1).ok_or_else(exhausted)?;
                 let selected = Box::new(ResumeSelection {
@@ -349,7 +350,6 @@ fn resume_outcome(completed: &CompletedResume, order: &ResumeOrder) -> Lifecycle
     rtdb_cell_records::records::LifecycleOutcome::Resumed {
         identity: completed.identity.clone(),
         successor_epoch: completed.selected.successor_epoch,
-        resumed_position: completed.selected.cut.head_position,
         evidence: Box::new(rtdb_cell_records::records::ResumeEvidence {
             pool: completed.selected.pool.clone(),
             retry_key: order.retry_key.clone(),

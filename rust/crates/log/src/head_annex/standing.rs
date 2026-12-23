@@ -1,12 +1,13 @@
 //! The two facts of a Standing control that are read below `cell-records`: its quarantine mark, and the fence of the
 //! suspension that stands. `cell-records` owns the rest of the encoding and writes it under this tag.
 
-use rtdb_value::coord::TerminalCut;
+use rtdb_value::coord::{Lsn, SuspensionFence, Version};
 use serde::{Deserialize, de::IgnoredAny};
 
-/// The tag of an encoded Standing. An empty control is the default Standing. Version 2 names the move that a quarantined head
-/// refused. A binary that knows only version 1 would drop that name when it edits the head, so it must not read one.
-pub const STANDING_TAG: &[u8] = b"rtdb/standing/v2\0";
+/// The tag of an encoded Standing. An empty control is the default Standing. Version 3 states the version of each cut beside
+/// its log position and keeps the frame of a sealed cut. An earlier one states only the log position, so nobody could compare
+/// it with what a caller names, and it is refused.
+pub const STANDING_TAG: &[u8] = b"rtdb/standing/v3\0";
 
 #[derive(Deserialize)]
 enum Mark {
@@ -33,7 +34,7 @@ enum Held {
 struct Selected { fence: Fence }
 
 #[derive(Deserialize)]
-struct Fence { head_position: u64, time_micros: Option<i64> }
+struct Fence { head_position: u64, cut_version: Version, time_micros: Option<i64> }
 
 /// Whether `control` marks its database quarantined; `None` when it is no Standing this build reads.
 pub fn quarantined(control: &[u8]) -> Option<bool> {
@@ -48,7 +49,7 @@ pub fn quarantined(control: &[u8]) -> Option<bool> {
 
 /// The fence of the suspension that stands under `control`, also while a Resume is selected and not complete. The outer
 /// `None` says that it is no Standing this build reads.
-pub fn suspension_fence(control: &[u8]) -> Option<Option<TerminalCut>> {
+pub fn suspension_fence(control: &[u8]) -> Option<Option<SuspensionFence>> {
     if control.is_empty() {
         return Some(None);
     }
@@ -57,5 +58,5 @@ pub fn suspension_fence(control: &[u8]) -> Option<Option<TerminalCut>> {
         | Suspension::Live { service: Held::Resuming { selected: Selected { fence } } } => fence,
         Suspension::Live { service: Held::Serving(IgnoredAny) } | Suspension::Ended(IgnoredAny) => return Some(None),
     };
-    Some(Some(TerminalCut { position: fence.head_position, time_micros: fence.time_micros }))
+    Some(Some(SuspensionFence { at: Lsn(fence.head_position), version: fence.cut_version, time_micros: fence.time_micros }))
 }

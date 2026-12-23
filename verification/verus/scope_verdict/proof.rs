@@ -2,13 +2,17 @@
 
 use vstd::prelude::*;
 
-/// The declarations `seat_grant.rs` reads. It copies the three and looks into none, so it compiles against these and the
+/// The declarations `seat_grant.rs` reads. It copies the scope and the fence and looks into neither, so it compiles against these and the
 /// crate's.
 verus! {
 #[derive(Clone, Copy)]
 pub struct Db(pub u128);
 #[derive(Clone, Copy)]
-pub struct TerminalCut { pub position: u64, pub time_micros: Option<i64> }
+pub struct Lsn(pub u64);
+#[derive(Clone, Copy)]
+pub struct Version(pub u64);
+#[derive(Clone, Copy)]
+pub struct SuspensionFence { pub at: Lsn, pub version: Version, pub time_micros: Option<i64> }
 #[derive(Clone, Copy)]
 pub struct ScopeRef { pub database_id: Db, pub writer_epoch: u64 }
 }

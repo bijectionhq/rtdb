@@ -2230,7 +2230,7 @@ async fn an_operator_drops_a_quarantined_database_only_by_naming_its_quarantine(
     let order = |name: &str, dropped, quarantine| Request::Drop {
         name: name.into(), writer_epoch: writer_epoch.try_into().unwrap(),
         holds: HoldStatement {
-            dropped, decision: HoldDecision::NoneStands { database: Db(uuid::Uuid::from_u128(0x1ed9e2)), position: 9, fence: None },
+            dropped, decision: HoldDecision::NoneStands { database: Db(uuid::Uuid::from_u128(0x1ed9e2)), position: 9, fence_version: None },
         },
         holds_read_after_quarantine: quarantine, lost_keepers: None,
     };
@@ -3514,7 +3514,7 @@ async fn an_order_at_another_cut_or_suspension_tells_its_caller_what_stands() {
     let order = || ResumeOrder {
         key: ReceiptKey { issued_at_millis: 1, principal: "owner".into(), key: "resume".into() }, fingerprint: [3; 32], retry_key: vec![3; 16],
     };
-    let frozen_at = TerminalCut { position: cut.head_position, time_micros: cut.time_micros };
+    let frozen_at = cut.told();
     let other = SuspensionId { database_id: db.0, writer_epoch: epoch, retry_key: vec![2; 16], began_by: SuspensionParty::caller("owner") };
     for refused in [
         node.suspend(db, other).await.unwrap_err(),
@@ -3524,7 +3524,7 @@ async fn an_order_at_another_cut_or_suspension_tells_its_caller_what_stands() {
         let Reason::Suspended(told) = reason_for_anomaly(&refused) else { panic!("{refused:?}") };
         let scope = told.scope.expect("the suspended scope");
         assert_eq!((scope.pool.as_str(), scope.r#ref.unwrap().writer_epoch), (node.pool().as_str(), epoch));
-        assert_eq!(told.fence_cut.map(|fence| (fence.position, fence.time_micros)), Some((cut.head_position, cut.time_micros)));
+        assert_eq!(told.fence_cut.map(|fence| (fence.position, fence.time_micros)), Some((cut.cut_version.0, cut.time_micros)));
     }
 
     let refused = node.acts().resume(db, &target(1), past, order()).await.unwrap_err();
@@ -3573,7 +3573,7 @@ async fn a_fork_of_a_dropped_parent_is_frozen_resumed_and_dropped_by_its_writer(
     let order = ResumeOrder {
         key: ReceiptKey { issued_at_millis: 1, principal: "owner".into(), key: "resume".into() }, fingerprint: [3; 32], retry_key: vec![3; 16],
     };
-    let frozen_at = rtdb_value::coord::TerminalCut { position: cut.head_position, time_micros: cut.time_micros };
+    let frozen_at = cut.told();
     assert!(matches!(node.acts().resume(child, &suspension, frozen_at, order).await.unwrap(), LifecycleOutcome::Resumed { .. }));
     node.put(child, &[(4, "after the resume")]).await.unwrap();
     assert_eq!(written(&node, child).await, docs(&[(1, "inherited"), (3, "after the drop"), (4, "after the resume")]));
@@ -3601,7 +3601,7 @@ async fn a_fork_of_a_dropped_parent_is_frozen_resumed_and_dropped_by_its_writer(
 async fn a_drop_decided_before_a_resume_ends_nothing_that_was_committed_after_it() {
     use rtdb_cell::agent::residency::WakeKind;
     use rtdb_cell_records::{records::HoldDecision, standing::{ReceiptKey, ResumeOrder, ResumeTarget, SuspensionParty}};
-    use rtdb_value::coord::{DatabaseId, TerminalCut};
+    use rtdb_value::coord::DatabaseId;
 
     let cell = Cell::new();
     let node = cell.start_node().await.unwrap();
@@ -3615,7 +3615,7 @@ async fn a_drop_decided_before_a_resume_ends_nothing_that_was_committed_after_it
     let order = ResumeOrder {
         key: ReceiptKey { issued_at_millis: 1, principal: "owner".into(), key: "resume".into() }, fingerprint: [3; 32], retry_key: vec![3; 16],
     };
-    let frozen_at = TerminalCut { position: first.head_position, time_micros: first.time_micros };
+    let frozen_at = first.told();
     assert!(matches!(node.acts().resume(db, &target, frozen_at, order).await.unwrap(), LifecycleOutcome::Resumed { .. }));
     let (hold, _) = node.put_recorded(db, &[(2, "hold")]).await.unwrap();
     let (writer, second) = freeze(&node, db, 2).await;
@@ -3629,7 +3629,7 @@ async fn a_drop_decided_before_a_resume_ends_nothing_that_was_committed_after_it
     drop(seat);
 
     let none_stands = |cut: rtdb_cell_records::standing::SuspensionCut| HoldDecision::NoneStands {
-        database: Db(uuid::Uuid::from_u128(0x1ed9e2)), position: 9, fence: Some(cut.head_position),
+        database: Db(uuid::Uuid::from_u128(0x1ed9e2)), position: 9, fence_version: Some(cut.cut_version),
     };
     for epoch in [first_writer, writer] {
         let refused = drop_frozen(&node, db, "held", epoch, none_stands(first)).await.unwrap_err();
@@ -3681,7 +3681,7 @@ async fn the_drop_of_a_restored_original_frees_its_branch_and_never_a_copy() {
 
     let ledger = Db(uuid::Uuid::from_u128(0x1ed9e2));
     let none_stands = |ledger, cut: rtdb_cell_records::standing::SuspensionCut| HoldDecision::NoneStands {
-        database: ledger, position: 9, fence: Some(cut.head_position),
+        database: ledger, position: 9, fence_version: Some(cut.cut_version),
     };
     let (writer, cut) = freeze(&node, parent, 1).await;
     drop_frozen(&node, parent, "parent", writer, none_stands(ledger, cut)).await.unwrap();

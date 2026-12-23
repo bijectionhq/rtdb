@@ -14,6 +14,7 @@ use rtdb_history::fork_filter::ForkFilter;
 use rtdb_history::lineage::ForkPurpose;
 use rtdb_history::writer_evidence::VerifiedSeal;
 use rtdb_log::restorable_floor::RestorableFloor;
+use rtdb_log::sealed_frame::SealedFrame;
 use rtdb_log::writer_seal::WriterSeal;
 use rtdb_log::{DatabaseLog, log_error, write_error};
 use rtdb_value::coord::TerminalCut;
@@ -731,11 +732,25 @@ impl Seats {
     }
 
     async fn kept_fork_seal(&self, db: Db, at: Lsn) -> Result<Option<WriterSeal>> {
+        Ok(self.archived_cut(db, at).await?.map(|frame| frame.witness))
+    }
+
+    async fn archived_cut(&self, db: Db, at: Lsn) -> Result<Option<SealedFrame>> {
         let storage = self.databases.opener();
-        let kept = rtdb_fold_persisted::history::evidence::archived_frame(
+        rtdb_fold_persisted::history::evidence::archived_frame(
             storage.buffers().object_store().as_ref(), storage.domain_name(), db.0, at, self.log(db).verifier.replication(),
-        ).await?;
-        Ok(kept.map(|frame| frame.witness))
+        ).await
+    }
+
+    /// The frame at `db`'s record `at` under the exact seal of its batch, from the keepers or from the archive. The archive holds
+    /// each frame before its segment is dropped.
+    pub(super) async fn cut_frame_at_observation(
+        &self, db: Db, log: &DatabaseLog, observed: &rtdb_log::scoped_head::HeadObservation, at: Lsn,
+    ) -> Result<Option<SealedFrame>> {
+        match rtdb_fold_persisted::history::evidence::live_frame(log, observed, at).await? {
+            Some(frame) => Ok(Some(frame)),
+            None => self.archived_cut(db, at).await,
+        }
     }
 
     /// The exact seal of the batch holding `at` that `head`, parked or ended, still carries.

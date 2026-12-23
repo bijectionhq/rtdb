@@ -221,6 +221,29 @@ pub enum CommittedEnd {
     Ended { address: DbRef, observed: Box<HeadObservation> },
 }
 
+/// The line of the database whose head is `observed` ([`HeadAccess::version_line`]).
+pub(crate) async fn observed_line(log: &DatabaseLog, observed: &HeadObservation) -> Result<Option<FrameCoordinates>> {
+    use rtdb_fold_persisted::durable_roots::ColdRoot;
+
+    if let Some(birth) = observed.birth(&log.db).map_err(keeper_refusal)? {
+        return birth.version_line(log.facts()).map(Some);
+    }
+    // No writer has signed the birth yet, or its copy is not in the head yet.
+    let root = match &observed.head.value {
+        Head::Hot { genesis, .. } => return log.first_frame_line(genesis).await,
+        Head::Cold(image) => &image.root,
+        Head::End { root: Some(root), .. } => root,
+        Head::End { root: None, .. } => return Ok(None),
+    };
+    Ok(Some(match ColdRoot::decode(root)? {
+        ColdRoot::Imported(imported) => FrameCoordinates::aligned_at(Lsn(0), imported.birth_version())?,
+        ColdRoot::Fork(fork) => fork.line()?,
+        ColdRoot::Empty { .. } => FrameCoordinates::default(),
+        // A flushed root follows a commit, whose writer put the birth into the head first.
+        ColdRoot::Root(_) => return Err(keeper_refusal(Refusal::Unreachable)),
+    }))
+}
+
 impl HeadAccess {
     pub fn new(
         registers: DueStore,
@@ -832,26 +855,9 @@ impl HeadAccess {
     ///
     /// `None` while the first writer has started and committed nothing: the log then has no frame that states it.
     pub async fn version_line(&self, pool: &str, database: Uuid) -> Result<Option<FrameCoordinates>> {
-        use rtdb_fold_persisted::durable_roots::ColdRoot;
         let log = self.logs.of(&Pool::new(pool)).await?.database(database);
         let observed = log.observe_head().await.map_err(keeper_refusal)?;
-        if let Some(birth) = observed.birth(&log.db).map_err(keeper_refusal)? {
-            return birth.version_line(log.facts()).map(Some);
-        }
-        // No writer has signed the birth yet, or its copy is not in the head yet.
-        let root = match &observed.head.value {
-            Head::Hot { genesis, .. } => return log.first_frame_line(genesis).await,
-            Head::Cold(image) => &image.root,
-            Head::End { root: Some(root), .. } => root,
-            Head::End { root: None, .. } => return Ok(None),
-        };
-        Ok(Some(match ColdRoot::decode(root)? {
-            ColdRoot::Imported(imported) => FrameCoordinates::aligned_at(Lsn(0), imported.birth_version())?,
-            ColdRoot::Fork(fork) => fork.line()?,
-            ColdRoot::Empty { .. } => FrameCoordinates::default(),
-            // A flushed root follows a commit, whose writer put the birth into the head first.
-            ColdRoot::Root(_) => return Err(keeper_refusal(Refusal::Unreachable)),
-        }))
+        observed_line(&log, &observed).await
     }
 
     pub async fn birth_feed_key(&self, database: Uuid) -> Result<Option<Vec<u8>>> {

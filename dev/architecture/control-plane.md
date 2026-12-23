@@ -1011,8 +1011,9 @@ Only a complete revision-guarded listing can move the minimum later, and malform
 Explicit move and cleanup operations can still require an ordered listing.
 
 Suspended databases hold no idle seat; an erasure-only seat is transient, the parked head advances only by ordered erase (mandatory `expected_head` CAS), admitted floor raise, or same-domain pool move preserving `SuspensionId`, and `Resume` requires `expected_head` CAS.
-A suspension keeps the exact seal of the batch holding its fence, taken before the head parks, and the first answer, `ReadSuspension`, a retry and `Resume` all carry that one.
-A fence above position zero without an exact seal refuses the suspension before it takes effect.
+A suspension keeps the exact seal of the batch holding its fence with the frame there, taken before the head parks, and the first answer, `ReadSuspension`, a retry and `Resume` all carry that one.
+The frame states the version of the fence, and the seal only log positions. The frame is a header and hashes, so it holds no record and no key of a row.
+A fence above position zero without an exact seal and its frame refuses the suspension before it takes effect.
 Serving ingress propagates the typed suspended refusal while an erase holds the transient seat.
 A read of the head that names no writer epoch is the exception, because it commits nothing.
 Its placement asks the writer first, and on the refusal `Suspended` the node reads the parked head itself (`PoolReads::suspended_read`).
@@ -1021,6 +1022,28 @@ The caller is admitted as for a serving database, the cut of the page is a versi
 A read that needs the writer's own view (a definition, or a series over every place) stays refused, and so does every read at a node that is no pool node.
 The adapter decodes `Suspend`, `ReadSuspension` and `Resume` into typed scope and cut values at the verb boundary.
 The hosted lifecycle desk receives those values and the adapter checks receipts against the caller's original scope and cut.
+
+### Which number a cut names
+
+A database has two numbers for one record: its place in the log and its version.
+They differ by a distance that the signed birth fixes for good.
+It is zero except for a database that was imported from another region and for the forks of one.
+Callers name and hear the version. A log position goes out only as `LogCut`, or in a field that says so, where it is evidence about the log itself.
+The two are never compared with each other, and a version is never searched for by the nearest record: the one way between them is the line that the birth, or a signed frame, states (`FrameCoordinates`).
+
+| Field | Number |
+| --- | --- |
+| `SuspensionReceipt.fence_cut`, `ResumptionReceipt.resumed_cut`, `ResumeRequest.expected_head`, `RestoreRequest.fence_cut`, `Suspended.fence_cut`, `fence_version` in `HoldDecision` and in `FrozenFenceMember` | version |
+| `HoldDecision.NoneStands.position` | version of the database that it names, so it is compared with the fence only if that is the dropped one |
+| `RestoreRequest.to`, `RestoreDone`, `Undone`, every `cap`, `RestorableFloor`, `RaisedFloor`, `RetainedFloor`, the parent's cut of a fork, the source of a split, a subscription, row changes, reads, fences, erases, pins, `LogRegressed`, `CursorExpired`, `Rescope.surviving_prefix`, `RecoveryCertifiedHead.cut` | version |
+| `LogicalCensus.cut`, `HeadChanged` | version, with `log_cut` beside it for a parked head |
+| `HeadMoved.head` | version when a `Resume` answers it. From `SealTerminal` it is the number that its `expected_head` has |
+| `SealTerminal.expected_head`, `TerminalSealed.final` | log position with a successor, version with a split |
+| `HeadEvidence.cut`, `PoolWatchHead.cut`, `PoolWatchChange.committed`, `PoolWatchDatabaseCursor.committed`, `LastRestoreEvidence.marker`, `SealsAfterRequest.through`, `RetainedFootprint.cut`, `CutRetired` of a retired head | log position |
+| `ParkedHead.through`, `GenesisStart.position`, `RestoredRecordOpening.marker_position`, `Incarnation.restored_at`, `Retirement.marker`, `WriterContinuation.restored_at`, `covered_position`, the position in a signed end of a database, `RestoreCutEvidence.source_through` | log position |
+| `marker_version`, `previous_marker`, `from_marker`, `next_marker`, `covered_version`, the cut of a fork list, `RaiseFloor.floor`, `collected_before` | version |
+
+Inside the cell a stored suspension keeps both numbers (`SuspensionCut`), and `SuspensionFence` hands both to the writer: the history floor and the reads of a park use the log position, and a refusal tells the version.
 
 ### What a suspension does not stop
 

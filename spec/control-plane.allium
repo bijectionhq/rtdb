@@ -1884,7 +1884,7 @@ rule DropAndLossSelectOriginalEvidence {
     -- A Hot head with only its terminal reserve of two versions left admits no roll, wake or takeover, so an expired segment or a lost writer leaves it no Park.
     -- When such a head has no writer on this node, or its writer needs a roll that does not fit, the Drop fences the segment and seals End from Hot at the recovered end.
     -- A Hot head has no Park either when an erase ledger that every writer of the database reads lost an entry, because no writer opens. Its Drop ends it in the same way.
-    -- Over a standing suspension such a Drop names the suspended epoch and its fence. Without one it names the head's own epoch and no fence, and nothing may have been committed under that epoch: the segment that began it is the last one, and it is empty.
+    -- Over a standing suspension such a Drop names the suspended epoch and the version of its fence. Without one it names the head's own epoch and no fence, and nothing may have been committed under that epoch: the segment that began it is the last one, and it is empty.
     -- Otherwise the node seals an empty segment over the gone writer, opens no writer, and refuses the order with the new epoch. The next order reads the holds after the last commit.
     -- A ledger that cannot be read, or whose masking mark was lost, admits no such End.
     -- A committed restore that is not finished hides the parked head, and only a writer finishes it. If such a ledger lost an entry, a Drop ends the parked base under the restore, at the end of that base, and the restore ends with it.
@@ -2067,8 +2067,9 @@ rule SuspendDatabase {
     -- While a suspension stands, a Suspend that names its epoch or a later one is told of that suspension, also if an erase or a withdrawn Resume retired the later one. A Suspend that withdraws a pending Resume takes the suspension over instead (ResumeDatabaseWithCas).
     -- Suspending is transient planning state and cannot be published by an annex update.
     -- Receipt recovery uses the original fence, which erasure, flooring and movement preserve.
-    -- The standing keeps the exact seal of the batch holding the fence, taken before the suspension is published. For a head that parked earlier the archive has it. Every receipt and the selected Resume carry it.
-    -- A fence above position zero without an exact seal refuses the suspension before the head changes.
+    -- The standing keeps the exact seal of the batch holding the fence and the frame at the fence, taken before the suspension is published. For a head that parked earlier the archive has them. Every receipt and the selected Resume carry them.
+    -- A receipt names the fence by its version, which that frame states. The seal names log positions, and the two differ on an imported database.
+    -- A fence above position zero without an exact seal and its frame refuses the suspension before the head changes.
     -- Scoped head evidence, pending row deadlines and census use the standing selected by the same head observation.
     -- Census compares register revisions without interpreting them as writer epochs.
     when: DatabaseSuspended(db, suspension_id)
@@ -2130,7 +2131,7 @@ rule SuspendedFloorRaiseAdmitted {
 
 rule ResumeDatabaseWithCas {
     -- The desk opens the authenticated original receipt before reading fresh head standing.
-    -- The request fingerprint binds the suspended writer epoch, physical position and optional recorded time.
+    -- The request fingerprint binds the suspended writer epoch, the version of the head and its optional recorded time.
     -- Fresh admission compares that scope and cut against one head observation.
     -- A cut other than the parked one is refused HeadMoved with the head and the suspension that stand, so that the caller can follow a head that an erase or a floor raise moved.
     -- The observed register revision is the internal CAS operand.
@@ -2183,7 +2184,7 @@ rule RestoreDatabaseAdvancesWriterEpoch {
     -- The receipt selects a kept child identity once for the caller's kept name.
     -- Completion and retry report the cold marker's physical successor of the authenticated source checkpoint, and the proof reports the signed marker version separately.
     -- Cell.Restore admits a typed serving scope, a target in that database, the retry key, and the optional kept name before lifecycle dispatch.
-    -- The order names the suspension under which its sender looked at the legal holds: writer epoch, retry key and fence. It carries the decision that no hold stood, and that decision names the database.
+    -- The order names the suspension under which its sender looked at the legal holds: writer epoch, retry key and the version of the fence. It carries the decision that no hold stood, and that decision names the database.
     -- It is judged under the database's turn before its record is written. A fresh order runs only while exactly that suspension stands, so no commit and no hold lies between the decision and the cut that it undoes. An order that arrives after a resume undoes nothing.
     -- A hosted caller must have begun that suspension, not necessarily the one that restores. An operator freezes a database to look at something and Control freezes one for a rebuild, and no hosted restore lifts either or undoes commits under it. The configured operator restores under any suspension that it names.
     -- A restore that was given up undid nothing and never will. Every repeat under its key is refused RestoreGivenUp, and only an order under a new key restores.

@@ -2385,7 +2385,7 @@ impl DatabaseLog {
     }
 
     /// The fence of the suspension that stands on `head`, which is neither moving nor ended.
-    pub async fn suspension_fence(&self, head: &Versioned<Head>) -> ReadResult<Option<rtdb_value::coord::TerminalCut>> {
+    pub async fn suspension_fence(&self, head: &Versioned<Head>) -> ReadResult<Option<rtdb_value::coord::SuspensionFence>> {
         crate::head_annex::suspension_fence(&self.control_annex(head).await?).ok_or(Refusal::Corrupted)
     }
 

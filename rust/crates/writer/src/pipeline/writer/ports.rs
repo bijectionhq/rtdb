@@ -6,7 +6,7 @@ use rtdb_fold_persisted::{census::Aggregate, persisted::{history::{ForkFrom, Res
 use crate::recovery::{Withdrawn, Won};
 use rtdb_catalog::Decision;
 use rtdb_history::lineage::restore::RestoreScopeChange;
-use rtdb_log::{DatabaseLog, FreshProbe, region_answer::RegionServed, restorable_floor::RestorableFloor, scoped_head::HeadObservation, sealed_frame::CommittedTip,
+use rtdb_log::{DatabaseLog, FreshProbe, region_answer::RegionServed, restorable_floor::RestorableFloor, scoped_head::HeadObservation, sealed_frame::{CommittedTip, SealedFrame},
     writer_seal::WriterSeal};
 use rtdb_maintenance::jobs::{JobReply, JobRequest, JobRoot};
 use rtdb_history::history_pin::{CursorPinCommand, CursorPinGrant, HistoryPinState, PinClass};
@@ -101,7 +101,7 @@ pub(super) enum WriterControl {
     DueReport { disposition: Disposition, reply: Reply<(ReportPosition, DueSet)> },
     ReclaimKeys(Reply<()>),
     ReplaceDamagedRoot { damaged: Option<rtdb_reclaim_ledger::collection::RegisteredRoot>, reply: Reply<()> },
-    SettledHead(Reply<Option<(u64, [u8; 32], Option<WriterSeal>)>>),
+    SettledHead(Reply<Option<SealedFrame>>),
     PinTime { name: String, time: Timestamp, expires: Timestamp, reply: Reply<HistoryPinState> },
     ReleasePin { name: String, reply: Reply<()> },
     RefusePinRequest { transaction_key: Vec<u8>, reply: Reply<bool> },
@@ -503,14 +503,7 @@ impl WriterControl {
                 finish(db, status, reply, result);
             }
             Self::SettledHead(reply) => {
-                let result = async {
-                    let view = db.write_view();
-                    let Some((position, frame)) = view.settled_frame().await? else {
-                        return Ok(None);
-                    };
-                    Ok(Some((position, frame, view.exact_seal(position).await?)))
-                }
-                .await;
+                let result = db.write_view().settled_frame().await;
                 finish(db, status, reply, result);
             }
             Self::PinTime { name, time, expires, reply } => {
@@ -1207,7 +1200,8 @@ impl WriterHandle {
         self.call_control(|reply| WriterControl::ReplaceDamagedRoot { damaged, reply }).await
     }
 
-    pub async fn settled_head(&self) -> Result<Option<(u64, [u8; 32], Option<WriterSeal>)>> {
+    /// The frame at the head this writer settled, under the exact seal of its batch.
+    pub async fn settled_head(&self) -> Result<Option<SealedFrame>> {
         self.call_control(WriterControl::SettledHead).await
     }
 

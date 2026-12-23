@@ -465,7 +465,7 @@ mod tests {
     fn a_lost_writer_is_owed_only_where_this_node_still_serves_the_database() {
         use rtdb_cell_records::standing::{Quarantine, SuspensionParty};
 
-        let cut = SuspensionCut { head_version: 5, head_position: 9, time_micros: None, frame_digest: None };
+        let cut = SuspensionCut { head_version: 5, head_position: 9, cut_version: rtdb_value::coord::Version(9), time_micros: None, frame_digest: None };
         let marked = Quarantine { evidence_digest: [1; 32], verified_through: None };
         let suspended = Standing::Live {
             service: Service::Suspended {

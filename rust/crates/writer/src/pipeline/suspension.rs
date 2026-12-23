@@ -31,7 +31,7 @@ impl WriterCore {
     pub(super) fn is_suspended(&self) -> bool { self.admission().is_suspended() }
 
     /// The fence of the suspension that this writer was seated under. A writer that a Resume seated has none any more.
-    pub(super) fn suspension_fence(&self) -> Option<rtdb_value::coord::TerminalCut> {
+    pub(super) fn suspension_fence(&self) -> Option<rtdb_value::coord::SuspensionFence> {
         match self.admission() {
             WriterAdmission::Suspended { fence, .. } => fence,
             WriterAdmission::Serving { .. } => None,
@@ -163,7 +163,7 @@ impl WriteView<'_> {
     async fn read_suspended(&self, through: Lsn) -> Result<Option<SuspendedReading>> {
         let from = match self.database.seat.admission.suspension {
             WriterAdmission::Suspended { fence: Some(fence), .. } => {
-                Lsn(read_frontier::read_after(self.database.drop_limit()?.0, fence.position))
+                Lsn(read_frontier::read_after(self.database.drop_limit()?.0, fence.at.0))
             }
             WriterAdmission::Suspended { fence: None, .. } | WriterAdmission::Serving { .. } => return Ok(None),
         };
@@ -267,13 +267,12 @@ pub(super) fn require_append_admitted(
 }
 
 impl WriteView<'_> {
-    /// The settled head's position and the digest of its frame, as a read at that cut reports it; `None` at position
-    /// zero, and where the log no longer holds the frame, as at a head the writer opened at and never wrote past.
-    pub async fn settled_frame(&self) -> Result<Option<(u64, [u8; 32])>> {
-        let head = self.database.require_prefix()?.head;
-        if head.0 == 0 || head < self.database.require_prefix()?.log_floor { return Ok(None); }
-        let position = self.database.require_prefix()?.stream.version(head)?.0;
-        Ok(Some((position, self.adapter_frame_digest(position).await?)))
+    /// The frame at the settled head under the exact seal of its batch. `None` at position zero, where the log no longer holds
+    /// the frame, as at a head the writer opened at and never wrote past, and while the seal is pending.
+    pub async fn settled_frame(&self) -> Result<Option<rtdb_log::sealed_frame::SealedFrame>> {
+        let prefix = self.database.require_prefix()?;
+        if prefix.head.0 == 0 || prefix.head < prefix.log_floor { return Ok(None); }
+        self.adapter_acknowledged_cut_evidence(prefix.stream.version(prefix.head)?.0).await
     }
 }
 

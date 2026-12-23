@@ -83,7 +83,7 @@ impl Seats {
         let envelope = crate::lifecycle::pool_heads::encode_terminal(&crate::lifecycle::pool_heads::PreparedTerminal::Loss {
             predecessor: version,
             database: db,
-            cut: SuspensionCut {
+            cut: ParkedCut {
                 head_version: version,
                 head_position: current.head.value.recorded().0,
                 time_micros: current.cut.time_micros,

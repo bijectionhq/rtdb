@@ -76,7 +76,7 @@ pub struct CurrentLineage {
 }
 
 impl Anomaly {
-    /// The database is suspended under `scope`, fenced at `fence` (position and recorded time) once the suspension is decided.
+    /// The database is suspended under `scope`, fenced at `fence` (version and recorded time) once the suspension is decided.
     pub fn suspended(scope: &HeldScope, fence: Option<(u64, Option<i64>)>) -> Self {
         let suspended = Self::from_code(
             Code::new(SUSPENDED, Kind::Conflict(ConflictKind::Suspended)),

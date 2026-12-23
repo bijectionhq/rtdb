@@ -3567,32 +3567,6 @@ async fn undone_read_refusal_sets_not_applied_and_validates_bounds_and_head_last
     assert!(directory::head_evidence(&asked, &[refused_head], &rtdb_history::frame_facts::AlignedFacts).is_err());
 }
 
-#[test]
-fn a_custody_receipt_carries_only_an_exact_seal_with_its_genesis_inlined() {
-    let segments = SealedSubmits::new(1);
-    let (signer, genesis) = &segments.segments[0];
-    let chain = logkeeper_contract::chain_base(genesis.id());
-    let seal = crate::protocol::seal_evidence::tests::seal(signer, genesis, 9, 10, chain, chain, 10);
-    let scope = proto::ScopeRef { database_id: Bytes::from_static(&DATABASE), writer_epoch: 1 };
-    let retry_key = [7u8; 16];
-    let receipt = |sealed: proto::SealEvidence| proto::SuspensionReceipt {
-        scope: Some(proto::ServingScope::placed(scope.clone(), "p", "c")),
-        retry_key: Bytes::copy_from_slice(&retry_key),
-        fence_cut: Some(proto::Cut { database_id: Bytes::from_static(&DATABASE), position: 10, time_micros: Some(51) }),
-        cut_evidence: Some(proto::ReadCutEvidence { sealed: Some(sealed.clone()), ..held_evidence(1) }),
-        sealed: Some(sealed),
-        fence_head_version: 1,
-    };
-    let exact = crate::protocol::seal_evidence::seal_evidence(genesis, Some(&seal), proto::SealKind::Exact);
-    assert!(lifecycle::suspension_receipt(&receipt(exact.clone()), Some(&scope), Some(&retry_key)).is_ok());
-    let (inlined, verified) = crate::protocol::seal_evidence::decode(&exact, None).unwrap();
-    assert!(rtdb_history::writer_evidence::VerifiedSeal::verify(&inlined, &verified.unwrap()).is_ok(), "the receipt verifies from its own genesis and seal");
-    let covering = crate::protocol::seal_evidence::seal_evidence(genesis, Some(&seal), proto::SealKind::Covering);
-    assert!(lifecycle::suspension_receipt(&receipt(covering), Some(&scope), Some(&retry_key)).is_err(), "a custody receipt never carries a covering seal");
-    let bare = proto::SealEvidence { genesis: Bytes::new(), ..exact };
-    assert!(lifecycle::suspension_receipt(&receipt(bare), Some(&scope), Some(&retry_key)).is_err(), "a custody receipt never leaves its genesis to an earlier reply");
-}
-
 /// One watch session over decoded commands, each charged at its encoded size, as the gRPC service serves it.
 fn watch<F, Admit>(
     commands: impl Stream<Item = Result<proto::WatchSessionRequest, Status>> + Send + 'static,

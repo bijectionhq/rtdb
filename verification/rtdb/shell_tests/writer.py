@@ -3382,7 +3382,8 @@ class WriterShellTests(ShellCase):
             ("suspension is admitted only over its observed serving predecessor under an epoch that the verified step accepts",
              "SuspendWriter::Retired => return Err(", "SuspendWriter::Retired => drop("),
             ("a parked head takes the suspension at its own cut with the exact seal and by one compare",
-             "let fence_sealed = self.suspension_seal(db, before, at, None).await?;", "let fence_sealed = None;"),
+             "let (cut, fence_sealed) = self.suspension_cut(db, before, parked, None).await?;",
+             "let (cut, fence_sealed) = (parked.suspended_at(Version(at)), None);"),
             ("suspend returns the original fence selected by the Park seal",
              "        self.settle_or_withdraw(db, &tenancy, Some(&identity)).await?;\n        let (version, _, current) = self.heads.read_standing(db).await?;\n        require_live(db, &current)?;\n"
              "        if let Standing::Live { service: Service::Suspended { identity: held, fence: cut,",
@@ -3412,11 +3413,15 @@ class WriterShellTests(ShellCase):
              "let genesis = checkpoint.genesis();\n        if !genesis.db.same_database(",
              "let CheckpointEvidence::Sealed { genesis, .. } = &checkpoint.evidence else { return Ok(None) };\n        if !genesis.db.same_database("),
             ("a verified park selects Resume before seating the exact successor",
-             "let ResumeCut { cut, sealed } = self.heads.resume_cut(db, view.version, *fence, fence_sealed.as_deref()).await?;",
-             "let ResumeCut { cut, sealed } = self.heads.resume_cut(db, view.version, SuspensionCut { head_version: view.version, ..*fence }, fence_sealed.as_deref()).await?;"),
+             "let ResumeCut { cut, sealed } = self.heads.resume_cut(db, view.version, *fence, fence_sealed.as_ref()).await?;",
+             "let ResumeCut { cut, sealed } = self.heads.resume_cut(db, view.version, SuspensionCut { head_version: view.version, ..*fence }, fence_sealed.as_ref()).await?;"),
             ("one keeper Park seal installs the selected suspension at its parked cut",
-             "let fence_sealed = self.suspension_seal(db, &current, cut.head_position, settled.as_ref()).await?;",
-             "let fence_sealed = None;"),
+             "let (cut, fence_sealed) = self.suspension_cut(db, &current, cut, settled.as_ref()).await?;",
+             "let (cut, fence_sealed) = (cut.suspended_at(Version(cut.head_position)), None);"),
+            ("the version of a suspended cut is the one that the signed frame at it states",
+             "let version = frame.checked_home_version(DatabaseId::from(db.0), at, log.facts())?;", "let version = Version(at.0);"),
+            ("a suspended cut at log position zero is refused unless its version is zero too",
+             "if line.version(at)? != Version(0) { return Err(unsealed()); }", ""),
             ("suspend returns the original fence selected by the Park seal",
              "return Ok(LifecycleOutcome::Suspended { identity, cut, sealed });",
              "return Ok(LifecycleOutcome::Suspended { identity, cut, sealed: None });"),
@@ -3430,7 +3435,7 @@ class WriterShellTests(ShellCase):
              "ledger.drop_journalled_segment(log, &segment, end, basis, roots, || async {",
              "let _ = &segment;"),
             ("a suspended scan starts at or above the fence",
-             "read_frontier::read_after(self.database.drop_limit()?.0, fence.position)", "self.database.drop_limit()?.0"),
+             "read_frontier::read_after(self.database.drop_limit()?.0, fence.at.0)", "self.database.drop_limit()?.0"),
             ("dropping segments checks both root coverage and the release limit",
              "drop_step::droppable(next.0, coverage.through.0, through.0)", "drop_step::droppable(next.0, coverage.through.0, u64::MAX)"),
             ("the first non erase remains sticky and prevents resume",
@@ -3459,7 +3464,7 @@ class WriterShellTests(ShellCase):
     def test_suspension_scan_retries_gaps_without_releasing_an_unread_range(self):
         for law, original, replacement in (
             ("a suspended scan starts at or above the fence",
-             "read_frontier::read_after(self.database.drop_limit()?.0, fence.position)", "self.database.drop_limit()?.0"),
+             "read_frontier::read_after(self.database.drop_limit()?.0, fence.at.0)", "self.database.drop_limit()?.0"),
         ):
             self.check_rejected_replacements("suspension", law, original, (replacement,))
         for law, original, replacement in (

@@ -1751,7 +1751,8 @@ entity CensusFencedTenure {
 -- Each scan that keeps records while an erase is open therefore raises the incident `rtdb_erasure_suspended_segment_unread_total`, from seven days before the earliest legal deadline of the open erases, or where keeper time cannot be read.
 -- A park scans the rest of its records through the cut it seals, refuses the cut if it cannot read them, and records with it the first one that commits more than erasure.
 -- The Park seal publishes the checked root and the prepared standing together.
--- The suspension fence's physical position, optional time and frame digest come from the parked cut.
+-- The suspension fence's physical position, optional time and frame digest come from the parked cut. Its version comes from the signed frame there.
+-- The writer holds its floor and starts its scan by the physical position. Its refusals tell the version.
 
 
 -- The Park for an admitted pool Move drains ordered writes and selects the keeper Move envelope in its epoch-ending CAS.

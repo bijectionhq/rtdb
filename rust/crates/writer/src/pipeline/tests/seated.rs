@@ -350,7 +350,7 @@ async fn cold_park_archives_exact_evidence_before_the_head_is_sealed() {
 fn suspended_at(fence: u64) -> crate::SeatGrant {
     crate::SeatGrant::from_admission(crate::WriterAdmission::Suspended {
         scope: crate::ScopeRef { database_id: rtdb_store::register::Db(DATABASE), writer_epoch: 1 },
-        fence: Some(rtdb_value::coord::TerminalCut { position: fence, time_micros: None }),
+        fence: Some(rtdb_value::coord::SuspensionFence { at: rtdb_value::coord::Lsn(fence), version: rtdb_value::coord::Version(fence), time_micros: None }),
         retired_through: 0,
     })
 }
@@ -1083,7 +1083,7 @@ async fn a_successor_opens_over_a_deferred_parked_segment_whose_seal_the_registe
     let epoch = woken.authority().unwrap();
     woken.seat.admission.suspension = crate::WriterAdmission::Suspended {
         scope: crate::ScopeRef { database_id: rtdb_store::register::Db(DATABASE), writer_epoch: epoch.epoch.0 },
-        fence: Some(rtdb_value::coord::TerminalCut { position: 0, time_micros: None }),
+        fence: Some(rtdb_value::coord::SuspensionFence { at: rtdb_value::coord::Lsn(0), version: rtdb_value::coord::Version(0), time_micros: None }),
         retired_through: 0,
     };
     woken.flush_writer().flush().await.unwrap().expect("a newer root while drops are held");
@@ -7189,7 +7189,7 @@ async fn live_s1_behind_purged_s2_retires_durably_without_collecting_reachable_h
             database_id: rtdb_store::register::Db(DATABASE),
             writer_epoch: w3_epoch.epoch.0,
         },
-        fence: Some(rtdb_value::coord::TerminalCut { position: 0, time_micros: None }),
+        fence: Some(rtdb_value::coord::SuspensionFence { at: rtdb_value::coord::Lsn(0), version: rtdb_value::coord::Version(0), time_micros: None }),
         retired_through: 0,
     };
     w3.flush_writer().flush().await.unwrap().expect("publishes covering root R3 under suspension hold");
@@ -7400,7 +7400,7 @@ async fn journalled_s1_behind_purged_s2_settles_live_and_advances_collection_fro
             database_id: rtdb_store::register::Db(DATABASE),
             writer_epoch: w3_epoch.epoch.0,
         },
-        fence: Some(rtdb_value::coord::TerminalCut { position: 0, time_micros: None }),
+        fence: Some(rtdb_value::coord::SuspensionFence { at: rtdb_value::coord::Lsn(0), version: rtdb_value::coord::Version(0), time_micros: None }),
         retired_through: 0,
     };
     w3.flush_writer().flush().await.unwrap().expect("publishes covering root R3 under suspension hold");

@@ -12,7 +12,7 @@
 
 use logkeeper_contract::DbRef;
 use rtdb_store::{register::Db};
-use rtdb_value::coord::TerminalCut;
+use rtdb_value::coord::SuspensionFence;
 use rtdb_value::error::{Anomaly, HeldScope, Result};
 use rtdb_tx::request::RequestKind;
 use serde::{Deserialize, Serialize};
@@ -70,7 +70,7 @@ impl WriterAdmission {
         match self {
             Self::Suspended { scope, fence, .. } => Err(Anomaly::suspended(
                 &crate::errors::held_scope(db, *scope.database_id.0.as_bytes(), scope.writer_epoch),
-                fence.map(|fence| (fence.position, fence.time_micros)),
+                fence.map(|fence| (fence.version.0, fence.time_micros)),
             )),
             Self::Serving { .. } => Ok(()),
         }
@@ -164,7 +164,7 @@ mod tests {
     fn seat_grant_preserves_suspended_scope_and_fence_across_admission_conversion() {
         let db = Db(uuid::Uuid::from_u128(7));
         let scope = ScopeRef { database_id: db, writer_epoch: 3 };
-        let fence = Some(TerminalCut { position: 42, time_micros: Some(99) });
+        let fence = Some(SuspensionFence { at: rtdb_value::coord::Lsn(42), version: rtdb_value::coord::Version(142), time_micros: Some(99) });
         let admission = WriterAdmission::Suspended { scope, fence, retired_through: 2 };
         let grant = SeatGrant::from_admission(admission);
         assert_eq!(grant.to_admission(db, 9), admission);

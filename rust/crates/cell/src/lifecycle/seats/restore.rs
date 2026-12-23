@@ -254,7 +254,7 @@ impl Seats {
     }
 
     pub(in crate::lifecycle) async fn resume_cut(
-        &self, db: Db, expected_version: u64, fence: SuspensionCut, fence_sealed: Option<&[u8]>,
+        &self, db: Db, expected_version: u64, fence: SuspensionCut, fence_sealed: Option<&KeptSeal>,
     ) -> Result<crate::lifecycle::acts::ResumeCut> {
         let log = self.log(db);
         let observed = self.observe(db).await?.ok_or_else(no_head)?;
@@ -263,22 +263,20 @@ impl Seats {
             return Err(head_moved(db, "the parked suspension changed before Resume"));
         }
         let at = observed.head.value.recorded();
+        let parked = ParkedCut {
+            head_position: at.0, head_version: expected_version,
+            time_micros: observed.cut.time_micros, frame_digest: observed.cut.frame_digest,
+        };
         // Only an erase moves the head past the fence. Without one, the seal the suspension kept is the seal of this cut.
-        let sealed = if at.0 == fence.head_position {
-            fence_sealed.map(<[u8]>::to_vec)
+        let (cut, sealed) = if at.0 == fence.head_position {
+            (parked.suspended_at(fence.cut_version), fence_sealed.cloned())
         } else {
-            self.cut_seal_at_observation(db, &log, &observed, at).await?.and_then(|seal| seal.bytes())
+            self.suspension_cut(db, &observed, parked, None).await?
         };
         if at.0 != 0 && sealed.is_none() {
             return Err(Anomaly::from_code(rtdb_cell_records::errors::TERMINAL_EVIDENCE_UNSETTLED, "The Resume cut has no exact seal"));
         }
-        Ok(crate::lifecycle::acts::ResumeCut {
-            cut: SuspensionCut {
-                head_position: at.0, head_version: expected_version,
-                time_micros: observed.cut.time_micros, frame_digest: observed.cut.frame_digest,
-            },
-            sealed,
-        })
+        Ok(crate::lifecycle::acts::ResumeCut { cut, sealed })
     }
 
     /// The exact cut `db` restores to as of `as_of_micros`, read from a restore's pending basis if one stands,

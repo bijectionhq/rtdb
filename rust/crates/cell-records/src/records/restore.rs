@@ -49,7 +49,7 @@ pub struct RestoreStatement {
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum RestoreBasis {
     /// No hold stood in the database, nor in the ledger that records its holds, while exactly this suspension stood. The
-    /// restore runs only while it still stands, and ends it. For a caller of a hosted cell, a hosted caller must have begun it.
+    /// restore runs only while it still stands, and ends it. `fence` is a version, as the receipt of the suspension told it. For a caller of a hosted cell, a hosted caller must have begun it.
     NoneStands { writer_epoch: u64, retry_key: Vec<u8>, fence: TerminalCut },
     /// An operator restores a serving database that belonged to no installation when `last_commit` was its last commit, so no
     /// hold could cover it. A database that commits all the time is suspended first and restored under `NoneStands`.
@@ -86,7 +86,7 @@ impl RestoreStatement {
                 Stand::Suspended {
                     standing: Frozen {
                         epoch: identity.writer_epoch, retry_key: &identity.retry_key,
-                        position: fence.head_position, time_micros: fence.time_micros,
+                        position: fence.cut_version.0, time_micros: fence.time_micros,
                     },
                     began_by: identity.began_by.judged(),
                     relied_on: *relied_on,
@@ -125,7 +125,7 @@ pub fn later_commit(database: Db, last_commit: Version) -> Anomaly {
 mod tests {
     use super::*;
     use crate::records::SuspensionOrder;
-    use crate::standing::{StandingEvent, SuspensionCut, SuspensionId};
+    use crate::standing::{KeptSeal, ParkedCut, StandingEvent, SuspensionId};
     use rtdb_value::error::{ConflictKind, Kind};
 
     const ID: Uuid = Uuid::from_u128(1);
@@ -135,12 +135,14 @@ mod tests {
         ServingScope { r#ref: ScopeRef { database_id: Db(ID), writer_epoch }, pool: Pool::new("pool"), cell: Cell::new("cell") }
     }
 
-    fn suspended(epoch: u64, key: &[u8], position: u64) -> Standing { suspended_by(owner(), epoch, key, position) }
+    fn suspended(epoch: u64, key: &[u8], version: u64) -> Standing { suspended_by(owner(), epoch, key, version) }
 
-    fn suspended_by(began_by: SuspensionParty, epoch: u64, key: &[u8], position: u64) -> Standing {
-        let cut = SuspensionCut { head_position: position, head_version: 9, time_micros: Some(700), frame_digest: Some([7; 32]) };
+    /// Suspended at `version` of an imported database, whose log is 30 records shorter than its versions say.
+    fn suspended_by(began_by: SuspensionParty, epoch: u64, key: &[u8], version: u64) -> Standing {
+        let cut = ParkedCut { head_position: version - 30, head_version: 9, time_micros: Some(700), frame_digest: Some([7; 32]) }
+            .suspended_at(Version(version));
         Standing::default().suspend_at(
-            SuspensionId { database_id: ID, writer_epoch: epoch, retry_key: key.to_vec(), began_by }, cut, Some(vec![1]),
+            SuspensionId { database_id: ID, writer_epoch: epoch, retry_key: key.to_vec(), began_by }, cut, Some(KeptSeal { seal: vec![1], frame: vec![1] }),
         ).unwrap()
     }
 
@@ -165,6 +167,8 @@ mod tests {
             let refused = order.admit(&head(6), &other, AT, &owner()).unwrap_err();
             assert!(refused.is(&Kind::Conflict(ConflictKind::Suspended)), "the database stays in the suspension it has");
         }
+        let physical = named(5, b"first", TerminalCut { position: 10, ..fence });
+        assert!(physical.admit(&head(5), &suspended(5, b"first", 40), AT, &owner()).is_err(), "the log position of the fence names nothing");
         let untimed = named(5, b"first", TerminalCut { time_micros: None, ..fence });
         assert!(untimed.admit(&head(5), &suspended(5, b"first", 40), AT, &owner()).is_err());
 

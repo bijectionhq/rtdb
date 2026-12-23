@@ -251,7 +251,7 @@ impl HeadAuthority for NodeHeads {
         self.heads.selected_drop(db, version).await
     }
 
-    async fn resume_cut(&self, db: Db, expected_version: u64, fence: rtdb_cell_records::standing::SuspensionCut, fence_sealed: Option<&[u8]>) -> Result<super::acts::ResumeCut> {
+    async fn resume_cut(&self, db: Db, expected_version: u64, fence: rtdb_cell_records::standing::SuspensionCut, fence_sealed: Option<&rtdb_cell_records::standing::KeptSeal>) -> Result<super::acts::ResumeCut> {
         // Only its seat finishes a Resume that has begun, so it does not begin over a ledger that no writer opens on.
         if let Some(committed) = self.heads.read(db).await?
             && let Ok(Some(lost)) = LedgerReads::of(self.seats.opener()).lost_entry(db, &committed.head.value).await

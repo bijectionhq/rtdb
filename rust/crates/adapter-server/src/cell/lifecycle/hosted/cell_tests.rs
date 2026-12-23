@@ -13,7 +13,7 @@ use rtdb_cell::lifecycle::desk::{
 use rtdb_cell_records::records::{ControlRecords, HistoryPolicy, LifecycleOutcome};
 use rtdb_cell_records::standing::Standing;
 use rtdb_store::register::{Cell, Db, Pool, RegisterStore};
-use rtdb_value::error::Result;
+use rtdb_value::{coord::Version, error::Result};
 use uuid::Uuid;
 
 use super::*;
@@ -66,17 +66,16 @@ impl ActDispatcher for RecordingDispatcher {
             }),
             LifecycleAct::Suspend { identity, .. } => Ok(LifecycleOutcome::Suspended {
                 identity,
-                cut: SuspensionCut { head_position: 5, head_version: 3, time_micros: Some(500), frame_digest: None },
+                cut: SuspensionCut { head_position: 5, cut_version: Version(5), head_version: 3, time_micros: Some(500), frame_digest: None },
                 sealed: None,
             }),
             LifecycleAct::Resume { db, expected_cut, order, .. } => Ok(LifecycleOutcome::Resumed {
                 identity: SuspensionId { database_id: db.0, writer_epoch: 2, retry_key: vec![1; 16], began_by: rtdb_cell_records::standing::SuspensionParty::caller("owner") },
                 successor_epoch: 3,
-                resumed_position: expected_cut.position,
                 evidence: Box::new(rtdb_cell_records::records::ResumeEvidence {
                     pool: pool.clone(), retry_key: order.retry_key,
-                    suspension: SuspensionCut { head_position: 5, head_version: 3, time_micros: Some(500), frame_digest: None },
-                    cut: SuspensionCut { head_position: expected_cut.position, head_version: 4,
+                    suspension: SuspensionCut { head_position: 5, cut_version: Version(5), head_version: 3, time_micros: Some(500), frame_digest: None },
+                    cut: SuspensionCut { head_position: expected_cut.position, cut_version: Version(expected_cut.position), head_version: 4,
                         time_micros: expected_cut.time_micros, frame_digest: None },
                     fence_sealed: None, sealed: None,
                 }),
@@ -292,7 +291,7 @@ async fn drop_reopens_the_original_plan_after_the_binding_is_gone() {
     records.forget_named(&cell, db).await.unwrap();
     // A retry decides about its holds again, at a later position. The first decision stays.
     let later = rtdb_cell_records::records::HoldStatement {
-        dropped: db, decision: rtdb_cell_records::records::HoldDecision::NoneStands { database: Db(Uuid::from_u128(98)), position: 40, fence: Some(9) },
+        dropped: db, decision: rtdb_cell_records::records::HoldDecision::NoneStands { database: Db(Uuid::from_u128(98)), position: 40, fence_version: Some(Version(9)) },
     };
     let replayed = api.dispatch(&caller, None, None, Request::Drop(DecodedDrop { holds: later, ..req })).await.unwrap();
     assert_eq!(first, replayed);
@@ -605,8 +604,8 @@ async fn a_fork_list_names_only_what_its_caller_reaches_and_counts_the_rest() {
     let suspended = Standing::Live {
         service: Service::Suspended {
             identity: SuspensionId { database_id: id(1).0, writer_epoch: 2, retry_key: vec![1; 16], began_by: SuspensionParty::caller("owner") },
-            fence: SuspensionCut { head_position: 0, head_version: 3, time_micros: None, frame_digest: None },
-            cut: SuspensionCut { head_position: 0, head_version: 3, time_micros: None, frame_digest: None },
+            fence: SuspensionCut { head_position: 0, cut_version: Version(0), head_version: 3, time_micros: None, frame_digest: None },
+            cut: SuspensionCut { head_position: 0, cut_version: Version(0), head_version: 3, time_micros: None, frame_digest: None },
             verified_through: 0, non_erase_at: None, fence_sealed: None, retired_through: 1, relied_on: false,
         },
         quarantine: None, retired_move: None,

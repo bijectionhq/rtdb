@@ -11,8 +11,8 @@ pub struct ResumeEvidence {
     pub retry_key: Vec<u8>,
     pub suspension: SuspensionCut,
     pub cut: SuspensionCut,
-    pub fence_sealed: Option<Vec<u8>>,
-    pub sealed: Option<Vec<u8>>,
+    pub fence_sealed: Option<crate::standing::KeptSeal>,
+    pub sealed: Option<crate::standing::KeptSeal>,
 }
 
 /// Cell-owned sealed lifecycle outcome persisted directly in receipts (Pass C §3.5, I09-48).
@@ -56,13 +56,12 @@ pub enum LifecycleOutcome {
     Suspended {
         identity: SuspensionId,
         cut: SuspensionCut,
-        /// The exact seal of the batch holding `cut`, as the standing keeps it. Absent only at position zero.
-        sealed: Option<Vec<u8>>,
+        /// The exact seal of the batch holding `cut` with the frame there, as the standing keeps it. Absent only at position zero.
+        sealed: Option<crate::standing::KeptSeal>,
     },
     Resumed {
         identity: SuspensionId,
         successor_epoch: u64,
-        resumed_position: u64,
         evidence: Box<ResumeEvidence>,
     },
     TerminalSealed {

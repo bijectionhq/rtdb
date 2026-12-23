@@ -36,7 +36,7 @@ use rtdb_log::fence_backed::FenceBacked;
 use rtdb_log::scoped_head::{HeadObservation, Named};
 use rtdb_log::writer_seal::WriterSeal;
 use rtdb_log::{DatabaseLog, PoolLog, log_address, log_error, no_head, write_error};
-use rtdb_value::coord::{TerminalCut, Version, WriterEpoch};
+use rtdb_value::coord::{SuspensionFence, TerminalCut, Version, WriterEpoch};
 use rtdb_store::fork_upload::staging::WritingForkStaging;
 use rtdb_store::register::{Cell, Db, NodeId, Pool};
 use rtdb_store::register::CasOutcome;
@@ -80,7 +80,9 @@ use rtdb_cell_records::records::{
 };
 use rtdb_cell_due::due_store::DueStore;
 use crate::residency::{Opened, Residency, Seated, Tenancy, TenancyState};
-use rtdb_cell_records::standing::{ExpectedHead, Service, Standing, StandingEvent, StandingRefusal, SuspensionCut, SuspensionId};
+use rtdb_cell_records::standing::{
+    ExpectedHead, KeptSeal, ParkedCut, Service, Standing, StandingEvent, StandingRefusal, SuspensionCut, SuspensionId,
+};
 
 /// A writer on its way out. The equivocation it reported moves to its tenancy however the way ends, also where the caller
 /// that gave the writer up is dropped at one of the waits: the seat goes with that caller, and the report would go with it.
@@ -171,9 +173,7 @@ fn suspension_scope(identity: &rtdb_cell_records::standing::SuspensionId) -> rtd
 }
 
 /// The fence a suspension parked at, which `rtdb/suspended` carries.
-fn suspension_fence(cut: &rtdb_cell_records::standing::SuspensionCut) -> TerminalCut {
-    TerminalCut { position: cut.head_position, time_micros: cut.time_micros }
-}
+fn suspension_fence(cut: &SuspensionCut) -> SuspensionFence { cut.fence() }
 
 /// The refusal every use of an erase-only seat but an erase answers: `rtdb/suspended` with the suspension's scope and
 /// fence, never `NotHere`, so a caller retries for erasure. `None` for a serving seat, or an erase-only seat that names
@@ -646,7 +646,7 @@ mod terminal;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_cell_records::standing::{Quarantine, StandingEvent, SuspensionCut, SuspensionId, TerminalDecision};
+    use rtdb_cell_records::standing::{Quarantine, TerminalDecision};
 
     fn granted(standing: &Standing, kind: SeatKind) -> Result<SeatGrant> {
         seat_grant(standing, kind, &Pool::new("pool"), &Cell::new("cell"))
@@ -654,7 +654,7 @@ mod tests {
 
     fn suspended() -> Standing {
         let identity = SuspensionId { database_id: uuid::Uuid::from_u128(1), writer_epoch: 4, retry_key: b"k".to_vec(), began_by: rtdb_cell_records::standing::SuspensionParty::caller("owner") };
-        let cut = SuspensionCut { head_position: 9, head_version: 5, time_micros: None, frame_digest: None };
+        let cut = SuspensionCut { head_position: 9, cut_version: Version(109), head_version: 5, time_micros: None, frame_digest: None };
         Standing::default()
             .step(StandingEvent::BeginSuspend { identity: identity.clone(), cut })
             .and_then(|suspending| suspending.step(StandingEvent::CompleteSuspend { identity, cut, fence_sealed: None }))
@@ -676,7 +676,7 @@ mod tests {
         let refused = granted(&standing, SeatKind::Serving).unwrap_err();
         assert_eq!(refused.code.name, rtdb_value::error::SUSPENDED);
         let scope = refused.held_scope().unwrap();
-        assert_eq!((scope.writer_epoch, scope.pool.as_str(), refused.suspension_fence()), (4, "pool", Some((9, None))));
+        assert_eq!((scope.writer_epoch, scope.pool.as_str(), refused.suspension_fence()), (4, "pool", Some((109, None))));
         assert!(matches!(granted(&standing, SeatKind::Erasure).unwrap(), SeatGrant::ErasureOnly { .. }));
     }
 
@@ -686,7 +686,7 @@ mod tests {
         assert_eq!(grant, SeatGrant::ErasureOnly {
             retired_through: 0,
             scope: Some(rtdb_cell_records::records::ScopeRef { database_id: Db(uuid::Uuid::from_u128(1)), writer_epoch: 4 }),
-            fence: Some(TerminalCut { position: 9, time_micros: None }),
+            fence: Some(SuspensionFence { at: rtdb_value::coord::Lsn(9), version: Version(109), time_micros: None }),
         });
         let db = logkeeper_contract::DbRef {
             cell: logkeeper_contract::CellId::new("cell").unwrap(),
@@ -716,7 +716,7 @@ mod tests {
     #[test]
     fn a_resuming_standing_seats_a_serving_writer_that_retires_the_suspended_epochs() {
         let identity = SuspensionId { database_id: uuid::Uuid::from_u128(1), writer_epoch: 4, retry_key: vec![6; 16], began_by: rtdb_cell_records::standing::SuspensionParty::caller("owner") };
-        let cut = SuspensionCut { head_version: 6, head_position: 0, time_micros: None, frame_digest: None };
+        let cut = SuspensionCut { head_version: 6, head_position: 0, cut_version: rtdb_value::coord::Version(0), time_micros: None, frame_digest: None };
         let standing = Standing::Live {
             service: Service::Resuming {
                 identity,

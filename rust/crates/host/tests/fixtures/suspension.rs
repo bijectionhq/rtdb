@@ -2,7 +2,7 @@
 //! writer seat and control records without naming the store's registers, the writer's seat grants or the
 //! fold's ledger.
 
-use rtdb_value::coord::TerminalCut;
+use rtdb_value::coord::{Lsn, SuspensionFence, Version};
 
 use rtdb_cell::seat::maintenance::DatabaseMaintenance;
 use rtdb_erase_ledger::erase_ledger::{self, Entry};
@@ -21,7 +21,7 @@ pub async fn successor(cell: &HostedCell, database: Uuid, node: u8, retired_thro
 pub async fn suspended(cell: &HostedCell, database: Uuid, node: u8, fence: u64) -> WriterHandle {
     let admission = WriterAdmission::Suspended {
         scope: rtdb_writer::ScopeRef { database_id: Db(database), writer_epoch: 1 },
-        fence: Some(TerminalCut { position: fence, time_micros: None }),
+        fence: Some(SuspensionFence { at: Lsn(fence), version: Version(fence), time_micros: None }),
         retired_through: 0,
     };
     cell.writer_with_grant(database, node, SeatGrant::from_admission(admission)).await

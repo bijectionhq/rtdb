@@ -21,14 +21,14 @@ use rtdb_cell_records::records::{
     ForkDiscardFence, ForkDiscardTarget, ForkSource, LifecycleOutcome, NamePlace, Pool, ScopeRef,
     ServingScope, TerminalSealEvidenceRecord,
 };
-use rtdb_cell_records::standing::{ResumeTarget, Service, Standing, SuspensionCut, SuspensionId, SuspensionParty};
+use rtdb_cell_records::standing::{KeptSeal, ResumeTarget, Service, Standing, SuspensionCut, SuspensionId, SuspensionParty};
 use logkeeper_contract::effects::WallClock;
 use rtdb_domain::tenant::TenantSelector;
-use rtdb_log::sealed_frame::SealedBirth;
+use rtdb_log::sealed_frame::{FrameProof, SealedBirth};
 use rtdb_log::terminal_register::TerminalSource;
 use rtdb_trust::{capability::Coverage, trust_roots::AdmittedCapability};
 use rtdb_wire::admin::v1 as admin;
-use rtdb_value::coord::TerminalCut;
+use rtdb_value::coord::{TerminalCut, Version};
 use rtdb_value::error::{Anomaly, ConflictKind, ForbiddenKind, Kind, OutcomeEffect, Result};
 use sha2::{Digest, Sha256};
 
@@ -808,25 +808,23 @@ impl LifecycleApi {
                 })
             }
             LifecycleOutcome::Suspended { identity, cut, sealed } => {
-                Done::Suspended(render_suspension_receipt(identity, cut, sealed.as_deref(), &self.pool, cell)?)
+                Done::Suspended(render_suspension_receipt(identity, cut, sealed.as_ref(), &self.pool, cell)?)
             }
-            LifecycleOutcome::Resumed { identity, successor_epoch, resumed_position, evidence } => {
+            LifecycleOutcome::Resumed { identity, successor_epoch, evidence } => {
                 let db = Db(identity.database_id);
                 let suspension = render_suspension_receipt(
-                    identity, &evidence.suspension, evidence.fence_sealed.as_deref(), &evidence.pool, cell,
+                    identity, &evidence.suspension, evidence.fence_sealed.as_ref(), &evidence.pool, cell,
                 )?;
+                let (sealed, resumed_frame) = kept_evidence(evidence.sealed.as_ref())?;
                 Done::Resumed(proto::ResumptionReceipt {
                     suspension: Some(suspension),
                     successor: Some(placed_scope(
                         ScopeRef { database_id: db, writer_epoch: *successor_epoch }, &evidence.pool, cell,
                     )),
                     retry_key: Bytes::copy_from_slice(&evidence.retry_key),
-                    resumed_cut: Some(proto::Cut {
-                        database_id: wire(db),
-                        position: *resumed_position,
-                        time_micros: evidence.cut.time_micros,
-                    }),
-                    sealed: crate::cell::lifecycle::custody_seal(evidence.sealed.as_deref())?,
+                    resumed_cut: Some(told_cut(db, &evidence.cut)),
+                    sealed,
+                    resumed_frame: resumed_frame.map(|frame| crate::protocol::seal_evidence::frame_evidence(&frame)).transpose()?,
                 })
             }
             LifecycleOutcome::Refused { code, message } => {
@@ -957,10 +955,10 @@ pub(super) fn render_standing_read(asked: ScopeRef, current: u64, standing: &Sta
         // No sealed head carries it (`Standing::read_live` refuses one), so there is no receipt to answer yet.
         Service::Suspending { identity, .. } => (Stands::Suspending { epoch: identity.writer_epoch }, None),
         Service::Suspended { identity, fence, fence_sealed, .. } =>
-            (Stands::Held { epoch: identity.writer_epoch }, Some((identity, fence, fence_sealed.as_deref(), pool))),
+            (Stands::Held { epoch: identity.writer_epoch }, Some((identity, fence, fence_sealed.as_ref(), pool))),
         Service::Resuming { identity, selected, .. } => (
             Stands::Held { epoch: identity.writer_epoch },
-            Some((identity, &selected.fence, selected.fence_sealed.as_deref(), &selected.pool)),
+            Some((identity, &selected.fence, selected.fence_sealed.as_ref(), &selected.pool)),
         ),
     };
     Ok(match (scope_answer(asked.writer_epoch, current, service.retired_through(), stands), held) {
@@ -1018,33 +1016,43 @@ pub(super) fn render_fork(fork: &ForkEntry, attached: bool) -> proto::ForkListin
     }
 }
 
+/// The cut of a suspension as it is told: its version, and never its log position.
+fn told_cut(db: Db, cut: &SuspensionCut) -> proto::Cut {
+    let told = cut.told();
+    proto::Cut { database_id: wire(db), position: told.position, time_micros: told.time_micros }
+}
+
+/// The exact seal that a standing keeps for a cut, and the frame at the cut that it opens.
+fn kept_evidence(kept: Option<&KeptSeal>) -> Result<(Option<proto::SealEvidence>, Option<FrameProof>)> {
+    let Some(kept) = kept else { return Ok((None, None)) };
+    Ok((custody_seal(Some(&kept.seal))?, Some(FrameProof::decode(&kept.frame)?)))
+}
+
 fn render_suspension_receipt(
     identity: &SuspensionId,
     cut: &SuspensionCut,
-    sealed: Option<&[u8]>,
+    kept: Option<&KeptSeal>,
     pool: &Pool,
     cell: &Cell,
 ) -> Result<proto::SuspensionReceipt> {
     let db = Db(identity.database_id);
-    let database_id = wire(db);
+    let (sealed, frame) = kept_evidence(kept)?;
+    let digest = frame.as_ref().map(|frame| frame.opening.header.digest()).or(cut.frame_digest);
     let anchor = if cut.head_position == 0 {
         Some(proto::read_cut_evidence::Anchor::Genesis(Empty {}))
     } else {
-        cut.frame_digest.map(|digest| proto::read_cut_evidence::Anchor::Record(proto::read_cut_evidence::Record {
+        digest.map(|digest| proto::read_cut_evidence::Anchor::Record(proto::read_cut_evidence::Record {
             frame_digest: Bytes::copy_from_slice(&digest),
         }))
     };
+    let frame = frame.map(|frame| crate::protocol::seal_evidence::frame_evidence(&frame)).transpose()?;
     Ok(proto::SuspensionReceipt {
         scope: Some(placed_scope(ScopeRef { database_id: db, writer_epoch: identity.writer_epoch }, pool, cell)),
         retry_key: Bytes::copy_from_slice(&identity.retry_key),
-        fence_cut: Some(proto::Cut {
-            database_id,
-            position: cut.head_position,
-            time_micros: cut.time_micros,
-        }),
+        fence_cut: Some(told_cut(db, cut)),
         fence_head_version: cut.head_version,
-        cut_evidence: anchor.map(|anchor| proto::ReadCutEvidence { frame: None, anchor: Some(anchor), sealed: None, certificate: None }),
-        sealed: crate::cell::lifecycle::custody_seal(sealed)?,
+        cut_evidence: anchor.map(|anchor| proto::ReadCutEvidence { frame, anchor: Some(anchor), sealed: None, certificate: None }),
+        sealed,
     })
 }
 
@@ -1182,7 +1190,7 @@ mod tests {
         };
         // Epoch 4 was suspended and resumed, 8 is suspended now, and two erases wrote as 10 and 12 under that suspension.
         let suspended = |retired_through| {
-            let cut = SuspensionCut { head_position: 0, head_version: 9, time_micros: None, frame_digest: None };
+            let cut = SuspensionCut { head_position: 0, cut_version: Version(0), head_version: 9, time_micros: None, frame_digest: None };
             Standing::Live {
                 service: Service::Suspended {
                     identity: SuspensionId {
@@ -1227,14 +1235,13 @@ mod tests {
         let pool = Pool::new("p");
         let cell = Cell::new("c");
         let identity = SuspensionId { database_id: db.0, writer_epoch: 4, retry_key: vec![9; 16], began_by: rtdb_cell_records::standing::SuspensionParty::caller("owner") };
-        let cut = SuspensionCut { head_position: 7, head_version: 6, time_micros: Some(7), frame_digest: Some([3; 32]) };
+        let cut = SuspensionCut { head_position: 7, cut_version: Version(107), head_version: 6, time_micros: Some(7), frame_digest: Some([3; 32]) };
         let writer = logkeeper_contract::Signer::generate().unwrap();
         let segment = crate::protocol::seal_evidence::tests::genesis(&writer, 1, logkeeper_contract::Predecessor::Empty);
-        let kept = rtdb_log::writer_seal::WriterSeal {
-            seal: Some(crate::protocol::seal_evidence::tests::seal(&writer, &segment, 3, 7, [1; 32], [2; 32], 7)), genesis: segment,
-        };
+        let frame = crate::protocol::seal_evidence::tests::frame_at(&writer, &segment, 3, 7, 7, 100);
+        let kept = KeptSeal::of(&frame).unwrap();
         let suspended = Standing::Live {
-            service: Service::Suspended { identity, fence: cut, cut, verified_through: 7, non_erase_at: None, retired_through: 0, relied_on: false, fence_sealed: kept.bytes() },
+            service: Service::Suspended { identity, fence: cut, cut, verified_through: 7, non_erase_at: None, retired_through: 0, relied_on: false, fence_sealed: Some(kept) },
             quarantine: None,
             retired_move: None,
         };
@@ -1242,11 +1249,13 @@ mod tests {
         let SuspensionRead::Suspended(receipt) = read else {
             panic!("expected suspended read");
         };
-        assert_eq!(receipt.fence_cut.as_ref().map(|c| c.position), Some(7));
-        assert_eq!(receipt.sealed, crate::cell::lifecycle::custody_seal(kept.bytes().as_deref()).unwrap(), "the read answers the seal kept with the fence");
-        assert_eq!(receipt.cut_evidence.unwrap().anchor, Some(proto::read_cut_evidence::Anchor::Record(proto::read_cut_evidence::Record {
-            frame_digest: vec![3; 32].into(),
+        assert_eq!(receipt.fence_cut.as_ref().map(|c| c.position), Some(107), "the version, and not the log position");
+        assert_eq!(receipt.sealed, custody_seal(frame.witness.bytes().as_deref()).unwrap(), "the read answers the seal kept with the fence");
+        let told = receipt.cut_evidence.unwrap();
+        assert_eq!(told.anchor, Some(proto::read_cut_evidence::Anchor::Record(proto::read_cut_evidence::Record {
+            frame_digest: Bytes::copy_from_slice(&frame.digest()),
         })));
+        assert_eq!(told.frame, Some(crate::protocol::seal_evidence::frame_evidence(&frame.frame).unwrap()), "with the frame that states it");
         assert_eq!(super::super::placed_ref(receipt.scope.as_ref()).map(|s| s.writer_epoch), Some(4));
 
         let other = render_standing_read(ScopeRef { database_id: db, writer_epoch: 3 }, 4, &suspended, &pool, &cell).unwrap();

@@ -8,7 +8,7 @@ use logkeeper_contract::Lsn;
 use rtdb_fold_persisted::{head::HeadState, persisted::{first_surviving_version_at_or_after, retention_version_at, surviving_data_time}};
 use rtdb_log::restorable_floor::RestorableFloor;
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_value::{coord::{TerminalCut, Version}, error::Result, timestamp::Timestamp};
+use rtdb_value::{coord::{SuspensionFence, Version}, error::Result, timestamp::Timestamp};
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 pub(crate) mod floor_step;
@@ -21,7 +21,7 @@ pub(crate) struct RetentionSnapshot {
     pub(crate) stream: rtdb_history::frame_header::FrameCoordinates,
     pub(crate) end: Lsn,
     /// The fence of the suspension that stands over the database.
-    pub(crate) fence: Option<TerminalCut>,
+    pub(crate) fence: Option<SuspensionFence>,
 }
 
 impl RetentionSnapshot {
@@ -44,7 +44,7 @@ impl RetentionSnapshot {
     /// to hold.
     fn fenced(&self, after: Option<Version>) -> Result<Option<Version>> {
         let Some(fence) = self.fence else { return Ok(after) };
-        let at = self.stream.version(Lsn(fence.position))?;
+        let at = self.stream.version(Lsn(fence.at.0))?;
         let retired = fence.time_micros.is_some_and(|time| Timestamp(time) < self.head.catalog().fold().read_floor());
         let raised = self.head.meta.raised_floor().map(|raised| raised.position);
         Ok(fenced_lane(after.map(|after| after.0), at.0, raised, retired).map(Version))

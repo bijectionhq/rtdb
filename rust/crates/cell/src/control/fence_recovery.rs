@@ -258,7 +258,7 @@ impl ControlPlane {
     /// the head meanwhile does not matter, because a suspension freezes the head as it finds it. A repeat finds the suspension.
     async fn freeze_census_member(
         &self, rebuild: Uuid, database: DatabaseId, pool: Pool, writer_epoch: u64, now_millis: i64,
-    ) -> Result<(u64, u64)> {
+    ) -> Result<(u64, rtdb_value::coord::Version)> {
         let principal = format!("control.fence-rebuild.{}", rebuild.simple());
         let caller = CallerScope::Control { principal: principal.clone() };
         let key = ReceiptKey {

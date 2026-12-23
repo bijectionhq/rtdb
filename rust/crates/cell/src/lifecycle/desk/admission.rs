@@ -5,6 +5,7 @@ use super::*;
 use crate::lifecycle::placed_caller::Placed;
 use rtdb_store::register::NodeId;
 use rtdb_cell_records::records::check_receipt_admission;
+use rtdb_value::coord::Version;
 use rtdb_value::error::{ConflictKind, ForbiddenKind, Kind, OutcomeEffect};
 
 const FORK_RESERVATION_MILLIS: i64 = 5 * 60 * 1_000;
@@ -109,21 +110,21 @@ impl LifecycleDesk {
     }
 
     /// Suspends `identity`'s database before the owner of its legal holds looks at them, and answers the writer epoch that
-    /// the Drop must name and the position of the fence that its hold decision must carry. A database that another caller has
+    /// the Drop must name and the version of the fence that its hold decision must carry. A database that another caller has
     /// suspended is frozen already, and its suspension is answered. It carries the mark that keeps that caller from resuming it.
     pub(crate) async fn freeze_for_drop(
         &self, caller: &CallerScope, receipt_key: &ReceiptKey, now_millis: i64, pool: Pool,
         identity: rtdb_cell_records::standing::SuspensionId,
-    ) -> Result<(u64, u64)> {
+    ) -> Result<(u64, Version)> {
         let db = Db(identity.database_id);
         let budget = &DispatchBudget::standard(&self.monotonic);
         match self.admit_until(caller, receipt_key, now_millis, LifecycleRequest::Suspend { pool, db, identity }, budget).await.map_err(Anomaly::from) {
-            Ok(LifecycleOutcome::Suspended { identity, cut, .. }) => Ok((identity.writer_epoch, cut.head_position)),
+            Ok(LifecycleOutcome::Suspended { identity, cut, .. }) => Ok((identity.writer_epoch, cut.cut_version)),
             Ok(_) => Err(Anomaly::from_code(rtdb_cell_records::errors::ACT_ANSWER, "The pool did not answer the suspension")),
             // The refusal carries the fence only once the suspension is decided. Before that nothing is frozen.
             Err(error) if error.is(&rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::Suspended)) => {
                 let told = error.held_scope().zip(error.suspension_fence());
-                told.map(|(scope, (position, _))| (scope.writer_epoch, position)).ok_or(error)
+                told.map(|(scope, (version, _))| (scope.writer_epoch, Version(version))).ok_or(error)
             }
             Err(error) => Err(error),
         }
