@@ -217,7 +217,7 @@ async fn window_order_reuse_keeps_float_order_peers_with_and_without_partitions(
             let context = traced_context(sort_memory, tracer.clone());
             let sql = format!("SELECT id,ROW_NUMBER() OVER({ordering}) AS rn FROM ({input}) AS s");
             let (_, rows) = query_at(&sql, context).await.unwrap();
-            let expected = [21,22,24,23,25,11,12].into_iter().zip(ranks)
+            let expected = [22,21,24,23,25,11,12].into_iter().zip(ranks)
                 .map(|(id, rank)| vec![V::I64(id), V::I64(rank)]).collect::<Vec<_>>();
             assert_eq!(rows, expected, "{ordering}, {sort_memory}");
             assert_eq!(*tracer.0.lock().unwrap(), [1], "{ordering}, {sort_memory}");
@@ -226,15 +226,15 @@ async fn window_order_reuse_keeps_float_order_peers_with_and_without_partitions(
 }
 
 #[tokio::test]
-async fn current_signed_zero_prefix_reuse_differs_from_sort_at_a_secondary_key() {
+async fn both_zeros_are_peers_whether_a_window_reuses_the_input_order_or_sorts() {
     let input = "SELECT CAST(v AS DOUBLE PRECISION) AS score, id \
                  FROM (VALUES ('0.0', 1), ('-0.0', 9)) AS t(v, id) ORDER BY score, id";
     for sort_memory in [1, 1 << 26] {
-        for (window_order, limit, reused, first, second) in [
-            ("score", "", 1, 9, 1),
-            ("score", "LIMIT 2", 0, 9, 1),
-            ("score, id", "", 1, 9, 1),
-            ("score, id", "LIMIT 2", 0, 1, 9),
+        for (window_order, limit, reused) in [
+            ("score", "", 1),
+            ("score", "LIMIT 2", 0),
+            ("score, id", "", 1),
+            ("score, id", "LIMIT 2", 0),
         ] {
             let tracer = Arc::new(WindowTrace::default());
             let context = traced_context(sort_memory, tracer.clone());
@@ -244,8 +244,8 @@ async fn current_signed_zero_prefix_reuse_differs_from_sort_at_a_secondary_key()
             let names = schema.fields().iter().map(|field| field.name.as_str()).collect::<Vec<_>>();
             assert_eq!(names, ["id", "rn", "next_id", "prev_id"], "{sql}");
             assert_eq!(rows, [
-                vec![V::I64(first), V::I64(1), V::I64(second), V::Null],
-                vec![V::I64(second), V::I64(2), V::Null, V::I64(first)],
+                vec![V::I64(1), V::I64(1), V::I64(9), V::Null],
+                vec![V::I64(9), V::I64(2), V::Null, V::I64(1)],
             ], "{sql}, {sort_memory}");
             assert_eq!(*tracer.0.lock().unwrap(), [reused], "{sql}, {sort_memory}");
         }

@@ -1,5 +1,5 @@
 use std::{collections::BTreeMap, sync::Arc};
-use rtdb_plan::{Relation, RelationNode, Statement};
+use rtdb_plan::{Expr, Relation, RelationNode, ScalarId, Statement};
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot};
 use rtdb_sql::{PrepareOptions};
 use rtdb_unit_store::cache::BufferPool;
@@ -32,6 +32,24 @@ fn sqlparser_sort_enum_preserves_directions_and_null_order_at_every_binding_site
             assert_eq!(actual, [expected], "{sql}");
         }
     }
+}
+
+#[test]
+fn a_float_key_is_sorted_by_as_written_so_that_an_index_can_answer_it() {
+    let key = |sql: &str| {
+        let Statement::Query(relation) = prepare(sql, &catalog(), &PrepareOptions::default()).unwrap().statement else { panic!("expected query") };
+        let mut relation = &relation;
+        loop {
+            if let RelationNode::Sort { order_by, .. } = relation.node() { return order_by[0].expr.clone(); }
+            relation = relation.children()[0];
+        }
+    };
+    let from = "FROM (VALUES (CAST(1.5 AS DOUBLE PRECISION), ARRAY[1.0, 0.0])) AS t(score, embedding)";
+    for sql in [format!("SELECT score {from} ORDER BY score"), format!("SELECT score {from} ORDER BY 1")] {
+        assert!(matches!(key(&sql), Expr::Column { .. }), "{sql}");
+    }
+    let distance = key(&format!("SELECT score {from} ORDER BY COSINE_DISTANCE(embedding, ARRAY[1.0, 0.0])"));
+    assert!(matches!(distance, Expr::Call { dispatch, .. } if dispatch.scalar_id() == ScalarId::CosineDistance));
 }
 
 #[test]

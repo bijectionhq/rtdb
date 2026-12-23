@@ -1,7 +1,6 @@
 use std::num::NonZeroUsize;
 use std::sync::Arc;
 
-use rtdb_lang::ScalarId;
 use rtdb_value::{
     logical::{LogicalType, ScalarType, TimeUnit},
     value::Value,
@@ -97,17 +96,8 @@ impl WindowInputOrder {
                 PhysicalOperator::Sort { order_by: provided }
                 | PhysicalOperator::SortLimit { order_by: provided, offset: None, fetch: None } => {
                     let prefix = provided.get(..width)?;
-                    for ((provided, id), &(_, layout)) in prefix.iter().zip(columns).zip(&keys) {
-                        let provided = match (&provided.expr, layout) {
-                            // SQL's signed-zero order refines the window comparator's float peers.
-                            (Expr::Call { dispatch, args, .. }, WindowKeyLayout::F32 | WindowKeyLayout::F64)
-                                if dispatch.scalar_id() == ScalarId::FloatSortKey => {
-                                    let [input] = args.as_slice() else { return None; };
-                                    input.direct_column_id()?
-                                }
-                            (expression, _) => expression.direct_column_id()?,
-                        };
-                        if provided != id { return None; }
+                    for (provided, id) in prefix.iter().zip(columns) {
+                        if provided.expr.direct_column_id()? != id { return None; }
                     }
                     if !prefix.get(partition_by.len()..)?.iter().zip(order_by).all(|(provided, required)| {
                         provided.descending == required.descending && provided.nulls_first == required.nulls_first

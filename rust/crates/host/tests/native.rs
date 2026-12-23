@@ -1745,7 +1745,10 @@ async fn ordered_float_ranges_keep_pages_with_nan_extrema() {
     placed.compact_all("rtdb").await;
     let ids = |ids: &[i64]| ids.iter().map(|&id| vec![Value::I64(id)]).collect::<Vec<_>>();
     let all = "SELECT _id FROM orders ORDER BY amount, _id LIMIT 7";
-    assert_eq!(rows(session.query_sql(all, vec![]).await.unwrap()).await, ids(&[6, 2, 1, 5, 7, 3, 4]));
+    assert_eq!(rows(session.query_sql(all, vec![]).await.unwrap()).await, ids(&[6, 1, 2, 5, 7, 3, 4]));
+    let analyzed = rows(session.query_sql(&format!("EXPLAIN ANALYZE {all}"), vec![]).await.unwrap()).await;
+    assert!(analyzed.iter().any(|row| matches!(&row[2], Value::Struct(scan)
+        if scan.get("scan_access_path") == Some(&Value::Utf8("side-index".into())))), "{analyzed:?}");
 
     let above = "SELECT _id FROM orders WHERE amount > ? ORDER BY amount DESC, _id DESC LIMIT 1";
     assert_eq!(rows(session.query_sql(above, vec![Value::F64(0.25)]).await.unwrap()).await, ids(&[4]));
@@ -1753,7 +1756,7 @@ async fn ordered_float_ranges_keep_pages_with_nan_extrema() {
     assert_eq!(rows(session.query_sql(below_nan, vec![Value::F64(0.25), Value::F64(f64::NAN)]).await.unwrap()).await, ids(&[7]));
 
     let zeros = "SELECT _id FROM orders WHERE amount = ? ORDER BY amount, _id LIMIT 2";
-    assert_eq!(rows(session.query_sql(zeros, vec![Value::F64(0.0)]).await.unwrap()).await, ids(&[2, 1]));
+    assert_eq!(rows(session.query_sql(zeros, vec![Value::F64(0.0)]).await.unwrap()).await, ids(&[1, 2]));
     drop(session);
     placed.stop().await;
 }

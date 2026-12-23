@@ -122,7 +122,7 @@ impl ExpressionBinder<'_, '_> {
             self.relational_expr(&order.expr, input, replacements)?
         };
         let descending = order.descending.unwrap_or(false);
-        Ok(SortExpr { expr: sql_order_key(expr)?, descending, nulls_first: order.nulls_first.unwrap_or(descending) })
+        Ok(SortExpr { expr, descending, nulls_first: order.nulls_first.unwrap_or(descending) })
     }
 
     pub(crate) fn expr(&mut self, expression: &ast::Expr, schema: &Schema, replacements: &Replacements) -> Result<Expr> {
@@ -1265,18 +1265,6 @@ impl ScalarName {
 
 fn uri_component(id: B) -> bool {
     matches!(id, B::UriScheme | B::UriUserInfo | B::UriHost | B::UriPort | B::UriPath | B::UriQuery | B::UriFragment)
-}
-
-// SQL sorts a float by its total-order key (`FloatSortKey`, signed zeros apart); every other value, decimals included,
-// is its own sort key, compared by `OrderKey::cmp` (decimals by verified `decimal_order::decimals`, Lean
-// `Relational.decimalOrder_value`), so decimals equal as doubles but distinct as decimals sort apart.
-pub(crate) fn sql_order_key(expr: Expr) -> Result<Expr> {
-    let legs = expr.data_type().legs();
-    let present = || legs.iter().filter(|ty| **ty != LogicalType::Null);
-    if present().next().is_some() && present().all(|ty| matches!(ty, LogicalType::Scalar(ScalarType::F32 | ScalarType::F64))) {
-        return Expr::call(B::FloatSortKey, vec![expr]);
-    }
-    Ok(expr)
 }
 
 pub(crate) fn scalar_name(fn_name: &ast::ObjectName, args: &[ast::CallArg]) -> Result<ScalarName> {

@@ -146,6 +146,12 @@ async fn a_built_vector_index_ranks_compacted_and_live_rows_exactly_as_the_exact
     assert_eq!(ids(rows(session.query_sql(&nearest("a"), vec![]).await.unwrap()).await), [6, 3, 1]);
     let all = "SELECT _id FROM vecs ORDER BY COSINE_DISTANCE(embedding, ARRAY[1.0, 0.25]), _id";
     assert_eq!(ids(rows(session.query_sql(all, vec![]).await.unwrap()).await), [6, 3, 1, 2, 4, 5]);
+    let ranked = "SELECT _id FROM vecs ORDER BY COSINE_DISTANCE(embedding, $1), _id LIMIT 2";
+    let probe = vec![Value::list(vec![Value::F64(1.0), Value::F64(0.25)])];
+    assert_eq!(ids(rows(session.query_sql(ranked, probe.clone()).await.unwrap()).await), [6, 3]);
+    let analyzed = rows(session.query_sql(&format!("EXPLAIN ANALYZE {ranked}"), probe).await.unwrap()).await;
+    assert!(analyzed.iter().any(|row| matches!(&row[2], Value::Struct(scan)
+        if scan.get("scan_access_path") == Some(&Value::Utf8("side-index".into())))), "{analyzed:?}");
     let wrong_dimensions = "SELECT _id FROM vecs ORDER BY COSINE_DISTANCE(embedding, ARRAY[1.0, 0.25, 0.5]) LIMIT 1";
     assert!(match session.query_sql(wrong_dimensions, vec![]).await {
         Ok(cursor) => {

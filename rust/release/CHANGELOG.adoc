@@ -464,6 +464,8 @@ Numbers:
 * `GREATEST` and `LEAST` skip a null argument: `GREATEST(5, NULL, 12)` is `12`, and was null.
 Over decimals their result type holds every digit of each argument, and a pair that no type can hold is refused.
 * A `DECIMAL` sorts by its value, also where two values share the nearest double.
+* `ORDER BY` puts `-0.0` and `0.0` in one place, as `=`, `GROUP BY` and the `ORDER BY` of a window do, and the next key decides between them.
+Every `-0.0` came before every `0.0`, and a `ROW_NUMBER` over such a sorted input could change with a `LIMIT`.
 * A `DECIMAL` `SUM` over nulls alone is null, and was `0` in a grouped query.
 * The average and the variance of integers are computed exactly and rounded once.
 The variance of equal `BIGINT` values above 2^53 is `0`.

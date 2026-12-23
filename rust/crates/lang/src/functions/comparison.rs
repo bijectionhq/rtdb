@@ -14,7 +14,7 @@ use rtdb_value::{
     errors::OVERFLOW_ERROR,
     logical::{LogicalType, ScalarType},
     numeric::{integer, number},
-    byte_difference, float_bits, key_order,
+    byte_difference, key_order,
     order::{OrderKey, compare_predicate_values, compare_values},
     truth::{self, Definite, Relation},
     value::Value,
@@ -253,15 +253,6 @@ fn eval_compare_nulls_last(args: &[Value], ctx: &EvalContext<'_>) -> Result<Valu
     eval_compare_nulls(args, ctx, false)
 }
 
-fn eval_float_sort_key(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
-    let [value] = args else { return Err(Anomaly::from_code(crate::errors::ARITY, "A float sort key takes one operand")); };
-    if is_null(value) { return Ok(Value::Null); }
-    let value = number(value).ok_or_else(|| Anomaly::from_code(crate::errors::FUNCTION_TYPE_MISMATCH, "A float sort key requires a float"))?;
-    // The key relation's word as a signed integer (verified `float_bits::signed_key`): SQL sorts -0.0 before +0.0 and
-    // every NaN as one value after infinity.
-    Ok(Value::I64(float_bits::signed_key(value.to_bits())))
-}
-
 /// A value's SQL truth: every value other than a boolean is unknown.
 fn truth_of(value: Option<&Value>) -> Option<bool> {
     match value {
@@ -470,16 +461,6 @@ pub fn defs() -> Vec<FunctionDef> {
                 params: Params::fixed([TypePattern::Any, TypePattern::Any]),
                 result: ResultRule::Derived(comparison_result),
                 kernel: Kernel::Elementwise(eval_compare_nulls_last),
-                volatility: Volatility::Immutable,
-            }]),
-        },
-        FunctionDef {
-            id: ScalarId::FloatSortKey,
-            names: Nameable::SyntaxOnly,
-            body: Body::Compute(vec![ComputeOverload {
-                params: Params::fixed([TypePattern::Float]),
-                result: ResultRule::FixedNullable(LogicalType::Scalar(ScalarType::I64)),
-                kernel: Kernel::Elementwise(eval_float_sort_key),
                 volatility: Volatility::Immutable,
             }]),
         },

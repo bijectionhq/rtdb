@@ -1426,8 +1426,8 @@
       "mutate": [
         {
           "file": "rust/crates/value/src/float_bits.rs",
-          "find": "{ bits ^ SIGN } else { !bits }\n}\n\n/// The key as",
-          "replace": "{ bits ^ SIGN } else if bits == SIGN { SIGN } else { !bits }\n}\n\n/// The key as"
+          "find": "{ bits ^ SIGN } else { !bits }\n}\n\n/// The word that a stored",
+          "replace": "{ bits ^ SIGN } else if bits == SIGN { SIGN } else { !bits }\n}\n\n/// The word that a stored"
         }
       ],
       "expect": [

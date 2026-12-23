@@ -20,7 +20,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::aggregate::AggregateDef;
 use crate::kernel::{ArgumentOrder, ArrayAccess, EvaluationPolicy, Kernel, LiteralNull, OperandAccess};
-use crate::types::{is_float_scalar, is_integer_scalar, is_numeric_scalar, is_temporal_scalar, least_upper_bound};
+use crate::types::{is_integer_scalar, is_numeric_scalar, is_temporal_scalar, least_upper_bound};
 use crate::volatility::Volatility;
 
 /// Stable host-assigned identity for an extension callable supplied through pass A's seam.
@@ -50,7 +50,7 @@ pub enum ScalarId {
     Greatest, Least, Double, MetaDouble, RealAsDouble,
     // Comparison & predicates
     Eq, NotEq, Lt, LtEq, Gt, GtEq, StrictEq, NullEq, DistinctFrom,
-    Compare, CompareNullsFirst, CompareNullsLast, FloatSortKey, IdEqAny,
+    Compare, CompareNullsFirst, CompareNullsLast, IdEqAny,
     IsNull, IsTrue, IsFalse, Not,
     Boolean, BooleanPred, NilPred, NumberPred, IntegerPred, FloatPred, KeywordPred, ListPred, MapPred, FalsePred,
     TruePred, StringPred, UuidPred, SetPred,
@@ -125,7 +125,7 @@ impl ScalarId {
             S::Eq => "==", S::NotEq => "<>", S::Lt => "<", S::LtEq => "<=", S::Gt => ">", S::GtEq => ">=",
             S::StrictEq => "===", S::NullEq => "null_eq", S::DistinctFrom => "distinct_from",
             S::Compare => "compare", S::CompareNullsFirst => "compare_nulls_first", S::CompareNullsLast => "compare_nulls_last",
-            S::FloatSortKey => "_float_sort_key", S::IdEqAny => "_id_eq_any",
+            S::IdEqAny => "_id_eq_any",
             S::IsNull => "is_null", S::IsTrue => "is_true", S::IsFalse => "is_false", S::Not => "not",
             S::Boolean => "boolean", S::BooleanPred => "boolean?", S::NilPred => "nil?", S::NumberPred => "number?",
             S::IntegerPred => "integer?", S::FloatPred => "float?", S::KeywordPred => "keyword?",
@@ -279,7 +279,6 @@ pub enum TypePattern {
     Bool,
     Int,
     SignedInt,
-    Float,
     Numeric,
     Decimal,
     Text,
@@ -318,7 +317,6 @@ impl TypePattern {
             (Self::Bool, LogicalType::Scalar(ScalarType::Bool)) => true,
             (Self::Int, LogicalType::Scalar(s)) => is_integer_scalar(s),
             (Self::SignedInt, LogicalType::Scalar(ScalarType::I8 | ScalarType::I16 | ScalarType::I32 | ScalarType::I64)) => true,
-            (Self::Float, LogicalType::Scalar(s)) => is_float_scalar(s),
             (Self::Numeric, LogicalType::Scalar(s)) => is_numeric_scalar(s),
             (Self::Decimal, LogicalType::Scalar(ScalarType::Decimal { .. })) => true,
             (Self::Text, LogicalType::Scalar(ScalarType::Utf8)) => true,

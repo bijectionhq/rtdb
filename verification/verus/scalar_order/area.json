@@ -6,8 +6,7 @@
     "rust/crates/value/src/float_order.rs",
     "rust/crates/query-operators/src/keys/equality.rs",
     "rust/crates/typed/src/series_buckets.rs",
-    "rust/crates/query-operators/src/reduction.rs",
-    "rust/crates/lang/src/functions/comparison.rs"
+    "rust/crates/query-operators/src/reduction.rs"
   ],
   "flags": [
     "--no-external-by-default",
@@ -23,7 +22,6 @@
     "proof::production::floats": "rust/crates/value/src/scalar_order.rs",
     "proof::production::numeric_coarsens_key": "rust/crates/value/src/scalar_order.rs",
     "proof::float_bits::numeric": "rust/crates/value/src/float_bits.rs",
-    "proof::float_bits::signed_key": "rust/crates/value/src/float_bits.rs",
     "proof::float_bits::numeric_key": "rust/crates/value/src/float_bits.rs",
     "proof::float_bits::numeric_classes": "rust/crates/value/src/float_bits.rs",
     "proof::float_bits::retained": "rust/crates/value/src/float_bits.rs",
@@ -94,19 +92,6 @@
       "expect": [{
         "file": "rust/crates/value/src/float_bits.rs",
         "function": "from_retained",
-        "category": "postcondition not satisfied"
-      }]
-    },
-    "signed_key_keeps_the_unsigned_word": {
-      "defect": "The signed sort key reinterprets the unsigned key's bits, so every negative value sorts after every positive one.",
-      "mutate": [{
-        "file": "rust/crates/value/src/float_bits.rs",
-        "find": "    (key(bits) as i128 - 0x8000_0000_0000_0000i128) as i64",
-        "replace": "    key(bits) as i64"
-      }],
-      "expect": [{
-        "file": "rust/crates/value/src/float_bits.rs",
-        "function": "signed_key",
         "category": "postcondition not satisfied"
       }]
     },
