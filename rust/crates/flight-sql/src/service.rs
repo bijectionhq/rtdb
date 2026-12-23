@@ -299,11 +299,11 @@ impl Service {
         self.0.sessions.sweep(); self.0.transactions.sweep(); self.0.prepared.sweep();
         self.publish();
     }
-    /// Lets go of the snapshot of every transaction whose read misses an erase that has run out, whether or not its
-    /// client ever calls again.
-    pub async fn judge_held_reads(&self) {
-        let transactions = self.0.transactions.live();
-        futures::future::join_all(transactions.iter().map(|transaction| transaction.connection.judge_held_read())).await;
+    /// The judgements that let go of the snapshot of every transaction whose read misses an erase that has run out,
+    /// whether or not its client ever calls again.
+    pub fn held_reads(&self) -> Vec<impl Future<Output = ()> + use<>> {
+        self.0.transactions.live().into_iter()
+            .map(|transaction| async move { transaction.connection.judge_held_read().await }).collect()
     }
     /// Lets no further call in, cancels those inside and closes the handles. A call that is inside can still open a
     /// session, so the driver closes again once the calls have drained.

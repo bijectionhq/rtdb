@@ -1910,3 +1910,27 @@ fn embedded_ffi_calls_succeed_from_a_constrained_host_thread_stack() {
         .join()
         .unwrap();
 }
+
+#[test]
+fn an_idle_cursor_that_must_go_answers_why_and_its_region_forgets_it() {
+    let mut native = Native::open();
+    let operation = native.operation();
+    let session = handles::session(native.session).unwrap();
+    let token = handles::cancellation(operation, &session).unwrap();
+    let held = Arc::clone(&session.region.held);
+    let sessions = held.judgements().len();
+
+    let query = native.statement("SELECT 1");
+    let cursor = handles::statement(query).unwrap().query(&token).unwrap();
+    assert_eq!(held.judgements().len(), sessions + 1);
+    let judged = Arc::clone(&held);
+    session.region.run(move || async move { for judgement in judged.judgements() { judgement.await; } Ok(()) }).unwrap();
+    assert!(cursor.deliver(Ok, std::convert::identity).unwrap().is_some(), "a read that no erase concerns goes on");
+
+    cursor.refuse(rtdb_value::error::Anomaly::from_code(rtdb_session::errors::TX_FAILED, "The read must go"));
+    for _ in 0..2 {
+        assert_eq!(cursor.deliver(Ok, std::convert::identity).err().unwrap().code, rtdb_session::errors::TX_FAILED);
+    }
+    drop(cursor);
+    assert_eq!(held.judgements().len(), sessions);
+}

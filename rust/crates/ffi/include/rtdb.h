@@ -60,6 +60,13 @@ struct ArrowArray {
  * Authentication mode 0 uses the configured in-process development owner.
  * Modes 2 and 3 authenticate by password and OAuth client credentials, respectively.
  * Authentication mode 1 is reserved.
+ *
+ * Erasure. The engine judges the read of every open transaction and of every open cursor every 10 s, whether or not the
+ * caller calls again. When an erase that such a read misses runs out, or no judgement answers for 30 s, the engine lets
+ * its rows go: a transaction fails and refuses work until it is rolled back, and a cursor answers the error at its next
+ * call. A call that is under way is stopped, except a write that is already with its writer.
+ * The engine cannot reach what it handed out: an ArrowArray keeps its rows until the caller calls its release, for as
+ * long as that takes. A caller that must honour an erase releases each array once it has used it.
  */
 typedef struct RtdbAbi {
     uint32_t major;

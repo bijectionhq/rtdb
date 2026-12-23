@@ -57,12 +57,7 @@ impl ServerDriver {
         let cancellation = self.service.0.cancellation.clone();
         let mut sweep = tokio::time::interval(self.service.0.transport.sweep_interval);
         let service = self.service.clone();
-        let mut judge = std::pin::pin!(async move {
-            loop {
-                tokio::time::sleep(rtdb_session::HeldJudgement::EVERY).await;
-                service.judge_held_reads().await;
-            }
-        });
+        let mut judge = std::pin::pin!(rtdb_session::judge_in_rounds(self.service.0.node.monotonic(), move || service.held_reads()));
         loop {
             tokio::select! {
                 biased;

@@ -11,11 +11,11 @@ use rtdb_session::{
 };
 use rtdb_value::{ending::WriteState, error::{Anomaly, Result}, logical::LogicalType, id::TableRef};
 use tokio_util::sync::CancellationToken;
-use crate::{arrow::BoundArguments, region::EmbeddedRegion};
+use crate::{arrow::BoundArguments, held::{CursorCell, SessionState}, region::EmbeddedRegion};
 
 pub(crate) struct SessionHandle {
     pub(crate) region: Arc<EmbeddedRegion>,
-    state: Mutex<Option<Session>>,
+    state: Arc<SessionState>,
     pub(crate) cancellation: CancellationToken,
     _reservation: Arc<MemoryReservation>,
 }
@@ -36,9 +36,12 @@ impl SessionHandle {
         session.state_mut().finish_opening();
         let reservation = region.memory().reserve(std::mem::size_of::<Self>() + 4096)?;
         let cancellation = session.state().cancellation().clone();
+        let watch = session.state().held_watch();
+        let state = Arc::new(Mutex::new(Some(session)));
+        region.held.keep_session(&state, watch);
         Ok(Arc::new(Self {
             region,
-            state: Mutex::new(Some(session)),
+            state,
             cancellation,
             _reservation: reservation,
         }))
@@ -57,7 +60,9 @@ impl SessionHandle {
     }
     /// The open session, waiting for the call holding it; refused once the handle is closed.
     pub(crate) async fn session(&self) -> Result<tokio::sync::MappedMutexGuard<'_, Session>> {
-        tokio::sync::MutexGuard::try_map(self.state.lock().await, Option::as_mut).map_err(|_| super::closed())
+        let mut session = tokio::sync::MutexGuard::try_map(self.state.lock().await, Option::as_mut).map_err(|_| super::closed())?;
+        session.state_mut().renew_work();
+        Ok(session)
     }
     /// [`Self::session`] from a thread outside the runtime.
     pub(crate) fn blocking_session(&self) -> Result<tokio::sync::MappedMutexGuard<'_, Session>> {
@@ -65,7 +70,7 @@ impl SessionHandle {
     }
     pub(crate) fn ensure_open(&self) -> Result<()> { if self.cancellation.is_cancelled() { Err(super::closed()) } else { Ok(()) } }
 }
-impl Drop for SessionHandle { fn drop(&mut self) { self.cancellation.cancel(); if let Some(session) = self.state.get_mut().take() { session.close(); } } }
+impl Drop for SessionHandle { fn drop(&mut self) { self.cancellation.cancel(); if let Some(session) = self.state.try_lock().ok().and_then(|mut state| state.take()) { session.close(); } } }
 
 const SOURCE_ALLOCATION_OVERHEAD: usize = 256;
 const CONTROL_OPTIONS: ControlExecutionOptions = ControlExecutionOptions {
@@ -208,7 +213,10 @@ impl StatementHandle {
             let state = locked.as_mut().ok_or_else(super::closed)?;
             let mut session = statement.session.session().await?;
             let args = state.bound.as_ref().map(|bound| &bound.arguments);
-            match &mut state.source {
+            // Ended also when the read of the open transaction must go while the query runs.
+            let work = session.state().work().clone();
+            let source = &mut state.source;
+            work.run_until_cancelled(async { match source {
                 Source::Sql { text, prepared, .. } => {
                     if text.is_empty() { return Err(Anomaly::from_code(crate::errors::NO_SQL, "SQL query not set")); }
                     if prepared.is_none() && args.is_some() {
@@ -232,7 +240,7 @@ impl StatementHandle {
                 }
                 Source::Set(_) => Err(Anomaly::from_code(crate::errors::NOT_A_QUERY, "Statement does not produce rows")),
                 Source::Bulk { .. } => Err(Anomaly::from_code(crate::errors::BULK_INGEST_NO_QUERY, "Bulk ingest does not support queries")),
-            }
+            } }).await.ok_or_else(super::cancelled)?
         })?;
         CursorHandle::new(Arc::clone(&self.session), cursor, result_token)
     }
@@ -296,11 +304,22 @@ pub(crate) struct CursorHandle {
     token: CancellationToken,
     schema: DeclaredSchema,
     pull: parking_lot::Mutex<()>,
-    state: parking_lot::Mutex<Option<CursorState>>,
+    state: Arc<CursorCell>,
 }
-struct CursorState {
-    read: StatementRead,
+/// What an open cursor holds. One that has ended answers the error in its place.
+pub(crate) struct CursorState {
+    pub(crate) read: StatementRead,
     positioned: Option<ResultCursor>,
+}
+impl CursorState {
+    /// Ends the cursor of `state` for `reason`, unless it has ended.
+    pub(crate) fn end(state: &CursorCell, reason: Anomaly) {
+        let mut state = state.lock();
+        if state.is_err() { return; }
+        let ended = std::mem::replace(&mut *state, Err(reason));
+        drop(state);
+        if let Ok(Self { positioned: Some(mut cursor), .. }) = ended { cursor.cancel(); }
+    }
 }
 impl CursorHandle {
     pub(crate) fn new(session: Arc<SessionHandle>, cursor: ResultCursor, token: CancellationToken) -> Result<Arc<Self>> {
@@ -310,11 +329,13 @@ impl CursorHandle {
         let reservation = region.memory().reserve(bound)?;
         let schema = DeclaredSchema::with_reservation(crate::arrow::logical_schema(cursor.schema())?, reservation);
         let state = CursorState { read: cursor.statement_read(), positioned: Some(cursor) };
-        Ok(Arc::new(Self { region, session, token, schema, pull: Default::default(), state: parking_lot::Mutex::new(Some(state)) }))
+        let state = Arc::new(parking_lot::Mutex::new(Ok(state)));
+        region.held.keep_cursor(&state, token.clone());
+        Ok(Arc::new(Self { region, session, token, schema, pull: Default::default(), state }))
     }
     pub(crate) fn schema(&self) -> &SchemaRef { self.schema.schema() }
 
-    pub(crate) fn deliver_schema<T>(&self, prepare: impl FnOnce(&SchemaRef) -> Result<T>, accept: impl FnOnce(T)) -> Result<()> {
+    pub(crate) fn deliver_schema<T>(self: &Arc<Self>, prepare: impl FnOnce(&SchemaRef) -> Result<T>, accept: impl FnOnce(T)) -> Result<()> {
         let _pull = self.pull.lock();
         let output = prepare(self.schema())?;
         self.claim_delivery(|_| accept(output))
@@ -327,17 +348,15 @@ impl CursorHandle {
     ) -> Result<Option<U>> {
         let _pull = self.pull.lock();
         let positioned = {
-            let mut state = self.state.lock();
             if self.token.is_cancelled() {
-                state.take();
-                return Err(super::cancelled());
+                CursorState::end(&self.state, super::cancelled());
             }
-            state.as_mut().ok_or_else(super::cancelled)?.positioned.take()
+            self.state.lock().as_mut().map_err(|ended| ended.clone())?.positioned.take()
         };
         let Some(mut cursor) = positioned else { return Ok(None); };
         let cursor_handle = Arc::clone(self);
         let (batch, positioned) = self.region.run(move || async move {
-            let batch = cursor_handle.token.run_until_cancelled(cursor.next_batch()).await.ok_or_else(super::cancelled)??;
+            let batch = cursor_handle.token.run_until_cancelled(cursor.next_batch()).await.ok_or_else(|| cursor_handle.ended())??;
             let batch = batch.map(|batch| cursor_handle.schema.conform(batch, cursor_handle.region.memory()))
                 .transpose().inspect_err(|_| cursor.record_consumer_error())?;
             Ok((batch, cursor))
@@ -357,37 +376,45 @@ impl CursorHandle {
         })
     }
 
-    fn claim_delivery<T>(&self, accept: impl FnOnce(&mut CursorState) -> T) -> Result<T> {
-        let read = self.state.lock().as_ref().ok_or_else(super::cancelled)?.read.clone();
+    #[cfg(test)]
+    pub(crate) fn refuse(&self, reason: Anomaly) {
+        CursorState::end(&self.state, reason);
+        self.token.cancel();
+    }
+
+    /// Why a cancelled cursor gives no more rows.
+    fn ended(&self) -> Anomaly { self.state.lock().as_ref().err().cloned().unwrap_or_else(super::cancelled) }
+
+    fn claim_delivery<T>(self: &Arc<Self>, accept: impl FnOnce(&mut CursorState) -> T) -> Result<T> {
+        let read = self.state.lock().as_ref().map_err(Anomaly::clone)?.read.clone();
         let token = self.token.clone();
         let session = Arc::clone(&self.session);
+        let cursor = Arc::clone(self);
         let grant = self.region.run(move || async move {
             token.run_until_cancelled(async {
                 session.session().await?.grant_retained_delivery(&read, &token).await
-            }).await.ok_or_else(super::cancelled)?
+            }).await.ok_or_else(|| cursor.ended())?
         })?;
+        if self.token.is_cancelled() { return Err(self.ended()); }
         let mut state = self.state.lock();
-        if self.token.is_cancelled() { return Err(super::cancelled()); }
         grant.check()?;
-        let accepted = accept(state.as_mut().ok_or_else(super::cancelled)?);
+        let accepted = accept(state.as_mut().map_err(|ended| ended.clone())?);
         grant.observe_answer();
         Ok(accepted)
     }
 
     pub(crate) fn consumer_error(&self) {
         let _pull = self.pull.lock();
-        if let Some(cursor) = self.state.lock().as_ref().and_then(|state| state.positioned.as_ref()) { cursor.record_consumer_error(); }
+        if let Some(cursor) = self.state.lock().as_ref().ok().and_then(|state| state.positioned.as_ref()) { cursor.record_consumer_error(); }
     }
 
     pub(crate) fn close(&self) {
-        let mut state = self.state.lock();
         self.token.cancel();
-        if let Some(mut cursor) = state.take().and_then(|state| state.positioned) { cursor.cancel(); }
+        CursorState::end(&self.state, super::cancelled());
     }
 }
 impl Drop for CursorHandle {
     fn drop(&mut self) {
-        self.token.cancel();
-        if let Some(mut cursor) = self.state.get_mut().take().and_then(|state| state.positioned) { cursor.cancel(); }
+        self.close();
     }
 }

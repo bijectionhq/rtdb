@@ -10,6 +10,7 @@ use rtdb_host::ServerHandle;
 use rtdb_scratch::LocalDirectory;
 use rtdb_value::error::{Anomaly, Result};
 use tokio::runtime::Runtime;
+use crate::held::HeldReads;
 
 struct EphemeralResources {
     control: HostHandle,
@@ -61,6 +62,8 @@ pub(crate) struct EmbeddedRegion {
     catalog: String,
     runtime: Runtime,
     handle: HostHandle,
+    /// The reads that the region's sessions and cursors keep, which one task of `runtime` judges.
+    pub(crate) held: Arc<HeldReads>,
     /// The attached database, the node's running driver, and any ephemeral memory media, until closed.
     node: Mutex<Option<RunningNode>>,
     admission: Admission,
@@ -174,8 +177,12 @@ impl EmbeddedRegion {
         };
         let (name, catalog) = (attachment.name().to_owned(), attachment.catalog().to_owned());
         let endpoints = Endpoints::of(&server, &addresses);
+        let held = Arc::new(HeldReads::default());
+        let judged = Arc::clone(&held);
+        // It ends with the runtime.
+        drop(runtime.spawn(rtdb_session::judge_in_rounds(server.node().monotonic(), move || judged.judgements())));
         Ok(Arc::new(Self {
-            server, endpoints, name, catalog, runtime, handle,
+            server, endpoints, name, catalog, runtime, handle, held,
             node: Mutex::new(Some(RunningNode { attachment, driver, ephemeral })),
             admission: Admission { closing: AtomicBool::new(false), calls: RwLock::new(()) },
             #[cfg(test)]

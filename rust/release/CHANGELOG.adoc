@@ -400,6 +400,13 @@ It now does what `SET TRANSACTION TIME ZONE` does: the zone holds until the tran
 It is refused outside a transaction, and after the first query or write of one.
 Use `SET TIME ZONE` for the session.
 
+=== An idle transaction or cursor of the C ABI lets erased rows go
+
+A program that opened a transaction or a cursor through the C ABI and then made no further call kept the rows of its snapshot in the engine for ever, also after an erase of them had run out.
+The engine now judges these reads itself every 10 seconds.
+A transaction whose snapshot must go fails and has to be rolled back, and a cursor answers the error at its next call.
+Rows in an `ArrowArray` that the engine handed out stay in memory until the program releases the array; `rtdb.h` says so.
+
 === A client that stops reading is disconnected
 
 A PostgreSQL client that sent queries and did not read the answers could keep its connection, its transaction and the rows of its snapshot for ever.

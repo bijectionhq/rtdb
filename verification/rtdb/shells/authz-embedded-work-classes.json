@@ -16,7 +16,7 @@
     {
       "paths": ["rust/crates/ffi/src/statement.rs"],
       "require": {
-        "C row and schema publication claim retained delivery after preparing the output": "(?s)fn deliver_schema.*?let output = prepare\\(self\\.schema\\(\\)\\)\\?;\\s*self\\.claim_delivery\\(\\|_\\| accept\\(output\\)\\).*?let output = prepare\\(batch\\).*?self\\.claim_delivery\\(\\|state\\| \\{\\s*let accepted = accept\\(output\\);.*?fn claim_delivery.*?session\\.session\\(\\)\\.await\\?\\.grant_retained_delivery\\(&read, &token\\)\\.await.*?grant\\.check\\(\\)\\?;\\s*let accepted = accept\\(state\\.as_mut\\(\\)\\.ok_or_else\\(super::cancelled\\)\\?\\);"
+        "C row and schema publication claim retained delivery after preparing the output": "(?s)fn deliver_schema.*?let output = prepare\\(self\\.schema\\(\\)\\)\\?;\\s*self\\.claim_delivery\\(\\|_\\| accept\\(output\\)\\).*?let output = prepare\\(batch\\).*?self\\.claim_delivery\\(\\|state\\| \\{\\s*let accepted = accept\\(output\\);.*?fn claim_delivery.*?session\\.session\\(\\)\\.await\\?\\.grant_retained_delivery\\(&read, &token\\)\\.await.*?grant\\.check\\(\\)\\?;\\s*let accepted = accept\\(state\\.as_mut\\(\\)\\.map_err\\(\\|ended\\| ended\\.clone\\(\\)\\)\\?\\);"
       }
     },
     {

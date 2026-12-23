@@ -158,6 +158,23 @@ impl HeldWatch {
     }
 }
 
+/// Runs the judgements that `reads` gives every [`HeldJudgement::EVERY`]. One that waits for its answer holds up no other,
+/// and its own read is given up by its own time.
+pub async fn judge_in_rounds<F: Future<Output = ()>>(monotonic: Arc<dyn Monotonic>, reads: impl Fn() -> Vec<F>) {
+    let mut under_way = FuturesUnordered::new();
+    loop {
+        let mut round = monotonic.sleep_until(monotonic.now().saturating_add(HeldJudgement::EVERY));
+        loop {
+            tokio::select! {
+                biased;
+                () = &mut round => break,
+                Some(()) = under_way.next(), if !under_way.is_empty() => {}
+            }
+        }
+        under_way.extend(reads());
+    }
+}
+
 pub enum QueryCapture<A> {
     Log(Arc<LogQueryCapture<A>>),
     Transaction(Arc<TransactionCapture<A>>),
