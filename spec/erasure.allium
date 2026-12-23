@@ -1243,6 +1243,7 @@ rule PurgeWaitsForDeadlineCopies {
     -- The commit that erases the row, or that applies an ancestor's mask, ends the slot. The copies outlive it.
     -- So a member retires its images only after its copies are cleared: the timers and fired entries its committed slots do not name, the application rows of every reaction checkpoint at or below its oldest kept root, and every index object its head does not reach.
     -- The index is swept behind a head move: an object listed before the move that the moved head does not reach was staged for a version that can no longer be published.
+    -- A superseded root of the index that does not open stays alone: every other unreached object goes, each review reports the root by name, and no erase waits for it, because a root names a page and no row.
     -- A disposal clears every copy before it destroys anything, and a pool move removes the source pool's index with its timers.
     -- A reaction's place can equal the key of the row that wakes it, so it is erased content too.
     -- A reaction keeps what it consumed under a keyed digest of the place, since a row that comes back must not deliver a consumed change again.

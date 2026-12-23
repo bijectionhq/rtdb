@@ -134,9 +134,12 @@ impl RowDeadlineIndex<'_> {
     ///
     /// A root is kept while its page is reached: a later transition can shrink a tree back to exactly that root, and
     /// then finds it stored.
+    ///
+    /// Answers the keys of the unreached roots whose bytes are damaged. Nothing says which page such a root names, so it
+    /// stays, and everything else goes. A root names a page and no row, so it keeps no copy of an ended deadline.
     pub async fn delete_unreached(
         &self, stored: StoredIndex, live: RowDeadlineRoots, retained: Option<[u8; 32]>,
-    ) -> Result<usize> {
+    ) -> Result<BTreeSet<String>> {
         let mut roots = self.reaction_cut_roots(live).await?;
         roots.extend(self.reaction_cut_roots(RowDeadlineRoots { slots: retained, fired: None }).await?);
         roots.extend([live.slots, live.fired, retained].into_iter().flatten());
@@ -149,16 +152,24 @@ impl RowDeadlineIndex<'_> {
         }
         kept.extend(rtdb_cow_tree::reachable_many(&self.pages, references).await?.iter().map(|page| self.pages.page_key(page.address)));
         let pages = format!("{}/pages/", self.pages.prefix);
-        let mut deleted = 0;
+        let mut damaged = BTreeSet::new();
         for key in stored.0.iter().filter(|key| !kept.contains(*key)) {
             if !key.starts_with(&pages) {
                 let Some((bytes, _)) = self.pages.objects.get_tagged(key).await? else { continue };
-                if kept.contains(&self.pages.page_key(self.pages.open_root(bytes).await?.address)) { continue; }
+                // A secret that does not answer ends the sweep here, so what fails below is the root itself.
+                let keys = self.pages.subkeys().await?;
+                match keys.open(&self.pages.root_place(), bytes).and_then(|root| RootRef::decode(&root)) {
+                    Ok(root) if kept.contains(&self.pages.page_key(root.address)) => continue,
+                    Ok(_) => {}
+                    Err(_) => {
+                        damaged.insert(key.clone());
+                        continue;
+                    }
+                }
             }
             self.pages.objects.delete(key).await?;
-            deleted += 1;
         }
-        Ok(deleted)
+        Ok(damaged)
     }
 
     /// Deletes the whole index of a database whose head can name none of it again. `_ended` is what says so.
@@ -223,11 +234,35 @@ mod tests {
         let live = index.scrub_reaction_cuts(ended, Version(9)).await.unwrap();
         assert!(!index.owes_scrub(live, Version(9)).await.unwrap());
         let stored = index.list_stored().await.unwrap();
-        assert!(index.delete_unreached(stored, live, None).await.unwrap() > 0);
+        assert!(index.delete_unreached(stored, live, None).await.unwrap().is_empty());
 
         assert!(!stores(&index, b"erased-row-key").await);
         assert_eq!(index.slots(live, &kept).await.unwrap(), armed(2));
         assert_eq!(index.reaction_cut(live, Version(9)).await.unwrap().unwrap().0, Version(3));
+    }
+
+    #[tokio::test]
+    async fn a_superseded_root_that_does_not_open_is_named_and_holds_nothing_else() {
+        let objects = DeadlineStore::in_memory();
+        let memory: Arc<MemoryBudget> = MemoryBudget::new(1 << 24);
+        let index = RowDeadlineIndex::new(&objects, &memory, "cell", Db(Uuid::from_u128(1)));
+        let (gone, kept) = (row(b"erased-row-key"), row(b"kept-row-key"));
+        let armed_roots = index.stage_rows(
+            RowDeadlineRoots::default(), BTreeMap::from([(gone.clone(), armed(1)), (kept.clone(), armed(2))]),
+        ).await.unwrap();
+        let live = index.stage_rows(armed_roots, BTreeMap::from([(gone, Slots::default())])).await.unwrap();
+        let damaged = index.pages.key(PageDigest(armed_roots.slots.unwrap()), "roots");
+        index.pages.objects.delete(&damaged).await.unwrap();
+        index.pages.objects.create(&damaged, bytes::Bytes::from_static(b"damaged")).await.unwrap();
+
+        for _ in 0..2 {
+            let stored = index.list_stored().await.unwrap();
+            assert_eq!(index.delete_unreached(stored, live, None).await.unwrap(), BTreeSet::from([damaged.clone()]));
+            assert!(index.list_stored().await.unwrap().0.contains(&damaged));
+        }
+        index.pages.objects.delete(&damaged).await.unwrap();
+        assert!(!stores(&index, b"erased-row-key").await, "the damaged root kept no page of the erased row");
+        assert_eq!(index.slots(live, &kept).await.unwrap(), armed(2));
     }
 
     /// An object staged after the listing belongs to a publication the moved head can still accept, so it stays.

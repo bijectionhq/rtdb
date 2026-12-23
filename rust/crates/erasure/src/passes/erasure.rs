@@ -805,7 +805,7 @@ impl ErasureIncident {
             }
             Self::ObjectUnsettled { database, object } => {
                 tracing::error!(metric = IncidentKind::ObjectUnsettled.metric(), %database, %object,
-                    "Collection cannot delete an object because its stored header does not decode, or because it is gone without a removal. Restore its bytes from a version that the provider keeps");
+                    "Collection cannot delete an object because its stored bytes do not decode, or because it is gone without a removal. Restore its bytes from a version that the provider keeps");
                 (IncidentKind::ObjectUnsettled, Some(*database))
             }
             Self::FramesHeldLate { issuer, position, database, erase_by, held, damaged, code } => {

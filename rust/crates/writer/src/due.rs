@@ -823,9 +823,11 @@ pub trait DueReporter: Send + Sync {
     fn clear_ended_row_deadlines<'a>(
         &'a self, cell: &'a str, database: Uuid, log: Option<&'a rtdb_log::DatabaseLog>, basis: rtdb_log::deadline::CopyBasis<&'a rtdb_row_deadlines::ErasedPlaces>,
         memory: &'a std::sync::Arc<rtdb_budget::memory::MemoryBudget>,
-    ) -> Pin<Box<dyn Future<Output = Result<rtdb_log::deadline::EndedCopies>> + Send + 'a>> {
+    ) -> Pin<Box<dyn Future<Output = Result<rtdb_log::deadline::ReviewedCopies>> + Send + 'a>> {
         let _ = (cell, database, log, basis, memory);
-        Box::pin(async { Ok(rtdb_log::deadline::EndedCopies::Cleared) })
+        Box::pin(async {
+            Ok(rtdb_log::deadline::ReviewedCopies { left: rtdb_log::deadline::EndedCopies::Cleared, damaged: Default::default() })
+        })
     }
 }
 

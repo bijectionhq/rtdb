@@ -353,6 +353,7 @@ The error log names the database and the segment. If one of its keepers is lost 
 |`rtdb_erasure_object_unsettled_total`
 |An object that collection has to delete does not decode, or is gone although no removal of it began. What replaced it is therefore unknown. The object and what leads to it stay, all other objects go, and each pass counts it again.
 The error log names the database and the object. Restore its bytes from a version that the provider keeps: the next pass then deletes it. Until then the disposal of a dropped database that owns the object does not finish.
+A name under `roots/` is a superseded root of the index of row deadlines. It names no row, so it holds neither an erase nor a disposal, but a change that would write the same root again is refused until its bytes are restored.
 |`RtdbErasureObjectUnsettled`
 
 |`rtdb_erasure_drop_unreadable_late_total`

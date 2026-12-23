@@ -31,6 +31,15 @@ pub enum EndedCopies {
     Wake { enrollment: uuid::Uuid },
 }
 
+/// What a review of a database's ended row deadlines left.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ReviewedCopies {
+    pub left: EndedCopies,
+    /// The stored roots of the deadline index that this review had to delete and could not open. They name no row, so they
+    /// hold no erase, and an operator is told of each.
+    pub damaged: std::collections::BTreeSet<String>,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RowDeadlineAppend {
     at: Lsn,

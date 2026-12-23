@@ -691,7 +691,8 @@ async fn the_copies_of_an_ended_deadline_are_cleared_and_a_live_one_keeps_its_ow
     for timer in [&erased, &live] { arm(&registers, &Cell::new("cell"), &pool, db, timer, "test").await.unwrap(); }
     registers.fired_dues().record(&pool, &FiredDue { db, timer: named(db, &erased).await }).await.unwrap();
 
-    use rtdb_log::{KeeperTime, deadline::{CopyBasis, EndedCopies, UnreadHead}};
+    use rtdb_log::{KeeperTime, deadline::{CopyBasis, EndedCopies, ReviewedCopies, UnreadHead}};
+    let cleared = ReviewedCopies { left: EndedCopies::Cleared, damaged: Default::default() };
     let places = rtdb_row_deadlines::ErasedPlaces::of(rtdb_keys::memory::lineage_keys(), []);
     let kept = CopyBasis::Kept(rtdb_log::deadline::KeptHistory { oldest: rtdb_value::coord::Version(1), erased: rtdb_value::coord::Version(1) }, &places);
     let (now, past) = (KeeperTime::new(&log).witness_scope().await.unwrap(), rtdb_log::WitnessedDeadline::from_micros(i64::MIN));
@@ -700,7 +701,7 @@ async fn the_copies_of_an_ended_deadline_are_cleared_and_a_live_one_keeps_its_ow
     assert!(unread(db.0, running).is_none(), "the last write of a fenced writer can still land");
     let other = unread(Uuid::from_u128(20), past).unwrap();
     assert!(clear_ended_copies(&registers, &pool, "cell", db, Some(&log), other, &memory).await.is_err(), "the end of another database forgets nothing here");
-    assert_eq!(clear_ended_copies(&registers, &pool, "cell", db, Some(&log), kept, &memory).await.unwrap(), EndedCopies::Cleared);
+    assert_eq!(clear_ended_copies(&registers, &pool, "cell", db, Some(&log), kept, &memory).await.unwrap(), cleared);
 
     let timers = registers.timers();
     let left: Vec<_> = timers.row_deadline_markers_of(&pool, db).await.unwrap().into_iter().map(|(marker, _)| marker.id).collect();
@@ -710,7 +711,7 @@ async fn the_copies_of_an_ended_deadline_are_cleared_and_a_live_one_keeps_its_ow
     assert_eq!(index.slots(ended, &address(&live)).await.unwrap(), slots(&live));
 
     let whole = unread(db.0, past).unwrap();
-    assert_eq!(clear_ended_copies(&registers, &pool, "cell", db, Some(&log), whole, &memory).await.unwrap(), EndedCopies::Cleared);
+    assert_eq!(clear_ended_copies(&registers, &pool, "cell", db, Some(&log), whole, &memory).await.unwrap(), cleared);
     assert!(index.slots(ended, &address(&live)).await.is_err(), "a database that nothing reads keeps no index");
     assert!(timers.row_deadline_markers_of(&pool, db).await.unwrap().is_empty());
 }

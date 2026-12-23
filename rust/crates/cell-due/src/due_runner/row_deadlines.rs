@@ -5,7 +5,7 @@ use logkeeper_contract::{Head, Refusal, WriteError};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_row_deadlines::{ErasedPlaces, EventTimer, RowDeadlineIndex, RowDeadlineTimer, TimerId};
 use rtdb_history::row_deadline::RowRange;
-use rtdb_log::{DatabaseLog, KeeperTime, PoolLog, deadline::{CopyBasis, EndedCopies, KeptHistory, RowDeadlineHead, RowDeadlineRoots, UnreadHead}};
+use rtdb_log::{DatabaseLog, KeeperTime, PoolLog, deadline::{CopyBasis, EndedCopies, KeptHistory, ReviewedCopies, RowDeadlineHead, RowDeadlineRoots, UnreadHead}};
 use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_value::error::{Anomaly, Result};
 
@@ -317,6 +317,17 @@ impl NamedCopies {
 pub async fn clear_ended_copies(
     registers: &DueStore, local: &Pool, cell: &str, db: Db, log: Option<&DatabaseLog>, basis: CopyBasis<&ErasedPlaces>,
     memory: &Arc<MemoryBudget>,
+) -> Result<ReviewedCopies> {
+    let mut damaged = std::collections::BTreeSet::new();
+    let left = clear_copies(registers, local, cell, db, log, basis, memory, &mut damaged).await?;
+    Ok(ReviewedCopies { left, damaged })
+}
+
+/// [`clear_ended_copies`], which adds each root that it could not open to `damaged`.
+#[allow(clippy::too_many_arguments)]
+async fn clear_copies(
+    registers: &DueStore, local: &Pool, cell: &str, db: Db, log: Option<&DatabaseLog>, basis: CopyBasis<&ErasedPlaces>,
+    memory: &Arc<MemoryBudget>, damaged: &mut std::collections::BTreeSet<String>,
 ) -> Result<EndedCopies> {
     let head = match log {
         Some(log) => match log.head().await {
@@ -370,7 +381,7 @@ pub async fn clear_ended_copies(
             let retained = RowDeadlineRoots { slots: annex.retained_deadline_slots, fired: None };
             if index.owes_scrub(roots, kept.oldest).await? || index.owes_scrub(retained, kept.oldest).await? { return Ok(EndedCopies::Stored); }
             if let Some(held) = waits_for_wake(&index, db, [roots, retained], kept, places).await? { return Ok(held); }
-            index.delete_unreached(stored, roots, annex.retained_deadline_slots).await?;
+            damaged.extend(index.delete_unreached(stored, roots, annex.retained_deadline_slots).await?);
             return Ok(if clear_unnamed(registers, &unnamed, &unfired).await? { EndedCopies::Cleared } else { EndedCopies::Stored });
         }
         // No restore selects a version below the oldest kept root, so the checkpoint it would read is the oldest needed.
@@ -382,7 +393,7 @@ pub async fn clear_ended_copies(
             Ok(_) if scrubbed != roots => return Ok(EndedCopies::Stored),
             Ok(moved) => {
                 if !rtdb_row_deadlines::fences_publication(before.0, moved.version.0) { return Ok(EndedCopies::Stored); }
-                index.delete_unreached(stored, roots, annex.retained_deadline_slots).await?;
+                damaged.extend(index.delete_unreached(stored, roots, annex.retained_deadline_slots).await?);
                 // One armed, claimed or recorded since the listing is judged again.
                 if !clear_unnamed(registers, &unnamed, &unfired).await? { head = moved; continue; }
                 let retained = RowDeadlineRoots { slots: annex.retained_deadline_slots, fired: None };

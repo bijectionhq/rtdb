@@ -10,7 +10,7 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_fold_persisted::{BaseHead, HeadExtension, catalog::{BoundedCatalog, PageCache}, history::DbHead};
 use rtdb_erase_ledger::erase_ledger::{self, ActiveErases, MaskingMarks};
 use rtdb_keys::lineage::{ErasedPlaces, LineageKeys, LineageSecrets, ObjectNameKey};
-use rtdb_log::{DatabaseLog, deadline::{CopyBasis, EndedCopies}, restorable_floor::RestorableFloor};
+use rtdb_log::{DatabaseLog, deadline::{CopyBasis, EndedCopies, ReviewedCopies}, restorable_floor::RestorableFloor};
 use rtdb_observe::IncidentSink;
 use rtdb_log::terminal_register::Registers;
 use rtdb_store::{register::Db, fork_upload::staging::ForkStaging};
@@ -85,7 +85,7 @@ pub trait DeadlineCopies: Send + Sync {
     /// answers from with the places of the rows its erase ended, or the record that nothing reads it again.
     async fn clear_ended(
         &self, cell: &str, database: Uuid, log: Option<&DatabaseLog>, basis: CopyBasis<&ErasedPlaces>,
-    ) -> Result<EndedCopies>;
+    ) -> Result<ReviewedCopies>;
 }
 
 impl ErasureStorage {
@@ -150,14 +150,17 @@ impl ErasureStorage {
 
     pub(crate) fn keeps_deadline_copies(&self) -> bool { self.deadline_copies.is_some() }
 
-    /// Clears the row keys `database`'s ended deadlines left outside its pages ([`DeadlineCopies`]).
+    /// Clears the row keys `database`'s ended deadlines left outside its pages ([`DeadlineCopies`]), and tells an operator of
+    /// each root of the deadline index that has to go and does not open.
     pub(crate) async fn clear_ended_deadlines(
         &self, cell: &str, database: Uuid, log: Option<&DatabaseLog>, basis: CopyBasis<&ErasedPlaces>,
     ) -> Result<EndedCopies> {
-        match &self.deadline_copies {
-            Some(copies) => copies.clear_ended(cell, database, log, basis).await,
-            None => Ok(EndedCopies::Cleared),
+        let Some(copies) = &self.deadline_copies else { return Ok(EndedCopies::Cleared) };
+        let ReviewedCopies { left, damaged } = copies.clear_ended(cell, database, log, basis).await?;
+        for root in damaged {
+            ErasureIncident::ObjectUnsettled { database, object: rtdb_blob::key::ObjectKey::new(root)? }.raise(self.incidents.as_ref());
         }
+        Ok(left)
     }
 
     pub fn with_masking_marks(mut self, marks: Option<MaskingMarks>) -> Self {
