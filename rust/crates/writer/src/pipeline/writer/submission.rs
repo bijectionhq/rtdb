@@ -10,8 +10,10 @@ use super::submission_time::{BurstTime, FrontierEvent};
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod burst_step;
 mod burst_stage;
+mod group_budget;
 mod receipt_span;
 use burst_stage::BurstStage;
+use group_budget::{GroupBudget, Intake, estimate_bytes};
 use burst_step::{Ended, holds_none, sends_again, write_state};
 #[cfg(test)]
 use burst_step::SendGate;
@@ -130,27 +132,13 @@ impl Turn<'_> {
 /// Soft byte bound per submit group, keeping groups below Logkeeper's 4 MiB `APPEND_BYTES`.
 const MAX_GROUP_BYTES: u64 = 2 * 1024 * 1024;
 
-/// A resident slot is reusable only after a successful ordered publication.
-/// Replays, joined retries, and refusals conservatively keep their slot until the turn ends.
-struct Intake {
-    capacity: usize,
-    budget: usize,
-    published: usize,
-}
-
-impl Intake {
-    fn new(capacity: usize, depth: usize, turn: &Turn<'_>) -> Self {
-        let windows = match turn {
-            Turn::BeforePublication => 1,
-            Turn::Foreground(_) => depth.clamp(1, capacity),
-        };
-        Self { capacity, budget: capacity.saturating_mul(windows), published: 0 }
-    }
-
-    fn limit(&self, admitted: usize) -> usize {
-        let resident = admitted - self.published;
-        let free = self.capacity - resident;
-        free.min(self.budget - admitted)
+impl Turn<'_> {
+    /// What a burst of this turn may take in, over a pipeline of `depth` groups.
+    fn intake(&self, capacity: usize, depth: usize) -> Intake {
+        Intake::over(capacity, match self {
+            Self::BeforePublication => 1,
+            Self::Foreground(_) => depth,
+        })
     }
 }
 
@@ -166,10 +154,6 @@ fn mutations(request: &GuardedWrite) -> u64 {
         RowEffect::Delete { ids, .. } | RowEffect::Erase { ids, .. } => ids.len(),
         RowEffect::DeletePlaced { rows, .. } | RowEffect::ErasePlaced { rows, .. } => rows.len(),
     }).fold(0usize, usize::saturating_add).max(1) as u64
-}
-
-fn estimate_bytes(mutations: u64, canonical: Option<u64>) -> u64 {
-    canonical.unwrap_or_else(|| mutations.saturating_mul(512).saturating_add(1024)).max(512)
 }
 
 impl Work {
@@ -190,16 +174,9 @@ impl Staged {
     }
 }
 
-/// A soft limit on one contiguous prefix. The item crossing a limit stays
-/// in order and intact. No lookahead consumes the following channel entry.
-struct GroupBudget {
-    bytes: u64,
-    mutations: u64,
-}
-
 impl GroupBudget {
     fn open(database: &WriterCore, staged: &VecDeque<Staged>) -> Self {
-        let mut budget = Self { bytes: MAX_GROUP_BYTES, mutations: database.flush_cut.flow.mutation_limit() };
+        let mut budget = Self::of(MAX_GROUP_BYTES, database.flush_cut.flow.mutation_limit());
         for item in staged {
             let (bytes, count) = item.estimated_cost();
             budget.charge(bytes, count);
@@ -208,19 +185,12 @@ impl GroupBudget {
         budget
     }
 
-    fn charge(&mut self, bytes: u64, mutations: u64) {
-        self.bytes = self.bytes.saturating_sub(bytes);
-        self.mutations = self.mutations.saturating_sub(mutations);
-    }
-
     fn admit(&mut self, work: &Work) {
         let count = mutations(&work.request);
         let canonical = work.prefetched.as_ref().and_then(|p| p.resolved.as_ref())
             .and_then(|resolved| resolved.admission_bytes(&work.request));
         self.charge(estimate_bytes(count, canonical), count);
     }
-
-    fn full(&self) -> bool { self.bytes == 0 || self.mutations == 0 }
 }
 
 /// Decides a bounded stream of batchable writes starting with `first`, in decision order on
@@ -294,7 +264,7 @@ async fn drive(
     // Bind the entire resident population, including those requests, to the
     // opening byte window. Only successful publication renews a resident slot.
     let resident = decision_window(database, capacity).max(1);
-    let mut intake = Intake::new(resident, depth, &turn);
+    let mut intake = turn.intake(resident, depth);
     let mut staged = VecDeque::new();
     let mut joined = JoinedRetries::default();
     let mut side = SideRefresh::default();
@@ -608,7 +578,7 @@ async fn drive(
             }
         }
         let replying = clock.now();
-        intake.published += waiters.len();
+        intake.publish(waiters.len());
         for work in waiters {
             let key = work.key();
             let result = answers.answer(&key.key).ok_or_else(missing_receipt);
@@ -1735,7 +1705,7 @@ mod tests {
         send.try_send(Submission::Write(third)).unwrap();
         send.try_send(Submission::Flush(oneshot::channel().0)).unwrap();
         let side = SideRefresh::default();
-        let mut budget = GroupBudget { bytes: MAX_GROUP_BYTES, mutations: 120 };
+        let mut budget = GroupBudget::of(MAX_GROUP_BYTES, 120);
         budget.admit(&first);
         assert_eq!(budget.mutations, 70);
         let mut barrier = None;
@@ -1770,7 +1740,7 @@ mod tests {
         assert_eq!(staged.len(), 1);
         let (bytes, count) = staged[0].estimated_cost();
         assert_eq!((bytes, count), (expected, 1));
-        let mut budget = GroupBudget { bytes: 1024, mutations: 1 };
+        let mut budget = GroupBudget::of(1024, 1);
         budget.charge(bytes, count);
         assert!(budget.full());
         assert_eq!(queue::drain(&mut staged, 1, 1024, Append::stamp, |item| item.estimated_cost().0)
@@ -2224,7 +2194,7 @@ mod tests {
 
     #[test]
     fn refill_requires_publication_and_stops_at_the_turn_budget() {
-        let mut intake = Intake::new(8, 3, &Turn::Foreground(None));
+        let mut intake = Turn::Foreground(None).intake(8, 3);
         assert_eq!(intake.limit(0), 8);
         assert_eq!(intake.limit(8), 0);
         intake.published = 2;
@@ -2236,13 +2206,13 @@ mod tests {
 
     #[test]
     fn maintenance_turn_never_recycles_and_one_slot_cannot_split() {
-        let mut intake = Intake::new(5, 2, &Turn::BeforePublication);
+        let mut intake = Turn::BeforePublication.intake(5, 2);
         assert_eq!(intake.limit(0), 5);
         intake.published = 3;
         assert_eq!(intake.limit(3), 2);
         assert_eq!(intake.limit(5), 0);
-        assert_eq!(Intake::new(1, 16, &Turn::Foreground(None)).limit(0), 1);
-        assert_eq!(Intake::new(64, 1, &Turn::Foreground(None)).limit(0), 64);
+        assert_eq!(Turn::Foreground(None).intake(1, 16).limit(0), 1);
+        assert_eq!(Turn::Foreground(None).intake(64, 1).limit(0), 64);
     }
 
     #[test]
@@ -3688,7 +3658,7 @@ mod tests {
     #[test]
     fn intake_allows_pipelined_second_group_while_first_full_group_is_in_flight() {
         let capacity = 256;
-        let mut fg = Intake::new(capacity, 2, &Turn::Foreground(None));
+        let mut fg = Turn::Foreground(None).intake(capacity, 2);
         assert_eq!(fg.limit(0), capacity);
         // After admitting a 128-write first group, 128 resident slots remain immediately for group 2.
         assert_eq!(fg.limit(128), 128);
@@ -3697,7 +3667,7 @@ mod tests {
         fg.published = 128;
         assert_eq!(fg.limit(capacity), 128);
 
-        let before_pub = Intake::new(capacity, 2, &Turn::BeforePublication);
+        let before_pub = Turn::BeforePublication.intake(capacity, 2);
         assert_eq!(before_pub.limit(0), capacity);
         assert_eq!(before_pub.limit(capacity), 0);
     }
