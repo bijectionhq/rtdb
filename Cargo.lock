@@ -4907,6 +4907,7 @@ dependencies = [
  "http 1.5.0",
  "logkeeper-contract",
  "prost",
+ "rtdb-adapter-api",
  "rtdb-auth",
  "rtdb-budget",
  "rtdb-columnar",

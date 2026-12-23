@@ -49,9 +49,10 @@ macro_rules! reply_admission {
 
 #[allow(clippy::expect_used, reason = "The build embeds the descriptor, so a bad one fails the first check of any build.")]
 static SCHEMAS: LazyLock<HashMap<String, MessageSchema>> = LazyLock::new(|| {
-    let descriptor = include_bytes!(concat!(env!("OUT_DIR"), "/adapter-descriptor.bin"));
-    let files = FileDescriptorSet::decode(descriptor.as_slice())
-        .expect("Prost emits the adapter descriptor and messages from the same schema");
+    let descriptors = [include_bytes!(concat!(env!("OUT_DIR"), "/adapter-descriptor.bin")).as_slice(), rtdb_wire::DESCRIPTOR];
+    let files = descriptors.into_iter().flat_map(|descriptor| {
+        FileDescriptorSet::decode(descriptor).expect("Prost emits each descriptor and its messages from the same schema").file
+    });
     let admission = reply_admission![
         data::Refusal,
         data::WitnessInvalidated,
@@ -61,7 +62,7 @@ static SCHEMAS: LazyLock<HashMap<String, MessageSchema>> = LazyLock::new(|| {
         data::PlanJoinOrderAnswer,
     ];
     let mut schemas = HashMap::new();
-    for file in files.file {
+    for file in files {
         let package = file.package.unwrap_or_default();
         let package = if package.is_empty() { package } else { format!(".{package}") };
         for message in file.message_type {
@@ -405,6 +406,26 @@ mod tests {
         prost::encoding::bool::encode(19, &true, &mut retired);
         check_request_choices::<data::ReadRequest>(&retired).unwrap();
         assert!(decode_refusal(&unknown(Vec::new())).is_ok(), "a reply may grow");
+    }
+
+    #[test]
+    fn a_native_write_is_checked_as_a_typed_one_is() {
+        use rtdb_wire::v1 as native;
+        let checked = check_request_fields::<native::TransactRequest>;
+        let put = native::Op { op: Some(native::op::Op::Put(native::Put { table: "docs".into(), ..Default::default() })) };
+        let request = native::TransactRequest { ops: vec![put], ..Default::default() }.encode_to_vec();
+        checked(&request).unwrap();
+        let mut retired = request.clone();
+        encode(11, &Vec::new(), &mut retired);
+        assert_eq!(checked(&retired).unwrap_err().message(), "Message carries a retired protobuf field");
+        let nested = |tags: &[u32], leaf: Vec<u8>| tags.iter().rev().fold(leaf, |body, tag| {
+            let mut outer = Vec::new();
+            encode(*tag, &body, &mut outer);
+            outer
+        });
+        assert!(checked(&nested(&[5, 1, 1], b"side".to_vec())).is_err(), "a put that names a branch");
+        assert!(checked(&nested(&[5, 4, 3], native::Index { name: "by_day".into(), ..Default::default() }.encode_to_vec())).is_ok());
+        assert!(checked(&nested(&[5, 4, 3, 5000], Vec::new())).is_err(), "an index with options of an unknown kind");
     }
 
     #[test]

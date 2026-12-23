@@ -379,6 +379,7 @@ The adapter server reuses the same codec for typed row pages.
 `rtdb-adapter-api` owns the gRPC clients and their path tables, and its `AdminClient` reads and writes `rtdb.admin.v1` messages from `rtdb-wire`.
 `rtdb-adapter-api::evidence` signs and verifies floor and purge receipts with the caller's pool signer or verification slot.
 `rtdb-native-api` owns RPC translation for `rtdb.v1` over tonic.
+It checks the fields of a write with `rtdb-adapter-api::evidence::retired_wire`, which reads the schemas of `rtdb-wire` too.
 It uses `rtdb-session` for admission, SQL and transaction serving, and `rtdb-database` serving contracts for change feeds, file reads and read delivery.
 Arrow Flight carries Flight SQL only.
 

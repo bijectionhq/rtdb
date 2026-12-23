@@ -257,6 +257,8 @@
 -- The accepted commits are an unordered set, so an upgrade lists both builds.
 -- The set is compatibility only: whether the process may still write is control-plane.allium StoreAdmission, judged at the append whatever the call lists.
 -- A request of the Data or Cell service that leaves a oneof without an arm and carries a field unknown to the server is refused InvalidRequest, because the absent choice has a meaning and the field can be a later arm.
+-- A native Transact is checked the same way before it is decoded, and one that carries a retired field, such as a branch or a condition on its time, is refused InvalidRequest instead of landing without it.
+-- That refusal leaves the retry key unsettled, because another build may have applied the same bytes.
 -- An unmet or malformed requirement is NOT_APPLIED, except on Submit, Publish and PublishPages, where it precedes the receipt lookup.
 -- A refusal of Submit, Publish or PublishPages raised before the writer compares the key's receipt keeps its typed reason and returns key-relative MAY_HAVE_APPLIED.
 -- This covers feature and revision requirements, listener admission, credentials, overload, deadline, decoding, authorization, routing, peer relay, cell ingress, a closing attachment and a cancelled call.

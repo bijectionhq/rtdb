@@ -23,6 +23,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     core_config.type_name_domain(["."], "type.googleapis.com");
     // A native reply frame carries an Arrow IPC message that keeps its memory charge until the frame is encoded.
     core_config.bytes([".rtdb.v1.QueryFrame", ".rtdb.v1.ChangesFrame"]);
+    core_config.skip_source_info();
+    let out = std::path::PathBuf::from(std::env::var_os("OUT_DIR").ok_or("OUT_DIR is absent")?);
+    core_config.file_descriptor_set_path(out.join("core-descriptor.bin"));
     core_config.compile_protos(&core_protos, &include)?;
 
     let birth_proto = "../history/proto/birth.proto";

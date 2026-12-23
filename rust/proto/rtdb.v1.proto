@@ -164,6 +164,8 @@ message RetryKey {
   }
 }
 
+// A request that carries a reserved field in any of its messages is refused rtdb/invalid-request, as is one that leaves a oneof
+// without an arm and carries a field unknown to the server. A new field therefore comes with a feature named in require.
 message TransactRequest {
   reserved 1;
   reserved "key";

@@ -6,6 +6,9 @@
 //! `rtdb.gateway.v1`, `rtdb.v1`, `rtdb.admin.v1`, `rtdb.peer.v1` and `rtdb.history` birth)
 //! and the single canonical `rtdb.error.v1.Error` <-> `Anomaly` codec.
 
+/// The schema of every message here except `rtdb.history`, for a check of a request's bytes before Prost drops a field.
+pub const DESCRIPTOR: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/core-descriptor.bin"));
+
 pub mod error {
     pub mod v1 {
         include!(concat!(env!("OUT_DIR"), "/rtdb.error.v1.rs"));
