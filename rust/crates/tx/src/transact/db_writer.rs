@@ -30,7 +30,7 @@ use rtdb_typed::{
     model::{Defined, TableName},
     submit::reaction::DeclaredReactionKeys,
 };
-use crate::{record_effect::{Effect, KeptCount, LedgerChange, RowChange}, typed::derive::RowHistories};
+use crate::{index_derive::DueRoom, record_effect::{Effect, KeptCount, LedgerChange, RowChange}, typed::derive::RowHistories};
 use super::keyed_row::{PlacedRow, PlacedWrite, note};
 use super::row_step::RowStep;
 use rtdb_fold_persisted::persisted::CountRange as CountKey;
@@ -801,16 +801,16 @@ fn stage_unsettled(
     let addressed: BTreeSet<&TableRef> = record.metadata.addressed_table().into_iter().collect();
     let renewed = renewed_tables(&base.meta, record.metadata);
     if renewed.is_empty() && addressed.iter().all(|table| catalog.entry(table).is_some()) {
-        return stage_over(base, catalog, cut, census_moment, record, receipt, floor, memory, adapter_frame, histories);
+        return stage_over(base, catalog, cut, census_moment, record, receipt, floor, memory, adapter_frame, histories, DueRoom::beside(record.effects));
     }
     let oids = |catalog: &TableCatalog| addressed.iter().map(|table| catalog.entry(table).map(|entry| entry.oid)).collect::<Vec<_>>();
     let defined = record.metadata.defines().iter().map(|(table, _)| table);
     let estimate = catalog.with_renewed_oids(&renewed)?
         .with_entries_for(defined.chain(record.effects.iter().filter_map(Effect::written_table)).chain(addressed.iter().copied()).cloned())?;
-    let staged = stage_over(base, &estimate, cut, census_moment, record, receipt.clone(), floor, memory, adapter_frame, histories)?;
+    let staged = stage_over(base, &estimate, cut, census_moment, record, receipt.clone(), floor, memory, adapter_frame, histories, DueRoom::beside(record.effects))?;
     let written = staged.write.register_tables(catalog)?;
     if oids(&estimate) == oids(&written) { return Ok(staged); }
-    let restaged = stage_over(base, &written, cut, census_moment, record, receipt, floor, memory, adapter_frame, histories)?;
+    let restaged = stage_over(base, &written, cut, census_moment, record, receipt, floor, memory, adapter_frame, histories, DueRoom::beside(record.effects))?;
     if oids(&restaged.write.register_tables(catalog)?) != oids(&written) {
         return Err(Anomaly::from_code(crate::errors::UNSTABLE_OIDS, "Restaging a record changed the tables its write registers"));
     }
@@ -826,6 +826,7 @@ pub(crate) fn advanced(head: &DbHead, cut: Cut, census_moment: Timestamp, sweep:
 fn stage_over(
     base: &HeadState, catalog: &TableCatalog, cut: Cut, census_moment: Timestamp, record: RecordBody<'_>, receipt: ReceiptRow,
     floor: Timestamp, memory: &Arc<MemoryBudget>, adapter_frame: Option<&crate::adapter::SubmitFrame>, histories: &dyn RowHistories,
+    mut due: DueRoom,
 ) -> Result<Staged> {
     let RecordBody { metadata, effects, write_admission, text_erase, text_writes, row_addresses: address_source, ended_labels: ended_source, erase_by, sweep, settles: _ } = record;
     let erase_by = || erase_by.ok_or_else(crate::errors::invalid_record);
@@ -1079,7 +1080,7 @@ fn stage_over(
         }
     }
     let rows = RowStep::at(buffer.staged_events());
-    receipt.append(cut, &mut buffer)?;
+    receipt.clone().append(cut, &mut buffer)?;
     rows.after(true, buffer.staged_events(), table_end(&buffer, &receipts_table())).ok_or_else(crate::errors::invalid_record)?;
     let renewed = renewed_tables(before, metadata);
     // The record and the batch's row outlive an erase of the labelled rows, so both name a label by its digest. A record that
@@ -1132,7 +1133,7 @@ fn stage_over(
             if admits_corrections && effects.iter().any(Effect::is_erase) {
                 retiring = crate::text_erase::plan(base, &write, effects)?;
             }
-            TextPublication::Author { writes: &mut authored, sql: &mut sql, erases: &mut retiring }
+            TextPublication::Author { writes: &mut authored, sql: &mut sql, erases: &mut retiring, due: &mut due }
         }
         RecordTextWrites::Carried(Some(updates)) => TextPublication::Replay(updates),
         RecordTextWrites::Author | RecordTextWrites::Carried(None) => TextPublication::Derived,
@@ -1146,9 +1147,13 @@ fn stage_over(
         RecordTextWrites::Author if !authored.is_empty() || !sql.is_empty() => Some(TextWriteUpdates::new(cut, authored, sql)?),
         RecordTextWrites::Author => None,
     };
+    if due.counted() && let Some(updates) = &sections.text_writes && !crate::index_settlement::leaves_room(&write, updates)? {
+        return stage_over(base, catalog, cut, census_moment, record, receipt, floor, memory, adapter_frame, histories, DueRoom::none());
+    }
     // The definition is judged first. The other refusal tells the caller to drop an index that was there before.
     if matches!(text_writes, RecordTextWrites::Author) && authors_local_writes {
         crate::index_settlement::require_definitions_countable(metadata.defines(), &write, histories, base, &meta)?;
+        crate::index_settlement::require_later_counts_fit(&write, histories, base, &meta)?;
     }
     if let (RecordTextWrites::Author, Some(updates)) = (text_writes, &sections.text_writes) {
         crate::index_settlement::require_counts_fit(updates, &write, histories, &meta)?;

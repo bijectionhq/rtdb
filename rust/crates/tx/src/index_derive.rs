@@ -13,7 +13,7 @@ use rtdb_fold_persisted::{
 use rtdb_format::event::{StoredEvent, StoredOperation};
 use rtdb_index::{derive::IndexTarget, projection::{Kind, TEXT_DOCUMENT, VersionId}, router::CommittedRouter, section::{IndexDelta, SectionKey, Sign, SignedEntry, ValidSlice}};
 use rtdb_log::segment_log::RecordRoom;
-use rtdb_text_epochs::epochs::{PlaceEpochs, SourceDeltas, TextLabel, source_label_deltas};
+use rtdb_text_epochs::epochs::{PartitionDelta, PlaceEpochs, SourceDeltas, TextLabel, source_label_deltas};
 use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::{Iid, PlacementClass, TableRef}, index_key::split_ordered_place, labels::Visibility, timestamp::Timestamp};
 
 use crate::typed::derive::{LabelDeltas, RowHistories, TextPublication, author_forgot, forget_name_left_behind, keep_only_name, key_terms, labelled_corpus_deltas, name_left_behind, recorded_name, statistics_label, unread_statistics};
@@ -28,6 +28,50 @@ pub(crate) type UncountedRows = BTreeMap<SectionKey, PlaceSourceDeltas>;
 
 /// The least that one term of one row takes in a record: its digest.
 pub(crate) const TERM_BYTES: usize = 32;
+
+/// The least that the identity of one row takes in a record.
+pub(crate) const ROW_BYTES: usize = 16;
+
+/// The bytes of a record that an author gives to waiting rows: those that a passed valid-time boundary left to count.
+const DUE_BYTES: usize = 1024 * 1024;
+
+/// How many waiting rows a decision reads first. Each further round reads twice as many.
+const DUE_ROWS: usize = 64;
+
+/// The bytes that one record still gives to waiting rows.
+pub(crate) struct DueRoom {
+    /// Without a bound every waiting row is counted: a replay follows its record, and a record without counts says nothing of it.
+    left: Option<usize>,
+    /// Whether the next row is counted however large it is, so that a large row does not wait for ever.
+    any: bool,
+    counted: bool,
+}
+
+impl DueRoom {
+    pub(crate) fn unbounded() -> Self { Self { left: None, any: false, counted: false } }
+
+    pub(crate) fn none() -> Self { Self { left: Some(0), any: false, counted: false } }
+
+    /// An erase leaves every waiting row to later writes. Nothing but its own rows can make it too large.
+    pub(crate) fn beside(effects: &[Effect]) -> Self {
+        if effects.iter().any(Effect::is_erase) { Self::none() } else { Self { left: Some(DUE_BYTES), any: true, counted: false } }
+    }
+
+    /// Whether a waiting row was counted.
+    pub(crate) fn counted(&self) -> bool { self.counted }
+
+    fn is_open(&self) -> bool { self.any || self.left.is_none_or(|left| left > 0) }
+
+    fn take(&mut self, bytes: usize) -> bool {
+        if let Some(left) = &mut self.left {
+            if bytes > *left && !self.any { return false; }
+            *left = left.saturating_sub(bytes);
+        }
+        self.any = false;
+        self.counted = true;
+        true
+    }
+}
 
 /// The stored rows from which a record counts one place of a table for its SQL text indexes, beside the rows that it writes.
 pub(crate) enum EpochRows {
@@ -226,10 +270,17 @@ pub(crate) fn derive_write<'a>(
             let due_iids: BTreeSet<_> = work.iter().filter_map(|(_, _, previous, ..)| previous.as_ref())
                 .filter(|previous| previous.has_live_source_history())
                 .flat_map(|previous| due_rows(previous, time)).filter(|iid| !iids.contains(iid)).collect();
-            // Each one is asked for before the first refusal, so that one more round of reads brings them all.
-            let due_histories: Vec<_> = due_iids.iter().map(|&iid| histories.believed(table, iid, Timestamp(time)).map(<[_]>::to_vec)).collect();
-            let due_histories = due_histories.into_iter().filter(|history| history.as_ref().map_or(true, |events| !events.is_empty()))
-                .collect::<Result<Vec<_>>>()?;
+            // A row that is left keeps the boundary that passed. So a read still counts from the rows, and the next write finds it.
+            let (due_iids, due_histories) = {
+                let held = work.iter().filter_map(|(place, _, previous, ..)| Some((place.as_slice(), previous.as_ref()?)))
+                    .filter(|(_, previous)| previous.has_live_source_history()).collect();
+                let mut unbounded = DueRoom::unbounded();
+                let room = match &mut *publication { TextPublication::Author { due, .. } => &mut **due, _ => &mut unbounded };
+                due_rows_with_room(due_iids, &held, room,
+                    |iid| histories.believed(table, iid, Timestamp(time)).map(<[_]>::to_vec),
+                    |history| rebuild_partitions(target, class, [history], snapshot, visibility.as_ref(), at, time, &written_places),
+                )?
+            };
             let counted: BTreeSet<_> = iids.union(&due_iids).copied().collect();
             let mut written = if written_places.is_empty() { PlaceSourceDeltas::new() } else {
                 rebuild_partitions(target, class, written_rows.values().chain(&due_histories), snapshot, visibility.as_ref(), at, time, &written_places)?
@@ -282,6 +333,72 @@ pub(crate) fn derive_write<'a>(
         return Err(unread_statistics(recorded, &consumed, &unnamed));
     }
     Ok(delta)
+}
+
+/// The rows of `due` for which `room` has room, in order, and the histories of those that have one. `held` are the counts that
+/// the new counts of a row, from `count`, replace.
+fn due_rows_with_room(
+    due: BTreeSet<Iid>, held: &BTreeMap<&[u8], &PlaceEpochs>, room: &mut DueRoom,
+    read: impl Fn(Iid) -> Result<Vec<StoredEvent>>, count: impl Fn(&Vec<StoredEvent>) -> Result<PlaceSourceDeltas>,
+) -> Result<(BTreeSet<Iid>, Vec<Vec<StoredEvent>>)> {
+    let (mut taken, mut histories) = (BTreeSet::new(), Vec::new());
+    let mut due = due.into_iter();
+    let mut wanted = DUE_ROWS;
+    while room.is_open() {
+        let page: Vec<_> = due.by_ref().take(wanted).collect();
+        if page.is_empty() { break; }
+        // Each one is asked for before the first refusal, so that one more round of reads brings the whole page.
+        let read: Vec<_> = page.iter().map(|&iid| read(iid)).collect();
+        for (iid, history) in page.into_iter().zip(read.into_iter().collect::<Result<Vec<_>>>()?) {
+            let mut counted = count(&history)?;
+            let mut bytes = 0_usize;
+            for (place, previous) in held {
+                let changes = previous.replace_written_sources(&BTreeSet::from([iid]), counted.remove(*place).unwrap_or_default())?;
+                bytes = changes.values().map(count_bytes).fold(bytes, usize::saturating_add);
+            }
+            if !room.take(bytes) { return Ok((taken, histories)); }
+            taken.insert(iid);
+            if !history.is_empty() { histories.push(history); }
+        }
+        wanted = wanted.saturating_mul(2);
+    }
+    Ok((taken, histories))
+}
+
+/// The least that the counts of one row version take in a record.
+fn count_bytes((_, delta): &(TextLabel, PartitionDelta)) -> usize {
+    ROW_BYTES.saturating_add(delta.corpus.frequencies.len().saturating_mul(TERM_BYTES))
+}
+
+/// The row of `write` that begins at a later valid time and whose counts under one text index are the largest then, with their
+/// bytes. A later write counts it.
+pub(crate) fn largest_later_counts(
+    write: &StagedWrite, snapshot: &Snapshot, meta: &DbHead, at: u64,
+) -> Result<Option<(SectionKey, usize)>> {
+    let time = write.tx_key().system_time.0;
+    let mut largest: Option<(SectionKey, usize)> = None;
+    for (table, written) in write.tables() {
+        let (Some(definition), Some(batch)) = (meta.table(table).filter(|definition| !definition.dropped), written.batch()) else { continue };
+        let targets: Vec<_> = sql::maintained_targets(table, definition, time)?.into_iter()
+            .filter(|target| matches!(target.projection.kind, Kind::SqlText { .. })).collect();
+        if targets.is_empty() { continue; }
+        let class = if written.placement().is_home() { snapshot.placement(table) } else { written.placement() };
+        let visibility = meta.visibility(table).cloned();
+        for row in 0..batch.len() {
+            let begins = batch.view().header(row)?.valid_time.lower().0;
+            if begins <= time { continue; }
+            let event = batch.view().read_event(row)?;
+            if !matches!(event.operation, StoredOperation::Put(_)) { continue; }
+            let labels = statistics_label(&event, visibility.as_ref(), snapshot).into_iter().collect();
+            for target in &targets {
+                let entries = sql::current_text_entries(target, class, std::slice::from_ref(&event), at, begins)?;
+                let bytes = sql_source_deltas(at, begins, &entries, &labels, snapshot, &target.key)?.values()
+                    .flat_map(BTreeMap::values).map(count_bytes).fold(0, usize::saturating_add);
+                if largest.as_ref().is_none_or(|(_, most)| bytes > *most) { largest = Some((target.key.clone(), bytes)); }
+            }
+        }
+    }
+    Ok(largest)
 }
 
 /// Gives the changes of a place to the erase of the same decision that corrects it.

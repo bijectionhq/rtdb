@@ -533,6 +533,8 @@ pub(crate) enum TextPublication<'a> {
         writes: &'a mut TextWriteProjections,
         sql: &'a mut SqlTextWriteProjections,
         erases: &'a mut TextEraseSources,
+        /// What the record gives to waiting rows of SQL tables.
+        due: &'a mut crate::index_derive::DueRoom,
     },
     Replay(&'a TextWriteUpdates),
     Derived,
@@ -1672,7 +1674,7 @@ mod tests {
         let mut retiring = TextEraseSources::new();
         let mut decided = base.meta.advance(now)?;
         derive_write(&write, 3, &histories, &base, &mut decided, &[], None, TextPublication::Author {
-            writes: &mut captured, sql: &mut sql, erases: &mut retiring,
+            writes: &mut captured, sql: &mut sql, erases: &mut retiring, due: &mut crate::index_derive::DueRoom::beside(&[]),
         }, None)?;
         let encoded = Framed::encode(&TextWriteUpdates::new(now, captured, sql)?)?;
         let evidence = encoded.decode()?;

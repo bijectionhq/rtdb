@@ -2,7 +2,7 @@
 //! them, so a definition whose counts fit no record is refused, and a table whose counts are gone can drop its index. Later
 //! writes record only the rows that change.
 
-use rtdb_fold_persisted::{persisted::{ReadSet, prefetch, read_admission}, sections::{SqlTextWriteEdit, TextWriteUpdates}};
+use rtdb_fold_persisted::{persisted::{ReadSet, prefetch, read_admission}, sections::{SqlTextWriteEdit, TextEraseCorrections, TextWriteUpdates}};
 use rtdb_history::admission::SchemaAdmitted;
 use rtdb_index::lifecycle::StageLease;
 use rtdb_typed::{
@@ -29,9 +29,10 @@ struct Docs {
 
 impl Docs {
     async fn new(typed: bool) -> Result<Self> {
-        let meta = DbHead::genesis(BoundedSeats::DATABASE.0).admit_schemas(
-            SchemaAdmitted::from_single(TextWriteUpdates::NAME, TextWriteUpdates::ID), &rtdb_fold_persisted::catalog::roots::base_inventory(),
-        )?;
+        let inventory = rtdb_fold_persisted::catalog::roots::base_inventory();
+        let meta = DbHead::genesis(BoundedSeats::DATABASE.0)
+            .admit_schemas(SchemaAdmitted::from_single(TextEraseCorrections::NAME, TextEraseCorrections::ID), &inventory)?
+            .admit_schemas(SchemaAdmitted::from_single(TextWriteUpdates::NAME, TextWriteUpdates::ID), &inventory)?;
         let mut seats = BoundedSeats::opened(meta, false).await?;
         let memory = || rtdb_budget::memory::MemoryBudget::new(256 << 20);
         seats.author = TransactState::new(seats.author.head().clone(), memory());
@@ -129,6 +130,43 @@ impl Docs {
         }])).await.map(drop)
     }
 
+    fn row(id: u8, text: String, valid: Interval) -> Row {
+        let cells = StructFields::from([("body".to_owned(), Cell::Value(Value::Utf8(text)))]);
+        Row { id: EntityId::Integer(id.into()), valid: Some(valid.into()), cells }
+    }
+
+    fn rows(rows: Vec<Row>) -> RowEffect { RowEffect::Put { table: Self::sql(), rows, if_absent: false } }
+
+    /// Decides `then` over the SQL table, and answers how many row versions its record counts at the one place.
+    async fn moved(&mut self, then: Vec<RowEffect>) -> Result<usize> {
+        let counts = self.decide(Vec::new(), Effects::rows(then)).await?.expect("the write has counts");
+        let edits: Vec<_> = counts.sql_projections().values().flat_map(BTreeMap::values).collect();
+        let [SqlTextWriteEdit::Advance(moved)] = edits[..] else { panic!("one place goes on from its counts: {edits:?}") };
+        Ok(moved.len())
+    }
+
+    /// The rows and the terms that the SQL text index counts, and whether rows wait to be counted.
+    fn held(&self) -> (i128, i128, bool) {
+        let head = self.seats.author.head();
+        let table = Self::sql();
+        let checkpoints: Vec<_> = head.meta.text_checkpoints_at(&table, b"").collect();
+        let [(_, epochs)] = checkpoints[..] else { panic!("one index") };
+        let counted = epochs.counted();
+        (counted.rows, counted.terms, !epochs.due_partitions(head.cut().system_time.0).is_empty())
+    }
+
+    /// An indexed SQL table whose rows 0 to 4 all begin before the next write. Their counts together fit no record.
+    async fn waiting() -> Result<Self> {
+        let mut docs = Self::new(false).await?;
+        docs.create(true).await?;
+        // The write at position `n` is at the time `20 * n`, and these are the writes 3 to 8.
+        for id in 0..5 { docs.put(id, Interval::new(Timestamp(165), Timestamp::MAX)?).await?; }
+        // This one also ends before the next write.
+        docs.put(5, Interval::from_micros(165, 170)?).await?;
+        assert_eq!(docs.held(), (0, 0, false), "no row has begun");
+        Ok(docs)
+    }
+
     /// What a restore and a fork leave: the rows and the definitions, and no counts.
     fn lose_counts(&mut self) {
         for state in [&mut self.seats.author, &mut self.seats.follower] {
@@ -215,6 +253,70 @@ async fn a_write_counts_the_row_whose_valid_time_ended_and_a_replay_agrees() -> 
         let [SqlTextWriteEdit::Advance(changed)] = edits[..] else { panic!("one place goes on from its counts: {edits:?}") };
         assert_eq!(changed.len(), rows, "row {id}, and row 1 once when it ends");
     }
+    Ok(())
+}
+
+const ROW_TERMS: i128 = TERMS as i128;
+
+/// Each write takes one waiting row beside its own, and the end is what a count of all rows gives. The follower replays every
+/// record to the same head.
+#[tokio::test]
+async fn rows_that_begin_together_are_counted_over_several_writes() -> Result<()> {
+    let mut docs = Docs::waiting().await?;
+    // Rows 0 and 1 wait, and neither was ever counted. The new version of row 1 is counted alone.
+    let gone = RowEffect::Delete { table: Docs::sql(), ids: vec![EntityId::Integer(0)], valid: None };
+    docs.moved(vec![gone, Docs::rows(vec![Docs::row(1, body(1), Interval::ALL)])]).await?;
+    assert_eq!(docs.held(), (2, 2 * ROW_TERMS, true));
+    for (id, rows, waits) in [(10, 4, true), (11, 6, false)] {
+        docs.moved(vec![Docs::rows(vec![Docs::row(id, body(id), Interval::ALL)])]).await?;
+        assert_eq!(docs.held(), (rows, rows * ROW_TERMS, waits), "after row {id}");
+    }
+    assert_eq!(docs.moved(vec![Docs::rows(vec![Docs::row(12, body(12), Interval::ALL)])]).await?, 1, "no row waits");
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_full_write_and_another_definition_leave_waiting_rows_to_later_writes() -> Result<()> {
+    let mut docs = Docs::waiting().await?;
+    let three = [20, 21, 22].map(|id| Docs::row(id, body(id), Interval::ALL)).into();
+    assert_eq!(docs.moved(vec![Docs::rows(three)]).await?, 3, "its own rows leave no room");
+    assert_eq!(docs.held(), (3, 3 * ROW_TERMS, true));
+    let ordered = rtdb_fold_persisted::meta::IndexDefinition { name: "ordered".into(), column: "body".into(), additional_columns: Vec::new() };
+    docs.declare(Mutation::Define(Docs::definition(true)), vec![Declaration::Index(ordered)]).await?;
+    let mut id = 30;
+    while docs.held().2 {
+        assert!(id < 35, "each small write leaves fewer rows waiting");
+        docs.moved(vec![Docs::rows(vec![Docs::row(id, "short".into(), Interval::ALL)])]).await?;
+        id += 1;
+    }
+    let short = i128::from(id - 30);
+    assert_eq!(docs.held(), (8 + short, 8 * ROW_TERMS + short, false));
+    Ok(())
+}
+
+/// The erased row waited, and it never enters the counts.
+#[tokio::test]
+async fn an_erase_counts_no_waiting_row() -> Result<()> {
+    let mut docs = Docs::waiting().await?;
+    let erase = RowEffect::Erase { table: Docs::sql(), ids: vec![EntityId::Integer(0)], permit_digest: None };
+    assert!(docs.decide(Vec::new(), Effects::rows(vec![erase])).await?.is_none(), "the erase corrects the place alone");
+    assert_eq!(docs.held(), (0, 0, true));
+    for (id, rows) in [(10, 2), (11, 4), (12, 6), (13, 8)] {
+        docs.moved(vec![Docs::rows(vec![Docs::row(id, body(id), Interval::ALL)])]).await?;
+        assert_eq!(docs.held(), (rows, rows * ROW_TERMS, rows < 8), "after row {id}");
+    }
+    Ok(())
+}
+
+/// The write that counts the row can count it alone, but not in parts.
+#[tokio::test]
+async fn a_row_that_begins_later_and_that_no_record_could_count_is_refused() -> Result<()> {
+    let mut docs = Docs::new(false).await?;
+    docs.create(true).await?;
+    let text = (0..100_000).map(|term| format!("t{term:x}")).collect::<Vec<_>>().join(" ");
+    let later = Interval::new(Timestamp(1 << 30), Timestamp::MAX)?;
+    assert_too_large(docs.decide(Vec::new(), Effects::rows(vec![Docs::rows(vec![Docs::row(1, text, later)])])).await);
+    assert_eq!(docs.moved(vec![Docs::rows(vec![Docs::row(1, body(1), later)])]).await?, 1);
     Ok(())
 }
 

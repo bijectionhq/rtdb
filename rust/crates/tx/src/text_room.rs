@@ -11,7 +11,7 @@ use rtdb_log::segment_log::RecordRoom;
 use rtdb_text_epochs::epochs::Counted;
 use rtdb_value::id::TableRef;
 
-use crate::{index_derive::TERM_BYTES, index_settlement::FIRST_WRITE_BYTES, transact::ResolvedTransact};
+use crate::{index_derive::{ROW_BYTES, TERM_BYTES}, index_settlement::FIRST_WRITE_BYTES, transact::ResolvedTransact};
 
 /// The places of text indexes whose counts a write changed.
 pub type TextPlaces = BTreeSet<(SectionKey, Vec<u8>)>;
@@ -19,9 +19,6 @@ pub type TextPlaces = BTreeSet<(SectionKey, Vec<u8>)>;
 /// What a definition leaves for the counts of the rows that are there, so an index that could not be defined over these rows
 /// is told of here.
 const ROOM: usize = RecordRoom::STORED - FIRST_WRITE_BYTES;
-
-/// The least that the identity of one row takes in a record.
-const ROW_BYTES: usize = 16;
 
 pub fn counted_places(tx: &ResolvedTransact) -> TextPlaces {
     let Some(updates) = tx.text_writes() else { return TextPlaces::new() };

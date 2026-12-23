@@ -315,7 +315,7 @@ rule ReadTotal {
 -- So a definition or a stage that begins a text projection over rows whose counts would not fit is refused the same way, and nothing is recorded.
 -- That judgement counts the rows of the predecessor and leaves 1 MiB of the record for the write that comes first.
 -- For a SQL text projection that the definition begins it takes every place. For every other maintained text projection of the table it takes the places that the record leaves without a checkpoint.
--- The record of a SQL definition counts the rows that stand at its commit, and the rows that begin later are left for one write.
+-- The record of a SQL definition counts the rows that stand at its commit, and after a fork or a restore one write counts them all again, with those that have begun by then.
 -- A row that begins at a later valid time counts as if it had begun, because the first write can come after that time.
 -- No row is added to a place without a checkpoint before the write that counts it, so a definition that passes stays countable.
 -- The end of a text projection reads no row and needs no counts, so an index can always be dropped.
@@ -395,7 +395,11 @@ rule ReadTotal {
 -- The SQL exact fallback remains for aggregate-only checkpoints.
 -- A current SQL read uses its statement valid clock to check those boundaries and the pinned system cut to select visibility.
 -- A read uses exact admitted statistics while an admitted expiry has passed at the cut and its sweep is pending.
--- A write to a SQL place whose counts passed a valid-time boundary counts again exactly the rows it writes and the rows whose own held counts passed one, and reads no other row.
+-- A row waits while its own held counts at a SQL place have passed a valid-time boundary.
+-- A write there counts again the rows it writes, and waiting rows in the room that its record leaves: up to 1 MiB of counts, or one larger row. It moves the counts of no other row.
+-- An erase counts no waiting row, and neither does a write whose record is too full. So waiting rows refuse no write and no erase.
+-- A row that still waits keeps the boundary that passed, so a read there takes exact statistics, and a later write counts it.
+-- A row that begins at a later valid time is refused where it is written if its own counts then would leave less than 1 MiB of a record.
 -- It reads every row only where no counts of this build's name are held, or they do not name their rows.
 -- A row-expiry sweep folds the signed retractions into the live corpus and advances publication under the ordinary drift and denominator rules.
 -- A place with no published image at the requested cut uses that same exact corpus.

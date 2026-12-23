@@ -70,7 +70,8 @@ In the recommended form no record carries the counts of rows that it does not wr
 | Different terms in the head | 256 MiB at about 100 bytes for each: about 2.5 million. A build that would pass it stays in **building**, and writes go on |
 | One write | the terms that it changes, about 40 bytes for each: about 100,000 different terms in one commit. Today it is the same order |
 
-A SQL row that begins or ends by valid time no longer meets the second limit when it falls due: the writer reads only the rows that are due (`EpochRows::Due`).
+A SQL row that begins or ends by valid time no longer meets the second limit when it falls due: a write reads only rows that are due, and counts about 1 MiB of them (`due_rows_with_room`).
+The rest stays due for later writes, and reads count from the rows until none is left.
 
 ### Why the writer cannot simply record no counts
 
