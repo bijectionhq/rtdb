@@ -1,7 +1,9 @@
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
+mod grant_step;
 mod write_step;
 
+pub use grant_step::Grant;
 pub use write_step::{WritePath, WriteUse};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Ord, PartialOrd, Hash, Serialize, Deserialize)]
@@ -51,6 +53,12 @@ impl RightSet {
         let needs = write_step::write_needs(path, used);
         [(needs.erase, Right::Erase), (needs.write, Right::Write), (needs.read, Right::Read)]
             .into_iter().filter_map(|(needed, right)| needed.then_some(right)).collect()
+    }
+
+    /// What a configured grant of these rights answers to a request that needs all of `needed`.
+    pub fn grant(self, needed: Self) -> Grant {
+        let told = grant_step::Told { read: Self::only(Right::Read).0, write: Self::only(Right::Write).0 };
+        grant_step::grant(self.0, needed.0, told)
     }
 
     pub const fn only(right: Right) -> Self {

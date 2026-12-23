@@ -31,7 +31,7 @@ A network login without a user can select the default root account only in insec
 Local UserList configuration expands operator-defined roles before computing the recorded grant digest.
 A site that enforces row visibility checks the configured right with `authorize_scoped` and applies the returned scope.
 A site without a row filter checks the configured right and unrestricted visibility with `authorize_whole`.
-Capability authorization checks the target coordinates with `authorize_capability`.
+A capability is authorized against the exact birth and pool of its target with `AdmittedCapability::authorize_database`.
 Client SQL `GRANT` and `REVOKE` return Unsupported.
 
 OIDC supports password, client-credentials, device, and refresh-token grants for authentication only.

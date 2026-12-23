@@ -1,10 +1,11 @@
 {
-  "summary": "Which rights a write needs, from what it does and the path that it takes. Native Transact, a session's submission and opening, and typed Submit all take their rights from it. Premise: each path says truly whether its write erases, has another effect, and reads stored rows that its caller did not supply.",
+  "summary": "Which rights a write needs, from what it does and the path that it takes. Native Transact, a session's submission and opening, and typed Submit all take their rights from it. Premise: each path says truly whether its write erases, has another effect, and reads stored rows that its caller did not supply. A configured grant admits the rights of a request together or not at all, and none to a request that names no right.",
   "caller_sources": [
     "rust/crates/trust/src/rights.rs",
     "rust/crates/session/src/admission.rs",
     "rust/crates/session/src/connection/attached_connection.rs",
-    "rust/crates/adapter-server/src/protocol/native.rs"
+    "rust/crates/adapter-server/src/protocol/native.rs",
+    "rust/crates/auth/src/lib.rs"
   ],
   "flags": [
     "--no-external-by-default"
@@ -15,7 +16,12 @@
     "proof::laws::no_effect_goes_without_a_right": "verification/verus/write_rights/laws.rs",
     "proof::laws::the_paths_agree_on_an_ordinary_write": "verification/verus/write_rights/laws.rs",
     "proof::laws::only_a_session_asks_write_of_an_erase_alone": "verification/verus/write_rights/laws.rs",
-    "proof::laws::erase_is_asked_only_of_an_erase": "verification/verus/write_rights/laws.rs"
+    "proof::laws::erase_is_asked_only_of_an_erase": "verification/verus/write_rights/laws.rs",
+    "proof::grant_step::grant": "rust/crates/trust/src/rights/grant_step.rs",
+    "proof::laws::an_admitted_request_holds_each_right": "verification/verus/write_rights/laws.rs",
+    "proof::laws::a_request_without_a_right_is_refused": "verification/verus/write_rights/laws.rs",
+    "proof::laws::a_grant_is_told_as_read_only_to_a_writer_alone": "verification/verus/write_rights/laws.rs",
+    "proof::laws::a_wider_grant_admits_no_less": "verification/verus/write_rights/laws.rs"
   },
   "controls": {
     "a_conditional_write_without_read": {
@@ -65,6 +71,40 @@
         {
           "file": "rust/crates/trust/src/rights/write_step.rs",
           "function": "write_needs",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "one_right_of_a_request_is_enough": {
+      "defect": "A grant that may only read admits a request that also writes.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/rights/grant_step.rs",
+          "find": "    if needed != 0 && held & needed == needed {\n        Grant::Whole\n    } else if needed & told.write",
+          "replace": "    if held & needed != 0 {\n        Grant::Whole\n    } else if needed & told.write"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/rights/grant_step.rs",
+          "function": "grant",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_empty_request_is_admitted": {
+      "defect": "A request that names no right passes every grant.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/rights/grant_step.rs",
+          "find": "    if needed != 0 && held & needed == needed {\n        Grant::Whole\n    } else if needed & told.write",
+          "replace": "    if held & needed == needed {\n        Grant::Whole\n    } else if needed & told.write"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/rights/grant_step.rs",
+          "function": "grant",
           "category": "postcondition not satisfied"
         }
       ]

@@ -212,6 +212,7 @@ rule ConfiguredLoginSelectsAccountGrants {
 -- A delegated Erase status assignment cannot substitute a direct leaf or infer its tenant from the last process key.
 -- A candidate tenant identity conveys no resource rights or coverage.
 -- A configured user or OIDC subject has no data rights without an explicit database and label grant.
+-- A configured grant admits the rights of a request together or not at all, and it refuses a request that names no right.
 -- An operation without a row visibility filter requires unrestricted reader scope after checking a configured right.
 -- A grant limited to public rows or selected labels receives Unsupported(row-visibility) at that boundary.
 -- Session admission, exact replicas, owner feeds and sealed reads use an admitted scope to apply the grant's visibility.

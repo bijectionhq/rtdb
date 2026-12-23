@@ -20,6 +20,7 @@ use logkeeper_contract::effects::{Monotonic, WallTime};
 use rtdb_trust::{
     capability::{Chain, RootVersions},
     receipt_namespace,
+    rights::Grant,
     trust_roots::{AdmittedCapability, TrustRootFreshness},
 };
 use rtdb_value::{
@@ -1295,15 +1296,11 @@ impl Principal {
                     cell.position()?;
                 }
                 let grant = policy.grant_on(database);
-                let rights = grant.rights;
-                if !needed.is_empty() && needed.is_subset_of(rights) {
-                    return Ok(grant.labels.reader_scope(rights));
-                }
                 let user = account.subject();
-                if needed.contains(Right::Write) && !rights.contains(Right::Write) && rights.contains(Right::Read) {
-                    Err(Anomaly::from_code(crate::errors::READ_ONLY_GRANT, format!("{user} may only read database '{database}'")))
-                } else {
-                    Err(Anomaly::from_code(crate::errors::DATABASE_NOT_GRANTED, format!("{user} has no access to database '{database}'")))
+                match grant.rights.grant(needed) {
+                    Grant::Whole => Ok(grant.labels.reader_scope(grant.rights)),
+                    Grant::ReadOnly => Err(Anomaly::from_code(crate::errors::READ_ONLY_GRANT, format!("{user} may only read database '{database}'"))),
+                    Grant::Refused => Err(Anomaly::from_code(crate::errors::DATABASE_NOT_GRANTED, format!("{user} has no access to database '{database}'"))),
                 }
             }
             Authority::Capability { .. } => Err(Anomaly::from_code(crate::errors::CAPABILITY_TARGET, "A capability must be authorized against its target coordinates")),
@@ -1367,22 +1364,6 @@ impl Principal {
             }
         };
         PermitProvenance::recorded(&cell.realm, PermitProvenance::VERSION, position, origin).map(Some)
-    }
-
-    pub fn authorize_capability(
-        &self,
-        target: AccessTarget<'_>,
-        needed: RightSet,
-        now: WallTime,
-    ) -> Result<&AdmittedCapability> {
-        let Some(capability) = self.capability() else {
-            return Err(invalid_capability());
-        };
-        let granted = capability.rights_on(target, now)?;
-        if !needed.is_subset_of(granted) {
-            return Err(invalid_capability());
-        }
-        Ok(capability)
     }
 
     pub async fn revalidate(&self, now: Timestamp) -> Result<()> {

@@ -1,5 +1,6 @@
 // What the rights of a write are for, and where the paths agree.
 
+use crate::grant_step::{Grant, Told, granted, holds};
 use crate::write_step::{WritePath, WriteUse, needs};
 use vstd::prelude::*;
 
@@ -34,5 +35,35 @@ proof fn only_a_session_asks_write_of_an_erase_alone(path: WritePath, reads: boo
 proof fn erase_is_asked_only_of_an_erase(path: WritePath, used: WriteUse)
     ensures needs(path, used).erase == used.erases,
 {}
+
+/// A grant that admits a request holds each right that the request names, so no part of a request goes unasked.
+proof fn an_admitted_request_holds_each_right(held: u16, needed: u16, right: u16, told: Told)
+    requires granted(held, needed, told) is Whole, holds(needed, right),
+    ensures holds(held, right),
+{
+    assert(held & needed == needed && needed & right == right ==> held & right == right) by (bit_vector);
+}
+
+/// A request that names no right is refused by every grant.
+proof fn a_request_without_a_right_is_refused(held: u16, told: Told)
+    ensures !(granted(held, 0, told) is Whole),
+{}
+
+/// Only a grant that may read is told as one, and only to a request that needs Write and that it does not admit.
+proof fn a_grant_is_told_as_read_only_to_a_writer_alone(held: u16, needed: u16, told: Told)
+    requires granted(held, needed, told) is ReadOnly,
+    ensures holds(held, told.read), holds(needed, told.write), !holds(held, told.write), !holds(held, needed),
+{
+    let write = told.write;
+    assert(held & write != write && needed & write == write ==> held & needed != needed) by (bit_vector);
+}
+
+/// A wider grant admits all that a narrower one admits.
+proof fn a_wider_grant_admits_no_less(held: u16, wider: u16, needed: u16, told: Told)
+    requires granted(held, needed, told) is Whole, holds(wider, held),
+    ensures granted(wider, needed, told) is Whole,
+{
+    assert(wider & held == held && held & needed == needed ==> wider & needed == needed) by (bit_vector);
+}
 
 }
