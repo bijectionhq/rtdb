@@ -4039,6 +4039,13 @@ verification/verus/settled_run/laws.rs	-	verus	keep	r-w1-core	which settled bloc
 verification/verus/settled_run/laws.rs	settled_run	verus	keep	r-w1-core	which settled blocks of an instant series are packed into one	design	active
 verification/verus/settled_run/proof.rs	-	verus	keep	r-w1-core	which settled blocks of an instant series are packed into one	design	active
 verification/verus/settled_run/proof.rs	settled_run	verus	keep	r-w1-core	which settled blocks of an instant series are packed into one	design	active
+rust/crates/fold-persisted/src/census/overwrite.rs	timeline_overwrite	verus	keep	r-w2-fold	what the census counts of a key at each valid time after a write	design	active
+verification/verus/timeline_overwrite/area.json	-	verus	keep	r-w2-fold	what the census counts of a key at each valid time after a write	design	active
+verification/verus/timeline_overwrite/area.json	timeline_overwrite	verus	keep	r-w2-fold	what the census counts of a key at each valid time after a write	design	active
+verification/verus/timeline_overwrite/laws.rs	-	verus	keep	r-w2-fold	what the census counts of a key at each valid time after a write	design	active
+verification/verus/timeline_overwrite/laws.rs	timeline_overwrite	verus	keep	r-w2-fold	what the census counts of a key at each valid time after a write	design	active
+verification/verus/timeline_overwrite/proof.rs	-	verus	keep	r-w2-fold	what the census counts of a key at each valid time after a write	design	active
+verification/verus/timeline_overwrite/proof.rs	timeline_overwrite	verus	keep	r-w2-fold	what the census counts of a key at each valid time after a write	design	active
 rust/crates/typed/src/filter/unmet.rs	unmet_condition	verus	keep	r-w1-core	Whether any row can meet a condition	design	active
 verification/verus/unmet_condition/area.json	-	verus	keep	r-w1-core	Whether any row can meet a condition	design	active
 verification/verus/unmet_condition/area.json	unmet_condition	verus	keep	r-w1-core	Whether any row can meet a condition	design	active

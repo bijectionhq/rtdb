@@ -1,0 +1,73 @@
+{
+  "summary": "What the census counts of one key over valid time. A write counts exactly in its valid time from now on, and at every other instant the timeline counts what it did, whichever edges it drops because nothing changes there. Time that passes changes nothing.",
+  "caller_sources": [
+    "rust/crates/fold-persisted/src/census/timeline.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::overwrite::window": "rust/crates/fold-persisted/src/census/overwrite.rs",
+    "proof::overwrite::edges": "rust/crates/fold-persisted/src/census/overwrite.rs",
+    "proof::laws::one_version_counts": "verification/verus/timeline_overwrite/laws.rs",
+    "proof::laws::a_quiet_time_goes_on": "verification/verus/timeline_overwrite/laws.rs",
+    "proof::laws::a_quiet_time_came_from": "verification/verus/timeline_overwrite/laws.rs",
+    "proof::laws::only_what_came_counts": "verification/verus/timeline_overwrite/laws.rs",
+    "proof::laws::a_write_at_one_instant": "verification/verus/timeline_overwrite/laws.rs",
+    "proof::laws::a_write_counts_exactly_in_its_valid_time": "verification/verus/timeline_overwrite/laws.rs",
+    "proof::laws::time_that_passes_changes_nothing": "verification/verus/timeline_overwrite/laws.rs"
+  },
+  "controls": {
+    "the_old_version_does_not_resume": {
+      "defect": "After a bounded write ends, the key counts the written version for ever.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/census/overwrite.rs",
+          "find": "resumes: upper != i64::MAX && differs_after }",
+          "replace": "resumes: false }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/census/overwrite.rs",
+          "function": "edges",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_edge_is_kept_only_where_nothing_changes": {
+      "defect": "A write that starts later never starts to count.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/census/overwrite.rs",
+          "find": "starts: !now && differs_before",
+          "replace": "starts: !now && !differs_before"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/census/overwrite.rs",
+          "function": "edges",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_write_counts_before_now": {
+      "defect": "A write that began in the past is entered at its past start, where no reading looks.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/census/overwrite.rs",
+          "find": "let lower = if from < time { time } else { from };",
+          "replace": "let lower = from;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/census/overwrite.rs",
+          "function": "window",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use rtdb_value::{error::{Anomaly, Result}, time::Interval, timestamp::Timestamp};
 use serde::{Deserialize, Serialize};
 
-use super::RowSize;
+use super::{RowSize, overwrite};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(super) struct Contribution {
@@ -66,23 +66,18 @@ impl RowTimeline {
         &mut self, time: Timestamp, valid: Interval, size: Option<Contribution>,
     ) -> Result<()> {
         self.advance(time)?;
-        let lower = valid.lower().max(time);
-        let upper = valid.upper();
-        if lower >= upper { return Ok(()); }
+        let Some((lower, upper)) = overwrite::window(time.0, valid.lower().0, valid.upper().0) else { return Ok(()); };
+        let (lower, upper) = (Timestamp(lower), Timestamp(upper));
 
         let after = self.value_at(upper);
         let before = self.changes.range(..lower).next_back().map_or(self.current, |(_, size)| *size);
+        let edges = overwrite::edges(time.0, lower.0, upper.0, before != size, after != size);
         while let Some((&at, _)) = self.changes.range(lower..=upper).next() {
             self.changes.remove(&at);
         }
-        if lower == time {
-            self.current = size;
-        } else if before != size {
-            self.changes.insert(lower, size);
-        }
-        if upper != Timestamp::MAX && after != size {
-            self.changes.insert(upper, after);
-        }
+        if edges.now { self.current = size; }
+        if edges.starts { self.changes.insert(lower, size); }
+        if edges.resumes { self.changes.insert(upper, after); }
         Ok(())
     }
 
