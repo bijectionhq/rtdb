@@ -1,10 +1,10 @@
 # How long a recorded answer is held
 
-**The end after 24 hours is written on a branch and not on main.** It waits until Bijection reads without a witness where it needs none. This page was written on 2026-12-23 from the source.
+**The end after 24 hours is built.** What the last section lists is not. This page was written on 2026-12-23 from the source.
 
 A recorded read stores its answer in lease space and gives the client a sealed handle.
-Today the answer ends when the history floor passes its cut, by an erase of something it names, or with its database.
-A floor that never moves ends none, so each different recorded read adds an object for good.
+The answer ends 24 hours after the commit that replaced its cut, when the history floor passes that cut, by an erase of something it names, or with its database.
+Without the first of these a floor that never moves would end none.
 
 ## What a handle is used for
 

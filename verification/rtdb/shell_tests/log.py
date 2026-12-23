@@ -892,6 +892,9 @@ class LogShellTests(ShellCase):
     def test_collection_cannot_delete_before_the_annex_raise_completes(self):
         awake = (
             "let head = self.advance_history_floor(self.database.authority()?).await?;\n"
+            "        if let Err(error) = self.database.end_lapsed_answers().await {\n"
+            "            tracing::warn!(database = %self.database.options.database, code = %error.code.name, \"The answers that have lapsed stay until the next pass\");\n"
+            "        }\n"
             "        let reclaim = &self.database.options.reclaim;"
         )
         awake_early = (

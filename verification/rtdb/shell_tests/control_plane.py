@@ -5697,6 +5697,10 @@ class ControlPlaneShellTests(ShellCase):
              "let usable = before.generation == fence.generation;"),
         )
         self.check_rejected_replacements(
+            "answer-guard", "Held body authentication checks the addressed digest after a fresh read",
+            "if handle.position < fence.floor { return Err(ended(fence.floor)); }", ("",),
+        )
+        self.check_rejected_replacements(
             "answer-guard", "The writer binds the same custody used to return followed answers",
             "        writer.bind_answer_holds(Arc::new(self.answers.clone()));\n", ("",),
         )

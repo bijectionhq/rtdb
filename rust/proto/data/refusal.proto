@@ -209,8 +209,8 @@ message Refusal {
   message InvalidReadWitness {
     // On a Submit: the guard that presents it. Counts like AssertFailed.guard_index.
     optional uint32 guard_index = 1;
-    // Not set in this version. Later: the lowest position whose answers can still be held, where a genuine held answer is
-    // too old. Absent, the refusal does not say whether age is the cause.
+    // The lowest position whose answers can still be held, where a genuine held answer is too old, or where a read asks to
+    // record an answer at a cut below it. Absent, the refusal does not say whether age is the cause.
     optional uint64 answer_floor = 2;
   }
   message CounterBound { uint32 mutation_index = 1; }

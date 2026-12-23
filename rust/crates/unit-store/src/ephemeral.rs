@@ -256,7 +256,8 @@ impl EphemeralCustody {
         {
             return Err(AnswerReadToken::invalid());
         }
-        if handles.iter().any(|handle| handle.position < admission.fence.floor) { return Err(passed_cut()); }
+        let floor = admission.fence.floor;
+        if handles.iter().any(|handle| handle.position < floor) { return Err(passed_cut().with_answer_floor(floor)); }
         let minimum = handles.iter().map(|handle| handle.position).min().ok_or_else(AnswerReadToken::invalid)?;
         self.check_fence(&admission, minimum).await?;
         let mut slots = BTreeMap::new();

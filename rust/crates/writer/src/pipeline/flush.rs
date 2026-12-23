@@ -2501,6 +2501,9 @@ impl FlushRead<'_> {
     pub(super) async fn collect(&self) -> Result<()> {
         let Some(seat) = self.database.db_log.seat() else { return Ok(()) };
         let head = self.advance_history_floor(self.database.authority()?).await?;
+        if let Err(error) = self.database.end_lapsed_answers().await {
+            tracing::warn!(database = %self.database.options.database, code = %error.code.name, "The answers that have lapsed stay until the next pass");
+        }
         let reclaim = &self.database.options.reclaim;
         // The retired owners of a lost home this database succeeds are driven to their disposal receipts (SHARD-v2 R60 §2 H5, R1) before
         // the pass that certifies this database's history floor, which waits on them.

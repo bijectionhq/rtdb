@@ -18,7 +18,6 @@ The question behind each row is this: a database runs for years at one or two co
 
 | What | Per what | Why it stays | Size |
 | --- | --- | --- | --- |
-| Recorded answers, `KeyFamily::HeldAnswer` | Each different recorded read at a cut | They end when the history floor passes their cut, by an erase, or at disposal. A floor that never moves ends none. | One answer each. A quiet database that is read in many ways grows fastest. |
 | Admissions, `collection/object-admission` | Each stored name that was ever retired or closed | It refuses a late write under a name whose object is gone | About 40 bytes and one name. A pass lists the names of a directory, so its requests grow by one per thousand names. |
 | Recovery history, one chunk per 16 log records, with its manifest | Commits | It is the history itself, and goes only below the history floor | The size of the log |
 | Tombstones of punctured keys, in the key service | Each publication and each log segment | A key that is gone must stay gone in both regions | One small row each |
@@ -27,11 +26,8 @@ The question behind each row is this: a database runs for years at one or two co
 | Progress of an erase, `KeyFamily::EraseProgress`, and the records of a restore, `KeyFamily::AdapterEvidence` | Each erase and each restore | They end only with the database | A few small objects each |
 | Recovery images, with `witness/barrier`, `witness/manifest`, `witness/tenure`, `witness/parked` and `witness/part` | Each recovery pass, and each awake database in it | Nothing deletes an image, and the recovery bucket denies deletion | A full copy of each awake database in each pass |
 
-What follows are the bounds that somebody has to decide:
-
-- Recorded answers need an end by time, because the only other end is a floor that may never move. [How long a recorded answer is held](held-answers-proposal.md) recommends 24 hours.
-- Recovery images need a retention and a right to delete, before the recovery of a region is offered to users. [The choice](second-region-outage-proposal.md#what-the-images-cost) is the owner's.
-- The other rows are small. They are listed so that nobody takes them for bounded.
+One bound has to be decided: recovery images need a retention and a right to delete, before the recovery of a region is offered to users. [The choice](second-region-outage-proposal.md#what-the-images-cost) is the owner's.
+The other rows are small. They are listed so that nobody takes them for bounded.
 
 ## Stored objects
 
@@ -45,7 +41,7 @@ What follows are the bounds that somebody has to decide:
 | `KeyFamily::ErasurePatch` | deleted | Files that an erase puts in place of others | Rewritten file of an erase | Claimed before the upload and collected as an ended upload, or at disposal |
 | `KeyFamily::AdapterEvidence` | deleted | Seals of adapter receipts and of restores | Restore, with its opening, and 256 records of the log for each pack | The archive drops a pack below its own bound. The records of a restore stay until disposal. |
 | `KeyFamily::WrappedTokenKey` | deleted | Wrapped token keys of a database | Token key generation | At disposal |
-| `KeyFamily::HeldAnswer` | deleted | Recorded answers | Different recorded read at a cut | `collect_retired` below the history floor, an erase of what they name, or disposal. No end by time. |
+| `KeyFamily::HeldAnswer` | deleted | Recorded answers | Different recorded read at a cut | `collect_retired`, a day after the commit that replaced their cut or below the history floor, an erase of what they name, or disposal. The answers of the newest cut stay until a commit replaces it. |
 | `KeyFamily::ManifestOfIds` | deleted | Birth records, fork edges and receipts of the lineage | Birth, fork, loss | The steps that end a database remove edges and birth records. The receipts among them stay. |
 | `KeyFamily::CollectionOfNames` | deleted | The collection records below | See below | See below |
 

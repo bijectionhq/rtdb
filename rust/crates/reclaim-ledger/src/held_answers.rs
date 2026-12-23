@@ -103,10 +103,12 @@ impl HeldAnswers {
 
     /// The first fence can rule out a cut without opening any body. Only a
     /// second fence after the read can authorize returning the observed bytes.
+    /// Every caller got the handle from a seal that it opened, so the refusal may name the floor.
     async fn redeem_since(
         &self, handle: AnswerHandle, before: rtdb_unit_store::ephemeral::WitnessFence,
     ) -> Result<bytes::Bytes> {
-        if handle.position < before.floor { return Err(AnswerReadToken::invalid()); }
+        let ended = |floor: u64| AnswerReadToken::invalid().with_answer_floor(floor);
+        if handle.position < before.floor { return Err(ended(before.floor)); }
         let key = self.key(handle)?;
         let size = match self.custody.head_fresh(&key).await {
             Ok(head) => usize::try_from(head.size).ok().filter(|size| *size <= MAX_STORED_ANSWER_BYTES)
@@ -120,6 +122,7 @@ impl HeldAnswers {
             Err(error) => return Err(error.into()),
         };
         let fence = self.custody.fence(self.home.database()).await?;
+        if handle.position < fence.floor { return Err(ended(fence.floor)); }
         let usable = before.generation == fence.generation && witness_usable(handle.position, fence.floor, body.is_some());
         body.filter(|_| usable).ok_or_else(AnswerReadToken::invalid)
     }

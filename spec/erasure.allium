@@ -1410,6 +1410,8 @@ rule PurgeWaitsForTurns {
 }
 
 -- A restore or raised history floor advances the redemption floor for held answer addresses.
+-- A cut that a commit replaced more than 24 hours ago is below that floor too, by the time of the keepers.
+-- The answers of the newest cut stay for as long as no commit replaces it.
 -- The writer refuses a guard with an answer below that floor before it stores the floor, also one that a request opened earlier. So no send of a request commits with an answer that a repeat of it no longer finds.
 -- A read that asks for a recorded answer below the floor is refused as InvalidReadWitness, and its text says that a newer cut is needed.
 -- Collection retires older held answers through its object retirement authority.

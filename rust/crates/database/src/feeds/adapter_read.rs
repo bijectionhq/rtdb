@@ -8239,6 +8239,26 @@ mod covering_scan_tests {
         ).await.unwrap();
         assert!(after_clear_io.transfers() > 0);
         assert_eq!(after_clear.columnar_answers[&0], cold.columnar_answers[&0]);
+
+        // Once the answers of this cut have ended, only a read that asks for a record is refused.
+        let floor = after_clear.cut.basis.position() + 1;
+        rtdb_reclaim_ledger::collection::CollectionRecords::new(&store_backend)
+            .raise_held_answer_floor(db_uuid, floor).await.unwrap();
+        for record in [false, true] {
+            let mut read = AdapterRows::read_typed_columnar(
+                &head, &storage_pool.observe_io().0.into(), std::slice::from_ref(&point_q), None, &ReaderScope::Unrestricted, record, ReadReport::default(),
+            ).await.unwrap();
+            let bound = read.bind_answers(&tokens, tokens.admit_answers().await.unwrap(), &head).await;
+            if record {
+                let refused = bound.unwrap_err();
+                assert!(refused.is(&rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::InvalidReadWitness)));
+                assert_eq!(refused.answer_floor(), Some(floor));
+            } else {
+                bound.unwrap();
+                read.confirm_answers(&tokens).await.unwrap();
+                assert_eq!(read.columnar_answers[&0], cold.columnar_answers[&0]);
+            }
+        }
     }
 }
 

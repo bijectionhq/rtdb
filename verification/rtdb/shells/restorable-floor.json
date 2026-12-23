@@ -273,7 +273,7 @@
         "rust/crates/writer/src/pipeline/flush.rs"
       ],
       "require": {
-        "awake collection waits for the raise and passes its returned head": "let head = self\\.advance_history_floor\\(self\\.database\\.authority\\(\\)\\?\\)\\.await\\?;\\s*let reclaim = &self\\.database\\.options\\.reclaim;\\s*(?://[^\\n]*\\n\\s*)*reclaim\\.collect\\(&seat\\.log, &head\\)\\.await"
+        "awake collection waits for the raise and passes its returned head": "let head = self\\.advance_history_floor\\(self\\.database\\.authority\\(\\)\\?\\)\\.await\\?;\\s*if let Err\\(error\\) = self\\.database\\.end_lapsed_answers\\(\\)\\.await \\{\\s*tracing::warn!\\([^;]*\\);\\s*\\}\\s*let reclaim = &self\\.database\\.options\\.reclaim;\\s*(?://[^\\n]*\\n\\s*)*reclaim\\.collect\\(&seat\\.log, &head\\)\\.await"
       }
     },
     {

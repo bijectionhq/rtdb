@@ -885,6 +885,10 @@ entity TypedRead {
     -- Hosted guards and live registrations check the premise under the current admitted family mask before replay.
     -- A missing record or an erase intersecting its premise refuses the handle as InvalidReadWitness; an unrelated erase leaves it redeemable.
     -- The guard refuses a lapsed handle as InvalidReadWitness and preserves answer equality after re-evaluation.
+    -- A handle lapses 24 hours after the commit that replaced its cut, or earlier with the history floor.
+    -- From then on its cut records no answer, and neither a guard, a watch nor a page of count contributors redeems the handle.
+    -- That refusal names the lowest position whose answers can still be held, and only to a caller whose seal was opened.
+    -- The caller then reads again, at a newer cut or without a record.
     -- Collection releases held records below the authoritative floor.
     -- A restore retires prior-incarnation records.
     -- A family erase retires the single-log held records intersecting the erase under its purge work.

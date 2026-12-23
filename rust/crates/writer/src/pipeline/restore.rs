@@ -15,13 +15,18 @@ use rtdb_reclaim_ledger::receipt_seals;
 use rtdb_history::frame_header::RestoredRecordOpening;
 use rtdb_history::writer_evidence::VerifiedSeal;
 use rtdb_history::lineage::restore::{ExactRestoreCut, RestoreCutProof, RestoreScopeChange, RestoredCutSeal};
-use rtdb_fold_persisted::persisted::{BasisHead, BasisRequest, first_surviving_version_at_or_after, open_basis, surviving_data_time};
+use rtdb_fold_persisted::persisted::{
+    BasisHead, BasisRequest, batch_written_at, first_surviving_version_at_or_after, open_basis, retention_version_at, surviving_data_time,
+};
 use rtdb_log::sealed_frame::{SealedBirth, SealedRestore};
 use rtdb_log::writer_seal::WriterSeal;
 use serde::{Deserialize, Serialize};
 use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 use sha2::{Digest as _, Sha256};
 use uuid::Uuid;
+
+/// How long an answer lasts after the commit that replaced its cut. A receipt answers a repeat for as long.
+const ANSWER_LIFETIME: std::time::Duration = rtdb_value::retry_identity::RECEIPT_RETENTION;
 
 use logkeeper_contract::{Head, HeadVersion, Lsn, Next, Refusal, Sealed, SegmentRef, Versioned};
 use rtdb_log::DatabaseLog;
@@ -525,6 +530,19 @@ impl super::WriterCore {
         let first = first_surviving_version_at_or_after(&head, &self.buffers, readable).await?
             .unwrap_or(head.cut().basis.version());
         self.raise_answer_floor(in_force.min(first.0)).await
+    }
+
+    /// Ends the answers held at a cut that a commit replaced more than [`ANSWER_LIFETIME`] ago, by the keepers' time. An
+    /// answer that was read at the head lasts at least that long, however old the head was, because only the batch after a
+    /// cut can end it. A control record has no time of its own and ends none.
+    pub(super) async fn end_lapsed_answers(&self) -> Result<()> {
+        let now = self.keeper_time_source().ok_or_else(rtdb_log::no_writer)?.witness().await?.lower();
+        let lapsed = Timestamp(now.0.saturating_sub(ANSWER_LIFETIME.as_micros() as i64));
+        let head = self.require_prefix()?.transactions.head().clone();
+        let current = retention_version_at(&head, &self.buffers, lapsed).await?;
+        let time = surviving_data_time(&head, &self.buffers, current).await?.filter(|time| *time <= lapsed);
+        let Some(time) = time else { return Ok(()) };
+        self.raise_answer_floor(batch_written_at(&head, &self.buffers, time).await?.0.min(current.0)).await
     }
 
     /// Judges no guard with an answer below `floor` from here on, and then ends those answers. In the other order a repeat

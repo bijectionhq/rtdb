@@ -186,10 +186,20 @@ The reason and the status code stay the same.
 `invalid_read_witness` has two optional fields now. It was an empty message, so older clients read it as before.
 
 * `guard_index` names the guard of a Submit that presented the witness or the held answer.
-* `answer_floor` is kept for a later release. This one never sets it, so the refusal does not say whether age is the cause.
+* `answer_floor` is the lowest position whose answers can still be held. It is set where a held answer is too old, and where a read asks to record an answer at a cut below it. Without it the refusal does not say whether age is the cause.
 
 The refusal is final for this handle, and it never leaves an outcome open.
 On `Changes` it refuses the one interest that presented the handle (`InterestRefused` with its id); the feed and the other interests go on.
+
+=== A recorded answer ends after a day
+
+An answer that a read recorded (`record_answers`) ended only with the history floor, which may never move.
+It now ends 24 hours after the commit that replaced its cut, by the time of the keepers.
+The answers of the newest cut stay for as long as no commit replaces it.
+
+* A guard, a watch or a page of count contributors that presents an ended answer is refused `invalid_read_witness`, and so is a read with `record_answers` at such a cut. The whole read is refused, and a repeat at that cut never helps.
+* A read without `record_answers` is answered there as before, for as long as the history has the cut.
+* To guard a commit, read again at a newer cut. To see the rows only, read at the same cut without `record_answers`, with `unwitnessed` where the query needs a witness.
 
 === A database without a grant is answered as an unknown one
 

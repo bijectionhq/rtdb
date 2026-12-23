@@ -826,6 +826,53 @@ async fn the_history_window_ends_a_held_answer_once_the_head_refuses_its_cut() {
     }
 }
 
+/// Nothing moves the history floor here. An answer ends a day after the commit that replaced its cut, however old the cut
+/// is, so an answer of the head stays while nobody commits.
+#[tokio::test]
+async fn a_held_answer_ends_a_day_after_the_commit_that_replaced_its_cut() {
+    use rtdb_index::read_token::AnswerHandle;
+    use rtdb_reclaim_ledger::held_answers::HeldAnswers;
+
+    const DAY: i64 = 86_400_000_000;
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let receipts = four_rooted_writes(&cell, &mut writer).await;
+    let names = cell.passes.object_names(DATABASE).await.unwrap();
+    let held = HeldAnswers::new(cell.store.ephemeral_custody(), DATABASE, names);
+    let hold = async |position: u64| {
+        let body = b"an answer of this cut".to_vec();
+        let handle = AnswerHandle::from_body(position, &body);
+        let mut batch = held.reserve(held.admit().await?, [handle].into()).await?;
+        held.hold(&mut batch, handle, body).await?;
+        held.confirm(&batch).await?;
+        rtdb_value::error::Result::Ok(handle)
+    };
+    let (replaced, last) = (receipts[0].basis.position(), receipts[3].basis.position());
+    let old = hold(replaced).await.unwrap();
+
+    cell.at(DAY / 2);
+    writer.flush_read().collect().await.unwrap();
+    assert!(held.get(old).await.is_ok(), "its cut was replaced less than a day ago");
+
+    cell.at(30 * DAY);
+    let newest = hold(last).await.unwrap();
+    writer.flush_read().collect().await.unwrap();
+    assert_eq!(held.get(old).await.unwrap_err().answer_floor(), Some(last));
+    assert_eq!(hold(replaced).await.unwrap_err().answer_floor(), Some(last), "nothing is recorded at a cut that has passed");
+    assert!(held.get(newest).await.is_ok(), "nothing has replaced the head");
+    assert!(!refused_below_the_floor(&writer, &receipts[0]), "the history itself stays");
+
+    let next = writer.apply_transaction(&put(5, 5, "after a quiet month")).await.unwrap();
+    writer.flush_writer().flush().await.unwrap();
+    writer.flush_read().collect().await.unwrap();
+    assert!(held.get(newest).await.is_ok(), "a commit gives the answers of the cut before it a whole day");
+
+    cell.at(32 * DAY);
+    writer.flush_read().collect().await.unwrap();
+    assert_eq!(held.get(newest).await.unwrap_err().answer_floor(), Some(next.basis.position()));
+}
+
 /// The keepers' floor is raised and its writer stops before the answers held below it end.
 #[tokio::test]
 async fn a_new_writer_ends_the_held_answers_of_a_raise_its_predecessor_did_not_finish() {
