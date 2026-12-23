@@ -18,7 +18,7 @@ use crate::seat::SeatKind;
 use crate::residency::Tenancy;
 use rtdb_cell_records::standing::{Service, Standing, StandingEvent, TerminalDecision, quarantined};
 use super::birth::birth_conflict;
-use super::verbs::{ended, quarantined_during};
+use super::verbs::{ended, over, quarantined_during};
 
 /// What the end of an unnamed database came to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -50,7 +50,7 @@ fn terminal_outcome(db: Db, end_version: u64, decision: &TerminalDecision) -> Re
             end_position: *end_position,
             end_version,
         })),
-        TerminalDecision::Dropped { .. } | TerminalDecision::Lost { .. } => Err(ended(db)),
+        TerminalDecision::Dropped { .. } | TerminalDecision::Lost { .. } => Err(over(db, decision)),
     }
 }
 
@@ -273,7 +273,7 @@ impl LifecycleActs {
         if let TerminalDecision::Sealed { evidence_digest, .. } | TerminalDecision::Split { evidence_digest, .. } = decision
             && *evidence_digest != requested_digest
         {
-            return Err(ended(db));
+            return Err(over(db, decision));
         }
         let (end_position, outcome) = terminal_outcome(db, version, decision)?;
         let after = self.heads.derive(db, Disposition::Ended(EndDisposition::Dropped)).await?;
@@ -476,7 +476,7 @@ impl LifecycleActs {
         let quarantine = match &current {
             Standing::Live { quarantine: Some(quarantine), .. } => *quarantine,
             Standing::Live { quarantine: None, .. } => return Ok(LifecycleOutcome::QuarantineCleared { database: db }),
-            Standing::Ended(_) => return Err(ended(db)),
+            Standing::Ended(decision) => return Err(over(db, decision)),
         };
         let evidence = self.records.read_quarantine_evidence(&self.cell, db, &quarantine.evidence_digest).await?;
         if evidence.held.as_deref() != Some(seal) {

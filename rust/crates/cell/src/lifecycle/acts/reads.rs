@@ -2,11 +2,11 @@
 //! that follow a Restore whose reply was lost settle a pending restore first. A read that needs the folded head (restore
 //! points) or a head this node may seal (a restore's time) runs under the turn.
 
-use rtdb_cell_records::standing::errors::STANDING_STATE;
 use rtdb_store::register::Db;
 use rtdb_value::error::{Anomaly, Result};
 
 use super::LifecycleActs;
+use super::verbs::over;
 use crate::lifecycle::desk::{ForkEntry, ForkState, ForksView, LifecycleRead, LifecycleReadAnswer, TerminalReplay};
 use crate::lifecycle::fork_list_step::{self, ParentStands};
 use rtdb_cell_records::standing::{Service, Standing, TerminalDecision};
@@ -166,7 +166,7 @@ impl LifecycleActs {
         let resolved = {
             let _turn = tenancy.lock_turn().await;
             match self.heads.basis_view(db).await?.ok_or_else(rtdb_log::no_head)?.standing {
-                Standing::Ended(_) => Err(Anomaly::from_code(STANDING_STATE, format!("{db} has ended"))),
+                Standing::Ended(decision) => Err(over(db, &decision)),
                 Standing::Live { .. } => self.heads.resolve_restore_time(db, as_of_micros).await,
             }
         };

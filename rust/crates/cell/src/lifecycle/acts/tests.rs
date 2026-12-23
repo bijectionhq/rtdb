@@ -1484,6 +1484,10 @@ async fn an_act_on_a_living_database_writes_no_due_once_the_head_has_ended() {
         let (trace, acts, _, _) = harness((5, 10, Standing::Ended(end.clone())));
         refused(acts.suspend(db, id.clone()).await, "a suspension");
         refused(acts.resume(db, &lifts(4, b"late"), cut, test_resume_order(1)).await, "a resume");
+        refused(acts.seal_terminal(db, terminal_evidence(db)).await, "a seal that is not the recorded one");
+        refused(acts.clear_quarantine(db, &[2]).await, "the end of a quarantine");
+        let time = acts.read(crate::lifecycle::desk::LifecycleRead::RestoreTime { db, as_of_micros: 55 }).await.unwrap_err();
+        assert_eq!(time.is_gone(), gone, "the time of a restore after {end:?}: {time}");
         assert!(trace.derived.lock().is_empty(), "nothing reads the storage of an ended database");
         assert!(trace.events.lock().is_empty() && trace.reports.lock().is_empty());
 

@@ -1912,7 +1912,7 @@ rule TerminalSealWritesEvidenceBeforeEnd {
     -- Historical receipts and drop evidence cannot establish a terminal End without matching the keeper head.
     -- The terminal order's expected time is checked against the observation that reports its recorded physical end.
     -- An evidence conflict or lost End CAS reopens the committed head to settle the order.
-    -- A matching recorded End replays its original decision, and a different recorded End can refuse the order as ended.
+    -- A matching recorded End replays its original decision. Over any other End that is final, a drop, another seal or a split, the order is refused as ended, because no repeat can succeed. A lost database goes on in its successor, so its caller is only asked to try again.
     -- When another digest occupies the same predecessor and the re-read head is still live at that exact version, the competing order returns retryable Busy with the predecessor version.
     -- A lost End CAS with a live head or a source-pool move projection leaves the terminal order indeterminate even when evidence was staged.
     -- ReplayTerminal reads the committed head and verifies the selected TerminalSealEvidenceRecord by content digest without mutating state or writing a receipt.
