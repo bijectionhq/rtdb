@@ -2656,9 +2656,11 @@ async fn an_erase_redacts_the_receipt_of_an_arm_a_bound_denied() -> Result<()> {
         let TransactionRecord::Tx(tx) = append.record();
         assert!(tx.receipt_units().contains(UNIT));
         let first = seats.adopt_and_replay_prepared(append, 2).await?;
-        assert!(matches!(&first.adapter, Some(
-            Evidence::Refused(Refusal::CapacityExceeded(_)) | Evidence::Applied { branch: Branch::Alternative, .. }
-        )));
+        assert!(match &first.adapter {
+            Some(Evidence::Refused(refusal)) => matches!(refusal.site_and_cause().1, Refusal::CapacityExceeded(_)),
+            Some(Evidence::Applied { branch, .. }) => *branch == Branch::Alternative,
+            _ => false,
+        });
 
         let claims = rtdb_unit_store::crypt::tokens::VerifiedClaims::default();
         let retry = async |seats: &BoundedSeats, owner: &TransactState, position| -> Result<Receipt> {

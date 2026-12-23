@@ -1,7 +1,7 @@
 //! Visible, selected and changed typed rows at retained cuts.
 
 use rtdb_fold_core::erasure::{LedgerBoundary, LedgerTarget};
-use rtdb_index::derive::row_changes::Left;
+use rtdb_index::derive::row_changes::{Left, told};
 use rtdb_typed::judge::{judge_step, row_history::{self, Kind, Masks, Sought, Stored, changed_slices}};
 
 use super::{whole_change::whole_change, *};
@@ -426,6 +426,12 @@ fn place_changes_after(
             };
             let Some(masks) = masks else { return Ok(Err(untold)); };
             if masks.later.is_some_and(|hidden| hidden.at > latest.0) { return Ok(Err(ChangeError::Unavailable)); }
+            // A read gives an erased version as its redaction, so `changed_slices` no longer sees that it was a put.
+            if matches!(event.operation, StoredOperation::Redacted)
+                && !told(masks.basis, masks.later.map_or(Left::Whole, |hidden| hidden.left), masks.now)
+            {
+                return Ok(Err(untold));
+            }
             let at = match change_position(event, basis, latest) {
                 Ok(position) => position,
                 // Neither end takes a version that was gone at the basis, wherever it was written.

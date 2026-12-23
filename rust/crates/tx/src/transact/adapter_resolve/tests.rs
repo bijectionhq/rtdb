@@ -990,7 +990,7 @@ async fn a_mask_that_the_ledger_does_not_explain_retires_the_basis() -> Result<(
     let masked = state.head().with_lineage_erasures(Arc::new(masks));
     assert!(matches!(changes(&masked).await?, Err(ChangeError::Retired { .. })));
 
-    // Once the ledger names the erase, the slice that it took is an image at the erase.
+    // Once the ledger names the erase, the address that it took is told as redacted at the erase.
     let mut masks = LineageErasures::default();
     masks.record_boundaries(DATABASE.0, &ErasedSubjects {
         t_e: Timestamp(100), version: 3, tables: Default::default(),
@@ -998,7 +998,7 @@ async fn a_mask_that_the_ledger_does_not_explain_retires_the_basis() -> Result<(
     });
     let explained = state.head().with_lineage_erasures(Arc::new(masks));
     let told = changes(&explained).await?.unwrap();
-    assert!(told.images.iter().any(|(at, row)| (at.0, row.valid.from) == (3, 10)));
+    assert_eq!(told.redacted, Some(Version(3)));
     Ok(())
 }
 
