@@ -112,13 +112,16 @@ impl FamilyEraseEffect {
 }
 
 /// One closure a revision applied: its chain link and the exact effect bytes whose digest the link names.
+/// Only [`Self::erase`] and a checked decode make one, so the link and the bytes agree.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct FamilyClosure {
-    pub link: ClosureLink,
-    pub effect: Vec<u8>,
+    link: ClosureLink,
+    effect: Vec<u8>,
 }
 
 impl FamilyClosure {
+    pub fn link(&self) -> &ClosureLink { &self.link }
+
     /// The closure continuing `before` with `erase`, its issuer's erase by unit at `position`.
     pub fn erase(before: IssuerMark, position: u64, erase: &FamilyEraseEffect) -> Result<Self> {
         let effect = erase.encode()?;
@@ -176,20 +179,37 @@ fn read_closure(input: &mut Decoder<'_>) -> Option<FamilyClosure> {
     Some(FamilyClosure { link: ClosureLink { before, position, effect: Sha256::digest(&effect).into() }, effect })
 }
 
-/// The state one family revision commits.
+/// The state one family revision commits. It begins at [`Self::genesis`], and [`Self::successor`] or a checked decode makes
+/// every other, so its marks are those of the closures that the chain applied.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct FamilyState {
     /// Every issuer's newest mark at this revision, strictly ordered by issuer.
-    pub issuer_marks: Vec<IssuerMark>,
+    issuer_marks: Vec<IssuerMark>,
     /// The retirement effects this revision introduces, strictly ordered.
-    pub retired_effects: Vec<[u8; 32]>,
+    retired_effects: Vec<[u8; 32]>,
     /// The closures this revision applied, ordered by issuer and then position.
-    pub closures: Vec<FamilyClosure>,
+    closures: Vec<FamilyClosure>,
     /// The prepared source effects this revision registers, together with the exact seal operation in its header.
-    pub source_registration: Option<[u8; 32]>,
+    source_registration: Option<[u8; 32]>,
 }
 
 impl FamilyState {
+    pub fn issuer_marks(&self) -> &[IssuerMark] { &self.issuer_marks }
+    pub fn closures(&self) -> &[FamilyClosure] { &self.closures }
+    pub fn source_registration(&self) -> Option<[u8; 32]> { self.source_registration }
+
+    /// This state, registering the prepared source effects that `digest` names.
+    pub(in crate::family_head) fn registering(self, digest: [u8; 32]) -> Self {
+        Self { source_registration: Some(digest), ..self }
+    }
+
+    /// Whether this revision applied the closure of `issuer` at `position` with exactly these effect bytes.
+    pub(in crate::family_head) fn applied(&self, issuer: Uuid, position: u64, effect: &[u8]) -> bool {
+        self.closures.iter().any(|closure| {
+            closure.link.before.issuer == issuer && closure.link.position == position && closure.effect.as_slice() == effect
+        })
+    }
+
     /// The state a family is founded with: no issuer has closed anything and nothing is retired.
     pub fn genesis() -> Self {
         Self::default()

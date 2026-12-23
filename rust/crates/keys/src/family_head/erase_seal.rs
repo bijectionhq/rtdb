@@ -183,7 +183,7 @@ impl FamilyHeads {
             .transpose().map_err(SealRefusal::AuthorityUnavailable)?.into_iter().collect();
         let mut next = FamilyState::successor(&previous, closures, Vec::new()).map_err(SealRefusal::AuthorityUnavailable)?;
         if !sources.is_empty() {
-            next.source_registration = Some(material.prepare_sources(&head, &group, &sources).await?);
+            next = next.registering(material.prepare_sources(&head, &group, &sources).await?);
         }
         if next == previous {
             return Err(SealRefusal::AuthorityUnavailable(Anomaly::from_code(
@@ -231,9 +231,7 @@ impl FamilyHeads {
             }
         }
         let state = self.committed_state(&candidate).await.map_err(SealRefusal::AuthorityUnavailable)?;
-        if candidate.operation() == operation && state.closures.iter().any(|closure| {
-            closure.link.before.issuer == issuer && closure.link.position == position.0 && closure.effect.as_slice() == effect
-        }) {
+        if candidate.operation() == operation && state.applied(issuer, position.0, effect) {
             return Ok(candidate);
         }
         Err(SealRefusal::Closed)

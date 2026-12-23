@@ -283,7 +283,7 @@ async fn source_seal_recovers_the_exact_registration_after_a_lost_reply_and_late
     journal.unavailable.store(false, SeqCst);
     let identity = prepared.header().identity();
     let committed = home.read().await.unwrap();
-    assert_eq!(heads.committed_state(&committed).await.unwrap().source_registration, Some([7; 32]));
+    assert_eq!(heads.committed_state(&committed).await.unwrap().source_registration(), Some([7; 32]));
     heads.advance(family, [2; 32], vec![], vec![]).await.unwrap();
     let seal = heads.commit_erase_seal(&active, &prepared).await.unwrap();
     assert_eq!(seal.group(), &group);
@@ -339,13 +339,13 @@ async fn family_erase_seal_commits_the_issuer_position_and_recovers_the_original
     journal.unavailable.store(false, SeqCst);
     let committed = home.read().await.unwrap();
     let state = heads.committed_state(&committed).await.unwrap();
-    let mark = state.issuer_marks[0];
+    let mark = state.issuer_marks()[0];
     assert_eq!((mark.issuer, mark.position), (issuer, 31));
-    assert_eq!(state.source_registration, Some([7; 32]));
-    assert_eq!(state.closures.len(), 1);
-    let closure = &state.closures[0];
-    let replay = recovery.closure_interval(closure.link.before, mark).await.unwrap();
-    assert_eq!(replay[0].link, closure.link);
+    assert_eq!(state.source_registration(), Some([7; 32]));
+    assert_eq!(state.closures().len(), 1);
+    let closure = &state.closures()[0];
+    let replay = recovery.closure_interval(closure.link().before, mark).await.unwrap();
+    assert_eq!(&replay[0].link, closure.link());
     assert_eq!(FamilyEraseEffect::decode(&replay[0].effect).unwrap(), effect);
 
     heads.advance(family, [2; 32], vec![], vec![]).await.unwrap();
