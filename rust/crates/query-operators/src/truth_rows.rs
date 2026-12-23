@@ -5,8 +5,8 @@
 //! words and one that is decided row by row have the same meaning. The words are private, and a row that is unknown has no
 //! value to read: what a null row's cell holds decides nothing.
 //!
-//! [`decided_words`] is the one loop that asks a question about each row, and [`placed`] the one that lays the rows of
-//! parts one after the other. `verification/verus/truth_rows` mounts this file.
+//! [`packed`] asks a question about each of up to 64 rows, [`decided_words`] walks a page by such words, and [`placed`] lays
+//! the rows of parts one after the other. `verification/verus/truth_rows` mounts this file.
 
 #![allow(unexpected_cfgs)]
 
@@ -187,21 +187,70 @@ fn filled(word: u64, count: usize) -> Vec<u64> {
     words
 }
 
-/// Asks `test` about each row and packs the answers. `pulse` runs before every 1024 rows, and its refusal ends the scan.
+/// Packs the answers of `test` about `count` rows into one word. No branch depends on an answer.
 #[inline]
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     with Ghost(means): Ghost<spec_fn(usize) -> bool>
     requires
-        forall|row: usize| row < len ==> #[trigger] call_requires(test, (row,)),
+        count <= 64,
+        forall|row: usize| row < count ==> #[trigger] call_requires(test, (row,)),
         forall|row: usize, yes: bool| #[trigger] call_ensures(test, (row,), yes) ==> yes == means(row),
+    ensures forall|j: int| 0 <= j < 64 ==> #[trigger] held(out, j) == (j < count && means(j as usize)),
+))]
+pub fn packed<T: Fn(usize) -> bool>(count: usize, test: T) -> u64 {
+    let mut word = 0u64;
+    let mut row = 0usize;
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert forall|j: int| 0 <= j < 64 implies !#[trigger] held(word, j) by { every_row_is_known(j as u64); }
+    }
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            row <= count <= 64,
+            forall|row: usize| row < count ==> #[trigger] call_requires(test, (row,)),
+            forall|row: usize, yes: bool| #[trigger] call_ensures(test, (row,), yes) ==> yes == means(row),
+            forall|j: int| 0 <= j < 64 ==> #[trigger] held(word, j) == (j < row && means(j as usize)),
+        decreases count - row,
+    ))]
+    while row < count {
+        let yes = test(row);
+        let place = row as u64;
+        #[cfg(verus_keep_ghost)]
+        proof_decl! { let ghost before = word; }
+        word = word | ((yes as u64) << place);
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            if !yes { assert(before | (0u64 << place) == before) by (bit_vector) requires place < 64u64; }
+            assert forall|j: int| 0 <= j < 64 implies
+                #[trigger] held(word, j) == (j < row + 1 && means(j as usize)) by {
+                assert(held(before, j) == (j < row && means(j as usize)));
+                marked(before, place, j as u64);
+            }
+        }
+        row += 1;
+    }
+    word
+}
+
+/// The words of `len` rows, where `pack` answers for the rows from its first argument up to its second, at most 64 of
+/// them. `pulse` runs before every 1024 rows, and its refusal ends the scan.
+#[inline]
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    with Ghost(means): Ghost<spec_fn(usize) -> bool>
+    requires
+        forall|start: usize, end: usize| start < end <= len && end - start <= 64
+            ==> #[trigger] call_requires(pack, (start, end)),
+        forall|start: usize, end: usize, word: u64, j: int|
+            #[trigger] call_ensures(pack, (start, end), word) && 0 <= j < 64
+                ==> #[trigger] held(word, j) == (start + j < end && means((start + j) as usize)),
         call_requires(pulse, ()),
     ensures out matches Ok(words) ==> {
         &&& words@.len() == needed(len as int)
         &&& forall|at: int| 0 <= at < len ==> #[trigger] bit(words@, at) == means(at as usize)
     },
 ))]
-pub fn decided_words<E, T: Fn(usize) -> bool, P: Fn() -> Result<(), E>>(
-    len: usize, test: T, pulse: P,
+pub fn decided_words<E, W: Fn(usize, usize) -> u64, P: Fn() -> Result<(), E>>(
+    len: usize, pack: W, pulse: P,
 ) -> Result<Vec<u64>, E> {
     let mut words: Vec<u64> = Vec::with_capacity(words_for(len));
     let mut start = 0usize;
@@ -210,8 +259,11 @@ pub fn decided_words<E, T: Fn(usize) -> bool, P: Fn() -> Result<(), E>>(
             start <= len,
             start < len ==> start == 64 * words@.len(),
             start == len ==> words@.len() == needed(len as int),
-            forall|row: usize| row < len ==> #[trigger] call_requires(test, (row,)),
-            forall|row: usize, yes: bool| #[trigger] call_ensures(test, (row,), yes) ==> yes == means(row),
+            forall|start: usize, end: usize| start < end <= len && end - start <= 64
+                ==> #[trigger] call_requires(pack, (start, end)),
+            forall|start: usize, end: usize, word: u64, j: int|
+                #[trigger] call_ensures(pack, (start, end), word) && 0 <= j < 64
+                    ==> #[trigger] held(word, j) == (start + j < end && means((start + j) as usize)),
             call_requires(pulse, ()),
             forall|at: int| 0 <= at < start ==> #[trigger] bit(words@, at) == means(at as usize),
         decreases len - start,
@@ -224,36 +276,7 @@ pub fn decided_words<E, T: Fn(usize) -> bool, P: Fn() -> Result<(), E>>(
             }
         }
         let end = if len - start < 64 { len } else { start + 64 };
-        let mut word = 0u64;
-        let mut row = start;
-        #[cfg(verus_keep_ghost)]
-        proof! {
-            assert forall|j: int| 0 <= j < 64 implies !#[trigger] held(word, j) by { every_row_is_known(j as u64); }
-        }
-        #[cfg_attr(verus_keep_ghost, verus_spec(
-            invariant
-                start <= row <= end <= len, end <= start + 64,
-                forall|row: usize| row < len ==> #[trigger] call_requires(test, (row,)),
-                forall|row: usize, yes: bool| #[trigger] call_ensures(test, (row,), yes) ==> yes == means(row),
-                forall|j: int| 0 <= j < 64 ==>
-                    #[trigger] held(word, j) == (start + j < row && means((start + j) as usize)),
-            decreases end - row,
-        ))]
-        while row < end {
-            let place = (row - start) as u64;
-            #[cfg(verus_keep_ghost)]
-            proof_decl! { let ghost before = word; }
-            if test(row) { word = word | (1u64 << place); }
-            #[cfg(verus_keep_ghost)]
-            proof! {
-                assert forall|j: int| 0 <= j < 64 implies
-                    #[trigger] held(word, j) == (start + j < row + 1 && means((start + j) as usize)) by {
-                    assert(held(before, j) == (start + j < row && means((start + j) as usize)));
-                    marked(before, place, j as u64);
-                }
-            }
-            row += 1;
-        }
+        let word = pack(start, end);
         #[cfg(verus_keep_ghost)]
         proof_decl! { let ghost earlier = words@; }
         words.push(word);
@@ -853,14 +876,17 @@ mod tests {
 
     fn rows(truth: &TruthRows) -> Vec<Option<bool>> { (0..truth.len()).map(|row| truth.truth(row)).collect() }
 
-    fn packed(bits: &[bool]) -> Vec<u64> { decided_words(bits.len(), |row| bits[row], || Ok::<_, ()>(())).unwrap() }
+    fn bits_of(bits: &[bool]) -> Vec<u64> {
+        let pack = |start: usize, end: usize| packed(end - start, |at| bits[start + at]);
+        decided_words(bits.len(), pack, || Ok::<_, ()>(())).unwrap()
+    }
 
     /// Unknown rows carry a set value bit, as the cell of a null row may.
     fn made(truths: &[Option<bool>]) -> TruthRows {
         let value: Vec<bool> = truths.iter().map(|truth| truth.unwrap_or(true)).collect();
         let known: Vec<bool> = truths.iter().map(Option::is_some).collect();
-        let there = known.contains(&false).then(|| packed(&known));
-        TruthRows::compared(packed(&value), there, truths.len())
+        let there = known.contains(&false).then(|| bits_of(&known));
+        TruthRows::compared(bits_of(&value), there, truths.len())
     }
 
     #[test]
@@ -880,7 +906,7 @@ mod tests {
                 assert_eq!(rows(&made(&left).negated()), left.iter().map(|truth| truth::not(*truth)).collect::<Vec<_>>());
                 for test in [Definite::IsTrue, Definite::IsFalse, Definite::IsUnknown, Definite::IsKnown] {
                     let passed: Vec<_> = left.iter().map(|truth| truth::tested(*truth, test)).collect();
-                    assert_eq!(made(&left).passing(test), packed(&passed));
+                    assert_eq!(made(&left).passing(test), bits_of(&passed));
                     assert_eq!(rows(&made(&left).tested(test)), passed.into_iter().map(Some).collect::<Vec<_>>());
                 }
             }
@@ -891,12 +917,12 @@ mod tests {
     #[test]
     fn a_membership_is_unknown_beside_a_null_unless_a_value_matches() {
         let (matched, there) = ([true, false, true, false], [true, true, false, false]);
-        let within = |there: Option<Vec<u64>>, absent| rows(&TruthRows::within(packed(&matched), there, absent, 4));
-        assert_eq!(within(Some(packed(&there)), false), [Some(true), Some(false), None, None]);
-        assert_eq!(within(Some(packed(&there)), true), [Some(true), None, None, None]);
+        let within = |there: Option<Vec<u64>>, absent| rows(&TruthRows::within(bits_of(&matched), there, absent, 4));
+        assert_eq!(within(Some(bits_of(&there)), false), [Some(true), Some(false), None, None]);
+        assert_eq!(within(Some(bits_of(&there)), true), [Some(true), None, None, None]);
         assert_eq!(within(None, false), [Some(true), Some(false), Some(true), Some(false)]);
         assert_eq!(within(None, true), [Some(true), None, Some(true), None]);
-        assert_eq!(both(packed(&matched), &packed(&there)), packed(&[true, false, false, false]));
+        assert_eq!(both(bits_of(&matched), &bits_of(&there)), bits_of(&[true, false, false, false]));
     }
 
     #[test]
@@ -906,9 +932,9 @@ mod tests {
             let mut words = vec![0; words_for(bits.len())];
             for start in (0..bits.len()).step_by(step) {
                 let part = &bits[start..bits.len().min(start + step)];
-                words = placed(words, start, &packed(part), part.len());
+                words = placed(words, start, &bits_of(part), part.len());
             }
-            assert_eq!(words, packed(&bits), "{step}");
+            assert_eq!(words, bits_of(&bits), "{step}");
         }
     }
 
@@ -920,12 +946,12 @@ mod tests {
             let expected: Vec<bool> = (0..4)
                 .map(|row| truth::compared(relation, Some(left[row].cmp(&right[row]).into())) == Some(true))
                 .collect();
-            assert_eq!(admits.bools(packed(&left), &packed(&right))[0] & 0b1111, packed(&expected)[0]);
-            assert_eq!(admits.mirrored().bools(packed(&right), &packed(&left))[0] & 0b1111, packed(&expected)[0]);
+            assert_eq!(admits.bools(bits_of(&left), &bits_of(&right))[0] & 0b1111, bits_of(&expected)[0]);
+            assert_eq!(admits.mirrored().bools(bits_of(&right), &bits_of(&left))[0] & 0b1111, bits_of(&expected)[0]);
             for literal in [false, true] {
                 let on = |value: bool| admits.admits(value.cmp(&literal).into());
-                let against = chosen(packed(&left), on(true), on(false))[0] & 0b1111;
-                assert_eq!(against, packed(&left.map(on))[0]);
+                let against = chosen(bits_of(&left), on(true), on(false))[0] & 0b1111;
+                assert_eq!(against, bits_of(&left.map(on))[0]);
             }
         }
     }
@@ -934,6 +960,6 @@ mod tests {
     fn a_refused_pulse_ends_the_scan() {
         let pulses = std::cell::Cell::new(0);
         let pulse = || { pulses.set(pulses.get() + 1); if pulses.get() == 3 { Err("stopped") } else { Ok(()) } };
-        assert_eq!(decided_words(5000, |_| true, pulse), Err("stopped"));
+        assert_eq!(decided_words(5000, |start, end| packed(end - start, |_| true), pulse), Err("stopped"));
     }
 }

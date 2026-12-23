@@ -107,7 +107,8 @@ pub(crate) fn can_accumulate_counts(batch: &ColumnBatch, all: bool, argument: Op
 
 fn present_nulls(nulls: Option<&NullBuffer>) -> Option<&NullBuffer> { nulls.filter(|nulls| nulls.null_count() > 0) }
 
-/// Gives `take` the row and the group of every row that the filter keeps and whose cell is present.
+/// Gives `take` the row and the group of every row that the filter keeps and whose cell is present. Whether there is a
+/// filter, a null or a grouping is asked once and not for each row.
 #[inline]
 fn for_each_kept(
     len: usize,
@@ -115,17 +116,46 @@ fn for_each_kept(
     mapping: GroupMapping<'_>,
     filter: Option<&PredicateSelection>,
     work: &impl BatchWork,
+    take: impl FnMut(usize, usize),
+) -> Result<()> {
+    match mapping {
+        GroupMapping::Global(_) => for_each_of(len, nulls, |_| 0, filter, work, take),
+        GroupMapping::Grouped(groups) => {
+            let groups = &groups[..len];
+            for_each_of(len, nulls, |row| groups[row] as usize, filter, work, take)
+        }
+    }
+}
+
+#[inline]
+fn for_each_of(
+    len: usize,
+    nulls: Option<&NullBuffer>,
+    group: impl Fn(usize) -> usize,
+    filter: Option<&PredicateSelection>,
+    work: &impl BatchWork,
+    take: impl FnMut(usize, usize),
+) -> Result<()> {
+    match (filter, present_nulls(nulls)) {
+        (None, None) => for_each_where(len, |_| true, group, work, take),
+        (Some(filter), None) => for_each_where(len, |row| filter.contains(row), group, work, take),
+        (None, Some(nulls)) => for_each_where(len, |row| nulls.is_valid(row), group, work, take),
+        (Some(filter), Some(nulls)) =>
+            for_each_where(len, |row| filter.contains(row) && nulls.is_valid(row), group, work, take),
+    }
+}
+
+#[inline]
+fn for_each_where(
+    len: usize,
+    kept: impl Fn(usize) -> bool,
+    group: impl Fn(usize) -> usize,
+    work: &impl BatchWork,
     mut take: impl FnMut(usize, usize),
 ) -> Result<()> {
-    let nulls = present_nulls(nulls);
     for row in 0..len {
         work.check_cancelled_at(row)?;
-        if filter.is_none_or(|selection| selection.contains(row)) && nulls.is_none_or(|nulls| nulls.is_valid(row)) {
-            take(row, match mapping {
-                GroupMapping::Global(_) => 0,
-                GroupMapping::Grouped(groups) => groups[row] as usize,
-            });
-        }
+        if kept(row) { take(row, group(row)); }
     }
     Ok(())
 }

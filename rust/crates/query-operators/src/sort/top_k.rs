@@ -39,6 +39,17 @@ struct HeapItem {
     word: Option<u64>,
 }
 
+/// A row that a worker keeps of the incoming batch. The slot of the batch and its first arrival are the same for all.
+#[derive(Clone, Copy)]
+struct IncomingItem {
+    word: u64,
+    row: u32,
+    is_null: bool,
+}
+
+// Workers move these through their heaps.
+const _: () = assert!(size_of::<IncomingItem>() == 16);
+
 /// How the rows of the retained and the incoming batch compare.
 #[derive(Clone, Copy)]
 struct RowOrder<'a> {
@@ -68,14 +79,14 @@ impl RowOrder<'_> {
         SortColumn::bind(&batch.columns[self.key_columns[at]], batch.len, self.keys[at].kind).expect("admitted TopK source batch")
     }
 
-    /// Offers a row to the first `limit` rows in `kept`.
+    /// Offers a row to the first `limit` rows in `kept`. `whole` gives what an item leaves out.
     #[inline]
-    fn offer(&self, kept: &mut Vec<HeapItem>, limit: usize, item: HeapItem) -> Offer<HeapItem> {
+    fn offer<T: Copy>(&self, kept: &mut Vec<T>, limit: usize, item: T, whole: impl Fn(T) -> HeapItem + Copy) -> Offer<T> {
         if kept.len() < limit && kept.len() == kept.capacity() {
             let target = limit.min(kept.len().saturating_mul(2).max(16));
             kept.reserve_exact(target - kept.len());
         }
-        top_rows::offer(kept, limit, item, |item| item, |left, right| self.compare(left, right) == Ordering::Greater)
+        top_rows::offer(kept, limit, item, whole, |left, right| self.compare(left, right) == Ordering::Greater)
     }
 }
 
@@ -169,6 +180,9 @@ impl TopKHeap {
         let item = |row: usize| HeapItem {
             batch: incoming, row: row as u32, seq: base_seq + row as u64, word: columns[0].word(row),
         };
+        let whole = |item: IncomingItem| HeapItem {
+            batch: incoming, row: item.row, seq: base_seq + u64::from(item.row), word: (!item.is_null).then_some(item.word),
+        };
 
         let workers = config.effective_threads(batch.len);
         let use_parallel = workers > 1
@@ -182,10 +196,10 @@ impl TopKHeap {
             let cutoff = (self.heap.len() == limit).then(|| self.heap[0]);
             let ranges = config.balanced_morsel_ranges(batch.len, 2, 1);
             let memory = context.memory();
-            let local_bytes = limit.saturating_mul(size_of::<HeapItem>()).saturating_add(64);
+            let local_bytes = limit.saturating_mul(size_of::<IncomingItem>()).saturating_add(64);
 
             struct LocalWorkerHeap {
-                items: Vec<HeapItem>,
+                items: Vec<IncomingItem>,
                 _res: Arc<MemoryReservation>,
             }
 
@@ -208,7 +222,8 @@ impl TopKHeap {
                         work.check_cancelled_at(row)?;
                         let item = item(row);
                         if cutoff.is_some_and(|last| order.compare(last, item) != Ordering::Greater) { continue; }
-                        order.offer(&mut state.items, limit, item);
+                        let item = IncomingItem { word: item.word.unwrap_or(0), row: item.row, is_null: item.word.is_none() };
+                        order.offer(&mut state.items, limit, item, whole);
                     }
                     Ok(MorselOutcome::Done(()))
                 },
@@ -224,14 +239,14 @@ impl TopKHeap {
 
         // Worker and heap iteration order are unrelated to SQL arrival. Keep the
         // reservations with their items and compare the original occurrence last.
-        let survivors = worker_heaps.iter().flatten().flat_map(|heap| heap.items.iter().copied());
+        let survivors = worker_heaps.iter().flatten().flat_map(|heap| heap.items.iter().copied().map(whole));
         let serial_rows = if worker_heaps.is_none() { batch.len } else { 0 };
         for (index, item) in survivors.chain((0..serial_rows).map(item)).enumerate() {
             context.check_cancelled_at(index)?;
             let order = RowOrder {
                 keys: &self.keys, key_columns: &self.key_columns, sources: &self.sources, incoming: Some((incoming, &columns)),
             };
-            match order.offer(&mut self.heap, self.limit, item) {
+            match order.offer(&mut self.heap, self.limit, item, |item| item) {
                 Offer::Refused => {}
                 Offer::Kept => accepted_from_batch += 1,
                 Offer::Replaced(gone) if gone.batch == incoming => {}

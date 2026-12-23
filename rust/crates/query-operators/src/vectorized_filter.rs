@@ -45,7 +45,7 @@ use crate::morsel::{
     MorselConfig, run_morsels_ordered, slice_arrow_batch_for_filter, slice_arrow_batch_readonly,
 };
 use crate::reduction::without_nullability;
-use crate::truth_rows::{Admits, TruthRows, both, chosen, decided_words, placed, words_for};
+use crate::truth_rows::{Admits, TruthRows, both, chosen, decided_words, packed, placed, words_for};
 
 /// Evaluates `program` over `batch` directly on Arrow column arrays using the
 /// execution context's [`MorselConfig`], returning a funded [`PredicateSelection`]
@@ -366,7 +366,28 @@ fn presence(nulls: [Option<&NullBuffer>; 2]) -> Option<Vec<u64>> {
 }
 
 fn scan(len: usize, execution: &ExpressionExecution, test: impl Fn(usize) -> bool) -> Result<Vec<u64>> {
-    decided_words(len, test, || execution.context.check_cancelled())
+    let pack = |start: usize, end: usize| packed(end - start, |at| test(start + at));
+    decided_words(len, pack, || execution.context.check_cancelled())
+}
+
+/// The rows whose cell passes `test`. The cells of a word are one slice, so that the loop over them has no other exit.
+fn scan_cells<C: Copy>(cells: &[C], execution: &ExpressionExecution, test: impl Fn(C) -> bool) -> Result<Vec<u64>> {
+    let pack = |start: usize, end: usize| {
+        let cells = &cells[start..end];
+        packed(cells.len(), |at| test(cells[at]))
+    };
+    decided_words(cells.len(), pack, || execution.context.check_cancelled())
+}
+
+fn scan_pairs<C: Copy>(
+    left: &[C], right: &[C], execution: &ExpressionExecution, test: impl Fn(C, C) -> bool,
+) -> Result<Vec<u64>> {
+    let pack = |start: usize, end: usize| {
+        let count = end - start;
+        let (left, right) = (&left[start..][..count], &right[start..][..count]);
+        packed(count, |at| test(left[at], right[at]))
+    };
+    decided_words(left.len(), pack, || execution.context.check_cancelled())
 }
 
 /// The cells of a flat Arrow column. Integers and timestamps are both read as ticks, and [`FlatKind`] tells them apart.
@@ -781,10 +802,10 @@ fn eval_col_vs_scalar(
     };
     let matched = match (col.cells, literal) {
         (Cells::Ticks(cells), FlatScalar::Ticks(literal)) => {
-            scan(cells.len(), execution, |row| admits.admits(cells[row].cmp(&literal).into()))?
+            scan_cells(cells, execution, |cell| admits.admits(cell.cmp(&literal).into()))?
         }
         (Cells::Floats(cells), FlatScalar::Float(literal)) => {
-            scan(cells.len(), execution, |row| admits.admits(float_order(cells[row], literal).into()))?
+            scan_cells(cells, execution, |cell| admits.admits(float_order(cell, literal).into()))?
         }
         (Cells::Bools(cells), FlatScalar::Bool(literal)) => {
             let on = |value: bool| admits.admits(value.cmp(&literal).into());
@@ -827,12 +848,10 @@ fn eval_col_vs_col(
     };
     let matched = match (left.cells, right.cells) {
         (Cells::Ticks(left), Cells::Ticks(right)) => {
-            let right = &right[..left.len()];
-            scan(left.len(), execution, |row| admits.admits(left[row].cmp(&right[row]).into()))?
+            scan_pairs(left, right, execution, |left, right| admits.admits(left.cmp(&right).into()))?
         }
         (Cells::Floats(left), Cells::Floats(right)) => {
-            let right = &right[..left.len()];
-            scan(left.len(), execution, |row| admits.admits(float_order(left[row], right[row]).into()))?
+            scan_pairs(left, right, execution, |left, right| admits.admits(float_order(left, right).into()))?
         }
         (Cells::Bools(left), Cells::Bools(right)) => {
             admits.bools(bit_words(left.values()), &bit_words(right.values()))
@@ -871,6 +890,14 @@ impl<T: Eq + Hash> Members<T> {
         match self {
             Self::Few(values) => values.contains(value),
             Self::Many { set, .. } => set.contains(value),
+        }
+    }
+
+    /// The rows whose cell, read by `read`, is a member. Which list it is gets asked once.
+    fn scan<C: Copy>(&self, cells: &[C], execution: &ExpressionExecution, read: impl Fn(C) -> T) -> Result<Vec<u64>> {
+        match self {
+            Self::Few(values) => scan_cells(cells, execution, |cell| values.contains(&read(cell))),
+            Self::Many { set, .. } => scan_cells(cells, execution, |cell| set.contains(&read(cell))),
         }
     }
 }
@@ -936,13 +963,13 @@ fn eval_in_set(
         Cells::Ticks(cells) => {
             let ticks = members.filter_map(|member| match member { FlatScalar::Ticks(v) => Some(v), _ => None });
             let Some(set) = Members::collect(ticks, memory) else { return Ok(None); };
-            scan(cells.len(), execution, |row| set.contains(&cells[row]))?
+            set.scan(cells, execution, |cell| cell)?
         }
         Cells::Floats(cells) => {
             let bits = members
                 .filter_map(|member| match member { FlatScalar::Float(v) => Some(equality_bits(v)), _ => None });
             let Some(set) = Members::collect(bits, memory) else { return Ok(None); };
-            scan(cells.len(), execution, |row| set.contains(&equality_bits(cells[row])))?
+            set.scan(cells, execution, equality_bits)?
         }
         Cells::Bools(cells) => {
             let (mut on_true, mut on_false) = (false, false);

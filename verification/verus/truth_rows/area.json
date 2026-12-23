@@ -34,7 +34,8 @@
     "proof::laws::a_page_compares_as_its_rows": "verification/verus/truth_rows/laws.rs",
     "proof::laws::a_page_leaves_out_as_its_rows": "verification/verus/truth_rows/laws.rs",
     "proof::laws::a_swapped_comparison_is_the_mirrored_one": "verification/verus/truth_rows/laws.rs",
-    "proof::laws::negation_exchanges_the_connectives": "verification/verus/truth_rows/laws.rs"
+    "proof::laws::negation_exchanges_the_connectives": "verification/verus/truth_rows/laws.rs",
+    "proof::truth_rows::packed": "rust/crates/query-operators/src/truth_rows.rs"
   },
   "controls": {
     "a_null_row_answers_its_cell": {
@@ -136,6 +137,23 @@
           "file": "rust/crates/query-operators/src/truth_rows.rs",
           "function": "mirrored",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_word_holds_its_rows_out_of_place": {
+      "defect": "Every answer stands at the first bit of the word.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/truth_rows.rs",
+          "find": "((yes as u64) << place)",
+          "replace": "((yes as u64) << 0u64)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/truth_rows.rs",
+          "function": "packed",
+          "category": "invariant not satisfied at end of loop body"
         }
       ]
     }
