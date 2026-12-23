@@ -10,6 +10,17 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+#[cfg(verus_keep_ghost)]
+verus! {
+
+/// The segment from `base` through `last` holds the position.
+// lean-link: unread_descent = RTDB.Reclaim.UnreadDisposal.Chain.Segment.holds
+pub open spec fn holds(base: u64, last: u64, position: u64) -> bool {
+    base <= position && position <= last
+}
+
+} // verus!
+
 #[derive(Clone, Copy)]
 pub enum Descent {
     /// The segment holds the position.
@@ -24,7 +35,7 @@ pub enum Descent {
 /// Two empty segments can share a base, and nothing else can fail to move down.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out is Holds ==> base <= at <= end,
+        out is Holds ==> holds(base, end, at),
         out is Older ==> at < base,
         !(out is Broken) ==> (above matches Some(newer) ==> base <= newer && end < newer),
         out is Broken ==> (above matches Some(newer) && (base > newer || end >= newer)) || (base <= at && end < at),

@@ -13,6 +13,7 @@ use vstd::prelude::*;
 
 /// The head that a raise finds, as the raise judges it. Positions are log positions, floors are versions.
 #[derive(Clone, Copy)]
+// lean-link: floor_raise
 pub(super) struct Found {
     pub floor: u64,
     pub ended: bool,
@@ -37,6 +38,21 @@ pub(super) enum Raise {
     Open,
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+
+/// The floor may rise to `target`, whose frame is at `position`.
+// lean-link: floor_raise = RTDB.Serve.RestorableFloor.raiseAnnex
+pub(super) open spec fn may_raise(found: Found, target: u64, position: u64) -> bool {
+    found.floor < target && !found.ended && (found.same_authority || found.directly_parked)
+        && match found.image_through {
+            Some(through) => position <= through,
+            None => true,
+        }
+}
+
+}
+
 /// Whether the head `sealed` is the seal written over exactly the head `observed`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (observed + 1 == sealed)))]
 pub(super) fn sealed_over(observed: u64, sealed: u64) -> bool { observed < sealed && sealed - observed == 1 }
@@ -49,8 +65,7 @@ pub(super) fn sealed_over(observed: u64, sealed: u64) -> bool { observed < seale
         Raise::Moved => found.floor < target && !found.ended && !found.same_authority && !found.directly_parked,
         Raise::Uncovered => found.floor < target && !found.ended && (found.same_authority || found.directly_parked)
             && found.image_through is Some && found.image_through->Some_0 < at,
-        Raise::Open => found.floor < target && !found.ended && (found.same_authority || found.directly_parked)
-            && (found.image_through is Some ==> at <= found.image_through->Some_0),
+        Raise::Open => may_raise(found, target, at),
     },
 ))]
 pub(super) fn judge(found: Found, target: u64, at: u64) -> Raise {

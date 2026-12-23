@@ -1,0 +1,9 @@
+[
+  {
+    "name": "an_equal_floor_is_sent_again",
+    "file": "rust/crates/log/src/restorable_floor/raise.rs",
+    "find": "    found.floor < target && !found.ended && (found.same_authority || found.directly_parked)\n        && match",
+    "replace": "    found.floor <= target && !found.ended && (found.same_authority || found.directly_parked)\n        && match",
+    "theorem": "link_may_raise"
+  }
+]

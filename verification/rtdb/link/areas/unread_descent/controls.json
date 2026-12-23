@@ -1,0 +1,9 @@
+[
+  {
+    "name": "a_position_past_the_segment_is_held",
+    "file": "rust/crates/log/src/unread/descent.rs",
+    "find": "    base <= position && position <= last\n",
+    "replace": "    base <= position\n",
+    "theorem": "link_holds"
+  }
+]

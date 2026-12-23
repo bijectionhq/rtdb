@@ -1,0 +1,24 @@
+import RTDB.Link.Generated
+import RTDB.Serve.RestorableFloor
+
+/-! The floor of a head only rises. `log/src/restorable_floor/raise.rs` `may_raise`, under which `judge` lets a raise go on,
+is narrower than Lean `RestorableFloor.raiseAnnex`: production also refuses an ended head, another authority and a parked
+image below the floor. So the link says that a raise which production sends is one that the model takes. -/
+
+namespace RTDB.Link.floor_raise
+
+open RTDB.Serve.RestorableFloor
+
+theorem link_may_raise (found : Found) (head : Head) (candidate : Cut) (position : Nat)
+    (same : found.floor = head.floor.position) (raises : may_raise found candidate.position position) :
+    raiseAnnex head head.version candidate =
+      some { head with version := head.version + 1, floor := candidate } := by
+  have higher : head.floor.position < candidate.position := by
+    simp only [may_raise, and_assoc] at raises
+    rw [← same]
+    exact raises.1
+  rw [raiseAnnex, if_pos ⟨rfl, higher⟩]
+
+#print axioms link_may_raise
+
+end RTDB.Link.floor_raise
