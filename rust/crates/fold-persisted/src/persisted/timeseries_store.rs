@@ -47,6 +47,9 @@ use crate::{
 use super::page_reader::ZoneMapPruningStats;
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod block_dates;
+use block_dates::{MaskRefusal, mask_refusal, origin_fits};
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod slot_end;
 use slot_end::{SlotEnd, SlotEnds, mask_follows};
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
@@ -85,8 +88,8 @@ impl PersistedTimeSeriesBlock {
             return Err(invalid("PersistedTimeSeriesBlock row count exceeds u32"));
         }
         self.retractions.validate_row_count(self.row_count)?;
-        if let Some((first_ver, _)) = self.retractions.deltas().first()
-            && *first_ver < self.created_at
+        if let Some((committed_at, mask)) = self.retractions.deltas().first()
+            && mask_refusal(self.created_at, self.row_count, *committed_at, mask.max()).is_some()
         {
             return Err(invalid("PersistedTimeSeriesBlock retraction delta predates block creation"));
         }
@@ -155,13 +158,7 @@ impl PersistedTimeSeriesBlock {
         committed_at: Version,
         retracted: RoaringBitmap,
     ) -> Result<Option<(usize, CutRetractionDelta)>> {
-        if committed_at < self.created_at {
-            return Err(invalid("Cannot retract rows in a block before its created_at Version"));
-        }
-        if retracted.max().is_some_and(|m| (m as usize) >= self.row_count) {
-            return Err(invalid("Retraction mask contains row index beyond block row_count"));
-        }
-        let added = self.retractions.record_delta(committed_at, retracted.clone());
+        let added = self.record_mask(committed_at, &retracted)?;
         if added == 0 {
             return Ok(None);
         }
@@ -180,13 +177,16 @@ impl PersistedTimeSeriesBlock {
         if delta.block_id != self.block_id {
             return Err(invalid("CutRetractionDelta block_id does not match target block"));
         }
-        if delta.committed_at < self.created_at {
-            return Err(invalid("CutRetractionDelta predates block creation Version"));
+        self.record_mask(delta.committed_at, &delta.retracted)
+    }
+
+    /// Records a mask that belongs to this block and returns how many rows it newly hides.
+    fn record_mask(&mut self, committed_at: Version, retracted: &RoaringBitmap) -> Result<usize> {
+        match mask_refusal(self.created_at, self.row_count, committed_at, retracted.max()) {
+            None => Ok(self.retractions.record_delta(committed_at, retracted.clone())),
+            Some(MaskRefusal::Predates) => Err(invalid("A retraction mask predates the creation of its block")),
+            Some(MaskRefusal::OutOfBounds) => Err(invalid("A retraction mask names a row beyond its block")),
         }
-        if delta.retracted.max().is_some_and(|m| (m as usize) >= self.row_count) {
-            return Err(invalid("CutRetractionDelta contains out-of-bounds row index"));
-        }
-        Ok(self.retractions.record_delta(delta.committed_at, delta.retracted.clone()))
     }
 
     /// Folds retraction deltas at or below `floor` into the base roaring bitmap.
@@ -390,10 +390,9 @@ impl PersistedTimeSeriesStore {
             }
             // A run packs consecutive, disjoint creation intervals. Purge can
             // remove its newest row without changing its physical upper bound.
-            if origins.iter().any(|&origin| {
-                origin.0 == 0 || origin < registered_at || self.blocks.last().is_some_and(|prior| prior.created_at >= origin)
-                    || (origin != entry.created_at && entry.created_at.0 > self.retained_floor)
-            }) || (entry.created_at.0 > self.retained_floor && !entry.retractions.base().is_empty()) {
+            let prior = self.blocks.last().map(|prior| prior.created_at);
+            if origins.iter().any(|&origin| !origin_fits(origin, registered_at, prior, entry.created_at, self.retained_floor))
+                || (entry.created_at.0 > self.retained_floor && !entry.retractions.base().is_empty()) {
                 return Err(invalid("Invalid packed transaction creation interval"));
             }
             let canonical = PersistedTimeSeriesBlock::sample_columns(&samples, origins.iter().map(|v| v.0 as i64).collect())?;

@@ -1,0 +1,89 @@
+//! A read that takes blocks by their creation shows each sample exactly from the version that wrote it.
+
+use crate::block_dates::{dated, mask_refusal, origin_fits};
+use crate::coord::Version;
+use vstd::prelude::*;
+
+verus! {
+
+/// BLOCK-DATES-1: where the dates of a sample are admitted, each cut that a read may ask for, at or above the retained floor,
+/// shows the block exactly where it is at or above the version that wrote the sample.
+fn a_block_shows_its_samples_from_the_version_that_wrote_them(
+    origin: Version, registered_at: Version, prior: Option<Version>, created_at: Version, retained_floor: u64,
+    cut: Version,
+) -> (admitted: bool)
+    ensures
+        admitted && retained_floor <= cut.0 ==> (origin.0 <= cut.0 <==> created_at.0 <= cut.0),
+{
+    origin_fits(origin, registered_at, prior, created_at, retained_floor)
+}
+
+/// Whether every sample of one block is admitted.
+fn all_fit(origins: &Vec<Version>, prior: Option<Version>, created_at: Version, retained_floor: u64) -> (admitted: bool)
+    ensures
+        admitted ==> forall|i: int| 0 <= i < origins@.len()
+            ==> dated((#[trigger] origins@[i]).0 as int, 0, prior, created_at.0 as int, retained_floor as int),
+{
+    let mut next = 0;
+    while next < origins.len()
+        invariant
+            next <= origins@.len(),
+            forall|i: int| 0 <= i < next
+                ==> dated((#[trigger] origins@[i]).0 as int, 0, prior, created_at.0 as int, retained_floor as int),
+        decreases origins@.len() - next,
+    {
+        if !origin_fits(origins[next], Version(0), prior, created_at, retained_floor) { return false; }
+        next += 1;
+    }
+    true
+}
+
+/// BLOCK-DATES-2: a block is `(created_at, origins)` and has a sample. Where each block is admitted behind the one before
+/// it, every sample of a block was written after every sample of the blocks before it, so no version is split over two.
+fn a_later_block_holds_only_later_samples(blocks: &Vec<(Version, Vec<Version>)>, retained_floor: u64) -> (admitted: bool)
+    requires forall|g: int| 0 <= g < blocks@.len() ==> (#[trigger] blocks@[g]).1@.len() > 0,
+    ensures
+        admitted ==> forall|f: int, g: int, a: int, b: int| 0 <= f < g < blocks@.len()
+            && 0 <= a < blocks@[f].1@.len() && 0 <= b < blocks@[g].1@.len()
+            ==> (#[trigger] blocks@[f].1@[a]).0 < (#[trigger] blocks@[g].1@[b]).0,
+{
+    let mut prior: Option<Version> = None;
+    let mut next = 0;
+    while next < blocks.len()
+        invariant
+            next <= blocks@.len(),
+            (next == 0) == (prior is None),
+            forall|g: int| 0 <= g < blocks@.len() ==> (#[trigger] blocks@[g]).1@.len() > 0,
+            match prior {
+                Some(prior) => forall|f: int, a: int| 0 <= f < next && 0 <= a < blocks@[f].1@.len()
+                    ==> (#[trigger] blocks@[f].1@[a]).0 <= prior.0,
+                None => true,
+            },
+            forall|f: int, g: int, a: int, b: int| 0 <= f < g < next
+                && 0 <= a < blocks@[f].1@.len() && 0 <= b < blocks@[g].1@.len()
+                ==> (#[trigger] blocks@[f].1@[a]).0 < (#[trigger] blocks@[g].1@[b]).0,
+        decreases blocks@.len() - next,
+    {
+        let created_at = blocks[next].0;
+        if !all_fit(&blocks[next].1, prior, created_at, retained_floor) { return false; }
+        proof {
+            // The block has a sample, which lies behind the prior block and at or below its own creation.
+            let first = blocks@[next as int].1@[0];
+            assert(dated(first.0 as int, 0, prior, created_at.0 as int, retained_floor as int));
+        }
+        prior = Some(created_at);
+        next += 1;
+    }
+    true
+}
+
+/// BLOCK-DATES-3: an admitted mask hides nothing at a cut that does not show its block, and names only rows of the block.
+fn a_mask_hides_only_what_its_block_shows(created_at: Version, row_count: usize, committed_at: Version, greatest: Option<u32>, row: u32, cut: Version) -> (admitted: bool)
+    ensures
+        admitted && committed_at.0 <= cut.0 ==> created_at.0 <= cut.0,
+        admitted && greatest is Some && row <= greatest->Some_0 ==> row < row_count,
+{
+    match mask_refusal(created_at, row_count, committed_at, greatest) { None => true, Some(_) => false }
+}
+
+}

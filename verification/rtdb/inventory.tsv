@@ -4028,6 +4028,13 @@ verification/verus/log_relief/laws.rs	-	verus	keep	r-w1-core	RTDB.Writer.LogReli
 verification/verus/log_relief/laws.rs	log_relief	verus	keep	r-w1-core	RTDB.Writer.LogRelief relief/settles/releases: the next step that releases retained log from ten facts of the load (log_relief)	design	active
 verification/verus/log_relief/proof.rs	-	verus	keep	r-w1-core	RTDB.Writer.LogRelief relief/settles/releases: the next step that releases retained log from ten facts of the load (log_relief)	design	active
 verification/verus/log_relief/proof.rs	log_relief	verus	keep	r-w1-core	RTDB.Writer.LogRelief relief/settles/releases: the next step that releases retained log from ten facts of the load (log_relief)	design	active
+rust/crates/fold-persisted/src/persisted/timeseries_store/block_dates.rs	block_dates	verus	keep	r-w2-fold	which dates the samples and the masks of a block of an instant series may carry	design	active
+verification/verus/block_dates/area.json	-	verus	keep	r-w2-fold	which dates the samples and the masks of a block of an instant series may carry	design	active
+verification/verus/block_dates/area.json	block_dates	verus	keep	r-w2-fold	which dates the samples and the masks of a block of an instant series may carry	design	active
+verification/verus/block_dates/laws.rs	-	verus	keep	r-w2-fold	which dates the samples and the masks of a block of an instant series may carry	design	active
+verification/verus/block_dates/laws.rs	block_dates	verus	keep	r-w2-fold	which dates the samples and the masks of a block of an instant series may carry	design	active
+verification/verus/block_dates/proof.rs	-	verus	keep	r-w2-fold	which dates the samples and the masks of a block of an instant series may carry	design	active
+verification/verus/block_dates/proof.rs	block_dates	verus	keep	r-w2-fold	which dates the samples and the masks of a block of an instant series may carry	design	active
 rust/crates/maintenance/src/carry_step.rs	section_carry	verus	keep	r-w4-query	RTDB.Read.SectionHistory (carries, keepsEntry, a_carried_section_names_no_erased_version, a_carry_keeps_each_count)	design	active
 verification/verus/section_carry/area.json	-	verus	keep	r-w4-query	RTDB.Read.SectionHistory (carries, keepsEntry, a_carried_section_names_no_erased_version, a_carry_keeps_each_count)	design	active
 verification/verus/section_carry/area.json	section_carry	verus	keep	r-w4-query	RTDB.Read.SectionHistory (carries, keepsEntry, a_carried_section_names_no_erased_version, a_carry_keeps_each_count)	design	active
