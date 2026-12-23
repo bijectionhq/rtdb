@@ -1,8 +1,8 @@
 import RTDB.Link.Generated
 import RTDB.Query.ExplicitSession
 
-/-! `session/src/txn/basis.rs` `reads_at`, `confirms` and `stages`, the contracts of `read_at`, `confirm` and `stage` in
-Verus area `transaction_basis`, are the decisions of Lean `RTDB.Query.ExplicitSession`, which its `step` follows. -/
+/-! `session/src/txn/basis.rs` `reads_at`, `confirms`, `stages` and `shapes`, the contracts of `read_at`, `confirm`,
+`stage` and `shape` in Verus area `transaction_basis`, are the decisions of Lean `RTDB.Query.ExplicitSession`, which its `step` follows. -/
 
 namespace RTDB.Link.transaction_basis
 
@@ -34,6 +34,18 @@ def stageOf : ExplicitSession.Stage → Stage
   | .continues => .Continues
   | .readOnly => .ReadOnly
 
+def declaresOf : ExplicitSession.Declares → Declares
+  | .zone => .Zone
+  | .readOnly => .ReadOnly
+  | .readWrite keyed => .ReadWrite keyed
+
+def shapeOf : ExplicitSession.Shape → Shape
+  | .outside => .Outside
+  | .fixed => .Fixed
+  | .lateKey => .LateKey
+  | .dropsKey => .DropsKey
+  | .takes => .Takes
+
 theorem link_reads_at (stands : ExplicitSession.Stands) (autoCommit : Bool) :
     reads_at (standsOf stands) autoCommit = readAtOf (ExplicitSession.readsAt stands autoCommit) := by
   cases stands <;> cases autoCommit <;> simp [reads_at, standsOf, readAtOf, ExplicitSession.readsAt]
@@ -47,8 +59,15 @@ theorem link_stages (stands : ExplicitSession.Stands) :
     stages (standsOf stands) = stageOf (ExplicitSession.stages stands) := by
   cases stands <;> simp [stages, standsOf, stageOf, ExplicitSession.stages]
 
+theorem link_shapes (stands : ExplicitSession.Stands) (keyed autoCommit : Bool) (to : ExplicitSession.Declares) :
+    shapes (standsOf stands) keyed autoCommit (declaresOf to) =
+      shapeOf (ExplicitSession.shapes stands keyed autoCommit to) := by
+  cases stands <;> cases keyed <;> cases autoCommit <;> rcases to with _ | _ | ⟨_ | _⟩ <;>
+    simp [shapes, standsOf, declaresOf, shapeOf, ExplicitSession.shapes, ExplicitSession.fixes, ExplicitSession.revises]
+
 #print axioms link_reads_at
 #print axioms link_confirms
 #print axioms link_stages
+#print axioms link_shapes
 
 end RTDB.Link.transaction_basis

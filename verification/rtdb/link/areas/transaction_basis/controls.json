@@ -19,5 +19,12 @@
     "find": "open spec fn stages(stands: Stands) -> Stage {\n    match stands {\n        Stands::Idle | Stands::Undeclared => Stage::Begins,\n        Stands::Unopened | Stands::Staged { .. } => Stage::Continues,\n        Stands::Declared | Stands::Pinned | Stands::Failed => Stage::ReadOnly,",
     "replace": "open spec fn stages(stands: Stands) -> Stage {\n    match stands {\n        Stands::Idle | Stands::Undeclared => Stage::Begins,\n        Stands::Unopened | Stands::Staged { .. } => Stage::Continues,\n        Stands::Declared | Stands::Pinned | Stands::Failed => Stage::Begins,",
     "theorem": "link_stages"
+  },
+  {
+    "name": "a_transaction_that_read_takes_a_change",
+    "file": "rust/crates/session/src/txn/basis.rs",
+    "find": "spec fn shapes(stands: Stands, keyed: bool, auto_commit: bool, to: Declares) -> Shape {\n    match stands {\n        Stands::Pinned | Stands::Staged { .. } | Stands::Failed => match to {\n            Declares::ReadWrite { keyed: true } => Shape::LateKey,\n            _ => Shape::Fixed,",
+    "replace": "spec fn shapes(stands: Stands, keyed: bool, auto_commit: bool, to: Declares) -> Shape {\n    match stands {\n        Stands::Pinned | Stands::Staged { .. } | Stands::Failed => match to {\n            Declares::ReadWrite { keyed: true } => Shape::LateKey,\n            _ => Shape::Takes,",
+    "theorem": "link_shapes"
   }
 ]

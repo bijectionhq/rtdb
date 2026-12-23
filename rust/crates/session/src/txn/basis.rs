@@ -71,6 +71,7 @@ pub(crate) enum Stage {
 /// A change of a transaction's characteristics.
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+// lean-link: transaction_basis
 pub(crate) enum Declares {
     /// Its time zone alone.
     Zone,
@@ -82,6 +83,7 @@ pub(crate) enum Declares {
 /// Whether a transaction takes a change of its characteristics.
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+// lean-link: transaction_basis
 pub(crate) enum Shape {
     /// No transaction is open, and none begins by itself.
     Outside,
@@ -148,14 +150,19 @@ pub(crate) open spec fn stages(stands: Stands) -> Stage {
     }
 }
 
-/// `keyed` says whether the transaction has a retry key.
+// `keyed` says whether the transaction has a retry key.
+// lean-link: transaction_basis = RTDB.Query.ExplicitSession.shapes
 pub(crate) open spec fn shapes(stands: Stands, keyed: bool, auto_commit: bool, to: Declares) -> Shape {
     match stands {
+        Stands::Pinned | Stands::Staged { .. } | Stands::Failed => match to {
+            Declares::ReadWrite { keyed: true } => Shape::LateKey,
+            _ => Shape::Fixed,
+        },
+        Stands::Undeclared | Stands::Declared | Stands::Unopened => match to {
+            Declares::ReadOnly => if keyed { Shape::DropsKey } else { Shape::Takes },
+            _ => Shape::Takes,
+        },
         Stands::Idle => if auto_commit { Shape::Outside } else { Shape::Takes },
-        Stands::Undeclared | Stands::Declared | Stands::Unopened =>
-            if keyed && to is ReadOnly { Shape::DropsKey } else { Shape::Takes },
-        Stands::Pinned | Stands::Staged { .. } | Stands::Failed =>
-            if to == (Declares::ReadWrite { keyed: true }) { Shape::LateKey } else { Shape::Fixed },
     }
 }
 

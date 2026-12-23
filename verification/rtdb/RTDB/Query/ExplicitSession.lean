@@ -228,6 +228,20 @@ inductive Stage where
   | continues
   | readOnly
 
+/-- A change of a transaction's characteristics. -/
+inductive Declares where
+  | zone
+  | readOnly
+  | readWrite (keyed : Bool)
+
+/-- Whether a transaction takes such a change. -/
+inductive Shape where
+  | outside
+  | fixed
+  | lateKey
+  | dropsKey
+  | takes
+
 def standing : Phase Basis Op → Bool → Stands
   | _, true => .failed
   | .pending false, false => .undeclared
@@ -268,6 +282,30 @@ def stages : Stands → Stage
   | .pinned => .readOnly
   | .failed => .readOnly
 
+/-- The answer to a change after the first statement. -/
+def fixes : Declares → Shape
+  | .readWrite true => .lateKey
+  | .readWrite false => .fixed
+  | .readOnly => .fixed
+  | .zone => .fixed
+
+/-- The answer to a change before the first statement of a transaction that has a retry key or none. -/
+def revises : Bool → Declares → Shape
+  | true, .readOnly => .dropsKey
+  | false, .readOnly => .takes
+  | _, .readWrite _ => .takes
+  | _, .zone => .takes
+
+/-- Whether a transaction takes a change of its characteristics. -/
+def shapes : Stands → Bool → Bool → Declares → Shape
+  | .idle, _, autoCommit, _ => if autoCommit then .outside else .takes
+  | .undeclared, keyed, _, to => revises keyed to
+  | .declared, keyed, _, to => revises keyed to
+  | .unopened, keyed, _, to => revises keyed to
+  | .pinned, _, _, to => fixes to
+  | .staged _, _, _, to => fixes to
+  | .failed, _, _, to => fixes to
+
 /-- The basis that a phase holds, or `fresh` where it holds none. -/
 def held : Phase Basis Op → Basis → Basis
   | .pending _, fresh => fresh
@@ -305,6 +343,19 @@ theorem a_write_is_taken_as_production_decides (phase : Phase Basis Op) (failed 
     (step (.active phase failed) (.dml op basis confirmed)).2 = written phase failed := by
   rcases phase with ⟨_ | _⟩ | _ | ⟨_, _ | _ | _⟩ <;> cases failed <;> rfl
 
+/-- After a query the transaction stays open, and it takes no change of its characteristics. -/
+theorem a_query_fixes_the_characteristics (phase : Phase Basis Op) (failed : Bool) (fresh : Basis) :
+    ∃ after stopped, (step (.active phase failed) (.query fresh)).1 = .active after stopped ∧
+      ∀ keyed autoCommit to, shapes (standing after stopped) keyed autoCommit to ≠ .takes := by
+  rcases phase with ⟨_ | _⟩ | _ | ⟨_, _ | _ | _⟩ <;> cases failed <;>
+    refine ⟨_, _, rfl, ?_⟩ <;> intro keyed autoCommit to <;>
+    rcases to with _ | _ | ⟨_ | _⟩ <;> simp [shapes, fixes, standing]
+
+/-- An open transaction that has a retry key never becomes read-only, which would lose the key. -/
+theorem a_declared_key_is_not_dropped (phase : Phase Basis Op) (failed autoCommit : Bool) :
+    shapes (standing phase failed) true autoCommit .readOnly ≠ .takes := by
+  rcases phase with ⟨_ | _⟩ | _ | ⟨_, _ | _ | _⟩ <;> cases failed <;> simp [shapes, fixes, revises, standing]
+
 #print axioms first_query_resolves_pending_and_returns_the_captured_basis
 #print axioms first_dml_resolves_only_an_unspecified_pending_transaction
 #print axioms a_later_query_observes_the_pinned_basis
@@ -319,5 +370,7 @@ theorem a_write_is_taken_as_production_decides (phase : Phase Basis Op) (failed 
 #print axioms a_closed_session_remains_closed
 #print axioms a_query_is_answered_as_production_decides
 #print axioms a_write_is_taken_as_production_decides
+#print axioms a_query_fixes_the_characteristics
+#print axioms a_declared_key_is_not_dropped
 
 end RTDB.Query.ExplicitSession
