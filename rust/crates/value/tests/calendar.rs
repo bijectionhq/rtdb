@@ -32,6 +32,25 @@ fn java_calendar_extrema_and_four_hundred_year_cycles() {
 }
 
 #[test]
+fn every_day_of_400_years_follows_the_day_before() {
+    let first = Date::from_ymd(1600, 3, 1).unwrap().epoch_day();
+    let mut before = Date::from_epoch_day(first - 1).unwrap();
+    for epoch_day in first..=first + 146_097 {
+        let date = Date::from_epoch_day(epoch_day).unwrap();
+        let (year, month, day) = before.ymd();
+        let expected = match (month, day == Date::month_length(year, month)) {
+            (12, true) => (year + 1, 1, 1),
+            (_, true) => (year, month + 1, 1),
+            _ => (year, month, day + 1),
+        };
+        assert_eq!(date.ymd(), expected);
+        assert_eq!(Date::from_ymd(expected.0, expected.1, expected.2).unwrap(), date);
+        assert_eq!(date.iso_day_of_week(), before.iso_day_of_week() % 7 + 1);
+        before = date;
+    }
+}
+
+#[test]
 fn strict_extended_year_spelling_and_subsecond_epoch_flooring() {
     for text in ["0000-01-01", "-0001-01-01", "+300000-02-29", "-999999999-01-01", "+999999999-12-31"] {
         assert_eq!(Date::parse_iso(text).unwrap().to_string(), text);

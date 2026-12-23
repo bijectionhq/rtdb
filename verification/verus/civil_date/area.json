@@ -1,0 +1,125 @@
+{
+  "summary": "The dates of rtdb_value::calendar: the day number of a year, month and day (day_of) and the year, month and day of a day number (date_of) undo each other over the whole calendar, a date outside it is refused (on_day, on_date), and leap years, month lengths and weekdays are the Gregorian ones.",
+  "caller_sources": [
+    "rust/crates/value/src/calendar.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::civil_date::leap_year": "rust/crates/value/src/calendar/civil_date.rs",
+    "proof::civil_date::day_of": "rust/crates/value/src/calendar/civil_date.rs",
+    "proof::civil_date::date_of": "rust/crates/value/src/calendar/civil_date.rs",
+    "proof::civil_date::CivilDate::on_day": "rust/crates/value/src/calendar/civil_date.rs",
+    "proof::civil_date::CivilDate::on_date": "rust/crates/value/src/calendar/civil_date.rs",
+    "proof::civil_date::CivilDate::month_length": "rust/crates/value/src/calendar/civil_date.rs",
+    "proof::civil_date::CivilDate::epoch_day": "rust/crates/value/src/calendar/civil_date.rs",
+    "proof::civil_date::CivilDate::ymd": "rust/crates/value/src/calendar/civil_date.rs",
+    "proof::civil_date::CivilDate::iso_day_of_week": "rust/crates/value/src/calendar/civil_date.rs",
+    "proof::laws::a_day_has_one_date": "verification/verus/civil_date/laws.rs"
+  },
+  "controls": {
+    "every_century_starts_with_a_leap_year": {
+      "defect": "A year that ends a century is leap.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/calendar/civil_date.rs",
+          "find": "(year % 100 != 0 || year % 400 == 0)\n}\n\n/// The days",
+          "replace": "(year % 100 != 0 || year % 100 == 0)\n}\n\n/// The days"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/calendar/civil_date.rs",
+          "function": "leap_year",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_last_day_of_400_years_opens_a_fifth_century": {
+      "defect": "The leap day that ends 400 years is given a century of its own.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/calendar/civil_date.rs",
+          "find": "if of_era >= 109_572 { 3 }",
+          "replace": "if of_era >= 146_096 { 4 } else if of_era >= 109_572 { 3 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/calendar/civil_date.rs",
+          "function": "date_of",
+          "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "the_leap_day_opens_a_fifth_year": {
+      "defect": "The leap day that ends four years is given a year of its own.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/calendar/civil_date.rs",
+          "find": "if of_cycle >= 1_095 { 3 }",
+          "replace": "if of_cycle >= 1_460 { 4 } else if of_cycle >= 1_095 { 3 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/calendar/civil_date.rs",
+          "function": "date_of",
+          "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "january_belongs_to_the_year_before": {
+      "defect": "A January day is counted in the year that follows it.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/calendar/civil_date.rs",
+          "find": "{ (1i64, month + 9) }",
+          "replace": "{ (0i64, month + 9) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/calendar/civil_date.rs",
+          "function": "day_of",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_day_after_a_month_is_taken": {
+      "defect": "A day past the end of its month is a date.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/calendar/civil_date.rs",
+          "find": "day > Self::month_length(year, month)",
+          "replace": "day > 31"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/calendar/civil_date.rs",
+          "function": "on_date",
+          "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "the_week_starts_on_sunday": {
+      "defect": "1 January 1970 is a Wednesday.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/calendar/civil_date.rs",
+          "find": "365_243_219_169",
+          "replace": "365_243_219_168"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/calendar/civil_date.rs",
+          "function": "iso_day_of_week",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

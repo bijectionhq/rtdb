@@ -1,41 +1,21 @@
 use std::fmt;
 use crate::error::{Anomaly, Result};
 
-pub const MIN_CALENDAR_YEAR: i32 = -999_999_999;
-pub const MAX_CALENDAR_YEAR: i32 = 999_999_999;
-pub const MIN_EPOCH_DAY: i64 = -365_243_219_162;
-pub const MAX_EPOCH_DAY: i64 = 365_241_780_471;
+mod civil_date;
+pub use civil_date::{CivilDate, MAX_CALENDAR_YEAR, MAX_EPOCH_DAY, MIN_CALENDAR_YEAR, MIN_EPOCH_DAY};
+
 pub const MILLIS_PER_DAY: i64 = 86_400_000;
 pub const NANOS_PER_DAY: u64 = 86_400_000_000_000;
 
 fn invalid() -> Anomaly { Anomaly::from_code(crate::errors::INVALID_DATE, "Date is outside the ISO proleptic Gregorian calendar") }
 fn overflow() -> Anomaly { Anomaly::from_code(crate::errors::TIME_OVERFLOW, "Temporal value exceeds its calendar representation") }
 
-/// An ISO proleptic Gregorian date in Java's inclusive year range −999,999,999 through +999,999,999.
-/// Arrow storage narrowing belongs to the caller and is not performed by this value.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct CivilDate { epoch_day: i64 }
-
 impl CivilDate {
-    pub const MIN: Self = Self { epoch_day: MIN_EPOCH_DAY };
-    pub const MAX: Self = Self { epoch_day: MAX_EPOCH_DAY };
     /// Validates an epoch-day count against the calendar range.
-    pub fn from_epoch_day(epoch_day: i64) -> Result<Self> {
-        if !(MIN_EPOCH_DAY..=MAX_EPOCH_DAY).contains(&epoch_day) { return Err(invalid()); }
-        Ok(Self { epoch_day })
-    }
+    pub fn from_epoch_day(epoch_day: i64) -> Result<Self> { Self::on_day(epoch_day, invalid) }
 
     /// Validates a year, one-based month and one-based day without SMART clamping.
-    pub fn from_ymd(year: i32, month: u32, day: u32) -> Result<Self> {
-        if !(MIN_CALENDAR_YEAR..=MAX_CALENDAR_YEAR).contains(&year) || !(1..=12).contains(&month)
-            || day == 0 || day > Self::month_length(year, month) { return Err(invalid()); }
-        let year = i64::from(year) - i64::from(month <= 2);
-        let era = year.div_euclid(400);
-        let year_of_era = year.rem_euclid(400);
-        let month = i64::from(month) + if month > 2 { -3 } else { 9 };
-        let day_of_year = (153 * month + 2) / 5 + i64::from(day) - 1;
-        Ok(Self { epoch_day: era * 146_097 + year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year - 719_468 })
-    }
+    pub fn from_ymd(year: i32, month: u32, day: u32) -> Result<Self> { Self::on_date(year, month, day, invalid) }
 
     /// Parses the strict `ISO_LOCAL_DATE` spelling, including signed extended years.
     pub fn parse_iso(text: &str) -> Result<Self> {
@@ -56,42 +36,17 @@ impl CivilDate {
         Self::from_ymd(year.parse().map_err(|_| invalid())?, month.parse().map_err(|_| invalid())?, day.parse().map_err(|_| invalid())?)
     }
 
-    pub fn epoch_day(self) -> i64 { self.epoch_day }
-
-    /// Returns `(year, one-based month, one-based day)` without allocation.
-    pub fn ymd(self) -> (i32, u32, u32) {
-        // Gregorian civil-day conversion: https://howardhinnant.github.io/date_algorithms.html#civil_from_days.
-        let shifted = self.epoch_day + 719_468;
-        let era = shifted.div_euclid(146_097);
-        let day_of_era = shifted.rem_euclid(146_097);
-        let year_of_era = (day_of_era - day_of_era / 1460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
-        let year = year_of_era + era * 400;
-        let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
-        let month = (5 * day_of_year + 2) / 153;
-        let day = day_of_year - (153 * month + 2) / 5 + 1;
-        let month = month + if month < 10 { 3 } else { -9 };
-        ((year + i64::from(month <= 2)) as i32, month as u32, day as u32)
-    }
     pub fn year(self) -> i32 { self.ymd().0 }
     pub fn month(self) -> u32 { self.ymd().1 }
     pub fn day(self) -> u32 { self.ymd().2 }
-    pub fn is_leap_year(year: i32) -> bool { year % 4 == 0 && (year % 100 != 0 || year % 400 == 0) }
-
-    /// Returns the month's length, or zero for a month outside 1 through 12.
-    pub fn month_length(year: i32, month: u32) -> u32 {
-        match month { 2 => if Self::is_leap_year(year) { 29 } else { 28 }, 4 | 6 | 9 | 11 => 30, 1 | 3 | 5 | 7 | 8 | 10 | 12 => 31, _ => 0 }
-    }
 
     pub fn day_of_year(self) -> u32 {
         let (year, month, day) = self.ymd();
         (1..month).map(|month| Self::month_length(year, month)).sum::<u32>() + day
     }
 
-    /// Returns Monday=1 through Sunday=7.
-    pub fn iso_day_of_week(self) -> u32 { (self.epoch_day + 3).rem_euclid(7) as u32 + 1 }
-
     /// Adds calendar days and fails when the resulting date leaves the supported year range.
-    pub fn plus_days(self, days: i64) -> Result<Self> { Self::from_epoch_day(self.epoch_day.checked_add(days).ok_or_else(overflow)?) }
+    pub fn plus_days(self, days: i64) -> Result<Self> { Self::from_epoch_day(self.epoch_day().checked_add(days).ok_or_else(overflow)?) }
 
     /// Adds calendar months, clamping the day to the target month's last day.
     /// Overflow and years outside the supported range return an error.
@@ -168,7 +123,7 @@ impl CivilDateTime {
     pub fn nano_of_day(self) -> u64 { self.nano_of_day }
     pub fn nano(self) -> u32 { (self.nano_of_day % 1_000_000_000) as u32 }
     pub fn second_of_day(self) -> u32 { (self.nano_of_day / 1_000_000_000) as u32 }
-    pub fn epoch_second(self) -> i64 { self.date.epoch_day * 86_400 + i64::from(self.second_of_day()) }
+    pub fn epoch_second(self) -> i64 { self.date.epoch_day() * 86_400 + i64::from(self.second_of_day()) }
     pub fn epoch_nanos(self) -> i128 { i128::from(self.epoch_second()) * 1_000_000_000 + i128::from(self.nano()) }
 }
 
