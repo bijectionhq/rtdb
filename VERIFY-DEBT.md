@@ -7608,3 +7608,8 @@ It may name a row as stale because `glue.py` certifies the function; delete such
 - feat(typed,fold-persisted,proto), 2026-12-23: a page of typed rows never refuses for its work. The flag `resume_empty_window` is gone; a page that ends early, also an empty one, names the last key that it looked at. The tag of the answer recipes is raised. Not compiled, not run, not proved.
   Still refused as `row-page-unbounded`: an order that no index serves, a cross-place id order that does not fit, too many places, and a first key with more slices of valid time than a page holds.
   Checks: `cargo test --locked -p rtdb-fold-persisted --lib read_set`, `-p rtdb-typed primary`, `-p rtdb-typed recorded_answer`, `-p rtdb-database --lib adapter_read`, `-p rtdb-typed-memory primary`, `-p rtdb-typed-memory a_page_behind_deleted_rows`, `-p rtdb-adapter-api typed`, `-p rtdb-conformance`, `-p rtdb-host --test typed_engine_equivalence`, the shell tests of `primary-row-page`, and the Verus area `primary_walk` (new laws 23 and 24).
+- **A computed group key may show either of two decimal scales (typed, 2026-12-23, by reading, not repaired).** `GroupKey` compares decimals by value and keeps the scale of the first row that it met, so a `Case` or `Coalesce` over branches of different scales shows 12.5 or 12.50 by the order of the rows, and a maintained group keeps the scale of a row that has left.
+  A stored column admits one scale, so only computed keys are concerned.
+  Bijection computes such keys in its grouped joins and encodes the scale that it finds, so its answers can already carry this.
+  The repair is one scale for each computed key, cast before the group is formed.
+
