@@ -7,6 +7,8 @@ use rtdb_value::{coord::Lsn, id::TableRef};
 struct MockExecutor {
     head: Mutex<HeadFireState>,
     move_fenced: Mutex<bool>,
+    /// Whether the head that says where a database is cannot be read.
+    unplaced: Mutex<bool>,
     /// The pool that holds the head, where that is not the runner's.
     elsewhere: Mutex<Option<Pool>>,
     row_fires: Mutex<Vec<rtdb_row_deadlines::TimerId>>,
@@ -24,6 +26,7 @@ impl Default for MockExecutor {
         Self {
             head: Mutex::new(HeadFireState::default()),
             move_fenced: Mutex::new(false),
+            unplaced: Mutex::new(false),
             elsewhere: Mutex::new(None),
             row_fires: Mutex::new(Vec::new()),
             purposes: Mutex::new(Vec::new()),
@@ -69,6 +72,7 @@ impl Default for HeadFireState {
 #[async_trait]
 impl DueExecutor for MockExecutor {
     async fn due_place(&self, _db: Db) -> Result<DuePlace> {
+        if *self.unplaced.lock() { return Err(Anomaly::from_code(rtdb_log::errors::LOG_UNKNOWN, "The head is unread")); }
         if let Some(pool) = self.elsewhere.lock().clone() { return Ok(DuePlace::Elsewhere(pool)); }
         Ok(if *self.move_fenced.lock() { DuePlace::Held } else { DuePlace::Here })
     }
@@ -141,6 +145,39 @@ async fn a_claimed_fire_reads_its_payload_from_the_claim_and_disposes_the_armed_
     assert_eq!((asked[0].kind, asked[0].db()), (DueKind::RegisterDisposal, Some(disposed)));
     assert!(asked[0].at > 0, "disposal names the claim's successor, not the retired invitation");
     assert!(timers.markers_of(&pool, &disposed.to_string()).await.unwrap().is_empty());
+}
+
+/// A renewal during a slow read moves the claimed key, and a deadline that then settled would never fire.
+#[tokio::test]
+async fn a_deadline_whose_claim_was_renewed_before_its_payload_was_read_is_not_discharged() {
+    let exec = Arc::new(MockExecutor::default());
+    let (registers, runner) = runner(exec.clone());
+    let (pool, db, timers) = (Pool::new("p"), Db(Uuid::from_u128(79)), registers.timers());
+    let row = hold_timer(0, 80);
+    row_deadlines::arm_timer(&registers, &Cell::new("cell"), &pool, db, &row, "n").await.unwrap();
+    let marker = DueMarker::of_row_deadline(pool.clone(), db, &row);
+    let work = timers.due(&pool, &marker.prefix(), 0, 8).await.unwrap().into_iter().find(|work| work.marker == marker).unwrap();
+    let claim = timers.retime(&work, 100, Attempt::Claim { by: &NodeId::new("n") }).await.unwrap().unwrap().work;
+    let renewed = timers.retime(&claim, 200, Attempt::Renew).await.unwrap().unwrap().work;
+
+    assert_eq!(runner.fire_marker(&marker, &claim.marker).await.unwrap(), FireOutcome::NotYet);
+    assert!(exec.row_fires.lock().is_empty());
+    assert_eq!(runner.fire_marker(&marker, &renewed.marker).await.unwrap(), FireOutcome::Done);
+    assert_eq!(*exec.row_fires.lock(), [row.id]);
+}
+
+#[tokio::test]
+async fn a_due_of_a_database_whose_head_cannot_be_read_backs_off_and_is_counted() {
+    let exec = Arc::new(MockExecutor::default());
+    *exec.unplaced.lock() = true;
+    let (registers, runner) = runner(exec.clone());
+    let marker = DueMarker::of_db(Pool::new("p"), 0, DueKind::Collect, Db(Uuid::from_u128(80)));
+    registers.timers().arm_in_pool(&marker, "n", None).await.unwrap();
+    let left = fired_once(&registers, &runner, &marker).await;
+    assert!(left.at > 0);
+    assert_eq!(registers.timers().invitation(&left).await.unwrap(), crate::due_queue::Invitation::Armed { claim: None });
+    assert_eq!(counted(&runner), 1);
+    assert!(exec.purposes.lock().is_empty());
 }
 
 #[tokio::test]

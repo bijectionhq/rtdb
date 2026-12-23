@@ -116,7 +116,7 @@
     {
       "paths": ["rust/crates/cell-due/src/due_runner/firing.rs"],
       "require": {
-        "a moved claim payload or stalled review keeps the item pending": "(?s)DueKind::AfterErase => \\{[^}]*?let Some\\(payload\\) = timers\\.marker_name\\(claimed\\)\\.await\\? else \\{ return Ok\\(FireOutcome::NotYet\\) \\};.*?AfterErasePurpose::ReviewArchive \\{ \\.\\. \\} \\| AfterErasePurpose::DestroyFrames \\{ \\.\\. \\}.*?\\(\\)\\s+=\\s+self\\.monotonic\\.sleep\\(self\\.config\\.escalation_ceiling\\)\\s+=>\\s+return\\s+Ok\\(FireOutcome::NotYet\\),\\s+result\\s+=\\s+self\\.fire_purpose\\(db\\(\\)\\?,\\s+&review\\)\\s+=>\\s+return\\s+result,"
+        "a moved claim payload or stalled review keeps the item pending": "(?s)DueKind::AfterErase => \\{[^}]*?let Some\\(body\\) = timers\\.marker_body\\(claimed\\)\\.await\\? else \\{ return Ok\\(FireOutcome::NotYet\\) \\};.*?AfterErasePurpose::ReviewArchive \\{ \\.\\. \\} \\| AfterErasePurpose::DestroyFrames \\{ \\.\\. \\}.*?\\(\\)\\s+=\\s+self\\.monotonic\\.sleep\\(self\\.config\\.escalation_ceiling\\)\\s+=>\\s+return\\s+Ok\\(FireOutcome::NotYet\\),\\s+result\\s+=\\s+self\\.fire_purpose\\(db\\(\\)\\?,\\s+&review\\)\\s+=>\\s+return\\s+result,"
       }
     },
     {

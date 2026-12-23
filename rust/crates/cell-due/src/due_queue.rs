@@ -1037,6 +1037,12 @@ impl DueRegisters<'_> {
         Ok(index.and_then(|mut index| index.value.remove(&marker.index_key())))
     }
 
+    /// What the item indexed as `marker` carries, or `None` where no item has that key. A claim that was renewed since has
+    /// another key, so an absence says nothing about the item.
+    pub(crate) async fn marker_body(&self, marker: &DueMarker) -> Result<Option<MarkerBody>> {
+        Ok(self.entry(marker).await?.map(|entry| entry.body))
+    }
+
     pub async fn marker_name(&self, marker: &DueMarker) -> Result<Option<String>> {
         Ok(self.entry(marker).await?.and_then(|entry| entry.body.name))
     }

@@ -1130,7 +1130,7 @@ class ControlPlaneShellTests(ShellCase):
              "Self::AfterErase | Self::ScopeJob | Self::IndexExpiry => true,",
              ("Self::AfterErase | Self::ScopeJob => true,",)),
             ("a fenced source neither starts a due nor supersedes a pending copy",
-             "let held = self.due_place(&work.marker).await? == DuePlace::Held;",
+             "let held = matches!(self.due_place(&work.marker).await, Ok(DuePlace::Held));",
              ("let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref()); let held = false;",)),
             ("a fenced source neither starts a due nor supersedes a pending copy",
              "if held {\n            timers.retime",

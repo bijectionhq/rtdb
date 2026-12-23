@@ -180,7 +180,8 @@ impl DueRunner {
             return Ok(());
         }
         let ceiling = self.config.escalation_ceiling;
-        let held = self.due_place(&work.marker).await? == DuePlace::Held;
+        // A place that cannot be read is judged under the claim, where its failure backs off and is counted.
+        let held = matches!(self.due_place(&work.marker).await, Ok(DuePlace::Held));
         // A blocked move read must not age the successor outside the measured lease.
         let claim_send = self.monotonic.now();
         let claim_boot = self.monotonic.through_suspend();
@@ -209,7 +210,11 @@ impl DueRunner {
         };
         // A hand-over begins with the database elsewhere, so its own outcome stands.
         let handover = matches!(&outcome, FireOutcome::HandedOver | FireOutcome::NotHandedOver { .. });
-        let moved = !handover && self.due_place(&work.marker).await? != DuePlace::Here;
+        let moved = !handover && match self.due_place(&work.marker).await {
+            Ok(place) => place != DuePlace::Here,
+            Err(_) if matches!(&outcome, FireOutcome::Failed { .. }) => false,
+            Err(error) => return Err(error),
+        };
         let outcome = if moved { FireOutcome::NotYet } else { outcome };
         match outcome {
             FireOutcome::Done | FireOutcome::Superseded | FireOutcome::HandedOver => timers.settle(&claim.work, now).await?,
@@ -249,7 +254,10 @@ impl DueRunner {
     /// `claimed` is the successor the fire's claim indexed. The claim's CAS removed `marker`'s own entry from its subject
     /// index and carried the entry's body (payload, deadline) onto `claimed`, so every body read goes
     /// through `claimed`, and register disposal names `claimed`, the invitation that is armed while the fire runs.
-    async fn fire_marker(&self, marker: &DueMarker, claimed: &DueMarker) -> Result<FireOutcome> {
+    ///
+    /// A renewal can move the claimed key before a body is read. So an absent body answers [`FireOutcome::NotYet`]: the item
+    /// stands under its successor, and only its act discharges it.
+    pub(super) async fn fire_marker(&self, marker: &DueMarker, claimed: &DueMarker) -> Result<FireOutcome> {
         if rtdb_effects::buggify!("cell_due.runner.yield_before_marker", 100_000) {
             rtdb_effects::yield_now().await;
         }
@@ -273,12 +281,13 @@ impl DueRunner {
                 });
             }
             DueKind::RowDeadline => {
-                let Some(payload) = timers.marker_name(claimed).await? else { return Ok(FireOutcome::Superseded) };
-                let (db, timer) = row_payload(marker, &payload)?;
+                let Some(body) = timers.marker_body(claimed).await? else { return Ok(FireOutcome::NotYet) };
+                let (db, timer) = row_payload(marker, body.name().ok_or_else(|| malformed("row deadline payload"))?)?;
                 return self.fire_purpose(db, &DuePurpose::RowDeadline(timer)).await;
             }
             DueKind::ForkEdge => {
-                let payload = timers.marker_name(claimed).await?.ok_or_else(|| malformed("fork edge"))?;
+                let Some(body) = timers.marker_body(claimed).await? else { return Ok(FireOutcome::NotYet) };
+                let payload = body.name().ok_or_else(|| malformed("fork edge"))?;
                 let mut parts = payload.split(':');
                 let parent = parts.next().and_then(|value| Uuid::try_parse(value).ok())
                     .ok_or_else(|| malformed("fork parent"))?;
@@ -292,7 +301,8 @@ impl DueRunner {
                 DuePurpose::ForkEdge { parent, attempt, at_micros: expires_at }
             }
             DueKind::LateBirth => {
-                let payload = timers.marker_name(claimed).await?.ok_or_else(|| malformed("late birth"))?;
+                let Some(body) = timers.marker_body(claimed).await? else { return Ok(FireOutcome::NotYet) };
+                let payload = body.name().ok_or_else(|| malformed("late birth"))?;
                 let (attempt, at_micros) = payload.split_once(':')
                     .and_then(|(attempt, at)| Some((Uuid::try_parse(attempt).ok()?, at.parse::<i64>().ok()?)))
                     .ok_or_else(|| malformed("late birth"))?;
@@ -302,7 +312,8 @@ impl DueRunner {
                 DuePurpose::LateBirth { attempt, at_micros }
             }
             DueKind::ForkStaging => {
-                let attempt = timers.marker_name(claimed).await?.ok_or_else(|| malformed("staging attempt"))?;
+                let Some(body) = timers.marker_body(claimed).await? else { return Ok(FireOutcome::NotYet) };
+                let attempt = body.name().ok_or_else(|| malformed("staging attempt"))?.to_owned();
                 let id = Uuid::try_parse(&attempt).map_err(|_| malformed("staging attempt"))?;
                 if marker.id != format!("{}.{}", db()?, id.simple()) {
                     return Err(malformed("staging attempt"));
@@ -311,7 +322,8 @@ impl DueRunner {
             }
             DueKind::Fork => DuePurpose::Fork { at_micros: timers.marker_deadline(claimed).await?.saturating_mul(1_000) },
             DueKind::Unbound => {
-                let at_micros = match timers.marker_name(claimed).await? {
+                let Some(body) = timers.marker_body(claimed).await? else { return Ok(FireOutcome::NotYet) };
+                let at_micros = match body.name() {
                     Some(payload) => payload.parse::<i64>().map_err(|_| malformed("unbound expiry"))?,
                     None => at_micros,
                 };
@@ -321,11 +333,9 @@ impl DueRunner {
             DueKind::Dispose => DuePurpose::Dispose { at_micros },
             DueKind::Erasure => DuePurpose::Erase { due_at_micros: Some(at_micros) },
             DueKind::AfterErase => {
-                // A renewal can move the claimed key during this read. Absence
-                // cannot discharge the occurrence now held under its successor.
-                let Some(payload) = timers.marker_name(claimed).await? else { return Ok(FireOutcome::NotYet) };
+                let Some(body) = timers.marker_body(claimed).await? else { return Ok(FireOutcome::NotYet) };
                 use crate::due::AfterErasePurpose;
-                let after = after_erase_payload(marker, &payload)?;
+                let after = after_erase_payload(marker, body.name().ok_or_else(|| malformed("erase follow-up payload"))?)?;
                 if matches!(after.purpose, AfterErasePurpose::ReviewArchive { .. } | AfterErasePurpose::DestroyFrames { .. }) {
                     // A renewable claim otherwise lets one stalled review monopolize
                     // its shard. Cancellation leaves all unproved work outstanding.
@@ -339,8 +349,9 @@ impl DueRunner {
                 DuePurpose::AfterErase(after)
             }
             DueKind::ScopeJob => {
-                let Some(payload) = timers.marker_name(claimed).await? else { return Ok(FireOutcome::Superseded) };
-                let due: crate::due::ScopeJobDue = serde_json::from_str(&payload).map_err(|_| malformed("scoped-erase job payload"))?;
+                let Some(body) = timers.marker_body(claimed).await? else { return Ok(FireOutcome::NotYet) };
+                let due: crate::due::ScopeJobDue = body.name().and_then(|payload| serde_json::from_str(payload).ok())
+                    .ok_or_else(|| malformed("scoped-erase job payload"))?;
                 if !marker.names_scope_job(db()?, &due) {
                     return Err(malformed("matching scoped-erase job payload"));
                 }
@@ -354,8 +365,9 @@ impl DueRunner {
             }
             DueKind::IndexExpiry => {
                 let db = db()?;
-                let Some(payload) = timers.marker_name(claimed).await? else { return Ok(FireOutcome::Superseded); };
-                let expiry = serde_json::from_str(&payload).map_err(|_| malformed("index stage expiry payload"))?;
+                let Some(body) = timers.marker_body(claimed).await? else { return Ok(FireOutcome::NotYet) };
+                let expiry = body.name().and_then(|payload| serde_json::from_str(payload).ok())
+                    .ok_or_else(|| malformed("index stage expiry payload"))?;
                 if marker.id != DueMarker::index_expiry(marker.pool.clone(), db, &expiry).id {
                     return Err(malformed("matching index stage expiry payload"));
                 }

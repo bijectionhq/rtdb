@@ -435,8 +435,8 @@ class HistoryShellTests(ShellCase):
             ("only a new archive claim advances the turn in the generation replacement",
              "*turn = turn.wrapping_add(1);", ""),
             ("a moved claim payload or stalled review keeps the item pending",
-             "timers.marker_name(claimed).await? else { return Ok(FireOutcome::NotYet) };",
-             "timers.marker_name(claimed).await? else { return Ok(FireOutcome::Superseded) };"),
+             "DueKind::AfterErase => {\n                let Some(body) = timers.marker_body(claimed).await? else { return Ok(FireOutcome::NotYet) };",
+             "DueKind::AfterErase => {\n                let Some(body) = timers.marker_body(claimed).await? else { return Ok(FireOutcome::Superseded) };"),
             ("a moved claim payload or stalled review keeps the item pending",
              ("() = self.monotonic.sleep(self.config.escalation_ceiling) => return Ok(FireOutcome::NotYet),\n"
               "                        result = self.fire_purpose(db()?, &review) => return result,"),

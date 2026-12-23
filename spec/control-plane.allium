@@ -2733,6 +2733,8 @@ rule ClaimDueInvitation {
     -- The claim carries the item's body (payload, segment subject, deadline) onto the successor, so the act reads the body from the successor, never from the retired generation, and an act that names its invitation to another process names the successor.
     -- While an act runs, its runner renews the claim every quarter of the escalation ceiling, re-timing the successor one ceiling ahead in a CAS that keeps the claim (its node, shard and re-arm) and the failure count, so the successor never comes due while a live act runs, even under wall-clock skew of up to three quarters of the ceiling.
     -- A renewal that finds the claim retired (the item was cleared or disposed), or renewals that keep failing until half the claim is left, stop the act, because the item is no longer the runner's to act on; nothing is settled.
+    -- A renewal can move the successor's key before the act reads the body, so an act that finds no body answers not_yet and discharges nothing.
+    -- A database whose place cannot be read is judged under the claim, so its due backs off and counts as failing.
     -- The renewal cadence requires timely polling and confirmation within the clock and lease budgets.
     -- Stopping the act here means dropping its local future.
     -- A runner that stops or dies mid-fire initiates no further renewal.
