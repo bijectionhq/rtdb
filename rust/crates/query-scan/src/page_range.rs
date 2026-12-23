@@ -54,7 +54,7 @@ impl PageRange {
     /// The part of the range within `scope`. Its ends are inverted where the two have no id in common.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         scope is None ==> out == self,
-        scope is Some ==> forall|id: Seq<u8>| #[trigger] out.holds(id) == (self.holds(id) && between(scope->0.0, id, scope->0.1)),
+        scope is Some ==> forall|id: Seq<u8>| #[trigger] out.holds(id) == (self.holds(id) && between(scope->Some_0.0, id, scope->Some_0.1)),
     ))]
     pub(crate) fn confined(self, scope: Option<(Iid, Iid)>) -> Self {
         match scope {
