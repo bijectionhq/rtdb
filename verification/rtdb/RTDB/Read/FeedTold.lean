@@ -240,6 +240,7 @@ def erased (shown ended masked : Bool) : Bool := !shown && !ended && masked
 /-- An event without a new image is told. -/
 def endTold (visible ended whole : Bool) : Bool := ended || (visible && whole)
 
+omit [DecidableEq K] in
 theorem a_put_is_told_by_its_decision {S : V → Bool} {whole : Bool} {e : Event K V} {held : Option V} {v : V}
     (after : e.after = some v) : told S whole e held =
       if S v && e.live v then .put v (shown S e held)
@@ -249,6 +250,7 @@ theorem a_put_is_told_by_its_decision {S : V → Bool} {whole : Bool} {e : Event
   cases new : (S v && e.live v) <;> cases old : (readable e held).any S <;> cases hides : (e.masked && whole) <;>
     simp only [told, leaving, after, new, old, hides, deleted, erased, Option.isNone] <;> rfl
 
+omit [DecidableEq K] in
 theorem an_end_is_told_by_its_decision {S : V → Bool} {whole : Bool} {e : Event K V} {held : Option V}
     (after : e.after = none) : (told S whole e held).speaks = endTold true ((readable e held).any S) whole := by
   cases old : (readable e held).any S <;> cases every : whole <;> cases hides : e.masked <;>
