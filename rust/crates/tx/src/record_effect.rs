@@ -202,24 +202,21 @@ pub fn structural_change<'d>(
     mask
 }
 
-/// What `effect` is to the structural epochs, with the table and the row that it names. Expired events that fold into a
-/// kept total change no row: each one had ended with its own time. The marker of a closed unit is the unit's closure, and
-/// so is a family's erase, whose reached rows the record names beside it.
+/// What `effect` is to the structural epochs, with the table and the row that it names ([`EffectKind::epoch_entry`]). The
+/// marker of a closed unit names no row here.
 fn epoch_entry(effect: &Effect) -> (Entry, Option<(&TableRef, Option<EntityId>)>) {
-    match effect {
-        Effect::Put { table, .. } if *table == marker_table() => (Entry::Closes, None),
-        Effect::Put { table, .. } => {
-            let id = effect.row_key().map(|(_, id)| id);
-            (if id.is_some() { Entry::Row } else { Entry::Unnamed }, Some((table, id)))
-        }
-        Effect::Delete { table, id, .. } | Effect::DeletePlaced { table, id, .. } => (Entry::Row, Some((table, Some(id.clone())))),
-        Effect::Erase { table, id } | Effect::EraseIid { table, id, .. } | Effect::EraseVersions { table, id, .. } =>
-            (Entry::Erases, Some((table, Some(id.clone())))),
-        Effect::Place { .. } => (Entry::Places, None),
-        Effect::FamilyErase { .. } | Effect::RowsOwed { .. } => (Entry::Closes, None),
-        Effect::CountGroup { .. } | Effect::CensusIndex { .. } | Effect::FoldExpired { .. } | Effect::BindingPremise { .. }
-        | Effect::HeldCopies { .. } | Effect::LineageAttach(_) => (Entry::Keeps, None),
-    }
+    let marks = matches!(effect, Effect::Put { table, .. } if *table == marker_table());
+    let row = match effect {
+        Effect::Put { .. } if marks => None,
+        Effect::Put { table, .. } => Some((table, effect.row_key().map(|(_, id)| id))),
+        Effect::Delete { table, id, .. } | Effect::DeletePlaced { table, id, .. } | Effect::Erase { table, id }
+        | Effect::EraseIid { table, id, .. } | Effect::EraseVersions { table, id, .. } => Some((table, Some(id.clone()))),
+        Effect::Place { .. } | Effect::FamilyErase { .. } | Effect::RowsOwed { .. } | Effect::CountGroup { .. }
+        | Effect::CensusIndex { .. } | Effect::FoldExpired { .. } | Effect::BindingPremise { .. } | Effect::HeldCopies { .. }
+        | Effect::LineageAttach(_) => None,
+    };
+    let keyed = row.as_ref().is_some_and(|(_, id)| id.is_some());
+    (effect.kind().epoch_entry(marks, keyed), row)
 }
 
 /// The tables that a put of a held copy writes: `sys.held` and its index tables.

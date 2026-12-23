@@ -21,7 +21,8 @@ returned, so its key was not checked, and it can be gone (`later_row_is_not_cove
 row that expires between them changes the answer and no epoch (`expiry_is_not_covered`). A row that leaves the value advances
 its key's bucket alone, so the value's bucket does not suffice (`departure_needs_its_key`).
 
-Premises. `Steps` is that the entries of the records are the only changes and land as `lands` says. `covers` is that a record
+Premises. `Steps` is that the entries of the records are the only changes and land as `lands` says. `RTDB.Read.EpochFold`
+proves the statement about a whole domain from the fold's own step instead. `covers` is that a record
 advances at least what its entries advance, which `StructuralMask::record_row` and `add` give. The epochs are below their
 limit, since a checked epoch at the limit is refused. A database with ancestors answers no erasure epoch, so these
 statements hold for an independent root.

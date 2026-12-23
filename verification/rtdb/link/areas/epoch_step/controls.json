@@ -5,5 +5,12 @@
     "find": "        Entry::Row => !partitioned || keyed || valued,",
     "replace": "        Entry::Row => !partitioned || valued,",
     "theorem": "link_advances_domain"
+  },
+  {
+    "name": "an_owed_row_changes_no_epoch",
+    "file": "rust/crates/tx/src/record_effect/kind.rs",
+    "find": "        EffectKind::RowsOwed => Entry::Closes,",
+    "replace": "        EffectKind::RowsOwed => Entry::Keeps,",
+    "theorem": "link_entry_of"
   }
 ]

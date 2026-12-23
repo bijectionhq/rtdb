@@ -1,5 +1,5 @@
 {
-  "summary": "What an effect of a record is by its kind alone: how it changes the row that it names, whether it stages a row, erases, ends rows it does not name, is a count, or commits anything beyond erasure, and which address its commit owes.",
+  "summary": "What an effect of a record is by its kind alone: how it changes the row that it names, whether it stages a row, erases, ends rows it does not name, is a count, or commits anything beyond erasure, and which address its commit owes, and what the structural epochs hear of it.",
   "caller_sources": [
     "rust/crates/tx/src/transact/db_writer.rs",
     "rust/crates/tx/src/record_effect.rs",
@@ -18,7 +18,8 @@
     "proof::effect_kind::EffectKind::commits_beyond_erasure": "rust/crates/tx/src/record_effect/kind.rs",
     "proof::effect_kind::RowChange::stages_event": "rust/crates/tx/src/record_effect/kind.rs",
     "proof::effect_kind::RowChange::is_unsigned": "rust/crates/tx/src/record_effect/kind.rs",
-    "proof::effect_kind::RowChange::owes_an_address": "rust/crates/tx/src/record_effect/kind.rs"
+    "proof::effect_kind::RowChange::owes_an_address": "rust/crates/tx/src/record_effect/kind.rs",
+    "proof::effect_kind::EffectKind::epoch_entry": "rust/crates/tx/src/record_effect/kind.rs"
   },
   "controls": {
     "a_whole_erase_passes_unseen": {
@@ -153,6 +154,23 @@
         {
           "file": "rust/crates/tx/src/record_effect/kind.rs",
           "function": "ends_unnamed_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_owed_row_is_not_told": {
+      "defect": "An erase that leaves its rows to later records advances no epoch.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/record_effect/kind.rs",
+          "find": "            Self::FamilyErase | Self::RowsOwed => Entry::Closes,\n            Self::Place => Entry::Places,\n            Self::CountGroup |",
+          "replace": "            Self::FamilyErase => Entry::Closes,\n            Self::Place => Entry::Places,\n            Self::RowsOwed | Self::CountGroup |"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/record_effect/kind.rs",
+          "function": "epoch_entry",
           "category": "postcondition not satisfied"
         }
       ]

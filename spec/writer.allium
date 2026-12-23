@@ -1799,6 +1799,8 @@ entity CensusFencedAppend {
 -- A reader that depends on rows it read depends on their keys' buckets, and one that depends on the rows a value selects, including their absence, on that value's bucket; a collision only invalidates more.
 -- A departing partition value need not advance its former bucket, so a positive selection needs every returned row key as well as the value bucket for arrivals.
 -- If neither a whole domain nor erasure advanced between two cuts, no record between them changed a table that declares the domain, so every read of the table answers at a time what it answered at that time before (RTDB.Read.EpochSlice.whole_unchanged).
+-- With the catalog epoch equal too, that follows from the fold's own step over the effects of each record, for a database without ancestors (RTDB.Read.EpochFold.stored_unchanged).
+-- A definition advances the domain that it declares, so a reader of a table checks the catalog epoch beside its domain.
 -- If erasure, the bucket of a value and the key bucket of every row returned for that value at a time stood still, the rows of that value at that time are the same (RTDB.Read.EpochSlice.slice_unchanged).
 -- A reader checks erasure beside the domain, because the closure of a unit hides rows that its record does not name.
 -- A put whose lifetime ends at or before its valid time begins leaves no image, so it advances the bucket of its key alone.

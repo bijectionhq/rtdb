@@ -1,15 +1,18 @@
 //! What an effect of a record is, apart from the rows and values that it carries.
 //!
 //! Each question about an effect that its kind alone answers is one total match here, so a new effect needs an answer to
-//! each. [`super::Effect::kind`] gives the kind. The Verus area `effect_kind` mounts this file.
+//! each. [`super::Effect::kind`] gives the kind. The Verus area `effect_kind` mounts this file, and the link area `epoch_step`
+//! binds what an effect tells the structural epochs to Lean `RTDB.Read.EpochFold`, beside what it does to the rows.
 
 #![allow(unexpected_cfgs)]
 
+use rtdb_value::epochs::Entry;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+// lean-link: epoch_step
 pub enum EffectKind {
     Put,
     Delete,
@@ -31,6 +34,7 @@ pub enum EffectKind {
 /// How an effect changes the one row that it names.
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+// lean-link: epoch_step
 pub enum RowChange {
     /// What the row shows over one interval. It stages one event, whose address the commit signs.
     Slice,
@@ -43,6 +47,7 @@ pub enum RowChange {
 #[cfg(verus_keep_ghost)]
 verus! {
 
+// lean-link: epoch_step = RTDB.Read.EpochFold.changeOf
 pub open spec fn change_of(kind: EffectKind) -> Option<RowChange> {
     if kind is Put || kind is Delete || kind is DeletePlaced {
         Some(RowChange::Slice)
@@ -56,7 +61,31 @@ pub open spec fn change_of(kind: EffectKind) -> Option<RowChange> {
 }
 
 /// The erases that leave the rows they end to other records.
+// lean-link: epoch_step = RTDB.Read.EpochFold.unnamed
 pub open spec fn unnamed(kind: EffectKind) -> bool { kind is FamilyErase || kind is RowsOwed }
+
+/// What the structural epochs hear of it. `marks` says that a put writes the marker of a closed unit, `keyed` that a key of
+/// its row can be read.
+// lean-link: epoch_step = RTDB.Read.EpochFold.entryOf
+pub open spec fn entry_of(kind: EffectKind, marks: bool, keyed: bool) -> Entry {
+    match kind {
+        EffectKind::Put => if marks { Entry::Closes } else if keyed { Entry::Row } else { Entry::Unnamed },
+        EffectKind::Delete => Entry::Row,
+        EffectKind::DeletePlaced => Entry::Row,
+        EffectKind::Erase => Entry::Erases,
+        EffectKind::EraseIid => Entry::Erases,
+        EffectKind::EraseVersions => Entry::Erases,
+        EffectKind::FamilyErase => Entry::Closes,
+        EffectKind::RowsOwed => Entry::Closes,
+        EffectKind::CountGroup => Entry::Keeps,
+        EffectKind::CensusIndex => Entry::Keeps,
+        EffectKind::FoldExpired => Entry::Keeps,
+        EffectKind::Place => Entry::Places,
+        EffectKind::HeldCopies => Entry::Keeps,
+        EffectKind::BindingPremise => Entry::Keeps,
+        EffectKind::LineageAttach => Entry::Keeps,
+    }
+}
 
 pub open spec fn erasing(kind: EffectKind) -> bool {
     kind is Erase || kind is EraseIid || kind is EraseVersions || unnamed(kind)
@@ -90,6 +119,24 @@ impl EffectKind {
             Self::EraseVersions => Some(RowChange::Versions),
             Self::FamilyErase | Self::RowsOwed | Self::CountGroup | Self::CensusIndex | Self::FoldExpired
             | Self::Place | Self::HeldCopies | Self::BindingPremise | Self::LineageAttach => None,
+        }
+    }
+
+    /// What the structural epochs hear of it. `marks` says that a put writes the marker of a closed unit, and `keyed` that a
+    /// key of its row can be read.
+    ///
+    /// Expired events that fold into a kept total change no row: each one had ended with its own time. A marker is the closure
+    /// of its unit, and so is a family's erase, whose reached rows the record names beside it.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == entry_of(self, marks, keyed)))]
+    pub fn epoch_entry(self, marks: bool, keyed: bool) -> Entry {
+        match self {
+            Self::Put => if marks { Entry::Closes } else if keyed { Entry::Row } else { Entry::Unnamed },
+            Self::Delete | Self::DeletePlaced => Entry::Row,
+            Self::Erase | Self::EraseIid | Self::EraseVersions => Entry::Erases,
+            Self::FamilyErase | Self::RowsOwed => Entry::Closes,
+            Self::Place => Entry::Places,
+            Self::CountGroup | Self::CensusIndex | Self::FoldExpired | Self::HeldCopies | Self::BindingPremise
+            | Self::LineageAttach => Entry::Keeps,
         }
     }
 
