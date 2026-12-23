@@ -1,0 +1,56 @@
+// A read moves forward only over decisions that are all kept and in order.
+use crate::kept_run::after;
+use vstd::prelude::*;
+
+verus! {
+
+/// The end of a walk from `from` over decisions at `positions`: the left fold of production's one step `KeptRun::then`.
+spec fn walked(from: u64, positions: Seq<u64>) -> Option<u64>
+    decreases positions.len(),
+{
+    if positions.len() == 0 { Some(from) } else { after(walked(from, positions.drop_last()), positions.last()) }
+}
+
+/// The positions are each one above the one before, and the first is one above `from`.
+spec fn unbroken(from: u64, positions: Seq<u64>) -> bool {
+    forall|i: int| 0 <= i < positions.len() ==> (#[trigger] positions[i]) == from + i + 1
+}
+
+/// KEPT-RUN-1: a walk has an end exactly if no decision is missing, repeated or out of order.
+proof fn a_walk_ends_only_on_an_unbroken_run(from: u64, positions: Seq<u64>)
+    ensures
+        walked(from, positions) is Some <==> unbroken(from, positions),
+        walked(from, positions) matches Some(at) ==> at == from + positions.len(),
+    decreases positions.len(),
+{
+    if positions.len() > 0 {
+        let head = positions.drop_last();
+        let n = head.len() as int;
+        a_walk_ends_only_on_an_unbroken_run(from, head);
+        assert(positions.last() == positions[n]);
+        if unbroken(from, positions) {
+            assert forall|i: int| 0 <= i < head.len() implies (#[trigger] head[i]) == from + i + 1 by {
+                assert(head[i] == positions[i]);
+            }
+            assert(walked(from, head) is Some);
+        }
+        if walked(from, positions) is Some {
+            assert(walked(from, head) is Some);
+            assert forall|i: int| 0 <= i < positions.len() implies (#[trigger] positions[i]) == from + i + 1 by {
+                if i < n { assert(head[i] == positions[i]); }
+            }
+        }
+    }
+}
+
+/// KEPT-RUN-2: if the walk reaches `through`, the decision at every position above `from` and up to `through` was passed.
+proof fn every_decision_up_to_the_end_is_passed(from: u64, through: u64, positions: Seq<u64>, p: u64)
+    requires walked(from, positions) == Some(through), from < p <= through,
+    ensures positions.contains(p),
+{
+    a_walk_ends_only_on_an_unbroken_run(from, positions);
+    let i = p - from - 1;
+    assert(positions[i] == p);
+}
+
+}

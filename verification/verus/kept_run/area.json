@@ -1,0 +1,69 @@
+{
+  "summary": "The positions of the decisions kept in the conflict window of the writer. A walk over them reaches a position only if every decision up to it is kept, once and in order, so a read is never brought forward past a write that was not looked at.",
+  "caller_sources": [
+    "rust/crates/writer/src/speculation/conflict_window.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::kept_run::KeptRun::from": "rust/crates/writer/src/speculation/conflict_window/kept_run.rs",
+    "proof::kept_run::KeptRun::then": "rust/crates/writer/src/speculation/conflict_window/kept_run.rs",
+    "proof::kept_run::KeptRun::reaches": "rust/crates/writer/src/speculation/conflict_window/kept_run.rs",
+    "proof::laws::a_walk_ends_only_on_an_unbroken_run": "verification/verus/kept_run/laws.rs",
+    "proof::laws::every_decision_up_to_the_end_is_passed": "verification/verus/kept_run/laws.rs"
+  },
+  "controls": {
+    "a_gap_is_passed_over": {
+      "defect": "A read is brought forward over a decision that is not kept.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/speculation/conflict_window/kept_run.rs",
+          "find": "at < position && position - at == 1",
+          "replace": "at < position"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/speculation/conflict_window/kept_run.rs",
+          "function": "then",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_repeated_decision_is_passed_over": {
+      "defect": "A decision that is kept twice hides one that is missing.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/speculation/conflict_window/kept_run.rs",
+          "find": "at < position && position - at == 1",
+          "replace": "at <= position && position - at <= 1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/speculation/conflict_window/kept_run.rs",
+          "function": "then",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_broken_run_reaches_its_end": {
+      "defect": "A run with a gap counts as whole.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/speculation/conflict_window/kept_run.rs",
+          "find": "            None => false,",
+          "replace": "            None => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/speculation/conflict_window/kept_run.rs",
+          "function": "reaches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

@@ -1774,7 +1774,7 @@ class WriterShellTests(ShellCase):
             ("a snapshot's reads are brought forward only while the head is the snapshot plus every decision staged on it",
              "if mark.generation != self.generation {", "if false {"),
             ("a snapshot's reads are brought forward only while the head is the snapshot plus every decision staged on it",
-             "if !positions.eq((mark.position..through).map(|previous| previous + 1)) {", "if false {"),
+             "run.reaches(through).then_some(history)", "Some(history)"),
             ("every staged decision records what it wrote",
              "        self.written.push_back(WrittenDecision { footprint, write, bytes });\n", ""),
             ("the installed candidate follows every decided position and fits the available staging room",

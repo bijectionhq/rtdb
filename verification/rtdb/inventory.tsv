@@ -4001,6 +4001,14 @@ verification/verus/log_relief/laws.rs	-	verus	keep	r-w1-core	RTDB.Writer.LogReli
 verification/verus/log_relief/laws.rs	log_relief	verus	keep	r-w1-core	RTDB.Writer.LogRelief relief/settles/releases: the next step that releases retained log from ten facts of the load (log_relief)	design	active
 verification/verus/log_relief/proof.rs	-	verus	keep	r-w1-core	RTDB.Writer.LogRelief relief/settles/releases: the next step that releases retained log from ten facts of the load (log_relief)	design	active
 verification/verus/log_relief/proof.rs	log_relief	verus	keep	r-w1-core	RTDB.Writer.LogRelief relief/settles/releases: the next step that releases retained log from ten facts of the load (log_relief)	design	active
+rust/crates/writer/src/speculation/conflict_window/kept_run.rs	kept_run	verus	keep	r-w1-core	That the kept decisions a read moves over are all there and in order (kept_run)	design	active
+rust/crates/writer/src/speculation/conflict_window.rs	kept_run	verus	keep	r-w1-core	That the kept decisions a read moves over are all there and in order (kept_run)	design	active
+verification/verus/kept_run/area.json	-	verus	keep	r-w1-core	That the kept decisions a read moves over are all there and in order (kept_run)	design	active
+verification/verus/kept_run/area.json	kept_run	verus	keep	r-w1-core	That the kept decisions a read moves over are all there and in order (kept_run)	design	active
+verification/verus/kept_run/laws.rs	-	verus	keep	r-w1-core	That the kept decisions a read moves over are all there and in order (kept_run)	design	active
+verification/verus/kept_run/laws.rs	kept_run	verus	keep	r-w1-core	That the kept decisions a read moves over are all there and in order (kept_run)	design	active
+verification/verus/kept_run/proof.rs	-	verus	keep	r-w1-core	That the kept decisions a read moves over are all there and in order (kept_run)	design	active
+verification/verus/kept_run/proof.rs	kept_run	verus	keep	r-w1-core	That the kept decisions a read moves over are all there and in order (kept_run)	design	active
 rust/crates/tx/src/valid_time/written.rs	written_valid_time	verus	keep	r-w1-core	The interval of a row write at its commit time, or the first reason why it has none.	design	active
 verification/verus/written_valid_time/area.json	-	verus	keep	r-w1-core	The interval of a row write at its commit time, or the first reason why it has none.	design	active
 verification/verus/written_valid_time/area.json	written_valid_time	verus	keep	r-w1-core	The interval of a row write at its commit time, or the first reason why it has none.	design	active

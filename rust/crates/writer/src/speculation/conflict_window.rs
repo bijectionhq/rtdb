@@ -4,6 +4,8 @@
 //! and the speculative generation liveness token. Retry slots live with pending writes.
 //! Holds no `TransactState`, no `HeadState`, and performs no async I/O.
 
+mod kept_run;
+
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::{Arc, Weak};
 
@@ -16,6 +18,8 @@ use rtdb_tx::ledger::TxKey;
 use rtdb_value::coord::{SpeculativeGeneration, TimedCut as Cut};
 use rtdb_value::error::Result;
 use rtdb_value::id::{Iid, Place, TableRef};
+
+use kept_run::KeptRun;
 
 /// Bounds the suffix a caller can bring forward while keeping decisions available across their acknowledgements.
 pub(crate) const KEPT_DECISIONS: usize = 2048;
@@ -134,6 +138,7 @@ impl ConflictWindow {
         }
     }
 
+    /// The kept decisions of `(mark.position, through]`, if every one of them is kept and in order ([`KeptRun`]).
     /// Staged positions increase strictly, but reservations can leave gaps.
     /// Locate the requested end first, then check every position in `(mark.position, through]`.
     pub(crate) fn retained_range(
@@ -152,11 +157,8 @@ impl ConflictWindow {
         };
         let start = end.checked_sub(count)?;
         let history = self.written.range(start..end);
-        let positions = history.clone().map(|entry| entry.footprint.position());
-        if !positions.eq((mark.position..through).map(|previous| previous + 1)) {
-            return None;
-        }
-        Some(history)
+        let run = history.clone().fold(KeptRun::from(mark.position), |run, entry| run.then(entry.footprint.position()));
+        run.reaches(through).then_some(history)
     }
 
     /// Returns the footprints and staged writes covering the contiguous interval `(mark.position, through]`.
