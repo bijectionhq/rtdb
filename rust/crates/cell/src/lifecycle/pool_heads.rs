@@ -1008,6 +1008,7 @@ impl PoolHeads {
                 if selected.is_none() || !matches!(&observed.head.value, Head::Cold(_)) {
                     return Err(head_moved(db, "no Resume without a writer is selected"));
                 }
+                // It releases the selected Resume under the compare of this head and writes `next`, which holds no quarantine here.
                 log.quarantine_resume(&observed, next.encode()?).await
             }
         }.map_err(rtdb_log::write_error)?;

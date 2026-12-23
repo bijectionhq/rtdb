@@ -2131,6 +2131,7 @@ rule ResumeDatabaseWithCas {
     -- A Resume that cannot be finished before its writer is seated, such as one over an erase ledger that lost an entry since, is withdrawn by the next Suspend or Drop. The suspension stands again, nobody has read or written at the selected epoch, and a seat still under way loses the compare of the head.
     -- Any failure to finish it withdraws it, also one that may pass, because the Suspend or the Drop came after the Resume.
     -- A withdrawn Resume leaves no result: its receipt stays open, and no answer says that the database was resumed. A repeat of the order is a new try, which lifts the same suspension if that still stands. It is answered Gone under a later suspension and after the end of the database.
+    -- The answer of the Suspend does not say that it withdrew a Resume. So whoever suspends reads the standing after it and does not send an old Resume again, because a late copy of that Resume lifts the suspension.
     -- A wake, a due, a Resume and a Restore withdraw nothing, because their callers want the database to run.
     -- A Resume whose writer is seated is completed without opening that writer, and a Drop then ends the Hot head.
     -- The expiry of the original order's key does not matter for that, because the head holds the whole order.
