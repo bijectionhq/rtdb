@@ -1,0 +1,831 @@
+//! What an operator delivers, what it asks of its inputs, and the checks between the two.
+//!
+//! A planner proposes, and these checks decide. A plan enters an operator, a retained page or a maintained view only where
+//! its delivered properties allow it.
+
+#![allow(unexpected_cfgs)]
+
+use crate::read::ExactFallback;
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+/// One ordering key in a grouped or sorted output.
+#[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug, PartialEq, Eq))]
+pub struct OrderTerm {
+    pub column: String,
+    pub descending: bool,
+    pub nulls_last: bool,
+}
+
+/// Which ranking criterion orders a ranked read.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub enum RankOrder {
+    TextBm25,
+    VectorDistance,
+    SpatialDistance,
+    SpatialLeaf,
+    FusedScore,
+}
+
+/// Exact row or group order delivered by an operator.
+#[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug, PartialEq, Eq))]
+pub enum Order {
+    Unordered,
+    Index { leading: Vec<String>, descending: bool, tie_broken_by_id: bool },
+    GroupKey { terms: Vec<OrderTerm>, key_tie_broken: bool },
+    Rank { kind: RankOrder, tie_broken: bool },
+    ValidTime { ascending: bool },
+    /// Binary or ranked equijoin streaming order: left window order, then right index order.
+    LeftMajorRightIndex,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+pub open spec fn tie_broken(order: Order) -> bool {
+    match order {
+        Order::Unordered => false,
+        Order::Index { tie_broken_by_id, .. } => tie_broken_by_id,
+        Order::GroupKey { key_tie_broken, .. } => key_tie_broken,
+        Order::Rank { tie_broken, .. } => tie_broken,
+        Order::ValidTime { .. } => true,
+        Order::LeftMajorRightIndex => true,
+    }
+}
+
+pub open spec fn exact(answer: Approximation) -> bool { answer is Exact || answer is ExactFallback }
+
+/// A router calibration must wake the watchers.
+pub open spec fn calibrated(mode: Maintenance) -> bool { mode == (Maintenance::RankedLookahead { calibrated: true }) }
+
+pub open spec fn suits(need: MultiplicityNeed, delivered: Multiplicity) -> bool {
+    match need {
+        MultiplicityNeed::Any => true,
+        MultiplicityNeed::WeightAware => true,
+        MultiplicityNeed::UniqueOnly => delivered is AtMostOne || delivered is Unique,
+        MultiplicityNeed::UnweightedOnly => !(delivered is CountedBag),
+    }
+}
+
+/// The delivered properties meet every requirement.
+pub open spec fn meets(held: Properties, req: Requirements) -> bool {
+    &&& suits(req.multiplicity, held.multiplicity)
+    &&& req.requires_exact ==> exact(held.approximation)
+    &&& req.requires_clear_fields ==> held.disclosure.clear_fields_only
+    &&& held.disclosure.per_row_admitted ==> req.allows_per_row_disclosure
+    &&& held.disclosure.erasure_unit_sensitive ==> req.allows_erasure_sensitive
+    &&& req.requires_atemporal_or_fixed ==> !(held.valid_time is MovingPresent) && !(held.valid_time is Interval)
+    &&& req.requires_identity ==> !(held.identity is Anonymous)
+    &&& req.requires_tie_broken_order ==> tie_broken(held.order)
+    &&& req.requires_workspace_charge ==> held.bounds.workspace_charged
+}
+
+/// An erasure can take rows out of the answer.
+pub open spec fn erasable(held: Properties) -> bool {
+    held.disclosure.erasure_unit_sensitive || held.dependency.erasure_bound
+}
+
+/// The answer changes with time alone.
+pub open spec fn timed(held: Properties) -> bool {
+    held.disclosure.expiry_enforced || held.dependency.clock_bound || held.valid_time is MovingPresent
+}
+
+/// Nothing but a write changes the answer: neither an erasure nor time.
+pub open spec fn retainable(held: Properties) -> bool {
+    &&& exact(held.approximation)
+    &&& held.disclosure.clear_fields_only
+    &&& !erasable(held)
+    &&& !timed(held)
+    &&& held.valid_time is Atemporal
+    &&& !(held.continuation is Forbidden)
+}
+
+/// The answer is also the same for every reader.
+pub open spec fn maintainable(held: Properties) -> bool { retainable(held) && !held.disclosure.per_row_admitted }
+
+pub open spec fn governable(held: Properties) -> bool {
+    &&& exact(held.approximation)
+    &&& held.disclosure.clear_fields_only
+    &&& !(held.continuation is Forbidden)
+    &&& !(held.valid_time is Interval)
+}
+
+pub open spec fn obligations(held: Properties) -> GovernedMaintenanceObligations {
+    let pointed = held.valid_time is FixedInstant || held.valid_time is MovingPresent;
+    GovernedMaintenanceObligations {
+        requires_governed_evidence: held.disclosure.per_row_admitted || erasable(held) || timed(held) || pointed,
+        requires_unit_exclusion: erasable(held),
+        requires_time_boundary: timed(held),
+        requires_valid_time_mode: pointed,
+    }
+}
+
+pub open spec fn seekable(held: Properties) -> bool {
+    &&& exact(held.approximation)
+    &&& held.disclosure.clear_fields_only
+    &&& !(held.continuation is Forbidden)
+    &&& tie_broken(held.order)
+}
+
+pub open spec fn rankable(held: Properties) -> bool {
+    &&& !(held.approximation is RecallBounded)
+    &&& !calibrated(held.dependency.maintenance)
+    &&& held.disclosure.clear_fields_only
+    &&& !held.disclosure.per_row_admitted
+    &&& !erasable(held)
+    &&& !timed(held)
+    &&& held.valid_time is Atemporal
+    &&& !(held.continuation is Forbidden)
+    &&& match held.order {
+        Order::Rank { tie_broken, .. } => tie_broken,
+        Order::LeftMajorRightIndex => held.dependency.maintenance is RankedLookahead,
+        _ => false,
+    }
+}
+
+/// A governed view that asks for no evidence is one that every reader may share. So the structural check never leaves out
+/// a reader, an erasure or a clock that the answer depends on.
+pub proof fn a_view_without_evidence_is_plain(held: Properties)
+    requires governable(held), !obligations(held).requires_governed_evidence,
+    ensures maintainable(held),
+{
+}
+
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Order {
+    /// Whether the order is total and deterministic across duplicate keys, so a stateless seek
+    /// cursor cannot drop or repeat tied rows across a page boundary.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == tie_broken(*self)))]
+    pub const fn is_tie_broken(&self) -> bool {
+        match self {
+            Self::Unordered => false,
+            Self::Index { tie_broken_by_id, .. } => *tie_broken_by_id,
+            Self::GroupKey { key_tie_broken, .. } => *key_tie_broken,
+            Self::Rank { tie_broken, .. } => *tie_broken,
+            Self::ValidTime { .. } | Self::LeftMajorRightIndex => true,
+        }
+    }
+}
+
+/// What uniquely identifies an emitted item.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub enum Identity {
+    /// One application fact `_id`.
+    FactId,
+    /// One resolved `(entity_key, valid_from)` timeline or series slice.
+    EntitySlice,
+    /// One distinct grouping key.
+    GroupKey,
+    /// A left item paired with an optional right item.
+    Pair,
+    /// Projected, computed, or folded tuple without a preserved unique fact identity.
+    Anonymous,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Identity {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == !(self is Anonymous)))]
+    pub const fn is_stable(self) -> bool {
+        !matches!(self, Self::Anonymous)
+    }
+}
+
+/// Exact cardinality and encoding discipline of an operator's stream.
+///
+/// [`Self::CountedBag`] explicitly distinguishes an ungrouped join encoded as distinct output
+/// tuples plus a `copies` count from [`Self::Unique`] and [`Self::Bag`], preventing silent
+/// multiplicity collapse or double-counting across downstream operators.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub enum Multiplicity {
+    /// Zero or one item (point lookup or global unkeyed total).
+    AtMostOne,
+    /// Every emitted identity occurs at most once (`copies == 1`).
+    Unique,
+    /// Raw multiset of materialized rows where equal rows appear individually.
+    Bag,
+    /// Distinct output tuples paired with an explicit `copies >= 1` counter.
+    CountedBag,
+}
+
+/// What multiplicity encoding an operator accepts from an input.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub enum MultiplicityNeed {
+    Any,
+    UniqueOnly,
+    /// Rejects [`Multiplicity::CountedBag`] unless expanded first.
+    UnweightedOnly,
+    /// Explicitly handles [`Multiplicity::CountedBag`] weights (e.g. `SUM(copies)`).
+    WeightAware,
+}
+
+/// Temporal semantics and clock coupling of an operator.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub enum ValidTime {
+    Atemporal,
+    /// Evaluated at one explicit instant at the cut; carries no valid-time clock edge.
+    FixedInstant,
+    /// Evaluated at the live frame present; narrows the commit window to the next slice edge
+    /// and requires clock invalidation even with zero writes.
+    MovingPresent,
+    /// Valid-time interval, alignment, or series window over `[from, to)`.
+    Interval { closed: bool },
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl ValidTime {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self is MovingPresent)))]
+    pub const fn requires_clock_invalidation(self) -> bool {
+        matches!(self, Self::MovingPresent)
+    }
+}
+
+/// Visibility, column clearance, custody, and live-present expiry properties.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub struct Disclosure {
+    /// Row-level label or placement admission can hide individual rows.
+    /// Forbids existence shortcuts that bypass per-row admission and forbids disclosing
+    /// covered-vs-late materialization splits.
+    pub per_row_admitted: bool,
+    /// Every tested, grouped, ordered, joined, and measured column is readable in the clear.
+    pub clear_fields_only: bool,
+    /// Input rows may carry erasure units: caches and retained state must obey unit-exclusion
+    /// or closure recheck at every cut.
+    pub erasure_unit_sensitive: bool,
+    /// Input table declares a lifetime: live-present expiry is enforced before matching and
+    /// grouping, including at pinned historical cuts.
+    pub expiry_enforced: bool,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Disclosure {
+    /// Combine two inputs conservatively without escalating clearance or dropping custody/expiry.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures
+            out.per_row_admitted == (self.per_row_admitted || other.per_row_admitted),
+            out.clear_fields_only == (self.clear_fields_only && other.clear_fields_only),
+            out.erasure_unit_sensitive == (self.erasure_unit_sensitive || other.erasure_unit_sensitive),
+            out.expiry_enforced == (self.expiry_enforced || other.expiry_enforced),
+    ))]
+    pub const fn join(self, other: Self) -> Self {
+        Self {
+            per_row_admitted: self.per_row_admitted || other.per_row_admitted,
+            clear_fields_only: self.clear_fields_only && other.clear_fields_only,
+            erasure_unit_sensitive: self.erasure_unit_sensitive || other.erasure_unit_sensitive,
+            expiry_enforced: self.expiry_enforced || other.expiry_enforced,
+        }
+    }
+}
+
+/// How a watch or live view follows an operator's result.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub enum Maintenance {
+    /// Snapshot read set only; no incremental view.
+    SnapshotOnly,
+    /// Certifies silence on unchanged outputs without rendering answers directly.
+    /// `widened` is true when filter-term caps or anti/semi `2 -> 1` allow sound over-wakeups.
+    WakeOnly { widened: bool },
+    /// Native incremental delta maintenance emitting consumer output deltas.
+    DeltaMaintained,
+    /// Narrowed top-k or spatial lookahead dependency.
+    /// `calibrated` is true iff router calibration commits must wake watchers.
+    RankedLookahead { calibrated: bool },
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Maintenance {
+    /// Combine two input maintenance modes to the strongest sound shared mode.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures
+            out is SnapshotOnly == (self is SnapshotOnly || other is SnapshotOnly),
+            out is DeltaMaintained == (self is DeltaMaintained && other is DeltaMaintained),
+            !(out is SnapshotOnly) ==> calibrated(out) == (calibrated(self) || calibrated(other)),
+    ))]
+    pub const fn join(self, other: Self) -> Self {
+        match (self, other) {
+            (Self::SnapshotOnly, _) | (_, Self::SnapshotOnly) => Self::SnapshotOnly,
+            (Self::RankedLookahead { calibrated: a }, Self::RankedLookahead { calibrated: b }) => {
+                Self::RankedLookahead { calibrated: a || b }
+            },
+            (Self::RankedLookahead { calibrated }, _) | (_, Self::RankedLookahead { calibrated }) => {
+                Self::RankedLookahead { calibrated }
+            },
+            (Self::WakeOnly { widened: a }, Self::WakeOnly { widened: b }) => {
+                Self::WakeOnly { widened: a || b }
+            },
+            (Self::WakeOnly { widened }, Self::DeltaMaintained)
+            | (Self::DeltaMaintained, Self::WakeOnly { widened }) => Self::WakeOnly { widened },
+            (Self::DeltaMaintained, Self::DeltaMaintained) => Self::DeltaMaintained,
+        }
+    }
+}
+
+/// Read-set, watch maintenance, and non-write invalidation triggers.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub struct Dependency {
+    pub maintenance: Maintenance,
+    /// True iff wall-clock passage without any write can invalidate the answer.
+    pub clock_bound: bool,
+    /// True iff erasure closure can invalidate cached or retained state even at a fixed cut.
+    pub erasure_bound: bool,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Dependency {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures
+            out == (Dependency { maintenance: Maintenance::SnapshotOnly, clock_bound, erasure_bound }),
+    ))]
+    pub const fn snapshot(clock_bound: bool, erasure_bound: bool) -> Self {
+        Self { maintenance: Maintenance::SnapshotOnly, clock_bound, erasure_bound }
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures
+            out.clock_bound == (self.clock_bound || other.clock_bound),
+            out.erasure_bound == (self.erasure_bound || other.erasure_bound),
+            out.maintenance is SnapshotOnly == (self.maintenance is SnapshotOnly || other.maintenance is SnapshotOnly),
+    ))]
+    pub const fn join(self, other: Self) -> Self {
+        Self {
+            maintenance: self.maintenance.join(other.maintenance),
+            clock_bound: self.clock_bound || other.clock_bound,
+            erasure_bound: self.erasure_bound || other.erasure_bound,
+        }
+    }
+}
+
+/// Exactness and approximation contract.
+///
+/// Structurally enforces mutual exclusion between [`Self::ExactFallback`] (exact answer served
+/// despite caller allowing approximation) and [`Self::RecallBounded`] (approximate answer).
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub enum Approximation {
+    /// Exact over all admitted inputs.
+    Exact,
+    /// Caller permitted approximate ranking, but RTDB answered exact.
+    ExactFallback(ExactFallback),
+    /// Recall-bounded approximate ranking (before any downstream join).
+    RecallBounded { truncated: bool },
+    /// Exact within a bounded depth (e.g. fused component depth or bounded unpaged top-k).
+    DepthTruncated,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Approximation {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == exact(self)))]
+    pub const fn is_exact(self) -> bool {
+        matches!(self, Self::Exact | Self::ExactFallback(_))
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self is RecallBounded)))]
+    pub const fn is_recall_bounded(self) -> bool {
+        matches!(self, Self::RecallBounded { .. })
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures
+            out == match self { Approximation::ExactFallback(reason) => Some(reason), _ => None },
+    ))]
+    pub const fn exact_fallback(self) -> Option<ExactFallback> {
+        match self {
+            Self::ExactFallback(reason) => Some(reason),
+            Self::Exact | Self::RecallBounded { .. } | Self::DepthTruncated => None,
+        }
+    }
+
+    /// Combine two inputs: weaker approximation dominates without fabricating recall.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures
+            exact(out) == (exact(self) && exact(other)),
+            out is RecallBounded == (self is RecallBounded || other is RecallBounded),
+    ))]
+    pub const fn join(self, other: Self) -> Self {
+        match (self, other) {
+            (Self::RecallBounded { truncated: a }, Self::RecallBounded { truncated: b }) => {
+                Self::RecallBounded { truncated: a || b }
+            },
+            (Self::RecallBounded { truncated }, _) | (_, Self::RecallBounded { truncated }) => {
+                Self::RecallBounded { truncated }
+            },
+            (Self::DepthTruncated, _) | (_, Self::DepthTruncated) => Self::DepthTruncated,
+            (Self::ExactFallback(reason), _) | (_, Self::ExactFallback(reason)) => {
+                Self::ExactFallback(reason)
+            },
+            (Self::Exact, Self::Exact) => Self::Exact,
+        }
+    }
+}
+
+/// What a sealed continuation binds to fail closed on staleness, authority change, or erasure.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub struct CursorBinding {
+    pub cut: bool,
+    pub query: bool,
+    pub authority: bool,
+    pub schema: bool,
+    pub erasure_rechecked: bool,
+}
+
+/// Honest pagination and continuation contract.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub enum Continuation {
+    /// Single unpaged answer.
+    None,
+    /// Stateless resumable seek in total deterministic order.
+    OrderedSeek { binding: CursorBinding, tie_broken: bool },
+    /// Bounded server-side retained state with explicit lifecycle and memory ownership.
+    RetainedState { binding: CursorBinding, repeatable: bool },
+    /// Whole-operator recomputation per page at the sealed cut.
+    RecomputesPerPage { binding: CursorBinding },
+    /// Continuation explicitly refused (e.g. approximate vector or pending erasure).
+    Forbidden,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Continuation {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self is OrderedSeek || self is RetainedState)))]
+    pub const fn is_resumable_without_recompute(self) -> bool {
+        matches!(self, Self::OrderedSeek { .. } | Self::RetainedState { .. })
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self is RecomputesPerPage)))]
+    pub const fn recomputes_per_page(self) -> bool {
+        matches!(self, Self::RecomputesPerPage { .. })
+    }
+}
+
+/// Independent logical, work, memory, and reply bounds.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub struct Bounds {
+    /// Declared logical cap (`atMost`, `first`, `size`). Never changes answer semantics.
+    pub logical_limit: Option<u64>,
+    /// Scanned or folded work charged to `QueryWork`.
+    pub work_charged: bool,
+    /// State charged to `Workspace` (`OperatorStateBound`) before allocation.
+    pub workspace_charged: bool,
+    /// Oversized pages split cleanly at reply byte bound when continuation is allowed.
+    pub reply_byte_split: bool,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Bounds {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures
+            out.logical_limit == logical_limit,
+            out.work_charged == (self.work_charged && other.work_charged),
+            out.workspace_charged == (self.workspace_charged && other.workspace_charged),
+            out.reply_byte_split == (self.reply_byte_split && other.reply_byte_split),
+    ))]
+    pub const fn join(self, other: Self, logical_limit: Option<u64>) -> Self {
+        Self {
+            logical_limit,
+            work_charged: self.work_charged && other.work_charged,
+            workspace_charged: self.workspace_charged && other.workspace_charged,
+            reply_byte_split: self.reply_byte_split && other.reply_byte_split,
+        }
+    }
+}
+
+/// Delivered properties of a query plan or operator output.
+#[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug, PartialEq, Eq))]
+pub struct Properties {
+    pub order: Order,
+    pub identity: Identity,
+    pub multiplicity: Multiplicity,
+    pub valid_time: ValidTime,
+    pub disclosure: Disclosure,
+    pub dependency: Dependency,
+    pub approximation: Approximation,
+    pub continuation: Continuation,
+    pub bounds: Bounds,
+}
+
+/// Requirements an operator imposes on an input before composition is admitted.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub struct Requirements {
+    pub multiplicity: MultiplicityNeed,
+    pub requires_exact: bool,
+    pub requires_clear_fields: bool,
+    pub requires_atemporal_or_fixed: bool,
+    pub requires_identity: bool,
+    pub requires_tie_broken_order: bool,
+    pub allows_per_row_disclosure: bool,
+    pub allows_erasure_sensitive: bool,
+    pub requires_workspace_charge: bool,
+}
+
+/// Typed refusal when composing operators would violate an algebraic or safety invariant.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub enum CompositionRefusal {
+    /// Operator would silently squash or miscount a [`Multiplicity::CountedBag`].
+    MultiplicityCollapse,
+    /// Operator requires at most one row per identity.
+    RequiresUniqueInput,
+    /// Approximate input cannot enter an exact-only operator or paged continuation.
+    ApproximateNotAllowed,
+    /// Moving-present input cannot enter a fixed-instant-only operator.
+    MovingPresentNotAllowed,
+    /// Required column is not clear or per-row disclosure forbids this operator.
+    DisclosureUnsatisfied,
+    /// Erasure-unit-sensitive input cannot enter a cache or retained state without recheck.
+    ErasureUnitUnsafe,
+    /// Operator requires stable row identity, but input is [`Identity::Anonymous`].
+    IdentityMissing,
+    /// Operator requires a deterministic tie-broken order.
+    OrderNotTieBroken,
+    /// Operator requires pre-allocation workspace charging.
+    WorkspaceUncharged,
+    /// Predicate references a nullable outer-joined or anti-joined right side and cannot push down.
+    UnsafePredicatePushdown,
+    /// Semi or anti join emits no right columns; downstream reference is invalid.
+    RightColumnsUnavailable,
+    /// Runtime delivery outcome contradicts itself (for example claiming achieved maintenance on a fresh read,
+    /// approximate scores on a maintained ranked hit, or completeness alongside truncation or a continuation).
+    InconsistentDelivery,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Properties {
+    /// Check whether these delivered properties satisfy `req`.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out is Ok == meets(*self, req)))]
+    pub const fn satisfies(&self, req: Requirements) -> Result<(), CompositionRefusal> {
+        match (req.multiplicity, self.multiplicity) {
+            (MultiplicityNeed::Any | MultiplicityNeed::WeightAware, _) => {},
+            (MultiplicityNeed::UniqueOnly, Multiplicity::AtMostOne | Multiplicity::Unique) => {},
+            (MultiplicityNeed::UniqueOnly, Multiplicity::Bag) => {
+                return Err(CompositionRefusal::RequiresUniqueInput);
+            },
+            (MultiplicityNeed::UniqueOnly | MultiplicityNeed::UnweightedOnly, Multiplicity::CountedBag) => {
+                return Err(CompositionRefusal::MultiplicityCollapse);
+            },
+            (MultiplicityNeed::UnweightedOnly, Multiplicity::AtMostOne | Multiplicity::Unique | Multiplicity::Bag) => {},
+        }
+        if req.requires_exact && !self.approximation.is_exact() {
+            return Err(CompositionRefusal::ApproximateNotAllowed);
+        }
+        if req.requires_clear_fields && !self.disclosure.clear_fields_only {
+            return Err(CompositionRefusal::DisclosureUnsatisfied);
+        }
+        if !req.allows_per_row_disclosure && self.disclosure.per_row_admitted {
+            return Err(CompositionRefusal::DisclosureUnsatisfied);
+        }
+        if !req.allows_erasure_sensitive && self.disclosure.erasure_unit_sensitive {
+            return Err(CompositionRefusal::ErasureUnitUnsafe);
+        }
+        if req.requires_atemporal_or_fixed
+            && matches!(self.valid_time, ValidTime::MovingPresent | ValidTime::Interval { .. })
+        {
+            return Err(CompositionRefusal::MovingPresentNotAllowed);
+        }
+        if req.requires_identity && !self.identity.is_stable() {
+            return Err(CompositionRefusal::IdentityMissing);
+        }
+        if req.requires_tie_broken_order && !self.order.is_tie_broken() {
+            return Err(CompositionRefusal::OrderNotTieBroken);
+        }
+        if req.requires_workspace_charge && !self.bounds.workspace_charged {
+            return Err(CompositionRefusal::WorkspaceUncharged);
+        }
+        Ok(())
+    }
+
+    /// Whether an admitted read may consult or populate bounded retained ordered pages.
+    ///
+    /// Rejects non-exact results, unclear fields, erasure-unit sensitivity, live-present expiry,
+    /// non-atemporal valid time (including nested timelines), clock/erasure dependency, and
+    /// forbidden continuation.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out is Ok == retainable(*self)))]
+    pub const fn can_use_retained_pages(&self) -> Result<(), FastPathRefusal> {
+        if !self.approximation.is_exact() {
+            return Err(FastPathRefusal::NotExact);
+        }
+        if !self.disclosure.clear_fields_only {
+            return Err(FastPathRefusal::DisclosureRestricted);
+        }
+        if self.disclosure.erasure_unit_sensitive || self.dependency.erasure_bound {
+            return Err(FastPathRefusal::ErasureUnitSensitive);
+        }
+        if self.disclosure.expiry_enforced {
+            return Err(FastPathRefusal::ExpiryEnforced);
+        }
+        if !matches!(self.valid_time, ValidTime::Atemporal) {
+            return Err(FastPathRefusal::TemporalAxisNotAtemporal);
+        }
+        if self.dependency.clock_bound {
+            return Err(FastPathRefusal::ClockBound);
+        }
+        if matches!(self.continuation, Continuation::Forbidden) {
+            return Err(FastPathRefusal::ContinuationForbidden);
+        }
+        Ok(())
+    }
+
+    /// Whether an admitted read may consult plain host-maintained incremental relational answers.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out is Ok == maintainable(*self)))]
+    pub const fn can_use_maintained_answers(&self) -> Result<(), FastPathRefusal> {
+        if let Err(refusal) = self.can_use_retained_pages() {
+            return Err(refusal);
+        }
+        if self.disclosure.per_row_admitted {
+            return Err(FastPathRefusal::PerRowAdmitted);
+        }
+        Ok(())
+    }
+
+    /// Pure structural eligibility check for a governed host-maintained incremental
+    /// relational view over protected, erasable (under F12-2 unit exclusion),
+    /// row-level expiring (under RG-129), or point valid-time (`FixedInstant` /
+    /// `MovingPresent`) inputs.
+    ///
+    /// Returns the database invariants ([`GovernedMaintenanceObligations`]) that
+    /// live bound admission evidence must satisfy at actual lookup; never licenses
+    /// delivery on its own.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures
+            out is Ok == governable(*self),
+            out matches Ok(owed) ==> owed == obligations(*self),
+    ))]
+    pub const fn check_governed_maintained_structure(
+        &self,
+    ) -> Result<GovernedMaintenanceObligations, FastPathRefusal> {
+        if !self.approximation.is_exact() {
+            return Err(FastPathRefusal::NotExact);
+        }
+        if !self.disclosure.clear_fields_only {
+            return Err(FastPathRefusal::DisclosureRestricted);
+        }
+        if matches!(self.continuation, Continuation::Forbidden) {
+            return Err(FastPathRefusal::ContinuationForbidden);
+        }
+        if matches!(self.valid_time, ValidTime::Interval { .. }) {
+            return Err(FastPathRefusal::TemporalAxisNotAtemporal);
+        }
+        let requires_unit_exclusion =
+            self.disclosure.erasure_unit_sensitive || self.dependency.erasure_bound;
+        let requires_time_boundary = self.disclosure.expiry_enforced
+            || self.dependency.clock_bound
+            || matches!(self.valid_time, ValidTime::MovingPresent);
+        let requires_valid_time_mode =
+            matches!(self.valid_time, ValidTime::FixedInstant | ValidTime::MovingPresent);
+        let requires_governed_evidence = self.disclosure.per_row_admitted
+            || requires_unit_exclusion
+            || requires_time_boundary
+            || requires_valid_time_mode;
+        Ok(GovernedMaintenanceObligations {
+            requires_governed_evidence,
+            requires_unit_exclusion,
+            requires_time_boundary,
+            requires_valid_time_mode,
+        })
+    }
+
+    /// Whether an admitted read may stream pages via stateless deterministic ordered seek.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out is Ok == seekable(*self)))]
+    pub const fn can_use_ordered_seek(&self) -> Result<(), FastPathRefusal> {
+        if !self.approximation.is_exact() {
+            return Err(FastPathRefusal::NotExact);
+        }
+        if !self.disclosure.clear_fields_only {
+            return Err(FastPathRefusal::DisclosureRestricted);
+        }
+        if matches!(self.continuation, Continuation::Forbidden) {
+            return Err(FastPathRefusal::ContinuationForbidden);
+        }
+        if !self.order.is_tie_broken() {
+            return Err(FastPathRefusal::OrderNotTieBroken);
+        }
+        Ok(())
+    }
+
+    /// Whether a right join relation may use grouped existence probes (`JoinAccess::Existence`).
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures
+            out == (self.disclosure.clear_fields_only && !self.disclosure.per_row_admitted),
+    ))]
+    pub const fn can_use_existence_access(&self) -> bool {
+        self.disclosure.clear_fields_only && !self.disclosure.per_row_admitted
+    }
+
+    /// Whether a ranked read is algebraically eligible for bounded top-k maintenance across
+    /// exact spatial, vector, text, depth-bounded exact fused orders, or streaming ranked
+    /// joins whose exact left ranking carries uncalibrated `RankedLookahead` (`F06-1`,
+    /// `F16-07`, `F06-06`).
+    ///
+    /// Recall-bounded approximate vector/fused plans (including calibrated ranked joins)
+    /// are always refused with [`FastPathRefusal::NotExact`], and plain non-ranked index
+    /// joins (`Maintenance::DeltaMaintained`) are refused with
+    /// [`FastPathRefusal::UnsupportedRankOrder`].
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out is Ok == rankable(*self)))]
+    pub const fn can_use_ranked_top_k_maintenance(&self) -> Result<(), FastPathRefusal> {
+        if self.approximation.is_recall_bounded()
+            || matches!(self.dependency.maintenance, Maintenance::RankedLookahead { calibrated: true })
+        {
+            return Err(FastPathRefusal::NotExact);
+        }
+        if !self.disclosure.clear_fields_only {
+            return Err(FastPathRefusal::DisclosureRestricted);
+        }
+        if self.disclosure.per_row_admitted {
+            return Err(FastPathRefusal::PerRowAdmitted);
+        }
+        if self.disclosure.erasure_unit_sensitive || self.dependency.erasure_bound {
+            return Err(FastPathRefusal::ErasureUnitSensitive);
+        }
+        if self.disclosure.expiry_enforced {
+            return Err(FastPathRefusal::ExpiryEnforced);
+        }
+        if !matches!(self.valid_time, ValidTime::Atemporal) {
+            return Err(FastPathRefusal::TemporalAxisNotAtemporal);
+        }
+        if self.dependency.clock_bound {
+            return Err(FastPathRefusal::ClockBound);
+        }
+        if matches!(self.continuation, Continuation::Forbidden) {
+            return Err(FastPathRefusal::ContinuationForbidden);
+        }
+        match (&self.order, self.dependency.maintenance) {
+            (
+                Order::Rank {
+                    kind:
+                        RankOrder::SpatialDistance
+                        | RankOrder::SpatialLeaf
+                        | RankOrder::VectorDistance
+                        | RankOrder::TextBm25
+                        | RankOrder::FusedScore,
+                    tie_broken: true,
+                },
+                _,
+            )
+            | (Order::LeftMajorRightIndex, Maintenance::RankedLookahead { calibrated: false }) => {
+                Ok(())
+            },
+            _ => Err(FastPathRefusal::UnsupportedRankOrder),
+        }
+    }
+}
+
+/// Typed reason why a fast path (`RetainedPages`, `MaintainedAnswers`, `OrderedSeek`,
+/// `MaintainedSpatialTopK`) is algebraically ineligible or failed live admission.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub enum FastPathRefusal {
+    NotExact,
+    DisclosureRestricted,
+    PerRowAdmitted,
+    ErasureUnitSensitive,
+    ExpiryEnforced,
+    ClockBound,
+    TemporalAxisNotAtemporal,
+    ContinuationForbidden,
+    OrderNotTieBroken,
+    UnsupportedRankOrder,
+    /// Admitted plan carries no bound maintained scope (`bind_maintained_scope` not run).
+    ScopeUnbound,
+    /// Evidence scope (read digest, cut, or authority/epoch digest) disagrees with admitted plan or view witness.
+    ScopeMismatch,
+    /// Cut, live head, or view structural epochs disagree or are uninitialized.
+    EpochDrifted,
+    /// View cut coverage window (`basis..=valid_through`, `last_change`) does not cover `cut_pos`.
+    CutUncovered,
+    /// RG-964 standing window or standing deadline has lapsed.
+    StandingLapsed,
+    /// View valid-time mode disagrees with the admitted read's valid-time mode.
+    ValidModeMismatch,
+    /// Covering predicates returned by the view are incomplete.
+    IncompleteCoverage,
+}
+
+/// Pure structural database obligations derived from [`Properties`] for
+/// maintained view eligibility. Carries zero live authorization approval and
+/// never licenses delivery on its own.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub struct GovernedMaintenanceObligations {
+    /// True iff any participating table requires governed maintenance beyond
+    /// plain public atemporal tables (per-row admitted, erasable, expiring, or
+    /// point valid-time).
+    pub requires_governed_evidence: bool,
+    /// True iff F12-2 unit exclusion (`unit_free`) must be proven live.
+    pub requires_unit_exclusion: bool,
+    /// True iff RG-129 expiry or `MovingPresent` clock boundaries must be proven live.
+    pub requires_time_boundary: bool,
+    /// True iff point valid-time mode (`FixedInstant` / `MovingPresent`) must match live.
+    pub requires_valid_time_mode: bool,
+}

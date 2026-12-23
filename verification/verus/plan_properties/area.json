@@ -1,0 +1,121 @@
+{
+  "summary": "What an operator delivers meets what the next one asks, joined inputs keep every restriction of either, and a plan enters a retained page, a maintained view, an ordered seek or a ranked view only where its answer allows it. A governed view that asks for no evidence is one that every reader may share.",
+  "caller_sources": [
+    "rust/crates/typed/src/algebra.rs",
+    "rust/crates/typed/src/planning.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::properties::a_view_without_evidence_is_plain": "rust/crates/typed/src/algebra/properties.rs",
+    "proof::properties::Order::is_tie_broken": "rust/crates/typed/src/algebra/properties.rs",
+    "proof::properties::Identity::is_stable": "rust/crates/typed/src/algebra/properties.rs",
+    "proof::properties::ValidTime::requires_clock_invalidation": "rust/crates/typed/src/algebra/properties.rs",
+    "proof::properties::Disclosure::join": "rust/crates/typed/src/algebra/properties.rs",
+    "proof::properties::Maintenance::join": "rust/crates/typed/src/algebra/properties.rs",
+    "proof::properties::Dependency::snapshot": "rust/crates/typed/src/algebra/properties.rs",
+    "proof::properties::Dependency::join": "rust/crates/typed/src/algebra/properties.rs",
+    "proof::properties::Approximation::is_exact": "rust/crates/typed/src/algebra/properties.rs",
+    "proof::properties::Approximation::is_recall_bounded": "rust/crates/typed/src/algebra/properties.rs",
+    "proof::properties::Approximation::exact_fallback": "rust/crates/typed/src/algebra/properties.rs",
+    "proof::properties::Approximation::join": "rust/crates/typed/src/algebra/properties.rs",
+    "proof::properties::Continuation::is_resumable_without_recompute": "rust/crates/typed/src/algebra/properties.rs",
+    "proof::properties::Continuation::recomputes_per_page": "rust/crates/typed/src/algebra/properties.rs",
+    "proof::properties::Bounds::join": "rust/crates/typed/src/algebra/properties.rs",
+    "proof::properties::Properties::satisfies": "rust/crates/typed/src/algebra/properties.rs",
+    "proof::properties::Properties::can_use_retained_pages": "rust/crates/typed/src/algebra/properties.rs",
+    "proof::properties::Properties::can_use_maintained_answers": "rust/crates/typed/src/algebra/properties.rs",
+    "proof::properties::Properties::check_governed_maintained_structure": "rust/crates/typed/src/algebra/properties.rs",
+    "proof::properties::Properties::can_use_ordered_seek": "rust/crates/typed/src/algebra/properties.rs",
+    "proof::properties::Properties::can_use_existence_access": "rust/crates/typed/src/algebra/properties.rs",
+    "proof::properties::Properties::can_use_ranked_top_k_maintenance": "rust/crates/typed/src/algebra/properties.rs"
+  },
+  "controls": {
+    "a_join_forgets_a_reader": {
+      "defect": "A join of a table with row labels and one without is taken for public.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/algebra/properties.rs",
+          "find": "per_row_admitted: self.per_row_admitted || other.per_row_admitted,\n            clear",
+          "replace": "per_row_admitted: self.per_row_admitted && other.per_row_admitted,\n            clear"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/algebra/properties.rs",
+          "function": "join",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_counted_bag_enters_as_plain_rows": {
+      "defect": "An operator that counts rows takes distinct tuples with copies for single rows.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/algebra/properties.rs",
+          "find": "(MultiplicityNeed::UniqueOnly | MultiplicityNeed::UnweightedOnly, Multiplicity::CountedBag) => {\n                return Err(CompositionRefusal::MultiplicityCollapse);\n            },",
+          "replace": "(MultiplicityNeed::UniqueOnly | MultiplicityNeed::UnweightedOnly, Multiplicity::CountedBag) => {},"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/algebra/properties.rs",
+          "function": "satisfies",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_view_hides_its_erasures": {
+      "defect": "A governed view over a table whose rows can be erased asks for no proof of the erasure.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/algebra/properties.rs",
+          "find": "            || requires_unit_exclusion\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/algebra/properties.rs",
+          "function": "check_governed_maintained_structure",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_clock_is_left_out": {
+      "defect": "A governed view whose answer changes with time asks for no bound on it.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/algebra/properties.rs",
+          "find": "            || self.dependency.clock_bound\n            || matches!",
+          "replace": "            || matches!"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/algebra/properties.rs",
+          "function": "check_governed_maintained_structure",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_untied_order_is_sought": {
+      "defect": "A seek resumes in an order that leaves ties open, so a page repeats or drops a row.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/algebra/properties.rs",
+          "find": "        if !self.order.is_tie_broken() {\n            return Err(FastPathRefusal::OrderNotTieBroken);\n        }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/algebra/properties.rs",
+          "function": "can_use_ordered_seek",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
