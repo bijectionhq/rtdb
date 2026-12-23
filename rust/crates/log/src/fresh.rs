@@ -20,7 +20,7 @@ use uuid::Uuid;
 use rtdb_value::error::{Anomaly, Result};
 
 use crate::{QuorumHead, checked_head, log_anomaly};
-use joining::{Join, join};
+pub use joining::{Join, join};
 
 mod joining;
 

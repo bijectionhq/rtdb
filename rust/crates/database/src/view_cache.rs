@@ -1,6 +1,7 @@
 use std::future::Future;
 use std::sync::Mutex;
 
+use rtdb_log::RoundJoin;
 use rtdb_value::error::Result;
 use tokio::sync::{Notify, watch};
 
@@ -60,25 +61,22 @@ impl<T: Clone> FreshViewCoalescer<T> {
                 {
                     state.waiting = None;
                 }
-                if !state.in_flight && state.waiting.is_none() {
-                    state.in_flight = true;
-                    None
-                } else {
-                    let (id, rx) = match &mut state.waiting {
-                        Some(round) => {
-                            round.extra |= extra;
-                            (round.id, round.rx.clone())
-                        }
-                        None => {
-                            let id = state.next_id;
-                            state.next_id = state.next_id.wrapping_add(1);
+                match rtdb_log::join_round(state.waiting.is_some(), state.in_flight) {
+                    RoundJoin::Send => {
+                        state.in_flight = true;
+                        None
+                    }
+                    RoundJoin::Share | RoundJoin::Queue => {
+                        let CoalescerState { next_id, waiting, .. } = &mut *state;
+                        let round = waiting.get_or_insert_with(|| {
+                            let id = *next_id;
+                            *next_id = id.wrapping_add(1);
                             let (tx, rx) = watch::channel(None);
-                            let rx_clone = rx.clone();
-                            state.waiting = Some(WaitingRound { id, extra, tx, rx });
-                            (id, rx_clone)
-                        }
-                    };
-                    Some((id, rx))
+                            WaitingRound { id, extra, tx, rx }
+                        });
+                        round.extra |= extra;
+                        Some((round.id, round.rx.clone()))
+                    }
                 }
             };
 

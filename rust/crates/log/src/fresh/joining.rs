@@ -11,7 +11,7 @@ use vstd::prelude::*;
 
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
-pub(super) enum Join {
+pub enum Join {
     /// Share the round that waits to be sent.
     Share,
     /// Open a round that is sent once the one in flight has landed.
@@ -26,7 +26,7 @@ pub(super) enum Join {
         out is Share <==> waiting,
         out is Queue <==> !waiting && in_flight,
 ))]
-pub(super) const fn join(waiting: bool, in_flight: bool) -> Join {
+pub const fn join(waiting: bool, in_flight: bool) -> Join {
     if waiting {
         Join::Share
     } else if in_flight {
