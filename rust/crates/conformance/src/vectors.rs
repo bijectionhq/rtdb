@@ -2272,7 +2272,14 @@ impl Fixture {
         }
         operation.extend([(at(HERE.to_vec()), 1), (of(b"tenant".to_vec()), 1), (at(vec![1; most]), 0), (of(vec![]), 0)]
             .map(|(named, count)| counted(&named, ReadAnswer::Count(count))));
-        operation.push(applied(guarded(8, at(vec![1; most])), "guarded"));
+        let id = |value| Predicate { filter: Some(Filter::Compare { column: Column::Id, op: Compare::Eq, value }), ..predicate(&def, HERE) };
+        let unnamed = id(Value::Id(vec![]));
+        operation.push(counted(&unnamed, ReadAnswer::Count(0)));
+        operation.push(submit(guarded(8, unnamed), Expected::Refused(Refusal::InvalidPredicate {
+            detail: "Guard 0: No row has the key that the test over column _id names, as it is empty or longer than 1024 bytes".into(),
+        })));
+        operation.push(applied(guarded(9, at(vec![1; most])), "guarded"));
+        operation.push(applied(guarded(10, id(Value::Null)), "null"));
         Vector {
             name: "a selection names places and families that a row can have",
             features: &[],

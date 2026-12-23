@@ -375,6 +375,10 @@ fn guard_conflict<V: Predecessor>(
     });
     match guard {
         Guard::Absent { predicate } => {
+            // Such a claim would always hold, whatever its caller meant to claim.
+            if let Some(key) = predicate.unheld_key() {
+                return Err(Refusal::InvalidPredicate { detail: format!("Guard {index}: {key}") });
+            }
             let data = if predicate.has_membership() {
                 indexed(predicate, None)?.data.as_ref()
             } else { Some(predicate) };

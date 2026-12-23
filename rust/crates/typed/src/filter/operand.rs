@@ -2,8 +2,8 @@
 
 use std::{borrow::Cow, fmt};
 
-use super::{Column, Compare, Filter, Keyset, OrderKey, Predicate, kind::{self, Fault, Kind}};
-use crate::model::{ColumnType, EXPIRES, ID, TableDef, UNITS, VALID_FROM, VALID_TO, Value};
+use super::{Column, Compare, Filter, Keyset, OrderKey, Predicate, kind::{self, Fault, Kind}, meaning};
+use crate::model::{ColumnType, EXPIRES, ID, MAX_KEY_BYTES, TableDef, UNITS, VALID_FROM, VALID_TO, Value};
 
 /// A test whose operand is of a kind that its column does not compare with.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -135,7 +135,37 @@ impl Filter {
     }
 }
 
+/// The id or unit column of a conjunct whose every operand is empty or longer than a key, which no row holds.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct UnheldKey(Column);
+
+impl fmt::Display for UnheldKey {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "No row has the key that the test over column {} names, as it is empty or longer than {MAX_KEY_BYTES} bytes", self.0.name())
+    }
+}
+
+impl Filter {
+    /// The first top-level conjunct that names no key a row can have. A null operand and bounds that no value meets are not
+    /// asked about: a program computes both, and nothing then matches as it means.
+    fn unheld_key(&self) -> Option<UnheldKey> {
+        let unheld = |key: &[u8]| !(1..=MAX_KEY_BYTES).contains(&key.len());
+        let (column, unheld) = match self {
+            Self::And(terms) => return terms.iter().find_map(Self::unheld_key),
+            Self::Compare { column: Column::Id, .. } | Self::In { column: Column::Id, .. } =>
+                (Column::Id, meaning::named_ids(self).is_some_and(|ids| ids.iter().all(|id| unheld(id)))),
+            Self::Prefix { column: Column::Id, prefix: Value::Binary(prefix) } => (Column::Id, prefix.len() > MAX_KEY_BYTES),
+            Self::Contains { column: Column::Units, value: Value::Binary(unit) } => (Column::Units, unheld(unit)),
+            _ => return None,
+        };
+        unheld.then_some(UnheldKey(column))
+    }
+}
+
 impl Predicate {
+    /// [`Filter::unheld_key`] of the test over a row.
+    pub(crate) fn unheld_key(&self) -> Option<UnheldKey> { self.row_filter().and_then(Filter::unheld_key) }
+
     /// [`Filter::mistyped_operand`] of the test over a row, which is the residual of a place set.
     pub(crate) fn mistyped_operand(&self, def: &TableDef) -> Option<MistypedOperand> {
         self.row_filter().and_then(|filter| filter.mistyped_operand(def))
@@ -203,6 +233,31 @@ mod tests {
                 assert_eq!(test(field("tags"), op, value).unwrap(), "Column tags is List, and a range test needs a column with an order");
             }
             assert!(test(Column::Units, op, Value::List(vec![])).is_some());
+        }
+    }
+
+    #[test]
+    fn a_conjunct_that_names_no_key_of_a_row_is_found() {
+        let key = |length| vec![1; length];
+        let named = |filter: Filter| Filter::And(vec![Filter::IsNull(field("n")), filter]).unheld_key().map(|UnheldKey(column)| column);
+        let id = |op, length| Filter::Compare { column: Column::Id, op, value: Value::Id(key(length)) };
+        let among = |values: Vec<Value>| Filter::In { column: Column::Id, values };
+        let unit = |length| Filter::Contains { column: Column::Units, value: Value::Binary(key(length)) };
+        for length in [0, MAX_KEY_BYTES + 1] {
+            assert_eq!(named(id(Compare::Eq, length)), Some(Column::Id));
+            assert_eq!(named(among(vec![Value::Id(key(length))])), Some(Column::Id));
+            assert_eq!(named(unit(length)), Some(Column::Units));
+            assert_eq!(named(id(Compare::Gt, length)), None, "a bound is no key");
+            assert_eq!(named(among(vec![Value::Id(key(length)), Value::Id(key(1))])), None);
+            assert_eq!(named(Filter::Not(Box::new(id(Compare::Eq, length)))), None);
+            assert_eq!(named(Filter::Compare { column: field("name"), op: Compare::Eq, value: Value::Utf8(String::new()) }), None);
+        }
+        for length in [1, MAX_KEY_BYTES] {
+            assert_eq!((named(id(Compare::Eq, length)), named(unit(length))), (None, None));
+        }
+        let nothing = Filter::And(vec![Filter::IsNull(Column::Id), Filter::Not(Box::new(Filter::IsNull(Column::Id)))]);
+        for computed in [nothing, among(vec![Value::Null]), Filter::Compare { column: Column::Id, op: Compare::Eq, value: Value::Null }] {
+            assert_eq!(named(computed), None);
         }
     }
 
