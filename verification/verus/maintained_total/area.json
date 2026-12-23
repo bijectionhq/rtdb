@@ -1,5 +1,5 @@
 {
-  "summary": "A maintained decimal sum adds each term exactly, at the scale that it shares with the total, and refuses where 384 signed bits do not hold the answer. A count of rows never wraps and never falls below zero.",
+  "summary": "A maintained decimal sum adds each term exactly, at the scale that it shares with the total, and refuses where 384 signed bits do not hold the answer. A count of rows never wraps and never falls below zero. The deltas of a publication are empty exactly where every shown group stays equal, and the answer to a batch says whether readers may read, have to wait, or need the state built again.",
   "caller_sources": [
     "rust/crates/typed/src/maintained.rs",
     "rust/crates/typed/src/maintained/relational.rs"
@@ -37,7 +37,15 @@
     "proof::signed384::Signed384::times_ten_to": "rust/crates/typed/src/maintained/signed384.rs",
     "proof::signed384::Signed384::plus_term": "rust/crates/typed/src/maintained/signed384.rs",
     "proof::signed384::Signed384::over_ten_to": "rust/crates/typed/src/maintained/signed384.rs",
-    "proof::signed384::Signed384::to_i128": "rust/crates/typed/src/maintained/signed384.rs"
+    "proof::signed384::Signed384::to_i128": "rust/crates/typed/src/maintained/signed384.rs",
+    "proof::publication::silence_means_no_change": "rust/crates/typed/src/maintained/publication.rs",
+    "proof::publication::deltas": "rust/crates/typed/src/maintained/publication.rs",
+    "proof::publication::Standing::withheld": "rust/crates/typed/src/maintained/publication.rs",
+    "proof::publication::Standing::withhold": "rust/crates/typed/src/maintained/publication.rs",
+    "proof::publication::Standing::publish": "rust/crates/typed/src/maintained/publication.rs",
+    "proof::publication::Published::with": "rust/crates/typed/src/maintained/publication.rs",
+    "proof::publication::BatchAnswer::is_failed": "rust/crates/typed/src/maintained/publication.rs",
+    "proof::publication::BatchAnswer::settled": "rust/crates/typed/src/maintained/publication.rs"
   },
   "controls": {
     "a_carry_is_lost": {
@@ -138,6 +146,74 @@
         {
           "file": "rust/crates/typed/src/maintained/counts.rs",
           "function": "counted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_equal_answer_is_told": {
+      "defect": "A group whose answer stays equal is told.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/publication.rs",
+          "find": "Some(after) => same(before, after),",
+          "replace": "Some(_) => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/publication.rs",
+          "function": "deltas",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_removed_group_is_silent": {
+      "defect": "A group that leaves the answer is not told.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/publication.rs",
+          "find": "                None => false,\n                Some(after) => same",
+          "replace": "                None => true,\n                Some(after) => same"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/publication.rs",
+          "function": "deltas",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_restored_answer_is_not_named": {
+      "defect": "A publication after an overflow looks like any other.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/publication.rs",
+          "find": "if restored { Published::Restored } else { Published::Continued }",
+          "replace": "Published::Continued"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/publication.rs",
+          "function": "publish",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_failed_state_looks_whole": {
+      "defect": "A state that failed counts as whole.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/publication.rs",
+          "find": "BatchAnswer::Failed(_) => true,",
+          "replace": "BatchAnswer::Failed(_) => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/publication.rs",
+          "function": "is_failed",
           "category": "postcondition not satisfied"
         }
       ]

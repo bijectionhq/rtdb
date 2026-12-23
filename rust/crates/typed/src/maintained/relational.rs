@@ -41,7 +41,7 @@ use crate::{
     workspace::fields_bytes,
 };
 
-use super::{Cell, DeltaJoin, Groups, Join, Reduction, Refusal, checked_add_u64, consolidate_entry};
+use super::{BatchAnswer, Cell, DeltaJoin, Groups, Join, Reduction, Refusal, checked_add_u64, consolidate_entry};
 
 static NULL: Value = Value::Null;
 
@@ -483,11 +483,6 @@ fn measure_cell(tuple: &ComposedTuple, measure: &RelationMeasure) -> Result<Cell
     }
 }
 
-enum BatchOutcome {
-    Applied(Vec<(Group, i64)>),
-    PublishOverflow,
-}
-
 /// Whether a join step's right index holds every admitted row of that relation
 /// (`Complete`, Tier 1) or only a bounded set of probed keys (`ProbedKeys`, Tier 2).
 ///
@@ -632,12 +627,6 @@ impl MaintainedRelation {
         self.groups.distinct_entries()
     }
 
-    /// True while the most recent publish refused [`Refusal::Overflow`] without
-    /// poisoning the operator (waiting for a future retraction to recover).
-    pub fn is_overflow_pending(&self) -> bool {
-        self.groups.is_overflow_pending()
-    }
-
     pub fn is_poisoned(&self) -> bool {
         self.poisoned
     }
@@ -726,45 +715,22 @@ impl MaintainedRelation {
         Ok(total)
     }
 
-    /// Apply one consolidated multi-relation delta batch and return the exact
-    /// signed output group deltas `(Group, -1 | +1)`.
+    /// Applies one consolidated batch over all relations. The deltas are signed output groups, `-1` or `1`.
     ///
-    /// A publish-stage [`Refusal::Overflow`] leaves the operator unpoisoned
-    /// with `is_overflow_pending() == true` (so [`Self::snapshot_groups`] and
-    /// [`Self::snapshot_groups_bytes`] refuse [`Refusal::Overflow`] instead of
-    /// serving stale pre-overflow groups) and recovers atomically on a later
-    /// retraction commit. All other refusals poison the operator.
-    pub fn apply_batch(&mut self, batch: RelationBatch) -> Result<Vec<(Group, i64)>, Refusal> {
-        self.apply_batch_mode(batch, true)
+    /// Only an overflow at the publication is [`BatchAnswer::Held`]. Until a later batch restores the answer,
+    /// [`Self::snapshot_groups`] and [`Self::snapshot_groups_bytes`] refuse [`Refusal::Overflow`]. Every other refusal
+    /// poisons the operator.
+    pub fn apply_batch(&mut self, batch: RelationBatch) -> BatchAnswer<Vec<(Group, i64)>> {
+        let answer = if self.poisoned {
+            BatchAnswer::Failed(Refusal::Poisoned)
+        } else {
+            self.apply_batch_inner(batch).unwrap_or_else(BatchAnswer::Failed)
+        };
+        self.poisoned = answer.is_failed();
+        answer
     }
 
-    fn apply_batch_strict(&mut self, batch: RelationBatch) -> Result<Vec<(Group, i64)>, Refusal> {
-        self.apply_batch_mode(batch, false)
-    }
-
-    fn apply_batch_mode(
-        &mut self,
-        batch: RelationBatch,
-        allow_publish_overflow: bool,
-    ) -> Result<Vec<(Group, i64)>, Refusal> {
-        if self.poisoned {
-            return Err(Refusal::Poisoned);
-        }
-        match self.apply_batch_inner(batch, allow_publish_overflow) {
-            Ok(BatchOutcome::Applied(deltas)) => Ok(deltas),
-            Ok(BatchOutcome::PublishOverflow) => Err(Refusal::Overflow),
-            Err(refusal) => {
-                self.poisoned = true;
-                Err(refusal)
-            },
-        }
-    }
-
-    fn apply_batch_inner(
-        &mut self,
-        mut batch: RelationBatch,
-        allow_publish_overflow: bool,
-    ) -> Result<BatchOutcome, Refusal> {
+    fn apply_batch_inner(&mut self, mut batch: RelationBatch) -> Result<BatchAnswer<Vec<(Group, i64)>>, Refusal> {
         let relation_count = self.relation_count();
         if batch.relations.keys().any(|&rel| rel >= relation_count) {
             return Err(Refusal::InvalidPlan);
@@ -986,19 +952,19 @@ impl MaintainedRelation {
                 ));
             },
         ) {
-            Ok(()) => {
+            Ok(published) => {
                 self.retained = used_bytes;
                 if used_bytes > self.spec.max_bytes {
                     return Err(Refusal::MemoryBound);
                 }
-                Ok(BatchOutcome::Applied(group_deltas))
+                Ok(published.with(group_deltas))
             },
-            Err(Refusal::Overflow) if allow_publish_overflow && self.groups.is_overflow_pending() => {
+            Err(Refusal::Overflow) if self.groups.is_withheld() => {
                 self.retained = used_bytes;
                 if used_bytes > self.spec.max_bytes {
                     return Err(Refusal::MemoryBound);
                 }
-                Ok(BatchOutcome::PublishOverflow)
+                Ok(BatchAnswer::Held)
             },
             Err(refusal) => Err(refusal),
         }
@@ -1395,7 +1361,7 @@ impl RelationNode {
             }
         }
         if !initial_batch.is_empty() {
-            let _ = relation.apply_batch(initial_batch)?;
+            relation.apply_batch(initial_batch).settled()?;
         }
         Ok(Self { relation, inputs })
     }
@@ -1476,7 +1442,7 @@ impl RelationNode {
     fn apply_strict(&mut self, batch: &mut RelationBatch) -> Result<Vec<(Group, i64)>, Refusal> {
         let local = self.gather(batch)?;
         if local.is_empty() { return Ok(Vec::new()); }
-        self.relation.apply_batch_strict(local)
+        self.relation.apply_batch(local).settled()
     }
 }
 
@@ -1547,12 +1513,6 @@ impl MaintainedTree {
         self.root.distinct_entries()
     }
 
-    /// True while the root relation holds an uncommitted publish-stage overflow
-    /// (waiting for a future retraction to recover without rebaselining).
-    pub fn is_overflow_pending(&self) -> bool {
-        self.root.relation.is_overflow_pending()
-    }
-
     pub fn is_poisoned(&self) -> bool {
         self.poisoned
     }
@@ -1576,65 +1536,31 @@ impl MaintainedTree {
         self.root.relation.snapshot_groups_bytes()
     }
 
-    /// Apply one consolidated leaf-source batch (`0..source_count`) bottom-up
-    /// through all nested intermediates and return exact signed root group deltas.
+    /// Applies one consolidated batch of the leaf sources `0..source_count`, bottom-up through all intermediates.
     ///
-    /// A root publish-stage [`Refusal::Overflow`] leaves the tree unpoisoned
-    /// (while refusing [`Self::snapshot_groups`] / [`Self::snapshot_groups_bytes`]
-    /// with [`Refusal::Overflow`]) so a subsequent retraction recovers cleanly.
-    /// The deltas of the batch that recovers start from the groups published before the overflow. They may be empty,
-    /// and yet the answer is readable again, so a caller asks [`Self::is_overflow_pending`] before the batch.
-    /// Intermediate overflow or any structural/memory refusal poisons the tree.
-    pub fn apply_batch(&mut self, mut batch: RelationBatch) -> Result<Vec<(Group, i64)>, Refusal> {
-        if self.poisoned {
-            return Err(Refusal::Poisoned);
-        }
+    /// Only an overflow at the publication of the root is [`BatchAnswer::Held`]: the tree is whole, and its reads refuse
+    /// [`Refusal::Overflow`] until a later batch restores the answer. An overflow inside an intermediate, like every other
+    /// refusal, poisons the tree and is [`BatchAnswer::Failed`].
+    pub fn apply_batch(&mut self, batch: RelationBatch) -> BatchAnswer<Vec<(Group, i64)>> {
+        let answer = if self.poisoned {
+            BatchAnswer::Failed(Refusal::Poisoned)
+        } else {
+            self.apply_within_bounds(batch).unwrap_or_else(BatchAnswer::Failed)
+        };
+        self.poisoned = answer.is_failed();
+        answer
+    }
+
+    fn apply_within_bounds(&mut self, mut batch: RelationBatch) -> Result<BatchAnswer<Vec<(Group, i64)>>, Refusal> {
         if batch.relations.keys().any(|&src| src >= self.source_count) {
-            self.poisoned = true;
             return Err(Refusal::InvalidPlan);
         }
-        let applied = match self.root.gather(&mut batch) {
-            Ok(local) if local.is_empty() => {
-                if self.is_overflow_pending() { Err(Refusal::Overflow) } else { Ok(Vec::new()) }
-            },
-            Ok(local) => self.root.relation.apply_batch(local),
-            Err(refusal) => {
-                self.poisoned = true;
-                return Err(refusal);
-            },
-        };
-        match applied {
-            Ok(deltas) => {
-                match self.checked_retained_bytes() {
-                    Ok(bytes) if bytes <= self.max_bytes => Ok(deltas),
-                    Ok(_) => {
-                        self.poisoned = true;
-                        Err(Refusal::MemoryBound)
-                    },
-                    Err(refusal) => {
-                        self.poisoned = true;
-                        Err(refusal)
-                    },
-                }
-            },
-            Err(Refusal::Overflow) if !self.root.relation.is_poisoned() => {
-                match self.checked_retained_bytes() {
-                    Ok(bytes) if bytes <= self.max_bytes => Err(Refusal::Overflow),
-                    Ok(_) => {
-                        self.poisoned = true;
-                        Err(Refusal::MemoryBound)
-                    },
-                    Err(refusal) => {
-                        self.poisoned = true;
-                        Err(refusal)
-                    },
-                }
-            },
-            Err(refusal) => {
-                self.poisoned = true;
-                Err(refusal)
-            },
+        let local = self.root.gather(&mut batch)?;
+        let answer = self.root.relation.apply_batch(local);
+        if !answer.is_failed() && self.checked_retained_bytes()? > self.max_bytes {
+            return Err(Refusal::MemoryBound);
         }
+        Ok(answer)
     }
 
     /// Current live root groups in key order, matching fresh snapshot folding.
@@ -1675,6 +1601,13 @@ mod tests {
 
     fn row(fields: &[(&str, Value)]) -> JoinedRow {
         fields.iter().map(|(k, v)| ((*k).to_owned(), v.clone())).collect()
+    }
+
+    fn applied(answer: BatchAnswer<Vec<(Group, i64)>>) -> Vec<(Group, i64)> {
+        match answer {
+            BatchAnswer::Applied(deltas) => deltas,
+            other => panic!("the batch is applied, not {other:?}"),
+        }
     }
 
     fn text(s: &str) -> Value {
@@ -1831,7 +1764,7 @@ mod tests {
             for r in &orders { seed.change(0, r.clone(), 1).unwrap(); }
             for r in &customers { seed.change(1, r.clone(), 1).unwrap(); }
             for r in &regions { seed.change(2, r.clone(), 1).unwrap(); }
-            maintained.apply_batch(seed).unwrap();
+            applied(maintained.apply_batch(seed));
             assert_eq!(
                 maintained.page(&order, None, 1024).unwrap().groups,
                 snapshot_chain(&orders, &customers, &regions, c_mode, r_mode, matching.clone(), &order),
@@ -1850,7 +1783,7 @@ mod tests {
             b2.put(2, [old_r2], new_r2.clone()).unwrap();
             regions[1] = new_r2;
 
-            let deltas = maintained.apply_batch(b2).unwrap();
+            let deltas = applied(maintained.apply_batch(b2));
             assert_eq!(maintained.checked_retained_bytes(), maintained.measure_retained_bytes());
             assert!(!deltas.is_empty());
             assert_eq!(
@@ -1862,7 +1795,7 @@ mod tests {
             let mut b3 = RelationBatch::new();
             let k3 = customers.remove(1);
             b3.delete(1, [k3.clone()]).unwrap();
-            maintained.apply_batch(b3).unwrap();
+            applied(maintained.apply_batch(b3));
             assert_eq!(maintained.checked_retained_bytes(), maintained.measure_retained_bytes());
             assert_eq!(
                 maintained.page(&order, None, 1024).unwrap().groups,
@@ -1872,7 +1805,7 @@ mod tests {
             let mut b4 = RelationBatch::new();
             b4.change(1, k3.clone(), 1).unwrap();
             customers.push(k3);
-            maintained.apply_batch(b4).unwrap();
+            applied(maintained.apply_batch(b4));
             assert_eq!(maintained.checked_retained_bytes(), maintained.measure_retained_bytes());
             assert_eq!(
                 maintained.page(&order, None, 1024).unwrap().groups,
@@ -1910,7 +1843,7 @@ mod tests {
                 fold.push_repeated(&rows[at], LiveRows::new(1).unwrap(), &mut Workspace::default()).unwrap();
                 let mut batch = RelationBatch::new();
                 batch.change(0, rows[at].clone(), 1).unwrap();
-                maintained.apply_batch(batch).unwrap();
+                applied(maintained.apply_batch(batch));
             }
             assert_eq!(bits(fold.finish()), [f64::NAN.to_bits(); 2]);
             assert_eq!(bits(maintained.snapshot_groups().unwrap()), [f64::NAN.to_bits(); 2]);
@@ -1938,11 +1871,11 @@ mod tests {
         }).unwrap();
         let mut seed = RelationBatch::new();
         seed.change(0, row(&[("k", text("hot"))]), 4096).unwrap();
-        relation.apply_batch(seed).unwrap();
+        applied(relation.apply_batch(seed));
         assert_eq!(relation.checked_retained_bytes(), relation.measure_retained_bytes());
         let mut change = RelationBatch::new();
         change.change(1, row(&[("k", text("hot"))]), 1).unwrap();
-        assert_eq!(relation.apply_batch(change), Err(Refusal::Fanout));
+        assert_eq!(relation.apply_batch(change), BatchAnswer::Failed(Refusal::Fanout));
         assert_eq!(relation.snapshot_groups(), Err(Refusal::Poisoned));
         assert_eq!(relation.checked_retained_bytes(), relation.measure_retained_bytes());
     }
@@ -1972,15 +1905,15 @@ mod tests {
             seed.change(0, row(&[("id", text("o1")), ("number", text("A-1")), ("status", text("open"))]), 1).unwrap();
             seed.change(1, row(&[("id", text("a1")), ("number", text("A-1"))]), 1).unwrap();
             seed.change(1, row(&[("id", text("a2")), ("number", text("A-1"))]), 1).unwrap();
-            rel.apply_batch(seed).unwrap();
+            applied(rel.apply_batch(seed));
 
             let mut drop_one = RelationBatch::new();
             drop_one.delete(1, [row(&[("id", text("a1")), ("number", text("A-1"))])]).unwrap();
-            assert!(rel.apply_batch(drop_one).unwrap().is_empty());
+            assert!(applied(rel.apply_batch(drop_one)).is_empty());
 
             let mut drop_last = RelationBatch::new();
             drop_last.delete(1, [row(&[("id", text("a2")), ("number", text("A-1"))])]).unwrap();
-            assert!(!rel.apply_batch(drop_last).unwrap().is_empty());
+            assert!(!applied(rel.apply_batch(drop_last)).is_empty());
         }
     }
 
@@ -2029,7 +1962,7 @@ mod tests {
         seed.change(2, row(&[("k1", Value::Int64(1)), ("k2", Value::Null), ("tag", text("matched_null"))]), 1).unwrap();
         seed.change(2, row(&[("k1", Value::Null), ("k2", Value::Null), ("tag", text("both_null"))]), 1).unwrap();
         seed.change(2, row(&[("k1", text("a")), ("k2", text("bc")), ("tag", text("wrong_split"))]), 1).unwrap();
-        rel.apply_batch(seed.clone()).unwrap();
+        applied(rel.apply_batch(seed.clone()));
 
         assert_eq!(rel.snapshot_groups().unwrap(), vec![
             Group { key: vec![text("a1"), text("matched_null")], measures: vec![Value::Int64(1)] },
@@ -2042,7 +1975,7 @@ mod tests {
         let mut spec_unguarded = spec_guarded;
         spec_unguarded.steps[1].require_present = None;
         let mut rel_unguarded = MaintainedRelation::new(spec_unguarded).unwrap();
-        rel_unguarded.apply_batch(seed).unwrap();
+        applied(rel_unguarded.apply_batch(seed));
         assert_eq!(rel_unguarded.snapshot_groups().unwrap(), vec![
             Group { key: vec![text("a1"), text("matched_null")], measures: vec![Value::Int64(1)] },
             Group { key: vec![text("a2"), text("both_null")], measures: vec![Value::Int64(1)] },
@@ -2125,7 +2058,7 @@ mod tests {
             ("price", Value::Int64(10)), ("qty", Value::Int64(6)),
             ("fee", Value::Decimal { scale: 2, unscaled: 999 }),
         ]), 1).unwrap();
-        rel.apply_batch(seed).unwrap();
+        applied(rel.apply_batch(seed));
         assert_eq!(rel.snapshot_groups().unwrap(), vec![Group {
             key: vec![text("bulk")],
             measures: vec![
@@ -2139,7 +2072,7 @@ mod tests {
         // Retract r3 -> min(fee) MUST recompute to 125, sum(line_total) -> 60, decimal sum -> 125.
         let mut del = RelationBatch::new();
         del.delete(0, [r3]).unwrap();
-        rel.apply_batch(del).unwrap();
+        applied(rel.apply_batch(del));
         assert_eq!(rel.snapshot_groups().unwrap(), vec![Group {
             key: vec![text("bulk")],
             measures: vec![
@@ -2260,7 +2193,7 @@ mod tests {
         seed.change(1, b1, 1).unwrap();
         seed.change(2, p1.clone(), 1).unwrap();
         seed.change(2, p2.clone(), 1).unwrap();
-        tree.apply_batch(seed).unwrap();
+        applied(tree.apply_batch(seed));
         assert_eq!(tree.snapshot_groups().unwrap(), vec![
             Group { key: vec![text("a")], measures: vec![Value::Int64(2), Value::Int64(100)] },
             Group { key: vec![text("b")], measures: vec![Value::Int64(1), Value::Int64(50)] },
@@ -2271,7 +2204,7 @@ mod tests {
         step.delete(0, [a1]).unwrap();
         let p3 = row(&[("id", text("p3")), ("acct", text("c1")), ("cents", Value::Int64(10))]);
         step.change(2, p3, 1).unwrap();
-        tree.apply_batch(step).unwrap();
+        applied(tree.apply_batch(step));
         assert_eq!(tree.snapshot_groups().unwrap(), vec![
             Group { key: vec![text("a")], measures: vec![Value::Int64(1), Value::Int64(60)] },
             Group { key: vec![text("b")], measures: vec![Value::Int64(1), Value::Int64(60)] },
@@ -2280,7 +2213,7 @@ mod tests {
         // Delete last orders_a row -> "a" group disappears completely while "b" stays live!
         let mut del_last = RelationBatch::new();
         del_last.delete(0, [a2]).unwrap();
-        tree.apply_batch(del_last).unwrap();
+        applied(tree.apply_batch(del_last));
         assert_eq!(tree.snapshot_groups().unwrap(), vec![
             Group { key: vec![text("b")], measures: vec![Value::Int64(1), Value::Int64(60)] },
         ]);
@@ -2302,7 +2235,7 @@ mod tests {
         let mut b = RelationBatch::new();
         b.change(0, row(&[("k", text("a")), ("v", Value::Float64(F64(1.5)))]), 1).unwrap();
         b.change(0, row(&[("k", text("b")), ("v", Value::Float64(F64(2.5)))]), 1).unwrap();
-        assert_eq!(rel.apply_batch(b), Err(Refusal::GroupBound));
+        assert_eq!(rel.apply_batch(b), BatchAnswer::Failed(Refusal::GroupBound));
         assert!(rel.is_poisoned());
         assert_eq!(rel.snapshot_groups(), Err(Refusal::Poisoned));
 
@@ -2319,7 +2252,7 @@ mod tests {
         let mut tight_rel = MaintainedRelation::new(tight).unwrap();
         let mut b2 = RelationBatch::new();
         b2.change(0, row(&[("k", text("long-key-exceeding-32-bytes-budget"))]), 1).unwrap();
-        assert_eq!(tight_rel.apply_batch(b2), Err(Refusal::MemoryBound));
+        assert_eq!(tight_rel.apply_batch(b2), BatchAnswer::Failed(Refusal::MemoryBound));
         assert!(tight_rel.is_poisoned());
     }
 
@@ -2349,11 +2282,11 @@ mod tests {
         let mut seed = RelationBatch::new();
         seed.change(0, row(&[("id", text("o1")), ("customer", text("c1"))]), 1).unwrap();
         seed.change(1, row(&[("number", text("c1")), ("region", text("eu"))]), 1).unwrap();
-        rel.apply_batch(seed).unwrap();
+        applied(rel.apply_batch(seed));
 
         let mut untracked = RelationBatch::new();
         untracked.change(0, row(&[("id", text("o2")), ("customer", text("c2"))]), 1).unwrap();
-        assert_eq!(rel.apply_batch(untracked), Err(Refusal::KeyOutOfScope));
+        assert_eq!(rel.apply_batch(untracked), BatchAnswer::Failed(Refusal::KeyOutOfScope));
         assert!(rel.is_poisoned());
         assert_eq!(rel.snapshot_groups(), Err(Refusal::Poisoned));
     }
@@ -2381,7 +2314,7 @@ mod tests {
 
         let mut insert = RelationBatch::new();
         insert.change(0, row(&[("id", text("o1")), ("amount", Value::Int64(42))]), 1).unwrap();
-        let deltas = rel.apply_batch(insert).unwrap();
+        let deltas = applied(rel.apply_batch(insert));
         assert_eq!(deltas.len(), 2);
         assert_eq!(
             rel.snapshot_groups().unwrap(),
@@ -2390,7 +2323,7 @@ mod tests {
 
         let mut remove = RelationBatch::new();
         remove.delete(0, [row(&[("id", text("o1")), ("amount", Value::Int64(42))])]).unwrap();
-        rel.apply_batch(remove).unwrap();
+        applied(rel.apply_batch(remove));
         assert_eq!(rel.snapshot_groups().unwrap(), expected_empty);
 
         // Nested global intermediate feeding a root query sees { cnt: 0 } even on empty seed!
@@ -2443,7 +2376,7 @@ mod tests {
         let mut batch = RelationBatch::new();
         batch.change(0, row(&[("team", text("alpha")), ("label", text(&"x".repeat(512)))]), 1).unwrap();
         batch.change(0, row(&[("team", text("beta")), ("label", text(&"y".repeat(256)))]), 1).unwrap();
-        tree.apply_batch(batch).unwrap();
+        applied(tree.apply_batch(batch));
 
         let exact_pre_clone = tree.snapshot_groups_bytes().unwrap();
         let cloned = tree.snapshot_groups().unwrap();
@@ -2464,7 +2397,7 @@ mod tests {
         }).unwrap();
         let mut huge_batch = RelationBatch::new();
         huge_batch.change(0, row(&[("team", text("g1")), ("label", text(&"z".repeat(4096)))]), 1).unwrap();
-        assert_eq!(tight.apply_batch(huge_batch), Err(Refusal::MemoryBound));
+        assert_eq!(tight.apply_batch(huge_batch), BatchAnswer::Failed(Refusal::MemoryBound));
         assert!(tight.is_poisoned());
         assert_eq!(tight.snapshot_groups_bytes(), Err(Refusal::Poisoned));
     }
@@ -2547,7 +2480,7 @@ mod tests {
         let mut live_rows = vec![r1.clone(), r2.clone(), r3.clone()];
         let mut b1 = RelationBatch::new();
         for r in &live_rows { b1.change(0, r.clone(), 1).unwrap(); }
-        rel.apply_batch(b1).unwrap();
+        applied(rel.apply_batch(b1));
         assert_matches(&rel, &live_rows);
         let snap1 = rel.snapshot_groups().unwrap();
         assert_eq!(snap1.len(), 1);
@@ -2562,7 +2495,7 @@ mod tests {
         let mut b2 = RelationBatch::new();
         b2.delete(0, [r1.clone()]).unwrap();
         live_rows.retain(|r| r != &r1);
-        rel.apply_batch(b2).unwrap();
+        applied(rel.apply_batch(b2));
         assert_matches(&rel, &live_rows);
         assert_eq!(rel.snapshot_groups().unwrap()[0].measures[2], Value::Int64(1));
         assert_eq!(rel.snapshot_groups().unwrap()[0].measures[3], Value::Int64(2));
@@ -2577,7 +2510,7 @@ mod tests {
         b3.delete(0, [r2.clone()]).unwrap();
         b3.put(0, [r3.clone()], r3_null.clone()).unwrap();
         live_rows = vec![r3_null.clone()];
-        rel.apply_batch(b3).unwrap();
+        applied(rel.apply_batch(b3));
         assert_matches(&rel, &live_rows);
         let snap3 = rel.snapshot_groups().unwrap();
         assert_eq!(snap3[0].measures, vec![
@@ -2603,7 +2536,7 @@ mod tests {
         b4.put(0, [r3_null], r4.clone()).unwrap();
         b4.change(0, r5.clone(), 1).unwrap();
         live_rows = vec![r4.clone(), r5.clone()];
-        rel.apply_batch(b4).unwrap();
+        applied(rel.apply_batch(b4));
         assert_matches(&rel, &live_rows);
         assert_eq!(rel.snapshot_groups().unwrap()[0].measures[4], Value::Decimal { scale: 2, unscaled: 175 });
 
@@ -2611,7 +2544,7 @@ mod tests {
         let mut b5 = RelationBatch::new();
         b5.delete(0, [r5]).unwrap();
         live_rows = vec![r4];
-        rel.apply_batch(b5).unwrap();
+        applied(rel.apply_batch(b5));
         assert_matches(&rel, &live_rows);
         assert_eq!(rel.snapshot_groups().unwrap()[0].measures[4], Value::Decimal { scale: 1, unscaled: 15 });
         assert_eq!(rel.snapshot_groups().unwrap()[0].measures[5], Value::Float64(F64(1.5)));
@@ -2667,12 +2600,12 @@ mod tests {
             let r1 = row(&[("id", text("1")), ("v", Value::Int64(10))]);
             let mut ins = RelationBatch::new();
             ins.change(0, r1.clone(), 1).unwrap();
-            rel.apply_batch(ins).unwrap();
+            applied(rel.apply_batch(ins));
             assert_eq!(rel.snapshot_groups().unwrap(), snapshot(&[r1.clone()]));
 
             let mut del = RelationBatch::new();
             del.delete(0, [r1]).unwrap();
-            rel.apply_batch(del).unwrap();
+            applied(rel.apply_batch(del));
             assert_eq!(rel.snapshot_groups().unwrap(), snapshot(&[]));
         }
     }
@@ -2694,12 +2627,12 @@ mod tests {
         for (id, value) in [("1", 0.0), ("2", -0.0), ("3", f64::NAN), ("4", -f64::NAN)] {
             all.change(0, float(id, value), 1).unwrap();
         }
-        rel.apply_batch(all).unwrap();
+        applied(rel.apply_batch(all));
         assert_eq!(rel.snapshot_groups().unwrap()[0].measures, vec![Value::Int64(3)]);
         for (id, value, left) in [("1", 0.0, 2), ("2", -0.0, 1)] {
             let mut gone = RelationBatch::new();
             gone.delete(0, [float(id, value)]).unwrap();
-            rel.apply_batch(gone).unwrap();
+            applied(rel.apply_batch(gone));
             assert_eq!(rel.snapshot_groups().unwrap()[0].measures, vec![Value::Int64(left)]);
         }
     }
@@ -2765,7 +2698,7 @@ mod tests {
             let mut b1 = RelationBatch::new();
             b1.change(0, l1.clone(), 1).unwrap();
             b1.change(1, r_low.clone(), 1).unwrap();
-            rel.apply_batch(b1).unwrap();
+            applied(rel.apply_batch(b1));
             match mode {
                 Mode::Inner | Mode::Semi => assert!(rel.snapshot_groups().unwrap().is_empty()),
                 Mode::Left => assert_eq!(rel.snapshot_groups().unwrap(), vec![
@@ -2780,7 +2713,7 @@ mod tests {
             let mut b2 = RelationBatch::new();
             b2.change(1, r_hi1.clone(), 1).unwrap();
             b2.change(1, r_hi2.clone(), 1).unwrap();
-            rel.apply_batch(b2).unwrap();
+            applied(rel.apply_batch(b2));
             match mode {
                 Mode::Inner | Mode::Left => assert_eq!(rel.snapshot_groups().unwrap(), vec![
                     Group { key: vec![text("g1")], measures: vec![Value::Int64(2), Value::Int64(2), Value::Int64(1)] },
@@ -2794,7 +2727,7 @@ mod tests {
             // Retract r_hi1 (2 -> 1 match): Semi/Anti silent, Inner/Left count 2 -> 1, distinct stays 1!
             let mut b3 = RelationBatch::new();
             b3.delete(1, [r_hi1]).unwrap();
-            let d3 = rel.apply_batch(b3).unwrap();
+            let d3 = applied(rel.apply_batch(b3));
             if matches!(mode, Mode::Semi | Mode::Anti) {
                 assert!(d3.is_empty());
             } else {
@@ -2806,7 +2739,7 @@ mod tests {
             // Retract r_hi2 (1 -> 0 match): Left/Anti return to unmatched, Inner/Semi drop to empty!
             let mut b4 = RelationBatch::new();
             b4.delete(1, [r_hi2]).unwrap();
-            rel.apply_batch(b4).unwrap();
+            applied(rel.apply_batch(b4));
             match mode {
                 Mode::Inner | Mode::Semi => assert!(rel.snapshot_groups().unwrap().is_empty()),
                 Mode::Left => assert_eq!(rel.snapshot_groups().unwrap(), vec![
@@ -2852,7 +2785,7 @@ mod tests {
         let x2 = row(&[("id", text("x2")), ("val", Value::Int64(30)), ("bucket", text("mid"))]);
         s.change(1, x1.clone(), 1).unwrap();
         s.change(1, x2, 1).unwrap();
-        ne.apply_batch(s).unwrap();
+        applied(ne.apply_batch(s));
         assert_eq!(ne.snapshot_groups().unwrap(), vec![
             Group { key: vec![text("a")], measures: vec![Value::Int64(2), Value::Int64(2), Value::Int64(1)] },
             Group { key: vec![text("b")], measures: vec![Value::Int64(1), Value::Int64(0), Value::Int64(0)] },
@@ -2877,8 +2810,7 @@ mod tests {
         let r_g1_base = row(&[("id", text("1")), ("g", text("g1")), ("n", Value::Int64(10))]);
         let mut b1 = RelationBatch::new();
         b1.change(0, r_g1_base.clone(), 1).unwrap();
-        tree.apply_batch(b1).unwrap();
-        assert!(!tree.is_overflow_pending());
+        applied(tree.apply_batch(b1));
 
         // Commit 2: push g1 past i64::MAX AND insert sibling g2 in the same commit!
         let r_g1_big = row(&[("id", text("2")), ("g", text("g1")), ("n", Value::Int64(i64::MAX))]);
@@ -2886,26 +2818,23 @@ mod tests {
         let mut b2 = RelationBatch::new();
         b2.change(0, r_g1_big.clone(), 1).unwrap();
         b2.change(0, r_g2, 1).unwrap();
-        assert_eq!(tree.apply_batch(b2), Err(Refusal::Overflow));
+        assert_eq!(tree.apply_batch(b2), BatchAnswer::Held);
         assert!(!tree.is_poisoned());
-        assert!(tree.is_overflow_pending());
         assert_eq!(tree.snapshot_groups(), Err(Refusal::Overflow));
         assert_eq!(tree.snapshot_groups_bytes(), Err(Refusal::Overflow));
 
         // No-op commit while overflow is pending still reports Overflow without poisoning.
-        assert_eq!(tree.apply_batch(RelationBatch::new()), Err(Refusal::Overflow));
+        assert_eq!(tree.apply_batch(RelationBatch::new()), BatchAnswer::Held);
         assert!(!tree.is_poisoned());
-        assert!(tree.is_overflow_pending());
 
         // Commit 3: retract r_g1_big -> g1 recovers to 10 AND sibling g2 (previously pending!) publishes!
         let mut b3 = RelationBatch::new();
         b3.delete(0, [r_g1_big]).unwrap();
-        let recovered = tree.apply_batch(b3).unwrap();
-        assert!(!tree.is_overflow_pending());
+        let recovered = tree.apply_batch(b3);
         assert!(!tree.is_poisoned());
-        assert_eq!(recovered, vec![
+        assert_eq!(recovered, BatchAnswer::Restored(vec![
             (Group { key: vec![text("g2")], measures: vec![Value::Int64(1), Value::Int64(7)] }, 1),
-        ]);
+        ]));
         assert_eq!(tree.snapshot_groups().unwrap(), vec![
             Group { key: vec![text("g1")], measures: vec![Value::Int64(1), Value::Int64(10)] },
             Group { key: vec![text("g2")], measures: vec![Value::Int64(1), Value::Int64(7)] },
@@ -2913,7 +2842,7 @@ mod tests {
 
         // An overflow that is taken back leaves the published groups as they were, so the deltas are empty.
         let settled = tree.snapshot_groups().unwrap();
-        for (weight, answer) in [(1, Err(Refusal::Overflow)), (-1, Ok(vec![]))] {
+        for (weight, answer) in [(1, BatchAnswer::Held), (-1, BatchAnswer::Restored(vec![]))] {
             let mut batch = RelationBatch::new();
             batch.change(0, row(&[("id", text("4")), ("g", text("g1")), ("n", Value::Int64(i64::MAX))]), weight).unwrap();
             assert_eq!(tree.apply_batch(batch), answer);
@@ -2958,7 +2887,7 @@ mod tests {
         let mut ov = RelationBatch::new();
         ov.change(0, row(&[("id", text("1")), ("g", text("g1")), ("n", Value::Int64(i64::MAX))]), 1).unwrap();
         ov.change(0, row(&[("id", text("2")), ("g", text("g1")), ("n", Value::Int64(1))]), 1).unwrap();
-        assert_eq!(nested_tree.apply_batch(ov), Err(Refusal::Overflow));
+        assert_eq!(nested_tree.apply_batch(ov), BatchAnswer::Failed(Refusal::Overflow));
         assert!(nested_tree.is_poisoned());
         assert_eq!(nested_tree.snapshot_groups(), Err(Refusal::Poisoned));
     }
@@ -2981,7 +2910,7 @@ mod tests {
         let mut b1 = RelationBatch::new();
         b1.change(0, r_a.clone(), 1).unwrap();
         b1.change(0, r_b, 1).unwrap();
-        rel.apply_batch(b1).unwrap();
+        applied(rel.apply_batch(b1));
         assert_eq!(rel.distinct_entries(), 2);
 
         // Replacing "z_old" with "a_new" (even though "a_new" sorts BEFORE "z_old"!)
@@ -2989,13 +2918,13 @@ mod tests {
         let r_c = row(&[("id", text("1")), ("g", text("g1")), ("tag", text("a_new"))]);
         let mut b2 = RelationBatch::new();
         b2.put(0, [r_a], r_c).unwrap();
-        rel.apply_batch(b2).unwrap();
+        applied(rel.apply_batch(b2));
         assert_eq!(rel.distinct_entries(), 2);
 
         // Adding a 3rd distinct value refuses DistinctBound and poisons cleanly.
         let mut b3 = RelationBatch::new();
         b3.change(0, row(&[("id", text("3")), ("g", text("g1")), ("tag", text("third"))]), 1).unwrap();
-        assert_eq!(rel.apply_batch(b3), Err(Refusal::DistinctBound));
+        assert_eq!(rel.apply_batch(b3), BatchAnswer::Failed(Refusal::DistinctBound));
         assert!(rel.is_poisoned());
 
         // Byte bound refuses large distinct entry before admitting it.
@@ -3012,7 +2941,7 @@ mod tests {
         let mut byte_rel = MaintainedRelation::new(byte_spec).unwrap();
         let mut big = RelationBatch::new();
         big.change(0, row(&[("id", text("1")), ("g", text("g1")), ("tag", text(&"x".repeat(2048)))]), 1).unwrap();
-        assert_eq!(byte_rel.apply_batch(big), Err(Refusal::MemoryBound));
+        assert_eq!(byte_rel.apply_batch(big), BatchAnswer::Failed(Refusal::MemoryBound));
         assert!(byte_rel.is_poisoned());
     }
 
@@ -3084,7 +3013,7 @@ mod tests {
         seed.change(0, a1.clone(), 1).unwrap();
         seed.change(0, a2.clone(), 1).unwrap();
         seed.change(1, b1.clone(), 1).unwrap();
-        tree.apply_batch(seed).unwrap();
+        applied(tree.apply_batch(seed));
         assert_eq!(tree.snapshot_groups().unwrap(), vec![
             Group { key: vec![text("all")], measures: vec![Value::Int64(3), Value::Int64(2), Value::Int64(1)] },
         ]);
@@ -3092,7 +3021,7 @@ mod tests {
         // Drop 1 of 2 "red" copies: Count 3->2, CountNonNull 2->1, CountDistinct stays 1!
         let mut drop1 = RelationBatch::new();
         drop1.delete(0, [a1]).unwrap();
-        tree.apply_batch(drop1).unwrap();
+        applied(tree.apply_batch(drop1));
         assert_eq!(tree.snapshot_groups().unwrap(), vec![
             Group { key: vec![text("all")], measures: vec![Value::Int64(2), Value::Int64(1), Value::Int64(1)] },
         ]);
@@ -3100,7 +3029,7 @@ mod tests {
         // Drop last "red" copy: null row keeps group alive with Count=1, CountNonNull=0, CountDistinct=0!
         let mut drop2 = RelationBatch::new();
         drop2.delete(0, [a2]).unwrap();
-        tree.apply_batch(drop2).unwrap();
+        applied(tree.apply_batch(drop2));
         assert_eq!(tree.snapshot_groups().unwrap(), vec![
             Group { key: vec![text("all")], measures: vec![Value::Int64(1), Value::Int64(0), Value::Int64(0)] },
         ]);
@@ -3184,18 +3113,18 @@ mod tests {
         let mut b1 = RelationBatch::new();
         b1.change(0, o1.clone(), 1).unwrap();
         b1.change(1, c1_max.clone(), 1).unwrap();
-        assert_eq!(rel.apply_batch(b1).unwrap(), vec![]);
+        assert_eq!(applied(rel.apply_batch(b1)), vec![]);
         assert!(!rel.is_poisoned());
         let mut retract_o = RelationBatch::new();
         retract_o.delete(0, [o1.clone()]).unwrap();
-        assert_eq!(rel.apply_batch(retract_o).unwrap(), vec![]);
+        assert_eq!(applied(rel.apply_batch(retract_o)), vec![]);
         assert!(!rel.is_poisoned());
         let mut reinsert_o = RelationBatch::new();
         reinsert_o.change(0, o1.clone(), 1).unwrap();
-        assert_eq!(rel.apply_batch(reinsert_o).unwrap(), vec![]);
+        assert_eq!(applied(rel.apply_batch(reinsert_o)), vec![]);
         let mut add_item = RelationBatch::new();
         add_item.change(2, i1.clone(), 1).unwrap();
-        assert_eq!(rel.apply_batch(add_item), Err(Refusal::Overflow));
+        assert_eq!(rel.apply_batch(add_item), BatchAnswer::Failed(Refusal::Overflow));
         assert!(rel.is_poisoned());
 
         // 2. Retract item then patch customer to i64::MAX stays live and unpoisoned (P01-6).
@@ -3205,18 +3134,18 @@ mod tests {
         seed2.change(1, c1_safe.clone(), 1).unwrap();
         seed2.change(2, i1.clone(), 1).unwrap();
         assert_eq!(
-            rel2.apply_batch(seed2).unwrap(),
+            applied(rel2.apply_batch(seed2)),
             vec![(Group { key: vec![text("c1")], measures: vec![Value::Int64(1)] }, 1)]
         );
         let mut del_item = RelationBatch::new();
         del_item.delete(2, [i1.clone()]).unwrap();
         assert_eq!(
-            rel2.apply_batch(del_item).unwrap(),
+            applied(rel2.apply_batch(del_item)),
             vec![(Group { key: vec![text("c1")], measures: vec![Value::Int64(1)] }, -1)]
         );
         let mut patch_max = RelationBatch::new();
         patch_max.put(1, [c1_safe.clone()], c1_max.clone()).unwrap();
-        assert_eq!(rel2.apply_batch(patch_max).unwrap(), vec![]);
+        assert_eq!(applied(rel2.apply_batch(patch_max)), vec![]);
         assert!(!rel2.is_poisoned());
         assert_eq!(rel2.snapshot_groups().unwrap(), vec![]);
 
@@ -3227,12 +3156,12 @@ mod tests {
         seed3.change(0, o1.clone(), 1).unwrap();
         seed3.change(1, c1_safe.clone(), 1).unwrap();
         seed3.change(2, i1.clone(), 1).unwrap();
-        rel3.apply_batch(seed3).unwrap();
+        applied(rel3.apply_batch(seed3));
         let mut simultaneous = RelationBatch::new();
         simultaneous.put(1, [c1_safe.clone()], c1_max.clone()).unwrap();
         simultaneous.delete(2, [i1.clone()]).unwrap();
         assert_eq!(
-            rel3.apply_batch(simultaneous).unwrap(),
+            applied(rel3.apply_batch(simultaneous)),
             vec![(Group { key: vec![text("c1")], measures: vec![Value::Int64(1)] }, -1)]
         );
         assert!(!rel3.is_poisoned());
@@ -3249,7 +3178,7 @@ mod tests {
         all_three.change(0, o1.clone(), 1).unwrap();
         all_three.change(1, c1_max.clone(), 1).unwrap();
         all_three.change(2, i1.clone(), 1).unwrap();
-        assert_eq!(earlier_false.apply_batch(all_three.clone()).unwrap(), vec![]);
+        assert_eq!(applied(earlier_false.apply_batch(all_three.clone())), vec![]);
         assert!(!earlier_false.is_poisoned());
 
         let mut later_false = MaintainedRelation::new(make_spec(
@@ -3258,7 +3187,7 @@ mod tests {
             TuplePredicate::All(vec![overflow_customer.clone(), order_active.clone()]),
         ))
         .unwrap();
-        assert_eq!(later_false.apply_batch(all_three.clone()), Err(Refusal::Overflow));
+        assert_eq!(later_false.apply_batch(all_three.clone()), BatchAnswer::Failed(Refusal::Overflow));
 
         // 5. Nested CASE + checked CastDecimal inexactness (P01-3).
         let nested_cast = TuplePredicate::Expr(ScalarExpr::Case {
@@ -3284,10 +3213,10 @@ mod tests {
         let mut no_item = RelationBatch::new();
         no_item.change(0, o1.clone(), 1).unwrap();
         no_item.change(1, c1_max.clone(), 1).unwrap();
-        assert_eq!(cast_rel.apply_batch(no_item).unwrap(), vec![]);
+        assert_eq!(applied(cast_rel.apply_batch(no_item)), vec![]);
         let mut add_i1 = RelationBatch::new();
         add_i1.change(2, i1.clone(), 1).unwrap();
-        assert_eq!(cast_rel.apply_batch(add_i1), Err(Refusal::ScalarInexact));
+        assert_eq!(cast_rel.apply_batch(add_i1), BatchAnswer::Failed(Refusal::ScalarInexact));
 
         // 6. Left-join ON predicate runs at step 0 even without matching item; post-join
         //    matching over unmatched left null extension waits for surviving logical tuples (P01-4).
@@ -3300,7 +3229,7 @@ mod tests {
         let mut on_batch = RelationBatch::new();
         on_batch.change(0, o1.clone(), 1).unwrap();
         on_batch.change(1, c1_max.clone(), 1).unwrap();
-        assert_eq!(on_rel.apply_batch(on_batch), Err(Refusal::Overflow));
+        assert_eq!(on_rel.apply_batch(on_batch), BatchAnswer::Failed(Refusal::Overflow));
 
         let null_branch_overflow = TuplePredicate::Expr(ScalarExpr::Case {
             branches: vec![CaseBranch {
@@ -3321,10 +3250,10 @@ mod tests {
         let mut left_post = MaintainedRelation::new(make_spec(Mode::Left, None, null_branch_overflow)).unwrap();
         let mut only_order = RelationBatch::new();
         only_order.change(0, o1.clone(), 1).unwrap();
-        assert_eq!(left_post.apply_batch(only_order).unwrap(), vec![]);
+        assert_eq!(applied(left_post.apply_batch(only_order)), vec![]);
         let mut trigger_item = RelationBatch::new();
         trigger_item.change(2, i1.clone(), 1).unwrap();
-        assert_eq!(left_post.apply_batch(trigger_item), Err(Refusal::Overflow));
+        assert_eq!(left_post.apply_batch(trigger_item), BatchAnswer::Failed(Refusal::Overflow));
 
         // 7. Fallible computed left join key clamps safe post-join matching after step 0 (P01-5).
         let computed_key_spec = RelationSpec {
@@ -3353,7 +3282,7 @@ mod tests {
         let mut computed_key_rel = MaintainedRelation::new(computed_key_spec).unwrap();
         let mut key_batch = RelationBatch::new();
         key_batch.change(0, o1.clone(), 1).unwrap();
-        assert_eq!(computed_key_rel.apply_batch(key_batch), Err(Refusal::Overflow));
+        assert_eq!(computed_key_rel.apply_batch(key_batch), BatchAnswer::Failed(Refusal::Overflow));
 
         // 8. Zero-join fallible stage 0 consolidates cancelling +1/-1 in one commit before evaluation (F07-09).
         let zero_join_overflow = TuplePredicate::Expr(ScalarExpr::Apply {
@@ -3380,13 +3309,13 @@ mod tests {
         let mut cancelled_batch = RelationBatch::new();
         cancelled_batch.change(0, o1.clone(), 1).unwrap();
         cancelled_batch.change(0, o1.clone(), -1).unwrap();
-        assert_eq!(zero_join_rel.apply_batch(cancelled_batch).unwrap(), vec![]);
+        assert_eq!(applied(zero_join_rel.apply_batch(cancelled_batch)), vec![]);
         assert!(!zero_join_rel.is_poisoned());
         assert_eq!(zero_join_rel.snapshot_groups().unwrap(), vec![]);
         // Positive control: surviving overflowing row on zero-join still refuses Overflow.
         let mut surviving_zero_join = RelationBatch::new();
         surviving_zero_join.change(0, o1, 1).unwrap();
-        assert_eq!(zero_join_rel.apply_batch(surviving_zero_join), Err(Refusal::Overflow));
+        assert_eq!(zero_join_rel.apply_batch(surviving_zero_join), BatchAnswer::Failed(Refusal::Overflow));
         assert!(zero_join_rel.is_poisoned());
     }
 }

@@ -2548,7 +2548,10 @@ entity ReadWithEpoch {
 -- Invalid multiplicity, group bound, memory bound or refused fanout invalidates the entire step and poisons the operator.
 -- Overflow at the publication of an intermediate poisons the whole tree, since its parent never receives the change.
 -- Overflow at the publication of the root is held: snapshots refuse until a later batch makes every group representable.
--- The deltas of that batch start from the groups published before the overflow, so they may be empty although the answer is readable again.
+-- The answer to a batch says by itself which of four cases holds: applied, applied with an answer that is readable again, held back, or failed.
+-- The deltas of an applied batch are empty exactly when the published groups stay equal.
+-- The deltas of a batch that restores the answer start from the groups published before the overflow, so they may be empty.
+-- A failed state refuses every later batch and read, and only a new baseline replaces it.
 -- A maintained ranked step is quiet when the answers at the two ends of its page have equal digests, so only a page of one commit group names the commit that changed the answer.
 -- Discard state on refusal or loss of stream continuity and reopen from a newly admitted baseline.
 -- Maintained sums and averages fold the read subsystem's exact linear measure, including integer contributors to a floating measure.

@@ -7,6 +7,7 @@ mod byte_sums;
 mod counts;
 pub mod coverage;
 pub mod fused_top_k;
+mod publication;
 mod ranked_plan;
 pub mod ranked_state;
 pub mod relational;
@@ -31,6 +32,7 @@ pub use fused_top_k::{
     MaintainedRankedJoinGuard, MaintainedRankedJoinState, PartnerGuardStep, PartnerRepairStep,
     PartnerStored, compute_joined_pairs,
 };
+pub use publication::{BatchAnswer, Published};
 pub use ranked_state::{
     FusedLegSpec, FusedLegSpecKind, JoinKeyColumn, JoinedPartnerSpec, MAX_SEED_PAGES,
     MaintainedRankedState, RankedAnswerFingerprint, RankedChangeEvent, RankedChangePage, RankedColumns,
@@ -61,6 +63,7 @@ pub use vector_top_k::{
 };
 
 use counts::{advance, checked_add_u64, checked_mul_u64, counted};
+use publication::{Move, Standing, deltas};
 use signed384::Signed384;
 
 use crate::model::{F64, MAX_DECIMAL_PRECISION, Value};
@@ -966,7 +969,7 @@ pub struct Groups<K, V> {
     limit: Option<usize>,
     distinct_limit: Option<usize>,
     distinct_entries: usize,
-    overflow_pending: bool,
+    standing: Standing,
 }
 
 impl<K: Ord + Clone, V: Ord + Clone + PartialEq> Groups<K, V> {
@@ -978,7 +981,7 @@ impl<K: Ord + Clone, V: Ord + Clone + PartialEq> Groups<K, V> {
             limit: None,
             distinct_limit: None,
             distinct_entries: 0,
-            overflow_pending: false,
+            standing: Standing::default(),
         }
     }
 
@@ -995,7 +998,7 @@ impl<K: Ord + Clone, V: Ord + Clone + PartialEq> Groups<K, V> {
             limit: Some(limit),
             distinct_limit: None,
             distinct_entries: 0,
-            overflow_pending: false,
+            standing: Standing::default(),
         })
     }
 
@@ -1020,7 +1023,7 @@ impl<K: Ord + Clone, V: Ord + Clone + PartialEq> Groups<K, V> {
             limit: Some(limit),
             distinct_limit: Some(distinct_limit),
             distinct_entries: 0,
-            overflow_pending: false,
+            standing: Standing::default(),
         })
     }
 
@@ -1037,10 +1040,9 @@ impl<K: Ord + Clone, V: Ord + Clone + PartialEq> Groups<K, V> {
         self.distinct_entries
     }
 
-    /// True while the most recent [`Self::finish`] refused [`Refusal::Overflow`]
-    /// and a subsequent retraction has not yet restored a representable answer.
-    pub fn is_overflow_pending(&self) -> bool {
-        self.overflow_pending
+    /// Whether [`Self::finish`] refused [`Refusal::Overflow`] and no later one published an answer.
+    fn is_withheld(&self) -> bool {
+        self.standing.withheld()
     }
 
     /// Currently published live groups in key order, ready for snapshot or page rendering.
@@ -1053,7 +1055,7 @@ impl<K: Ord + Clone, V: Ord + Clone + PartialEq> Groups<K, V> {
     /// Currently published live groups, refusing [`Refusal::Overflow`] whenever
     /// an uncommitted overflow is pending so stale pre-overflow groups are never served.
     pub fn live_groups_checked(&self) -> Result<impl Iterator<Item = (&K, &[Cell<V>])>, Refusal> {
-        if self.overflow_pending {
+        if self.standing.withheld() {
             return Err(Refusal::Overflow);
         }
         Ok(self.live_groups())
@@ -1374,11 +1376,13 @@ impl<K: Ord + Clone, V: Ord + Clone + PartialEq> Groups<K, V> {
         Ok(())
     }
 
+    /// Publishes the touched groups. It emits nothing exactly where every published group stays equal, and it says whether
+    /// the answer was readable before.
     pub fn finish(
         &mut self,
         global: Option<K>,
         emit: impl FnMut(&K, &[Cell<V>], i64),
-    ) -> Result<(), Refusal> {
+    ) -> Result<Published, Refusal> {
         self.finish_checked(
             global,
             None::<(&mut u64, u64, fn(&K) -> Result<u64, Refusal>, fn(&V) -> Result<u64, Refusal>)>,
@@ -1398,7 +1402,7 @@ impl<K: Ord + Clone, V: Ord + Clone + PartialEq> Groups<K, V> {
         key_bytes: FK,
         value_bytes: FV,
         emit: impl FnMut(&K, &[Cell<V>], i64),
-    ) -> Result<(), Refusal>
+    ) -> Result<Published, Refusal>
     where
         FK: Fn(&K) -> Result<u64, Refusal>,
         FV: Fn(&V) -> Result<u64, Refusal>,
@@ -1411,7 +1415,7 @@ impl<K: Ord + Clone, V: Ord + Clone + PartialEq> Groups<K, V> {
         global: Option<K>,
         mut budget: Option<(&mut u64, u64, FK, FV)>,
         mut emit: impl FnMut(&K, &[Cell<V>], i64),
-    ) -> Result<(), Refusal>
+    ) -> Result<Published, Refusal>
     where
         FK: Fn(&K) -> Result<u64, Refusal>,
         FV: Fn(&V) -> Result<u64, Refusal>,
@@ -1451,8 +1455,9 @@ impl<K: Ord + Clone, V: Ord + Clone + PartialEq> Groups<K, V> {
             return Err(Refusal::GroupBound);
         }
         if let Some((ref used, max_bytes, _, _)) = budget {
-            let slot_size = u64::try_from(std::mem::size_of::<(K, Option<Vec<Cell<V>>>, bool)>())
-                .map_err(|_| Refusal::MemoryBound)?;
+            let slot_size = std::mem::size_of::<(K, Option<Vec<Cell<V>>>, bool)>()
+                + std::mem::size_of::<Move<'_, K, Vec<Cell<V>>>>();
+            let slot_size = u64::try_from(slot_size).map_err(|_| Refusal::MemoryBound)?;
             let staging_slots = u64::try_from(self.touched.len())
                 .ok()
                 .and_then(|count| count.checked_mul(slot_size))
@@ -1475,7 +1480,7 @@ impl<K: Ord + Clone, V: Ord + Clone + PartialEq> Groups<K, V> {
                     match state.answer(*op) {
                         Ok(cell) => answers.push(cell),
                         Err(Refusal::Overflow) => {
-                            self.overflow_pending = true;
+                            self.standing.withhold();
                             return Err(Refusal::Overflow);
                         },
                         Err(other) => return Err(other),
@@ -1520,17 +1525,19 @@ impl<K: Ord + Clone, V: Ord + Clone + PartialEq> Groups<K, V> {
             None
         };
 
-        self.overflow_pending = false;
+        let mut moves = Vec::with_capacity(updates.len());
+        for (key, next, _) in &updates {
+            let group = self.groups.get(key).ok_or(Refusal::InvalidPlan)?;
+            moves.push(Move { key, before: group.published.as_ref(), after: next.as_ref() });
+        }
+        for delta in deltas(&moves, |before, after| before == after) {
+            emit(delta.key, delta.shown, delta.weight);
+        }
+        let publication = self.standing.publish();
         self.touched.clear();
         for (key, next, remove) in updates {
             let group = self.groups.get_mut(&key).ok_or(Refusal::InvalidPlan)?;
             if group.published != next {
-                if let Some(old) = &group.published {
-                    emit(&key, old, -1);
-                }
-                if let Some(new) = &next {
-                    emit(&key, new, 1);
-                }
                 group.published = next;
             }
             if remove && let Some(removed) = self.groups.remove(&key) {
@@ -1544,7 +1551,7 @@ impl<K: Ord + Clone, V: Ord + Clone + PartialEq> Groups<K, V> {
         if let (Some((used, _, _, _)), Some(final_bytes)) = (budget, next_used_bytes) {
             *used = final_bytes;
         }
-        Ok(())
+        Ok(publication)
     }
 
     pub fn retained_bytes(&self, key_bytes: impl Fn(&K) -> u64, value_bytes: impl Fn(&V) -> u64) -> u64 {
@@ -1613,7 +1620,7 @@ impl<K: Ord + Clone, V: Ord + Clone + PartialEq> Groups<K, V> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Cell, DeltaJoin, F64, Groups, Join, Reduction, Refusal, Side};
+    use super::{Cell, DeltaJoin, F64, Groups, Join, Published, Reduction, Refusal, Side};
 
     #[test]
     fn both_sides_are_admitted_before_predicates_or_output() {
@@ -1965,13 +1972,14 @@ mod tests {
         ov.change(1, &[Cell::Integer(1)], 1).unwrap();
         ov.change(2, &[Cell::Integer(42)], 1).unwrap();
         assert_eq!(ov.finish(None, |_, _, _| panic!("overflow must not emit")), Err(Refusal::Overflow));
-        assert!(ov.is_overflow_pending());
+        assert!(ov.is_withheld());
         assert!(ov.live_groups_checked().is_err());
 
         ov.change(1, &[Cell::Integer(1)], -1).unwrap();
         let mut rec = Vec::new();
-        ov.finish(None, |k, cells, w| rec.push((*k, cells.to_vec(), w))).unwrap();
-        assert!(!ov.is_overflow_pending());
+        let publication = ov.finish(None, |k, cells, w| rec.push((*k, cells.to_vec(), w))).unwrap();
+        assert_eq!(publication, Published::Restored);
+        assert!(!ov.is_withheld());
         assert_eq!(rec, vec![(2, vec![Cell::Integer(42)], 1)]);
         assert_eq!(ov.live_groups_checked().unwrap().count(), 2);
     }

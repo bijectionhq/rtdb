@@ -1933,6 +1933,7 @@ Both sides of every join step stay indexed by join key so reverse lookups from c
 `DeltaJoin` tracks unkeyed (null-key) rows per side so invalid retractions refuse `InvalidMultiplicity` without emitting deltas, and `DeltaJoin::apply_batch` consolidates per-side deltas before applying left changes ahead of right changes so `ΔL ⋈ ΔR` fires exactly once.
 `MaintainedRelation::snapshot_groups` / `MaintainedTree::snapshot_groups` and `page` serve the live groups through `group_page::order_groups` so incremental output matches fresh snapshot folding at every cut.
 Exceeding `group_limit`, intermediate `max_rows`, `max_bytes`, fanout, scalar or arithmetic bounds refuses atomically and poisons the instance so callers discard and rebaseline cleanly.
+`apply_batch` answers a `BatchAnswer`, whose cases say whether readers may read (`Applied`, `Restored`), have to wait for a later batch (`Held`), or need a new instance (`Failed`).
 
 ### Maintained exact ranked state and bounded joined partner repair
 
