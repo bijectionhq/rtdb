@@ -8,10 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use rtdb_format::{SystemColumn, relation_types::Backfill};
 use rtdb_value::{error::Result, logical::LogicalType, value::Value};
 
-use crate::{BinaryOp, Expr, Field, NamedExpr, Relation, Scan, ScalarId, TableBinding, TemporalFilter, UnaryOp};
-
-/// Where the version begins in a written basis, counted from one: the database id fills the bytes before it.
-const WRITTEN_VERSION: i64 = 17;
+use crate::{backfill_span::{BackfillSpan, SpanBytes, WRITTEN_VERSION}, BinaryOp, Expr, Field, NamedExpr, Relation, Scan, ScalarId, TableBinding, TemporalFilter, UnaryOp};
 
 /// One backfilled column as a table's binding holds it.
 #[derive(Clone, Debug, PartialEq)]
@@ -45,38 +42,47 @@ impl BackfilledColumn {
     /// Where the scan can reach rows of a table dropped at `dropped`, those show what they store.
     fn shown(&self, stored: Expr, written: &Field, dropped: Option<u64>) -> Result<Expr> {
         let value = Expr::Literal(self.backfill.value.clone());
-        if let Some(dropped) = dropped {
-            let older = written_from(written.expression(), version_bytes(dropped), version_bytes(self.backfill.added))?;
-            return Ok(Expr::Case { branches: vec![(older, value)], otherwise: Box::new(stored) });
-        }
-        if self.backfill.required { return Ok(Expr::Coalesce(vec![stored, value])); }
-        let predates = predates(written.expression(), version_bytes(self.backfill.added))?;
-        Ok(Expr::Case { branches: vec![(predates, value)], otherwise: Box::new(stored) })
+        if dropped.is_none() && self.backfill.required { return Ok(Expr::Coalesce(vec![stored, value])); }
+        let span = BackfillSpan { dropped, added: self.backfill.added };
+        Ok(Expr::Case { branches: vec![(within(written.expression(), span.bytes())?, value)], otherwise: Box::new(stored) })
     }
 }
-
-fn version_bytes(version: u64) -> Vec<u8> { version.to_be_bytes().to_vec() }
 
 fn version_of(written: Expr) -> Result<Expr> {
     Expr::call(ScalarId::Substring, vec![written, Expr::Literal(Value::I64(WRITTEN_VERSION))])
 }
 
-/// Whether the version of the written basis `written` lies in `from..added`. A version without one is of a dropped table.
-fn written_from(written: Expr, from: Vec<u8>, added: Vec<u8>) -> Result<Expr> {
-    let version = version_of(written)?;
-    Ok(Expr::binary(
-        BinaryOp::And, Expr::binary(BinaryOp::GtEq, version.clone(), Expr::Literal(Value::Binary(from))),
-        Expr::binary(BinaryOp::Lt, version, Expr::Literal(Value::Binary(added))),
-    ))
+/// Whether the written basis `written` passes the tests of `span` ([`SpanBytes`]).
+fn within(written: Expr, span: SpanBytes) -> Result<Expr> {
+    let bound = |op, version, bytes: [u8; 8]| Expr::binary(op, version, Expr::Literal(Value::Binary(bytes.to_vec())));
+    let version = version_of(written.clone())?;
+    let below = bound(BinaryOp::Lt, version.clone(), span.added);
+    Ok(match span.from {
+        Some(from) => Expr::binary(BinaryOp::And, bound(BinaryOp::GtEq, version, from), below),
+        None => Expr::binary(BinaryOp::Or, Expr::unary(UnaryOp::IsNull, written), below),
+    })
 }
 
-/// Whether the version of the written basis `written` lies below `added`. A version without one predates every definition.
-fn predates(written: Expr, added: Vec<u8>) -> Result<Expr> {
-    let version = version_of(written.clone())?;
-    Ok(Expr::binary(
-        BinaryOp::Or, Expr::unary(UnaryOp::IsNull, written),
-        Expr::binary(BinaryOp::Lt, version, Expr::Literal(Value::Binary(added))),
-    ))
+/// The bytes of a version that a test compares with.
+fn literal_bytes(expr: &Expr) -> Option<[u8; 8]> {
+    let Expr::Literal(Value::Binary(bytes)) = expr else { return None };
+    bytes.as_slice().try_into().ok()
+}
+
+/// The written basis and the span that `condition` tests, where [`within`] made it.
+fn span_of(condition: &Expr) -> Option<(&Expr, SpanBytes)> {
+    let Expr::Binary { op, left, right } = condition else { return None };
+    let Expr::Binary { op: BinaryOp::Lt, right: added, .. } = right.as_ref() else { return None };
+    let (written, from) = match (op, left.as_ref()) {
+        (BinaryOp::And, Expr::Binary { op: BinaryOp::GtEq, left: version, right: from }) => {
+            let Expr::Call { args, .. } = version.as_ref() else { return None };
+            (args.first()?, Some(literal_bytes(from)?))
+        }
+        (BinaryOp::Or, Expr::Unary { op: UnaryOp::IsNull, expr: written }) => (written.as_ref(), None),
+        _ => return None,
+    };
+    let span = SpanBytes { from, added: literal_bytes(added)? };
+    within(written.clone(), span).is_ok_and(|made| made == *condition).then_some((written, span))
 }
 
 /// Whether `expr` shows a backfill over a scanned cell. Such an expression fails for no row.
@@ -85,20 +91,7 @@ pub(crate) fn shows_backfill(expr: &Expr) -> bool {
         Expr::Coalesce(items) => matches!(items.as_slice(), [Expr::Column { .. }, Expr::Literal(_)]),
         Expr::Case { branches, otherwise } => {
             let ([(condition, Expr::Literal(_))], Expr::Column { .. }) = (branches.as_slice(), otherwise.as_ref()) else { return false };
-            let Expr::Binary { op, left, right } = condition else { return false };
-            if *op == BinaryOp::And {
-                let Expr::Binary { op: BinaryOp::GtEq, left: version, right: from } = left.as_ref() else { return false };
-                let Expr::Binary { op: BinaryOp::Lt, right: added, .. } = right.as_ref() else { return false };
-                let (Expr::Call { args, .. }, Expr::Literal(Value::Binary(from)), Expr::Literal(Value::Binary(added))) =
-                    (version.as_ref(), from.as_ref(), added.as_ref()) else { return false };
-                let Some(written @ Expr::Column { .. }) = args.first() else { return false };
-                return written_from(written.clone(), from.clone(), added.clone()).is_ok_and(|expected| expected == *condition);
-            }
-            if *op != BinaryOp::Or { return false; }
-            let Expr::Unary { op: UnaryOp::IsNull, expr: written } = left.as_ref() else { return false };
-            let Expr::Binary { op: BinaryOp::Lt, right: added, .. } = right.as_ref() else { return false };
-            let (Expr::Column { .. }, Expr::Literal(Value::Binary(added))) = (written.as_ref(), added.as_ref()) else { return false };
-            predates(written.as_ref().clone(), added.clone()).is_ok_and(|expected| expected == *condition)
+            span_of(condition).is_some_and(|(written, _)| matches!(written, Expr::Column { .. }))
         }
         _ => false,
     }
@@ -309,11 +302,54 @@ mod tests {
             let relation = shown_at(table, &["late"], TemporalFilter::All);
             let RelationNode::Project { expressions, .. } = relation.node() else { panic!("{relation:?}") };
             let Expr::Case { branches, .. } = &expressions[0].expr else { panic!("{expressions:?}") };
-            let [(Expr::Binary { op: BinaryOp::And, left, .. }, _)] = branches.as_slice() else { panic!("{branches:?}") };
-            let Expr::Binary { op: BinaryOp::GtEq, right: from, .. } = left.as_ref() else { panic!("{left:?}") };
-            assert_eq!(**from, Expr::Literal(Value::Binary(version_bytes(3))));
+            let [(condition, _)] = branches.as_slice() else { panic!("{branches:?}") };
+            assert_eq!(span_of(condition).unwrap().1, BackfillSpan { dropped: Some(3), added: 5 }.bytes());
             assert!(relation.schema().fields()[0].data_type.nullable());
             assert!(passes_rows(expressions));
+        }
+    }
+
+    /// The truth of a test that [`within`] makes for a row of the written basis `written`.
+    fn truth(test: &Expr, written: Option<&[u8]>) -> Option<bool> {
+        fn bytes<'a>(expr: &'a Expr, written: Option<&'a [u8]>) -> Option<&'a [u8]> {
+            match expr {
+                Expr::Literal(Value::Binary(bytes)) => Some(bytes),
+                Expr::Column { .. } => written,
+                Expr::Call { args, .. } => {
+                    let [cell, Expr::Literal(Value::I64(start))] = args.as_slice() else { panic!("{args:?}") };
+                    bytes(cell, written).map(|cell| &cell[usize::try_from(*start).unwrap() - 1..])
+                }
+                other => panic!("{other:?}"),
+            }
+        }
+        match test {
+            Expr::Unary { op: UnaryOp::IsNull, expr } => Some(bytes(expr, written).is_none()),
+            Expr::Binary { op: BinaryOp::And, left, right } => rtdb_value::truth::and(truth(left, written), truth(right, written)),
+            Expr::Binary { op: BinaryOp::Or, left, right } => rtdb_value::truth::or(truth(left, written), truth(right, written)),
+            Expr::Binary { op: BinaryOp::GtEq, left, right } => Some(bytes(left, written)? >= bytes(right, written)?),
+            Expr::Binary { op: BinaryOp::Lt, left, right } => Some(bytes(left, written)? < bytes(right, written)?),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_row_shows_the_backfill_exactly_where_its_version_lies_between_the_drop_and_the_definition() {
+        let written = Expr::column(crate::ColumnId(1), LogicalType::Scalar(ScalarType::Binary).maybe());
+        // Versions whose bytes stand in another order than the numbers would by any one byte.
+        let versions = [0, 1, 2, 127, 128, 255, 256, 257, 65_535, 65_536, 1 << 32, (1 << 63) - 1, 1 << 63, u64::MAX - 1, u64::MAX];
+        for added in versions {
+            for dropped in versions.into_iter().filter(|dropped| *dropped <= added).map(Some).chain([None]) {
+                let test = within(written.clone(), BackfillSpan { dropped, added }.bytes()).unwrap();
+                let shows = |written: Option<&[u8]>| truth(&test, written) == Some(true);
+                assert_eq!(shows(None), dropped.is_none(), "a row without a version is of a dropped table");
+                for version in versions {
+                    for database in [[0; 16], [255; 16]] {
+                        let basis = rtdb_value::coord::Cut::new(database, version).to_bytes();
+                        let expected = version < added && dropped.is_none_or(|dropped| dropped <= version);
+                        assert_eq!(shows(Some(&basis)), expected, "{version} {dropped:?} {added}");
+                    }
+                }
+            }
         }
     }
 

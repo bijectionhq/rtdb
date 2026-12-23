@@ -7781,3 +7781,14 @@ verification/verus/key_purpose/laws.rs	-	verus	keep	r-w4-query	RTDB.Query.Operat
 verification/verus/key_purpose/laws.rs	key_purpose	verus	keep	r-w4-query	RTDB.Query.Operators.together: which rows a join pairs and a grouping puts together where a key is absent	design	active
 verification/verus/key_purpose/proof.rs	-	verus	keep	r-w4-query	RTDB.Query.Operators.together: which rows a join pairs and a grouping puts together where a key is absent	design	active
 verification/verus/key_purpose/proof.rs	key_purpose	verus	keep	r-w4-query	RTDB.Query.Operators.together: which rows a join pairs and a grouping puts together where a key is absent	design	active
+rust/crates/plan/src/backfill_span.rs	backfill_span	verus	keep	r-w4-query	which versions of a typed table show the backfill of a column that a later definition added	design	active
+rust/crates/plan/src/backfill.rs	backfill_span	verus	keep	r-w4-query	which versions of a typed table show the backfill of a column that a later definition added	design	active
+rust/crates/value/src/big_endian.rs	backfill_span	verus	keep	r-w4-query	which versions of a typed table show the backfill of a column that a later definition added	design	active
+rust/crates/value/src/lex.rs	backfill_span	verus	keep	r-w4-query	which versions of a typed table show the backfill of a column that a later definition added	design	active
+rust/crates/value/src/coord/cut_line.rs	backfill_span	verus	keep	r-w4-query	which versions of a typed table show the backfill of a column that a later definition added	design	active
+verification/verus/backfill_span/area.json	-	verus	keep	r-w4-query	which versions of a typed table show the backfill of a column that a later definition added	design	active
+verification/verus/backfill_span/area.json	backfill_span	verus	keep	r-w4-query	which versions of a typed table show the backfill of a column that a later definition added	design	active
+verification/verus/backfill_span/laws.rs	-	verus	keep	r-w4-query	which versions of a typed table show the backfill of a column that a later definition added	design	active
+verification/verus/backfill_span/laws.rs	backfill_span	verus	keep	r-w4-query	which versions of a typed table show the backfill of a column that a later definition added	design	active
+verification/verus/backfill_span/proof.rs	-	verus	keep	r-w4-query	which versions of a typed table show the backfill of a column that a later definition added	design	active
+verification/verus/backfill_span/proof.rs	backfill_span	verus	keep	r-w4-query	which versions of a typed table show the backfill of a column that a later definition added	design	active

@@ -5,6 +5,7 @@
 pub mod access;
 mod allocation;
 mod backfill;
+mod backfill_span;
 mod catalog;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod lookup_replay;
