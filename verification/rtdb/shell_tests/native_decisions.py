@@ -131,7 +131,7 @@ class NativeDecisions(ShellCase):
              "None => StartChain::Fresh,", "None => return false,"),
             ("a page gives each record it opened the packet end that admitted it",
              "ends.push(ConsumedTo::of(&page, batch, at));", "ends.push(None);"),
-            ("a packet on another chain is another history", " || self.consumed.is_some_and(|prior| !end.is(&prior) && !end.extends(&prior))", ""),
+            ("a packet on another chain is another history", "self.consumed.map(|prior| end.is(&prior) || end.extends(&prior))", "None"),
             ("both replays stand on every packet they apply",
              "state.stand_on(consumed).map_err(ReplayError::Regressed)?;", ""),
             ("certification compares the checkpoint with the cut and with the fold",

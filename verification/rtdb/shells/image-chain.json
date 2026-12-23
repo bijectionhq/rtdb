@@ -25,7 +25,7 @@
         "rust/crates/tx/src/replay.rs"
       ],
       "require": {
-        "a packet on another chain is another history": "if end\\.last\\(\\) > self\\.head \\|\\| self\\.consumed\\.is_some_and\\(\\|prior\\| !end\\.is\\(&prior\\) && !end\\.extends\\(&prior\\)\\) \\{\\s*return Err\\(log_record_regressed\\(self\\.head\\)\\);\\s*\\}\\s*self\\.consumed = Some\\(end\\);",
+        "a packet on another chain is another history": "let continues = self\\.consumed\\.map\\(\\|prior\\| end\\.is\\(&prior\\) \\|\\| end\\.extends\\(&prior\\)\\);\\s*if !packet::admits\\(end\\.last\\(\\)\\.0, self\\.head\\.0, continues\\) \\{\\s*return Err\\(log_record_regressed\\(self\\.head\\)\\);\\s*\\}\\s*self\\.consumed = Some\\(end\\);",
         "both replays stand on every packet they apply": "(?s)state\\.read_back\\(stored, opening\\.digest\\)[^\\n]*\\n\\s*state\\.stand_on\\(records\\.consumed\\(\\)\\)\\.map_err\\(ReplayError::Regressed\\)\\?;.*?state\\.read_back\\(digest, exact\\)[^\\n]*\\n\\s*state\\.stand_on\\(consumed\\)\\.map_err\\(ReplayError::Regressed\\)\\?;",
         "a state is opened only where it took no record": "Some\\(end\\) if end\\.last\\(\\) == at => ImageEnd::Packet\\(end\\),\\s*_ if self\\.opened == at => ImageEnd::Opened,\\s*_ => ImageEnd::Unnamed,"
       }

@@ -1,0 +1,51 @@
+{
+  "summary": "Which acknowledged packet a fold stands on next: one whose records are all applied and that ends no earlier than the packet it stands on (turn), and only where it continues the chain the fold stands on (admits).",
+  "caller_sources": [
+    "rust/crates/tx/src/replay.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::packet::turn": "rust/crates/tx/src/replay/packet.rs",
+    "proof::packet::admits": "rust/crates/tx/src/replay/packet.rs",
+    "proof::laws::a_due_packet_moves_the_fold_forward": "verification/verus/packet_turn/laws.rs",
+    "proof::laws::another_chain_is_never_admitted": "verification/verus/packet_turn/laws.rs"
+  },
+  "controls": {
+    "a_fold_stands_on_a_packet_past_its_head": {
+      "defect": "A fold stands on a packet whose last record it has not applied.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/packet.rs",
+          "find": "if last > head { return false; }",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/packet.rs",
+          "function": "admits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_packet_already_passed_is_due": {
+      "defect": "A packet that ends before the one the fold stands on is taken again.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/packet.rs",
+          "find": "if last < at { Turn::Behind } else { Turn::Due },\n        None",
+          "replace": "if last > at { Turn::Behind } else { Turn::Due },\n        None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/packet.rs",
+          "function": "turn",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

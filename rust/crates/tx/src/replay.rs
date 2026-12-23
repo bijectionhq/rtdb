@@ -62,6 +62,7 @@ mod evidence;
 mod frame_index;
 mod quiet;
 mod roots;
+mod packet;
 mod rows_below;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod staged;
@@ -1569,7 +1570,8 @@ impl Committed {
     /// than the records already applied is another history.
     fn stand_on(&mut self, end: Option<ConsumedTo>) -> Result<()> {
         let Some(end) = end else { return Ok(()) };
-        if end.last() > self.head || self.consumed.is_some_and(|prior| !end.is(&prior) && !end.extends(&prior)) {
+        let continues = self.consumed.map(|prior| end.is(&prior) || end.extends(&prior));
+        if !packet::admits(end.last().0, self.head.0, continues) {
             return Err(log_record_regressed(self.head));
         }
         self.consumed = Some(end);
@@ -1581,10 +1583,14 @@ impl Committed {
     /// A read that settled a lost acknowledgement may already stand on some of them.
     pub fn stand_on_acknowledged(&mut self, packets: &[PacketSettlement]) -> Result<()> {
         for packet in packets {
-            if packet.end() > self.head { break; }
-            if self.consumed.is_some_and(|prior| packet.end() < prior.last()) { continue; }
-            let end = ConsumedTo::acknowledged(packet).ok_or_else(|| log_record_regressed(self.head))?;
-            self.stand_on(Some(end))?;
+            match packet::turn(packet.end().0, self.head.0, self.consumed.map(|prior| prior.last().0)) {
+                packet::Turn::Later => break,
+                packet::Turn::Behind => {}
+                packet::Turn::Due => {
+                    let end = ConsumedTo::acknowledged(packet).ok_or_else(|| log_record_regressed(self.head))?;
+                    self.stand_on(Some(end))?;
+                }
+            }
         }
         Ok(())
     }
