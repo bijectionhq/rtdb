@@ -298,13 +298,7 @@ impl HeadState {
     /// The head over `catalog` and `live`, whose file view holds every table whose leaves are resident now: those
     /// changed since install and those in the page cache.
     pub fn from_parts(catalog: BoundedCatalog, meta: Arc<DbHead>, live: LiveIndex, lineage_keys: LineageKeys) -> Result<Self> {
-        let mut view = TrieCatalog::default().with_cataloged_retirements(catalog.retired_tables());
-        for table in catalog.tables() {
-            if catalog.retirement(table).is_some() { continue; }
-            if let Some(tries) = catalog.resident_tries(table) {
-                view = view.with_live_tries(table.clone(), scan_tries(&tries, &meta)?)?;
-            }
-        }
+        let view = resident_view(&catalog, &meta)?;
         let snapshot = Snapshot::new(Arc::new(view), Arc::clone(catalog.table_catalog()), Arc::new(live), lineage_keys);
         Ok(Self::new(snapshot, Arc::new(catalog), meta))
     }
@@ -331,20 +325,19 @@ impl HeadState {
 
     /// This head with its live index sealed, so the rows applied so far can be frozen for a flush cut while later
     /// applies go to a new segment.
-    pub fn seal_live(&self) -> Self {
-        let live = Arc::new(self.live().seal());
-        let snapshot = Snapshot::new(Arc::clone(self.snapshot().trie_catalog_ref()), Arc::clone(self.snapshot().shared_table_catalog()), live, self.snapshot().lineage_keys().clone())
-            .with_lineage_erasures(Arc::clone(self.snapshot().lineage_erasures()));
-        self.clone().with_snapshot(snapshot)
-    }
+    pub fn seal_live(&self) -> Self { self.over_live(self.live().seal()) }
 
     /// This head with every live segment merged into one sealed segment ([`LiveIndex::seal_merged`]): what a boundary
     /// cut freezes.
-    pub fn seal_live_merged(&self) -> Result<Self> {
-        let live = Arc::new(self.live().seal_merged()?);
-        let snapshot = Snapshot::new(Arc::clone(self.snapshot().trie_catalog_ref()), Arc::clone(self.snapshot().shared_table_catalog()), live, self.snapshot().lineage_keys().clone())
-            .with_lineage_erasures(Arc::clone(self.snapshot().lineage_erasures()));
-        Ok(self.clone().with_snapshot(snapshot))
+    pub fn seal_live_merged(&self) -> Result<Self> { Ok(self.over_live(self.live().seal_merged()?)) }
+
+    /// This head over `live`, which holds the same rows.
+    fn over_live(&self, live: LiveIndex) -> Self {
+        let held = self.snapshot();
+        let snapshot = Snapshot::new(
+            Arc::clone(held.trie_catalog_ref()), Arc::clone(held.shared_table_catalog()), Arc::new(live), held.lineage_keys().clone(),
+        ).with_lineage_erasures(Arc::clone(held.lineage_erasures()));
+        self.clone().with_snapshot(snapshot)
     }
 
     /// This head with `placements`, the placement classes a global record of home's stream declared, in its table
@@ -510,13 +503,7 @@ impl HeadState {
             .map_err(|CatalogRefusal(decision)| Anomaly::from_code(crate::errors::RESTORE_CATALOG,
                 format!("The catalog refused to advance to a restore: {decision:?}")))?);
         let meta = Arc::new(self.meta.restored(restore)?);
-        let mut view = TrieCatalog::default().with_cataloged_retirements(self.catalog().retired_tables());
-        for table in self.catalog().tables() {
-            if self.catalog().retirement(table).is_some() { continue; }
-            if let Some(tries) = self.catalog().resident_tries(table) {
-                view = view.with_live_tries(table.clone(), scan_tries(&tries, &meta)?)?;
-            }
-        }
+        let view = resident_view(self.catalog(), &meta)?;
         let snapshot = self.snapshot().clone().with_trie_catalog(Arc::new(view));
         Ok(Self::new(snapshot, catalog, meta))
     }
@@ -771,8 +758,7 @@ impl HeadState {
                 registry = registry.fold(&std::collections::BTreeMap::from([(table.clone(), types)]))?;
             }
         }
-        if registry == **catalog.table_catalog() { return Ok(catalog); }
-        catalog.with_table_catalog(Arc::new(registry))
+        with_registry(catalog, registry)
     }
 
     /// `catalog` with the statistics of the rows a flush's `Publish` of `table` moved out of the live index folded into
@@ -850,7 +836,7 @@ impl HeadState {
                         format!("A sketch drop names the unregistered table oid {}", dropped.oid)))?;
                     registry = registry.with_sketches_dropped(&table, catalog.at(), Timestamp(dropped.through));
                 }
-                if registry == **catalog.table_catalog() { catalog } else { catalog.with_table_catalog(Arc::new(registry))? }
+                with_registry(catalog, registry)?
             }
             _ => catalog,
         };
@@ -859,7 +845,7 @@ impl HeadState {
                 let absorbed = catalog.absorbed_sketches(record).ok_or_else(|| Anomaly::from_code(crate::errors::HEAD_STEP,
                     "An erase-absorbing publication was folded before its outputs' column sketches were read"))?;
                 let registry = catalog.table_catalog().with_sketches_joined(table, absorbed.sketches())?;
-                if registry == **catalog.table_catalog() { catalog } else { catalog.with_table_catalog(Arc::new(registry))? }
+                with_registry(catalog, registry)?
             }
             _ => catalog,
         }.without_absorbed_sketches();
@@ -906,12 +892,7 @@ impl crate::snapshot::ReadBasis for HeadState {
     fn cut(&self) -> Cut { HeadState::cut(self) }
     fn check_not_undone(&self, position: u64) -> Result<()> { self.meta.check_not_undone(position) }
     fn undone_cap(&self, position: u64) -> Option<u64> { self.meta.undone_restore(position).map(|mark| mark.position) }
-    fn restored_by(&self, position: u64) -> u64 {
-        match self.meta.restore_coverage(position) {
-            crate::history::RestoreCoverage::Last(mark) => mark.at,
-            crate::history::RestoreCoverage::None => 0,
-        }
-    }
+    fn restored_by(&self, position: u64) -> u64 { self.meta.incarnation_at(position) }
 
     fn unresident<'a>(&self, tables: impl IntoIterator<Item = &'a TableRef>) -> Vec<TableRef> {
         HeadState::unresident(self, tables)
@@ -1024,6 +1005,24 @@ fn attach_cold_archives(snapshot: Snapshot, meta: &DbHead) -> Snapshot {
     let tries = snapshot.trie_catalog().with_cold_archives(archives)
         .expect("a head's cold archive index holds only validated archives");
     snapshot.with_trie_catalog(Arc::new(tries))
+}
+
+/// The view of every table of `catalog` whose leaves are resident now, each file under the cap that `meta` gives it.
+fn resident_view(catalog: &BoundedCatalog, meta: &DbHead) -> Result<TrieCatalog> {
+    let mut view = TrieCatalog::default().with_cataloged_retirements(catalog.retired_tables());
+    for table in catalog.tables() {
+        if catalog.retirement(table).is_some() { continue; }
+        if let Some(tries) = catalog.resident_tries(table) {
+            view = view.with_live_tries(table.clone(), scan_tries(&tries, meta)?)?;
+        }
+    }
+    Ok(view)
+}
+
+/// `catalog` over `registry`, or as it is where the two hold the same registry.
+fn with_registry(catalog: BoundedCatalog, registry: TableCatalog) -> Result<BoundedCatalog> {
+    if registry == **catalog.table_catalog() { return Ok(catalog); }
+    catalog.with_table_catalog(Arc::new(registry))
 }
 
 /// The files of `tries` as a scan reads them, each fork ancestor's under the cap `meta` records for it.
