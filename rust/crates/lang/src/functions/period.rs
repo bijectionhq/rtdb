@@ -28,7 +28,7 @@ fn to_micros(value: &Value, default_bound: i64, ctx: &EvalContext<'_>) -> Result
         return crate::cast::date_timestamp_ticks(day, TimeUnit::Microsecond, Some(&ctx.timezone));
     }
     match value {
-        Value::Timestamp { value, unit, .. } => unit.rescale_ticks(*value, TimeUnit::Microsecond),
+        Value::Timestamp { value, unit, .. } => unit.timestamp_micros(*value).map(|time| time.0),
         _ => Err(period_err("PERIOD endpoints must be dates, timestamps or NULL")),
     }
 }
@@ -103,8 +103,8 @@ fn eval_contains(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
             Ok(Value::Bool(period_relation::contains(*l1, *u1, *l2, *u2)))
         }
         Value::Timestamp { value, unit, .. } => {
-            let t = unit.rescale_ticks(*value, TimeUnit::Microsecond)?;
-            Ok(Value::Bool(period_relation::contains_point(*l1, *u1, i128::from(t))))
+            let t = unit.timestamp_micros(*value)?;
+            Ok(Value::Bool(period_relation::contains_point(*l1, *u1, i128::from(t.0))))
         }
         _ => Err(period_err("CONTAINS second operand must be period or timestamp")),
     }

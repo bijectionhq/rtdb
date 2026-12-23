@@ -167,7 +167,7 @@ pub fn cast_bound_timestamp(
         ),
     };
     if zone.is_some() == zoned {
-        return source.rescale_ticks(raw, unit).map(Some);
+        return crate::cast::timestamp_ticks(raw, source, unit).map(Some);
     }
     let value = Value::Timestamp {
         value: raw,

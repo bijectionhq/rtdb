@@ -1888,7 +1888,7 @@ mod argument_cast_tests {
             assert_eq!(out_field, rtdb_columnar::to_field(field.name(), &target).unwrap());
             assert_eq!(rtdb_columnar::read_value(&out_field, output.as_ref(), 0).unwrap(), expected);
             if field.name() == "zoned" {
-                assert_eq!(output.as_primitive::<TimestampMicrosecondType>().value(0), -1);
+                assert_eq!(output.as_primitive::<TimestampMicrosecondType>().value(0), -2);
             }
         }
         let field = ArrowField::new("invalid", DataType::Utf8, false);

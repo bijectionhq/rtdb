@@ -526,7 +526,7 @@ fn eval_range_bins(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
             return Err(time_err("RANGE_BINS bounds and origin must be dates or timestamps"));
         };
         if timezone.is_some() {
-            return unit.rescale_ticks(*value, TimeUnit::Microsecond);
+            return unit.timestamp_micros(*value).map(|time| time.0);
         }
         let hz = unit.units_per_second();
         let seconds = value.div_euclid(hz);

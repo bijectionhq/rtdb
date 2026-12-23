@@ -668,6 +668,11 @@ pub(crate) fn date_timestamp_ticks(days: i64, unit: TimeUnit, zone: Option<&Zone
     }
 }
 
+/// The tick of `to` that holds a tick of `from`, before the epoch too.
+pub(crate) fn timestamp_ticks(ticks: i64, from: TimeUnit, to: TimeUnit) -> Result<i64> {
+    if to < from { Ok(ticks.div_euclid(from.units_per_second() / to.units_per_second())) } else { from.rescale_ticks(ticks, to) }
+}
+
 fn instant_timestamp_ticks(instant: Instant, unit: TimeUnit) -> Result<i64> {
     let per_sec = unit.units_per_second();
     let sub = i64::from(instant.nanos()) / (1_000_000_000 / per_sec);
@@ -709,7 +714,7 @@ fn cast_to_timestamp(
             let secs = v.div_euclid(sp);
             let nanos = (v.rem_euclid(sp) * (1_000_000_000 / sp)) as u32;
             match (src_tz.is_some(), target_tz.is_some()) {
-                (true, true) | (false, false) => src_unit.rescale_ticks(*v, unit)?,
+                (true, true) | (false, false) => timestamp_ticks(*v, *src_unit, unit)?,
                 (false, true) => {
                     let local = CivilDateTime::from_epoch_second(secs, nanos)?;
                     instant_timestamp_ticks(ctx.timezone.resolve_local(local, None)?, unit)?
@@ -835,6 +840,23 @@ fn overflow() -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_timestamp_cast_takes_the_coarser_tick_that_holds_it() {
+        use TimeUnit::{Microsecond, Millisecond, Nanosecond, Second};
+        for (ticks, from, to, expected) in [
+            (-1, Nanosecond, Microsecond, -1), (-1_999, Nanosecond, Microsecond, -2), (-2_000, Nanosecond, Microsecond, -2),
+            (1_999, Nanosecond, Microsecond, 1), (-1, Microsecond, Second, -1), (-1, Millisecond, Nanosecond, -1_000_000),
+        ] {
+            for zone in [None, Some("UTC")] {
+                let zone = zone.map(str::to_owned);
+                let value = Value::Timestamp { value: ticks, unit: from, timezone: zone.clone() };
+                let target = LogicalType::Scalar(ScalarType::Timestamp { unit: to, timezone: zone.clone() });
+                assert_eq!(crate::cast(&value, &target, "UTC").unwrap(), Value::Timestamp { value: expected, unit: to, timezone: zone });
+            }
+        }
+        assert!(timestamp_ticks(i64::MAX, Second, Millisecond).is_err());
+    }
 
     #[test]
     fn list_cast_plans_nullable_float_elements() {

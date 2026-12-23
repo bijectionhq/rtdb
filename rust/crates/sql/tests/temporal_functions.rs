@@ -46,6 +46,14 @@ async fn epoch_nanos_be_refuses_an_instant_outside_the_nanosecond_range() {
 }
 
 #[tokio::test]
+async fn a_period_holds_an_instant_before_1970_by_the_microsecond_that_holds_it() {
+    let before = "TIMESTAMP '1969-12-31T23:59:59.999999999Z'";
+    let sql = format!("SELECT PERIOD({before}, TIMESTAMP '1970-01-01T00:00Z') CONTAINS {before}, \
+        PERIOD(TIMESTAMP '1970-01-01T00:00Z', TIMESTAMP '1970-01-02T00:00Z') CONTAINS {before}");
+    assert_eq!(query(&sql, "UTC").await.unwrap(), [vec![V::Bool(true), V::Bool(false)]]);
+}
+
+#[tokio::test]
 async fn subtracting_a_date_column_and_literal_returns_signed_days() {
     let sql = "SELECT d - DATE '1970-01-01' AS diff, DATE '1970-01-01' - d AS reverse_diff FROM (VALUES (DATE '1969-12-31')) v(d)";
     assert_eq!(query(sql, "UTC").await.unwrap(), [vec![V::I32(-1), V::I32(1)]]);
