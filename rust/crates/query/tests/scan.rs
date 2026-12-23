@@ -1333,10 +1333,10 @@ async fn an_inverted_temporal_range_matches_nothing() {
 }
 
 #[tokio::test]
-async fn a_nonmatching_page_overlapping_no_emitted_version_in_valid_time_is_pruned() {
+async fn a_nonmatching_page_older_than_every_match_is_pruned() {
     let state = PartitionState::empty(TrieConfig::new(32, 32).unwrap(), rtdb_keys::memory::lineage_keys()).unwrap();
     let budget = MemoryBudget::new(1 << 27); let store = rtdb_unit_store::memory::writer();
-    for (index, (system, v, from, to)) in [(100, 1, 100, 200), (200, 2, 300, 400), (300, 1, 500, 700), (400, 3, 600, 800)].into_iter().enumerate() {
+    for (index, (system, v, from, to)) in [(50, 2, 10, 20), (100, 1, 100, 200), (200, 2, 300, 400), (300, 1, 500, 700), (400, 3, 600, 800)].into_iter().enumerate() {
         let mut transaction = tx(&state, &budget, index as i64, system);
         transaction.put(table(), document(1, Value::I64(v)), Interval::from_micros(from, to).unwrap()).unwrap();
         state.apply(&transaction.stage().unwrap()).unwrap();

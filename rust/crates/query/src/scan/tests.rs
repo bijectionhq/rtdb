@@ -1095,7 +1095,7 @@ async fn decision_misses_read_only_sealed_membership_then_reuse_the_complete_rou
     let keys = [ReadKey::Point { table: table.clone(), iid: collision }].into();
     let set = prefetch(head, &storage, &keys, head.cut(), &mut admission).await.unwrap();
     assert!(set.point(&table, collision).unwrap().is_empty());
-    assert_eq!(page_reads(&inner, &probe, &trie.metadata_key()).await.len(), 4);
+    assert_eq!(page_reads(&inner, &probe, &trie.metadata_key()).await.len(), 3, "the decoded prefix is kept, so only the block is read again");
     assert!(page_reads(&inner, &probe, &trie.data_key()).await.is_empty());
     let keys = (0x41..=0x49).map(|byte| ReadKey::Point { table: table.clone(), iid: Iid([byte; 16]) }).collect();
     let set = prefetch(head, &storage, &keys, head.cut(), &mut admission).await.unwrap();
@@ -1107,7 +1107,7 @@ async fn decision_misses_read_only_sealed_membership_then_reuse_the_complete_rou
 }
 
 #[tokio::test]
-async fn run_index_point_reads_only_the_prefix_and_routed_block_and_reuses_them_for_gathering() {
+async fn run_index_point_reads_only_the_prefix_and_routed_block_and_reuses_the_prefix_for_gathering() {
     let units = MemoryUnits::new();
     let (state, table, events, inner, _) = persisted_pages_on(&units, false, true).await;
     let snapshot = state.value().snapshot();
@@ -1139,7 +1139,8 @@ async fn run_index_point_reads_only_the_prefix_and_routed_block_and_reuses_them_
     let visibility = rtdb_query_scan::RowVisibility::for_scan(&snapshot, &scan, window, execution.context.visibility());
     let columns = verifier.gather_point_rows(&scan, &rows, &visibility, None).await.unwrap();
     assert_eq!(columns.columns[0].value(0).unwrap(), Value::I64(2));
-    assert_eq!(page_reads(&inner, &probe, &key).await, sealed_reads(&inner, &key, [prefix.clone(), block.clone(), prefix, block]).await);
+    assert_eq!(page_reads(&inner, &probe, &key).await, sealed_reads(&inner, &key, [prefix, block.clone(), block]).await,
+        "the decoded prefix is kept");
 
     let mut closed = rtdb_fold_core::erasure::LineageErasures::default();
     closed.close_units([rtdb_value::unit_digest::UnitDigest::of(b"closed").0], Timestamp(100));
@@ -1380,7 +1381,8 @@ async fn primary_point_reads_keep_the_origins_locations_and_exact_keys_of_collid
     rtdb_unit_store::memory::put(&store, &metadata_key, &ARROW_FILE, metadata.write().unwrap().into()).await.unwrap();
     state.replace_live_tries(table.clone(), [addition]).unwrap();
     let storage = Arc::new(BufferPool::new(store, 16 << 20, rtdb_effects::system::monotonic()));
-    let snapshot = state.snapshot();
+    // `TransactionBuffer::append_to` and `StagedWrite::new` refuse entity keys, so no live row stands beside these.
+    let snapshot = absorbed_fixture_snapshot(&state);
     let (scan, execution, memory) = descriptor_scan(snapshot.clone(), table, storage.clone());
     let verifier = PointGatherer { scan: &scan, execution: &execution, pushdowns: None, partition: &snapshot,
         storage: &storage, observation: execution.scan_observation() };
@@ -1406,7 +1408,7 @@ async fn primary_point_reads_keep_the_origins_locations_and_exact_keys_of_collid
         }).await.unwrap(), Some(3));
         assert_eq!(recorded, [(0, 0, Some(origins[0]), vec![1]), (0, 1, Some(origins[1]), vec![2])]);
         let rows = crate::point_read::entity_history::table_point_rows(&request, &keys).await.unwrap().unwrap();
-        assert_eq!(rows.iter().map(|row| row.version.system_from).collect::<Vec<_>>(), [Timestamp(100)], "the newest version stands, as in a scan");
+        assert_eq!(rows.iter().map(|row| row.version.system_from).collect::<Vec<_>>(), [Timestamp(100)], "the newest version stands");
     }
 }
 
@@ -1665,7 +1667,7 @@ async fn a_gap_read_charges_the_page_and_counts_filtered_primary_rows() {
 }
 
 #[tokio::test]
-async fn gap_nomination_without_entity_history_declines_a_wide_first_page_before_reading_its_body() {
+async fn gap_nomination_without_entity_history_declines_a_wide_first_page_by_the_count_in_its_leaf() {
     let (state, table, events) = live_table_with_values([Value::Utf8("wide".into())]);
     let value = state.value();
     let entry = value.table_catalog().entry(&table).unwrap();
@@ -1681,10 +1683,6 @@ async fn gap_nomination_without_entity_history_declines_a_wide_first_page_before
     metadata.write_leaf(&page).unwrap();
     let (metadata, statistics) = metadata.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS).unwrap();
     let bytes = write_file(page.schema().as_ref(), &[page]).unwrap();
-    let tail = bytes.len() - 10;
-    let footer = tail - arrow_ipc::reader::read_footer_length(bytes[tail..].try_into().unwrap()).unwrap();
-    let decoder = PageDecoder::from_footer(&bytes[footer..tail], footer as u64, None).unwrap();
-    let expected = [tail as u64..bytes.len() as u64, footer as u64..tail as u64, decoder.page_metadata_range(0).unwrap()];
     let units = MemoryUnits::new();
     let inner = Arc::clone(units.writer());
     let mut addition = published_fixture_trie(&trie, bytes.len(), 16);
@@ -1710,7 +1708,7 @@ async fn gap_nomination_without_entity_history_declines_a_wide_first_page_before
         panic!("An over-limit page must never reach the visitor");
     }).await.unwrap();
     assert_eq!(inspected, None);
-    assert_eq!(page_reads(&inner, &probe, &data).await, sealed_reads(&inner, &data, expected).await);
+    assert!(page_reads(&inner, &probe, &data).await.is_empty());
 }
 
 #[tokio::test]

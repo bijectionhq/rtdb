@@ -376,6 +376,7 @@ fn check_single_log_floor(meta: &DbHead, cut: Cut) -> Result<()> {
 
 /// A read of `snapshot` alone, under an empty catalog over an in-memory store and empty fold metadata: no floor,
 /// definition, cap or revocation of a real database applies beyond what the snapshot carries.
+/// Above a floor the metadata stands at the time of the snapshot's last transaction, so the floor has a time to judge.
 /// It scans a snapshot built by hand through the one read entry; a served database is never read this way.
 #[allow(clippy::expect_used, reason = "Only a snapshot built by hand is read this way. It took each archive validated, and the read is at its own floor and cut.")]
 pub fn over_bare_snapshot(snapshot: Snapshot) -> Read {
@@ -387,6 +388,10 @@ pub fn over_bare_snapshot(snapshot: Snapshot) -> Read {
     let mut meta = DbHead::genesis([0; 16]);
     for (table, archive) in snapshot.trie_catalog().cold_archives() {
         meta = meta.with_cold_archive(table.clone(), archive.clone()).expect("snapshot cold archive is valid");
+    }
+    if snapshot.read_floor() > Timestamp::MIN && let Some(last) = snapshot.tx_basis() {
+        let cut = TimedCut { basis: Cut::new([0; 16], 1), system_time: last.system_time };
+        meta = meta.advance(cut).expect("the first cut follows genesis");
     }
     let root = HeadState::new(snapshot, Arc::new(catalog), Arc::new(meta));
     read(&root, None, root.cut()).expect("a bare snapshot is read at or above the floor it carries")

@@ -455,7 +455,19 @@ fn context() -> Arc<QueryContext> {
 }
 
 fn context_with_options(options: QueryOptions) -> Arc<QueryContext> {
-    let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())), crate::open_source);
+    let storage = Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic()));
+    context_over(DatabaseSnapshot::without_partitions(storage, crate::open_source), options)
+}
+
+/// A context over one partition that holds no table.
+fn context_over_an_empty_partition() -> Arc<QueryContext> {
+    let state = rtdb_fold_persisted::PartitionState::empty(Default::default(), rtdb_keys::memory::lineage_keys()).unwrap();
+    let read = rtdb_fold_persisted::read::over_bare_snapshot(state.value().snapshot());
+    let storage = Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic()));
+    context_over(DatabaseSnapshot::from_read(read, storage, crate::open_source), QueryOptions::default())
+}
+
+fn context_over(database: DatabaseSnapshot, options: QueryOptions) -> Arc<QueryContext> {
     let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)])).unwrap();
     QueryContext::new(catalog, MemoryBudget::new(1 << 26), Timestamp(0), "UTC", rtdb_value::labels::ReaderScope::Unrestricted, options, &CancellationToken::new()).unwrap()
 }
@@ -707,7 +719,7 @@ async fn repeated_document_keys_open_a_snapshot_scan_once_per_distinct_key() {
     let relation = apply(&probes, selected, by_customer(), ApplyKind::PullMany,
         Some(typed(86, "orders", LogicalType::list(document).maybe())));
     let prepared = PreparedQuery::new(relation).unwrap();
-    let context = context();
+    let context = context_over_an_empty_partition();
     let (tracer, mut spans) = rtdb_observe::recording::trace_recording(64, true, true).unwrap();
     let rows = run_with_context(&prepared, context.traced(Some(tracer.clone()), None)).await.unwrap();
     assert_eq!(rows, ["[I64(1), Null]", "[I64(2), Null]", "[I64(1), Null]", "[I64(2), Null]"]);
