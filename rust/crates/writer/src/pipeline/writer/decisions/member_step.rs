@@ -78,16 +78,17 @@ pub(super) fn brings_forward(read_at: u64, mark: u64, same_cut: bool, written: b
     read_at == mark && (written || same_cut)
 }
 
-/// What the prepared reads take from the member's budget. What their snapshot reserved counts only while they are used at
-/// that same cut.
+/// What the prepared reads take from the member's budget. While they are used at the cut of their snapshot, that is all that
+/// the snapshot was charged, which counts the reads themselves once.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out >= bytes,
         !same_cut ==> out == bytes,
-        same_cut ==> out == u64::MAX || out == bytes + reserved,
+        same_cut ==> out >= reserved,
+        out == bytes || out == reserved,
 ))]
 pub(super) fn evidence_charge(bytes: u64, reserved: u64, same_cut: bool) -> u64 {
-    if same_cut { bytes.saturating_add(reserved) } else { bytes }
+    if same_cut && reserved > bytes { reserved } else { bytes }
 }
 
 /// The budget of the next try after a record of `budget` was too large, or `None` once a smaller one cannot help.

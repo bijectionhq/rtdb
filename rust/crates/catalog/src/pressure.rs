@@ -38,6 +38,33 @@ pub struct Limits {
     pub l0_files_per_table: u32,
 }
 
+impl Limits {
+    /// The refusal of a write that alone holds `alone` bytes. It says if no flush makes room for them
+    /// ([`rtdb_budget::memory::end_of_write`]). No erase is refused by it, because its reads may go beyond the limits.
+    fn refuse(&self, alone: u64) -> Anomaly {
+        rtdb_budget::memory::out_of_reach(WritePressure::UnpublishedBytes.into_anomaly(), alone, self.unpublished_bytes)
+    }
+}
+
+/// The bytes that a decision's staged write may hold.
+#[derive(Clone, Copy, Debug)]
+pub struct StagingRoom {
+    free: u64,
+    /// The bytes read for the decision, and the limits that they and its staged rows are held against together.
+    bound: Option<(u64, Limits)>,
+}
+
+impl StagingRoom {
+    pub const UNBOUNDED: Self = Self { free: u64::MAX, bound: None };
+
+    pub fn require(&self, staged: u64) -> Result<()> {
+        if staged <= self.free { return Ok(()); }
+        Err(self.bound.map_or_else(
+            || WritePressure::UnpublishedBytes.into_anomaly(), |(read, limits)| limits.refuse(read.saturating_add(staged)),
+        ))
+    }
+}
+
 /// Err(UnpublishedBytes) iff unpublished + batch > l.unpublished_bytes;
 /// Err(CompactionBacklog) iff max_l0 >= l.l0_files_per_table (max over the tables the batch touches).
 pub fn admit_bytes(unpublished: u64, batch: u64, max_l0: u32, l: &Limits) -> std::result::Result<(), WritePressure> {
@@ -97,8 +124,10 @@ impl UnpublishedBudget {
     pub fn admit(self: &Arc<Self>, batch: u64, max_l0: u32) -> Result<Admission> {
         self.refuse_while_throttled()?;
         let live = self.live.lock();
-        admit_bytes(Self::total(*live, &self.budget), batch, max_l0, &self.limits)
-            .map_err(WritePressure::into_anomaly)?;
+        admit_bytes(Self::total(*live, &self.budget), batch, max_l0, &self.limits).map_err(|pressure| match pressure {
+            WritePressure::UnpublishedBytes => self.limits.refuse(batch),
+            WritePressure::CompactionBacklog => pressure.into_anomaly(),
+        })?;
         let reservation = self.reserve(batch)?;
         drop(live);
         Ok(Admission { scope: Scope::Unpublished { budget: Arc::clone(self), batch }, reservation, charged: 0, ceiling: None })
@@ -192,7 +221,8 @@ impl Admission {
         }
         if charged > self.reserved() {
             match &self.scope {
-                Scope::Unpublished { budget, .. } => budget.grow(&mut self.reservation, charged)?,
+                Scope::Unpublished { budget, .. } => budget.grow(&mut self.reservation, charged)
+                    .map_err(|_| budget.limits.refuse(charged))?,
                 Scope::Erasing { .. } | Scope::Read | Scope::Typed => self.reservation.grow_to(usize::try_from(charged)
                     .map_err(|_| Anomaly::from_code(crate::errors::READ_ADMISSION, "A read's charge exceeds addressable memory"))?)?,
             }
@@ -206,17 +236,19 @@ impl Admission {
     /// A typed read charges them, so its speculative ceiling bounds them too.
     pub fn hold_prefetched(&mut self, more: usize) -> Result<()> {
         if matches!(self.scope, Scope::Typed) { return self.charge(more as u64); }
-        let unpublished = matches!(self.scope, Scope::Unpublished { .. });
-        let Some(target) = self.reservation.bytes().checked_add(more) else {
-            return Err(if unpublished {
-                WritePressure::UnpublishedBytes.into_anomaly()
-            } else {
-                Anomaly::from_code(crate::errors::READ_ADMISSION, "A read's charge exceeds addressable memory")
-            });
+        let limits = match &self.scope {
+            Scope::Unpublished { budget, .. } => Some(budget.limits),
+            Scope::Erasing { .. } | Scope::Read | Scope::Typed => None,
         };
-        self.reservation.grow_to(target).map_err(|error| {
-            let exhausted = error.is_memory_exhausted();
-            if unpublished && exhausted { WritePressure::UnpublishedBytes.into_anomaly() } else { error }
+        let Some(target) = self.reservation.bytes().checked_add(more) else {
+            return Err(limits.map_or_else(
+                || Anomaly::from_code(crate::errors::READ_ADMISSION, "A read's charge exceeds addressable memory"),
+                |limits| limits.refuse(u64::MAX),
+            ));
+        };
+        self.reservation.grow_to(target).map_err(|error| match limits {
+            Some(limits) if error.is_memory_exhausted() => limits.refuse(target as u64),
+            _ => error,
         })
     }
 
@@ -236,6 +268,15 @@ impl Admission {
         }
     }
 
+    /// [`Self::staging_room`] with the refusal of a write that does not fit it.
+    pub fn room_to_stage(&self) -> StagingRoom {
+        let bound = match &self.scope {
+            Scope::Unpublished { budget, .. } => Some((self.charged, budget.limits)),
+            Scope::Erasing { .. } | Scope::Read | Scope::Typed => None,
+        };
+        StagingRoom { free: self.staging_room(), bound }
+    }
+
     /// Holds a decision's staged write of `bytes` beside the reads charged to it, growing the reservation within `U`, so
     /// that `U` counts the rows the batch will apply rather than its request's size.
     pub fn hold_staged(&mut self, bytes: u64) -> Result<()> {
@@ -245,7 +286,7 @@ impl Admission {
         let to = self.charged.checked_add(bytes).ok_or_else(|| WritePressure::UnpublishedBytes.into_anomaly())?;
         if to <= self.reserved() { return Ok(()); }
         match &self.scope {
-            Scope::Unpublished { budget, .. } => budget.grow(&mut self.reservation, to),
+            Scope::Unpublished { budget, .. } => budget.grow(&mut self.reservation, to).map_err(|_| budget.limits.refuse(to)),
             Scope::Erasing { .. } | Scope::Read | Scope::Typed => Ok(()),
         }
     }
@@ -395,6 +436,30 @@ mod tests {
         assert_eq!(budget.unpublished(), 100);
         let refused = admission.hold_staged(66).unwrap_err();
         assert_eq!(refused.overload(), Some(Overload::UnpublishedBytes));
+    }
+
+    #[test]
+    fn a_write_is_refused_for_good_only_where_it_alone_is_over_the_limit() {
+        let lasts = |refused: Anomaly| {
+            assert_eq!(refused.overload(), Some(Overload::UnpublishedBytes), "inside the decision the refusal keeps its kind");
+            rtdb_budget::memory::end_of_write(refused).code == rtdb_budget::errors::READ_OVER_MEMORY
+        };
+        let budget = UnpublishedBudget::new(LIMITS).unwrap();
+        budget.set_live(30);
+        for (bytes, never) in [(71, false), (100, false), (101, true)] {
+            assert_eq!(lasts(budget.admit(bytes, 0).unwrap_err()), never, "a request of {bytes}");
+            assert_eq!(lasts(budget.admit(0, 0).unwrap().charge(bytes).unwrap_err()), never, "a charge of {bytes}");
+            let mut reads = budget.admit(0, 0).unwrap();
+            reads.charge(40).unwrap();
+            assert_eq!(lasts(reads.room_to_stage().require(bytes - 40).unwrap_err()), never, "{bytes} read and staged");
+            assert_eq!(lasts(reads.hold_staged(bytes - 40).unwrap_err()), never, "{bytes} held");
+        }
+        let mut fetched = budget.admit(10, 0).unwrap();
+        assert!(lasts(fetched.hold_prefetched(91).unwrap_err()), "the request counts beside the rows it fetched");
+        let _other = budget.admit(50, 0).unwrap();
+        assert!(!lasts(fetched.hold_prefetched(90).unwrap_err()), "another write holds the room");
+        assert!(!lasts(budget.admit_erasing(0, &MemoryBudget::new(0)).unwrap().hold_staged(101).unwrap_err()), "an erase is asked again");
+        assert!(StagingRoom::UNBOUNDED.require(u64::MAX).is_ok());
     }
 
     #[test]

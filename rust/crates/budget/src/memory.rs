@@ -14,7 +14,7 @@ use rtdb_value::{budget::count_admits, error::{Anomaly, Result}};
 mod need;
 mod overdraft;
 
-pub use need::end_of_read;
+pub use need::{end_of_read, end_of_write, out_of_reach};
 
 /// Dynamic fair-share admission policy attached to a per-tenant child [`MemoryBudget`].
 pub(crate) trait FairShareHook: Send + Sync + std::panic::RefUnwindSafe + std::fmt::Debug {

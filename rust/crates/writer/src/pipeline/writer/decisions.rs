@@ -1249,10 +1249,7 @@ fn first_reads(
         return Ok(ReadRound::missing(head, keys));
     }
     let touched = reads.touched(mark.position, &written);
-    admission.charge(reads.bytes() as u64)?;
-    if reads.cut() == cut {
-        admission.charge(snapshot_admission.charged())?;
-    }
+    admission.charge(evidence_charge(reads.bytes() as u64, snapshot_admission.charged(), reads.cut() == cut))?;
     drop(durable);
     drop(snapshot_admission);
     let mut stale = reads.bring_forward(touched, &staged, cut, head.snapshot().lineage_erasures(), admission)?;
@@ -1309,7 +1306,7 @@ async fn resolve_reads(
                 Ok((complete, admission))
             })).await?;
         }
-        match pipeline.decide_kernel(kernel, &reads, context, resident, admission.staging_room())? {
+        match pipeline.decide_kernel(kernel, &reads, context, resident, admission.room_to_stage())? {
             SpeculationDecision::NeedReads(more) => {
                 replay = answer_replays.cloned();
                 missing = more;
@@ -1484,7 +1481,18 @@ impl WriterCore {
     ///
     /// Under a held head lease the evidence costs no round. A guard-only request records nothing, so no earlier send of it
     /// can have been applied.
+    ///
+    /// A write that alone holds more than the limit of unpublished bytes is refused for good here, and not inside the decision,
+    /// where work may still do with less. No receipt records it.
     pub(super) async fn answer_decided(&self, request: &GuardedWrite, decided: Result<Planned>) -> Result<Planned> {
+        let decided = decided.map_err(|refused| {
+            let ended = rtdb_budget::memory::end_of_write(refused.clone());
+            if ended.code != refused.code {
+                tracing::warn!(database = %self.options.database, sizes = ?refused.context,
+                    "A write alone needs more than the limit of unpublished bytes");
+            }
+            ended
+        });
         if request.validates_only() {
             return decided.map(|planned| match planned {
                 Planned::Answer(Unsent::Judged(receipt)) => Planned::Answer(Unsent::Waiting(receipt)),
@@ -1826,6 +1834,13 @@ pub(super) mod tests {
                 covered: *self.covered.lock().unwrap(), census_us: None, limit: std::num::NonZeroU64::new(self.limit),
             })
         }
+    }
+
+    #[test]
+    fn reads_prepared_at_the_cut_of_the_decision_count_once() {
+        assert_eq!(evidence_charge(60, 70, true), 70, "the snapshot's charge holds the reads");
+        assert_eq!(evidence_charge(60, 0, true), 60);
+        assert_eq!(evidence_charge(60, 70, false), 60, "a later cut gave the snapshot's charge back");
     }
 
     #[tokio::test]

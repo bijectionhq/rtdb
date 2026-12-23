@@ -1968,7 +1968,9 @@ A refused charge is `ResourceExhausted`, distinct from the declared group bound 
 At the end of the read `rtdb_budget::memory::end_of_read` turns it into `rtdb/read-over-memory`, a lasting `LimitExceeded`, if the read alone needs more than its budget ever gives.
 Each hosted typed read holds its bytes in a scope of its own (`MemoryBudget::scope_of_read`), so its need is the sum of what it holds and not the size of the last reservation.
 Only an unrestricted typed read is told the two sizes, since decoded sections also hold entries that a scoped reader may not see.
-A write, an opening and maintenance keep the retryable refusal, because the memory of one node may not decide a write for good.
+An opening and maintenance keep the retryable refusal, and so does a write that finds the memory of its node full.
+A write whose own reads and staged rows are above the limit of unpublished bytes ends with the same code through `end_of_write`, between its decision and its append (`WriterCore::answer_decided`).
+No receipt records that refusal, because the limit is a setting of the node.
 A replay at ordering uses an account that never refuses: its inputs are already held, and its verdict may not depend on capacity.
 
 ### Several relationships

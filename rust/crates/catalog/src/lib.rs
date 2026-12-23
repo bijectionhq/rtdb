@@ -35,7 +35,7 @@ pub use cold_manifest::{
 pub use page_view::{page_overlay, page_view};
 pub use fork_cap::ForkCap;
 pub use erasure_behind::{ErasureBehind, ErasureBehindRegistry, ErasureStage, ErasureStep};
-pub use pressure::{Admission, Limits, UnpublishedBudget, WritePressure, admit_bytes};
+pub use pressure::{Admission, Limits, StagingRoom, UnpublishedBudget, WritePressure, admit_bytes};
 pub use publication::{Decision, PublicationRequest};
 pub use publish_record::{
     ColdEraseSettlement, ColdReplacement, ColdSuccession, ColdSuccessor, Derivation, PublishRecord, Retirement, Rewrite, derived_publication, derived_retirement, file_meta, index_backfill, recorded_rows,

@@ -1856,7 +1856,7 @@ class WriterShellTests(ShellCase):
             ("the installed candidate follows every decided position and fits the available staging room",
              "self.require_after_decided(context.frame.position.0)?;\n        let Some(moved)", "let Some(moved)"),
             ("the installed candidate follows every decided position and fits the available staging room",
-             "if prepared.write().retained_batch_bytes() > staging_room {\n", "if prepared.write().retained_batch_bytes() > u64::MAX {\n"),
+             "        staging_room.require(prepared.write().retained_batch_bytes())?;\n", ""),
             ("a withdrawal, a recovered or folded record, new lineage erasures and any other change to the durable head end the snapshot generation",
              "self.end_generation_and_withdraw_from(0)",
              "Vec::new()"),

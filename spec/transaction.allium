@@ -726,6 +726,11 @@ rule CommitTransaction {
 -- Receipt retries compare the canonical fingerprint of EveryTypedRecordBindsItsCanonicalFingerprint and, for Publish, the exact manifest and retained intent.
 -- A writer the bound is above is never refused on fit: its debit commits, taking what is free and owing the rest as the parent's debt, and no fit or full bit reaches it.
 -- The database's unpublished-byte budget directly accounts for live bytes and pending reservations against U.
+-- A write that fits U once other writes are flushed is refused Overloaded, which a retry may repair.
+-- A write whose request, decision reads and staged rows alone exceed U is refused LimitExceeded of MemoryBudget before its append, and no receipt records it.
+-- So a node with a larger U decides the same request anew.
+-- An erase never gets that refusal.
+-- Reads that were prepared at the cut of the decision count once against U.
 -- Grouped application charges each new live binary directory entry once to the memory scope of the first batch that introduces it.
 -- A refused reservation leaves the live index unchanged and releases the group's new directory charges.
 -- Declared-total bounds govern committed row effects and their debt.

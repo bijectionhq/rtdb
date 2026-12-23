@@ -7926,6 +7926,33 @@ async fn a_fork_takes_writes_again_once_a_family_erase_ended_its_bounded_row() {
     assert!(matches!(submit(&mut fork, epoch, over).await.adapter, Some(Evidence::Refused(_))), "one seat came back");
 }
 
+/// A write whose decision reads more than the limit of unpublished bytes is refused for good. No receipt keeps the refusal, so a
+/// node with a larger limit decides the same request anew.
+#[tokio::test(start_paused = true)]
+async fn a_write_that_reads_more_than_the_unpublished_limit_is_refused_for_good_and_recorded_nowhere() {
+    use rtdb_catalog::{Limits, UnpublishedBudget};
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut writer, epoch) = writer_with_history(&cell).await;
+    let large = submission(&cell, &writer, 1, vec![], vec![put_value(b"large", &vec![b'x'; 64 << 10])]);
+    assert!(matches!(submit(&mut writer, epoch, large).await.adapter, Some(Evidence::Applied { .. })));
+    let before = writer.head().cut().basis;
+
+    let small = submission(&cell, &writer, 2, vec![], vec![put_value(b"large", b"small")]);
+    let limits = Limits { unpublished_bytes: 32 << 10, l0_files_per_table: 64 };
+    let usual = std::mem::replace(&mut writer.write_state.unpublished, UnpublishedBudget::new(limits).unwrap());
+    let refused = writer.writes().adapter_submit_as(
+        epoch, PRINCIPAL, Some(FENCE_ACTOR), small.clone(), rtdb_value::labels::DecisionVisibility::unrestricted(),
+    ).await.unwrap_err();
+    assert_eq!(refused.code, rtdb_budget::errors::READ_OVER_MEMORY, "{refused:?}");
+    assert!(refused.context.is_empty(), "the bytes also count rows that the caller may not see");
+    assert_eq!(writer.head().cut().basis, before);
+
+    writer.write_state.unpublished = usual;
+    assert!(matches!(submit(&mut writer, epoch, small).await.adapter, Some(Evidence::Applied { .. })));
+}
+
 /// A flush resolves the family erase before it publishes, and only a flush makes room under the unpublished limit. So a
 /// fork that has none left still resolves, and its next flush can run.
 #[tokio::test(start_paused = true)]

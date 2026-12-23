@@ -257,7 +257,7 @@ async fn a_batch_over_the_unpublished_budget_is_refused_with_no_log_record() {
     let before = writer.db_log.head().await.unwrap();
 
     let refused = writer.apply_transaction(&put(1, 1, "too big")).await.unwrap_err();
-    assert_eq!(refused.code.name, "rtdb/overloaded-unpublished-bytes");
+    assert_eq!(refused.code, rtdb_budget::errors::READ_OVER_MEMORY, "no flush makes room for it");
     assert_eq!(writer.db_log.head().await.unwrap(), before);
 }
 

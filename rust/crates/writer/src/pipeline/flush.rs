@@ -1889,7 +1889,7 @@ impl FlushWriter<'_> {
             &claims,
         );
         let ordered = writer.pipeline.decide_kernel(
-            &kernel, &rtdb_fold_persisted::persisted::ReadSet::empty(cut), context, None, u64::MAX,
+            &kernel, &rtdb_fold_persisted::persisted::ReadSet::empty(cut), context, None, rtdb_catalog::StagingRoom::UNBOUNDED,
         );
         writer.pipeline.rebase_acknowledged(previous)?;
         match ordered? {

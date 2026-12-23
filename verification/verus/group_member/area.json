@@ -165,8 +165,8 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs",
-          "find": "if same_cut { bytes.saturating_add(reserved) } else { bytes }",
-          "replace": "if false && same_cut { bytes.saturating_add(reserved) } else { bytes }"
+          "find": "if same_cut && reserved > bytes { reserved } else { bytes }",
+          "replace": "if false && same_cut && reserved > bytes { reserved } else { bytes }"
         }
       ],
       "expect": [

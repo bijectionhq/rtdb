@@ -980,7 +980,14 @@ Its message names the bytes needed and allowed, but only to a reader who sees ev
 * A typed read answers `LimitExceeded` of the kind `MemoryBudget`, and answered a busy refusal with `rtdb/memory-budget-exceeded`.
 * A SQL query over the PostgreSQL protocol answers SQLSTATE `54000`, and answered `53000`.
 * A read that would fit while other work holds less keeps `rtdb/memory-budget-exceeded` and `53000`.
-Writes, the preparation of a statement and the binding of its arguments keep them in every case.
+The preparation of a statement and the binding of its arguments keep them in every case.
+
+A write that alone reads and stores more than the limit of unpublished bytes ends the same way.
+It was refused as `rtdb/overloaded-unpublished-bytes` however often it was sent, for example where the row that it changes holds too much.
+Its message names no size, and the writer logs the sizes.
+Nothing is recorded, so the same request is decided anew on a node with a larger limit.
+A write that only waits for a flush keeps `rtdb/overloaded-unpublished-bytes`, and so does an erase.
+The rows that a write reads ahead of its decision now count once against that limit, and counted twice.
 
 === How much a region loss costs
 
