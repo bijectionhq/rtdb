@@ -1,4 +1,12 @@
 path	item	status	reason
+rust/crates/cli/src/arguments.rs	config	shell	passes the flag name to document
+rust/crates/cli/src/arguments.rs	document	shell	reads the named file; Config::decode_with_environment decides; open callees: required (this file), decode_with_environment (deploy/src/config.rs)
+rust/crates/cli/src/grant_root.rs	json_file	shell	reads the named file and has serde_json check that it is JSON; open callees: required (cli/src/arguments.rs)
+rust/crates/cli/src/main.rs	destroyed_keeper_store	shell	parses the arguments and passes the statement to record_destroyed_keeper_store; open callees: required (cli/src/arguments.rs), parse (cli/src/arguments.rs), register_store (deploy/src/providers.rs), record_destroyed_keeper_store (cell-records/src/records/keeper_release.rs)
+rust/crates/cli/src/main.rs	destroyed_region	shell	parses the arguments, makes one operator call and prints its answer; open callees: required (cli/src/arguments.rs)
+rust/crates/cli/src/main.rs	due_signing_key	shell	opens the stores of the deployment and passes the version to GrantRoots::activate_signer after confirm_pool_domain; open callees: required (cli/src/arguments.rs), own_pool (cell/src/peer.rs), register_store (deploy/src/providers.rs), confirm_pool_domain (cell-records/src/records/domain_media.rs)
+rust/crates/cli/src/main.rs	operator_dialer	shell	opens the operator identity of the arguments and builds the dialer; open callees: operator (cli/src/arguments.rs), open_operator (deploy/src/providers.rs)
+rust/crates/cli/src/main.rs	print	shell	prints one JSON value
 rust/crates/deploy/src/config.rs	decode	shell	passes the text to decode_with_environment; open callees: decode_with_environment (this file)
 rust/crates/deploy/src/providers.rs	bound_key_home	shell	opens the key home after confirm_pool_domain, which decides whether the domain is the pool's; open callees: data_pool (deploy/src/providers/registers.rs), confirm_pool_domain (cell-records/src/records/domain_media.rs), binding (deploy/src/deployment.rs)
 rust/crates/deploy/src/providers.rs	key_home	shell	passes the call to key_home::open; open callees: open (this file)
