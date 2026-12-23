@@ -644,6 +644,20 @@ The guard admits each sign under the visibility of the version it names, includi
 An admitted write at a new family member invalidates the witness of the previous place enumeration.
 Every host judges a new family member by `touch::touches` before the shared matcher sees the commit.
 A selection of every place is judged in the same way, as a new place can join it (`Predicate::grows`).
+
+An approximate vector read is guarded by what it could have read and not by what it touched.
+Its answer is a function of three things: the vectors at its places, the active routers, and their calibrations.
+Its footprint is the whole flat range of each place, and the judge derives every vector write into that range again, also where a router serves the place.
+`router_sections` adds the routers: `first_router_change` sees an activation or a retirement, and `first_calibration` sees a new calibration.
+So the claim that a guard needs, that each write which can change the answer lies in the footprint, can be stated without a word on which cells the read opened.
+It is wide on purpose, because a far vector is a candidate too.
+An exact read consults no router and watches none.
+
+A spatial read is exact, so its claim is the one of an ordered page: a row that the footprint does not hold ranks after the lookahead or lies outside the area.
+A short page keeps every leaf that it sought, and a full one keeps the leaves as near as its lookahead (`SpatialProbe::settle`).
+The claim rests on the cover: each point or shape within a distance posts to a leaf of the cover of that distance.
+A leaf that a cover misses is both a lost hit and a conflict that nobody sees ([recipe](spatial-recipe-proposal.md)).
+
 The shared matcher judges only the signed questions: point and successor candidates, membership deltas, exact sums with their contributor digest, and text statistics.
 Definition, erase, restore, row-history and family-member changes are the caller's channels: the first commit one of them fires on ends the fold at that version without being matched.
 `Filter::matches_columns` evaluates row terms over borrowed declared values, including private fields held separately by an adapter.

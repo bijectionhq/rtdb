@@ -4,25 +4,27 @@
 It was written on 2026-12-23 from the source, the other proposals and one question to each lane that owns a format.
 Nothing was compiled, run or measured for it, and every size is an estimate.
 
-## Recommendation
+- **Asked:** one break of the stored formats, with admission by name (row 1), the removals and the small repairs. The other questions stand in the table below.
+- **It costs** one reset: every test database is deleted and made again, on one day, together with the pin of Bijection.
+- **It saves** the same reset later, when it would close every database with data. After row 1 a field that only adds something closes none.
+- **It makes sense until** the first database with real data. After that day only row 1 is still worth a reset, and it gets dearer with each database.
 
-Nobody has data in service, so one break now costs a reset of a few test databases.
-Every later break of today's kind closes every database that exists.
+## The questions for the owner, in the order in which they have to be answered
 
-1. **Build schema admission by name first.** After it, a field that only adds something no longer closes a database.
-2. **Put into the break only what a name cannot repair later:** removed forms, bytes with a new meaning, and what must never have been written in clear text.
-3. **Let the additive fields come when they are wanted.** They cost no reset after step 1. If the owner wants them anyway, they are cheapest in the same break, because they then need no second release.
+| | Question | Recommendation |
+|---|---|---|
+| 1 | Is there a break at all, with admission by name first (row 1)? | yes |
+| 2 | The removals and the small repairs, which need no choice (second table) | yes, all in the one break |
+| 3 | Encryption of the digests in heads and roots (row 9) | yes, if anybody except nodes of the same installation may ever read heads or roots; otherwise no |
+| 4 | May a node read the clock policy without Control (row 23)? | yes, but it changes who may read what |
+| 5 | The repaired descendants in the record of a lost erase mark (row 20) | yes, if the proposal in [control plane](control-plane.md) is accepted |
+| 6 | Labels of erases (rows 10 and 11) | yes, but after row 1, and not as a reason to wait |
+| 7 | The build state of a text index (row 24) | yes, if it is ready in time; it does not depend on the break |
+| 8 | Row commitments for audits (row 13) | only if somebody needs proofs offline |
+| 9 | What a reader of labels may learn from positions (last section). It closes no database, but its date is the same | give the event key a served form before the first reader of labels has data; leave the feed positions |
 
-## The questions for the owner
-
-| Question | Recommendation |
-|---|---|
-| Admission by name (row 1) | yes, before anything else |
-| The removals and the small repairs (rows 2 to 8) | yes, in one break |
-| Encryption of the digests in heads and roots (row 9) | yes, if anybody except nodes of the same installation may ever read heads or roots; otherwise no |
-| Labels of erases (rows 10 and 11) | yes, but after row 1, and not as a reason to wait |
-| Row commitments for audits (row 13) | only if somebody needs proofs offline |
-| What a reader of labels may learn from positions (last section) | give the event key a served form before the first reader of labels has data; leave the feed positions |
+The break holds only what a name cannot repair later: removed forms, bytes with a new meaning, and what must never have been written in clear text.
+A field that only adds something can come later, for no reset.
 
 ## Row 1: admission by name
 
@@ -55,31 +57,48 @@ Everything else on this page depends on it.
 
 "Later" says what the change costs once databases exist and row 1 is built.
 
+The numbers are names and not an order.
+
+### What the owner chooses
+
 | # | Change | What it repairs | Size | What depends on it | Later | Recommendation |
 |---|---|---|---|---|---|---|
 | 1 | Admission by name | the next field closes every database | small to medium | every family | a reset | **in, first** |
+| 9 | Audience digest and owed erases encrypted in heads and roots | the digests have no salt, so a reader of the bucket can check a guessed audience or a guessed unit. `EndedAccess` has the same weakness with the database id as its only salt | medium to large: one more key for the storage domain | head frame, durable roots, region recovery, every reader of a root | an ended head is never written again and keeps the old form | **the owner's answer above** |
+| 23 | The clock policy in a record that nodes may read | a node cannot start while Control is down, because only Control may read the policy (`CellControlOnly`). If all nodes of a pool restart then, the pool is down | not estimated | node start, grants, control records | not looked at | **the owner's answer above** |
+| 20 | The record of a lost erase mark names the repaired descendants, each with the version of its erase | a descendant cannot refuse by itself after a ledger was lost ([control plane](control-plane.md)) | medium | lineage records, the published erase call | a new record format | **in, if the owner accepts that proposal** |
+| 10 | `ended_by_table` in the transaction record, and a column of the batch row | a reader of labels is told of an erase in another table of the same commit ([erase labels](erase-labels-proposal.md), part 1) | medium | `rtdb-tx`, `rtdb-fold-persisted`, both judges of an erase | a feature name | **in if the break waits for nothing**, otherwise later |
+| 11 | Labels in the mark of an erased sample | every reader of labels at a place is told when any sample there goes (part 3) | small to medium | instant series, both feeds | a feature name | as row 10 |
+| 24 | A build state for each text index, and the records of its build | a write to a full table fails after a text index was added to it ([text counts](text-count-build-proposal.md), steps 1 and 2) | medium, then large | `rtdb-fold-persisted`, `rtdb-text-epochs`, `rtdb-tx`, maintenance | a feature name | as row 10 |
+| 13 | Row commitments for audits | no commitment binds a row as it stands after a write ([audited reads](read-audit-proposal.md), part b) | large | log, writer, SQL writes, client verifier | a feature name, two releases | **out**, unless proofs are wanted |
+
+### What goes into the break without a further question
+
+| # | Change | What it repairs | Size | What depends on it | Later | Recommendation |
+|---|---|---|---|---|---|---|
 | 2 | Old forms with no writer: `LossStage` (always `Decided`), `HeldEnrollment::Legacy`, `EnrollmentCutover::IndexedThrough`, the head annex forms before the current one | read arms that no test database needs; the old annex also holds the principal and retry key of a suspension in clear text | small | control records, head decoder | a reset or arms for ever | **in** |
 | 3 | Page directories `RTDBDIR1` and `RTDBDIR2`, and the run index `RTDBIDX1` | two old forms that are still read. `write_slot_overlay` still writes `RTDBIDX1` for a file without membership blocks, so that writer has to change first | small, the index medium | `rtdb-format` | a rewrite of files | **in**, after a check of every writer |
+| 22 | Arrow metadata without a page directory, and a file descriptor without the length of its metadata | an old form that is still read. Without the length a read does not ask for the page directory, so it checks no page digest and cannot tell that the file has more pages than leaves. A merge already refuses such a file, so a database that holds one can never compact it | small: the length becomes required in the descriptor and in the page reader | `rtdb-catalog`, page reader, scans, point reads, merge, erase patch | a rewrite of files, which today's merge refuses | **in**, with row 3, after a check that every writer gives the length |
 | 4 | Leftovers of the placed runtime | see below | small to medium | transaction record, catalog | a reset | **in**, only what no table with `_place` uses |
 | 5 | `ErasedAddress` in the action enum of the embedded snapshot | no engine stores this action any more, but the snapshot stores actions by their place in the enum, so the arm stays in every match | small | `rtdb-typed`, `rtdb-typed-memory`, conformance | a new snapshot format | **in**, and store actions by a written number from then on |
 | 6 | `LossRecord` gets the pool that holds the End of the lost database | when the successor is lost too, nobody finds that head | small | `rtdb-cell-records` | an optional field for ever | **in** |
 | 7 | `EndedDatabase.{at, access}` and `DropRecord.admitted_at_micros` become required | they are optional only for records of earlier builds, and with them go the cases that tell an end to no grant | small | control records, lifecycle answers | not possible | **in** |
 | 8 | `cancelled_deadlines` of a receipt gets a bound and the number left out | a transaction that drops a table stores the row key of every deadline of that table in its receipt, without a bound of its own | small | receipts, native and typed answers | a feature name | **in** |
-| 9 | Audience digest and owed erases encrypted in heads and roots | the digests have no salt, so a reader of the bucket can check a guessed audience or a guessed unit. `EndedAccess` has the same weakness with the database id as its only salt | medium to large: one more key for the storage domain | head frame, durable roots, region recovery, every reader of a root | an ended head is never written again and keeps the old form | **the owner's answer above** |
-| 10 | `ended_by_table` in the transaction record, and a column of the batch row | a reader of labels is told of an erase in another table of the same commit ([erase labels](erase-labels-proposal.md), part 1) | medium | `rtdb-tx`, `rtdb-fold-persisted`, both judges of an erase | a feature name | **in if the break waits for nothing**, otherwise later |
-| 11 | Labels in the mark of an erased sample | every reader of labels at a place is told when any sample there goes (part 3) | small to medium | instant series, both feeds | a feature name | as row 10 |
+| 17 | Spatial recipe v3 | a cell that is missed, and the box of a short arc | the fix is written on a held branch | spatial sections | three steps and two recipes at once ([recipe](spatial-recipe-proposal.md)) | **in**: with no archive its only cost is this reset |
+| 18 | A suspension names the drop or rebuild that relies on it (`Service::Suspended.relied_on`) | an operator cannot read which order ended a database | small | head annex | a new annex form | **in** |
+| 21 | Time bounds of a page leaf in whole microseconds and not in floating-point seconds | the reader widens each bound to be safe | small | `rtdb-format`, page reader, scans, merge | both forms are read for ever | **in**, though today's rounding is safe |
+
+### What stays out
+
+| # | Change | What it repairs | Size | What depends on it | Later | Recommendation |
+|---|---|---|---|---|---|---|
 | 12 | Labels of an inherited erase in the ledger | a restart that some readers of a fork do not need | medium | erase ledger | a feature name | **out**: the label would outlive its erase |
-| 13 | Row commitments for audits | no commitment binds a row as it stands after a write ([audited reads](read-audit-proposal.md), part b) | large | log, writer, SQL writes, client verifier | a feature name, two releases | **out**, unless proofs are wanted |
 | 14 | Bytes of an audited row (part c) | different values share bytes | small | client verifier | nothing until the first audited file is written | **out**, but before that file |
 | 15 | `permit_digest` of a native or SQL erase | the field is always empty there | small | the request, which the record keeps, so a filled value makes a retry another request | a new meaning under a feature name | **out**: remove nothing, fill nothing until an audit asks for it |
 | 16 | Page count and page digests in the metadata of cold files | a reader cannot tell that the last pages are missing from this file alone | medium | compaction, `rtdb-format` | a new file form beside the old one | **in only if somebody has time**; files can carry both forms |
-| 17 | Spatial recipe v3 | a cell that is missed, and the box of a short arc | the fix is written on a held branch | spatial sections | three steps and two recipes at once ([recipe](spatial-recipe-proposal.md)) | **in**: with no archive its only cost is this reset |
-| 18 | A suspension names the drop or rebuild that relies on it (`Service::Suspended.relied_on`) | an operator cannot read which order ended a database | small | head annex | a new annex form | **in** |
 | 19 | What a rebuild of fences keeps: the replaced lineage and the operator's statement | a declared loss that no stamp can close | medium | control records | a new record | **out** until the owner takes the open decision in [control plane](control-plane.md) |
-| 20 | The record of a lost erase mark names the repaired descendants, each with the version of its erase | a descendant cannot refuse by itself after a ledger was lost ([control plane](control-plane.md)) | medium | lineage records, the published erase call | a new record format | **in, if the owner accepts that proposal** |
-| 21 | Time bounds of a page leaf in whole microseconds and not in floating-point seconds | the reader widens each bound to be safe | small | `rtdb-format`, page reader, scans, merge | both forms are read for ever | **in**, though today's rounding is safe |
 
-Rows 2, 3, 6, 7, 16 and 18 to 21 are not families with a schema id.
+Rows 2, 3, 6, 7, 16 and 18 to 23 are not families with a schema id.
 They have a format number or refuse unknown fields, so row 1 does not make them free later.
 
 **The same date settles one constant.** `LAPSES_COUNT_AS_ERASURE_EVERYWHERE` is `false` only because an older server may still be in the pool.
@@ -108,11 +127,11 @@ A head and a replay still decode them, so they go only with the reset, after a s
 
 ## The order
 
-1. The owner answers the questions above.
+1. The owner answers the questions above, in their order. The first two are enough to start.
 2. Row 1, with the generations of today's families all at 1.
-3. The removals: rows 2 to 5.
-4. The repairs: rows 6 to 8, 17, 18 and 21, and rows 9 and 20 if they are wanted.
-5. Rows 10 and 11, if they are ready. The break does not wait for them.
+3. The removals: rows 2 to 5 and 22.
+4. The repairs: rows 6 to 8, 17, 18 and 21, and rows 9, 20 and 23 if they are wanted.
+5. Rows 10, 11 and 24, if they are ready. The break does not wait for them.
 6. The pinned digests, `tools/crate-graph/persisted-names.json` and the golden bytes are made again once, at the end.
 7. One entry in the release notes, one build, one reset.
 
