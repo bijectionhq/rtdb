@@ -85,10 +85,7 @@ pub trait JobWriter: Send + Sync {
         root: &JobRoot,
         offload: ColdOffloadRecord,
         planned: LedgerMark,
-    ) -> Result<Decision> {
-        let _ = (root, offload, planned);
-        Ok(Decision::Empty)
-    }
+    ) -> Result<Decision>;
 
     /// Advances the ordered router lifecycle and reports whether it made progress or is still waiting on work.
     async fn maintain_routers(&self, cancellation: &CancellationToken) -> Result<bool>;

@@ -1462,6 +1462,7 @@ mod tests {
             async fn complete(&self, token: &UploadToken) -> BlobResult<CreateOutcome> { self.inner.complete(token).await }
             async fn abort(&self, token: &UploadToken) -> BlobResult<rtdb_blob::AbortOutcome> { self.inner.abort(token).await }
             async fn completed(&self, token: &UploadToken) -> BlobResult<Option<BlobMeta>> { self.inner.completed(token).await }
+            fn certifies_tagged_absence(&self) -> bool { true }
         }
 
         let blob = Arc::new(MemoryBlobStore::new());

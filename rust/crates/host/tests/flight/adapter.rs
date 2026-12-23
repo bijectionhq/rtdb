@@ -1387,6 +1387,8 @@ mod pool_desk {
                 other => panic!("unexpected read: {other:?}"),
             }
         }
+        async fn arm_birth(&self, _: &Pool, _: Db, _: &rtdb_cell_membership::dispatch::DispatchBudget) -> Result<()> { Ok(()) }
+        async fn ended_unborn(&self, _: &Pool, _: Db) -> Result<bool> { Ok(false) }
     }
 
     struct TestPlacement(Arc<LifecycleDesk>, Arc<AnsweringPool>);

@@ -36,7 +36,7 @@ pub trait WriterDatabases: Send + Sync {
     /// The domain's job planning, which the node dispatches its writers' jobs over.
     fn jobs(&self) -> &Arc<DomainJobs>;
     /// The pool membership shared with the format gate.
-    fn membership(&self) -> Option<Arc<Membership>> { None }
+    fn membership(&self) -> Option<Arc<Membership>>;
 }
 
 /// A node's databases over the opener, collection and jobs the process assembled for its pool's storage domain.

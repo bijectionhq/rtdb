@@ -355,6 +355,7 @@ pub(super) mod tests {
         fn opener(&self) -> &rtdb_writer::DatabaseOpener { &self.opener }
         fn collection(&self) -> &crate::erasure_bridge::DomainCollection { &self.collection }
         fn jobs(&self) -> &Arc<rtdb_maintenance::jobs::DomainJobs> { &self.jobs }
+        fn membership(&self) -> Option<Arc<rtdb_cell_membership::membership::Membership>> { None }
     }
 
     #[tokio::test]

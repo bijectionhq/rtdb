@@ -375,7 +375,7 @@ pub trait HeadAuthority: Send + Sync {
     /// The version, position and `Standing` of the parked head under a committed restore that nobody can finish: an erase ledger
     /// that every writer of `db` reads lost an entry, the restore's receipt is proven unreadable, or `lost` shows that a stamp
     /// lost its keepers. Only a Drop may go on from it. It writes nothing.
-    async fn base_under_lost_restore(&self, _db: Db, _lost: Option<&LossEvidence>) -> Result<Option<(u64, u64, Standing)>> { Ok(None) }
+    async fn base_under_lost_restore(&self, db: Db, lost: Option<&LossEvidence>) -> Result<Option<(u64, u64, Standing)>>;
     /// The logical frontier, last commit and writer epoch of the recorded head at `expected`.
     async fn restore_frontier(&self, db: Db, expected: logkeeper_contract::HeadVersion) -> Result<RestoreFrontier>;
     /// The committed head's version and where it is from this node; `None` when `db` does not exist.
@@ -400,18 +400,18 @@ pub trait HeadAuthority: Send + Sync {
     async fn prepare_fork(&self, child: Db, parent: Rebuildable, fork: PreparedFork) -> Result<Born>;
     /// Whether no fork exists under `child` and none ever will: its lineage register spent the id, or its create-only head
     /// slot holds an unborn fence or a drop. Each of them lasts. It writes nothing.
-    async fn fork_id_spent(&self, _child: Db) -> Result<bool> { Ok(false) }
+    async fn fork_id_spent(&self, child: Db) -> Result<bool>;
     /// The database that the signed birth of `child` was forked from, and `Some(None)` for a birth that is no fork. `None` when
     /// no signed birth is left to read: nothing was born, or its disposal finished.
-    async fn signed_source(&self, _child: Db) -> Result<Option<Option<Db>>> { Ok(None) }
+    async fn signed_source(&self, child: Db) -> Result<Option<Option<Db>>>;
     /// How `db` ended, as its head says. `None` while it lives, and for an id that nothing was born under. It writes nothing.
-    async fn database_end(&self, _db: Db) -> Result<Option<rtdb_cell_records::records::DatabaseEnd>> { Ok(None) }
+    async fn database_end(&self, db: Db) -> Result<Option<rtdb_cell_records::records::DatabaseEnd>>;
     /// The cut that `successor` shares with the lost database that it continues, the same at every call. `None` when it
     /// continues none, or was disposed of.
-    async fn surviving_cut(&self, _successor: Db) -> Result<Option<rtdb_cell_records::records::SurvivingCut>> { Ok(None) }
+    async fn surviving_cut(&self, successor: Db) -> Result<Option<rtdb_cell_records::records::SurvivingCut>>;
     /// Whether no later attempt can fork `parent` as `child`: the parent opens no fork edge any more, and no birth image of
     /// `child` stands that a retry could still adopt. An attempt whose edge is open can still finish.
-    async fn forks_no_more(&self, _parent: Db, _child: Db) -> Result<bool> { Ok(false) }
+    async fn forks_no_more(&self, parent: Db, child: Db) -> Result<bool>;
     /// Refuses an id with a disposal tombstone or pre-existing birth media before recording a genesis claim.
     async fn require_unused_media(&self, db: Db) -> Result<()>;
     /// Pass E's pure `derive` over `db`'s committed state, with or without a writer.
@@ -437,7 +437,7 @@ pub trait HeadAuthority: Send + Sync {
     async fn head_view(&self, db: Db) -> Result<Option<HeadView>>;
     /// The head an act on `db` starts from. While a restore is pending that is its parked base, and the act ends the
     /// restore before it writes ([`Self::settle_standing_restore`]). Without one it is [`Self::head_view`].
-    async fn basis_view(&self, db: Db) -> Result<Option<HeadView>> { self.head_view(db).await }
+    async fn basis_view(&self, db: Db) -> Result<Option<HeadView>>;
     /// Reopens an already admitted prepared-fork attachment during its own adoption.
     async fn head_for_attach(&self, db: Db) -> Result<Option<HeadView>>;
     /// The signed birth `child`'s head carries, once it has one.
@@ -447,8 +447,8 @@ pub trait HeadAuthority: Send + Sync {
     async fn fork_birth(&self, child: Db) -> Result<Option<Vec<u8>>>;
     /// Whether `db` was born over another database's history and no writer has opened it yet, so no batch of its own seals
     /// its position.
-    async fn is_unopened(&self, _db: Db) -> Result<bool> { Ok(false) }
-    async fn birth_evidence(&self, _db: Db) -> Result<Option<Vec<u8>>> { Ok(None) }
+    async fn is_unopened(&self, db: Db) -> Result<bool>;
+    async fn birth_evidence(&self, db: Db) -> Result<Option<Vec<u8>>>;
     /// The keepers' witnessed time, checked, carrying exact `policy_floor` and `effective_bounds`.
     async fn fork_time(&self, minimum: rtdb_cell_records::timing::ValidatedClockBounds) -> Result<rtdb_cell_records::timing::ForkTimeWitness>;
     /// The exact cut `db` restores to as of `as_of_micros`, from a head this node may seal (a restore's
@@ -472,7 +472,7 @@ pub trait HeadAuthority: Send + Sync {
     async fn prepare_terminal_seal(&self, db: Db, expected_version: u64, evidence: &TerminalSealEvidenceRecord) -> Result<u64>;
     /// The exact seal of the batch holding the final cut of `evidence`, which the receipt of the End carries to its caller.
     /// A split whose seal is not found is refused, because no later call can add it.
-    async fn terminal_cut_seal(&self, _db: Db, _evidence: &TerminalSealEvidenceRecord) -> Result<Option<Vec<u8>>> { Ok(None) }
+    async fn terminal_cut_seal(&self, db: Db, evidence: &TerminalSealEvidenceRecord) -> Result<Option<Vec<u8>>>;
     /// Reads the recorded restore receipt (including its cut proof and marker seal) for `retry_digest`,
     /// if storage already recorded that restore for `db`.
     async fn recorded_restore(&self, db: Db, retry_digest: [u8; 32]) -> Result<Option<(Option<Db>, RestoreReceipt)>>;
@@ -483,27 +483,25 @@ pub trait HeadAuthority: Send + Sync {
     /// when a head already exists for `child`.
     async fn retire_unborn(&self, child: Db, order: ForkDiscard, expected_feed_key: &[u8]) -> Result<RetireOutcome>;
     /// Durably fences an abandoned unborn birth via `retire_unborn`, or reports `Occupied` if a head already exists.
-    async fn retire_abandoned_unborn(&self, _db: Db) -> Result<AbandonedUnborn> { Ok(AbandonedUnborn::Occupied) }
+    async fn retire_abandoned_unborn(&self, db: Db) -> Result<AbandonedUnborn>;
     /// Arms a durable `DueKind::Unbound` timer before a birth begins, paced by keeper time.
-    async fn arm_unbound_birth(&self, _db: Db) -> Result<Option<rtdb_cell_due::due_queue::DueMarker>> { Ok(None) }
+    async fn arm_unbound_birth(&self, db: Db) -> Result<Option<rtdb_cell_due::due_queue::DueMarker>>;
     /// Ends when a birth attempt that began with this call has run for its whole bound, and answers why it is given up. A port
     /// without a bound never answers.
-    async fn birth_outlived(&self) -> Anomaly { std::future::pending().await }
+    async fn birth_outlived(&self) -> Anomaly;
     /// Clears an armed `DueKind::Unbound` timer once the birth bound its name or completed.
-    async fn clear_unbound_birth(&self, _marker: &rtdb_cell_due::due_queue::DueMarker) -> Result<()> { Ok(()) }
+    async fn clear_unbound_birth(&self, marker: &rtdb_cell_due::due_queue::DueMarker) -> Result<()>;
     /// Whether an attempt to bear the headless `db` left anything in storage: a lineage manifest, a birth record of its
     /// secrets or a birth root. It writes nothing.
-    async fn birth_began(&self, _db: Db) -> Result<bool> { Ok(true) }
+    async fn birth_began(&self, db: Db) -> Result<bool>;
     /// Arms `DueKind::Dispose` for a database whose head slot is durably fenced `RetiredUnborn`, and `DueKind::LateBirth` for
     /// what an attempt that still runs writes after that disposal.
-    async fn arm_unborn_disposal(&self, _db: Db) -> Result<()> { Ok(()) }
+    async fn arm_unborn_disposal(&self, db: Db) -> Result<()>;
     /// The declared-loss predecessor recorded in `db`'s lineage manifest, if any.
-    async fn loss_predecessor(&self, _db: Db) -> Result<Option<Db>> { Ok(None) }
+    async fn loss_predecessor(&self, db: Db) -> Result<Option<Db>>;
     /// Whether `lost`'s committed head accepted `successor`, can still accept it at the version `seals_at`, or moved on
     /// without it.
-    async fn loss_successor_status(&self, _lost: Db, _successor: Db, _seals_at: Option<u64>) -> Result<LossSuccessorStatus> {
-        Ok(LossSuccessorStatus::Superseded)
-    }
+    async fn loss_successor_status(&self, lost: Db, successor: Db, seals_at: Option<u64>) -> Result<LossSuccessorStatus>;
     /// Waits out the declared-loss [`QuietWindow`](crate::decide::QuietWindow) built from the keepers'
     /// required limits (never 0 ms).
     async fn await_quiet(&self, db: Db) -> Result<()>;

@@ -67,6 +67,8 @@ async fn a_prepared_fork_is_adopted_before_its_route_and_a_stopped_attach_ends_w
                 other => panic!("unexpected act {other:?}"),
             }
         }
+        async fn arm_birth(&self, _: &Pool, _: Db, _: &rtdb_cell_membership::dispatch::DispatchBudget) -> Result<()> { Ok(()) }
+        async fn ended_unborn(&self, _: &Pool, _: Db) -> Result<bool> { Ok(false) }
     }
 
     let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
@@ -170,6 +172,8 @@ impl ActDispatcher for ForkNodes {
             other => panic!("unexpected act {other:?}"),
         }
     }
+    async fn arm_birth(&self, _: &Pool, _: Db, _: &rtdb_cell_membership::dispatch::DispatchBudget) -> Result<()> { Ok(()) }
+    async fn ended_unborn(&self, _: &Pool, _: Db) -> Result<bool> { Ok(false) }
 }
 
 /// A desk with a fork of `db 1` that is prepared in `source`, and the attach of it under a name.
@@ -331,6 +335,8 @@ impl ActDispatcher for CountingDispatcher {
             other => panic!("unexpected act {other:?}"),
         }
     }
+    async fn arm_birth(&self, _: &Pool, _: Db, _: &rtdb_cell_membership::dispatch::DispatchBudget) -> Result<()> { Ok(()) }
+    async fn ended_unborn(&self, _: &Pool, _: Db) -> Result<bool> { Ok(false) }
 }
 
 struct FlakyDispatcher(parking_lot::Mutex<Vec<IdClaim>>);
@@ -348,6 +354,8 @@ impl ActDispatcher for FlakyDispatcher {
     async fn read(&self, _pool: &Pool, read: LifecycleRead, _budget: &DispatchBudget) -> Result<LifecycleReadAnswer> {
         panic!("unexpected read {read:?}")
     }
+    async fn arm_birth(&self, _: &Pool, _: Db, _: &rtdb_cell_membership::dispatch::DispatchBudget) -> Result<()> { Ok(()) }
+    async fn ended_unborn(&self, _: &Pool, _: Db) -> Result<bool> { Ok(false) }
 }
 
 #[tokio::test]
@@ -598,6 +606,7 @@ impl ActDispatcher for FencedPool {
     async fn read(&self, _pool: &Pool, read: LifecycleRead, _budget: &DispatchBudget) -> Result<LifecycleReadAnswer> {
         panic!("unexpected read {read:?}")
     }
+    async fn arm_birth(&self, _: &Pool, _: Db, _: &rtdb_cell_membership::dispatch::DispatchBudget) -> Result<()> { Ok(()) }
 }
 
 #[tokio::test]
@@ -656,6 +665,7 @@ impl ActDispatcher for DrainsBeforeTheTimer {
     async fn read(&self, _pool: &Pool, read: LifecycleRead, _budget: &DispatchBudget) -> Result<LifecycleReadAnswer> {
         panic!("unexpected read {read:?}")
     }
+    async fn ended_unborn(&self, _: &Pool, _: Db) -> Result<bool> { Ok(false) }
 }
 
 #[tokio::test]
@@ -689,6 +699,8 @@ impl ActDispatcher for BornElsewhere {
     async fn read(&self, _pool: &Pool, read: LifecycleRead, _budget: &DispatchBudget) -> Result<LifecycleReadAnswer> {
         panic!("unexpected read {read:?}")
     }
+    async fn arm_birth(&self, _: &Pool, _: Db, _: &rtdb_cell_membership::dispatch::DispatchBudget) -> Result<()> { Ok(()) }
+    async fn ended_unborn(&self, _: &Pool, _: Db) -> Result<bool> { Ok(false) }
 }
 
 #[tokio::test]
@@ -848,6 +860,8 @@ async fn concurrent_retry_race_returns_the_recorded_outcome_to_both_callers() {
                 other => panic!("unexpected act {other:?}"),
             }
         }
+        async fn arm_birth(&self, _: &Pool, _: Db, _: &rtdb_cell_membership::dispatch::DispatchBudget) -> Result<()> { Ok(()) }
+        async fn ended_unborn(&self, _: &Pool, _: Db) -> Result<bool> { Ok(false) }
     }
 
     let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
@@ -1037,6 +1051,8 @@ async fn a_pool_move_keeps_its_recorded_outcome_across_receipt_expiry() {
                 other => panic!("unexpected act {other:?}"),
             }
         }
+        async fn arm_birth(&self, _: &Pool, _: Db, _: &rtdb_cell_membership::dispatch::DispatchBudget) -> Result<()> { Ok(()) }
+        async fn ended_unborn(&self, _: &Pool, _: Db) -> Result<bool> { Ok(false) }
     }
 
     for start in [Start::Fresh, Start::Selected, Start::Published] {
@@ -1311,6 +1327,8 @@ impl ActDispatcher for ReadDispatcher {
             effective_bounds: rtdb_cell_records::timing::ValidatedClockBounds::DEFAULT,
         })
     }
+    async fn arm_birth(&self, _: &Pool, _: Db, _: &rtdb_cell_membership::dispatch::DispatchBudget) -> Result<()> { Ok(()) }
+    async fn ended_unborn(&self, _: &Pool, _: Db) -> Result<bool> { Ok(false) }
 }
 
 #[tokio::test]
@@ -1429,6 +1447,8 @@ impl ActDispatcher for LosingPool {
         assert!(matches!(read, LifecycleRead::Basis { .. }));
         Ok(LifecycleReadAnswer::Head(Some(self.head.lock().clone())))
     }
+    async fn arm_birth(&self, _: &Pool, _: Db, _: &rtdb_cell_membership::dispatch::DispatchBudget) -> Result<()> { Ok(()) }
+    async fn ended_unborn(&self, _: &Pool, _: Db) -> Result<bool> { Ok(false) }
 }
 
 fn losing_desk(unanswered: usize) -> (Arc<LosingPool>, LifecycleDesk, DispatchBudget) {
@@ -1632,6 +1652,8 @@ async fn restore_and_prepare_fork_reuse_the_durable_plan_after_an_unsettled_disp
                 other => panic!("unexpected dispatch {other:?}"),
             }
         }
+        async fn arm_birth(&self, _: &Pool, _: Db, _: &rtdb_cell_membership::dispatch::DispatchBudget) -> Result<()> { Ok(()) }
+        async fn ended_unborn(&self, _: &Pool, _: Db) -> Result<bool> { Ok(false) }
     }
 
     let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
@@ -1693,6 +1715,8 @@ async fn a_terminal_source_settles_the_move_loser_and_releases_its_admission() {
                 other => panic!("unexpected act {other:?}"),
             }
         }
+        async fn arm_birth(&self, _: &Pool, _: Db, _: &rtdb_cell_membership::dispatch::DispatchBudget) -> Result<()> { Ok(()) }
+        async fn ended_unborn(&self, _: &Pool, _: Db) -> Result<bool> { Ok(false) }
     }
 
     let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
@@ -1746,6 +1770,8 @@ async fn quarantine_winning_the_adoption_race_settles_the_move_receipt() {
                 other => panic!("unexpected dispatch {other:?}"),
             }
         }
+        async fn arm_birth(&self, _: &Pool, _: Db, _: &rtdb_cell_membership::dispatch::DispatchBudget) -> Result<()> { Ok(()) }
+        async fn ended_unborn(&self, _: &Pool, _: Db) -> Result<bool> { Ok(false) }
     }
 
     let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());

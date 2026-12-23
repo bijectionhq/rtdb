@@ -43,6 +43,7 @@ impl WriterDatabases for Databases {
     fn opener(&self) -> &rtdb_writer::DatabaseOpener { &self.opener }
     fn collection(&self) -> &crate::erasure_bridge::DomainCollection { &self.collection }
     fn jobs(&self) -> &Arc<rtdb_maintenance::jobs::DomainJobs> { &self.jobs }
+    fn membership(&self) -> Option<Arc<rtdb_cell_membership::membership::Membership>> { None }
 }
 
 /// A Cell whose databases keep their deadline slots in the registers its pool arms timers in.

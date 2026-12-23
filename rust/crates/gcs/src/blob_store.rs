@@ -1138,6 +1138,7 @@ impl BlobStore for GcsBlobStore {
         }
         Ok(token.reply(expected, Some(meta)))
     }
+    fn certifies_tagged_absence(&self) -> bool { true }
 }
 
 impl GcsBlobStore {

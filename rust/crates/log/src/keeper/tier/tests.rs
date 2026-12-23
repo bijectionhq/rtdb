@@ -2159,6 +2159,25 @@ impl crate::unread::DestroyedStores for Shredded {
     {
         Box::pin(std::future::ready(Ok(self.0.contains(member).then(|| "shredded".to_owned()))))
     }
+    fn answered(&self, _: &logkeeper_contract::Member, _: &str) {}
+}
+
+/// The same record, which also notes who answered against it.
+struct Contradicted<'a> {
+    record: &'a Shredded,
+    answered: parking_lot::Mutex<Vec<logkeeper_contract::Member>>,
+}
+
+impl crate::unread::DestroyedStores for Contradicted<'_> {
+    fn statement<'a>(&'a self, member: &'a logkeeper_contract::Member)
+        -> logkeeper_contract::BoxFuture<'a, rtdb_value::error::Result<Option<String>>>
+    {
+        self.record.statement(member)
+    }
+    fn answered(&self, member: &logkeeper_contract::Member, statement: &str) {
+        assert_eq!(statement, "shredded");
+        self.answered.lock().push(member.clone());
+    }
 }
 
 /// Three segments, the newest on keepers of its own. No keeper answers, and the stores of the newest are recorded as
@@ -2242,8 +2261,10 @@ async fn a_replaced_segment_is_given_up_only_when_each_silent_member_is_named_an
     assert_eq!((silent, answering), (vec![], members.clone()), "the statement is false for all of them");
 
     for member in &members[..2] { keepers.stop(member.keeper); }
-    assert_eq!(log.account_replaced(&hot, Lsn(1), &named).await.unwrap(),
+    let contradicted = Contradicted { record: &named, answered: Default::default() };
+    assert_eq!(log.account_replaced(&hot, Lsn(1), &contradicted).await.unwrap(),
         Err(UndecidedOn::Members { silent: vec![], answering: vec![members[2].clone()] }));
+    assert_eq!(*contradicted.answered.lock(), [members[2].clone()], "whoever holds the statement hears that it is false");
 
     keepers.stop(members[2].keeper);
     assert_eq!(log.account_replaced(&hot, Lsn(1), &Shredded(members[..2].to_vec())).await.unwrap(),

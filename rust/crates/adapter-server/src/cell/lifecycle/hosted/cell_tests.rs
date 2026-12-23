@@ -118,6 +118,7 @@ impl ActDispatcher for RecordingDispatcher {
             other => panic!("unexpected read in hosted lifecycle test: {other:?}"),
         }
     }
+    async fn arm_birth(&self, _: &Pool, _: Db, _: &rtdb_cell_membership::dispatch::DispatchBudget) -> Result<()> { Ok(()) }
 }
 
 fn api_harness() -> (Arc<LifecycleApi>, Arc<RecordingDispatcher>, ControlRecords) { api_harness_for(false) }

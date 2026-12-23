@@ -762,6 +762,8 @@ impl Predecessor for PredecessorView<'_> {
         }
         Ok(held)
     }
+    fn erases_in_parts(&self) -> bool { false }
+    fn require_hold_destinations(&self, _: BTreeSet<Vec<u8>>) -> Result<(), Refusal> { Ok(()) }
 }
 
 #[test]

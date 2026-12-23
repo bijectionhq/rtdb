@@ -338,6 +338,13 @@ impl rtdb_writer::reclaim::DomainReclaim for NoopCollection {
     async fn run_erasures(&self, _: &rtdb_writer::ParkedFloor, _: &rtdb_log::KeeperTime, _: Uuid) -> Result<()> { Ok(()) }
     async fn owe_root(&self, _: &rtdb_writer::ParkedFloor, _: Uuid, _: Uuid, _: (u64, [u8; 32]), _: Option<u64>) -> Result<()> { Ok(()) }
     async fn page_kept_suspension(&self, _: &rtdb_writer::ParkedFloor, _: &rtdb_log::KeeperTime, _: Uuid, _: u64, _: rtdb_value::timestamp::Timestamp) {}
+    fn erase_retirement_windows(&self) -> Option<rtdb_erase_ledger::retirement::Windows> { None }
+    fn erasure_behind(&self, _: Uuid) -> Arc<rtdb_catalog::ErasureBehind> { Arc::default() }
+    async fn dispose_ended(
+        &self, _: &crate::parked_floor::ParkedFloor, _: &rtdb_log::PoolLog, _: rtdb_log::ended::LogEnded,
+    ) -> Result<crate::reclaim::DisposalProgress> {
+        Ok(crate::reclaim::DisposalProgress::Pending)
+    }
 }
 
 impl rtdb_maintenance::jobs::SuccessorSource for NoopCollection {

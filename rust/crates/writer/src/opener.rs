@@ -781,6 +781,12 @@ mod tests {
         ) {
             unreachable!()
         }
+        fn erasure_behind(&self, _: Uuid) -> Arc<rtdb_catalog::ErasureBehind> { Arc::default() }
+        async fn dispose_ended(
+            &self, _: &crate::parked_floor::ParkedFloor, _: &rtdb_log::PoolLog, _: rtdb_log::ended::LogEnded,
+        ) -> Result<crate::reclaim::DisposalProgress> {
+            Ok(crate::reclaim::DisposalProgress::Pending)
+        }
     }
 
     #[tokio::test]

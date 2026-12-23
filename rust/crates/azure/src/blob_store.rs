@@ -1217,7 +1217,7 @@ impl BlobStore for AzureBlobStore {
         )
         .await.map(|observed| token.reply(expected, observed))
     }
-
+    fn certifies_tagged_absence(&self) -> bool { true }
 }
 
 impl AzureBlobStore {

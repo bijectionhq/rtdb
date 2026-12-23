@@ -73,7 +73,7 @@ pub trait WriterReclaim: Send + Sync {
 pub trait DomainReclaim: SuccessorSource {
     async fn admit_pending(&self, floor: &crate::parked_floor::ParkedFloor, db: Uuid, through: u64, digest: [u8; 32]) -> Result<()>;
 
-    fn erase_retirement_windows(&self) -> Option<rtdb_erase_ledger::retirement::Windows> { None }
+    fn erase_retirement_windows(&self) -> Option<rtdb_erase_ledger::retirement::Windows>;
 
     /// Deletes what `log`'s database's roots retired that nothing current in its lineage still reaches, as of `head`.
     async fn collect(
@@ -97,18 +97,12 @@ pub trait DomainReclaim: SuccessorSource {
 
     /// `database`'s physical removal against its deadlines (SHARD-v2 §5.1 K11). A domain that runs no removal job keeps no
     /// standing, so every database of it is on track and none is throttled.
-    fn erasure_behind(&self, database: Uuid) -> Arc<rtdb_catalog::ErasureBehind> {
-        let _ = database;
-        Arc::default()
-    }
+    fn erasure_behind(&self, database: Uuid) -> Arc<rtdb_catalog::ErasureBehind>;
 
     /// [`WriterReclaim::dispose_ended`] over `floor`. A domain that disposes of no database leaves the disposal pending.
     async fn dispose_ended(
         &self, floor: &crate::parked_floor::ParkedFloor, pool: &rtdb_log::PoolLog, ended: rtdb_log::ended::LogEnded,
-    ) -> Result<DisposalProgress> {
-        let _ = (floor, pool, ended);
-        Ok(DisposalProgress::Pending)
-    }
+    ) -> Result<DisposalProgress>;
 }
 
 /// Partitioned removal decisions for one cold-aware garbage-collection pass.

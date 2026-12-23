@@ -87,6 +87,8 @@ impl ActDispatcher for MoveDispatch {
     async fn read(&self, _: &Pool, read: LifecycleRead, _budget: &rtdb_cell_membership::dispatch::DispatchBudget) -> Result<LifecycleReadAnswer> {
         panic!("unexpected read {read:?}");
     }
+    async fn arm_birth(&self, _: &Pool, _: Db, _: &rtdb_cell_membership::dispatch::DispatchBudget) -> Result<()> { Ok(()) }
+    async fn ended_unborn(&self, _: &Pool, _: Db) -> Result<bool> { Ok(false) }
 }
 
 async fn run_move<L>(
@@ -301,6 +303,8 @@ impl ActDispatcher for StoppingDispatch {
     async fn read(&self, _: &Pool, read: LifecycleRead, _: &rtdb_cell_membership::dispatch::DispatchBudget) -> Result<LifecycleReadAnswer> {
         panic!("unexpected read {read:?}");
     }
+    async fn arm_birth(&self, _: &Pool, _: Db, _: &rtdb_cell_membership::dispatch::DispatchBudget) -> Result<()> { Ok(()) }
+    async fn ended_unborn(&self, _: &Pool, _: Db) -> Result<bool> { Ok(false) }
 }
 
 /// A move of `n` from `a` to `b` whose control process stopped, and the recovery page found it.

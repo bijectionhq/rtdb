@@ -438,6 +438,7 @@ async fn delegated_scan_keeps_its_snapshot_until_cancelled_provider_reads_drain(
         async fn complete(&self, token: &rtdb_blob::UploadToken) -> rtdb_blob::Result<rtdb_blob::CreateOutcome> { self.inner.complete(token).await }
         async fn abort(&self, token: &rtdb_blob::UploadToken) -> rtdb_blob::Result<rtdb_blob::AbortOutcome> { self.inner.abort(token).await }
         async fn completed(&self, token: &rtdb_blob::UploadToken) -> rtdb_blob::Result<Option<rtdb_blob::BlobMeta>> { self.inner.completed(token).await }
+        fn certifies_tagged_absence(&self) -> bool { true }
     }
 
     let state = PartitionState::empty(TrieConfig::default(), rtdb_keys::memory::lineage_keys()).unwrap();

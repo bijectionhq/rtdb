@@ -3,9 +3,6 @@
 //!
 //! One [`DueRunner`] per node owns:
 //! - all `due/` families in [`ControlRecords`] and the pool's due queue ([`crate::due_queue`]),
-//! - applying whole-set [`DueSet`] reports via [`DueReporter`] (time-index invitations armed before
-//!   the report record CAS; an invitation a lost CAS leaves behind is spurious, its fire finding
-//!   nothing owed),
 //! - the due-queue shards this node owns, and only those (audit 7 S8): it reconciles a shard when it
 //!   acquires it, by paging that shard's own summary and queue, never by relisting the pool, and it
 //!   asks whether it still ranks first for a shard before each fire from it, ending the shard's tenure
@@ -799,16 +796,6 @@ impl DueRunner {
 
     fn records(&self) -> ControlRecords { self.registers.control_records() }
 
-    /// Applies an incoming report through [`report_due`]: invitations first, then the record CAS.
-    pub async fn apply_report(
-        &self,
-        db: Db,
-        position: ReportPosition,
-        set: DueSet,
-    ) -> Result<ApplyReportOutcome> {
-        report_due(&self.registers, &self.cell, &self.pool, self.node.as_str(), db, position, set).await
-    }
-
     /// Active Object event loop selecting over due-queue topology changes, the shard review instant and cancellation
     /// (Pass C §1.5, §3.3). It fires no shard it does not own: each owned shard runs as one tenure, reconciled from that shard alone when it is acquired (audit 7 S8).
     pub async fn run(self: Arc<Self>, cancellation: CancellationToken) {
@@ -852,30 +839,6 @@ impl DueRunner {
 
 fn millis(duration: Duration) -> Millis {
     Millis::try_from(duration.as_millis()).unwrap_or(Millis::MAX)
-}
-
-impl DueReporter for DueRunner {
-    fn clear_ended_row_deadlines<'a>(
-        &'a self, cell: &'a str, database: Uuid, log: Option<&'a rtdb_log::DatabaseLog>, basis: rtdb_log::deadline::CopyBasis<&'a rtdb_row_deadlines::ErasedPlaces>,
-        memory: &'a Arc<rtdb_budget::memory::MemoryBudget>,
-    ) -> Pin<Box<dyn Future<Output = Result<rtdb_log::deadline::ReviewedCopies>> + Send + 'a>> {
-        Box::pin(row_deadlines::clear_ended_copies(&self.registers, &self.pool, cell, Db(database), log, basis, memory))
-    }
-
-    fn report<'a>(
-        &'a self,
-        database: Uuid,
-        position: ReportPosition,
-        set: &'a DueSet,
-    ) -> Pin<Box<dyn Future<Output = Result<()>> + Send + 'a>> {
-        let owned = set.clone();
-        Box::pin(async move {
-            match self.apply_report(Db(database), position, owned).await? {
-                ApplyReportOutcome::Applied { .. } | ApplyReportOutcome::Ignored => Ok(()),
-                ApplyReportOutcome::Contended => Err(Anomaly::from_code(rtdb_store::errors::CONTENDED, "Due report record CAS contended")),
-            }
-        })
-    }
 }
 
 /// Cell-side [`DueReporter`] in a node's writer ports (`cell::databases::pool_ports`).

@@ -163,6 +163,10 @@ impl Predecessor for View {
             .map(|(_, held)| held.clone())
             .collect())
     }
+    fn arm_observations_loaded(&self, _: rtdb_typed::submit::Branch) -> bool { true }
+    fn global_generation(&self, _: &rtdb_typed::submit::GlobalRef) -> Option<Version> { None }
+    fn erases_in_parts(&self) -> bool { false }
+    fn require_hold_destinations(&self, _: BTreeSet<Vec<u8>>) -> Result<(), Refusal> { Ok(()) }
 }
 
 mod bounds;
@@ -1664,6 +1668,13 @@ fn a_predecessor_that_cannot_answer_for_a_unit_leaves_the_evidence_unavailable()
         fn row_deadlines(&self, table: &TableName, key: Option<&[u8]>) -> Result<Vec<rtdb_typed::submit::HeldDeadline>, Refusal> {
             self.0.row_deadlines(table, key)
         }
+        fn arm_observations_loaded(&self, _: rtdb_typed::submit::Branch) -> bool { true }
+        fn global_generation(&self, _: &rtdb_typed::submit::GlobalRef) -> Option<Version> { None }
+        fn binding_time(&self) -> rtdb_typed::erase::binding::BindingTime { Default::default() }
+        fn binding_adoption(&self) -> Option<&rtdb_typed::erase::binding::AdoptionEvidence> { None }
+        fn declared_reaction_keys(&self, _: &TableName) -> &[rtdb_typed::changes::DeclaredReactionKey] { &[] }
+        fn erases_in_parts(&self) -> bool { false }
+        fn require_hold_destinations(&self, _: BTreeSet<Vec<u8>>) -> Result<(), Refusal> { Ok(()) }
     }
     assert_eq!(decide_with(&Unread(defined()), &submit(vec![put_in(b"a", &[b"missing-unit-id"])])).unwrap_err(), Refusal::EvidenceUnavailable);
     assert!(matches!(decide_with(&Unread(defined()), &submit(vec![put(b"a", "ada")])), Ok(Resolution::Append(_))), "a row without units reads no unit");

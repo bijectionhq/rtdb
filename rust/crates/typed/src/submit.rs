@@ -1928,14 +1928,14 @@ impl ChangeError {
 /// commit's time, which applies [`Row::live_at`](crate::model::Row::live_at) to every one.
 pub trait Predecessor: crate::erase::ErasedUnits {
     /// A prefetched predecessor names the arm whose observations it loaded at this cut.
-    fn arm_observations_loaded(&self, _branch: Branch) -> bool { true }
+    fn arm_observations_loaded(&self, branch: Branch) -> bool;
 
     fn head(&self) -> Head;
-    fn global_generation(&self, _record: &GlobalRef) -> Option<Version> { None }
+    fn global_generation(&self, record: &GlobalRef) -> Option<Version>;
     /// Attributes a common guard at an owner that judged the complete submission order.
     fn global_guard_ordinal(&self, index: usize) -> Option<usize> { Some(index) }
-    fn binding_time(&self) -> crate::erase::binding::BindingTime { Default::default() }
-    fn binding_adoption(&self) -> Option<&crate::erase::binding::AdoptionEvidence> { None }
+    fn binding_time(&self) -> crate::erase::binding::BindingTime;
+    fn binding_adoption(&self) -> Option<&crate::erase::binding::AdoptionEvidence>;
     fn unit_binding(&self, _binding: &crate::erase::binding::BindingRef, _carrier: &Key)
         -> Result<crate::erase::binding::BindingEvidence, Refusal>
     {
@@ -1951,7 +1951,7 @@ pub trait Predecessor: crate::erase::ErasedUnits {
     /// The table's definition at the head; `None` for a table never defined or dropped.
     fn definition(&self, table: &TableName) -> Result<Option<&Defined>, Refusal>;
     /// The declared column keys from the ordered predecessor's active keyed enrollments.
-    fn declared_reaction_keys(&self, _table: &TableName) -> &[crate::changes::DeclaredReactionKey] { &[] }
+    fn declared_reaction_keys(&self, table: &TableName) -> &[crate::changes::DeclaredReactionKey];
     /// The version of a row visible at the head, at the head's time in valid time.
     fn row(&self, table: &TableName, id: &[u8]) -> Result<Option<Row>, Refusal>;
     /// Every visible version of a row at the head, one per valid-time segment.
@@ -1978,11 +1978,11 @@ pub trait Predecessor: crate::erase::ErasedUnits {
     fn unnamed_versions(&self, _table: &TableName, _key: &[u8]) -> usize { 0 }
     /// Whether an erase of more versions than one record names may close its units and leave versions to later records
     /// ([`crate::erase::parts`]). Only a store that writes those records by itself answers true.
-    fn erases_in_parts(&self) -> bool { false }
+    fn erases_in_parts(&self) -> bool;
     /// Additional versions the selected erase must capture under a hold, from a complete family cut held through the decision.
     fn family_hold_versions(&self, units: &BTreeSet<Vec<u8>>) -> Result<Vec<FamilyHoldVersion>, Refusal>;
     /// A prefetched predecessor loads generated hold destinations before the judge reads their versions.
-    fn require_hold_destinations(&self, _keys: BTreeSet<Vec<u8>>) -> Result<(), Refusal> { Ok(()) }
+    fn require_hold_destinations(&self, keys: BTreeSet<Vec<u8>>) -> Result<(), Refusal>;
     /// Whether any ancestor can still accept writes, which prevents this database from issuing an erase.
     fn has_open_ancestor(&self) -> bool;
     /// Section coverage for a projection of the table's generation at the decision cut.

@@ -1966,6 +1966,7 @@ mod tests {
         async fn complete(&self, token: &UploadToken) -> StoreResult<CreateOutcome> { self.0.complete(token).await }
         async fn abort(&self, token: &UploadToken) -> StoreResult<rtdb_blob::AbortOutcome> { self.0.abort(token).await }
         async fn completed(&self, token: &UploadToken) -> StoreResult<Option<BlobMeta>> { self.0.completed(token).await }
+        fn certifies_tagged_absence(&self) -> bool { true }
     }
 
     #[tokio::test]

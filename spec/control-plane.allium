@@ -1886,6 +1886,7 @@ rule DropAndLossSelectOriginalEvidence {
     -- Suspend, Restore, Move, a successor seal and a split need the parked root and stay refused on such a head.
     -- A Drop that finds its End already selected completes its post-seal steps under the same held database turn.
     -- A declared loss selects the admitted operator evidence and original successor birth in the exact End CAS after the keeper's quorum-loss decision.
+    -- A keeper that the operator confirmed as terminated and that answers raises the alarm of a store recorded as destroyed, and the loss waits for it.
     -- The keeper head selects the original evidence before the name or disposal projection can complete.
     -- Disposal opens the exact selected envelope before releasing custody, validating the database, predecessor and cut.
     -- Replay uses the selected evidence even when name or evidence projections must be repaired.

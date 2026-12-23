@@ -32,6 +32,12 @@ pub fn destroyed_store_answers() -> u64 {
     DESTROYED_STORE_ANSWERS.load(std::sync::atomic::Ordering::Relaxed)
 }
 
+/// Raises the alarm for `member`, which answered although the operator's `statement` says that its store no longer exists.
+pub(crate) fn destroyed_store_answered(member: &logkeeper_contract::Member, statement: &str) {
+    DESTROYED_STORE_ANSWERS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    tracing::error!(?member, statement, "A keeper store that is recorded as destroyed answered");
+}
+
 /// The operator's records of destroyed keeper stores, as the passes and the writers of one cell read them.
 pub(crate) struct RecordedStores {
     records: ControlRecords,
@@ -50,8 +56,7 @@ impl rtdb_log::unread::DestroyedStores for RecordedStores {
     }
 
     fn answered(&self, member: &logkeeper_contract::Member, statement: &str) {
-        DESTROYED_STORE_ANSWERS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        tracing::error!(?member, statement, "A keeper store that is recorded as destroyed answered");
+        destroyed_store_answered(member, statement);
     }
 }
 

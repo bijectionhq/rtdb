@@ -1153,6 +1153,7 @@ impl BlobStore for S3BlobStore {
         )
         .await.map(|observed| token.reply(expected, observed))
     }
+    fn certifies_tagged_absence(&self) -> bool { true }
 }
 
 impl S3BlobStore {

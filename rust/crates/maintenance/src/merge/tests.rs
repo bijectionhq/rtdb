@@ -2405,6 +2405,7 @@ async fn a_port_without_an_executor_runs_the_merge_on_its_caller_so_paused_timer
         async fn completed(&self, token: &UploadToken) -> rtdb_blob::Result<Option<BlobMeta>> {
             self.inner.completed(token).await
         }
+        fn certifies_tagged_absence(&self) -> bool { true }
     }
 
     let units = rtdb_unit_store::memory::MemoryUnits::new();

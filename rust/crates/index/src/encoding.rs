@@ -228,6 +228,7 @@ mod tests {
                 Some(OrderedField::Id(v)) => FieldValue::Id(v),
             }
         }
+        fn append_unit_digests(&self, _: &mut Vec<u8>) {}
     }
 
     impl ProjectableImage for TestRow {

@@ -998,6 +998,7 @@ async fn delete_unfinished_receipt_keeps_receipt_finished_between_read_and_delet
         async fn complete(&self, token: &UploadToken) -> BlobResult<CreateOutcome> { self.inner.complete(token).await }
         async fn abort(&self, token: &UploadToken) -> BlobResult<rtdb_blob::AbortOutcome> { self.inner.abort(token).await }
         async fn completed(&self, token: &UploadToken) -> BlobResult<Option<BlobMeta>> { self.inner.completed(token).await }
+        fn certifies_tagged_absence(&self) -> bool { true }
     }
 
     let blob = MemoryBlobStore::new("ns-receipts");

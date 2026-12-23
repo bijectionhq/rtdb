@@ -4044,6 +4044,7 @@ impl rtdb_log::unread::DestroyedStores for EveryStoreDestroyed {
     {
         Box::pin(async { Ok(Some("shredded".to_owned())) })
     }
+    fn answered(&self, _: &logkeeper_contract::Member, _: &str) {}
 }
 
 /// A refusal over a log that opens whole proves no loss, whatever its code says about a retry. The mark stays open, no

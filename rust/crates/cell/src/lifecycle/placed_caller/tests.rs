@@ -29,6 +29,8 @@ impl ActDispatcher for Births {
     async fn read(&self, _: &Pool, read: LifecycleRead, _: &DispatchBudget) -> Result<LifecycleReadAnswer> {
         panic!("unexpected read {read:?}")
     }
+    async fn arm_birth(&self, _: &Pool, _: Db, _: &rtdb_cell_membership::dispatch::DispatchBudget) -> Result<()> { Ok(()) }
+    async fn ended_unborn(&self, _: &Pool, _: Db) -> Result<bool> { Ok(false) }
 }
 
 pub(in crate::lifecycle) struct Fixture {

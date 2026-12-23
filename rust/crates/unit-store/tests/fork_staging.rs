@@ -364,6 +364,7 @@ impl BlobStore for RecordingProvider {
     ) -> Result<ForkReply<Option<BlobMeta>>> {
         self.inner.completed_fork(token, expected).await
     }
+    fn certifies_tagged_absence(&self) -> bool { true }
 }
 
 #[tokio::test]
@@ -472,6 +473,7 @@ async fn unconfirmed_fork_cancel_settles_owned_lost_success_and_keeps_absent_or_
             }
             Ok(token.reply(expected, observed))
         }
+        fn certifies_tagged_absence(&self) -> bool { true }
     }
 
     let blob = MemoryBlobStore::new("ns-fork-unconfirmed");
@@ -743,6 +745,7 @@ async fn interrupted_lookup_and_stalled_cancel_pay_only_the_late_exact_upload_af
             }
             Ok(token.reply(expected, observed))
         }
+        fn certifies_tagged_absence(&self) -> bool { true }
     }
 
     let blob = MemoryBlobStore::new("ns-fork-delayed-restart");
@@ -995,6 +998,7 @@ async fn fork_staged_pre_allocate_dedup_succeeds_without_handle_on_unconfirmed_p
         async fn completed_fork(&self, token: &ForkUploadToken, expected: ExpectedObject) -> Result<ForkReply<Option<BlobMeta>>> {
             self.inner.completed_fork(token, expected).await
         }
+        fn certifies_tagged_absence(&self) -> bool { true }
     }
 
     let blob = MemoryBlobStore::new("ns-fork-dedup");
@@ -1114,6 +1118,7 @@ async fn fork_staged_pre_allocate_dedup_race_retains_debt_on_unfenced_and_conver
         async fn completed_fork(&self, token: &ForkUploadToken, expected: ExpectedObject) -> Result<ForkReply<Option<BlobMeta>>> {
             self.inner.completed_fork(token, expected).await
         }
+        fn certifies_tagged_absence(&self) -> bool { true }
     }
 
     // 1. Unfenced provider: an older identical completion lands between pre-allocate `head`

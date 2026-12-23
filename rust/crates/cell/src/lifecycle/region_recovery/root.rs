@@ -218,6 +218,7 @@ pub(in crate::lifecycle) mod tests {
         fn opener(&self) -> &DatabaseOpener { &self.opener }
         fn collection(&self) -> &crate::erasure_bridge::DomainCollection { &self.collection }
         fn jobs(&self) -> &Arc<rtdb_maintenance::jobs::DomainJobs> { &self.jobs }
+        fn membership(&self) -> Option<Arc<rtdb_cell_membership::membership::Membership>> { None }
     }
 
     /// The source's certified image at its committed head, as a replacement Cell opens it from the shipped objects.

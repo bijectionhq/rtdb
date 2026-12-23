@@ -103,7 +103,7 @@ impl TextPredicate {
 }
 
 pub trait PartitionFilter: Send + Sync {
-    fn text_predicate(&self) -> Option<&TextPredicate> { None }
+    fn text_predicate(&self) -> Option<&TextPredicate>;
     fn schema(&self) -> &Schema;
 }
 
@@ -112,7 +112,7 @@ pub trait ScanEvaluator: BatchWork + Clone + Send + 'static {
     type Narrowing: PartitionNarrowing;
     type Filter: PartitionFilter;
 
-    fn cancellation(&self) -> Option<[&CancellationToken; 2]> { None }
+    fn cancellation(&self) -> Option<[&CancellationToken; 2]>;
 
     /// The session zone, in which `select_filter` places dates and local timestamps.
     fn zone(&self) -> ZoneId;
@@ -1510,6 +1510,7 @@ mod pruning_tests {
     struct TestFilter(Schema);
     impl PartitionFilter for TestFilter {
         fn schema(&self) -> &Schema { &self.0 }
+        fn text_predicate(&self) -> Option<&TextPredicate> { None }
     }
 
     #[derive(Clone)]
@@ -1529,6 +1530,7 @@ mod pruning_tests {
         async fn select_filter(&self, _: &Self::Filter, input: &ColumnBatch) -> Result<PredicateSelection> {
             PredicateSelection::from_bits(std::iter::repeat_n(true, input.len), &self.0)
         }
+        fn cancellation(&self) -> Option<[&tokio_util::sync::CancellationToken; 2]> { None }
     }
 
     struct RecordingObservation(parking_lot::Mutex<ScanCounts>);

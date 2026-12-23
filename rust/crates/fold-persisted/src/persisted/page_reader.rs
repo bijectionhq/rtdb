@@ -2844,6 +2844,7 @@ pub(in crate::persisted) mod zone_map_tests {
         ) -> rtdb_blob::error::Result<Option<rtdb_blob::object::BlobMeta>> {
             self.inner.completed(token).await
         }
+        fn certifies_tagged_absence(&self) -> bool { true }
     }
 
     #[tokio::test]

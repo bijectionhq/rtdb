@@ -74,6 +74,13 @@ impl rtdb_writer::reclaim::DomainReclaim for NoCollection {
     async fn page_kept_suspension(
         &self, _: &rtdb_writer::ParkedFloor, _: &rtdb_log::KeeperTime, _: Uuid, _: u64, _: rtdb_value::timestamp::Timestamp,
     ) {}
+    fn erase_retirement_windows(&self) -> Option<rtdb_erase_ledger::retirement::Windows> { None }
+    fn erasure_behind(&self, _: Uuid) -> Arc<rtdb_catalog::ErasureBehind> { Arc::default() }
+    async fn dispose_ended(
+        &self, _: &rtdb_writer::parked_floor::ParkedFloor, _: &rtdb_log::PoolLog, _: rtdb_log::ended::LogEnded,
+    ) -> Result<rtdb_writer::reclaim::DisposalProgress> {
+        Ok(rtdb_writer::reclaim::DisposalProgress::Pending)
+    }
 }
 
 /// The comparison engine is supplied by the test assembly that owns both serving implementations.

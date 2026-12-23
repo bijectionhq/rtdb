@@ -33,6 +33,7 @@ impl WriterDatabases for TestDatabases {
     fn opener(&self) -> &DatabaseOpener { &self.opener }
     fn collection(&self) -> &crate::erasure_bridge::DomainCollection { &self.collection }
     fn jobs(&self) -> &Arc<rtdb_maintenance::jobs::DomainJobs> { &self.jobs }
+    fn membership(&self) -> Option<Arc<rtdb_cell_membership::membership::Membership>> { None }
 }
 
 /// Heads read from one pool's log, as the keepers hold them.

@@ -100,6 +100,7 @@ impl rtdb_blob::BlobStore for Marks {
     async fn complete(&self, token: &rtdb_blob::UploadToken) -> rtdb_blob::error::Result<rtdb_blob::CreateOutcome> { self.inner.complete(token).await }
     async fn abort(&self, token: &rtdb_blob::UploadToken) -> rtdb_blob::error::Result<rtdb_blob::AbortOutcome> { self.inner.abort(token).await }
     async fn completed(&self, token: &rtdb_blob::UploadToken) -> rtdb_blob::error::Result<Option<rtdb_blob::BlobMeta>> { self.inner.completed(token).await }
+    fn certifies_tagged_absence(&self) -> bool { true }
 }
 
 /// One cell: a head register, a domain store and key service, and a clock the test moves.
@@ -531,6 +532,8 @@ impl DomainReclaim for DomainCollection {
         let storage = erasure_storage(floor, self.registers.clone(), self.objects.clone());
         Ok(disposal_progress(self.reach.dispose(&storage, pool, ended).await?))
     }
+    fn erase_retirement_windows(&self) -> Option<rtdb_erase_ledger::retirement::Windows> { None }
+    fn erasure_behind(&self, _: Uuid) -> Arc<rtdb_catalog::ErasureBehind> { Arc::default() }
 }
 
 fn disposal_progress(step: rtdb_erasure::DisposalStep) -> crate::reclaim::DisposalProgress {
@@ -592,6 +595,8 @@ impl DomainReclaim for FixtureCollection {
     ) -> Result<crate::reclaim::DisposalProgress> {
         Ok(disposal_progress(self.reach.dispose(&self.passes, pool, ended).await?))
     }
+    fn erase_retirement_windows(&self) -> Option<rtdb_erase_ledger::retirement::Windows> { None }
+    fn erasure_behind(&self, _: Uuid) -> Arc<rtdb_catalog::ErasureBehind> { Arc::default() }
 }
 
 impl rtdb_maintenance::jobs::SuccessorSource for FixtureCollection {

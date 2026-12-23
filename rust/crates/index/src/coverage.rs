@@ -495,6 +495,7 @@ mod tests {
                 _ => FieldValue::Null,
             }
         }
+        fn append_unit_digests(&self, _: &mut Vec<u8>) {}
     }
 
     impl ProjectableImage for Row {

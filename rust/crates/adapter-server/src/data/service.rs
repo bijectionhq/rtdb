@@ -222,6 +222,7 @@ impl AdmittedRoutes for DataService {
     fn write_state(path: &str) -> WriteState { write_of(path) }
 
     fn stopped(error: Anomaly) -> Status { status_from_anomaly(error, RefusalEffect::NotApplied) }
+    fn statement_time(&self, _: &str) -> Option<std::time::Duration> { None }
 }
 
 /// A typed read or a join plan, as far as it decides where it runs.
@@ -4480,6 +4481,7 @@ mod tests {
         impl AdmittedRoutes for CaptureAdmitted {
             fn route(_path: &str) -> Option<Route> { Some(Route::Read) }
             fn write_state(path: &str) -> WriteState { write_of(path) }
+            fn statement_time(&self, _: &str) -> Option<std::time::Duration> { None }
         }
         impl tower::Service<http::Request<Body>> for CaptureAdmitted {
             type Response = http::Response<Body>;

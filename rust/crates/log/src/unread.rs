@@ -47,7 +47,7 @@ pub trait DestroyedStores: Send + Sync {
     fn statement<'a>(&'a self, member: &'a Member) -> BoxFuture<'a, Result<Option<String>>>;
 
     /// `member` answered although `statement` says that its store no longer exists (premise X-4).
-    fn answered(&self, _member: &Member, _statement: &str) {}
+    fn answered(&self, member: &Member, statement: &str);
 }
 
 /// A caller without access to those records: every silent keeper may return.
@@ -55,6 +55,7 @@ pub struct NoneDestroyed;
 
 impl DestroyedStores for NoneDestroyed {
     fn statement<'a>(&'a self, _: &'a Member) -> BoxFuture<'a, Result<Option<String>>> { Box::pin(async { Ok(None) }) }
+    fn answered(&self, _: &logkeeper_contract::Member, _: &str) {}
 }
 
 /// Which uncovered positions must be accounted for.

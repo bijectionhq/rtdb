@@ -311,6 +311,8 @@ impl ActDispatcher for LocalActs {
         assert_eq!(pool, &self.pool);
         self.acts.read(read).await
     }
+    async fn arm_birth(&self, _: &Pool, _: Db, _: &rtdb_cell_membership::dispatch::DispatchBudget) -> Result<()> { Ok(()) }
+    async fn ended_unborn(&self, _: &Pool, _: Db) -> Result<bool> { Ok(false) }
 }
 
 impl ForkDesk {

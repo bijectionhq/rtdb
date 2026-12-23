@@ -585,6 +585,7 @@ pub(crate) mod tests {
             async fn complete(&self, _: &UploadToken) -> BlobResult<CreateOutcome> { unreachable!() }
             async fn abort(&self, _: &UploadToken) -> BlobResult<rtdb_blob::AbortOutcome> { unreachable!() }
             async fn completed(&self, _: &UploadToken) -> BlobResult<Option<BlobMeta>> { unreachable!() }
+            fn certifies_tagged_absence(&self) -> bool { true }
         }
 
         let memory = rtdb_unit_store::memory::MemoryUnits::new();

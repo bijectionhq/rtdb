@@ -85,7 +85,7 @@ pub trait RowImage {
     fn bound_scope(&self, _columns: &[String]) -> Option<Vec<u8>> { None }
 
     /// Version attachments used to mask internal index evidence without fetching the row.
-    fn append_unit_digests(&self, _payload: &mut Vec<u8>) {}
+    fn append_unit_digests(&self, payload: &mut Vec<u8>);
 
     fn spatial(&self, column: &str) -> SpatialImage<'_> {
         match self.field(column) {
@@ -664,6 +664,7 @@ mod tests {
                 Some(Owned::Vector(vector)) => FieldValue::Vector(Cow::Borrowed(vector)),
             }
         }
+        fn append_unit_digests(&self, _: &mut Vec<u8>) {}
     }
 
     fn version(digest: u8, fields: impl IntoIterator<Item = (&'static str, Owned)>) -> Version {

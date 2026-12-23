@@ -152,6 +152,7 @@ impl AdmittedRoutes for CellService {
     fn write_state(path: &str) -> WriteState { write_of(path) }
 
     fn stopped(error: Anomaly) -> Status { status_from_anomaly(error, RefusalEffect::NotApplied) }
+    fn statement_time(&self, _: &str) -> Option<std::time::Duration> { None }
 }
 
 /// Runs `work` until the call is cancelled.

@@ -778,11 +778,9 @@ pub trait DueReporter: Send + Sync {
     /// Names a fired slot in the pool before the head does: a restore brings back a fire whose claim it undoes.
     fn record_fired_row_deadline<'a>(
         &'a self,
-        _database: Uuid,
-        _row: &'a RowDeadlineDue,
-    ) -> Pin<Box<dyn Future<Output = Result<()>> + Send + 'a>> {
-        Box::pin(async { Ok(()) })
-    }
+        database: Uuid,
+        row: &'a RowDeadlineDue,
+    ) -> Pin<Box<dyn Future<Output = Result<()>> + Send + 'a>>;
 
     fn arm_row_deadline<'a>(
         &'a self,
@@ -801,23 +799,19 @@ pub trait DueReporter: Send + Sync {
     /// it stores and only then runs `slots`.
     fn reconcile_row_deadlines<'a>(
         &'a self,
-        _database: Uuid,
-        _slots: HeadRead<'a, HeldDeadlines>,
-    ) -> Pin<Box<dyn Future<Output = Result<()>> + Send + 'a>> {
-        Box::pin(async { Ok(()) })
-    }
+        database: Uuid,
+        slots: HeadRead<'a, HeldDeadlines>,
+    ) -> Pin<Box<dyn Future<Output = Result<()>> + Send + 'a>>;
 
     /// Tells the pool that a settled append of `database` ended these fired slots or removed these armed deadlines
     /// with their rows, so the pool clears their invitations and fired entries. `named` gives the events of `ended` that
     /// the head names again, since a restore can arm one under its own id. The pool lists the timers and only then runs it.
     fn row_deadlines_ended<'a>(
         &'a self,
-        _database: Uuid,
-        _ended: &'a [RowDeadlineDue],
-        _named: HeadRead<'a, std::collections::BTreeSet<Uuid>>,
-    ) -> Pin<Box<dyn Future<Output = Result<()>> + Send + 'a>> {
-        Box::pin(async { Ok(()) })
-    }
+        database: Uuid,
+        ended: &'a [RowDeadlineDue],
+        named: HeadRead<'a, std::collections::BTreeSet<Uuid>>,
+    ) -> Pin<Box<dyn Future<Output = Result<()>> + Send + 'a>>;
 
     /// Clears the pool's stored copies of `database`'s ended row deadlines, which hold row keys, and answers what
     /// is left. `basis` is the history the database still answers from with the places of the rows its erase ended, or
@@ -826,12 +820,7 @@ pub trait DueReporter: Send + Sync {
     fn clear_ended_row_deadlines<'a>(
         &'a self, cell: &'a str, database: Uuid, log: Option<&'a rtdb_log::DatabaseLog>, basis: rtdb_log::deadline::CopyBasis<&'a rtdb_row_deadlines::ErasedPlaces>,
         memory: &'a std::sync::Arc<rtdb_budget::memory::MemoryBudget>,
-    ) -> Pin<Box<dyn Future<Output = Result<rtdb_log::deadline::ReviewedCopies>> + Send + 'a>> {
-        let _ = (cell, database, log, basis, memory);
-        Box::pin(async {
-            Ok(rtdb_log::deadline::ReviewedCopies { left: rtdb_log::deadline::EndedCopies::Cleared, damaged: Default::default() })
-        })
-    }
+    ) -> Pin<Box<dyn Future<Output = Result<rtdb_log::deadline::ReviewedCopies>> + Send + 'a>>;
 }
 
 /// Arms leases before the append carrying them can become durable.

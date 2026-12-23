@@ -1901,6 +1901,8 @@ impl rtdb_blob::BlobStore for UnitInnerBlob {
     async fn completed(&self, _token: &rtdb_blob::UploadToken) -> Result<Option<rtdb_blob::BlobMeta>> {
         Err(Error::Unsupported("read-tiers adapter is read-only".into()))
     }
+    /// It answers no tagged read.
+    fn certifies_tagged_absence(&self) -> bool { false }
 }
 
 #[cfg(test)]

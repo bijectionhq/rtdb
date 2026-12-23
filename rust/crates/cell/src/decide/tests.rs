@@ -361,6 +361,19 @@ async fn a_statement_about_the_replaced_segment_counts_for_each_named_member_alo
     assert_eq!(durable, end);
 }
 
+#[tokio::test]
+async fn a_keeper_that_the_operator_confirmed_as_terminated_raises_the_alarm_when_it_answers() {
+    use rtdb_log::unread::DestroyedStores as _;
+
+    let Head::Hot { genesis, .. } = hot_after(&[1, 2, 3], &[4, 5, 6]) else { panic!("a hot head") };
+    let Predecessor::Segment { members, .. } = &genesis.predecessor else { panic!("a replaced segment") };
+    let evidence = LossEvidence { replaced: vec![members[0].keeper.0], ..evidence() };
+    let statement = evidence.statement(&members[0]).await.unwrap().expect("a statement about the member");
+    let before = crate::destroyed_store_answers();
+    evidence.answered(&members[0], &statement);
+    assert!(crate::destroyed_store_answers() > before);
+}
+
 #[test]
 fn a_drop_is_terminal_with_no_memo() {
     assert_eq!(end(Lsn(7)), Next::End(Ending::Terminal { expected_end: Lsn(7), memo: Bytes::new() }));

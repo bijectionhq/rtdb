@@ -305,6 +305,10 @@ impl rtdb_log::unread::DestroyedStores for LossEvidence {
         let stated = self.confirmed && self.replaced.contains(&member.keeper.0);
         Box::pin(std::future::ready(Ok(stated.then(|| self.statement.clone()))))
     }
+
+    fn answered(&self, member: &logkeeper_contract::Member, statement: &str) {
+        crate::disposal::destroyed_store_answered(member, statement);
+    }
 }
 
 // -------------------------------------------------------------------------------------------------

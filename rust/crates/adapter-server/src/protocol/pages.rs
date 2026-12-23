@@ -43,7 +43,7 @@ pub trait TypedChangeSource: Send + Sync {
         Err(Reason::Unindexed(proto::Empty {}))
     }
 
-    async fn seal_positioned_page(&self, _page: &mut proto::RowChangePage) -> Outcome<()> { Ok(()) }
+    async fn seal_positioned_page(&self, page: &mut proto::RowChangePage) -> Outcome<()>;
 }
 
 /// One typed change page's selection: the feed's interests, each under its own admission, the exclusive cursor, the
@@ -943,6 +943,7 @@ mod tests {
                 memory: Arc::new(rtdb_database::read_files::ReadBudget::new(1024).unwrap()),
             })
         }
+        async fn seal_positioned_page(&self, _: &mut proto::RowChangePage) -> Outcome<()> { Ok(()) }
     }
 
     fn selection(name: &str, places: &[&[u8]]) -> rtdb_typed::interest::Selection {
@@ -989,6 +990,7 @@ mod tests {
                 assert_eq!(request.columns, Some(Default::default()));
                 self.0.touches(request).await
             }
+            async fn seal_positioned_page(&self, _: &mut proto::RowChangePage) -> Outcome<()> { Ok(()) }
         }
 
         let range = KeyHashRange::new(0, 100).unwrap();
@@ -1041,6 +1043,7 @@ mod tests {
                 *named_by = Some(DbHead::genesis([1; 16]).named_line());
                 Ok(page)
             }
+            async fn seal_positioned_page(&self, _: &mut proto::RowChangePage) -> Outcome<()> { Ok(()) }
         }
 
         let marker = rtdb_database::feeds::events::Marker {
@@ -1180,6 +1183,7 @@ mod tests {
                 memory: Arc::new(rtdb_database::read_files::ReadBudget::new(1024).unwrap()),
             })
         }
+        async fn seal_positioned_page(&self, _: &mut proto::RowChangePage) -> Outcome<()> { Ok(()) }
     }
 
     #[tokio::test]
@@ -1279,6 +1283,7 @@ mod tests {
                 };
                 Recording(Mutex::default(), vec![touch], Vec::new()).touches(request).await
             }
+            async fn seal_positioned_page(&self, _: &mut proto::RowChangePage) -> Outcome<()> { Ok(()) }
         }
 
         let mut interests = InterestIndex::with_scope(ReaderScope::Unrestricted);
@@ -1689,6 +1694,7 @@ mod tests {
                 memory: Arc::new(rtdb_database::read_files::ReadBudget::new(1024).unwrap()),
             })
         }
+        async fn seal_positioned_page(&self, _: &mut proto::RowChangePage) -> Outcome<()> { Ok(()) }
     }
 
     #[tokio::test]

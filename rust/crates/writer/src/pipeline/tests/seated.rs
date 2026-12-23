@@ -8189,6 +8189,7 @@ impl rtdb_log::unread::DestroyedStores for EveryStoreDestroyed {
     {
         Box::pin(async { Ok(Some("shredded".to_owned())) })
     }
+    fn answered(&self, _: &logkeeper_contract::Member, _: &str) {}
 }
 
 /// Opens a writer over the parked `base`. `stated` says whether the operator recorded the lost keeper stores.

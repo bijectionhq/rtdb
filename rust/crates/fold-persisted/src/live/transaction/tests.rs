@@ -28,6 +28,12 @@ impl TransactionBase for TestBase {
         next.segments.extend(segments.clone());
         Ok(next)
     }
+    fn placement(&self, _: &TableRef) -> PlacementClass { PlacementClass::Home }
+    fn with_transaction_placements(&self, _: &BTreeMap<TableRef, PlacementClass>) -> Result<Self> { Ok(self.clone()) }
+    fn find_index_declaration(&self, _: &str) -> Option<rtdb_format::derived::IndexDeclaration> { None }
+    fn with_transaction_index_changes(
+        &self, _: &BTreeMap<(TableRef, String), Option<rtdb_format::derived::IndexDeclaration>>,
+    ) -> Result<Self> { Ok(self.clone()) }
 }
 
 fn test_iid(table: &TableRef, id: &EntityId) -> Iid { rtdb_keys::memory::lineage_keys().table(table).of(id) }

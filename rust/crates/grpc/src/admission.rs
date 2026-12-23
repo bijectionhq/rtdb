@@ -74,9 +74,7 @@ pub trait AdmittedRoutes {
 
     /// How long the statement of a call of `path` may run on this node; `None` for no limit, and for a call that runs no
     /// statement, such as a watch or a feed.
-    fn statement_time(&self, _path: &str) -> Option<Duration> {
-        None
-    }
+    fn statement_time(&self, path: &str) -> Option<Duration>;
 
     /// The status of a call that was stopped with `error`, which says what its write may have done.
     fn stopped(error: Anomaly) -> Status {

@@ -329,6 +329,9 @@ impl TypedChangeSource for SealedChanges<'_> {
         read_adapter_changes_from_floor(self.sealed.head(), &self.sealed.files(), &request, self.sealed.pinned_floor().position)
             .await.map_err(|error| refusal(&error))
     }
+
+    /// The page gets the opening of its cut from [`opened_at`], and none is paged by event.
+    async fn seal_positioned_page(&self, _: &mut proto::RowChangePage) -> crate::protocol::Outcome<()> { Ok(()) }
 }
 
 struct OwnerChanges<'a> {
@@ -362,6 +365,9 @@ impl TypedChangeSource for OwnerChanges<'_> {
             self.cells, &self.archive.files(), &request, self.certificate.version(), self.archive.floor().position, self)
             .await.map_err(archive_refusal)
     }
+
+    /// The page carries the certificate of the archive, and none is paged by event.
+    async fn seal_positioned_page(&self, _: &mut proto::RowChangePage) -> crate::protocol::Outcome<()> { Ok(()) }
 }
 
 pub(super) fn archive_refusal(error: rtdb_value::error::Anomaly) -> Reason {

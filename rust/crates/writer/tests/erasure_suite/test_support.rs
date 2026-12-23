@@ -122,6 +122,13 @@ impl rtdb_writer::reclaim::DomainReclaim for TestCollection {
         let erasure = erasure_storage(floor, self, rtdb_writer::DEFAULT_ERASE_AUDIT_PAGES);
         self.reach.page_kept_suspension(&erasure, time, database, end, erase_by).await;
     }
+    fn erase_retirement_windows(&self) -> Option<rtdb_erase_ledger::retirement::Windows> { None }
+    fn erasure_behind(&self, _: Uuid) -> Arc<rtdb_catalog::ErasureBehind> { Arc::default() }
+    async fn dispose_ended(
+        &self, _: &rtdb_writer::parked_floor::ParkedFloor, _: &rtdb_log::PoolLog, _: rtdb_log::ended::LogEnded,
+    ) -> Result<rtdb_writer::reclaim::DisposalProgress> {
+        Ok(rtdb_writer::reclaim::DisposalProgress::Pending)
+    }
 }
 
 impl rtdb_maintenance::jobs::SuccessorSource for TestCollection {
@@ -224,6 +231,7 @@ impl rtdb_blob::BlobStore for Marks {
     async fn complete(&self, token: &rtdb_blob::UploadToken) -> rtdb_blob::error::Result<rtdb_blob::CreateOutcome> { self.inner.complete(token).await }
     async fn abort(&self, token: &rtdb_blob::UploadToken) -> rtdb_blob::error::Result<rtdb_blob::AbortOutcome> { self.inner.abort(token).await }
     async fn completed(&self, token: &rtdb_blob::UploadToken) -> rtdb_blob::error::Result<Option<rtdb_blob::BlobMeta>> { self.inner.completed(token).await }
+    fn certifies_tagged_absence(&self) -> bool { true }
 }
 
 /// One cell: a head register, a domain store and key service, and a clock the test moves.

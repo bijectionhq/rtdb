@@ -325,6 +325,15 @@ impl DomainReclaim for ReadOnlyReclaim {
 
     /// A read follower holds no writer seat, so it keeps no segment.
     async fn page_kept_suspension(&self, _: &ParkedFloor, _: &KeeperTime, _: Uuid, _: u64, _: Timestamp) {}
+
+    fn erase_retirement_windows(&self) -> Option<rtdb_erase_ledger::retirement::Windows> { None }
+
+    /// The standing only throttles writes, and a read follower admits none.
+    fn erasure_behind(&self, _: Uuid) -> Arc<rtdb_catalog::ErasureBehind> { Arc::default() }
+
+    async fn dispose_ended(&self, _: &ParkedFloor, _: &PoolLog, _: LogEnded) -> Result<rtdb_writer::reclaim::DisposalProgress> {
+        Err(rtdb_value::error::Anomaly::from_code(rtdb_cell_records::errors::READ_ONLY_DOMAIN, "A read follower disposes of no database"))
+    }
 }
 
 impl SuccessorSource for ReadOnlyReclaim {

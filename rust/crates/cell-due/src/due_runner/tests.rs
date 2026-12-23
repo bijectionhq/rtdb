@@ -851,6 +851,10 @@ async fn a_stalled_archive_or_member_yields_and_rearming_never_resets_a_claimed_
     }
 }
 
+async fn apply_report(runner: &DueRunner, db: Db, position: ReportPosition, set: DueSet) -> Result<ApplyReportOutcome> {
+    report_due(&runner.registers, &runner.cell, &runner.pool, runner.node.as_str(), db, position, set).await
+}
+
 #[tokio::test]
 async fn a_report_while_a_claim_runs_is_absorbed_by_the_claim_and_fires_again_after_it() {
     let exec = Arc::new(MockExecutor::default());
@@ -858,7 +862,7 @@ async fn a_report_while_a_claim_runs_is_absorbed_by_the_claim_and_fires_again_af
     let pool = Pool::new("p");
     let db = Db(Uuid::from_u128(90));
     let collect = DueSet::from_iter([DuePurpose::Collect { due_at_micros: None }]);
-    runner.apply_report(db, ReportPosition::sealed(1, Lsn(5)), collect.clone()).await.unwrap();
+    apply_report(&runner, db, ReportPosition::sealed(1, Lsn(5)), collect.clone()).await.unwrap();
     let marker = DueMarker::of_db(pool.clone(), 0, DueKind::Collect, db);
     let work = registers.timers().due(&pool, &marker.prefix(), 0, 8).await.unwrap().into_iter()
         .find(|work| work.marker == marker).unwrap();
@@ -871,8 +875,8 @@ async fn a_report_while_a_claim_runs_is_absorbed_by_the_claim_and_fires_again_af
         _ = &mut firing => panic!("the held fire finished early"),
         _ = async { while exec.purposes.lock().is_empty() { tokio::task::yield_now().await; } } => {}
     }
-    runner.apply_report(db, ReportPosition::sealed(2, Lsn(6)), collect.clone()).await.unwrap();
-    runner.apply_report(db, ReportPosition::sealed(3, Lsn(7)), collect).await.unwrap();
+    apply_report(&runner, db, ReportPosition::sealed(2, Lsn(6)), collect.clone()).await.unwrap();
+    apply_report(&runner, db, ReportPosition::sealed(3, Lsn(7)), collect).await.unwrap();
     assert_eq!(registers.timers().markers_of(&pool, &db.to_string()).await.unwrap().len(), 1, "one chain while the claim runs");
 
     drop(gate);
@@ -890,14 +894,14 @@ async fn a_failing_item_backs_off_as_one_chain_whatever_the_report_rate() {
     let pool = Pool::new("p");
     let db = Db(Uuid::from_u128(91));
     let collect = DueSet::from_iter([DuePurpose::Collect { due_at_micros: None }]);
-    runner.apply_report(db, ReportPosition::sealed(1, Lsn(5)), collect.clone()).await.unwrap();
+    apply_report(&runner, db, ReportPosition::sealed(1, Lsn(5)), collect.clone()).await.unwrap();
     let marker = DueMarker::of_db(pool.clone(), 0, DueKind::Collect, db);
     let work = registers.timers().due(&pool, &marker.prefix(), 0, 8).await.unwrap().into_iter()
         .find(|work| work.marker == marker).unwrap();
     runner.fire_work(&work, false).await.unwrap();
     let backed_off = registers.timers().markers_of(&pool, &db.to_string()).await.unwrap();
     for version in 2..10 {
-        runner.apply_report(db, ReportPosition::sealed(version, Lsn(version + 4)), collect.clone()).await.unwrap();
+        apply_report(&runner, db, ReportPosition::sealed(version, Lsn(version + 4)), collect.clone()).await.unwrap();
     }
     assert_eq!(registers.timers().markers_of(&pool, &db.to_string()).await.unwrap(), backed_off, "reports neither add a chain nor re-time the back-off");
     assert_eq!(*exec.purposes.lock(), vec![db]);
@@ -2032,6 +2036,7 @@ impl rtdb_blob::BlobStore for RefusedQueue {
     async fn complete(&self, token: &rtdb_blob::UploadToken) -> rtdb_blob::Result<rtdb_blob::CreateOutcome> { self.inner.complete(token).await }
     async fn abort(&self, token: &rtdb_blob::UploadToken) -> rtdb_blob::Result<rtdb_blob::AbortOutcome> { self.inner.abort(token).await }
     async fn completed(&self, token: &rtdb_blob::UploadToken) -> rtdb_blob::Result<Option<rtdb_blob::BlobMeta>> { self.inner.completed(token).await }
+    fn certifies_tagged_absence(&self) -> bool { true }
 }
 
 /// The pool of the database does not take the due. An erase has alerts of its own, but only from its runs, and this one

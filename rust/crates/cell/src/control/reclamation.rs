@@ -468,6 +468,7 @@ mod tests {
         async fn completed(&self, token: &UploadToken) -> BlobResult<Option<BlobMeta>> {
             self.inner.completed(token).await
         }
+        fn certifies_tagged_absence(&self) -> bool { true }
     }
 
     #[derive(Clone)]
@@ -543,6 +544,8 @@ mod tests {
                 }
             }
         }
+        async fn arm_birth(&self, _: &Pool, _: Db, _: &rtdb_cell_membership::dispatch::DispatchBudget) -> Result<()> { Ok(()) }
+        async fn ended_unborn(&self, _: &Pool, _: Db) -> Result<bool> { Ok(false) }
     }
 
     struct TestControlHarness {

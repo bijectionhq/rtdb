@@ -288,6 +288,7 @@ impl rtdb_blob::BlobStore for ContentTaggedStore {
     ) -> rtdb_blob::error::Result<Option<rtdb_blob::BlobMeta>> {
         self.inner.completed(token).await
     }
+    fn certifies_tagged_absence(&self) -> bool { true }
 }
 
 #[tokio::test]
