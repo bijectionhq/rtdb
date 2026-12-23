@@ -192,8 +192,6 @@ mod tests {
     use rtdb_value::{id::TableRef, timestamp::Timestamp};
     use tokio_util::sync::CancellationToken;
 
-    fn unrenewed() -> Renewals<'static> { Renewals::none(rtdb_effects::system::monotonic()) }
-
     struct Unoffered<'a>(&'a AtomicUsize);
 
     #[async_trait::async_trait]
@@ -266,7 +264,7 @@ mod tests {
             job: JobKind::Compaction { table: TableRef::new("public", "docs"), output: "unplanned".into() },
         };
         publish(1, now, refresh_by, writer_id);
-        assert_eq!(workers.request(writer_id, &request, &mut unrenewed(), &cancel).await.unwrap_err().code, rtdb_cell_records::errors::WORKER_UNREACHABLE);
+        assert_eq!(workers.request(writer_id, &request, &cancel).await.unwrap_err().code, rtdb_cell_records::errors::WORKER_UNREACHABLE);
 
         publish(2, now, refresh_by, worker_id);
         let [selected]: [WorkerPeer; 1] = membership.resolve_workers(&scope, now).try_into().ok().unwrap();
@@ -274,10 +272,10 @@ mod tests {
         micros.store(refresh_by * 1_000, Ordering::SeqCst);
         assert!(workers.worker_peers().is_empty());
         publish(3, refresh_by, now + 60_000, worker_id);
-        assert_eq!(workers.request_to(&selected, &request, &mut unrenewed()).await.unwrap_err().code, rtdb_cell_records::errors::WORKER_UNREACHABLE);
+        assert_eq!(workers.request_to(&selected, &request).await.unwrap_err().code, rtdb_cell_records::errors::WORKER_UNREACHABLE);
         let domain = StorageDomain::new("pool").unwrap();
         assert_eq!(workers.workers(&domain).await.unwrap(), [worker_id]);
-        assert!(matches!(workers.request(worker_id, &request, &mut unrenewed(), &cancel).await.unwrap(), JobReply::NotOffered));
+        assert!(matches!(workers.request(worker_id, &request, &cancel).await.unwrap(), JobReply::NotOffered));
         cancel.cancel();
         serving.await.unwrap().unwrap();
         assert_eq!(dispatched.load(Ordering::SeqCst), 1);
