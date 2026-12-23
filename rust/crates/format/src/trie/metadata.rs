@@ -7,6 +7,7 @@ use {
 
 use super::bloom::Bloom;
 
+use super::select_step::{Content, PageTests, select};
 use super::summary_step::{Bounds, BoundsSummary, join_position, join_summary};
 
 /// The inclusive span of two authenticated position ranges.
@@ -280,7 +281,7 @@ pub fn select_pages_with_scratch<'a>(
 }
 
 fn select_pages_impl<'a>(
-    pages: impl Iterator<Item = &'a PageSummary>, options: PruningOptions, mut content_matches: impl FnMut(&PageSummary) -> bool,
+    pages: impl Iterator<Item = &'a PageSummary>, options: PruningOptions, content_matches: impl FnMut(&PageSummary) -> bool,
     eligible: &mut Vec<&'a PageSummary>, emitted: &mut Vec<&'a PageSummary>, dependent: &mut Vec<&'a PageSummary>,
 ) {
     eligible.clear();
@@ -291,43 +292,46 @@ fn select_pages_impl<'a>(
         std::mem::swap(eligible, emitted);
         return;
     }
-    let minimum_recency = options.bounds.valid_time.lower().min(options.bounds.system_time.lower());
-    let shows = |page: &PageSummary, temporal: TemporalSummary| {
-        page.recency.is_none_or(|recency| temporal.may_show(recency, options.bounds))
-    };
-    for page in eligible.iter().copied() {
-        let Some(temporal) = page.temporal else { continue; };
-        if shows(page, temporal) && content_matches(page) {
-            emitted.push(page);
-        } else if temporal.intersects_system_time(options.bounds) || temporal.may_hold_erase() {
-            dependent.push(page);
-        }
+    select(&Scan(options), &mut Asked(content_matches), eligible.as_slice(), emitted, dependent);
+}
+
+/// The tests of a scan's pages, by the bounds that each records.
+struct Scan(PruningOptions);
+
+impl PageTests<PageSummary> for Scan {
+    fn may_show(&self, page: &PageSummary) -> bool {
+        page.temporal.is_some_and(|temporal| page.recency.is_none_or(|recency| temporal.may_show(recency, self.0.bounds)))
     }
-    let initial_matches = emitted.len();
-    if initial_matches == 0 { return; }
-    let min_valid_from = emitted.iter().filter_map(|page| page.temporal.map(|t| t.min_valid_from)).min().unwrap_or(Timestamp::MIN);
-    let min_system_from = emitted.iter().filter_map(|page| page.temporal.map(|t| t.min_system_from)).min().unwrap_or(Timestamp::MIN);
-    // A page that shows nothing itself, and can still erase a match or constrain its times.
-    let constrains = |page: &PageSummary, temporal: TemporalSummary, matches: &[&PageSummary]| {
-        min_system_from <= temporal.max_system_from
+
+    fn bounds(&self, page: &PageSummary) -> (i64, i64, i64) {
+        page.temporal.map_or((i64::MIN, i64::MIN, i64::MAX), |t| (t.min_valid_from.0, t.min_system_from.0, t.max_system_from.0))
+    }
+
+    fn may_matter(&self, page: &PageSummary) -> bool {
+        page.temporal.is_some_and(|temporal| temporal.intersects_system_time(self.0.bounds) || temporal.may_hold_erase())
+    }
+
+    fn starts_in_time(&self, page: &PageSummary) -> bool {
+        page.temporal.is_some_and(|temporal| temporal.intersects_system_time(self.0.bounds))
+    }
+
+    fn may_limit(&self, page: &PageSummary, first: (i64, i64), pages: &[&PageSummary], count: usize) -> bool {
+        let Some(temporal) = page.temporal else { return false; };
+        let (options, valid_from, system_from) = (self.0, Timestamp(first.0), Timestamp(first.1));
+        let minimum_recency = options.bounds.valid_time.lower().min(options.bounds.system_time.lower());
+        system_from <= temporal.max_system_from
             && (temporal.may_hold_erase() && page.recency.is_none_or(|recency| minimum_recency < recency)
                 || options.projects_temporal_columns && !options.clamp_valid_time
-                    && page.recency.is_none_or(|recency| recency >= min_valid_from || recency >= min_system_from)
-                    && matches.iter().any(|candidate| candidate.temporal.is_none_or(|t| temporal.can_affect(t))))
-    };
-    let stale = dependent.iter().any(|page| page.temporal.is_some_and(|temporal| {
-        !shows(*page, temporal) && temporal.intersects_system_time(options.bounds)
-            && constrains(*page, temporal, &emitted[..initial_matches])
-    }));
-    for page in dependent.iter().copied() {
-        let Some(temporal) = page.temporal else { continue; };
-        let retains = if shows(page, temporal) {
-            super::reach_step::may_supersede(temporal.max_system_from.0, min_system_from.0, stale)
-        } else {
-            constrains(page, temporal, &emitted[..initial_matches])
-        };
-        if retains { emitted.push(page); }
+                    && page.recency.is_none_or(|recency| recency >= valid_from || recency >= system_from)
+                    && pages[..count].iter().any(|candidate| candidate.temporal.is_none_or(|t| temporal.can_affect(t))))
     }
+}
+
+/// The caller's content test.
+struct Asked<F>(F);
+
+impl<F: FnMut(&PageSummary) -> bool> Content<PageSummary> for Asked<F> {
+    fn matches(&mut self, page: &PageSummary) -> bool { (self.0)(page) }
 }
 
 #[cfg(test)]

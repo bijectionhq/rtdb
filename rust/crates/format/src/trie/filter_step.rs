@@ -33,7 +33,7 @@ pub closed spec fn placed(probe: (u64, u64), size: int, i: u64) -> int {
 
 pub closed spec fn marks_first(marks: PackedBits, probe: (u64, u64), count: u64) -> bool {
     forall|i: u64| i < count ==>
-        0 <= #[trigger] placed(probe, marks.size(), i) < marks.size() && marks.bits()[placed(probe, marks.size(), i)]
+        0 <= placed(probe, marks.size(), i) < marks.size() && marks.bits()[#[trigger] placed(probe, marks.size(), i)]
 }
 
 /// Every place of the IID with these two halves is marked.

@@ -12,6 +12,7 @@ mod walk_step;
 mod event_row;
 mod metadata;
 mod reach_step;
+mod select_step;
 mod summary_step;
 mod published;
 

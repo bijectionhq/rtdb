@@ -1,5 +1,5 @@
 {
-  "summary": "The tests that let a read skip a file or a page. A historical file whose date passes the last coordinate of each version is never skipped while one of them can answer. A scan reads each page that may show a version and may hold a match or supersede one, and each page that may show a version once it reads one that shows nothing. A filter finds every value that was added to it, so an erase by unit leaves no file unread that holds the unit.",
+  "summary": "The tests that let a read skip a file or a page. A historical file whose date passes the last coordinate of each version is never skipped while one of them can answer. A scan reads each page that may show a version and may hold a match or supersede one, and each page that may show a version once it reads one that shows nothing. A filter finds every value that was added to it, so an erase by unit leaves no file unread that holds the unit. `select` applies the two page tests to every page: the pages it returns are `chosen`.",
   "caller_sources": [
     "rust/crates/format/src/table_keys.rs",
     "rust/crates/format/src/trie/metadata.rs",
@@ -18,7 +18,9 @@
     "proof::laws::a_skipped_file_answers_nothing": "verification/verus/dated_file/laws.rs",
     "proof::probe_step::mark_all": "rust/crates/format/src/bloom/probe_step.rs",
     "proof::probe_step::all_marked": "rust/crates/format/src/bloom/probe_step.rs",
-    "proof::laws::an_added_value_is_found": "verification/verus/dated_file/laws.rs"
+    "proof::laws::an_added_value_is_found": "verification/verus/dated_file/laws.rs",
+    "proof::select_step::pushed": "rust/crates/format/src/trie/select_step.rs",
+    "proof::select_step::select": "rust/crates/format/src/trie/select_step.rs"
   },
   "controls": {
     "an_undated_file_is_skipped": {
@@ -151,6 +153,40 @@
         {
           "file": "rust/crates/format/src/bloom/probe_step.rs",
           "function": "all_marked",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_page_that_supersedes_is_left_out": {
+      "defect": "A page that shows a version but no match is read only where it limits a match.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/trie/select_step.rs",
+          "find": "            may_supersede(pages.bounds(page).2, first.1, stale)",
+          "replace": "            false"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/trie/select_step.rs",
+          "function": "select",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_late_match_does_not_lower_the_start": {
+      "defect": "The least start of the matching pages is that of the first.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/trie/select_step.rs",
+          "find": "if system < first_system { first_system = system; }",
+          "replace": "if emitted.len() == 0 { first_system = system; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/trie/select_step.rs",
+          "function": "select",
           "category": "invariant not satisfied at end of loop body"
         }
       ]

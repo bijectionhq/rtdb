@@ -4,6 +4,8 @@
 mod dated_file;
 #[path = "../../../rust/crates/format/src/trie/reach_step.rs"]
 mod reach_step;
+#[path = "../../../rust/crates/format/src/trie/select_step.rs"]
+mod select_step;
 #[path = "../../../rust/crates/format/src/bloom/probe_step.rs"]
 mod probe_step;
 

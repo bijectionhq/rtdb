@@ -276,7 +276,29 @@ def meets (validFrom validTo startFrom date lo hi since till : Int) : Prop :=
   validFrom < hi ∧ lo < validTo ∧ startFrom < till ∧ (lo < date ∨ since < date)
 
 def Shows (f : File) (lo hi since till : Int) : Prop :=
-  f.capped = true ∨ ∀ d, f.date = some d → meets f.validFrom f.validTo f.startFrom d lo hi since till
+  f.capped = true ∨
+    (f.validFrom < hi ∧ lo < f.validTo ∧ f.startFrom < till ∧ ∀ d, f.date = some d → lo < d ∨ since < d)
+
+/-- A page without a date ends never. The code gives it the last time there is. -/
+theorem shows_meets {f : File} {lo hi since till date : Int} (plain : f.capped = false)
+    (ends : f.date = some date ∨ f.date = none ∧ lo < date) :
+    Shows f lo hi since till ↔ meets f.validFrom f.validTo f.startFrom date lo hi since till := by
+  unfold Shows meets
+  rw [plain]
+  constructor
+  · rintro (capped | ⟨low, high, start, dated⟩)
+    · cases capped
+    · refine ⟨low, high, start, ?_⟩
+      rcases ends with known | ⟨_, past⟩
+      · exact dated date known
+      · exact Or.inl past
+  · rintro ⟨low, high, start, dated⟩
+    refine Or.inr ⟨low, high, start, fun d known => ?_⟩
+    rcases ends with same | ⟨none_, _⟩
+    · rw [same] at known
+      exact Option.some.inj known ▸ dated
+    · rw [none_] at known
+      cases known
 
 theorem current_shows {events : List Event} {top lo hi since till valid cut : Int} {f : File} {e : Event}
     (described : Described events top f) (member : e ∈ f.rows) (now : Current events e valid cut)
@@ -285,16 +307,14 @@ theorem current_shows {events : List Event} {top lo hi since till valid cut : In
   cases capped : f.capped with
   | true => exact Or.inl capped
   | false =>
-    refine Or.inr (fun d dated => ?_)
-    have bound := described.dated capped d dated e member valid now.2.1.1 now.2.1.2.1
     have opened := current_is_open before now
     have spans := described.valid e member
     have starts := (described.starts e member).1
     have reached := now.2.1.1
     have within := now.2.1.2.1
     have begun := now.2.1.2.2
-    show f.validFrom < hi ∧ lo < f.validTo ∧ f.startFrom < till ∧ (lo < d ∨ since < d)
-    refine ⟨by omega, by omega, by omega, ?_⟩
+    refine Or.inr ⟨by omega, by omega, by omega, fun d dated => ?_⟩
+    have bound := described.dated capped d dated e member valid now.2.1.1 now.2.1.2.1
     omega
 
 /-- **Scans.** `content` says that a page may hold a match. A page that shows something is read if it may hold a match, if

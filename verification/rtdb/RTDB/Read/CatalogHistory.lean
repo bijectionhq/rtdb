@@ -25,6 +25,7 @@ say that they do. The law is `Holds`: each row of the files is an event, and an 
   place, cap the files that they inherit. An erase by ledger and a drop of the table hide rows. The horizon rises.
 * `Catalogued.holds` and `Catalogued.described`: its files hold the history, and their records describe it.
 * `catalog_point_reads`: a point read of it shows what the history shows. `recovered_point_reads`: also after a recovery.
+* `catalog_scan_reads`: so does a scan, of all entities or of some, whose pages `select_step.rs` `select` chose.
 * `prefix_grows`, `flush_window`: along a served history, each flush adds the events of its window.
 
 ## What stays an assumption
@@ -657,6 +658,97 @@ theorem catalog_point_reads {put : Pages} {horizon : Int} {events : List Event} 
   · intro now
     exact ⟨reach e now asked, now.2.1, fun o om same => now.2.2 o (stands o om (same.trans asked)) same⟩
 
+/-- **A scan of the catalog shows what the history shows**, for each row that its filter `wanted` accepts and each entity that
+it `asks` for. `least`, `decides`, `fresh` and `erasing` are `chosen` of `select_step.rs`, over the files that may hold an
+asked entity (`eligible`). A page that starts too late to show anything is read all the same where it may erase a match. -/
+theorem catalog_scan_reads {put : Pages} {horizon : Int} {events : List Event} {catalog : TableCat}
+    (run : Catalogued erases top put horizon events catalog) {eligible opened : List File}
+    {lo hi since till valid cut oldest : Int} {asks : Nat → Prop} {content : File → Prop} {wanted : Event → Prop}
+    {stale : Bool}
+    (within : ∀ f ∈ eligible, f ∈ catalog.live.flatMap put)
+    (holds : ∀ f ∈ catalog.live.flatMap put, (∃ x ∈ f.rows, asks x.iid) → f ∈ eligible)
+    (sub : ∀ f ∈ opened, f ∈ eligible)
+    (sound : ∀ f ∈ eligible, ∀ x ∈ f.rows, wanted x → content f)
+    (least : ∀ m ∈ eligible, Shows m lo hi since till → content m → oldest ≤ m.startFrom)
+    (decides : ∀ f ∈ eligible, Shows f lo hi since till → (content f ∨ Supersedes f.startTo oldest stale) → f ∈ opened)
+    (fresh : ¬ stale = true → ∀ f ∈ opened, Shows f lo hi since till ∨ till ≤ f.startFrom)
+    (erasing : opened ≠ [] → ∀ f ∈ eligible, (∃ o ∈ f.rows, erases o = true) → till ≤ f.startTo → f ∈ opened)
+    (spans : ∀ o ∈ events, erases o = true → o.lo ≤ lo ∧ hi ≤ o.hi)
+    (ordered : ∀ a ∈ events, ∀ b ∈ events, a.iid = b.iid → a.start < b.start → a.order < b.order)
+    (before : cut < top) (admitted : horizon ≤ cut) (valids : lo ≤ valid ∧ valid < hi) (cuts : since ≤ cut ∧ cut < till)
+    {e : Event} (want : wanted e) (asked : asks e.iid) :
+    Current (standing erases (rowsOf opened)) e valid cut ↔ Current (standing erases events) e valid cut := by
+  have held := run.holds
+  have records : ∀ f ∈ catalog.live.flatMap put, Described events top f ∧ Unmarked erases f := fun f member => by
+    obtain ⟨c, live, has⟩ := List.mem_flatMap.mp member
+    exact run.described c live f has
+  have real : ∀ x ∈ rowsOf opened, x ∈ events := fun x member =>
+    held.real x (rows_sub (fun f fm => within f (sub f fm)) x member)
+  constructor
+  · intro now
+    obtain ⟨member, covers, most⟩ := now
+    obtain ⟨present, live, kept⟩ := mem_standing.mp member
+    obtain ⟨m, mm, inside⟩ := mem_rowsOf.mp present
+    have mine := real e present
+    have starts := ((records m (within m (sub m mm))).1.starts e inside).1
+    have covered : e.start ≤ cut := covers.2.2
+    -- A page that shows something and holds a row of the entity as new as `e` is read.
+    have read : ∀ f ∈ catalog.live.flatMap put, Shows f lo hi since till → ∀ x ∈ f.rows, x.iid = e.iid →
+        e.start ≤ x.start → f ∈ opened := by
+      intro f fm shown x has same newer
+      have fits : f ∈ eligible := holds f fm ⟨x, has, same.symm ▸ asked⟩
+      have ends := ((records f fm).1.starts x has).2
+      refine decides f fits shown (Or.inr ?_)
+      by_cases old : stale = true
+      · exact Or.inl old
+      · rcases fresh old m mm with showing | later
+        · have low := least m (sub m mm) showing (sound m (sub m mm) e inside want)
+          exact Or.inr (by omega)
+        · have ended := cuts.2
+          exact False.elim (by omega)
+    have standing_ : ¬ Erased erases events e := by
+      intro gone
+      obtain ⟨o, om, marks, same, above⟩ := held.erased.mpr gone
+      obtain ⟨f, fm, has⟩ := mem_rowsOf.mp om
+      have stored := held.real o om
+      have newer : e.start ≤ o.start := by
+        refine Int.not_lt.mp fun older => ?_
+        exact Nat.lt_asymm above (ordered o stored e mine same older)
+      refine kept ⟨o, mem_rowsOf.mpr ⟨f, ?_, has⟩, marks, same, above⟩
+      have bounds := (records f fm).1.starts o has
+      by_cases late : till ≤ o.start
+      · exact erasing (List.ne_nil_of_mem mm) f (holds f fm ⟨o, has, same.symm ▸ asked⟩) ⟨o, has, marks⟩ (by omega)
+      · refine read f fm ?_ o has same newer
+        cases plain : f.capped with
+        | true => exact Or.inl plain
+        | false =>
+          have wide := (records f fm).1.valid o has
+          have span := spans o stored marks
+          refine Or.inr ⟨by omega, by omega, by omega, fun d dated => ?_⟩
+          have clear := (records f fm).2 plain d dated o has
+          rw [marks] at clear
+          cases clear
+    refine ⟨mem_standing.mpr ⟨mine, live, standing_⟩, covers, ?_⟩
+    intro o om same oc
+    obtain ⟨t, shown, tiid, above⟩ := shows_some om oc
+    obtain ⟨current, tlive, tkept⟩ := standing_shows.mp shown
+    refine Nat.le_trans above ?_
+    by_cases older : t.start < e.start
+    · exact Nat.le_of_lt (ordered t current.1 e mine (tiid.trans same) older)
+    · obtain ⟨f, fm, has⟩ := mem_rowsOf.mp (held.current_is_held admitted shown)
+      have opens := read f fm (current_shows (records f fm).1 has current before valids cuts) t has (tiid.trans same)
+        (Int.not_lt.mp older)
+      exact most t (mem_standing.mpr ⟨mem_rowsOf.mpr ⟨f, opens, has⟩, tlive, fun gone => tkept (gone.mono real)⟩)
+        (tiid.trans same) current.2.1
+  · intro now
+    obtain ⟨current, live, kept⟩ := standing_shows.mp now
+    obtain ⟨f, fm, has⟩ := mem_rowsOf.mp (held.current_is_held admitted now)
+    have fits : f ∈ eligible := holds f fm ⟨e, has, asked⟩
+    have opens := decides f fits (current_shows (records f fm).1 has current before valids cuts)
+      (Or.inl (sound f fits e has want))
+    exact ⟨mem_standing.mpr ⟨mem_rowsOf.mpr ⟨f, opens, has⟩, live, fun gone => kept (gone.mono real)⟩, current.2.1,
+      fun o om => current.2.2 o (real o (mem_standing.mp om).1)⟩
+
 end Catalogued
 
 /-! ## After a recovery -/
@@ -827,6 +919,7 @@ theorem a_read_below_the_horizon_misses_a_version :
 #print axioms Catalogued.holds
 #print axioms Catalogued.described
 #print axioms catalog_point_reads
+#print axioms catalog_scan_reads
 #print axioms recovered_point_reads
 #print axioms flush_window
 
