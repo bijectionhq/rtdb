@@ -466,7 +466,7 @@ A SQL `UPDATE` or `PATCH` of such a row is refused with `rtdb.error/reserved-col
 
 === What a put replaced
 
-A put could say `REPLACED_NOTHING` or `REPLACED_SHOWN` where an erase after the end of the page had removed the stored image that it replaced. It now says `REPLACED_UNSPECIFIED`.
+A put could say `REPLACED_NOTHING` or `REPLACED_SHOWN` where an erase after the end of the page had removed the stored image that it replaced. A put of a row that a later erase touched now says `REPLACED_UNSPECIFIED`, unless it names a hidden image.
 A count that a consumer keeps from these statements can be too high from such a page. Count the rows again if the consumer read pages from behind an erase.
 
 === Erased deletes in change feeds

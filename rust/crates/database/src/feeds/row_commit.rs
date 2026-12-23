@@ -40,16 +40,16 @@ impl RowCommit {
         match self.newest_erase { Some(erase) => erase < self.at, None => true }
     }
 
-    /// What a put of the commit may state. `masked` says that it replaced an image that an erase hides, and `whole` that one
-    /// image which the reader sees covered all that the put covers.
+    /// What a put of the commit may state. `masked` says that it replaced an image that an erase hides. An image that
+    /// the reader sees proves nothing: an erase can have taken the one that replaced it.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        out == (if self.discloses && (masked || whole || match self.newest_erase { Some(erase) => erase < self.at, None => true }) {
+        out == (if self.discloses && (masked || match self.newest_erase { Some(erase) => erase < self.at, None => true }) {
             PutOrigin::Written { masked }
         } else {
             PutOrigin::Unstated
         }),
     ))]
-    pub(super) fn origin(self, masked: bool, whole: bool) -> PutOrigin {
-        if self.discloses && (masked || whole || self.is_settled()) { PutOrigin::Written { masked } } else { PutOrigin::Unstated }
+    pub(super) fn origin(self, masked: bool) -> PutOrigin {
+        if self.discloses && (masked || self.is_settled()) { PutOrigin::Written { masked } } else { PutOrigin::Unstated }
     }
 }

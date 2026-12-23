@@ -1270,7 +1270,7 @@ async fn project_row_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
         }
         let mut before = Vec::new();
         let commit = RowCommit { at, newest_erase, discloses: disclose_redaction };
-        let (mut masked_before, mut whole_before) = (false, false);
+        let mut masked_before = false;
         // The declaration in force at this commit judges the images that the commit replaces, whatever they were written under.
         let reads_prior = |previous: &StoredEvent| readable_at(head, table, previous, event.system_from, Some(at), scope);
         let generation = generation_at(head, table, at);
@@ -1298,7 +1298,6 @@ async fn project_row_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
                     let Some(cells) = image else { continue; };
                     budget.charge((4 * size_of::<(Interval, StructFields<Value>)>()) as u64)?;
                     let cells = request.retained_image(cells, budget)?;
-                    whole_before |= valid == valid_slice(event.valid_time);
                     before.push((Interval::from_micros(valid.from, valid.to.unwrap_or(i64::MAX))?, cells));
                 }
                 visible |= deleting && !before.is_empty();
@@ -1327,7 +1326,7 @@ async fn project_row_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
         // An erase alone can have taken the only trace of an image. The floor takes none: a page is open only if every version
         // after its cursor is held, the first cursor included (`open_window`).
         let origin = match &change {
-            AdapterChange::Put { .. } => commit.origin(masked_before, whole_before),
+            AdapterChange::Put { .. } => commit.origin(masked_before),
             _ => PutOrigin::Unstated,
         };
         // The visibility of this result must not distinguish hidden history from absence.
@@ -2414,7 +2413,7 @@ mod tests {
     }
 
     /// The erase at 5 took the image of version 2 from the store, and the page ends at 4. The put at 3 must not say that it
-    /// replaced nothing, nor that it shows every image, unless one image that it shows covers its whole interval.
+    /// replaced nothing, nor that it shows every image: an image that it shows can be one that version 2 had replaced.
     #[tokio::test]
     async fn a_put_says_nothing_of_images_that_an_erase_after_the_page_can_have_taken() {
         use rtdb_fold_core::erasure::{EraseMark, ErasedSubjects, LineageErasures};
@@ -2438,7 +2437,7 @@ mod tests {
         let stated = PutOrigin::Written { masked: false };
         for (erase, older, before, origin) in [
             (None, None, 0, stated), (Some(2u64), None, 0, stated), (Some(5), None, 0, PutOrigin::Unstated),
-            (Some(5), Some(slice(0, 20)), 1, PutOrigin::Unstated), (Some(5), Some(slice(0, 40)), 1, stated),
+            (Some(5), Some(slice(0, 20)), 1, PutOrigin::Unstated), (Some(5), Some(slice(0, 40)), 1, PutOrigin::Unstated),
         ] {
             let mut masks = LineageErasures::default();
             if let Some(erase) = erase {

@@ -560,15 +560,14 @@ fn a_hidden_image_is_ended_once(commit: RowCommit, redacted: bool)
     assert(match commit.newest_erase { Some(erase) => here == !(erase <= commit.at), None => true });
 }
 
-/// A put that shows no image over its whole interval, and that knows of none hidden, states nothing while an erase at the
-/// commit or after it can have taken an image. So `Replaced::Nothing` and `Replaced::Shown` hold of what the commit replaced
+/// A put that knows of no hidden image states nothing while an erase at the commit or after it can have taken an image. So `Replaced::Nothing` and `Replaced::Shown` hold of what the commit replaced
 /// (Lean `Read.FeedReplaced.nothing_is_said_of_a_new_row`).
 fn a_put_states_nothing_that_an_erase_can_have_taken(commit: RowCommit, erase: u64)
     requires
         match commit.newest_erase { Some(newest) => erase <= newest, None => false },
         commit.at <= erase,
 {
-    let origin = commit.origin(false, false);
+    let origin = commit.origin(false);
     let settled = commit.is_settled();
     assert(origin is Unstated && !settled);
 }
