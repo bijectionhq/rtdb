@@ -245,6 +245,8 @@ pub(super) fn before_a_retired_erase(view: &View<'_>, since: Version) -> bool {
     view.head.erases_named_from().is_some_and(|named| since < named)
 }
 
+/// The time of `since`, also where a restore undid it. The guard then answers a conflict, since a restore is a change of every
+/// table ([`whole_change`]), so its version is not refused here as undone.
 pub(super) fn change_basis_time(view: &View<'_>, since: Version) -> Result<std::result::Result<Timestamp, ChangeError>> {
     let head = view.cut;
     // Below the raised floor compaction may have dropped the versions that a change left behind.

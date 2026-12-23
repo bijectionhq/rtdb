@@ -11,7 +11,7 @@ use crate::{record_effect::Effect, typed::derive::RowHistories};
 
 use super::checked::{Appendable, Checked, unrecordable};
 use super::candidate::valid_lower;
-use super::cut_step::{CutSource, cut_source, recorded_time};
+use super::cut_step::{CutSource, claim_source, recorded_time};
 use super::held::{Held, Records};
 use super::judged::Judged;
 use crate::index_derive::EpochRows;
@@ -1440,14 +1440,20 @@ fn newest_batch_time(meta: &DbHead, head: Cut) -> Option<Option<Timestamp>> {
     rtdb_fold_persisted::persisted::trailing_data_time(head, restore, meta.starts_below_root(version))
 }
 
+/// The cut of `basis`, also where a restore undid it. A caller that answers from the cut asks [`DbHead::check_not_undone`] too.
 pub(crate) fn exact(reads: &Reads<'_>, head: Cut, basis: Basis) -> Result<Cut> {
+    named_cut(reads, head, basis, None)
+}
+
+/// The cut that `basis` names. `undone` is the refusal of the restore that undid it.
+fn named_cut(reads: &Reads<'_>, head: Cut, basis: Basis, undone: Option<Anomaly>) -> Result<Cut> {
     let observed = reads.head();
     let applied = head.frontier(observed.applied_version());
     let unknown = |message: &'static str| Anomaly::from_code(rtdb_fold_persisted::errors::UNKNOWN_BASIS, message);
     // A fork that has written nothing yet starts at its parent's root, and reads less of it than its own version says.
     let below_root = observed.meta.starts_below_root(head.basis.version());
     let same_database = basis.database_id() == head.basis.database_id();
-    match cut_source(same_database, basis.position(), head.basis.position(), applied.0, below_root) {
+    match claim_source(same_database, undone, basis.position(), head.basis.position(), applied.0, below_root)? {
         CutSource::Unknown => Err(unknown("The basis is not an applied cut of this history")),
         CutSource::Head => Ok(head),
         CutSource::Trailing => {
@@ -1477,12 +1483,9 @@ pub(crate) fn exact(reads: &Reads<'_>, head: Cut, basis: Basis) -> Result<Cut> {
 }
 
 /// The cut a claim's basis names. A basis of this database that an in-place restore undid is refused first
-/// ([`DbHead::check_not_undone`]); any other is [`exact`]'s.
+/// ([`claim_source`]); any other is [`exact`]'s.
 pub(crate) fn claim_cut(meta: &DbHead, reads: &Reads<'_>, head: Cut, basis: Basis) -> Result<Cut> {
-    if basis.database_id() == head.basis.database_id() {
-        meta.check_not_undone(basis.position())?;
-    }
-    exact(reads, head, basis)
+    named_cut(reads, head, basis, meta.check_not_undone(basis.position()).err())
 }
 
 /// Reads of rows by the rules every guard and constraint uses: before a decision, at [`View`];

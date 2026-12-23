@@ -7,6 +7,13 @@
     "theorem": "link_source"
   },
   {
+    "name": "an_undone_basis_takes_a_time",
+    "file": "rust/crates/tx/src/transact/cut_step.rs",
+    "find": "    if same_database && undone {\n        Claim::Undone",
+    "replace": "    if same_database && undone && version != head {\n        Claim::Undone",
+    "theorem": "link_claimed"
+  },
+  {
     "name": "a_missing_time_is_the_least",
     "file": "rust/crates/tx/src/transact/cut_step.rs",
     "find": "None => if position == 0 { Some(i64::MIN as int) } else { None },",

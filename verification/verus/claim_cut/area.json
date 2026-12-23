@@ -1,5 +1,5 @@
 {
-  "summary": "Where a basis takes its time. cut_source refuses a basis of another database or past the last applied version, answers the head's own basis with the head, opens the history at or past the last batch and reads the batch index below it; recorded_time refuses a position above zero that no batch recorded. Link area claim_cut proves both equal to Lean RTDB.Multi.ClaimCut.",
+  "summary": "Where a basis takes its time. claim_source refuses a basis that a restore of the head's history undid before any other answer; cut_source refuses a basis of another database or past the last applied version, answers the head's own basis with the head, opens the history at or past the last batch and reads the batch index below it; recorded_time refuses a position above zero that no batch recorded. Link area claim_cut proves them equal to Lean RTDB.Multi.ClaimCut.",
   "caller_sources": [
     "rust/crates/tx/src/transact/state.rs"
   ],
@@ -8,12 +8,49 @@
   ],
   "required_functions": {
     "proof::cut_step::cut_source": "rust/crates/tx/src/transact/cut_step.rs",
+    "proof::cut_step::claim_source": "rust/crates/tx/src/transact/cut_step.rs",
     "proof::cut_step::recorded_time": "rust/crates/tx/src/transact/cut_step.rs",
+    "proof::laws::an_undone_basis_is_refused": "verification/verus/claim_cut/laws.rs",
+    "proof::laws::only_an_undone_basis_takes_the_refusal": "verification/verus/claim_cut/laws.rs",
     "proof::laws::an_unapplied_basis_is_unknown": "verification/verus/claim_cut/laws.rs",
     "proof::laws::an_unwritten_fork_opens_its_history": "verification/verus/claim_cut/laws.rs",
     "proof::laws::a_missing_time_is_refused": "verification/verus/claim_cut/laws.rs"
   },
   "controls": {
+    "an_undone_basis_takes_a_time": {
+      "defect": "The refusal of the restore is dropped, so a claim on an undone version is judged as if it stood.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/cut_step.rs",
+          "find": "        (true, Some(refusal)) => Err(refusal),\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/cut_step.rs",
+          "function": "claim_source",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_foreign_basis_is_undone_here": {
+      "defect": "A version of another database is answered with a restore of this one.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/cut_step.rs",
+          "find": "(true, Some(refusal)) => Err(refusal),",
+          "replace": "(_, Some(refusal)) => Err(refusal),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/cut_step.rs",
+          "function": "claim_source",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_basis_past_the_applied_version": {
       "defect": "A claim names a version that is not applied yet.",
       "mutate": [

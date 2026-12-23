@@ -14,10 +14,11 @@ the head's own takes the head's time, unless the database is a fork that has wri
 parent's root than its version says; one at or past the last batch is opened in the history; any older one takes its
 retained batch time (`Timestamp::MIN` at position 0, refused when none is retained).
 
-Production correspondence: the link area `claim_cut` proves `source` and `recordedTime` equal to the contracts of
-`cut_source` and `recorded_time` (`rust/crates/tx/src/transact/cut_step.rs`). `claim_cut` and `exact`
+Production correspondence: the link area `claim_cut` proves `source`, `claim` and `recordedTime` equal to the contracts of
+`cut_source`, `claim_source` and `recorded_time` (`rust/crates/tx/src/transact/cut_step.rs`). `claim_cut` and `named_cut`
 (`rust/crates/tx/src/transact/state.rs`) and the claim checks are bound in `shells/funded-clock-range.json`. What the opened
-history answers is `trailing`, left open here.
+history answers is `trailing`, left open here. That `undone` holds exactly the versions between the cap and the marker of a
+restore is the contract of `lookup::newest` and `lookup::before_birth` (Verus `restore_spans`).
 
 Positions are naturals, times integers; `Timestamp::MIN` is `timeMin`.
 -/
@@ -49,6 +50,16 @@ def source (same : Bool) (version head applied : Nat) (belowRoot : Bool) : Sourc
   else if head ≤ version then .trailing
   else .recorded
 
+/-- What answers a named basis. -/
+inductive Claim where
+  | undone
+  | stands (source : Source)
+  deriving DecidableEq, Repr
+
+/-- `claim_source`: the restore that undid a version of the head's history answers before its time is asked for. -/
+def claim (same undone : Bool) (version head applied : Nat) (belowRoot : Bool) : Claim :=
+  if same && undone then .undone else .stands (source same version head applied belowRoot)
+
 /-- `recorded_time`: `found` is the newest batch time at or below `position`. -/
 def recordedTime (found : Option Int) (position : Nat) : Option Int :=
   match found with
@@ -69,36 +80,37 @@ def answer : Option Int → Answer
   | some time => .cut time
   | none => .unknown
 
-/-- `exact(reads, head, basis)`. -/
-def exact (head : Head) (db pos : Nat) (batchTime : Nat → Option Int) : Answer :=
-  match source (decide (db = head.db)) pos head.position head.applied head.belowRoot with
-  | .unknown => .unknown
-  | .head => .cut head.time
-  | .trailing => head.trailing pos
-  | .recorded => answer (recordedTime (batchTime pos) pos)
+/-- `named_cut(reads, head, basis, undone)`. -/
+def namedCut (head : Head) (pos : Nat) (batchTime : Nat → Option Int) : Claim → Answer
+  | .undone => .undone
+  | .stands .unknown => .unknown
+  | .stands .head => .cut head.time
+  | .stands .trailing => head.trailing pos
+  | .stands .recorded => answer (recordedTime (batchTime pos) pos)
 
 /-- `claim_cut(meta, reads, head, basis)`. -/
 def claimCut (undone : Nat → Bool) (head : Head) (db pos : Nat) (batchTime : Nat → Option Int) : Answer :=
-  if db = head.db ∧ undone pos = true then .undone else exact head db pos batchTime
+  namedCut head pos batchTime
+    (claim (decide (db = head.db)) (undone pos) pos head.position head.applied head.belowRoot)
 
 theorem an_undone_basis_is_refused {undone : Nat → Bool} {head : Head} {pos : Nat} (batchTime : Nat → Option Int)
     (hit : undone pos = true) : claimCut undone head head.db pos batchTime = .undone := by
-  simp [claimCut, hit]
+  simp [claimCut, namedCut, claim, hit]
 
 theorem a_foreign_basis_is_unknown {undone : Nat → Bool} {head : Head} {db pos : Nat} (batchTime : Nat → Option Int)
     (foreign : db ≠ head.db) : claimCut undone head db pos batchTime = .unknown := by
-  simp [claimCut, exact, source, foreign]
+  simp [claimCut, namedCut, claim, source, foreign]
 
 theorem an_unapplied_basis_is_unknown {undone : Nat → Bool} {head : Head} {pos : Nat} (batchTime : Nat → Option Int)
     (kept : undone pos = false) (above : head.applied < pos) :
     claimCut undone head head.db pos batchTime = .unknown := by
-  simp [claimCut, exact, source, kept, above]
+  simp [claimCut, namedCut, claim, source, kept, above]
 
 theorem the_head_s_own_basis_takes_its_time {undone : Nat → Bool} {head : Head} (batchTime : Nat → Option Int)
     (kept : undone head.position = false) (valid : head.position ≤ head.applied) (written : head.belowRoot = false) :
     claimCut undone head head.db head.position batchTime = .cut head.time := by
   have applied : ¬ head.applied < head.position := by omega
-  simp [claimCut, exact, source, kept, applied, written]
+  simp [claimCut, namedCut, claim, source, kept, applied, written]
 
 theorem an_older_basis_takes_its_recorded_time {undone : Nat → Bool} {head : Head} {pos : Nat} {time : Int}
     (batchTime : Nat → Option Int) (kept : undone pos = false) (valid : head.position ≤ head.applied)
@@ -107,7 +119,7 @@ theorem an_older_basis_takes_its_recorded_time {undone : Nat → Bool} {head : H
   have applied : ¬ head.applied < pos := by omega
   have other : ¬ pos = head.position := by omega
   have below : ¬ head.position ≤ pos := by omega
-  simp [claimCut, exact, source, kept, applied, other, below, found, recordedTime, answer]
+  simp [claimCut, namedCut, claim, source, kept, applied, other, below, found, recordedTime, answer]
 
 theorem an_older_basis_without_a_time_is_unknown {undone : Nat → Bool} {head : Head} {pos : Nat}
     (batchTime : Nat → Option Int) (kept : undone pos = false) (valid : head.position ≤ head.applied)
@@ -117,7 +129,7 @@ theorem an_older_basis_without_a_time_is_unknown {undone : Nat → Bool} {head :
   have other : ¬ pos = head.position := by omega
   have below : ¬ head.position ≤ pos := by omega
   have nonzero : ¬ pos = 0 := by omega
-  simp [claimCut, exact, source, kept, applied, other, below, nonzero, missing, recordedTime, answer]
+  simp [claimCut, namedCut, claim, source, kept, applied, other, below, nonzero, missing, recordedTime, answer]
 
 /-! ## Controls -/
 

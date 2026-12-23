@@ -2455,8 +2455,10 @@ class WriterShellTests(ShellCase):
              "Some((column.column.clone(), lower.clone(), upper.clone()))"),
             # claim_cut skips check_not_undone
             ("a claim cut refuses an undone basis before it takes the exact cut",
-             "    if basis.database_id() == head.basis.database_id() {\n        meta.check_not_undone(basis.position())?;\n    }\n",
-             ""),
+             "named_cut(reads, head, basis, meta.check_not_undone(basis.position()).err())",
+             "named_cut(reads, head, basis, None)"),
+            ("the placed claim uses the retained time of its exact cut",
+             "claim_source(same_database, undone,", "claim_source(same_database, None::<Anomaly>,"),
         ):
             self.check_rejected_replacements("funded-clock-range", law, original, (replacement,))
 
