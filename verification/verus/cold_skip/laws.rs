@@ -1,6 +1,7 @@
 // Why a read may skip a manifest of the cold archive by the caps of its newest run alone (`persisted/cold_manifests.rs`).
 // The runs of a manifest have different coordinates, so a cap could hold an older one and not the newest.
 use crate::fork_cap::{admitted, stands as stand_for, ForkCap};
+use crate::span::Span;
 use crate::standing::{may_stand, recorded, Standing};
 use crate::timestamp::Timestamp;
 use vstd::prelude::*;
@@ -81,6 +82,50 @@ pub proof fn a_cap_over_the_newest_run_holds_every_run(cap: ForkCap, runs: Seq<u
     requires forall|i: int| 0 <= i < runs.len() ==> #[trigger] runs[i] <= newest, newest <= cap.at,
     ensures forall|i: int| 0 <= i < runs.len() ==> #[trigger] runs[i] <= cap.at,
 {
+}
+
+/// COLD-SKIP-3. A manifest that is skipped by its summary has no version that the read would show, in any run: the bounds of the
+/// summary hold for each run whose own bounds hold for its versions, and its newest run ends where the summary says.
+fn a_skipped_summary_hides_no_run(
+    runs: &[Span], caps: &[ForkCap], from: i64, to: i64, Ghost(was_applied): Ghost<spec_fn(int) -> bool>,
+) -> (opened: bool)
+    requires
+        forall|i: int, run: int| 0 <= i < caps@.len() && 0 <= run < runs@.len() && !#[trigger] was_applied(i)
+            ==> (#[trigger] runs@[run]).through <= caps@[i].at,
+    ensures
+        !opened ==> forall|run: int, version: Standing, at: i64, cut: i64|
+            0 <= run < runs@.len() && #[trigger] recorded(version, runs@[run].least_from, runs@[run].recency)
+                && from <= at && from <= cut <= to
+                ==> !#[trigger] shown(version, at, cut, caps@, was_applied),
+{
+    let Some(all) = Span::of_all(runs) else { return false; };
+    proof {
+        let newest = choose|i: int| 0 <= i < runs@.len() && (#[trigger] runs@[i]).through == all.through;
+        assert(runs@[newest].through == all.through);
+    }
+    let opened = a_skipped_manifest_shows_nothing(caps, all.through, all.least_from, all.recency, from, to, Ghost(was_applied));
+    proof {
+        if !opened {
+            assert forall|run: int, version: Standing, at: i64, cut: i64|
+                0 <= run < runs@.len() && #[trigger] recorded(version, runs@[run].least_from, runs@[run].recency)
+                    && from <= at && from <= cut <= to
+                    implies !#[trigger] shown(version, at, cut, caps@, was_applied) by {
+                assert(all.encloses(runs@[run]));
+                assert(recorded(version, all.least_from, all.recency));
+            }
+        }
+    }
+    opened
+}
+
+/// COLD-SKIP-4. A summary that has settled an erase has a run for none that has not, and one that ends before a version has no
+/// run that reaches it.
+fn a_summary_speaks_for_each_run(runs: &[Span], erase: u64, written: u64) -> (out: (bool, bool))
+    ensures
+        out.0 ==> forall|i: int| 0 <= i < runs@.len() ==> erase <= (#[trigger] runs@[i]).settled,
+        out.1 ==> forall|i: int| 0 <= i < runs@.len() ==> (#[trigger] runs@[i]).through < written,
+{
+    match Span::of_all(runs) { Some(all) => (erase <= all.settled, all.through < written), None => (true, true) }
 }
 
 }

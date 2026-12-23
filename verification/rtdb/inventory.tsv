@@ -4035,6 +4035,7 @@ verification/verus/log_relief/laws.rs	-	verus	keep	r-w1-core	RTDB.Writer.LogReli
 verification/verus/log_relief/laws.rs	log_relief	verus	keep	r-w1-core	RTDB.Writer.LogRelief relief/settles/releases: the next step that releases retained log from ten facts of the load (log_relief)	design	active
 verification/verus/log_relief/proof.rs	-	verus	keep	r-w1-core	RTDB.Writer.LogRelief relief/settles/releases: the next step that releases retained log from ten facts of the load (log_relief)	design	active
 verification/verus/log_relief/proof.rs	log_relief	verus	keep	r-w1-core	RTDB.Writer.LogRelief relief/settles/releases: the next step that releases retained log from ten facts of the load (log_relief)	design	active
+rust/crates/catalog/src/cold_manifest/span.rs	cold_skip	verus	keep	r-w2-fold	the bounds of a cold manifest hold for each of its runs, so a skipped manifest hides no run	design	active
 rust/crates/cell-records/src/ended_name.rs	ended_name	verus	keep	r-w1-core	What becomes of the name of a database that ended	design	active
 verification/verus/ended_name/area.json	-	verus	keep	r-w1-core	What becomes of the name of a database that ended	design	active
 verification/verus/ended_name/area.json	ended_name	verus	keep	r-w1-core	What becomes of the name of a database that ended	design	active
@@ -4085,12 +4086,6 @@ verification/verus/owed_end/laws.rs	owed_end	verus	keep	r-w1-core	whether the sa
 verification/verus/owed_end/proof.rs	-	verus	keep	r-w1-core	whether the samples of one start of an instant series are those that its retained edits left	design	active
 verification/verus/owed_end/proof.rs	owed_end	verus	keep	r-w1-core	whether the samples of one start of an instant series are those that its retained edits left	design	active
 rust/crates/fold-persisted/src/census/restated.rs	timeline_overwrite	verus	keep	r-w2-fold	what the census counts of a key at each valid time after an erase or a recount	design	active
-verification/verus/timeline_overwrite/area.json	-	verus	keep	r-w2-fold	what the census counts of a key at each valid time after an erase or a recount	design	active
-verification/verus/timeline_overwrite/area.json	timeline_overwrite	verus	keep	r-w2-fold	what the census counts of a key at each valid time after an erase or a recount	design	active
-verification/verus/timeline_overwrite/laws.rs	-	verus	keep	r-w2-fold	what the census counts of a key at each valid time after an erase or a recount	design	active
-verification/verus/timeline_overwrite/laws.rs	timeline_overwrite	verus	keep	r-w2-fold	what the census counts of a key at each valid time after an erase or a recount	design	active
-verification/verus/timeline_overwrite/proof.rs	-	verus	keep	r-w2-fold	what the census counts of a key at each valid time after an erase or a recount	design	active
-verification/verus/timeline_overwrite/proof.rs	timeline_overwrite	verus	keep	r-w2-fold	what the census counts of a key at each valid time after an erase or a recount	design	active
 rust/crates/cell-due/src/due_runner/leave_step.rs	due_leave	verus	keep	r-w1-core	What a node that drains does with due items (due_leave) [spec/log.allium]	design	active
 verification/verus/due_leave/area.json	-	verus	keep	r-w1-core	What a node that drains does with due items (due_leave) [spec/log.allium]	design	active
 verification/verus/due_leave/area.json	due_leave	verus	keep	r-w1-core	What a node that drains does with due items (due_leave) [spec/log.allium]	design	active

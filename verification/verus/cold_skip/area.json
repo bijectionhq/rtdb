@@ -1,11 +1,12 @@
 {
-  "summary": "A read skips a manifest of the cold archive by the caps of its newest run. This is sound because no cap holds a run when it enters the archive and a later cap holds the whole archive. Two checks make the premises true: `HeadState::check_cold_archive` at the offload, and `ColdArchiveIndex::lies_under` at a restore and at the birth of a fork.",
+  "summary": "A read skips a manifest of the cold archive by the caps of its newest run. This is sound because no cap holds a run when it enters the archive and a later cap holds the whole archive. Two checks make the premises true: `HeadState::check_cold_archive` at the offload, and `ColdArchiveIndex::lies_under` at a restore and at the birth of a fork. The bounds of a summary hold for each run of its manifest.",
   "caller_sources": [
     "rust/crates/fold-persisted/src/persisted/cold_manifests.rs",
     "rust/crates/fold-persisted/src/head.rs",
     "rust/crates/fold-persisted/src/history/restore.rs",
     "rust/crates/fold-persisted/src/history/fork_child.rs",
-    "rust/crates/fold-persisted/src/history/cold_archive.rs"
+    "rust/crates/fold-persisted/src/history/cold_archive.rs",
+    "rust/crates/catalog/src/cold_manifest.rs"
   ],
   "flags": [
     "--no-external-by-default"
@@ -16,7 +17,11 @@
     "proof::laws::each_admits": "verification/verus/cold_skip/laws.rs",
     "proof::laws::no_later": "verification/verus/cold_skip/laws.rs",
     "proof::laws::a_skipped_manifest_shows_nothing": "verification/verus/cold_skip/laws.rs",
-    "proof::laws::a_cap_over_the_newest_run_holds_every_run": "verification/verus/cold_skip/laws.rs"
+    "proof::laws::a_cap_over_the_newest_run_holds_every_run": "verification/verus/cold_skip/laws.rs",
+    "proof::span::Span::joined": "rust/crates/catalog/src/cold_manifest/span.rs",
+    "proof::span::Span::of_all": "rust/crates/catalog/src/cold_manifest/span.rs",
+    "proof::laws::a_skipped_summary_hides_no_run": "verification/verus/cold_skip/laws.rs",
+    "proof::laws::a_summary_speaks_for_each_run": "verification/verus/cold_skip/laws.rs"
   },
   "controls": {
     "a_cap_does_not_lower_the_floor": {
@@ -50,6 +55,40 @@
           "file": "rust/crates/catalog/src/fork_cap.rs",
           "function": "tightest",
           "category": "assertion failed"
+        }
+      ]
+    },
+    "a_later_run_does_not_widen_the_recency": {
+      "defect": "A read skips a manifest whose later run holds a version that still stands.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/cold_manifest/span.rs",
+          "find": "            recency: if self.recency < other.recency { other.recency } else { self.recency },",
+          "replace": "            recency: self.recency,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/cold_manifest/span.rs",
+          "function": "joined",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_newest_settlement_stands_for_all": {
+      "defect": "A manifest is taken for settled although one of its runs still holds erased rows.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/cold_manifest/span.rs",
+          "find": "            settled: if other.settled < self.settled { other.settled } else { self.settled },",
+          "replace": "            settled: if other.settled < self.settled { self.settled } else { other.settled },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/cold_manifest/span.rs",
+          "function": "joined",
+          "category": "postcondition not satisfied"
         }
       ]
     }

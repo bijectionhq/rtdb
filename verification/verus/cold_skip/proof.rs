@@ -11,6 +11,9 @@ mod fork_cap;
 #[path = "../../../rust/crates/catalog/src/cold_manifest/standing.rs"]
 mod standing;
 
+#[path = "../../../rust/crates/catalog/src/cold_manifest/span.rs"]
+mod span;
+
 mod laws;
 
 fn main() {}

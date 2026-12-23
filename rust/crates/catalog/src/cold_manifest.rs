@@ -45,6 +45,8 @@ use sha2::{Digest as _, Sha256};
 
 use crate::{Admission, CatalogTrie, ForkCap, TrieCatalog};
 
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod span;
 mod standing;
 
 /// Maximum number of [`ColdRunEntry`] records stored in one immutable [`ColdManifest`].
@@ -285,6 +287,14 @@ impl ColdRunEntry {
         }
     }
 
+    fn span(&self) -> span::Span {
+        span::Span {
+            least_from: self.min_system_from.0, most_from: self.max_system_from.0,
+            least_recency: self.min_recency.0, recency: self.max_recency.0,
+            settled: self.erase_settled_through.0, through: self.trie_key.through().0,
+        }
+    }
+
     fn sort_key(&self) -> (&TrieKey, &ObjectKey) {
         (&self.trie_key, &self.data_key)
     }
@@ -381,28 +391,19 @@ impl ColdManifest {
 
     /// Computes the compact [`ColdManifestSummary`] for `ColdArchiveRoot` from this manifest's entries.
     pub fn summary(&self, manifest_key: ObjectKey) -> Result<ColdManifestSummary> {
-        let first = self.entries.first().ok_or_else(|| corrupt("empty cold manifest"))?;
-        let mut min_system_from = first.min_system_from;
-        let mut max_system_from = first.max_system_from;
-        let mut min_recency = first.min_recency;
-        let mut max_recency = first.max_recency;
+        let spans: Vec<_> = self.entries.iter().map(ColdRunEntry::span).collect();
+        let (Some(first), Some(all)) = (self.entries.first(), span::Span::of_all(&spans)) else {
+            return Err(corrupt("empty cold manifest"));
+        };
         let mut byte_len = 0u64;
-        let mut erase_settled_through = first.erase_settled_through;
         let mut compartment = first.compartment_unit;
-        let mut max_through = first.trie_key.through();
 
         for entry in &self.entries {
             entry.validate()?;
-            min_system_from = min_system_from.min(entry.min_system_from);
-            max_system_from = max_system_from.max(entry.max_system_from);
-            min_recency = min_recency.min(entry.min_recency);
-            max_recency = max_recency.max(entry.max_recency);
             byte_len = byte_len.saturating_add(entry.byte_len);
-            erase_settled_through = erase_settled_through.min(entry.erase_settled_through);
             if entry.compartment_unit != compartment {
                 compartment = None;
             }
-            max_through = max_through.max(entry.trie_key.through());
         }
 
         let runs = self.entries.iter().map(ColdRunEntry::section_keys).collect::<Result<Vec<_>>>()?;
@@ -415,15 +416,15 @@ impl ColdManifest {
         Ok(ColdManifestSummary {
             manifest_sha256: self.digest()?,
             manifest_key,
-            min_system_from,
-            max_system_from,
-            min_recency,
-            max_recency,
+            min_system_from: Timestamp(all.least_from),
+            max_system_from: Timestamp(all.most_from),
+            min_recency: Timestamp(all.least_recency),
+            max_recency: Timestamp(all.recency),
             run_count,
             byte_len,
-            erase_settled_through,
+            erase_settled_through: Version(all.settled),
             compartment,
-            max_through,
+            max_through: Version(all.through),
             sections,
         })
     }
