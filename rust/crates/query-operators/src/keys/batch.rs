@@ -2232,7 +2232,7 @@ mod tests {
     }
 
     #[test]
-    fn selected_uri_alias_keys_keep_raw_hash_preflight_and_borrow_the_text() {
+    fn selected_uri_alias_keys_borrow_the_text_and_meet_by_uri_equality() {
         use arrow_array::{Array, UnionArray};
         use arrow_schema::UnionFields;
         use rtdb_value::logical::{LogicalType, ScalarType};
@@ -2259,7 +2259,7 @@ mod tests {
         assert!(second.values.is_empty());
         assert_eq!(hash, super::super::equality::group_hash(&expected, context.timezone));
         assert_eq!(first.equal_at(&second, 0, NullEquality::Unknown, &context, None).unwrap(), Some(true));
-        assert!(!first.equals(ArrowKey { columns: &batch.columns, row: 1, shape: BatchShape::Native }, None, KeyHash::group(context.timezone), &context).unwrap());
+        assert!(first.equals(ArrowKey { columns: &batch.columns, row: 1, shape: BatchShape::Native }, None, KeyHash::group(context.timezone), &context).unwrap());
         let seed = rtdb_keys::memory::stats_seed();
         assert_eq!(direct_bloom_hashes(&batch.columns[0], 0, seed).unwrap().hashes, (
             rtdb_columnar::hash_value(&expected[0], seed.bloom.0).unwrap(),

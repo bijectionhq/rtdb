@@ -264,35 +264,26 @@ impl SpilledBlocks {
         self, minimum: usize, context: &dyn JoinWork,
         hash: impl Fn(&ColumnBatch, usize) -> Result<u32> + Send,
     ) -> Result<Partitions> {
-        self.shuffle_with(minimum, context, None, move |batch, split, partitions| {
-            partition_rows(batch.len, split, partitions, context, |row| hash(batch, row))
-        }).await
+        self.shuffle_with(minimum, context, None, move |batch, hashes| hash_rows(hashes, context, |row| hash(batch, row))).await
     }
 
     pub async fn shuffle_keys(
         self, minimum: usize, context: &dyn JoinWork, positions: &[usize], shape: BatchShape, hashing: KeyHash,
         total: Option<&mut u64>,
     ) -> Result<Partitions> {
-        self.shuffle_with(minimum, context, total, |batch, split, partitions| {
+        self.shuffle_with(minimum, context, total, |batch, hashes| {
             if !positions.is_empty()
                 && let Some(keys) = KeyColumns::projection(batch, positions).bind_typed(context)?
             {
-                let _scratch = context.memory().reserve(batch.len.checked_mul(size_of::<u32>()).ok_or_else(size_error)?)?;
-                let mut hashes = vec![0; batch.len];
-                keys.hash_into(&mut hashes, context, hashing)?;
-                return partition_rows(batch.len, split, partitions, context, |row| {
-                    hashes.get(row).copied().ok_or_else(|| crate::broken("A shuffled row has no hash"))
-                });
+                return keys.hash_into(hashes, context, hashing);
             }
-            partition_rows(batch.len, split, partitions, context, |row| {
-                hash_join_row(batch, row, positions, shape, hashing, context)
-            })
+            hash_rows(hashes, context, |row| hash_join_row(batch, row, positions, shape, hashing, context))
         }).await
     }
 
     async fn shuffle_with(
         self, minimum: usize, context: &dyn JoinWork, total: Option<&mut u64>,
-        partition: impl Fn(&ColumnBatch, Split, &mut [Vec<(usize, usize)>]) -> Result<()> + Send,
+        hash: impl Fn(&ColumnBatch, &mut [u32]) -> Result<()> + Send,
     ) -> Result<Partitions> {
         let memory = context.memory();
         let count = partition_count(self.blocks, minimum)?;
@@ -309,12 +300,12 @@ impl SpilledBlocks {
         let mut writer = context.create_spill().await?;
         while let Some(batch) = self.schema.read(&mut input, None).await? {
             let scratch = count.checked_mul(size_of::<Vec<(usize, usize)>>())
-                .and_then(|bytes| batch.len.checked_mul(4 * size_of::<(usize, usize)>()).and_then(|rows| bytes.checked_add(rows)))
+                .and_then(|bytes| batch.len.checked_mul(size_of::<u32>() + 4 * size_of::<(usize, usize)>()).and_then(|rows| bytes.checked_add(rows)))
                 .ok_or_else(size_error)?;
             let _picks = memory.reserve(scratch)?;
-            let mut partitions = vec![Vec::new(); count];
-            partition(&batch, split, &mut partitions)?;
-            for (picks, offsets) in partitions.into_iter().zip(&mut offsets) {
+            let mut hashes = vec![0; batch.len];
+            hash(&batch, &mut hashes)?;
+            for (picks, offsets) in split.deal(0, &hashes).into_iter().zip(&mut offsets) {
                 if picks.is_empty() { continue; }
                 context.check_cancelled()?;
                 let selected = gather_rows(&[&batch], &picks, &positions, GatherCustody::Compact, memory)?;
@@ -338,15 +329,10 @@ impl SpilledBlocks {
     }
 }
 
-fn partition_rows(
-    rows: usize, split: Split, partitions: &mut [Vec<(usize, usize)>], context: &dyn JoinWork,
-    hash: impl Fn(usize) -> Result<u32>,
-) -> Result<()> {
-    for row in 0..rows {
+fn hash_rows(hashes: &mut [u32], context: &dyn JoinWork, hash: impl Fn(usize) -> Result<u32>) -> Result<()> {
+    for (row, slot) in hashes.iter_mut().enumerate() {
         context.check_cancelled_at(row)?;
-        partitions.get_mut(split.part(hash(row)?))
-            .ok_or_else(|| invalid(crate::errors::JOIN_SPILL, "Join spill partition is absent"))?
-            .push((0, row));
+        *slot = hash(row)?;
     }
     Ok(())
 }

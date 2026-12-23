@@ -7020,4 +7020,8 @@ It may name a row as stale because `glue.py` certifies the function; delete such
 - **The optimizer rewrites only by the listed rules (rtdb-plan, 2026-12-23).** `plan/src/rules.rs` is the only module that can construct a `Rewrite`, and `optimize.rs` chooses among its rules. Lean `Plan.Rule` gains the rules that it lacked (restated and swapped selections, constants, membership, inner join order, joined projections).
   Ran: `lake build RTDB.Query.Plan`; every test of `rtdb-plan`.
   By reading only: that each Rust rule builds the plan of its Lean namesake, and that the laws of `Semantics` cover `without_unused_columns` and `decorrelated`, which hold a whole pass each.
-  Owed: Verus `equal_columns`, `join_push` and `row_need`, whose caller lists changed and whose code did not.
+  Ran too: Verus `equal_columns`, `join_push` and `row_need` with their controls.
+- **One step deals the rows of a page to the parts of a spill, and one loop runs morsels (rtdb-query-operators, 2026-12-23).** `hash_split::Split::deal` replaces the two partition loops of the joins and of the grouping and set operations. Verus proves that each row is in the part of its hash, once and in no other, and in page order (`a_row_is_in_the_part_of_its_hash`), which is Lean `Splits.part`. `run_morsels_ordered` runs on the workers of `run_morsel_workers`.
+  `MIN` and `MAX` over URIs copy only a URI that they keep, by `UriParts::compare`. A number beside a text or a binary value in a list is unequal without decoding the list.
+  Nine tests of the crate stated a rule or a memory size that the code had left: the sign of an exact zero, a duration sum that wraps, `NULL = NULL` in the reference of an outer join, a run that ends inside its partition, equal spellings of a URI, and four budgets.
+  Ran: every test of the crate (359); Verus `hash_split` with 16 controls, two of which had never matched what Verus reports.

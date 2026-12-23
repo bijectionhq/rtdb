@@ -980,7 +980,7 @@ The table says what is registered. A run record says what passed.
 | [`group_filter`](../verus/group_filter/area.json) | 3 | 2 | `rust/crates/plan/src/group_filter.rs` |
 | [`group_member`](../verus/group_member/area.json) | 15 | 8 | `rust/crates/writer/src/pipeline/writer/decisions/member_step.rs` |
 | [`group_steps`](../verus/group_steps/area.json) | 10 | 3 | `rust/crates/fold-persisted/src/history/group_steps.rs` |
-| [`hash_split`](../verus/hash_split/area.json) | 29 | 15 | `rust/crates/query-operators/src/hash_split.rs` |
+| [`hash_split`](../verus/hash_split/area.json) | 31 | 16 | `rust/crates/query-operators/src/hash_split.rs` |
 | [`head_round`](../verus/head_round/area.json) | 3 | 3 | `rust/crates/log/src/segment_log/round_step.rs` |
 | [`header_commitment`](../verus/header_commitment/area.json) | 17 | 8 | `rust/crates/history/src/frame_header/commitment.rs`, `rust/crates/tx/src/replay/decided.rs`, `rust/crates/tx/src/transact/stated.rs` |
 | [`held_copies`](../verus/held_copies/area.json) | 10 | 4 | `rust/crates/fold-persisted/src/history/held_copies_step.rs` |

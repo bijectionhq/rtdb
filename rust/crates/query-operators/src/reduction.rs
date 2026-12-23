@@ -16,6 +16,7 @@ use rtdb_value::{
     error::Result,
     errors::OVERFLOW_ERROR,
     exact_sum::{LinearSum, Total},
+    uri::UriParts,
     extremum::replaces,
     junction,
     sum_total,
@@ -288,7 +289,26 @@ impl ScalarAccumulator {
         if !replaces(order, minimum) {
             return Ok(());
         }
-        let charge = bytes.len().checked_add(size_of::<Value>() + 256)
+        self.retain_bytes(bytes.len(), memory, winner)
+    }
+
+    /// Keeps a URI that comes before (or after) the kept one in [`UriParts::compare`], the order of every comparison of URIs.
+    /// Only a URI that is kept is copied.
+    pub fn uri_extremum(&mut self, text: &str, minimum: bool, memory: &Arc<rtdb_budget::memory::MemoryBudget>) -> Result<()> {
+        let parts = UriParts::parse(text)?;
+        let order = match self.accumulator.retained() {
+            Some(Value::Uri(previous)) => Some(parts.compare(&UriParts::parse(previous)?).into()),
+            Some(_) => return Err(invalid(crate::errors::AGGREGATE_STATE, "Expected a URI extremum")),
+            None => None,
+        };
+        if !replaces(order, minimum) {
+            return Ok(());
+        }
+        self.retain_bytes(text.len(), memory, || Value::Uri(text.to_owned()))
+    }
+
+    fn retain_bytes(&mut self, len: usize, memory: &Arc<rtdb_budget::memory::MemoryBudget>, winner: impl FnOnce() -> Value) -> Result<()> {
+        let charge = len.checked_add(size_of::<Value>() + 256)
             .ok_or_else(|| invalid(crate::errors::AGGREGATE_SIZE, "Byte aggregate state exceeds addressable memory"))?;
         let reservation = memory.reserve(charge)?;
         self.accumulator = ScalarState::Retained(winner(), reservation);

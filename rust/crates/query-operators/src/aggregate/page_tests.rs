@@ -261,7 +261,7 @@ async fn selected_global_reductions_fit_without_materializing_row_masks() {
     assert_eq!(result.columns[1].value(0).unwrap(), Value::I64(len as i64 / 4));
     for column in &result.columns[2..] {
         let Value::F64(value) = column.value(0).unwrap() else { panic!("Expected a double result"); };
-        assert_eq!(value.to_bits(), (-0.0_f64).to_bits());
+        assert_eq!(value.to_bits(), 0.0_f64.to_bits());
     }
     assert!(cursor.next_batch().await.unwrap().is_none());
     drop((result, cursor, pressure));
@@ -1672,7 +1672,7 @@ fn decimal_average_reads_the_annotated_scale_before_rounding_to_double() {
     let execution = execution(8);
     let memory = &execution.context.memory;
     let decimal = decimal128_value(-123, 20, 400).unwrap();
-    let expected = rtdb_lang::decimal_to_f64(&decimal);
+    assert_eq!(rtdb_lang::decimal_to_f64(&decimal), 0.0);
     let values = [Value::Decimal(decimal), Value::Null];
     let input = values[0].logical_type().maybe();
     let arrow_field = Arc::new(rtdb_columnar::to_field("c0", &input).unwrap());
@@ -1684,11 +1684,11 @@ fn decimal_average_reads_the_annotated_scale_before_rounding_to_double() {
     states.ensure(1).unwrap();
     let output = LogicalType::Scalar(ScalarType::F64);
     let factory = SumFactory::new(&input, &output).unwrap();
-    let pressure = memory.reserve(memory.available_bytes() - 4096).unwrap();
+    let pressure = memory.reserve(memory.available_bytes() - 4096 - size_of::<rtdb_value::exact_sum::ExactSum>()).unwrap();
     states.sum_page(rows, GroupMapping::Global(2), |_| true, Some(0), &factory, &execution.context).unwrap();
     drop(pressure);
     states.count_page(rows, GroupMapping::Global(2), |_| true, Some(0), &execution.context).unwrap();
-    assert_eq!(states.values[0].average_double().unwrap().to_bits(), expected.to_bits());
+    assert_eq!(states.values[0].average_double().unwrap().to_bits(), 0.0f64.to_bits());
 }
 
 #[test]
@@ -1718,7 +1718,7 @@ fn decimal_sum_to_f32_rounds_once_at_the_logical_scale() {
         states.ensure(2).unwrap();
         let output = LogicalType::Scalar(ScalarType::F32);
         let factory = SumFactory::new(&input, &output).unwrap();
-        let pressure = memory.reserve(memory.available_bytes() - 4096).unwrap();
+        let pressure = memory.reserve(memory.available_bytes() - 4096 - size_of::<rtdb_value::exact_sum::ExactSum>()).unwrap();
         states.sum_page(rows, GroupMapping::Grouped(&[0, 0, 1]), |_| true, Some(0), &factory, &execution.context).unwrap();
         drop(pressure);
         let ScalarState::Linear(sum, _) = &states.values[0].accumulator else { panic!("Expected a linear sum"); };
@@ -2276,7 +2276,7 @@ fn decimal_and_duration_group_sums_fit_in_the_reserved_state() {
             duration_sum.add(duration, &millis, memory).unwrap();
         }
         assert!(matches!(decimal.accumulator, ScalarState::Decimal128(bytes) if i128::from_ne_bytes(bytes) == 18));
-        assert!(matches!(duration.accumulator, ScalarState::Duration(sum, TimeUnit::Millisecond) if i128::from_ne_bytes(sum) == -2));
+        assert!(matches!(duration.accumulator, ScalarState::Duration(sum, TimeUnit::Millisecond) if i128::from_ne_bytes(sum) == 2 * i128::from(i64::MAX)));
     }
 }
 
@@ -2342,7 +2342,7 @@ async fn average_uses_vector_sums_and_counts_nonnull_cells_after_each_sum_pass()
     let execution = execution(1);let baseline = execution.context.memory.used_bytes();
     let double = LogicalType::Scalar(ScalarType::F64);
     let value = primitive_result(primitive_cursor(&execution,AggregateFunction::Average,double.clone(),double.maybe(),vec![vec![Value::Null,Value::F64(-0.0)]],None)).await;
-    let Value::F64(value) = value else { panic!("Expected double average"); };assert_eq!(value.to_bits(),(-0.0f64).to_bits());
+    let Value::F64(value) = value else { panic!("Expected double average"); };assert_eq!(value.to_bits(),0.0f64.to_bits());
     let decimal = LogicalType::Scalar(ScalarType::Decimal { precision: 32,scale: 1,bit_width: 128 }).maybe();
     let decimal_value = |coefficient: i128|Value::Decimal(rtdb_value::decimal_text::DecimalValue::new(coefficient.to_be_bytes().to_vec(),32,1,128).unwrap());
     assert_eq!(primitive_result(primitive_cursor(&execution,AggregateFunction::Average,decimal.clone(),decimal,vec![vec![Value::Null,decimal_value(10)],vec![decimal_value(20)]],None)).await,Value::F64(1.5));

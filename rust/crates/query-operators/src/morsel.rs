@@ -153,6 +153,8 @@ fn record_earliest_error(slot: &Mutex<Option<(usize, Anomaly)>>, morsel_idx: usi
 /// Executes `process` over `morsels` using work-stealing scoped threads and
 /// returns all outputs in **exact ascending morsel index order (`0..morsels.len()`)**.
 ///
+/// The workers are those of [`run_morsel_workers`], and the state of each is the results that it has.
+///
 /// - The calling thread acts as worker `0`; at most `effective_threads - 1`
 ///   additional OS threads are spawned inside `std::thread::scope`.
 /// - On the first error or cancellation, `aborted` is raised so all sibling
@@ -170,88 +172,22 @@ where
     Out: Send,
     F: Fn(usize, &T, &AtomicBool) -> Result<Out> + Sync,
 {
-    let total = morsels.len();
-    if total == 0 {
-        return Ok(Vec::new());
-    }
-    let workers = config.max_threads.min(total).max(1);
-    if workers <= 1 || rtdb_effects::buggify!("query_operators::serialize_ordered_morsels") {
-        let aborted = AtomicBool::new(false);
-        let mut out = Vec::with_capacity(total);
-        for (idx, item) in morsels.iter().enumerate() {
-            check_cancelled()?;
-            out.push(process(idx, item, &aborted)?);
-        }
-        return Ok(out);
-    }
-
-    let cursor = AtomicUsize::new(0);
-    let aborted = AtomicBool::new(false);
-    let first_error: Mutex<Option<(usize, Anomaly)>> = Mutex::new(None);
-
-    let worker_fn = || -> Vec<(usize, Out)> {
-        let mut local = Vec::new();
-        loop {
-            if aborted.load(Ordering::Acquire) {
-                break;
-            }
-            let idx = cursor.fetch_add(1, Ordering::Relaxed);
-            let Some(morsel) = morsels.get(idx) else {
-                break;
-            };
-            if let Err(err) = check_cancelled() {
-                aborted.store(true, Ordering::Release);
-                record_earliest_error(&first_error, idx, err);
-                break;
-            }
-            match process(idx, morsel, &aborted) {
-                Ok(val) => local.push((idx, val)),
-                Err(err) => {
-                    let was_aborted = aborted.swap(true, Ordering::AcqRel);
-                    // Record real errors unconditionally; if another worker already
-                    // aborted and this worker returned a synthetic cancel, only record
-                    // if no error has been recorded yet.
-                    if !was_aborted || err.code != crate::errors::QUERY_CANCELLED {
-                        record_earliest_error(&first_error, idx, err);
-                    } else {
-                        let mut guard = first_error.lock().unwrap_or_else(|p| p.into_inner());
-                        if guard.is_none() {
-                            *guard = Some((idx, err));
-                        }
-                    }
-                    break;
-                }
-            }
-        }
-        local
+    let config = if rtdb_effects::buggify!("query_operators::serialize_ordered_morsels") {
+        MorselConfig { max_threads: 1, ..config }
+    } else {
+        config
     };
-
-    let worker_outputs: Vec<Vec<(usize, Out)>> = std::thread::scope(|scope| {
-        let mut handles = Vec::with_capacity(workers - 1);
-        for _ in 1..workers {
-            handles.push(scope.spawn(&worker_fn));
-        }
-        let main_local = worker_fn();
-        let mut all = Vec::with_capacity(workers);
-        all.push(main_local);
-        for handle in handles {
-            match handle.join() {
-                Ok(local) => all.push(local),
-                Err(payload) => std::panic::resume_unwind(payload),
-            }
-        }
-        all
-    });
-
-    if let Some((_, err)) = first_error.into_inner().unwrap_or_else(|p| p.into_inner()) {
-        return Err(err);
-    }
-
-    let mut slots: Vec<Option<Out>> = (0..total).map(|_| None).collect();
-    for local in worker_outputs {
-        for (idx, val) in local {
-            *slots.get_mut(idx).ok_or_else(|| crate::broken("A morsel result has no slot"))? = Some(val);
-        }
+    let outcome = run_morsel_workers(config, morsels, check_cancelled, |_| Ok(MorselOutcome::Done(Vec::new())),
+        |done: &mut Vec<(usize, Out)>, idx, morsel, aborted| {
+            done.push((idx, process(idx, morsel, aborted)?));
+            Ok(MorselOutcome::Done(()))
+        })?;
+    let MorselOutcome::Done(done) = outcome else {
+        return Err(crate::broken("An ordered morsel has no fallback"));
+    };
+    let mut slots: Vec<Option<Out>> = morsels.iter().map(|_| None).collect();
+    for (idx, value) in done.into_iter().flatten() {
+        *slots.get_mut(idx).ok_or_else(|| crate::broken("A morsel result has no slot"))? = Some(value);
     }
     slots.into_iter().map(|slot| slot.ok_or_else(|| crate::broken("A morsel has no result"))).collect()
 }

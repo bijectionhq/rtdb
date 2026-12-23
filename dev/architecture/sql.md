@@ -19,6 +19,7 @@ Two rules cover a whole pass without one law: `without_unused_columns` and `deco
 In Lean, `the_executed_plan_answers_the_query` says that the rows of a sound physical plan are an allowed answer of the query, wherever and however often those rewrites were made.
 `Physical.Sound` is what the planner and the executor owe: a scan that names every row the predicate can admit, and parts that keep matching rows together.
 Lean `RTDB.Query.Splits` states once when an operator may run part by part (`Divides`) and proves it for hash joins, `GROUP BY`, `DISTINCT` and the set operations.
+Rust `hash_split::Split::deal` is the one step that hands rows to parts, for spilled joins, groupings and set operations, and Verus proves that it puts each row in the part of its hash and in no other.
 Inner, left and full joins carry all three, the tested side of a semi, anti or mark join matters only through its members, and grouping needs the bag.
 `INTERSECT ALL` keeps the smaller number of copies and `EXCEPT ALL` the difference (`count_intersectAll`, `count_exceptAll`), so both inputs matter as bags.
 `BatchSet` keeps each left row by `join_sides::keeps_member`, the decision of a semi or an anti join (`intersectAll_step`, `exceptAll_step`).

@@ -1,3 +1,4 @@
+use crate::hash_split::Split;
 use vstd::prelude::*;
 
 verus! {
@@ -67,6 +68,39 @@ pub proof fn a_step_shrinks_the_work(waiting: Seq<nat>, part: nat, parts: Seq<na
         work_is_bounded(parts, most);
         let (count, each) = (parts.len(), steps(most));
         assert(count * each <= 16 * each) by (nonlinear_arith) requires count <= 16, each >= 0;
+    }
+}
+
+/// The parts hold each row of a page once: in the part of its hash, and in no other.
+pub proof fn a_row_is_in_the_part_of_its_hash(split: Split, page: usize, hashes: Seq<u32>, part: nat, count: int, row: usize)
+    requires 0 <= count <= hashes.len(), hashes.len() <= usize::MAX,
+    ensures
+        split.dealt(page, hashes, part, count).contains((page, row))
+            == (row < count && split.part_of(hashes[row as int]) == part),
+        split.dealt(page, hashes, part, count).no_duplicates(),
+    decreases count,
+{
+    if count > 0 {
+        a_row_is_in_the_part_of_its_hash(split, page, hashes, part, count - 1, row);
+        let last = (page, (count - 1) as usize);
+        a_row_is_in_the_part_of_its_hash(split, page, hashes, part, count - 1, last.1);
+        if split.part_of(hashes[count - 1]) == part {
+            let before = split.dealt(page, hashes, part, count - 1);
+            let all = before.push(last);
+            assert(all[before.len() as int] == last);
+            if before.contains((page, row)) {
+                let at = choose|at: int| 0 <= at < before.len() && before[at] == (page, row);
+                assert(all[at] == (page, row));
+            }
+            if all.contains((page, row)) {
+                let at = choose|at: int| 0 <= at < all.len() && all[at] == (page, row);
+                if at < before.len() { assert(before[at] == (page, row)); }
+            }
+            assert forall|a: int, b: int| 0 <= a < all.len() && 0 <= b < all.len() && a != b implies all[a] != all[b] by {
+                if a < before.len() && all[a] == last { assert(before[a] == last); }
+                if b < before.len() && all[b] == last { assert(before[b] == last); }
+            }
+        }
     }
 }
 

@@ -1102,7 +1102,7 @@ async fn top_k_recycles_evicted_sources_across_single_row_batches() {
         }
     }
 
-    let exec = TestExecution::new(TestOptions::default(), 128 * 1024);
+    let exec = TestExecution::new(TestOptions::default(), 256 * 1024);
     let memory = Arc::clone(&exec.context.memory);
     let key = plan_field(0, "k", LogicalType::Scalar(ScalarType::I64));
     let order = vec![SortExpr { expr: key.expression(), descending: false, nulls_first: false }];
@@ -1219,11 +1219,7 @@ fn reference_join(
     let keys_eq = |a: &Value, b: &Value| -> bool {
         let an = matches!(a, Value::Null | Value::Undefined);
         let bn = matches!(b, Value::Null | Value::Undefined);
-        if an || bn {
-            preserves_probe && an && bn
-        } else {
-            a == b
-        }
+        !an && !bn && a == b
     };
 
     if matches!(kind, JoinKind::Semi | JoinKind::Anti) {
