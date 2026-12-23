@@ -1,6 +1,9 @@
 //! The codes this crate raises, each bound to its kind at declaration.
 
-use rtdb_value::error::{Code, IncorrectKind, Kind};
+use rtdb_value::error::{BusyKind, Code, IncorrectKind, Kind};
+
+/// A write changed a column of a query's answer between two of its tickets. The query can be asked again.
+pub const COLUMNS_CHANGED: Code = Code::new("rtdb.flight-sql/columns-changed", Kind::Busy(BusyKind::Busy));
 
 pub const NOT_AN_UPDATE: Code = Code::new(
     "rtdb.ffi/not-an-update",

@@ -230,7 +230,7 @@ async fn ticket_basis_is_immutable_and_update_ticket_redemption_is_effect_free()
 async fn flight_sql_counts_and_copies_no_row_whose_lifetime_ended() {
     use rtdb_typed::{model::{ColumnDef, ColumnType, TableDef, TableName, Value}, submit::{Instant, Mutation, PutRow, Submit, Term}};
 
-    let running = Running::start(None, FlightTransport::default()).await;
+    let running = Running::start(None, FlightTransport { parallel_slices: 4, ..Default::default() }).await;
     let mut client = Client::connect(&running.server, None).await;
     let seat = running.seat(DEFAULT_DATABASE);
     let handle = seat.handle().as_ref();
@@ -255,10 +255,16 @@ async fn flight_sql_counts_and_copies_no_row_whose_lifetime_ended() {
         handle.adapter_submit(epoch, [7; 32], submit, None, rtdb_value::labels::DecisionVisibility::unrestricted()).await.unwrap();
     }
     assert_eq!(integer(&client.query("SELECT count(*) AS n FROM app.sessions").await[0], 0, 0), 2);
+    let before = client.info("SELECT n FROM app.sessions", None).await;
+    assert_eq!(before.endpoint.len(), 4);
+    let mut held = endpoint_rows(&mut client, &before, 0).await;
 
     running.advance(Duration::from_secs(61));
     client.update("INSERT INTO copies (_id, n) SELECT _id, n FROM app.sessions", None).await;
-    let copies = client.query("SELECT n FROM copies").await;
+    for endpoint in 1..4 { held.extend(endpoint_rows(&mut client, &before, endpoint).await); }
+    held.sort_unstable();
+    assert_eq!(held, [[1], [2]], "every endpoint judges a lifetime at the cut of the query");
+    let copies = client.query("SELECT n FROM copies ORDER BY n").await;
     assert_eq!(copies.iter().map(RecordBatch::num_rows).sum::<usize>(), 1);
     assert_eq!(integer(&copies[0], 0, 0), 2);
     assert_eq!(integer(&client.query("SELECT count(*) AS n FROM app.sessions").await[0], 0, 0), 1);
@@ -316,6 +322,121 @@ async fn the_endpoints_of_a_query_give_each_row_once_and_in_order() {
         assert_eq!(actual, expected, "{sql}");
     }
     running.stop().await;
+}
+
+/// The rows of one endpoint, each as its integers.
+async fn endpoint_rows(client: &mut Client, info: &FlightInfo, endpoint: usize) -> Vec<Vec<i64>> {
+    let slice = FlightInfo { endpoint: vec![info.endpoint[endpoint].clone()], ..info.clone() };
+    let batches = client.redeem(&slice).await;
+    batches.iter().flat_map(|batch| (0..batch.num_rows())
+        .map(|row| (0..batch.num_columns()).map(|column| integer(batch, column, row)).collect())).collect()
+}
+
+/// The code that the node refuses one endpoint with.
+async fn endpoint_refusal(client: &mut Client, info: &FlightInfo, endpoint: usize) -> String {
+    let request = client.request(info.endpoint[endpoint].ticket.clone().unwrap());
+    let refused = match client.client.do_get(request).await {
+        Ok(response) => response.into_inner().try_collect::<Vec<_>>().await.unwrap_err(),
+        Err(refused) => refused,
+    };
+    rtdb_wire::grpc::decode_status_anomaly(&refused).unwrap().code.name.to_string()
+}
+
+#[tokio::test]
+async fn the_endpoints_of_a_query_keep_its_cut_over_writes_flushes_and_compactions_between_them() {
+    for named in [false, true] {
+        let running = Running::start(None, FlightTransport { parallel_slices: 4, ..Default::default() }).await;
+        let mut client = Client::connect(&running.server, None).await;
+        let rows: Vec<String> = (1..=40).map(|id| format!("{{_id: {id}, n: {}}}", id * 10)).collect();
+        client.update(&format!("INSERT INTO docs RECORDS {}", rows.join(", ")), None).await;
+        if named {
+            let cut = running.seat(DEFAULT_DATABASE).maintenance().applied_head().await.unwrap().cut();
+            let database: String = cut.database_id().iter().map(|byte| format!("{byte:02x}")).collect();
+            client.update("UPDATE docs SET n = 1 WHERE _id > 30", None).await;
+            client.headers.insert(rtdb_flight_sql::CUT_HEADER, format!("{database}:{}", cut.version().0).parse().unwrap());
+        }
+        let parallel = client.info("SELECT _id, n FROM docs", None).await;
+        let single = client.info("SELECT _id, n FROM docs ORDER BY _id", None).await;
+        client.headers.remove(rtdb_flight_sql::CUT_HEADER);
+        assert_eq!((parallel.endpoint.len(), single.endpoint.len()), (4, 1));
+
+        let mut actual = endpoint_rows(&mut client, &parallel, 0).await;
+        client.update("UPDATE docs SET n = 0 WHERE _id <= 20", None).await;
+        client.update("DELETE FROM docs WHERE _id = 40", None).await;
+        actual.extend(endpoint_rows(&mut client, &parallel, 1).await);
+        client.update("INSERT INTO docs RECORDS {_id: 41, n: 410}, {_id: 42, n: 420}, {_id: 43, n: 430}", None).await;
+        running.flush(DEFAULT_DATABASE).await;
+        actual.extend(endpoint_rows(&mut client, &parallel, 2).await);
+        client.update("DELETE FROM docs WHERE _id > 20", None).await;
+        running.flush(DEFAULT_DATABASE).await;
+        running.compact(DEFAULT_DATABASE).await;
+        actual.extend(endpoint_rows(&mut client, &parallel, 3).await);
+
+        actual.sort_unstable();
+        assert_eq!(actual, (1..=40).map(|id| vec![id, id * 10]).collect::<Vec<_>>(), "named cut: {named}");
+        assert_eq!(endpoint_rows(&mut client, &single, 0).await, actual, "named cut: {named}");
+        drop(client);
+        running.stop().await;
+    }
+}
+
+#[tokio::test]
+async fn an_erase_between_two_endpoints_refuses_the_later_ones() {
+    let running = Running::start(None, FlightTransport { parallel_slices: 4, ..Default::default() }).await;
+    let mut client = Client::connect(&running.server, None).await;
+    let rows: Vec<String> = (1..=40).map(|id| format!("{{_id: {id}}}")).collect();
+    client.update(&format!("INSERT INTO docs RECORDS {}", rows.join(", ")), None).await;
+    let info = client.info("SELECT _id FROM docs", None).await;
+    endpoint_rows(&mut client, &info, 0).await;
+    client.update("ERASE FROM docs WHERE _id = 7", None).await;
+    for endpoint in 1..4 {
+        assert_eq!(endpoint_refusal(&mut client, &info, endpoint).await, "rtdb/erased-since-basis");
+    }
+    let info = client.info("SELECT _id FROM docs", None).await;
+    let mut actual = Vec::new();
+    for endpoint in 0..4 { actual.extend(endpoint_rows(&mut client, &info, endpoint).await); }
+    actual.sort_unstable();
+    assert_eq!(actual, (1..=40).filter(|id| *id != 7).map(|id| vec![id]).collect::<Vec<_>>());
+    drop(client);
+    running.stop().await;
+}
+
+#[tokio::test]
+async fn a_write_that_changes_a_column_of_the_answer_refuses_the_later_endpoints() {
+    for (sql, write) in [
+        ("SELECT * FROM docs", "INSERT INTO docs RECORDS {_id: 41, n: 41, added: 1}"),
+        ("SELECT n FROM docs", "INSERT INTO docs RECORDS {_id: 41, n: 'text'}"),
+    ] {
+        let running = Running::start(None, FlightTransport { parallel_slices: 4, ..Default::default() }).await;
+        let mut client = Client::connect(&running.server, None).await;
+        let rows: Vec<String> = (1..=40).map(|id| format!("{{_id: {id}, n: {id}}}")).collect();
+        client.update(&format!("INSERT INTO docs RECORDS {}", rows.join(", ")), None).await;
+        let changed = client.info(sql, None).await;
+        let kept = client.info("SELECT _id FROM docs", None).await;
+        let mut ids = endpoint_rows(&mut client, &kept, 0).await;
+        endpoint_rows(&mut client, &changed, 0).await;
+        client.update(write, None).await;
+        for endpoint in 1..4 {
+            assert_eq!(endpoint_refusal(&mut client, &changed, endpoint).await, "rtdb.flight-sql/columns-changed", "{sql}");
+            ids.extend(endpoint_rows(&mut client, &kept, endpoint).await);
+        }
+        ids.sort_unstable();
+        assert_eq!(ids, (1..=40).map(|id| vec![id]).collect::<Vec<_>>(), "{sql}");
+
+        let again = client.info(sql, None).await;
+        let announced = again.clone().try_decode_schema().unwrap();
+        let mut count = 0;
+        for endpoint in &again.endpoint {
+            let slice = FlightInfo { endpoint: vec![endpoint.clone()], ..again.clone() };
+            for batch in client.redeem(&slice).await {
+                assert_eq!(batch.schema().as_ref(), &announced, "{sql}");
+                count += batch.num_rows();
+            }
+        }
+        assert_eq!(count, 41, "{sql}");
+        drop(client);
+        running.stop().await;
+    }
 }
 
 #[tokio::test]

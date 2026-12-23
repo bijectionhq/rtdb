@@ -987,9 +987,14 @@ Any unresolved lookup keeps prior use unknown.
 
 ## Parallel Flight SQL analytical tickets
 
-`rtdb_flight_sql::ticket::PartitionSlice` embeds `(index, count, iid_range, erase_mask_digest)` inside `TicketBasis` and is sealed exclusively under `Ticket::PartitionRun` (`TAG_PARTITION_RUN`) using the pool `SessionStateKeyring` with the caller's stable `Principal::receipt_namespace()` bound into AEAD AAD.
+`rtdb_flight_sql::ticket::PartitionSlice` embeds `(index, count, iid_range, erase_mask_digest, columns_digest)` inside `TicketBasis` and is sealed exclusively under `Ticket::PartitionRun` (`TAG_PARTITION_RUN`) using the pool `SessionStateKeyring` with the caller's stable `Principal::receipt_namespace()` bound into AEAD AAD.
 The same principal can redeem its parallel partition tickets across any stateless analytical reader node sharing the pool keyring, while cross-principal replay, key mismatch, ciphertext tampering, tag downgrade, non-exact cuts, and out-of-bounds slices fail closed with `rtdb.flight-sql/invalid-ticket`.
 An explicit exact-cut read requires the requested cut and a principal-, scope- and erasure-bound partition ticket even with one endpoint.
+Each of several tickets also carries a digest of the names and types of the answer's columns.
+An exact cut fixes the rows, and not the columns: a table shows the columns and types of every write that the node has applied.
+So a later write can add a column to `SELECT *` or widen a type, and the slices redeemed after it would answer under another schema.
+Such a slice refuses with `rtdb.flight-sql/columns-changed` (Busy), and the client asks for the query again, at the same cut if it named one.
+Lifetimes are judged at the cut, and a flush or a compaction moves rows between files without changing which slice reads them.
 Plans that cannot confine by IID, such as a sort, a group or a join, have one endpoint whether or not the client names a cut, so endpoint concatenation preserves the query result.
 The service checks standing and delivery again after the final fetch before reporting success.
 In `GetFlightInfo`, when the effective slice count exceeds one for an eligible non-transaction read-only query, `Service::query_endpoints` emits `N` `FlightEndpoint` entries pinned to the same exact `Cut`, `reader_scope_digest`, and `erase_mask_digest`, querying `AnalyticalEndpointRouter::assign_slice_uris` dynamically on every `GetFlightInfo` (backed by the live `AnalyticalReaderDirectory` Monitor Object on hosted coordinators, or `StaticAnalyticalRouter` when unplaced).

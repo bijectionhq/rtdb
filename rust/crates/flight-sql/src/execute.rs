@@ -12,6 +12,7 @@ use rtdb_session::UploadedSqlArguments;
 use rtdb_session::restart::{ReadRestarts, after_guarded_delivery};
 use rtdb_columnar::FundedBatch;
 use rtdb_value::{coord::{Cut as LogCut, DatabaseId}, error::Anomaly, instant_text::Instant, logical::LogicalType, time::Interval, timestamp::Timestamp};
+use sha2::{Digest, Sha256};
 use tokio_util::sync::{CancellationToken, DropGuard};
 use tonic::{Response, Status};
 use rtdb_grpc::status::{cancelled, invalid};
@@ -47,6 +48,12 @@ struct Redemption {
 /// plan by itself, and two runs of a join, a group or a sort can give their rows in two orders.
 fn slice_count(confinable: bool, parallelism: u32) -> u32 {
     if confinable { parallelism } else { 1 }
+}
+
+fn columns_digest<'a>(columns: impl Iterator<Item = (&'a str, &'a LogicalType)>) -> [u8; 32] {
+    let mut digest = Sha256::new();
+    for column in columns { digest.update(format!("{column:?};")); }
+    digest.finalize().into()
 }
 
 /// The identities that the scan of `slice` reads. `None` is every row, for a slice that is the whole answer.
@@ -181,8 +188,30 @@ impl Service {
     fn parameterized_schema(
         &self, prepared: &PreparedSql, binding: rtdb_session::StatementBinding<'_>, types: &[LogicalType],
     ) -> Result<wire::OwnedSchema, Status> {
-        let schema = binding.result_schema(prepared, types).map_err(status)?;
-        wire::OwnedSchema::of_fields(schema.schema().fields().iter().map(|field| (field.name.as_str(), &field.data_type)), self.memory())
+        self.announced_columns(prepared, binding, types).map(|(schema, _)| schema)
+    }
+
+    /// The schema of the answer, and the digest of its columns that every slice of the query carries.
+    fn announced_columns(
+        &self, prepared: &PreparedSql, binding: rtdb_session::StatementBinding<'_>, types: &[LogicalType],
+    ) -> Result<(wire::OwnedSchema, [u8; 32]), Status> {
+        let result = binding.result_schema(prepared, types).map_err(status)?;
+        let columns = result.schema().fields().iter().map(|field| (field.name.as_str(), &field.data_type));
+        let schema = wire::OwnedSchema::of_fields(columns.clone(), self.memory())?;
+        Ok((schema, columns_digest(columns)))
+    }
+
+    /// Refuses one of several slices whose columns are no longer those of the query's other tickets. An exact cut fixes the
+    /// rows, and a table shows the columns and types of every write that the node has applied, so a later write can change
+    /// both.
+    fn require_columns(
+        &self, prepared: &PreparedSql, binding: rtdb_session::StatementBinding<'_>, types: &[LogicalType], slice: &PartitionSlice,
+    ) -> Result<(), Status> {
+        if slice.count == 1 { return Ok(()); }
+        let (_, columns) = self.announced_columns(prepared, binding, types)?;
+        if columns == slice.columns_digest { return Ok(()); }
+        Err(status(Anomaly::from_code(crate::errors::COLUMNS_CHANGED,
+            "A write changed a column of this answer after its tickets were issued; ask for the query again")))
     }
 
     pub async fn describe(&self, connection: Arc<ConnectionResource>, source: &str, hints: &FlightReadHints) -> Result<(wire::OwnedSchema, usize), Status> {
@@ -387,14 +416,14 @@ impl Service {
         erase_mask_digest: [u8; 32],
         reader_scope_digest: [u8; 32],
         params: Option<Bytes>,
-        schema: wire::OwnedSchema,
+        (schema, columns_digest): (wire::OwnedSchema, [u8; 32]),
     ) -> Result<(wire::OwnedSchema, Vec<flight::FlightEndpoint>), Status> {
         if requested.is_some_and(|cut| cut != exact_cut || resume_token.is_some()) { return Err(invalid_ticket()); }
         let slice_count = slice_count(prepared.supports_iid_scan_confinement(), self.parallel_slice_count());
         // An explicit cut must retain the erasure and principal bindings
         // even on a single reader, including schema-only results.
         if (requested.is_some() || slice_count > 1) && resume_token.is_none() {
-            let slices = PartitionSlice::disjoint_slices(slice_count, erase_mask_digest)?;
+            let slices = PartitionSlice::disjoint_slices(slice_count, erase_mask_digest, columns_digest)?;
             let slice_uris = self.assign_slice_uris(DatabaseId(exact_cut.database_id()), slice_count);
             let mut endpoints = Vec::with_capacity(slices.len());
             for slice in slices {
@@ -513,7 +542,7 @@ impl Service {
             Some(params) => params.query_types(self.memory()).await?,
             None => prepared.parameter_types(),
         };
-        let schema = self.parameterized_schema(&prepared, admission.binding(), types)?;
+        let schema = self.announced_columns(&prepared, admission.binding(), types)?;
         let exact_cut = admission.visible_cut(&database).map_err(status)?.ok_or_else(invalid_ticket)?;
         let erase_mask_digest = opened.reader.erase_mask_digest();
         let reader_scope_digest = opened.reader.reader_scope_digest();
@@ -634,7 +663,7 @@ impl Service {
             Some(params) => params.query_types(self.memory()).await?,
             None => prepared.parameter_types(),
         };
-        let schema = self.parameterized_schema(&prepared, context.binding(), types)?;
+        let schema = self.announced_columns(&prepared, context.binding(), types)?;
         drop(native);
         context.check_reading().await.map_err(status)?;
         let params = params.filter(|params| params.batch().num_columns() != 0)
@@ -651,7 +680,7 @@ impl Service {
                 valid_at: hints.valid_at,
                 member_scope: hints.member_scope.clone(),
             });
-            return Ok((schema, vec![self.encode_endpoint(call, ticket, Vec::new())?]));
+            return Ok((schema.0, vec![self.encode_endpoint(call, ticket, Vec::new())?]));
         }
 
         let exact_cut = context.visible_cut(&database).map_err(status)?.ok_or_else(invalid_ticket)?;
@@ -745,6 +774,13 @@ impl Service {
             .as_ref()
             .map(|bytes| wire::BoundParameters::new(wire::parameter_batch(bytes, &isolated)?, &isolated))
             .transpose()?;
+        if let Some(slice) = &partition {
+            let types = match &params {
+                Some(params) => params.query_types(&isolated).await?,
+                None => prepared.parameter_types(),
+            };
+            self.require_columns(&prepared, admission.binding(), types, slice)?;
+        }
         let deadline = admission.retention_deadline().map(|tick: logkeeper_contract::effects::Tick| tokio::time::Instant::from_std(tick.into_std()));
         let cursor = within(deadline, Box::pin(open_query(&prepared, admission, params.as_deref(), &isolated))).await?;
         let context = cursor.statement_read();
@@ -862,6 +898,11 @@ impl Service {
                 let isolated = self.analytical_memory();
                 let params = run.params.as_ref()
                     .map(|bytes| wire::BoundParameters::new(wire::parameter_batch(bytes, &isolated)?, &isolated)).transpose()?;
+                let types = match &params {
+                    Some(params) => params.query_types(&isolated).await?,
+                    None => prepared.parameter_types(),
+                };
+                self.require_columns(&prepared, context.binding(), types, &slice)?;
                 let deadline = context.retention_deadline().map(|tick: logkeeper_contract::effects::Tick| tokio::time::Instant::from_std(tick.into_std()));
                 let cursor = within(deadline, Box::pin(open_query(&prepared, context, params.as_deref(), &isolated))).await?;
                 let read_ctx = cursor.statement_read();
@@ -1072,14 +1113,14 @@ mod tests {
     #[test]
     fn only_a_confined_plan_is_read_in_several_slices() {
         let digest = [7; 32];
-        let partitions = PartitionSlice::disjoint_slices(slice_count(false, 8), digest).unwrap();
+        let partitions = PartitionSlice::disjoint_slices(slice_count(false, 8), digest, [0xcc; 32]).unwrap();
         assert_eq!(partitions.len(), 1);
         assert_eq!(partitions[0].erase_mask_digest, digest);
         assert_eq!(partitions[0].count, 1);
         assert_eq!(slice_range(false, &partitions[0]).unwrap(), None);
         assert_eq!(slice_count(true, 8), 8);
         assert_eq!(slice_count(true, 1), 1);
-        for slice in PartitionSlice::disjoint_slices(8, digest).unwrap() {
+        for slice in PartitionSlice::disjoint_slices(8, digest, [0xcc; 32]).unwrap() {
             assert_eq!(slice_range(true, &slice).unwrap(), slice.iid_range);
             assert_eq!(slice_range(false, &slice).unwrap_err().code(), invalid_ticket().code());
             assert!(slice_range(true, &PartitionSlice { iid_range: None, ..slice }).is_err());
@@ -1113,7 +1154,7 @@ mod tests {
             "grpc+tls://reader-c.pool.internal:50051".to_owned(),
         ];
 
-        let slices = PartitionSlice::disjoint_slices(3, erase_digest).unwrap();
+        let slices = PartitionSlice::disjoint_slices(3, erase_digest, [0xcc; 32]).unwrap();
         let mut endpoints = Vec::with_capacity(slices.len());
         for slice in slices {
             let run = QueryRun {
@@ -1187,7 +1228,7 @@ mod tests {
         let unrestricted_digest = rtdb_value::labels::ReaderScope::Unrestricted.read_fingerprint();
         assert_ne!(scoped_digest, unrestricted_digest);
 
-        let slices = PartitionSlice::disjoint_slices(2, [0x22; 32]).unwrap();
+        let slices = PartitionSlice::disjoint_slices(2, [0x22; 32], [0xcc; 32]).unwrap();
         for slice in slices {
             let run = QueryRun {
                 database: "analytics".into(),
@@ -1269,7 +1310,7 @@ mod tests {
         let valid_to = crate::parse_valid_to_header("1700000000000000").unwrap();
         let valid_range = Interval::new(valid_from, valid_to).unwrap();
         let effective_digest = effective_from_broader.read_fingerprint();
-        let slice = PartitionSlice::disjoint_slices(2, [0x44; 32]).unwrap()[0];
+        let slice = PartitionSlice::disjoint_slices(2, [0x44; 32], [0xcc; 32]).unwrap()[0];
 
         let run = QueryRun {
             database: "analytics".into(),
