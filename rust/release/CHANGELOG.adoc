@@ -971,6 +971,12 @@ The refusal is final for that write and nothing of it is recorded. Rows, removal
 *What to do:* keep samples in such numbers in a table with rows.
 An erase of units frees the bytes of their samples at once. A removal frees them only when the history floor passes it, by the history window or by `RaiseFloor`, and in a database that keeps its history for good that never happens.
 
+=== A change feed no longer reads the whole history of a row
+
+A page of a change feed read every retained version of each row that it named. With a long history window a row that is written often made each page slower, and in the end the page was refused for its memory.
+A page now reads a row down to the version that stood before its first commit.
+A feed that is far behind such a row still visits the versions between its cursor and the head.
+
 === The fence of a suspension stays readable
 
 An erase that a suspended database inherited moved its history floor. More than a history window after the suspension the floor passed the fence, and every read there was refused `CutRetired`.

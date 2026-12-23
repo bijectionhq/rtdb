@@ -893,6 +893,9 @@ A `rtdb.v1` change page closes a row that expired before the batch, without an i
 The typed change feed (`rtdb.data.v1.Changes`) is one bidirectional stream per client process and database, served where the database's writer applies and holding the database awake while open.
 The ledger preserves each erase's issuer and source version.
 The feed reads its own history prefix directly and emits other ledger erases at the receiving version that first reflected them.
+A page reads each row that it names from the newest version down to those that stood before its first commit (`Reader::page_histories`), so its cost does not grow with the history behind it.
+It judges the versions after its last commit by their headers alone, so a feed that lies far behind an often-written row still visits the pages in between.
+A page over a range that the owner signed no addresses for finds its rows by the headers of the files in reach of its window.
 Range repairs and surviving images use the declarations and row versions of that receiving cut.
 An expired Changes cursor reports the first version that satisfies both the position and time floors.
 The floor of a feed that ends always lies after the refused cursor (`rtdb_typed::changes::floor_after`), so a follower that takes a new read there does not meet the same end again.

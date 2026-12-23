@@ -1,5 +1,5 @@
-//! The read of a row that a write of it depends on ([`ReadKey::Believed`]), and the read of a row since a basis
-//! ([`ReadKey::Since`]).
+//! The read of a row that a write of it depends on ([`ReadKey::Believed`]), the read of a row since a basis
+//! ([`ReadKey::Since`]), and the read of the rows that a page of a feed tells of.
 //!
 //! A row that every commit writes again has one version that stands, and all its history behind it. The read takes the live
 //! versions first and then the files, the one written last first, and leaves each file whose last position is below the
@@ -10,7 +10,7 @@ use rtdb_format::{metadata::iid_path::path_contains, table_keys::TableSlug};
 use super::*;
 use crate::persisted::{
     cold_manifests::matching_cold_tries,
-    page_reader::{point_cancelled, route_pages},
+    page_reader::{point_cancelled, route_pages, visit_routed_pages},
     point_routes::Files,
     visible::{BelievedHistory, Window},
 };
@@ -20,10 +20,23 @@ use rtdb_value::coord::Version;
 // A version that a restore undid is never offered: the file that holds it is read under the cap of the restore, which hides
 // the version before it is judged, a file written later has the cap applied, and the live versions start again at the cut.
 
+/// How a read opens the versions that it holds.
+#[derive(Clone, Copy, Default)]
+struct Opening<'c> {
+    /// The columns to read of a put, all of them without a list.
+    columns: Option<&'c [String]>,
+    /// The read is for a page of a feed: it is charged before a version is opened, counted, and reads files ahead.
+    page: bool,
+}
+
+/// The memory held while a version is opened.
+type Lease = Option<Arc<MemoryReservation>>;
+
 /// The rows of one read: their ids, in order, and what is held of each.
 struct Rows<'i> {
     iids: &'i [Iid],
     histories: Vec<BelievedHistory>,
+    opening: Opening<'i>,
 }
 
 impl Rows<'_> {
@@ -54,7 +67,8 @@ impl Reader<'_> {
         &self, table: &TableRef, asked: &[(Iid, Timestamp)], charge: &mut ChargeEvent<'_>,
     ) -> Result<Vec<Vec<StoredEvent>>> {
         let asked: Vec<_> = asked.iter().map(|(iid, from)| (*iid, Window::standing(*from))).collect();
-        self.windowed_histories(table, &asked, charge).await
+        let histories = self.windowed_histories(table, &asked, Opening::default(), charge).await?;
+        Ok(histories.into_iter().map(BelievedHistory::into_events).collect())
     }
 
     /// The versions of each row of `asked` written after the position of its basis, or without a position, and those that stood
@@ -63,16 +77,27 @@ impl Reader<'_> {
         &self, table: &TableRef, asked: &[(Iid, u64)], charge: &mut ChargeEvent<'_>,
     ) -> Result<Vec<Vec<StoredEvent>>> {
         let asked: Vec<_> = asked.iter().map(|(iid, basis)| (*iid, Window::since(*basis))).collect();
-        self.windowed_histories(table, &asked, charge).await
+        let histories = self.windowed_histories(table, &asked, Opening::default(), charge).await?;
+        Ok(histories.into_iter().map(BelievedHistory::into_events).collect())
+    }
+
+    /// The versions of each row of `iids` that a page over `window` tells of, each later erase of the row, and those that stood
+    /// at its start. Of a put only `columns` are read. The caller supplies distinct ids in increasing order.
+    pub(super) async fn page_histories(
+        &self, table: &TableRef, iids: &[Iid], window: FeedWindow, columns: Option<&[String]>, charge: &mut ChargeEvent<'_>,
+    ) -> Result<Vec<BelievedHistory>> {
+        let window = Window::told(window.since, window.through);
+        let asked: Vec<_> = iids.iter().map(|iid| (*iid, window)).collect();
+        self.windowed_histories(table, &asked, Opening { columns, page: true }, charge).await
     }
 
     async fn windowed_histories(
-        &self, table: &TableRef, asked: &[(Iid, Window)], charge: &mut ChargeEvent<'_>,
-    ) -> Result<Vec<Vec<StoredEvent>>> {
+        &self, table: &TableRef, asked: &[(Iid, Window)], opening: Opening<'_>, charge: &mut ChargeEvent<'_>,
+    ) -> Result<Vec<BelievedHistory>> {
         let _scratch = self.memory.reserve(asked.len().saturating_mul(2 * size_of::<Iid>() + size_of::<BelievedHistory>()))?;
         let (ids, histories): (Vec<Iid>, Vec<_>) = asked.iter().map(|(iid, window)| (*iid, BelievedHistory::over(*window))).unzip();
         let iids = ids.as_slice();
-        let mut rows = Rows { iids, histories };
+        let mut rows = Rows { iids, histories, opening };
         for segment in self.snapshot.iter_segments(table) {
             for (&iid, history) in iids.iter().zip(&mut rows.histories) {
                 let mut located = Vec::new();
@@ -81,8 +106,11 @@ impl Reader<'_> {
                     if self.admits_header(header) { located.push((header, row)); }
                 }
                 located.sort_by_key(|(header, _)| std::cmp::Reverse(header.precedence()));
-                let read = |row: crate::live::RowSource| row.batch.view().read_event_with_put_columns(row.row, None).map(Some);
-                self.take_wanted(table, history, located, read, charge)?;
+                let read = |row: crate::live::RowSource| {
+                    let (event, lease) = self.open_version(row.batch.view(), row.row, opening)?;
+                    Ok::<_, Anomaly>((Some(event), lease))
+                };
+                self.take_wanted(table, history, located, opening, read, charge)?;
             }
         }
         if let Some(entry) = self.snapshot.table_entry(table) {
@@ -104,7 +132,7 @@ impl Reader<'_> {
                 self.take_file(table, &entry.slug, file, &mut rows, charge).await?;
             }
         }
-        Ok(rows.histories.into_iter().map(BelievedHistory::into_events).collect())
+        Ok(rows.histories)
     }
 
     /// Adds what one file holds of the rows that are open to it.
@@ -127,7 +155,17 @@ impl Reader<'_> {
         let mut routed = route_pages(self.storage, &self.memory, check, slug, file, |first, last| selected.meets(first, last)).await?;
         let learning = learned_route(evidence, pool, selected, files, file, &routed);
         if let Some(route) = routed.retain_points(&self.memory, check, &open, learning).await? { evidence.publish(route); }
-        if routed.is_indexed() && routed.pages.len() <= open.len() {
+        if rows.opening.page {
+            if !routed.is_indexed() {
+                return Err(Anomaly::from_code(crate::errors::CORRUPT_PAGE, "Feed history requires a complete page directory"));
+            }
+            if routed.pages.len() <= open.len() {
+                return visit_routed_pages(
+                    routed, &self.memory, &self.cancellation, rows.opening.columns, None, self.prefetch,
+                    |events| self.take_page(table, file, (events, false, None), rows, charge),
+                ).await;
+            }
+        } else if routed.is_indexed() && routed.pages.len() <= open.len() {
             let pages: Vec<usize> = routed.pages.keys().copied().collect();
             for page in pages {
                 check()?;
@@ -146,7 +184,7 @@ impl Reader<'_> {
         for (page, bounds, newest) in pages {
             check()?;
             if !rows.takes_page(bounds, newest) || !keyed.admits_points(page, &open, &self.memory).await? { continue; }
-            let (events, sorted, _charge) = keyed.event_page_with_order(page, &self.memory, None, None).await?;
+            let (events, sorted, _charge) = keyed.event_page_with_order(page, &self.memory, rows.opening.columns, None).await?;
             self.storage.record_page_visit(|| events.arrow().get_array_memory_size());
             self.take_page(table, file, (&events, sorted, bounds), rows, charge)?;
         }
@@ -159,32 +197,49 @@ impl Reader<'_> {
         rows: &mut Rows<'_>, charge: &mut ChargeEvent<'_>,
     ) -> Result<()> {
         let mut held = collect_matching_page_rows(file, events, sorted, rows.iids, bounds, &|header| self.admits_header(header))?;
+        let opening = rows.opening;
         held.sort_by_key(|(index, _, header)| (*index, std::cmp::Reverse(header.precedence())));
         for one in held.chunk_by(|(left, ..), (right, ..)| left == right) {
             let Some((index, ..)) = one.first() else { continue };
             let located: Vec<(EventHeader, usize)> = one.iter().map(|(_, row, header)| (*header, *row)).collect();
             let history = numbered_mut(&mut rows.histories, *index)?;
-            self.take_wanted(table, history, located, |row| Ok(file.clip_event(events.read_event(row)?)), charge)?;
+            let read = |row| {
+                let (event, lease) = self.open_version(events, row, opening)?;
+                Ok::<_, Anomaly>((file.clip_event(event), lease))
+            };
+            self.take_wanted(table, history, located, opening, read, charge)?;
         }
         Ok(())
+    }
+
+    fn open_version(&self, batch: &EventBatch, row: usize, opening: Opening<'_>) -> Result<(StoredEvent, Lease)> {
+        if !opening.page { return Ok((batch.read_event(row)?, None)); }
+        let lease = batch.reserve_event_read(row, opening.columns, &self.memory)?;
+        let event = batch.read_event_with_put_columns(row, opening.columns)?;
+        self.storage.record_feed_event(false, || feed_event_bytes(&event).ok());
+        Ok((event, Some(lease)))
     }
 
     /// Reads those versions of one source, newest first, that stand beside the ones held, and leaves the rest undecoded.
     /// A version that an erase redacted still stands in its place, and one that an erase of the row took away took every
     /// older one with it, so none below either shows.
     fn take_wanted<R>(
-        &self, table: &TableRef, history: &mut BelievedHistory, located: Vec<(EventHeader, R)>,
-        mut read: impl FnMut(R) -> Result<Option<StoredEvent>>, charge: &mut ChargeEvent<'_>,
+        &self, table: &TableRef, history: &mut BelievedHistory, mut located: Vec<(EventHeader, R)>, opening: Opening<'_>,
+        mut read: impl FnMut(R) -> Result<(Option<StoredEvent>, Lease)>, charge: &mut ChargeEvent<'_>,
     ) -> Result<()> {
+        if opening.page { located.iter().for_each(|_| self.storage.record_feed_visit(false)); }
+        located.retain(|(header, _)| !history.leaves_out(*header));
         if located.is_empty() { return Ok(()); }
         let headers: Vec<EventHeader> = located.iter().map(|(header, _)| *header).collect();
         let wanted = history.wanted(&headers);
         let erased = self.snapshot.lineage_erasures();
         let mut events = Vec::with_capacity(wanted);
         for (header, row) in located.into_iter().take(wanted) {
-            let Some(event) = read(row)? else { continue };
+            let (event, _lease) = read(row)?;
+            let Some(event) = event else { continue };
             let event = if history.is_raw() { Some(event) } else { masked_stored_event(erased, table, event) };
             let Some(event) = event else {
+                if history.passes_erased(header) { continue; }
                 history.erase(header);
                 break;
             };

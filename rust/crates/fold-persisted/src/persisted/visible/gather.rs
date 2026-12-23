@@ -149,6 +149,18 @@ pub(super) fn stood_at(since: Option<u64>, position: Option<u64>) -> bool {
     }
 }
 
+/// Whether a page that tells of the commits up to `through` leaves a version at `position` out. An erase of the row hides
+/// older versions wherever it lies, and a version that records no position may be the page's.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (!erases && (through matches Some(last) && position matches Some(at) && at > last)),
+))]
+pub(super) fn after_the_page(through: Option<u64>, position: Option<u64>, erases: bool) -> bool {
+    match (through, position) {
+        (Some(last), Some(at)) => !erases && at > last,
+        _ => false,
+    }
+}
+
 /// Where `offer` goes among the versions held, newest first: after each that is not older.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     with Ghost(view): Ghost<View<E>>

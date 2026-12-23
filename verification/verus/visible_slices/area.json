@@ -28,6 +28,7 @@
     "proof::gather::page_may_add": "rust/crates/fold-persisted/src/persisted/visible/gather.rs",
     "proof::gather::file_may_add": "rust/crates/fold-persisted/src/persisted/visible/gather.rs",
     "proof::gather::stood_at": "rust/crates/fold-persisted/src/persisted/visible/gather.rs",
+    "proof::gather::after_the_page": "rust/crates/fold-persisted/src/persisted/visible/gather.rs",
     "proof::gather::place": "rust/crates/fold-persisted/src/persisted/visible/gather.rs",
     "proof::gather::settles": "rust/crates/fold-persisted/src/persisted/visible/gather.rs",
     "proof::gather::gather": "rust/crates/fold-persisted/src/persisted/visible/gather.rs",
@@ -591,6 +592,40 @@
         {
           "file": "rust/crates/fold-persisted/src/persisted/visible/gather.rs",
           "function": "stood_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_page_leaves_the_version_of_its_last_commit_out": {
+      "defect": "A page leaves out the version that its last commit wrote, so it never tells of that change.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/visible/gather.rs",
+          "find": "(Some(last), Some(at)) => !erases && at > last,",
+          "replace": "(Some(last), Some(at)) => !erases && at >= last,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/visible/gather.rs",
+          "function": "after_the_page",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_page_leaves_a_later_erase_of_the_row_out": {
+      "defect": "A page leaves out an erase of the row after it, so it shows an image that the erase took away.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/visible/gather.rs",
+          "find": "(Some(last), Some(at)) => !erases && at > last,",
+          "replace": "(Some(last), Some(at)) => at > last,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/visible/gather.rs",
+          "function": "after_the_page",
           "category": "postcondition not satisfied"
         }
       ]

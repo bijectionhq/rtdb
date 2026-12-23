@@ -1984,6 +1984,23 @@ pub(super) async fn visit_routed_rows(
             }
         }).await?;
     }
+    visit_routed_pages(routed, memory, cancellation, put_columns, stats, prefetch, |events| {
+        let iids = events.iids()?;
+        for row in 0..events.len() {
+            let iid = iids.get(row)?;
+            if let Some(route) = &mut learning { route.observe(iid); }
+            if selected.meets(iid, iid) { visit(events, row)?; }
+        }
+        Ok(())
+    }).await
+}
+
+/// Decodes the routed pages in their order, and reads ahead of `visit` where the file allows it.
+pub(super) async fn visit_routed_pages(
+    routed: RoutedPages, memory: &Arc<MemoryBudget>, cancellation: &tokio_util::sync::CancellationToken,
+    put_columns: Option<&[String]>, mut stats: Option<&mut ZoneMapPruningStats>, prefetch: PrefetchConfig,
+    mut visit: impl FnMut(&EventBatch) -> Result<()>,
+) -> Result<()> {
     let RoutedPages { mut file, pages, .. } = routed;
     if pages.is_empty() { return Ok(()); }
     if file.opened.is_none() && file.is_parquet_data(memory).await? {
@@ -2008,12 +2025,7 @@ pub(super) async fn visit_routed_rows(
             if rows.is_some_and(|count| count != events.len()) {
                 return Err(file.damaged("Data page differs from its published row count"));
             }
-            let iids = events.iids()?;
-            for row in 0..events.len() {
-                let iid = iids.get(row)?;
-                if let Some(route) = &mut learning { route.observe(iid); }
-                if selected.meets(iid, iid) { visit(&events, row)?; }
-            }
+            visit(&events)?;
         }
         return Ok(());
     }
@@ -2034,13 +2046,7 @@ pub(super) async fn visit_routed_rows(
             if rows.is_some_and(|count| count != events.len()) {
                 return Err(file.damaged("Data page differs from its published row count"));
             }
-            let iids = events.iids()?;
-            for row in 0..events.len() {
-                let iid = iids.get(row)?;
-                if let Some(route) = &mut learning { route.observe(iid); }
-                if selected.meets(iid, iid) { visit(&events, row)?; }
-            }
-            Ok(())
+            visit(&events)
         },
     ).await
 }

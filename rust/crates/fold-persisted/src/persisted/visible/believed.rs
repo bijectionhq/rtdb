@@ -6,9 +6,11 @@
 //!
 //! A read since a basis keeps every version written after the basis too, and goes on until the versions at or below the
 //! basis settle that time. So it holds each change since the basis, and what stood there.
+//!
+//! A page of a feed is a read since the position before its first commit that leaves out what was written after its last.
 
-use rtdb_format::event::StoredEvent;
-use rtdb_value::{time::EventHeader, timestamp::Timestamp};
+use rtdb_format::event::{StoredEvent, StoredOperation};
+use rtdb_value::{time::{EventHeader, EventOp}, timestamp::Timestamp};
 
 use super::{gather, offered};
 
@@ -19,15 +21,27 @@ pub(in crate::persisted) struct Window {
     from: Timestamp,
     /// The position of the basis. Only the versions at or below it settle the row.
     since: Option<u64>,
+    /// The last position that a page of a feed tells of.
+    through: Option<u64>,
+    /// The versions come as they are stored, without the masks of an erase.
+    raw: bool,
 }
 
 impl Window {
     /// The versions that stand at the cut from `from` on.
-    pub(in crate::persisted) fn standing(from: Timestamp) -> Self { Self { from, since: None } }
+    pub(in crate::persisted) fn standing(from: Timestamp) -> Self { Self { from, since: None, through: None, raw: false } }
 
     /// Every version after the position `basis`, and those that stood there. The basis has a position and no system time,
-    /// since the commits on both sides of it may share one.
-    pub(in crate::persisted) fn since(basis: u64) -> Self { Self { from: Timestamp::MIN, since: Some(basis) } }
+    /// since the commits on both sides of it may share one. A caller that compares two cuts judges by itself what an erase left
+    /// of a version at each of them, so the versions come raw.
+    pub(in crate::persisted) fn since(basis: u64) -> Self {
+        Self { from: Timestamp::MIN, since: Some(basis), through: None, raw: true }
+    }
+
+    /// The versions of the commits in `(since, through]`, each later erase of the row, and the versions that stood at `since`.
+    pub(in crate::persisted) fn told(since: u64, through: u64) -> Self {
+        Self { from: Timestamp::MIN, since: Some(since), through: Some(through), raw: false }
+    }
 
     /// A version for the count of those that settle the row: one that may be newer than the basis defines no instant.
     fn judged(self, header: EventHeader) -> gather::Offer {
@@ -77,14 +91,40 @@ pub(in crate::persisted) struct BelievedHistory {
     settled: bool,
     /// The newest version that an erase of the row took away. Every older one went with it.
     erased: Option<EventHeader>,
+    /// A put was left out because it is newer than the page.
+    newer_put: bool,
 }
 
 impl BelievedHistory {
-    pub(in crate::persisted) fn over(window: Window) -> Self { Self { window, events: Vec::new(), settled: false, erased: None } }
+    pub(in crate::persisted) fn over(window: Window) -> Self {
+        Self { window, events: Vec::new(), settled: false, erased: None, newer_put: false }
+    }
 
-    /// Whether the versions come as they are stored. A caller that compares two cuts judges by itself what an erase left of a
-    /// version at each of them.
-    pub(in crate::persisted) fn is_raw(&self) -> bool { self.window.since.is_some() }
+    /// Whether the versions come as they are stored.
+    pub(in crate::persisted) fn is_raw(&self) -> bool { self.window.raw }
+
+    /// Whether the page leaves the version at `header` out, by its header alone.
+    pub(in crate::persisted) fn leaves_out(&mut self, header: EventHeader) -> bool {
+        let left = gather::after_the_page(self.window.through, position(header), header.op == EventOp::Erase);
+        self.newer_put |= left && header.op == EventOp::Put;
+        left
+    }
+
+    /// Whether the read goes on below the version at `header`, which an erase of the row took away. A page tells of each erase
+    /// in its window, so it goes on until the versions from before the window.
+    pub(in crate::persisted) fn passes_erased(&self, header: EventHeader) -> bool {
+        !gather::stood_at(self.window.since, position(header))
+    }
+
+    /// Whether no put is held while the row has, or may have, one that this read left out.
+    pub(in crate::persisted) fn lacks_name(&self) -> bool {
+        (self.settled || self.newer_put) && !self.events.iter().any(|event| matches!(event.operation, StoredOperation::Put(_)))
+    }
+
+    /// Whether an erase of the row is among the versions held.
+    pub(in crate::persisted) fn holds_erase(&self) -> bool {
+        self.events.iter().any(|event| matches!(event.operation, StoredOperation::Erase))
+    }
 
     /// The version below which none stands: the oldest one held, once those held settle the row, or the newest erased one.
     fn settling(&self) -> Option<EventHeader> {
@@ -160,6 +200,7 @@ mod tests {
     fn gathered_over(window: Window, sources: &[Vec<StoredEvent>]) -> BelievedHistory {
         let mut held = BelievedHistory::over(window);
         for source in sources {
+            let source: Vec<StoredEvent> = source.iter().filter(|event| !held.leaves_out(event.header())).cloned().collect();
             let headers: Vec<EventHeader> = source.iter().map(StoredEvent::header).collect();
             let wanted = held.wanted(&headers);
             held.take(source.iter().take(wanted).cloned().collect());
@@ -207,6 +248,32 @@ mod tests {
             assert_eq!(changed_since(&whole, basis), &whole[..held], "since {basis}");
             assert_eq!(gathered_over(Window::since(basis), &[whole.to_vec()]).into_events(), &whole[..held]);
         }
+    }
+
+    #[test]
+    fn a_page_leaves_later_versions_out_and_holds_a_later_erase() {
+        let whole = [version(9, ALWAYS, StoredOperation::Erase), put(8, ALWAYS), put(7, ALWAYS), put(6, ALWAYS), put(5, ALWAYS), put(4, ALWAYS)];
+        let held = gathered_over(Window::told(5, 7), &[whole.to_vec()]);
+        assert!(held.holds_erase() && !held.lacks_name());
+        assert_eq!(held.into_events(), [&whole[..1], &whole[2..5]].concat());
+        let held = gathered_over(Window::told(5, 7), &[whole[3..].to_vec(), whole[..3].to_vec()]);
+        assert_eq!(held.into_events(), [&whole[..1], &whole[2..5]].concat(), "in any order of the files");
+    }
+
+    #[test]
+    fn a_page_without_a_put_says_whether_the_row_has_one() {
+        let delete = |at| version(at, ALWAYS, StoredOperation::DELETE);
+        assert!(gathered_over(Window::told(4, 5), &[vec![delete(5), delete(4), put(3, ALWAYS)]]).lacks_name());
+        assert!(gathered_over(Window::told(4, 5), &[vec![put(6, ALWAYS), delete(5)]]).lacks_name());
+        assert!(!gathered_over(Window::told(4, 5), &[vec![delete(6), delete(5)]]).lacks_name(), "the whole history was read");
+    }
+
+    #[test]
+    fn a_page_goes_on_below_an_erased_version_until_the_versions_from_before_it() {
+        let held = BelievedHistory::over(Window::told(4, 9));
+        assert!(held.passes_erased(put(5, ALWAYS).header()));
+        assert!(!held.passes_erased(put(4, ALWAYS).header()));
+        assert!(!BelievedHistory::over(Window::standing(Timestamp::MIN)).passes_erased(put(5, ALWAYS).header()));
     }
 
     #[test]

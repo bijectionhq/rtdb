@@ -286,6 +286,47 @@ impl<'a> FeedReader<'a> {
         }).collect()
     }
 
+    /// The history of each row that a page needs. With a window a row is read down to the versions that stood at its start, so
+    /// a page costs the same for a row of two versions and for one of a million. A row is read whole where that says too
+    /// little: no version held names it, or a reader of labels is to be told of an erase by an older put that he could read.
+    async fn page_histories(&mut self, iids: &[Iid]) -> Result<Vec<Vec<StoredEvent>>> {
+        if iids.is_empty() { return Ok(Vec::new()); }
+        let Some(window) = self.needs.window else {
+            let sources = self.sources(selection(iids)).await?;
+            return Ok(self.histories(&sources, iids).await?.into_iter().map(|(events, _)| events).collect());
+        };
+        let before = self.charge.bytes;
+        let charge = &mut self.charge;
+        let read = self.reader.page_histories(self.table, iids, window, self.columns.as_deref(), &mut |event| charge.hold(feed_event_bytes(event)?)).await?;
+        // Each event is charged again as its row takes it.
+        let held = self.charge.bytes.saturating_sub(before);
+        self.charge.bytes = before;
+        self.charge.admission.release(held as u64);
+
+        let erased = self.reader.snapshot.lineage_erasures().boundaries(self.table);
+        let (needs, pool) = (self.needs, self.reader.storage);
+        let mut whole = Vec::new();
+        let mut rows = Vec::with_capacity(iids.len());
+        for (iid, history) in iids.iter().zip(read) {
+            let told_of_erase = needs.reads.is_some() && (history.holds_erase() || erased.is_some_and(|rows| rows.contains_key(iid)));
+            if told_of_erase || history.lacks_name() {
+                whole.push(*iid);
+                rows.push(Vec::new());
+                continue;
+            }
+            let mut row = RowHistory::default();
+            for event in history.into_events() { row.take(needs, event, &mut self.charge, pool)?; }
+            rows.push(row.finish(needs, &mut self.charge, pool)?.0);
+        }
+        if whole.is_empty() { return Ok(rows); }
+        let sources = self.sources(selection(&whole)).await?;
+        for (iid, (events, _)) in whole.iter().zip(self.histories(&sources, &whole).await?) {
+            let index = iids.binary_search(iid).map_err(|_| inconsistent_key())?;
+            *numbered_mut(&mut rows, index)? = events;
+        }
+        Ok(rows)
+    }
+
     pub async fn points(mut self, entities: impl ExactSizeIterator<Item = Iid>) -> Result<ReadSet> {
         let _scratch = self.reader.memory.reserve(entities.len().saturating_mul(size_of::<Iid>() + size_of::<Vec<StoredEvent>>()))?;
         let mut iids = entities.collect::<Vec<_>>();
@@ -293,9 +334,8 @@ impl<'a> FeedReader<'a> {
         iids.dedup();
         let mut set = ReadSet::new(self.reader.cut);
         if iids.is_empty() { return Ok(set); }
-        let sources = self.sources(selection(&iids)).await?;
-        let histories = self.histories(&sources, &iids).await?;
-        for (iid, (events, _)) in iids.into_iter().zip(histories) {
+        let histories = self.page_histories(&iids).await?;
+        for (iid, events) in iids.into_iter().zip(histories) {
             self.charge.hold(256 + self.table.schema.len() + self.table.table.len())?;
             set.points.insert((self.table.clone(), iid), events);
         }
@@ -324,8 +364,7 @@ impl<'a> FeedReader<'a> {
         let mut intervals = bounds.iter().map(|(lo, hi)| (lo.as_slice(), hi.as_deref().unwrap_or_default())).collect::<Vec<_>>();
         merge_intervals(&mut intervals);
         let iids = iids.into_iter().collect::<Vec<_>>();
-        let sources = self.sources(selection(&iids)).await?;
-        let histories = self.histories(&sources, &iids).await?;
+        let histories = self.page_histories(&iids).await?;
         // The postings place a row in the bounds. A header and an erase name it by its id alone.
         let placed = |iid: &Iid| rows.signed.is_some_and(|signed| signed.contains(iid));
         let rows = self.addressed(histories, &intervals, placed)?;
@@ -384,11 +423,11 @@ impl<'a> FeedReader<'a> {
     /// Histories opened by identity take their key from their own retained puts.
     /// A row that `placed` says lies in the bounds and that does not is a contradiction. Any other one is left out.
     fn addressed(
-        &mut self, histories: Vec<(Vec<StoredEvent>, usize)>, intervals: &[(&[u8], &[u8])], placed: impl Fn(&Iid) -> bool,
+        &mut self, histories: Vec<Vec<StoredEvent>>, intervals: &[(&[u8], &[u8])], placed: impl Fn(&Iid) -> bool,
     ) -> Result<RangeEntries> {
         self.charge.hold(histories.len().saturating_mul(size_of::<(Vec<u8>, Vec<StoredEvent>)>()))?;
         let mut rows = Vec::with_capacity(histories.len());
-        for (events, _) in histories {
+        for events in histories {
             let key = feed_put_key(&events)?.filter(|key| contains(intervals, key) || events.first().is_some_and(|event| placed(&event.iid)));
             let Some(key) = key else {
                 // With no readable put the ledger alone can name the erase.
@@ -435,44 +474,41 @@ impl<'a> FeedReader<'a> {
         merge_routes(&mut routes);
         merge_intervals(&mut intervals);
         if routes.is_empty() { return Ok(FeedRanges { rows: Vec::new(), bytes: 0 }); }
-        let points = routes.iter().all(|(lo, hi)| lo == hi);
-        let mut keys = BTreeMap::<Iid, Nomination>::new();
-        let table = self.table;
-        let mut iids = Vec::with_capacity(routes.len());
-        if points { iids.extend(routes.iter().map(|(iid, _)| *iid)); }
-        let selection = if points { selection(&iids) } else { EventSelection::Intervals { iids: &routes, keys: &intervals } };
-        let sources = self.sources(selection).await?;
-        if !points {
-            let charge = &mut self.charge;
-            self.reader.visit_feed(table, selection, &sources.cold, Some(&self.identity), &self.identity,
-                &mut |event| {
-                    let StoredOperation::Put(cells) = &event.operation else { return Ok(()) };
-                    let iid = event.iid;
-                    let id = cells.get("_id").ok_or_else(inconsistent_key)?;
-                    let key = match index_key(id) {
-                        Some(key) => key,
-                        None if intervals.iter().all(|(lo, hi)| lo.is_empty() && hi.is_empty()) => &iid.0,
-                        None => return Err(unordered_id(table)),
-                    };
-                    if !contains(&intervals, key) { return Ok(()); }
-                    if let Some(previous) = keys.get_mut(&iid) {
-                        if previous.key.as_slice() != key { return Err(inconsistent_key()); }
-                        previous.puts = previous.puts.checked_add(1).ok_or_else(inconsistent_key)?;
-                    } else {
-                        held = held.saturating_add(256 + size_of::<Iid>() + size_of::<Vec<StoredEvent>>());
-                        grow(&mut scratch, held)?;
-                        charge.hold(key.len())?;
-                        keys.insert(iid, Nomination { key: key.to_vec(), puts: 1 });
-                    }
-                    Ok(())
-                }).await?;
-            iids.extend(keys.keys().copied());
-        }
-        let histories = self.histories(&sources, &iids).await?;
-        if points {
+        if routes.iter().all(|(lo, hi)| lo == hi) {
+            let iids = routes.iter().map(|(iid, _)| *iid).collect::<Vec<_>>();
+            let histories = self.page_histories(&iids).await?;
             let rows = self.addressed(histories, &intervals, |_| true)?;
             return self.finish(rows);
         }
+        let mut keys = BTreeMap::<Iid, Nomination>::new();
+        let table = self.table;
+        let selection = EventSelection::Intervals { iids: &routes, keys: &intervals };
+        let sources = self.sources(selection).await?;
+        let charge = &mut self.charge;
+        self.reader.visit_feed(table, selection, &sources.cold, Some(&self.identity), &self.identity,
+            &mut |event| {
+                let StoredOperation::Put(cells) = &event.operation else { return Ok(()) };
+                let iid = event.iid;
+                let id = cells.get("_id").ok_or_else(inconsistent_key)?;
+                let key = match index_key(id) {
+                    Some(key) => key,
+                    None if intervals.iter().all(|(lo, hi)| lo.is_empty() && hi.is_empty()) => &iid.0,
+                    None => return Err(unordered_id(table)),
+                };
+                if !contains(&intervals, key) { return Ok(()); }
+                if let Some(previous) = keys.get_mut(&iid) {
+                    if previous.key.as_slice() != key { return Err(inconsistent_key()); }
+                    previous.puts = previous.puts.checked_add(1).ok_or_else(inconsistent_key)?;
+                } else {
+                    held = held.saturating_add(256 + size_of::<Iid>() + size_of::<Vec<StoredEvent>>());
+                    grow(&mut scratch, held)?;
+                    charge.hold(key.len())?;
+                    keys.insert(iid, Nomination { key: key.to_vec(), puts: 1 });
+                }
+                Ok(())
+            }).await?;
+        let iids = keys.keys().copied().collect::<Vec<_>>();
+        let histories = self.histories(&sources, &iids).await?;
         self.charge.hold(iids.len().saturating_mul(size_of::<(Vec<u8>, Vec<StoredEvent>)>()))?;
         let mut rows = Vec::with_capacity(iids.len());
         for (iid, (events, puts)) in iids.into_iter().zip(histories) {
@@ -704,14 +740,100 @@ mod tests {
 
     /// The versions that a page over `(since, through]` holds of one row stored in `files`.
     async fn page_of(store: &Store, files: Vec<CatalogTrie>, since: u64, through: u64) -> Vec<i64> {
+        page_in(store, store.snapshot(files), FeedWindow { since, through }).await.0
+    }
+
+    /// The versions that a page over `window` holds of one row, with the pages that it visited and the versions it judged.
+    async fn page_in(store: &Store, snapshot: Snapshot, window: FeedWindow) -> (Vec<i64>, u64, u64) {
+        let (storage, io) = store.storage.observe_io();
         let mut admission = Admission::typed_read(&store.memory).unwrap();
         let reader = FeedReader {
-            reader: Reader::whole(store.snapshot(files), &store.storage, Arc::clone(&store.memory)), table: &store.table,
+            reader: Reader::whole(snapshot, &storage, Arc::clone(&store.memory)), table: &store.table,
             columns: None, identity: vec!["_id".to_owned()], needs: Needs::default(), _projection: store.memory.reserve(0).unwrap(),
             charge: Charge { admission: &mut admission, bytes: 0 },
         };
-        let set = reader.within(Some(FeedWindow { since, through }), None).points([ROW].into_iter()).await.unwrap();
-        times(set.point(&store.table, ROW).unwrap())
+        let set = reader.within(Some(window), None).points([ROW].into_iter()).await.unwrap();
+        (times(set.point(&store.table, ROW).unwrap()), io.visited_pages(), io.history_rows())
+    }
+
+    /// Negative control: a read of the whole history visits 100 pages for each of these windows.
+    #[tokio::test]
+    async fn a_page_of_a_row_with_a_hundred_thousand_versions_reads_down_to_what_stood_before_it() {
+        let store = Store::new();
+        let pages = (0..100).map(|page| {
+            (1..=1_000).rev().map(|at| version(page * 1_000 + at, Interval::ALL, put(at))).collect()
+        }).collect();
+        let files = vec![store.file(1, dated(100_000), pages).await];
+        for (through, pages) in [(100_000, 1), (99_500, 1), (90_500, 10)] {
+            let window = FeedWindow { since: through - 1, through };
+            let (held, visited, judged) = page_in(&store, store.snapshot(files.clone()), window).await;
+            assert_eq!(held, [through as i64, through as i64 - 1]);
+            assert_eq!((visited, judged), (pages, pages * 1_000));
+        }
+    }
+
+    /// Row versions 2, 3 and 5 are erased, and 4 is an erase that an earlier commit wrote. Negative control: a read that ends at
+    /// the first erased version gives `[6]`.
+    #[tokio::test]
+    async fn a_page_tells_of_an_erase_below_a_later_erased_version() {
+        use rtdb_fold_core::erasure::{EraseMark, LineageErasures};
+        let store = Store::new();
+        let versions = [(6, put(6)), (5, put(5)), (4, StoredOperation::Erase), (3, put(3)), (2, put(2))];
+        let rows = versions.into_iter().map(|(at, operation)| version(at, Interval::ALL, operation)).collect();
+        let mut erased = LineageErasures::default();
+        erased.erase_through(&store.table, ROW, EraseMark { time: Timestamp(5), version: 5, ordinal: 0 });
+        let snapshot = store.snapshot(vec![store.file(1, current(6), vec![rows]).await]).with_lineage_erasures(Arc::new(erased));
+        assert_eq!(page_in(&store, snapshot, FeedWindow { since: 2, through: 6 }).await.0, [6, 4]);
+    }
+
+    /// The read of the whole history, folded by the page, is the reference.
+    #[tokio::test]
+    async fn random_histories_in_files_give_each_page_what_the_whole_history_gives_it() {
+        let store = Store::new();
+        let mut seed = 0xFEED_0B5E_u64;
+        let mut next = |below: u64| {
+            seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+            (seed >> 33) % below
+        };
+        for round in 0..40_u64 {
+            let count = 3 + next(9) as i64;
+            let mut whole = Vec::new();
+            let mut parts = [Vec::new(), Vec::new(), Vec::new()];
+            for at in (1..=count).rev() {
+                let from = next(20) as i64;
+                let valid = if next(3) == 0 { Interval::ALL } else { Interval::from_micros(from, from + 1 + next(10) as i64).unwrap() };
+                let operation = match next(8) {
+                    0 | 1 => StoredOperation::DELETE,
+                    2 => StoredOperation::Erase,
+                    _ => put(at),
+                };
+                let event = version(at, valid, operation);
+                whole.push(event.clone());
+                parts[next(3) as usize].push(event);
+            }
+            let through = count as u64;
+            let keys = [dated(through), current(through), TrieKey::l0(Version(through)).unwrap()];
+            let mut files = Vec::new();
+            for (index, (key, part)) in keys.into_iter().zip(parts).enumerate() {
+                if !part.is_empty() { files.push(store.file(3 * round + index as u64 + 1, key, vec![part]).await); }
+            }
+            for since in 0..through {
+                for through in since + 1..=through {
+                    let page = page_of(&store, files.clone(), since, through).await;
+                    let reference = times(&within(FeedWindow { since, through }, whole.clone()).0);
+                    // Any put may name a row that shows none in the window, and the order of the files decides which one does.
+                    let puts = |held: &[i64]| -> Vec<i64> {
+                        held.iter().copied().filter(|at| whole.iter().any(|event| event.system_from.0 == *at && is_put(event))).collect()
+                    };
+                    let told = |held: &[i64]| -> Vec<i64> {
+                        let puts = puts(held);
+                        held.iter().copied().filter(|&at| puts != [at] || (since as i64) < at && at <= through as i64).collect()
+                    };
+                    assert_eq!(told(&page), told(&reference), "({since}, {through}] of {whole:?}");
+                    assert_eq!(puts(&page).len(), puts(&reference).len(), "({since}, {through}] of {whole:?}");
+                }
+            }
+        }
     }
 
     /// Negative control: a history judged before the cap of its file hides the undone version gives `[7, 5]`.
