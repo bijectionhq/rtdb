@@ -11,12 +11,13 @@ use rtdb_fold_persisted::{
     history::DbHead,
     live::StagedWrite,
     meta::BranchTable,
-    sections::{TextEraseCorrections, TextWriteUpdates},
+    index::sql,
+    sections::{SqlTextWriteEdit, TextEraseCorrections, TextWriteEdit, TextWriteUpdates},
 };
-use rtdb_index::section::IndexDelta;
+use rtdb_index::section::{IndexDelta, SectionKey};
 use rtdb_row_deadlines::ExpiryDeadline;
 use rtdb_typed::model::TableName;
-use rtdb_value::{error::Result, id::TableRef};
+use rtdb_value::{error::Result, id::TableRef, schema::Framed};
 
 use crate::{
     index_derive,
@@ -126,17 +127,53 @@ pub(crate) fn republish_erased_corpora(
     Ok(())
 }
 
+/// Refuses a write that records the counts of every row of a text index without statistics, where these counts alone fit no log
+/// record. Only an author asks. The refusal names the index, because a caller would otherwise repeat a write that never fits.
+pub(crate) fn require_counts_fit(
+    updates: &TextWriteUpdates, write: &StagedWrite, histories: &dyn RowHistories, meta: &DbHead,
+) -> Result<()> {
+    let typed = updates.projections().iter().map(|(key, places)| (key, places.values().map(|edit| match edit {
+        TextWriteEdit::Seed { sources, .. } => sources.len(),
+        TextWriteEdit::Advance(_) => 0,
+    }).sum::<usize>()));
+    let sql = updates.sql_projections().iter().map(|(key, places)| (key, places.values().map(|edit| match edit {
+        SqlTextWriteEdit::Initialize(sources) => sources.len(),
+        SqlTextWriteEdit::Advance(_) => 0,
+    }).sum::<usize>()));
+    let Some((key, rows)) = typed.chain(sql).max_by_key(|(_, rows)| *rows).filter(|(_, rows)| *rows > 0) else { return Ok(()) };
+    let Err(mut refused) = rtdb_log::segment_log::require_record_fits(Framed::encode(updates)?.bytes()) else { return Ok(()) };
+    if refused.code != rtdb_log::errors::RECORD_TOO_LARGE { return Err(refused); }
+    let name = counted_index(write, histories, meta, key)?;
+    let limit = refused.message.take().unwrap_or_default();
+    refused.message = Some(format!(
+        "Nothing was written. The text index {name} of {} has no counts yet, so this write has to record those of all {rows} row versions, and they \
+        fit no log record ({limit}). No setting raises that, and each later write is refused too. Drop the index to write again", key.table));
+    Err(refused.with_context("index", name.into()).with_context("table", key.table.to_string().into()))
+}
+
+/// The declared name of the index maintained under `key`, or its identity where no declaration names it.
+fn counted_index(write: &StagedWrite, histories: &dyn RowHistories, meta: &DbHead, key: &SectionKey) -> Result<String> {
+    let time = write.tx_key().system_time.0;
+    if let Some(definition) = meta.table(&key.table) {
+        for declaration in definition.maintained_sql_indexes(time).filter(|declaration| declaration.kind == sql::SEARCH_KIND) {
+            if sql::targets(declaration, definition.generation)?.iter().any(|target| target.key == *key) {
+                return Ok(declaration.name.clone());
+            }
+        }
+    }
+    Ok(typed_derive::index_name(write, histories, key, time)?
+        .unwrap_or_else(|| key.identity.iter().map(|byte| format!("{byte:02x}")).collect()))
+}
+
 #[cfg(test)]
 mod tests {
     use std::{collections::BTreeMap, sync::Arc};
 
     use rtdb_fold_persisted::{
         catalog::PageCache,
-        index::sql,
         live::TransactionBuffer,
-        sections::{SqlTextWriteProjections, TextEraseSources, TextWriteEdit, TextWriteProjections},
+        sections::{SqlTextWriteProjections, TextEraseSources, TextWriteProjections},
     };
-    use rtdb_index::section::SectionKey;
     use rtdb_format::{
         derived::IndexDeclaration,
         event::{StoredEvent, StoredOperation},
@@ -339,6 +376,23 @@ mod tests {
         // Another build counted the place at an erase. This one holds nothing for either name, and never a part.
         let unseen = replay(vec![(typed_other.clone(), advance)], vec![sql_target.key.clone()])?;
         assert!([&typed_target.key, &typed_other].iter().all(|name| unseen.text_epochs(name, b"home").is_none()));
+
+        // Counts that fit no record are refused by the name of their index. A change of held counts asks nothing here.
+        let fits = |typed, sql| require_counts_fit(&TextWriteUpdates::new(now, typed, sql).unwrap(), &write, &histories, &base.meta);
+        assert!(fits(typed_writes.clone(), sql_writes.clone()).is_ok());
+        let mut many = changes.clone();
+        let (_, counts) = many.values_mut().next().expect("the put row has counts");
+        counts.corpus.frequencies.extend((0..160_000u32).map(|term| (<sha2::Sha256 as sha2::Digest>::digest(term.to_be_bytes()).to_vec(), 1)));
+        let seed = TextWriteEdit::Seed { baseline: before, sources: many.clone(), changes: changes.clone() };
+        let typed = BTreeMap::from([(typed_target.key.clone(), BTreeMap::from([(b"home".to_vec(), seed)]))]);
+        let sql = BTreeMap::from([(sql_target.key.clone(), BTreeMap::from([(Vec::new(), SqlTextWriteEdit::Initialize(many))]))]);
+        for (refused, name) in [
+            (fits(typed, SqlTextWriteProjections::new()), "by_body"), (fits(TextWriteProjections::new(), sql), "docs_body"),
+        ] {
+            let refused = refused.unwrap_err();
+            assert_eq!(refused.code, rtdb_log::errors::RECORD_TOO_LARGE);
+            assert_eq!(refused.context.get("index").and_then(|index| index.as_str()), Some(name));
+        }
         Ok(())
     }
 }

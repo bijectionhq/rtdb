@@ -225,6 +225,15 @@ pub(crate) fn foldable_corrections(
     evidence.without(|key, place| foreign.contains(key) && unheld.contains(&(key.clone(), place.to_vec())))
 }
 
+/// The name of the typed index that `write` maintains under `key`.
+pub(crate) fn index_name(
+    write: &StagedWrite, histories: &dyn RowHistories, key: &SectionKey, time: i64,
+) -> Result<Option<String>> {
+    Ok(definitions(write, histories)?.values().filter(|defined| defined.def.table.table_ref() == key.table)
+        .flat_map(|defined| maintained_keys(defined, key.generation, time))
+        .find(|(.., maintained)| maintained == key).map(|(name, ..)| name.to_owned()))
+}
+
 /// Forgets the statistics of every text projection a definition of `write` begins to maintain, before a row of the same
 /// write folds into them ([`rtdb_fold_persisted::history::DbHead::begin_text_statistics`]).
 fn begin_text_statistics(

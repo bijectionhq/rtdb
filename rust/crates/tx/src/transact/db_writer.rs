@@ -988,6 +988,9 @@ fn stage_over(
         RecordTextWrites::Author if !authored.is_empty() || !sql.is_empty() => Some(TextWriteUpdates::new(cut, authored, sql)?),
         RecordTextWrites::Author => None,
     };
+    if let (RecordTextWrites::Author, Some(updates)) = (text_writes, &sections.text_writes) {
+        crate::index_settlement::require_counts_fit(updates, &write, histories, &meta)?;
+    }
     if address_admitted {
         for (table, key, mut routes) in keyed_exact_erase_addresses(keys, effects)? {
             if let Some(columns) = receipt_keys.and_then(|selected| selected.0.get(table)) {

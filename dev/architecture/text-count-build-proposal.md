@@ -1,0 +1,125 @@
+# Proposal: maintenance counts the rows of a new text index
+
+**This is a proposal. Nothing in it is built except the refusal of step 0.** It was written on 2026-12-23 from the source.
+Nothing was compiled, run or measured, and every size is an estimate.
+
+## What fails today
+
+A text index needs counts for its ranks: documents, their length, and how often each term occurs.
+The first write to a place without counts reads every row of the place, or of the whole table for SQL, and records the counts of each row in its own log record.
+So `CREATE INDEX` on a full table succeeds, and then writes to the table fail.
+
+| Limit | Where | What the caller sees |
+|---|---|---|
+| 4 MiB for one append, after compression | `rtdb_log::segment_log::require_record_fits` | `rtdb/log-record-too-large` on every write |
+| 64 MiB for the rows that one replay reads | `INDEX_READ_BYTES` in `tx/src/transact/state.rs` | an overload refusal, on the writer or on a follower |
+
+A row with 100 different terms needs about 4 KiB of counts, and most of that is digests, which do not compress.
+About 1,000 such rows reach the first limit.
+An index that gets another name, because its analyzer changed, meets the same limits.
+
+**Two more findings from the same code:**
+
+- **The head holds the counts of every row** (`Sources` in `rtdb-text-epochs`), and each checkpoint writes them.
+  100,000 such rows are about 400 MiB in the memory of the writer and of each follower.
+  The build below removes the limit of one record. It does not remove this one.
+- **SQL rows that end by valid time read the whole table again** each time one of them falls due (`needs_epoch_rows`).
+  A table that grows past 64 MiB after its index was built therefore fails later. Step 3 repairs it.
+
+## The states of one index
+
+The head holds one state for each text index of a table generation, under the identity of the index.
+
+| State | A write to the table | A search |
+|---|---|---|
+| **building** | reads no other row. It records the new counts of the rows that it changes, and puts their ids into the set `touched` | counts exactly, as for an index without counts today |
+| **counted** | as today | as today |
+
+- A definition that begins an index sets **building**, in the record that carries the definition.
+  A table that the same record creates has no rows, so its index begins as **counted**, and small databases keep today's path.
+- A new name for an index is a new index. The old name's counts stay until the new one is counted, and then go.
+- `Seed` and `Initialize` are no longer written. Their decoders stay until the next format break, because logs hold them.
+
+## The record
+
+A new section family `rtdb.fold.TextCountBatch`, admitted by its first use. A build that does not know it refuses the database as `BehindSchema`.
+
+| Field | Meaning |
+|---|---|
+| `index` | table, identity and generation |
+| `from`, `to` | a range of row ids. `from` is where the last batch ended. An absent `to` means the end |
+| `read_at` | the cut at which the rows were read |
+| `ledger` | the newest erase that the builder had seen, as `PlannedMark` states it for other publications |
+| `rows` | for each row version: place, label, counts and deadlines, in the form `SourceDeltas` has today |
+
+A batch holds at most 1 MiB of encoded rows, so it always fits one append.
+The checkpoint of the head gains the state, the end of the last batch, and `touched`.
+
+## Who builds, and how a batch is checked
+
+The maintenance job that builds missing sections plans the next batch for each index in **building**.
+It reads hot files, cold runs and the live rows at one pinned cut, in the order of row ids, within the memory of the job, and sends the batch to the writer as it sends a publication.
+
+The writer accepts a batch at its place in the log only if all of these hold. It reads no row for that.
+
+1. The index is still maintained, with this identity and generation, and it is in **building**.
+2. `from` is the end of the last batch. So two builders cannot both add one range, and a repeated batch is refused.
+3. `read_at` is not before the record that began the index, and lies in this incarnation of the log.
+4. No erase of the table is newer than `ledger`. Otherwise the job reads the range again, and no counts of an erased row enter the log.
+
+The fold then adds the rows of the batch, **except those in `touched`**: a later write already recorded these.
+That rule is the reason why the order of writes and batches does not matter.
+The last batch turns the state into **counted**, publishes the first sample of each place at its own cut, and drops `touched`.
+
+- **Erase during the build.** The erase removes the counts of the row and puts its id into `touched`.
+- **Deadlines.** A row that ended before the last batch is taken out when the first sample is made, from the deadlines in its counts.
+- **Crash.** A batch is in the log or it is not. The next job reads the end of the last batch from the head and goes on there.
+- **Takeover.** The new writer has the same head, so the same rules hold. A batch of the old epoch is refused like every other append of it.
+- **Restore.** A restore to a cut inside the build returns to the state at that cut. One before the definition removes the state.
+- **Fork.** A child inherits the state and goes on with its own job. A filtered child starts again from the first row id.
+
+## What a search answers meanwhile
+
+Ranks stay exact. They cost more, because the counts are made for each search, and a search that needs too much memory is refused as today.
+A ranked search under row visibility can answer `Unsupported`, and cold rows without a section answer `rtdb.index/section-missing`, both as today.
+The refusal should say that the index is being built.
+
+## What an operator sees
+
+- A row for each building index in the index listing: state, rows counted, rows estimated from the file records, and the time of the last batch.
+- One log line when a build begins, one when it ends, and one when it has not moved for ten minutes, with the cause.
+- Two gauges: `rtdb_text_builds` and the age of the oldest last batch. The second is the one to alert on.
+
+A build that cannot go on stays in **building**: writes go on and ranks stay exact. Two causes are named: one row whose counts exceed a batch, and the budget below.
+
+## The budget of the head
+
+The build stops when the counts of all text indexes in a head pass a budget, proposed at 256 MiB, and says so.
+Without it, a build that works would end the writer by memory instead.
+Beyond it the counts of single rows have to leave the head and be read from the text sections. That is a larger design, and not part of this page.
+
+## Steps
+
+| Step | What | Stored form | Size |
+|---|---|---|---|
+| 0 | the refusal names the table, the index and the limit, and says to drop the index | none | small |
+| 1 | the state **building**: the first write to a full table no longer reads or records its rows | the state | medium |
+| 2 | the job, the batch and its checks, and what the operator sees | the family above | large |
+| 3 | a due SQL row is found by the deadlines in the counts, not by reading the table | none | medium |
+
+Step 1 alone ends the failed writes. An index on a full table then has exact ranks until step 2 fills it.
+Steps 1 and 2 touch `rtdb-fold-persisted`, `rtdb-text-epochs`, `rtdb-tx`, `rtdb-maintenance` and the writer's publication path.
+
+## The tests
+
+- **Just above the limit:** a table whose counts are a little over one append, once as typed table and once as SQL table. The index is created, the next write succeeds, the build ends after at least two batches, and the ranks before and after are those of a table that was indexed while empty.
+- The same with a write, an erase and a deadline between two batches, for a row on each side of the last `to`.
+- Refused batches: a gap, a repeat, another generation, and an erase newer than `ledger`.
+- A writer that stops between two batches, and a follower that opens from a root taken there.
+- One row whose counts exceed a batch, and the budget: writes go on, and the listing names the cause.
+
+## Questions for the owner
+
+1. Is step 1 wanted at once, before step 2? Recommendation: yes. It ends the outage with one small stored form.
+2. Is 256 MiB of counts for each database the right budget? Recommendation: measure one real table first.
+3. Do steps 1 and 2 go into [the one format break](format-changes-before-first-data.md)? Recommendation: yes, if it comes soon. They do not depend on it.

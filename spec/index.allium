@@ -300,6 +300,7 @@ rule ReadTotal {
 -- A record that begins to maintain a text projection forgets every checkpoint held of it, because the writes since its last maintenance changed no checkpoint.
 -- Maintenance begins at a declaration, and again after a drop or after a stage whose lease ended.
 -- Its next write at a place seeds the checkpoint from that place's rows.
+-- Where the counts of these rows alone fit no log record, the author refuses the write as `rtdb/log-record-too-large` and names the table and the index.
 -- A record names its text statistics by the identity that the build of its writer gave to the index.
 -- A build knows the identities that other builds gave to the same declaration, and replay folds the numbers under the recorded one.
 -- Numbers of one identity never count for another: the index has no checkpoint under this build's identity until a writer of this build seeds it, and ranking counts exactly until then.
