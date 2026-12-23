@@ -34,7 +34,7 @@
         "rust/crates/keys/src/keyrings.rs",
         "rust/crates/keys/src/memory.rs",
         "rust/crates/keys/src/service.rs",
-        "rust/crates/keys/src/family_head/recovery/buckets.rs",
+        "rust/crates/keys/src/family_head/recovery/destroyed.rs",
         "rust/crates/unit-store/src/unit_store.rs",
         "rust/crates/unit-store/src/record_payload.rs",
         "rust/crates/log/src/segment_log.rs",

@@ -201,8 +201,12 @@ async fn compare_and_put(
         Ok(Put::Applied) => Ok(Settled::Applied),
         Ok(Put::Refused) => Ok(Settled::Superseded),
         Err(error) => {
-            let read = registers.get(key).await.ok().flatten();
-            if put_landed(next, read.map(|current| (current.version.get(), current.value == value))) {
+            // A register that cannot be read settles nothing, so the outcome of the put stays unknown.
+            let landed = match registers.get(key).await {
+                Ok(read) => put_landed(next, read.map(|current| (current.version.get(), current.value == value))),
+                Err(_) => false,
+            };
+            if landed {
                 Ok(Settled::Applied)
             } else {
                 Err(error.with_prior_use_unknown())

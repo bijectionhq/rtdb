@@ -589,7 +589,7 @@ impl WriterActor {
         let (thread, refused) = match thread {
             Ok(thread) => (Some(thread), hand_over.send((runtime, writer)).err().map(|unsent| unsent.0)),
             Err(error) => {
-                tracing::warn!(%error, "No thread for the writer; it runs on its caller's runtime");
+                tracing::warn!(kind = ?error.kind(), "No thread for the writer; it runs on its caller's runtime");
                 (None, Some((runtime, writer)))
             }
         };

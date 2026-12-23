@@ -291,8 +291,8 @@ impl SeatRecoveryMachine {
                 SeatRecoveryStep::Withdraw
             }
             // No step asks for this outcome. What the log holds is not known here, so the writer does not go on.
-            (phase, outcome) => {
-                tracing::error!(?phase, ?outcome, "The writer recovery got an outcome that it did not ask for");
+            (phase, answered) => {
+                tracing::error!(?phase, ?answered, "The writer recovery got an outcome that it did not ask for");
                 self.phase = SeatRecoveryPhase::Done;
                 SeatRecoveryStep::Withdraw
             }
