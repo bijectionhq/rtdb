@@ -484,6 +484,7 @@ rule MatchDerivedCommit {
     -- The scorer and the bounds use the same BM25 factors.
     -- A score has the same bits on every platform, so a cursor or a guard of one node holds on another.
     -- A pattern witness includes the term-key ranges in which a matching token may appear, even if the dictionary initially has no expansion.
+    -- Each token that a pattern matches starts with the pattern's normalized characters before its first operator, and that start names the range.
     -- When absence alone can match, the document-key range is also a candidate dependency.
     -- A mutation may use the numeric score, so unchanged guards the exact corpus statistics when used and the admitted epoch vector otherwise.
     when: DerivedCommitMatched(invalidated, candidate_change, live, outside_box, statistics_changed, recheck)

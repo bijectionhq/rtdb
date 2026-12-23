@@ -31,6 +31,7 @@ const LENGTHS: [u32; 256] = [
 
 /// BM25's inverse document frequency for one corpus term.
 /// Its logarithm is the pinned crate's, because the platform's can differ in the last bit, and nodes compare scores exactly.
+/// The rank certificate also relies on its error bound.
 pub fn idf(documents: i128, frequency: i128) -> f64 {
     // Independent axes can make the published N smaller than this term's df.
     let documents = documents.max(frequency);

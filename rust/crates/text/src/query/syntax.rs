@@ -65,16 +65,26 @@ pub(super) enum Pattern {
 }
 
 impl Pattern {
-    pub(super) fn matches(&self, token: &str) -> bool {
+    /// What each token that the pattern matches starts with.
+    pub(super) fn lead(&self) -> &str {
         match self {
-            Self::Wildcard(pattern) => pattern.matches(token),
-            Self::Fuzzy(word, distance) => fuzzy(word, *distance, token),
+            Self::Wildcard(pattern) => &pattern.lead,
+            Self::Fuzzy(..) => "",
         }
+    }
+
+    pub(super) fn matches(&self, token: &str) -> bool {
+        token.strip_prefix(self.lead()).is_some_and(|rest| match self {
+            Self::Wildcard(pattern) => pattern.matches(rest),
+            Self::Fuzzy(word, distance) => fuzzy(word, *distance, rest),
+        })
     }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(super) struct Wildcard {
+    /// The characters before the first operator. The masks speak of the pattern after them.
+    lead: String,
     literals: BTreeMap<char, u128>,
     stars: u128,
     single: u128,
@@ -83,7 +93,9 @@ pub(super) struct Wildcard {
 
 impl Wildcard {
     fn new(pattern: &[char]) -> Self {
+        let (lead, pattern) = pattern.split_at(pattern.iter().position(|character| matches!(character, '*' | '?')).unwrap_or(pattern.len()));
         let mut wildcard = Self {
+            lead: lead.iter().collect(),
             literals: BTreeMap::new(),
             stars: 0,
             single: 0,
@@ -99,11 +111,11 @@ impl Wildcard {
         wildcard
     }
 
-    // The bit at i marks a match through the first i pattern characters.
+    // The bit at i marks a match through the first i pattern characters after the lead.
     // The parser collapses adjacent stars, so a star closure is one step.
-    fn matches(&self, token: &str) -> bool {
+    fn matches(&self, rest: &str) -> bool {
         let mut states = 1 | ((self.stars & 1) << 1);
-        for character in token.chars() {
+        for character in rest.chars() {
             let literals = self.literals.get(&character).copied().unwrap_or_default();
             let next = (states & self.stars) | ((states & (self.single | literals)) << 1);
             states = next | ((next & self.stars) << 1);
@@ -444,6 +456,24 @@ mod tests {
         assert!(!one_edit.matches("cafeteria"));
         assert!(two_edits.matches("bo"));
         assert!(!two_edits.matches("b"));
+    }
+
+    #[test]
+    fn a_pattern_matches_only_tokens_that_start_with_its_lead() {
+        for (analyzer, text, lead, matched, refused) in [
+            (Analyzer::Simple, "ÉT*", "ét", &["ét", "été", "étét"][..], &["", "é", "e\u{301}t", "xét"][..]),
+            (Analyzer::Standard, "STRAß*e", "strass", &["strasse", "strassene"], &["strass", "straße", "stras"]),
+            (Analyzer::Standard, "ﬁ?e", "fi", &["file", "fire"], &["fie", "ﬁle", "filed"]),
+            (Analyzer::Simple, "*ab", "", &["ab", "xab", "abab"], &["", "b", "aba"]),
+            (Analyzer::Simple, "a?a*a", "a", &["axaa", "aaaa"], &["a", "axa", "aa"]),
+            (Analyzer::Simple, "book~1", "", &["book", "ook", "brook"], &["ok"]),
+        ] {
+            let query = Syntax::parse(analyzer, text).unwrap();
+            let [(_, pattern)] = query.patterns.as_slice() else { panic!("expected one pattern") };
+            assert_eq!(pattern.lead(), lead, "{text}");
+            for token in matched { assert!(pattern.matches(token), "{text} and {token}"); }
+            for token in refused { assert!(!pattern.matches(token), "{text} and {token}"); }
+        }
     }
 
     #[test]

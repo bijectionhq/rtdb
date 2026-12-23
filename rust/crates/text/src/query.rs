@@ -54,10 +54,7 @@ impl Query {
 
     /// The dictionary prefixes that can introduce a matching token.
     pub fn pattern_prefixes(&self) -> impl Iterator<Item = &str> {
-        self.syntax.patterns.iter().map(|(index, pattern)| match pattern {
-            syntax::Pattern::Wildcard(_) => self.term(*index).split(['*', '?']).next().unwrap_or_default(),
-            syntax::Pattern::Fuzzy(..) => "",
-        })
+        self.syntax.patterns.iter().map(|(_, pattern)| pattern.lead())
     }
 
     /// Whether a token matches a pattern and, if so, contributes to the score.

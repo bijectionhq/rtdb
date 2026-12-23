@@ -12,6 +12,10 @@ use super::weights::{contribution, idf};
 /// By how much, relative to itself, a computed logarithm is widened. `libm::log` errs by less than one unit in the last
 /// place, so its results for two arguments can stand the wrong way round by two such units. Four hold them, with the
 /// rounding of the widening itself.
+///
+/// The bound is the error analysis that FreeBSD's `e_log.c` (Sun Microsystems, 1993) states under "Accuracy", and
+/// `libm` 0.2.16 carries that function and statement. Its `log` has no variant for a target or a feature, so each target
+/// runs the same operations. The manifest pins the release: a new one needs this bound checked again.
 const LOG_SLACK: f64 = 4.0 * f64::EPSILON;
 
 /// Corpus totals for scoring or an exact stability witness, with frequencies in the read's term order.
