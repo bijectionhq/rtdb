@@ -580,3 +580,20 @@ class StorageShellTests(ShellCase):
              'let array = placed_children(array, columns.base(), 0)?;'),
         ):
             self.check_rejected_replacements("child-places", law, original, (mutant,))
+
+    def test_directory_section_mutants(self):
+        for law, original, mutant in (
+            ("a page directory is written with the byte of its own sections, and only in the third format",
+             'Sections { audit: self.audit.is_some(), zone_maps: self.zone_maps.is_some() }',
+             'Sections { audit: false, zone_maps: self.zone_maps.is_some() }'),
+            ("a page directory is read in the format of its first bytes, with one digest for each page of its footer",
+             'MAGIC_V2 => Format::V2,\n            MAGIC_V3 => Format::V3,\n            _',
+             'MAGIC_V2 | MAGIC_V3 => Format::V2,\n            _'),
+            ("each stated section is read with one entry for each page, and nothing may follow the last one",
+             'entries(&mut rest, decoder.page_count(), PAGE_AUDIT_ENTRY_LEN)',
+             'entries(&mut rest, 0, PAGE_AUDIT_ENTRY_LEN)'),
+            ("each stated section is read with one entry for each page, and nothing may follow the last one",
+             '        if !rest.is_empty() {\n            return Err(damaged("Trailing bytes in page directory"));\n        }\n',
+             ''),
+        ):
+            self.check_rejected_replacements("directory-sections", law, original, (mutant,))

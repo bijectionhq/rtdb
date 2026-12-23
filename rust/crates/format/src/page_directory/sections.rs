@@ -2,30 +2,58 @@
 //!
 //! A directory holds one digest for each page. A row root and a zone map for each page can follow, each section behind a
 //! salt of its own. Only the third format states its sections in a byte.
+//! `verification/verus/directory_sections` mounts this file.
+
+#![allow(unexpected_cfgs)]
 
 use crate::field;
+#[cfg(verus_keep_ghost)]
+use {crate::field::taken, vstd::prelude::*};
 
 /// The format of a directory, which its first bytes name.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
 pub(super) enum Format { V1, V2, V3 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
 pub(super) struct Sections {
     pub(super) audit: bool,
     pub(super) zone_maps: bool,
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+
+/// Whether `flags`, the byte of the third format, states `sections`.
+pub(super) open spec fn states(flags: u8, sections: Sections) -> bool {
+    flags == (if sections.audit { 1int } else { 0 }) + (if sections.zone_maps { 2int } else { 0 })
+}
+
+}
+
 /// The oldest format that can hold `sections`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is V3 <==> sections.zone_maps,
+    out is V2 <==> sections.audit && !sections.zone_maps,
+))]
 pub(super) fn format_of(sections: Sections) -> Format {
     if sections.zone_maps { Format::V3 } else if sections.audit { Format::V2 } else { Format::V1 }
 }
 
 /// The byte that states `sections` in the third format.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures states(out, sections)))]
 pub(super) fn flags_of(sections: Sections) -> u8 {
     match (sections.audit, sections.zone_maps) { (false, false) => 0, (true, false) => 1, (false, true) => 2, (true, true) => 3 }
 }
 
 /// The sections of a directory, or nothing where `flags`, the byte of the third format, names one that no build knows.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    format is V1 ==> out == Some(Sections { audit: false, zone_maps: false }),
+    format is V2 ==> out == Some(Sections { audit: true, zone_maps: false }),
+    format is V3 ==> (out is Some <==> flags is Some && flags->0 <= 3),
+    format is V3 ==> (out matches Some(sections) ==> states(flags->0, sections)),
+))]
 pub(super) fn stated(format: Format, flags: Option<u8>) -> Option<Sections> {
     match (format, flags) {
         (Format::V1, _) => Some(Sections { audit: false, zone_maps: false }),
@@ -39,7 +67,8 @@ pub(super) fn stated(format: Format, flags: Option<u8>) -> Option<Sections> {
 }
 
 /// Why a section does not hold one entry for each page.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
 pub(super) enum EntriesFault {
     /// Their length is no `usize`.
     Overflow,
@@ -47,6 +76,11 @@ pub(super) enum EntriesFault {
 }
 
 /// The entries of a section, `width` bytes for each of `pages`, from the start of `rest`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out matches Ok(entries) ==> taken((*old(rest))@, pages * width) == Some((entries@, (*final(rest))@)),
+    out matches Err(fault) ==> *final(rest) == *old(rest)
+        && pages * width > (if fault is Overflow { usize::MAX as int } else { (*old(rest))@.len() as int }),
+))]
 pub(super) fn entries<'a>(rest: &mut &'a [u8], pages: usize, width: usize) -> Result<&'a [u8], EntriesFault> {
     match pages.checked_mul(width) {
         Some(length) => match field::take(rest, length) { Some(entries) => Ok(entries), None => Err(EntriesFault::Short) },
@@ -55,11 +89,15 @@ pub(super) fn entries<'a>(rest: &mut &'a [u8], pages: usize, width: usize) -> Re
 }
 
 /// The length of the Arrow file whose footer starts at `footer_start`. Ten bytes follow a footer: its length and the magic.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> footer_start + footer_length + 10 <= u64::MAX,
+    out matches Some(length) ==> length == footer_start + footer_length + 10,
+))]
 pub(super) fn file_length(footer_start: u64, footer_length: u32) -> Option<u64> {
     match footer_start.checked_add(footer_length as u64) { Some(end) => end.checked_add(10), None => None }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
 
