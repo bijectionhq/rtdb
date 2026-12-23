@@ -1763,13 +1763,112 @@ pub fn a_text_answer_ends_with_a_document_put_again_since_the_read<R: Reference>
     });
 }
 
-/// Row 2 expires at 4.5 s and row 3 at 60 s, and no commit follows the one at 2 s until the last. A reader told of the
+const END: i64 = 4_500_000;
+const LATER: i64 = 60_000_000;
+
+/// The database stands at `head`. The first row of `query` expires at [`END`] and the next at [`LATER`]. A reader told of the
 /// first expiry gets the same cut again. Only a read of the rows live at that instant is not told of it a second time.
+/// Gives that read, and one whose instant lies ahead of the clock that judges.
+async fn stands_past_the_expiry_it_was_told_of<R: Reference>(
+    pair: &InMemoryHostedHarness<R>, head: u64, query: &Query,
+) -> [Watched<R::Watch>; 2] {
+    let all = ReaderScope::Unrestricted;
+    let live = |at| {
+        let mut query = query.clone();
+        if let Some(Filter::PlaceSet { residual, .. }) = &mut query.predicate.filter {
+            *residual = Some(Box::new(Filter::live_at(at)));
+        } else {
+            query.predicate = query.predicate.and(Filter::live_at(at));
+        }
+        query
+    };
+    let says = |verdict: std::result::Result<Option<Timestamp>, u64>| [verdict; 2];
+
+    let (_, first) = pair.watched(&all, query).await;
+    assert_eq!(pair.verdicts(&all, &first, Timestamp(END - 1)).await, says(Ok(Some(Timestamp(END)))), "{:?}", query.shape);
+    assert_eq!(pair.verdicts(&all, &first, Timestamp(END)).await, says(Err(head)), "{:?}", query.shape);
+    let (_, same) = pair.watched(&all, query).await;
+    assert_eq!(pair.verdicts(&all, &same, Timestamp(END)).await, says(Err(head)), "the cut still holds the row: {:?}", query.shape);
+
+    let (_, again) = pair.watched(&all, &live(END)).await;
+    assert_eq!(pair.verdicts(&all, &again, Timestamp(END)).await, says(Ok(Some(Timestamp(LATER)))), "{:?}", query.shape);
+    assert_eq!(pair.verdicts(&all, &again, Timestamp(LATER)).await, says(Err(head)), "{:?}", query.shape);
+
+    let (_, ahead) = pair.watched(&all, &live(LATER)).await;
+    assert_eq!(pair.verdicts(&all, &ahead, Timestamp(END)).await, says(Ok(None)), "{:?}", query.shape);
+    [again, ahead]
+}
+
+/// The rows come from the places that a registry grants. A row that expires sooner, in a place without a grant, is of no
+/// answer and names no expiry.
+pub fn a_membership_read_past_an_expiry_is_not_ended_by_it_again<R: Reference>() {
+    use rtdb_typed::{filter::{IndexedMembership, MembershipRegistry, MembershipSelector}, model::{IndexDef, IndexKind}};
+
+    const GRANTED: &[u8] = b"tenant\0one";
+    const WITHHELD: &[u8] = b"tenant\0two";
+    const REGISTRY: &[u8] = b"registry";
+    run(R::create(*ID.as_bytes()), async |mut pair| {
+        let grants = TableName::new("app", "grants").unwrap();
+        let ordered = |name: &str, columns: &[&str]| IndexDef {
+            name: name.into(), kind: IndexKind::Ordered { columns: columns.iter().map(|&column| column.into()).collect() },
+        };
+        let Mutation::Define(mut data) = define(false) else { unreachable!() };
+        data.expires = true;
+        data.indexes = vec![ordered("by_seq", &["seq"])];
+        let registry = TableDef {
+            table: grants.clone(),
+            columns: [("seq", ColumnType::Int64), ("member", ColumnType::Binary)].map(|(name, ty)| ColumnDef {
+                name: name.into(), ty, nullable: false, backfill: None,
+            }).into(),
+            indexes: vec![ordered("by_group", &["seq", "member"])], valid_mode: false.into(), expires: false, place_by: None, domain: None,
+        };
+        let row = |id: u32, place: &[u8], expires: Option<i64>| {
+            let Mutation::Put { table, mut row } = put(id, i64::from(id), None) else { unreachable!() };
+            row.place = place.to_vec();
+            row.expires = expires.map(Instant::At);
+            Mutation::Put { table, row }
+        };
+        let grant = {
+            let Mutation::Put { mut row, .. } = put(1, 0, None) else { unreachable!() };
+            row.place = REGISTRY.to_vec();
+            row.columns.insert("member".into(), Term::Value(Value::Binary(GRANTED.to_vec())));
+            Mutation::Put { table: grants.clone(), row }
+        };
+        pair.apply(vec![Mutation::Define(data), Mutation::Define(registry)]).await;
+        let head = pair.apply(vec![
+            row(1, GRANTED, None), row(2, GRANTED, Some(END)), row(3, GRANTED, Some(LATER)), row(4, WITHHELD, Some(END - 1_000_000)), grant,
+        ]).await;
+
+        let mut query = scan(10, None, false);
+        query.predicate.places.clear();
+        query.predicate.families = BTreeSet::from([b"tenant".to_vec()]);
+        query.predicate.filter = Some(Filter::PlaceSet {
+            membership: IndexedMembership {
+                registry: MembershipRegistry {
+                    table: grants.clone(), index: "by_group".into(), place: REGISTRY.to_vec(), valid: None, member_column: "member".into(),
+                },
+                selector: MembershipSelector::Prefix(vec![Value::Int64(0)]),
+            },
+            residual: None,
+        });
+        let by_seq = Shape::Rows {
+            project: Projection::All, order: vec![OrderKey { column: Column::Field("seq".into()), descending: false }], limit: 10, after: None,
+        };
+        let mut standing = Vec::new();
+        for shape in [query.shape.clone(), by_seq, Shape::Count] {
+            standing.extend(stands_past_the_expiry_it_was_told_of(&pair, head, &Query { shape, ..query.clone() }).await);
+        }
+        pair.apply(vec![row(5, GRANTED, None)]).await;
+        for watched in &standing {
+            assert!(pair.ended(&ReaderScope::Unrestricted, watched).await.is_some(), "a row that both readers see is put");
+        }
+    });
+}
+
+/// Row 2 expires at 4.5 s and row 3 at 60 s, and no commit follows the one at 2 s until the last.
 pub fn a_read_past_an_expiry_is_not_ended_by_it_again<R: Reference>() {
     use rtdb_typed::model::{F32, IndexDef, IndexKind};
 
-    const END: i64 = 4_500_000;
-    const LATER: i64 = 60_000_000;
     run(R::create(*ID.as_bytes()), async |mut pair| {
         let Mutation::Define(mut def) = define(false) else { unreachable!() };
         def.expires = true;
@@ -1807,23 +1906,7 @@ pub fn a_read_past_an_expiry_is_not_ended_by_it_again<R: Reference>() {
         let mut standing = Vec::new();
         for shape in shapes {
             let query = Query { shape, ..scan(10, None, false) };
-            let live = |at| Query { predicate: query.predicate.clone().and(Filter::live_at(at)), ..query.clone() };
-            let says = |verdict: std::result::Result<Option<Timestamp>, u64>| [verdict; 2];
-
-            let (_, first) = pair.watched(&all, &query).await;
-            assert_eq!(pair.verdicts(&all, &first, Timestamp(END - 1)).await, says(Ok(Some(Timestamp(END)))), "{:?}", query.shape);
-            assert_eq!(pair.verdicts(&all, &first, Timestamp(END)).await, says(Err(head)), "{:?}", query.shape);
-            let (_, same) = pair.watched(&all, &query).await;
-            assert_eq!(pair.verdicts(&all, &same, Timestamp(END)).await, says(Err(head)), "the cut still holds the row: {:?}", query.shape);
-
-            let (_, again) = pair.watched(&all, &live(END)).await;
-            assert_eq!(pair.verdicts(&all, &again, Timestamp(END)).await, says(Ok(Some(Timestamp(LATER)))), "{:?}", query.shape);
-            assert_eq!(pair.verdicts(&all, &again, Timestamp(LATER)).await, says(Err(head)), "{:?}", query.shape);
-
-            // The reader's instant lies ahead of the clock that judges.
-            let (_, ahead) = pair.watched(&all, &live(LATER)).await;
-            assert_eq!(pair.verdicts(&all, &ahead, Timestamp(END)).await, says(Ok(None)), "{:?}", query.shape);
-            standing.extend([again, ahead]);
+            standing.extend(stands_past_the_expiry_it_was_told_of(&pair, head, &query).await);
         }
         pair.apply(vec![row(1, None), row(4, None)]).await;
         for watched in &standing { assert!(pair.ended(&all, watched).await.is_some(), "a row that both readers see is put"); }

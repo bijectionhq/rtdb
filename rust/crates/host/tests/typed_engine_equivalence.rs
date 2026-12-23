@@ -205,6 +205,11 @@ fn a_text_answer_ends_with_a_document_put_again_since_the_read() {
 }
 
 #[test]
+fn a_membership_read_past_an_expiry_is_not_ended_by_it_again() {
+    engine_equivalence::a_membership_read_past_an_expiry_is_not_ended_by_it_again::<Embedded>();
+}
+
+#[test]
 fn a_read_past_an_expiry_is_not_ended_by_it_again() {
     engine_equivalence::a_read_past_an_expiry_is_not_ended_by_it_again::<Embedded>();
 }
