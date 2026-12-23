@@ -3,10 +3,12 @@
 //! circuit on error, including any output already produced in this step.
 
 mod byte_sums;
+mod counts;
 pub mod coverage;
 pub mod fused_top_k;
 pub mod ranked_state;
 pub mod relational;
+mod signed384;
 pub mod text_top_k;
 pub mod top_k;
 mod window;
@@ -18,6 +20,7 @@ use std::collections::BTreeMap;
 
 use rtdb_value::exact_sum::{ExactSum, LinearSum, Total, decimal_mean};
 
+pub use counts::Refusal;
 pub use fused_top_k::{
     ComputedJoinOutput, DEFAULT_MAX_PARTNER_FANOUT_PER_KEY, DEFAULT_MAX_TOTAL_PARTNER_ROWS,
     FusedLeg, FusedLegChange, FusedLegKind, FusedTopEntry, FusedTopKStep, JoinedMode,
@@ -54,32 +57,10 @@ pub use vector_top_k::{
     exact_cosine_distance, exact_vector_state, exact_vector_state_from_stored,
 };
 
+use counts::{advance, checked_add_u64, checked_mul_u64, counted};
+use signed384::Signed384;
+
 use crate::model::{F64, MAX_DECIMAL_PRECISION, Value};
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Refusal {
-    InvalidMultiplicity,
-    Overflow,
-    ScalarInexact,
-    ByZero,
-    InvalidMeasure,
-    Fanout,
-    GroupBound,
-    DistinctBound,
-    RowBound,
-    MemoryBound,
-    KeyOutOfScope,
-    InvalidPlan,
-    Poisoned,
-}
-
-pub(crate) fn checked_add_u64(a: u64, b: u64) -> Result<u64, Refusal> {
-    a.checked_add(b).ok_or(Refusal::MemoryBound)
-}
-
-pub(crate) fn checked_mul_u64(a: u64, b: u64) -> Result<u64, Refusal> {
-    a.checked_mul(b).ok_or(Refusal::MemoryBound)
-}
 
 impl std::fmt::Display for Refusal {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -88,15 +69,6 @@ impl std::fmt::Display for Refusal {
 }
 
 impl std::error::Error for Refusal {}
-
-fn advance(count: &mut i64, delta: i64) -> Result<(), Refusal> {
-    let next = count.checked_add(delta).ok_or(Refusal::Overflow)?;
-    if next < 0 {
-        return Err(Refusal::InvalidMultiplicity);
-    }
-    *count = next;
-    Ok(())
-}
 
 enum MapMutation {
     Unchanged,
@@ -584,186 +556,6 @@ pub enum Cell<V> {
     Ordered(V),
 }
 
-fn mul_u128_wide(x: u128, y: u128) -> (u128, u128) {
-    let x0 = x & u128::from(u64::MAX);
-    let x1 = x >> 64;
-    let y0 = y & u128::from(u64::MAX);
-    let y1 = y >> 64;
-
-    let p00 = x0 * y0;
-    let p01 = x0 * y1;
-    let p10 = x1 * y0;
-    let p11 = x1 * y1;
-
-    let (mid, mid_carry) = p01.overflowing_add(p10);
-    let (lo, lo_carry) = p00.overflowing_add(mid << 64);
-    let hi = p11
-        + (mid >> 64)
-        + (u128::from(mid_carry) << 64)
-        + u128::from(lo_carry);
-    (hi, lo)
-}
-
-/// Exact signed 384-bit little-endian two's-complement integer for exact
-/// decimal sums across arbitrary inserts, retractions, mixed scales (`0..=38`),
-/// and within-batch cancellations.
-///
-/// Any admitted 38-digit decimal (`|unscaled| < 10^38 < 2^127`) aligned to max
-/// scale 38 (`* 10^38 < 2^253`) and summed over up to `2^63` rows (`< 2^379`)
-/// stays strictly within `Signed384` (`< 2^383`), eliminating mid-accumulation
-/// overflow under transient high-scale rows (`F12-17`).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-struct Signed384 {
-    limbs: [u64; 6],
-}
-
-impl Signed384 {
-    const ZERO: Self = Self { limbs: [0; 6] };
-    const MIN_LIMBS: [u64; 6] = [0, 0, 0, 0, 0, 1_u64 << 63];
-
-    fn is_negative(self) -> bool {
-        (self.limbs[5] >> 63) != 0
-    }
-
-    fn negated(self) -> Option<Self> {
-        if self.limbs == Self::MIN_LIMBS {
-            return None;
-        }
-        let mut out = [0u64; 6];
-        let mut carry = 1u64;
-        for i in 0..6 {
-            let (v, c) = (!self.limbs[i]).overflowing_add(carry);
-            out[i] = v;
-            carry = u64::from(c);
-        }
-        Some(Self { limbs: out })
-    }
-
-    fn unsigned_abs(self) -> Option<[u64; 6]> {
-        if self.is_negative() {
-            self.negated().map(|pos| pos.limbs)
-        } else {
-            Some(self.limbs)
-        }
-    }
-
-    fn checked_add(self, rhs: Self) -> Option<Self> {
-        let mut out = [0u64; 6];
-        let mut carry = false;
-        for i in 0..6 {
-            let (s1, c1) = self.limbs[i].overflowing_add(rhs.limbs[i]);
-            let (s2, c2) = s1.overflowing_add(u64::from(carry));
-            out[i] = s2;
-            carry = c1 || c2;
-        }
-        let result = Self { limbs: out };
-        if self.is_negative() == rhs.is_negative() && result.is_negative() != self.is_negative() {
-            None
-        } else {
-            Some(result)
-        }
-    }
-
-    fn mul_i128_i64(a: i128, b: i64) -> Self {
-        if a == 0 || b == 0 {
-            return Self::ZERO;
-        }
-        let negative = (a < 0) ^ (b < 0);
-        let (hi_u, lo_u) = mul_u128_wide(a.unsigned_abs(), u128::from(b.unsigned_abs()));
-        let pos = Self {
-            limbs: [
-                lo_u as u64,
-                (lo_u >> 64) as u64,
-                hi_u as u64,
-                (hi_u >> 64) as u64,
-                0,
-                0,
-            ],
-        };
-        if negative {
-            pos.negated().expect("190-bit magnitude fits in Signed384")
-        } else {
-            pos
-        }
-    }
-
-    fn checked_mul_pow10(self, exp: u8) -> Option<Self> {
-        if exp == 0 || self == Self::ZERO {
-            return Some(self);
-        }
-        let negative = self.is_negative();
-        let mut limbs = self.unsigned_abs()?;
-        let mut remaining = u32::from(exp);
-        while remaining > 0 {
-            let step = remaining.min(18);
-            let factor = 10_u128.pow(step);
-            let mut carry: u128 = 0;
-            for limb in &mut limbs {
-                let prod = u128::from(*limb) * factor + carry;
-                *limb = prod as u64;
-                carry = prod >> 64;
-            }
-            if carry != 0 {
-                return None;
-            }
-            remaining -= step;
-        }
-        if negative {
-            if limbs == Self::MIN_LIMBS {
-                return Some(Self { limbs });
-            }
-            if (limbs[5] >> 63) != 0 {
-                return None;
-            }
-            Self { limbs }.negated()
-        } else {
-            if (limbs[5] >> 63) != 0 {
-                return None;
-            }
-            Some(Self { limbs })
-        }
-    }
-
-    fn div_exact_pow10(self, exp: u8) -> Option<Self> {
-        if exp == 0 || self == Self::ZERO {
-            return Some(self);
-        }
-        let negative = self.is_negative();
-        let mut limbs = self.unsigned_abs()?;
-        let mut remaining = u32::from(exp);
-        while remaining > 0 {
-            let step = remaining.min(18);
-            let div = 10_u128.pow(step);
-            let mut rem: u128 = 0;
-            for i in (0..6).rev() {
-                let cur = (rem << 64) | u128::from(limbs[i]);
-                limbs[i] = (cur / div) as u64;
-                rem = cur % div;
-            }
-            if rem != 0 {
-                return None;
-            }
-            remaining -= step;
-        }
-        if (limbs[5] >> 63) != 0 {
-            return None;
-        }
-        let pos = Self { limbs };
-        if negative { pos.negated() } else { Some(pos) }
-    }
-
-    fn to_i128(self) -> Option<i128> {
-        let lo = u128::from(self.limbs[0]) | (u128::from(self.limbs[1]) << 64);
-        let val = lo as i128;
-        let fill = if val < 0 { u64::MAX } else { 0 };
-        (self.limbs[2] == fill
-            && self.limbs[3] == fill
-            && self.limbs[4] == fill
-            && self.limbs[5] == fill)
-            .then_some(val)
-    }
-}
-
 /// Exact incremental decimal sum with signed retractions.
 ///
 /// Used in fixed-scale mode by `Reduction::DecimalSum` and `MeasureFold::DecimalSum`
@@ -779,7 +571,7 @@ pub(crate) struct DecimalAccumulator {
 
 impl DecimalAccumulator {
     pub(crate) fn new(scale: u8) -> Self {
-        Self { scale, contributors: 0, total: Signed384::ZERO, scale_counts: None }
+        Self { scale, contributors: 0, total: Signed384::zero(), scale_counts: None }
     }
 
     pub(crate) fn contributors(&self) -> i64 {
@@ -797,14 +589,8 @@ impl DecimalAccumulator {
         if scale > self.scale || self.scale > MAX_DECIMAL_PRECISION {
             return Err(Refusal::InvalidMeasure);
         }
-        let next_contributors = self.contributors.checked_add(delta).ok_or(Refusal::Overflow)?;
-        if next_contributors < 0 {
-            return Err(Refusal::InvalidMultiplicity);
-        }
-        let term = Signed384::mul_i128_i64(unscaled, delta)
-            .checked_mul_pow10(self.scale - scale)
-            .ok_or(Refusal::Overflow)?;
-        let next_total = self.total.checked_add(term).ok_or(Refusal::Overflow)?;
+        let next_contributors = counted(self.contributors, delta)?;
+        let next_total = self.total.plus_term(0, unscaled, delta, self.scale - scale).ok_or(Refusal::Overflow)?;
         self.contributors = next_contributors;
         self.total = next_total;
         Ok(())
@@ -817,13 +603,9 @@ impl DecimalAccumulator {
         if scale > MAX_DECIMAL_PRECISION {
             return Err(Refusal::InvalidMeasure);
         }
-        let next_contributors = self.contributors.checked_add(delta).ok_or(Refusal::Overflow)?;
-        if next_contributors < 0 {
-            return Err(Refusal::InvalidMultiplicity);
-        }
+        let next_contributors = counted(self.contributors, delta)?;
         if self.scale_counts.is_none() && scale == self.scale {
-            let term = Signed384::mul_i128_i64(unscaled, delta);
-            let next_total = self.total.checked_add(term).ok_or(Refusal::Overflow)?;
+            let next_total = self.total.plus_term(0, unscaled, delta, 0).ok_or(Refusal::Overflow)?;
             self.contributors = next_contributors;
             self.total = next_total;
             return Ok(());
@@ -833,20 +615,17 @@ impl DecimalAccumulator {
                 return Err(Refusal::InvalidMultiplicity);
             }
             if self.contributors == 0 {
+                let next_total = Signed384::zero().plus_term(0, unscaled, delta, 0).ok_or(Refusal::Overflow)?;
                 self.scale = scale;
                 self.contributors = next_contributors;
-                self.total = Signed384::mul_i128_i64(unscaled, delta);
+                self.total = next_total;
                 return Ok(());
             }
             let target_scale = self.scale.max(scale);
-            let base_total = self
+            let next_total = self
                 .total
-                .checked_mul_pow10(target_scale - self.scale)
+                .plus_term(target_scale - self.scale, unscaled, delta, target_scale - scale)
                 .ok_or(Refusal::Overflow)?;
-            let term = Signed384::mul_i128_i64(unscaled, delta)
-                .checked_mul_pow10(target_scale - scale)
-                .ok_or(Refusal::Overflow)?;
-            let next_total = base_total.checked_add(term).ok_or(Refusal::Overflow)?;
             let mut counts = BTreeMap::new();
             counts.insert(self.scale, self.contributors);
             counts.insert(scale, delta);
@@ -859,19 +638,12 @@ impl DecimalAccumulator {
 
         let counts = self.scale_counts.as_ref().expect("checked is_some above");
         let cur_for_scale = counts.get(&scale).copied().unwrap_or(0);
-        let next_for_scale = cur_for_scale.checked_add(delta).ok_or(Refusal::Overflow)?;
-        if next_for_scale < 0 {
-            return Err(Refusal::InvalidMultiplicity);
-        }
+        let next_for_scale = counted(cur_for_scale, delta)?;
         let work_scale = self.scale.max(scale);
-        let base_total = self
+        let mut next_total = self
             .total
-            .checked_mul_pow10(work_scale - self.scale)
+            .plus_term(work_scale - self.scale, unscaled, delta, work_scale - scale)
             .ok_or(Refusal::Overflow)?;
-        let term = Signed384::mul_i128_i64(unscaled, delta)
-            .checked_mul_pow10(work_scale - scale)
-            .ok_or(Refusal::Overflow)?;
-        let mut next_total = base_total.checked_add(term).ok_or(Refusal::Overflow)?;
         let final_scale = if next_contributors == 0 {
             0
         } else if next_for_scale > 0 {
@@ -882,13 +654,13 @@ impl DecimalAccumulator {
         if next_contributors == 0 {
             self.scale = 0;
             self.contributors = 0;
-            self.total = Signed384::ZERO;
+            self.total = Signed384::zero();
             self.scale_counts = None;
             return Ok(());
         }
         if final_scale < work_scale {
             next_total = next_total
-                .div_exact_pow10(work_scale - final_scale)
+                .over_ten_to(work_scale - final_scale)
                 .ok_or(Refusal::Overflow)?;
         }
         let counts_mut = self.scale_counts.as_mut().expect("checked is_some above");

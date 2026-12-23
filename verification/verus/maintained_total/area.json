@@ -1,0 +1,146 @@
+{
+  "summary": "A maintained decimal sum adds each term exactly, at the scale that it shares with the total, and refuses where 384 signed bits do not hold the answer. A count of rows never wraps and never falls below zero.",
+  "caller_sources": [
+    "rust/crates/typed/src/maintained.rs",
+    "rust/crates/typed/src/maintained/relational.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::counts::counted": "rust/crates/typed/src/maintained/counts.rs",
+    "proof::counts::advance": "rust/crates/typed/src/maintained/counts.rs",
+    "proof::counts::checked_add_u64": "rust/crates/typed/src/maintained/counts.rs",
+    "proof::counts::checked_mul_u64": "rust/crates/typed/src/maintained/counts.rs",
+    "proof::signed384::low_is_below_its_place": "rust/crates/typed/src/maintained/signed384.rs",
+    "proof::signed384::low_reads_its_limbs": "rust/crates/typed/src/maintained/signed384.rs",
+    "proof::signed384::high_reads_its_limbs": "rust/crates/typed/src/maintained/signed384.rs",
+    "proof::signed384::high_is_no_less_than_zero": "rust/crates/typed/src/maintained/signed384.rs",
+    "proof::signed384::split": "rust/crates/typed/src/maintained/signed384.rs",
+    "proof::signed384::the_top_bit_tells_the_half": "rust/crates/typed/src/maintained/signed384.rs",
+    "proof::signed384::one_more_limb": "rust/crates/typed/src/maintained/signed384.rs",
+    "proof::signed384::tens_grow": "rust/crates/typed/src/maintained/signed384.rs",
+    "proof::signed384::tens_add": "rust/crates/typed/src/maintained/signed384.rs",
+    "proof::signed384::two_limbs": "rust/crates/typed/src/maintained/signed384.rs",
+    "proof::signed384::add_limb": "rust/crates/typed/src/maintained/signed384.rs",
+    "proof::signed384::added": "rust/crates/typed/src/maintained/signed384.rs",
+    "proof::signed384::negated": "rust/crates/typed/src/maintained/signed384.rs",
+    "proof::signed384::scaled": "rust/crates/typed/src/maintained/signed384.rs",
+    "proof::signed384::divided": "rust/crates/typed/src/maintained/signed384.rs",
+    "proof::signed384::ten_to": "rust/crates/typed/src/maintained/signed384.rs",
+    "proof::signed384::raised": "rust/crates/typed/src/maintained/signed384.rs",
+    "proof::signed384::signed": "rust/crates/typed/src/maintained/signed384.rs",
+    "proof::signed384::term": "rust/crates/typed/src/maintained/signed384.rs",
+    "proof::signed384::Signed384::zero": "rust/crates/typed/src/maintained/signed384.rs",
+    "proof::signed384::Signed384::size": "rust/crates/typed/src/maintained/signed384.rs",
+    "proof::signed384::Signed384::plus": "rust/crates/typed/src/maintained/signed384.rs",
+    "proof::signed384::Signed384::times_ten_to": "rust/crates/typed/src/maintained/signed384.rs",
+    "proof::signed384::Signed384::plus_term": "rust/crates/typed/src/maintained/signed384.rs",
+    "proof::signed384::Signed384::over_ten_to": "rust/crates/typed/src/maintained/signed384.rs",
+    "proof::signed384::Signed384::to_i128": "rust/crates/typed/src/maintained/signed384.rs"
+  },
+  "controls": {
+    "a_carry_is_lost": {
+      "defect": "A sum drops the carry between two limbs.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/signed384.rs",
+          "find": "        let (limb, next) = add_limb(left[i], right[i], carry);",
+          "replace": "        let (limb, next) = add_limb(left[i], right[i], false);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/signed384.rs",
+          "function": "added",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_product_drops_its_top": {
+      "defect": "A total that passes 384 bits is kept without its highest part.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/signed384.rs",
+          "find": "    if carry == 0 { Some(out) } else { None }",
+          "replace": "    Some(out)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/signed384.rs",
+          "function": "scaled",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_total_turns_negative": {
+      "defect": "A sum past the largest total comes out below zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/signed384.rs",
+          "find": "if left == right && sum != left { None } else",
+          "replace": "if false { None } else"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/signed384.rs",
+          "function": "plus",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_rounded_quotient_is_taken": {
+      "defect": "A total goes back to a smaller scale and loses digits.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/signed384.rs",
+          "find": "            if rest != 0 { return None; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/signed384.rs",
+          "function": "over_ten_to",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "the_least_number_is_refused": {
+      "defect": "The least i128 has no place in the answer.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/signed384.rs",
+          "find": "        } else if negative && digits == i128::MAX as u128 + 1 {\n            Some(i128::MIN)\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/signed384.rs",
+          "function": "to_i128",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_row_leaves_that_never_came": {
+      "defect": "A count falls below zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/counts.rs",
+          "find": "if next < 0 {",
+          "replace": "if next < -1 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/counts.rs",
+          "function": "counted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
