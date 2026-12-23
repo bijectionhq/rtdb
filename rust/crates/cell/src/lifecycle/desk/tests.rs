@@ -182,7 +182,7 @@ async fn prepared_fork(ends_fork: bool) -> (LifecycleDesk, ControlRecords, impl 
     let cell = Cell::new("c1");
     let (source, destination) = (Pool::new("source"), Pool::new("destination"));
     let class = rtdb_cell_records::pool_class::PoolClass::parse("data").unwrap();
-    let domain = rtdb_identity::issuer_records::PoolDomainRecord::in_memory("one");
+    let domain = rtdb_identity::issuer_records::StorageBinding::in_memory("one");
     for pool in [&source, &destination] {
         records.bind_pool_domain(pool, &domain).await.unwrap();
         records.bind_pool_class(pool, &class).await.unwrap();

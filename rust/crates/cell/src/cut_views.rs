@@ -342,7 +342,7 @@ mod tests {
         drop((held, permit));
         assert_eq!(reader.database_id(), db_id.0);
         assert_eq!(reader.cut().basis, cut.basis);
-        assert!(reader.applied_head().unwrap().contains_table(&TableRef::new("public", "analytics_t")));
+        assert!(reader.head().contains_table(&TableRef::new("public", "analytics_t")));
 
         let BasisRead { reader: basis_reader, read: basis_read, .. } = views
             .open_at_basis(db_id, Some(committed.basis), ReaderScope::PublicOnly)

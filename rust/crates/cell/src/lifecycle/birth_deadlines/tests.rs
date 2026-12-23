@@ -5,7 +5,7 @@ use rtdb_history::{
     lineage::{Audience, BirthStatement, BirthTerms, ForkPoint},
     row_deadline::{Armed, Edit, RowAddress, Slot, continued_deadline_event_id},
 };
-use rtdb_keys::family_head::recovery::replaced::{ReplacedRegion, ReplacedRegions};
+use rtdb_keys::family_head::recovery::{RecoveryImage as _, replaced::{ReplacedRegion, ReplacedRegions}};
 use rtdb_keys::keyrings::{Key32, LineageKey};
 use rtdb_row_deadlines::{EventTimer, RowDeadlineTimer, TimerId};
 use rtdb_store::register::{CasOutcome, Cell, NodeId};
@@ -218,7 +218,8 @@ async fn a_replacement_and_its_unflushed_successor_keep_the_deadlines_of_the_cer
     assert_eq!(partner.slot(REPLACEMENT, "kept").await, Some(Slot::Armed(Armed { at_micros: 20_000, event_id: own(event) })));
     let armed = partner.timers(REPLACEMENT).await;
     assert_eq!(armed.len(), 2, "a retry arms no second timer");
-    assert!(armed.contains(&own(event)));
+    let names = partner.registers.deadlines().timer_names("cell", Db(REPLACEMENT)).await.unwrap();
+    assert!(armed.contains(&names.id(&row(), "kept", own(event))));
 
     // Slots of another version are not this image's, whoever signs them.
     let rtdb_fold_persisted::durable_roots::ColdRoot::Imported(imported) = born.decode().unwrap() else { panic!("an imported birth") };

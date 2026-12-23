@@ -1283,7 +1283,7 @@ async fn a_ledger_is_born_with_its_class_and_refuses_fork_restore_and_declared_l
             parent: ledger,
             cut_position: 10,
             filter: None,
-            window,
+            window: Some(window),
         })
         .await
         .unwrap_err();
