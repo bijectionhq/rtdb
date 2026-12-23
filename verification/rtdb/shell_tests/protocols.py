@@ -2244,12 +2244,9 @@ class ProtocolsShellTests(ShellCase):
              ("        routing.count_certified(database, self.0.monotonic.now());\n"
               "        let fanout = routing.count_certified(database, self.0.monotonic.now());",)),
             ("certified delivery checks live database access before handing off pages",
-             ("let _held = held;\n"
-              "            if first_grant.is_some() || !scoped {\n"
-              "                service.check_replica_delivery(&admitted, &database).await?;"),
-             (("let _held = held;\n"
-               "            if first_grant.is_some() || !scoped {\n"
-               "                "),)),
+             ("        self.check_replica_delivery(admitted, call.database()).await?;\n"
+              "        let authority = read_release(admitted, call).await?;"),
+             ("        let authority = read_release(admitted, call).await?;",)),
             ("the certifying call checks the caller and passes managed scope into its one round",
              "    pub(crate) async fn certify_read_index(&self) -> Outcome<rtdb_value::coord::Cut> {\n"
              "        self.check_reader_authority().await?;",

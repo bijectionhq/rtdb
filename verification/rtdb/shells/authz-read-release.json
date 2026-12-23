@@ -52,13 +52,10 @@
         "rust/crates/adapter-server/src/data/service.rs"
       ],
       "require": {
-        "the authority cutoff and the custody cutoff both apply": "Ok\\(Some\\(cutoff\\.map_or_else\\(\\|\\| authority\\.clone\\(\\), \\|cutoff\\| cutoff\\.earlier\\(&authority\\)\\)\\)\\)",
-        "the first routed header is bounded by the current exact authority": "let cutoff = read_authority_cutoff\\(&admitted, &release, cutoff, &self\\.0\\.monotonic, &self\\.0\\.wall\\)\\.await\\?;\\s*\\(cutoff, Some\\(grant\\)\\)[\\s\\S]*?if let Some\\(cutoff\\) = &cutoff && admitted\\.routed_delivery\\(\\) \\{\\s*let witness = origin_witness\\(database\\.serving\\(\\), cutoff\\)\\.await\\?;",
-        "every Read page hands off under a release minted for it": "if\\s*let\\s*Some\\(grant\\)\\s*=\\s*first_grant\\s*\\{\\s*//\\s*With\\s*zero\\s*followers\\s*the\\s*serving\\s*writer\\s*must\\s*still\\s*publish\\s*//\\s*demand\\.\\s*Certified\\s*pages\\s*counted\\s*at\\s*ReadIndex\\s*never\\s*enter\\s*here\\.\\s*if\\s*eligible\\s*&&\\s*database\\.catalog\\(\\)\\.is_some\\(\\)\\s*&&\\s*let\\s*Some\\(routing\\)\\s*=\\s*service\\.read_indexes\\(\\)\\s*\\{\\s*routing\\.count_certified\\(bound,\\s*service\\.0\\.monotonic\\.now\\(\\)\\);\\s*\\}\\s*let\\s*authority\\s*=\\s*read_release\\(&admitted,\\s*&release\\)\\.await\\?;\\s*service\\.check_read\\(&admitted,\\s*&database\\)\\?;\\s*handoff\\(&egress,\\s*grant\\.into_transport\\(\\),\\s*authority,\\s*cutoff\\.clone\\(\\)\\)\\?;[\\s\\S]*?let\\s*grant\\s*=\\s*read_grant\\(&admitted,\\s*view\\.as_ref\\(\\)\\)\\.await\\?;\\s*let\\s*authority\\s*=\\s*read_release\\(&admitted,\\s*&release\\)\\.await\\?;\\s*service\\.check_read\\(&admitted,\\s*&database\\)\\?;\\s*handoff\\(&egress,\\s*grant\\.into_transport\\(\\),\\s*authority,\\s*cutoff\\.clone\\(\\)\\)\\?;",
         "RetainedFloor uses the released directory": "self\\.released_directory\\(Verb::RetainedFloor, request, \\|heads, body\\| async move \\{\\s*verbs::retained_floor\\(&heads, body\\)\\.await",
         "RetainedFootprint uses the released directory": "self\\.released_directory\\(Verb::RetainedFootprint, request, \\|heads, body\\| async move \\{\\s*verbs::retained_footprint\\(&heads, body\\)\\.await",
         "only a single carried witness can be spent and forwarded unchanged under its peer release": "fn relay_witness\\(metadata: &MetadataMap\\) -> Option<RelayWitness> \\{[\\s\\S]*?values\\.next\\(\\)\\.is_none\\(\\)\\.then_some\\(witness\\)[\\s\\S]*?let release = AnswerRelease::relayed\\(peer\\.answer\\(\\), &witness, anchor, monotonic\\)\\?;[\\s\\S]*?let cutoff = DeliveryCutoff::relayed_window\\(Arc::clone\\(monotonic\\)\\)\\?\\.bounded_by\\(&release\\)\\?;[\\s\\S]*?Some\\(Self \\{ release, cutoff, witness \\}\\)[\\s\\S]*?egress\\.admit_relay\\(self\\.release, self\\.cutoff\\)\\.ok\\(\\)\\?;\\s*Some\\(self\\.witness\\)",
-        "the place census and placed read use their own authenticated connection": "let session = peer\\.relay_member\\(self\\.ingress\\(\\)\\.ok_or_else\\(relay_read_deadline\\)\\?\\.pool\\(\\)\\)\\.map_err\\(pre\\)\\?;\\s*let anchor = RelayAnchor::sample\\(&self\\.0\\.monotonic\\);\\s*let mut reply = relay_unary\\(Verb::PlaceCensus, &admitted, self\\.0\\.monotonic\\.as_ref\\(\\),[\\s\\S]*?let witness = relay_witness\\(reply\\.metadata\\(\\)\\)\\.ok_or_else\\(relay_read_deadline\\)\\?;[\\s\\S]*?RelayAnswer::new\\(&session, witness, &anchor, &self\\.0\\.monotonic\\)[\\s\\S]*?answer\\.admit\\(&egress\\)[\\s\\S]*?\\.and_then\\(\\|cutoff\\| cutoff\\.bounded_by\\(&authority\\)\\)\\.ok_or_else\\(relay_read_deadline\\)\\?;[\\s\\S]*?async fn relay_read\\([\\s\\S]*?let session = peer\\.read_relay\\(self\\.ingress\\(\\)\\.ok_or_else\\(relay_read_deadline\\)\\?\\.pool\\(\\)\\)\\.map_err\\(pre\\)\\?;[\\s\\S]*?let mut client = relay_to_peer\\(peer\\)\\.await\\?;[\\s\\S]*?let anchor = RelayAnchor::sample\\(&self\\.0\\.monotonic\\);\\s*let replies = run_until\\(&admitted,\\s*self\\.0\\.monotonic\\.as_ref\\(\\),\\s*deadline, client\\.read\\(request\\)[\\s\\S]*?Some\\(answer\\.admit\\(egress\\)\\.ok_or_else\\(relay_read_deadline\\)\\?\\)",
+        "the place census and placed read use their own authenticated connection": "let session = peer\\.relay_member\\(self\\.ingress\\(\\)\\.ok_or_else\\(relay_read_deadline\\)\\?\\.pool\\(\\)\\)\\.map_err\\(pre\\)\\?;\\s*let anchor = RelayAnchor::sample\\(&self\\.0\\.monotonic\\);\\s*let mut reply = relay_unary\\(Verb::PlaceCensus, &admitted, self\\.0\\.monotonic\\.as_ref\\(\\),[\\s\\S]*?let witness = relay_witness\\(reply\\.metadata\\(\\)\\)\\.ok_or_else\\(relay_read_deadline\\)\\?;[\\s\\S]*?RelayAnswer::new\\(&session, witness, &anchor, &self\\.0\\.monotonic\\)[\\s\\S]*?answer\\.admit\\(&egress\\)[\\s\\S]*?self\\.release_page\\(&admitted, &call, &egress, grant, &announced\\)\\.await\\?;\\s*Ok\\(reply\\)[\\s\\S]*?async fn relay_read\\([\\s\\S]*?let session = peer\\.read_relay\\(self\\.ingress\\(\\)\\.ok_or_else\\(relay_read_deadline\\)\\?\\.pool\\(\\)\\)\\.map_err\\(pre\\)\\?;[\\s\\S]*?let mut client = relay_to_peer\\(peer\\)\\.await\\?;[\\s\\S]*?let anchor = RelayAnchor::sample\\(&self\\.0\\.monotonic\\);\\s*let replies = run_until\\(&admitted,\\s*self\\.0\\.monotonic\\.as_ref\\(\\),\\s*deadline, client\\.read\\(request\\)[\\s\\S]*?Some\\(answer\\.admit\\(egress\\)\\.ok_or_else\\(relay_read_deadline\\)\\?\\)",
         "a routed Changes batch carries the origin's fresh keeper witness of its own cutoff on every frame": "let origin = match &witness \\{\\s*FeedWitness::Origin\\(database\\) => Some\\(to_wire_witness\\(&origin_witness\\(database\\.serving\\(\\), frames\\.cutoff\\(\\)\\)\\.await\\?\\)\\),[\\s\\S]*?while let Some\\(reply\\) = frames\\.next_frame\\(\\) \\{[\\s\\S]*?reply\\.relay_witness = match &witness \\{\\s*FeedWitness::Unrouted => None,\\s*FeedWitness::Origin\\(_\\) => origin\\.clone\\(\\),\\s*FeedWitness::Forward => Some\\(reply\\.relay_witness\\.take\\(\\)\\.ok_or_else\\(relay_read_deadline\\)\\?\\),\\s*\\};\\s*yield reply;",
         "every upstream Changes frame is released again under the meet of the witnesses it and its predecessors carried": "fn relayed_feed\\([\\s\\S]*?let mut held: Option<RelayWitness> = None;[\\s\\S]*?while let Some\\(reply\\) = replies\\.next\\(\\)\\.await \\{[\\s\\S]*?let arrived = from_wire_witness\\(reply\\.relay_witness\\.as_ref\\(\\)\\.ok_or_else\\(relay_read_deadline\\)\\?\\);[\\s\\S]*?let judged = held\\.map_or\\(arrived, \\|held\\| held\\.meet\\(&arrived\\)\\);[\\s\\S]*?held = Some\\(judged\\);[\\s\\S]*?let release = AnswerRelease::relayed\\(session\\.answer\\(\\), &judged, &anchor, &ticks\\)[\\s\\S]*?yield FeedFrame::Released\\(Cleared::relayed\\(vec!\\[reply\\], &judged\\), release\\);[\\s\\S]*?released_feed\\(Box::pin\\(feed\\), monotonic, wall, if routed \\{ FeedWitness::Forward \\} else \\{ FeedWitness::Unrouted \\}\\)",
         "the writer feed relay requests and spends per-frame witnesses from its anchor": "async fn relay_changes\\([\\s\\S]*?let session = peer\\.relay_member\\(self\\.ingress\\(\\)\\.ok_or_else\\(relay_read_deadline\\)\\?\\.pool\\(\\)\\)\\.map_err\\(pre\\)\\?;[\\s\\S]*?let mut client = relay_to_peer\\(peer\\)\\.await\\?;[\\s\\S]*?let mut request = relayed_with_deadline\\(&metadata,\\s*forwarded,\\s*self\\.0\\.monotonic\\.as_ref\\(\\),\\s*deadline,\\s*RefusalEffect::NotApplied\\)\\?;[\\s\\S]*?request\\.metadata_mut\\(\\)\\.insert\\(GATEWAY_RELAY_WITNESS_HEADER, tonic::metadata::MetadataValue::from_static\\(\"forward\"\\)\\);\\s*let anchor = RelayAnchor::sample\\(&self\\.0\\.monotonic\\);[\\s\\S]*?client\\.changes\\(request\\)[\\s\\S]*?let released = relayed_feed\\(Box::pin\\(replies\\), session, anchor,[\\s\\S]*?Ok\\(Response::new\\(released\\.map\\(move \\|reply\\| reply\\.map_err\\(\\|error\\| feed_status\\(pin, error\\)\\)\\)\\.boxed\\(\\)\\)\\)"
@@ -660,6 +657,41 @@
       ],
       "require": {
         "a batch of frames enters a stream only as a cleared value": "impl<T> ReleasedFrames<T> \\{(?:(?!\\bpub fn )[\\s\\S])*pub fn cleared\\(\\s*frames: Cleared<Vec<T>>, release: AnswerRelease,(?:(?!\\bpub fn )[\\s\\S])*custody\\.iter\\(\\)\\.try_for_each\\(DeliveryGrant::check\\)\\?;(?:(?!\\bpub fn )[\\s\\S])*pub fn cutoff\\(&self\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/data/service/page_release.rs"
+      ],
+      "require": {
+        "every Read page hands off under a release minted for it": "async fn release_page\\([\\s\\S]*?\\{\\s*self\\.check_replica_delivery\\(admitted, call\\.database\\(\\)\\)\\.await\\?;\\s*let authority = read_release\\(admitted, call\\)\\.await\\?;\\s*self\\.check_read\\(admitted, call\\.database\\(\\)\\)\\?;\\s*handoff\\(egress, grant\\.into_transport\\(\\), authority, announced\\.cutoff\\.clone\\(\\)\\)\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/data/service/page_release.rs"
+      ],
+      "require": {
+        "the first routed header is bounded by the current exact authority": "let authority = read_release\\(admitted, call\\)\\.await\\?;\\s*self\\.announce\\(admitted, call, authority_cutoff\\(&authority, cutoff, &self\\.0\\.monotonic, &self\\.0\\.wall\\)\\?\\)\\.await[\\s\\S]*?async fn announce\\([\\s\\S]*?let witness = if admitted\\.routed_delivery\\(\\) \\{\\s*let cutoff = cutoff\\.as_ref\\(\\)\\.ok_or_else\\(relay_read_deadline\\)\\?;\\s*Some\\(origin_witness\\(call\\.database\\(\\)\\.serving\\(\\), cutoff\\)\\.await\\?\\)\\s*\\} else \\{\\s*None\\s*\\};\\s*Ok\\(Announced \\{ cutoff, witness \\}\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/data/service.rs"
+      ],
+      "require": {
+        "a join-order plan and a place census leave through the one release of a page": "let announced = self\\.announce_page\\(&admitted, &call, &grant\\)\\.await\\?;\\s*announced\\.attach\\(reply\\.metadata_mut\\(\\)\\)\\?;\\s*self\\.release_page\\(&admitted, &call, &egress, grant, &announced\\)\\.await\\?;[\\s\\S]*?let announced = self\\.announce_page\\(&admitted, &call, &grant\\)\\.await\\?;\\s*announced\\.attach\\(response\\.metadata_mut\\(\\)\\)\\?;\\s*self\\.release_page\\(&admitted, &call, &egress, grant, &announced\\)\\.await\\?;"
+      },
+      "forbid": {
+        "a read page never leaves around the one release of a page": "\\bhandoff\\(&egress"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/data/service/page_release.rs"
+      ],
+      "require": {
+        "the authority cutoff and the custody cutoff both apply": "Ok\\(Some\\(cutoff\\.map_or_else\\(\\|\\| authority\\.clone\\(\\), \\|cutoff\\| cutoff\\.earlier\\(&authority\\)\\)\\)\\)"
       }
     }
   ]

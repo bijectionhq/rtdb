@@ -2165,6 +2165,19 @@ mod tests {
             let custody_end = custody.transport_deadline().unwrap();
             assert!(custody_end.covers(&authority) && !authority.covers(&custody_end));
 
+            // A grant that ends before the authority hands off only under a cutoff that both cover.
+            let brief = AnswerRead::new(Arc::clone(&cell.memory), Arc::clone(&monotonic), Arc::clone(&wall));
+            brief.track_protected_cut(HeldView::new(Arc::new(())), Arc::new(ReadLease::until(
+                monotonic.now() + authority.instant().duration_since(monotonic.now()) / 2, Arc::clone(&monotonic),
+            ))).unwrap();
+            let custody_ends = || async { brief.unjudged_fixture().await.unwrap() };
+            assert!(StreamEgress::default().admit(custody_ends().await, call.answer_release().await.unwrap(), None).is_err());
+            let release = call.answer_release().await.unwrap();
+            let first = custody_ends().await;
+            let cutoff = crate::data::service::page_release::authority_cutoff(&release, first.transport_deadline(), &monotonic, &wall).unwrap();
+            StreamEgress::default().admit(first, release, cutoff).unwrap();
+
+            let release = call.answer_release().await.unwrap();
             let egress = Arc::new(StreamEgress::default());
             egress.admit(custody, release, None).unwrap();
             let mut gate = EgressGate::new(egress);

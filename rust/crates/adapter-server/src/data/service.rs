@@ -20,6 +20,7 @@ mod index_coverage;
 mod reaction_lanes;
 mod recovery;
 mod family;
+pub(in crate::data) mod page_release;
 mod unary;
 mod index_step;
 mod directory;
@@ -526,23 +527,6 @@ async fn read_release(admitted: &Admitted, call: &ReadCall) -> Result<AnswerRele
             "The current Read authority cannot release the page"))
 }
 
-/// `cutoff`, no later than the window the caller's current Read authority leaves, for the keeper witness a routed
-/// read announces before its first page.
-async fn read_authority_cutoff(
-    admitted: &Admitted, call: &ReadCall, cutoff: Option<DeliveryCutoff>, monotonic: &Arc<dyn Monotonic>,
-    wall: &Arc<dyn WallClock>,
-) -> Result<Option<DeliveryCutoff>, Status> {
-    read_release(admitted, call).await?.windows().iter().try_fold(cutoff, |cutoff, window| {
-        if !window.applies_to(monotonic) {
-            return Err(relay_read_deadline());
-        }
-        let authority = DeliveryCutoff::from_sample(
-            window.sampled, window.clock, window.allowance, Arc::clone(monotonic), wall,
-        ).ok_or_else(|| unavailable_status("The Read authority window cannot bound the answer", RefusalEffect::NotApplied))?;
-        Ok(Some(cutoff.map_or_else(|| authority.clone(), |cutoff| cutoff.earlier(&authority))))
-    })
-}
-
 fn listener_supports_feature(feature: &str, owner_feeds: bool, family_subjects: bool, owner_counters: bool) -> bool {
     match feature {
         OWNER_RELAY_FEATURE => owner_feeds,
@@ -1006,9 +990,6 @@ impl DataService {
             &admitted, self.0.monotonic.as_ref(), controls.deadline,
             call.place_census(table, start, limit, body.pin_id, report), RefusalEffect::NotApplied,
         ).await?.map_err(refused)?;
-        let grant = read_grant(&admitted, delivery.as_ref()).await?;
-        let authority = read_release(&admitted, &call).await?;
-        self.check_read(&admitted, call.database())?;
         let (next, range_witness) = match page.next {
             Next::Continuation(token) => (Some(place_census_reply::Next::Continuation(token.into())), None),
             Next::Witness(seal) => (Some(place_census_reply::Next::Witness(seal.into())), None),
@@ -1026,15 +1007,10 @@ impl DataService {
             clock_bounds,
             order_time_micros: order_time.map(|time| time.as_micros()),
         });
-        let cutoff = if admitted.routed_delivery() {
-            let cutoff = routed_answer_cutoff(grant.transport().transport_deadline(), true,
-                Arc::clone(&self.0.monotonic), Arc::clone(&self.0.wall))
-                .and_then(|cutoff| cutoff.bounded_by(&authority)).ok_or_else(relay_read_deadline)?;
-            let witness = origin_witness(call.database().serving(), &cutoff).await?;
-            set_relay_witness(reply.metadata_mut(), &witness)?;
-            Some(cutoff)
-        } else { None };
-        handoff(&egress, grant.into_transport(), authority, cutoff)?;
+        let grant = read_grant(&admitted, delivery.as_ref()).await?;
+        let announced = self.announce_page(&admitted, &call, &grant).await?;
+        announced.attach(reply.metadata_mut())?;
+        self.release_page(&admitted, &call, &egress, grant, &announced).await?;
         Ok(reply)
     }
 
@@ -1415,39 +1391,21 @@ impl DataService {
             return Err(status);
         }
         let first_view = delivery.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take();
-        let (cutoff, first_grant) = match &first_view {
+        let (announced, first_grant) = match &first_view {
             Some(view) => {
                 let grant = read_grant(&admitted, view.as_ref()).await?;
-                let custody = grant.transport().transport_deadline();
-                let cutoff = if admitted.routed_delivery() {
-                    routed_answer_cutoff(custody, true, Arc::clone(&self.0.monotonic), Arc::clone(&self.0.wall))
-                } else {
-                    custody
-                };
-                let cutoff = read_authority_cutoff(&admitted, &release, cutoff, &self.0.monotonic, &self.0.wall).await?;
-                (cutoff, Some(grant))
+                (self.announce_page(&admitted, &release, &grant).await?, Some(grant))
             }
-            None if matches!(&first.outcome, Some(proto::read_reply::Outcome::Refusal(_))) => {
-                let cutoff = admitted.routed_delivery().then(|| DeliveryCutoff::answer_window(
-                    Arc::clone(&self.0.monotonic), Arc::clone(&self.0.wall),
-                ));
-                (cutoff, None)
-            }
+            None if matches!(&first.outcome, Some(proto::read_reply::Outcome::Refusal(_))) => (self.announce_refusal(&admitted, &release).await?, None),
             None => return Err(internal_status("A read page has no delivery grant", RefusalEffect::NotApplied)),
         };
         let mut metadata = MetadataMap::new();
-        let routed = if let Some(cutoff) = &cutoff && admitted.routed_delivery() {
-            let witness = origin_witness(database.serving(), cutoff).await?;
-            set_relay_witness(&mut metadata, &witness)?;
-            Some(witness.ceiling_us)
-        } else {
-            None
-        };
+        announced.attach(&mut metadata)?;
         if opening && let Some(proto::read_reply::Outcome::Page(page)) = &mut first.outcome {
             // Reuse the origin round, never a hop's elapsed-time estimate or
             // delivery deadline. A direct read can still serve without a
             // keeper round, but cannot arm a closure in that case.
-            page.witnessed_hi_micros = match routed {
+            page.witnessed_hi_micros = match announced.ceiling_us() {
                 Some(ceiling) => Some(ceiling),
                 None => run_until(
                     &admitted, self.0.monotonic.as_ref(), deadline,
@@ -1458,20 +1416,15 @@ impl DataService {
         let service = self.clone();
         let replies: Replies<proto::ReadReply> = Box::pin(async_stream::try_stream! {
             let _held = held;
-            if first_grant.is_some() || !scoped {
-                service.check_replica_delivery(&admitted, &database).await?;
-            }
             if let Some(grant) = first_grant {
+                service.release_page(&admitted, &release, &egress, grant, &announced).await?;
                 // With zero followers the serving writer must still publish
                 // demand. Certified pages counted at ReadIndex never enter here.
                 if eligible && database.catalog().is_some() && let Some(routing) = service.read_indexes() {
                     routing.count_certified(bound, service.0.monotonic.now());
                 }
-                let authority = read_release(&admitted, &release).await?;
-                service.check_read(&admitted, &database)?;
-                handoff(&egress, grant.into_transport(), authority, cutoff.clone())?;
             } else if !scoped {
-                service.check_read(&admitted, &database)?;
+                service.check_serving(&admitted, &release).await?;
             }
             trace_page(&service, &database, &first);
             yield first;
@@ -1479,16 +1432,15 @@ impl DataService {
                 if rtdb_effects::buggify!("adapter_server.data.yield_between_pages", 100_000) {
                     rtdb_effects::yield_now().await;
                 }
-                service.check_replica_delivery(&admitted, &database).await?;
                 let view = delivery.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take();
                 if let Some(view) = view {
                     let grant = read_grant(&admitted, view.as_ref()).await?;
-                    let authority = read_release(&admitted, &release).await?;
-                    service.check_read(&admitted, &database)?;
-                    handoff(&egress, grant.into_transport(), authority, cutoff.clone())?;
+                    service.release_page(&admitted, &release, &egress, grant, &announced).await?;
                     trace_page(&service, &database, &reply);
                 } else if matches!(&reply.outcome, Some(proto::read_reply::Outcome::Page(_))) {
                     Err(internal_status("A read page has no delivery grant", RefusalEffect::NotApplied))?;
+                } else {
+                    service.check_replica_delivery(&admitted, &database).await?;
                 }
                 yield reply;
             }
@@ -1553,8 +1505,7 @@ impl DataService {
             Ok(planned) => planned,
             Err(reason) => {
                 if !scoped {
-                    self.check_replica_delivery(&admitted, &database).await?;
-                    self.check_read(&admitted, &database)?;
+                    self.check_serving(&admitted, &call).await?;
                 }
                 let mut refusal = proto::Refusal::for_verb(Verb::PlanJoinOrder, reason, true);
                 if let Err(error) = crate::protocol::status::attach_read_evidence(&mut refusal, report.evidence()) {
@@ -1568,14 +1519,7 @@ impl DataService {
                     database_id: to_wire(decoded.database),
                     outcome: Some(proto::plan_join_order_reply::Outcome::Refusal(refusal)),
                 });
-                if admitted.routed_delivery() {
-                    let cutoff = DeliveryCutoff::answer_window(
-                        Arc::clone(&self.0.monotonic),
-                        Arc::clone(&self.0.wall),
-                    );
-                    let witness = origin_witness(database.serving(), &cutoff).await?;
-                    set_relay_witness(response.metadata_mut(), &witness)?;
-                }
+                self.announce_refusal(&admitted, &call).await?.attach(response.metadata_mut())?;
                 return Ok(response);
             }
         };
@@ -1587,14 +1531,6 @@ impl DataService {
                 "adapter join-order planner answered at an incompatible cut",
                 RefusalEffect::NotApplied,
             ));
-        }
-
-        let grant = read_grant(&admitted, planned.delivery.as_ref()).await?;
-        let authority = read_release(&admitted, &call).await?;
-        self.check_replica_delivery(&admitted, &database).await?;
-        self.check_read(&admitted, &database)?;
-        if eligible && database.catalog().is_some() && let Some(routing) = self.read_indexes() {
-            routing.count_certified(bound, self.0.monotonic.now());
         }
 
         let position = planned.cut.basis.position();
@@ -1617,22 +1553,13 @@ impl DataService {
             database_id: to_wire(bound),
             outcome: Some(proto::plan_join_order_reply::Outcome::Plan(answer)),
         });
-        let cutoff = if admitted.routed_delivery() {
-            let cutoff = routed_answer_cutoff(
-                grant.transport().transport_deadline(),
-                true,
-                Arc::clone(&self.0.monotonic),
-                Arc::clone(&self.0.wall),
-            )
-            .and_then(|cutoff| cutoff.bounded_by(&authority))
-            .ok_or_else(relay_read_deadline)?;
-            let witness = origin_witness(database.serving(), &cutoff).await?;
-            set_relay_witness(response.metadata_mut(), &witness)?;
-            Some(cutoff)
-        } else {
-            None
-        };
-        handoff(&egress, grant.into_transport(), authority, cutoff)?;
+        let grant = read_grant(&admitted, planned.delivery.as_ref()).await?;
+        let announced = self.announce_page(&admitted, &call, &grant).await?;
+        announced.attach(response.metadata_mut())?;
+        self.release_page(&admitted, &call, &egress, grant, &announced).await?;
+        if eligible && database.catalog().is_some() && let Some(routing) = self.read_indexes() {
+            routing.count_certified(bound, self.0.monotonic.now());
+        }
         Ok(response)
     }
 
