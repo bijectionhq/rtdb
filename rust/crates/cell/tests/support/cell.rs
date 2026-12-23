@@ -751,9 +751,9 @@ impl ScopedLogs {
         Arc::new(ForgedMoveView { inner: self.heads.clone(), state: Mutex::new(MoveView::Original) })
     }
 
-    /// This cell's head registers, behind a port that can refuse head writes.
+    /// This cell's head registers, behind a port that can refuse head writes and the reads after one.
     pub fn refusing_heads(&self) -> Arc<RefusingHeads> {
-        Arc::new(RefusingHeads { inner: self.heads.clone(), refusals: AtomicUsize::new(0) })
+        Arc::new(RefusingHeads { inner: self.heads.clone(), refusals: AtomicUsize::new(0), reads: Mutex::new(HeadReads::Served) })
     }
 
     pub fn node_with_registers(
@@ -782,19 +782,26 @@ impl ScopedLogs {
     }
 }
 
-/// Refuses the next head writes `Busy`, which changes nothing in the register.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum HeadReads { Served, UntilWrite, Refused }
+
+/// Refuses the next head writes `Busy`, which changes nothing in the register, or every read after the next head write.
 pub struct RefusingHeads {
     inner: Arc<logkeeper::MemoryRegisters>,
     refusals: AtomicUsize,
+    reads: Mutex<HeadReads>,
 }
 
 impl RefusingHeads {
     pub fn refuse(&self, writes: usize) { self.refusals.store(writes, Ordering::SeqCst); }
     pub fn outstanding(&self) -> usize { self.refusals.load(Ordering::SeqCst) }
+    pub fn refuse_reads_after_next_write(&self) { *self.reads.lock() = HeadReads::UntilWrite; }
+    pub fn refuses_reads(&self) -> bool { *self.reads.lock() == HeadReads::Refused }
 }
 
 impl logkeeper::Objects for RefusingHeads {
     fn get<'a>(&'a self, key: &'a str) -> BoxFuture<'a, std::result::Result<Option<(Bytes, logkeeper::Tag)>, logkeeper::RegisterError>> {
+        if self.refuses_reads() { return Box::pin(std::future::ready(Err(logkeeper::RegisterError::Busy))); }
         logkeeper::Objects::get(self.inner.as_ref(), key)
     }
 
@@ -804,7 +811,12 @@ impl logkeeper::Objects for RefusingHeads {
         if head && self.refusals.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |left| left.checked_sub(1)).is_ok() {
             return Box::pin(std::future::ready(Err(logkeeper::RegisterError::Busy)));
         }
-        logkeeper::Objects::put_if(self.inner.as_ref(), key, bytes, condition)
+        Box::pin(async move {
+            let written = logkeeper::Objects::put_if(self.inner.as_ref(), key, bytes, condition).await?;
+            let mut reads = self.reads.lock();
+            if head && *reads == HeadReads::UntilWrite { *reads = HeadReads::Refused; }
+            Ok(written)
+        })
     }
 }
 

@@ -1530,6 +1530,23 @@ fn contains(haystack: &[u8], needle: &[u8]) -> bool { haystack.windows(needle.le
 // M4 plan: scenarios not yet written. Each body is `todo!()` until the hooks in the end-to-end harness's M4 plan exist.
 // ---------------------------------------------------------------------------------------------------------------------
 
+/// A birth that has not bound its database yet can still finish, so a wake of it is told to ask again and not that it is gone.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_wake_of_a_database_whose_birth_is_under_way_asks_again() {
+    use rtdb_cell_records::records::NamedRecord;
+
+    let cell = Cell::new();
+    let node = cell.start_node().await.unwrap();
+    let db = Db(uuid::Uuid::new_v4());
+    assert_eq!(node.wake(db).await.unwrap(), Verdict::Gone, "nobody created it");
+    let statement = rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap();
+    let birth = NamedRecord { name: None, ..NamedRecord::new("unused", statement) };
+    let at = rtdb_cell_records::records::Cell::new(support::CELL);
+    node.registers().control_records().create_named(&at, db, &birth).await.unwrap();
+    assert_eq!(node.wake(db).await.unwrap_err().code, rtdb_cell_records::errors::DATABASE_UNDER_WAY);
+    node.kill().await;
+}
+
 // A pool move parks the database, transfers the single head, and publishes
 // the route. The destination wakes it in the next head version. Both pools
 // observe the same head throughout, and the old placement redirects.

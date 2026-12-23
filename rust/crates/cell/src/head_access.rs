@@ -906,3 +906,49 @@ impl SealHistoryRead {
 }
 
 pub fn keeper_refusal(error: Refusal) -> Anomaly { rtdb_log::log_error(error) }
+
+#[cfg(test)]
+mod tests {
+    use rtdb_cell_records::records::NamedRecord;
+    use rtdb_database::attached::TenantAccess;
+
+    use super::*;
+    use crate::test_support::{cell_logs::CellLogs, hosted_cell::HostedCell};
+
+    struct OnePool(rtdb_log::PoolLog);
+
+    #[async_trait::async_trait]
+    impl PoolLogs for OnePool {
+        async fn of(&self, _: &Pool) -> Result<rtdb_log::PoolLog> { Ok(self.0.clone()) }
+    }
+
+    fn gone<T>(told: Result<std::result::Result<T, BindingRefusal>>) -> NameGone {
+        match told.unwrap() {
+            Err(BindingRefusal::Gone(gone)) => gone,
+            Err(BindingRefusal::Unauthorized) => panic!("the caller may read the database"),
+            Ok(_) => panic!("no name binds the database"),
+        }
+    }
+
+    #[tokio::test]
+    async fn a_binding_that_no_record_ends_tells_the_end_of_its_head() {
+        let host = HostedCell::new(Arc::new(|| Timestamp(10)));
+        let scope = CellLogs::scope();
+        let (cell, pool) = (Cell::new(scope.cell.as_str()), Pool::new(scope.pool.name.as_str()));
+        let registers = DueStore::in_memory();
+        let records = registers.control_records();
+        let db = Db(Uuid::from_u128(44));
+        let statement = rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap();
+        let birth = NamedRecord { birth_access: Some(TenantAccess::Open), ..NamedRecord::new("stopped", statement) };
+        records.create_named(&cell, db, &birth).await.unwrap();
+        records.claim_route(&cell, "stopped", &pool, db, true).await.unwrap();
+        let access = HeadAccess::new(registers, Arc::new(OnePool(host.logs().observer_pool())), None, cell);
+
+        assert_eq!(gone(access.binding(db.0, None, |_| Ok(true)).await), NameGone::UnderWay, "no head stands yet");
+        host.create(db.0).await;
+        assert_eq!(gone(access.binding(db.0, None, |_| Ok(true)).await), NameGone::UnderWay, "the name is bound last");
+        host.logs().end(db.0).await.unwrap();
+        assert_eq!(gone(access.binding(db.0, None, |_| Ok(true)).await), NameGone::Dropped);
+        assert_eq!(gone(access.owner_feed_binding(db.0, None, Some("stopped")).await), NameGone::Dropped);
+    }
+}

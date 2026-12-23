@@ -556,6 +556,34 @@ async fn a_drop_at_the_last_versions_keeps_the_root_its_park_cut_across_refused_
     assert!(matches!(ended.value, Head::End { root: Some(_), .. }));
 }
 
+/// A suspension that landed is answered from the head it sealed, so a register that then stops answering reads does not make
+/// it look failed.
+#[tokio::test]
+async fn a_suspension_that_landed_is_answered_without_another_read_of_the_head() {
+    use rtdb_cell::lifecycle::acts::{SealOp, SealOutcome};
+    use rtdb_cell_records::standing::{SuspensionId, SuspensionParty};
+
+    let registers = registers();
+    let storage = Arc::new(FakeStorage::default());
+    let p = pool("p");
+    let logs = ScopedLogs::new();
+    let heads = logs.refusing_heads();
+    let x = logs.node_with_registers(&registers, &storage, vec![p.clone()], "x", key(1), heads.clone());
+    let db = created(&registers, &x, "n").await;
+    let before = x.seats.observe(db).await.unwrap().unwrap();
+    let identity = SuspensionId {
+        database_id: db.0, writer_epoch: before.writer_epoch.0, retry_key: vec![7; 16], began_by: SuspensionParty::caller("owner"),
+    };
+
+    heads.refuse_reads_after_next_write();
+    let landed = x.acts.heads().apply_seal(db, SealOp::Suspend { expected_version: before.head.version.0, identity }).await.unwrap();
+    assert!(heads.refuses_reads(), "the head was written");
+    assert!(x.seats.observe(db).await.is_err(), "a second read fails");
+    assert_eq!(landed, SealOutcome::Sealed {
+        version: before.head.version.0 + 1, lsn: before.head.value.recorded().0, writer_epoch: before.writer_epoch.0,
+    });
+}
+
 /// The keepers stop hearing an idle writer long before its node is gone. At the last versions a drop on another node leaves
 /// that writer its park, and the same drop on its own node ends with the parked root.
 #[tokio::test]

@@ -502,6 +502,33 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_name_that_no_birth_bound_is_gone_once_the_head_of_its_database_ended() {
+        use rtdb_cell_records::records::NamedRecord;
+        use rtdb_database::attached::TenantAccess;
+
+        let host = HostedCell::new(Arc::new(|| Timestamp(10)));
+        let scope = CellLogs::scope();
+        let (cell, pool) = (Cell::new(scope.cell.as_str()), Pool::new(scope.pool.name.as_str()));
+        let registers = DueStore::in_memory();
+        let records = registers.control_records();
+        let db = Db(Uuid::from_u128(43));
+        let statement = rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap();
+        let birth = NamedRecord { birth_access: Some(TenantAccess::Open), ..NamedRecord::new("stopped", statement) };
+        records.create_named(&cell, db, &birth).await.unwrap();
+        records.claim_route(&cell, "stopped", &pool, db, true).await.unwrap();
+        let reads = PoolReads::new(PoolReadsParts {
+            cell, registers, views: views(pool, host.logs().observer_pool(), host.storage()), max_followed: 1,
+        });
+        let under_way = rtdb_cell_records::errors::DATABASE_UNDER_WAY;
+        assert_eq!(reads.admit("stopped", None, None).await.unwrap_err().code, under_way, "no head stands yet");
+        host.create(db.0).await;
+        assert_eq!(reads.admit("stopped", None, None).await.unwrap_err().code, under_way, "the name is bound last");
+        host.logs().end(db.0).await.unwrap();
+        assert!(reads.admit("stopped", None, None).await.unwrap_err().is_gone(), "the birth record outlives the End");
+        assert!(reads.unplaced(db).await.unwrap().is_gone());
+    }
+
+    #[tokio::test]
     async fn only_a_capability_addresses_a_database_by_its_id_and_an_id_is_never_a_binding() {
         use rtdb_cell_records::records::NamedRecord;
         use rtdb_database::attached::TenantAccess;
