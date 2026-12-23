@@ -21,6 +21,8 @@ fn invalid(message: &'static str) -> Anomaly {
     Anomaly::from_code(crate::errors::INVALID_EVENT_DATA, message.to_string())
 }
 
+fn damaged(message: impl std::fmt::Display) -> Anomaly { crate::errors::CORRUPT_SERIES_BLOCK.because(message) }
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TimelineInterval {
     pub from: i64,
@@ -250,9 +252,9 @@ impl TimelineSegmentBlock {
             .checked_mul(24)
             .and_then(|len| len.checked_add(HEADER_LEN))
         else {
-            return Err(invalid("timeline columns overflow"));
+            return Err(damaged("timeline columns overflow"));
         };
-        let corrupt = || invalid("truncated or corrupt timeline block");
+        let corrupt = || damaged("truncated or corrupt timeline block");
         let (body, digest) = bytes.split_last_chunk::<DIGEST>().ok_or_else(corrupt)?;
         let limit = body.len();
         let columns = body.get(HEADER_LEN..base).ok_or_else(corrupt)?.as_chunks::<8>().0;
@@ -266,11 +268,11 @@ impl TimelineSegmentBlock {
             let from = i64::from_le_bytes(word(i)?);
             let raw = i64::from_le_bytes(word(n + i)?);
             let to = decode_end(raw, i + 1 == n && map.max_to.is_none())?;
-            TimelineInterval::new(from, to)?;
+            TimelineInterval::new(from, to).map_err(damaged)?;
             let stop = usize::try_from(u64::from_le_bytes(word(2 * n + i)?))
-                .map_err(|_| invalid("timeline offset overflow"))?;
+                .map_err(|_| damaged("timeline offset overflow"))?;
             if stop < start || stop > limit - base {
-                return Err(invalid("invalid timeline payload extent"));
+                return Err(damaged("invalid timeline payload extent"));
             }
             let payload = bytes.slice(base + start..base + stop);
             if i > 0
@@ -279,7 +281,7 @@ impl TimelineSegmentBlock {
                         .is_none_or(|end| end > from || (end == from && prev.payload == &payload[..]))
                 })
             {
-                return Err(invalid(
+                return Err(damaged(
                     "unordered, overlapping or unmerged timeline segments",
                 ));
             }
@@ -287,7 +289,7 @@ impl TimelineSegmentBlock {
             start = stop;
         }
         if start != limit - base || block.zone_map() != map {
-            return Err(invalid("timeline extent or summary mismatch"));
+            return Err(damaged("timeline extent or summary mismatch"));
         }
         Ok(block)
     }
@@ -295,14 +297,14 @@ impl TimelineSegmentBlock {
 
 fn decode_end(raw: i64, open: bool) -> Result<Option<i64>> {
     if open && raw != 0 {
-        return Err(invalid("invalid unbounded timeline end"));
+        return Err(damaged("invalid unbounded timeline end"));
     }
     Ok((!open).then_some(raw))
 }
 
 /// Verify only the fixed header. The rest of the block need not be present.
 pub fn decode_zone_map(bytes: &[u8]) -> Result<TimelineZoneMap> {
-    let truncated = || invalid("truncated timeline header");
+    let truncated = || damaged("truncated timeline header");
     let (fields, digest) = bytes
         .split_first_chunk::<HEADER_LEN>()
         .and_then(|(header, _)| header.split_last_chunk::<DIGEST>())
@@ -311,7 +313,7 @@ pub fn decode_zone_map(bytes: &[u8]) -> Result<TimelineZoneMap> {
         .strip_prefix(MAGIC)
         .filter(|_| Sha256::digest(fields)[..] == digest[..])
     else {
-        return Err(invalid("invalid timeline header"));
+        return Err(damaged("invalid timeline header"));
     };
     let segment_count = field::u32_le(&mut fields).ok_or_else(truncated)?;
     let flags = field::u32_le(&mut fields).ok_or_else(truncated)?;
@@ -319,10 +321,10 @@ pub fn decode_zone_map(bytes: &[u8]) -> Result<TimelineZoneMap> {
     let end = i64::from_le_bytes(field::array(&mut fields).ok_or_else(truncated)?);
     let max_to = decode_end(end, flags == 1)?;
     if flags > 1 || (segment_count == 0 && (min_from != 0 || max_to != Some(0))) {
-        return Err(invalid("invalid timeline summary"));
+        return Err(damaged("invalid timeline summary"));
     }
     if segment_count != 0 {
-        TimelineInterval::new(min_from, max_to)?;
+        TimelineInterval::new(min_from, max_to).map_err(damaged)?;
     }
     Ok(TimelineZoneMap {
         segment_count,

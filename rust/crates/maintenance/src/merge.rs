@@ -11,10 +11,10 @@ use arrow_schema::DataType;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_catalog::{PublishRecord, io::read_event_page};
 use rtdb_columnar::FundedBatch;
-use rtdb_fold_persisted::{PartitionValue, index::Maintained, snapshot::Snapshot};
+use rtdb_fold_persisted::{PartitionValue, index::Maintained, persisted::{data_told, metadata_told}, snapshot::Snapshot};
 use rtdb_format::{batch::EventBatch, event::{EncodedEvent, EventPositionLayout, PageEvent}, ipc::ArrowFileWriter};
 use rtdb_scratch::{ScratchFile as SpilledFile, ScratchRegion as SpillRegion, ScratchWriter as SpillWriter};
-use rtdb_unit_store::{HeldView, ReadContext, damaged::StoredKind, unit_store::UnitStore};
+use rtdb_unit_store::{HeldView, ReadContext, unit_store::UnitStore};
 use rtdb_value::{calendar::CivilDate, coord::DatabaseId, error::{BusyKind, Kind, Result}, id::StatsSeed, time::EventOp, timestamp::Timestamp};
 use logkeeper_contract::effects::{Monotonic, run_offloaded};
 use tokio_util::sync::CancellationToken;
@@ -280,9 +280,8 @@ impl SegmentCompactor {
             let data_key = input.trie().data_key();
             let meta_key = input.trie().metadata_key();
             let (data_object, metadata_object) = (input.trie().data_object(), input.metadata_object());
-            let damaged = self.store.damaged_objects();
-            let of_data = |error| damaged.found(&data_key, StoredKind::DataFile, error);
-            let of_metadata = |error| damaged.found(&meta_key, StoredKind::Metadata, error);
+            let of_data = |error| data_told(&self.store, &data_key, error);
+            let of_metadata = |error| metadata_told(&self.store, &meta_key, error);
             // An input this node's cache lacks may come whole from a zone peer before the reads below.
             if let Some(expected) = &data_object {
                 self.store.prefetch_sealed(&data_key, expected).await.map_err(|error| of_data(error.into()))?;
@@ -390,7 +389,7 @@ impl SegmentCompactor {
         positions: EventPositionLayout, charges: &mut Vec<Arc<MemoryReservation>>, tally: &mut Tally,
     ) -> Result<Vec<PageEvent>> {
         let page = place.page;
-        let damaged = |error| self.store.damaged_objects().found(&input.data_key, StoredKind::DataFile, error);
+        let damaged = |error| data_told(&self.store, &input.data_key, error);
         let batch = read_event_page(&mut input.data.reader, page, &self.memory).map_err(damaged)?;
         let _decoded = self.memory.reserve(decoded_bound(batch.as_record_batch())?)?;
         let mut events = EventBatch::new(batch.as_record_batch().clone()).and_then(|batch| batch.page_events()).map_err(damaged)?;

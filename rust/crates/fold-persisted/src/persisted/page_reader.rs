@@ -23,7 +23,7 @@ use rtdb_format::{
 };
 use rtdb_format::table_keys::TableSlug;
 pub use rtdb_blob::key::ObjectKey;
-use rtdb_unit_store::{cache::{BufferPool, CacheLease}, damaged::StoredKind};
+use rtdb_unit_store::{cache::{BufferPool, CacheLease}, damaged::StoredKind, unit_store::UnitStore};
 
 use rtdb_value::{error::{Anomaly, FaultKind, Kind, Result}, time::EventOp, id::Iid, timestamp::Timestamp};
 
@@ -576,9 +576,10 @@ impl PageReader {
     pub fn damaged(&self, message: impl std::fmt::Display) -> Anomaly { self.told(damaged_file(&self.key, message)) }
 
     /// `error` of a read of this data file, told to an operator where it says that the file is damaged.
-    fn told(&self, error: Anomaly) -> Anomaly {
-        self.storage.object_store().damaged_objects().found(&self.key, StoredKind::DataFile, error)
-    }
+    pub fn told(&self, error: Anomaly) -> Anomaly { data_told(self.storage.object_store(), &self.key, error) }
+
+    /// A page of this data file as events.
+    pub fn events(&self, page: arrow_array::RecordBatch) -> Result<EventBatch> { EventBatch::new(page).map_err(|error| self.told(error)) }
 
     fn require_leaf_per_page(&self, leaves: usize, pages: usize) -> Result<()> {
         rtdb_format::metadata::require_leaf_per_page(leaves, pages)
@@ -593,7 +594,7 @@ impl PageReader {
             let opening = memory.reserve(bound)?;
             query_charge = Some(Arc::clone(&opening));
             Ok(opening)
-        }).map_err(|error| metadata_told(&self.storage, &metadata.key, error))? else {
+        }).map_err(|error| metadata_told(self.storage.object_store(), &metadata.key, error))? else {
             if required { return Err(self.damaged("Published trie lacks its page directory")); }
             self.leaves = Some(metadata.file.leaf_count());
             return Ok(self);
@@ -817,7 +818,7 @@ impl PageReader {
                 window.read_persisted(opened.file.page_rows(page)?)?;
             }
             let (batch, charged) = self.decode_parquet_page(&opened.file, page, memory, prepared.projection)?;
-            let built = Arc::new(EventBatch::new(batch)?);
+            let built = Arc::new(self.events(batch)?);
             let sorted = event_batch_iids_sorted(&built);
             return Ok((built, sorted, charged));
         }
@@ -825,7 +826,7 @@ impl PageReader {
         let (events, iids_sorted) = match &entry.events {
             Some(events) => (Arc::clone(events), entry.iids_sorted),
             None => {
-                let built = Arc::new(EventBatch::new(entry.batch.as_ref().clone())?);
+                let built = Arc::new(self.events(entry.batch.as_ref().clone())?);
                 let sorted = event_batch_iids_sorted(&built);
                 (built, sorted)
             }
@@ -1073,13 +1074,13 @@ async fn visit_trie_events_as(
             if cancellation.is_cancelled() { return Err(point_cancelled()); }
             match projection {
                 DataProjection::Full => {
-                    let funded = rtdb_catalog::io::read_event_page(&mut event_file, page, memory)?;
-                    let events = EventBatch::new(funded.as_record_batch().clone())?;
+                    let funded = rtdb_catalog::io::read_event_page(&mut event_file, page, memory).map_err(|error| file.told(error))?;
+                    let events = file.events(funded.as_record_batch().clone())?;
                     visit(&events)?;
                 }
                 DataProjection::PutColumns(columns) => {
-                    let (batch, _charge) = event_file.read_event_page_reserved(page, columns, memory)?;
-                    let events = EventBatch::new(batch)?;
+                    let (batch, _charge) = event_file.read_event_page_reserved(page, columns, memory).map_err(|error| file.told(error))?;
+                    let events = file.events(batch)?;
                     visit(&events)?;
                 }
             }
@@ -1114,15 +1115,21 @@ impl OpenedTrieMetadata {
     }
 }
 
-/// `error` of a read of the metadata file `key`, told to an operator where it says that the file is damaged.
-fn metadata_told(storage: &BufferPool, key: &ObjectKey, error: Anomaly) -> Anomaly {
-    storage.object_store().damaged_objects().found(key, StoredKind::Metadata, error)
+/// `error` of a read of the data file `key`, told to an operator where it says that the file is damaged. Bytes that do not
+/// decode are damage here, because the file is stored.
+pub fn data_told(store: &UnitStore, key: &ObjectKey, error: Anomaly) -> Anomaly {
+    store.damaged_objects().found(key, StoredKind::DataFile, crate::errors::CORRUPT_DATA_FILE.stored(error))
+}
+
+/// The same for the metadata file `key`.
+pub fn metadata_told(store: &UnitStore, key: &ObjectKey, error: Anomaly) -> Anomaly {
+    store.damaged_objects().found(key, StoredKind::Metadata, rtdb_format::errors::CORRUPT_TRIE_METADATA.stored(error))
 }
 
 pub async fn read_point_directory(
     storage: &Arc<BufferPool>, key: &ObjectKey, trie: Option<&CatalogTrie>, memory: &Arc<MemoryBudget>,
 ) -> Result<Option<(Arc<PointDirectory>, Arc<MemoryReservation>)>> {
-    load_point_directory(storage, key, trie, memory).await.map_err(|error| metadata_told(storage, key, error))
+    load_point_directory(storage, key, trie, memory).await.map_err(|error| metadata_told(storage.object_store(), key, error))
 }
 
 async fn load_point_directory(
@@ -1198,7 +1205,7 @@ async fn load_point_directory(
 
 pub async fn read_metadata(storage: &Arc<BufferPool>, key: ObjectKey, trie: Option<&CatalogTrie>,
     memory: &Arc<MemoryBudget>) -> Result<OpenedTrieMetadata> {
-    load_metadata(storage, &key, trie, memory).await.map_err(|error| metadata_told(storage, &key, error))
+    load_metadata(storage, &key, trie, memory).await.map_err(|error| metadata_told(storage.object_store(), &key, error))
 }
 
 async fn load_metadata(storage: &Arc<BufferPool>, key: &ObjectKey, trie: Option<&CatalogTrie>,
@@ -1663,14 +1670,14 @@ pub async fn erased_pages_of(
     for page in pages.unwrap_or_else(|| (0..count).collect()) {
         if cancellation.is_cancelled() { return Err(point_cancelled()); }
         let (batch, _charge) = if let Some((events, _)) = &mut cold {
-            events.read_event_page_reserved(page, &[], memory)?
+            events.read_event_page_reserved(page, &[], memory).map_err(|error| file.told(error))?
         } else { match file.decode_event_page_uncached(page, memory, DataProjection::PutColumns(&[]), true).await {
             Ok(decoded) => decoded,
             Err(error) if unreadable(&error) => { found.sealed_off += 1; continue; }
             Err(error) => return Err(error),
         } };
         found.read += 1;
-        let events = EventBatch::new(batch)?;
+        let events = file.events(batch)?;
         let page_iids = events.iids()?;
         for row in 0..events.len() {
             let header = events.header(row)?;
@@ -1822,13 +1829,13 @@ async fn versions_where(
         if skips(&file, page) { continue; }
         found.pages += 1;
         let (batch, _charge) = if let Some((events, _)) = &mut cold {
-            events.read_event_page_reserved(page, columns, memory)?
+            events.read_event_page_reserved(page, columns, memory).map_err(|error| file.told(error))?
         } else { match file.decode_event_page_uncached(page, memory, DataProjection::PutColumns(columns), true).await {
             Ok(decoded) => decoded,
             Err(error) if error.code == rtdb_blob::error::UNIT_UNREADABLE => continue,
             Err(error) => return Err(error),
         } };
-        let events = EventBatch::new(batch)?;
+        let events = file.events(batch)?;
         for row in 0..events.len() {
             if chosen(page, &events, row)? {
                 let header = events.header(row)?;
@@ -1948,12 +1955,12 @@ pub(super) async fn visit_routed_rows(
             if cancellation.is_cancelled() { return Err(point_cancelled()); }
             let (events, _funded, _charge) = match put_columns {
                 Some(columns) => {
-                    let (batch, charge) = event_file.read_event_page_reserved(page, columns, memory)?;
-                    (EventBatch::new(batch)?, None, Some(charge))
+                    let (batch, charge) = event_file.read_event_page_reserved(page, columns, memory).map_err(|error| file.told(error))?;
+                    (file.events(batch)?, None, Some(charge))
                 }
                 None => {
-                    let funded = rtdb_catalog::io::read_event_page(&mut event_file, page, memory)?;
-                    let events = EventBatch::new(funded.as_record_batch().clone())?;
+                    let funded = rtdb_catalog::io::read_event_page(&mut event_file, page, memory).map_err(|error| file.told(error))?;
+                    let events = file.events(funded.as_record_batch().clone())?;
                     (events, Some(funded), None)
                 }
             };
@@ -2109,7 +2116,7 @@ impl KeyedTrie {
                         if anomaly.is(&Kind::Fault(FaultKind::KeyLost)) {
                             storage.budget().invalidate_decoded_unit(&meta_key);
                         }
-                        return Err(metadata_told(storage, &meta_key, anomaly));
+                        return Err(metadata_told(storage.object_store(), &meta_key, anomaly));
                     }
                 };
                 let decoded_lease = lease.decoded_lease().cloned();
@@ -2117,16 +2124,17 @@ impl KeyedTrie {
                 // The decode spends the caller's memory, and the scope measures what the decoded file retains of it.
                 let decode_budget = memory.scope();
                 let mut cursor = Cursor::new(lease);
+                let told = |error| metadata_told(storage.object_store(), &meta_key, error);
                 let (file_meta, point_dir, decoded) = if index.is_some() || MetadataFile::has_point_prefix(&mut cursor)? {
                     let opened = MetadataFile::read_with_directory_cache(cursor, index.zip(Some(length)), &decode_budget, |_| None)
-                        .map_err(|error| metadata_told(storage, &meta_key, error))?;
+                        .map_err(told)?;
                     let (point, point_charge) = opened.point.map(|point| (point.directory, point.reservation)).unzip();
                     (Arc::new(opened.file), point, [Some(opened.reservation), point_charge])
                 } else {
-                    let layout = inspect_file_reserved(&mut cursor, |bytes| decode_budget.reserve(bytes))?;
+                    let layout = inspect_file_reserved(&mut cursor, |bytes| decode_budget.reserve(bytes)).map_err(told)?;
                     let reservation = decode_budget.reserve(layout.full_allocation_bound()?)?;
-                    let arrow_file = rtdb_format::ipc::ArrowFile::from_inspected_reader(cursor, None, layout)?;
-                    let metadata = MetadataFile::read_file(arrow_file).map_err(|error| metadata_told(storage, &meta_key, error))?;
+                    let arrow_file = rtdb_format::ipc::ArrowFile::from_inspected_reader(cursor, None, layout).map_err(told)?;
+                    let metadata = MetadataFile::read_file(arrow_file).map_err(told)?;
                     (Arc::new(metadata), None, [Some(reservation), None])
                 };
                 let decoded_bytes = decode_budget.used_bytes();
@@ -2297,7 +2305,7 @@ pub(crate) async fn trie_predecessor(
         if best.settles(number(upper)) { continue; }
         if cancellation.is_cancelled() { return Err(point_cancelled()); }
         let (batch, _charge) = file.decode_event_page(page, memory, DataProjection::Full, true).await?;
-        let events = EventBatch::new(batch)?;
+        let events = file.events(batch)?;
         let iids = events.iids()?;
         let mut found = LastBelow::new(number(target));
         for row in 0..events.len() {
@@ -3596,6 +3604,18 @@ pub(in crate::persisted) mod zone_map_tests {
         let told = recorder.take();
         assert_eq!(told.len(), 1);
         assert!(told[0].detail.contains(trie.data_key().as_str()), "{}", told[0].detail);
+    }
+
+    #[tokio::test]
+    async fn a_stored_arrow_file_whose_footer_does_not_decode_is_a_corrupt_object() {
+        let (pool, memory, _) = sealed_parquet_fixture().await;
+        let bytes = [b"ARROW1\0\0".as_slice(), &[0xff; 8], &8i32.to_le_bytes(), b"ARROW1"].concat();
+        let name: PhysicalObjectName = "~objects/00000000000040008000000000000031/01".parse().unwrap();
+        let key = ObjectKey::new(name.to_string()).unwrap();
+        pool.object_store().put_unit(&UnitName::new(key.clone()).unwrap(), &rtdb_layout::FIXED, bytes.into()).await.unwrap();
+        let refused = PageReader::new(&pool, key.clone()).open(&memory).await.err().unwrap();
+        assert_eq!(refused.code, crate::errors::CORRUPT_DATA_FILE.code());
+        assert_eq!(refused.context.get("key"), Some(&key.to_string().into()));
     }
 
     #[tokio::test]

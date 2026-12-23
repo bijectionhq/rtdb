@@ -62,7 +62,7 @@ impl Bloom {
 }
 
 fn invalid(message: &str) -> Anomaly {
-    Anomaly::from_code(crate::errors::INVALID_IID_FILTER, message)
+    crate::errors::INVALID_IID_FILTER.because(message)
 }
 
 #[cfg(test)]

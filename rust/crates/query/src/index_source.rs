@@ -92,7 +92,7 @@ impl ScanSource for IndexScanSource {
                 let (record, charge) = file
                     .decode_event_page(page, memory, DataProjection::PutColumns(put_columns), true)
                     .await?;
-                (EventBatch::new(record)?, charge)
+                (file.events(record)?, charge)
             } else {
                 file.storage().record_batch_requested();
                 file.open(memory).await?;
@@ -183,10 +183,10 @@ async fn decode_point_page(
     let reader = &opened.layout.decoder;
     let wire = file.read_page(page, memory).await?;
     tracing::debug!(target: "rtdb::query::point", extent = %file.key(), page, columns = ?put_columns, "Read point event page");
-    let bound = opened.layout.page_decode_bound(page, &wire, true)?;
+    let bound = opened.layout.page_decode_bound(page, &wire, true).map_err(|error| file.told(error))?;
     let charged = memory.reserve(bound)?;
-    let batch = reader.decode_event_page(page, page_buffer(wire), put_columns)?;
-    Ok((EventBatch::new(batch)?, charged))
+    let batch = reader.decode_event_page(page, page_buffer(wire), put_columns).map_err(|error| file.told(error))?;
+    Ok((file.events(batch)?, charged))
 }
 
 fn invalid(code: rtdb_value::error::Code, message: impl std::fmt::Display) -> Anomaly {

@@ -336,7 +336,7 @@ impl PageDirectory {
         let footer_length = footer_length as usize;
         let footer_end = HEADER_LEN.checked_add(footer_length).ok_or_else(|| damaged("Run directory length overflow"))?;
         let footer = bytes.get(HEADER_LEN..footer_end).ok_or_else(|| damaged("Run directory is truncated"))?;
-        let decoder = decoder(footer, footer_start, damaged)?;
+        let decoder = decoder(footer, footer_start, damaged).map_err(|error| crate::errors::CORRUPT_PAGE_DIRECTORY.stored(error))?;
         let digest_bytes = decoder.page_count().checked_mul(DIGEST_LEN)
             .ok_or_else(|| damaged("Frame digest length overflow"))?;
         let mut rest = bytes.get(footer_end..).unwrap_or_default();

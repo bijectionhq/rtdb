@@ -152,7 +152,7 @@ pub fn decode(bytes: &[u8], count: usize) -> Result<Vec<f64>> {
 }
 
 fn corrupt(message: &str) -> Anomaly {
-    Anomaly::from_code(crate::errors::XOR_FLOAT_STREAM, format!("A Gorilla XOR float stream is malformed: {message}"))
+    crate::errors::XOR_FLOAT_STREAM.because(format_args!("A Gorilla XOR float stream is malformed: {message}"))
 }
 
 #[cfg(test)]
@@ -224,12 +224,12 @@ mod tests {
         let values = [1.5, 1.5, 2.25, -7.0, 1e300];
         let good = encode(&values);
         let code = |result: Result<Vec<f64>>| result.unwrap_err().code;
-        assert_eq!(code(decode(&good[..good.len() - 1], values.len())), crate::errors::XOR_FLOAT_STREAM, "a truncated stream");
-        assert_eq!(code(decode(&[good.as_slice(), &[0]].concat(), values.len())), crate::errors::XOR_FLOAT_STREAM, "a trailing byte");
-        assert_eq!(code(decode(&good, values.len() + 64)), crate::errors::XOR_FLOAT_STREAM, "a count the bytes cannot carry");
+        assert_eq!(code(decode(&good[..good.len() - 1], values.len())), crate::errors::XOR_FLOAT_STREAM.code(), "a truncated stream");
+        assert_eq!(code(decode(&[good.as_slice(), &[0]].concat(), values.len())), crate::errors::XOR_FLOAT_STREAM.code(), "a trailing byte");
+        assert_eq!(code(decode(&good, values.len() + 64)), crate::errors::XOR_FLOAT_STREAM.code(), "a count the bytes cannot carry");
         let mut padded = encode(&[1.0, 1.0]);
         *padded.last_mut().unwrap() |= 1;
-        assert_eq!(code(decode(&padded, 2)), crate::errors::XOR_FLOAT_STREAM, "a set padding bit");
+        assert_eq!(code(decode(&padded, 2)), crate::errors::XOR_FLOAT_STREAM.code(), "a set padding bit");
 
         let mut reopened = BitWriter::new();
         reopened.write(1.0f64.to_bits(), 64);
@@ -240,7 +240,7 @@ mod tests {
             reopened.write(window.len() - 1, 6);
             reopened.write(first, window.len());
         }
-        assert_eq!(code(decode(&reopened.finish(), 3)), crate::errors::XOR_FLOAT_STREAM, "a window opened where the open one fits");
+        assert_eq!(code(decode(&reopened.finish(), 3)), crate::errors::XOR_FLOAT_STREAM.code(), "a window opened where the open one fits");
 
         let mut loose = BitWriter::new();
         loose.write(0, 64);
@@ -248,6 +248,6 @@ mod tests {
         loose.write(0, 5);
         loose.write(63, 6);
         loose.write(1, 64);
-        assert_eq!(code(decode(&loose.finish(), 2)), crate::errors::XOR_FLOAT_STREAM, "a window wider than its value's bits");
+        assert_eq!(code(decode(&loose.finish(), 2)), crate::errors::XOR_FLOAT_STREAM.code(), "a window wider than its value's bits");
     }
 }

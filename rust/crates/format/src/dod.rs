@@ -3,7 +3,7 @@
 use crate::{
     series_pack::{Packed, ROWS, code_rows, open, pack, read, rows_of, seal, take},
     time_rows::rows_within,
-    timeseries::invalid,
+    timeseries::damaged,
 };
 use rtdb_value::error::Result;
 use std::ops::Range;
@@ -60,7 +60,7 @@ pub(crate) fn scan(
     let (count, mut input) = open(bytes, MAGIC)?;
     let [order] = read::<1>(&mut input)?;
     if order > 1 || (order == 0 && (bounds.is_some() || outer.is_some())) {
-        return Err(invalid("Expected ordered timestamp stream"));
+        return Err(damaged("Expected ordered timestamp stream"));
     }
     let directory = take(&mut input, count.div_ceil(ROWS) * HEADER)?;
     let length = input.len();
@@ -79,7 +79,7 @@ pub(crate) fn scan(
         let [width] = read::<1>(&mut h)?;
         let entry = Entry { first, max, offset, delta, width };
         if !entry.stands(n, (length - input.len()) as u64, order == 1, last) {
-            return Err(invalid("Inconsistent timestamp directory"));
+            return Err(damaged("Inconsistent timestamp directory"));
         }
         if i == 0 {
             initial = first;
@@ -101,19 +101,19 @@ pub(crate) fn scan(
         let mut codes = [0; ROWS];
         packed.unpack(&mut codes);
         let page = rows_of(first, delta, &codes, n);
-        let page = page.get(..n).ok_or_else(|| invalid("Timestamp extent or bounds mismatch"))?;
+        let page = page.get(..n).ok_or_else(|| damaged("Timestamp extent or bounds mismatch"))?;
         if !holds(page, max, order == 1) {
-            return Err(invalid("Timestamp page disagrees with directory"));
+            return Err(damaged("Timestamp page disagrees with directory"));
         }
         let rows = if bounds.is_some() { rows_within(page, from, to) } else { 0..n };
         start += rows.start;
         end += rows.end;
         if bounds.is_none() || outer.is_some() {
-            out.extend_from_slice(page.get(rows).ok_or_else(|| invalid("Timestamp extent or bounds mismatch"))?);
+            out.extend_from_slice(page.get(rows).ok_or_else(|| damaged("Timestamp extent or bounds mismatch"))?);
         }
     }
     if !input.is_empty() || outer.is_some_and(|v| v != (count, initial, last.unwrap_or(0))) {
-        return Err(invalid("Timestamp extent or bounds mismatch"));
+        return Err(damaged("Timestamp extent or bounds mismatch"));
     }
     Ok((if from > to { 0..0 } else { start..end }, out))
 }

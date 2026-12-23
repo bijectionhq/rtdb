@@ -167,23 +167,21 @@ impl EventFile {
 /// Reads the first 6 bytes of `reader` to sniff Arrow IPC (`ARROW1`) or Parquet (`PAR1`) magic,
 /// then rewinds `reader` back to offset zero.
 pub fn sniff_reader_format<R: Read + Seek + ?Sized>(reader: &mut R) -> Result<DataFormat> {
-    let invalid_io = |err: std::io::Error| {
-        Anomaly::from_code(crate::errors::INVALID_EVENT_DATA, err.to_string())
-    };
-    reader.seek(SeekFrom::Start(0)).map_err(invalid_io)?;
+    let unread = |error| crate::errors::unread(error, crate::event::invalid);
+    reader.seek(SeekFrom::Start(0)).map_err(unread)?;
     let mut prefix = [0u8; 6];
     let mut filled = 0usize;
     while let Some(rest) = prefix.get_mut(filled..).filter(|rest| !rest.is_empty()) {
-        match reader.read(rest).map_err(invalid_io)? {
+        match reader.read(rest).map_err(unread)? {
             0 => break,
             n => filled += n,
         }
     }
-    reader.seek(SeekFrom::Start(0)).map_err(invalid_io)?;
+    reader.seek(SeekFrom::Start(0)).map_err(unread)?;
     detect_format(prefix.get(..filled).unwrap_or(&prefix)).ok_or_else(unknown_format)
 }
 
 /// The refusal of a data file whose leading bytes name no format ([`detect_format`]).
-fn unknown_format() -> Anomaly {
+pub fn unknown_format() -> Anomaly {
     Anomaly::from_code(crate::errors::INVALID_EVENT_DATA, "Event data file has unrecognized leading magic (expected ARROW1 or PAR1)")
 }

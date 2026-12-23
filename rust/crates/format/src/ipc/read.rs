@@ -927,7 +927,7 @@ fn read_message_header(reader: &mut (impl Read + ?Sized)) -> Result<Option<(Vec<
     let Some(prefix) = read_message_prefix(reader).map_err(invalid)? else { return Ok(None); };
     let length = prefix.metadata_length;
     if length == 0 { return Ok(None); }
-    let mut metadata = vec![0; usize::try_from(length).map_err(invalid)?]; reader.read_exact(&mut metadata).map_err(invalid)?;
+    let mut metadata = vec![0; usize::try_from(length).map_err(invalid)?]; reader.read_exact(&mut metadata).map_err(read_error)?;
     let message = arrow_ipc::root_as_message(&metadata).map_err(invalid)?;
     let length = usize::try_from(message.bodyLength()).map_err(invalid)?;
     Ok(Some((metadata, length)))
@@ -935,7 +935,7 @@ fn read_message_header(reader: &mut (impl Read + ?Sized)) -> Result<Option<(Vec<
 
 fn read_message_body(reader: &mut (impl Read + ?Sized), length: usize) -> Result<Buffer> {
     let mut body = vec![0; length];
-    reader.read_exact(&mut body).map_err(invalid)?;
+    reader.read_exact(&mut body).map_err(read_error)?;
     Ok(if body.is_empty() { Buffer::default() } else { Buffer::from(body) })
 }
 

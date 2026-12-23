@@ -1,5 +1,5 @@
 //! Shared little-endian framing and fixed-width packing for 128-row series pages.
-use crate::{field, timeseries::invalid};
+use crate::{field, timeseries::damaged};
 use rtdb_value::error::{Anomaly, Result};
 use sha2::{Digest, Sha256};
 
@@ -25,12 +25,12 @@ pub(crate) fn open<'a>(bytes: &'a [u8], magic: &[u8; 4]) -> Result<(usize, &'a [
         .and_then(|(body, check)| Some((body.strip_prefix(magic)?, body, check)))
         .filter(|(_, body, check)| Sha256::digest(body).starts_with(*check))
     else {
-        return Err(invalid("Invalid series stream signature or checksum"));
+        return Err(damaged("Invalid series stream signature or checksum"));
     };
     let count = usize::try_from(u64::from_le_bytes(read(&mut input)?))
-        .map_err(|_| invalid("Series count exceeds address space"))?;
+        .map_err(|_| damaged("Series count exceeds address space"))?;
     if count > isize::MAX as usize / 8 {
-        return Err(invalid("Series extent overflow"));
+        return Err(damaged("Series extent overflow"));
     }
     Ok((count, input))
 }
@@ -43,7 +43,7 @@ pub(crate) fn read<const N: usize>(input: &mut &[u8]) -> Result<[u8; N]> {
     field::array(input).ok_or_else(truncated)
 }
 
-fn truncated() -> Anomaly { invalid("Truncated series page") }
+fn truncated() -> Anomaly { damaged("Truncated series page") }
 
 pub(crate) fn pack(out: &mut Vec<u8>, values: impl IntoIterator<Item = u64>, width: u8) {
     let mut carry = Carry::new();
@@ -59,13 +59,13 @@ pub(crate) struct Packed<'a> {
 impl<'a> Packed<'a> {
     pub(crate) fn parse(input: &mut &'a [u8], n: usize, width: u8) -> Result<Self> {
         if width > 64 || n > ROWS {
-            return Err(invalid("Invalid series bit width or page length"));
+            return Err(damaged("Invalid series bit width or page length"));
         }
         let width = width as usize;
         let bits = n * width;
         let data = take(input, bits.div_ceil(8))?;
         if bits % 8 != 0 && data.last().is_some_and(|last| last >> (bits % 8) != 0) {
-            return Err(invalid("Nonzero series padding"));
+            return Err(damaged("Nonzero series padding"));
         }
         Ok(Self { data, width })
     }

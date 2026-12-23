@@ -193,7 +193,7 @@ impl Iterator for Bits {
 }
 
 fn corrupt(message: &str) -> Anomaly {
-    Anomaly::from_code(crate::errors::SEGMENT_BITMAP, format!("A segment bitmap is malformed: {message}"))
+    crate::errors::SEGMENT_BITMAP.because(format_args!("A segment bitmap is malformed: {message}"))
 }
 
 #[cfg(test)]
@@ -336,17 +336,17 @@ mod tests {
     #[test]
     fn a_malformed_wire_form_is_refused() {
         let refused = |bytes: &[u8]| UnitSegmentBitmap::decode(&[b"RSB1".as_slice(), bytes].concat()).unwrap_err().code;
-        assert_eq!(UnitSegmentBitmap::decode(b"RSB").unwrap_err().code, crate::errors::SEGMENT_BITMAP);
-        assert_eq!(refused(&[1, 0, 0x80, 0x02]), crate::errors::SEGMENT_BITMAP, "a bit past its word");
-        assert_eq!(refused(&[1, 0, 1, 1, 0, 0, 0, 0, 0, 0, 0]), crate::errors::SEGMENT_BITMAP, "a literal with one identifier");
-        assert_eq!(refused(&[1, 0, 1, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff]), crate::errors::SEGMENT_BITMAP, "a full literal");
-        assert_eq!(refused(&[2, 0, 1 << 2 | 2, 0, 1 << 2 | 2]), crate::errors::SEGMENT_BITMAP, "two touching fills");
-        assert_eq!(refused(&[1, 0, 2]), crate::errors::SEGMENT_BITMAP, "an empty fill");
-        assert_eq!(refused(&[1, 0, 3]), crate::errors::SEGMENT_BITMAP, "an unknown kind");
-        assert_eq!(refused(&[1, 0, 0x80, 0x00]), crate::errors::SEGMENT_BITMAP, "a number that is not minimal");
-        assert_eq!(refused(&[9, 0, 0]), crate::errors::SEGMENT_BITMAP, "a count the bytes cannot carry");
-        assert_eq!(refused(&[1, 0, 0, 0]), crate::errors::SEGMENT_BITMAP, "a trailing byte");
+        assert_eq!(UnitSegmentBitmap::decode(b"RSB").unwrap_err().code, crate::errors::SEGMENT_BITMAP.code());
+        assert_eq!(refused(&[1, 0, 0x80, 0x02]), crate::errors::SEGMENT_BITMAP.code(), "a bit past its word");
+        assert_eq!(refused(&[1, 0, 1, 1, 0, 0, 0, 0, 0, 0, 0]), crate::errors::SEGMENT_BITMAP.code(), "a literal with one identifier");
+        assert_eq!(refused(&[1, 0, 1, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff]), crate::errors::SEGMENT_BITMAP.code(), "a full literal");
+        assert_eq!(refused(&[2, 0, 1 << 2 | 2, 0, 1 << 2 | 2]), crate::errors::SEGMENT_BITMAP.code(), "two touching fills");
+        assert_eq!(refused(&[1, 0, 2]), crate::errors::SEGMENT_BITMAP.code(), "an empty fill");
+        assert_eq!(refused(&[1, 0, 3]), crate::errors::SEGMENT_BITMAP.code(), "an unknown kind");
+        assert_eq!(refused(&[1, 0, 0x80, 0x00]), crate::errors::SEGMENT_BITMAP.code(), "a number that is not minimal");
+        assert_eq!(refused(&[9, 0, 0]), crate::errors::SEGMENT_BITMAP.code(), "a count the bytes cannot carry");
+        assert_eq!(refused(&[1, 0, 0, 0]), crate::errors::SEGMENT_BITMAP.code(), "a trailing byte");
         let past = [&[1u8][..], &[0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x04], &[0]].concat();
-        assert_eq!(refused(&past), crate::errors::SEGMENT_BITMAP, "a chunk past the identifier space");
+        assert_eq!(refused(&past), crate::errors::SEGMENT_BITMAP.code(), "a chunk past the identifier space");
     }
 }

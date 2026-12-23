@@ -393,7 +393,7 @@ impl PrimaryData {
                         }
                     }
                     None => {
-                        return Err(crate::invalid("A merge input names no data format (expected ARROW1 or PAR1)"));
+                        return Err(rtdb_format::event_file::unknown_format());
                     }
                     Some(DataFormat::ArrowIpc) => {
                         let inspected = inspect_file_reserved(&mut Cursor::new(bytes.as_ref()), |bytes| memory.reserve(bytes));

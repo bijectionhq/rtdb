@@ -425,6 +425,8 @@
 -- A run index, a page directory, a page summary, an entity history, column metadata, a cold Parquet file, a Bloom filter or a sketch that does not decode, and a page that differs from its recorded digest, is a corrupt object and never a mistake of the caller.
 -- So is a data file that is neither Arrow nor Parquet, or that has another length or another number of rows on a page than is recorded of it, and the refusal names its key.
 -- A read that decodes a page holds it to the number of rows that its leaf records, with a run index and without one.
+-- So is a stored Arrow file, an event page, a series block, its retractions, a segment bitmap, a filter of row identifiers or a float stream that does not decode.
+-- A decoder that also takes ingested bytes blames the caller, and the reader of a stored object turns that answer into a corrupt object, because it knows where the bytes are from.
 -- A read that failed before the bytes were seen is no corrupt object, unless the file ends before them.
 -- The first read on a node that finds a data file, a metadata file or a series block damaged raises an incident with the key and the kind of the object, and later reads of it raise none.
 -- A node remembers 1024 such objects and then forgets them all, so an object can be told again and none is missed.

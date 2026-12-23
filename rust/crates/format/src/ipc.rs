@@ -76,12 +76,7 @@ fn child_of(data: &ArrayData, position: usize) -> Result<&ArrayData> {
     data.child_data().get(position).ok_or_else(|| invalid("Arrow column lacks a child of its layout"))
 }
 
-fn read_error(error: std::io::Error) -> Anomaly {
-    match error.downcast::<Anomaly>() {
-        Ok(anomaly) => anomaly,
-        Err(error) => invalid(error),
-    }
-}
+fn read_error(error: std::io::Error) -> Anomaly { crate::errors::unread(error, invalid) }
 
 #[cfg(test)]
 mod tests;

@@ -729,9 +729,9 @@ impl MetadataFile {
         if let Some((index, length)) = publication { index.verify(&mut reader, length)?; }
         if !Self::has_point_prefix(&mut reader)? {
             if publication.is_some() { return Err(damaged("Published run index lacks its point prefix")); }
-            let layout = inspect_file_reserved(&mut reader, |bytes| memory.reserve(bytes))?;
+            let layout = inspect_file_reserved(&mut reader, |bytes| memory.reserve(bytes)).map_err(stored)?;
             let reservation = memory.reserve(layout.full_allocation_bound()?)?;
-            let file = Self::read_file(ArrowFile::from_inspected_reader(reader, None, layout)?)?;
+            let file = Self::read_file(ArrowFile::from_inspected_reader(reader, None, layout).map_err(stored)?)?;
             return Ok(OpenedMetadata { file, point: None, reservation });
         }
         let length = reader.seek(SeekFrom::End(0)).map_err(unread)?;
@@ -755,11 +755,11 @@ impl MetadataFile {
         drop(prefix);
 
         let mut suffix = StatisticsReader::new(reader, point.statistics_offset(length)?).map_err(unread)?;
-        let layout = inspect_file_reserved(&mut suffix, |bytes| memory.reserve(bytes))?;
+        let layout = inspect_file_reserved(&mut suffix, |bytes| memory.reserve(bytes)).map_err(stored)?;
         let reservation = memory.reserve(layout.full_allocation_bound()?.checked_add(point.metadata_inventory_bound()?).ok_or_else(metadata_size)?)?;
-        let mut stats = ArrowFile::from_inspected_reader(suffix, None, layout)?;
+        let mut stats = ArrowFile::from_inspected_reader(suffix, None, layout).map_err(stored)?;
         if stats.page_count() != 1 { return Err(damaged("Run statistics must contain exactly one Arrow record batch")); }
-        let file = Self::from_run_statistics(stats.read_page(0)?, &point)?;
+        let file = Self::from_run_statistics(stats.read_page(0).map_err(stored)?, &point)?;
         Ok(OpenedMetadata { file, point: Some(OpenedPointDirectory { directory: point, reservation: opening }), reservation })
     }
 
@@ -807,7 +807,7 @@ impl MetadataFile {
 
     pub fn read_file(mut file: ArrowFile) -> Result<Self> {
         if file.page_count() != 1 { return Err(damaged("Trie metadata must contain exactly one Arrow record batch")); }
-        let batch = file.read_page(0)?;
+        let batch = file.read_page(0).map_err(stored)?;
         let index = batch.schema().index_of("nodes").map_err(damaged)?;
         let nodes = batch.column(index).as_any().downcast_ref::<UnionArray>().ok_or_else(|| damaged("Trie metadata nodes must be a union"))?;
         let DataType::Union(fields, _) = nodes.data_type() else { return Err(damaged("Missing metadata union schema")); };
@@ -1548,6 +1548,8 @@ fn required<'a>(fields: &'a StructFields<Value>, key: &str) -> Result<&'a Value>
 fn damaged(error: impl std::fmt::Display) -> Anomaly { crate::errors::CORRUPT_TRIE_METADATA.because(error) }
 
 fn unread(error: std::io::Error) -> Anomaly { crate::errors::CORRUPT_TRIE_METADATA.unread(error) }
+
+fn stored(error: Anomaly) -> Anomaly { crate::errors::CORRUPT_TRIE_METADATA.stored(error) }
 
 fn invalid(error: impl std::fmt::Display) -> Anomaly {
     Anomaly::from_code(crate::errors::INVALID_TRIE_METADATA, error.to_string())

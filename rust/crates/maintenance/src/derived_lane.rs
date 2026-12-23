@@ -12,7 +12,7 @@ use std::{
 use futures::{FutureExt, StreamExt, future::BoxFuture, stream::FuturesUnordered};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_format::table_keys::{BUILT_IN_ARTEFACT_ORDINAL, TrieKey};
-use rtdb_fold_persisted::PartitionValue;
+use rtdb_fold_persisted::{PartitionValue, persisted::{data_told, metadata_told}};
 use rtdb_catalog::{
     Decision, Retirement,
     derived::{
@@ -27,7 +27,7 @@ use rtdb_format::{
 };
 use rtdb_format::trie::proto::ArtefactRecord;
 use rtdb_scratch::{ScratchFile, ScratchRegion};
-use rtdb_unit_store::{HeldView, ReadContext, damaged::StoredKind};
+use rtdb_unit_store::{HeldView, ReadContext};
 use rtdb_value::{
     error::{Anomaly, AnomalyCategory, Result},
     id::TableRef,
@@ -320,7 +320,7 @@ async fn stage_owner_history(
     let catalog_entry = snapshot.trie_catalog().trie(&job.table, trie_key)
         .ok_or_else(|| crate::invalid("The intrinsic history job's trie is absent from its capture"))?;
     let key = catalog_entry.data_key();
-    let of_data = |error| store.damaged_objects().found(&key, StoredKind::DataFile, error);
+    let of_data = |error| data_told(store, &key, error);
     let expected = catalog_entry.data_object();
     if let Some(expected) = &expected {
         store.prefetch_sealed(&key, expected).await.map_err(|error| of_data(error.into()))?;
@@ -342,7 +342,7 @@ async fn stage_owner_history(
     let metadata = open_metadata(
         store, &metadata_key, &metadata_object, &spill, metadata_size, memory,
         &memory.scope_with_limit(RETAINED_INPUT_METADATA_BYTES.min(memory.limit_bytes() / 8)), cancellation, None,
-    ).await.map_err(|error| store.damaged_objects().found(&metadata_key, StoredKind::Metadata, error))?;
+    ).await.map_err(|error| metadata_told(store, &metadata_key, error))?;
     let input = PrimaryData::cached(
         store, &key, expected.as_ref(), &spill, size,
         memory, &primary_data_budget(memory), cancellation, monotonic,

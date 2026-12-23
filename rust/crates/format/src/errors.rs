@@ -15,14 +15,28 @@ impl Damage {
 
     pub fn because(self, error: impl std::fmt::Display) -> Anomaly { Anomaly::from_code(self.0, error.to_string()) }
 
-    /// What a failed read of stored bytes says. Bytes that end too early are damage. A failure of the store or of the disk
-    /// keeps its own kind, because the next read may succeed.
-    pub(crate) fn unread(self, error: std::io::Error) -> Anomaly {
-        match error.downcast::<Anomaly>() {
-            Ok(anomaly) => anomaly,
-            Err(error) if error.kind() == std::io::ErrorKind::UnexpectedEof => self.because(error),
-            Err(error) => Anomaly::from_code(READ_FAILED, error.to_string()),
+    /// `error` of a read of a stored object through a decoder that ingested bytes pass too. The codes of such a decoder blame
+    /// the caller that gave the bytes, and here nobody gave them. Any other error is unchanged.
+    pub fn stored(self, mut error: Anomaly) -> Anomaly {
+        if ![INVALID_EVENT_DATA, rtdb_columnar::errors::INVALID_ARROW, rtdb_columnar::errors::RTDB_INVALID_ARROW].contains(&error.code) {
+            return error;
         }
+        let context = std::mem::take(&mut error.context);
+        let mut damage = self.because(error);
+        damage.context.extend(context);
+        damage
+    }
+
+    pub(crate) fn unread(self, error: std::io::Error) -> Anomaly { unread(error, |error| self.because(error)) }
+}
+
+/// What a failed read of a file says. Bytes that end too early are a matter of the file, which `short` states. A failure of
+/// the store or of the disk keeps its own kind, because the next read may succeed.
+pub(crate) fn unread(error: std::io::Error, short: impl FnOnce(std::io::Error) -> Anomaly) -> Anomaly {
+    match error.downcast::<Anomaly>() {
+        Ok(anomaly) => anomaly,
+        Err(error) if error.kind() == std::io::ErrorKind::UnexpectedEof => short(error),
+        Err(error) => Anomaly::from_code(READ_FAILED, error.to_string()),
     }
 }
 
@@ -87,10 +101,13 @@ pub const INVALID_COLUMN_METADATA: Code = Code::new(
     "rtdb.format/invalid-column-metadata",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
+/// Events or series that a caller gives and that no page holds. A reader of a stored page says it with [`Damage::stored`].
 pub const INVALID_EVENT_DATA: Code = Code::new(
     "rtdb.format/invalid-event-data",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
+/// A stored series block or its retractions that do not decode.
+pub const CORRUPT_SERIES_BLOCK: Damage = Damage::of("rtdb.format/corrupt-series-block");
 pub const INVALID_HLL: Code = Code::new(
     "rtdb.format/invalid-hll",
     Kind::Incorrect(IncorrectKind::Invalid),
@@ -167,10 +184,8 @@ pub const IID_PATH: Code = Code::new(
     "rtdb.query/iid-path",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
-pub const INVALID_IID_FILTER: Code = Code::new(
-    "rtdb.trie/invalid-iid-filter",
-    Kind::Incorrect(IncorrectKind::Invalid),
-);
+/// A stored filter of row identifiers that does not decode.
+pub const INVALID_IID_FILTER: Damage = Damage::of("rtdb.trie/invalid-iid-filter");
 pub const BYTE_RESERVATION: Code = Code::new(
     "rtdb.tx/byte-reservation",
     Kind::Fault(FaultKind::Internal),
@@ -246,15 +261,9 @@ pub const INVALID_SPATIAL_PARTITION: Code = Code::new(
     Kind::Incorrect(IncorrectKind::Invalid),
 );
 /// A compressed segment bitmap (`rtdb.segment-bitmap.v1`) whose bytes are not its canonical wire form.
-pub const SEGMENT_BITMAP: Code = Code::new(
-    "rtdb.format/segment-bitmap",
-    Kind::Incorrect(IncorrectKind::Invalid),
-);
+pub const SEGMENT_BITMAP: Damage = Damage::of("rtdb.format/segment-bitmap");
 /// A Gorilla XOR float stream (`RTDBTS03` value chunk) whose bits are not its canonical encoding.
-pub const XOR_FLOAT_STREAM: Code = Code::new(
-    "rtdb.format/xor-float-stream",
-    Kind::Incorrect(IncorrectKind::Invalid),
-);
+pub const XOR_FLOAT_STREAM: Damage = Damage::of("rtdb.format/xor-float-stream");
 /// The joined columns of a table need a larger page schema than any node promises to lay out.
 pub const LAYOUT_SIZE: Code = Code::new(
     "rtdb.format/layout-size",
@@ -284,5 +293,19 @@ mod tests {
         assert_eq!(PageZoneMap::decode(&[0xff; PAGE_ZONE_MAP_LEN]).unwrap_err().kind, damage);
         assert_eq!(crate::hll::Hll::from_bytes(vec![0; 3]).unwrap_err().kind, damage);
         assert_eq!(crate::bloom::BloomFilter::from_bytes(&[1, 2, 3]).unwrap_err().kind, damage);
+        assert_eq!(crate::trie::Bloom::from_bytes(&[1, 2, 3]).unwrap_err().kind, damage);
+        assert_eq!(crate::segment_bitmap::UnitSegmentBitmap::decode(b"RSB").unwrap_err().kind, damage);
+        assert_eq!(crate::float_xor::decode(&[], 1).unwrap_err().kind, damage);
+        assert_eq!(crate::timeseries::VersionedRetractions::decode_exact(&[1]).unwrap_err().kind, damage);
+        assert_eq!(crate::timeseries::TimeSeriesExtents::read(b"RTDBTS03").err().unwrap().kind, damage);
+    }
+
+    #[test]
+    fn a_shared_decoder_blames_the_store_only_for_stored_bytes() {
+        let garbage = || crate::event_file::EventFile::open((*b"ARROW1\0\0").into()).err().unwrap();
+        assert_eq!(garbage().kind, Kind::Incorrect(IncorrectKind::Invalid));
+        let told = CORRUPT_TRIE_METADATA.stored(garbage().with_context("page", 3.into()));
+        assert_eq!((told.code, told.context.get("page")), (CORRUPT_TRIE_METADATA.code(), Some(&3.into())));
+        assert_eq!(CORRUPT_TRIE_METADATA.stored(Anomaly::from_code(READ_FAILED, "disk")).code, READ_FAILED);
     }
 }

@@ -2,7 +2,7 @@
 use crate::{
     float_xor,
     series_pack::{Packed, ROWS, above, apart_of, exceptions_of, open, pack, raised, read, run_end, seal, take, width_of},
-    timeseries::invalid,
+    timeseries::{damaged, invalid},
 };
 use rtdb_value::error::Result;
 use std::ops::Range;
@@ -254,9 +254,8 @@ fn scan(
 ) -> Result<()> {
     let (count, mut input) = open(bytes, MAGIC)?;
     let range = range.unwrap_or(0..count);
-    if expected.is_some_and(|n| n != count) || range.start > range.end || range.end > count {
-        return Err(invalid("Invalid float stream extent or scan range"));
-    }
+    if expected.is_some_and(|n| n != count) { return Err(damaged("Float stream has another number of values than its block")); }
+    if range.start > range.end || range.end > count { return Err(invalid("Scan range is not inside the float stream")); }
     for start in (0..count).step_by(ROWS) {
         let n = (count - start).min(ROWS);
         let [tag] = read::<1>(&mut input)?;
@@ -265,7 +264,7 @@ fn scan(
         let lo = range.start.saturating_sub(start).min(n);
         let hi = range.end.saturating_sub(start).min(n);
         if len > 8 * n || len == 0 || tag > RAW || (tag == RAW && len != 8 * n) {
-            return Err(invalid("Invalid float page header"));
+            return Err(damaged("Invalid float page header"));
         }
         if lo == hi {
             continue;
@@ -281,7 +280,7 @@ fn scan(
                 for i in 0..hi {
                     let bits = decoder
                         .next_bits()?
-                        .ok_or_else(|| invalid("Missing XOR value"))?;
+                        .ok_or_else(|| damaged("Missing XOR value"))?;
                     if i >= lo {
                         visit(Run::Float(f64::from_bits(bits)));
                     }
@@ -293,7 +292,7 @@ fn scan(
             DECIMAL => {
                 let [e, f, width, k] = read::<4>(&mut page)?;
                 if e > 18 || f > 18 || k as usize > n {
-                    return Err(invalid("Invalid decimal scale or exception count"));
+                    return Err(damaged("Invalid decimal scale or exception count"));
                 }
                 let scale = Scale { e, f };
                 let base = i64::from_le_bytes(read(&mut page)?);
@@ -302,20 +301,20 @@ fn scan(
                 let mut ints = [0; ROWS];
                 for (int, &code) in ints.iter_mut().zip(&codes).take(hi).skip(lo) {
                     *int = raised(base, code)
-                        .ok_or_else(|| invalid("Decimal frame overflow"))?;
+                        .ok_or_else(|| damaged("Decimal frame overflow"))?;
                 }
                 let mut listed = Vec::with_capacity(k as usize);
                 for _ in 0..k {
                     let index = u16::from_le_bytes(read(&mut page)?) as usize;
                     let bits = u64::from_le_bytes(read(&mut page)?);
                     if codes.get(index) != Some(&0) {
-                        return Err(invalid("Invalid decimal exception index"));
+                        return Err(damaged("Invalid decimal exception index"));
                     }
                     listed.push((index, bits));
                 }
-                let apart = apart_of(&listed, n).ok_or_else(|| invalid("Invalid decimal exception index"))?;
+                let apart = apart_of(&listed, n).ok_or_else(|| damaged("Invalid decimal exception index"))?;
                 if !page.is_empty() {
-                    return Err(invalid("Trailing decimal page bytes"));
+                    return Err(damaged("Trailing decimal page bytes"));
                 }
                 let mut next = lo;
                 while next < hi {
@@ -325,16 +324,16 @@ fn scan(
                         continue;
                     }
                     let end = run_end(&apart, next, hi);
-                    let run = ints.get(next..end).ok_or_else(|| invalid("Invalid decimal exception index"))?;
+                    let run = ints.get(next..end).ok_or_else(|| damaged("Invalid decimal exception index"))?;
                     visit(Run::Integers(scale, run));
                     next = end;
                 }
             }
-            _ => return Err(invalid("Unknown float encoding")),
+            _ => return Err(damaged("Unknown float encoding")),
         }
     }
     if !input.is_empty() {
-        return Err(invalid("Trailing float stream bytes"));
+        return Err(damaged("Trailing float stream bytes"));
     }
     Ok(())
 }
