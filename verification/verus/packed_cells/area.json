@@ -1,0 +1,58 @@
+{
+  "summary": "Cells packed with their offsets are read back whole: every offset is in order and inside the bytes, a new cell moves no other, and lengths that do not add up to the bytes give no cells.",
+  "caller_sources": [
+    "rust/crates/format/src/lib.rs",
+    "rust/crates/format/src/timeseries.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::packed_cells::Cuts::new": "rust/crates/format/src/packed_cells.rs",
+    "proof::packed_cells::Cuts::total": "rust/crates/format/src/packed_cells.rs",
+    "proof::packed_cells::Cuts::push": "rust/crates/format/src/packed_cells.rs",
+    "proof::packed_cells::Cuts::over": "rust/crates/format/src/packed_cells.rs",
+    "proof::packed_cells::PackedCells::with_capacity": "rust/crates/format/src/packed_cells.rs",
+    "proof::packed_cells::PackedCells::push": "rust/crates/format/src/packed_cells.rs",
+    "proof::packed_cells::PackedCells::len": "rust/crates/format/src/packed_cells.rs",
+    "proof::packed_cells::PackedCells::get": "rust/crates/format/src/packed_cells.rs",
+    "proof::laws::two_cells_read_back": "verification/verus/packed_cells/laws.rs",
+    "proof::laws::a_moved_cut_moves_a_byte": "verification/verus/packed_cells/laws.rs"
+  },
+  "controls": {
+    "bytes_past_the_cells_are_accepted": {
+      "defect": "Bytes after the last cell are kept, though no cell holds them.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/packed_cells.rs",
+          "find": "        if data.len() != self.total() as usize { return None; }",
+          "replace": "        if data.len() < self.total() as usize { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/packed_cells.rs",
+          "function": "over",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_refused_cell_leaves_its_cut": {
+      "defect": "A cell that is refused still adds an offset.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/packed_cells.rs",
+          "find": "            None => false,",
+          "replace": "            None => { self.offsets.push(u32::MAX); false }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/packed_cells.rs",
+          "function": "push",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

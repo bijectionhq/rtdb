@@ -30,7 +30,7 @@ use rtdb_value::{
 use sha2::{Digest, Sha256};
 
 pub use crate::packed_bits::PackedBits;
-use crate::{field, time_rows::rows_within};
+use crate::{field, packed_cells::{Cuts, PackedCells}, time_rows::rows_within};
 
 use crate::zone_map::{
     FLAG_ALL_ROWS_UNIT_BOUND, FLAG_HAS_UNLABELED_OR_CONTROL, FLAG_SINGLE_UNIT_TAG, PageZoneMap,
@@ -108,13 +108,32 @@ impl TimeSeriesValueRef<'_> {
     }
 }
 
+/// Cells that are each UTF-8 text.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TextCells(PackedCells);
+
+impl TextCells {
+    fn parse(cells: PackedCells) -> Result<Self> {
+        for at in 0..cells.len() {
+            if cells.get(at).is_some_and(|cell| std::str::from_utf8(cell).is_err()) {
+                return Err(invalid("TimeSeriesBlock Utf8 column contains invalid UTF-8"));
+            }
+        }
+        Ok(Self(cells))
+    }
+
+    pub fn get(&self, at: usize) -> Option<&str> {
+        self.0.get(at).map(|cell| std::str::from_utf8(cell).expect("Utf8 column validated on construction"))
+    }
+}
+
 /// Contiguous typed columnar payload for one measurement column in a [`TimeSeriesBlock`].
 #[derive(Clone, Debug, PartialEq)]
 pub enum TimeSeriesColumn {
     Int64(Vec<i64>),
     Float64(Vec<f64>),
-    Bytes { offsets: Vec<u32>, data: Vec<u8> },
-    Utf8 { offsets: Vec<u32>, data: Vec<u8> },
+    Bytes(PackedCells),
+    Utf8(TextCells),
     Bool(PackedBits),
 }
 
@@ -123,8 +142,8 @@ impl TimeSeriesColumn {
         match self {
             Self::Int64(_) => TimeSeriesValueType::Int64,
             Self::Float64(_) => TimeSeriesValueType::Float64,
-            Self::Bytes { .. } => TimeSeriesValueType::Bytes,
-            Self::Utf8 { .. } => TimeSeriesValueType::Utf8,
+            Self::Bytes(_) => TimeSeriesValueType::Bytes,
+            Self::Utf8(_) => TimeSeriesValueType::Utf8,
             Self::Bool(_) => TimeSeriesValueType::Bool,
         }
     }
@@ -133,7 +152,7 @@ impl TimeSeriesColumn {
         match self {
             Self::Int64(v) => v.len(),
             Self::Float64(v) => v.len(),
-            Self::Bytes { offsets, .. } | Self::Utf8 { offsets, .. } => offsets.len().saturating_sub(1),
+            Self::Bytes(cells) | Self::Utf8(TextCells(cells)) => cells.len(),
             Self::Bool(bits) => bits.len(),
         }
     }
@@ -144,34 +163,16 @@ impl TimeSeriesColumn {
 
     /// Builds a contiguous `Bytes` column from a slice of byte slices.
     pub fn from_bytes<B: AsRef<[u8]>>(items: &[B]) -> Result<Self> {
-        let total_bytes: usize = items.iter().map(|b| b.as_ref().len()).sum();
-        if total_bytes > u32::MAX as usize {
-            return Err(invalid("TimeSeriesBlock Bytes column exceeds u32 offset range"));
-        }
-        let mut offsets = Vec::with_capacity(items.len() + 1);
-        let mut data = Vec::with_capacity(total_bytes);
-        offsets.push(0u32);
-        for item in items {
-            data.extend_from_slice(item.as_ref());
-            offsets.push(data.len() as u32);
-        }
-        Ok(Self::Bytes { offsets, data })
+        pack_cells(items.iter().map(|item| item.as_ref()))
+            .map(Self::Bytes)
+            .ok_or_else(|| invalid("TimeSeriesBlock Bytes column exceeds u32 offset range"))
     }
 
     /// Builds a contiguous `Utf8` column from a slice of string slices.
     pub fn from_utf8<S: AsRef<str>>(items: &[S]) -> Result<Self> {
-        let total_bytes: usize = items.iter().map(|s| s.as_ref().len()).sum();
-        if total_bytes > u32::MAX as usize {
-            return Err(invalid("TimeSeriesBlock Utf8 column exceeds u32 offset range"));
-        }
-        let mut offsets = Vec::with_capacity(items.len() + 1);
-        let mut data = Vec::with_capacity(total_bytes);
-        offsets.push(0u32);
-        for item in items {
-            data.extend_from_slice(item.as_ref().as_bytes());
-            offsets.push(data.len() as u32);
-        }
-        Ok(Self::Utf8 { offsets, data })
+        pack_cells(items.iter().map(|item| item.as_ref().as_bytes()))
+            .map(|cells| Self::Utf8(TextCells(cells)))
+            .ok_or_else(|| invalid("TimeSeriesBlock Utf8 column exceeds u32 offset range"))
     }
 
     /// Builds a bitpacked `Bool` column.
@@ -185,25 +186,13 @@ impl TimeSeriesColumn {
 
     #[inline]
     pub fn get(&self, index: usize) -> Option<TimeSeriesValueRef<'_>> {
-        if index >= self.len() {
-            return None;
+        match self {
+            Self::Int64(v) => v.get(index).copied().map(TimeSeriesValueRef::Int64),
+            Self::Float64(v) => v.get(index).copied().map(TimeSeriesValueRef::Float64),
+            Self::Bytes(cells) => cells.get(index).map(TimeSeriesValueRef::Bytes),
+            Self::Utf8(cells) => cells.get(index).map(TimeSeriesValueRef::Utf8),
+            Self::Bool(bits) => (index < bits.len()).then(|| TimeSeriesValueRef::Bool(bits.holds(index))),
         }
-        Some(match self {
-            Self::Int64(v) => TimeSeriesValueRef::Int64(v[index]),
-            Self::Float64(v) => TimeSeriesValueRef::Float64(v[index]),
-            Self::Bytes { offsets, data } => {
-                let start = offsets[index] as usize;
-                let end = offsets[index + 1] as usize;
-                TimeSeriesValueRef::Bytes(&data[start..end])
-            }
-            Self::Utf8 { offsets, data } => {
-                let start = offsets[index] as usize;
-                let end = offsets[index + 1] as usize;
-                let slice = std::str::from_utf8(&data[start..end]).expect("Utf8 column validated on construction");
-                TimeSeriesValueRef::Utf8(slice)
-            }
-            Self::Bool(bits) => TimeSeriesValueRef::Bool(bits.holds(index)),
-        })
     }
 
     /// Approximate in-memory size of this column's buffers in bytes.
@@ -211,8 +200,8 @@ impl TimeSeriesColumn {
         match self {
             Self::Int64(v) => v.len() * std::mem::size_of::<i64>(),
             Self::Float64(v) => v.len() * std::mem::size_of::<f64>(),
-            Self::Bytes { offsets, data } | Self::Utf8 { offsets, data } => {
-                offsets.len() * std::mem::size_of::<u32>() + data.len()
+            Self::Bytes(cells) | Self::Utf8(TextCells(cells)) => {
+                (cells.len() + 1) * std::mem::size_of::<u32>() + cells.data().len()
             }
             Self::Bool(bits) => std::mem::size_of_val(bits.words()),
         }
@@ -229,12 +218,11 @@ impl TimeSeriesColumn {
                 }
             }
             Self::Float64(values) => out.extend_from_slice(&crate::alp::AlpBlock::encode(values)),
-            Self::Bytes { offsets, data } | Self::Utf8 { offsets, data } => {
-                for window in offsets.windows(2) {
-                    let len = window[1] - window[0];
-                    rtdb_value::varint::append(out, u64::from(len));
+            Self::Bytes(cells) | Self::Utf8(TextCells(cells)) => {
+                for cell in (0..cells.len()).filter_map(|at| cells.get(at)) {
+                    rtdb_value::varint::append(out, cell.len() as u64);
                 }
-                out.extend_from_slice(data);
+                out.extend_from_slice(cells.data());
             }
             Self::Bool(bits) => out.extend_from_slice(&words_as_le_bytes(bits.words())),
         }
@@ -266,30 +254,18 @@ impl TimeSeriesColumn {
             }
             TimeSeriesValueType::Bytes | TimeSeriesValueType::Utf8 => {
                 row_per_byte(input)?;
-                let mut offsets = Vec::with_capacity(row_count + 1);
-                offsets.push(0u32);
-                let mut total = 0u32;
+                let mut cuts = Cuts::new(row_count);
                 for _ in 0..row_count {
                     let len = u32::try_from(rtdb_value::varint::read(&mut input, invalid)?)
                         .map_err(|_| invalid("Variable-width cell length exceeds u32"))?;
-                    total = total.checked_add(len).ok_or_else(|| invalid("Variable-width column offset overflow"))?;
-                    offsets.push(total);
+                    if !cuts.push(len) { return Err(invalid("Variable-width column offset overflow")); }
                 }
-                if input.len() != total as usize {
-                    return Err(invalid("Variable-width column byte length mismatch"));
-                }
-                let data = input.to_vec();
+                let cells = cuts.over(input).ok_or_else(|| invalid("Variable-width column byte length mismatch"))?;
                 input = &[];
                 if value_type == TimeSeriesValueType::Utf8 {
-                    for window in offsets.windows(2) {
-                        let start = window[0] as usize;
-                        let end = window[1] as usize;
-                        std::str::from_utf8(&data[start..end])
-                            .map_err(|_| invalid("TimeSeriesBlock Utf8 column contains invalid UTF-8"))?;
-                    }
-                    Self::Utf8 { offsets, data }
+                    Self::Utf8(TextCells::parse(cells)?)
                 } else {
-                    Self::Bytes { offsets, data }
+                    Self::Bytes(cells)
                 }
             }
             TimeSeriesValueType::Bool => {
@@ -379,27 +355,17 @@ impl TimeSeriesNamedColumn {
                 let bytes = words_as_le_bytes(bits.words());
                 Arc::new(BooleanArray::new(BooleanBuffer::new(Buffer::from_vec(bytes), lo, count), nulls))
             }
-            TimeSeriesColumn::Bytes { offsets, data } => {
+            TimeSeriesColumn::Bytes(cells) => {
                 let mut builder = BinaryBuilder::with_capacity(count, count * 16);
                 for i in lo..hi {
-                    if self.is_valid(i) {
-                        builder.append_value(&data[offsets[i] as usize..offsets[i + 1] as usize]);
-                    } else {
-                        builder.append_null();
-                    }
+                    builder.append_option(cells.get(i).filter(|_| self.is_valid(i)));
                 }
                 Arc::new(builder.finish())
             }
-            TimeSeriesColumn::Utf8 { offsets, data } => {
+            TimeSeriesColumn::Utf8(cells) => {
                 let mut builder = StringBuilder::with_capacity(count, count * 16);
                 for i in lo..hi {
-                    if self.is_valid(i) {
-                        let s = std::str::from_utf8(&data[offsets[i] as usize..offsets[i + 1] as usize])
-                            .expect("validated UTF-8");
-                        builder.append_value(s);
-                    } else {
-                        builder.append_null();
-                    }
+                    builder.append_option(cells.get(i).filter(|_| self.is_valid(i)));
                 }
                 Arc::new(builder.finish())
             }
@@ -423,27 +389,17 @@ impl TimeSeriesNamedColumn {
                 }
                 Arc::new(builder.finish())
             }
-            TimeSeriesColumn::Bytes { offsets, data } => {
+            TimeSeriesColumn::Bytes(cells) => {
                 let mut builder = BinaryBuilder::with_capacity(live, live * 16);
                 for &i in live_indices {
-                    if self.is_valid(i) {
-                        builder.append_value(&data[offsets[i] as usize..offsets[i + 1] as usize]);
-                    } else {
-                        builder.append_null();
-                    }
+                    builder.append_option(cells.get(i).filter(|_| self.is_valid(i)));
                 }
                 Arc::new(builder.finish())
             }
-            TimeSeriesColumn::Utf8 { offsets, data } => {
+            TimeSeriesColumn::Utf8(cells) => {
                 let mut builder = StringBuilder::with_capacity(live, live * 16);
                 for &i in live_indices {
-                    if self.is_valid(i) {
-                        let s = std::str::from_utf8(&data[offsets[i] as usize..offsets[i + 1] as usize])
-                            .expect("validated UTF-8");
-                        builder.append_value(s);
-                    } else {
-                        builder.append_null();
-                    }
+                    builder.append_option(cells.get(i).filter(|_| self.is_valid(i)));
                 }
                 Arc::new(builder.finish())
             }
@@ -915,7 +871,8 @@ impl TimeSeriesBlock {
                 return Err(invalid("Invalid transaction column"));
             }
             let array: ArrayRef = match column.values {
-                TimeSeriesColumn::Bytes { offsets, data } if name != "origin" && data.len() <= i32::MAX as usize => {
+                TimeSeriesColumn::Bytes(cells) if name != "origin" && cells.data().len() <= i32::MAX as usize => {
+                    let (offsets, data) = cells.into_parts();
                     let offsets = ScalarBuffer::<i32>::new(Buffer::from_vec(offsets), 0, len + 1);
                     Arc::new(BinaryArray::try_new(OffsetBuffer::new(offsets), Buffer::from_vec(data), None).map_err(invalid)?)
                 }
@@ -2004,6 +1961,15 @@ fn decode_roaring(input: &mut &[u8]) -> Result<RoaringBitmap> {
         return Err(invalid("Trailing bytes inside RoaringBitmap payload"));
     }
     Ok(bitmap)
+}
+
+fn pack_cells<'a>(cells: impl ExactSizeIterator<Item = &'a [u8]> + Clone) -> Option<PackedCells> {
+    let bytes: usize = cells.clone().map(<[u8]>::len).sum();
+    let mut packed = PackedCells::with_capacity(cells.len(), bytes.min(u32::MAX as usize));
+    for cell in cells {
+        if !packed.push(cell) { return None; }
+    }
+    Some(packed)
 }
 
 fn words_as_le_bytes(words: &[u64]) -> Vec<u8> {
