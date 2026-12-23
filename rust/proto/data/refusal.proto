@@ -613,6 +613,10 @@ message Refusal {
     // The log record of the decision is larger than one append of the log carries. The request was within its envelope,
     // and this attempt appended nothing. The same request is refused again while the decision derives as much.
     LIMIT_KIND_RECORD_SIZE = 27;
+    // The samples of instant series, with their retained edits, take as much of the root of the database as they may, and the
+    // write puts more. This attempt appended nothing. Refused again until samples are removed and the feed's floor passes
+    // them, or an erase of units takes them. A write that only removes or erases samples is not refused.
+    LIMIT_KIND_SERIES_BYTES = 28;
   }
 
   // DEFINITE: the request or one indivisible feed item exceeded a closed protocol limit. Nothing was applied.

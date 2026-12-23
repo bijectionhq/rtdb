@@ -30,6 +30,9 @@ pub const FOLD_ENCODER: Code = Code::new("rtdb/fold-encoder", Kind::Unsupported(
 pub const FOLD_INVALID_SECTION: Code = Code::new("rtdb.fold/invalid-section", Kind::Fault(FaultKind::Internal));
 pub const FOLD_INVALID_SNAPSHOT: Code =
     Code::new("rtdb.fold/invalid-snapshot", Kind::Incorrect(IncorrectKind::Invalid));
+/// The instant series of the database take as much of its root as they may, and the decision puts more samples.
+pub const INSTANT_SERIES_FULL: Code =
+    Code::new("rtdb/instant-series-full", Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::SeriesBytes)));
 pub const FOLD_META_FULL: Code = Code::new("rtdb/fold-meta-full", Kind::Busy(BusyKind::Busy));
 pub const FOREIGN_BASIS: Code = Code::new("rtdb/foreign-basis", Kind::Incorrect(IncorrectKind::Invalid));
 pub const FORK_DEPTH: Code = Code::new("rtdb/fork-depth", Kind::Fault(FaultKind::Internal));

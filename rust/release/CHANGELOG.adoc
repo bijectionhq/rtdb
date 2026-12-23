@@ -954,6 +954,14 @@ A root with a page above 480 MiB is now refused before it is stored, and the dat
 A page above 60 MiB is counted by `rtdb_root_page_large_total`, and the new alert `RtdbRootPageLarge` tells an operator. `monitoring/README.adoc` says what to do.
 `RaiseFloor` makes room, also in a database that already refuses writes because of the limit.
 
+=== Instant series hold at most 64 MiB of a database
+
+A write that puts samples is refused with `LIMIT_KIND_SERIES_BYTES` once the instant series of the database, their retained edits included, take 64 MiB of its root.
+That is about 100,000 small samples that were each written by a commit of their own.
+The refusal is final for that write and nothing of it is recorded. Rows, removals and erases are still taken, and a database that is above the limit already opens and works.
+*What to do:* keep samples in such numbers in a table with rows.
+An erase of units frees the bytes of their samples at once. A removal frees them only when the history floor passes it, by the history window or by `RaiseFloor`, and in a database that keeps its history for good that never happens.
+
 === The fence of a suspension stays readable
 
 An erase that a suspended database inherited moved its history floor. More than a history window after the suspension the floor passed the fence, and every read there was refused `CutRetired`.

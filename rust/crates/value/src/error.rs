@@ -145,6 +145,7 @@ impl Kind {
             Self::Incorrect(IncorrectKind::LimitExceeded(LimitKind::RowCount)) => "rtdb.error/incorrect-limit-exceeded-row-count",
             Self::Incorrect(IncorrectKind::LimitExceeded(LimitKind::RecordSize)) => "rtdb.error/incorrect-limit-exceeded-record-size",
             Self::Incorrect(IncorrectKind::LimitExceeded(LimitKind::RowDeadlines)) => "rtdb.error/incorrect-limit-exceeded-row-deadlines",
+            Self::Incorrect(IncorrectKind::LimitExceeded(LimitKind::SeriesBytes)) => "rtdb.error/incorrect-limit-exceeded-series-bytes",
             Self::Incorrect(IncorrectKind::LimitExceeded(LimitKind::PinRead)) => "rtdb.error/incorrect-limit-exceeded-pin-read",
             Self::Incorrect(IncorrectKind::LimitExceeded(LimitKind::PinDurable)) => "rtdb.error/incorrect-limit-exceeded-pin-durable",
             Self::Incorrect(IncorrectKind::LimitExceeded(LimitKind::PinSystem)) => "rtdb.error/incorrect-limit-exceeded-pin-system",
@@ -1020,7 +1021,7 @@ mod tests {
         ];
         for limit in [LimitKind::MemoryBudget, LimitKind::Configuration, LimitKind::Program, LimitKind::MessageSize,
             LimitKind::RequestSize, LimitKind::QuerySpill, LimitKind::BatchSize, LimitKind::KeySize, LimitKind::RowCount,
-            LimitKind::RecordSize, LimitKind::RowDeadlines, LimitKind::PinRead, LimitKind::PinDurable, LimitKind::PinSystem, LimitKind::PinAccount] {
+            LimitKind::RecordSize, LimitKind::RowDeadlines, LimitKind::SeriesBytes, LimitKind::PinRead, LimitKind::PinDurable, LimitKind::PinSystem, LimitKind::PinAccount] {
             kinds.push(Kind::Incorrect(IncorrectKind::LimitExceeded(limit)));
         }
         for dimension in [Overload::AwakeState, Overload::WakesInFlight, Overload::Forks, Overload::Connections,

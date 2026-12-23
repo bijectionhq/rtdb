@@ -1525,6 +1525,8 @@ entity TypedSubmit {
     exceeds_envelope: Boolean
     -- No keeper append carries the record of the decision.
     record_exceeds_append: Boolean
+    puts_samples: Boolean
+    series_exceed_root: Boolean
     applied: Boolean
 }
 
@@ -1738,6 +1740,19 @@ rule RefuseRecordNoAppendCarries {
     -- An erase under a hold that is refused so released nothing: its copies and its mask are one record.
     when: TypedSubmitJudged(submit)
     requires: submit.record_exceeds_append
+    ensures:
+        submit.applied = false
+}
+
+rule RefuseSamplesTheRootCannotHold {
+    -- The instant series of a database, their retained edits included, lie whole on one page of its root. They may take 64 MiB of it.
+    -- A submit that puts a sample is refused LimitExceeded with LIMIT_KIND_SERIES_BYTES where the series, with the submit applied, take more. The refusal comes before anything is appended.
+    -- What counts is all that the root will hold and not what the submit adds, so a fork and an import that start above the limit take no sample either. A restore in place brings back no sample, because it only takes away what came after its cut.
+    -- A submit that puts no sample is never refused for it: a removal, an erase and every write of rows pass, also above the limit.
+    -- The replay of a record folds it whatever the series take.
+    -- An erase of units frees the bytes of its samples at once. A removal frees them when the history floor passes it, so in a database that keeps its history for good only an erase makes room.
+    when: TypedSubmitJudged(submit)
+    requires: submit.puts_samples and submit.series_exceed_root
     ensures:
         submit.applied = false
 }

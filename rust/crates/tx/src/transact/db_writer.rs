@@ -858,6 +858,10 @@ fn stage_over(
         let section = rtdb_value::schema::Framed::encode(edit)?;
         meta = meta.fold_control(&section, cut.basis.position())?;
     }
+    // Only a decision refuses. The replay of a record that an earlier build decided folds it whatever it holds.
+    if matches!(address_source, RecordRowAddresses::Author(_)) {
+        meta.instant_series().require_room(metadata.instant_edits(), meta.limits().instant_series_bytes)?;
+    }
     let mut sections = metadata.sections(floor, &addresses)?;
     let mut labels: Vec<_> = metadata.instant_edits().iter().map(|edit| edit.label.clone()).collect();
     let mut ended = match ended_source {

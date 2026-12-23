@@ -46,6 +46,7 @@ use super::page_reader::ZoneMapPruningStats;
 mod block_dates;
 use block_dates::{Repeat, Shape, MaskRefusal, mask_refusal, origin_fits, repeat, succeeds};
 mod block_entry;
+mod root_bytes;
 #[cfg(any(test, feature = "test-support"))]
 mod catalog;
 #[cfg(any(test, feature = "test-support"))]

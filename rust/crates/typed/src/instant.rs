@@ -6,6 +6,14 @@ use serde::{Deserialize, Serialize};
 use crate::changes::{EditKeeps, EditSeen, edit_keeps};
 use crate::model::{MAX_KEY_BYTES, TableName, admitted_row_units};
 
+/// The most bytes that the instant series of a database may take of its root, their retained edits included.
+///
+/// They lie whole on one page, which every root writes again and every open reads whole, and in the memory of each node that
+/// holds the database, where they take three to four times as much. A small sample committed alone takes about 640 bytes, so
+/// this is room for about 100,000 of them. It is far below what an object store gives back in one read, so an erase still has
+/// room when the limit is reached.
+pub const MAX_INSTANT_SERIES_BYTES: usize = 64 << 20;
+
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct Sample {
     pub at_micros: i64,

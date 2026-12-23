@@ -44,6 +44,7 @@ impl From<AnomalyLimit> for LimitKind {
             AnomalyLimit::RowCount => Self::RowCount,
             AnomalyLimit::RecordSize => Self::RecordSize,
             AnomalyLimit::RowDeadlines => Self::RowDeadlines,
+            AnomalyLimit::SeriesBytes => Self::SeriesBytes,
             AnomalyLimit::PinRead => Self::PinRead,
             AnomalyLimit::PinDurable => Self::PinDurable,
             AnomalyLimit::PinSystem => Self::PinSystem,
@@ -67,6 +68,7 @@ impl LimitKind {
             Self::RowCount => AnomalyLimit::RowCount,
             Self::RecordSize => AnomalyLimit::RecordSize,
             Self::RowDeadlines => AnomalyLimit::RowDeadlines,
+            Self::SeriesBytes => AnomalyLimit::SeriesBytes,
             Self::PinRead => AnomalyLimit::PinRead,
             Self::PinDurable => AnomalyLimit::PinDurable,
             Self::PinSystem => AnomalyLimit::PinSystem,
@@ -327,6 +329,11 @@ fn non_busy_anomaly_refusal(error: &Anomaly) -> Option<Reason> {
             limit: Some(rtdb_history::row_deadline::MAX_ROW_DEADLINES as u64),
             feed_item: None,
         }),
+        Kind::Incorrect(IncorrectKind::LimitExceeded(AnomalyLimit::SeriesBytes)) => Reason::LimitExceeded(LimitExceeded {
+            kind: LimitKind::SeriesBytes.into(),
+            limit: Some(rtdb_typed::instant::MAX_INSTANT_SERIES_BYTES as u64),
+            feed_item: None,
+        }),
         Kind::Incorrect(IncorrectKind::LimitExceeded(class)) => Reason::LimitExceeded(LimitExceeded {
             kind: LimitKind::from(class).into(), limit: None, feed_item: None,
         }),
@@ -510,7 +517,7 @@ mod tests {
         assert!(matches!(reason(Kind::Conflict(ConflictKind::Conflict)), Reason::InvalidRequest(_)));
         for class in [AnomalyLimit::MemoryBudget, AnomalyLimit::Configuration, AnomalyLimit::Program,
             AnomalyLimit::MessageSize, AnomalyLimit::RequestSize, AnomalyLimit::QuerySpill, AnomalyLimit::KeySize,
-            AnomalyLimit::RowCount, AnomalyLimit::RecordSize, AnomalyLimit::BatchSize, AnomalyLimit::RowDeadlines,
+            AnomalyLimit::RowCount, AnomalyLimit::RecordSize, AnomalyLimit::BatchSize, AnomalyLimit::RowDeadlines, AnomalyLimit::SeriesBytes,
             AnomalyLimit::PinRead, AnomalyLimit::PinDurable, AnomalyLimit::PinSystem, AnomalyLimit::PinAccount] {
             assert_eq!(LimitKind::from(class).native(), Some(class));
             match reason(Kind::Incorrect(IncorrectKind::LimitExceeded(class))) {
@@ -799,6 +806,14 @@ mod tests {
 
     #[test]
     fn limit_anomalies_produce_typed_limit_exceeded_instead_of_unsupported_strings() {
+        assert_eq!(
+            anomaly_refusal(&Anomaly::from_code(Kind::Incorrect(IncorrectKind::LimitExceeded(AnomalyLimit::SeriesBytes)).code(), "limit")),
+            Some(Reason::LimitExceeded(LimitExceeded {
+                kind: LimitKind::SeriesBytes.into(),
+                limit: Some(64 << 20),
+                feed_item: None,
+            }))
+        );
         assert_eq!(
             anomaly_refusal(&Anomaly::from_code(ROW_DEADLINE_LIMIT, "limit")),
             Some(Reason::LimitExceeded(LimitExceeded {

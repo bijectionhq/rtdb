@@ -879,6 +879,9 @@ The submit session stays open.
 A submit within the envelope can still decide a record that no keeper append carries, because the record also holds what the decision derived.
 `StagedBatch::from_decision` measures a large record before it is staged and refuses `LimitExceeded` with `LIMIT_KIND_RECORD_SIZE`.
 The refusal ends that submit alone: no other write of the burst is withdrawn and the writer does not recover.
+A submit that puts samples of an instant series is refused with `LIMIT_KIND_SERIES_BYTES` where the series would take more than `MAX_INSTANT_SERIES_BYTES` (64 MiB) of the next root.
+`InstantSeriesManifest::require_room` decides that in the staging that the author and the replay share, for the author alone, over an upper bound of the encoded size (`root_bytes`).
+Removals and erases of samples pass above the limit, so a database there can still be made smaller.
 A submit reads its guards at the ordered predecessor, with at most 2048 predicates, each over at most 1024 filter terms.
 The client forms its submit using separate `Read` calls of at most 64 queries at one cut in a 4 MiB request, with at most 4096 rows per answer page.
 A guard predicate naming no place and no family selects every place.

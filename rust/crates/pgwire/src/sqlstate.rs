@@ -60,6 +60,7 @@ pub const fn sqlstate(kind: &Kind) -> SqlState {
                 | LimitKind::RowCount
                 | LimitKind::RecordSize
                 | LimitKind::RowDeadlines
+                | LimitKind::SeriesBytes
                 | LimitKind::PinRead
                 | LimitKind::PinDurable
                 | LimitKind::PinSystem
@@ -294,7 +295,7 @@ mod tests {
         for leaf in [IncorrectKind::InvalidPredicate, IncorrectKind::PinConflict, IncorrectKind::OutOfWindow, IncorrectKind::MemberIpv4] {
             assert_eq!(sqlstate(&Kind::Incorrect(leaf)), sqlstate(&Kind::Incorrect(IncorrectKind::Invalid)));
         }
-        for limit in [LimitKind::RowDeadlines] {
+        for limit in [LimitKind::RowDeadlines, LimitKind::SeriesBytes] {
             assert_eq!(sqlstate(&Kind::Incorrect(IncorrectKind::LimitExceeded(limit))), SqlState("54000"));
         }
         for leaf in [NotFoundKind::KeyExpired, NotFoundKind::CutRetired, NotFoundKind::NotRetained, NotFoundKind::CutUnsealable, NotFoundKind::IncompleteHistory] {

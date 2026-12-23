@@ -33,6 +33,8 @@ enum LimitKind {
   LIMIT_KIND_PIN_ACCOUNT = 15;
   // The log record of the decision is larger than one append of the log carries.
   LIMIT_KIND_RECORD_SIZE = 16;
+  // The instant series of the database take as much of its root as they may, and the write puts more samples.
+  LIMIT_KIND_SERIES_BYTES = 17;
 }
 
 // Closed Foundation error kind hierarchy.
