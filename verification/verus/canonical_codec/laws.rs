@@ -5,6 +5,11 @@ use crate::{
     family_birth::FamilyBirth, layout_witness::Witness, payload_custody::Custody, seal_index::Index,
     terminal_memo::Memo, vector_declaration::Declaration,
 };
+// The records of `each_entry_reads_back`.
+use crate::{
+    binding_unit::UnitImage, family_header::{First, Later}, generation_unit::GenerationUnit, lease_header::LeaseHeader,
+    stage_expiry::StageExpiry, timeline_entries::{Child, Point},
+};
 use crate::samples::{Act, Phase, Versioned, Wide};
 use vstd::prelude::*;
 
@@ -71,6 +76,21 @@ pub fn each_record_reads_back(
     a_written_record_reads_back(memo);
     a_written_record_reads_back(root);
     a_written_record_reads_back(birth);
+}
+
+/// The entries that fill a list or stand in a row, and the forms of names and of a key-home header.
+pub fn each_entry_reads_back(
+    generation: &GenerationUnit, lease: &LeaseHeader, point: &Point, child: &Child, unit: &UnitImage, stage: &StageExpiry,
+    first: &First, later: &Later,
+) {
+    a_written_record_reads_back(generation);
+    a_written_record_reads_back(lease);
+    a_written_record_reads_back(point);
+    a_written_record_reads_back(child);
+    a_written_record_reads_back(unit);
+    a_written_record_reads_back(stage);
+    a_written_record_reads_back(first);
+    a_written_record_reads_back(later);
 }
 
 /// What follows a header is what was written behind it.

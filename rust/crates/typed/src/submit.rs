@@ -14,6 +14,7 @@ mod instant;
 mod label_ceiling;
 pub mod reaction;
 mod recorded;
+mod stored;
 
 use disclosure::{RestsOn, tells_of_rows};
 use label_ceiling::Unlabelled;
@@ -1493,10 +1494,9 @@ impl Submit {
 
     pub fn expire_index_stage(database_id: [u8; 32], expiry: crate::model::IndexStageExpiry, attempt: [u8; 32]) -> Self {
         // The exact stage check makes retries idempotent even after the first receipt has retired.
-        let mut payload = [0u8; 63];
-        payload[0] = 1;
-        payload[1..33].copy_from_slice(&expiry.stamp);
-        payload[33..63].copy_from_slice(&attempt[..30]);
+        let mut front = [0; 30];
+        front.copy_from_slice(&attempt[..30]);
+        let payload = rtdb_value::codec::image(&stored::StageExpiry { stamp: expiry.stamp, attempt: front });
         #[allow(clippy::expect_used, reason = "The payload starts with a one, so it is not the zero payload that a perpetual key refuses.")]
         let retry_key = RetryIdentity::perpetual(payload).expect("index stage expiry payload is 63 non-zero bytes");
         Self {
@@ -1509,10 +1509,8 @@ impl Submit {
     pub fn index_stage_expiry(&self) -> Option<&crate::model::IndexStageExpiry> {
         let [Mutation::ExpireIndexStage(expiry)] = self.ops.as_slice() else { return None; };
         let RetryIdentity::Perpetual(perpetual) = &self.retry_key else { return None; };
-        let payload = perpetual.payload();
-        (self.guards.is_empty() && self.alternative.is_none() && self.within.is_none()
-            && payload.len() == 63
-            && payload.strip_prefix(&[1]).is_some_and(|rest| rest.starts_with(&expiry.stamp))).then_some(expiry)
+        let named = rtdb_value::codec::read_image(perpetual.payload()).is_ok_and(|key: stored::StageExpiry| key.stamp == expiry.stamp);
+        (self.guards.is_empty() && self.alternative.is_none() && self.within.is_none() && named).then_some(expiry)
     }
 
     pub fn names_index_expiry(&self) -> Option<usize> {

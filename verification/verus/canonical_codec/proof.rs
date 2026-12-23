@@ -32,6 +32,18 @@ pub mod conflict_header;
 pub mod census_cursor;
 #[path = "../../../rust/crates/log/src/terminal_memo/stored.rs"]
 pub mod terminal_memo;
+#[path = "../../../rust/crates/value/src/unit_digest/generation.rs"]
+pub mod generation_unit;
+#[path = "../../../rust/crates/typed/src/generation_floor/stored.rs"]
+pub mod lease_header;
+#[path = "../../../rust/crates/typed/src/bound/timeline/stored.rs"]
+pub mod timeline_entries;
+#[path = "../../../rust/crates/typed/src/erase/binding/stored.rs"]
+pub mod binding_unit;
+#[path = "../../../rust/crates/typed/src/submit/stored.rs"]
+pub mod stage_expiry;
+#[path = "../../../rust/crates/keys/src/family_head/stored.rs"]
+pub mod family_header;
 
 pub mod samples;
 mod laws;

@@ -95,7 +95,7 @@
         "rust/crates/value/src/unit_digest.rs"
       ],
       "require": {
-        "generation selection binds both the protection and the exact generation": "\\[Self::DOMAIN, &self\\.protection, &self\\.generation\\.to_be_bytes\\(\\)\\]\\.concat\\(\\)"
+        "generation selection binds both the protection and the exact generation": "\\[Self::DOMAIN, &image\\(&self\\)\\]\\.concat\\(\\)"
       }
     },
     {

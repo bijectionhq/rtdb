@@ -558,6 +558,125 @@ def CursorHeader.fields : Iso (List Byte × Nat × List Byte) CursorHeader where
 
 def cursorHeader : Codec CursorHeader := ((fixed 24).pair ((word 8).pair (fixed 32))).along CursorHeader.fields
 
+/-- `unit_digest/generation.rs`. -/
+structure GenerationUnit where
+  protection : List Byte
+  generation : Nat
+
+def GenerationUnit.fields : Iso (List Byte × Nat) GenerationUnit where
+  make p := ⟨p.1, p.2⟩
+  split r := (r.protection, r.generation)
+  split_make _ := rfl
+  make_split _ := rfl
+
+def generationUnit : Codec GenerationUnit :=
+  ((fixed 32).pair (word 8)).along GenerationUnit.fields
+
+/-- `generation_floor/stored.rs`. The generations follow it. -/
+structure LeaseHeader where
+  database : List Byte
+  position : Nat
+  before : Nat
+
+def LeaseHeader.fields : Iso (List Byte × Nat × Nat) LeaseHeader where
+  make p := ⟨p.1, p.2.1, p.2.2⟩
+  split r := (r.database, r.position, r.before)
+  split_make _ := rfl
+  make_split _ := rfl
+
+def leaseHeader : Codec LeaseHeader :=
+  ((fixed 16).pair ((word 8).pair (word 8))).along LeaseHeader.fields
+
+/-- A change in `bound/timeline/stored.rs`. -/
+structure TimelinePoint where
+  instant : Nat
+  change : Nat
+
+def TimelinePoint.fields : Iso (Nat × Nat) TimelinePoint where
+  make p := ⟨p.1, p.2⟩
+  split r := (r.instant, r.change)
+  split_make _ := rfl
+  make_split _ := rfl
+
+def timelinePoint : Codec TimelinePoint :=
+  ((word 8).pair (word 16)).along TimelinePoint.fields
+
+/-- A child in `bound/timeline/stored.rs`. -/
+structure TimelineChild where
+  depth : List Byte
+  first : Nat
+  points : Nat
+  net : Nat
+  high : Nat
+
+def TimelineChild.fields : Iso (List Byte × Nat × Nat × Nat × Nat) TimelineChild where
+  make p := ⟨p.1, p.2.1, p.2.2.1, p.2.2.2.1, p.2.2.2.2⟩
+  split r := (r.depth, r.first, r.points, r.net, r.high)
+  split_make _ := rfl
+  make_split _ := rfl
+
+def timelineChild : Codec TimelineChild :=
+  ((fixed 1).pair ((word 8).pair ((word 8).pair ((word 16).pair (word 16))))).along TimelineChild.fields
+
+/-- `erase/binding/stored.rs`. -/
+structure UnitImage where
+  cell : Nat
+  form : List Byte
+  mintMs : List Byte
+  random : List Byte
+
+def UnitImage.fields : Iso (Nat × List Byte × List Byte × List Byte) UnitImage where
+  make p := ⟨p.1, p.2.1, p.2.2.1, p.2.2.2⟩
+  split r := (r.cell, r.form, r.mintMs, r.random)
+  split_make _ := rfl
+  make_split _ := rfl
+
+def unitImage : Codec UnitImage :=
+  ((word 8).pair ((fixed 8).pair ((fixed 6).pair (fixed 10)))).along UnitImage.fields
+
+/-- `submit/stored.rs`. -/
+structure StageExpiry where
+  stamp : List Byte
+  attempt : List Byte
+
+def StageExpiry.fields : Iso (List Byte × List Byte) StageExpiry where
+  make p := ⟨p.1, p.2⟩
+  split r := (r.stamp, r.attempt)
+  split_make _ := rfl
+  make_split _ := rfl
+
+def stageExpiry : Codec StageExpiry :=
+  (((fixed 32).pair (fixed 30)).behind [1]).along StageExpiry.fields
+
+/-- The first header in `family_head/stored.rs`. -/
+structure FirstHeader where
+  operation : List Byte
+  stateRoot : List Byte
+
+def FirstHeader.fields : Iso (List Byte × List Byte) FirstHeader where
+  make p := ⟨p.1, p.2⟩
+  split r := (r.operation, r.stateRoot)
+  split_make _ := rfl
+  make_split _ := rfl
+
+def firstHeader : Codec FirstHeader :=
+  ((fixed 32).pair (fixed 32)).along FirstHeader.fields
+
+/-- A later header in `family_head/stored.rs`. -/
+structure LaterHeader where
+  predecessor : List Byte
+  operation : List Byte
+  stateRoot : List Byte
+
+def LaterHeader.fields : Iso (List Byte × List Byte × List Byte) LaterHeader where
+  make p := ⟨p.1, p.2.1, p.2.2⟩
+  split r := (r.predecessor, r.operation, r.stateRoot)
+  split_make _ := rfl
+  make_split _ := rfl
+
+def laterHeader : Codec LaterHeader :=
+  ((fixed 32).pair ((fixed 32).pair (fixed 32))).along LaterHeader.fields
+
 /-- A sealed conflict binds its header and the footprint behind it, although nothing says where the header ends. -/
 theorem sealed_conflict_binds {a b : ConflictHeader} {footprint other : List Byte} (ha : conflictHeader.ok a)
     (hb : conflictHeader.ok b) (h : conflictHeader.write a ++ footprint = conflictHeader.write b ++ other) :

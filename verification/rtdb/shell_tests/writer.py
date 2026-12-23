@@ -597,16 +597,15 @@ class WriterShellTests(ShellCase):
     def test_unit_binding_retirement_mutants(self):
         shell = "unit-binding-retirement"
         self.check_forbidden_replacements(shell, "AD1 no undated binding encoder or decoder",
-            "        let (mint_ms, random) = rest.strip_prefix(Self::V2)?.split_at(6);",
-            ('        if rest.starts_with(b"RTDBIND1") { return Self::new_dated(cell, 0, [0; 10]); }\n'
-             "        let (mint_ms, random) = rest.strip_prefix(Self::V2)?.split_at(6);",))
+            "        (form == Self::V2).then_some(Self {",
+            ('        if form == *b"RTDBIND1" { return Self::new_dated(cell, 0, [0; 10]); }\n'
+             "        (form == Self::V2).then_some(Self {",))
         for law, original, mutant in (
             ("AD1 an undated binding is refused on every wire intent",
              "BoundUnit::from_bytes(&binding.proposed_unit).ok_or_else(invalid)?",
              "BoundUnit::new_dated(0, 0, [0; 10]).ok_or_else(invalid)?"),
             ("AD1 the bound-unit parser recognizes the dated tag",
-             'const V2: &\'static [u8; 8] = b"RTDBIND2";',
-             'const V2: &\'static [u8; 8] = b"RTDBIND3";'),
+             'const V2: [u8; 8] = *b"RTDBIND2";', 'const V2: [u8; 8] = *b"RTDBIND3";'),
             ("AD1 binary and human-readable bindings require a mint",
              "#[serde(deny_unknown_fields)]\nstruct UnitFields", "struct UnitFields"),
             ("AD1 the proposal horizon is computed from commit time and both policy extrema",

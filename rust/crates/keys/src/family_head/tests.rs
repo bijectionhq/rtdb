@@ -608,6 +608,11 @@ fn regional_header_bytes_must_match_the_exact_witness_commitment() {
     let head = successor(&home, Some(genesis.identity()), 2);
     for header in [&genesis, &head] {
         let exact = header.encode();
+        let previous = header.predecessor().map_or(Vec::new(), |head| head.digest.to_vec());
+        assert!(exact.ends_with(&[
+            home.family.founder.as_bytes().as_slice(), &header.identity().revision.to_be_bytes(), &previous,
+            &header.operation(), &header.state_root(),
+        ].concat()));
         let identity = header.identity();
         assert_eq!(<[u8; 32]>::from(Sha256::digest(&exact)), identity.digest);
         assert_eq!(FamilyHeader::open(&home.family, identity, &exact).unwrap(), *header);
