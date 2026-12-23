@@ -1,6 +1,7 @@
 """List or run Verus areas, optionally selecting them by changed proof inputs."""
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor, as_completed
 import hashlib
 import json
 import os
@@ -12,7 +13,7 @@ import tempfile
 from types import SimpleNamespace
 
 from gate import ERRORS, ROOT, changed_paths, git, guarded, print_probe, probe, tool_environment, wait_for_disk
-from proof_cache import cache_config, compute_key, get_cached_result, host_platform_id, put_cached_result
+from proof_cache import CaseRecord, cache_config, compute_key, get_cached_result, host_platform_id, put_cached_result
 
 sys.path.insert(0, str(ROOT / "verification"))
 import run
@@ -121,6 +122,10 @@ def main():
     parser.add_argument("--no-cache", action="store_true", help="bypass S3 proof cache reads and writes")
     parser.add_argument("--cached-only", action="store_true",
                         help="print the selected areas without a recorded pass and run no proof")
+    parser.add_argument("--jobs", type=int, default=int(os.environ.get("RTDB_VERUS_JOBS", "1")),
+                        help="parallel control workers per area (default: 1)")
+    parser.add_argument("--keep-going", action="store_true",
+                        help="continue across areas on failure and report summary")
     args = parser.parse_args()
     if args.cached_only and (args.no_cache or args.evidence or args.profile is not None or cache_config() is None):
         parser.error("--cached-only reads the proof cache: configure it, and ask for no evidence or profile")
@@ -190,7 +195,6 @@ def main():
                 run.verify_verus(options, scratch, areas=selected, dependencies=dependencies)
                 return 0
             area_keys = {}
-            uncached = set()
             for name in sorted(selected):
                 manifest = available[name]
                 digests = area_input_digests(manifest, dependencies.get(manifest))
@@ -203,7 +207,19 @@ def main():
                     "input_digests": digests,
                 })
                 area_keys[name] = (key, digests)
-                if not args.mutants and get_cached_result("verus-v1", f"rtdb-{name}", key, digests) is not None:
+            cached = set()
+            if not args.mutants and not args.evidence and cache_config() is not None:
+                with ThreadPoolExecutor(max_workers=8) as pool:
+                    futs = {
+                        pool.submit(get_cached_result, "verus-v1", f"rtdb-{name}", key, digests): name
+                        for name, (key, digests) in area_keys.items()
+                    }
+                    for fut in as_completed(futs):
+                        if fut.result() is not None:
+                            cached.add(futs[fut])
+            uncached = set()
+            for name in sorted(selected):
+                if name in cached:
                     print(f"[CACHE HIT] rtdb verus/{name} (S3)", flush=True)
                 else:
                     uncached.add(name)
@@ -212,8 +228,38 @@ def main():
                     print(f"[CACHE MISS] {name}")
                 return 1 if uncached else 0
             if uncached:
-                run.verify_verus(options, scratch, areas=uncached, dependencies=dependencies)
-                for name in sorted(uncached):
+                use_case_cache = not args.mutants and not args.evidence and cache_config() is not None
+                case_records = {}
+                if use_case_cache:
+                    toolchain = {k: versions[k] for k in ("verus", "z3")}
+                    for name in sorted(uncached):
+                        manifest = available[name]
+                        config = json.loads(manifest.read_bytes())
+                        key, digests = area_keys[name]
+                        manifest_rel = manifest.relative_to(ROOT).as_posix()
+                        source_digests = {k: v for k, v in digests.items() if k != manifest_rel}
+                        rec_key = compute_key("verus-case-v1", {
+                            "repo": "rtdb",
+                            "area": name,
+                            "platform": host_platform_id(),
+                            "verus": versions["verus"],
+                            "z3": versions["z3"],
+                            "flags": config.get("flags", []),
+                            "sources": source_digests,
+                        })
+                        case_keys = {
+                            "baseline": compute_key("case", {
+                                "case": "baseline",
+                                "required_functions": config.get("required_functions", {}),
+                            }),
+                        }
+                        for cname, ctrl in config.get("controls", {}).items():
+                            case_keys[cname] = compute_key("case", {"case": cname, "control": ctrl})
+                        case_records[name] = (CaseRecord("verus-case-v1", f"rtdb-{name}", rec_key, toolchain), case_keys)
+
+                def on_area_pass(name):
+                    if args.mutants or args.evidence:
+                        return
                     key, digests = area_keys[name]
                     put_cached_result("verus-v1", f"rtdb-{name}", key, {
                         "area": name,
@@ -221,6 +267,14 @@ def main():
                         "versions": {k: versions[k] for k in ("verus", "z3")},
                         "input_digests": digests,
                     })
+
+                run.verify_verus(
+                    options, scratch, areas=uncached, dependencies=dependencies,
+                    case_records=case_records if use_case_cache else None,
+                    jobs=args.jobs if not args.evidence else 1,
+                    on_area_pass=on_area_pass,
+                    keep_going=args.keep_going,
+                )
         return 0
     except (*ERRORS, TimeoutError) as error:
         print(error, file=sys.stderr)

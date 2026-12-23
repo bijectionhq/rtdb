@@ -11,6 +11,7 @@ Use --native-cargo-case to replay a selected case without starting provers.
 from __future__ import annotations
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor, as_completed
 import hashlib
 import itertools
 import json
@@ -247,9 +248,11 @@ def logkeeper_sources(config):
     return paths
 
 
-def verify_verus(args, scratch, areas=None, required_functions=None, dependencies=None):
+def verify_verus(args, scratch, areas=None, required_functions=None, dependencies=None,
+                 case_records=None, jobs=1, on_area_pass=None, keep_going=False):
     dependencies = dependencies or {}
     profile = getattr(args, "profile", None)
+    failed_areas = []
     for manifest in sorted([*(ROOT / "verification/verus").glob("*/area.json"), *dependencies]):
         area = manifest.parent.relative_to(ROOT)
         if areas is not None and area.name not in areas:
@@ -287,18 +290,27 @@ def verify_verus(args, scratch, areas=None, required_functions=None, dependencie
                 if Path(leaf["model"]) not in paths:
                     raise ValueError(f"{area.name}: foreign contract {name} is absent from the harness")
             (args.evidence / f"{area.name}-foreign-contracts.json").write_text(json.dumps(selected, indent=2) + "\n")
-        for name, control in {"baseline": None, **({} if profile is not None else config["controls"])}.items():
-            case = f"{area.name}-{name}"
+        rec_pair = (case_records or {}).get(area.name)
+        case_record, case_keys = rec_pair if rec_pair is not None else (None, {})
+        if case_record is not None and case_keys and profile is None:
+            case_record.load(set(case_keys.values()))
+
+        def run_one_case(cname, control):
+            case = f"{area.name}-{cname}"
+            ckey = case_keys.get(cname) if case_record is not None and profile is None else None
+            if case_record is not None and ckey is not None and case_record.get(ckey) is not None:
+                print(f"{case}: [CACHE HIT]", flush=True)
+                return
             directory = scratch / case
             write_sources(directory, sources)
             if control:
                 for mutation in control["mutate"]:
                     replace_once(directory / mutation["file"], mutation["find"], mutation["replace"])
             required = named if control is None else {}
-            for name, file in required.items():
-                function = name.split("::")[-1]
+            for rname, file in required.items():
+                function = rname.split("::")[-1]
                 if Path(file) not in paths or not re.search(rf"\bfn\s+{re.escape(function)}\b", (directory / file).read_text()):
-                    raise ValueError(f"{case}: {name} has no captured owner at {file}")
+                    raise ValueError(f"{case}: {rname} has no captured owner at {file}")
             timing = ["--time-expanded"] if required else []
             command = [args.verus, "--output-json", "--multiple-errors", "5", *timing, *config["flags"], str(harness)]
             try:
@@ -326,23 +338,57 @@ def verify_verus(args, scratch, areas=None, required_functions=None, dependencie
                                  + (explain(args, command, directory, case) if ran_out else ""))
             if required:
                 require_verified_functions(report, required, case)
-                print(f"{case}: all required functions verified")
+                print(f"{case}: all required functions verified", flush=True)
             elif control is None:
-                print(f"{case}: verifier passed, named coverage pending registration")
+                print(f"{case}: verifier passed, named coverage pending registration", flush=True)
             else:
-                print(f"{case}: expected diagnostics matched")
-        if profile is not None:
-            continue
-        if "mutants" in config or getattr(args, "mutants", False):
-            survey_mutants(args, scratch, area, config, sources, shipped)
-        # Only complete suites have an area record. A copied file is not solver coverage.
-        (args.evidence / f"{area.name}-inputs.json").write_text(json.dumps({
-            "manifest": hashlib.sha256(manifest_bytes).hexdigest(),
-            "sources": {str(path): hashlib.sha256(data).hexdigest() for path, data in sources.items()},
-            "caller_sources": callers,
-            "required_functions": named,
-            "controls": sorted(config["controls"]),
-        }, indent=2) + "\n")
+                print(f"{case}: expected diagnostics matched", flush=True)
+            if case_record is not None and ckey is not None:
+                case_record.pass_case(ckey, {"verified": result["verified"], "errors": result["errors"]})
+
+        try:
+            run_one_case("baseline", None)
+            if profile is not None:
+                continue
+            controls_items = list(config["controls"].items())
+            if jobs > 1 and len(controls_items) > 1:
+                first_error = None
+                with ThreadPoolExecutor(max_workers=jobs) as pool:
+                    futs = {pool.submit(run_one_case, cname, ctrl): cname for cname, ctrl in controls_items}
+                    for fut in as_completed(futs):
+                        try:
+                            fut.result()
+                        except Exception as err:
+                            if first_error is None:
+                                first_error = err
+                if first_error is not None:
+                    raise first_error
+            else:
+                for cname, ctrl in controls_items:
+                    run_one_case(cname, ctrl)
+            if "mutants" in config or getattr(args, "mutants", False):
+                survey_mutants(args, scratch, area, config, sources, shipped)
+            # Only complete suites have an area record. A copied file is not solver coverage.
+            (args.evidence / f"{area.name}-inputs.json").write_text(json.dumps({
+                "manifest": hashlib.sha256(manifest_bytes).hexdigest(),
+                "sources": {str(path): hashlib.sha256(data).hexdigest() for path, data in sources.items()},
+                "caller_sources": callers,
+                "required_functions": named,
+                "controls": sorted(config["controls"]),
+            }, indent=2) + "\n")
+            if on_area_pass is not None:
+                on_area_pass(area.name)
+        except Exception as err:
+            if keep_going:
+                print(f"FAIL {area.name}: {err}", flush=True)
+                failed_areas.append(area.name)
+            else:
+                raise
+        finally:
+            if case_record is not None:
+                case_record.publish()
+    if failed_areas:
+        raise ValueError(f"FAILED ({len(failed_areas)} areas): {', '.join(failed_areas)}")
 
 
 def verus_coverage_selftest():

@@ -330,8 +330,24 @@ class CaseRecord:
 def _tar_dir(src_dir: Path, archive: Path) -> bool:
     if not src_dir.is_dir():
         return False
+    tar_bin = shutil.which("tar")
+    if tar_bin:
+        try:
+            env = {**os.environ, "GZIP": "-1", "COPYFILE_DISABLE": "1"}
+            res = subprocess.run(
+                [tar_bin, "-C", str(src_dir.parent), "-czf", str(archive), src_dir.name],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                env=env,
+                timeout=300,
+                check=False,
+            )
+            if res.returncode == 0 and archive.is_file():
+                return True
+        except (OSError, subprocess.TimeoutExpired):
+            pass
     try:
-        with tarfile.open(archive, "w:gz", compresslevel=3) as tf:
+        with tarfile.open(archive, "w:gz", compresslevel=1) as tf:
             tf.add(src_dir, arcname=src_dir.name)
         return archive.is_file()
     except OSError:
@@ -341,15 +357,44 @@ def _tar_dir(src_dir: Path, archive: Path) -> bool:
 def _untar_into(archive: Path, parent_dir: Path) -> bool:
     try:
         parent_dir.mkdir(parents=True, exist_ok=True)
+        base = parent_dir.resolve()
+        tar_bin = shutil.which("tar")
+        if tar_bin:
+            listing = subprocess.run(
+                [tar_bin, "-tzf", str(archive)],
+                capture_output=True,
+                text=True,
+                timeout=120,
+                check=False,
+            )
+            if listing.returncode == 0:
+                safe = True
+                for line in listing.stdout.splitlines():
+                    if not line:
+                        continue
+                    target = (parent_dir / line).resolve()
+                    if not target.is_relative_to(base):
+                        safe = False
+                        break
+                if not safe:
+                    return False
+                res = subprocess.run(
+                    [tar_bin, "-C", str(parent_dir), "-xzf", str(archive)],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    timeout=300,
+                    check=False,
+                )
+                if res.returncode == 0:
+                    return True
         with tarfile.open(archive, "r:gz") as tf:
-            base = parent_dir.resolve()
             for member in tf.getmembers():
                 target = (parent_dir / member.name).resolve()
                 if not target.is_relative_to(base):
                     return False
             tf.extractall(parent_dir)
         return True
-    except (OSError, tarfile.TarError):
+    except (OSError, tarfile.TarError, subprocess.TimeoutExpired):
         return False
 
 
