@@ -64,16 +64,17 @@ pub async fn prefetch_from(
                     set.points.insert((table.clone(), iid), events);
                 }
             }
-            ReadKey::Believed { table, iid } => {
-                let mut iids = vec![*iid];
-                while let Some(ReadKey::Believed { table: next, iid }) = keys.peek().copied() {
+            ReadKey::Believed { table, iid, from } => {
+                // The keys of one row lie together, and the first of them reaches furthest back.
+                let mut rows = vec![(*iid, *from)];
+                while let Some(ReadKey::Believed { table: next, iid, from }) = keys.peek().copied() {
                     if next != table { break; }
-                    iids.push(*iid);
+                    if rows.last().is_none_or(|(last, _)| last != iid) { rows.push((*iid, *from)); }
                     keys.next();
                 }
-                let histories = reader.believed_histories(table, &iids, &mut |event| charge.event(event)).await?;
-                for (iid, events) in iids.into_iter().zip(histories) {
-                    set.believed.insert((table.clone(), iid), events);
+                let histories = reader.believed_histories(table, &rows, &mut |event| charge.event(event)).await?;
+                for ((iid, from), events) in rows.into_iter().zip(histories) {
+                    set.hold_standing((table.clone(), iid), Standing { from, events });
                 }
             }
             ReadKey::Carriers(read) => {

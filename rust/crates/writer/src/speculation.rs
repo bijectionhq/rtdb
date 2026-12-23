@@ -1784,7 +1784,7 @@ mod tests {
         let request = Request::Write(Box::new(guarded_insert()));
         let (_, keys) = head.read_keys_for(&request, None)?;
         let mut points: BTreeSet<_> = keys.into_iter().flat_map(|key| match key {
-            ReadKey::Believed { table, iid } => vec![ReadKey::Point { table: table.clone(), iid }, ReadKey::Believed { table, iid }],
+            ReadKey::Believed { table, iid, from } => vec![ReadKey::Point { table: table.clone(), iid }, ReadKey::Believed { table, iid, from }],
             _ => Vec::new(),
         }).collect();
         assert!(!points.is_empty());
@@ -1810,9 +1810,9 @@ mod tests {
                     assert_eq!(history, fresh.point(table, *iid).unwrap());
                     versions += history.len();
                 }
-                if let ReadKey::Believed { table, iid } = key {
+                if let ReadKey::Believed { table, iid, from } = key {
                     assert!(!residual.contains(key));
-                    assert_eq!(reads.believed(table, *iid).unwrap(), fresh.believed(table, *iid).unwrap());
+                    assert_eq!(reads.believed(table, *iid, *from).unwrap(), fresh.believed(table, *iid, *from).unwrap());
                 }
             }
             assert_eq!(versions, 8);
@@ -1845,8 +1845,8 @@ mod tests {
         assert!(residual.is_empty(), "a touched point is read nowhere but in memory: {residual:?}");
         let fresh = prefetch(&now, &storage, &points, now.cut(), &mut admission).await.unwrap();
         for key in &points {
-            let ReadKey::Believed { table, iid } = key else { unreachable!("filtered to points") };
-            assert_eq!(reads.believed(table, *iid).unwrap(), fresh.believed(table, *iid).unwrap(), "as the head reads it");
+            let ReadKey::Believed { table, iid, from } = key else { unreachable!("filtered to points") };
+            assert_eq!(reads.believed(table, *iid, *from).unwrap(), fresh.believed(table, *iid, *from).unwrap(), "as the head reads it");
         }
 
         head.acknowledge(mark.position + 1).unwrap();
@@ -1857,8 +1857,8 @@ mod tests {
         let touched = after_ack.touched(mark.position, &written);
         assert!(after_ack.bring_forward(touched, &staged, now.cut(), now.snapshot().lineage_erasures(), &mut admission).unwrap().is_empty());
         for key in &points {
-            let ReadKey::Believed { table, iid } = key else { unreachable!("filtered to points") };
-            assert_eq!(after_ack.believed(table, *iid).unwrap(), fresh.believed(table, *iid).unwrap());
+            let ReadKey::Believed { table, iid, from } = key else { unreachable!("filtered to points") };
+            assert_eq!(after_ack.believed(table, *iid, *from).unwrap(), fresh.believed(table, *iid, *from).unwrap());
         }
     }
 

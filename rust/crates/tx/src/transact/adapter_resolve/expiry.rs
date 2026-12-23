@@ -18,7 +18,7 @@ fn expiry_event_version(event: &StoredEvent) -> rtdb_index::projection::VersionI
 /// Authenticates a fold against the current unmasked predecessor, including the original expiry deadline.
 pub(in crate::transact) fn expired_event(view: &View<'_>, table: &TableRef, key: &[u8], at: Timestamp) -> Result<Option<ExpiredEvent>> {
     let iid = view.reads.entity_iid(table, &entity_id(key))?;
-    let events = unmasked(view, table, view.reads.believed(table, iid)?);
+    let events = unmasked(view, table, view.reads.believed(table, iid, at)?);
     match rtdb_fold_persisted::persisted::selected_event(&events, at, None) {
         Some(ended) => expired_put(key, ended, at),
         None => Ok(None),
@@ -33,7 +33,7 @@ pub(in crate::transact) fn verify_expiry_transfers(
     for claim in claims {
         let key = &claim.key;
         let iid = view.reads.entity_iid(&table_ref, &entity_id(key))?;
-        let events = unmasked(view, &table_ref, view.reads.believed(&table_ref, iid)?);
+        let events = unmasked(view, &table_ref, view.reads.believed(&table_ref, iid, at)?);
         let Some(ended) = rtdb_fold_persisted::persisted::selected_event(&events, at, None)
             else { return Ok(false); };
         let Some(mut event) = expired_put(key, ended, at)? else { return Ok(false); };

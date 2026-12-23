@@ -259,7 +259,7 @@
         "rust/crates/fold-persisted/src/persisted/read_set/*.rs"
       ],
       "require": {
-        "point projection preserves all events and changes their disclosure in place": "fn project_point_redactions[\\s\\S]*?for \\(\\(table, _\\), events\\) in self\\.points\\.iter_mut\\(\\)\\.chain\\(&mut self\\.believed\\) \\{\\s*let access = access\\(table\\);\\s*for event in events \\{\\s*crate::erasure::project_read_event\\(event, access\\);"
+        "point projection preserves all events and changes their disclosure in place": "fn project_point_redactions[\\s\\S]*?for \\(\\(table, _\\), events\\) in self\\.points\\.iter_mut\\(\\)\\.chain\\(believed\\) \\{\\s*let access = access\\(table\\);\\s*for event in events \\{\\s*crate::erasure::project_read_event\\(event, access\\);"
       }
     },
     {

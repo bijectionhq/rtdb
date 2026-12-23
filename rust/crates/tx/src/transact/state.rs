@@ -10,6 +10,7 @@ use rtdb_value::{coord::TimedCut as Cut, ordered::StructFields, value::Value};
 use crate::{record_effect::Effect, typed::derive::RowHistories};
 
 use super::checked::{Appendable, Checked, unrecordable};
+use super::candidate::valid_lower;
 use super::cut_step::{CutSource, cut_source, recorded_time};
 use super::held::{Held, Records};
 use super::judged::Judged;
@@ -1490,8 +1491,8 @@ pub(crate) trait Rows {
     fn meta(&self) -> &DbHead;
     fn reads(&self) -> &Reads<'_>;
     fn head(&self) -> Cut;
-    /// The versions of one entity that stand at the head, newest first, in the table's current generation.
-    fn standing(&self, table: &TableRef, id: &EntityId) -> Result<Vec<Version>>;
+    /// The versions of one entity that stand at the head from `from` on, newest first, in the table's current generation.
+    fn standing(&self, table: &TableRef, id: &EntityId, from: Timestamp) -> Result<Vec<Version>>;
     /// Every entity of a table, for whole-table predicates.
     fn entities(&self, table: &TableRef) -> Result<Vec<(EntityId, Vec<Version>)>>;
     /// Entities in `range` visible at `at`, counted beyond `range.n` only as far as needed.
@@ -1522,11 +1523,11 @@ impl Rows for View<'_> {
 
     fn row(&self, table: &TableRef, id: &EntityId, at: Timestamp) -> Result<Option<Version>> {
         let generation = self.meta().table(table).map_or(0, |definition| definition.generation);
-        Ok(Version::visible_event(self.reads.standing_events(table, id)?, generation, at))
+        Ok(Version::visible_event(self.reads.standing_events(table, id, at)?, generation, at))
     }
 
-    fn standing(&self, table: &TableRef, id: &EntityId) -> Result<Vec<Version>> {
-        Ok(current_generation(self.meta(), table, self.reads.standing(table, id)?))
+    fn standing(&self, table: &TableRef, id: &EntityId, from: Timestamp) -> Result<Vec<Version>> {
+        Ok(current_generation(self.meta(), table, self.reads.standing(table, id, from)?))
     }
 
     fn entities(&self, table: &TableRef) -> Result<Vec<(EntityId, Vec<Version>)>> {
@@ -1558,6 +1559,7 @@ impl TransactState {
     pub fn index_reads(&self, record: &TransactionRecord) -> BTreeSet<ReadKey> {
         let TransactionRecord::Tx(tx) = record;
         let snapshot = self.head.snapshot();
+        let head_time = self.head.cut().system_time;
         let mut keys = BTreeSet::new();
         let mut typed_writes = tx.metadata.defines().iter().any(|(table, _)| db_writer::typed_data_table(table));
         let mut sql_vector_rows = false;
@@ -1601,7 +1603,12 @@ impl TransactState {
                 // its older versions for the place.
                 let locates = effect.is_erase() && !class.is_home()
                     && sql_indexes().any(|declaration| declaration.kind == rtdb_fold_persisted::index::sql::SEARCH_KIND);
-                keys.insert(if locates { history_read(table, iid) } else { row_read(table, iid) });
+                let from = match effect {
+                    Effect::Put { valid, .. } | Effect::Delete { valid, .. } | Effect::DeletePlaced { valid, .. } =>
+                        valid.lower().min(head_time),
+                    _ => Timestamp::MIN,
+                };
+                keys.insert(if locates { history_read(table, iid) } else { row_read(table, iid, from) });
                 typed_writes |= typed;
                 sql_vector_rows |= sql_indexes().any(|declaration| declaration.kind == rtdb_format::vector_index_spec::VECTOR_KIND);
             }
@@ -1703,7 +1710,7 @@ impl TransactState {
             if !asked.insert((table.clone(), place.to_vec())) { return Ok(()); }
             match crate::index_settlement::needs_epoch_rows(&self.head.meta, definition, table, place, time, tx.text_erase(), tx.text_writes())? {
                 EpochRows::Table => { bootstrap.insert(whole_table(table)); }
-                EpochRows::Due(rows) => bootstrap.extend(rows.into_iter().map(|iid| row_read(table, iid)).filter(|key| !reads.contains(key))),
+                EpochRows::Due(rows) => bootstrap.extend(rows.into_iter().map(|iid| row_read(table, iid, self.head.cut().system_time)).filter(|key| !reads.contains(key))),
             }
             Ok(())
         };
@@ -1713,7 +1720,7 @@ impl TransactState {
         for key in keys {
             let (table, events) = match key {
                 ReadKey::Point { table, iid } => (table, reads.point(table, *iid)?),
-                ReadKey::Believed { table, iid } => (table, reads.believed(table, *iid)?),
+                ReadKey::Believed { table, iid, from } => (table, reads.believed(table, *iid, *from)?),
                 _ => continue,
             };
             let Some(definition) = text(table) else { continue; };
@@ -2472,20 +2479,26 @@ pub(super) fn read_keys(
 ) -> BTreeSet<ReadKey> {
     let lineage_keys = snapshot.lineage_keys();
     let rows = |table: &TableRef| rtdb_value::id::RowIids::new(lineage_keys.table(table), snapshot.placement(table).clone());
-    let written = |table: &TableRef, id: &EntityId, locality: Option<&EntityId>| rows(table).of(id, locality).map(|iid| row_read(table, iid));
+    // No commit lies before the head, so a write that begins at its commit begins at the head's time or later.
+    let head_time = meta.head().system_time;
+    let written = |table: &TableRef, id: &EntityId, locality: Option<&EntityId>, valid: Option<ValidTime>|
+        rows(table).of(id, locality).map(|iid| row_read(table, iid, valid_lower(valid, head_time).min(head_time)));
     let learned = snapshot.contains_table(&crate::typed::routers::router_models_table());
     let erased = |table: &TableRef, id: &EntityId, locality: Option<&EntityId>| {
         let iid = rows(table).of(id, locality);
         let asks = learned || meta.visibility_columns(table).next().is_some();
         let shown = iid.filter(|_| asks).map(|iid| ReadKey::Shown(shown_read(meta, snapshot, table, iid)));
-        iid.map(|iid| row_read(table, iid)).into_iter().chain(shown)
+        iid.map(|iid| row_read(table, iid, Timestamp::MIN)).into_iter().chain(shown)
     };
     let mut keys = BTreeSet::new();
     let namespace = authority.map(|authority| authority.receipt_namespace);
     keys.insert(ReceiptRow::read_key_at(request.anchor, namespace, &request.key));
     for guard in request.requires.iter().chain(&request.guards) {
         match guard {
-            Guard::Version { table, id, .. } => { keys.insert(row_read(table, lineage_keys.table(table).of(id))); }
+            Guard::Version { table, id, valid_at, .. } => {
+                let from = valid_at.map_or(head_time, |at| at.min(head_time));
+                keys.insert(row_read(table, lineage_keys.table(table).of(id), from));
+            }
             Guard::CountAtMost { range, .. } => {
                 if let (Some(at), Some(index)) = (range.valid_at, count_index(meta, range)) {
                     keys.insert(db_writer::count_key(range, index, at));
@@ -2527,16 +2540,16 @@ pub(super) fn read_keys(
                             Some(Cell::Value(value)) => value.owned_entity_id().ok(),
                             _ => None,
                         });
-                        written(table, &row.id, locality.as_ref())
+                        written(table, &row.id, locality.as_ref(), row.valid)
                     }));
                     constrained(meta, table, &mut keys);
                 }
-                RowEffect::Delete { table, ids, .. } => {
-                    keys.extend(ids.iter().filter_map(|id| written(table, id, None)));
+                RowEffect::Delete { table, ids, valid } => {
+                    keys.extend(ids.iter().filter_map(|id| written(table, id, None, *valid)));
                     constrained(meta, table, &mut keys);
                 }
-                RowEffect::DeletePlaced { table, rows: deleted, .. } => {
-                    keys.extend(deleted.iter().filter_map(|row| written(table, &row.id, Some(&row.locality))));
+                RowEffect::DeletePlaced { table, rows: deleted, valid } => {
+                    keys.extend(deleted.iter().filter_map(|row| written(table, &row.id, Some(&row.locality), *valid)));
                     constrained(meta, table, &mut keys);
                 }
                 RowEffect::Erase { table, ids, .. } => {

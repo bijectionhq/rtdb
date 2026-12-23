@@ -1410,7 +1410,10 @@ rule FailSessionTransaction {
 -- through the erase ledger.
 -- A leader derives them from the histories its decision read, and a follower or a replay from the same histories read
 -- at its head before it applies the record, so every replica holds the same entries.
--- For a put, a delete or a bounded add the leader and the replay read the versions of the row that stand, back to the one that settles it, through one key function (RowRead).
+-- For a put, a delete or a bounded add the leader and the replay read the versions of the row that stand from the least valid time of the write on, or from the head's time where that is earlier, back to those that settle it, through one key function (RowRead).
+-- So a write of a row whose versions hold from their commits on, as those of an SQL table without a stated valid time and of a bound do, reads the newest one, and a write into the past reads the versions that it ends.
+-- A row of a typed table other than a bound is read over all of valid time, because its lifetime or a reaction key may compare slices that the write leaves alone.
+-- Such a row whose table keeps valid time is read whole at each write, unless one version settles it over all of valid time.
 -- The entries, the deadlines and the sections derived from those versions equal the ones derived from the whole history, so a record of an earlier build replays to what that build derived.
 -- An erase of a row, an Unchanged guard and a claim against an older cut still read every version.
 -- A put takes its coordinates from its own cells, so a put over a deleted row reads no history.

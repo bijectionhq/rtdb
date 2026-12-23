@@ -290,7 +290,7 @@ impl ReadSet {
         let mut selected = BTreeMap::new();
         for key in touched {
             let (table, iid) = match key {
-                ReadKey::Point { table, iid } | ReadKey::Believed { table, iid } => (table.clone(), *iid),
+                ReadKey::Point { table, iid } | ReadKey::Believed { table, iid, .. } => (table.clone(), *iid),
                 ReadKey::Range { table, .. } | ReadKey::Seek { table, .. } => {
                     selected.insert(table.clone(), EventSelection::Table);
                     continue;
@@ -370,9 +370,9 @@ impl ReadSet {
                 touched.insert(ReadKey::Point { table: table.clone(), iid: *iid });
             }
         }
-        for (table, iid) in self.believed.keys() {
+        for ((table, iid), held) in &self.believed {
             if written.iter().any(|write| write.meets_row(table, *iid)) {
-                touched.insert(ReadKey::Believed { table: table.clone(), iid: *iid });
+                touched.insert(ReadKey::Believed { table: table.clone(), iid: *iid, from: held.from });
             }
         }
         for read in self.carriers.keys() {
@@ -496,17 +496,17 @@ impl ReadSet {
                     }
                     newest_first(history);
                 }
-                ReadKey::Believed { table, iid } => {
+                ReadKey::Believed { table, iid, .. } => {
                     let row = (table.clone(), *iid);
-                    let (Some(Some(written)), Some(history)) = (events.get_mut(table), self.believed.get_mut(&row)) else {
+                    let (Some(Some(written)), Some(held)) = (events.get_mut(table), self.believed.get_mut(&row)) else {
                         residual.insert(key);
                         continue;
                     };
                     // A point precedes its believed versions in ReadKey order, so a held one is already brought forward.
                     if let Some(whole) = self.points.get(&row) {
-                        let standing = visible::believed(whole);
+                        let standing = visible::believed(whole, held.from);
                         for event in standing { charge.event(event)?; }
-                        *history = standing.to_vec();
+                        held.events = standing.to_vec();
                         continue;
                     }
                     let rows = match written {
@@ -514,11 +514,11 @@ impl ReadSet {
                         ForwardEvents::Shared(all) => all.iter().filter(|event| event.iid == *iid).cloned().collect(),
                     };
                     for event in &rows { charge.event(event)?; }
-                    let mut whole = std::mem::take(history);
-                    let was_whole = visible::is_whole(&whole);
+                    let mut whole = std::mem::take(&mut held.events);
+                    let was_whole = visible::is_whole(&whole, held.from);
                     whole.extend(rows);
                     newest_first(&mut whole);
-                    *history = visible::believed(&whole).to_vec();
+                    held.events = visible::believed(&whole, held.from).to_vec();
                     // A range that this row enters needs its whole history, which a row that nothing settled still gives.
                     if was_whole && matches!(written, ForwardEvents::Shared(_)) {
                         for event in &whole { charge.event(event)?; }

@@ -18,7 +18,7 @@ pub(in crate::transact) fn read_keys(
         let placement = class(table);
         typed_point(lineage_keys, &placement, table, key)
     };
-    let typed_row = |table: &TableRef, key: &[u8]| typed_row(lineage_keys, &class(table), table, key);
+    let typed_row = |table: &TableRef, key: &[u8]| typed_row(lineage_keys, &class(table), table, key, meta.head().system_time);
     if let Some(expiry) = submit.index_stage_expiry() {
         keys.insert(point(lineage_keys, &cells::definitions(), &entity_id(&cells::definition_id(&expiry.table))));
         return;
@@ -570,7 +570,7 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
             let defined = self.definitions.get(&read.table).ok_or_else(invalid_record)?;
             let table = read.table.table_ref();
             let iid = view.reads.entity_iid(&table, &entity_id(&read.key))?;
-            let history = unmasked(view, &table, view.reads.believed(&table, iid)?);
+            let history = unmasked(view, &table, view.reads.believed(&table, iid, view.cut.system_time)?);
             let visible = cells::visible_versions(defined, &read.key, history.iter().map(Cow::as_ref), |_| true)?;
             let current = visible.into_iter().find(|(_, row)| row.valid.contains(read.time.0) && row.live_at(read.time.0))
                 .map(|(event, row)| {

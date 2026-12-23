@@ -68,9 +68,21 @@ fn oversize_position() -> Anomaly {
 
 pub(crate) use crate::record_effect::{event_after, event_version, whole_table, written_after};
 
-/// The read of the row `iid` of `table` for a write that puts or deletes it, or for what it shows. The author and a replay
-/// both take the key from here, so both derive the same entries from the same versions.
-pub(crate) fn row_read(table: &TableRef, iid: Iid) -> ReadKey { ReadKey::Believed { table: table.clone(), iid } }
+/// The read of the row `iid` of `table` for a write that puts or deletes it over valid time from `from` on, or for what it
+/// shows from there on. The author and a replay both take the key from here, so both derive the same entries from the same
+/// versions.
+pub(crate) fn row_read(table: &TableRef, iid: Iid, from: Timestamp) -> ReadKey {
+    ReadKey::Believed { table: table.clone(), iid, from: least_read(table, from) }
+}
+
+/// The least valid time that a read of a row of `table` takes in for one who asks from `from` on.
+///
+/// A row of a typed table is read over all of valid time. Its definition may let it expire or bind a reaction to one of its
+/// columns, and then a slice that the write leaves alone decides too. A row of a bound has neither.
+pub(crate) fn least_read(table: &TableRef, from: Timestamp) -> Timestamp {
+    let bound = TableName::new(&table.schema, &table.table).is_some_and(|name| rtdb_typed::bound::is_bound_table(&name));
+    if typed_data_table(table) && !bound { Timestamp::MIN } else { from }
+}
 
 /// The read of every version of the row `iid` of `table`, which an erase and a check against an older cut need.
 pub(crate) fn history_read(table: &TableRef, iid: Iid) -> ReadKey { ReadKey::Point { table: table.clone(), iid } }
@@ -111,8 +123,10 @@ pub(crate) fn typed_point(lineage_keys: &LineageKeys, class: &rtdb_value::id::Pl
 }
 
 /// [`row_read`] of the typed row stored at `key`.
-pub(crate) fn typed_row(lineage_keys: &LineageKeys, class: &rtdb_value::id::PlacementClass, table: &TableRef, key: &[u8]) -> ReadKey {
-    row_read(table, typed_iid(lineage_keys, class, table, key))
+pub(crate) fn typed_row(
+    lineage_keys: &LineageKeys, class: &rtdb_value::id::PlacementClass, table: &TableRef, key: &[u8], from: Timestamp,
+) -> ReadKey {
+    row_read(table, typed_iid(lineage_keys, class, table, key), from)
 }
 
 /// The row stored at `key` of typed table `table`, whose placement class is `class`, as the folded deadline table names it.
@@ -241,7 +255,7 @@ pub(crate) struct Reads<'a> {
 /// A leader's decision derives its write's index entries from the histories it read: a history it did not read is a
 /// miss, and the decision prefetches it and decides again.
 impl RowHistories for Reads<'_> {
-    fn believed(&self, table: &TableRef, iid: Iid) -> Result<&[StoredEvent]> { self.believed(table, iid) }
+    fn believed(&self, table: &TableRef, iid: Iid, from: Timestamp) -> Result<&[StoredEvent]> { self.believed(table, iid, from) }
 
     fn history(&self, table: &TableRef, iid: Iid) -> Result<&[StoredEvent]> { self.point(table, iid) }
 
@@ -334,10 +348,10 @@ impl<'a> Reads<'a> {
         self.set.point(table, iid)
     }
 
-    /// The events of the row `iid` that stand at the cut, newest first ([`row_read`]).
-    pub(crate) fn believed(&self, table: &TableRef, iid: Iid) -> Result<&[StoredEvent]> {
-        self.held(row_read(table, iid))?;
-        self.set.believed(table, iid)
+    /// The events of the row `iid` that stand at the cut from `from` on, newest first ([`row_read`]).
+    pub(crate) fn believed(&self, table: &TableRef, iid: Iid, from: Timestamp) -> Result<&[StoredEvent]> {
+        self.held(row_read(table, iid, from))?;
+        self.set.believed(table, iid, least_read(table, from))
     }
 
     /// What the versions of a row ever showed in the columns of `read`.
@@ -373,18 +387,18 @@ impl<'a> Reads<'a> {
         self.point(table, self.entity_iid(table, id)?)
     }
 
-    /// The events of one entity that stand at the cut, newest first.
-    pub(super) fn standing_events(&self, table: &TableRef, id: &EntityId) -> Result<&[StoredEvent]> {
-        self.believed(table, self.entity_iid(table, id)?)
+    /// The events of one entity that stand at the cut from `from` on, newest first.
+    pub(super) fn standing_events(&self, table: &TableRef, id: &EntityId, from: Timestamp) -> Result<&[StoredEvent]> {
+        self.believed(table, self.entity_iid(table, id)?, from)
     }
 
-    /// The versions of one entity that stand at the cut, newest first.
-    pub(crate) fn standing(&self, table: &TableRef, id: &EntityId) -> Result<Vec<Version>> {
-        Ok(versions(self.standing_events(table, id)?))
+    /// The versions of one entity that stand at the cut from `from` on, newest first.
+    pub(crate) fn standing(&self, table: &TableRef, id: &EntityId, from: Timestamp) -> Result<Vec<Version>> {
+        Ok(versions(self.standing_events(table, id, from)?))
     }
 
-    pub(crate) fn standing_iid(&self, table: &TableRef, iid: Iid) -> Result<Vec<Version>> {
-        Ok(versions(self.believed(table, iid)?))
+    pub(crate) fn standing_iid(&self, table: &TableRef, iid: Iid, from: Timestamp) -> Result<Vec<Version>> {
+        Ok(versions(self.believed(table, iid, from)?))
     }
 
     /// Every version of one entity, newest first.
@@ -669,7 +683,7 @@ impl ReceiptKeyDefinition {
             if !rtdb_fold_persisted::census::predates_generation(generation, crate::typed::cells::written_position(cells))
                 && erasures.slot(table, iid, event.system_from, event.header().version().transaction_version().0, event.header().ordinal()).is_none());
         let erases = |event: &StoredEvent| matches!(event.operation, StoredOperation::Erase);
-        let standing = histories.believed(table, iid)?;
+        let standing = histories.believed(table, iid, Timestamp::MIN)?;
         let newest = match standing.iter().take_while(|event| !erases(event)).find(|event| counted(event)) {
             Some(event) => Some(event),
             // The version that settles the row hides the put, whose coordinates the change still names.

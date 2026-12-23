@@ -119,14 +119,14 @@ impl Rows for Candidate<'_> {
     fn reads(&self) -> &Reads<'_> { self.view.reads }
     fn head(&self) -> Cut { self.cut }
 
-    fn standing(&self, table: &TableRef, id: &EntityId) -> Result<Vec<Version>> {
-        Ok(current_generation(&self.meta, table, self.over(table, id, Reads::standing)?))
+    fn standing(&self, table: &TableRef, id: &EntityId, from: Timestamp) -> Result<Vec<Version>> {
+        Ok(current_generation(&self.meta, table, self.over(table, id, |reads, table, id| reads.standing(table, id, from))?))
     }
 
     fn row(&self, table: &TableRef, id: &EntityId, at: Timestamp) -> Result<Option<Version>> {
         let own = self.own.get(table).and_then(|rows| rows.get(id));
         // Even a covering local write needs the same predecessor read-set check as standing().
-        let prior = if own.is_some_and(|own| own.erased) { &[][..] } else { self.view.reads.standing_events(table, id)? };
+        let prior = if own.is_some_and(|own| own.erased) { &[][..] } else { self.view.reads.standing_events(table, id, at)? };
         let generation = self.meta.table(table).map_or(0, |definition| definition.generation);
         if let Some(version) = own.into_iter().flat_map(|own| own.versions.iter().rev())
             .find(|version| version.valid.contains(at) && (version.put.is_none() || self.cut.basis.position() >= generation))
@@ -162,11 +162,11 @@ impl Rows for Candidate<'_> {
         for (id, _) in self.own.get(table).into_iter().flatten() {
             // A row this decision moved to another place was counted at the place it left.
             let vacated = match self.view.reads.vacated_iid(table, id) {
-                Some(iid) => in_range(&current_generation(&self.meta, table, self.view.reads.standing_iid(table, iid)?)),
+                Some(iid) => in_range(&current_generation(&self.meta, table, self.view.reads.standing_iid(table, iid, at)?)),
                 None => false,
             };
-            let head = !vacated && in_range(&self.view.standing(table, id)?);
-            let after = in_range(&self.standing(table, id)?);
+            let head = !vacated && in_range(&self.view.standing(table, id, at)?);
+            let after = in_range(&self.standing(table, id, at)?);
             count = counted_row::recount(count, vacated, head, after);
         }
         Ok(count)
@@ -488,7 +488,7 @@ impl<'a> Candidate<'a> {
         let forged = || super::db_writer::kept_event_forged("A kept transfer could not identify its erased predecessor");
         let EntityId::Binary(key) = row_id else { return Err(forged()); };
         let (place, _) = rtdb_value::place::split_key(key).ok_or_else(forged)?;
-        let events = self.view.reads.believed(table, iid)?;
+        let events = self.view.reads.believed(table, iid, self.cut.system_time)?;
         let source = events.iter().find(|source| source.system_from == visible.system_from && source.valid_time == visible.valid
             && super::db_writer::event_version(source) == visible.position
             && matches!(&source.operation, rtdb_format::event::StoredOperation::Put(cells) if cells == stored)).ok_or_else(forged)?;
@@ -723,7 +723,7 @@ impl<'a> Candidate<'a> {
     }
 
     fn present(&self, table: &TableRef, id: &EntityId, valid: Interval, visibility: &DecisionVisibility) -> Result<bool> {
-        let history = self.standing(table, id)?;
+        let history = self.standing(table, id, valid.lower())?;
         let mut present = false;
         for (_, _, version) in visible_segments(&history, valid) {
             super::decide::require_version(visibility, &self.meta, table, version)?;
@@ -740,7 +740,7 @@ impl<'a> Candidate<'a> {
     fn authorize_write(&mut self, table: &TableRef, id: &EntityId, valid: Interval,
                        definition: &BranchTable, cells: Option<&StructFields<Value>>) -> Result<()> {
         let Some(visibility) = &definition.visibility else { return Ok(()); };
-        let history = self.standing(table, id)?;
+        let history = self.standing(table, id, valid.lower())?;
         let mut labels = visible_segments(&history, valid)
             .filter_map(|(_, _, version)| Some(visibility.label(version.cells.as_ref()?).map(<[u8]>::to_vec)))
             .collect::<BTreeSet<_>>();
@@ -1137,7 +1137,7 @@ pub(super) fn effective_valid(valid: Option<ValidTime>, time: Timestamp) -> Resu
 }
 
 /// Sound lower bound on `valid`'s resolved start instant for any decision time at or after `cut`.
-fn valid_lower(valid: Option<ValidTime>, cut: Timestamp) -> Timestamp {
+pub(super) fn valid_lower(valid: Option<ValidTime>, cut: Timestamp) -> Timestamp {
     match valid {
         None => cut,
         Some(ValidTime::Literal(interval)) => interval.lower(),

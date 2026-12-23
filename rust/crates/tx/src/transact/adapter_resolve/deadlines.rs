@@ -22,7 +22,7 @@ pub(super) fn deadline_ranges(
 fn row_key(view: &View<'_>, row: &FoldedRow) -> Result<Option<Vec<u8>>> {
     let named = |events: &[StoredEvent]| rtdb_fold_persisted::persisted::stored_row_key(
         unmasked_generation(view, &row.table, 0, events).iter().map(|event| &**event));
-    let standing = view.reads.believed(&row.table, row.iid)?;
+    let standing = view.reads.believed(&row.table, row.iid, Timestamp::MIN)?;
     if standing.is_empty() { return Ok(None); }
     // A delete that settles the row hides the put that names its key.
     match named(standing) {

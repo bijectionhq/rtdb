@@ -5,9 +5,9 @@ use super::*;
 pub enum ReadKey {
     /// Every version of one entity.
     Point { table: TableRef, iid: Iid },
-    /// The versions of one entity that stand at the cut over all of valid time: the newest ones, down to the one that settles
-    /// the row or to its newest erase. A write of the row is decided on these ([`ReadSet::believed`]).
-    Believed { table: TableRef, iid: Iid },
+    /// The versions of one entity that stand at the cut over the valid time from `from` on: the newest ones, down to those that
+    /// settle it, or to its newest erase. A write of the row at or after `from` is decided on these ([`ReadSet::believed`]).
+    Believed { table: TableRef, iid: Iid, from: Timestamp },
     /// The versions of one entity that carry an erased unit, as many as one part of an erase can name ([`ReadSet::carriers`]).
     Carriers(CarrierRead),
     /// What the versions of one entity ever showed in some columns, which an erase of the whole row asks ([`ReadSet::shown`]).
@@ -15,7 +15,6 @@ pub enum ReadKey {
     /// The keys that a [`Self::Seek`] of the same bounds finds, without a version of them ([`ReadSet::keys`]). An index whose
     /// entries are written again with their row is read so where only their keys count.
     Keys { table: TableRef, lo: Vec<u8>, hi: Vec<u8> },
-
     /// Every version of the entities whose `_id` key lies in `lo..hi`; an empty `hi` leaves the range unbounded above.
     Range { table: TableRef, lo: Vec<u8>, hi: Vec<u8> },
     /// The visible versions of the entities whose binary `_id` key lies in `lo..hi`, walked through the ordered key

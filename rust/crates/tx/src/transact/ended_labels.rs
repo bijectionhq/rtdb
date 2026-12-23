@@ -65,7 +65,7 @@ pub(super) fn ended_labels(
     };
     // A put or a delete takes only what stands, and an erase every version. One version of each label tells those of a row.
     let held = match ended {
-        Ended::Slice(_) => histories.believed(table, iid)?,
+        Ended::Slice(valid) => histories.believed(table, iid, valid.lower())?,
         Ended::Row => {
             let mut read = super::db_writer::shown_read(after, base.snapshot(), table, iid);
             read.columns.extend(columns.iter().map(|column| (*column).to_owned()));

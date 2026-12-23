@@ -70,7 +70,7 @@ impl ReadSet {
                     && !self.settled_deadlines.contains_key(&armed.event_id)
                 {
                     let at = (row.table.clone(), row.iid);
-                    let mut read = [&self.points, &self.believed].into_iter().filter_map(|held| held.get(&at));
+                    let mut read = self.points.get(&at).into_iter().chain(self.believed.get(&at).map(|held| &held.events));
                     let Some(row_key) = read.find_map(stored_row_key) else { continue; };
                     armings.entry(RowAddress { table: row.table, row_key }).or_insert_with(BTreeMap::new)
                         .insert((role, armed.event_id), armed);

@@ -1,6 +1,6 @@
-//! The versions of a row that a write of it depends on: those a read at the cut sees over all of valid time.
+//! The versions of a row that a write of it depends on: those a read at the cut sees from the least valid time of the write on.
 //!
-//! They are the newest versions down to the one that settles the row, or down to its newest erase. A write derives its
+//! They are the newest versions down to those that settle that time, or down to its newest erase. A write derives its
 //! entries and its bounds from what stands, so an older version changes nothing (`RTDB.Read.BelievedRead`). Each source is
 //! judged by its headers first, so only a version that is kept is decoded.
 
@@ -9,29 +9,31 @@ use rtdb_value::{time::EventHeader, timestamp::Timestamp};
 
 use super::{gather, offered};
 
-/// How many of the versions, newest first, stand at the cut, and whether they settle the row.
-fn standing(headers: &[EventHeader]) -> (usize, bool) {
-    match gather::settles(headers, i64::MIN, i64::MAX, |header| offered(*header)) {
+/// How many of the versions, newest first, stand at the cut from `from` on, and whether they settle that time.
+fn standing(headers: &[EventHeader], from: Timestamp) -> (usize, bool) {
+    match gather::settles(headers, from.0, i64::MAX, |header| offered(*header)) {
         Some(count) => (count, true),
         None => (headers.len(), false),
     }
 }
 
-/// The versions of `events`, a whole history newest first, that stand at its cut.
-pub(in crate::persisted) fn believed(events: &[StoredEvent]) -> &[StoredEvent] {
+/// The versions of `events`, a whole history newest first, that stand at its cut from `from` on.
+pub(in crate::persisted) fn believed(events: &[StoredEvent], from: Timestamp) -> &[StoredEvent] {
     let headers: Vec<EventHeader> = events.iter().map(StoredEvent::header).collect();
-    events.split_at(standing(&headers).0).0
+    events.split_at(standing(&headers, from).0).0
 }
 
-/// Whether `events`, the versions of a row that stand, are its whole history: nothing among them settles it.
-pub(in crate::persisted) fn is_whole(events: &[StoredEvent]) -> bool {
+/// Whether `events`, the versions of a row that stand from `from` on, are its whole history: they do not settle that time.
+pub(in crate::persisted) fn is_whole(events: &[StoredEvent], from: Timestamp) -> bool {
     let headers: Vec<EventHeader> = events.iter().map(StoredEvent::header).collect();
-    !standing(&headers).1
+    !standing(&headers, from).1
 }
 
 /// One row's versions as its sources give them.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub(in crate::persisted) struct BelievedHistory {
+    /// The least valid time that the read asks for.
+    from: Timestamp,
     /// Newest first.
     events: Vec<StoredEvent>,
     settled: bool,
@@ -40,6 +42,8 @@ pub(in crate::persisted) struct BelievedHistory {
 }
 
 impl BelievedHistory {
+    pub(in crate::persisted) fn over(from: Timestamp) -> Self { Self { from, events: Vec::new(), settled: false, erased: None } }
+
     /// The version below which none stands: the oldest one held, once those held settle the row, or the newest erased one.
     fn settling(&self) -> Option<EventHeader> {
         self.events.last().filter(|_| self.settled).map(StoredEvent::header).or(self.erased)
@@ -66,7 +70,7 @@ impl BelievedHistory {
             .collect();
         all.sort_by_key(|(header, _)| std::cmp::Reverse(header.precedence()));
         let headers: Vec<EventHeader> = all.iter().map(|(header, _)| *header).collect();
-        all.iter().take(standing(&headers).0).filter(|(_, new)| *new).count()
+        all.iter().take(standing(&headers, self.from).0).filter(|(_, new)| *new).count()
     }
 
     /// Adds versions that [`Self::wanted`] chose, as the masks leave them, and drops those that no longer stand.
@@ -74,7 +78,7 @@ impl BelievedHistory {
         self.events.extend(read);
         self.events.sort_by_key(|event| std::cmp::Reverse(event.header().precedence()));
         let headers: Vec<EventHeader> = self.events.iter().map(StoredEvent::header).collect();
-        let (count, settled) = standing(&headers);
+        let (count, settled) = standing(&headers, self.from);
         self.events.truncate(count);
         self.settled = settled;
     }
@@ -107,8 +111,10 @@ mod tests {
     fn put(at: i64, valid: (i64, i64)) -> StoredEvent { version(at, valid, StoredOperation::Put(Default::default())) }
 
     /// Reads the sources in turn as a read of the store does.
-    fn gathered(sources: &[Vec<StoredEvent>]) -> BelievedHistory {
-        let mut held = BelievedHistory::default();
+    fn gathered(sources: &[Vec<StoredEvent>]) -> BelievedHistory { gathered_from(Timestamp::MIN, sources) }
+
+    fn gathered_from(from: Timestamp, sources: &[Vec<StoredEvent>]) -> BelievedHistory {
+        let mut held = BelievedHistory::over(from);
         for source in sources {
             let headers: Vec<EventHeader> = source.iter().map(StoredEvent::header).collect();
             let wanted = held.wanted(&headers);
@@ -171,10 +177,16 @@ mod tests {
             whole.sort_by_key(|event| std::cmp::Reverse(event.header().precedence()));
             let mut sources = vec![Vec::new(); 3];
             for event in &whole { sources[next(3) as usize].push(event.clone()); }
-            let expected = believed(&whole).to_vec();
-            assert_eq!(gathered(&sources).into_events(), expected);
-            sources.reverse();
-            assert_eq!(gathered(&sources).into_events(), expected);
+            for from in [Timestamp::MIN, Timestamp(next(32) as i64)] {
+                let expected = believed(&whole, from).to_vec();
+                assert_eq!(gathered_from(from, &sources).into_events(), expected);
+                sources.reverse();
+                assert_eq!(gathered_from(from, &sources).into_events(), expected);
+                for at in from.0.max(0)..32 {
+                    let shown = |events: &[StoredEvent]| super::super::selected_event(events, Timestamp(at), None).cloned();
+                    assert_eq!(shown(&expected), shown(&whole), "at {at} of the read from {from:?}");
+                }
+            }
         }
     }
 }

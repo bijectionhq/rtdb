@@ -215,3 +215,51 @@ async fn a_write_counts_the_row_whose_valid_time_ended_and_a_replay_agrees() -> 
     }
     Ok(())
 }
+
+/// Each version of a row that states no valid time holds from its commit on, so none of them settles the row over all of valid
+/// time. Every write here is staged from the versions that it needs and from all of them, or
+/// [`BoundedSeats::adopt_and_replay_prepared`] panics.
+#[tokio::test]
+async fn a_sql_row_with_a_history_takes_each_kind_of_write_from_the_versions_that_it_needs() -> Result<()> {
+    let id = || EntityId::Integer(1);
+    let put = |text: &str, valid: Option<Interval>, if_absent| Effects::rows(vec![RowEffect::Put {
+        table: Docs::sql(), if_absent,
+        rows: vec![Row {
+            id: id(), valid: valid.map(Into::into),
+            cells: StructFields::from([("body".to_owned(), Cell::Value(Value::Utf8(text.into())))]),
+        }],
+    }]);
+    let delete = |valid: Option<Interval>| Effects::rows(vec![RowEffect::Delete {
+        table: Docs::sql(), ids: vec![id()], valid: valid.map(Into::into),
+    }]);
+    let mut docs = Docs::new(false).await?;
+    docs.create(true).await?;
+    let ordered = rtdb_fold_persisted::meta::IndexDefinition { name: "ordered".into(), column: "body".into(), additional_columns: Vec::new() };
+    docs.declare(Mutation::Define(Docs::definition(true)), vec![Declaration::Index(ordered)]).await?;
+    // The write at position `n` is at the time `20 * n`, and the first of these is the write 4.
+    for text in ["one", "two words", "one", "three more words", "two"] { docs.decide(Vec::new(), put(text, None, false)).await?; }
+    docs.decide(Vec::new(), delete(None)).await?;
+    docs.decide(Vec::new(), put("again", None, true)).await?;
+    let before = docs.seats.author.cut();
+    let refused = docs.decide(Vec::new(), put("twice", None, true)).await.err().expect("the row is there");
+    assert_eq!(refused.code, crate::errors::ALREADY_PRESENT);
+    assert_eq!(docs.seats.author.cut(), before);
+    docs.decide(Vec::new(), put("past", Some(Interval::from_micros(90, 130)?), false)).await?;
+    docs.decide(Vec::new(), delete(Some(Interval::from_micros(100, 110)?))).await?;
+    docs.decide(Vec::new(), put("later", Some(Interval::from_micros(10_000, i64::MAX)?), false)).await?;
+    for text in ["words", "one"] { docs.decide(Vec::new(), put(text, None, false)).await?; }
+
+    let state = &docs.seats.author;
+    let (table, head) = (Docs::sql(), state.head());
+    let iid = head.snapshot().row_iid(&table, &id(), None)?;
+    let from = head.cut().system_time;
+    let keys = [ReadKey::Believed { table: table.clone(), iid, from }, ReadKey::Point { table: table.clone(), iid }];
+    let mut held = Vec::new();
+    for key in keys {
+        let reads = prefetch(head, &docs.seats.buffers, &[key].into(), head.cut(), &mut read_admission(64 << 20)?).await?;
+        held.push(reads.believed(&table, iid, from)?.len());
+        assert!(reads.believed(&table, iid, Timestamp::MIN).is_err() || reads.point(&table, iid)?.len() == 12);
+    }
+    assert_eq!(held, [1, 1], "the newest version settles all that a write from now on can change");
+    Ok(())
+}

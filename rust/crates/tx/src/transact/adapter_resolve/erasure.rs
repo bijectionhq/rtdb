@@ -353,8 +353,8 @@ fn named_ops(view: &View<'_>, names: Names<'_>, cut: Cut, budget: u64) -> Result
         let Some(defined) = definitions.get(&table) else { return Ok((table, key, versions, carried, false, Vec::new(), Vec::new())) };
         let table_ref = table.table_ref();
         let iid = view.reads.entity_iid(&table_ref, &entity_id(&key))?;
-        // What the erase ends for a reader stands at the cut.
-        let events = unmasked(view, &table_ref, view.reads.believed(&table_ref, iid)?);
+        // What the erase ends for a reader stands at the cut. A timeline counts each of its slices.
+        let events = unmasked(view, &table_ref, view.reads.believed(&table_ref, iid, Timestamp::MIN)?);
         let ended = rtdb_fold_persisted::persisted::selected_event(&events, at, None)
             .filter(|event| versions.contains(&VersionAt { system_from: event.system_from, version: event.header().version().transaction_version().0, ordinal: event.header().ordinal() }))
             .filter(|event| matches!(&event.operation, StoredOperation::Put(_)));

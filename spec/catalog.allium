@@ -471,7 +471,8 @@ invariant CoveredArtefactMatchesOwnerView {
 -- Where a page that shows nothing is still read, to constrain a projected time, every page of the range that may show a version is read with it: no version is answered while a newer one that covers it was left out.
 -- Compaction files a version under the last instant it can be current, so a row with a bounded valid time lies in an `r<date>` run while it is still current, and a head read takes that run until its date passes.
 -- Unbounded `Point`, `Range`, and `Seek` read-set prefetches read complete history (`Timestamp::MIN`, aged runs included); a transaction decision skips aged runs only when it explicitly states a tighter valid-time lower bound (`read_valid_from` / `prefetch_from`) that soundly covers every guard, write, erase, visibility authorization, constraint, and catalog declaration.
--- A `Believed` read-set prefetch reads one row back to the version that settles it over all of valid time, or to its newest erase, and an erased or redacted version settles it as well.
+-- A `Believed` read-set prefetch reads one row back to the versions that settle it from a named least valid time on, or to its newest erase, and an erased or redacted version settles it as well.
+-- A row whose versions each hold from their commit on is so settled by its newest version for a write that begins no earlier than that version.
 -- It opens a file only while a row is unsettled or the file's last position is at or past the settling version's, and a file under a fork's cap, one read at some cells only and a version without a position are always taken as possibly newer.
 -- A page of an opened file is left where its greatest system time is before the settling version's, so what a write of a row reads does not grow with the row's age.
 -- A read bounded at the present therefore skips every aged run and every aged `ColdManifestSummary` in memory, with zero `BufferPool` or object-store loads.

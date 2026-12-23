@@ -105,7 +105,7 @@ impl RowHistory {
     /// Lets the older versions go that no longer stand at the start of the window.
     fn settle(&mut self, needs: Needs<'_>, charge: &mut Charge<'_>, pool: &BufferPool) -> Result<()> {
         newest_first(&mut self.older);
-        self.standing = visible::believed(&self.older).len();
+        self.standing = visible::believed(&self.older, Timestamp::MIN).len();
         while self.older.len() > self.standing {
             let Some(event) = self.older.pop() else { break };
             if self.read.is_none() && needs.reads.is_some_and(|reads| reads(&event)) {
@@ -368,7 +368,8 @@ impl<'a> FeedReader<'a> {
         for asked in asked.chunks(KEYS_AT_ONCE) {
             let before = self.charge.bytes;
             let charge = &mut self.charge;
-            let standing = self.reader.believed_histories(self.table, asked, &mut |event| charge.hold(feed_event_bytes(event)?)).await?;
+            let whole = asked.iter().map(|iid| (*iid, Timestamp::MIN)).collect::<Vec<_>>();
+            let standing = self.reader.believed_histories(self.table, &whole, &mut |event| charge.hold(feed_event_bytes(event)?)).await?;
             for (iid, events) in asked.iter().zip(&standing) {
                 if feed_put_key(events)?.is_some_and(|key| !(rows.selects)(key)) { iids.remove(iid); }
             }

@@ -50,9 +50,9 @@ use rtdb_typed::model::{ColumnDef, Defined, ID, Row, TableName, Value};
 
 /// Where a write's derivation reads the versions it starts from.
 pub trait RowHistories {
-    /// The versions of the entity `iid` of `table` that stand at the write's basis, newest first: down to the one that settles
-    /// the row over all of valid time, or to its newest erase. A put or a delete changes the entries of these alone.
-    fn believed(&self, table: &TableRef, iid: Iid) -> Result<&[StoredEvent]>;
+    /// The versions of the entity `iid` of `table` that stand at the write's basis from `from` on, newest first: down to those
+    /// that settle that time, or to its newest erase. A put or a delete at or after `from` changes the entries of these alone.
+    fn believed(&self, table: &TableRef, iid: Iid, from: Timestamp) -> Result<&[StoredEvent]>;
 
     /// Every event of the entity `iid` of `table` at the write's basis, newest first.
     fn history(&self, table: &TableRef, iid: Iid) -> Result<&[StoredEvent]>;
@@ -71,7 +71,9 @@ pub trait RowHistories {
 /// A follower's or a replay's prefetch of the reads a record derives its entries from
 /// ([`crate::transact::TransactState::index_reads`]): a history it does not hold refuses `rtdb/read-set-miss`.
 impl RowHistories for rtdb_fold_persisted::persisted::ReadSet {
-    fn believed(&self, table: &TableRef, iid: Iid) -> Result<&[StoredEvent]> { self.believed(table, iid) }
+    fn believed(&self, table: &TableRef, iid: Iid, from: Timestamp) -> Result<&[StoredEvent]> {
+        self.believed(table, iid, crate::transact::db_writer::least_read(table, from))
+    }
 
     fn history(&self, table: &TableRef, iid: Iid) -> Result<&[StoredEvent]> { self.point(table, iid) }
 
@@ -601,7 +603,7 @@ pub(crate) fn derive_write(
             let held = match rows.entry(header.iid) {
                 std::collections::btree_map::Entry::Occupied(entry) => entry.into_mut(),
                 std::collections::btree_map::Entry::Vacant(entry) => {
-                    let history = histories.believed(table, header.iid)?;
+                    let history = histories.believed(table, header.iid, Timestamp::MIN)?;
                     if epoch_eligible {
                         labels.extend(history.iter().filter_map(|event| statistics_label(event, visibility.as_ref(), snapshot)));
                     }
@@ -741,7 +743,7 @@ pub fn candidate_changes(
             let definition = if header.op == EventOp::Put {
                 Some(cells::decode_definition_bytes(cells::event_binary(&event, cells::DEFINITION_CELL))?)
             } else {
-                histories.believed(&registry, header.iid)?.iter().find_map(|prior| match &prior.operation {
+                histories.believed(&registry, header.iid, header.valid_time.lower())?.iter().find_map(|prior| match &prior.operation {
                     StoredOperation::Put(stored) => Some(cells::decode_definition(stored)),
                     _ => None,
                 }).transpose()?
@@ -766,7 +768,7 @@ pub fn candidate_changes(
             let event = view.borrow_event(row)?;
             let header = event.header();
             if seen.insert(header.iid) {
-                let history = histories.believed(table, header.iid)?;
+                let history = histories.believed(table, header.iid, Timestamp::MIN)?;
                 for prior in asserted(defined, table, generation, history, erasures)? {
                     change.images.push((at_version, prior.image.row));
                 }
@@ -1604,7 +1606,7 @@ mod tests {
         struct Histories { definition: StoredEvent, previous: Option<StoredEvent> }
 
         impl RowHistories for Histories {
-            fn believed(&self, _: &TableRef, _: Iid) -> Result<&[StoredEvent]> { Ok(self.previous.as_slice()) }
+            fn believed(&self, _: &TableRef, _: Iid, _: Timestamp) -> Result<&[StoredEvent]> { Ok(self.previous.as_slice()) }
 
             fn history(&self, _: &TableRef, _: Iid) -> Result<&[StoredEvent]> { Ok(self.previous.as_slice()) }
 
@@ -1700,7 +1702,7 @@ mod tests {
         struct Histories { definition: StoredEvent }
 
         impl RowHistories for Histories {
-            fn believed(&self, _: &TableRef, _: Iid) -> Result<&[StoredEvent]> { Ok(&[]) }
+            fn believed(&self, _: &TableRef, _: Iid, _: Timestamp) -> Result<&[StoredEvent]> { Ok(&[]) }
 
             fn history(&self, _: &TableRef, _: Iid) -> Result<&[StoredEvent]> { Ok(&[]) }
 

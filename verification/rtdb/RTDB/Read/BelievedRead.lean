@@ -90,6 +90,25 @@ theorem a_decision_needs_no_older_file {D : Type} (decision : View V → D) (lo 
       decision (within lo hi (show_ ((newer ++ [e]) ++ older))) :=
   congrArg decision (a_read_may_leave_older_files lo hi newer older e last covers order honest)
 
+/-- A write inside the window changes what the row shows only at instants that the read settled. So it ends and shortens versions
+that were read, and leaves every other version as it stood. -/
+theorem a_write_changes_only_what_was_read (lo hi : Int) (newer older : List (Version V)) (e w : Version V)
+    (covers : Covers lo hi (newer ++ [e])) (inside : ∀ t, w.defines t → lo ≤ t ∧ t < hi) (t : Int)
+    (changed : show_ (w :: ((newer ++ [e]) ++ older)) t ≠ show_ ((newer ++ [e]) ++ older) t) :
+    show_ ((newer ++ [e]) ++ older) t = show_ (newer ++ [e]) t := by
+  by_cases d : w.defines t
+  · obtain ⟨v, found⟩ := Option.isSome_iff_exists.mp (covers t (inside t d).1 (inside t d).2)
+    rw [show_append]
+    simp [overlay, found]
+  · exact absurd (by simp [show_, d]) changed
+
+/-- A window that begins after the write misses a version that the write ends. -/
+theorem a_window_past_the_write_misses_what_it_ends :
+    let old : Version Nat := ⟨0, 10, false, 1, 7⟩
+    let new : Version Nat := ⟨5, 10, false, 2, 8⟩
+    (show_ [new] 3).map Version.value = none ∧ (show_ [new, old] 3).map Version.value = some 7 :=
+  ⟨rfl, rfl⟩
+
 /-- A file that names too low a position hides the newest version, so such a file must name none. -/
 theorem a_wrong_position_hides_the_newest :
     let old : Version Nat := ⟨0, 10, false, 1, 7⟩

@@ -1366,6 +1366,10 @@ fn a_record_declaring_or_writing_a_typed_table_reads_the_registry_and_each_writt
         census_moment: Timestamp(30), request: Some(request(b"key")), adapter_frame: None, write_admission: None, reaction_retirements: None, opened: Default::default(), appended: None,
     });
     let typed = TableRef::new("app", "parts");
+    let least = |table: &TableRef| super::db_writer::least_read(table, Timestamp(30));
+    assert_eq!(least(&TableRef::new("public", "docs")), Timestamp(30));
+    assert_eq!(least(&rtdb_typed::bound::bounds_table().table.table_ref()), Timestamp(30), "each move of a bound holds from its commit on");
+    assert_eq!(least(&typed), Timestamp::MIN, "a slice that the write leaves alone may expire");
     let registry = super::db_writer::whole_table(&crate::typed::cells::definitions());
     let TransactionRecord::Tx(mut declaration) = tx(vec![]);
     declaration.metadata.define(typed.clone(), BranchTable::default());
@@ -1375,7 +1379,7 @@ fn a_record_declaring_or_writing_a_typed_table_reads_the_registry_and_each_writt
     let id = EntityId::Binary(b"row".to_vec());
     let keys = state.index_reads(&tx(vec![Effect::Delete { table: typed.clone(), id: id.clone(), valid: Interval::ALL, units: Default::default() }]));
     let iid = head.snapshot().row_iid(&typed, &id, None)?;
-    assert_eq!(keys, BTreeSet::from([ReadKey::Believed { table: typed.clone(), iid }, registry.clone()]));
+    assert_eq!(keys, BTreeSet::from([ReadKey::Believed { table: typed.clone(), iid, from: Timestamp::MIN }, registry.clone()]));
     let gone = state.index_reads(&tx(vec![Effect::Erase { table: typed.clone(), id: id.clone() }]));
     assert_eq!(gone, keys, "an erase changes the entries of what stands, as a delete does");
     let erased = Effect::EraseVersions {
@@ -2200,7 +2204,7 @@ fn assert_same_rows(
 struct WholeHistories<'a>(&'a ReadSet);
 
 impl RowHistories for WholeHistories<'_> {
-    fn believed(&self, table: &TableRef, iid: rtdb_value::id::Iid) -> Result<&[rtdb_format::event::StoredEvent]> { self.0.point(table, iid) }
+    fn believed(&self, table: &TableRef, iid: rtdb_value::id::Iid, _: Timestamp) -> Result<&[rtdb_format::event::StoredEvent]> { self.0.point(table, iid) }
 
     fn history(&self, table: &TableRef, iid: rtdb_value::id::Iid) -> Result<&[rtdb_format::event::StoredEvent]> { self.0.point(table, iid) }
 
@@ -2221,7 +2225,7 @@ async fn assert_whole_histories_derive_the_same(
     let ordered = TransactionRecord::Tx(record.clone());
     let Some((standing, _funded)) = state.derivation_reads(buffers, &ordered).await? else { return Ok(()) };
     let rows: BTreeSet<ReadKey> = state.index_reads(&ordered).into_iter().filter_map(|key| match key {
-        ReadKey::Believed { table, iid } => Some(ReadKey::Point { table, iid }),
+        ReadKey::Believed { table, iid, .. } => Some(ReadKey::Point { table, iid }),
         _ => None,
     }).collect();
     let whole = prefetch(state.head(), buffers, &rows, standing.clone(), &mut replay_admission()?).await?;
@@ -2408,9 +2412,9 @@ async fn an_add_to_a_counter_reads_the_version_that_stands_and_not_its_history()
             _ => panic!("a new request is decided"),
         }
     };
-    assert_eq!(reads.believed(&table, iid)?.len(), 1);
+    assert_eq!(reads.believed(&table, iid, Timestamp::MIN)?.len(), 1);
     let replay = seats.follower.index_reads(append.record());
-    assert!(replay.contains(&ReadKey::Believed { table, iid }) && !replay.contains(&whole));
+    assert!(replay.contains(&ReadKey::Believed { table, iid, from: Timestamp::MIN }) && !replay.contains(&whole));
     Ok(())
 }
 

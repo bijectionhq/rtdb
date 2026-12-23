@@ -60,7 +60,7 @@ use self::{account::Account, cells::*, charge::*, numbered::numbered, reader::*,
 pub struct ReadSet {
     cut: Cut,
     points: BTreeMap<(TableRef, Iid), Vec<StoredEvent>>,
-    believed: BTreeMap<(TableRef, Iid), Vec<StoredEvent>>,
+    believed: BTreeMap<(TableRef, Iid), Standing>,
     carriers: BTreeMap<CarrierRead, Carriers>,
     shown: BTreeMap<ShownRead, Shown>,
     ranges: BTreeMap<(TableRef, Vec<u8>, Vec<u8>), Vec<(Vec<u8>, Vec<StoredEvent>)>>,
@@ -76,6 +76,13 @@ pub struct ReadSet {
     reaction_layouts: BTreeMap<uuid::Uuid, (rtdb_value::hash::Digest, rtdb_typed::changes::lanes::Layout)>,
     reaction_keys: Option<DeclaredReactionKeys>,
     account: Account,
+}
+
+/// The versions of a row that stand over the valid time from `from` on, newest first.
+#[derive(Clone, Debug)]
+struct Standing {
+    from: Timestamp,
+    events: Vec<StoredEvent>,
 }
 
 impl From<Cut> for ReadSet {
@@ -126,7 +133,8 @@ impl ReadSet {
             read.row(&asked.table, asked.iid);
             read.units(found.units.iter().cloned());
         }
-        let histories = self.points.iter().chain(&self.believed).map(|((table, _), events)| (table, events.as_slice()))
+        let believed = self.believed.iter().map(|(row, held)| (row, &held.events));
+        let histories = self.points.iter().chain(believed).map(|((table, _), events)| (table, events.as_slice()))
             .chain(self.ranges.iter().chain(&self.seeks)
                 .flat_map(|((table, _, _), rows)| rows.iter().map(move |(_, events)| (table, events.as_slice()))));
         for (table, events) in histories.filter(|(table, _)| **table != receipts) {
@@ -154,9 +162,9 @@ impl ReadSet {
     pub fn contains(&self, key: &ReadKey) -> bool {
         match key {
             ReadKey::Point { table, iid } => self.points.contains_key(&(table.clone(), *iid)),
-            ReadKey::Believed { table, iid } => {
+            ReadKey::Believed { table, iid, from } => {
                 let row = (table.clone(), *iid);
-                self.believed.contains_key(&row) || self.points.contains_key(&row)
+                self.believed.get(&row).is_some_and(|held| held.from <= *from) || self.points.contains_key(&row)
             }
             ReadKey::Carriers(read) => self.carriers.contains_key(read),
             ReadKey::Shown(read) => self.shown.contains_key(read),
@@ -176,7 +184,7 @@ impl ReadSet {
             return Err(Anomaly::from_code(crate::errors::READ_SET_CUT, "A read round was fetched at a different cut"));
         }
         self.points.extend(other.points);
-        self.believed.extend(other.believed);
+        for (row, read) in other.believed { self.hold_standing(row, read); }
         self.carriers.extend(other.carriers);
         self.shown.extend(other.shown);
         self.ranges.extend(other.ranges);
@@ -189,6 +197,11 @@ impl ReadSet {
         self.coverages.extend(other.coverages);
         self.account.absorb(other.account);
         Ok(())
+    }
+
+    /// Keeps `read` unless what is held of the row reaches further back.
+    fn hold_standing(&mut self, row: (TableRef, Iid), read: Standing) {
+        if self.believed.get(&row).is_none_or(|held| read.from < held.from) { self.believed.insert(row, read); }
     }
 
     /// What the signed sections say of the index of projection `identity` of `table` under `generation`.
@@ -221,15 +234,12 @@ impl ReadSet {
         self.points.get(&(table.clone(), iid)).map(Vec::as_slice).ok_or_else(miss)
     }
 
-    /// The versions of the entity `iid` in `table` that stand at the cut, newest first ([`ReadKey::Believed`]). A set that
-    /// holds the whole history answers from it, and the answer is the same.
-    pub fn believed(&self, table: &TableRef, iid: Iid) -> Result<&[StoredEvent]> {
+    /// The versions of the entity `iid` in `table` that stand at the cut from `from` on, newest first ([`ReadKey::Believed`]).
+    /// A set that holds more of the row answers from it. Then older versions may follow, which show nothing from `from` on.
+    pub fn believed(&self, table: &TableRef, iid: Iid, from: Timestamp) -> Result<&[StoredEvent]> {
         let row = (table.clone(), iid);
-        match (self.believed.get(&row), self.points.get(&row)) {
-            (Some(events), _) => Ok(events),
-            (None, Some(history)) => Ok(visible::believed(history)),
-            (None, None) => Err(miss()),
-        }
+        if let Some(held) = self.believed.get(&row).filter(|held| held.from <= from) { return Ok(&held.events); }
+        self.points.get(&row).map(|history| visible::believed(history, from)).ok_or_else(miss)
     }
 
     /// The answer to `read`.
@@ -245,7 +255,8 @@ impl ReadSet {
 
     /// Leaves out the puts below the first version that each table shows, for a serving read. A resolve and an erasure judge them themselves.
     pub fn leave_dropped(&mut self, shown_from: impl Fn(&TableRef) -> u64) {
-        let points = self.points.iter_mut().chain(&mut self.believed).map(|((table, _), events)| (table, events));
+        let believed = self.believed.iter_mut().map(|(row, held)| (row, &mut held.events));
+        let points = self.points.iter_mut().chain(believed).map(|((table, _), events)| (table, events));
         let ranges = self.ranges.iter_mut()
             .flat_map(|((table, ..), keys)| keys.iter_mut().map(move |(_, events)| (table, events)));
         for (table, events) in points.chain(ranges) {
@@ -256,7 +267,8 @@ impl ReadSet {
 
     /// Projects the point histories of a serving read using its authority at the admitted cut.
     pub fn project_point_redactions<'scope>(&mut self, access: impl Fn(&TableRef) -> rtdb_value::labels::RowAccess<'scope>) {
-        for ((table, _), events) in self.points.iter_mut().chain(&mut self.believed) {
+        let believed = self.believed.iter_mut().map(|(row, held)| (row, &mut held.events));
+        for ((table, _), events) in self.points.iter_mut().chain(believed) {
             let access = access(table);
             for event in events {
                 crate::erasure::project_read_event(event, access);

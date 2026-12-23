@@ -148,7 +148,7 @@ impl DatabaseFiles {
     pub async fn standing_rows(
         &self, head: &CapturedHead, cut: Cut, entities: impl IntoIterator<Item = (TableRef, Iid)>, bytes: u64, scope: &ReaderScope,
     ) -> Result<StandingRows> {
-        let keys = entities.into_iter().map(|(table, iid)| ReadKey::Believed { table, iid }).collect();
+        let keys = entities.into_iter().map(|(table, iid)| ReadKey::Believed { table, iid, from: Timestamp::MIN }).collect();
         let mut reads = self.read_with_limit(head.fold(), &keys, cut, bytes).await?;
         reads.leave_dropped(|table| head.fold().meta.shown_from(table, cut.basis.version()));
         reads.project_point_redactions(|table| scope.for_table(crate::visibility::visibility_at_cut(head, table, cut.basis).is_some()));
@@ -320,7 +320,7 @@ impl DatabaseFiles {
 pub struct StandingRows(ReadSet);
 
 impl StandingRows {
-    pub fn of(&self, table: &TableRef, iid: Iid) -> Result<&[StoredEvent]> { self.0.believed(table, iid) }
+    pub fn of(&self, table: &TableRef, iid: Iid) -> Result<&[StoredEvent]> { self.0.believed(table, iid, Timestamp::MIN) }
 }
 
 /// Entity histories retained for a feed.

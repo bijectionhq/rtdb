@@ -14,7 +14,7 @@ use rtdb_format::event::{StoredEvent, StoredOperation};
 use rtdb_index::{derive::IndexTarget, projection::{Kind, TEXT_DOCUMENT, VersionId}, router::CommittedRouter, section::{IndexDelta, SectionKey, Sign, SignedEntry, ValidSlice}};
 use rtdb_log::segment_log::RecordRoom;
 use rtdb_text_epochs::epochs::{PlaceEpochs, SourceDeltas, TextLabel, source_label_deltas};
-use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::{Iid, PlacementClass, TableRef}, index_key::split_ordered_place, labels::Visibility};
+use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::{Iid, PlacementClass, TableRef}, index_key::split_ordered_place, labels::Visibility, timestamp::Timestamp};
 
 use crate::typed::derive::{LabelDeltas, RowHistories, TextPublication, author_forgot, forget_name_left_behind, keep_only_name, key_terms, labelled_corpus_deltas, name_left_behind, recorded_name, statistics_label, unread_statistics};
 use crate::record_effect::Effect;
@@ -124,8 +124,15 @@ pub(crate) fn derive_write<'a>(
         }
         let targets: Vec<_> = targets.into_values().map(|target| -> IndexTarget<'a> { target }).chain(routed).collect();
         let events = (0..batch.len()).map(|row| batch.view().read_event(row)).collect::<Result<Vec<_>>>()?;
-        let iids: BTreeSet<_> = events.iter().map(|event| event.iid).collect();
-        let before = iids.iter().map(|&iid| histories.believed(table, iid).map(<[_]>::to_vec)).collect::<Result<Vec<_>>>()?;
+        // A write changes what stood from its least valid time on, and the counts take in what stands at its commit.
+        let mut read_from = BTreeMap::new();
+        for event in &events {
+            let lower = if matches!(event.operation, StoredOperation::Erase) { Timestamp::MIN } else { event.valid_time.lower() };
+            let from = read_from.entry(event.iid).or_insert(write.tx_key().system_time);
+            *from = lower.min(*from);
+        }
+        let iids: BTreeSet<_> = read_from.keys().copied().collect();
+        let before = read_from.iter().map(|(&iid, &from)| histories.believed(table, iid, from).map(<[_]>::to_vec)).collect::<Result<Vec<_>>>()?;
         let table_delta = sql::write_entries(&targets, &events, &before, class)?;
         let mut text = targets.iter().filter(|target| matches!(target.projection.kind, Kind::SqlText { .. })).peekable();
         if text.peek().is_none() {
@@ -220,7 +227,7 @@ pub(crate) fn derive_write<'a>(
                 .filter(|previous| previous.has_live_source_history())
                 .flat_map(|previous| due_rows(previous, time)).filter(|iid| !iids.contains(iid)).collect();
             // Each one is asked for before the first refusal, so that one more round of reads brings them all.
-            let due_histories: Vec<_> = due_iids.iter().map(|&iid| histories.believed(table, iid).map(<[_]>::to_vec)).collect();
+            let due_histories: Vec<_> = due_iids.iter().map(|&iid| histories.believed(table, iid, Timestamp(time)).map(<[_]>::to_vec)).collect();
             let due_histories = due_histories.into_iter().filter(|history| history.as_ref().map_or(true, |events| !events.is_empty()))
                 .collect::<Result<Vec<_>>>()?;
             let counted: BTreeSet<_> = iids.union(&due_iids).copied().collect();
