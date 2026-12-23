@@ -358,8 +358,7 @@ impl FamilyCapture {
                 self.domain_objects.as_ref(),
                 member,
                 descent,
-            )
-            .await?;
+            );
             let reader = ErasureReader::new(
                 Arc::clone(&self.store),
                 self.domain.clone(),
@@ -367,7 +366,7 @@ impl FamilyCapture {
                 self.masking_marks.clone(),
             );
             let masks = reader
-                .refresh(&chain, AncestorMarks::Fresh)
+                .refresh(chain, AncestorMarks::Fresh)
                 .await?;
             let head = with_capture_masks(head, &masks);
             // H.19 G10: every settled member's undone intervals, over its retained history at its settled cut.
@@ -614,7 +613,7 @@ impl HoldMarks for AncestorLedgers {
     async fn closes(&self, ancestor: Uuid, _mark: Option<u64>) -> Result<Closes> {
         // The ledger read at or past `mark`: a later mark only closes more, which refuses more.
         let reader = ErasureReader::new(Arc::clone(&self.store), self.domain.clone(), ancestor, self.marks.clone());
-        let masks = reader.refresh(&[ancestor], AncestorMarks::Fresh).await?;
+        let masks = reader.refresh(std::future::ready(Ok(vec![ancestor])), AncestorMarks::Fresh).await?;
         Ok(Arc::new(move |unit| masks.closes(unit)))
     }
 

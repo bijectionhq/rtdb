@@ -1041,8 +1041,8 @@ impl WriterHandle {
             let descent = snapshot.decision.head().meta.descent();
             let chain = rtdb_maintenance::jobs::lineage_chain(
                 snapshot.domain_objects.as_ref(), uuid::Uuid::from_bytes(self.database_id), descent,
-            ).await?;
-            return snapshot.erasures.refresh(&chain, rtdb_erase_ledger::erase_ledger::AncestorMarks::Fresh).await;
+            );
+            return snapshot.erasures.refresh(chain, rtdb_erase_ledger::erase_ledger::AncestorMarks::Fresh).await;
         }
         self.call_control(WriterControl::ReadMasks).await
     }

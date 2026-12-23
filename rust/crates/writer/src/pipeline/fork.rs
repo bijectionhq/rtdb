@@ -175,8 +175,7 @@ impl WriterCore {
         &self, opened: &rtdb_tx::replay::Committed,
     ) -> Result<rtdb_history::row_deadline::armings::WrittenArmings> {
         let head = opened.transactions.head();
-        let chain = self.chain_of(head.meta.descent()).await?;
-        self.erasure_reader.refresh(&chain, rtdb_erase_ledger::erase_ledger::AncestorMarks::Fresh).await?;
+        self.erasure_reader.refresh(self.chain_of(head.meta.descent()), rtdb_erase_ledger::erase_ledger::AncestorMarks::Fresh).await?;
         rtdb_fold_persisted::persisted::folded_row_deadlines(
             &self.erasure().masked(head)?, &self.buffers, &self.options.memory, head.cut(),
         ).await

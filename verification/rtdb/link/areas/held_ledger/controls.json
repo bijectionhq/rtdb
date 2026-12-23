@@ -12,5 +12,12 @@
   "find": "    passes(newest, mark) && passes(newest, retired)\n",
   "replace": "    passes(newest, mark)\n",
   "theorem": "link_already_holds"
+ },
+ {
+   "name": "the_frontier_alone_decides",
+   "file": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
+   "find": "    !passes(held, newest) || (passes(newest, held) && !passes(held_retired, retired))\n",
+   "replace": "    !passes(held_retired, retired)\n",
+   "theorem": "link_later"
  }
 ]

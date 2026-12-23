@@ -392,11 +392,10 @@ impl ErasureWork<'_> {
     ) -> Result<()> {
         // Only a recovered prefix names the ancestors. A chain without them would read their masks as absent.
         let descent = self.database.require_prefix()?.transactions.head().meta.descent();
-        let chain = self.database.chain_of(descent).await?;
         let before = self.database.erasure_reader.held_subjects();
-        let mut erasures = self.database.erasure_reader.refresh(&chain, ancestor_marks).await;
+        let mut erasures = self.database.erasure_reader.refresh(self.database.chain_of(descent.clone()), ancestor_marks).await;
         if self.database.erasure().put_mark_back(&erasures, self.database.seat.phase.epoch()).await? {
-            erasures = self.database.erasure_reader.refresh(&chain, ancestor_marks).await;
+            erasures = self.database.erasure_reader.refresh(self.database.chain_of(descent), ancestor_marks).await;
         }
         let erasures = erasures?;
         self.database.erasure().report_ledger_growth(before);
@@ -571,8 +570,7 @@ impl ErasureView<'_> {
     pub(super) async fn read_masks(&self) -> Result<Arc<LineageErasures>> {
         let state = self.database.seat.phase.prefix().ok_or_else(rtdb_log::no_writer)?;
         let descent = state.transactions.head().meta.descent();
-        let chain = self.database.chain_of(descent).await?;
-        self.database.erasure_reader.refresh(&chain, rtdb_erase_ledger::erase_ledger::AncestorMarks::Fresh).await
+        self.database.erasure_reader.refresh(self.database.chain_of(descent), rtdb_erase_ledger::erase_ledger::AncestorMarks::Fresh).await
     }
 
     /// Whether the writer that opens at `epoch` put the mark back over a ledger that reads as one that never erased, while

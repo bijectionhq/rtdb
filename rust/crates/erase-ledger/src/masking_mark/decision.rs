@@ -85,6 +85,12 @@ pub open spec fn already_holds(newest: Option<nat>, mark: Option<nat>, retired: 
     passes(newest, mark) && passes(newest, retired)
 }
 
+/// Of two readings of one ledger the first is the later one: it reaches further, or as far under a higher retirement frontier.
+// lean-link: held_ledger = RTDB.System.Compose.HeldLedger.later
+pub open spec fn later(newest: Option<nat>, retired: Option<nat>, held: Option<nat>, held_retired: Option<nat>) -> bool {
+    !passes(held, newest) || (passes(newest, held) && !passes(held_retired, retired))
+}
+
 pub open spec fn names(at: Option<nat>, through: nat) -> bool {
     match at { Some(at) => at == through, None => false }
 }
@@ -236,6 +242,18 @@ pub fn may_pass(mark: Option<u64>, after: Option<u64>) -> bool {
 ))]
 pub fn is_held(newest: Option<u64>, mark: Option<u64>, retired: Option<u64>) -> bool {
     may_pass(newest, mark) && may_pass(newest, retired)
+}
+
+/// Whether a ledger read through `newest` takes the place of one held through `held`. Whichever stays has every entry that
+/// either of them has, so of two refreshes that overlap neither takes an entry from the other (Lean
+/// `RTDB.System.Compose.HeldLedger.the_later_reading_holds_both`).
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == later(natural(newest), natural(retired), natural(held), natural(held_retired)),
+    out ==> forall|at: u64| #[trigger] reaches(natural(held), at as nat) ==> reaches(natural(newest), at as nat),
+    !out ==> forall|at: u64| #[trigger] reaches(natural(newest), at as nat) ==> reaches(natural(held), at as nat),
+))]
+pub fn is_later(newest: Option<u64>, retired: Option<u64>, held: Option<u64>, held_retired: Option<u64>) -> bool {
+    !may_pass(held, newest) || (may_pass(newest, held) && !may_pass(held_retired, retired))
 }
 
 /// Whether the erase at `at` may be reported as committed: the mark reached it, or it owes no entry. An erase at or below

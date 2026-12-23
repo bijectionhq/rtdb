@@ -1017,9 +1017,11 @@ impl SeatLifecycle<'_> {
                 if !preload_own_ledgers {
                     return Ok(false);
                 }
-                let lost = rtdb_lineage::lineage::loss_links(store.as_ref(), [db_id]).await?;
-                let chain = rtdb_lineage::lineage::through_losses(db_id, Vec::new(), &lost);
-                match erasure_reader.refresh(&chain, rtdb_erase_ledger::erase_ledger::AncestorMarks::Leased).await {
+                let chain = async {
+                    let lost = rtdb_lineage::lineage::loss_links(store.as_ref(), [db_id]).await?;
+                    Ok::<_, Anomaly>(rtdb_lineage::lineage::through_losses(db_id, Vec::new(), &lost))
+                };
+                match erasure_reader.refresh(chain, rtdb_erase_ledger::erase_ledger::AncestorMarks::Leased).await {
                     Ok(_) => Ok::<bool, Anomaly>(true),
                     // This writer puts a lost mark back once its prefix is installed.
                     Err(error) if error.code == rtdb_erase_ledger::errors::MASKING_MARK_MISSING => Ok(false),

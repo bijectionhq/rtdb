@@ -526,6 +526,9 @@ rule ImageDigestHidesItsObject {
 -- A fork inherits the flags of its ancestors.
 -- Authenticated ledger entries and masking registers with unknown fields are refused.
 -- Concurrent refreshes cannot shorten the cached committed prefix.
+-- A refresh answers with the ledger of every database of its own chain, whatever a refresh that overlaps it read or dropped meanwhile.
+-- Of two readings of one ledger the one that reaches further stays (RTDB.System.Compose.HeldLedger.the_later_reading_holds_both).
+-- The shared reading follows the chain of the refresh that began last, so one that began earlier takes no ledger out of it.
 -- Before deciding a write a member refreshes other issuers' marks and reads the ledgers whose marks moved.
 -- Fresh closure checks use the committed prefix and the exact digest set of each entry.
 -- Each issuer's recorded in-flight deadline constrains an earlier capture that missed its boundary, even without a local resolution or when issuer positions share a number.

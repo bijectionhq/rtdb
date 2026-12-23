@@ -2198,8 +2198,8 @@ class ProtocolsShellTests(ShellCase):
              "snapshot.decision.mark.generation == generation && snapshot.decision.is_live()",
              ("snapshot.decision.is_live()",)),
             ("speculative admission reads the live seat floor and fresh complete masking chain without joining the writer queue",
-             "snapshot.erasures.refresh(&chain, rtdb_erase_ledger::erase_ledger::AncestorMarks::Fresh)",
-             ("snapshot.erasures.refresh(&chain, rtdb_erase_ledger::erase_ledger::AncestorMarks::Leased)",)),
+             "snapshot.erasures.refresh(chain, rtdb_erase_ledger::erase_ledger::AncestorMarks::Fresh)",
+             ("snapshot.erasures.refresh(chain, rtdb_erase_ledger::erase_ledger::AncestorMarks::Leased)",)),
             ("speculative admission reads the live seat floor and fresh complete masking chain without joining the writer queue",
              ("self.check_snapshot_scope(&snapshot, epoch, pool).await?;\n"
               "        let region = self.require_region()?;\n"

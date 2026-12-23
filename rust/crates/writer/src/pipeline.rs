@@ -1099,8 +1099,8 @@ impl FollowedServices {
     /// Reads the erase ledgers of the database of `head` and of its ancestors afresh.
     pub async fn refresh_masks(&self, head: &HeadState) -> Result<()> {
         let database = Uuid::from_bytes(head.cut().basis.database_id());
-        let chain = rtdb_maintenance::jobs::lineage_chain(self.domain_objects.as_ref(), database, head.meta.descent()).await?;
-        self.erasure_reader.refresh(&chain, rtdb_erase_ledger::erase_ledger::AncestorMarks::Fresh).await.map(drop)
+        let chain = rtdb_maintenance::jobs::lineage_chain(self.domain_objects.as_ref(), database, head.meta.descent());
+        self.erasure_reader.refresh(chain, rtdb_erase_ledger::erase_ledger::AncestorMarks::Fresh).await.map(drop)
     }
 
     pub fn masked(&self, head: &HeadState) -> Result<HeadState> {

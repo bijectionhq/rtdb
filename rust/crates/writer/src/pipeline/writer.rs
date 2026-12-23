@@ -1245,8 +1245,8 @@ impl WriterHandle {
         let descent = snapshot.decision.head().meta.descent();
         let chain = rtdb_maintenance::jobs::lineage_chain(
             snapshot.domain_objects.as_ref(), Uuid::from_bytes(self.database_id), descent,
-        ).await?;
-        let masks = snapshot.erasures.refresh(&chain, rtdb_erase_ledger::erase_ledger::AncestorMarks::Fresh).await?;
+        );
+        let masks = snapshot.erasures.refresh(chain, rtdb_erase_ledger::erase_ledger::AncestorMarks::Fresh).await?;
         let snapshot = self.live_snapshot(generation)?;
         self.check_snapshot_scope(&snapshot, epoch, pool).await?;
         let region = self.require_region()?;

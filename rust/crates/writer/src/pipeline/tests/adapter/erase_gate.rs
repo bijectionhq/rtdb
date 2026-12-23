@@ -130,7 +130,7 @@ async fn an_entry_that_another_reader_took_first_is_not_in_the_masks_of_the_writ
     cell.marks.failing.store(false, Ordering::SeqCst);
     let erased = writer.unmasked_erase().unwrap();
     writer.erasure().ensure_owed_ledger_entry(erased).await.unwrap();
-    writer.erasure_reader.refresh(&[DATABASE], rtdb_erase_ledger::erase_ledger::AncestorMarks::Fresh).await.unwrap();
+    writer.erasure_reader.refresh(std::future::ready(Ok(vec![DATABASE])), rtdb_erase_ledger::erase_ledger::AncestorMarks::Fresh).await.unwrap();
     assert_eq!((writer.unread_erase(), writer.unmasked_erase()), (None, Some(erased)));
 
     let guarded = needs_the_row_gone(&cell, &writer, 3);

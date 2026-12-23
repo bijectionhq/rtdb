@@ -22,7 +22,7 @@ use bytes::Bytes;
 use rtdb_log::terminal_register::Registers;
 use rtdb_store::register::Db;
 pub use super::masking_mark::MaskingMark;
-use super::masking_mark::{LostMark, MaskingMarkRegisters, decision::{Counted, ProvedMark, closes_the_record, counted, is_held, is_whole, may_enter}, missing, skipped, unconfigured};
+use super::masking_mark::{LostMark, MaskingMarkRegisters, decision::{Counted, ProvedMark, closes_the_record, counted, is_held, is_later, is_whole, may_enter}, missing, skipped, unconfigured};
 use super::{finished, retirement};
 use rtdb_unit_store::unit_name::UnitName;
 use rtdb_unit_store::keyrings::{L_KEY, LeaseClock};
@@ -1619,6 +1619,23 @@ pub struct Reading {
 }
 
 impl Reading {
+    /// What `ledgers` hide of the database `own`, with the erases that its root owes.
+    fn of(own: Uuid, ledgers: &BTreeMap<Uuid, Arc<CapturedLedger>>, birth_masks: &LineageErasures) -> Self {
+        let mut merged = LineageErasures::default();
+        for (db, ledger) in ledgers {
+            if *db == own {
+                merged.extend(&ledger.masks);
+                merged.read_own_through(ledger.newest());
+            } else {
+                merged.extend_inherited(&ledger.masks);
+                merged.read_through(*db.as_bytes(), ledger.newest());
+            }
+        }
+        merged.extend_inherited(birth_masks);
+        let mark = LedgerMark(ledgers.iter().map(|(db, ledger)| (*db.as_bytes(), ledger.newest())).collect());
+        Self { erasures: Arc::new(merged), mark }
+    }
+
     pub fn erasures(&self) -> &Arc<LineageErasures> { &self.erasures }
 
     pub fn mark(&self) -> &LedgerMark { &self.mark }
@@ -1627,6 +1644,10 @@ impl Reading {
 #[derive(Debug, Default)]
 struct LedgerCache {
     ledgers: BTreeMap<Uuid, Arc<CapturedLedger>>,
+    /// The turn of the refresh whose chain `ledgers` follows.
+    turn: u64,
+    /// The last turn that a refresh took.
+    begun: u64,
     /// `None` until the ledgers were read under the present `birth_masks`.
     current: Option<Reading>,
     /// The opening root owns the ordered jobs. Refresh only merges this projection.
@@ -1635,6 +1656,38 @@ struct LedgerCache {
 }
 
 impl LedgerCache {
+    /// The turn of a refresh that starts now, and the ledgers that it need not read again.
+    fn begin(&mut self) -> (u64, BTreeMap<Uuid, Arc<CapturedLedger>>) {
+        self.begun = self.begun.saturating_add(1);
+        (self.begun, self.ledgers.clone())
+    }
+
+    /// The erases of the ledgers that the refresh of `turn` judged, one for each database of its chain. The shared reading
+    /// follows the chain of the newest turn, and none of its ledgers falls back.
+    fn settle(&mut self, own: Uuid, turn: u64, mut judged: BTreeMap<Uuid, Arc<CapturedLedger>>) -> Arc<LineageErasures> {
+        for (db, ledger) in &mut judged {
+            if let Some(held) = self.ledgers.get(db) && !ledger.is_later(held) { *ledger = Arc::clone(held); }
+        }
+        let mut next = judged.clone();
+        if turn > self.turn {
+            self.turn = turn;
+        } else {
+            next = self.ledgers.iter().map(|(db, held)| (*db, Arc::clone(judged.get(db).unwrap_or(held)))).collect();
+        }
+        let shared = match &self.current {
+            Some(current) if same_ledgers(&next, &self.ledgers) => current.clone(),
+            _ => Reading::of(own, &next, &self.birth_masks),
+        };
+        let erasures = if same_ledgers(&judged, &next) {
+            Arc::clone(&shared.erasures)
+        } else {
+            Reading::of(own, &judged, &self.birth_masks).erasures
+        };
+        self.ledgers = next;
+        self.current = Some(shared);
+        erasures
+    }
+
     fn subjects(&self) -> usize { self.ledgers.values().map(|ledger| ledger.masks.subjects()).sum() }
 
     fn bytes(&self) -> usize { self.subjects().saturating_mul(SUBJECT_BYTES as usize) }
@@ -1647,7 +1700,14 @@ struct CapturedLedger {
     masks: LineageErasures,
 }
 
+/// Whether both name the same databases and hold the same ledger of each.
+fn same_ledgers(one: &BTreeMap<Uuid, Arc<CapturedLedger>>, other: &BTreeMap<Uuid, Arc<CapturedLedger>>) -> bool {
+    one.len() == other.len() && one.iter().zip(other).all(|((a, one), (b, other))| a == b && Arc::ptr_eq(one, other))
+}
+
 impl CapturedLedger {
+    fn is_later(&self, held: &Self) -> bool { is_later(self.newest(), self.retired, held.newest(), held.retired) }
+
     fn newest(&self) -> Option<u64> { self.positions.last().copied().max(self.retired) }
 }
 
@@ -1678,7 +1738,7 @@ impl ErasureReader {
     }
 
     /// Charges the node for what the cache holds now. No read can go without a mask, so a node that has no room keeps the
-    /// ledgers all the same: the charge stays at what fitted, and the next change of a ledger asks again.
+    /// ledgers all the same: the charge stays at what fitted, and the next refresh asks again.
     fn charge(&self, cache: &mut LedgerCache) {
         let Some(memory) = &self.memory else { return };
         let bytes = cache.bytes();
@@ -1840,14 +1900,19 @@ impl ErasureReader {
     /// position, and one that lacks any entry at or below its mark refuses `rtdb.multi/erase-ledger`: the listing has to hold as
     /// many as the mark counts, less the retired ones. An entry past a mark is one its writer has not acknowledged, the first
     /// one included, and stays out.
-    pub async fn refresh(&self, chain: &[Uuid], ancestors: AncestorMarks) -> Result<Arc<LineageErasures>> {
-        let captured = {
-            let cache = self.cache.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-            cache.ledgers.clone()
-        };
+    ///
+    /// It answers from the ledgers that it judged itself, each as this refresh or a later one read it. Refreshes of one reader
+    /// may overlap: what they share only saves reads. This refresh takes its turn before it awaits `chain`, so the refresh
+    /// with the newest turn read its chain and its marks after every earlier one began. Its chain decides which ledgers
+    /// [`Self::reading`] names.
+    pub async fn refresh(
+        &self, chain: impl Future<Output = Result<Vec<Uuid>>>, ancestors: AncestorMarks,
+    ) -> Result<Arc<LineageErasures>> {
+        let (turn, captured) = self.cache.lock().unwrap_or_else(std::sync::PoisonError::into_inner).begin();
+        let chain = chain.await?;
         let mut masked = BTreeMap::new();
         if let Some(marks) = &self.marks {
-            for db in chain {
+            for db in &chain {
                 let mark = match ancestors {
                     _ if *db == self.own => marks.read(*db).await?,
                     AncestorMarks::Leased => marks.leased(*db).await?,
@@ -1858,8 +1923,8 @@ impl ErasureReader {
         }
         let store = self.store.as_ref();
         let domain = self.domain.as_str();
-        let mut read = BTreeMap::new();
-        for db in chain {
+        let mut judged = BTreeMap::new();
+        for db in &chain {
             let before = retirement::frontier(store, domain, *db).await?;
             let retired = before.map(|record| record.through);
             let cached = captured.get(db).filter(|ledger| ledger.retired == retired);
@@ -1869,9 +1934,10 @@ impl ErasureReader {
             {
                 mark = Some(marks.whole_over_a_told_erase(*db, read).await?);
             }
-            if let Some(mark) = mark
-                && cached.is_some_and(|ledger| is_held(ledger.newest(), mark.erase, retired))
+            if let (Some(mark), Some(ledger)) = (mark, cached)
+                && is_held(ledger.newest(), mark.erase, retired)
             {
+                judged.insert(*db, Arc::clone(ledger));
                 continue;
             }
             let advance = async {
@@ -1881,8 +1947,8 @@ impl ErasureReader {
                     _ => unmarked(*db, before, positions)?,
                 };
                 let newest = positions.last().copied().max(retired);
-                if cached.is_some_and(|ledger| newest <= ledger.newest()) {
-                    return Ok(None);
+                if let Some(ledger) = cached && newest <= ledger.newest() {
+                    return Ok(Arc::clone(ledger));
                 }
                 let (mut ledger, suffix) = match cached {
                     Some(ledger) => {
@@ -1903,42 +1969,17 @@ impl ErasureReader {
                     entry.read_into(&mut ledger.masks, *db, position, &subjects)?;
                 }
                 ledger.positions.extend_from_slice(suffix);
-                Ok::<_, Anomaly>(Some(Arc::new(ledger)))
+                Ok::<_, Anomaly>(Arc::new(ledger))
             }.await;
             require_frontier(store, domain, *db, before).await?;
-            if let Some(ledger) = advance? {
-                read.insert(*db, ledger);
-            }
+            judged.insert(*db, advance?);
         }
         // Nothing changes until every ledger is read, so that a reading never names an entry whose erases
         // it does not hold.
         let mut cache = self.cache.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        read.retain(|db, ledger| cache.ledgers.get(db).is_none_or(|current| {
-            ledger.retired >= current.retired && ledger.newest() >= current.newest()
-                && (ledger.newest(), ledger.retired) != (current.newest(), current.retired)
-        }));
-        let dropped = cache.ledgers.keys().any(|db| !chain.contains(db));
-        if let Some(current) = &cache.current && read.is_empty() && !dropped {
-            return Ok(Arc::clone(&current.erasures));
-        }
-        cache.ledgers.retain(|db, _| chain.contains(db));
-        cache.ledgers.extend(read);
+        let erasures = cache.settle(self.own, turn, judged);
         self.charge(&mut cache);
-        let mut merged = LineageErasures::default();
-        for (db, ledger) in &cache.ledgers {
-            if *db == self.own {
-                merged.extend(&ledger.masks);
-                merged.read_own_through(ledger.newest());
-            } else {
-                merged.extend_inherited(&ledger.masks);
-                merged.read_through(*db.as_bytes(), ledger.newest());
-            }
-        }
-        merged.extend_inherited(&cache.birth_masks);
-        let merged = Arc::new(merged);
-        let mark = LedgerMark(cache.ledgers.iter().map(|(db, ledger)| (*db.as_bytes(), ledger.newest())).collect());
-        cache.current = Some(Reading { erasures: Arc::clone(&merged), mark });
-        Ok(merged)
+        Ok(erasures)
     }
 
     /// Re-reads each ancestor's masking mark once afresh past `ledgers` and returns updated lineage erasures if any
@@ -2700,7 +2741,7 @@ mod tests {
         assert_eq!(reader.require_reading().unwrap_err().code, crate::errors::ERASES_UNREAD);
         assert!(reader.confirmed_masks(&[fresh]).await?.is_none());
 
-        reader.refresh(&[fresh], AncestorMarks::Fresh).await?;
+        reader.refresh(line(&[fresh]), AncestorMarks::Fresh).await?;
         let read = reader.require_reading()?;
         assert_eq!(read.mark(), &LedgerMark(vec![(*fresh.as_bytes(), None)]), "its ledger was read and holds no entry");
         assert!(!read.erasures().has_unresolved());
@@ -2712,7 +2753,7 @@ mod tests {
             },
         }])?;
         assert_eq!(reader.require_reading().unwrap_err().code, crate::errors::ERASES_UNREAD, "the reading before it misses the new debt");
-        reader.refresh(&[fresh], AncestorMarks::Fresh).await?;
+        reader.refresh(line(&[fresh]), AncestorMarks::Fresh).await?;
         assert!(reader.require_reading()?.erasures().closes(&[7; 32]));
         Ok(())
     }
@@ -2730,7 +2771,7 @@ mod tests {
         let a = closure(2, 7);
         let b = closure(5, 8);
         reader.owe_from_birth(&[a.clone(), b.clone()])?;
-        let first = reader.refresh(&[member], AncestorMarks::Fresh).await?;
+        let first = reader.refresh(line(&[member]), AncestorMarks::Fresh).await?;
         reader.owe_from_birth(&[a, b.clone()])?;
         assert!(Arc::ptr_eq(&first, reader.reading().unwrap().erasures()));
         let mut invalid = b.clone();
@@ -2740,12 +2781,12 @@ mod tests {
         let mut changed = closure(4, 7);
         reader.owe_from_birth(&[changed.clone(), b.clone()])?;
         assert!(reader.reading().is_none());
-        let next = reader.refresh(&[member], AncestorMarks::Fresh).await?;
+        let next = reader.refresh(line(&[member]), AncestorMarks::Fresh).await?;
         assert!(next.inherited_unit_masks_advanced_since(&first));
         changed.erase.erase_by = Timestamp(49);
         reader.owe_from_birth(&[changed, b])?;
         assert!(reader.reading().is_none());
-        let final_masks = reader.refresh(&[member], AncestorMarks::Fresh).await?;
+        let final_masks = reader.refresh(line(&[member]), AncestorMarks::Fresh).await?;
         assert!(final_masks.closed_due().any(|pair| pair == ([7; 32], Timestamp(49))));
         Ok(())
     }
@@ -2764,7 +2805,7 @@ mod tests {
         marks.advance(&store, parent, 1).await.unwrap();
 
         let reader = ErasureReader::new(Arc::clone(&store) as Arc<UnitStore>, "test".into(), child, Some(marks.clone()));
-        let erasures = reader.refresh(&[child, parent], AncestorMarks::Fresh).await.unwrap();
+        let erasures = reader.refresh(line(&[child, parent]), AncestorMarks::Fresh).await.unwrap();
         let captured = reader.reading().unwrap().mark().clone();
         assert!(erasures.erases(&docs, first, Timestamp(10), 0, 0));
         assert!(!erasures.erases(&docs, second, Timestamp(15), 0, 0));
@@ -2794,7 +2835,7 @@ mod tests {
         let reader = ErasureReader::new(store, "test".into(), child, Some(marks.clone()));
         let chain = [child, parent];
         assert!(reader.reading().is_none());
-        let initial = reader.refresh(&chain, AncestorMarks::Fresh).await.unwrap();
+        let initial = reader.refresh(line(&chain), AncestorMarks::Fresh).await.unwrap();
         let initial_mark = reader.reading().unwrap().mark().clone();
         let original = reader.reading().unwrap();
         let held = reader.confirmed_masks(&chain).await.unwrap().unwrap();
@@ -2819,7 +2860,7 @@ mod tests {
         let parent_head = ObjectKey::new(format!("{}/lineage/{}/erase-retirement/test/head", rtdb_blob::FamilySpace::Register.prefix(), parent.simple())).unwrap();
         let (new_entry_reads, new_page_reads) = (probe.reads_under(&new_key), probe.reads_under(&new_page));
         let head_reads = probe.reads_under(&parent_head);
-        let refreshed = reader.refresh(&chain, AncestorMarks::Fresh).await.unwrap();
+        let refreshed = reader.refresh(line(&chain), AncestorMarks::Fresh).await.unwrap();
         let current = reader.reading().unwrap();
         assert!(Arc::ptr_eq(original.erasures(), &initial));
         assert_eq!(original.mark(), &initial_mark);
@@ -2835,9 +2876,73 @@ mod tests {
         assert!(probe.reads_under(&new_page) > new_page_reads);
         assert_eq!(probe.reads_under(&parent_head), head_reads + 2);
 
-        let steady = reader.refresh(&chain, AncestorMarks::Fresh).await.unwrap();
+        let steady = reader.refresh(line(&chain), AncestorMarks::Fresh).await.unwrap();
         assert!(Arc::ptr_eq(&refreshed, &steady));
         assert_eq!(probe.reads_under(&parent_head), head_reads + 3);
+    }
+
+    fn line(chain: &[Uuid]) -> std::future::Ready<Result<Vec<Uuid>>> { std::future::ready(Ok(chain.to_vec())) }
+
+    /// Two databases, each with one erase in its ledger, and a reader of `child` that holds both ledgers.
+    async fn two_ledgers() -> Result<(ErasureReader, Uuid, Uuid)> {
+        let store = rtdb_unit_store::memory::writer();
+        let marks = MaskingMarks::new(Registers::in_memory(), "test".into(), Arc::new(rtdb_keys::memory::ManualLeaseClock::default()));
+        let (parent, child) = (Uuid::from_u128(66), Uuid::from_u128(67));
+        for (database, position, unit) in [(parent, 1, 4), (child, 2, 5)] {
+            write(store.as_ref(), "test", database, position, Timestamp(10), Timestamp(20), &[], &[], &[[unit; 32]], &[], &[database], None, EraseInflight::default())
+                .await?;
+            marks.advance(store.as_ref(), database, position).await?;
+        }
+        let reader = ErasureReader::new(store, "test".into(), child, Some(marks));
+        reader.refresh(line(&[child, parent]), AncestorMarks::Fresh).await?;
+        Ok((reader, child, parent))
+    }
+
+    #[tokio::test]
+    async fn a_refresh_answers_with_every_ledger_of_its_chain_although_another_one_dropped_it_meanwhile() -> Result<()> {
+        let (reader, child, parent) = two_ledgers().await?;
+        let masks = reader.refresh(async {
+            let shorter = reader.refresh(line(&[child]), AncestorMarks::Fresh).await?;
+            assert!(!shorter.closes(&[4; 32]));
+            Ok(vec![child, parent])
+        }, AncestorMarks::Fresh).await?;
+        assert!(masks.closes(&[4; 32]) && masks.closes(&[5; 32]));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn a_refresh_that_began_earlier_takes_no_ledger_from_the_shared_reading() -> Result<()> {
+        let (reader, child, parent) = two_ledgers().await?;
+        let masks = reader.refresh(async {
+            reader.refresh(line(&[child, parent]), AncestorMarks::Fresh).await?;
+            Ok(vec![child])
+        }, AncestorMarks::Fresh).await?;
+        assert!(!masks.closes(&[4; 32]) && masks.closes(&[5; 32]));
+        assert!(reader.require_reading()?.erasures().closes(&[4; 32]));
+
+        let refused = reader.refresh(async {
+            reader.refresh(line(&[child, parent]), AncestorMarks::Fresh).await?;
+            Err(corrupt("the chain could not be read"))
+        }, AncestorMarks::Fresh).await;
+        assert_eq!(refused.unwrap_err().code, crate::errors::ERASE_LEDGER);
+        Ok(())
+    }
+
+    #[test]
+    fn a_ledger_never_falls_back_to_a_shorter_one_under_a_higher_frontier() {
+        let own = Uuid::from_u128(68);
+        let ledger = |positions: &[u64], retired| BTreeMap::from([(own, Arc::new(CapturedLedger {
+            positions: positions.to_vec(), retired, masks: LineageErasures::default(),
+        }))]);
+        for longer_first in [true, false] {
+            let mut cache = LedgerCache::default();
+            let ((one, _), (two, _)) = (cache.begin(), cache.begin());
+            let (longer, shorter) = (ledger(&[7, 9], Some(5)), ledger(&[], Some(7)));
+            let (first, second) = if longer_first { (longer, shorter) } else { (shorter, longer) };
+            cache.settle(own, one, first);
+            cache.settle(own, two, second);
+            assert_eq!(cache.current.unwrap().mark().newest(*own.as_bytes()), Some(9));
+        }
     }
 
     /// A read needs every mask. So a node without room for the ledgers serves them uncharged, and charges them once it has.
@@ -2855,7 +2960,7 @@ mod tests {
             write(store.as_ref(), "test", parent, position, Timestamp(10), Timestamp(20), &[(docs.clone(), Iid([position as u8; 16]), 0)],
                 &[], &[], &[], &[parent, child], None, EraseInflight::default()).await.unwrap();
             marks.advance(store.as_ref(), parent, position).await.unwrap();
-            let masks = reader.refresh(&[child, parent], AncestorMarks::Fresh).await.unwrap();
+            let masks = reader.refresh(line(&[child, parent]), AncestorMarks::Fresh).await.unwrap();
             assert!((1..=position).all(|row| masks.erases(&docs, Iid([row as u8; 16]), Timestamp(5), 0, 0)));
             assert_eq!(memory.used_bytes(), charged);
             assert_eq!(reader.is_charged(), position <= 2);
@@ -2938,23 +3043,23 @@ mod tests {
         let (root, before, after, restored) = (Uuid::from_u128(70), Uuid::from_u128(71), Uuid::from_u128(72), Uuid::from_u128(73));
         let (gone, kept) = ([0xaa; 32], [0xbb; 32]);
         let early = ErasureReader::new(Arc::clone(&store) as Arc<UnitStore>, "test".into(), before, Some(marks.clone()));
-        assert!(!early.refresh(&[before, root], AncestorMarks::Fresh).await.unwrap().closes(&gone));
+        assert!(!early.refresh(line(&[before, root]), AncestorMarks::Fresh).await.unwrap().closes(&gone));
 
         write(store.as_ref(), "test", root, 4, Timestamp(40), Timestamp(80), &[], &[], &[gone], &[], &[root, before], None, EraseInflight::default())
             .await.unwrap();
         marks.advance(&store, root, 4).await.unwrap();
 
-        let forked_before = early.refresh(&[before, root], AncestorMarks::Fresh).await.unwrap();
+        let forked_before = early.refresh(line(&[before, root]), AncestorMarks::Fresh).await.unwrap();
         assert!(forked_before.closes(&gone), "a fork taken before the erase learns the closure from the root's entry");
         assert!(!forked_before.closes(&kept));
         let late = ErasureReader::new(Arc::clone(&store) as Arc<UnitStore>, "test".into(), after, Some(marks.clone()));
-        assert!(late.refresh(&[after, root], AncestorMarks::Leased).await.unwrap().closes(&gone));
+        assert!(late.refresh(line(&[after, root]), AncestorMarks::Leased).await.unwrap().closes(&gone));
         let incarnation = ErasureReader::new(Arc::clone(&store) as Arc<UnitStore>, "test".into(), restored, Some(marks.clone()));
-        let chain = incarnation.refresh(&[restored, root], AncestorMarks::Fresh).await.unwrap();
+        let chain = incarnation.refresh(line(&[restored, root]), AncestorMarks::Fresh).await.unwrap();
         assert!(chain.closes(&gone), "a restore-chain incarnation reads the lost id's ledger");
         assert!(!chain.closes(&kept));
         let own = ErasureReader::new(Arc::clone(&store) as Arc<UnitStore>, "test".into(), root, Some(marks.clone()));
-        assert!(own.refresh(&[root], AncestorMarks::Fresh).await.unwrap().closes(&gone));
+        assert!(own.refresh(line(&[root]), AncestorMarks::Fresh).await.unwrap().closes(&gone));
         let planned = mark(store.as_ref(), "test", Some(&marks), &[root]).await.unwrap();
         assert!(chain_erasures(store.as_ref(), "test", &[root], &planned).await.unwrap().closes(&gone));
     }
@@ -2977,7 +3082,7 @@ mod tests {
 
         let (domain, chain) = ("test", [successor, lost]);
         let reader = ErasureReader::new(Arc::clone(&store) as Arc<UnitStore>, domain.into(), successor, Some(marks.clone()));
-        let read = reader.refresh(&chain, AncestorMarks::Fresh).await.unwrap();
+        let read = reader.refresh(line(&chain), AncestorMarks::Fresh).await.unwrap();
         assert!(read.closes(&acknowledged) && !read.closes(&unfinished));
 
         let planned = mark(store.as_ref(), domain, Some(&marks), &chain).await.unwrap();
@@ -3018,7 +3123,7 @@ mod tests {
         let (root, fork) = (Uuid::from_u128(80), Uuid::from_u128(81));
         let gone = [0xcc; 32];
         let member = ErasureReader::new(Arc::clone(&store) as Arc<UnitStore>, "test".into(), fork, Some(marks.clone()));
-        member.refresh(&[fork, root], AncestorMarks::Fresh).await.unwrap();
+        member.refresh(line(&[fork, root]), AncestorMarks::Fresh).await.unwrap();
 
         let recorded = EraseInflight::recorded(Duration::from_secs(60 * 60)).unwrap();
         let deadline = recorded.deadline(Timestamp(60));
@@ -3026,12 +3131,12 @@ mod tests {
         marks.open(store.as_ref(), root, 6, None).await.unwrap();
         write(store.as_ref(), "test", root, 6, Timestamp(60), Timestamp(90), &[], &[], &[gone], &[], &[root, fork], None, recorded)
             .await.unwrap();
-        let unraised = member.refresh(&[fork, root], AncestorMarks::Fresh).await.unwrap();
+        let unraised = member.refresh(line(&[fork, root]), AncestorMarks::Fresh).await.unwrap();
         assert!(!unraised.closes(&gone), "the entry alone, its mark unraised, is not yet the family's closure");
 
         marks.advance(&store, root, 6).await.unwrap();
         let remasked = member.remasked(&captured, &unraised).await.unwrap().unwrap();
-        let raised = member.refresh(&[fork, root], AncestorMarks::Fresh).await.unwrap();
+        let raised = member.refresh(line(&[fork, root]), AncestorMarks::Fresh).await.unwrap();
         assert!(raised.closes(&gone), "once the mark is raised, ahead of the acknowledgement, the member refuses the unit");
         assert_eq!(unraised.earliest_unheld_deadline(&unraised).unwrap(), None);
         assert_eq!(raised.earliest_unheld_deadline(&unraised).unwrap(), Some(deadline));
@@ -3056,12 +3161,12 @@ mod tests {
             &[], &[], &[], &[root, fork], None, EraseInflight::DEFAULT).await?;
 
         marks.advance(&store, root, 8).await?;
-        reader.refresh(&[fork, root], AncestorMarks::Fresh).await?;
+        reader.refresh(line(&[fork, root]), AncestorMarks::Fresh).await?;
         assert!(reader.inherited_subjects(root, Some(6), 11).await.is_err());
         assert!(reader.inherited_subjects(root, Some(6), 7).await.is_err());
 
         marks.advance(&store, root, 11).await?;
-        reader.refresh(&[fork, root], AncestorMarks::Fresh).await?;
+        reader.refresh(line(&[fork, root]), AncestorMarks::Fresh).await?;
         let suffix = reader.inherited_subjects(root, Some(6), 8).await?;
         assert_eq!(suffix.len(), 1);
         assert_eq!(suffix[0].t_e, Timestamp(30));
@@ -3104,7 +3209,7 @@ mod tests {
         let (root, fork) = (Uuid::from_u128(83), Uuid::from_u128(84));
         let (committed, prepared) = ([1; 32], [2; 32]);
         let member = ErasureReader::new(Arc::clone(&store) as Arc<UnitStore>, "test".into(), fork, Some(marks.clone()));
-        let before = member.refresh(&[fork, root], AncestorMarks::Fresh).await.unwrap();
+        let before = member.refresh(line(&[fork, root]), AncestorMarks::Fresh).await.unwrap();
         let held = member.reading().unwrap().mark().clone();
         assert_eq!(before.admitted_custody_edeps().max(), None);
         for (position, digest, stamp) in [(6, committed, 800), (9, prepared, 901)] {
@@ -3113,7 +3218,7 @@ mod tests {
         }
         marks.advance(&store, root, 6).await.unwrap();
 
-        for masks in [member.refresh(&[fork, root], AncestorMarks::Fresh).await.unwrap(),
+        for masks in [member.refresh(line(&[fork, root]), AncestorMarks::Fresh).await.unwrap(),
             member.remasked(&held, &before).await.unwrap().unwrap()] {
             assert!(masks.closes(&committed));
             assert!(!masks.closes(&prepared));
@@ -3121,11 +3226,11 @@ mod tests {
             assert_eq!(masks.custody_edep(*root.as_bytes(), 6), Some(800));
         }
         marks.advance(&store, root, 9).await.unwrap();
-        let current = member.refresh(&[fork, root], AncestorMarks::Fresh).await.unwrap();
+        let current = member.refresh(line(&[fork, root]), AncestorMarks::Fresh).await.unwrap();
         assert!(current.closes(&prepared));
         assert_eq!(current.admitted_custody_edeps().max(), Some(901));
         marks.advance(&store, root, 10).await.unwrap();
-        assert!(member.refresh(&[fork, root], AncestorMarks::Fresh).await.is_err());
+        assert!(member.refresh(line(&[fork, root]), AncestorMarks::Fresh).await.is_err());
     }
 
     /// A ledger that retired its only entry lists none, and its frontier still says that it had one. So its readers refuse
@@ -3145,7 +3250,7 @@ mod tests {
             assert_eq!((lost.reads_as_never_erased(), lost.newest_entry(), lost.retired()), (false, None, Some(6)));
         }
         let reader = ErasureReader::new(Arc::clone(&store) as Arc<UnitStore>, "test".into(), Uuid::from_u128(89), Some(marks));
-        let refused = reader.refresh(&[Uuid::from_u128(89), retired], AncestorMarks::Fresh).await.unwrap_err();
+        let refused = reader.refresh(line(&[Uuid::from_u128(89), retired]), AncestorMarks::Fresh).await.unwrap_err();
         assert_eq!(refused.code, crate::errors::MASKING_MARK_MISSING);
     }
 
@@ -3161,42 +3266,42 @@ mod tests {
 
         let marks = marked();
         let (own, member) = (reader(root, &marks), reader(fork, &marks));
-        own.refresh(&[root], AncestorMarks::Fresh).await.unwrap();
-        member.refresh(&[fork, root], AncestorMarks::Leased).await.unwrap();
+        own.refresh(line(&[root]), AncestorMarks::Fresh).await.unwrap();
+        member.refresh(line(&[fork, root]), AncestorMarks::Leased).await.unwrap();
         let ledger = EraseLedger::new(Arc::clone(&store) as Arc<UnitStore>, store.as_ref().clone(), "test".into(), root, Some(marks.clone()));
         ledger.write(store.as_ref(), OwedEntry {
             held_losses: Default::default(), requested_at: None, after: None, erase_ordinals: Default::default(), position: 6, t_e: Timestamp(60), erase_by: Timestamp(90), erased: &[], versions: &[], places: &BTreeSet::new(),
             units: &[gone], resolves: &[], rows_owed: false, part_of: None, scope: vec![root, fork], inflight: EraseInflight::DEFAULT,
         }).await.unwrap();
-        for masks in [own.refresh(&[root], AncestorMarks::Fresh).await.unwrap(),
-            member.refresh(&[fork, root], AncestorMarks::Leased).await.unwrap()] {
+        for masks in [own.refresh(line(&[root]), AncestorMarks::Fresh).await.unwrap(),
+            member.refresh(line(&[fork, root]), AncestorMarks::Leased).await.unwrap()] {
             assert!(!masks.closes(&gone), "the writer stopped before the mark, so nobody was told");
         }
 
         let lost = marked();
         for (own, chain) in [(root, vec![root]), (fork, vec![fork, root])] {
             for ancestors in [AncestorMarks::Fresh, AncestorMarks::Leased] {
-                let refused = reader(own, &lost).refresh(&chain, ancestors).await.unwrap_err();
+                let refused = reader(own, &lost).refresh(line(&chain), ancestors).await.unwrap_err();
                 assert_eq!(refused.code, crate::errors::MASKING_MARK_MISSING);
             }
         }
 
         marks.advance(&store, root, 6).await.unwrap();
-        assert!(own.refresh(&[root], AncestorMarks::Fresh).await.unwrap().closes(&gone));
+        assert!(own.refresh(line(&[root]), AncestorMarks::Fresh).await.unwrap().closes(&gone));
         MaskingMarkRegisters::new(marks.registers.objects()).lose("test", Db(root)).await.unwrap();
-        assert_eq!(own.refresh(&[root], AncestorMarks::Fresh).await.unwrap_err().code, crate::errors::MASKING_MARK_MISSING);
+        assert_eq!(own.refresh(line(&[root]), AncestorMarks::Fresh).await.unwrap_err().code, crate::errors::MASKING_MARK_MISSING);
         assert_eq!(own.confirmed_masks(&[root]).await.unwrap_err().code, crate::errors::MASKING_MARK_MISSING);
 
         // A writer that opens the mark again at no position says that no erase was published. A reader that took one, and a
         // new one that lists a second entry, know better.
         MaskingMarkRegisters::new(marks.registers.objects()).open_masking_mark("test", Db(root)).await.unwrap();
-        assert_eq!(own.refresh(&[root], AncestorMarks::Fresh).await.unwrap_err().code, crate::errors::MASKING_MARK_MISSING);
+        assert_eq!(own.refresh(line(&[root]), AncestorMarks::Fresh).await.unwrap_err().code, crate::errors::MASKING_MARK_MISSING);
         assert_eq!(own.confirmed_masks(&[root]).await.unwrap_err().code, crate::errors::MASKING_MARK_MISSING);
         let refused = marks.open(store.as_ref(), root, 9, Some(6)).await.unwrap_err();
         assert_eq!(refused.code, crate::errors::MASKING_MARK_MISSING, "no second entry follows a mark at no position");
         write(store.as_ref(), "test", root, 9, Timestamp(90), Timestamp(99), &[], &[], &[[0xcf; 32]], &[], &[root, fork], None, EraseInflight::DEFAULT)
             .await.unwrap();
-        let refused = reader(fork, &marks).refresh(&[fork, root], AncestorMarks::Leased).await.unwrap_err();
+        let refused = reader(fork, &marks).refresh(line(&[fork, root]), AncestorMarks::Leased).await.unwrap_err();
         assert_eq!(refused.code, crate::errors::MASKING_MARK_MISSING);
 
         let lost = marks.lost(store.as_ref(), root, false).await.unwrap().expect("two entries and no erase told");
@@ -3206,7 +3311,7 @@ mod tests {
         assert!(marks.restore(&lost, proved.finished(9).unwrap()).await.unwrap());
         assert!(!marks.restore(&lost, proved.finished(9).unwrap()).await.unwrap(), "the register changed since");
         assert!(marks.lost(store.as_ref(), root, true).await.unwrap().is_none());
-        assert!(reader(fork, &marks).refresh(&[fork, root], AncestorMarks::Leased).await.unwrap().closes(&gone));
+        assert!(reader(fork, &marks).refresh(line(&[fork, root]), AncestorMarks::Leased).await.unwrap().closes(&gone));
     }
 
     /// The entry at the mark is listed, and an older one is not. A reader that asked only for the newest took the ledger as
@@ -3218,9 +3323,9 @@ mod tests {
         let (root, fork) = (Uuid::from_u128(95), Uuid::from_u128(96));
         let reader = |own| ErasureReader::new(Arc::clone(&store), "test".into(), own, Some(marks.clone()));
         let (keys, sealing) = sealing_handle(&store, root).await;
-        let empty = reader(fork).refresh(&[fork, root], AncestorMarks::Fresh).await.unwrap();
+        let empty = reader(fork).refresh(line(&[fork, root]), AncestorMarks::Fresh).await.unwrap();
         let held = reader(fork);
-        held.refresh(&[fork, root], AncestorMarks::Fresh).await.unwrap();
+        held.refresh(line(&[fork, root]), AncestorMarks::Fresh).await.unwrap();
         let before = held.reading().unwrap().mark().clone();
         for position in [3, 5, 7] {
             write(&sealing, "test", root, position, Timestamp(10), Timestamp(20), &[], &[], &[[position as u8; 32]], &[], &[root, fork], None, EraseInflight::DEFAULT)
@@ -3235,14 +3340,14 @@ mod tests {
         assert_eq!(naming_table(&store, "test", root, &docs, 0, 9).await.unwrap(), None, "no entry stands at 9 yet");
         assert!(active_erases(&store, "test", Some(&marks), root).await.unwrap().short.is_none());
         assert!(lost_entry(&store, "test", &marks, root).await.unwrap().is_none());
-        assert!(reader(fork).refresh(&[fork, root], AncestorMarks::Fresh).await.unwrap().closes(&[5; 32]));
+        assert!(reader(fork).refresh(line(&[fork, root]), AncestorMarks::Fresh).await.unwrap().closes(&[5; 32]));
 
         raw.remove(&entry_key("test", root, 5).unwrap()).await;
         let refused = |error: Anomaly| assert_eq!(error.code, crate::errors::ERASE_LEDGER);
         for ancestors in [AncestorMarks::Fresh, AncestorMarks::Leased] {
-            refused(reader(fork).refresh(&[fork, root], ancestors).await.unwrap_err());
+            refused(reader(fork).refresh(line(&[fork, root]), ancestors).await.unwrap_err());
         }
-        refused(reader(root).refresh(&[root], AncestorMarks::Fresh).await.unwrap_err());
+        refused(reader(root).refresh(line(&[root]), AncestorMarks::Fresh).await.unwrap_err());
         refused(held.remasked(&before, &empty).await.unwrap_err());
         refused(held.open_inherited_masks(&[(root.into_bytes(), None, 7)]).await.unwrap_err());
         refused(held.closes_any(root, &BTreeSet::from([[5; 32]])).await.unwrap_err());
@@ -3282,7 +3387,7 @@ mod tests {
         marks.advance(&store, member, 7).await.unwrap();
         let read = async || {
             let reader = ErasureReader::new(Arc::clone(&store), "test".into(), child, Some(marks.clone()));
-            reader.refresh(&[child, member], AncestorMarks::Fresh).await
+            reader.refresh(line(&[child, member]), AncestorMarks::Fresh).await
         };
         assert!(read().await.unwrap().closes(&[5; 32]));
 
@@ -3337,14 +3442,14 @@ mod tests {
             places: &places, units: &[[1; 32]], resolves: &[], rows_owed: false, part_of: None, scope: vec![root], inflight: EraseInflight::DEFAULT,
         };
         let reader = ErasureReader::new(Arc::clone(&store), "test".into(), root, None);
-        reader.refresh(&[root], AncestorMarks::Fresh).await.unwrap();
+        reader.refresh(line(&[root]), AncestorMarks::Fresh).await.unwrap();
         assert!(unmarked_positions(&store, "test", root).await.unwrap().is_empty());
         assert_eq!(ledger(None).write(&store, owed()).await.unwrap_err().code, crate::errors::MASKING_MARK_MISSING);
         assert!(listed(&store, "test", root).await.unwrap().is_empty());
 
         let marks = MaskingMarks::new(Registers::in_memory(), "test".into(), Arc::new(rtdb_keys::memory::ManualLeaseClock::default()));
         ledger(Some(marks)).write(&store, owed()).await.unwrap();
-        assert_eq!(reader.refresh(&[root], AncestorMarks::Fresh).await.unwrap_err().code, crate::errors::MASKING_MARK_MISSING);
+        assert_eq!(reader.refresh(line(&[root]), AncestorMarks::Fresh).await.unwrap_err().code, crate::errors::MASKING_MARK_MISSING);
         assert_eq!(unmarked_positions(&store, "test", root).await.unwrap_err().code, crate::errors::MASKING_MARK_MISSING);
     }
 
@@ -3363,9 +3468,9 @@ mod tests {
         marks.advance(&store, root, 3).await.unwrap();
 
         let issuer = ErasureReader::new(Arc::clone(&store) as Arc<UnitStore>, "test".into(), root, Some(marks.clone()));
-        assert!(issuer.refresh(&[root], AncestorMarks::Fresh).await.unwrap().unresolved().is_empty(), "the issuer owes no resolution");
+        assert!(issuer.refresh(line(&[root]), AncestorMarks::Fresh).await.unwrap().unresolved().is_empty(), "the issuer owes no resolution");
         let reader = ErasureReader::new(Arc::clone(&store) as Arc<UnitStore>, "test".into(), member, Some(marks.clone()));
-        let owed = reader.refresh(&[member, root], AncestorMarks::Fresh).await.unwrap().unresolved();
+        let owed = reader.refresh(line(&[member, root]), AncestorMarks::Fresh).await.unwrap().unresolved();
         assert_eq!(owed, vec![rtdb_fold_core::erasure::FamilyErase { issuer: *root.as_bytes(), position: 3, units: BTreeSet::from([gone]) }]);
         assert_eq!(resolution(store.as_ref(), "test", member, root, 3).await.unwrap(), Resolution::default());
 
@@ -3374,10 +3479,10 @@ mod tests {
         marks.open(store.as_ref(), member, 7, None).await.unwrap();
         write(store.as_ref(), "test", member, 7, Timestamp(70), Timestamp(99), &[], &[(docs.clone(), Iid([5; 16]), version)], &[gone],
             &[(*root.as_bytes(), 3)], &[member, grandchild], None, EraseInflight::default()).await.unwrap();
-        let prepared = reader.refresh(&[member, root], AncestorMarks::Fresh).await.unwrap();
+        let prepared = reader.refresh(line(&[member, root]), AncestorMarks::Fresh).await.unwrap();
         assert_eq!(prepared.first_resolution(root.into_bytes(), 3), None);
         marks.advance(&store, member, 7).await.unwrap();
-        let resolved = reader.refresh(&[member, root], AncestorMarks::Fresh).await.unwrap();
+        let resolved = reader.refresh(line(&[member, root]), AncestorMarks::Fresh).await.unwrap();
         assert!(resolved.unresolved().is_empty(), "the member's own entry resolves the erase");
         assert_eq!(resolved.first_resolution(root.into_bytes(), 3), Some(Version(7)));
         assert_eq!(resolved.slot(&docs, Iid([5; 16]), version.time, version.version, version.ordinal), Some(rtdb_fold_core::erasure::Slot::Tombstone),
@@ -3385,7 +3490,7 @@ mod tests {
         assert_eq!(resolution(store.as_ref(), "test", member, root, 3).await.unwrap().last, Some(7));
 
         let below = ErasureReader::new(Arc::clone(&store) as Arc<UnitStore>, "test".into(), grandchild, Some(marks.clone()));
-        let inherited = below.refresh(&[grandchild, member, root], AncestorMarks::Fresh).await.unwrap();
+        let inherited = below.refresh(line(&[grandchild, member, root]), AncestorMarks::Fresh).await.unwrap();
         assert_eq!(inherited.unresolved().len(), 1, "a member's resolution is no resolution of its fork's own history");
         assert!(inherited.erases(&docs, Iid([5; 16]), version.time, version.version, version.ordinal), "the fork reads its parent's version as erased");
     }
@@ -3412,7 +3517,7 @@ mod tests {
                 &[root], EraseInflight::default(), BTreeSet::new(), Default::default(), None, BTreeSet::new(), BTreeMap::new(), rows_owed, part_of,
             ).await.unwrap();
             marks.advance(&store, root, position).await.unwrap();
-            let masks = reader.refresh(&[root], AncestorMarks::Fresh).await.unwrap();
+            let masks = reader.refresh(line(&[root]), AncestorMarks::Fresh).await.unwrap();
             assert!(masks.closes(&gone));
             assert_eq!(masks.has_unresolved(), position < 5, "the entry at {position}");
             let parts = masks.resolution_parts(erase.0, erase.1).unwrap();
@@ -3449,7 +3554,7 @@ mod tests {
         let written = entry(store.as_ref(), "test", root, 3).await.unwrap();
         assert_eq!((written.requested_at, written.erase_by), (Some(Timestamp(-9)), Timestamp(-1)));
         let reader = ErasureReader::new(Arc::clone(&store) as Arc<UnitStore>, "test".into(), root, Some(marks));
-        let masks = reader.refresh(&[root], AncestorMarks::Fresh).await.unwrap();
+        let masks = reader.refresh(line(&[root]), AncestorMarks::Fresh).await.unwrap();
         assert_eq!(masks.closed_due().collect::<Vec<_>>(), [(gone, Timestamp(30 + DAY))]);
     }
 

@@ -43,6 +43,7 @@
     "proof::decision::same_digest": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
     "proof::decision::closes_the_record": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
     "proof::decision::is_held": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
+    "proof::decision::is_later": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
     "proof::decision::in_order": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
     "proof::decision::a_numbered_ledger_lost_nothing_older": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
     "proof::decision::newest_told": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
@@ -284,6 +285,23 @@
         {
           "file": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
           "function": "is_held",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_higher_frontier_beats_a_later_entry": {
+      "defect": "Of two overlapping refreshes the one under the higher retirement frontier wins, although the other one holds a later entry.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
+          "find": "    !may_pass(held, newest) || (may_pass(newest, held) && !may_pass(held_retired, retired))\n",
+          "replace": "    !may_pass(held_retired, retired) || (may_pass(retired, held_retired) && !may_pass(held, newest))\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
+          "function": "is_later",
           "category": "postcondition not satisfied"
         }
       ]
