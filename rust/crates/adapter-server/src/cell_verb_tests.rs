@@ -359,7 +359,7 @@ async fn sealed_changes_refuses_writer_epoch_unauthorized_and_unattached_reader(
     assert_eq!(bound_epoch.sealed_changes(request.clone().try_into().unwrap()).await.err(), Some(Reason::Forbidden(Empty {})));
 
     let wrong_grant = fixture.heads.bind(reader(&["other"]).await, None);
-    assert_eq!(wrong_grant.sealed_changes(request.clone().try_into().unwrap()).await.err(), Some(Reason::Unauthorized(Default::default())));
+    assert_eq!(wrong_grant.sealed_changes(request.clone().try_into().unwrap()).await.err(), Some(crate::protocol::gone(proto::refusal::GoneCause::Unspecified)));
 
     let public = configured_reader(&["sealed"], rtdb_auth::PolicyGrant::rights(RightSet::only(Right::Read))).await;
     let public = fixture.heads.bind(public, None);
@@ -605,10 +605,9 @@ async fn two_restore_chain_verifies_back_to_birth_or_floor_and_rejects_tampering
     let route = fixture.heads.clone().bind(reader(&["orders"]).await, None);
     let denied = fixture.heads.clone().bind(reader(&["other"]).await, None);
 
-    // Authorization matches heads: unauthorized principal is refused Unauthorized.
     assert_eq!(
         denied.restore_chain(proto::RestoreChainRequest { database_id: id.clone(), from_marker: None, writer_epoch: None }.try_into().unwrap()).await.map(|(page, _)| page),
-        Err(Reason::Unauthorized(Default::default())),
+        Err(crate::protocol::gone(proto::refusal::GoneCause::Unspecified)),
     );
     let bad_marker = proto::RestoreChainRequest { database_id: id.clone(), from_marker: Some(0), writer_epoch: None };
     let status = crate::verbs::restore_chain(&route, bad_marker).await.unwrap_err();

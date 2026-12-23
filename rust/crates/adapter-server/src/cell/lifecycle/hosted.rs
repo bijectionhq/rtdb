@@ -33,7 +33,7 @@ use rtdb_value::error::{Anomaly, ConflictKind, ForbiddenKind, Kind, OutcomeEffec
 use sha2::{Digest, Sha256};
 
 use super::{Done, ForkedChild, Ordered, Request, custody_seal, reads::{LifecycleReads, reaches_born}};
-use super::reach_step::Wants;
+use super::reach_step::{BirthTold, Wants, birth_told, split_goes_on};
 use super::verb_step::{Gate, Verb};
 use super::suspension_step::{MoreForks, ScopeAnswer, Stands, more_forks, scope_answer};
 use crate::protocol::proto::refusal::{GoneCause, Reason, Unsupported};
@@ -289,11 +289,16 @@ impl LifecycleApi {
     async fn refused_birth(
         &self, capability: Option<&AdmittedCapability>, actor: Option<&TenantSelector>, database: Db, refused: &OrderRefused,
     ) -> Refused {
-        if !refused.is(&Kind::Forbidden(ForbiddenKind::IdTaken)) { return Refused::of(placement_refusal(refused), refused); }
-        match self.reads.require_reach(capability, actor, database).await {
-            Ok(()) => Refused::of(Reason::DatabaseIdTaken(Empty {}), refused),
+        let holder = if refused.is(&Kind::Forbidden(ForbiddenKind::IdTaken)) {
+            Some(self.reads.require_reach(capability, actor, database).await)
+        } else {
+            None
+        };
+        match (birth_told(holder.as_ref().map(|reached| reached.is_ok())), holder) {
+            (BirthTold::IdTaken, _) => Refused::of(Reason::DatabaseIdTaken(Empty {}), refused),
             // It says no more than the refusal of the grant does.
-            Err(reason) => reason.into(),
+            (BirthTold::Unreached, Some(Err(reason))) => reason.into(),
+            (BirthTold::Cause | BirthTold::Unreached, _) => Refused::of(placement_refusal(refused), refused),
         }
     }
 
@@ -305,9 +310,14 @@ impl LifecycleApi {
         source: Option<TerminalSource>, key: &ReceiptKey, order: OwnOrder<'_>,
     ) -> Reply<()> {
         if capability.is_none() { return Ok(()); }
-        let Some(source) = source.map(|source| source.database).filter(|source| *source != split) else { return Ok(()) };
-        let binding = self.desk.records().binding(self.desk.cell(), source).await.map_err(|error| refusal(&error))?;
-        if reaches_born(capability, actor, source, binding.as_ref(), Wants::Source) { return Ok(()); }
+        let reached = match source.map(|source| source.database).filter(|source| *source != split) {
+            Some(source) => {
+                let binding = self.desk.records().binding(self.desk.cell(), source).await.map_err(|error| refusal(&error))?;
+                Some(reaches_born(capability, actor, source, binding.as_ref(), Wants::Source))
+            }
+            None => None,
+        };
+        if split_goes_on(reached) { return Ok(()); }
         self.require_own_order(key, order).await
     }
 

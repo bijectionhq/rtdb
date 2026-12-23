@@ -4672,6 +4672,15 @@ verification/verus/hosted_reach/laws.rs	-	verus	keep	r-w1-core	A hosted caller r
 verification/verus/hosted_reach/laws.rs	hosted_reach	verus	keep	r-w1-core	A hosted caller reaches a database only in its audience, and by an order only under a grant over it [rtdb-adapter-server]	design	active
 verification/verus/hosted_reach/proof.rs	-	verus	keep	r-w1-core	A hosted caller reaches a database only in its audience, and by an order only under a grant over it [rtdb-adapter-server]	design	active
 verification/verus/hosted_reach/proof.rs	hosted_reach	verus	keep	r-w1-core	A hosted caller reaches a database only in its audience, and by an order only under a grant over it [rtdb-adapter-server]	design	active
+rust/crates/adapter-server/src/cell/heads/address_step.rs	database_address	verus	keep	r-w1-core	A caller hears of a database outside its grants as of an unknown id [rtdb-adapter-server]	design	active
+rust/crates/adapter-server/src/cell/heads.rs	database_address	verus	keep	r-w1-core	A caller hears of a database outside its grants as of an unknown id [rtdb-adapter-server]	design	active
+rust/crates/adapter-server/src/cell/heads/route.rs	database_address	verus	keep	r-w1-core	A caller hears of a database outside its grants as of an unknown id [rtdb-adapter-server]	design	active
+verification/verus/database_address/area.json	-	verus	keep	r-w1-core	A caller hears of a database outside its grants as of an unknown id [rtdb-adapter-server]	design	active
+verification/verus/database_address/area.json	database_address	verus	keep	r-w1-core	A caller hears of a database outside its grants as of an unknown id [rtdb-adapter-server]	design	active
+verification/verus/database_address/laws.rs	-	verus	keep	r-w1-core	A caller hears of a database outside its grants as of an unknown id [rtdb-adapter-server]	design	active
+verification/verus/database_address/laws.rs	database_address	verus	keep	r-w1-core	A caller hears of a database outside its grants as of an unknown id [rtdb-adapter-server]	design	active
+verification/verus/database_address/proof.rs	-	verus	keep	r-w1-core	A caller hears of a database outside its grants as of an unknown id [rtdb-adapter-server]	design	active
+verification/verus/database_address/proof.rs	database_address	verus	keep	r-w1-core	A caller hears of a database outside its grants as of an unknown id [rtdb-adapter-server]	design	active
 rust/crates/fold-persisted/src/persisted/timeseries_store/owed_end.rs	owed_end	verus	keep	r-w1-core	whether the samples of one start of an instant series are those that its retained edits left	design	active
 verification/verus/owed_end/area.json	-	verus	keep	r-w1-core	whether the samples of one start of an instant series are those that its retained edits left	design	active
 verification/verus/owed_end/area.json	owed_end	verus	keep	r-w1-core	whether the samples of one start of an instant series are those that its retained edits left	design	active

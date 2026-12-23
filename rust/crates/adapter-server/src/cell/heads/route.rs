@@ -14,7 +14,6 @@ use crate::protocol::{Outcome as Reply, Verb, gone, seal_evidence::seal_evidence
 use rtdb_adapter_api::evidence::recovery_certificate::{Observation, seal_regional_head};
 use rtdb_auth::{AccessTarget, LabelCoverage, Principal, Right, TrustRootLookup};
 use rtdb_cell::head_access::{AdmittedDatabase, Binding, FootprintAudience, ForkFilterReader, ForkOpening, HeadAccess, SealedChangesReader, Served};
-use rtdb_cell::head_evidence::BindingRefusal;
 use rtdb_cell_records::records::Pool;
 use rtdb_cell_records::standing::continuation::Continuation;
 use crate::protocol::decode::cell::{DecodedArmedDeadlines, DecodedFeedPosition, DecodedFiredDeadlines, DecodedHeadsRequest, DecodedPoolHeadReplay, DecodedPoolWatch, DecodedRestoreChain, DecodedSealsAfter, DecodedWriterContinuation, HeadQuery};
@@ -31,7 +30,7 @@ use rtdb_database::delivery::cleared::{Cleared, NoErasable};
 use rtdb_domain::names::RootId;
 use rtdb_trust::{authorization::DirectoryRead, trust_roots::AdmittedCapability};
 
-use super::basis_bytes;
+use super::{address_step::{Confirmed, asks_elsewhere}, basis_bytes};
 
 mod pool_envelope;
 mod pool_watch;
@@ -181,10 +180,7 @@ impl NodeHeads {
         let binding = if let Some(name) = name {
             principal.authorize_whole(name, Right::Read).map_err(|error| refusal(&error))?;
             self.access.binding(db, principal.tenant_member(), |birth_name| Ok(birth_name.is_none_or(|birth| birth == name)))
-                .await.map_err(|error| refusal(&error))?.map_err(|reason| match reason {
-                    BindingRefusal::Gone(gone) => super::name_gone(gone),
-                    BindingRefusal::Unauthorized => Reason::Unauthorized(Default::default()),
-                })?
+                .await.map_err(|error| refusal(&error))?.map_err(super::unbound)?
         } else {
             self.resolve_database(principal, db).await.map_err(|error| refusal(&error))??
         };
@@ -236,13 +232,14 @@ impl NodeHeads {
     async fn confirmed_or_end<T>(
         &self, watch: &PoolWatch, principal: &Principal, db: uuid::Uuid, confirmed: Result<T>,
     ) -> Reply<T> {
+        let elsewhere = asks_elsewhere(seen(&confirmed));
         let error = match confirmed {
             Ok(confirmed) => return Ok(confirmed),
             Err(error) => error,
         };
         let now = watch.wall.now();
         match principal.capability() {
-            Some(capability) if error.category() == AnomalyCategory::Forbidden
+            Some(capability) if elsewhere
                 && capability.cell().as_str() == self.access.cell() && capability.check(now).is_ok() =>
                 Err(self.end_or_unknown(principal, capability, db, now).await),
             _ => Err(refusal(&error)),
@@ -266,10 +263,7 @@ impl NodeHeads {
     async fn resolve_database(&self, principal: &Principal, db: uuid::Uuid) -> Result<Reply<Binding>> {
         Ok(self.access.binding(db, principal.tenant_member(), |name| {
             authorize_whole_name(principal, name, Right::Read)
-        }).await?.map_err(|failure| match failure {
-            BindingRefusal::Gone(gone) => super::name_gone(gone),
-            BindingRefusal::Unauthorized => Reason::Unauthorized(Default::default()),
-        }))
+        }).await?.map_err(super::unbound))
     }
 }
 
@@ -280,8 +274,21 @@ fn configured_whole_release(renewed: Renewed<'_>, name: Option<&str>) -> Reply<A
     Ok(read.into_answer_release())
 }
 
+/// Whether the grants of `principal` name the database for `right` over all its rows. A grant that names it for less answers
+/// the error that says so.
 fn authorize_whole_name(principal: &Principal, name: Option<&str>, right: Right) -> Result<bool> {
-    name.map_or(Ok(false), |name| principal.authorize_whole(name, right).map(|()| true))
+    granted(name, |name| principal.authorize_whole(name, right))
+}
+
+/// Whether a grant names the database that was born as `name`, by the answer of `authorize`. A refusal of the whole name is no
+/// error: it is told only as [`super::unbound`] says, and an error here would show that the id has a database.
+fn granted<T>(name: Option<&str>, authorize: impl FnOnce(&str) -> Result<T>) -> Result<bool> {
+    match name.map(authorize) {
+        None => Ok(false),
+        Some(Ok(_)) => Ok(true),
+        Some(Err(error)) if error.code == rtdb_auth::errors::DATABASE_NOT_GRANTED => Ok(false),
+        Some(Err(error)) => Err(error),
+    }
 }
 
 pub fn refused(reason: Reason) -> Kind {
@@ -314,10 +321,7 @@ impl BoundHeads {
         self.heads.access.binding(ledger.uuid(), self.principal.tenant_member(), |name| {
             authorize_whole_name(&self.principal, name, Right::Write)
         }).await.map_err(|error| refusal(&error))?
-            .map_err(|error| match error {
-                BindingRefusal::Gone(gone) => super::name_gone(gone),
-                BindingRefusal::Unauthorized => Reason::Unauthorized(Default::default()),
-            })?.name.ok_or(Reason::Forbidden(Empty {}))
+            .map_err(super::unbound)?.name.ok_or(Reason::Forbidden(Empty {}))
     }
 
     /// The bound principal's stable fence actor in this node's cell, as lineage swaps and enrollment listings report it.
@@ -528,8 +532,7 @@ impl BoundHeads {
                 .await.map_err(|error| refusal(&error))?
             {
                 Ok((_, route)) => route,
-                Err(BindingRefusal::Gone(gone)) => return Err(super::name_gone(gone)),
-                Err(BindingRefusal::Unauthorized) => return Err(Reason::Unauthorized(Default::default())),
+                Err(refusal) => return Err(super::unbound(refusal)),
             };
             self.heads.access.confirm_database_route(db, &route).await.map_err(|error| refusal(&error))?.map_err(super::name_gone)?;
             let release = self.directory_release(db, route.pool.as_str()).await?;
@@ -647,10 +650,15 @@ fn served<T>(read: Result<Served<T>>) -> Reply<T> {
 /// What `confirmed` read of a database that the pool of the caller's capability serves it. Only a refusal gives `None`, and
 /// then the database may be covered elsewhere. A register that could not be read says neither, and the caller gets that error.
 fn admitted_here<T>(confirmed: Result<T>) -> Result<Option<T>> {
+    if asks_elsewhere(seen(&confirmed)) { return Ok(None); }
+    confirmed.map(Some)
+}
+
+fn seen<T>(confirmed: &Result<T>) -> Confirmed {
     match confirmed {
-        Ok(read) => Ok(Some(read)),
-        Err(error) if error.category() == AnomalyCategory::Forbidden => Ok(None),
-        Err(error) => Err(error),
+        Ok(_) => Confirmed::Admitted,
+        Err(error) if error.category() == AnomalyCategory::Forbidden => Confirmed::Refused,
+        Err(_) => Confirmed::Unread,
     }
 }
 

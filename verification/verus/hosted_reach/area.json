@@ -1,5 +1,5 @@
 {
-  "summary": "A hosted caller orders something of a database only in its audience and under a grant over it, takes it as a source only in its audience, and hears of a fork only in its audience or before the fork was given to anybody.",
+  "summary": "A hosted caller orders something of a database only in its audience and under a grant over it, takes it as a source only in its audience, and hears of a fork only in its audience or before the fork was given to anybody, and is told that an id is taken only by a database that it reaches.",
   "caller_sources": [
     "rust/crates/adapter-server/src/cell/lifecycle/reads.rs",
     "rust/crates/adapter-server/src/cell/lifecycle/hosted.rs"
@@ -9,9 +9,12 @@
   ],
   "required_functions": {
     "proof::reach_step::reaches": "rust/crates/adapter-server/src/cell/lifecycle/reach_step.rs",
+    "proof::reach_step::birth_told": "rust/crates/adapter-server/src/cell/lifecycle/reach_step.rs",
+    "proof::reach_step::split_goes_on": "rust/crates/adapter-server/src/cell/lifecycle/reach_step.rs",
     "proof::laws::coverage_is_no_audience": "verification/verus/hosted_reach/laws.rs",
     "proof::laws::an_unknown_database_is_answered_as_one_of_another_tenant": "verification/verus/hosted_reach/laws.rs",
-    "proof::laws::an_order_needs_both": "verification/verus/hosted_reach/laws.rs"
+    "proof::laws::an_order_needs_both": "verification/verus/hosted_reach/laws.rs",
+    "proof::laws::a_refused_birth_and_a_split_tell_nobody_of_a_foreign_database": "verification/verus/hosted_reach/laws.rs"
   },
   "controls": {
     "a_wide_grant_reaches_every_database": {
@@ -44,6 +47,40 @@
         {
           "file": "rust/crates/adapter-server/src/cell/lifecycle/reach_step.rs",
           "function": "reaches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_taken_id_is_told_to_everybody": {
+      "defect": "A caller learns that a database of another tenant has an id.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/lifecycle/reach_step.rs",
+          "find": "Some(false) => BirthTold::Unreached,",
+          "replace": "Some(false) => BirthTold::IdTaken,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/lifecycle/reach_step.rs",
+          "function": "birth_told",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_split_takes_a_foreign_source": {
+      "defect": "A split goes on although the caller does not reach the database that the children were forked from.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/lifecycle/reach_step.rs",
+          "find": "        Some(false) => false,\n",
+          "replace": "        Some(false) => true,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/lifecycle/reach_step.rs",
+          "function": "split_goes_on",
           "category": "postcondition not satisfied"
         }
       ]

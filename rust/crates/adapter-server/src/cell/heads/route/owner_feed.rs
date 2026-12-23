@@ -135,10 +135,8 @@ impl NodeHeads {
     async fn owner_authority(&self, principal: &Principal, database: DatabaseId, name: Option<&str>) -> Reply<OwnerAuthority> {
         let (binding, generation) = self.access.owner_feed_binding(database.uuid(), principal.tenant_member(), name)
             .await.map_err(|error| refusal(&error))?
-            .map_err(|failure| match failure {
-                BindingRefusal::Gone(_) => Reason::Forbidden(Empty {}),
-                BindingRefusal::Unauthorized => Reason::Unauthorized(Default::default()),
-            })?;
+            // The same for an unknown id, for another name than the asked one and for an end.
+            .map_err(|_| Reason::Forbidden(Empty {}))?;
         Ok(OwnerAuthority { binding, generation })
     }
 }
@@ -196,7 +194,11 @@ impl OwnerFeedPort {
         let wall = Arc::clone(&watch.wall);
         let authority = heads.owner_authority(&opener, open.database, open.name).await?;
         authority.require_route_pool(authorized_pool)?;
-        authority.admit_reader(&opener, &local_pool, wall.now())?;
+        authority.admit_reader(&opener, &local_pool, wall.now()).map_err(|reason| match reason {
+            // The answer for an unknown id. A refused grant root says nothing of the database.
+            Reason::Unauthorized(refused) if refused.root_id.is_none() => Reason::Forbidden(Empty {}),
+            reason => reason,
+        })?;
         let OwnerFeedOpen { after, scope, .. } = open;
         let snapshot = OwnerSnapshot::capture(&heads, &authority, &local_pool, &scope, after).await?;
         snapshot.selection(&scope)?;

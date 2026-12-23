@@ -129,13 +129,27 @@ async fn database_routes_refuse_public_and_label_scoped_grants_with_the_same_typ
 }
 
 #[tokio::test]
+async fn an_account_without_a_grant_hears_of_a_database_as_of_an_unknown_id() {
+    let fixture = Fixture::new();
+    let foreign = DatabaseId::from(fixture.create("orders", 1).await.0);
+    let unknown = DatabaseId::from(Uuid::from_u128(2));
+    let bound = fixture.heads.clone().bind(reader(&["other"]).await, None);
+    let hidden = gone(GoneCause::Unspecified);
+    for asked in [foreign, unknown] {
+        assert_eq!(bound.serving_scope(asked).await.unwrap_err(), hidden);
+        assert_eq!(bound.database_route(asked).await.map(|(page, _)| page).unwrap_err(), hidden);
+        assert_eq!(directory_refusals(&bound, asked).await, [(); 3].map(|()| hidden.clone()));
+    }
+}
+
+#[tokio::test]
 async fn a_parent_read_grant_cannot_open_the_childs_fork_filter() {
     let fixture = Fixture::new();
     fixture.bind("parent", 1).await;
     let child = fixture.bind("child", 2).await;
     let backend = BoundHeads { heads: fixture.heads.clone(), principal: reader(&["parent"]).await, writer_epoch: None };
     let child = DatabaseId(child.0.into_bytes());
-    assert_eq!(backend.fork_filter_opening(child).await.map(|(page, _)| page), Err(Reason::Unauthorized(Default::default())));
+    assert_eq!(backend.fork_filter_opening(child).await.map(|(page, _)| page), Err(gone(GoneCause::Unspecified)));
 }
 
 #[tokio::test]
@@ -650,7 +664,7 @@ async fn seals_after_pages_from_the_archive_into_the_live_segment_and_refuses_a_
         writer_epoch: None,
     };
     let denied = fixture.heads.clone().bind(reader(&["other"]).await, None);
-    assert_eq!(denied.seals_after(request.clone().try_into().unwrap()).await.map(|(page, _)| page), Err(Reason::Unauthorized(Default::default())));
+    assert_eq!(denied.seals_after(request.clone().try_into().unwrap()).await.map(|(page, _)| page), Err(gone(GoneCause::Unspecified)));
     let reader = fixture.heads.clone().bind(reader(&["orders"]).await, None);
     let reply = reader.seals_after(request.clone().try_into().unwrap()).await.unwrap().0;
     assert_eq!(reply.entries.len(), 3);
@@ -1214,7 +1228,7 @@ async fn serving_scope_reads_only_the_head_register_of_the_authorized_database()
 
     let route = Arc::clone(&fixture.heads);
     let denied = route.bind(reader(&["other"]).await, None).serving_scope(DatabaseId::from_slice(&id).unwrap()).await;
-    assert_eq!(denied, Err(Reason::Unauthorized(Default::default())));
+    assert_eq!(denied, Err(gone(GoneCause::Unspecified)));
     assert_eq!(fixture.take(), (BTreeMap::new(), BTreeMap::new()));
 
     let scope = route.bind(reader(&["parked"]).await, None).serving_scope(DatabaseId::from_slice(&id).unwrap()).await.unwrap();
@@ -1291,7 +1305,7 @@ async fn the_route_read_after_a_pool_move_shows_the_destination_and_the_next_rou
 
     assert_eq!(
         route.bind(reader(&["other"]).await, None).database_route(DatabaseId::from_slice(&id).unwrap()).await.map(|(page, _)| page),
-        Err(Reason::Unauthorized(Default::default())),
+        Err(gone(GoneCause::Unspecified)),
     );
     let before = route.bind(reader(&["moving"]).await, None).database_route(DatabaseId::from_slice(&id).unwrap()).await.unwrap().0;
     assert_eq!(before, proto::DatabaseRoute { pool: "pool".into(), route_generation: 1 });
@@ -1993,7 +2007,7 @@ async fn a_later_writer_continues_an_earlier_one_from_one_read_of_the_head() {
     assert_eq!(fixture.take(), (BTreeMap::new(), BTreeMap::from([("get", 1)])));
     assert!(matches!(fixture.log.head(&address(db)).await.unwrap().unwrap().value, Head::Cold(..)), "still parked");
     let other = reader(&["other"]).await;
-    assert_eq!(ask(&other, first, None).await, Err(Reason::Unauthorized(Default::default())));
+    assert_eq!(ask(&other, first, None).await, Err(gone(GoneCause::Unspecified)));
 
     let (_, writer) = fixture.log.seal(logkeeper_contract::SealEnvelope::new(&address(db), parked.version, Next::Hot { checkpoint: None, last_allowed: None })).await.unwrap().into_parts();
     let _writer = writer.expect("the wake installed a writer");
@@ -2058,7 +2072,7 @@ async fn heads_refuses_a_retired_head_without_refusing_other_databases() {
     assert_eq!(heads[2].head, Some(refused(Reason::CutRetired(proto::refusal::CutRetired {
         cut: Some(proto::Cut { database_id: queries[2].database_id.clone(), position: 0, time_micros: None }),
     }))));
-    assert!(matches!(&heads[3].head, Some(Kind::Refusal(refusal)) if matches!(refusal.reason, Some(Reason::Unauthorized(_)))), "one database the principal may not read");
+    assert!(matches!(&heads[3].head, Some(Kind::Refusal(refusal)) if refusal.reason == Some(gone(GoneCause::Unspecified))), "one database the principal may not read");
     assert!(matches!(&heads[4].head, Some(Kind::Refusal(refusal)) if matches!(refusal.reason, Some(Reason::Gone(_)))), "an id no name binds");
     assert!(heads[..2].iter().all(|head| head.version > 0));
 }

@@ -52,11 +52,8 @@ impl BoundHeads {
     /// The proof of the audience, the pool and the published name of the sealed database `id` that the configured caller may read.
     async fn configured_sealed_binding(&self, id: uuid::Uuid) -> Reply<(AdmittedDatabase, String, String)> {
         let binding = self.heads.access.sealed_binding(id, self.principal.tenant_member(), |name| {
-            name.map_or(Ok(false), |name| self.principal.authorize_scoped(name, Right::Read).map(|_| true))
-        }).await.map_err(|error| refusal(&error))?.map_err(|failure| match failure {
-            BindingRefusal::Gone(gone) => crate::cell::heads::name_gone(gone),
-            BindingRefusal::Unauthorized => Reason::Unauthorized(Default::default()),
-        })?;
+            granted(name, |name| self.principal.authorize_scoped(name, Right::Read))
+        }).await.map_err(|error| refusal(&error))?.map_err(crate::cell::heads::unbound)?;
         let name = binding.name.ok_or_else(|| Reason::Unauthorized(Default::default()))?;
         Ok((binding.database, binding.pool, name))
     }

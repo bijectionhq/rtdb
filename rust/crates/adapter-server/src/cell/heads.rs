@@ -1,10 +1,12 @@
+mod address_step;
 pub mod collaborators;
 
 use bytes::Bytes;
-use rtdb_cell::head_evidence::{ConfirmedHead, ConfirmedKind, NameGone, ParkedEvidence};
+use rtdb_cell::head_evidence::{BindingRefusal, ConfirmedHead, ConfirmedKind, NameGone, ParkedEvidence};
 use rtdb_cell_records::floor_evidence::FloorEvidence;
 
 use crate::protocol::{Outcome, gone, proto::{self, head_evidence::Head as Kind, refusal::{Gone, GoneCause, Moved, Reason, Rescope}}};
+use address_step::{Unbound, tells};
 use crate::protocol::seal_evidence::{birth_evidence, exact_evidence, fence_backed, fork_birth, frame_evidence, last_restore_evidence, seal_evidence};
 
 /// A confirmed head's evidence. A carried placed certificate (a fork birth's parent cut) is encoded by the installed verifier.
@@ -115,6 +117,17 @@ pub fn name_gone(state: NameGone) -> Reason {
     })
 }
 
+/// The answer for an id that the registers bind to nothing that the caller may read. A database that the caller's grant does
+/// not name is answered as an id that no database has.
+pub(super) fn unbound(refusal: BindingRefusal) -> Reason {
+    let (seen, state) = match refusal {
+        BindingRefusal::Unauthorized => (Unbound::Ungranted, NameGone::Unknown),
+        BindingRefusal::Gone(NameGone::Unknown) => (Unbound::Unknown, NameGone::Unknown),
+        BindingRefusal::Gone(state) => (Unbound::Known, state),
+    };
+    name_gone(if tells(seen) { state } else { NameGone::Unknown })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -125,6 +138,15 @@ mod tests {
             pool: rtdb_store::register::Pool::new("p3"), route_generation: rtdb_cell_records::records::RouteGeneration(4),
         });
         assert_eq!(refused, Reason::Moved(Moved { pool: "p3".into(), route_generation: 4 }));
+    }
+
+    #[test]
+    fn a_database_outside_the_grant_is_answered_as_an_unknown_id() {
+        let unknown = gone(GoneCause::Unspecified);
+        assert_eq!(unbound(BindingRefusal::Unauthorized), unknown);
+        assert_eq!(unbound(BindingRefusal::Gone(NameGone::Unknown)), unknown);
+        assert_eq!(unbound(BindingRefusal::Gone(NameGone::Dropped)), gone(GoneCause::Dropped));
+        assert_eq!(unbound(BindingRefusal::Gone(NameGone::UnderWay)), Reason::Unavailable(proto::Empty {}));
     }
 
     #[test]

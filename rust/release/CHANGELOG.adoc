@@ -181,15 +181,26 @@ The reason and the status code stay the same.
 * A release of a pin and a raise of the floor that are recorded no longer fail on the clean-up that follows, because later work of the writer repeats it. A raise still answers an error if the floor is not in force yet; send it again to finish it.
 * `REPEAT_AS_IT_IS` says that the same request can be sent again. It does not say that the first attempt did nothing. Only the effect says that.
 
-=== An ended read witness names its guard and the position from which to read again
+=== An ended read witness names its guard
 
 `invalid_read_witness` has two optional fields now. It was an empty message, so older clients read it as before.
 
 * `guard_index` names the guard of a Submit that presented the witness or the held answer.
-* `answer_floor` is set where a genuine held answer is too old. It is the lowest position whose answers can still be held, so read at it or later. If it is absent, the refusal does not say that age is the cause.
+* `answer_floor` is kept for a later release. This one never sets it, so the refusal does not say whether age is the cause.
 
 The refusal is final for this handle, and it never leaves an outcome open.
 On `Changes` it refuses the one interest that presented the handle (`InterestRefused` with its id); the feed and the other interests go on.
+
+=== A database without a grant is answered as an unknown one
+
+A configured account that asked by id for a database outside its grants was refused `Unauthorized`.
+An id without a database answered `Gone`, so the account could tell which ids exist.
+Both now answer `Gone` without a cause. That holds for `Heads`, `Route`, `ServingScope`, `WriterContinuation`, `SealsAfter`, `RestoreChain`, `ForkFilterOpening` and the sealed reads.
+
+* The footprint, census and floor reads answer `Unauthorized` with `outside_footprint_audience` for both.
+* An owner-scoped `Changes` and `SealedChanges` answer `Forbidden` for both, also to a capability.
+* An account whose grant names the database for fewer rows still hears which right it lacks.
+* `Gone` without a cause never proves that a database ended. Do not delete anything on it.
 
 === A history window is at least one hour
 

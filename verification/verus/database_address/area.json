@@ -1,0 +1,52 @@
+{
+  "summary": "A caller hears the same of a database that its grants do not name as of an id that no database has, and a register that could not be read refuses nobody.",
+  "caller_sources": [
+    "rust/crates/adapter-server/src/cell/heads.rs",
+    "rust/crates/adapter-server/src/cell/heads/route.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::address_step::asks_elsewhere": "rust/crates/adapter-server/src/cell/heads/address_step.rs",
+    "proof::address_step::tells": "rust/crates/adapter-server/src/cell/heads/address_step.rs",
+    "proof::laws::not_there_is_not_yours": "verification/verus/database_address/laws.rs",
+    "proof::laws::an_unread_register_refuses_nobody": "verification/verus/database_address/laws.rs"
+  },
+  "controls": {
+    "an_ungranted_database_is_told": {
+      "defect": "An account learns that a database outside its grants exists.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/heads/address_step.rs",
+          "find": "        Unbound::Known => true,\n        Unbound::Unknown | Unbound::Ungranted => false,",
+          "replace": "        Unbound::Known | Unbound::Ungranted => true,\n        Unbound::Unknown => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/heads/address_step.rs",
+          "function": "tells",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unread_register_refuses": {
+      "defect": "A caller gives a database up because a register could not be read.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/heads/address_step.rs",
+          "find": "        Confirmed::Refused => true,\n        Confirmed::Admitted | Confirmed::Unread => false,",
+          "replace": "        Confirmed::Refused | Confirmed::Unread => true,\n        Confirmed::Admitted => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/heads/address_step.rs",
+          "function": "asks_elsewhere",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

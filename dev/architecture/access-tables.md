@@ -113,8 +113,10 @@ A grant to read whose coverage and pool ceiling are both the whole cell learns f
 Any grant that the pool admits, also one over a single database, learns from the pool envelope the limits, the free capacity and the number of live and draining nodes of its own pool, and how many appends and submits a second one writer of it manages, which shows the load of all tenants together and names none.
 In Bijection at `347068d1870b` only an Agent (`Scope::RouteFeed`) and an Usher (`Scope::Route`) are assigned a grant that opens the journal, and every process that serves a database holds one that opens the envelope.
 
-A configured account in the audience whose grant does not cover the name hears `Unauthorized`, where a stranger hears that the id is unknown.
-Only an account in the audience can see that difference.
+A configured account whose grant does not cover the name hears that the id is unknown, as a stranger does.
+`heads::unbound` gives that answer, and its decision is verified in `rust/crates/adapter-server/src/cell/heads/address_step.rs`.
+An account whose grant names the database for fewer rows hears which right it lacks, because its grant tells it the name already.
+An owner-scoped feed answers `Forbidden` for an unknown database and for one that the caller may not read.
 
 #### The proof that a read demands
 
