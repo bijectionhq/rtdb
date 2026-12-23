@@ -23,6 +23,7 @@ issuer marks, introduced retirements, applied closures) is content-addressed reg
 reclaims, so the reclamation obligation holds vacuously for it; the model still abstracts the root as an opaque value.
 
 The link area `witness_record` binds `advance` and `registerExposure` to the steps that `RecoveryWitness` takes.
+The link area `retired_floor` binds `Expired` and `retire` to the retirement floor that an erase seal checks.
 -/
 namespace RTDB.Erase.FamilyHead
 

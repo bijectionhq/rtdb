@@ -367,9 +367,9 @@ class StorageShellTests(ShellCase):
             ("the registration digest commits the full group and each source proof",
              "digest.update(group.admit_before.0.to_be_bytes());", ""),
             ("a fresh erase seal requires time and an exclusive cutoff beyond the retirement floor",
-             "target.retired_through.map_or(lower, |retired| lower.max(retired))", "lower"),
+             "target.retired_through.map(|floor| floor.0), admit_before.0", "None, admit_before.0"),
             ("a fresh erase seal requires time and an exclusive cutoff beyond the retirement floor",
-             "if admit_before <= bound", "if admit_before < bound"),
+             "expired(lower.0, target.retired", "expired(i64::MIN, target.retired"),
         ):
             self.check_rejected_replacements("family-erase-seal", law, original, (mutant,))
 

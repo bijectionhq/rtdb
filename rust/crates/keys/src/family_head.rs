@@ -16,6 +16,7 @@ use crate::{
 pub mod erase_retirement;
 pub mod erase_seal;
 pub mod recovery;
+mod retired_floor;
 
 const HEADER_PURPOSE: &[u8] = b"rtdb.family-head/v1\0";
 

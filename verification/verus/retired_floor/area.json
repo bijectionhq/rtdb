@@ -1,0 +1,107 @@
+{
+  "summary": "The retirement floor of a family. An expiry at or below the keeper's witnessed bound or the recorded floor has passed (expired), a floor only rises (raised), and a closure retires only when the witness is strictly past every time at which work under it could be admitted (judge_retirement).",
+  "caller_sources": [
+    "rust/crates/keys/src/family_head/erase_retirement.rs",
+    "rust/crates/keys/src/family_head/erase_seal.rs",
+    "rust/crates/keys/src/family_head/recovery/witness.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::retired_floor::finite": "rust/crates/keys/src/family_head/retired_floor.rs",
+    "proof::retired_floor::expired": "rust/crates/keys/src/family_head/retired_floor.rs",
+    "proof::retired_floor::raised": "rust/crates/keys/src/family_head/retired_floor.rs",
+    "proof::retired_floor::horizon": "rust/crates/keys/src/family_head/retired_floor.rs",
+    "proof::retired_floor::judge_retirement": "rust/crates/keys/src/family_head/retired_floor.rs",
+    "proof::laws::the_past_stays_past": "verification/verus/retired_floor/laws.rs",
+    "proof::laws::an_admitted_binding_outlives_the_retired_work": "verification/verus/retired_floor/laws.rs"
+  },
+  "controls": {
+    "a_binding_is_admitted_at_the_floor": {
+      "defect": "A binding that expires exactly at the recorded floor is admitted.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/family_head/retired_floor.rs",
+          "find": "Some(floor) => expiry <= floor,\n        None => false,\n    }\n}",
+          "replace": "Some(floor) => expiry < floor,\n        None => false,\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/family_head/retired_floor.rs",
+          "function": "expired",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_floor_falls": {
+      "defect": "A later retirement at a lagging witness lowers the floor.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/family_head/retired_floor.rs",
+          "find": "Some(floor) => if floor < lower { lower } else { floor },\n        None => lower,\n    }\n}",
+          "replace": "Some(floor) => lower,\n        None => lower,\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/family_head/retired_floor.rs",
+          "function": "raised",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_closure_retires_at_its_horizon": {
+      "defect": "A closure retires while the witness is only level with its horizon.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/family_head/retired_floor.rs",
+          "find": "let mut admissible = lower <= closure;",
+          "replace": "let mut admissible = lower < closure;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/family_head/retired_floor.rs",
+          "function": "judge_retirement",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_latest_mint_is_ignored": {
+      "defect": "A closure retires while a dated unit could still be bound.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/family_head/retired_floor.rs",
+          "find": "admissible = admissible || lower <= end;",
+          "replace": "admissible = admissible || end < end;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/family_head/retired_floor.rs",
+          "function": "judge_retirement",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unreal_floor_is_kept": {
+      "defect": "A floor at an end of the clock is taken for a time.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/family_head/retired_floor.rs",
+          "find": "        Some(floor) => finite(floor),",
+          "replace": "        Some(floor) => floor < i64::MAX,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/family_head/retired_floor.rs",
+          "function": "judge_retirement",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

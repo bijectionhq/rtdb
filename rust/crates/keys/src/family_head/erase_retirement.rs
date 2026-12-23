@@ -2,7 +2,7 @@
 
 use rtdb_value::timestamp::Timestamp;
 
-use super::erase_seal::EraseActivation;
+use super::{erase_seal::EraseActivation, retired_floor::{Retirement, finite, judge_retirement}};
 
 #[derive(Clone, Copy)]
 pub enum SelectorAge {
@@ -54,37 +54,23 @@ impl RetirementTimes {
         use RetirementTimeRefusal::{InvalidTime, MissingWitness, StillAdmissible, UndeclaredBound};
 
         let bound = self.declared_bound_micros.ok_or(UndeclaredBound)?;
-        let lower = self.witnessed_lower.filter(|time| finite(*time)).ok_or(MissingWitness)?;
-        let closure_horizon = horizon(self.closed_at, bound, self.clock_allowance_micros).ok_or(InvalidTime)?;
-        let selector_horizon = match self.selector_age {
-            SelectorAge::ExactOnly => closure_horizon,
-            SelectorAge::DatedUnits { latest_mint } => horizon(latest_mint, bound, 0).ok_or(InvalidTime)?,
+        let lower = self.witnessed_lower.filter(|time| finite(time.0)).ok_or(MissingWitness)?;
+        let mint = match self.selector_age {
+            SelectorAge::ExactOnly => None,
+            SelectorAge::DatedUnits { latest_mint } => Some(latest_mint.0),
         };
-        let work_horizon = match self.work_expiry {
-            WorkExpiry::NoFreshWork => closure_horizon,
-            WorkExpiry::Latest(expiry) if finite(expiry) => expiry,
-            WorkExpiry::Latest(_) => return Err(InvalidTime),
+        let work = match self.work_expiry {
+            WorkExpiry::NoFreshWork => None,
+            WorkExpiry::Latest(expiry) => Some(expiry.0),
         };
-        if self.previous_floor.is_some_and(|floor| !finite(floor)) {
-            return Err(InvalidTime);
+        match judge_retirement(
+            self.closed_at.0, self.clock_allowance_micros, bound, mint, work, lower.0, self.previous_floor.map(|floor| floor.0),
+        ) {
+            Retirement::Through(through) => Ok(RetirementTime { witnessed_lower: lower, retired_through: Timestamp(through) }),
+            Retirement::Invalid => Err(InvalidTime),
+            Retirement::StillAdmissible => Err(StillAdmissible),
         }
-        if lower <= closure_horizon.max(selector_horizon).max(work_horizon) {
-            return Err(StillAdmissible);
-        }
-        let retired_through = self.previous_floor.map_or(lower, |floor| floor.max(lower));
-        Ok(RetirementTime { witnessed_lower: lower, retired_through })
     }
-}
-
-fn finite(time: Timestamp) -> bool {
-    time != Timestamp::MIN && time != Timestamp::MAX
-}
-
-fn horizon(origin: Timestamp, bound: u64, allowance: u64) -> Option<Timestamp> {
-    if !finite(origin) { return None; }
-    let micros = i128::from(origin.0) + i128::from(bound) + i128::from(allowance);
-    let time = Timestamp(i64::try_from(micros).ok()?);
-    finite(time).then_some(time)
 }
 
 #[cfg(test)]

@@ -25,6 +25,10 @@ Not rendered yet.
 | `only the ledger's trim decision forms a trim basis` | `DatabaseLog::confirm_trim` takes a `TrimCut` by value. The ledger gives one to `CollectionRecords::trim_basis` alone. |
 | `only the archive's index accounts for kept records` | `KeptRecords::of` is `pub(super)` and its field is private, so only `seal_archive` can make one. |
 
+| Prior law of `family-erase-seal` | What enforces it now |
+| --- | --- |
+| `time arithmetic cannot wrap a horizon into the past` | The Verus contract of `horizon` in `keys/src/family_head/retired_floor.rs`: a sum past the clock is no horizon. |
+
 Between `rtdb-log` and `rtdb-reclaim-ledger` the edge does not separate modules: either crate could call these functions elsewhere in its own source.
 
 | Prior law of `disposal-tombstone` | What enforces it now |

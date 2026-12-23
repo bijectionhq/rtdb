@@ -47,7 +47,7 @@ use super::{
 use record_step::{ExposureStep, GrantStep, next_version, put_landed};
 use crate::{
     errors::KEY_HOME,
-    family_head::{FamilyAddress, FamilyWitness, FamilyWitnessRead, HeadIdentity},
+    family_head::{FamilyAddress, FamilyWitness, FamilyWitnessRead, HeadIdentity, retired_floor::{expired, raised}},
 };
 
 pub mod authority;
@@ -383,7 +383,7 @@ impl BucketPage {
     }
 
     fn closed(&self, bucket: &Bucket) -> bool {
-        bucket.expires_at <= self.closed_through
+        expired(self.closed_through.0, None, bucket.expires_at.0)
     }
 }
 
@@ -691,7 +691,7 @@ impl RecoveryWitness {
                 return Err(fault("Bucket closure requires the exact live registration"));
             }
             page.live.retain(|live| live.bucket != *bucket);
-            page.closed_through = page.closed_through.max(bucket.expires_at);
+            page.closed_through = Timestamp(raised(Some(page.closed_through.0), bucket.expires_at.0));
             Ok(())
         }, |page| !page.holds_epoch(bucket) && page.closed(bucket)).await
     }

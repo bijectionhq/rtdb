@@ -1,0 +1,16 @@
+[
+  {
+    "name": "a_binding_is_admitted_at_the_floor",
+    "file": "rust/crates/keys/src/family_head/retired_floor.rs",
+    "find": "Some(floor) => expiry <= floor, None => false }",
+    "replace": "Some(floor) => expiry < floor, None => false }",
+    "theorem": "link_past"
+  },
+  {
+    "name": "a_floor_falls",
+    "file": "rust/crates/keys/src/family_head/retired_floor.rs",
+    "find": "Some(floor) => if floor < lower { lower } else { floor }, None => lower }",
+    "replace": "Some(floor) => lower, None => lower }",
+    "theorem": "link_risen"
+  }
+]

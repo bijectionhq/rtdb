@@ -14,6 +14,7 @@ use sha2::{Digest, Sha256};
 use super::{
     AdvanceOutcome, FamilyAddress, FamilyHead, FamilyHeader, HeadIdentity,
     recovery::family_state::{FamilyClosure, FamilyEraseEffect, FamilyHeads, FamilyState},
+    retired_floor::{expired, finite},
 };
 use crate::errors::{KEY_HOME, KEY_HOME_FAULT};
 
@@ -144,7 +145,7 @@ impl FamilyHeads {
         sources: BTreeSet<SourceIssuance>, erase: Option<FamilyErase>,
     ) -> std::result::Result<SealPreparation, SealRefusal> {
         if group.database.0 == [0; 16] || group.tenure.0 == 0 || group.first >= group.end_exclusive
-            || group.admit_before == Timestamp::MIN || group.admit_before == Timestamp::MAX
+            || !finite(group.admit_before.0)
             || sources.iter().any(|source| {
                 source.position.0 == 0 || source.database.0 == [0; 16] || !group.units.contains(&source.unit)
             })
@@ -249,12 +250,11 @@ fn committed_seal(header: &FamilyHeader, group: AppendGroup) -> std::result::Res
 }
 
 fn check_target(admit_before: Timestamp, target: TargetEvidence) -> std::result::Result<(), SealRefusal> {
-    let lower = target.witnessed_lower.filter(|time| *time != Timestamp::MIN && *time != Timestamp::MAX)
+    let lower = target.witnessed_lower.filter(|time| finite(time.0))
         .ok_or_else(|| SealRefusal::AuthorityUnavailable(Anomaly::from_code(
             KEY_HOME, "Erase seal needs a fresh keeper time for the target tenure",
         )))?;
-    let bound = target.retired_through.map_or(lower, |retired| lower.max(retired));
-    if admit_before <= bound {
+    if expired(lower.0, target.retired_through.map(|floor| floor.0), admit_before.0) {
         return Err(SealRefusal::Expired);
     }
     match target.closure {
