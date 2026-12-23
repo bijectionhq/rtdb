@@ -5,7 +5,7 @@ use tokio::sync::mpsc;
 use super::*;
 use rtdb_grpc::{admission::PublicCall, origin::RequestOrigin};
 use rtdb_domain::names::PoolName;
-use super::family_subjects::{Selection, incomplete, protected, timeout};
+use super::family_subjects::{MAX_TIME, Selection, incomplete, protected};
 use proto::{family_scan_command::Command, family_scan_step::Step};
 
 pub(in crate::data) struct FamilyRelay {
@@ -56,7 +56,7 @@ impl DataService {
         let service = self.clone();
         let cancellation = admitted.cancellation().clone();
         let clock = Arc::clone(&self.0.monotonic);
-        let default_deadline = clock.now().saturating_add(timeout(&metadata));
+        let default_deadline = clock.now().saturating_add(MAX_TIME);
         let deadline = controls.deadline.map_or(default_deadline, |cutoff| cutoff.min(default_deadline));
         let driver = async move {
             let first = commands.message().await?.and_then(|frame| frame.command);
@@ -85,6 +85,7 @@ impl DataService {
                     egress,
                     &report,
                     Some(relay),
+                    Some(deadline),
                 )
                 .await
                 .map_err(|error| read_status(error, &report))?;
@@ -124,6 +125,7 @@ impl DataService {
         self.0.family_subjects.as_ref().filter(|family| family.routing().is_some())
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub(super) async fn family_subject_read(
         &self,
         admitted: Admitted,
@@ -132,8 +134,9 @@ impl DataService {
         egress: Arc<StreamEgress>,
         report: &ReadReport,
         relay: Option<FamilyRelay>,
+        deadline: Option<Tick>,
     ) -> Result<Response<Replies<proto::ReadReply>>, Status> {
-        let page = FamilySubjects::read(self.family_subjects(), &admitted, metadata, body, report, relay).await?;
+        let page = FamilySubjects::read(self.family_subjects(), &admitted, metadata, body, report, relay, deadline).await?;
         let wire_witness = match page.cutoff.as_ref().filter(|_| admitted.routed_delivery()) {
             Some(cutoff) => Some(match &page.delivery {
                 Some(delivery) => delivery.relay_witness(cutoff)?,

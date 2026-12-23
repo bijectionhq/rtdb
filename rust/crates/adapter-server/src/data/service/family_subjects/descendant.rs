@@ -52,7 +52,7 @@ impl FamilyPointGrant for PointGrant<'_> {
 
 impl FamilySubjects {
     pub(in crate::data::service) fn descendant_reader(
-        &self, admitted: &Admitted, metadata: &MetadataMap, request_digest: [u8; 32],
+        &self, admitted: &Admitted, metadata: &MetadataMap, deadline: Option<Tick>, request_digest: [u8; 32],
     ) -> Option<Arc<dyn DescendantBindingReader>> {
         self.routing()?;
         let capability = admitted.principal().capability()?;
@@ -62,7 +62,7 @@ impl FamilySubjects {
             admitted: admitted.clone(),
             grant_chain: Bytes::copy_from_slice(grant.as_encoded_bytes()),
             request_digest,
-            not_after: self.wall.now().saturating_add(timeout(metadata)).min(capability.expires_at()).as_micros(),
+            not_after: self.wall.now().saturating_add(time_left(self.monotonic.as_ref(), deadline)).min(capability.expires_at()).as_micros(),
         }))
     }
 

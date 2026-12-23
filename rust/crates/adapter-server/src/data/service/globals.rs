@@ -40,12 +40,19 @@ struct GlobalSubscription {
     call: ReadCall,
     keys: BTreeSet<Vec<u8>>,
     cursor: Cursor,
+    deadline: Option<Tick>,
     _held: Held,
     _charge: Arc<MemoryReservation>,
 }
 
 impl GlobalSubscription {
-    async fn next_page(mut self) -> Result<Option<(proto::GlobalChangesPage, Self)>, Status> {
+    /// The next page, or the refusal of a call whose deadline passed.
+    async fn next_page(self) -> Result<Option<(proto::GlobalChangesPage, Self)>, Status> {
+        let (admitted, monotonic, deadline) = (self.admitted.clone(), Arc::clone(&self.service.0.monotonic), self.deadline);
+        run_until(&admitted, monotonic.as_ref(), deadline, self.changed_page(), RefusalEffect::NotApplied).await?
+    }
+
+    async fn changed_page(mut self) -> Result<Option<(proto::GlobalChangesPage, Self)>, Status> {
         loop {
             let (page, mut progress) = global_page(&self.call, &self.admitted, &self.keys, Some(self.cursor)).await?;
             self.service.check_read(&self.admitted, self.call.database())?;
@@ -95,6 +102,8 @@ impl DataService {
     ) -> Result<Response<Replies<proto::GlobalChangesPage>>, Status> {
         self.require_features(request.metadata())?;
         let admitted = Admitted::of(&request)?;
+        let deadline = self.admit_controls(request.metadata(), false)?.deadline;
+        let monotonic = Arc::clone(&self.0.monotonic);
         let (metadata, _, body) = request.into_parts();
         let bytes = body.encoded_len();
         require_read_request_budget(bytes)?;
@@ -116,12 +125,13 @@ impl DataService {
         let (call, held) = match self.at_writer(&admitted, &body.database, body.writer_epoch).await? {
             Placed::Here(call, held) => (call, held),
             Placed::Peer(peer) => {
+                let request = relayed_with_deadline(&metadata, body, monotonic.as_ref(), deadline, RefusalEffect::NotApplied)?;
                 let mut client = relay_to_peer(peer).await?;
-                let peer = run(&admitted, client.subscribe_global_changes(relayed(&metadata, body)), RefusalEffect::NotApplied).await?
+                let peer = run_until(&admitted, monotonic.as_ref(), deadline, client.subscribe_global_changes(request), RefusalEffect::NotApplied).await?
                     .map_err(|status| status_from_external(status, RefusalEffect::NotApplied))?.into_inner();
-                let stream = futures::stream::try_unfold((admitted, peer, charge), |(admitted, mut peer, charge)| async move {
-                    Ok::<_, Status>(next(&admitted, &mut peer, RefusalEffect::NotApplied).await?
-                        .map(|page| (page, (admitted, peer, charge))))
+                let stream = futures::stream::try_unfold((admitted, monotonic, peer, charge), move |(admitted, monotonic, mut peer, charge)| async move {
+                    Ok::<_, Status>(next_until(&admitted, monotonic.as_ref(), deadline, &mut peer, RefusalEffect::NotApplied).await?
+                        .map(|page| (page, (admitted, monotonic, peer, charge))))
                 }).boxed();
                 return Ok(Response::new(stream));
             }
@@ -130,12 +140,12 @@ impl DataService {
             proto::Refusal::new(reason, RefusalEffect::NotApplied), "Named global subscription refused",
         );
         crate::protocol::database::admit(call.database_id(), &database.0).map_err(refused)?;
-        let (first, _) = global_page(&call, &admitted, &keys, cursor).await?;
+        let (first, _) = run_until(&admitted, monotonic.as_ref(), deadline, global_page(&call, &admitted, &keys, cursor), RefusalEffect::NotApplied).await??;
         self.check_read(&admitted, call.database())?;
         let release = read_release(&admitted, &call).await?;
         let service = self.clone();
         let subscription = GlobalSubscription {
-            service: self.clone(), admitted, call, keys, cursor: first.cursor, _held: held, _charge: charge,
+            service: self.clone(), admitted, call, keys, cursor: first.cursor, deadline, _held: held, _charge: charge,
         };
         let pages = futures::stream::once(async move { service.released_globals(first, release) })
             .chain(futures::stream::try_unfold(subscription, GlobalSubscription::next_page)).boxed();

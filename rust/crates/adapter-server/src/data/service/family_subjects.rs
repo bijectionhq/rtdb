@@ -32,7 +32,7 @@ use sha2::{Digest, Sha256};
 use rtdb_auth::{AnswerRelease, Right, chain::ChainAdmission};
 use rtdb_database::delivery::{DeliveryCutoff, RelayWitness, egress::{StreamEgress, routed_answer_cutoff}};
 use rtdb_database::serving::ServingCatalog;
-use logkeeper_contract::effects::{Monotonic, RelayAnchor, WallClock};
+use logkeeper_contract::effects::{Monotonic, RelayAnchor, Tick, WallClock};
 use rtdb_typed::read::ReadReport;
 use rtdb_value::{coord::DatabaseId, error::Anomaly};
 use rtdb_adapter_api::pool_relay::FAMILY_RELAY_FEATURE;
@@ -53,7 +53,7 @@ use super::FamilyRelay;
 use crate::data::{adapter::right_of, writer_step::read_needs};
 
 pub(super) const FEATURE: &str = "typed.family-subject-hits";
-const MAX_TIME: Duration = Duration::from_secs(30);
+pub(super) const MAX_TIME: Duration = Duration::from_secs(30);
 const DEFAULT_SKEW_CEIL: Duration = Duration::from_secs(5);
 
 fn invalid_cursor() -> Status {
@@ -334,32 +334,9 @@ pub(super) fn incomplete() -> Status {
     member_error(rtdb_database::errors::incomplete_family_member("A family member is incomplete"))
 }
 
-pub(super) fn timeout(metadata: &MetadataMap) -> Duration {
-    let Some(value) = metadata
-        .get("grpc-timeout")
-        .and_then(|value| value.to_str().ok())
-    else {
-        return MAX_TIME;
-    };
-    let Some((unit, amount)) = value.as_bytes().split_last() else {
-        return MAX_TIME;
-    };
-    let Some(amount) = std::str::from_utf8(amount)
-        .ok()
-        .and_then(|number| number.parse::<u64>().ok())
-    else {
-        return MAX_TIME;
-    };
-    let duration = match unit {
-        b'H' => Duration::from_secs(amount.saturating_mul(3600)),
-        b'M' => Duration::from_secs(amount.saturating_mul(60)),
-        b'S' => Duration::from_secs(amount),
-        b'm' => Duration::from_millis(amount),
-        b'u' => Duration::from_micros(amount),
-        b'n' => Duration::from_nanos(amount),
-        _ => MAX_TIME,
-    };
-    duration.min(MAX_TIME)
+/// The time left for the member reads of a call: at most [`MAX_TIME`], and none past the deadline of the call.
+pub(super) fn time_left(monotonic: &dyn Monotonic, deadline: Option<Tick>) -> Duration {
+    deadline.map_or(MAX_TIME, |cutoff| cutoff.checked_duration_since(monotonic.now()).unwrap_or(Duration::ZERO).min(MAX_TIME))
 }
 
 /// Coordinates family discovery and member reads on the calling task.
@@ -390,10 +367,11 @@ impl FamilySubjects {
         body: proto::ReadRequest,
         report: &ReadReport,
         relay: Option<FamilyRelay>,
+        deadline: Option<Tick>,
     ) -> Result<FamilyRead, Status> {
         require_hit_support(&metadata)?;
         let family = family.ok_or_else(|| unsupported_status(FEATURE, "Family reads require a pool member"))?;
-        family.read_page(admitted, metadata, body, report, relay).await
+        family.read_page(admitted, metadata, body, report, relay, deadline).await
     }
 
     async fn read_page(
@@ -403,6 +381,7 @@ impl FamilySubjects {
         body: proto::ReadRequest,
         report: &ReadReport,
         mut relay: Option<FamilyRelay>,
+        deadline: Option<Tick>,
     ) -> Result<FamilyRead, Status> {
         let routing = self
             .routing()
@@ -417,7 +396,7 @@ impl FamilySubjects {
         let admission = delegating_actor(&admitted, capability).map_err(member_error)?;
         let not_after = self.wall
             .now()
-            .saturating_add(timeout(&metadata))
+            .saturating_add(time_left(self.monotonic.as_ref(), deadline))
             .min(capability.expires_at())
             .as_micros();
         let request_digest = member_read::request_digest(&body);
@@ -849,6 +828,17 @@ impl FamilySubjects {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_member_read_gets_no_time_past_the_deadline_of_its_call() {
+        let monotonic = rtdb_effects::system::monotonic();
+        let left = |deadline| time_left(monotonic.as_ref(), deadline);
+        let after = |seconds| Some(monotonic.now().saturating_add(Duration::from_secs(seconds)));
+        assert_eq!(left(None), MAX_TIME);
+        assert_eq!(left(Some(monotonic.now())), Duration::ZERO);
+        assert!(left(after(5)) <= Duration::from_secs(5));
+        assert_eq!(left(after(3600)), MAX_TIME);
+    }
 
     #[test]
     fn family_subject_read_refuses_a_unit_only_client() {

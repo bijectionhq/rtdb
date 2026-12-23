@@ -24,6 +24,7 @@ impl DataService {
         P: Future<Output = Result<Response<T>, Status>> + Send,
     {
         let wire_bytes = request.body.encoded_len();
+        let deadline = request.controls.deadline;
         let target = publication_target(target(&request.body)).map_err(|error| status_before_handoff(verb_of(verb), error))?;
         let route = WriterRoute {
             verb,
@@ -36,7 +37,7 @@ impl DataService {
             move |mut call, body, admitted, metadata| async move {
                 let digest = rtdb_adapter_api::evidence::member_read::message_digest(&body);
                 call.descendant_reader = self.family_subjects()
-                    .and_then(|family| family.descendant_reader(&admitted, &metadata, digest));
+                    .and_then(|family| family.descendant_reader(&admitted, &metadata, deadline, digest));
                 local(call, target, body, wire_bytes).await
             },
             peer,
@@ -82,7 +83,7 @@ impl DataService {
                 Placed::Here(mut call, held) => {
                     let digest = rtdb_adapter_api::evidence::member_read::message_digest(&body);
                     call.descendant_reader = self.family_subjects()
-                        .and_then(|family| family.descendant_reader(&admitted, &metadata, digest));
+                        .and_then(|family| family.descendant_reader(&admitted, &metadata, deadline, digest));
                     let database = Arc::clone(call.database());
                     let pages = run_until(&admitted, self.0.monotonic.as_ref(), deadline, call.publish_reply_pages(target, body, tag, lease, admitted.memory()), effect).await??;
                     let service = self.clone();

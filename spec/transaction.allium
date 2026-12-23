@@ -245,6 +245,8 @@
 -- An ordered adapter submission binds to the log identity derived from its database.
 -- Transaction claims carry the bounded union of reads from the base and its staged overlays.
 -- Data RPCs parse x-bijection-traffic-lane (interactive, bulk or background, defaulting to interactive when absent and rejecting invalid or duplicate values) and incoming grpc-timeout deadlines, fast-rejecting expired deadlines before acquiring scan concurrency permits and forwarding the lane and tightened remaining timeout across peer relays.
+-- Every Data RPC but FamilyRelayCapabilities reads that deadline, SubscribeGlobalChanges included, and a deadline that cannot be read refuses the call.
+-- A stream ends with the deadline of its call, wherever it is served or relayed, and so does a read that one member asks of another for a call.
 -- A Data RPC judges each name in x-rtdb-require in every process that relays or serves it, before that process does the work.
 -- An admission.served-revision set lists the accepted RTDB commits and admits only a process whose compiled commit is in it; a process that states no commit is refused.
 -- The accepted commits are an unordered set, so an upgrade lists both builds.

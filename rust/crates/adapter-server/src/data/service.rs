@@ -312,9 +312,7 @@ async fn next_until<T>(
     replies: &mut (impl Stream<Item = Result<T, Status>> + Unpin),
     effect: RefusalEffect,
 ) -> Result<Option<T>, Status> {
-    run_until(admitted, monotonic, deadline, replies.next(), effect).await?
-        .transpose()
-        .map_err(|error| status_from_external(error, effect))
+    run_until(admitted, monotonic, deadline, next(admitted, replies, effect), effect).await?
 }
 
 pub(super) struct RequestControls {
@@ -1313,7 +1311,7 @@ impl DataService {
         if body.queries.iter().any(|query| matches!(query.shape, Some(proto::query::Shape::FamilySubjects(_)))) {
             return run_until(
                 &admitted, self.0.monotonic.as_ref(), deadline,
-                self.family_subject_read(admitted.clone(), request_metadata, body, egress, report, None),
+                self.family_subject_read(admitted.clone(), request_metadata, body, egress, report, None, deadline),
                 RefusalEffect::NotApplied,
             ).await?;
         }
@@ -1731,8 +1729,9 @@ impl DataService {
                 .map(|attachment| Arc::new(attachment) as Arc<dyn Serves>))?;
             let mut replies = released_feed(verbs::change_feed(open.database, open, Arc::new(port), commands, memory),
                 Arc::clone(&self.0.monotonic), Arc::clone(&self.0.wall), witness);
+            let monotonic = Arc::clone(&self.0.monotonic);
             let replies: Replies<proto::ChangesReply> = Box::pin(async_stream::try_stream! {
-                while let Some(reply) = next(&admitted, &mut replies, RefusalEffect::NotApplied).await? {
+                while let Some(reply) = next_until(&admitted, monotonic.as_ref(), deadline, &mut replies, RefusalEffect::NotApplied).await? {
                     let _charged = charge(admitted.memory(), reply.encoded_len(), 1)?;
                     yield reply;
                 }
@@ -1850,8 +1849,9 @@ impl DataService {
         let mut replies = replies.into_inner();
         let fenced = wire_witness.is_some();
         let routed = admitted.routed_delivery();
+        let monotonic = Arc::clone(&self.0.monotonic);
         let replies: Replies<proto::ReadReply> = Box::pin(async_stream::try_stream! {
-            while let Some(reply) = next(&admitted, &mut replies, RefusalEffect::NotApplied).await? {
+            while let Some(reply) = next_until(&admitted, monotonic.as_ref(), deadline, &mut replies, RefusalEffect::NotApplied).await? {
                 match &reply.outcome {
                     Some(proto::read_reply::Outcome::Page(page)) => {
                         crate::protocol::status::observe_read_edep(&report, page)?;
@@ -2064,7 +2064,7 @@ impl DataService {
                         (DecodedSubmit::decode(&request, wire_bytes).map_err(unappended_write_status)?, charged, digest)
                     }
                 };
-                call.descendant_reader = service.family_subjects().and_then(|family| family.descendant_reader(&admitted, &metadata, digest));
+                call.descendant_reader = service.family_subjects().and_then(|family| family.descendant_reader(&admitted, &metadata, deadline, digest));
                 let database_id = to_wire(request.database);
                 let (decided, mut progress) = tokio::sync::oneshot::channel();
                 let submitted = session.submit(request, |writer, order| call.submit(writer, order, decided, fence_actor));
@@ -4454,6 +4454,20 @@ mod tests {
         assert_eq!(parse_grpc_timeout(&metadata).unwrap_err().code(), tonic::Code::InvalidArgument);
     }
 
+    #[tokio::test]
+    async fn a_subscription_whose_deadline_cannot_be_read_is_refused() {
+        let service = DataService::with_scan_admission(
+            Arc::new(NoDatabases), rtdb_effects::system::monotonic(), rtdb_effects::system::wall(), DataRoutes::Catalog, None,
+            LaneConcurrencyGate::new(LaneConcurrencyLimits::new(4, 2, 2, 1)),
+        );
+        for (timeout, code) in [("5x", tonic::Code::InvalidArgument), ("0m", tonic::Code::DeadlineExceeded)] {
+            let mut request = Request::new(proto::SubscribeGlobalChangesRequest::default());
+            request.metadata_mut().insert(GRPC_TIMEOUT_HEADER, timeout.parse().unwrap());
+            request.extensions_mut().insert(admitted_root().await);
+            assert_eq!(service.subscribe_global_changes(request).await.err().unwrap().code(), code, "{timeout}");
+        }
+    }
+
     #[test]
     fn relayed_request_forwards_traffic_lane_and_tightens_remaining_grpc_timeout() {
         let monotonic = rtdb_effects::system::monotonic();
@@ -4519,28 +4533,75 @@ mod tests {
         assert_eq!(memory.used_bytes(), 0);
     }
 
+    struct NoDatabases;
+    impl ServingCatalog for NoDatabases {
+        fn serving(&self, _name: &str) -> rtdb_value::error::Result<Arc<dyn ServingAttachment>> {
+            Err(Anomaly::gone("empty"))
+        }
+        fn serving_database(&self, _database: [u8; 16]) -> Option<Arc<dyn ServingAttachment>> {
+            None
+        }
+        fn require_current(&self, _attachment: &Arc<dyn ServingAttachment>) -> rtdb_value::error::Result<()> {
+            Ok(())
+        }
+    }
+
+    /// The admission of a local root caller, as the admission layer grants it.
+    async fn admitted_root() -> Admitted {
+        use rtdb_auth::{AuthConfig, Authenticator};
+        use rtdb_crypto::ConnectionProof;
+        use rtdb_grpc::{admission::{AdmissionLayer, Route}, origin::RequestOrigin};
+        use tokio_util::sync::CancellationToken;
+
+        let memory = MemoryBudget::new(1 << 20);
+        let monotonic = rtdb_effects::system::monotonic();
+        let wall = rtdb_effects::system::wall();
+        let auth = Authenticator::open(AuthConfig::InsecureLocalRoot, Arc::clone(&memory), Arc::clone(&monotonic), None).await.unwrap();
+        let layer = AdmissionLayer::new(auth, None, &memory, wall, CancellationToken::new(), 4);
+        let mut req = http::Request::builder().uri("/rtdb.data.v1.Data/Read").body(Body::empty()).unwrap();
+        req.headers_mut().insert("authorization", "Basic cnRkYjo=".parse().unwrap());
+        req.extensions_mut().insert(RequestOrigin {
+            remote: Some(std::net::SocketAddr::from(([127, 0, 0, 1], 9))),
+            proof: ConnectionProof::Anonymous,
+            listener: rtdb_auth::ListenerAuth::Plain,
+            ..Default::default()
+        });
+
+        #[derive(Clone)]
+        struct CaptureAdmitted(Arc<Mutex<Option<Admitted>>>);
+        impl NamedService for CaptureAdmitted { const NAME: &'static str = data_paths::SERVICE; }
+        impl AdmittedRoutes for CaptureAdmitted {
+            fn route(_path: &str) -> Option<Route> { Some(Route::Read) }
+        }
+        impl tower::Service<http::Request<Body>> for CaptureAdmitted {
+            type Response = http::Response<Body>;
+            type Error = std::convert::Infallible;
+            type Future = std::pin::Pin<Box<dyn Future<Output = Result<Self::Response, Self::Error>> + Send>>;
+            fn poll_ready(&mut self, _: &mut std::task::Context<'_>) -> std::task::Poll<Result<(), Self::Error>> {
+                std::task::Poll::Ready(Ok(()))
+            }
+            fn call(&mut self, request: http::Request<Body>) -> Self::Future {
+                *self.0.lock().unwrap() = request.extensions().get::<Admitted>().cloned();
+                Box::pin(async { Ok(http::Response::new(Body::empty())) })
+            }
+        }
+
+        let slot = Arc::new(Mutex::new(None));
+        let mut svc = layer.admit(CaptureAdmitted(Arc::clone(&slot)));
+        let _ = svc.call(req).await.unwrap();
+        slot.lock().unwrap().take().unwrap()
+    }
+
     #[tokio::test]
     async fn data_service_scan_admission_preserves_interactive_headroom_and_fast_rejects_expired_deadlines() {
         use rtdb_database::serving::ServingCatalog;
         use rtdb_value::error::Overload;
 
-        struct EmptyCatalog;
-        impl ServingCatalog for EmptyCatalog {
-            fn serving(&self, _name: &str) -> rtdb_value::error::Result<Arc<dyn ServingAttachment>> {
-                Err(Anomaly::gone("empty"))
-            }
-            fn serving_database(&self, _database: [u8; 16]) -> Option<Arc<dyn ServingAttachment>> {
-                None
-            }
-            fn require_current(&self, _attachment: &Arc<dyn ServingAttachment>) -> rtdb_value::error::Result<()> {
-                Ok(())
-            }
-        }
 
         let monotonic = rtdb_effects::system::monotonic();
         let wall = rtdb_effects::system::wall();
         let service = DataService::with_scan_admission(
-            Arc::new(EmptyCatalog),
+            Arc::new(NoDatabases),
             monotonic,
             wall,
             DataRoutes::Catalog,
@@ -4589,48 +4650,8 @@ mod tests {
 
     #[tokio::test]
     async fn run_until_aborts_pending_work_when_grpc_timeout_expires() {
-        use rtdb_auth::{AuthConfig, Authenticator};
-        use rtdb_crypto::ConnectionProof;
-        use rtdb_grpc::{admission::{AdmissionLayer, Route}, origin::RequestOrigin};
-        use tokio_util::sync::CancellationToken;
-
-        let memory = MemoryBudget::new(1 << 20);
         let monotonic = rtdb_effects::system::monotonic();
-        let wall = rtdb_effects::system::wall();
-        let auth = Authenticator::open(AuthConfig::InsecureLocalRoot, Arc::clone(&memory), Arc::clone(&monotonic), None).await.unwrap();
-        let layer = AdmissionLayer::new(auth, None, &memory, wall, CancellationToken::new(), 4);
-        let mut req = http::Request::builder().uri("/rtdb.data.v1.Data/Read").body(Body::empty()).unwrap();
-        req.headers_mut().insert("authorization", "Basic cnRkYjo=".parse().unwrap());
-        req.extensions_mut().insert(RequestOrigin {
-            remote: Some(std::net::SocketAddr::from(([127, 0, 0, 1], 9))),
-            proof: ConnectionProof::Anonymous,
-            listener: rtdb_auth::ListenerAuth::Plain,
-            ..Default::default()
-        });
-
-        #[derive(Clone)]
-        struct CaptureAdmitted(Arc<Mutex<Option<Admitted>>>);
-        impl NamedService for CaptureAdmitted { const NAME: &'static str = data_paths::SERVICE; }
-        impl AdmittedRoutes for CaptureAdmitted {
-            fn route(_path: &str) -> Option<Route> { Some(Route::Read) }
-        }
-        impl tower::Service<http::Request<Body>> for CaptureAdmitted {
-            type Response = http::Response<Body>;
-            type Error = std::convert::Infallible;
-            type Future = std::pin::Pin<Box<dyn Future<Output = Result<Self::Response, Self::Error>> + Send>>;
-            fn poll_ready(&mut self, _: &mut std::task::Context<'_>) -> std::task::Poll<Result<(), Self::Error>> {
-                std::task::Poll::Ready(Ok(()))
-            }
-            fn call(&mut self, request: http::Request<Body>) -> Self::Future {
-                *self.0.lock().unwrap() = request.extensions().get::<Admitted>().cloned();
-                Box::pin(async { Ok(http::Response::new(Body::empty())) })
-            }
-        }
-
-        let slot = Arc::new(Mutex::new(None));
-        let mut svc = layer.admit(CaptureAdmitted(Arc::clone(&slot)));
-        let _ = svc.call(req).await.unwrap();
-        let admitted = slot.lock().unwrap().take().unwrap();
+        let admitted = admitted_root().await;
 
         let deadline = monotonic.now().saturating_add(Duration::from_millis(15));
         let err = run_until(&admitted, monotonic.as_ref(), Some(deadline), std::future::pending::<()>(), RefusalEffect::NotApplied)
