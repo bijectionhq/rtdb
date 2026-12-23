@@ -160,6 +160,7 @@ impl CalibrationTarget {
             id: id.clone(),
             calibration,
             units: points.into_iter().flat_map(|(_, units)| units).collect(),
+            restored: head.meta.last_restore_marker(),
         }))
     }
 }

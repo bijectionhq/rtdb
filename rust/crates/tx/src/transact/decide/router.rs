@@ -153,6 +153,9 @@ pub(crate) fn decide_calibration<'v>(
         Slot::Taken(receipt) => return Ok(Decision::Answer(receipt)),
         Slot::Vacant(vacant) => vacant,
     };
+    if request.restored != view.meta().last_restore_marker() {
+        return Err(Anomaly::from_code(crate::errors::REQUIREMENT_FAILED, "The database was restored after the calibration was measured"));
+    }
     let active_at = request.calibration.activated_at();
     if request.basis.order(view.cut.basis).is_none_or(std::cmp::Ordering::is_gt)
         || active_at > request.basis.version()

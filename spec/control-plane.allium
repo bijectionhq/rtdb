@@ -3101,6 +3101,8 @@ rule DisposeRegistersOnlyForTheClaimingShardOwner {
     -- The record holds ids, a digest of the birth key and the end, and no name, label or key.
     -- Its end is told only to a grant that names the id and the key it was born with, and every other caller gets the answer of an unknown database.
     -- Until the birth record goes, route and scope questions tell the end to every grant that could read the database, and to nobody else.
+    -- The record keeps no audience. A grant that names the id and the birth key is told the end from then on, also when the birth did not admit its holder.
+    -- No second birth record is written under a disposed id.
     when: RegisterDisposalRequested(request)
     requires: request.invitation_armed
         and request.claim_node = request.node

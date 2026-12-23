@@ -3259,11 +3259,11 @@ async fn the_unsharded_writer_commits_router_stages_once_under_its_epoch() {
         RouterCalibration::measure(&model, at, &inputs).unwrap()
     };
     let calibration = measure(activated.basis.version());
-    let publish = RouterCalibrationCommit { basis: activated.basis, id: id.clone(), calibration: calibration.clone(), units: BTreeSet::from([[3; 32]]) };
+    let publish = RouterCalibrationCommit { basis: activated.basis, id: id.clone(), calibration: calibration.clone(), units: BTreeSet::from([[3; 32]]), restored: None };
     let wrong = RouterCalibrationCommit { calibration: measure(staged.basis.version()), ..publish.clone() };
     assert!(pipeline.commit_router_calibration(epoch, LedgerMark::empty(), wrong).await.is_err());
     let published = pipeline.commit_router_calibration(epoch, LedgerMark::empty(), publish.clone()).await.unwrap();
-    let replayed = pipeline.commit_router_calibration(epoch, LedgerMark::empty(), publish).await.unwrap();
+    let replayed = pipeline.commit_router_calibration(epoch, LedgerMark::empty(), publish.clone()).await.unwrap();
     assert!(replayed.replayed);
     assert_eq!(replayed.basis, published.basis);
     assert!(published.basis.position() > activated.basis.position());
@@ -3274,7 +3274,7 @@ async fn the_unsharded_writer_commits_router_stages_once_under_its_epoch() {
         table: table.clone(), lo: Vec::new(), hi: Vec::new(),
     }).collect();
     for (basis, system_time, expected) in [(activated.basis, activated.system_time, None),
-        (published.basis, published.system_time, Some(calibration))] {
+        (published.basis, published.system_time, Some(calibration.clone()))] {
         let cut = rtdb_value::coord::TimedCut { basis, system_time };
         let held = rtdb_fold_persisted::persisted::read_with_limit(&latest, &buffers, &keys, cut, 1 << 20).await.unwrap();
         let model_rows = held.catalog_rows(&models).unwrap();
@@ -3289,6 +3289,26 @@ async fn the_unsharded_writer_commits_router_stages_once_under_its_epoch() {
         assert_eq!(routers[0].activation(), Some(activated.basis.version()));
         assert_eq!(routers[0].calibration, expected);
     }
+
+    // A restore to the activation takes the calibration back and keeps its receipt.
+    pipeline.restore_to(activated.system_time).await.unwrap();
+    let marker = pipeline.applied_head().await.unwrap().meta.last_restore_marker();
+    assert!(marker.is_some());
+    assert!(pipeline.commit_router_calibration(epoch, LedgerMark::empty(), publish.clone()).await.is_err(), "the old key is spent");
+    let stale = RouterCalibrationCommit { units: BTreeSet::from([[4; 32]]), ..publish.clone() };
+    assert!(pipeline.commit_router_calibration(epoch, LedgerMark::empty(), stale).await.is_err(), "it was measured before the restore");
+    let again = RouterCalibrationCommit { restored: marker, ..publish };
+    let first = pipeline.commit_router_calibration(epoch, LedgerMark::empty(), again.clone()).await.unwrap();
+    assert!(!first.replayed && first.basis.position() > published.basis.position());
+    let repeated = pipeline.commit_router_calibration(epoch, LedgerMark::empty(), again).await.unwrap();
+    assert!(repeated.replayed);
+    assert_eq!(repeated.basis, first.basis);
+    let latest = pipeline.applied_head().await.unwrap();
+    let held = rtdb_fold_persisted::persisted::read_with_limit(&latest, &buffers, &keys, latest.cut(), 1 << 20).await.unwrap();
+    let routers = committed_routers(
+        &held.catalog_rows(&lifecycle).unwrap(), &held.catalog_rows(&models).unwrap(), latest.snapshot(),
+    ).unwrap();
+    assert_eq!(routers[0].calibration, Some(calibration));
 }
 
 

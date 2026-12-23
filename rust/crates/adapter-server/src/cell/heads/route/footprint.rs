@@ -78,41 +78,26 @@ impl BoundHeads {
         let unauthorized = || Reason::Unauthorized(Default::default());
         if let FootprintGrant::Capability { capability, watch } = grant {
             let pool = capability.pool().as_str();
-            let admit = |key: &[u8]| {
-                let target = AccessTarget::Database {
-                    id: *database.as_bytes(),
-                    birth_key: key,
-                    labels: &LabelCoverage::All,
-                };
-                capability.rights_on(target, watch.wall.now())
-                    .ok()
-                    .filter(|rights| rights.contains(Right::ReadFootprint))
-                    .map(|_| ())
-                    .ok_or_else(unauthorized)
+            let covers = |_: &Pool, birth_key: &[u8]| {
+                let target = AccessTarget::Database { id: *database.as_bytes(), birth_key, labels: &LabelCoverage::All };
+                Ok(capability.rights_on(target, watch.wall.now()).is_ok_and(|rights| rights.contains(Right::ReadFootprint)))
             };
             // A chain names no pool: it covers the database in whichever pool of the cell binds it. A covered database
             // another pool binds, whether it moved there or was born there, is redirected to the route's pool and
             // generation (round 28 G3: the route says where a database lives).
-            match node.access.footprint_binding(database).await.map_err(|_| Reason::Unavailable(Empty {}))? {
-                Ok(binding) if binding.pool.as_str() == pool => {
-                    let key = rtdb_log::feed_key::at_birth(&binding.feed_key, database);
-                    admit(&key)?;
-                    Ok(binding.into())
-                }
+            match node.access.footprint_binding(database, covers).await.map_err(|_| Reason::Unavailable(Empty {}))? {
+                Ok(binding) if binding.pool.as_str() == pool => Ok(binding.into()),
                 Ok(binding) => {
-                    let key = rtdb_log::feed_key::at_birth(&binding.feed_key, database);
-                    admit(&key)?;
                     node.access.confirm_database_route(database, &rtdb_cell::head_access::DatabaseRoute {
                         pool: binding.pool.clone(), generation: binding.route_generation,
                     }).await.map_err(|error| refusal(&error))?.map_err(crate::cell::heads::name_gone)?;
                     Err(crate::cell::heads::moved(binding.pool, binding.route_generation))
                 }
                 Err(_) => {
-                    let Some((key, route)) = node.access.moved_from(pool, database, self.principal.tenant_member())
+                    let Some(route) = node.access.moved_from(pool, database, self.principal.tenant_member(), covers)
                         .await.map_err(|_| Reason::Unavailable(Empty {}))? else {
                         return Err(unauthorized());
                     };
-                    admit(&key)?;
                     node.access.confirm_database_route(database, &rtdb_cell::head_access::DatabaseRoute {
                         pool: route.pool.clone(), generation: route.generation,
                     }).await.map_err(|error| refusal(&error))?.map_err(crate::cell::heads::name_gone)?;
@@ -291,7 +276,7 @@ impl NodeHeads {
     /// advances with (wave 46 R6), delivered only under an interest's own admission ([`BoundHeads::floors_sealer`]).
     pub async fn restorable_floors_unsealed(&self, database_id: &Bytes) -> Reply<proto::RestorableFloors> {
         let database = uuid::Uuid::from_slice(database_id).map_err(|_| Reason::InvalidRequest(Empty {}))?;
-        let binding = self.access.footprint_binding(database).await.map_err(|error| refusal(&error))?
+        let binding = self.access.footprint_binding(database, |_, _| Ok(true)).await.map_err(|error| refusal(&error))?
             .map_err(|_| Reason::Unauthorized(Default::default()))?;
         self.floors_at(binding.pool.as_str(), database, database_id).await
     }
@@ -300,7 +285,7 @@ impl NodeHeads {
     /// The feed checks its own interests before delivery.
     pub async fn retained_floor_unsealed(&self, database_id: &Bytes) -> Reply<proto::RetainedFloor> {
         let database = uuid::Uuid::from_slice(database_id).map_err(|_| Reason::InvalidRequest(Empty {}))?;
-        let binding = self.access.footprint_binding(database).await.map_err(|error| refusal(&error))?
+        let binding = self.access.footprint_binding(database, |_, _| Ok(true)).await.map_err(|error| refusal(&error))?
             .map_err(|_| Reason::Unauthorized(Default::default()))?;
         self.retained_floor_at(binding.pool.as_str(), database, database_id).await
     }

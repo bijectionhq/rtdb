@@ -130,8 +130,10 @@ class ProtocolsShellTests(ShellCase):
     def test_cell_published_audience_mutants(self):
         for law, original, mutant in (
             ("a capability route proves published membership before matching its coverage",
-             "self.heads.access.route(db, |access| access.admits(member), |_| Ok(true))",
-             "self.heads.access.route(db, |_| true, |_| Ok(true))"),
+             "self.heads.access.route(db, |access| access.admits(member), |_| Ok(true), covers(capability, db, now))",
+             "self.heads.access.route(db, |_| true, |_| Ok(true), covers(capability, db, now))"),
+            ("a capability route proves published membership before matching its coverage",
+             "|_| Ok(true), covers(capability, db, now))", "|_| Ok(true), |_, _| Ok(true))"),
             ("a capability feed obtains the birth key only for its proved member",
              "node.access.admitted_birth_feed_key(db, principal.tenant_member()).await",
              "node.access.birth_feed_key(db).await"),
@@ -141,6 +143,8 @@ class ProtocolsShellTests(ShellCase):
             ("a move disclosure checks tenant membership before reading departure evidence",
              "if !named.access.admits(member) { return Ok(None); }",
              "if named.access.is_hidden() { return Ok(None); }"),
+            ("a move disclosure checks tenant membership before reading departure evidence",
+             "if !covers(&route.value.pool, &rtdb_log::feed_key::at_birth(&named.birth.feed_key, database))? { return Ok(None); }", ""),
         ):
             self.check_rejected_replacements("cell-published-audience", law, original, (mutant,))
 

@@ -290,8 +290,10 @@ impl HeadAccess {
 
     /// How `database` ended, for the holder of a grant. While its registers stand, the end is read from its own head, for a
     /// caller whom the birth admits and whose grant `covers` the route's pool and the key it was born with. Disposal leaves
-    /// only a digest of that key, so then the end goes to a caller that proves the key itself (`named_key`).
-    /// `None` tells nothing: the database was never born, is closed to the caller, has not ended, or its head names no end.
+    /// only a digest of that key and no audience. So then the end goes to every caller that proves the key itself
+    /// (`named_key`), also to one that the birth did not admit, who was told nothing until then.
+    /// `None` tells nothing: the database was never born, its birth stands and is closed to the caller, it has not ended, or
+    /// its head names no end.
     pub async fn told_end(
         &self, database: Uuid, member: Option<rtdb_domain::tenant::TenantMember<'_>>,
         covers: impl FnOnce(&Pool, &[u8]) -> Result<bool>, named_key: Option<&[u8]>,
@@ -325,11 +327,13 @@ impl HeadAccess {
     /// Where a database lives (round 51 S2): its pool and generation, read from `route/<cell>/<db>` and confirmed
     /// against that pool's name, with the database's birth feed key for a capability's rights. Any node of the cell
     /// answers it; it wakes nothing and reads no log. A move whose route has not been rebound yet is
-    /// `rtdb.multi/move-in-flight`.
+    /// `rtdb.multi/move-in-flight`, for a caller whose grant `covers` the route's pool and the birth key. Any other caller is
+    /// `Unauthorized` before that.
     pub async fn route(
         &self, database: Uuid, admits: impl FnOnce(&AttachmentAccess) -> bool, may_read: impl FnOnce(Option<&str>) -> Result<bool>,
+        covers: impl FnOnce(&Pool, &[u8]) -> Result<bool>,
     ) -> Result<std::result::Result<(Vec<u8>, DatabaseRoute), BindingRefusal>> {
-        Ok(head_evidence::binding_for(self.registers.directory(), &self.cell, Db(database), admits, may_read).await?.map(|binding| {
+        Ok(head_evidence::binding_for(self.registers.directory(), &self.cell, Db(database), admits, may_read, covers).await?.map(|binding| {
             let birth_key = rtdb_log::feed_key::at_birth(&binding.feed_key, database);
             (birth_key, DatabaseRoute { pool: binding.pool, generation: binding.route_generation })
         }))
@@ -381,7 +385,7 @@ impl HeadAccess {
                 database, name: named.name, pool: terminal.value.pool.to_string(), feed_key: named.feed_key,
             }));
         }
-        Ok(head_evidence::routed_binding(&records, &self.cell, db, named).await?.map(Binding::from))
+        Ok(head_evidence::routed_binding(&records, &self.cell, db, named, |_, _| Ok(true)).await?.map(Binding::from))
     }
 
     /// Confirms that `database` is terminally sealed with a retained closing root and an active
@@ -803,10 +807,12 @@ impl HeadAccess {
         Ok(Ok(()))
     }
 
-    /// Reopens the source departure and current verified destination for a covered read.
+    /// Reopens the source departure and current verified destination for a caller whom the birth admits and whose grant
+    /// `covers` the route's pool and the birth key. Anybody else gets `None`, before the head is read.
     pub async fn moved_from(
         &self, source_pool: &str, database: Uuid, member: Option<rtdb_domain::tenant::TenantMember<'_>>,
-    ) -> Result<Option<(Vec<u8>, rtdb_cell_records::records::RouteRecord)>> {
+        covers: impl FnOnce(&Pool, &[u8]) -> Result<bool>,
+    ) -> Result<Option<rtdb_cell_records::records::RouteRecord>> {
         let db = Db(database);
         let records = self.registers.control_records();
         let source = Pool::new(source_pool);
@@ -818,6 +824,7 @@ impl HeadAccess {
         let Some(route) = records.read_route(&self.cell, db).await? else { return Ok(None); };
         // The database came back, or its next move out of `source` is not published yet.
         if route.value.pool == source { return Ok(None); }
+        if !covers(&route.value.pool, &rtdb_log::feed_key::at_birth(&named.birth.feed_key, database))? { return Ok(None); }
         let log = self.logs.of(&route.value.pool).await?.database(database);
         let head = match log.head().await {
             Ok(head) => head,
@@ -826,7 +833,7 @@ impl HeadAccess {
         };
         log.check_head(&head.value).map_err(keeper_refusal)?;
         Ok(match records.departure(&self.cell, &source, db, &head).await? {
-            rtdb_cell_records::records::Departure::Moved(route) => Some((rtdb_log::feed_key::at_birth(&named.birth.feed_key, database), route)),
+            rtdb_cell_records::records::Departure::Moved(route) => Some(route),
             rtdb_cell_records::records::Departure::Gone => None,
         })
     }

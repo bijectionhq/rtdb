@@ -327,7 +327,7 @@ impl NodeServing {
         if !records.has_move_from(cell, source, db).await? {
             return Ok(Verdict::Gone);
         }
-        let Ok(binding) = head_evidence::binding_for(registers.directory(), cell, db, |_| true, |_| Ok(true)).await? else {
+        let Ok(binding) = head_evidence::binding_for(registers.directory(), cell, db, |_| true, |_| Ok(true), |_, _| Ok(true)).await? else {
             return Ok(Verdict::Gone);
         };
         let Some(observed) = self.seats.observe(db).await? else { return Ok(Verdict::Gone) };

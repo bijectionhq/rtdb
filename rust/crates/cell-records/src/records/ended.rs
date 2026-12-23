@@ -98,6 +98,8 @@ mod tests {
         assert!(!ended.was_born_with(db, b"other") && !ended.was_born_with(parent, b"customer-key"));
         let stored = serde_json::to_string(&ended).unwrap();
         assert!(!stored.contains("orders") && !stored.contains("customer"), "it outlives an erase: {stored}");
+        assert_eq!(records.create_named(&cell, db, &birth).await.unwrap_err().code, crate::errors::PLANNED_ENDED, "a spent id takes no second birth record");
+        assert!(records.named(&cell, db).await.unwrap().is_none());
         // A birth without a feed key has its id for one.
         let plain = EndedDatabase::of(db, &NamedRecord { feed_key: Vec::new(), ..birth }, DatabaseEnd::Dropped);
         assert!(plain.was_born_with(db, db.0.as_bytes()));

@@ -124,14 +124,21 @@ pub struct RouterCalibrationCommit {
     pub id: RouterGenerationId,
     pub calibration: RouterCalibration,
     pub units: BTreeSet<[u8; 32]>,
+    /// The marker of the last restore in place that the measured history holds.
+    pub restored: Option<Version>,
 }
 
 impl RouterCalibrationCommit {
     /// Its receipt key names the measuring database. A fork that measures the rows it shares with its parent gets the same
     /// calibration, and the parent's receipt, which it inherits, says nothing of its own.
+    ///
+    /// It names the last restore too. A restore to a cut between an activation and its calibration takes the calibration
+    /// back and keeps its receipt, and the next measurement at that activation is the same.
     pub fn retry(&self) -> Result<TxKey> {
         let mut digest = Sha256::new_with_prefix(b"rtdb/router-generation/calibration/v1\0");
         digest.update(self.basis.database_id());
+        // No restore has its marker at 0, which lies before the first commit.
+        digest.update(self.restored.map_or(0, |marker| marker.0).to_be_bytes());
         digest.update(router_key(&self.id)?.as_bytes());
         digest.update(self.calibration.encode());
         for unit in &self.units { digest.update(unit); }

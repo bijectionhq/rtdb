@@ -413,6 +413,7 @@ Live judgments, witness guards and answer guards therefore read it as a router c
 Explicit exact and label-scoped reads record exact vector ranges without router dependencies.
 An unrestricted approximate read that fell back to the same flat rows still watches for activation.
 A sample unit erase taints the entire generation and purges the model versions and their learned sections.
+Its receipt key names the measuring database and the last restore in place, because a fork inherits the receipts of its parent and a restore keeps the receipt of a calibration that it takes back.
 The writer makes the calibration its next router job and keeps the activation pinned through publication in the same maintenance pass.
 If the activation cut has retired across a restart, the planner stages a new generation from a retained cut.
 The angular separation of the remaining learned cells supplies a conservative cosine-distance bound, and the ranker certifies the requested prefix against that bound before returning an approximate page.

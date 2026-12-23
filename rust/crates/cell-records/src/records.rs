@@ -1077,6 +1077,8 @@ impl ControlRecords {
         Ok(Some(DatabaseBinding { birth: named, access }))
     }
 
+    /// Records the birth of `db`, create-only. A disposed id takes no second record: its birth would be refused, and until
+    /// then the record would give the old database another audience and hide its recorded end.
     pub async fn create_named(&self, cell: &Cell, db: Db, record: &NamedRecord) -> Result<CasOutcome> {
         if let Some(name) = &record.name {
             rtdb_store::register::check_component(name)?;
@@ -1088,6 +1090,10 @@ impl ControlRecords {
         }
         if record.feed_key.len() > rtdb_log::feed_key::MAX_FEED_KEY {
             return Err(Anomaly::from_code(crate::errors::FEED_KEY, "The feed key is too long"));
+        }
+        // Disposal records the end before it deletes the birth record, so reading them in this order misses neither.
+        if self.name_bindings().read(&key).await?.is_none() && self.ended(cell, db).await?.is_some() {
+            return Err(Anomaly::from_code(crate::errors::PLANNED_ENDED, format!("{db} ended; no database is born under it again")));
         }
         self.name_bindings().create(&key, &record).await
     }

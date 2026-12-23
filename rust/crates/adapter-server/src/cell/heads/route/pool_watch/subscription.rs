@@ -222,15 +222,16 @@ impl Subscriber {
             if !self.catch_up {
                 self.await_advance(&node, watch).await.map_err(|error| watch_subscription_refusal(&error))?;
             }
-            match node.access.moved_from(watch.serving_pool(), self.database, self.principal.tenant_member()).await {
-                Ok(Some((key, route))) if key == self.interval.start => {
+            let born_here = |_: &rtdb_cell_records::records::Pool, birth_key: &[u8]| Ok(birth_key == self.interval.start);
+            match node.access.moved_from(watch.serving_pool(), self.database, self.principal.tenant_member(), born_here).await {
+                Ok(Some(route)) => {
                     self.ended = true;
                     self.emit(Event::Rescoped(proto::SubscriptionRescoped {
                         scope: None, pool: route.pool.to_string(), successor_database_id: self.database_id.clone(),
                     }));
                     continue;
                 }
-                Ok(_) => {}
+                Ok(None) => {}
                 Err(error) if error.code == rtdb_cell_records::errors::MOVE_IN_FLIGHT => {}
                 Err(error) => return Err(watch_subscription_refusal(&error)),
             }

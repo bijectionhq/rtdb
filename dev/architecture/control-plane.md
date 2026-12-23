@@ -205,8 +205,10 @@ It holds the id, the id of the database it was forked from, a digest of the birt
 A later end of a child or a successor does not change it. A lost database keeps its birth record and its loss record, so none is written for it.
 Only a grant that names exactly this id and its birth key, with the right to read, is told of it. Every other caller gets the answer of an unknown database.
 While the birth record still stands, the end is read from the head, and every grant that could read the database is told of it: the birth admits the caller, and the grant covers the pool and the birth key with the right to read. An interval or a whole-cell grant counts there, and after disposal it does not, because a digest cannot be compared with an interval.
-Route questions (`Cell/Route`) and scope questions follow this one rule (`HeadAccess::told_end`). A database that was never born, or that is closed to the caller, answers `Unauthorized` like one that the grant does not cover. A name that passed on to another database is not told to a grant.
-A grant has to carry the feed key that the database was born with. A database created without one was born with its own id as the key.
+Route questions (`Cell/Route`) and scope questions follow this one rule (`HeadAccess::told_end`). A database that was never born, or whose standing birth is closed to the caller, answers `Unauthorized` like one that the grant does not cover. A name that passed on to another database is not told to a grant.
+The recorded end keeps no audience. After disposal a grant that names the id and the birth key is told the end even if the birth never admitted its holder, who got `Unauthorized` until then.
+A grant has to carry the feed key that the database was born with. A database created without one was born with its own id as the key, so there the id alone is enough.
+A disposed id takes no second birth record (`ControlRecords::create_named` refuses `rtdb.multi/planned-ended`), so a refused birth under it changes neither whom it admits nor its recorded end.
 A declared loss ends the lost log for good. The successor starts at once.
 The operator says in the declaration what they found about legal holds (`holds`): `none_known`, or `loss_accepted` when a hold may cover commits after the surviving point or nobody can tell.
 A call without the answer is refused, and "unknown" is never a default. RTDB records the answer with the principal and the time. It is only that statement, and it releases nothing.
@@ -481,7 +483,7 @@ A pool that never held the database answers `rtdb.node/database-not-held` and do
 The Verus area `departure` states this decision.
 The source's head and name name only the next pool of a chain of moves, so no refusal reads them for the destination.
 A capability's footprint or census read of a covered database that another pool binds, whether it moved there or was born there, is refused `Moved` with that binding's route pool and generation (`head_evidence::Binding`), since a chain names no pool; an uncovered one is Unauthorized.
-A client re-pins through `rtdb.cell.v1` `Cell.Route`, which any node of any pool of the cell answers from the route register as `DatabaseRoute { pool, route_generation }` (`HeadAccess::route`); it wakes nothing, reads no log, and confirms that the route's pool binds the database, so a move whose route has not been rebound answers Unavailable.
+A client re-pins through `rtdb.cell.v1` `Cell.Route`, which any node of any pool of the cell answers from the route register as `DatabaseRoute { pool, route_generation }` (`HeadAccess::route`); it wakes nothing, reads no log, and confirms that the route's pool binds the database, so a move whose route has not been rebound answers Unavailable. That too is told only to a grant that covers the route's pool and the birth key: route, scope and footprint questions judge coverage before they read the name or the head, and answer any other grant `Unauthorized`.
 A capability of any pool of the cell reads it under Read on the database's birth key, a configured principal under Read on its name.
 The surfaces render it typed: `rtdb.data.v1` `Refusal.moved`, `rtdb.error.v1` `ERROR_KIND_ROUTE_MOVED` with `RouteRefusal.moved` (gRPC `NOT_FOUND`, also Flight SQL), and pgwire SQLSTATE `08004` with the pool and generation in ErrorResponse fields `j` and `k`.
 

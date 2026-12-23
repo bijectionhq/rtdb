@@ -120,11 +120,13 @@ impl HeadAccess {
     }
 
     /// Where `database` is bound in the cell, with the route generation that placed it there, for a capability's
-    /// footprint and census reads: a chain names no pool, so the caller compares the route's pool with its own.
+    /// footprint and census reads: a chain names no pool, so the caller compares the route's pool with its own. A caller
+    /// whose grant does not cover the route's pool and the birth key (`covers`) is `Unauthorized`, whatever state the
+    /// database is in.
     pub async fn footprint_binding(
-        &self, database: Uuid,
+        &self, database: Uuid, covers: impl FnOnce(&Pool, &[u8]) -> Result<bool>,
     ) -> Result<std::result::Result<head_evidence::Binding, BindingRefusal>> {
-        head_evidence::binding_for(self.registers.directory(), &self.cell, Db(database), |_| true, |_| Ok(true)).await
+        head_evidence::binding_for(self.registers.directory(), &self.cell, Db(database), |_| true, |_| Ok(true), covers).await
     }
 
     pub async fn retained_footprint(

@@ -1330,6 +1330,7 @@ async fn the_end_of_a_disposed_database_is_told_only_to_a_grant_that_names_its_i
 #[tokio::test]
 async fn while_the_birth_record_stands_every_grant_that_could_read_a_database_hears_how_it_ended() {
     use logkeeper_contract::{Ending, LossEvidence};
+    use rtdb_cell_records::records::{DatabaseEnd, EndedDatabase};
     use rtdb_trust::capability::{Coverage, LabelCoverage};
     use rtdb_value::key_range::KeyRange;
 
@@ -1402,13 +1403,35 @@ async fn while_the_birth_record_stands_every_grant_that_could_read_a_database_he
             }
         }
     }
-    // A database that is closed to the caller answers as one that was never born, also to a grant that names it.
+    // While its birth record stands, a database that is closed to the caller answers as one that was never born, also to a
+    // grant that names it.
     let unborn = Uuid::from_u128(85);
     for db in [closed.0, unborn] {
         assert_eq!(ask(named(db, db.as_bytes()), read, db).await, (Err(unknown.clone()), Err(unknown.clone())));
         assert_eq!(ask(Coverage::Cell, read, db).await, (Err(unknown.clone()), Err(unknown.clone())));
     }
     assert!(ask(named(live.0, live.0.as_bytes()), read, live.0).await.0.is_ok());
+
+    // While a database moves, only a grant that covers it is told to ask again.
+    let bound = names.name(&pool, "live").await.unwrap().unwrap();
+    names.put_name(&pool, "live", Some(&bound), &NameRecord::Moved { db: live, pool: Pool::new("dest") }).await.unwrap();
+    assert_eq!(ask(Coverage::Cell, read, live.0).await.0, Err(Reason::Unavailable(Empty {})));
+    for (coverage, rights) in [
+        (named(live.0, b"other"), read), (named(dropped.0, dropped.0.as_bytes()), read),
+        (Coverage::Cell, RightSet::only(Right::ReadFootprint)),
+        (Coverage::KeyRanges { ranges: vec![KeyRange::bounded(vec![0xf0], vec![0xff]).unwrap()] }, read),
+    ] {
+        assert_eq!(ask(coverage, rights, live.0).await.0, Err(unknown.clone()));
+    }
+
+    // Disposal leaves no audience. The grant that names the closed database and its birth key hears the end from then on.
+    let cell = Cell::new(fixture.heads.access.cell());
+    let birth = names.named(&cell, closed).await.unwrap().unwrap().value;
+    names.record_end(&cell, closed, &EndedDatabase::of(closed, &birth, DatabaseEnd::Dropped)).await.unwrap();
+    names.forget_named(&cell, closed).await.unwrap();
+    let told = Err(gone(GoneCause::Dropped));
+    assert_eq!(ask(named(closed.0, closed.0.as_bytes()), read, closed.0).await, (told.clone(), told));
+    assert_eq!(ask(Coverage::Cell, read, closed.0).await, (Err(unknown.clone()), Err(unknown)));
 }
 
 #[tokio::test]

@@ -2,7 +2,7 @@
 
 use logkeeper_contract::{CheckpointEvidence, EndCause, Head, RootBasis};
 use rtdb_log::{DatabaseLog, PoolLog, log_error, scoped_head::HeadObservation};
-use rtdb_store::register::{Cell, Db};
+use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_cell_records::registers::Registers;
 use rtdb_database::serving::AttachmentAccess;
 use rtdb_cell_records::records::{ControlRecords, DatabaseEnd, LossRecord, LossStage, NamedRecord, ParkedSeal, SurvivingCut};
@@ -146,19 +146,20 @@ async fn drop_kept(records: &ControlRecords, cell: &Cell, db: Db) -> Result<bool
 pub async fn binding(
     registers: &Registers, cell: &Cell, db: Db, user: Option<rtdb_domain::tenant::TenantMember<'_>>, may_read: impl FnOnce(Option<&str>) -> Result<bool>,
 ) -> Result<std::result::Result<Binding, BindingRefusal>> {
-    binding_for(registers, cell, db, |access| access.admits(user), may_read).await
+    binding_for(registers, cell, db, |access| access.admits(user), may_read, |_, _| Ok(true)).await
 }
 
+/// `may_read` judges the name of the birth, and `covers` judges the pool of the route and the birth key.
 pub(crate) async fn binding_for(
     registers: &Registers, cell: &Cell, db: Db, admits: impl FnOnce(&AttachmentAccess) -> bool,
-    may_read: impl FnOnce(Option<&str>) -> Result<bool>,
+    may_read: impl FnOnce(Option<&str>) -> Result<bool>, covers: impl FnOnce(&Pool, &[u8]) -> Result<bool>,
 ) -> Result<std::result::Result<Binding, BindingRefusal>> {
     let records = registers.control_records();
     let named = match admitted_birth(&records, cell, db, admits, may_read).await? {
         Ok(named) => named,
         Err(refusal) => return Ok(Err(refusal)),
     };
-    routed_binding(&records, cell, db, named).await
+    routed_binding(&records, cell, db, named, covers).await
 }
 
 pub(crate) async fn admitted_birth(
@@ -177,8 +178,10 @@ pub(crate) async fn admitted_birth(
     Ok(Ok(birth))
 }
 
+/// `covers` is asked before the name of the database is read. A caller it refuses does not hear that the database exists,
+/// also not by being told to ask again while the database moves.
 pub(crate) async fn routed_binding(
-    records: &ControlRecords, cell: &Cell, db: Db, named: NamedRecord,
+    records: &ControlRecords, cell: &Cell, db: Db, named: NamedRecord, covers: impl FnOnce(&Pool, &[u8]) -> Result<bool>,
 ) -> Result<std::result::Result<Binding, BindingRefusal>> {
     let Some(route) = records.read_route(cell, db).await? else {
         let current_name = match named.name.as_deref() {
@@ -192,6 +195,7 @@ pub(crate) async fn routed_binding(
         return Ok(Err(BindingRefusal::Gone(name_gone(db, loss.as_ref(), drop_kept(records, cell, db).await?, current_name))));
     };
     let (pool, route_generation) = (route.value.pool, route.value.generation);
+    if !covers(&pool, &rtdb_log::feed_key::at_birth(&named.feed_key, db.0))? { return Ok(Err(BindingRefusal::Unauthorized)); }
     if let Some(name) = named.name.as_deref() {
         let state = records.name(&pool, name).await?.map(|observed| observed.value);
         if matches!(state, Some(NameRecord::Moved { .. })) {
