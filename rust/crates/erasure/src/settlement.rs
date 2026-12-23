@@ -12,7 +12,7 @@ mod source_region;
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use rtdb_erase_ledger::{erase_ledger::{self, Entry, MaskingMarks}, purge_archive::{ArchivedPurge, PurgeArchive}, retirement};
+use rtdb_erase_ledger::{erase_ledger::{self, Entry, MaskingMarks, PunctureLeft}, purge_archive::{ArchivedPurge, PurgeArchive}, retirement};
 use rtdb_index::{generation::RouterRetirement, kept_total::KeptTotalIdentity};
 use rtdb_reclaim_ledger::collection::CollectionRecords;
 use rtdb_typed::purge::{DurablePurge, DurableSettlement, ErasureState, FramesHeld, LogHold, LogReview, MemberDischarge, PurgeFacts, Retirement};
@@ -491,6 +491,20 @@ fn durable_settlement(position: u64, evidence: &EraseEvidence, family: Option<&F
     DurableSettlement { members, key_shredded_positions }
 }
 
+/// What is left to write before the log of `database` shows the punctures of `issuer`'s erase at `position`. Nothing is left
+/// once its disposal settled: its log takes no further record, and nobody reads below one.
+pub(crate) async fn puncture_left(
+    store: &UnitStore, domain: &str, issuer: Uuid, position: u64, database: Uuid, progress: &EraseEvidence,
+) -> Result<PunctureLeft> {
+    let left = erase_ledger::puncture_left(
+        store, domain, issuer, position, erase_ledger::LoggingDatabase(database), progress.punctured, progress.has_unfinished_pass(),
+    ).await?;
+    if left != PunctureLeft::Nothing && CollectionRecords::new(store).disposal_settled(database).await?.is_some() {
+        return Ok(PunctureLeft::Nothing);
+    }
+    Ok(left)
+}
+
 /// Transient receipt facts from independently settled erase jobs.
 /// A stream can owe log punctures for more than one job and settles only when all of them are accounted for.
 struct MemberPurge {
@@ -535,10 +549,8 @@ impl MemberPurge {
     async fn read(records: &ErasureRecords<'_>, position: u64, progress: EraseEvidence) -> Result<Self> {
         let mut logs = BTreeMap::new();
         for &database in progress.covered.keys() {
-            let logged = erase_ledger::puncture_logged(
-                records.store, records.domain, records.issuer, position, erase_ledger::LoggingDatabase(database), progress.punctured,
-            ).await?;
-            logs.insert(database, MemberLog::read(&progress, database, logged));
+            let left = puncture_left(records.store, records.domain, records.issuer, position, database, &progress).await?;
+            logs.insert(database, MemberLog::read(&progress, database, left == PunctureLeft::Nothing));
         }
         let covered = progress.covered.keys().copied();
         for database in crate::passes::erasure::frames::lost_databases(records.store, records.issuer, covered).await? {

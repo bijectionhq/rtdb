@@ -405,6 +405,11 @@ impl EraseEvidence {
         failure.map_or(Ok(confirmed), |error| Err(error.into()))
     }
 
+    /// Whether some pass recorded what it was about to puncture and never what it did: it stopped, or it runs now.
+    pub fn has_unfinished_pass(&self) -> bool {
+        self.attempts.values().any(|attempt| !self.swept_by_pass.contains_key(&attempt.pass))
+    }
+
     pub(crate) fn reader_leases_expired(&self, lower: i64) -> bool {
         self.expired_for(self.keyrings_digest(), lower)
     }

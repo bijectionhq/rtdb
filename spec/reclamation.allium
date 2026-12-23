@@ -512,7 +512,7 @@ rule EraseFrameDestruction {
     -- The result is recorded once as an erase progress fact (FramesDestroyed), which a restart reads back and no later root or segment withdraws.
     -- The erase pass arms one follow-up per reached member, and per database whose declared loss the family continues, before it records coverage.
     -- The issuer owns each follow-up, so a member's disposal does not remove it.
-    -- The first review runs when the member's share starts (erasure.allium), then hourly until the margin. The review itself wakes no database. The follow-up wakes a parked member whose newest root does not show the erase.
+    -- The first review runs when the member's share starts (erasure.allium), then hourly until the margin. The review itself wakes no database. The follow-up wakes a parked member whose newest root does not show the erase, or whose log owes the record of its punctures.
     -- Inside the margin the follow-up retries admitted drops and parks a cold member again, then reviews once more.
     -- A hot member's current writer, on any node, flushes and drops the segments it already rolled. Nothing rolls it early, so its lease and sessions stand, and the open segment leaves at its own roll within the segment lifetime, which the margin exceeds.
     -- A member placed in another pool is driven by dues of that pool keyed by the member, because a pool holds back the dues of a database that lives elsewhere.

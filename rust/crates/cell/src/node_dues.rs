@@ -244,9 +244,10 @@ impl NodePoolDueWork {
     async fn drive_frame_drops(
         &self, issuer: Db, member: Db, collector: &rtdb_erasure::Collector, erase: Option<u64>,
     ) -> Result<()> {
-        let writer_helps = async || match erase {
-            Some(position) => collector.awaits_writer(issuer.0, position, member.0).await,
-            None => Ok(true),
+        let writer_helps = async || -> Result<bool> {
+            let Some(position) = erase else { return Ok(true) };
+            Ok(collector.awaits_writer(issuer.0, position, member.0).await?
+                || collector.owes_puncture_record(issuer.0, position, member.0).await?)
         };
         if member_pool(&self.registers, &self.cell, &self.pool, member).await?.is_some() {
             let kinds: &[DueKind] = if writer_helps().await? { &[DueKind::Collect, DueKind::Maintenance] } else { &[DueKind::Collect] };

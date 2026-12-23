@@ -374,12 +374,13 @@ impl Collector {
         for issuer in issuers {
             for position in self.storage.purge_positions(issuer).await?.0 {
                 let Some((entry, evidence)) = self.reviewed(issuer, position).await? else { continue };
-                if evidence.frames_destroyed(member) && evidence.images_retired(member) { continue; }
+                let destroyed = evidence.frames_destroyed(member) && evidence.images_retired(member);
+                if destroyed && !self.owes_puncture_record(issuer, position, member).await? { continue; }
                 let Standing::Owed { drive, .. } = Standing::owed((), MemberDue::of(&entry, member), now) else { continue };
                 let due = match drive {
                     Drive::Waits => false,
                     Drive::Pressing if evidence.covered.contains_key(&member) => true,
-                    Drive::Unresolved | Drive::Pressing => self.awaits_writer(issuer, position, member).await?,
+                    Drive::Unresolved | Drive::Pressing => destroyed || self.awaits_writer(issuer, position, member).await?,
                 };
                 if due { return Ok(true); }
             }

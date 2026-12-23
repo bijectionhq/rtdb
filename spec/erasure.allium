@@ -1563,7 +1563,9 @@ rule FamilyEraseCompletesInTwoPhases {
 -- Audited coverage alone cannot discharge a scoped descendant of an originating unit erase.
 -- Additional loss predecessors and later job logs need reviews without inventing member discharges.
 -- A later discharge uses coverage from its own job and cannot borrow that member's review from an unrelated job.
--- A swept puncture or an opened base marker requires the exact opened logged sibling, except for independently resolved lost logs.
+-- A swept puncture, an opened base marker or the swap intent of a pass that never recorded its work requires the exact opened logged sibling, except for independently resolved lost logs and for databases whose disposal settled.
+-- The next pass writes the base marker for a pass that stopped, once no send of that pass can land any more.
+-- The frame review of a destroyed log stays owed until its puncture is logged, writes a lost base marker again, and asks for a wake of a parked member (finished::puncture_left).
 -- The base surfaces are Pages, Log, Objects, Backups, Derived, IndexSections and IndexHead.
 -- The receipt adds Replica when recovery history is configured and IndexRouters when router retirements were confirmed.
 -- Each line reports pending, deleted or punctured, with its counts and 32-byte evidence digest.

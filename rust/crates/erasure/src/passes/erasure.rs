@@ -1296,6 +1296,12 @@ impl Collector {
                 outcomes.insert(position, outcome);
                 continue;
             }
+            // A pass that stopped may have punctured without a marker. Only now can none of its sends land any more, and a log
+            // record that came before one of them would not cover it.
+            if prior.has_unfinished_pass() {
+                erase_ledger::record_punctured(marking.as_ref(), &domain, issuer, position).await?;
+                marks.publish().await?;
+            }
             if !outcome.reached.is_empty() {
                 content.after_swap(&self.storage);
                 let (audit, roots) = match auditor.audit_erased_content(&erased, &family, &mut content).await {

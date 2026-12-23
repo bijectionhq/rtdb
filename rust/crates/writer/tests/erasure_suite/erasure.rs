@@ -2198,6 +2198,47 @@ async fn a_member_that_wrote_before_it_resolved_a_unit_erase_keeps_its_log_line_
     assert_eq!(collector().review_frames(&log, DATABASE, position).await.unwrap(), FrameStanding::Settled);
 }
 
+/// The receipt waits for the record of the puncture in the member's log. Its writer finds that debt by the marker of the pass,
+/// which is lost here before the writer parks. The review of the destroyed frames writes it again and asks for a wake.
+#[tokio::test]
+async fn a_lost_puncture_marker_is_written_again_and_one_wake_logs_the_puncture() {
+    use rtdb_erase_ledger::erase_ledger::{LoggingDatabase, unlogged_punctures};
+    use rtdb_erasure::{FrameStanding, FramesHeld};
+
+    let cell = Cell::new();
+    cell.at(1_000);
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    writer.transact(put_many(1, 1..=2)).await.unwrap();
+    writer.retained_root(None).await.unwrap();
+    writer.transact(erase(3, 1)).await.unwrap();
+    writer.retained_root(None).await.unwrap();
+    let collector = || Collector::over(&cell.erasure(), cell.keeper_time(DATABASE));
+    let (position, outcome) = collector().run_erasures(DATABASE).await.unwrap().into_iter().next().unwrap();
+    assert!(outcome.punctured > 0, "{outcome:?}");
+    let owed = async || unlogged_punctures(cell.units().as_ref(), "test", DATABASE, LoggingDatabase(DATABASE)).await.unwrap();
+    assert!(owed().await.contains(position));
+    let marker = format!("data/test/erase-ledger/punctured/{}/{position:016x}", DATABASE.simple());
+    cell.lose(&rtdb_blob::key::ObjectKey::new(marker).unwrap()).await;
+    assert!(owed().await.is_empty(), "no writer can know of it");
+
+    let parked = writer.park_cold().await.unwrap();
+    writer.seal_parked(parked).await.unwrap();
+    drop(writer);
+    cell.advance_by(100_000_000_000);
+    let log = cell.logs.observer(DATABASE);
+    let review = async || collector().review_frames(&log, DATABASE, position).await.unwrap();
+    assert!(matches!(review().await, FrameStanding::Owed { held: FramesHeld::Unlogged, .. }));
+    assert!(owed().await.contains(position), "the marker is back");
+    assert!(collector().owes_puncture_record(DATABASE, position, DATABASE).await.unwrap());
+
+    let mut woken = cell.writer(DATABASE, 1).await;
+    let parked = woken.park_cold().await.unwrap();
+    woken.seal_parked(parked).await.unwrap();
+    assert!(owed().await.is_empty());
+    assert_eq!(review().await, FrameStanding::Settled);
+}
+
 /// A parked member owes two erases. The root that one wake leaves shows both, so no review asks for a second wake.
 #[tokio::test]
 async fn one_wake_serves_every_erase_that_a_parked_member_owes() {

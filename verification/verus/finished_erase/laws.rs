@@ -1,4 +1,4 @@
-use crate::finished::{all_settled, is_discharged, needs_claims, reached, settled_through, through, Evidence, Listed, Member, Through};
+use crate::finished::{all_settled, is_discharged, needs_claims, puncture_left, reached, settled_through, through, Evidence, Listed, Member, PunctureLeft, Through};
 use vstd::prelude::*;
 
 verus! {
@@ -108,6 +108,48 @@ fn a_receipt_waits_for_every_database(
         }
     }
     out
+}
+
+/// One pass of an erase. It records its intent before it sends, and its work once it knows what landed.
+pub struct Pass {
+    pub intended: bool,
+    pub punctured: bool,
+    pub work: Option<u64>,
+}
+
+pub open spec fn sends_in_order(passes: Seq<Pass>) -> bool {
+    forall|i: int| 0 <= i < passes.len() && (#[trigger] passes[i]).punctured
+        ==> passes[i].intended && (passes[i].work matches Some(count) ==> count > 0)
+}
+
+/// `swept` counts the recorded work, and `unfinished` says that some intent has none.
+pub open spec fn read_of(passes: Seq<Pass>, swept: u64, unfinished: bool) -> bool {
+    &&& swept == 0 ==> forall|i: int| 0 <= i < passes.len() ==> ((#[trigger] passes[i]).work matches Some(count) ==> count == 0)
+    &&& !unfinished ==> forall|i: int| 0 <= i < passes.len() && (#[trigger] passes[i]).intended ==> passes[i].work is Some
+}
+
+/// A writer adds a record to its log for each marker that has none.
+pub open spec fn writer_logs(marked: bool, carried: bool) -> bool { marked && !carried }
+
+/// If any pass punctured, the log carries its record, or its writer will add one: also where that pass stopped at once after
+/// its puncture, and where the marker was lost. The marker that is missing is written on this answer.
+fn no_puncture_is_forgotten(
+    marked: bool, swept: u64, unfinished: bool, carried: bool, Ghost(passes): Ghost<Seq<Pass>>, Ghost(i): Ghost<int>,
+) -> (out: PunctureLeft)
+    requires
+        sends_in_order(passes),
+        read_of(passes, swept, unfinished),
+        0 <= i < passes.len(),
+        passes[i].punctured,
+    ensures
+        out is Nothing ==> carried,
+        carried || writer_logs(marked || out is MarkerAndRecord, carried),
+{
+    proof {
+        assert(passes[i].intended);
+        assert(swept > 0 || unfinished);
+    }
+    puncture_left(marked, swept, unfinished, carried)
 }
 
 }

@@ -3326,6 +3326,9 @@ mod erase_retirement {
             retired: [CHILD.into_bytes()].into(), staged: BTreeSet::new(),
         }).await.unwrap();
         progress.write(DATABASE, 8, &EraseProgress::Covered { db: CHILD.into_bytes(), through: 4 }).await.unwrap();
+        // The child was dropped before its writer could log the puncture.
+        erase_ledger::record_punctured(&marking, DOMAIN, DATABASE, 8).await.unwrap();
+        erase_ledger::record_logged_puncture(&marking, DOMAIN, DATABASE, 8, erase_ledger::LoggingDatabase(DATABASE)).await.unwrap();
         keys.publish().await.unwrap();
         assert!(!records.purge_landed(8).await.unwrap());
         let partial = records.state(erased, &committed, |_| 3).await.unwrap();
@@ -3682,6 +3685,9 @@ mod erase_retirement {
         assert!(progress.evidence(DATABASE, position).await.unwrap().images_retired(DATABASE));
         records.write(DATABASE, position, &EraseProgress::SwapIntent {
             pass: [1; 16], attempt: [2; 16], send_until: generation, rings: [seal.ring()].into(),
+        }).await.unwrap();
+        records.write(DATABASE, position, &EraseProgress::Swept {
+            pass: [1; 16], patched: 0, punctured: 0, sketch_pages: 0, index_sections: 0, lost: false,
         }).await.unwrap();
         keys.publish().await.unwrap();
         assert!(archive.read(DATABASE, position).await.unwrap().is_none());

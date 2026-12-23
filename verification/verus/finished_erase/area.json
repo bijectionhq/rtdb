@@ -1,5 +1,5 @@
 {
-  "summary": "By which answers of the ledger an erase counts as finished. A position is remembered as settled only if every erase of the log at or below it has its receipt, and a ledger whose mark is below the position that is asked for says nothing. The deadline that is answered is the earliest one owed. A scope is discharged only if evidence shows of each database that neither its files nor what it staged holds an erased row. A log owes its record of a puncture if either trace of one stands.",
+  "summary": "By which answers of the ledger an erase counts as finished. A position is remembered as settled only if every erase of the log at or below it has its receipt, and a ledger whose mark is below the position that is asked for says nothing. The deadline that is answered is the earliest one owed. A scope is discharged only if evidence shows of each database that neither its files nor what it staged holds an erased row. If any pass punctured, the log carries a record of it or its writer will add one, also where the pass stopped or the marker was lost.",
   "caller_sources": [
     "rust/crates/erase-ledger/src/erase_ledger.rs",
     "rust/crates/erase-ledger/src/purge_archive.rs",
@@ -19,11 +19,16 @@
     "proof::finished::through": "rust/crates/erase-ledger/src/finished.rs",
     "proof::finished::needs_claims": "rust/crates/erase-ledger/src/finished.rs",
     "proof::finished::is_discharged": "rust/crates/erase-ledger/src/finished.rs",
-    "proof::finished::owes_a_log_record": "rust/crates/erase-ledger/src/finished.rs",
     "proof::laws::nothing_is_unsettled_below": "verification/verus/finished_erase/laws.rs",
     "proof::laws::what_is_remembered_settled": "verification/verus/finished_erase/laws.rs",
     "proof::laws::an_owed_erase_is_answered": "verification/verus/finished_erase/laws.rs",
-    "proof::laws::a_receipt_waits_for_every_database": "verification/verus/finished_erase/laws.rs"
+    "proof::laws::a_receipt_waits_for_every_database": "verification/verus/finished_erase/laws.rs",
+    "proof::finished::may_have_punctured": "rust/crates/erase-ledger/src/finished.rs",
+    "proof::finished::puncture_left": "rust/crates/erase-ledger/src/finished.rs",
+    "proof::laws::sends_in_order": "verification/verus/finished_erase/laws.rs",
+    "proof::laws::read_of": "verification/verus/finished_erase/laws.rs",
+    "proof::laws::writer_logs": "verification/verus/finished_erase/laws.rs",
+    "proof::laws::no_puncture_is_forgotten": "verification/verus/finished_erase/laws.rs"
   },
   "controls": {
     "a_short_ledger_settles_everything": {
@@ -167,14 +172,48 @@
       "mutate": [
         {
           "file": "rust/crates/erase-ledger/src/finished.rs",
-          "find": "    marked || swept > 0\n",
-          "replace": "    marked\n"
+          "find": "    marked || swept > 0 || unfinished\n",
+          "replace": "    marked || unfinished\n"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/erase-ledger/src/finished.rs",
-          "function": "owes_a_log_record",
+          "function": "may_have_punctured",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_pass_that_stopped_punctured_nothing": {
+      "defect": "The receipt of an erase that punctured is dated without the record in the log, because its pass stopped before it recorded anything.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/finished.rs",
+          "find": "    marked || swept > 0 || unfinished\n",
+          "replace": "    marked || swept > 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/finished.rs",
+          "function": "may_have_punctured",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_lost_marker_is_not_missed": {
+      "defect": "A receipt waits for ever for a record that no writer knows of.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/finished.rs",
+          "find": "    } else if marked {\n        PunctureLeft::Record\n",
+          "replace": "    } else if marked || swept > 0 {\n        PunctureLeft::Record\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/finished.rs",
+          "function": "puncture_left",
           "category": "postcondition not satisfied"
         }
       ]

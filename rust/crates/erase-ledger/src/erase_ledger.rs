@@ -589,11 +589,14 @@ pub async fn record_logged_puncture(store: &UnitStore, domain: &str, issuer: Uui
     put_once(store, &ObjectKey::new(format!("{}/{position:016x}/{}", punctured_prefix(domain, issuer), database.0.simple()))?).await
 }
 
-/// A swept puncture independently establishes the obligation even if its base is absent.
-/// The base also catches interruption after recording the puncture but before recording work.
-pub async fn puncture_logged(
-    store: &UnitStore, domain: &str, issuer: Uuid, position: u64, database: LoggingDatabase, swept: u64,
-) -> Result<bool> {
+pub use super::finished::PunctureLeft;
+
+/// What is left to write before `database`'s log shows the punctures of `issuer`'s erase at `position`. `swept` counts the
+/// punctures that its passes recorded, and `unfinished` says that a pass recorded what it was about to puncture and never what
+/// it did. Either one owes the record even if the base is absent.
+pub async fn puncture_left(
+    store: &UnitStore, domain: &str, issuer: Uuid, position: u64, database: LoggingDatabase, swept: u64, unfinished: bool,
+) -> Result<PunctureLeft> {
     async fn present(store: &UnitStore, key: ObjectKey) -> Result<bool> {
         match store.read_object(&key, ObjectRead::Fresh).await {
             Ok(bytes) if bytes.is_empty() => Ok(true),
@@ -603,8 +606,10 @@ pub async fn puncture_logged(
         }
     }
     let base = format!("{}/{position:016x}", punctured_prefix(domain, issuer));
-    if !finished::owes_a_log_record(present(store, ObjectKey::new(base.clone())?).await?, swept) { return Ok(true); }
-    present(store, ObjectKey::new(format!("{base}/{}", database.0.simple()))?).await
+    let marked = present(store, ObjectKey::new(base.clone())?).await?;
+    if !finished::may_have_punctured(marked, swept, unfinished) { return Ok(PunctureLeft::Nothing); }
+    let carried = present(store, ObjectKey::new(format!("{base}/{}", database.0.simple()))?).await?;
+    Ok(finished::puncture_left(marked, swept, unfinished, carried))
 }
 
 /// The positions an issuer's erase pass punctured that the asking database's log does not yet carry,
@@ -2604,14 +2609,19 @@ mod tests {
         keys.publish().await.unwrap();
 
         let base = ObjectKey::new(format!("{}/{:016x}", punctured_prefix("test", issuer), 15u64)).unwrap();
-        assert!(!puncture_logged(&units, "test", issuer, 15, LoggingDatabase(asking), 0).await.unwrap());
+        let left = async |database, swept, unfinished| {
+            puncture_left(&units, "test", issuer, 15, LoggingDatabase(database), swept, unfinished).await.unwrap()
+        };
+        assert_eq!(left(asking, 0, false).await, PunctureLeft::Record);
         raw.remove(&base).await;
-        assert!(!puncture_logged(&units, "test", issuer, 15, LoggingDatabase(asking), 1).await.unwrap());
+        assert_eq!(left(asking, 0, false).await, PunctureLeft::Nothing);
+        assert_eq!(left(asking, 1, false).await, PunctureLeft::MarkerAndRecord);
+        assert_eq!(left(asking, 0, true).await, PunctureLeft::MarkerAndRecord, "a pass stopped before it wrote the base");
         let (keys, sealing) = sealing_handle(&units, issuer).await;
         record_logged_puncture(&sealing, "test", issuer, 15, LoggingDatabase(asking)).await.unwrap();
         keys.publish().await.unwrap();
-        assert!(puncture_logged(&units, "test", issuer, 15, LoggingDatabase(asking), 1).await.unwrap());
-        assert!(!puncture_logged(&units, "test", issuer, 15, LoggingDatabase(issuer), 1).await.unwrap());
+        assert_eq!(left(asking, 1, false).await, PunctureLeft::Nothing);
+        assert_eq!(left(issuer, 1, false).await, PunctureLeft::MarkerAndRecord);
 
         let unlogged = unlogged_punctures(units.as_ref(), "test", issuer, LoggingDatabase(asking)).await.unwrap();
         assert!(unlogged.is_empty());

@@ -16,6 +16,7 @@ use rtdb_reclaim_ledger::collection::{LostLog, SegmentRetirement, SegmentRetirem
 use super::{extent::{self, Evidence, Kept, LogState}, frame_bound::{BoundingRoot, Unbounded, bound}, *};
 use crate::progress::{EraseEvidence, EraseProgress, EraseProgressRecords};
 use crate::settlement::lost_regions::LostRegions;
+use rtdb_erase_ledger::erase_ledger::PunctureLeft;
 use rtdb_lineage::lineage_secrets::ReplacedRegion;
 
 /// How often what is still held is reviewed before the erase's deadline margin. A review itself wakes no
@@ -119,6 +120,23 @@ impl ErasureStorage {
     /// Writes progress facts about erases of `issuer`, each with its position, under the issuer's publication keyring.
     pub(super) async fn record_progress(&self, issuer: Uuid, facts: &[(u64, EraseProgress)]) -> Result<()> {
         if facts.is_empty() { return Ok(()); }
+        let (marks, marking) = self.issuer_marks(issuer).await?;
+        let records = EraseProgressRecords::new(marking.as_ref(), self.domain_name());
+        for (position, fact) in facts { records.write(issuer, *position, fact).await?; }
+        marks.publish().await?;
+        Ok(())
+    }
+
+    /// Writes the marker again that the writers of the family find the punctures of an erase by.
+    async fn mark_punctured(&self, issuer: Uuid, position: u64) -> Result<()> {
+        let (marks, marking) = self.issuer_marks(issuer).await?;
+        erase_ledger::record_punctured(marking.as_ref(), self.domain_name(), issuer, position).await?;
+        marks.publish().await?;
+        Ok(())
+    }
+
+    /// The store that seals what the erase job of `issuer` writes, with the keyring to publish afterwards.
+    async fn issuer_marks(&self, issuer: Uuid) -> Result<(Arc<PublicationKeys>, Arc<UnitStore>)> {
         let plan = ErasePlan::over(self);
         let lineage = match plan.member(issuer).await? {
             Some(own) => self.open_head(&own.catalog)?.map(|meta| meta.lineage_id()),
@@ -137,10 +155,7 @@ impl ErasureStorage {
         let marks = Arc::new(PublicationKeys::new(Arc::clone(self.units().keys()), lineage));
         let marking = self.units().sealing(Arc::clone(&marks),
             rtdb_unit_store::publication::UploadTag::erase_job(Arc::clone(self.store()), issuer, 0));
-        let records = EraseProgressRecords::new(marking.as_ref(), self.domain_name());
-        for (position, fact) in facts { records.write(issuer, *position, fact).await?; }
-        marks.publish().await?;
-        Ok(())
+        Ok((marks, marking))
     }
 }
 
@@ -189,12 +204,13 @@ impl Collector {
     }
 
     /// Records the destruction of the frames of `log`'s database at or before the erase at `position` of `issuer` once the
-    /// drop journal proves it, and otherwise says what holds them. Wakes no database.
+    /// drop journal proves it, and otherwise says what holds them. A log whose frames are destroyed still owes the record of
+    /// the punctures ([`Self::unlogged`]). Wakes no database.
     pub async fn review_frames(&self, log: &DatabaseLog, issuer: Uuid, position: u64) -> Result<FrameStanding> {
         let Some((entry, evidence)) = self.reviewed(issuer, position).await? else { return Ok(FrameStanding::Settled) };
         let member = log.database();
         if evidence.frames_destroyed(member) {
-            return Ok(FrameStanding::Settled);
+            return self.unlogged(log, issuer, position, &entry, &evidence).await;
         }
         // The witness is read before the head: a frame above a closed head is appended after this read, so it is later
         // than the witnessed time. Read the other way round, a frame committed between the two could be earlier.
@@ -213,7 +229,7 @@ impl Collector {
                 self.record(issuer, position, &EraseProgress::FramesDestroyed {
                     db: *member.as_bytes(), through, at_micros: now.upper().0,
                 }).await?;
-                return Ok(Standing::Settled);
+                return self.unlogged(log, issuer, position, &entry, &evidence).await;
             }
             Err(held) => held,
         };
@@ -226,6 +242,41 @@ impl Collector {
             }
         }
         Ok(Standing::owed(held, MemberDue::of(&entry, member), now))
+    }
+
+    /// Whether the log of a member whose frames are destroyed still owes the record of the punctures. The receipt waits for it,
+    /// and a parked member appends nothing until it is woken. A marker that is lost is written again here, once no send can
+    /// land after it, because the writer finds its debt by that marker alone. A log that ended takes no record, so its own
+    /// disposal settles this.
+    async fn unlogged(
+        &self, log: &DatabaseLog, issuer: Uuid, position: u64, entry: &erase_ledger::Entry, evidence: &EraseEvidence,
+    ) -> Result<FrameStanding> {
+        let member = log.database();
+        let left = self.puncture_left(issuer, position, member, evidence).await?;
+        if left == PunctureLeft::Nothing { return Ok(Standing::Settled); }
+        match log.head().await {
+            Ok(head) => match head.value {
+                Head::Hot { .. } | Head::Cold(..) => {}
+                Head::End { .. } => return Ok(Standing::Settled),
+            },
+            Err(Refusal::NotFound) => return Ok(Standing::Settled),
+            Err(error) => return Err(rtdb_log::log_error(error)),
+        }
+        if left == PunctureLeft::MarkerAndRecord && evidence.recovery_settled() {
+            self.storage.mark_punctured(issuer, position).await?;
+        }
+        Ok(Standing::owed(FramesHeld::Unlogged, MemberDue::of(entry, member), self.time.witness_scope().await?))
+    }
+
+    async fn puncture_left(&self, issuer: Uuid, position: u64, member: Uuid, evidence: &EraseEvidence) -> Result<PunctureLeft> {
+        crate::settlement::puncture_left(self.storage.store().as_ref(), self.storage.domain_name(), issuer, position, member, evidence).await
+    }
+
+    /// Whether the log of `member` still owes the record of the punctures of the erase at `position` of `issuer`. A writer
+    /// appends it with the root that it publishes when it parks.
+    pub async fn owes_puncture_record(&self, issuer: Uuid, position: u64, member: Uuid) -> Result<bool> {
+        let Some((_, evidence)) = self.reviewed(issuer, position).await? else { return Ok(false) };
+        Ok(self.puncture_left(issuer, position, member, &evidence).await? != PunctureLeft::Nothing)
     }
 
     /// The position that bounds the member's frames the erase covers, once every one of them is destroyed.
