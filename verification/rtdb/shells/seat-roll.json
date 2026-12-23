@@ -181,7 +181,7 @@
         "rust/crates/writer/src/pipeline/seat.rs"
       ],
       "require": {
-        "the seat reports lost or fenced once and never retries the failed roll": "Err\\(_\\)\\s+if\\s+!seat\\.writer\\.holds\\(\\)\\.await\\s+=>\\s+Ok\\(Roll::Lost\\),[\\s\\S]*?Err\\(WriteError::Definite\\(Refusal::HeadMoved\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+Refusal::Fenced\\)\\)\\s+=>\\s+Ok\\(Roll::Fenced\\),[\\s\\S]*?Err\\(error\\)\\s+=>\\s+Err\\(write_anomaly\\(error\\)\\),"
+        "the seat reports lost or fenced once and never retries the failed roll": "let\\s+overtaken\\s+=\\s+matches!\\(error,\\s+WriteError::Definite\\(Refusal::HeadMoved\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+Refusal::Fenced\\)\\);\\s+match\\s+after_failure\\(seat\\.writer\\.holds\\(\\)\\.await,\\s+quarantined,\\s+overtaken\\)\\s+\\{\\s+AfterFailure::Lost\\s+=>\\s+Ok\\(Roll::Lost\\),[\\s\\S]*?AfterFailure::TearDown\\s+=>\\s+Ok\\(Roll::Fenced\\),\\s+AfterFailure::Stay\\s+=>\\s+Err\\(write_anomaly\\(error\\)\\),"
       }
     },
     {

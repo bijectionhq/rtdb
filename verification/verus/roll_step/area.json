@@ -1,0 +1,49 @@
+{
+  "summary": "What a writer does after its roll failed. after_failure reads whether the seat still holds its capability, whether the head is quarantined and whether another writer took it over. The writer stays on its segment only when none of the three stops it.",
+  "caller_sources": [
+    "rust/crates/writer/src/pipeline/seat.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::roll_step::after_failure": "rust/crates/writer/src/pipeline/seat/roll_step.rs",
+    "proof::laws::a_writer_that_stays_may_write": "verification/verus/roll_step/laws.rs"
+  },
+  "controls": {
+    "a_seat_without_a_capability_stays": {
+      "defect": "A seat that holds no capability is told to stay.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/roll_step.rs",
+          "find": "    if !holds {\n        AfterFailure::Lost",
+          "replace": "    if !holds {\n        AfterFailure::Stay"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/roll_step.rs",
+          "function": "after_failure",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_quarantined_writer_rolls_on": {
+      "defect": "A quarantined head is treated as a head that another writer took.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/roll_step.rs",
+          "find": "    } else if quarantined {\n        AfterFailure::Withdraw",
+          "replace": "    } else if quarantined {\n        AfterFailure::TearDown"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/roll_step.rs",
+          "function": "after_failure",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

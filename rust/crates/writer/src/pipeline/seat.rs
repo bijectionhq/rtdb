@@ -165,6 +165,8 @@ pub(super) struct SeatOpened {
 
 mod mode;
 mod phase;
+mod roll_step;
+use roll_step::{AfterFailure, after_failure};
 pub(super) use mode::{RecoveryCause, ServesNow, WriterMode};
 pub(super) use phase::Admits;
 
@@ -1268,15 +1270,20 @@ impl SeatLifecycle<'_> {
                 | WriteError::Unknown(Unknown { cause: UnknownCause::Equivocated { held, sent } })) => {
                 Err(self.database.writes().equivocated(held.map(|held| *held), *sent).await)
             }
-            Err(_) if !seat.writer.holds().await => Ok(Roll::Lost),
-            Err(error) if rtdb_log::refusal::refused_by_quarantine(&error) => {
-                self.database.writes().withdraw_writer();
-                Ok(Roll::Lost)
+            Err(error) => {
+                let quarantined = rtdb_log::refusal::refused_by_quarantine(&error);
+                // A fencer's seal won the head, or a call drained after the check was answered `Fenced` or `Unknown`.
+                let overtaken = matches!(error, WriteError::Definite(Refusal::HeadMoved { .. } | Refusal::Fenced));
+                match after_failure(seat.writer.holds().await, quarantined, overtaken) {
+                    AfterFailure::Lost => Ok(Roll::Lost),
+                    AfterFailure::Withdraw => {
+                        self.database.writes().withdraw_writer();
+                        Ok(Roll::Lost)
+                    }
+                    AfterFailure::TearDown => Ok(Roll::Fenced),
+                    AfterFailure::Stay => Err(write_anomaly(error)),
+                }
             }
-            // A fencer's seal won the head, or a call drained after the check was answered `Fenced` or `Unknown`: final,
-            // the writer tears down rather than roll in place.
-            Err(WriteError::Definite(Refusal::HeadMoved { .. } | Refusal::Fenced)) => Ok(Roll::Fenced),
-            Err(error) => Err(write_anomaly(error)),
         }
     }
 
