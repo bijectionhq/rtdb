@@ -4370,6 +4370,44 @@ async fn drop_stopped_between_two_records(covered: bool) {
     assert_eq!(second.head().meta.principal_revocations().receipt(&principal), Some((&row, at)));
 }
 
+/// The first record is destroyed as a drop does, and the object of the only root above it is damaged. The birth root is the
+/// one left, and it does not reach the log.
+#[tokio::test]
+async fn a_drop_that_stopped_under_a_damaged_root_is_refused_until_its_object_is_put_back() {
+    use rtdb_fold_persisted::durable_roots;
+
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut first = wake(&cell, &handle, cold).await;
+    first.apply_transaction(&put(1, 1, "under the root")).await.unwrap();
+    first.apply_transaction(&put(2, 2, "under the root")).await.unwrap();
+    first.flush_writer().flush().await.unwrap().expect("a root over both rows");
+    let s1 = segment(&handle).await;
+    let page = handle.segments.read(&s1, s1.genesis.base, 1).await.unwrap();
+    first.db_log.puncture_fixture(&page, s1.genesis.base, &s1).await.unwrap();
+    drop(first);
+    let mut whole = Vec::new();
+    for key in durable_roots::root_keys(cell.store.as_ref(), DATABASE).await.unwrap() {
+        if durable_roots::root_key_identity(DATABASE, &key).is_none() { continue; }
+        whole.push((key.clone(), cell.store.read_object(&key, rtdb_store::ObjectRead::Fresh).await.unwrap()));
+        cell.plant(&key, bytes::Bytes::from_static(b"damaged")).await;
+    }
+    assert!(!whole.is_empty());
+
+    let next = log.log(&cell, [2; 32], DATABASE);
+    log.silence(KEY);
+    let (won, writer) = seal_hot(&next, next.head().await.unwrap().version).await;
+    let won = Won::failover(next, writer, cell.store.as_ref(), won).await.expect("the walk reaches the birth root");
+    let refused = writer_database(&cell).await.seat_lifecycle().open_writer(won).await.expect_err("no root reaches the log");
+    assert_eq!(refused.code, crate::errors::ROOT_DAMAGED);
+    assert_eq!(cell.incidents.count(crate::incidents::ROOT_OBJECT_DAMAGED_TOTAL), 1);
+
+    for (key, bytes) in whole { cell.plant(&key, bytes).await; }
+    let (third, _) = fail_over(&cell, &log, [3; 32]).await;
+    assert_eq!(super::visible_docs(&third).await, 2);
+}
+
 #[tokio::test]
 async fn records_after_a_cuts_tip_replay_once_onto_its_root_after_failover() {
     let cell = Cell::new();

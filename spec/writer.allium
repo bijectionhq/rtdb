@@ -564,6 +564,8 @@ use "./read.allium" as read
 -- Where the log begins at no kept root, replay leaves those records out and starts right above the newest root, which holds them.
 -- It still takes the root publications and their coverage from the records that it leaves out, because the newest root can be published and not yet covered.
 -- A log that begins above the position after its newest root is refused, since neither holds the records between them.
+-- A drop ends at a segment boundary where the register holds a root, at or below the newest root, so either of the two roots answers for the other.
+-- An open that passed over a damaged newer root and finds records above the older root gone is refused `rtdb/root-damaged`, and never as a lost writer.
 -- Parked segment recovery on wake, restore, and flush enforces `predecessor_drop_admitted` (tiled predecessor prefix) and refuses `rtdb/park-tail-retained` rather than dropping a successor or sealing a restore over an untiled purged barrier.
 -- The seated writer retains one cross-pool walk between pages, scoped to the exact segment, writer epoch, head version, root register, checkpoint, barrier and drop limit.
 -- Each page checks at most 64 remaining immutable live-key envelopes and starts discovery only after checking every live member.

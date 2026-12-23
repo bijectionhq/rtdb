@@ -776,7 +776,13 @@ Three states hold nothing else that answers:
 
 - The database was parked and woken, and the object of the root it was parked on was damaged after the wake. The park released every older root and dropped the log below that root.
 - The database has published no root, and its birth object was damaged after a wake. The head held the birth root until the wake. The log states the class and the signed terms of the birth, but not its window, its census or the closures it inherited.
-- The log has rolled, and no root has followed the boundary root yet. That root lies at the end of the older segment, and its publication drops that segment at once. An idle database stays in this state until its next flush that publishes a root. After that root, the register keeps the boundary root beside it, and either one answers for the other.
+- The log has rolled, and no root has followed the boundary root yet. That root lies at the end of the older segment, and its publication drops that segment at once. The same holds while that drop is under way or stopped partway: an older root no longer reaches the log. An idle database stays in this state until its next flush that publishes a root. After that root, the register keeps the boundary root beside it, and either one answers for the other.
+
+Outside these states one damaged object leaves no gap.
+A drop ends at the newest root's position or below, and always at the end of a segment where the register holds a root (`drop_through`). It reads the newest root whole before the first key goes.
+So the log keeps every record above two roots, the newest one and the one at its floor, and either answers for the other.
+An older root stays in the register from the first destroyed key until the drop is done, and its own records can be gone then. The search takes it only when both of the others are damaged, and the open is then refused.
+The archive of sealed segments does not fill such a gap: it holds batch seals and frame openings, and no rows.
 
 The third state is routine, and it stays as it is.
 Keeping the older segment until the next root would close it, but the segment holds the log copy of every row erased in it, and that copy has to go with the roll.
@@ -805,11 +811,12 @@ It does not stop between two record keys of one drop, and the collector writes p
 | Flush | `RootPublish`, before `RootCovered` or the register edit | The log publishes the root and the register does not select it. | Yes, from the root before it. The replay finishes the publication. |
 | Roll | the new segment is installed, before the boundary root | The older segment is the tail. | Yes. The older segment goes only below a registered root. |
 | Roll | the boundary root is registered, before the older segment goes | Both answer. | Yes. The next drop pass takes the segment. |
-| Segment drop | some record keys are destroyed, oldest first | The log begins inside a segment, at a position where no root is kept. | Yes, from the newest root (`a_log_whose_drop_stopped_between_two_records_opens_from_its_newest_root`). If that root is damaged as well, an older one cannot reach the log, and the open is refused with `rtdb/root-damaged`. |
+| Segment drop | some record keys are destroyed, oldest first | The log begins inside a segment, at a position where no root is kept. | Yes, from the newest root (`a_log_whose_drop_stopped_between_two_records_opens_from_its_newest_root`). If that root is damaged as well, the root at the end of the dropped segments answers. Where that is the same root, an older one cannot reach the log, and the open is refused with `rtdb/root-damaged` (`a_drop_that_stopped_under_a_damaged_root_is_refused_until_its_object_is_put_back`). |
 | Segment drop | every record key, before the journal row | As above, with the segment's own key still live. | Yes. The drop repeats, and destroying a key again changes nothing. |
 | Segment drop | the journal row, before the segment's key | The row names a send. | Yes. The drop is sent again under the root registered now. |
 | Segment drop | the key in one region | The key is unsettled. | Yes. The walk records the drop as owed, and a later pass follows the tombstone to the other region. |
 | Segment drop | the key in both regions, before the row is settled | A tombstone under an open row. | Yes. The walk or the next pass settles the row. |
+| Segment drop | the last key, before the register releases the older roots | The register names a root whose following records are gone. | Yes, from the newest root, or from the one at the log's floor if that is damaged. If both are damaged, the open is refused with `rtdb/root-damaged`. |
 | Several segments | the drop of one of them | The older ones are gone, and the log begins at a segment. | Yes, as for a segment that stopped halfway. |
 | Park | the cut, before the head's seal | The head is still `Hot`. | Yes, by a failover. |
 | Park | the seal, before the root object | The parked head alone holds the root. | Yes. A wake stores the object before its own seal replaces the head (`a_wake_that_stops_after_its_seal_leaves_the_parked_root_to_the_next_writer`). |

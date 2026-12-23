@@ -3029,6 +3029,10 @@ class WriterShellTests(ShellCase):
             ("", "self.database.start_writer(writer_epoch, serving, first, birth_at).await?;\n        " + catch_up),
         )
         self.check_rejected_replacements(
+            "multi-replay", "writer activation follows replay and an epoch check",
+            "self.database.require_replay_from(opened)?;", ("", "self.database.require_replay_from(opened).ok();"),
+        )
+        self.check_rejected_replacements(
             "multi-replay", "writer activation follows replay and an epoch check", refresh,
             ("", refresh.replace("await?;", "await.ok();")),
         )

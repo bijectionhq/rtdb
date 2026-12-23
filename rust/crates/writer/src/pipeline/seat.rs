@@ -655,6 +655,22 @@ impl WriterCore {
 }
 
 impl WriterCore {
+    /// Refuses an open whose replay could not start at `opened`. The walk passed over a newer root object that does not open,
+    /// and a drop that stopped partway already took records above `opened`, so the older root does not reach the log.
+    fn require_replay_from(&self, opened: Lsn) -> Result<()> {
+        let Some(image) = self.require_prefix()?.replayed().map(|replayed| replayed.image()) else { return Ok(()) };
+        if image <= opened.0 { return Ok(()); }
+        let database = self.options.database;
+        let refused = Anomaly::from_code(crate::errors::ROOT_DAMAGED, format!(
+            "The root object at {image} of {database} does not open, and the log no longer holds every record above the older root at {}. \
+             The section \"A root object that does not open\" of dev/architecture/writer.md says what to do", opened.0,
+        ));
+        self.options.incidents.record(rtdb_observe::Incident::new(
+            crate::incidents::ROOT_OBJECT_DAMAGED_TOTAL, refused.code.name, refused.to_string(),
+        ).with_database(database.to_string()));
+        Err(refused)
+    }
+
     /// Makes a new root due where the replay started at `opened`, below the newest root that the log publishes. The walk
     /// passes over the object of a published root only when it does not open.
     fn replace_passed_root(&mut self, opened: Lsn) -> Result<()> {
@@ -1035,6 +1051,7 @@ impl SeatLifecycle<'_> {
         // only replay if the segment already holds records above `opened`.
         if !clean_cold || through != opened {
             self.database.catch_up(through).await?;
+            self.database.require_replay_from(opened)?;
         }
         if masks_current {
             self.database.publish_exact_mirror();
