@@ -50,6 +50,7 @@ pub use rtdb_index_witness::footprint::Use;
 mod candidate;
 mod cut_step;
 mod fence_premise;
+pub use fence_premise::must_enroll;
 mod fences;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod failed_guards;

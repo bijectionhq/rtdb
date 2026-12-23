@@ -39,6 +39,11 @@ pub(super) fn may_cut(settled: Option<u64>, asked: u64) -> Option<bool> {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (unrooted || sketches)))]
 pub(super) fn owes_jobs(unrooted: bool, sketches: bool) -> bool { unrooted || sketches }
 
+/// Whether a park may publish the newest root as it is. It may not while that root is `withheld`, because the parked head
+/// would name the files that its erase jobs did not reach.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == !(unrooted || sketches || withheld)))]
+pub(super) fn parks_as_it_is(unrooted: bool, sketches: bool, withheld: bool) -> bool { !owes_jobs(unrooted, sketches) && !withheld }
+
 /// What certifies a root that covers `through`, where a boundary cut names `boundary`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out is Open <==> boundary is None,

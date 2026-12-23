@@ -1,13 +1,17 @@
 {
-  "summary": "A fence write that names an issuer is confirmed by the cell register, and one that names none needs an enrolled ledger or a sealed fence.",
+  "summary": "A fence write that names an issuer is confirmed by the cell register, and one that names none needs an enrolled ledger or a sealed fence. The writer enrolls a ledger before the decision whenever the decision would enroll it, so no admitted write is refused for want of an enrollment.",
   "caller_sources": [
-    "rust/crates/tx/src/transact/fences.rs"
+    "rust/crates/tx/src/transact/fences.rs",
+    "rust/crates/writer/src/pipeline/fences.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::premise::fence_premise": "rust/crates/tx/src/transact/fence_premise.rs"
+    "proof::premise::fence_premise": "rust/crates/tx/src/transact/fence_premise.rs",
+    "proof::premise::must_enroll": "rust/crates/tx/src/transact/fence_premise.rs",
+    "proof::laws::a_decision_enrolls_only_what_the_writer_enrolled": "verification/verus/fence_premise/laws.rs",
+    "proof::laws::a_confirmed_ledger_is_not_enrolled_again": "verification/verus/fence_premise/laws.rs"
   },
   "controls": {
     "a_ledger_is_enrolled_without_an_issuer": {
@@ -74,6 +78,40 @@
         {
           "file": "rust/crates/tx/src/transact/fence_premise.rs",
           "function": "fence_premise",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "another_store_edition_is_left_out": {
+      "defect": "The writer enrolls no ledger that another store edition confirmed.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/fence_premise.rs",
+          "find": "Some(held) => !open || held != issued,",
+          "replace": "Some(_) => !open,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/fence_premise.rs",
+          "function": "must_enroll",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_new_open_trusts_the_old_tag": {
+      "defect": "A new open of the database trusts the tag that an earlier one confirmed.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/fence_premise.rs",
+          "find": "Some(held) => !open || held != issued,",
+          "replace": "Some(held) => held != issued,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/fence_premise.rs",
+          "function": "must_enroll",
           "category": "postcondition not satisfied"
         }
       ]

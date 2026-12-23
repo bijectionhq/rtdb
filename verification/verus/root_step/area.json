@@ -1,5 +1,5 @@
 {
-  "summary": "When a writer may cut a root, whether erase jobs are still owed to the files the next root names, and what certifies a root. A root is cut only by the writer that serves and only once all it decided is applied, and a boundary root rests on the fence of the segment that ends there.",
+  "summary": "When a writer may cut a root, whether erase jobs are still owed to the files the next root names, and what certifies a root. A root is cut only by the writer that serves and only once all it decided is applied, and a boundary root rests on the fence of the segment that ends there. A park publishes the newest root as it is only if no job is owed and the root is not withheld.",
   "caller_sources": [
     "rust/crates/writer/src/pipeline/flush.rs"
   ],
@@ -10,7 +10,8 @@
     "proof::root_step::holds_prefix": "rust/crates/writer/src/pipeline/flush/root_step.rs",
     "proof::root_step::may_cut": "rust/crates/writer/src/pipeline/flush/root_step.rs",
     "proof::root_step::owes_jobs": "rust/crates/writer/src/pipeline/flush/root_step.rs",
-    "proof::root_step::certificate": "rust/crates/writer/src/pipeline/flush/root_step.rs"
+    "proof::root_step::certificate": "rust/crates/writer/src/pipeline/flush/root_step.rs",
+    "proof::root_step::parks_as_it_is": "rust/crates/writer/src/pipeline/flush/root_step.rs"
   },
   "controls": {
     "a_later_writers_prefix_is_cut": {
@@ -94,6 +95,23 @@
         {
           "file": "rust/crates/writer/src/pipeline/flush/root_step.rs",
           "function": "certificate",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_withheld_root_is_parked": {
+      "defect": "A park publishes a root whose erase jobs did not run.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/root_step.rs",
+          "find": "!owes_jobs(unrooted, sketches) && !withheld }",
+          "replace": "!owes_jobs(unrooted, sketches) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/root_step.rs",
+          "function": "parks_as_it_is",
           "category": "postcondition not satisfied"
         }
       ]

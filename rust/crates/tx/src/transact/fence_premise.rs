@@ -42,6 +42,17 @@ pub fn fence_premise(issued: Option<u64>, enrolled: Option<u64>, sealed: bool) -
     }
 }
 
+/// Whether the writer enrolls a ledger in the cell's register before the decision reads it. `issued` is the store epoch of the
+/// write's issuer, `confirmed` the one of the tag that this open of the database confirmed, and `open` says that this open
+/// confirmed its tags at all. A decision that enrolls a ledger which the writer left out refuses the write.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (!open || confirmed != Some(issued))))]
+pub fn must_enroll(issued: u64, confirmed: Option<u64>, open: bool) -> bool {
+    match confirmed {
+        Some(held) => !open || held != issued,
+        None => true,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -56,5 +67,13 @@ mod tests {
         }
         assert_eq!(fence_premise(None, None, true), FencePremise::Held);
         assert_eq!(fence_premise(None, None, false), FencePremise::MissingIssuer);
+    }
+
+    #[test]
+    fn a_ledger_is_enrolled_again_unless_this_open_confirmed_it_under_the_same_store_epoch() {
+        assert!(!must_enroll(2, Some(2), true));
+        assert!(must_enroll(2, Some(2), false));
+        assert!(must_enroll(2, Some(1), true));
+        assert!(must_enroll(2, None, true));
     }
 }

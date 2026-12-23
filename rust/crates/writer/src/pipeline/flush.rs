@@ -18,7 +18,7 @@ use rtdb_catalog::PublishRecord;
 use {rtdb_value::hash::Digest, rtdb_fold_core::digest::chain_link};
 use self::commit_step::{Standing, TableStep, standing, table_step};
 use self::derived_step::{DerivedStep, PlanningRoot, derived_step, keeps_judgement};
-use self::root_step::{Certificate, certificate, holds_prefix, may_cut, owes_jobs};
+use self::root_step::{Certificate, certificate, holds_prefix, may_cut, owes_jobs, parks_as_it_is};
 use self::drop_scope::{Boundary, JournalledDrop, JournalledKey, drop_end, drop_through, journalled_drop, owed_outside, withheld};
 use self::idle_root::{IdleRoot, NewestRoot, idle_root, leaves_tail};
 use rtdb_fold_persisted::catalog::{BoundedCatalog, BoundedCatalogDecision, PageCache};
@@ -1899,7 +1899,7 @@ impl FlushWriter<'_> {
     /// the files they owe and their mark would go with this writer.
     pub(super) async fn cover_before_park(&mut self, writer_epoch: AppendAuthority) -> Result<()> {
         let cut = &self.database.flush_cut;
-        if !owes_jobs(cut.unrooted.is_some(), cut.sketches_dropped) && self.database.withheld_root().is_none() { return Ok(()); }
+        if parks_as_it_is(cut.unrooted.is_some(), cut.sketches_dropped, self.database.withheld_root().is_some()) { return Ok(()); }
         self.publish_current_root(writer_epoch).await?;
         self.require_covered_root()
     }

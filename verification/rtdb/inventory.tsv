@@ -4034,6 +4034,9 @@ verification/verus/log_relief/laws.rs	-	verus	keep	r-w1-core	RTDB.Writer.LogReli
 verification/verus/log_relief/laws.rs	log_relief	verus	keep	r-w1-core	RTDB.Writer.LogRelief relief/settles/releases: the next step that releases retained log from ten facts of the load (log_relief)	design	active
 verification/verus/log_relief/proof.rs	-	verus	keep	r-w1-core	RTDB.Writer.LogRelief relief/settles/releases: the next step that releases retained log from ten facts of the load (log_relief)	design	active
 verification/verus/log_relief/proof.rs	log_relief	verus	keep	r-w1-core	RTDB.Writer.LogRelief relief/settles/releases: the next step that releases retained log from ten facts of the load (log_relief)	design	active
+rust/crates/writer/src/pipeline/fences.rs	fence_premise	verus	keep	r-w1-core	What a fence write needs of the cell's register, and that the writer enrolls whatever the decision enrolls (fence_premise)	design	active
+verification/verus/fence_premise/laws.rs	-	verus	keep	r-w1-core	What a fence write needs of the cell's register, and that the writer enrolls whatever the decision enrolls (fence_premise)	design	active
+verification/verus/fence_premise/laws.rs	fence_premise	verus	keep	r-w1-core	What a fence write needs of the cell's register, and that the writer enrolls whatever the decision enrolls (fence_premise)	design	active
 rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/settled_run.rs	settled_run	verus	keep	r-w1-core	which settled blocks of an instant series are packed into one	design	active
 verification/verus/settled_run/area.json	-	verus	keep	r-w1-core	which settled blocks of an instant series are packed into one	design	active
 verification/verus/settled_run/area.json	settled_run	verus	keep	r-w1-core	which settled blocks of an instant series are packed into one	design	active

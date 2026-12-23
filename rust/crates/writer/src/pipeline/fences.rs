@@ -12,7 +12,7 @@ use futures::future::BoxFuture;
 use logkeeper_contract::effects::Tick;
 use rtdb_fold_persisted::history::{DbHead, FencesEnrolled};
 use rtdb_store::register::Cell;
-use rtdb_tx::transact::{FenceAdmission, FenceEnrollment, FenceGate, GuardedWrite};
+use rtdb_tx::transact::{FenceAdmission, FenceEnrollment, FenceGate, GuardedWrite, must_enroll};
 use rtdb_typed::{
     fence::{FenceIncarnation, FenceIssuer, FenceNamespace, FenceWrite, LineageStamp},
     submit::Mutation,
@@ -264,9 +264,8 @@ impl super::WriterCore {
         let enrolled: BTreeSet<_> = operations.iter().filter_map(|op| {
             let ledger = op.ledger();
             let issued = op.issuer()?;
-            let known = head.fence_floors().claim_enrollment(namespace, ledger);
-            (known.is_none_or(|tag| tag.store_epoch != issued.store_epoch)
-                || !self.fences_enrolled(incarnation)).then_some(ledger)
+            let confirmed = head.fence_floors().claim_enrollment(namespace, ledger).map(|tag| tag.store_epoch);
+            must_enroll(issued.store_epoch, confirmed, self.fences_enrolled(incarnation)).then_some(ledger)
         }).collect();
 
         for &ledger in &enrolled {
