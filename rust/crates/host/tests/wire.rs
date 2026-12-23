@@ -1081,6 +1081,37 @@ async fn update_returning_moves_each_placed_row_from_its_own_iid() {
 }
 
 #[tokio::test]
+async fn an_insert_that_names_one_id_twice_returns_both_rows_and_keeps_the_last() {
+    let running = Running::start(ServerConfig::default(), None).await;
+    let mut client = Client::connect(&running.server, None).await;
+    let text = |fields: [&str; 2]| fields.map(|field| Some(field.as_bytes().to_vec())).to_vec();
+    let inserted = client.query("INSERT INTO docs (_id, value) VALUES (1, 'first'), (2, 'other'), (1, 'last') RETURNING _id, value").await;
+    assert_eq!(rows(&inserted), [text(["1", "first"]), text(["2", "other"]), text(["1", "last"])]);
+    assert!(inserted.iter().any(|(tag, payload)| *tag == b'C' && *payload == cstring("INSERT 0 3")));
+    let stored = client.query("SELECT _id, value FROM docs ORDER BY _id").await;
+    assert_eq!(rows(&stored), [text(["1", "last"]), text(["2", "other"])]);
+    drop(client);
+    running.stop().await;
+}
+
+#[tokio::test]
+async fn an_update_reads_each_row_as_it_was_before_the_statement_also_in_a_column_that_it_sets() {
+    let running = Running::start(ServerConfig::default(), None).await;
+    let mut client = Client::connect(&running.server, None).await;
+    let text = |fields: [&str; 3]| fields.map(|field| Some(field.as_bytes().to_vec())).to_vec();
+    assert_eq!(tags(&client.query("INSERT INTO docs (_id, a, b) VALUES (1, 1, 10), (2, 2, 20), (3, 3, 30)").await), b"CZ");
+    let updated = client.query("UPDATE docs SET a = a + 1, b = a WHERE a < 3 RETURNING _id, a, b").await;
+    let mut returned = rows(&updated);
+    returned.sort();
+    assert_eq!(returned, [text(["1", "2", "1"]), text(["2", "3", "2"])]);
+    assert!(updated.iter().any(|(tag, payload)| *tag == b'C' && *payload == cstring("UPDATE 2")));
+    let stored = client.query("SELECT _id, a, b FROM docs ORDER BY _id").await;
+    assert_eq!(rows(&stored), [text(["1", "2", "1"]), text(["2", "3", "2"]), text(["3", "3", "30"])]);
+    drop(client);
+    running.stop().await;
+}
+
+#[tokio::test]
 async fn a_transaction_deletes_a_placed_row_and_puts_it_again() {
     let running = Running::start(ServerConfig::default(), None).await;
     let mut client = Client::connect(&running.server, None).await;
