@@ -1,0 +1,69 @@
+{
+  "summary": "What a record does to the counts that a head holds of one text index under the names of several builds. A replay forgets this build's name exactly where its author did, keeps what a record goes on with, and leaves out a correction under this build's name only where the index is counted under another.",
+  "caller_sources": [
+    "rust/crates/tx/src/typed/derive.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::production::forgets": "rust/crates/tx/src/text_name_step.rs",
+    "proof::production::unheld_correction": "rust/crates/tx/src/text_name_step.rs",
+    "proof::laws::a_replay_forgets_what_its_author_forgot": "verification/verus/text_name_step/laws.rs",
+    "proof::laws::a_name_that_goes_on_is_kept": "verification/verus/text_name_step/laws.rs",
+    "proof::laws::a_missing_own_count_needs_another_name": "verification/verus/text_name_step/laws.rs"
+  },
+  "controls": {
+    "a_corrected_name_is_forgotten": {
+      "defect": "A replay forgets counts that the record corrects, and refuses the correction.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/text_name_step.rs",
+          "find": "    left_behind && !said.moves && !said.corrects\n",
+          "replace": "    left_behind && !said.moves\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/text_name_step.rs",
+          "function": "forgets",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_name_left_behind_stays": {
+      "defect": "An old name's counts miss the writes of another build and are ranked by.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/text_name_step.rs",
+          "find": "    left_behind && !said.moves && !said.corrects\n",
+          "replace": "    false\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/text_name_step.rs",
+          "function": "forgets",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_missing_own_count_is_never_refused": {
+      "defect": "A head that lost counts under this build's name takes a correction of them in silence.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/text_name_step.rs",
+          "find": "if other_counts { Correction::LeaveOut } else { Correction::Refuse }",
+          "replace": "Correction::LeaveOut"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/text_name_step.rs",
+          "function": "unheld_correction",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

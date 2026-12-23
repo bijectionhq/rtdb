@@ -41,6 +41,7 @@ use rtdb_value::{
     value::Value as Stored,
 };
 
+use crate::text_name_step::{Correction, Said, Unheld, forgets, unheld_correction};
 use crate::text_place_step::{self, Held, PlaceStep, Written, fits};
 use super::{cells, routers::{committed_routers, router_generations_table, router_models_table}};
 use rtdb_index::router::CommittedRouter;
@@ -210,7 +211,8 @@ pub(crate) fn keep_only_name(
     }
 }
 
-/// Forgets what is held of a text index under this build's name where another name counts one of its places too.
+/// Forgets what is held of a text index under this build's name where another name counts one of its places too, and the
+/// record does not go on with this build's name ([`author_forgot`]).
 ///
 /// A build ends every other name that it knows when it moves the numbers of an index. So two names at one place come from a
 /// root of an older build that did not know this one: it counted its own writes and left this name behind.
@@ -225,7 +227,8 @@ pub(crate) fn name_left_behind(meta: &rtdb_fold_persisted::history::DbHead, key:
 
 /// Whether the author of a record forgot this build's name `key`. Then the record moves and corrects nothing under it.
 pub(crate) fn author_forgot(key: &SectionKey, only_seeds: bool, evidence: Option<&TextEraseCorrections>) -> bool {
-    only_seeds && !evidence.is_some_and(|evidence| evidence.source_transitions().keys().any(|(corrected, _)| corrected == key))
+    let corrects = evidence.is_some_and(|evidence| evidence.source_transitions().keys().any(|(corrected, _)| corrected == key));
+    forgets(true, Said { moves: !only_seeds, corrects })
 }
 
 /// The places whose text statistics `evidence` corrects and `meta` does not hold.
@@ -236,11 +239,13 @@ pub(crate) fn unheld_corrections<'a>(
         .filter(move |(key, place)| meta.text_epochs(key, place).is_none() && !meta.holds_text_partials(key, place))
 }
 
-/// The typed text indexes that a cut maintains, each by all its names, this build's first.
+/// The text indexes that a cut maintains, each by all its names, this build's first.
 #[derive(Clone, Default)]
 pub(crate) struct TextIndexes {
+    /// The tables of the typed indexes.
     tables: BTreeSet<TableRef>,
-    names: Vec<Vec<SectionKey>>,
+    typed: Vec<Vec<SectionKey>>,
+    sql: Vec<Vec<SectionKey>>,
 }
 
 impl TextIndexes {
@@ -251,16 +256,38 @@ impl TextIndexes {
         for (name, defined) in definitions {
             let table = name.table_ref();
             let generation = meta.table(&table).map_or(0, |definition| definition.generation);
-            indexes.names.extend(index_targets(defined, generation, time)
+            indexes.typed.extend(index_targets(defined, generation, time)
                 .filter(|target| matches!(target.projection.kind, Kind::Text { .. }))
                 .map(|target| statistics_names(&target.key, &target.projection)));
             indexes.tables.insert(table);
         }
+        for (table, definition) in meta.tables(meta.head().basis) {
+            indexes.sql.extend(rtdb_fold_persisted::index::sql::maintained_targets(table, definition, time).unwrap_or_default().iter()
+                .filter(|target| matches!(target.projection.kind, Kind::SqlText { .. }))
+                .map(|target| statistics_names(&target.key, &target.projection)));
+        }
         indexes
     }
 
-    fn names_of(&self, key: &SectionKey) -> Option<&[SectionKey]> {
-        self.names.iter().find(|names| names.contains(key)).map(Vec::as_slice)
+    fn typed_names(&self, key: &SectionKey) -> Option<&[SectionKey]> {
+        self.typed.iter().find(|names| names.contains(key)).map(Vec::as_slice)
+    }
+
+    /// Which name `key` is, for a correction of numbers that `meta` does not hold, and what is to be done with it.
+    fn unheld(&self, meta: &rtdb_fold_persisted::history::DbHead, key: &SectionKey) -> Correction {
+        let own = self.typed.iter().chain(&self.sql).find(|names| names.first() == Some(key));
+        let name = if own.is_some() {
+            Unheld::Own
+        } else if self.typed_names(key).is_some() {
+            Unheld::Other
+        } else if self.tables.contains(&key.table) || meta.table(&key.table).is_none_or(|definition| definition.dropped) {
+            Unheld::Undeclared
+        } else {
+            Unheld::Unexplained
+        };
+        // A name beside itself: whether it counts any place.
+        let other_counts = own.is_some_and(|names| names.iter().skip(1).any(|other| meta.counts_text_place_under_both(other, other)));
+        unheld_correction(name, other_counts)
     }
 
     /// The part of a replayed record's `evidence` that `meta` can fold.
@@ -270,23 +297,29 @@ impl TextIndexes {
     /// held of that index misses the erase and is forgotten. An index that is no longer declared has no name to know it by, so
     /// what is held of such indexes at the place is forgotten too.
     ///
-    /// Every build holds the numbers of a SQL index wherever the author of a record did. Those, and the ones under this build's
-    /// own name, are never left out: the fold refuses them where they are not held.
+    /// A build that does not know this build's name goes on holding the numbers under it, and its erase corrects them beside its
+    /// own. Here its first write ended them, so their correction is left out while the index is counted under another name.
+    ///
+    /// Otherwise a replay holds every number that the author of a record held of a SQL index or under this build's own name. A
+    /// correction of any of these that is not held is never left out, and the fold refuses it.
     pub(crate) fn foldable(
         &self, meta: &mut rtdb_fold_persisted::history::DbHead, evidence: &TextEraseCorrections,
     ) -> Result<TextEraseCorrections> {
         let unheld: BTreeSet<_> = unheld_corrections(meta, evidence).cloned().collect();
+        // Each is judged by what the record found, before anything is forgotten.
+        let judged: Vec<_> = unheld.iter().map(|(key, place)| (key, place, self.unheld(meta, key))).collect();
         let mut foreign = BTreeSet::new();
-        for (key, place) in &unheld {
-            let forgotten: Vec<_> = match self.names_of(key) {
-                Some([own, ..]) if own == key => continue,
-                Some(names) => names.iter().filter(|name| *name != key).cloned().collect(),
-                None if self.tables.contains(&key.table) || meta.table(&key.table).is_none_or(|definition| definition.dropped) =>
-                    meta.text_checkpoints_at(&key.table, place).map(|(held, _)| held)
-                        .filter(|held| self.names_of(held).is_none()).cloned().collect(),
-                None => continue,
+        for (key, place, correction) in judged {
+            let forgotten: Vec<_> = match (correction, self.typed_names(key)) {
+                (Correction::Refuse, _) => continue,
+                (Correction::LeaveOut, _) => Vec::new(),
+                (Correction::Forget, Some(names)) => names.iter().filter(|name| *name != key).cloned().collect(),
+                (Correction::Forget, None) => meta.text_checkpoints_at(&key.table, place).map(|(held, _)| held)
+                    .filter(|held| self.typed_names(held).is_none()).cloned().collect(),
             };
-            for name in forgotten { meta.begin_text_statistics(&name); }
+            for name in &forgotten { meta.begin_text_statistics(name); }
+            // The record can correct a forgotten name too, and that has nothing to correct any more.
+            foreign.extend(forgotten);
             foreign.insert(key.clone());
         }
         if foreign.is_empty() { return Ok(evidence.clone()); }
@@ -603,7 +636,7 @@ pub(crate) fn derive_write(
                     }
                     continue;
                 }
-                forget_name_left_behind(meta, &target.key, &target.projection);
+                if author_forgot(&target.key, true, text_erase) { forget_name_left_behind(meta, &target.key, &target.projection); }
                 let entries = delta.get(&target.key).ok_or_else(crate::errors::invalid_record)?;
                 for (place, changes) in text_source_deltas(at, time, entries, &labels, snapshot, &target.key)? {
                     if text_erase.is_some_and(|evidence| evidence.covers(&target.key, &place)) { continue; }

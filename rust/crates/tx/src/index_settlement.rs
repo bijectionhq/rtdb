@@ -475,6 +475,7 @@ mod tests {
                 left_behind.install_text_epochs(name.clone(), place.to_vec(), meta.text_epochs(own, place).unwrap().clone());
             }
         }
+        let mut both = left_behind.clone();
         let (mut typed_again, mut sql_again) = (TextWriteProjections::new(), SqlTextWriteProjections::new());
         settle_write(&write, now.basis.position(), &histories, &base, &mut left_behind, None, TextPublication::Author {
             writes: &mut typed_again, sql: &mut sql_again, erases: &mut TextEraseSources::new(),
@@ -501,6 +502,17 @@ mod tests {
         for own in [corrects(&typed_target.key, b"elsewhere")?, corrects(&sql_target.key, b"elsewhere")?] {
             assert_eq!(indexes.foldable(&mut held, &own)?, own, "this build's own numbers are never left out");
         }
+        // A build that does not know this build's name holds it beside its own, and its erase corrects both. This build ended its
+        // own name at the first write of the other.
+        let mut ended = replayed.clone();
+        for (own, other, place) in [(&typed_target.key, &typed_other, &b"home"[..]), (&sql_target.key, &sql_other, &b""[..])] {
+            assert!(!indexes.foldable(&mut ended, &corrects(own, place)?)?.has_sources());
+            assert!(ended.text_epochs(other, place).is_some(), "the numbers that count here stay");
+        }
+        // Here the root of that build holds both names, and its record goes on with this build's.
+        let corrected = corrects(&typed_target.key, b"home")?;
+        settle_write(&write, now.basis.position(), &histories, &base, &mut both, Some(&corrected), TextPublication::Derived, None)?;
+        assert!(both.text_epochs(&typed_target.key, b"home").is_some());
         let left = indexes.foldable(&mut held, &foreign)?;
         assert!(!left.has_sources() && held.text_epochs(&typed_target.key, b"home").is_none());
         let masked = held.with_corrected_lineage_mask(mask.basis.version(), &erases, left)?;
