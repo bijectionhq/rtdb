@@ -140,6 +140,11 @@ impl Raw {
         assert!(matches!(self.0.create(&Self::at(key), bytes).await.unwrap(), rtdb_blob::CreateOutcome::Created(_)));
     }
 
+    /// What is stored under `key`, as the provider has it.
+    async fn stored(&self, key: &ObjectKey) -> Bytes {
+        self.0.get_tagged(&Self::at(key), &ReadContext::foreground()).await.unwrap().expect("the unit is stored").0
+    }
+
     async fn remove(&self, key: &ObjectKey) {
         let at = Self::at(key);
         let (_, tag) = self.0.get_tagged(&at, &ReadContext::foreground()).await.unwrap().expect("the unit is stored");
@@ -148,7 +153,7 @@ impl Raw {
 
     /// Puts `bytes` in the place of what is stored under `key`, and answers what was stored.
     async fn overwrite(&self, key: &ObjectKey, bytes: Bytes) -> Bytes {
-        let (before, _) = self.0.get_tagged(&Self::at(key), &ReadContext::foreground()).await.unwrap().expect("the unit is stored");
+        let before = self.stored(key).await;
         self.remove(key).await;
         self.plant(key, bytes).await;
         before
@@ -1239,7 +1244,7 @@ async fn a_root_that_arrives_after_its_name_closed_is_taken_by_no_reader_and_goe
     let (cell, store) = fixture();
     cell.create(CHILD).await;
     let root = withdrawn_root(&cell, &store).await;
-    let bytes = store.read_fresh(&root).await.unwrap();
+    let bytes = cell.raw.stored(&root).await;
     assert!(durable_roots::newest_readable(&store, CHILD).await.unwrap().is_some());
     assert!(lineage::has_root(&store, CHILD).await.unwrap());
     assert!(rtdb_unit_store::retirement::RetirementProbe::begin(&store, &root).await.unwrap().close(&store).await.unwrap());
