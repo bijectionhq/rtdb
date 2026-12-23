@@ -1,12 +1,13 @@
 # Proposal: what an audited read must prove
 
-**This is a proposal. None of it is built.** It was written on 2026-12-23 from the source.
+**Part (a) is decided and built. Parts (b) and (c) are proposals, and nothing in them is built.** It was written on 2026-12-23 from the source.
 Costs are counted from the source and not measured.
 
-## What happens today
+## What happened before (a)
 
-A read with `require_audit_proof` answers with a proof for each row, and `verify_audited_read_page` checks it on the client.
-The check accepts forged answers in four ways.
+A read with `require_audit_proof` answered with a proof for each row, and `verify_audited_read_page` checked it on the client.
+The check accepted forged answers in four ways.
+This section describes that code.
 
 - **No writer is checked.** `SealedFrame::open` checks a frame against the key in the frame's own genesis.
   The verifier never asks who certified that key (`verify_writer`), even when it is given the keepers' identities.
@@ -29,14 +30,20 @@ The proof does not name the table or the request either, and it cannot say that 
 A client reads that as "verified".
 In this repository only tests call the verifier.
 
-## (a) The small step
+## (a) The small step (built)
 
+The server refuses the request, and the code that made the proofs is gone.
 The verifier refuses what is not bound:
 
 1. It takes the identities that certify writers as a required argument and checks the writer of every frame.
 2. It refuses a live row without an opening, and an opening without an offset.
 3. It refuses a persisted row without the frame that published the root, its opening and its offset.
 4. It refuses a quorum anchor that does not cover the cut.
+5. It refuses a page without a row, and a page with an answer that is not rows, such as a count.
+
+In (4), an anchor covers the cut if it closed the segment of the cut at or after it.
+The sender still names the place of a root inside a record, so a user who can put 32 chosen bytes into a record can let them stand for a root.
+Only (b) ends that.
 
 Then no answer of today's server that has rows verifies, so the server refuses `require_audit_proof` with a typed refusal and does not send proofs that cannot hold.
 `spec/read.allium`, [the read record](read.md) and the comments in `read.proto` say that the feature is off.
@@ -78,8 +85,8 @@ A persisted row needs the same thing: the record that publishes a root must bind
 
 ## (c) The bytes of an audited row
 
-1. `encode_stored_value` makes the leaves of audited page directories, and nothing else uses its bytes.
-2. No production writer makes such a directory. Only tests call `PageDirectory::capture_bytes_with_audit`.
+1. `encode_stored_value` made the leaves of audited page directories, and nothing else used its bytes.
+2. No production writer made such a directory. The code that could make one is gone with (a), and the reader still accepts the section.
 3. So this repository has no path by which a file or a proof with these bytes left a server.
 4. Served rows are typed and take `canonical_typed_row_bytes`, which has no unsigned integer and no decimal over 128 bits.
 5. Different stored values share bytes: an unsigned integer from 2^63 with a negative one, decimals over 128 bits with their low 128 bits, and a decimal of negative scale with one of scale zero.
@@ -101,6 +108,6 @@ The word "verified" stays for the first.
 
 ## Decisions for the owner
 
-1. Do (a) now, with the server's refusal? I recommend it, since it takes away a promise that does not hold.
-2. Build (b) at all? It needs the two releases of the schema proposal, and it is worth that only if someone needs offline proofs.
-3. Fix (c) no later than the first production writer of audited directories.
+1. Do (a) now, with the server's refusal? **Decided: yes, and built.**
+2. Open: build (b) at all? It needs the two releases of the schema proposal, and it is worth that only if someone needs offline proofs.
+3. Open: fix (c) no later than the first production writer of audited directories.

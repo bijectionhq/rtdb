@@ -1,4 +1,6 @@
-//! Wire encoding, canonical row hashing, and keyless offline verification for opt-in read audit proofs.
+//! Decoding and offline checking of the proofs of an audited read, from the reply alone.
+//!
+//! No server sends such proofs today. [`rtdb_history::audit`] says what an accepted page shows and what it does not.
 
 use std::io::Cursor;
 
@@ -9,13 +11,12 @@ use arrow_array::{
 };
 use arrow_ipc::reader::StreamReader;
 use arrow_schema::DataType;
-use bytes::Bytes;
 use rtdb_history::{
     audit::{
-        CanonicalRowEncoder, CatalogPathProof, IndexedRowAuditProof, LiveRowProof, PageRowProof, QuorumAnchor,
+        AuditScope, CanonicalRowEncoder, CatalogPathProof, IndexedRowAuditProof, LiveRowProof, PageRowProof, QuorumAnchor,
         ReadAuditEvidence, RecordOpening, ReturnedRowAudit, RowAuditProof, VerifiedAudit, verify_read_audit,
     },
-    certificate::{IdentityVerifier, Invalid, SealedFrame},
+    certificate::{Invalid, SealedFrame},
     fence_evidence::FenceClaim,
     merkle::{Hash, RangeProof, TreeRoot},
 };
@@ -36,35 +37,8 @@ fn take16(bytes: &[u8]) -> Result<[u8; 16]> {
     bytes.try_into().map_err(|_| Invalid::Malformed.anomaly())
 }
 
-fn encode_sealed_frame(frame: &SealedFrame) -> Result<proto::owner_frame::Sealed> {
-    let mut seal_bytes = Vec::new();
-    frame.seal.put(&mut seal_bytes);
-    let header_bytes = frame.opening.header.encode().map_err(|_| Invalid::Malformed.anomaly())?;
-    Ok(proto::owner_frame::Sealed {
-        sealed: Some(proto::SealEvidence {
-            segment_id: Bytes::copy_from_slice(&frame.genesis.id().0.to_be_bytes()),
-            genesis: Bytes::from(frame.genesis.bytes()),
-            seal: Bytes::from(seal_bytes),
-            kind: proto::SealKind::Exact.into(),
-        }),
-        frame: Some(proto::FrameEvidence {
-            header: Bytes::from(header_bytes),
-            record_leaf: Bytes::copy_from_slice(&frame.opening.record_leaf),
-            batch_index: frame.path.index,
-            siblings: frame.path.siblings.iter().map(|s| Bytes::copy_from_slice(s)).collect(),
-        }),
-    })
-}
-
 fn decode_sealed_frame(wire: &proto::owner_frame::Sealed) -> Result<SealedFrame> {
     sealed_frame(required(&wire.sealed)?, required(&wire.frame)?)
-}
-
-fn encode_tree_root(tree: &TreeRoot) -> proto::AuditTreeRoot {
-    proto::AuditTreeRoot {
-        root: Bytes::copy_from_slice(&tree.root),
-        size: tree.size,
-    }
 }
 
 fn decode_tree_root(wire: &proto::AuditTreeRoot) -> Result<TreeRoot> {
@@ -77,49 +51,18 @@ fn decode_tree_root(wire: &proto::AuditTreeRoot) -> Result<TreeRoot> {
     Ok(TreeRoot { root, size: wire.size })
 }
 
-fn encode_range_proof(proof: &RangeProof) -> proto::AuditRangeProof {
-    proto::AuditRangeProof {
-        first: proof.first,
-        left: proof.left.iter().map(|h| Bytes::copy_from_slice(h)).collect(),
-        right: proof.right.iter().map(|h| Bytes::copy_from_slice(h)).collect(),
-    }
-}
-
 fn decode_range_proof(wire: &proto::AuditRangeProof) -> Result<RangeProof> {
     let left = wire.left.iter().map(|b| take32(b)).collect::<Result<Vec<Hash>>>()?;
     let right = wire.right.iter().map(|b| take32(b)).collect::<Result<Vec<Hash>>>()?;
     Ok(RangeProof { first: wire.first, left, right })
 }
 
-fn encode_record_opening(opening: &RecordOpening) -> proto::AuditRecordOpening {
-    proto::AuditRecordOpening {
-        record_salt: Bytes::copy_from_slice(&opening.record_salt),
-        record_plaintext: Bytes::copy_from_slice(&opening.record_plaintext),
-        commitment_offset: opening.commitment_offset,
-    }
-}
-
+/// An opening without the place of the commitment ties its record to nothing, so it does not decode.
 fn decode_record_opening(wire: &proto::AuditRecordOpening) -> Result<RecordOpening> {
     Ok(RecordOpening {
         record_salt: take32(&wire.record_salt)?,
         record_plaintext: wire.record_plaintext.to_vec(),
-        commitment_offset: wire.commitment_offset,
-    })
-}
-
-fn encode_catalog_path(path: &CatalogPathProof) -> Result<proto::CatalogPathProof> {
-    Ok(proto::CatalogPathProof {
-        file_descriptor_bytes: Bytes::copy_from_slice(&path.file_descriptor_bytes),
-        dir_commitment_offset: path.dir_commitment_offset,
-        leaf_page_bytes: Bytes::copy_from_slice(&path.leaf_page_bytes),
-        file_in_leaf_offset: path.file_in_leaf_offset,
-        table_page_bytes: Bytes::copy_from_slice(&path.table_page_bytes),
-        leaf_digest_in_table_offset: path.leaf_digest_in_table_offset,
-        top_page_bytes: Bytes::copy_from_slice(&path.top_page_bytes),
-        table_digest_in_top_offset: path.table_digest_in_top_offset,
-        top_digest: Bytes::copy_from_slice(&path.top_digest),
-        root_publish_frame: path.root_publish_frame.as_deref().map(encode_sealed_frame).transpose()?,
-        root_publish_opening: path.root_publish_opening.as_ref().map(encode_record_opening),
+        commitment_offset: *required(&wire.commitment_offset)?,
     })
 }
 
@@ -134,71 +77,14 @@ fn decode_catalog_path(wire: &proto::CatalogPathProof) -> Result<CatalogPathProo
         top_page_bytes: wire.top_page_bytes.to_vec(),
         table_digest_in_top_offset: wire.table_digest_in_top_offset,
         top_digest: take32(&wire.top_digest)?,
-        root_publish_frame: wire
-            .root_publish_frame
-            .as_ref()
-            .map(decode_sealed_frame)
-            .transpose()?
-            .map(Box::new),
-        root_publish_opening: wire
-            .root_publish_opening
-            .as_ref()
-            .map(decode_record_opening)
-            .transpose()?,
+        root_publish_frame: Box::new(decode_sealed_frame(required(&wire.root_publish_frame)?)?),
+        root_publish_opening: decode_record_opening(required(&wire.root_publish_opening)?)?,
     })
 }
 
-/// Encodes [`ReadAuditEvidence`] onto the `rtdb.data.v1` wire.
-pub fn encode_read_audit(evidence: &ReadAuditEvidence) -> Result<proto::ReadAuditEvidence> {
-    let cut_frame = evidence.cut_frame.as_deref().map(encode_sealed_frame).transpose()?;
-    let quorum_anchor = evidence.quorum_anchor.as_ref().map(|anchor| proto::QuorumAnchor {
-        database_id: Bytes::copy_from_slice(&anchor.claim.database),
-        writer_epoch: anchor.writer_epoch,
-        through: anchor.claim.through,
-        chain: Bytes::copy_from_slice(&anchor.claim.chain),
-        checkpoint_bytes: Bytes::copy_from_slice(&anchor.checkpoint_bytes),
-    });
-    let mut row_proofs = Vec::with_capacity(evidence.row_proofs.len());
-    for indexed in &evidence.row_proofs {
-        let source = match &indexed.proof {
-            RowAuditProof::Persisted(p) => proto::row_audit_proof::Source::Persisted(proto::PageRowProof {
-                row_index: p.row_index,
-                page_salt: Bytes::copy_from_slice(&p.page_salt),
-                row_root: Some(encode_tree_root(&p.row_root)),
-                row_proof: Some(encode_range_proof(&p.row_proof)),
-                page_index: p.page_index,
-                page_digest: Bytes::copy_from_slice(&p.page_digest),
-                dir_salt: Bytes::copy_from_slice(&p.dir_salt),
-                dir_tree: Some(encode_tree_root(&p.dir_tree)),
-                dir_proof: Some(encode_range_proof(&p.dir_proof)),
-                catalog_path: Some(encode_catalog_path(&p.catalog_path)?),
-            }),
-            RowAuditProof::Live(l) => proto::row_audit_proof::Source::Live(proto::LiveRowProof {
-                row_index: l.row_index,
-                row_salt: Bytes::copy_from_slice(&l.row_salt),
-                row_root: Some(encode_tree_root(&l.row_root)),
-                row_proof: Some(encode_range_proof(&l.row_proof)),
-                origin_frame: Some(encode_sealed_frame(&l.origin_frame)?),
-                record_opening: l.record_opening.as_ref().map(encode_record_opening),
-            }),
-        };
-        row_proofs.push(proto::RowAuditProof {
-            answer_index: indexed.answer_index,
-            row_ordinal: indexed.row_ordinal,
-            source: Some(source),
-        });
-    }
-    Ok(proto::ReadAuditEvidence { cut_frame, quorum_anchor, row_proofs })
-}
-
-/// Decodes wire [`proto::ReadAuditEvidence`] into [`ReadAuditEvidence`] (without verifying it).
-pub fn decode_read_audit(wire: &proto::ReadAuditEvidence) -> Result<ReadAuditEvidence> {
-    let cut_frame = wire
-        .cut_frame
-        .as_ref()
-        .map(decode_sealed_frame)
-        .transpose()?
-        .map(Box::new);
+/// Decodes the proofs and checks none of them. A proof that lacks a part of its binding does not decode.
+fn decode_read_audit(wire: &proto::ReadAuditEvidence) -> Result<ReadAuditEvidence> {
+    let cut_frame = Box::new(decode_sealed_frame(required(&wire.cut_frame)?)?);
     let quorum_anchor = wire
         .quorum_anchor
         .as_ref()
@@ -210,7 +96,6 @@ pub fn decode_read_audit(wire: &proto::ReadAuditEvidence) -> Result<ReadAuditEvi
                     through: anchor.through,
                     chain: take32(&anchor.chain)?,
                 },
-                writer_epoch: anchor.writer_epoch,
                 checkpoint_bytes: anchor.checkpoint_bytes.to_vec(),
             })
         })
@@ -236,11 +121,7 @@ pub fn decode_read_audit(wire: &proto::ReadAuditEvidence) -> Result<ReadAuditEvi
                 row_root: decode_tree_root(required(&l.row_root)?)?,
                 row_proof: decode_range_proof(required(&l.row_proof)?)?,
                 origin_frame: Box::new(decode_sealed_frame(required(&l.origin_frame)?)?),
-                record_opening: l
-                    .record_opening
-                    .as_ref()
-                    .map(decode_record_opening)
-                    .transpose()?,
+                record_opening: decode_record_opening(required(&l.record_opening)?)?,
             }),
         };
         row_proofs.push(IndexedRowAuditProof {
@@ -286,8 +167,8 @@ fn encode_typed_value(encoder: &mut CanonicalRowEncoder, value: &Value) {
     }
 }
 
-/// Encodes a typed [`Row`] and its `_origin` version into the canonical audit byte representation,
-/// byte-for-byte identical to `rtdb_format::page_directory::canonical_stored_event_bytes`.
+/// The canonical bytes of a typed [`Row`] and its `_origin` version, as [`canonical_arrow_row_bytes`] gives them for the row
+/// of an answer.
 pub fn canonical_row_bytes(row: &Row, origin: u64) -> Vec<u8> {
     let mut encoder = CanonicalRowEncoder::new();
     let units: Vec<&[u8]> = row.units.iter().map(Vec::as_slice).collect();
@@ -474,18 +355,30 @@ fn extract_ipc_rows(ipc: &[u8]) -> Result<Vec<(u64, Vec<u8>)>> {
     Ok(rows)
 }
 
-/// Keyless client-side offline verifier for an audited [`proto::ReadPage`].
+/// The rows of one answer. An answer of another shape, such as a count or a join, has no proof, so a page that holds one is
+/// refused.
+fn answer_rows(answer: &proto::Answer) -> Result<&[u8]> {
+    use answer::{Answer, section_page::Fragment};
+    match required(&answer.answer)? {
+        Answer::Rows(rows) | Answer::Ranked(rows) => Ok(&rows.arrow_ipc),
+        Answer::Nearest(nearest) => Ok(&nearest.arrow_ipc),
+        Answer::SectionPage(section) => match required(&section.fragment)? {
+            Fragment::Rows(rows) => Ok(&rows.arrow_ipc),
+            Fragment::Count(_) | Fragment::Groups(_) => Err(Invalid::Downgrade.anomaly()),
+        },
+        Answer::Count(_) | Answer::Groups(_) | Answer::Total(_) | Answer::Fused(_) | Answer::Described(_) | Answer::EmptyRange(_)
+        | Answer::FamilySubjects(_) | Answer::Joined(_) | Answer::FirstExpiry(_) => Err(Invalid::Downgrade.anomaly()),
+    }
+}
+
+/// Checks that every row of an audited page is proved, for the cell and the database of `scope`. A page without proofs,
+/// without a row or with an answer that is not rows is refused.
 ///
-/// Decodes every returned row directly from `page.answers[*].arrow_ipc`, computes its canonical row bytes,
-/// and verifies every row proof, catalog path, writer `SealedFrame`, and optional keeper quorum anchor
-/// with zero storage keys and zero network access.
-pub fn verify_audited_read_page(
-    page: &proto::ReadPage,
-    database: [u8; 16],
-    keepers: Option<&dyn IdentityVerifier>,
-) -> Result<VerifiedAudit> {
+/// The proof covers a row's identity, place, units, times, origin version and declared columns. Of the columns that the
+/// answer adds, such as a score or the ancestor that wrote a row, it says nothing.
+pub fn verify_audited_read_page(page: &proto::ReadPage, scope: AuditScope<'_>) -> Result<VerifiedAudit> {
     let cut = required(&page.cut)?;
-    if cut.database_id.as_ref() != database {
+    if cut.database_id.as_ref() != scope.database {
         return Err(Invalid::Identity.anomaly());
     }
     let wire_audit = page.audit.as_ref().ok_or_else(|| Invalid::Downgrade.anomaly())?;
@@ -494,20 +387,9 @@ pub fn verify_audited_read_page(
     let mut owned_rows: Vec<(u32, u32, u64, Vec<u8>)> = Vec::new();
     for (answer_idx, answer) in page.answers.iter().enumerate() {
         let answer_index = u32::try_from(answer_idx).map_err(|_| Invalid::Malformed.anomaly())?;
-        let ipc = match answer.answer.as_ref() {
-            Some(answer::Answer::Rows(rows)) | Some(answer::Answer::Ranked(rows)) => Some(rows.arrow_ipc.as_ref()),
-            Some(answer::Answer::Nearest(nearest)) => Some(nearest.arrow_ipc.as_ref()),
-            Some(answer::Answer::SectionPage(section)) => match section.fragment.as_ref() {
-                Some(answer::section_page::Fragment::Rows(rows)) => Some(rows.arrow_ipc.as_ref()),
-                _ => None,
-            },
-            _ => None,
-        };
-        if let Some(ipc) = ipc {
-            for (ordinal, (origin, canonical)) in extract_ipc_rows(ipc)?.into_iter().enumerate() {
-                let row_ordinal = u32::try_from(ordinal).map_err(|_| Invalid::Malformed.anomaly())?;
-                owned_rows.push((answer_index, row_ordinal, origin, canonical));
-            }
+        for (ordinal, (origin, canonical)) in extract_ipc_rows(answer_rows(answer)?)?.into_iter().enumerate() {
+            let row_ordinal = u32::try_from(ordinal).map_err(|_| Invalid::Malformed.anomaly())?;
+            owned_rows.push((answer_index, row_ordinal, origin, canonical));
         }
     }
 
@@ -521,14 +403,13 @@ pub fn verify_audited_read_page(
         })
         .collect();
 
-    verify_read_audit(&evidence, database, cut.position, &returned, keepers).map_err(Invalid::anomaly)
+    verify_read_audit(&evidence, scope, cut.position, &returned).map_err(Invalid::anomaly)
 }
 
 #[cfg(test)]
 mod tests {
     use std::collections::{BTreeMap, BTreeSet};
 
-    use rtdb_history::audit::{audit_dir_commitment, audit_page_leaf, audit_row_leaf};
     use rtdb_typed::model::{ColumnDef, ColumnType, F32, F64, TableDef, TableName, ValidTime};
 
     use super::*;
@@ -586,131 +467,5 @@ mod tests {
         assert_eq!(extracted.len(), 1);
         assert_eq!(extracted[0].0, origin);
         assert_eq!(extracted[0].1, canonical_row_bytes(&row, origin));
-    }
-
-    #[test]
-    fn verify_audited_read_page_passes_persisted_and_rejects_tamper() {
-        let db = [0x99u8; 16];
-        let def = test_def();
-        let row_persisted = test_row();
-
-        let ipc = encode(
-            &def,
-            &[row_persisted.clone()],
-            Some(ReadExtras::Rows(&[ReadExtra { origin: 2, ..Default::default() }])),
-        )
-        .unwrap();
-
-        let p_bytes = canonical_row_bytes(&row_persisted, 2);
-
-        let page_salt = [0x11; 32];
-        let p_leaf = audit_row_leaf(&page_salt, 0, &p_bytes);
-        let p_row_root = TreeRoot::of(&[p_leaf]);
-        let p_row_proof = RangeProof::prove(&[p_leaf], 0, 1).unwrap();
-        let page_digest = [0x22; 32];
-        let dir_salt = [0x33; 32];
-        let page_leaf = audit_page_leaf(0, &page_digest, &page_salt, &p_row_root);
-        let dir_tree = TreeRoot::of(&[page_leaf]);
-        let dir_proof = RangeProof::prove(&[page_leaf], 0, 1).unwrap();
-        let dir_commitment = audit_dir_commitment(&dir_salt, &dir_tree);
-
-        let mut file_descriptor_bytes = vec![0x08, 0x01];
-        let dir_commitment_offset = file_descriptor_bytes.len() as u32;
-        file_descriptor_bytes.extend_from_slice(&rtdb_history::audit::PUBLICATION_DIR_COMMITMENT_PREFIX);
-        file_descriptor_bytes.extend_from_slice(&dir_commitment);
-        let leaf_page_bytes = file_descriptor_bytes.clone();
-        let leaf_digest = rtdb_history::audit::catalog_page_digest(&leaf_page_bytes);
-        let table_page_bytes = leaf_digest.to_vec();
-        let table_digest = rtdb_history::audit::catalog_page_digest(&table_page_bytes);
-        let top_page_bytes = table_digest.to_vec();
-        let top_digest = rtdb_history::audit::catalog_page_digest(&top_page_bytes);
-
-        let audit = ReadAuditEvidence {
-            cut_frame: None,
-            quorum_anchor: None,
-            row_proofs: vec![IndexedRowAuditProof {
-                answer_index: 0,
-                row_ordinal: 0,
-                proof: RowAuditProof::Persisted(PageRowProof {
-                    row_index: 0,
-                    page_salt,
-                    row_root: p_row_root,
-                    row_proof: p_row_proof,
-                    page_index: 0,
-                    page_digest,
-                    dir_salt,
-                    dir_tree,
-                    dir_proof,
-                    catalog_path: CatalogPathProof {
-                        file_descriptor_bytes,
-                        dir_commitment_offset,
-                        leaf_page_bytes,
-                        file_in_leaf_offset: 0,
-                        table_page_bytes,
-                        leaf_digest_in_table_offset: 0,
-                        top_page_bytes,
-                        table_digest_in_top_offset: 0,
-                        top_digest,
-                        root_publish_frame: None,
-                        root_publish_opening: None,
-                    },
-                }),
-            }],
-        };
-
-        let page = proto::ReadPage {
-            cut: Some(proto::Cut {
-                database_id: Bytes::copy_from_slice(&db),
-                position: 0,
-                time_micros: Some(1_700_000_000_000_000),
-            }),
-            answers: vec![proto::Answer {
-                answer: Some(answer::Answer::Rows(answer::Rows {
-                    arrow_ipc: ipc,
-                    ..Default::default()
-                })),
-                ..Default::default()
-            }],
-            complete: true,
-            audit: Some(encode_read_audit(&audit).unwrap()),
-            ..Default::default()
-        };
-
-        let verified = verify_audited_read_page(&page, db, None).unwrap();
-        assert_eq!(verified.verified_rows, 1);
-        assert_eq!(verified.persisted_rows, 1);
-        assert_eq!(verified.live_rows, 0);
-
-        // Tamper with a returned row value in arrow_ipc -> verification MUST fail.
-        let mut tampered_row = row_persisted.clone();
-        tampered_row.columns.insert("n".to_owned(), Value::Int64(43));
-        let tampered_ipc = encode(
-            &def,
-            &[tampered_row],
-            Some(ReadExtras::Rows(&[ReadExtra { origin: 2, ..Default::default() }])),
-        )
-        .unwrap();
-        let mut tampered_page = page.clone();
-        tampered_page.answers[0].answer = Some(answer::Answer::Rows(answer::Rows {
-            arrow_ipc: tampered_ipc,
-            ..Default::default()
-        }));
-        assert!(verify_audited_read_page(&tampered_page, db, None).is_err());
-
-        // Tamper with catalog page -> verification MUST fail.
-        let mut tampered_catalog = page.clone();
-        if let Some(proto::row_audit_proof::Source::Persisted(p)) =
-            tampered_catalog.audit.as_mut().unwrap().row_proofs[0].source.as_mut()
-        {
-            let mut top = p.catalog_path.as_ref().unwrap().top_page_bytes.to_vec();
-            top[0] ^= 1;
-            p.catalog_path.as_mut().unwrap().top_page_bytes = top.into();
-        }
-        assert!(verify_audited_read_page(&tampered_catalog, db, None).is_err());
-
-        // Missing audit field fails with Downgrade.
-        let mut no_audit = page;
-        no_audit.audit = None;
-        assert!(verify_audited_read_page(&no_audit, db, None).is_err());
     }
 }

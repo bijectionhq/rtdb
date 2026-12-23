@@ -1377,3 +1377,171 @@ mod birth_cut {
         assert!(crate::verbs::data::change_page(&changes(VERSION + 3), &feed, VERSION + 1, None, &interests).is_err());
     }
 }
+
+#[cfg(test)]
+mod audited_page {
+    use rtdb_adapter_api::{
+        evidence::audit::{canonical_row_bytes, verify_audited_read_page},
+        typed::rows::{ReadExtra, ReadExtras, encode},
+    };
+    use rtdb_history::{
+        audit::{
+            AuditScope, PUBLICATION_DIR_COMMITMENT_PREFIX, audit_dir_commitment, audit_page_leaf, audit_row_leaf, catalog_page_digest,
+        },
+        frame_header::{
+            ContinuingHeader, ContinuingTime, FrameCoordinates, FrameHeader, FrameOpening, audit_row_salt, hiding_digest, record_leaf,
+        },
+        merkle::{RangeProof, TreeRoot},
+    };
+    use rtdb_typed::model::{ColumnDef, ColumnType, Row, TableDef, TableName, ValidTime, Value};
+    use rtdb_value::timestamp::Timestamp;
+
+    use super::*;
+    use proto::row_audit_proof::Source;
+
+    const DATABASE: [u8; 16] = 7u128.to_be_bytes();
+
+    fn wire(bytes: &[u8]) -> Bytes { Bytes::copy_from_slice(bytes) }
+
+    /// The frame at `at`, alone in its batch, that seals `plaintext`.
+    fn frame(signer: &Signer, segment: &SegmentGenesis, at: u64, salt: [u8; 32], plaintext: &[u8]) -> proto::owner_frame::Sealed {
+        let opening = FrameOpening {
+            header: FrameHeader::Continuing(ContinuingHeader {
+                segment: segment.id(), idle_rounds: Vec::new(), time: ContinuingTime::Committed(Timestamp(at as i64)),
+                coordinates: FrameCoordinates::aligned(0), digest: hiding_digest(&salt, plaintext), commitment: None,
+            }),
+            record_leaf: record_leaf(&salt, plaintext),
+        };
+        let root = logkeeper_contract::plain_root(Lsn(at), std::iter::once(opening.commitment().unwrap())).unwrap();
+        let chain = chain_base(segment.id());
+        let batch = BatchSeal::sign_batch(signer, segment.id(), Lsn(at), Lsn(at - 1), chain, chain, root, Lsn(at));
+        proto::owner_frame::Sealed {
+            sealed: Some(seal_evidence(segment, Some(&batch), proto::SealKind::Exact)),
+            frame: Some(proto::FrameEvidence {
+                header: opening.header.encode().unwrap().into(), record_leaf: wire(&opening.record_leaf), batch_index: 0, siblings: Vec::new(),
+            }),
+        }
+    }
+
+    fn opening(salt: [u8; 32], plaintext: &[u8]) -> proto::AuditRecordOpening {
+        proto::AuditRecordOpening { record_salt: wire(&salt), record_plaintext: wire(plaintext), commitment_offset: Some(4) }
+    }
+
+    fn tree(root: TreeRoot) -> Option<proto::AuditTreeRoot> { Some(proto::AuditTreeRoot { root: wire(&root.root), size: root.size }) }
+
+    fn only(leaf: [u8; 32]) -> (TreeRoot, Option<proto::AuditRangeProof>) {
+        let proof = RangeProof::prove(&[leaf], 0, 1).unwrap();
+        let siblings = |hashes: &[[u8; 32]]| hashes.iter().map(|hash| wire(hash)).collect();
+        (TreeRoot::of(&[leaf]), Some(proto::AuditRangeProof { first: proof.first, left: siblings(&proof.left), right: siblings(&proof.right) }))
+    }
+
+    fn rows(origin: u64) -> (Vec<u8>, proto::Answer) {
+        let def = TableDef {
+            table: TableName::new("app", "audited").unwrap(),
+            columns: vec![ColumnDef { name: "n".into(), ty: ColumnType::Int64, nullable: true, backfill: None }],
+            valid_mode: true.into(), expires: true, indexes: Vec::new(), place_by: None, domain: None,
+        };
+        let row = Row {
+            id: vec![origin as u8], place: Vec::new(), units: Default::default(), valid: ValidTime { from: 1, to: None }, expires: None,
+            columns: [("n".to_owned(), Value::Int64(42))].into(),
+        };
+        let bytes = canonical_row_bytes(&row, origin);
+        let arrow_ipc = encode(&def, &[row], Some(ReadExtras::Rows(&[ReadExtra { origin, ..Default::default() }]))).unwrap();
+        let rows = proto::answer::Rows { arrow_ipc, ..Default::default() };
+        (bytes, proto::Answer { answer: Some(proto::answer::Answer::Rows(rows)), ..Default::default() })
+    }
+
+    /// A page at version 2 with a row that version 2 wrote and one of a file that version 1 published, each bound.
+    fn page(signer: &Signer, segment: &SegmentGenesis) -> proto::ReadPage {
+        let (live_bytes, live_answer) = rows(2);
+        let (salt, row_salt) = ([5; 32], audit_row_salt(&[5; 32]));
+        let (row_root, row_proof) = only(audit_row_leaf(&row_salt, 0, &live_bytes));
+        let record = [b"row:".as_slice(), &row_root.root].concat();
+        let origin = frame(signer, segment, 2, salt, &record);
+        let live = proto::LiveRowProof {
+            row_index: 0, row_salt: wire(&row_salt), row_root: tree(row_root), row_proof, origin_frame: Some(origin.clone()),
+            record_opening: Some(opening(salt, &record)),
+        };
+
+        let (kept_bytes, kept_answer) = rows(1);
+        let (page_salt, page_digest, dir_salt) = ([1; 32], [2; 32], [3; 32]);
+        let (row_root, row_proof) = only(audit_row_leaf(&page_salt, 0, &kept_bytes));
+        let (dir_tree, dir_proof) = only(audit_page_leaf(0, &page_digest, &page_salt, &row_root));
+        let file = [PUBLICATION_DIR_COMMITMENT_PREFIX.as_slice(), &audit_dir_commitment(&dir_salt, &dir_tree)].concat();
+        let table = catalog_page_digest(&file);
+        let top = catalog_page_digest(&table);
+        let top_digest = catalog_page_digest(&top);
+        let record = [b"top:".as_slice(), &top_digest].concat();
+        let persisted = proto::PageRowProof {
+            row_index: 0, page_salt: wire(&page_salt), row_root: tree(row_root), row_proof, page_index: 0, page_digest: wire(&page_digest),
+            dir_salt: wire(&dir_salt), dir_tree: tree(dir_tree), dir_proof,
+            catalog_path: Some(proto::CatalogPathProof {
+                file_descriptor_bytes: wire(&file), dir_commitment_offset: 0, leaf_page_bytes: wire(&file), file_in_leaf_offset: 0,
+                table_page_bytes: wire(&table), leaf_digest_in_table_offset: 0, top_page_bytes: wire(&top), table_digest_in_top_offset: 0,
+                top_digest: wire(&top_digest), root_publish_frame: Some(frame(signer, segment, 1, [6; 32], &record)),
+                root_publish_opening: Some(opening([6; 32], &record)),
+            }),
+        };
+        let proof = |answer_index, source| proto::RowAuditProof { answer_index, row_ordinal: 0, source: Some(source) };
+        proto::ReadPage {
+            cut: Some(proto::Cut { database_id: wire(&DATABASE), position: 2, time_micros: Some(2) }),
+            answers: vec![live_answer, kept_answer],
+            audit: Some(proto::ReadAuditEvidence {
+                cut_frame: Some(origin), quorum_anchor: None,
+                row_proofs: vec![proof(0, Source::Live(live)), proof(1, Source::Persisted(persisted))],
+            }),
+            ..Default::default()
+        }
+    }
+
+    fn live(page: &mut proto::ReadPage) -> &mut proto::LiveRowProof {
+        let Some(Source::Live(proof)) = &mut page.audit.as_mut().unwrap().row_proofs[0].source else { panic!("the first row is live") };
+        proof
+    }
+
+    fn path(page: &mut proto::ReadPage) -> &mut proto::CatalogPathProof {
+        let Some(Source::Persisted(proof)) = &mut page.audit.as_mut().unwrap().row_proofs[1].source else { panic!("the second row is stored") };
+        proof.catalog_path.as_mut().unwrap()
+    }
+
+    #[test]
+    fn an_audited_page_verifies_only_with_every_part_of_every_binding() {
+        let signer = Signer::generate().unwrap();
+        let trust = TestIdentities::new();
+        let scope = AuditScope { cell: "cell", database: DATABASE, identities: &trust };
+        let honest = page(&signer, &genesis(&signer, 1, Predecessor::Empty));
+        let verified = verify_audited_read_page(&honest, scope).unwrap();
+        assert_eq!((verified.cut_version, verified.writer, verified.quorum_holds_cut), (2, [1; 32], false));
+
+        let refused = |lacks: &str, take: fn(&mut proto::ReadPage)| {
+            let mut page = honest.clone();
+            take(&mut page);
+            assert!(verify_audited_read_page(&page, scope).is_err(), "{lacks}");
+        };
+        refused("the proofs", |page| page.audit = None);
+        refused("the frame of the cut", |page| page.audit.as_mut().unwrap().cut_frame = None);
+        refused("the opening of a live row", |page| live(page).record_opening = None);
+        refused("the offset in it", |page| live(page).record_opening.as_mut().unwrap().commitment_offset = None);
+        refused("the frame that published the root", |page| path(page).root_publish_frame = None);
+        refused("its opening", |page| path(page).root_publish_opening = None);
+        refused("the offset in that", |page| path(page).root_publish_opening.as_mut().unwrap().commitment_offset = None);
+        refused("a row", |page| { page.answers.clear(); page.audit.as_mut().unwrap().row_proofs.clear(); });
+        refused("the proof of a count", |page| page.answers.push(proto::Answer {
+            answer: Some(proto::answer::Answer::Count(3)), ..Default::default()
+        }));
+        refused("the row that was proved", |page| page.answers[0] = rows(1).1);
+    }
+
+    #[test]
+    fn an_audited_page_of_a_writer_that_nobody_certified_is_refused() {
+        let attacker = Signer::generate().unwrap();
+        let trust = TestIdentities::new();
+        let own = SegmentGenesis {
+            writer_binding: logkeeper_testkit::unbound_writer(), ..genesis(&attacker, 1, Predecessor::Empty)
+        };
+        let scope = AuditScope { cell: "cell", database: DATABASE, identities: &trust };
+        assert!(verify_audited_read_page(&page(&attacker, &own), scope).is_err());
+        assert!(verify_audited_read_page(&page(&attacker, &genesis(&attacker, 1, Predecessor::Empty)), scope).is_ok(),
+            "the same page under a certified writer");
+    }
+}

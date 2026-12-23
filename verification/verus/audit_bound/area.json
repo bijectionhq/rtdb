@@ -1,0 +1,71 @@
+{
+  "summary": "What the frames and the anchor of an audited read must be for its rows to count as proved: no frame is later than the cut, the frame of the cut is at it, the frame of a live row is that of its origin, there is a row and one proof for each, and a quorum counts only if it closed the segment of the cut at or after it.",
+  "caller_sources": [
+    "rust/crates/history/src/audit.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::bound_step::frame_shows": "rust/crates/history/src/audit/bound_step.rs",
+    "proof::bound_step::proves_every_row": "rust/crates/history/src/audit/bound_step.rs",
+    "proof::bound_step::anchor_holds": "rust/crates/history/src/audit/bound_step.rs",
+    "proof::laws::no_frame_after_the_cut_shows_anything": "verification/verus/audit_bound/laws.rs",
+    "proof::laws::a_frame_shows_one_origin": "verification/verus/audit_bound/laws.rs",
+    "proof::laws::nothing_to_prove_is_no_proof": "verification/verus/audit_bound/laws.rs",
+    "proof::laws::a_foreign_anchor_holds_nothing": "verification/verus/audit_bound/laws.rs"
+  },
+  "controls": {
+    "a_page_without_rows_verifies": {
+      "defect": "An answer that returned no row counts as verified.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/audit/bound_step.rs",
+          "find": "rows > 0 && proofs == rows\n}",
+          "replace": "proofs == rows\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/audit/bound_step.rs",
+          "function": "proves_every_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_anchor_of_another_segment_counts": {
+      "defect": "A fence of any segment of the database counts for the cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/audit/bound_step.rs",
+          "find": "closed_segment == segment && at <= through\n}",
+          "replace": "at <= through\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/audit/bound_step.rs",
+          "function": "anchor_holds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_later_root_shows_a_row": {
+      "defect": "A catalog root that was published after the cut proves a row.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/audit/bound_step.rs",
+          "find": "    if version > cut {\n        return false;\n    }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/audit/bound_step.rs",
+          "function": "frame_shows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

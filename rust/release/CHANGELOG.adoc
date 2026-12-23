@@ -570,6 +570,8 @@ A client built from the current protos cannot set them.
 A `Read` or `SealedRead` with `require_audit_proof` is now refused with `UNIMPLEMENTED`, `NOT_APPLIED` and the feature `data.audited-read`.
 Earlier releases sent proofs in which nothing bound a returned row to a commit, so an answer that verified proved nothing about its rows.
 Do not rely on such an answer.
+`verify_audited_read_page` now takes an `AuditScope` with the cell, the database and the identities that certify its writers.
+It refuses a proof that lacks any part of its binding, and `VerifiedAudit` no longer counts rows.
 A read without the field is answered as before.
 
 === Required features on Cell calls

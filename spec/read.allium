@@ -2632,6 +2632,8 @@ entity CertifiedOwnerPage {
 -- Binary prefixes on ids compare bytes, while equality and membership retain the logical id type.
 -- A read that asks for audit proofs (`require_audit_proof`) is refused as unsupported with the feature `data.audited-read` and NOT_APPLIED, before anything else of it is looked at.
 -- No page carries audit evidence, because no commit binds the rows that it writes and so no proof of a returned row can hold.
+- A client that is handed such evidence accepts it only if every answer is rows, there is at least one row, and each row is bound by an opened record to a frame of a writer that the cell certified for this database, at or before the cut.
+- Audit evidence that names a quorum is refused unless that quorum closed the segment of the cut at or after the cut.
 -- Sparse fused and staged metadata distinguish an absent slot from a present encoded null.
 -- A typed IPC payload ends at its first stream terminator and refuses any suffix.
 -- Live list items and required custody unit lists cannot be null.

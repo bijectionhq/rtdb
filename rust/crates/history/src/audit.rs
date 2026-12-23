@@ -1,21 +1,28 @@
-//! Keyless offline verification for opt-in read audit proofs (Item #6).
+//! Offline check of the proofs of an audited read. No server sends such proofs today: it refuses the request for them.
 //!
-//! **Cryptographic-erasure law.** No unsalted plaintext hash ever enters un-erased catalog pages or
-//! `FrameHeader`s. Every row leaf, page commitment, and directory commitment is salted with a 32-byte
-//! salt stored strictly inside the erasure-puncturable unit (the sealed `PageDirectory` for persisted
-//! runs, or the sealed log record for live-tail rows). When a unit is cryptographically erased, its
-//! salt is destroyed with the ciphertext, leaving un-erased commitments computationally hiding.
+//! The check answers only when every returned row is bound to a frame whose writer the cell certified. What a proof lacks is
+//! no field that may be absent: an opening, its offset and the frame that published a root are parts of the types here.
 //!
-//! **Zero overhead when disabled.** Normal reads never construct or transmit any type in this module.
+//! What an accepted answer shows: each row was written, or stood in a published file, at or before the cut. It does not show
+//! that a row is still current or that none is missing, and it names neither the table nor the request.
+//!
+//! What stays open: the sender names the place of a root inside a record. A user who can put 32 chosen bytes into a record
+//! can therefore let them stand for a root.
+//!
+//! Every row leaf, page commitment and directory commitment is salted, and the salt lies in the unit that an erase destroys.
 
+mod bound_step;
+
+use bound_step::{Shows, anchor_holds, frame_shows, proves_every_row};
 use logkeeper_contract::IdentityVerifier;
 use sha2::{Digest as _, Sha256};
 
 use crate::{
-    certificate::{Invalid, SealedFrame},
+    certificate::{Invalid, OpenedFrame, SealedFrame},
     fence_evidence::{FenceClaim, FencedCheckpoint},
     frame_header::{audit_row_salt, verify_record_opening},
     merkle::{self, Hash, RangeProof, TreeRoot},
+    writer_evidence::admit_segment,
 };
 
 /// Domain separator for a salted row leaf inside a persisted page or live batch Merkle tree.
@@ -66,11 +73,8 @@ pub fn catalog_page_digest(bytes: &[u8]) -> Hash {
     Sha256::digest(bytes).into()
 }
 
-/// Canonical deterministic encoder for a row's logical contents, shared across storage flush (`rtdb-format`),
-/// serving (`rtdb-database`), and client offline audit verification (`rtdb-adapter-api`).
-///
-/// Unification rules ensuring storage `EventBatch` (which carries no `TableDef`) and wire `Row`
-/// produce byte-for-byte identical canonical bytes:
+/// Canonical deterministic encoder for a row's logical contents. A stored row, which carries no table definition, and a row
+/// of an answer give the same bytes:
 /// - `Binary` and `Id` both use tag `6`.
 /// - `Point { lon, lat }` encodes identically to `Struct` with sorted fields `"lat"` (F64) and `"lon"` (F64).
 /// - Null declared columns and null struct fields are omitted.
@@ -222,17 +226,17 @@ impl CanonicalRowEncoder {
     }
 }
 
-/// Optional opening of a sealed log record's salt and plaintext against its `SealedFrame` opening.
+/// The salt and the plaintext of a log record, which open its frame, and the place of a commitment in it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RecordOpening {
     pub record_salt: [u8; 32],
     pub record_plaintext: Vec<u8>,
-    /// Byte offset inside `record_plaintext` where a 32-byte commitment (e.g., `top_digest`) appears.
-    pub commitment_offset: Option<u32>,
+    /// Byte offset inside `record_plaintext` where the 32-byte commitment stands.
+    pub commitment_offset: u32,
 }
 
 /// Keyless proof linking a `PageDirectory`'s salted `dir_commitment` through `Publication.File`,
-/// `LeafPage`, `TablePage`, `TopPage`, and optionally an authenticated `RootPublish` `SealedFrame`.
+/// `LeafPage`, `TablePage` and `TopPage` to the frame that published the root.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CatalogPathProof {
     pub file_descriptor_bytes: Vec<u8>,
@@ -248,10 +252,9 @@ pub struct CatalogPathProof {
     /// Byte offset in `top_page_bytes` where `sha256(table_page_bytes)` appears.
     pub table_digest_in_top_offset: u32,
     pub top_digest: [u8; 32],
-    /// Optional `RootPublish` frame committing to `top_digest` at or before the read cut.
-    pub root_publish_frame: Option<Box<SealedFrame>>,
-    /// Optional opening of the `RootPublish` log record containing `top_digest`.
-    pub root_publish_opening: Option<RecordOpening>,
+    /// The frame whose record holds `top_digest`, at or before the read cut.
+    pub root_publish_frame: Box<SealedFrame>,
+    pub root_publish_opening: RecordOpening,
 }
 
 /// Proof that a returned persisted row is included at `row_index` in `page_index` of an authenticated
@@ -278,8 +281,8 @@ pub struct LiveRowProof {
     pub row_root: TreeRoot,
     pub row_proof: RangeProof,
     pub origin_frame: Box<SealedFrame>,
-    /// Optional opening of the originating log record, binding `row_salt == audit_row_salt(&record_salt)`.
-    pub record_opening: Option<RecordOpening>,
+    /// Opens the record of the origin, which gives `row_salt` and holds the root of `row_root`.
+    pub record_opening: RecordOpening,
 }
 
 /// Per-row audit proof: either backed by a persisted run's `PageDirectory` + catalog path, or by a live-tail frame.
@@ -297,18 +300,17 @@ pub struct IndexedRowAuditProof {
     pub proof: RowAuditProof,
 }
 
-/// Optional keeper quorum anchor verifying a fenced checkpoint bound to a writer epoch.
+/// A fence of a keeper quorum that closed the segment of the cut at or after the cut.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct QuorumAnchor {
     pub claim: FenceClaim,
-    pub writer_epoch: u64,
     pub checkpoint_bytes: Vec<u8>,
 }
 
-/// Full opt-in audit evidence attached to a `ReadPage` when `require_audit_proof = true`.
+/// The proofs of the rows of one page.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ReadAuditEvidence {
-    pub cut_frame: Option<Box<SealedFrame>>,
+    pub cut_frame: Box<SealedFrame>,
     pub quorum_anchor: Option<QuorumAnchor>,
     pub row_proofs: Vec<IndexedRowAuditProof>,
 }
@@ -322,16 +324,27 @@ pub struct ReturnedRowAudit<'a> {
     pub canonical_bytes: &'a [u8],
 }
 
-/// Summary established by keyless offline audit verification.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct VerifiedAudit {
-    pub cut_version: u64,
-    pub cut_at: u64,
+/// What the caller knows without the answer: the cell and the database it asked, and who certifies the writers and keepers of
+/// that cell.
+#[derive(Clone, Copy)]
+pub struct AuditScope<'a> {
+    pub cell: &'a str,
     pub database: [u8; 16],
-    pub verified_rows: usize,
-    pub persisted_rows: usize,
-    pub live_rows: usize,
-    pub quorum_verified: bool,
+    pub identities: &'a dyn IdentityVerifier,
+}
+
+/// Every returned row is proved.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[must_use]
+pub struct VerifiedAudit {
+    pub database: [u8; 16],
+    pub cut_version: u64,
+    /// The log position of the cut.
+    pub cut_at: u64,
+    /// The identity of the certified writer that signed the cut.
+    pub writer: [u8; 32],
+    /// A keeper quorum holds the cut. Without it, that the cut was committed is the writer's word.
+    pub quorum_holds_cut: bool,
 }
 
 fn contains_at(haystack: &[u8], offset: u32, needle: &[u8]) -> bool {
@@ -340,10 +353,31 @@ fn contains_at(haystack: &[u8], offset: u32, needle: &[u8]) -> bool {
     haystack.get(start..end) == Some(needle)
 }
 
+/// Opens `frame`: its seal holds it, its segment is of the caller's cell and database under a certified writer, and its version
+/// is the one that it must have.
+fn open_frame(frame: &SealedFrame, shows: Shows, scope: AuditScope<'_>, cut_version: u64) -> Result<OpenedFrame, Invalid> {
+    let opened = frame.open()?;
+    let named = &frame.genesis.db;
+    admit_segment(
+        scope.cell.as_bytes(), &scope.database, named.cell.as_str().as_bytes(), &named.db.0.to_be_bytes(), Invalid::Identity,
+        || frame.verify_writer(scope.identities),
+    )?;
+    if !frame_shows(shows, opened.version, cut_version) {
+        return Err(if shows == Shows::Cut { Invalid::SingleLog } else { Invalid::Seal });
+    }
+    Ok(opened)
+}
+
+/// Whether `opening` opens the record of `frame` and `commitment` stands in it.
+fn record_holds(frame: &SealedFrame, opening: &RecordOpening, commitment: &Hash) -> bool {
+    verify_record_opening(&frame.opening, &opening.record_salt, &opening.record_plaintext)
+        && contains_at(&opening.record_plaintext, opening.commitment_offset, commitment)
+}
+
 fn verify_catalog_path(
     path: &CatalogPathProof,
     expected_dir_commitment: &[u8; 32],
-    database: [u8; 16],
+    scope: AuditScope<'_>,
     cut_version: u64,
 ) -> Result<(), Invalid> {
     let mut field = [0u8; 34];
@@ -368,90 +402,41 @@ fn verify_catalog_path(
     if catalog_page_digest(&path.top_page_bytes) != path.top_digest {
         return Err(Invalid::Seal);
     }
-    if let Some(frame) = &path.root_publish_frame {
-        let opened = frame.open()?;
-        if opened.database != database {
-            return Err(Invalid::Identity);
-        }
-        if opened.version > cut_version {
-            return Err(Invalid::Seal);
-        }
-        if let Some(opening) = &path.root_publish_opening {
-            if !verify_record_opening(&frame.opening, &opening.record_salt, &opening.record_plaintext) {
-                return Err(Invalid::Seal);
-            }
-            if let Some(offset) = opening.commitment_offset
-                && !contains_at(&opening.record_plaintext, offset, &path.top_digest)
-            {
-                return Err(Invalid::Seal);
-            }
-        }
-    } else if path.root_publish_opening.is_some() {
-        return Err(Invalid::Malformed);
+    open_frame(&path.root_publish_frame, Shows::Root, scope, cut_version)?;
+    if !record_holds(&path.root_publish_frame, &path.root_publish_opening, &path.top_digest) {
+        return Err(Invalid::Seal);
     }
     Ok(())
 }
 
-/// Pure keyless offline verifier for an audited read reply.
-///
-/// Verifies every returned row's canonical bytes against its salted Merkle inclusion proof,
-/// `PageDirectory` commitment, catalog page chain (`LeafPage` -> `TablePage` -> `TopPage`),
-/// `RootPublish` / `_origin` `SealedFrame` signatures, cut anchor `SealedFrame`, and optional
-/// keeper quorum `FencedCheckpoint` without any storage keys or network access.
+/// Whether a quorum holds the cut that `frame` signs at `at`. An anchor that does not is refused, and is never left out of
+/// the answer unsaid.
+fn anchored(anchor: Option<&QuorumAnchor>, frame: &SealedFrame, at: u64, scope: AuditScope<'_>) -> Result<bool, Invalid> {
+    let Some(anchor) = anchor else { return Ok(false) };
+    if anchor.claim.database != scope.database {
+        return Err(Invalid::Identity);
+    }
+    let checkpoint = FencedCheckpoint::bind(anchor.claim, anchor.claim.writer_epoch, &anchor.checkpoint_bytes)?.into_checkpoint();
+    if !anchor_holds(checkpoint.genesis().id().0, checkpoint.through.0, frame.genesis.id().0, at) {
+        return Err(Invalid::Seal);
+    }
+    checkpoint.verify_evidence(scope.identities).map_err(|_| Invalid::Seal)?;
+    Ok(true)
+}
+
+/// Checks that every one of `returned_rows` is proved, for an answer of `scope` at `cut_version`. An answer without a row has
+/// nothing to prove and is refused.
 pub fn verify_read_audit(
     evidence: &ReadAuditEvidence,
-    database: [u8; 16],
+    scope: AuditScope<'_>,
     cut_version: u64,
     returned_rows: &[ReturnedRowAudit<'_>],
-    keepers: Option<&dyn IdentityVerifier>,
 ) -> Result<VerifiedAudit, Invalid> {
-    let cut_at = if cut_version > 0 {
-        let frame = evidence.cut_frame.as_deref().ok_or(Invalid::Downgrade)?;
-        let opened = frame.open()?;
-        if opened.database != database {
-            return Err(Invalid::Identity);
-        }
-        if opened.version != cut_version {
-            return Err(Invalid::SingleLog);
-        }
-        opened.at
-    } else if let Some(frame) = evidence.cut_frame.as_deref() {
-        let opened = frame.open()?;
-        if opened.database != database {
-            return Err(Invalid::Identity);
-        }
-        if opened.version != 0 {
-            return Err(Invalid::SingleLog);
-        }
-        opened.at
-    } else {
-        0
-    };
-
-    let quorum_verified = if let Some(anchor) = &evidence.quorum_anchor {
-        if anchor.claim.database != database {
-            return Err(Invalid::Identity);
-        }
-        let fenced = FencedCheckpoint::bind(anchor.claim, anchor.writer_epoch, &anchor.checkpoint_bytes)?;
-        if let Some(verifier) = keepers {
-            fenced
-                .into_checkpoint()
-                .verify_evidence(verifier)
-                .map_err(|_| Invalid::Seal)?;
-            true
-        } else {
-            false
-        }
-    } else {
-        false
-    };
-
-    if evidence.row_proofs.len() != returned_rows.len() {
+    if !proves_every_row(returned_rows.len(), evidence.row_proofs.len()) {
         return Err(Invalid::Downgrade);
     }
-
-    let mut persisted_rows = 0usize;
-    let mut live_rows = 0usize;
+    let cut = open_frame(&evidence.cut_frame, Shows::Cut, scope, cut_version)?;
+    let quorum_holds_cut = anchored(evidence.quorum_anchor.as_ref(), &evidence.cut_frame, cut.at, scope)?;
 
     for (indexed, row) in evidence.row_proofs.iter().zip(returned_rows.iter()) {
         if indexed.answer_index != row.answer_index || indexed.row_ordinal != row.row_ordinal {
@@ -474,17 +459,10 @@ pub fn verify_read_audit(
                     return Err(Invalid::Seal);
                 }
                 let dir_commitment = audit_dir_commitment(&proof.dir_salt, &proof.dir_tree);
-                verify_catalog_path(&proof.catalog_path, &dir_commitment, database, cut_version)?;
-                persisted_rows += 1;
+                verify_catalog_path(&proof.catalog_path, &dir_commitment, scope, cut_version)?;
             }
             RowAuditProof::Live(proof) => {
-                let opened = proof.origin_frame.open()?;
-                if opened.database != database {
-                    return Err(Invalid::Identity);
-                }
-                if opened.version != row.origin_version || opened.version > cut_version {
-                    return Err(Invalid::Seal);
-                }
+                open_frame(&proof.origin_frame, Shows::Origin(row.origin_version), scope, cut_version)?;
                 if proof.row_proof.first != u64::from(proof.row_index) {
                     return Err(Invalid::Seal);
                 }
@@ -492,32 +470,21 @@ pub fn verify_read_audit(
                 if !proof.row_proof.verifies(&[row_leaf], &proof.row_root) {
                     return Err(Invalid::Seal);
                 }
-                if let Some(opening) = &proof.record_opening {
-                    if !verify_record_opening(&proof.origin_frame.opening, &opening.record_salt, &opening.record_plaintext) {
-                        return Err(Invalid::Seal);
-                    }
-                    if audit_row_salt(&opening.record_salt) != proof.row_salt {
-                        return Err(Invalid::Seal);
-                    }
-                    if let Some(offset) = opening.commitment_offset
-                        && !contains_at(&opening.record_plaintext, offset, &proof.row_root.root)
-                    {
-                        return Err(Invalid::Seal);
-                    }
+                if audit_row_salt(&proof.record_opening.record_salt) != proof.row_salt
+                    || !record_holds(&proof.origin_frame, &proof.record_opening, &proof.row_root.root)
+                {
+                    return Err(Invalid::Seal);
                 }
-                live_rows += 1;
             }
         }
     }
 
     Ok(VerifiedAudit {
+        database: scope.database,
         cut_version,
-        cut_at,
-        database,
-        verified_rows: returned_rows.len(),
-        persisted_rows,
-        live_rows,
-        quorum_verified,
+        cut_at: cut.at,
+        writer: evidence.cut_frame.genesis.writer,
+        quorum_holds_cut,
     })
 }
 
@@ -526,8 +493,10 @@ mod tests {
     use super::*;
     use crate::frame_header::{ContinuingHeader, ContinuingTime, FrameCoordinates, FrameHeader, FrameOpening, hiding_digest, record_leaf};
     use logkeeper_contract::{
-        BatchSeal, CellId, DbId, DbRef, DomainId, FeedKey, IdentitySignature, KeeperId, LOG_FORMAT, Lsn, Member,
-        NodeId, PlainBatch, PoolId, PoolName, Predecessor, SegmentGenesis, Signer, Zone, chain_base, plain_root,
+        BatchSeal, Caller, CellId, Checkpoint, CheckpointEvidence, ClockBounds, DbId, DbRef, DomainId, ED25519, FeedKey,
+        FenceCertificate, IdentitySignature, IdentitySigner, KeeperId, LOG_FORMAT, Lsn, Member, NodeId, PlainBatch, PoolId, PoolName,
+        PositionState, Predecessor, Role, SegmentGenesis, SignKind, SignedPosition, Signer, StoreIncarnation, ZERO_NONCE, Zone,
+        chain_base, plain_root, verify_signature,
     };
     use rtdb_value::timestamp::Timestamp;
 
@@ -535,21 +504,75 @@ mod tests {
         [0x42; 16]
     }
 
-    fn make_sealed_frame(
+    fn pool() -> PoolId {
+        PoolId::new(DomainId::new("domain").unwrap(), PoolName::new("test-pool").unwrap())
+    }
+
+    /// A node identity that signs with a key of its own.
+    struct Identity {
+        node: NodeId,
+        key: Signer,
+    }
+
+    impl IdentitySigner for Identity {
+        fn node(&self) -> NodeId { self.node }
+
+        fn sign(&self, kind: SignKind, bytes: &[u8]) -> std::io::Result<IdentitySignature> {
+            IdentitySignature::new(vec![self.key.public_key().to_vec()], ED25519, self.key.sign(kind, bytes).to_vec())
+        }
+    }
+
+    fn writer(seed: u8) -> Identity { Identity { node: NodeId(1), key: Signer::from_seed(&[seed; 32]) } }
+
+    fn keeper(id: u8) -> Identity { Identity { node: NodeId(u128::from(id)), key: Signer::from_seed(&[0x60 + id; 32]) } }
+
+    /// The authority of the cell: it certified the writer of seed 1 and three keepers.
+    struct Cell;
+
+    fn signed_by(key: &Signer, kind: SignKind, bytes: &[u8], signature: &IdentitySignature) -> bool {
+        signature.scheme == ED25519
+            && <&[u8; 64]>::try_from(signature.signature()).is_ok_and(|value| verify_signature(&key.public_key(), kind, bytes, value))
+    }
+
+    impl IdentityVerifier for Cell {
+        fn verify_identity(&self, id: KeeperId, _: u64, kind: SignKind, bytes: &[u8], signature: &IdentitySignature) -> Option<Zone> {
+            let known = (1..=3).find(|n| id == KeeperId(u128::from(*n)))?;
+            signed_by(&keeper(known).key, kind, bytes, signature).then(|| Zone::new(format!("euw1-az{known}")).unwrap())
+        }
+
+        fn verify_keeper_node(&self, _: KeeperId, _: &CellId, _: u64, _: SignKind, _: &[u8], _: &IdentitySignature) -> bool { false }
+
+        fn verify_caller(&self, _: u64, kind: SignKind, bytes: &[u8], signature: &IdentitySignature) -> Option<Caller> {
+            signed_by(&writer(1).key, kind, bytes, signature).then(|| Caller {
+                key: [1; 32], node: NodeId(1), cell: CellId::new("test-cell").unwrap(), role: Role::Writer(pool()),
+            })
+        }
+    }
+
+    fn scope() -> AuditScope<'static> { AuditScope { cell: "test-cell", database: test_db(), identities: &Cell } }
+
+    fn make_sealed_frame(database: [u8; 16], version: u64, record_salt: [u8; 32], record_plaintext: &[u8]) -> SealedFrame {
+        signed_frame(1, 1, database, version, record_salt, record_plaintext)
+    }
+
+    /// A frame of the segment `nonce`, whose genesis the identity of `seed` signs.
+    fn signed_frame(
+        seed: u8,
+        nonce: u128,
         database: [u8; 16],
         version: u64,
         record_salt: [u8; 32],
         record_plaintext: &[u8],
     ) -> SealedFrame {
-        let signer = Signer::from_seed(&[1; 32]);
+        let signer = Signer::from_seed(&[seed; 32]);
         let db_id = DbId(u128::from_be_bytes(database));
-        let genesis = SegmentGenesis {
+        let mut genesis = SegmentGenesis {
             writer_binding: IdentitySignature::new(Vec::new(), logkeeper_contract::ED25519, Vec::new()).unwrap(),
             format: LOG_FORMAT,
             admission: 0, quiet_ms: 0,
             db: DbRef {
                 cell: CellId::new("test-cell").unwrap(),
-                pool: PoolId::new(DomainId::new("domain").unwrap(), PoolName::new("test-pool").unwrap()),
+                pool: pool(),
                 db: db_id,
             },
             feed_key: FeedKey::for_database(db_id),
@@ -562,9 +585,10 @@ mod tests {
                 .map(|n| Member { keeper: KeeperId(n), zone: Zone::new(format!("euw1-az{n}")).unwrap(), store: logkeeper_contract::StoreIncarnation::volatile(KeeperId(n)) })
                 .collect(),
             masking_base: Lsn(0),
-            nonce: 1,
+            nonce,
             last_allowed: Lsn(logkeeper_contract::MAX_SEGMENT_RECORDS),
         };
+        genesis.writer_binding = genesis.binding().sign(&writer(seed)).unwrap();
         let digest = hiding_digest(&record_salt, record_plaintext);
         let leaf = record_leaf(&record_salt, record_plaintext);
         let header = FrameHeader::Continuing(ContinuingHeader {
@@ -661,12 +685,12 @@ mod tests {
                 top_page_bytes,
                 table_digest_in_top_offset,
                 top_digest,
-                root_publish_frame: Some(Box::new(root_frame)),
-                root_publish_opening: Some(RecordOpening {
+                root_publish_frame: Box::new(root_frame),
+                root_publish_opening: RecordOpening {
                     record_salt: root_salt,
                     record_plaintext: root_plaintext,
-                    commitment_offset: Some(commitment_offset),
-                }),
+                    commitment_offset,
+                },
             },
         }
     }
@@ -687,137 +711,173 @@ mod tests {
             row_root,
             row_proof,
             origin_frame: Box::new(origin_frame),
-            record_opening: Some(RecordOpening {
+            record_opening: RecordOpening {
                 record_salt,
                 record_plaintext,
-                commitment_offset: Some(commitment_offset),
-            }),
+                commitment_offset,
+            },
+        }
+    }
+
+    const CUT: u64 = 5;
+
+    struct Answer {
+        evidence: ReadAuditEvidence,
+        persisted: Vec<u8>,
+        live: Vec<u8>,
+    }
+
+    impl Answer {
+        /// One persisted row and one live row at the cut, each bound.
+        fn honest() -> Self {
+            let (persisted, live) = (canonical_sample_row(b"r1", 42, 2), canonical_sample_row(b"r2", 99, CUT));
+            let proof = |row_ordinal, proof| IndexedRowAuditProof { answer_index: 0, row_ordinal, proof };
+            let evidence = ReadAuditEvidence {
+                cut_frame: Box::new(make_sealed_frame(test_db(), CUT, [0x77; 32], b"cut-record")),
+                quorum_anchor: None,
+                row_proofs: vec![
+                    proof(0, RowAuditProof::Persisted(build_persisted_proof(test_db(), CUT, &persisted))),
+                    proof(1, RowAuditProof::Live(build_live_proof(test_db(), CUT, &live))),
+                ],
+            };
+            Self { evidence, persisted, live }
+        }
+
+        fn persisted(&mut self) -> &mut PageRowProof {
+            let RowAuditProof::Persisted(proof) = &mut self.evidence.row_proofs[0].proof else { panic!("the first row is persisted") };
+            proof
+        }
+
+        fn live(&mut self) -> &mut LiveRowProof {
+            let RowAuditProof::Live(proof) = &mut self.evidence.row_proofs[1].proof else { panic!("the second row is live") };
+            proof
+        }
+
+        fn check(&self, scope: AuditScope<'_>) -> Result<VerifiedAudit, Invalid> {
+            let rows = [
+                ReturnedRowAudit { answer_index: 0, row_ordinal: 0, origin_version: 2, canonical_bytes: &self.persisted },
+                ReturnedRowAudit { answer_index: 0, row_ordinal: 1, origin_version: CUT, canonical_bytes: &self.live },
+            ];
+            verify_read_audit(&self.evidence, scope, CUT, &rows)
+        }
+    }
+
+    fn edited(edit: impl FnOnce(&mut Answer)) -> Result<VerifiedAudit, Invalid> {
+        let mut answer = Answer::honest();
+        edit(&mut answer);
+        answer.check(scope())
+    }
+
+    #[test]
+    fn a_page_whose_every_row_is_bound_verifies_offline() {
+        let verified = Answer::honest().check(scope()).unwrap();
+        assert_eq!(verified, VerifiedAudit {
+            database: test_db(), cut_version: CUT, cut_at: CUT, writer: [1; 32], quorum_holds_cut: false,
+        });
+    }
+
+    #[test]
+    fn an_edit_at_any_layer_is_refused() {
+        assert!(edited(|answer| *answer.persisted.last_mut().unwrap() ^= 1).is_err());
+        assert!(edited(|answer| *answer.live.last_mut().unwrap() ^= 1).is_err());
+        assert!(edited(|answer| answer.persisted().row_index = 0).is_err());
+        assert!(edited(|answer| answer.persisted().page_digest[0] ^= 1).is_err());
+        assert!(edited(|answer| answer.persisted().catalog_path.leaf_page_bytes[0] ^= 1).is_err());
+        assert!(edited(|answer| answer.persisted().catalog_path.table_page_bytes[0] ^= 1).is_err());
+        assert!(edited(|answer| answer.persisted().catalog_path.top_page_bytes[0] ^= 1).is_err());
+        assert!(edited(|answer| answer.evidence.cut_frame.seal.signature.0[0] ^= 1).is_err());
+        assert!(edited(|answer| answer.live().origin_frame.seal.signature.0[0] ^= 1).is_err());
+        assert!(edited(|answer| answer.persisted().catalog_path.root_publish_frame.seal.signature.0[0] ^= 1).is_err());
+    }
+
+    #[test]
+    fn a_frame_signed_with_the_senders_own_key_is_refused_wherever_it_stands() {
+        let forged = |frame: &mut SealedFrame, version, salt, plaintext: &[u8]| {
+            *frame = signed_frame(2, 1, test_db(), version, salt, plaintext);
+            assert!(frame.open().is_ok(), "the forged frame agrees with its own key");
+        };
+        let refused = Err(Invalid::Writer);
+        assert_eq!(edited(|answer| forged(&mut answer.evidence.cut_frame, CUT, [0x77; 32], b"cut-record")), refused);
+        assert_eq!(edited(|answer| {
+            let proof = answer.live();
+            forged(&mut proof.origin_frame, CUT, proof.record_opening.record_salt, &proof.record_opening.record_plaintext);
+        }), refused);
+        assert_eq!(edited(|answer| {
+            let path = &mut answer.persisted().catalog_path;
+            forged(&mut path.root_publish_frame, CUT - 1, path.root_publish_opening.record_salt, &path.root_publish_opening.record_plaintext);
+        }), refused);
+    }
+
+    #[test]
+    fn another_cell_or_database_does_not_answer_for_this_one() {
+        let answer = Answer::honest();
+        assert_eq!(answer.check(AuditScope { cell: "elsewhere", ..scope() }), Err(Invalid::Identity));
+        assert_eq!(answer.check(AuditScope { database: [9; 16], ..scope() }), Err(Invalid::Identity));
+    }
+
+    #[test]
+    fn an_opening_must_hold_the_root_at_its_offset_and_give_the_salt() {
+        assert_eq!(edited(|answer| answer.live().record_opening.commitment_offset += 1), Err(Invalid::Seal));
+        assert_eq!(edited(|answer| answer.live().record_opening.record_plaintext[0] ^= 1), Err(Invalid::Seal));
+        assert_eq!(edited(|answer| answer.live().record_opening.record_salt[0] ^= 1), Err(Invalid::Seal));
+        assert_eq!(edited(|answer| answer.persisted().catalog_path.root_publish_opening.commitment_offset += 1), Err(Invalid::Seal));
+    }
+
+    #[test]
+    fn a_frame_after_the_cut_or_of_another_version_is_refused() {
+        assert_eq!(edited(|answer| {
+            let opening = answer.live().record_opening.clone();
+            *answer.live().origin_frame = make_sealed_frame(test_db(), CUT - 1, opening.record_salt, &opening.record_plaintext);
+        }), Err(Invalid::Seal));
+        assert_eq!(edited(|answer| {
+            let opening = answer.persisted().catalog_path.root_publish_opening.clone();
+            *answer.persisted().catalog_path.root_publish_frame =
+                make_sealed_frame(test_db(), CUT + 1, opening.record_salt, &opening.record_plaintext);
+        }), Err(Invalid::Seal));
+        assert_eq!(edited(|answer| {
+            *answer.evidence.cut_frame = make_sealed_frame(test_db(), CUT - 1, [0x77; 32], b"cut-record");
+        }), Err(Invalid::SingleLog));
+    }
+
+    #[test]
+    fn a_page_without_a_row_or_with_a_row_without_a_proof_is_never_verified() {
+        assert_eq!(edited(|answer| { answer.evidence.row_proofs.pop(); }), Err(Invalid::Downgrade));
+        let mut empty = Answer::honest().evidence;
+        empty.row_proofs.clear();
+        assert_eq!(verify_read_audit(&empty, scope(), CUT, &[]), Err(Invalid::Downgrade));
+    }
+
+    /// A fence of two keepers that closed the segment of `frame` at `through`.
+    fn anchor(frame: &SealedFrame, through: u64) -> QuorumAnchor {
+        let (segment, chain) = (frame.genesis.id(), [0x5c; 32]);
+        let fenced = |id: u8| SignedPosition::sign(
+            &keeper(id), StoreIncarnation::volatile(KeeperId(u128::from(id))), segment, PositionState::Fenced, Lsn(through), chain,
+            100_000, ClockBounds::DEFAULT, ZERO_NONCE,
+        ).unwrap();
+        let checkpoint = Checkpoint {
+            db: frame.genesis.db.clone(), through: Lsn(through), chain, root: [0; 32], last_masking: Lsn(0),
+            evidence: CheckpointEvidence::Sealed {
+                genesis: frame.genesis.header(), fence_certificate: FenceCertificate { replies: vec![fenced(1), fenced(2)] }, tip: None,
+            },
+        };
+        QuorumAnchor {
+            claim: FenceClaim { database: frame.genesis.db.db.0.to_be_bytes(), writer_epoch: 7, through, chain },
+            checkpoint_bytes: checkpoint.bytes(),
         }
     }
 
     #[test]
-    fn verifies_persisted_and_live_rows_keyless_offline() {
-        let db = test_db();
-        let cut_version = 5;
-        let persisted_row = canonical_sample_row(b"r1", 42, 2);
-        let live_row = canonical_sample_row(b"r2", 99, 5);
-        let cut_frame = make_sealed_frame(db, cut_version, [0x77; 32], b"cut-record");
-        let evidence = ReadAuditEvidence {
-            cut_frame: Some(Box::new(cut_frame)),
-            quorum_anchor: None,
-            row_proofs: vec![
-                IndexedRowAuditProof {
-                    answer_index: 0,
-                    row_ordinal: 0,
-                    proof: RowAuditProof::Persisted(build_persisted_proof(db, cut_version, &persisted_row)),
-                },
-                IndexedRowAuditProof {
-                    answer_index: 0,
-                    row_ordinal: 1,
-                    proof: RowAuditProof::Live(build_live_proof(db, 5, &live_row)),
-                },
-            ],
-        };
-        let rows = [
-            ReturnedRowAudit { answer_index: 0, row_ordinal: 0, origin_version: 2, canonical_bytes: &persisted_row },
-            ReturnedRowAudit { answer_index: 0, row_ordinal: 1, origin_version: 5, canonical_bytes: &live_row },
-        ];
-        let verified = verify_read_audit(&evidence, db, cut_version, &rows, None).unwrap();
-        assert_eq!(verified.cut_version, 5);
-        assert_eq!(verified.verified_rows, 2);
-        assert_eq!(verified.persisted_rows, 1);
-        assert_eq!(verified.live_rows, 1);
-        assert!(!verified.quorum_verified);
-    }
-
-    #[test]
-    fn rejects_tampering_at_every_layer() {
-        let db = test_db();
-        let cut_version = 5;
-        let persisted_row = canonical_sample_row(b"r1", 42, 2);
-        let live_row = canonical_sample_row(b"r2", 99, 5);
-        let cut_frame = make_sealed_frame(db, cut_version, [0x77; 32], b"cut-record");
-        let base = ReadAuditEvidence {
-            cut_frame: Some(Box::new(cut_frame)),
-            quorum_anchor: None,
-            row_proofs: vec![
-                IndexedRowAuditProof {
-                    answer_index: 0,
-                    row_ordinal: 0,
-                    proof: RowAuditProof::Persisted(build_persisted_proof(db, cut_version, &persisted_row)),
-                },
-                IndexedRowAuditProof {
-                    answer_index: 0,
-                    row_ordinal: 1,
-                    proof: RowAuditProof::Live(build_live_proof(db, 5, &live_row)),
-                },
-            ],
-        };
-        let rows = [
-            ReturnedRowAudit { answer_index: 0, row_ordinal: 0, origin_version: 2, canonical_bytes: &persisted_row },
-            ReturnedRowAudit { answer_index: 0, row_ordinal: 1, origin_version: 5, canonical_bytes: &live_row },
-        ];
-
-        // 1. Tampered returned row byte
-        let mut bad_row = persisted_row.clone();
-        *bad_row.last_mut().unwrap() ^= 1;
-        let bad_rows = [
-            ReturnedRowAudit { canonical_bytes: &bad_row, ..rows[0] },
-            rows[1],
-        ];
-        assert!(verify_read_audit(&base, db, cut_version, &bad_rows, None).is_err());
-
-        // 2. Tampered row index
-        let mut bad = base.clone();
-        if let RowAuditProof::Persisted(p) = &mut bad.row_proofs[0].proof {
-            p.row_index = 0;
+    fn an_anchor_counts_only_for_the_segment_of_the_cut_and_past_it() {
+        let with = |anchor: QuorumAnchor| edited(|answer| answer.evidence.quorum_anchor = Some(anchor));
+        let cut = Answer::honest().evidence.cut_frame;
+        for through in [CUT, CUT + 3] {
+            assert!(with(anchor(&cut, through)).unwrap().quorum_holds_cut);
         }
-        assert!(verify_read_audit(&bad, db, cut_version, &rows, None).is_err());
-
-        // 3. Tampered page digest
-        let mut bad = base.clone();
-        if let RowAuditProof::Persisted(p) = &mut bad.row_proofs[0].proof {
-            p.page_digest[0] ^= 1;
-        }
-        assert!(verify_read_audit(&bad, db, cut_version, &rows, None).is_err());
-
-        // 4. Tampered catalog leaf page
-        let mut bad = base.clone();
-        if let RowAuditProof::Persisted(p) = &mut bad.row_proofs[0].proof {
-            p.catalog_path.leaf_page_bytes[0] ^= 1;
-        }
-        assert!(verify_read_audit(&bad, db, cut_version, &rows, None).is_err());
-
-        // 5. Tampered catalog table page
-        let mut bad = base.clone();
-        if let RowAuditProof::Persisted(p) = &mut bad.row_proofs[0].proof {
-            p.catalog_path.table_page_bytes[0] ^= 1;
-        }
-        assert!(verify_read_audit(&bad, db, cut_version, &rows, None).is_err());
-
-        // 6. Tampered catalog top page
-        let mut bad = base.clone();
-        if let RowAuditProof::Persisted(p) = &mut bad.row_proofs[0].proof {
-            p.catalog_path.top_page_bytes[0] ^= 1;
-        }
-        assert!(verify_read_audit(&bad, db, cut_version, &rows, None).is_err());
-
-        // 7. Tampered cut frame seal
-        let mut bad = base.clone();
-        bad.cut_frame.as_mut().unwrap().seal.signature.0[0] ^= 1;
-        assert!(verify_read_audit(&bad, db, cut_version, &rows, None).is_err());
-
-        // 8. Tampered live origin frame seal
-        let mut bad = base.clone();
-        if let RowAuditProof::Live(l) = &mut bad.row_proofs[1].proof {
-            l.origin_frame.seal.signature.0[0] ^= 1;
-        }
-        assert!(verify_read_audit(&bad, db, cut_version, &rows, None).is_err());
-
-        // 9. Missing proof count (downgrade)
-        let mut bad = base.clone();
-        bad.row_proofs.pop();
-        assert_eq!(verify_read_audit(&bad, db, cut_version, &rows, None), Err(Invalid::Downgrade));
+        assert_eq!(with(anchor(&cut, CUT - 1)), Err(Invalid::Seal), "the fence ends before the cut");
+        let other_segment = signed_frame(1, 2, test_db(), CUT, [0x77; 32], b"cut-record");
+        assert_eq!(with(anchor(&other_segment, CUT)), Err(Invalid::Seal));
+        let other_database = make_sealed_frame([9; 16], CUT, [0x77; 32], b"cut-record");
+        assert_eq!(with(anchor(&other_database, CUT)), Err(Invalid::Identity));
     }
 
     #[test]

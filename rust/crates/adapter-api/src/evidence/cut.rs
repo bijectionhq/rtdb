@@ -8,8 +8,8 @@
 //!
 //! What stays trusted. That the contents are the database's true contents at the cut and that nothing was left out, that the
 //! cut is the newest one, and the cut's time, are the serving node's word. No RTDB root commits to a table's current rows in
-//! a form a short proof could open, so a signature over the rows would only repeat that node's word. For rows,
-//! `ReadRequest.require_audit_proof` shows that each returned row was committed, and not that a row is missing.
+//! a form a short proof could open, so a signature over the rows would only repeat that node's word. A server refuses
+//! `ReadRequest.require_audit_proof`, because no log record holds what a proof for a single row would need.
 
 pub mod judge;
 
