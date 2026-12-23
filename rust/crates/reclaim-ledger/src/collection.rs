@@ -2830,8 +2830,8 @@ mod tests {
         let sealed = (6, [2; 32]);
         let mut register = RootRegister {
             covered: vec![
-                CoveredRoot { root: log, evidence: Coverage::Log { publication: 14, covered: 15 } }.recorded(),
                 CoveredRoot { root: sealed, evidence: Coverage::Seal { object: [3; 32] } }.recorded(),
+                CoveredRoot { root: log, evidence: Coverage::Log { publication: 14, covered: 15 } }.recorded(),
             ],
             ..RootRegister::default()
         };
@@ -2840,7 +2840,7 @@ mod tests {
         let (read, stored) = RootRegister::decode(&register.encode(write).unwrap()).unwrap();
         assert_eq!(stored, write);
         let entries = read.published_objects().map(|entry| (entry.root(), entry.object())).collect::<Vec<_>>();
-        assert_eq!(entries, vec![(log, None), (sealed, Some([3; 32]))]);
+        assert_eq!(entries, vec![(sealed, Some([3; 32])), (log, None)]);
         assert!(read.publication((6, [4; 32])).is_none());
         assert!(read.publication((11, [2; 32])).is_none());
         assert!(read.published_image(sealed, &[3; 32]).is_some());
@@ -3232,9 +3232,26 @@ mod tests {
         assert_eq!(records.staged_payload_page(db, None).await.unwrap().0.len(), 1);
         assert!(store.keys().fresh(&object, seal).await.unwrap().page_key(leaf).is_ok());
 
-        records.write_tombstone(db, Some(founder), DisposalEnd::DeclaredLoss).await.unwrap();
+        // Nobody decided about the legal holds of the lost database, so its payload stays and the clock is not asked.
+        let lost = Uuid::from_u128(4);
+        lineage_secrets::write_birth(&store, lost, founder).await.unwrap();
+        let undecided = PhysicalObjectName { database_id: lost, sequence: 3 };
+        let undecided_key = ObjectKey::new(undecided.to_string()).unwrap();
+        let undecided_seal = publication.assign(&undecided_key).await.unwrap().seal;
+        records.claim_staged_payload(lost, StagedPayloadKey {
+            address: undecided, epoch: 1, seal: undecided_seal,
+            units: ProtectedUnits::new(BTreeSet::from([UnitDigest([4; 32])])).unwrap(),
+        }).await.unwrap();
+        records.write_tombstone(lost, Some(founder), DisposalEnd::DeclaredLoss).await.unwrap();
+        let loss = records.stored_ending(lost).await.unwrap().unwrap();
+        records.delete_root_register(&loss, &time).await.unwrap();
+        assert_eq!(records.staged_payload_page(lost, None).await.unwrap().0.len(), 1);
+        let kept = Leaf { object: u32::from(undecided_seal.object), page: 0 };
+        assert!(store.keys().fresh(&undecided_key, undecided_seal).await.unwrap().page_key(kept).is_ok());
+
+        records.write_tombstone(db, Some(founder), DisposalEnd::Dropped { end: 5 }).await.unwrap();
         let ended = records.stored_ending(db).await.unwrap().unwrap();
-        assert_eq!((ended.database(), ended.ending()), (db, DisposalEnd::DeclaredLoss));
+        assert_eq!((ended.database(), ended.ending()), (db, DisposalEnd::Dropped { end: 5 }));
         assert!(records.delete_root_register(&ended, &time).await.is_err());
         assert!(store.keys().fresh(&object, seal).await.unwrap().page_key(leaf).is_err());
         assert_eq!(records.staged_payload_page(db, None).await.unwrap().0.len(), 1);
