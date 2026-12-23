@@ -121,6 +121,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "the_values_of_all_lists_are_none": {
+      "defect": "A column of lists is built for no value.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/list_ends.rs",
+          "find": "{ self.last() as usize }",
+          "replace": "{ 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/list_ends.rs",
+          "function": "total",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_offsets_are_lost": {
+      "defect": "The stored column has no offsets.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/list_ends.rs",
+          "find": "-> Vec<i32> { self.ends }",
+          "replace": "-> Vec<i32> { Vec::new() }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/list_ends.rs",
+          "function": "into_offsets",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }
