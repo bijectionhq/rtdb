@@ -50,7 +50,7 @@
         "rust/crates/session/src/serving/held_query_delivery.rs"
       ],
       "require": {
-        "held egress waits only for its producing placement": "(?s)let token = &self\\.token;.*?if !self\\.catalog\\.reopen_settled\\(&self\\.name, token, deadline\\)\\.await \\{ return Err\\(interrupted\\(\\)\\); \\}"
+        "held egress waits only for its producing placement": "(?s)let token = &self\\.token;.*?if !self\\.catalog\\.reopen_settled\\(&self\\.name, token, deadline\\)\\.await \\{\\s*return Err\\(rtdb_database::attached::not_held\\(&self\\.name\\)\\);\\s*\\}"
       }
     }
   ]

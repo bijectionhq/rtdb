@@ -130,7 +130,7 @@ impl<A: LocalAttachment> LocalCatalog<A> {
     pub fn with_current_attachment<T>(&self, attachment: &Arc<impl LocalAttachment + ?Sized>, operation: impl FnOnce() -> Result<T>) -> Result<T> {
         let current = self.value.read();
         if !current.get(attachment.name()).is_some_and(|database| std::ptr::addr_eq(Arc::as_ptr(database), Arc::as_ptr(attachment))) {
-            return Err(no_database(attachment.name()));
+            return Err(not_held(attachment.name()));
         }
         operation()
     }
@@ -174,6 +174,11 @@ impl<A: LocalAttachment> LocalCatalog<A> {
     pub fn clear(&self) {
         *self.value.write() = Arc::default();
     }
+}
+
+/// The attachment left this node, as at a planned move. The database itself may be served elsewhere.
+pub fn not_held(name: &str) -> Anomaly {
+    Anomaly::from_code(crate::errors::DATABASE_NOT_HELD, format!("This node no longer holds {name}")).with_context("db-name", name.into())
 }
 
 fn no_database(name: &str) -> Anomaly { Anomaly::from_code(crate::errors::NO_SUCH_DB, "Database does not exist").with_context("db-name", name.into()) }

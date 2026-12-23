@@ -404,7 +404,12 @@ impl NativeService {
         let body = request.get_ref();
         let call = self.call(&request, body.database.clone(), body.encoded_len())?;
         let body = request.into_inner();
-        call.run(self.v1_transact(&call, body)).await.map(Response::new)
+        // A cancelled write may already be with the writer, so its key stays unsettled.
+        call.cancellation.run_until_cancelled(self.v1_transact(&call, body)).await
+            .ok_or_else(|| rtdb_wire::grpc::anomaly(
+                Anomaly::from_code(rtdb_database::errors::REQUEST_CANCELLED, "The rtdb.v1 write was cancelled").with_prior_use_unknown(),
+            ))?
+            .map(Response::new)
     }
 
     async fn tx_status(&self, request: Request<proto::TxStatusRequest>) -> Result<Response<proto::Receipt>, Status> {

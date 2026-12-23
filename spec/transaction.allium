@@ -619,6 +619,7 @@ rule CommitTransaction {
 -- An erase names the label of every retained version it removes, of a dropped table or an earlier generation too, since a reader may still hold any of them.
 -- The author reads the ended labels at the decision's base and the record carries them, because an erase leaves no row that a replay could read them from.
 -- Where a removed row's label is no longer held, as for a family erase or a change of the table's visibility, the batch names the unknown label, which counts for every scope that reads a label.
+-- A native Transact cancelled by its caller or by its node's shutdown reports MAY_HAVE_APPLIED, since the writer may already hold it.
 -- If native Transact obtains an ordered receipt and its final attachment check fails, the typed refusal keeps the attachment reason and reports MAY_HAVE_APPLIED for the caller's key.
 -- The client chooses the anchor of a native request. No server, session or shipped client adds one, and a request without one is anchored at Home.
 -- The ledger decides once for each key, receipt namespace and anchor. On its own it lets one key commit under two anchors.

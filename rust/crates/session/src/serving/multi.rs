@@ -234,7 +234,7 @@ impl WritePort<'_> {
     ) -> Result<Receipt> {
         cancellation.run_until_cancelled(self.0.placed.serve(async {
             self.0.placed.transact(request).await
-        })).await.ok_or_else(interrupted)?
+        })).await.ok_or_else(write_interrupted)?
     }
 
     pub async fn transact_at_epoch(
@@ -243,7 +243,7 @@ impl WritePort<'_> {
         self.0.placed.require_writable()?;
         self.0.placed.serve(async {
             cancellation.run_until_cancelled(self.0.placed.handle().transact_at_epoch(request, epoch, expiry))
-                .await.ok_or_else(interrupted)?
+                .await.ok_or_else(write_interrupted)?
         }).await
     }
 
@@ -327,7 +327,7 @@ impl WritePort<'_> {
         self.0.placed.require_writable()?;
         cancellation.run_until_cancelled(self.0.placed.serve(async {
             self.0.placed.handle().transact_scoped(request, scope.labels, scope.receipt_namespace).await
-        })).await.ok_or_else(interrupted)?
+        })).await.ok_or_else(write_interrupted)?
     }
 
     pub async fn tx_status_scoped(&self, key: &rtdb_value::retry_identity::RetryIdentity, scope: &ServingScope,
@@ -365,6 +365,9 @@ impl FeedPort<'_> {
         }).await
     }
 }
+
+/// A cancelled write may already be with the writer, so its key stays unsettled.
+fn write_interrupted() -> Anomaly { interrupted().with_prior_use_unknown() }
 
 fn interrupted() -> Anomaly {
     Anomaly::from_code(rtdb_database::errors::REQUEST_CANCELLED, "The request was cancelled")

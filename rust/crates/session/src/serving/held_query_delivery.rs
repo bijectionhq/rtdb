@@ -4,7 +4,7 @@ use async_trait::async_trait;
 use rtdb_database::attached::{LocalCatalog, AttachmentGeneration};
 use rtdb_database::delivery::{RegionServed, ReleaseHold};
 use rtdb_database::read_progress::InflightBasis;
-use rtdb_value::error::{Anomaly, Result};
+use rtdb_value::error::Result;
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
@@ -41,7 +41,7 @@ impl<A: ServingAttachment> HeldQueryDelivery<A> {
 
     /// The attachment that delivers: the producing one while it is current, or the one a reopen replaced it with in
     /// the same placement, waited for up to [`REOPEN_WAIT`]. A roll does not change masking, which
-    /// production bound; any other attachment, or none, is refused.
+    /// production bound; any other attachment, or none, is refused as not held here.
     pub async fn delivering(&self) -> Result<Arc<A>> {
         if let Some(attachment) = self.attachment.upgrade()
             && self.catalog.with_current_attachment(&attachment, || Ok(())).is_ok()
@@ -56,7 +56,9 @@ impl<A: ServingAttachment> HeldQueryDelivery<A> {
             {
                 return Ok(current);
             }
-            if !self.catalog.reopen_settled(&self.name, token, deadline).await { return Err(interrupted()); }
+            if !self.catalog.reopen_settled(&self.name, token, deadline).await {
+                return Err(rtdb_database::attached::not_held(&self.name));
+            }
         }
     }
 }
@@ -80,8 +82,4 @@ impl<A: ServingAttachment> rtdb_query::QueryDeliveryGuard for HeldQueryDelivery<
         let region = placed.check_erased_since(&self.inflight, cancellation).await?;
         self.catalog.with_current_attachment(&attachment, || Ok((permit, region)))
     }
-}
-
-fn interrupted() -> Anomaly {
-    Anomaly::from_code(rtdb_database::errors::REQUEST_CANCELLED, "The request was cancelled")
 }

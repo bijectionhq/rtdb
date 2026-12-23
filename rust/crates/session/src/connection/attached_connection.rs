@@ -621,8 +621,6 @@ async fn open_log_sql(
     Ok(LogQueryCapture { attachment: Arc::downgrade(attachment), read })
 }
 
-fn lost_placement(database: &str) -> Anomaly {
-    Anomaly::from_code(rtdb_database::errors::DATABASE_NOT_HELD, format!("This node no longer holds {database}")).with_context("db-name", database.into())
-}
+fn lost_placement(database: &str) -> Anomaly { rtdb_database::attached::not_held(database) }
 
 fn cancelled() -> Anomaly { Anomaly::from_code(rtdb_database::errors::OPERATION_CANCELLED, "Operation was cancelled") }

@@ -133,6 +133,17 @@ async fn a_scratch_database_refuses_writes() {
 }
 
 #[tokio::test]
+async fn a_cancelled_write_leaves_its_key_unsettled() {
+    let (_cell, _clock, writer, _seat) = clocked_writer().await;
+    let cancellation = CancellationToken::new();
+    cancellation.cancel();
+    let error = writer.write().transact(write(1, "one", None).into(), &cancellation).await.unwrap_err();
+    assert_eq!(error.code, rtdb_database::errors::REQUEST_CANCELLED);
+    assert_eq!(error.effect(), rtdb_value::error::OutcomeEffect::MayHaveApplied);
+    assert_eq!(error.retry(), rtdb_value::error::Retry::ResolveFirst);
+}
+
+#[tokio::test]
 async fn a_followed_query_reads_the_replica_s_applied_cut_and_reports_the_writer_head() {
     async fn titles(context: &Arc<QueryContext>, sql: &str) -> Vec<Value> {
         let prepared = rtdb_sql::prepare_in(sql, &context.catalog, &Default::default(), &context.memory).unwrap();

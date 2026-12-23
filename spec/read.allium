@@ -364,6 +364,7 @@ use "./history.allium" as history
 -- A lazy grant retains its own view and a materialized grant keeps the original cutoff after source release.
 -- Earlier pages already handed off remain delivered.
 -- A fresh placement cannot deliver under its predecessor's guard.
+-- A read whose attachment left this node, as at a planned move, is refused as not held here, which the caller may send again at once.
 -- The transaction guard projects the base head position and lineage masks from the same private read it releases.
 -- Installing private segments advances the transaction key and its cap even before the first row write.
 -- A statement takes its clock from that key and validates the installed cap before replay.
