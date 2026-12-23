@@ -2507,8 +2507,8 @@ class WriterShellTests(ShellCase):
             (publication, "&root.root_publish == root_publish", "root.names_root_of(root_publish)"),
             (branch, "opening.last_masking == root.last_masking", "true"),
             (branch, "prefix.verify_branch_prefix(&self.database.db_log).await?", "true"),
-            (debt, "previous.owed().is_empty() && root.owed.is_empty()", "root.owed.is_empty()"),
-            (debt, "previous.owed().is_empty() && root.owed.is_empty()", "previous.owed().is_empty()"),
+            (debt, "!previous.owed().is_empty() || !root.owed.is_empty()", "!root.owed.is_empty()"),
+            (debt, "!previous.owed().is_empty() || !root.owed.is_empty()", "!previous.owed().is_empty()"),
             (debt, "prefix.contains_root_publish(&root.root_publish)", "true"),
         ):
             self.check_rejected_replacements("multi-replay", law, original, (mutant,))

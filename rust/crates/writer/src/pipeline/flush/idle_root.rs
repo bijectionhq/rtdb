@@ -20,7 +20,7 @@ pub(super) struct NewestRoot {
     pub leaves_tail: bool,
     /// A stored turn has lapsed.
     pub lapsed_turn: bool,
-    /// The keyring does not name the root, or its object was found damaged.
+    /// The head could not name the root's checkpoint, or the root's object was found damaged.
     pub unusable: bool,
 }
 

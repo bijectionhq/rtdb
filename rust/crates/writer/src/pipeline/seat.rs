@@ -166,7 +166,9 @@ pub(super) struct SeatOpened {
 mod mode;
 mod phase;
 mod roll_step;
+mod warm_prefix;
 use roll_step::{AfterFailure, after_failure};
+use warm_prefix::{Branch, Warm, WonLog, reusable};
 pub(super) use mode::{RecoveryCause, ServesNow, WriterMode};
 pub(super) use phase::Admits;
 
@@ -1365,29 +1367,22 @@ fn take_reusable_prewarmed(
 ) -> Option<Committed> {
     let root_matches = prewarmed_root == Some(cold);
     let prefix = phase.take_prefix().0?;
-    // The opening judged the won root. A prefix that opened a newer image is replayed again from that root.
-    if prefix.replayed().is_none_or(|replayed| replayed.image() > opened.0) {
-        return None;
-    }
-    if prefix.head < opened || prefix.head > through || prefix.epoch > writer_epoch {
-        return None;
-    }
     // A later writer publication cannot attest a writerless root's inherited obligations.
     // Reopen across a change of debt, even when both catalogs have the same digest.
-    let same_branch_root = match (prewarmed_root, cold) {
-        (Some(previous), ColdRoot::Root(root)) if !prefix.records.is_empty() => {
-            previous.owed().is_empty() && root.owed.is_empty()
-                && root.depth == prefix.transactions.head().meta.fork_depth()
-                && root.through.0 == root.root_publish.through.0
-                && prefix.contains_root_publish(&root.root_publish)
-        }
-        _ => false,
+    let branch = match (prewarmed_root, cold) {
+        (Some(previous), ColdRoot::Root(root)) => Some(Branch {
+            replayed: !prefix.records.is_empty(),
+            owes: !previous.owed().is_empty() || !root.owed.is_empty(),
+            same_depth: root.depth == prefix.transactions.head().meta.fork_depth(),
+            ends_at_publication: root.through.0 == root.root_publish.through.0,
+            applied: prefix.contains_root_publish(&root.root_publish),
+        }),
+        _ => None,
     };
-    if root_matches || same_branch_root {
-        Some(prefix)
-    } else {
-        None
-    }
+    // The opening judged the won root. A prefix that opened a newer image is replayed again from that root.
+    let warm = Warm { image: prefix.replayed().map(|replayed| replayed.image()), head: prefix.head.0, epoch: prefix.epoch.0 };
+    let won = WonLog { opened: opened.0, through: through.0, epoch: writer_epoch.0 };
+    reusable(warm, won, root_matches, branch).then_some(prefix)
 }
 
 /// Why a writer rolls its segment in place.

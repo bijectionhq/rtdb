@@ -3977,6 +3977,13 @@ verification/verus/log_relief/laws.rs	-	verus	keep	r-w1-core	RTDB.Writer.LogReli
 verification/verus/log_relief/laws.rs	log_relief	verus	keep	r-w1-core	RTDB.Writer.LogRelief relief/settles/releases: the next step that releases retained log from ten facts of the load (log_relief)	design	active
 verification/verus/log_relief/proof.rs	-	verus	keep	r-w1-core	RTDB.Writer.LogRelief relief/settles/releases: the next step that releases retained log from ten facts of the load (log_relief)	design	active
 verification/verus/log_relief/proof.rs	log_relief	verus	keep	r-w1-core	RTDB.Writer.LogRelief relief/settles/releases: the next step that releases retained log from ten facts of the load (log_relief)	design	active
+rust/crates/writer/src/pipeline/seat/warm_prefix.rs	warm_prefix	verus	keep	r-w1-core	The replayed prefix that an opening writer goes on from (warm_prefix)	design	active
+verification/verus/warm_prefix/area.json	-	verus	keep	r-w1-core	The replayed prefix that an opening writer goes on from (warm_prefix)	design	active
+verification/verus/warm_prefix/area.json	warm_prefix	verus	keep	r-w1-core	The replayed prefix that an opening writer goes on from (warm_prefix)	design	active
+verification/verus/warm_prefix/laws.rs	-	verus	keep	r-w1-core	The replayed prefix that an opening writer goes on from (warm_prefix)	design	active
+verification/verus/warm_prefix/laws.rs	warm_prefix	verus	keep	r-w1-core	The replayed prefix that an opening writer goes on from (warm_prefix)	design	active
+verification/verus/warm_prefix/proof.rs	-	verus	keep	r-w1-core	The replayed prefix that an opening writer goes on from (warm_prefix)	design	active
+verification/verus/warm_prefix/proof.rs	warm_prefix	verus	keep	r-w1-core	The replayed prefix that an opening writer goes on from (warm_prefix)	design	active
 rust/crates/tx/src/transact/adapter_resolve/whole_change.rs	whole_change	verus	keep	r-w4-query	RTDB.Transaction.WholeChange.counts: a restore in place is a change of every table and a definition of its own table alone [spec/transaction.allium; rtdb-tx adapter_resolve rows]	design	active
 verification/verus/whole_change/area.json	-	verus	keep	r-w4-query	RTDB.Transaction.WholeChange.counts: a restore in place is a change of every table and a definition of its own table alone [spec/transaction.allium; rtdb-tx adapter_resolve rows]	design	active
 verification/verus/whole_change/area.json	whole_change	verus	keep	r-w4-query	RTDB.Transaction.WholeChange.counts: a restore in place is a change of every table and a definition of its own table alone [spec/transaction.allium; rtdb-tx adapter_resolve rows]	design	active

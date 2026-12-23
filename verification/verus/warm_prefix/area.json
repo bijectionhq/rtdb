@@ -1,0 +1,85 @@
+{
+  "summary": "Whether a writer that opens goes on from the prefix its reader already replayed. reusable takes a prefix that covers the won root, holds nothing past the won log or of a later writer, and opened the won root itself or a root of the same branch whose publication it applied while neither owes an inherited erase. Every other prefix is replayed again. That the prefix agrees with the won log record by record is checked by verify_branch_prefix.",
+  "caller_sources": [
+    "rust/crates/writer/src/pipeline/seat.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::warm_prefix::reusable": "rust/crates/writer/src/pipeline/seat/warm_prefix.rs",
+    "proof::laws::a_reused_prefix_leaves_no_gap": "verification/verus/warm_prefix/laws.rs",
+    "proof::laws::a_prefix_of_another_log_is_not_reused": "verification/verus/warm_prefix/laws.rs",
+    "proof::laws::an_owed_erase_needs_the_same_root": "verification/verus/warm_prefix/laws.rs"
+  },
+  "controls": {
+    "a_newer_image_is_kept": {
+      "defect": "A prefix that opened an image past the won root is reused.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/warm_prefix.rs",
+          "find": "image > won.opened || warm.head < won.opened",
+          "replace": "warm.head < won.opened"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/warm_prefix.rs",
+          "function": "reusable",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_later_writer_is_kept": {
+      "defect": "A prefix with a record of a later writer is reused.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/warm_prefix.rs",
+          "find": " || warm.epoch > won.epoch {",
+          "replace": " {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/warm_prefix.rs",
+          "function": "reusable",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_tail_past_the_log_is_kept": {
+      "defect": "A prefix that ran past the won log is reused.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/warm_prefix.rs",
+          "find": " || warm.head > won.through ||",
+          "replace": " ||"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/warm_prefix.rs",
+          "function": "reusable",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_debt_is_forgotten": {
+      "defect": "A prefix of another root is reused while an inherited erase is owed.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/warm_prefix.rs",
+          "find": "branch.replayed && !branch.owes && branch.same_depth && branch.ends_at_publication && branch.applied,\n",
+          "replace": "branch.replayed && branch.same_depth && branch.ends_at_publication && branch.applied,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/warm_prefix.rs",
+          "function": "reusable",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
