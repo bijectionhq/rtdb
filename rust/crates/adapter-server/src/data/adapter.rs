@@ -2810,6 +2810,26 @@ mod tests {
                 assert_eq!(invalidated(&interests, later, through, head).await, [(10, cause), (11, defined)],
                     "a definition is named by its own commit, and hides no earlier change");
             }
+
+            let typed::Mutation::Put { table: named, mut row } = put("chosen") else { unreachable!() };
+            row.units = [b"unit/subject".to_vec()].into();
+            decide(7, typed::Mutation::Put { table: named, row }).await;
+            let (sealed, later) = witnessed().await;
+            let mut interests = InterestIndex::default();
+            assert!(interests.register_authority(1, port.admit_authority(&proto::InterestAuthority::default()).await.unwrap(), None));
+            let witness = port.admit_witness(interests.admission(1).unwrap(), &sealed, false, &Default::default()).await.unwrap();
+            interests.register_target(12, Target::Witnessed(witness), 1, None).unwrap();
+            decide(8, put("other")).await;
+            let erased = decide(9, typed::Mutation::Erase(typed::EraseUnits {
+                units: [b"unit/subject".to_vec()].into(), permit: [7; 32], hold: None, requested_at: None,
+            })).await;
+            assert!(matches!(erased.adapter, Some(typed::Evidence::Applied { .. })));
+            let erased = erased.basis.position();
+            let head = decide(10, put("another")).await.basis.position();
+            assert!(head > erased);
+            for through in [None, Some(erased)] {
+                assert_eq!(invalidated(&interests, later, through, head).await, [(12, erased)], "an erase is named by its own commit");
+            }
         }
 
         /// A selection of every place of `app.rows`.
