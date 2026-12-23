@@ -1260,6 +1260,7 @@
    "rtdb.pgwire/protocol-violation",
    "rtdb.pgwire/query-cancelled",
    "rtdb.pgwire/reader-task",
+   "rtdb.pgwire/server-stopping",
    "rtdb.pgwire/too-many-connections",
    "rtdb.pgwire/unknown",
    "rtdb.pgwire/unknown-client-msg",

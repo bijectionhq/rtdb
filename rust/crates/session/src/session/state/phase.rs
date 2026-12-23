@@ -6,7 +6,7 @@
 use vstd::prelude::*;
 
 use super::{HeldReadFloor, ReadOptions, RetainedBasis, Scope, WriteBuffer, WriteOptions};
-use crate::{connection::OpenWrite, session::TransactionStatus, txn::{ClientKey, basis::Stands}};
+use crate::{connection::OpenWrite, session::TransactionStatus, txn::{ClientKey, basis::{FailedBy, Stands}}};
 use std::sync::Arc;
 
 /// How a read transaction reads: its access not yet declared (its first statement fixes it: a read pins it, a write
@@ -37,16 +37,6 @@ pub struct WriteTxn {
 pub struct FailedTxn {
     pub(super) scope: Scope,
     pub(super) by: FailedBy,
-}
-
-/// What a transaction failed by, and so whether its client knows.
-#[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
-pub enum FailedBy {
-    /// A statement, whose client was told.
-    Statement,
-    /// The snapshot it kept between statements, which an erase overtook. The client is told at its next request.
-    Snapshot,
 }
 
 /// A session's transaction, swapped whole (Pass N §3.1): exactly one phase, `Failed` a phase of its own, and no closed
@@ -97,10 +87,13 @@ impl TxnState {
         }
     }
 
-    /// Whether the transaction has failed and its client was told.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (*self matches TxnState::Failed(txn) && txn.by is Statement)))]
-    pub(super) fn failure_is_told(&self) -> bool {
-        matches!(self, Self::Failed(FailedTxn { by: FailedBy::Statement, .. }))
+    /// What the transaction failed by, if it did.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (match *self { TxnState::Failed(txn) => Some(txn.by), _ => None })))]
+    pub(super) fn failed_by(&self) -> Option<FailedBy> {
+        match self {
+            Self::Failed(txn) => Some(txn.by),
+            Self::Idle | Self::Reading(_) | Self::Writing(_) => None,
+        }
     }
 
     /// How far the transaction has fixed the basis of its statements.

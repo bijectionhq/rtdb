@@ -36,7 +36,7 @@
     "proof::limit::Limit::lapsed": "rust/crates/session/src/statement_time/limit.rs",
     "proof::capture_kind::QueryCapture::is_log": "rust/crates/session/src/capture/kind.rs",
     "proof::capture_kind::QueryCapture::claim_reads": "rust/crates/session/src/capture/kind.rs",
-    "proof::phase::TxnState::failure_is_told": "rust/crates/session/src/session/state/phase.rs",
+    "proof::phase::TxnState::failed_by": "rust/crates/session/src/session/state/phase.rs",
     "proof::phase::TxnState::await_floor": "rust/crates/session/src/session/state/phase.rs",
     "proof::phase::TxnState::fail": "rust/crates/session/src/session/state/phase.rs",
     "proof::outcome::TransactionResult::tx_key": "rust/crates/tx/src/transaction_result/outcome.rs",
@@ -47,7 +47,7 @@
     "proof::laws::a_client_hears_the_phase_that_stands": "verification/verus/session_values/laws.rs",
     "proof::laws::a_later_head_covers_what_an_earlier_one_did": "verification/verus/session_values/laws.rs",
     "proof::laws::a_statement_has_its_whole_time": "verification/verus/session_values/laws.rs",
-    "proof::laws::a_told_failure_is_a_failure": "verification/verus/session_values/laws.rs",
+    "proof::laws::a_failure_has_a_reason": "verification/verus/session_values/laws.rs",
     "proof::laws::a_failure_ends_no_transaction": "verification/verus/session_values/laws.rs",
     "proof::laws::no_transaction_commits_nothing": "verification/verus/session_values/laws.rs"
   },
@@ -341,23 +341,6 @@
         }
       ]
     },
-    "an_untold_failure_counts_as_told": {
-      "defect": "A transaction whose client was never told of its failure counts as one whose client was.",
-      "mutate": [
-        {
-          "file": "rust/crates/session/src/session/state/phase.rs",
-          "find": "matches!(self, Self::Failed(FailedTxn { by: FailedBy::Statement, .. }))",
-          "replace": "matches!(self, Self::Failed(_))"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/session/src/session/state/phase.rs",
-          "function": "failure_is_told",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "an_abort_counts_as_committed": {
       "defect": "A transaction that the writer aborted counts as committed, so the session keeps its settings.",
       "mutate": [
@@ -439,6 +422,23 @@
         {
           "file": "rust/crates/session/src/statement_time/limit.rs",
           "function": "end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_untold_failure_counts_as_told": {
+      "defect": "A transaction whose client was never told of its failure counts as one whose client was.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/session/state/phase.rs",
+          "find": "Self::Failed(txn) => Some(txn.by),",
+          "replace": "Self::Failed(_) => Some(FailedBy::Statement),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/session/state/phase.rs",
+          "function": "failed_by",
           "category": "postcondition not satisfied"
         }
       ]

@@ -972,6 +972,19 @@ async fn shutdown_joins_connections_waiting_for_authentication_and_extended_sync
 }
 
 #[tokio::test]
+async fn a_client_that_waits_is_told_that_the_server_stops() {
+    let running = Running::start(ServerConfig::default(), None).await;
+    let mut client = Client::connect(&running.server, None).await;
+    assert_eq!(tags(&client.query("BEGIN").await), b"CZ");
+    assert_eq!(tags(&client.query("INSERT INTO docs (_id) VALUES (1)").await), b"CZ");
+    running.stop().await;
+    let (tag, body) = client.receive().await;
+    let (state, _, detail) = error_fields(&body);
+    assert_eq!((tag, state.as_str(), &detail["code"]), (b'E', "57P01", &serde_json::json!("rtdb.pgwire/server-stopping")));
+    let mut byte = [0]; assert_eq!(client.stream.read(&mut byte).await.unwrap(), 0);
+}
+
+#[tokio::test]
 async fn bound_portal_executes_the_same_expression_as_a_simple_query() {
     let running = Running::start(ServerConfig::default(), None).await;
     let mut client = Client::connect(&running.server, None).await;
@@ -4420,7 +4433,8 @@ fn a_repeatable_read_that_an_erase_overtook_is_told_once_to_begin_a_new_transact
         assert_eq!(asks.query("COMMIT").await[0].1, b"COMMIT\0");
 
         tokio::time::sleep(rtdb_session::HeldJudgement::EVERY + Duration::from_secs(5)).await;
-        refused(waits.query(COUNT).await, b"E");
+        refused(waits.query(";").await, b"E");
+        assert_eq!(tags(&waits.query(";").await), b"IZ", "the client was told already");
         assert_eq!(waits.query("ROLLBACK").await.last().unwrap().1, b"I");
         refused(commits.query("COMMIT").await, b"I");
         assert_eq!(rows(&commits.query(COUNT).await), [[Some(b"1".to_vec())]], "nothing of it was written");

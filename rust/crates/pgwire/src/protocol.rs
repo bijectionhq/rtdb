@@ -442,6 +442,8 @@ impl ProtocolSession {
         let _sample = rtdb_observe::ExecutionSample::new(self.host.execution_observer(), rtdb_observe::ExecutionTimer::PgwireTransaction);
         let state = self.session.state_mut();
         let result = state.commit_tx(None).await;
+        // A commit that was refused before it began left its transaction open, and the client knows of none.
+        if result.is_err() { state.abandon(); }
         self.end_transaction();
         result?.applied().map(drop)
     }
@@ -1237,6 +1239,7 @@ impl ProtocolSession {
         if let Some(marker) = simple_query_marker(normalized) {
             self.begin_implicit(None)?;
             let result: Step<()> = async {
+                self.session.require_told()?;
                 match marker {
                     SimpleQueryMarker::Empty => writer.empty(b'I').await,
                     SimpleQueryMarker::Semicolon => {

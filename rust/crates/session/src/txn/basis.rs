@@ -100,11 +100,34 @@ pub(crate) enum Shape {
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
 pub(crate) enum Asks {
-    /// COMMIT or ROLLBACK.
+    /// COMMIT or ROLLBACK, before it is known what became of the work. No end is refused, so no connection stays failed.
     End,
+    /// That the work stays, which only a commit asks for.
+    Commit,
     /// A SHOW that reads no row, from a front end that answers it in a failed transaction.
     Inspection,
     Work,
+}
+
+/// What a transaction failed by, and so whether its client knows.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub enum FailedBy {
+    /// A statement, whose client was told.
+    Statement,
+    /// The snapshot it kept between statements, which an erase overtook. The client is told at its next request.
+    Snapshot,
+}
+
+/// What a request in a transaction is answered with.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub(crate) enum Heard {
+    Accepted,
+    /// That the transaction lost its snapshot, and its work with it.
+    Overtaken,
+    /// That the transaction had failed, as the client knows.
+    Failed,
 }
 
 /// The time zone that `SET TIME ZONE` moves.
@@ -201,7 +224,15 @@ pub(crate) open spec fn shapes(stands: Stands, auto_commit: bool, to: Declares) 
     }
 }
 
-pub(crate) open spec fn accepts(stands: Stands, asks: Asks) -> bool { stands is Failed ==> !(asks is Work) }
+pub(crate) open spec fn heard(failed: Option<FailedBy>, asks: Asks) -> Heard {
+    if failed is None || asks is End || (failed == Some(FailedBy::Statement) && asks is Inspection) {
+        Heard::Accepted
+    } else if failed == Some(FailedBy::Snapshot) {
+        Heard::Overtaken
+    } else {
+        Heard::Failed
+    }
+}
 
 pub(crate) open spec fn zone_moved(stands: Stands) -> Zone {
     match stands {
@@ -289,11 +320,15 @@ pub(crate) fn shape(stands: Stands, auto_commit: bool, to: Declares) -> Shape {
     }
 }
 
-/// Whether a transaction accepts a statement. A failed one accepts no work, and its end is never refused, so no connection
-/// stays failed.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == accepts(stands, asks)))]
-pub(crate) fn accept(stands: Stands, asks: Asks) -> bool {
-    !matches!((stands, asks), (Stands::Failed, Asks::Work))
+/// What a request in a transaction is answered with, by what the transaction `failed` by, if it did. An untold failure is
+/// told before anything else is answered: only a ROLLBACK, by which the client gives the work up itself, passes it by.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == heard(failed, asks)))]
+pub(crate) fn hears(failed: Option<FailedBy>, asks: Asks) -> Heard {
+    match (failed, asks) {
+        (None, _) | (Some(_), Asks::End) | (Some(FailedBy::Statement), Asks::Inspection) => Heard::Accepted,
+        (Some(FailedBy::Snapshot), _) => Heard::Overtaken,
+        (Some(FailedBy::Statement), _) => Heard::Failed,
+    }
 }
 
 /// The time zone that `SET TIME ZONE` moves.
@@ -322,11 +357,11 @@ pub(crate) fn rows(token: bool, time: bool, clock: bool) -> Rows {
 #[cfg(test)]
 #[test]
 fn a_failed_transaction_accepts_no_work() {
-    for stands in [Stands::Idle, Stands::Undeclared, Stands::Pinned, Stands::Staged { confirmed: true }] {
-        assert!(accept(stands, Asks::Work));
-    }
-    assert!(!accept(Stands::Failed, Asks::Work));
-    assert!(accept(Stands::Failed, Asks::End) && accept(Stands::Failed, Asks::Inspection));
+    for asks in [Asks::End, Asks::Commit, Asks::Inspection, Asks::Work] { assert_eq!(hears(None, asks), Heard::Accepted); }
+    let told = |asks| hears(Some(FailedBy::Statement), asks);
+    assert_eq!([told(Asks::End), told(Asks::Inspection), told(Asks::Work), told(Asks::Commit)], [Heard::Accepted, Heard::Accepted, Heard::Failed, Heard::Failed]);
+    let untold = |asks| hears(Some(FailedBy::Snapshot), asks);
+    assert_eq!([untold(Asks::End), untold(Asks::Inspection), untold(Asks::Work), untold(Asks::Commit)], [Heard::Accepted, Heard::Overtaken, Heard::Overtaken, Heard::Overtaken]);
 }
 
 #[cfg(test)]

@@ -424,6 +424,38 @@ async fn an_await_token_above_the_snapshot_of_a_transaction_asks_for_a_new_trans
 }
 
 #[tokio::test]
+async fn a_write_that_is_stopped_half_way_fails_its_transaction() {
+    let (placed, mut session) = opened().await;
+    let state = session.state_mut();
+    let mut stopped = 0;
+    for polls in 1.. {
+        state.begin().unwrap();
+        let staged = {
+            let mut write = std::pin::pin!(state.execute_operation(insert()));
+            let mut staged = false;
+            for _ in 0..polls {
+                if futures::poll!(write.as_mut()).is_ready() { staged = true; break; }
+                tokio::task::yield_now().await;
+            }
+            staged
+        };
+        if staged { break; }
+        match state.status() {
+            TransactionStatus::Pending => state.rollback_tx().unwrap(),
+            TransactionStatus::Failed => {
+                stopped += 1;
+                assert_eq!(state.commit_tx(None).await.unwrap_err().code.name, "rtdb.session/tx-failed", "a commit answers for no write that may be missing");
+            }
+            status => panic!("the write is neither staged nor given up: {status:?}"),
+        }
+    }
+    assert!(stopped > 0, "no write was stopped half way");
+    state.commit_tx(None).await.unwrap().applied().unwrap();
+    drop(session);
+    placed.stop().await;
+}
+
+#[tokio::test]
 async fn a_transport_can_judge_the_read_of_a_transaction_while_a_statement_runs() {
     let (placed, mut session) = opened().await;
     let state = session.state_mut();

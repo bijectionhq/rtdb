@@ -1245,7 +1245,11 @@ invariant ALapsedTurnEndsExpiredWithNoEffect {
 -- Every change to a transaction's characteristics after its first statement, or to a failed transaction's, is refused TransactionCharacteristicsFixed (25001), and a key declared late is told apart by its own code.
 -- Making a keyed transaction read-only is refused the same way, and never drops the key.
 -- A failed transaction holds no reads or writes: failing releases them, and it refuses work until it is rolled back.
--- Until then it accepts its end and, on Flight SQL and the C ABI, a SHOW that needs no read transaction.
+-- Until then it accepts its end and, once the client was told of the failure, a SHOW that needs no read transaction on Flight SQL and the C ABI, and a query without a statement on pgwire.
+-- Work that was given up is told before anything else succeeds. Only a ROLLBACK or the close of the session, by which the client gives the work up itself, is answered without it.
+-- A write that is stopped half way, by a cancellation or a client that left its call, fails its transaction. The client cannot know whether the write was staged, so no commit answers for it.
+-- A pgwire connection that ends because the server stops tells its client so (57P01) once no message is under way, whether or not a transaction is open.
+-- A commit on pgwire that is refused before it is sent ends its transaction, as every other failed commit there does.
 -- A COMMIT of a failed transaction writes nothing and ends the transaction as a ROLLBACK does.
 -- Where the client was told of the failure, a COMMIT in SQL answers with the tag ROLLBACK, as PostgreSQL does. The commit of Flight SQL, of the C ABI and of a Rust program is refused rtdb.session/tx-failed.
 -- A transaction can also fail while its client asks for nothing, because an erase overtook its snapshot. The next request is then refused SerializationFailure (40001) on every front end, its COMMIT and the Sync of an implicit transaction too, so no client takes the loss of its writes for a commit.

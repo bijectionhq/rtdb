@@ -94,7 +94,7 @@ pub mod transaction_result { pub use crate::outcome::{SubmittedTx, TransactionRe
 mod session { pub use crate::carried::TransactionStatus; }
 mod txn {
     pub use crate::carried::ClientKey;
-    pub(crate) mod basis { pub(crate) use crate::stands::Stands; }
+    pub(crate) mod basis { pub(crate) use crate::stands::{FailedBy, Stands}; }
 }
 
 #[path = "../../../rust/crates/session/src/txn/basis.rs"]

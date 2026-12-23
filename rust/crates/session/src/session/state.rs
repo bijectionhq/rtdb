@@ -11,7 +11,7 @@ use rtdb_tx::transaction_api::submission::{SubmitOptions, UserMetadata};
 use rtdb_tx::transaction_result::{SubmittedTx, TransactionResult};
 use rtdb_value::{error::{Anomaly, ConflictKind, Kind, Result}, position::{TimeBasis, TransactionKey}, timestamp::Timestamp, value::Value};
 use crate::statement::SessionWrites;
-use crate::txn::{CHARACTERISTICS_FIXED, ClientKey, KEYED_READ_ONLY, LATE_KEY, basis::{Asks, Confirm, Declares, ReadAt, Rows, Shape, Stage, Stands, Zone, accept, confirm, moves_zone, read_at, rows, shape, stage}};
+use crate::txn::{CHARACTERISTICS_FIXED, ClientKey, KEYED_READ_ONLY, LATE_KEY, basis::{Asks, Confirm, Declares, Heard, ReadAt, Rows, Shape, Stage, Stands, Zone, confirm, hears, moves_zone, read_at, rows, shape, stage}};
 use crate::portable::{ReadFloor, SessionImage};
 use crate::settings::{is_identity, HeldSettings, SessionClock, SessionSettings, SessionSettingsHandle, ToldSettings};
 use crate::statement_time::StatementTime;
@@ -26,7 +26,8 @@ mod phase;
 
 use applied::head_covers;
 use phase::ReadPin;
-pub use phase::{FailedBy, FailedTxn, ReadTxn, TxnState, WriteTxn};
+pub use crate::txn::basis::FailedBy;
+pub use phase::{FailedTxn, ReadTxn, TxnState, WriteTxn};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct QueryBasis<C> {
@@ -318,13 +319,15 @@ impl SessionState {
     }
     /// Refuses what a failed transaction does not accept.
     pub(crate) fn require_accepted(&self, asks: Asks) -> Result<()> {
-        if accept(self.txn.stands(), asks) { return Ok(()); }
-        if !self.txn.failure_is_told() { return Err(crate::restart::superseded()); }
-        Err(Anomaly::from_code(crate::errors::TX_FAILED, "current transaction is aborted, commands ignored until ROLLBACK is received"))
+        match hears(self.txn.failed_by(), asks) {
+            Heard::Accepted => Ok(()),
+            Heard::Overtaken => Err(crate::restart::superseded()),
+            Heard::Failed => Err(Anomaly::from_code(crate::errors::TX_FAILED, "current transaction is aborted, commands ignored until ROLLBACK is received")),
+        }
     }
     /// Whether the open transaction has failed and its client was told. The end of a transaction whose failure no answer told
     /// yet is not to be answered as a mere rollback.
-    pub fn failure_is_told(&self) -> bool { self.txn.failure_is_told() }
+    pub fn failure_is_told(&self) -> bool { self.txn.failed_by() == Some(FailedBy::Statement) }
     pub fn database(&self) -> &str { self.settings().database() }
     pub fn set_database(&mut self, database: impl Into<String>) -> Result<()> {
         let next = self.settings().clone().with_database(database);
@@ -450,7 +453,7 @@ impl SessionState {
     /// Applies a typed `rtdb.session.v1.Settings` message whole, or refuses it and changes nothing; `database` is the
     /// catalog its database resolved to.
     pub fn apply_wire_settings(&mut self, mut wire: rtdb_wire::session::v1::Settings, database: Option<String>) -> Result<()> {
-        self.ensure_open()?;
+        self.require_usable_transaction()?;
         let named_zone = wire.timezone.is_some();
         wire.user_gucs.retain(|name, value| !self.names_own_user(name, value));
         let next = self.settings().applying_wire(wire, database)?;
@@ -883,7 +886,18 @@ impl SessionState {
         })
     }
 
+    /// Stages `operation` in the open transaction. One that is stopped half way fails the transaction: the client cannot know
+    /// whether the write was staged, so no later commit may answer for it.
     async fn stage_operation(
+        &mut self, operation: SessionWrites<TxOp>, returning: bool,
+    ) -> Result<Option<rtdb_tx::resolution::ReturnedRows>> {
+        let mut staging = Staging { state: self, under_way: true };
+        let staged = staging.state.stage_whole(operation, returning).await;
+        staging.under_way = false;
+        staged
+    }
+
+    async fn stage_whole(
         &mut self, operation: SessionWrites<TxOp>, returning: bool,
     ) -> Result<Option<rtdb_tx::resolution::ReturnedRows>> {
         match stage(self.txn.stands()) {
@@ -1072,11 +1086,12 @@ impl SessionState {
         self.revalidate().await?;
         let timezone = self.effective_timezone().to_owned();
         self.end_unit();
+        let kept = hears(self.txn.failed_by(), Asks::Commit);
         let WriteTxn { key, buffer, options, open, scope } = match std::mem::take(&mut self.txn) {
             TxnState::Idle | TxnState::Reading(_) => return Ok(CommitResult::NoTransaction),
-            TxnState::Failed(FailedTxn { scope, by }) => {
+            TxnState::Failed(FailedTxn { scope, .. }) => {
                 self.settings = scope.before;
-                if by == FailedBy::Snapshot { return Err(crate::restart::superseded()); }
+                if kept == Heard::Overtaken { return Err(crate::restart::superseded()); }
                 return Err(Anomaly::from_code(crate::errors::TX_FAILED, "The transaction had failed, so COMMIT rolled it back"));
             }
             TxnState::Writing(tx) => tx,
@@ -1101,6 +1116,16 @@ impl SessionState {
     /// Ends the session: cancels its token, so work started under it stops, and releases its transaction and
     /// settings. A closed session is gone, so no verb can run on it.
     pub fn close(self) { self.cancellation.cancel(); }
+}
+
+/// A write on its way into the open transaction.
+struct Staging<'a> {
+    state: &'a mut SessionState,
+    under_way: bool,
+}
+
+impl Drop for Staging<'_> {
+    fn drop(&mut self) { if self.under_way { self.state.fail_transaction(); } }
 }
 
 impl Drop for SessionState { fn drop(&mut self) { self.cancellation.cancel(); } }

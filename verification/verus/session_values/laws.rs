@@ -6,7 +6,8 @@ use crate::commit_result::CommitResult;
 use crate::instant::Instant;
 use crate::key::TransactionKey;
 use crate::limit::Limit;
-use crate::phase::{FailedBy, TxnState};
+use crate::phase::TxnState;
+use crate::stands::FailedBy;
 use crate::stands::Stands;
 use vstd::prelude::*;
 
@@ -66,11 +67,11 @@ pub fn a_statement_has_its_whole_time(limit: Option<Duration>, start: Tick, now:
     assert(lapsed ==> still);
 }
 
-// LAW: a failure that its client was told is a failure.
-pub fn a_told_failure_is_a_failure(txn: &TxnState) {
-    let told = txn.failure_is_told();
+// LAW: a transaction tells what it failed by exactly while it has failed.
+pub fn a_failure_has_a_reason(txn: &TxnState) {
+    let by = txn.failed_by();
     let status = txn.status();
-    assert(told ==> status is Failed);
+    assert(by is Some == status is Failed);
 }
 
 // LAW: a transaction that failed is open until it is rolled back, and one that was not open cannot fail.

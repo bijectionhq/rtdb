@@ -177,9 +177,9 @@ pub const fn sqlstate(kind: &Kind) -> SqlState {
         },
         Kind::Unavailable(leaf) => match leaf {
             UnavailableKind::ReadRestartsExhausted => SqlState("40001"),
+            UnavailableKind::Stopping => SqlState("57P01"),
             UnavailableKind::VectorUncalibrated
             | UnavailableKind::Unavailable
-            | UnavailableKind::Stopping
             | UnavailableKind::PeerIo
             | UnavailableKind::TerminalUnsealed
             | UnavailableKind::KeyMissing
@@ -286,6 +286,7 @@ mod tests {
         assert_eq!(sqlstate(&Kind::Route(RouteRefusal::Moved { pool: "b".into(), generation: 2 })), SqlState("08004"));
         assert_eq!(sqlstate(&Kind::Route(RouteRefusal::NotHere { redirect: None })), SqlState("57P01"));
         assert_eq!(sqlstate(&Kind::Route(RouteRefusal::WriterClosing)), SqlState("57P01"));
+        assert_eq!(sqlstate(&Kind::Unavailable(UnavailableKind::Stopping)), SqlState("57P01"));
     }
 
     #[test]

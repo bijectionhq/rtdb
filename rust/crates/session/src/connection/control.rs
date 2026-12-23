@@ -354,6 +354,10 @@ impl Session {
         self.state.require_accepted(control.map_or(Asks::Work, |control| asks(control.0, options)))
     }
 
+    /// Refuses until the client was told that its transaction had failed. A front end asks this before it answers a query
+    /// without a statement, which a failed transaction takes.
+    pub fn require_told(&self) -> Result<()> { self.state.require_accepted(Asks::Inspection) }
+
     async fn admit_prepare(&mut self, arguments: Parameters<'_>, cancellation: &CancellationToken) -> Result<Arc<EvaluationScope>> {
         cancellation.run_until_cancelled(async {
             self.state.revalidate().await?;

@@ -490,6 +490,23 @@ A pipeline without `BEGIN` that was idle before its Sync lost its writes at that
 Over Flight SQL and the native interface, a query outside a transaction that an erase overtook before its first row was refused.
 The server now runs it once more, as it already did over the PostgreSQL protocol.
 
+=== Lost work is told before anything else succeeds
+
+* A write in a transaction of Flight SQL or the C ABI that was cancelled half way left the transaction open.
+A later commit then succeeded, with or without that write.
+The transaction has now failed, and its commit is refused with `rtdb.session/tx-failed`.
+* A `SHOW` over Flight SQL or the C ABI, a change of settings over the C ABI, and `;` over the PostgreSQL protocol were answered in a transaction that an erase had overtaken while the client was idle.
+They now answer `40001`, as every other request does.
+A change of settings over the C ABI is also refused in a transaction whose failure the client knows.
+* If the server refused the commit of an implicit transaction before it was sent, for example because the credentials could not be checked, the transaction stayed open.
+The next statements then joined it and were never committed.
+It is rolled back now, and the error says that nothing was written.
+* A client of the PostgreSQL protocol that waits while the server stops gets `57P01` before the connection closes.
+Until now the connection closed without a word.
+Other errors that say that a node is stopping have the state `57P01` too, where they had `XX000`.
+* A cursor of the C ABI that belongs to a transaction answers `rtdb.session/serialization-failure` once an erase overtook the transaction, and no longer `rtdb/erased-since-basis`.
+* Closing a session of the C ABI with an open transaction no longer answers an error. The transaction is rolled back.
+
 === A native put that names only `_valid_to` is refused
 
 Such a row used to hold from the beginning of time, while an `INSERT` in SQL gives it the time of its statement.

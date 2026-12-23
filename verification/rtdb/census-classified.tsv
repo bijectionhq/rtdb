@@ -2042,7 +2042,6 @@ rust/crates/session/src/session.rs	reopen_settled	shell	passes the database of t
 rust/crates/session/src/session/state.rs	check_usable	shell	revalidate and require_usable_transaction decide; open callees: revalidate (this file), require_usable_transaction (this file)
 rust/crates/session/src/session/state.rs	close	shell	passes the call on with its own arguments
 rust/crates/session/src/session/state.rs	confirm_writing	shell	does what the verified confirm says; open callees: stands (this file), open_writing (this file), reopen_writing_linearizable (this file)
-rust/crates/session/src/session/state.rs	drop	shell	passes the call on with its own arguments
 rust/crates/session/src/session/state.rs	execute_bound_dml	shell	passes the call to schedule_sql_dml and runs it
 rust/crates/session/src/session/state.rs	execute_operation	shell	passes the call to execute_scheduled_operation
 rust/crates/session/src/session/state.rs	execute_scheduled_operation	shell	passes the call to execute_session_operation; open callees: execute_session_operation (this file)

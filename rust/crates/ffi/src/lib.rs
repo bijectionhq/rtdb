@@ -410,7 +410,7 @@ unsafe extern "C" fn close(handle: u64, error: *mut u64) -> i32 {
         call(error, || {
             match handles::get(handle)? {
                 Handle::Database(value) => value.0.close()?,
-                Handle::Session(value) => value.close()?,
+                Handle::Session(value) => value.close(),
                 Handle::Statement(value) => value.close(),
                 Handle::Cursor(value) => value.close(),
                 Handle::Cancellation(value) => value.token.cancel(),

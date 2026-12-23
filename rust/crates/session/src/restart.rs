@@ -53,6 +53,15 @@ pub(crate) fn overtaken(error: &Anomaly) -> bool {
     }
 }
 
+impl Snapshot {
+    /// `error` of a read from this snapshot, as its client is told it. Where the snapshot belongs to an open transaction and
+    /// is not to be read any more, the client is asked for a new transaction.
+    pub fn told(self, error: Anomaly) -> Anomaly {
+        if self == Self::Renewed || !overtaken(&error) { return error; }
+        superseded().with_context("cause", error.diagnostic_code().into())
+    }
+}
+
 /// What the client of an open transaction is told once its snapshot is not to be read any more.
 pub(crate) fn superseded() -> Anomaly {
     Anomaly::from_code(crate::errors::SERIALIZATION_FAILURE,
