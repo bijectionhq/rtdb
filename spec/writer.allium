@@ -1851,6 +1851,9 @@ entity CensusFencedTenure {
 -- A departing partition value need not advance its former bucket, so a positive selection needs every returned row key as well as the value bucket for arrivals.
 -- If neither a whole domain nor erasure advanced between two cuts, no record between them changed a table that declares the domain, so every read of the table answers at a time what it answered at that time before (RTDB.Read.EpochSlice.whole_unchanged).
 -- With the catalog epoch equal too, that follows from the fold's own step over the effects of each record, for a database without ancestors (RTDB.Read.EpochFold.stored_unchanged).
+-- An epoch that is below its limit and equal at two cuts of one database also says that no restore lies between them, and a domain's that no record changed a row of a table in it, apart from a closed unit, which advances erasure (RTDB.Read.EpochFold.equal_epochs_saw_no_change).
+-- That holds within one database only: a branch or a loss successor counts on from the epochs of the root that it starts from, so an epoch observed elsewhere can equal one of its own.
+-- Requiring and checking an expectation give one verdict (rtdb_value::epochs::StructuralEpochs::holds).
 -- A definition advances the domain that it declares, so a reader of a table checks the catalog epoch beside its domain.
 -- If erasure, the bucket of a value and the key bucket of every row returned for that value at a time stood still, the rows of that value at that time are the same (RTDB.Read.EpochSlice.slice_unchanged).
 -- A reader checks erasure beside the domain, because the closure of a unit hides rows that its record does not name.

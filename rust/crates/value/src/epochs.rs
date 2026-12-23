@@ -13,7 +13,7 @@ mod advance_step;
 mod compare_step;
 pub use advance_step::{DomainAdvance, Entry};
 use advance_step::{advance_buckets, beyond, domain_advance, every, joined, moves_catalog, moves_erasure, next_epoch, single};
-use compare_step::{Compared, compare};
+use compare_step::{Compared, all_hold, compare};
 
 use crate::{
     cut_selection::{CutSelection, select_epoch},
@@ -161,7 +161,7 @@ impl StructuralEpochs {
 
     /// Whether the epoch in force is the expected one, where one is expected.
     // MAX remains observable for diagnostics, but cannot distinguish a further write.
-    fn holds(expected: Option<u64>, observed: u64) -> Result<bool, EpochRefusal> {
+    fn held(expected: Option<u64>, observed: u64) -> Result<bool, EpochRefusal> {
         match compare(expected, observed) {
             Compared::Holds => Ok(true),
             Compared::Moved => Ok(false),
@@ -170,12 +170,14 @@ impl StructuralEpochs {
         }
     }
 
-    /// Whether the intrinsic epochs hold.
-    fn intrinsic(&self, expected: &EpochExpectation, complete_erasure: bool) -> Result<bool, EpochRefusal> {
+    /// Whether every epoch that `expected` names is the one in force: the one verdict of [`Self::require`] and [`Self::check`].
+    /// It touches only the bounded requested coordinates and allocates nothing.
+    fn holds(&self, expected: &EpochExpectation, complete_erasure: bool) -> Result<bool, EpochRefusal> {
         expected.require_complete_erasure(complete_erasure)?;
-        let catalog = Self::holds(expected.catalog, self.catalog)?;
-        let erasure = Self::holds(expected.erasure, self.erasure)?;
-        Ok(catalog && erasure)
+        let catalog = Self::held(expected.catalog, self.catalog)?;
+        let erasure = Self::held(expected.erasure, self.erasure)?;
+        let domains = all_hold(&expected.domains, |entry| self.coordinate(entry).map(|(_, held)| held))?;
+        Ok(catalog && erasure && domains)
     }
 
     /// The epoch that `entry` observes, and whether it holds.
@@ -188,14 +190,12 @@ impl StructuralEpochs {
             (None, _) => return Err(unsupported(format!("No table declares the dependency domain {} at this cut", entry.domain))),
             (Some(_), _) => return Err(unsupported(format!("The dependency domain {} takes a bucket exactly when it is partitioned", entry.domain))),
         };
-        Ok((Some(epoch), Self::holds(entry.epoch, epoch)?))
+        Ok((Some(epoch), Self::held(entry.epoch, epoch)?))
     }
 
-    /// The hit path touches only the bounded requested coordinates and allocates no observation.
+    /// [`Self::check`] for a caller that needs no observation. A hit allocates none.
     pub fn require(&self, expected: &EpochExpectation, complete_erasure: bool) -> Result<(), EpochRefusal> {
-        let mut holds = self.intrinsic(expected, complete_erasure)?;
-        for entry in &expected.domains { holds &= self.coordinate(entry)?.1; }
-        if holds { Ok(()) } else { self.check(expected, complete_erasure).map(drop) }
+        if self.holds(expected, complete_erasure)? { Ok(()) } else { self.check(expected, complete_erasure).map(drop) }
     }
 
     /// Checks `expected` against these epochs. A checked entry must name a domain declared here, and every entry must
@@ -205,13 +205,9 @@ impl StructuralEpochs {
     /// `complete_erasure` is whether this database's erasure epoch is complete (an independent root): otherwise no
     /// erasure epoch is observed, and an expectation of one is refused.
     pub fn check(&self, expected: &EpochExpectation, complete_erasure: bool) -> std::result::Result<ObservedEpochs, EpochRefusal> {
-        let mut holds = self.intrinsic(expected, complete_erasure)?;
-        let mut domains = Vec::with_capacity(expected.domains.len());
-        for entry in &expected.domains {
-            let (observed, held) = self.coordinate(entry)?;
-            holds &= held;
-            domains.push(observed);
-        }
+        let holds = self.holds(expected, complete_erasure)?;
+        let domains = expected.domains.iter().map(|entry| self.coordinate(entry).map(|(observed, _)| observed))
+            .collect::<Result<Vec<_>, _>>()?;
         let observed = ObservedEpochs { catalog: self.catalog, erasure: complete_erasure.then_some(self.erasure), domains };
         if holds { return Ok(observed); }
         let changed = expected.changes(&observed)

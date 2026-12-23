@@ -1,7 +1,7 @@
 // What a reader of the epochs relies on.
 
 use crate::advance_step::{DomainAdvance, Entry, advance_buckets, domain_advance, every, fits, in_range, leaves, moves_erasure, next_epoch, raise, reaches};
-use crate::compare_step::compare;
+use crate::compare_step::{Compared, all_hold, compare};
 use vstd::{array::array_as_slice, prelude::*};
 
 verus! {
@@ -53,6 +53,29 @@ pub fn an_epoch_that_a_record_moved_never_holds(read: u64, in_force: u64)
 {
     let compared = compare(Some(read), in_force);
     assert(!(compared is Holds));
+}
+
+/// One epoch that is no longer in force, or that is at its limit, refuses the whole expectation, wherever it stands in it.
+pub fn one_moved_epoch_refuses_them_all(sent: &[(Option<u64>, u64)], moved: Ghost<int>)
+    requires
+        0 <= moved@ < sent@.len(),
+        sent@[moved@].0 is Some,
+        sent@[moved@].0 != Some(sent@[moved@].1) || sent@[moved@].1 == u64::MAX,
+{
+    let held = |entry: &(Option<u64>, u64)| -> (out: Result<bool, ()>)
+        ensures out == Ok::<bool, ()>(true) ==> entry.0 is None || (entry.0 == Some(entry.1) && entry.1 < u64::MAX),
+    {
+        match compare(entry.0, entry.1) {
+            Compared::Holds => Ok(true),
+            Compared::Moved => Ok(false),
+            Compared::Exhausted => Err(()),
+        }
+    };
+    let out = all_hold(sent, held);
+    proof {
+        if out == Ok::<bool, ()>(true) { assert(call_ensures(held, (&sent@[moved@],), Ok::<bool, ()>(true))); }
+    }
+    assert(out != Ok::<bool, ()>(true));
 }
 
 /// An epoch below its limit that no record moved holds.

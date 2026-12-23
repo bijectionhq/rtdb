@@ -34,3 +34,34 @@ pub fn compare(expected: Option<u64>, observed: u64) -> Compared {
         CutSelection::Retired | CutSelection::Ahead => Compared::Moved,
     }
 }
+
+/// Whether every entry holds. `held` answers for one entry, and its first refusal, in their order, is the answer.
+#[allow(clippy::indexing_slicing, reason = "The loop reads below the length.")]
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires
+        forall|entry: &T| #[trigger] call_requires(held, (entry,)),
+    ensures
+        out matches Ok(true) ==> forall|i: int| 0 <= i < entries@.len() ==> call_ensures(held, (&#[trigger] entries@[i],), Ok::<bool, E>(true)),
+        out matches Ok(false) ==> exists|i: int| 0 <= i < entries@.len() && call_ensures(held, (&#[trigger] entries@[i],), Ok::<bool, E>(false)),
+))]
+pub fn all_hold<T, E, F: Fn(&T) -> Result<bool, E>>(entries: &[T], held: F) -> Result<bool, E> {
+    let mut all = true;
+    let mut next = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            next <= entries@.len(),
+            forall|entry: &T| #[trigger] call_requires(held, (entry,)),
+            all ==> forall|i: int| 0 <= i < next ==> call_ensures(held, (&#[trigger] entries@[i],), Ok::<bool, E>(true)),
+            !all ==> exists|i: int| 0 <= i < next && call_ensures(held, (&#[trigger] entries@[i],), Ok::<bool, E>(false)),
+        decreases entries@.len() - next,
+    ))]
+    while next < entries.len() {
+        match held(&entries[next]) {
+            Ok(true) => {}
+            Ok(false) => all = false,
+            Err(refusal) => return Err(refusal),
+        }
+        next += 1;
+    }
+    Ok(all)
+}
