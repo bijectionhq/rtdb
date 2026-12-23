@@ -4,6 +4,8 @@
 
 #![forbid(unsafe_code)]
 
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod cover;
 pub mod footprint;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 pub mod touch;

@@ -4044,6 +4044,13 @@ verification/verus/audit_bound/laws.rs	-	verus	keep	r-w1-core	An audited page ve
 verification/verus/audit_bound/laws.rs	audit_bound	verus	keep	r-w1-core	An audited page verifies only if each of its rows is bound to a frame of a certified writer at or before the cut [rtdb-history]	design	active
 verification/verus/audit_bound/proof.rs	-	verus	keep	r-w1-core	An audited page verifies only if each of its rows is bound to a frame of a certified writer at or before the cut [rtdb-history]	design	active
 verification/verus/audit_bound/proof.rs	audit_bound	verus	keep	r-w1-core	An audited page verifies only if each of its rows is bound to a frame of a certified writer at or before the cut [rtdb-history]	design	active
+rust/crates/index-witness/src/cover.rs	footprint_cover	verus	keep	r-w1-core	The key ranges of a footprint, their union and each step to fewer of them	design	active
+verification/verus/footprint_cover/area.json	-	verus	keep	r-w1-core	The key ranges of a footprint, their union and each step to fewer of them	design	active
+verification/verus/footprint_cover/area.json	footprint_cover	verus	keep	r-w1-core	The key ranges of a footprint, their union and each step to fewer of them	design	active
+verification/verus/footprint_cover/laws.rs	-	verus	keep	r-w1-core	The key ranges of a footprint, their union and each step to fewer of them	design	active
+verification/verus/footprint_cover/laws.rs	footprint_cover	verus	keep	r-w1-core	The key ranges of a footprint, their union and each step to fewer of them	design	active
+verification/verus/footprint_cover/proof.rs	-	verus	keep	r-w1-core	The key ranges of a footprint, their union and each step to fewer of them	design	active
+verification/verus/footprint_cover/proof.rs	footprint_cover	verus	keep	r-w1-core	The key ranges of a footprint, their union and each step to fewer of them	design	active
 rust/crates/fold-persisted/src/persisted/timeseries_store/block_entry.rs	block_entry	verus	keep	r-w1-core	What the entry of a series block says of its rows, and when a read passes over the block by it	design	active
 verification/verus/block_entry/area.json	-	verus	keep	r-w1-core	What the entry of a series block says of its rows, and when a read passes over the block by it	design	active
 verification/verus/block_entry/area.json	block_entry	verus	keep	r-w1-core	What the entry of a series block says of its rows, and when a read passes over the block by it	design	active

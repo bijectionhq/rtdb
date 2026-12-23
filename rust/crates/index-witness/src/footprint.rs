@@ -6,6 +6,7 @@ use rtdb_text::score::stability::{TextStability, TextStatistics};
 use rtdb_value::index_key::{KeyRange, KeySpan, ordered_place, prefix_range, split_ordered_place};
 use serde::{Deserialize, Serialize};
 
+use crate::cover::{contains, encloses, merged, paired};
 use rtdb_index::section::{Sign, SignedEntry};
 
 /// A read's candidate key ranges and, for text, the ranges supplying its corpus statistics.
@@ -50,19 +51,11 @@ impl Footprint {
 
     /// Merge one pair per adjacent pair in a place, without crossing a place boundary.
     pub(crate) fn merge_neighbours(&mut self) -> bool {
-        let mut merged = Vec::new();
-        let mut pending = self.candidates.iter().peekable();
-        while let Some(range) = pending.next() {
-            let place = containing_place(range);
-            if let Some(next) = pending.peek().filter(|next| place.is_some() && place == containing_place(next)) {
-                merged.push((range.0.clone(), next.1.clone()));
-                pending.next();
-            } else {
-                merged.push(range.clone());
-            }
-        }
-        if merged.len() == self.candidates.len() { return false; }
-        self.candidates = merged;
+        let joined = paired(self.candidates.iter().rev().cloned().collect(), |range, next| {
+            containing_place(range).is_some_and(|place| Some(place) == containing_place(next))
+        });
+        if joined.len() == self.candidates.len() { return false; }
+        self.candidates = joined;
         true
     }
 
@@ -80,10 +73,11 @@ impl Footprint {
     }
 }
 
-fn containing_place((lo, hi): &KeyRange) -> Option<KeyRange> {
-    let (place, _) = split_ordered_place(lo)?;
-    let range = prefix_range(ordered_place(&place));
-    (!hi.is_empty() && *hi <= range.1).then_some(range)
+/// The range of the place that holds the whole of `range`.
+fn containing_place(range: &KeyRange) -> Option<KeyRange> {
+    let (place, _) = split_ordered_place(&range.0)?;
+    let place = prefix_range(ordered_place(&place));
+    encloses(&place, range).then_some(place)
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -150,25 +144,8 @@ impl Matcher {
 }
 
 fn union(mut ranges: Vec<KeyRange>) -> Vec<KeyRange> {
-    ranges.sort_unstable();
-    let mut merged: Vec<KeyRange> = Vec::new();
-    for (lo, hi) in ranges {
-        if !hi.is_empty() && lo >= hi { continue; }
-        if let Some((_, end)) = merged.last_mut() {
-            if end.is_empty() { break; }
-            if lo <= *end {
-                if hi.is_empty() || hi > *end { *end = hi; }
-                continue;
-            }
-        }
-        merged.push((lo, hi));
-    }
-    merged
-}
-
-fn contains(ranges: &[KeyRange], key: &[u8]) -> bool {
-    let at = ranges.partition_point(|(lo, _)| lo.as_slice() <= key);
-    at.checked_sub(1).and_then(|last| ranges.get(last)).is_some_and(|range| KeySpan::of(range).reaches(key))
+    ranges.sort_unstable_by(|left, right| right.cmp(left));
+    merged(ranges)
 }
 
 #[cfg(test)]

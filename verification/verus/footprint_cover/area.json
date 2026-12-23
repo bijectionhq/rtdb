@@ -1,0 +1,105 @@
+{
+  "summary": "The key ranges of a footprint as one ascending list. The union of the ranges that a read used holds exactly their keys. A step to fewer ranges, for a witness that is too large, may add keys and loses none. The question whether a changed key lies in the footprint is answered over the whole list by one bisection.",
+  "caller_sources": [
+    "rust/crates/index-witness/src/footprint.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::cover::merged": "rust/crates/index-witness/src/cover.rs",
+    "proof::cover::paired": "rust/crates/index-witness/src/cover.rs",
+    "proof::cover::encloses": "rust/crates/index-witness/src/cover.rs",
+    "proof::cover::contains": "rust/crates/index-witness/src/cover.rs",
+    "proof::laws::a_key_that_was_read_is_found": "verification/verus/footprint_cover/laws.rs",
+    "proof::laws::a_key_that_was_not_read_is_not_found": "verification/verus/footprint_cover/laws.rs",
+    "proof::laws::a_smaller_footprint_finds_no_less": "verification/verus/footprint_cover/laws.rs"
+  },
+  "controls": {
+    "a_union_keeps_the_nearer_end": {
+      "defect": "A long range that a short one follows loses its tail, and a commit there leaves the answer standing.",
+      "mutate": [
+        {
+          "file": "rust/crates/index-witness/src/cover.rs",
+          "find": "Some((start, if stays { end } else { hi }))",
+          "replace": "Some((start, if stays { hi } else { end }))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index-witness/src/cover.rs",
+          "function": "merged",
+          "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "a_union_drops_a_closed_run": {
+      "defect": "A range is lost when a gap follows it.",
+      "mutate": [
+        {
+          "file": "rust/crates/index-witness/src/cover.rs",
+          "find": "                out.push((start, end));\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index-witness/src/cover.rs",
+          "function": "merged",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_join_keeps_only_the_first_range": {
+      "defect": "A witness that is made smaller forgets the second range of each pair.",
+      "mutate": [
+        {
+          "file": "rust/crates/index-witness/src/cover.rs",
+          "find": "out.push((range.0, next.1));",
+          "replace": "out.push((range.0, range.1));"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index-witness/src/cover.rs",
+          "function": "paired",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "an_open_end_is_enclosed": {
+      "defect": "A range without an end is replaced by the range of one place.",
+      "mutate": [
+        {
+          "file": "rust/crates/index-witness/src/cover.rs",
+          "find": "(inner.1.len() != 0 && !below(outer.1.as_slice(), inner.1.as_slice()))",
+          "replace": "!below(outer.1.as_slice(), inner.1.as_slice())"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index-witness/src/cover.rs",
+          "function": "encloses",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_first_range_is_not_asked": {
+      "defect": "A commit in the first range of a footprint is not seen.",
+      "mutate": [
+        {
+          "file": "rust/crates/index-witness/src/cover.rs",
+          "find": "let held = started > 0 &&",
+          "replace": "let held = started > 1 &&"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index-witness/src/cover.rs",
+          "function": "contains",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

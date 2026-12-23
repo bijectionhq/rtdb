@@ -1,0 +1,24 @@
+#![feature(proc_macro_hygiene)]
+
+extern crate self as rtdb_value;
+
+#[path = "../../../rust/crates/value/src/lex.rs"]
+pub mod lex;
+
+#[path = "../../../rust/crates/value/src/lex_native.rs"]
+pub mod lex_native;
+
+#[path = "../../../rust/crates/value/src/index_key/span.rs"]
+pub mod span;
+pub mod index_key { pub use crate::span::*; }
+
+#[path = "../../../rust/crates/value/src/algebra/cut.rs"]
+pub mod algebra_cut;
+pub mod algebra { pub use crate::algebra_cut as cut; }
+
+#[path = "../../../rust/crates/index-witness/src/cover.rs"]
+mod cover;
+
+mod laws;
+
+fn main() {}
