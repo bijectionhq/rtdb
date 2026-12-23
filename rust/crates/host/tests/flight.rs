@@ -394,7 +394,7 @@ async fn sql_and_xtql_show_the_backfill_of_a_typed_column_from_its_definition_on
 
     submit(11, vec![Mutation::DropTable { table: table.clone(), permit: [7; 32] }]).await;
     submit(12, vec![define(vec![column("n", false, None), ColumnDef {
-        name: "late".into(), ty: ColumnType::Text, nullable: false, backfill: None,
+        name: "late".into(), ty: ColumnType::Utf8, nullable: false, backfill: None,
     }])]).await;
     assert_eq!(rows(&client.query(&past("n")).await), [[Some(1)], [Some(2)], [Some(3)]]);
     let info = client.info(&past("n, late"), None).await;
