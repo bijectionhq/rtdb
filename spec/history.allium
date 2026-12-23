@@ -1367,7 +1367,7 @@ rule RaiseFloor {
     -- Before the first child is linked only the history window keeps the closing cut.
     -- They stop at the fence of a standing suspension too, whoever ordered it. The fence is where a decision over the suspended database reads, such as the look for legal holds before a drop, and an inherited erase moves the head whose time the window is measured from.
     -- That hold stays across an erase, a floor raise, a pool move and an unfinished resume, and it ends with the suspension: when a resume completes, a restore replaces the head or the database ends. A declared loss ends the database, and its successor is born without a suspension.
-    -- The hold delays no destruction. What an erase has to remove goes at its deadline from the kept history as well, and a read at the fence shows it as erased (erasure.allium PurgeWaitsForDeadlineCopies). An ordered raise passes the fence, and the fence holds nothing from then on (RaisedFloor).
+    -- The hold delays no destruction, with one exception: a replaced census declaration whose edit has the time of the fence (CensusForgetsReplacedDeclarations). What an erase has to remove goes at its deadline from the kept history as well, and a read at the fence shows it as erased (erasure.allium PurgeWaitsForDeadlineCopies). An ordered raise passes the fence, and the fence holds nothing from then on (RaisedFloor).
     -- A suspension that stands for longer than the history window is told to an operator (rtdb_suspension_outlasts_window_total).
     -- An owner's raise is clamped by every linked child, whatever the parent decided (RaisedFloor).
     -- An incremental index retains bounded evidence for actual batch positions and the gaps each predecessor covers.

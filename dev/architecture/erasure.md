@@ -1165,8 +1165,8 @@ The feed has no key to tell such a change with, and no event stands at the versi
 A feed whose page reaches the mark ends as an expired cursor does, and the reader takes a new read.
 A page that reads such an edit gives an `erased_address` in its place, which has the table and the receipt and no key (`names_series`).
 A removal with its key names its series beside an erase only while the history holds a sample that it removed.
-The marks name places in the clear, as the retained series edits do, and leave with the history floor.
-Under a suspension that floor stops at the fence, so the marks of a later erase stay until the suspension ends or an ordered raise passes them. No deadline covers them.
+The marks name places in the clear, as the retained series edits do.
+Only an ordered `RaiseFloor` past a mark removes it, or the end of its table. The automatic floor never does, so without a raise the marks stay for as long as the database lives, suspended or not. No deadline covers them.
 A replacement's point retraction belongs to the older block and survives removal of the replacement.
 The rewrite projects both the floor bitmap and each later bitmap through the surviving slots in order.
 An interrupted writer can leave an older root, a claimed upload or an outstanding log frame.
