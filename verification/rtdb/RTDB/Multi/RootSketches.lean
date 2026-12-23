@@ -24,7 +24,8 @@ itself; the catalog refuses the fold otherwise. Bound in the shell, not modelled
 
 A catalog is modelled by the tables it registers and, per table, the erase time its last sketch drop covers:
 `dropThrough t` is `none` where it never dropped. The erasures map a table to the
-time of the inherited erase that names it (`LineageErasures::inherited_t_e`). Sketches unreadable by the replica are
+time of the inherited erase that names it (`LineageErasures::inherited_t_e`), or of the newest erase where a row of the table
+can carry a unit that no entry names (`TableCatalog::unnamed_sketches`). The one drop after a restore is Verus `sketch_drop`. Sketches unreadable by the replica are
 dropped alike and not modelled apart.
 
 Production correspondence: the link area `sketch_drop` proves `stale` and `raised` equal to the contracts of `must_drop` and

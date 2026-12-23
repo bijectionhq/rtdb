@@ -1420,7 +1420,7 @@ impl FlushWriter<'_> {
     pub(super) async fn drop_inherited_sketches(&mut self, writer_epoch: AppendAuthority) -> Result<()> {
         self.database.erasure_work().finish_owed_erasure().await?;
         self.database.erasure_work().refresh_ledgers_now().await?;
-        let tables = self.database.require_prefix()?.transactions.head().catalog().sketch_drops(&self.database.erasure_reader.current());
+        let tables = self.sketch_drops()?;
         if tables.is_empty() { return Ok(()) }
         let state = self.database.require_prefix()?;
         let at = state.stream.version(next(state.head)?)?;
@@ -1429,6 +1429,11 @@ impl FlushWriter<'_> {
         self.database.flush_cut.sketches_dropped = true;
         self.database.writes().append_section_group(writer_epoch, vec![sections]).await?;
         Ok(())
+    }
+
+    fn sketch_drops(&self) -> Result<Vec<rtdb_format::catalog::entry::DroppedSketches>> {
+        let head = self.database.require_prefix()?.transactions.head();
+        Ok(head.catalog().sketch_drops(&self.database.erasure_reader.current(), head.meta.last_undo()))
     }
 
     /// Appends a masking `Punctured` for each erase of the lineage chain whose job's keyring swap punctured and which this
@@ -1573,7 +1578,7 @@ impl FlushWriter<'_> {
     async fn root_erasure_current(&mut self, planned: Option<&rtdb_fold_core::erasure::LedgerMark>) -> Result<bool> {
         self.database.erasure_work().refresh_ledgers_now().await?;
         Ok(planned.is_none_or(|mark| *mark == self.database.erasure_reader.mark())
-            && self.database.require_prefix()?.transactions.head().catalog().sketch_drops(&self.database.erasure_reader.current()).is_empty())
+            && self.sketch_drops()?.is_empty())
     }
 
     /// `stored` is the root's object, put under a claim. The append asks the claim last, and `None` says that it could end

@@ -41,7 +41,7 @@
       ],
       "require": {
         "only a passed audit names the roots it judged, and only those each of its readings opened": "(?s)pub\\(super\\) struct AuditedRoots\\(BTreeMap<Uuid, RootsRead>\\);.*?joins::audit_judged\\(read\\.opened\\.contains\\(root\\), root\\.0, read\\.newest\\).*?read\\.retain\\(\\|database, _\\| subtree\\.contains\\(database\\)\\);\\s*let roots = audit\\.passed\\(\\)\\.then_some\\(AuditedRoots\\(read\\)\\);",
-        "the independent audit walks every member's retained catalogs": "for catalog in plan\\.retained_catalogs\\(member\\)\\.await\\? \\{\\s*for page in erased\\.sketch_pages\\(&catalog\\)\\.await\\? \\{"
+        "the independent audit walks every member's retained catalogs": "for catalog in plan\\.retained_catalogs\\(member\\)\\.await\\? \\{\\s*for page in erased\\.sketch_pages\\(&catalog, restored\\)\\.await\\? \\{"
       }
     }
   ]

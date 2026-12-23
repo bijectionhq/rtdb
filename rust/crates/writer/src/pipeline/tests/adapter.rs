@@ -7980,6 +7980,11 @@ async fn a_purge_finds_the_version_a_restore_undid_that_no_erase_entry_names() {
     let kept = submit(&mut root, epoch, kept).await;
     assert!(!put_refused(&cell, &mut root, epoch, 2, b"undone", UNIT).await);
     root.forks().retained_root(None).await.unwrap();
+    let sketches = {
+        let head = root.head();
+        let oid = head.catalog().table_catalog().entry(&adapter_table().table_ref()).unwrap().oid;
+        head.catalog().sketch_page_key(oid).unwrap().expect("the root names a sketch page with the row's values")
+    };
     root.forks().restore_to(kept.system_time).await.unwrap();
     assert!(stored_with_unit(&cell, &root, UNIT).await > 0, "the restore caps the file and rewrites nothing");
 
@@ -7990,6 +7995,8 @@ async fn a_purge_finds_the_version_a_restore_undid_that_no_erase_entry_names() {
     purge_newest(&cell, &root).await;
     assert_eq!(stored_with_unit(&cell, &root, UNIT).await, 0);
     assert!(adapter_rows(&root).await.iter().any(|(id, _)| id == b"kept"), "the rows that stand are kept");
+    assert!(cell.units().read_object(&sketches, rtdb_store::ObjectRead::Whole).await.is_err(), "the sketch page opens for no reader");
+    assert!(root.head().catalog().table_catalog().metadata(&adapter_table().table_ref()).unwrap().sketches_dropped.is_some());
 }
 
 #[tokio::test]

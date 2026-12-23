@@ -891,6 +891,9 @@ impl LineageErasures {
         *recorded = (*recorded).min(until);
     }
 
+    /// The latest admission time of an erase of the chain, this database's own included.
+    pub fn newest_erase(&self) -> Option<Timestamp> { self.inflight_until.last_key_value().map(|(t_e, _)| *t_e) }
+
     /// The earliest in-flight deadline of an erase these masks hold and `held` does not: an iid `held` masks through
     /// an earlier `t_e`, or not at all, or `held` has yet to close a unit digest. Each erase's own recorded deadline
     /// counts. Equal high water marks do not identify the contributing boundaries.

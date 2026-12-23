@@ -304,6 +304,12 @@ impl Erased<'_> {
             tables.insert(held.table_ref());
             tables.insert(rtdb_typed::seek::Index::Units.of(&held));
             tables.extend(self.unposted_tables(plan, members).await?);
+            for member in members {
+                let undone = plan.last_undo(member)?;
+                for catalog in plan.retained_catalogs(member).await? {
+                    tables.extend(catalog.table_catalog().unnamed_sketches(self.subjects.t_e, undone).map(|entry| entry.table.clone()));
+                }
+            }
         }
         // A receipt that depends on anything the erase closes keeps its slot and loses its body bytes (`spec/erasure.allium`
         // ReceiptsRedactWhatErasureCovers). Every erase closes the lineage-wide entry, so every pass covers the receipt ledger.
@@ -329,13 +335,19 @@ impl Erased<'_> {
     }
 
     /// The sketch pages `catalog` names that may hold an erased value, as the [`crate::footprint::SketchLocator`]
-    /// finds them.
-    pub(super) async fn sketch_pages(&self, catalog: &BoundedCatalog) -> Result<BTreeSet<ObjectKey>> {
+    /// finds them, and those that may hold a value of a closed unit that no entry names, where `undone` marks the newest
+    /// restore of the database.
+    pub(super) async fn sketch_pages(&self, catalog: &BoundedCatalog, undone: Option<Version>) -> Result<BTreeSet<ObjectKey>> {
         let mut pages = BTreeSet::new();
         for table in &self.subjects.table_refs() {
             let site = Site::Catalog { table, catalog, issuer: rtdb_fold_persisted::catalog::database_id(self.issuer), position: Version(self.position) };
             let reached = footprint(&site, self.subjects, &Unrouted).await?;
             pages.extend(reached.into_iter().filter(|object| object.kind == PageKind::Sketch).map(|object| object.object));
+        }
+        if !self.closed_units.is_empty() {
+            for entry in catalog.table_catalog().unnamed_sketches(self.subjects.t_e, undone) {
+                pages.extend(catalog.sketch_page_key(entry.oid)?);
+            }
         }
         Ok(pages)
     }
@@ -779,6 +791,11 @@ impl<'a> ErasePlan<'a> {
             Some(read) => read.again(reading),
             None => { readings.insert(database, reading); }
         }
+    }
+
+    /// The marker of the newest restore of `member` or of the history it was born from.
+    pub(super) fn last_undo(&self, member: &Member) -> Result<Option<Version>> {
+        Ok(self.storage.open_head(&member.catalog)?.and_then(|head| head.last_undo()))
     }
 
     /// What the erase may puncture: which of the objects it might change are read outside its scope. Refuses the pass while a

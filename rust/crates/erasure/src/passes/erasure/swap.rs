@@ -887,8 +887,9 @@ impl<'a> EraseSwap<'a> {
         let plan = ErasePlan::over(&self.storage);
         let mut pages = BTreeSet::new();
         for member in members {
+            let undone = plan.last_undo(member)?;
             for catalog in plan.retained_catalogs(member).await? {
-                pages.extend(erased.sketch_pages(&catalog).await?);
+                pages.extend(erased.sketch_pages(&catalog, undone).await?);
             }
         }
         for object in pages {

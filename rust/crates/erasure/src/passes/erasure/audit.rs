@@ -355,8 +355,9 @@ impl<'a> ErasureAudit<'a> {
         let scope = plan.outside_reach(erased.issuer, &members, &subtree, &tables).await?;
         let mut sketches = BTreeSet::new();
         for member in members.iter().filter(|member| subtree.contains(&member.database)) {
+            let restored = plan.last_undo(member)?;
             for catalog in plan.retained_catalogs(member).await? {
-                for page in erased.sketch_pages(&catalog).await? {
+                for page in erased.sketch_pages(&catalog, restored).await? {
                     if !scope.may_puncture(&page) || !sketches.insert(page.clone()) { continue; }
                     match self.storage.store().read_object(&page, ObjectRead::Whole).await {
                         Ok(_) => audit.sketch_pages += 1,

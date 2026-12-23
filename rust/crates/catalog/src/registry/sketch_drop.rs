@@ -29,6 +29,17 @@ pub open spec fn raised(dropped: Option<i64>, through: i64) -> int {
     }
 }
 
+/// The sketches taken since the drop at `dropped` can hold a version that the restore marked at `undone` undid.
+pub open spec fn spans(dropped: Option<u64>, undone: Option<u64>) -> bool {
+    match undone {
+        None => false,
+        Some(marker) => match dropped {
+            None => true,
+            Some(at) => at <= marker,
+        },
+    }
+}
+
 } // verus!
 
 /// Whether a table whose last drop covers erases through `dropped` still holds sketches the erase at `erase` must drop.
@@ -37,6 +48,17 @@ pub fn must_drop(dropped: Option<i64>, erase: i64) -> bool {
     match dropped {
         None => true,
         Some(through) => through < erase,
+    }
+}
+
+/// Whether the sketches of a table last dropped at `dropped` may hold a version that the restore marked at `undone` undid. A
+/// sketch taken after a drop holds only rows applied after it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == spans(dropped, undone)))]
+pub fn holds_undone(dropped: Option<u64>, undone: Option<u64>) -> bool {
+    match (undone, dropped) {
+        (None, _) => false,
+        (Some(_), None) => true,
+        (Some(marker), Some(at)) => at <= marker,
     }
 }
 

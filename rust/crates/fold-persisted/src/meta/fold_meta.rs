@@ -771,6 +771,9 @@ impl DbHead {
     /// Whether a restore in place, of this database or of the history it was born from, undid any version.
     pub fn undid_versions(&self) -> bool { self.index.lineage.undid_versions() }
 
+    /// The marker of the newest such restore.
+    pub fn last_undo(&self) -> Option<Version> { self.index.lineage.last_undo().map(Version) }
+
     /// Whether a file whose rows lie between `first` and `through` can hold a version that such a restore undid.
     pub fn may_hold_undone(&self, first: Version, through: Version) -> bool {
         self.index.lineage.may_hold_undone(first.0, through.0)

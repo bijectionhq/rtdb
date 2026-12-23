@@ -1,5 +1,5 @@
 {
-  "summary": "When a table's column sketches go again for an erase another database of the lineage issued. must_drop asks for the drop unless the last one covers the erase, and covered_through never lowers what the drops cover, so one drop clears its erase and every earlier one. Link area sketch_drop proves both equal to Lean RTDB.Multi.RootSketches.",
+  "summary": "When a table's column sketches go again for an erase another database of the lineage issued. must_drop asks for the drop unless the last one covers the erase, and covered_through never lowers what the drops cover, so one drop clears its erase and every earlier one. holds_undone asks for one drop after each restore in place, since an erase names no version that a restore undid. Link area sketch_drop proves both equal to Lean RTDB.Multi.RootSketches.",
   "caller_sources": [
     "rust/crates/catalog/src/registry.rs"
   ],
@@ -11,7 +11,9 @@
     "proof::sketch_drop::covered_through": "rust/crates/catalog/src/registry/sketch_drop.rs",
     "proof::laws::a_drop_clears_its_erase": "verification/verus/sketch_drop/laws.rs",
     "proof::laws::no_drop_uncovers_an_erase": "verification/verus/sketch_drop/laws.rs",
-    "proof::laws::a_first_erase_always_drops": "verification/verus/sketch_drop/laws.rs"
+    "proof::laws::a_first_erase_always_drops": "verification/verus/sketch_drop/laws.rs",
+    "proof::sketch_drop::holds_undone": "rust/crates/catalog/src/registry/sketch_drop.rs",
+    "proof::laws::one_drop_after_a_restore_is_enough": "verification/verus/sketch_drop/laws.rs"
   },
   "controls": {
     "a_covered_erase_drops_again": {
@@ -19,8 +21,8 @@
       "mutate": [
         {
           "file": "rust/crates/catalog/src/registry/sketch_drop.rs",
-          "find": "        None => true,\n        Some(through) => through < erase,\n    }\n}\n\n/// The time a",
-          "replace": "        None => true,\n        Some(through) => through <= erase,\n    }\n}\n\n/// The time a"
+          "find": "        None => true,\n        Some(through) => through < erase,\n    }\n}\n\n/// Whether the sketches of a table last",
+          "replace": "        None => true,\n        Some(through) => through <= erase,\n    }\n}\n\n/// Whether the sketches of a table last"
         }
       ],
       "expect": [
@@ -44,6 +46,23 @@
         {
           "file": "rust/crates/catalog/src/registry/sketch_drop.rs",
           "function": "covered_through",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_drop_before_the_restore_counts": {
+      "defect": "A drop from before the restore counts for it, so a sketch keeps values of the versions that the restore undid.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/registry/sketch_drop.rs",
+          "find": "(Some(marker), Some(at)) => at <= marker,",
+          "replace": "(Some(_), Some(_)) => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/registry/sketch_drop.rs",
+          "function": "holds_undone",
           "category": "postcondition not satisfied"
         }
       ]
