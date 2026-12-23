@@ -12,6 +12,7 @@
 //! file's rows and the versions they retract, and the answer is the same; there is no decline.
 
 pub mod derive;
+mod paged;
 pub mod section_status;
 pub mod sql;
 
@@ -379,9 +380,15 @@ impl OpenedRun {
     }
 }
 
-/// Opens a run's entries in `ranges` through `storage`'s `DecodedBatchCache`, verifying the sealed object digest on cold miss,
-/// binding the cached immutable [`Section`] to the unit's cryptographic keyring [`rtdb_unit_store::cache::DecodedLease`],
-/// and falling back to ranged decoding when the full section exceeds the cache or caller budget.
+/// The refusal of a read of `object`. Nothing decoded from a unit outlives its key.
+fn failed_read(storage: &BufferPool, object: &PublishedObject, error: Anomaly) -> Anomaly {
+    if error.is(&rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::KeyLost)) { storage.budget().invalidate_decoded_unit(&object.key); }
+    error
+}
+
+/// Opens a run's entries in `ranges` through `storage`'s `DecodedBatchCache`. A large run is read by the pages that hold them
+/// ([`paged`]). A run that is read whole has its sealed digest checked on a cold miss, and its cached [`Section`] is bound to the
+/// unit's keyring ([`rtdb_unit_store::cache::DecodedLease`]). Where it exceeds the cache or the caller's budget, only its ranges are decoded.
 async fn read_section_cached(
     storage: &BufferPool,
     object: &PublishedObject,
@@ -416,27 +423,25 @@ async fn read_section_cached(
         None => match storage.object_store().head(&object.key).await {
             Ok(head) => head.size,
             Err(error) if repairable(&error) => return Ok(None),
-            Err(error) => {
-                let anomaly: Anomaly = error.into();
-                if anomaly.is(&rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::KeyLost)) {
-                    storage.budget().invalidate_decoded_unit(&object.key);
-                }
-                return Err(anomaly);
-            }
+            Err(error) => return Err(failed_read(storage, object, error.into())),
         },
     };
+    // A capped run can hold clipped keys, so its ranges are chosen after it is decoded.
+    if let Some(ranges) = ranges.filter(|_| cap.is_none()) {
+        let run = paged::StoredRun { storage, key: &object.key, digest: expected.sha256, length: size, memory };
+        match run.read(ranges).await {
+            Ok(Some(section)) => return Ok(Some(OpenedRun { section: owned_only(section, owned), resident: None })),
+            Ok(None) => {}
+            Err(paged::Stop::Repair) => return Ok(None),
+            Err(paged::Stop::Failed(error)) => return Err(failed_read(storage, object, error)),
+        }
+    }
     let mut admission = Admission::read(memory)?;
     admission.charge(size)?;
     let bytes = match storage.object_store().read_object(&object.key, ObjectRead::Sealed(expected)).await {
         Ok(bytes) => bytes,
         Err(error) if repairable(&error) => return Ok(None),
-        Err(error) => {
-            let anomaly: Anomaly = error.into();
-            if anomaly.is(&rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::KeyLost)) {
-                storage.budget().invalidate_decoded_unit(&object.key);
-            }
-            return Err(anomaly);
-        }
+        Err(error) => return Err(failed_read(storage, object, error.into())),
     };
 
     let cache_limit = storage.budget().decoded_cache().max_bytes();
@@ -1304,5 +1309,59 @@ mod tests {
         assert_eq!(run.section, whole);
         assert!(run.resident.is_none());
         assert_eq!(tight.used_bytes(), 0);
+    }
+
+    /// Three ranges of a large run cost a few pages, later reads of them cost less, and a run that is read often enters the cache.
+    #[tokio::test]
+    async fn a_large_run_is_read_by_the_pages_of_its_ranges() {
+        use rtdb_blob::{key::ObjectKey, object::ExpectedObject};
+        use rtdb_catalog::PublishedObject;
+        use rtdb_unit_store::unit_name::UnitName;
+        use rtdb_value::object::PhysicalObjectName;
+
+        let store = rtdb_unit_store::memory::writer();
+        let key = SectionKey { table: TableRef::new("app", "orders"), identity: [0x56; 32], generation: 1 };
+        let place = |number: u32| place_key(&number.to_be_bytes(), b"row");
+        let mut state = 1u64;
+        let whole = Section::new((0..24_000u32).map(|number| {
+            let mut entry = entry(&place(number), (number % 251) as u8, 2, Sign::Plus);
+            entry.payload = (0..25).flat_map(|_| {
+                state = state.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+                (state >> 16).to_le_bytes()
+            }).collect();
+            entry
+        }).collect());
+        let producer: PhysicalObjectName = "~objects/00000000000040008000000000000044/00".parse().unwrap();
+        let name = PhysicalObjectName { sequence: 1, ..producer };
+        let object_key = ObjectKey::new(name.to_string()).unwrap();
+        let stored = store.put_unit(&UnitName::new(object_key.clone()).unwrap(), &rtdb_layout::FIXED, whole.encode().into()).await.unwrap();
+        assert!(stored.length > 4 << 20);
+        let object = PublishedObject {
+            name: name.history_name(), key: object_key, view: None,
+            expected: Some(ExpectedObject { sha256: stored.sha256, length: Some(stored.length) }),
+        };
+        let ranges = KeyRanges::of(&[prefix_range(place(70)), prefix_range(place(12_000)), prefix_range(place(23_999))]);
+        let memory = MemoryBudget::new(256 << 20);
+        let read = async |storage: &BufferPool, ranges: &KeyRanges| {
+            let (observed, io) = storage.observe_io();
+            let run = read_section_cached(&observed, &object, &key, None, None, &memory, Some(ranges)).await.unwrap().unwrap();
+            assert_eq!(run.section, whole.selecting(ranges));
+            (io.transferred_bytes(), run.resident.is_some())
+        };
+
+        let small = BufferPool::new(Arc::clone(&store), 8 << 20, rtdb_effects::system::monotonic());
+        let (cold, resident) = read(&small, &ranges).await;
+        assert!(cold < stored.length / 4 && !resident, "{cold} of {}", stored.length);
+        let (warm, _) = read(&small, &ranges).await;
+        assert!(warm < cold, "{warm} after {cold}");
+        let outside = KeyRanges::from(&prefix_range(place(u32::MAX)));
+        assert_eq!(read(&small, &outside).await.0, 0, "the bounds of the run answer");
+        assert_eq!(memory.used_bytes(), 0);
+
+        let large = BufferPool::new(Arc::clone(&store), 1 << 30, rtdb_effects::system::monotonic());
+        let narrow = KeyRanges::from(&prefix_range(place(12_000)));
+        let mut entered = false;
+        for _ in 0..100 { entered |= read(&large, &narrow).await.1; }
+        assert!(entered, "a run that is read again and again is held decoded");
     }
 }

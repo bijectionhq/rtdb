@@ -29,7 +29,17 @@ For example, 80 samples of one machine restart at entries 0, 32 and 64, so a win
 A ranged decode binary-searches the restart keys in place, decodes forward and stops at the first key at or past the range end.
 It checks directory order and bounds and every visited entry; the unit store's sealed object digest covers bytes it does not visit.
 An unranged decode, used by fork clipping, merge, erasure audit and patch, validates every entry and the exact restart placement.
-The reader still holds the whole sealed object: seeking bounds decode work, not object IO.
+
+A read of key ranges in a run of more than 4 MiB fetches only the pages that hold them (`fold-persisted/src/index/paged.rs`).
+A unit is sealed page by page and one name never holds two contents, so the read needs no digest of the whole run.
+It first learns the outline of the run (`section::part::SectionOutline`): the size of the directory, the first key and the last key.
+A range outside of them costs no fetch.
+For any other range it reads the directory between the known restarts around the range, then the keys of three restarts for each loose end, side by side, until both ends are known to 128 KiB.
+The outline stays in the decoded cache of the node, under its budget and until an erase of the unit, and each search adds the restart keys it met.
+A damaged or missing part is answered as a damaged run: the entries are derived again.
+The run is read whole if its ranges cover half of it, if there are more ranges than one for each MiB, or once the reads by pages took as many bytes as the run has and a quarter of the decoded cache has room for it.
+Such a run is then held decoded, as a small run is.
+Of a run that it reads whole the reader holds the whole object, so there a seek bounds the decode work alone.
 Inherited runs apply fork clipping before range selection because clipping can change key order.
 Flush, merge and erasure replacement each start an independent section.
 The live head and repaired entries use complete keys.

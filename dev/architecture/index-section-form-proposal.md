@@ -1,6 +1,6 @@
 # Proposal: how a large index is cut into objects, and one later form of a section
 
-**This is a proposal, and nothing in it is built.** It was written on 2026-12-23 from the source.
+**This is a proposal.** Of its steps only the second is built: a read fetches the pages of its ranges ([index](index.md)). It was written on 2026-12-23 from the source.
 Nothing was measured, and every number is an estimate.
 
 ## The answer

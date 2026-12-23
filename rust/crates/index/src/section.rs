@@ -27,6 +27,7 @@ use blocks::BLOCK as SUMMARY_BLOCK_ENTRIES;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod blocks;
 mod clock;
+pub mod part;
 
 pub use clock::clock_at_valid_boundary;
 
@@ -534,7 +535,10 @@ impl Section {
     pub fn decode_ranges(bytes: &[u8], ranges: &KeyRanges, mut charge: impl FnMut(u64) -> Result<()>) -> Result<Section> {
         let (count, restarts) = Self::directory(bytes)?;
         let mut entries = Vec::new();
-        for range in ranges { Self::decode_run(bytes, (count, &restarts), Some(range), &mut entries, &mut charge)?; }
+        for range in ranges {
+            let (rest, restarts) = restarts.opening(bytes, restarts.seek(bytes, &range.0)?)?;
+            Self::decode_run(rest, &restarts, count, Some(range), &mut entries, &mut charge)?;
+        }
         Ok(Self::sorted(entries))
     }
 
@@ -545,8 +549,13 @@ impl Section {
     /// Callers that can change keys (fork clipping) must decode without a range and select after that transformation.
     fn decode_range(bytes: &[u8], range: Option<&KeyRange>, mut charge: impl FnMut(u64) -> Result<()>) -> Result<Section> {
         let (count, restarts) = Self::directory(bytes)?;
+        let slot = match range {
+            Some((lo, _)) => restarts.seek(bytes, lo)?,
+            None => 0,
+        };
+        let (rest, restarts) = restarts.opening(bytes, slot)?;
         let mut entries = Vec::new();
-        Self::decode_run(bytes, (count, &restarts), range, &mut entries, &mut charge)?;
+        Self::decode_run(rest, &restarts, count, range, &mut entries, &mut charge)?;
         Ok(Self::sorted(entries))
     }
 
@@ -557,19 +566,15 @@ impl Section {
         Ok((count, Restarts::read(bytes, count)?))
     }
 
-    /// Appends the entries of `range` to `entries`, whose keys all lie below it.
+    /// Appends the entries of `range` in `rest` to `entries`, whose keys all lie below it. `rest` holds the entries from the
+    /// first of `restarts` to `restarts.end`, and `count` entries of the section stand before that end.
     fn decode_run(
-        bytes: &[u8], (count, restarts): (u64, &Restarts<'_>), range: Option<&KeyRange>, entries: &mut Vec<SignedEntry>,
+        mut rest: &[u8], restarts: &Restarts<'_>, count: u64, range: Option<&KeyRange>, entries: &mut Vec<SignedEntry>,
         charge: &mut impl FnMut(u64) -> Result<()>,
     ) -> Result<()> {
-        let mut slot = match range {
-            Some((lo, _)) => restarts.seek(bytes, lo)?,
-            None => 0,
-        };
+        let mut slot = 0;
         let mut next_restart = restarts.record(slot);
         let (first, mut offset) = next_restart.unwrap_or((count, ENTRIES_START));
-        let mut rest = bytes.get(offset..restarts.end)
-            .ok_or_else(|| corrupt("An index section's restart directory exceeds the section"))?;
         let mut block = BlockReader::default();
         let mut skipped: Option<Vec<u8>> = None;
         let mut last = None;
@@ -900,16 +905,31 @@ impl<'a> Restarts<'a> {
         if (count == 0) != (restarts == 0) || directory.record(0).is_some_and(|first| first != (0, ENTRIES_START)) {
             return Err(corrupt("An index section's first restart is not its first entry"));
         }
+        directory.in_order(count)?;
+        Ok(directory)
+    }
+
+    /// Refuses indexes and offsets that do not increase strictly inside the `count` entries.
+    fn in_order(&self, count: u64) -> Result<()> {
         let mut previous: Option<(u64, usize)> = None;
         let mut slot = 0;
-        while let Some((index, offset)) = directory.record(slot) {
-            if index >= count || offset >= end || previous.is_some_and(|(i, o)| index <= i || offset <= o) {
+        while let Some((index, offset)) = self.record(slot) {
+            if index >= count || offset < ENTRIES_START || offset >= self.end || previous.is_some_and(|(i, o)| index <= i || offset <= o) {
                 return Err(corrupt("An index section's restart directory is out of order"));
             }
             previous = Some((index, offset));
             slot += 1;
         }
-        Ok(directory)
+        Ok(())
+    }
+
+    /// The entries from the restart in `slot` on, and the restarts from there on.
+    fn opening(&self, bytes: &'a [u8], slot: usize) -> Result<(&'a [u8], Self)> {
+        let offset = self.record(slot).map_or(ENTRIES_START, |(_, offset)| offset);
+        let exceeds = || corrupt("An index section's restart directory exceeds the section");
+        let rest = bytes.get(offset..self.end).ok_or_else(exceeds)?;
+        let table = slot.checked_mul(Self::RECORD).and_then(|from| self.table.get(from..)).ok_or_else(exceeds)?;
+        Ok((rest, Self { table, end: self.end }))
     }
 
     fn len(&self) -> usize { self.table.len() / Self::RECORD }

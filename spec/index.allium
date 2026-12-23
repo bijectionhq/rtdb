@@ -32,6 +32,8 @@ value RowVersion {
 -- A ranged read starts at the last restart whose key is strictly below the range start and stops at the first key at or past its end.
 -- A ranged read checks the directory's order and bounds and every entry it visits; it relies on the sealed object digest for bytes it does not visit.
 -- An unranged read validates every entry and requires the directory to name exactly the restarts the rule above places.
+-- A ranged read may fetch only the parts of a run that hold its ranges, and finds them by the keys of single restarts.
+-- It checks the directory and the entries that it reads, and damage in them counts as a damaged run.
 -- The serving reader admits omitted bytes before reconstruction and never treats admission failure as missing coverage.
 -- Reconstruction preserves every signed entry at every cut, including opaque payload bytes and duplicate keys.
 -- Time orders ending in Int64 and Timestamp retain up to six other numeric Int64 or Float64 fields by name.
