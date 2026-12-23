@@ -926,6 +926,8 @@ entity TypedRead {
     -- If the registry place spans several owners, each part attributes a changed member row to the owner of its cell.
     -- For epoch-scored text the matcher evaluates the signed candidate ranges and the authenticated epoch changes independently.
     -- An exact-corpus text witness centers its stability box from the admitted corpus and candidate order, even when no row matches.
+    -- The box keeps the page only while the scores that the scorer computes, with its rounding, keep the order at each corpus in the box.
+    -- A box in which rounding could turn two scores around is not used, so an error of the arithmetic can only make the reader read again.
     -- A ranked continuation binds the ordering position to the same query and overlay and pins the exact retained cut before routing.
     -- Captured text and vector pages bind the effective read scope, erasure fingerprint and database incarnation even if the eligible set has become empty.
     -- Spatial and fused pages bind the same authority, including each resumed right probe after its pair limit resets.

@@ -1,8 +1,18 @@
 //! BM25 rank stability across signed changes to the corpus.
+//!
+//! A box holds an order only if the scorer's own arithmetic keeps it at each corpus in the box. The box is scored by the
+//! functions of the scorer, in the same term order. Rounding to the nearest value never turns two results around, so each
+//! rounded sum, product, quotient and conversion rises or falls with its inputs as the exact one does. The logarithm is not
+//! rounded to the nearest value, and [`LOG_SLACK`] widens it. What is left errs only to a fresh read.
 
 use serde::{Deserialize, Serialize};
 
 use super::weights::{contribution, idf};
+
+/// By how much, relative to itself, a computed logarithm is widened. `libm::log` errs by less than one unit in the last
+/// place, so its results for two arguments can stand the wrong way round by two such units. Four hold them, with the
+/// rounding of the widening itself.
+const LOG_SLACK: f64 = 4.0 * f64::EPSILON;
 
 /// Corpus totals for scoring or an exact stability witness, with frequencies in the read's term order.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -88,8 +98,10 @@ impl TextStability {
 
     pub fn center(&self) -> &TextStatistics { &self.center }
 
+    /// The scorer reads the document count, each frequency and the rounded average, and each is compared as the scorer reads
+    /// it.
     pub fn contains(&self, now: &TextStatistics) -> bool {
-        now.valid() && match &self.bounds {
+        now.valid() && now.frequencies.len() == self.center.frequencies.len() && match &self.bounds {
             None => self.center == *now,
             Some(bounds) => bounds.documents.contains(now.documents)
                 && bounds.average().contains(&now.average())
@@ -111,6 +123,7 @@ impl TextBounds {
             ..=self.length.max as f64 / self.documents.min.max(1) as f64
     }
 
+    /// Bounds of the score that the scorer computes for `candidate` at any corpus in the box.
     fn score(&self, candidate: &TextCandidate) -> Option<(f64, f64)> {
         let average = self.average();
         if *average.start() == 0.0 || self.documents.min == 0 { return None; }
@@ -119,8 +132,9 @@ impl TextBounds {
         for &(term, frequency) in &candidate.frequencies {
             let band = self.frequencies.get(term)?;
             let lowest_idf = if band.min == 0 { 0.0 } else { idf(self.documents.min.max(band.max), band.max) };
-            lower += contribution(lowest_idf, Some(*average.start()), frequency, candidate.length);
-            upper += contribution(idf(self.documents.max, band.min), Some(*average.end()), frequency, candidate.length);
+            lower += contribution(lowest_idf * (1.0 - LOG_SLACK), Some(*average.start()), frequency, candidate.length);
+            let highest_idf = idf(self.documents.max, band.min) * (1.0 + LOG_SLACK);
+            upper += contribution(highest_idf, Some(*average.end()), frequency, candidate.length);
         }
         Some((lower, upper))
     }
@@ -131,16 +145,56 @@ impl TextBounds {
         let Some((lower, mut upper)) = self.score(last) else { return false; };
         for outsider in outsiders {
             if outsider == last { continue; }
-            if self.score(outsider).is_none_or(|(_, outside)| lower <= outside) { return false; }
+            let below = self.score(outsider).is_some_and(|(_, outside)| lower > outside);
+            if !below { return false; }
         }
         let mut next = last;
         for candidate in retained.iter().rev() {
             if candidate == next { continue; }
             let Some((new_lower, new_upper)) = self.score(candidate) else { return false; };
-            if new_lower <= upper { return false; }
+            let above = new_lower > upper;
+            if !above { return false; }
             upper = new_upper;
             next = candidate;
         }
         true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::score::Scorer;
+
+    #[test]
+    fn every_corpus_in_the_box_scores_strictly_inside_the_bounds() {
+        let center = TextStatistics { documents: 200, length: 10_000, frequencies: vec![30, 150] };
+        let bounds = TextBounds::around(&center, 64);
+        for frequencies in [vec![(0, 1)], vec![(1, 7)], vec![(0, 3), (1, 20)]] {
+            let candidate = TextCandidate { length: 40, frequencies };
+            let (lower, upper) = bounds.score(&candidate).unwrap();
+            let mut counts = [0; 2];
+            for &(term, frequency) in &candidate.frequencies { counts[term] = frequency; }
+            for documents in bounds.documents.min..=bounds.documents.max {
+                for length in [bounds.length.min, center.length, bounds.length.max] {
+                    for rare in bounds.frequencies[0].min..=bounds.frequencies[0].max {
+                        for common in bounds.frequencies[1].min..=bounds.frequencies[1].max {
+                            let now = TextStatistics { documents, length, frequencies: vec![rare, common] };
+                            let score = Scorer::for_postings(&now, [true, true]).score(&counts, candidate.length);
+                            assert!(lower < score && score < upper, "{now:?}: {lower} {score} {upper}");
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_corpus_with_another_number_of_terms_is_outside_every_box() {
+        let center = TextStatistics { documents: 200, length: 10_000, frequencies: vec![30] };
+        let stability = TextStability::centered(center.clone(), &[TextCandidate { length: 40, frequencies: vec![(0, 3)] }], 1);
+        assert!(stability.contains(&center));
+        assert!(!stability.contains(&TextStatistics { frequencies: vec![30, 1], ..center.clone() }));
+        assert!(!stability.contains(&TextStatistics { frequencies: Vec::new(), ..center }));
     }
 }
