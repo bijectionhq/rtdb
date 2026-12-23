@@ -2,7 +2,7 @@ use std::{collections::BTreeSet, io::{self, Write}, ops::Range, sync::{Arc, Lazy
 
 use arrow_array::{Array, FixedSizeBinaryArray, RecordBatch, cast::AsArray, types::{Int64Type, UInt8Type, UInt32Type}};
 use arrow_buffer::{Buffer, bit_chunk_iterator::UnalignedBitChunk};
-use arrow_ipc::reader::{FileDecoder, read_footer_length};
+use arrow_ipc::reader::FileDecoder;
 use arrow_schema::{DataType, Field, Schema, SchemaRef};
 use rtdb_budget::credit::{Credit, try_funded_vec_with_capacity};
 use rtdb_columnar::builders::{
@@ -16,6 +16,7 @@ use sha2::{Digest, Sha256};
 use tiling::{Fault, Span, Tiling};
 
 use crate::event::EncodedEvent;
+use crate::arrow_tail::footer_in;
 use crate::field;
 use crate::ipc::read::file_block;
 use crate::batch::EventBatch;
@@ -158,10 +159,9 @@ impl HistoryRange {
 
     fn verified_footer(self, bytes: &[u8]) -> Result<(arrow_ipc::Footer<'_>, usize)> {
         verify(bytes, self.length, self.digest)?;
-        let footer_end = bytes.len().checked_sub(10).ok_or_else(|| invalid("Arrow file is shorter than its footer"))?;
-        let footer_length = read_footer_length(bytes[footer_end..].try_into().expect("Arrow footer tail width")).map_err(invalid)?;
-        let footer_start = footer_end.checked_sub(footer_length).ok_or_else(|| invalid("Arrow footer exceeds its file"))?;
-        let footer = arrow_ipc::root_as_footer(&bytes[footer_start..footer_end])
+        let place = footer_in(bytes).map_err(invalid)?;
+        let footer_length = place.len();
+        let footer = arrow_ipc::root_as_footer(&bytes[place])
             .map_err(|error| invalid(format!("Unable to get root as footer: {error:?}")))?;
         Ok((footer, footer_length))
     }

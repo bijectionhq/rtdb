@@ -12,6 +12,7 @@ use rtdb_layout::{Chunk, ChunkOf, PageLayout, Paging, ReadSeek, errors::PAGE_LAY
 use rtdb_value::error::{Anomaly, Result};
 
 use super::read::{block_header, file_block};
+use crate::arrow_tail::{TAIL_BYTES, footer_place};
 use crate::file_block::FileBlock;
 
 const ARROW_MAGIC: &[u8; 6] = b"ARROW1";
@@ -61,10 +62,9 @@ fn read_at(reader: &mut dyn ReadSeek, at: u64, length: usize) -> Result<Vec<u8>>
 fn arrow_pages(reader: &mut dyn ReadSeek, length: u64) -> Result<PageLayout> {
     if length < 2 * 8 + 10 { return Err(invalid("Arrow file shorter than its magic and footer length")); }
     if &read_at(reader, 0, 6)?[..] != ARROW_MAGIC { return Err(invalid("Arrow file has no leading magic")); }
-    let tail: [u8; 10] = read_at(reader, length - 10, 10)?.try_into().map_err(|_| invalid("Arrow tail"))?;
-    let footer_length = arrow_ipc::reader::read_footer_length(tail).map_err(invalid)? as u64;
-    let footer_start = length.checked_sub(10 + footer_length).ok_or_else(|| invalid("Arrow footer exceeds its file"))?;
-    let footer_bytes = read_at(reader, footer_start, usize::try_from(footer_length).map_err(invalid)?)?;
+    let tail = read_at(reader, length - TAIL_BYTES as u64, TAIL_BYTES)?.try_into().map_err(|_| invalid("Arrow tail"))?;
+    let std::ops::Range { start: footer_start, end: footer_end } = footer_place(length, tail).map_err(invalid)?;
+    let footer_bytes = read_at(reader, footer_start, usize::try_from(footer_end - footer_start).map_err(invalid)?)?;
     let footer = arrow_ipc::root_as_footer(&footer_bytes).map_err(invalid)?;
     let schema = arrow_ipc::convert::fb_to_schema(footer.schema().ok_or_else(|| invalid("Arrow footer has no schema"))?);
     let mut blocks: Vec<(FileBlock, bool)> = footer.dictionaries().into_iter().flatten().map(|block| (block, false))

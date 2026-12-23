@@ -65,13 +65,12 @@ where
     F: FnMut(Range<u64>) -> Option<Bytes> + Send + 'static,
 {
     let mut bound = DecoderBound::new();
-    if length < 10 { return Err(CopyInputError::Framing("Arrow file has no footer")); }
-    file.seek(SeekFrom::End(-10)).map_err(read_error)?;
-    let mut tail = [0; 10];
+    let at = length.checked_sub(TAIL_BYTES as u64).ok_or(CopyInputError::Framing("Arrow file has no footer"))?;
+    file.seek(SeekFrom::Start(at)).map_err(read_error)?;
+    let mut tail = [0; TAIL_BYTES];
     file.read_exact(&mut tail).map_err(read_error)?;
-    let size = arrow_ipc::reader::read_footer_length(tail).map_err(read_error)?;
-    let start = length.checked_sub(size as u64 + 10)
-        .ok_or(CopyInputError::Framing("Arrow footer exceeds file"))?;
+    let Range { start, end } = footer_place(length, tail).map_err(read_error)?;
+    let size = usize::try_from(end - start).map_err(read_error)?;
     let mut decoder = memory.reserve(scaled(size, 64, BASE, "Arrow footer allocation overflow")?)?;
     let mut bytes = vec![0; size];
     file.seek(SeekFrom::Start(start)).map_err(read_error)?;

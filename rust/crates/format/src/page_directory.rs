@@ -224,11 +224,12 @@ impl PageDirectory {
         mut digest: impl FnMut(&mut R, u64, &mut [u8]) -> Result<[u8; DIGEST_LEN]>,
     ) -> Result<Self> {
         let file_size = reader.seek(SeekFrom::End(0)).map_err(invalid)?;
-        let trailer_start = file_size.checked_sub(10).ok_or_else(|| invalid("Run has no IPC trailer"))?;
+        let trailer_start = file_size.checked_sub(TAIL_BYTES as u64).ok_or_else(|| invalid(TailFault::Short))?;
         reader.seek(SeekFrom::Start(trailer_start)).map_err(invalid)?;
-        let mut trailer = [0; 10];
+        let mut trailer = [0; TAIL_BYTES];
         reader.read_exact(&mut trailer).map_err(invalid)?;
-        let (footer_start, footer_length) = footer_layout(trailer_start, trailer)?;
+        let Range { start: footer_start, end } = footer_place(file_size, trailer).map_err(invalid)?;
+        let footer_length = usize::try_from(end - footer_start).map_err(invalid)?;
         let charge = memory.reserve(allocation_bound(footer_length)?)?;
         let mut footer = vec![0; footer_length];
         reader.seek(SeekFrom::Start(footer_start)).map_err(invalid)?;
@@ -242,13 +243,10 @@ impl PageDirectory {
 
     /// Captures the exact page directory of a finished Arrow file held in memory.
     pub fn capture_bytes(data: &[u8], memory: &Arc<MemoryBudget>) -> Result<Self> {
-        let trailer_start = data.len().checked_sub(10).ok_or_else(|| invalid("Run has no IPC trailer"))?;
-        let trailer = data[trailer_start..].try_into().map_err(invalid)?;
-        let (footer_start, footer_length) = footer_layout(u64::try_from(trailer_start).map_err(invalid)?, trailer)?;
-        let footer_offset = usize::try_from(footer_start).map_err(invalid)?;
-        let charge = memory.reserve(allocation_bound(footer_length)?)?;
-        let footer = data[footer_offset..trailer_start].to_vec();
-        Self::from_footer(footer_start, footer, charge, |range| {
+        let place = footer_in(data).map_err(invalid)?;
+        let charge = memory.reserve(allocation_bound(place.len())?)?;
+        let footer = data[place.clone()].to_vec();
+        Self::from_footer(place.start as u64, footer, charge, |range| {
             let start = usize::try_from(range.start).map_err(invalid)?;
             let end = usize::try_from(range.end).map_err(invalid)?;
             let frame = data.get(start..end).ok_or_else(|| invalid("Arrow frame exceeds its file"))?;
@@ -804,12 +802,6 @@ pub(crate) fn verify_frame(published: &[[u8; DIGEST_LEN]], page: usize, bytes: &
     Ok(())
 }
 
-fn footer_layout(trailer_start: u64, trailer: [u8; 10]) -> Result<(u64, usize)> {
-    let length = arrow_ipc::reader::read_footer_length(trailer).map_err(invalid)?;
-    let start = trailer_start.checked_sub(length as u64).ok_or_else(|| invalid("Run footer exceeds the file"))?;
-    Ok((start, length))
-}
-
 fn read_frame(mut reader: impl Read, mut remaining: u64, buffer: &mut [u8], mut feed: impl FnMut(&[u8])) -> Result<()> {
     while remaining != 0 {
         let length = remaining.min(buffer.len() as u64) as usize;
@@ -916,9 +908,7 @@ mod tests {
         let batch = RecordBatch::try_from_iter([("value", Arc::new(Int64Array::from(vec![17])) as arrow_array::ArrayRef)]).unwrap();
         let data = write_file(&batch.schema(), &[batch]).unwrap();
         let memory = MemoryBudget::new(1 << 24);
-        let trailer_start = data.len() - 10;
-        let (footer_start, _) = super::footer_layout(trailer_start as u64, data[trailer_start..].try_into().unwrap()).unwrap();
-        let no_frames = [&data[..8], &data[footer_start as usize..]].concat();
+        let no_frames = [&data[..8], &data[footer_in(&data).unwrap().start..]].concat();
         let mut bad_magic = data.clone();
         *bad_magic.last_mut().unwrap() ^= 1;
         for invalid in [&data[..9], &bad_magic, &no_frames] {

@@ -10,7 +10,7 @@ use arrow_array::{
 use arrow_buffer::Buffer;
 use arrow_ipc::{
     MetadataVersion,
-    reader::{read_footer_length, read_record_batch},
+    reader::read_record_batch,
     writer::FileWriter,
 };
 use arrow_schema::{DataType, Field, Schema, SchemaRef};
@@ -21,6 +21,7 @@ use uuid::Uuid;
 
 use rtdb_value::object::PhysicalObjectName;
 
+use crate::arrow_tail::footer_in;
 use crate::field;
 use crate::ipc::read::{block_header, file_block};
 
@@ -334,20 +335,9 @@ impl BranchRows {
 }
 
 fn decode_batch(bytes: Buffer, height: u8) -> Result<RecordBatch> {
-    let footer_end = bytes
-        .len()
-        .checked_sub(10)
-        .ok_or_else(|| invalid("Arrow file is shorter than its footer"))?;
-    let footer_length = read_footer_length(
-        bytes[footer_end..]
-            .try_into()
-            .expect("Arrow footer tail width"),
-    )
-    .map_err(invalid)?;
-    let footer_start = footer_end
-        .checked_sub(footer_length)
-        .ok_or_else(|| invalid("Arrow footer exceeds its file"))?;
-    let footer = arrow_ipc::root_as_footer(&bytes[footer_start..footer_end]).map_err(invalid)?;
+    let place = footer_in(&bytes).map_err(invalid)?;
+    let footer_start = place.start;
+    let footer = arrow_ipc::root_as_footer(&bytes[place]).map_err(invalid)?;
     let ipc_schema = footer
         .schema()
         .ok_or_else(|| invalid("Arrow footer has no schema"))?;
@@ -610,9 +600,7 @@ mod tests {
             value: key(1),
         }]);
         let mut bytes = encode(&page, 0).unwrap().to_vec();
-        let tail = bytes.len() - 10;
-        let footer_length = read_footer_length(bytes[tail..].try_into().unwrap()).unwrap();
-        let footer = arrow_ipc::root_as_footer(&bytes[tail - footer_length..tail]).unwrap();
+        let footer = arrow_ipc::root_as_footer(&bytes[footer_in(&bytes).unwrap()]).unwrap();
         let start = footer.recordBatches().unwrap().get(0).offset() as usize;
         assert_eq!(&bytes[start..start + 4], &[0xff; 4]);
         bytes[start + 4..start + 8].copy_from_slice(&i32::MAX.to_le_bytes());

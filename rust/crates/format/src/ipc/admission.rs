@@ -11,13 +11,14 @@ use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_columnar::{FundedBatch, FundedColumn};
 use rtdb_value::error::Result;
 
+use crate::arrow_tail::footer_in;
 use crate::field::{self, Misfit};
 use crate::file_block::FileBlock;
 
 use super::{
     decoded_schema, invalid, nulls, read_error,
     read::{
-        OwnedStream, StreamSource, block_header, decode_schema_message, file_block, revalidate_normalized_message,
+        OwnedStream, StreamSource, block_header, decode_schema_message, file_block, read_footer_place, revalidate_normalized_message,
         slice_message_prefix, stream_batch_header, stream_batch_needs_normalization, validate_decimal_metadata,
     },
 };
@@ -50,13 +51,8 @@ pub fn inspect_file<R: Read + Seek + ?Sized>(reader: &mut R) -> Result<FileLayou
 
 /// Acquires a caller-owned guard before each footer or message allocation and retains it while those bytes are inspected.
 pub fn inspect_file_reserved<R: Read + Seek + ?Sized, G>(reader: &mut R, mut reserve: impl FnMut(usize) -> Result<G>) -> Result<FileLayout> {
-    let end = reader.seek(SeekFrom::End(0)).map_err(read_error)?;
-    if end < 10 { return Err(invalid("Arrow file is shorter than its footer")); }
-    reader.seek(SeekFrom::End(-10)).map_err(read_error)?;
-    let mut tail = [0u8; 10];
-    reader.read_exact(&mut tail).map_err(read_error)?;
-    let footer_length = arrow_ipc::reader::read_footer_length(tail).map_err(invalid)?;
-    let footer_start = end.checked_sub(10 + footer_length as u64).ok_or_else(|| invalid("Arrow footer exceeds its file"))?;
+    let Range { start: footer_start, end } = read_footer_place(reader)?;
+    let footer_length = usize::try_from(end - footer_start).map_err(invalid)?;
     let _footer = reserve(footer_length.checked_mul(2).and_then(|size| size.checked_add(65_536)).ok_or_else(|| invalid("Arrow inspection allocation overflow"))?)?;
     reader.seek(SeekFrom::Start(footer_start)).map_err(read_error)?;
     let mut bytes = Vec::new();
@@ -615,12 +611,11 @@ pub(super) fn stream_message<'a>(bytes: &'a [u8], position: &mut usize) -> Resul
 /// Bounds the footer, dictionaries and all record batches decoded from an immutable IPC file.
 /// The encoded input has a separate lifetime and must retain its own allocation charge.
 pub fn file_allocation_bound(bytes: &[u8]) -> Result<usize> {
-    let tail = bytes.get(bytes.len().checked_sub(10).ok_or_else(|| invalid("Arrow file is shorter than its footer"))?..).ok_or_else(|| invalid("Arrow footer is truncated"))?;
-    let footer_length = arrow_ipc::reader::read_footer_length(tail.try_into().map_err(invalid)?).map_err(invalid)?;
-    let footer_start = bytes.len().checked_sub(allocation_add(10, footer_length)?).ok_or_else(|| invalid("Arrow footer exceeds its file"))?;
-    let footer = arrow_ipc::root_as_footer(&bytes[footer_start..bytes.len() - 10]).map_err(invalid)?;
+    let place = footer_in(bytes).map_err(invalid)?;
+    let footer_start = place.start;
+    let footer = arrow_ipc::root_as_footer(&bytes[place.clone()]).map_err(invalid)?;
     validate_decimal_metadata(footer.schema().ok_or_else(|| invalid("Arrow footer has no schema"))?)?;
-    let mut bound = allocation_add(allocation_mul(footer_length, 64)?, 65_536)?;
+    let mut bound = allocation_add(allocation_mul(place.len(), 64)?, 65_536)?;
     for (block, _) in footer_blocks(&footer) {
         let (metadata, body) = data_block(block, footer_start as u64)?.within(footer_start)
             .ok_or_else(|| invalid("Arrow block passes its file"))?;

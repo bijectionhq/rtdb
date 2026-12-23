@@ -31,7 +31,20 @@ use admission::{
 #[allow(unused_imports)]
 use read::{block_message, ipc_body_aligned};
 
+use crate::arrow_tail::TailFault;
+
 const STREAM_ALIGNMENT: usize = 8;
+
+impl std::fmt::Display for TailFault {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Short => "Arrow file is shorter than its footer",
+            Self::Magic => "Arrow file does not contain correct footer",
+            Self::Length => "Arrow footer length is negative",
+            Self::Exceeds => "Arrow footer exceeds its file",
+        })
+    }
+}
 
 fn invalid(error: impl std::fmt::Display) -> Anomaly {
     Anomaly::from_code(rtdb_columnar::errors::INVALID_ARROW, error.to_string())

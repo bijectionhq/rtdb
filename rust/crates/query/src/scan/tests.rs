@@ -9,7 +9,7 @@ use rtdb_blob::key::ObjectKey;
 use rtdb_catalog::CatalogTrie;
 use rtdb_columnar::{Column, gather::{GatherCustody, gather_rows}};
 use rtdb_fold_core::temporal::{HistoryResolver, ResolvedRow, repr::PointCell as AsOfResolver};
-use rtdb_fold_persisted::persisted::{PageReader, arrow_footer_length, read_point_directory};
+use rtdb_fold_persisted::persisted::{PageReader, read_point_directory};
 use rtdb_format::{
     ipc::{PageDecoder, pages::ARROW_FILE},
     metadata::{MetadataFile, MetadataNode, iid_path::path_range},
@@ -1047,7 +1047,7 @@ async fn published_page_directory_opens_cold_point_and_dense_scans_directly() {
     let data = fixture_data_key(&state, &table);
     let bytes = inner.read_object(&data, ObjectRead::Whole).await.unwrap();
     let tail = bytes.len() - 10;
-    let footer = tail - arrow_footer_length(&bytes[tail..]).unwrap();
+    let footer = rtdb_format::arrow_tail::footer_in(&bytes).unwrap().start;
     let decoder = PageDecoder::from_footer(&bytes[footer..tail], footer as u64, None).unwrap();
     let [sealed_footer] = sealed_reads(&inner, &data, [footer as u64..tail as u64]).await.try_into().unwrap();
 
@@ -1194,7 +1194,7 @@ async fn scan_read_ahead_coalesces_adjacent_tasks_and_delivers_verified_pages() 
     assert!(snapshot.iter_segments(&table).any(|segment| segment.row_count() == 0));
     let bytes = inner.read_object(&key, ObjectRead::Whole).await.unwrap();
     let tail = bytes.len() - 10;
-    let footer = tail - arrow_footer_length(&bytes[tail..]).unwrap();
+    let footer = rtdb_format::arrow_tail::footer_in(&bytes).unwrap().start;
     let decoder = PageDecoder::from_footer(&bytes[footer..tail], footer as u64, None).unwrap();
     let first = decoder.page_range(0).unwrap();
     let second = decoder.page_range(1).unwrap();

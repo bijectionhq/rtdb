@@ -25,6 +25,7 @@ use super::{
     projection::{self, ProjectedPage},
     read_error,
 };
+use crate::arrow_tail::{TAIL_BYTES, TailFault, footer_place};
 use crate::file_block::FileBlock;
 use crate::page_directory::{PageDirectory, verify_frame};
 
@@ -217,13 +218,11 @@ impl ArrowFile {
     }
 
     fn open_inspected(mut reader: Box<dyn RetainedReader>, projection: Option<Vec<usize>>, layout: FileLayout) -> Result<Self> {
-        reader.seek(SeekFrom::End(-10)).map_err(read_error)?;
-        let mut tail = [0; 10]; reader.read_exact(&mut tail).map_err(read_error)?;
-        let length = arrow_ipc::reader::read_footer_length(tail).map_err(invalid)?;
-        reader.seek(SeekFrom::End(-10 - i64::try_from(length).map_err(invalid)?)).map_err(read_error)?;
-        let mut bytes = vec![0; length]; reader.read_exact(&mut bytes).map_err(read_error)?;
-        let data_end = reader.stream_position().map_err(read_error)?.checked_sub(length as u64).ok_or_else(|| invalid("Arrow footer exceeds its file"))?;
-        let pages = PageDecoder::from_footer(&bytes, data_end, projection)?;
+        let footer = read_footer_place(reader.as_mut())?;
+        reader.seek(SeekFrom::Start(footer.start)).map_err(read_error)?;
+        let mut bytes = vec![0; usize::try_from(footer.end - footer.start).map_err(invalid)?];
+        reader.read_exact(&mut bytes).map_err(read_error)?;
+        let pages = PageDecoder::from_footer(&bytes, footer.start, projection)?;
         Self::open_pages(reader, pages, layout)
     }
 
@@ -697,6 +696,16 @@ impl PageDecoder {
         let bytes = align_ipc_block(bytes, usize::try_from(block.metaDataLength()).map_err(invalid)?);
         self.decoder.read_record_batch(block, &bytes).map_err(invalid)?.ok_or_else(|| invalid("Arrow file ended before its declared page"))
     }
+}
+
+/// The place of a file's footer, read from the file's end.
+pub(super) fn read_footer_place(reader: &mut (impl Read + Seek + ?Sized)) -> Result<Range<u64>> {
+    let length = reader.seek(SeekFrom::End(0)).map_err(read_error)?;
+    let at = length.checked_sub(TAIL_BYTES as u64).ok_or_else(|| invalid(TailFault::Short))?;
+    reader.seek(SeekFrom::Start(at)).map_err(read_error)?;
+    let mut tail = [0; TAIL_BYTES];
+    reader.read_exact(&mut tail).map_err(read_error)?;
+    footer_place(length, tail).map_err(invalid)
 }
 
 /// Why a footer's block is refused. The reader says it in its own error.

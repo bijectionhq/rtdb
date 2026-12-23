@@ -2,6 +2,7 @@
 #![cfg_attr(not(test), deny(clippy::disallowed_types))]
 
 pub mod alp;
+pub mod arrow_tail;
 pub mod dod;
 mod packed_bits;
 mod packed_cells;

@@ -10,6 +10,7 @@ use futures::stream::{FuturesOrdered, StreamExt};
 use rtdb_columnar::{FundedBatch, FundedColumn, from_field};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_format::{
+    arrow_tail::{TAIL_BYTES, TailFault, footer_place},
     batch::EventBatch,
     ipc::{PageDecoder, PageProjection, inspect_file_reserved},
     metadata::{MetadataFile, MetadataNode, OpenedPointDirectory},
@@ -946,16 +947,16 @@ impl PageReader {
             Some(size) => size,
             None => self.storage.scan_length(&self.key).await?,
         };
-        let tail = file_size.checked_sub(10).ok_or_else(|| invalid(crate::errors::FILE_SIZE, "Arrow file is shorter than its footer"))?;
+        let tail = file_size.checked_sub(TAIL_BYTES as u64).ok_or_else(|| invalid(crate::errors::FILE_SIZE, TailFault::Short))?;
         let trailer = self.read_range(tail..file_size, memory).await?;
-        let length = arrow_footer_length(trailer.as_slice())?;
-        let footer = tail.checked_sub(length as u64).ok_or_else(|| invalid(crate::errors::FILE_SIZE, "Arrow footer exceeds its file"))?;
-        let bytes = self.read_range(footer..tail, memory).await?;
+        let trailer = trailer.as_slice().try_into().map_err(|_| invalid(crate::errors::FILE_SIZE, "Arrow footer trailer is truncated"))?;
+        let footer = footer_place(file_size, trailer).map_err(|error| invalid(crate::errors::FILE_SIZE, error))?;
+        let bytes = self.read_range(footer.clone(), memory).await?;
         let length = bytes.as_slice().len();
         let bound = length.checked_mul(16).and_then(|bytes| bytes.checked_add(65_536))
             .ok_or_else(|| invalid(crate::errors::FILE_LAYOUT_SIZE, "Arrow footer allocation exceeds addressable memory"))?;
         let opening = memory.reserve(bound)?;
-        let mut decoder = PageDecoder::from_footer(bytes.as_slice(), footer, None)?;
+        let mut decoder = PageDecoder::from_footer(bytes.as_slice(), footer.start, None)?;
         let mut dictionaries = Vec::new();
         for index in 0..decoder.dictionary_count() {
             let bytes = self.read_range(decoder.dictionary_range(index)?, memory).await?;
@@ -971,11 +972,6 @@ impl PageReader {
 }
 
 pub fn point_cancelled() -> Anomaly { Anomaly::from_code(crate::errors::QUERY_CANCELLED, "Primary point read cancelled") }
-
-pub fn arrow_footer_length(trailer: &[u8]) -> Result<usize> {
-    let trailer = trailer.try_into().map_err(|_| invalid(crate::errors::FILE_SIZE, "Arrow footer trailer is truncated"))?;
-    arrow_ipc::reader::read_footer_length(trailer).map_err(|error| invalid(crate::errors::FILE_SIZE, error))
-}
 
 fn decode_projected_page(
     reader: &PageDecoder, page: usize, wire: &CacheLease, projection: PageProjection<'_>, memory: &Arc<MemoryBudget>,
