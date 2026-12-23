@@ -1255,8 +1255,9 @@ mod tests {
         assert!(retained.upgrade().is_some());
         drop(pull);
         assert!(retained.upgrade().is_none());
-        assert!(cursor.next_batch().await?.is_none());
-        assert!(cursor.next_batch().await?.is_none());
+        for _ in 0..2 {
+            assert_eq!(cursor.next_batch().await.err().unwrap().code, cancelled().code, "a cursor without its rows never reads as a finished one");
+        }
         assert!(!parent.is_cancelled());
         Ok(())
     }

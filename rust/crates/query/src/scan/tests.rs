@@ -2333,7 +2333,7 @@ async fn columnar_literal_unions_fill_the_transport_batch_before_publishing_rows
     let expected = rows.next_batch().await.err().expect("The second row fails before the first batch is published");
     let actual = batches.next_batch().await.err().expect("The second row fails before the first batch is published");
     assert_eq!(actual.code, expected.code);
-    assert!(batches.next_batch().await.unwrap().is_none());
+    assert_eq!(batches.next_batch().await.err().unwrap().code, expected.code, "a failed cursor never reads as a finished one");
 }
 
 #[tokio::test]

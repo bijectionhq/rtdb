@@ -784,10 +784,10 @@ async fn byte_and_short_sum_reject_nonempty_filtered_input_and_keep_empty_input_
 }
 
 #[tokio::test]
-async fn sum_wraps_reference_integer_width_and_variance_uses_reference_formula() {
+async fn an_integer_sum_refuses_an_overflow_and_variance_uses_the_sample_formula() {
     let input = numbers(0, "v", &[i64::MAX, 1]);
     let sum = agg(1, AggregateFunction::Sum, Some(input.schema().fields()[0].expression()), scalar(ScalarType::I64).maybe());
-    assert_eq!(collect(aggregate(input, vec![], vec![sum]), query_context(QueryOptions::default())).await.unwrap(), vec![vec![Value::I64(i64::MIN)]]);
+    assert_eq!(collect(aggregate(input, vec![], vec![sum]), query_context(QueryOptions::default())).await.unwrap_err().code.name, "rtdb.lang/overflow-error");
     let input = numbers(0, "v", &[1, 2, 3]);
     let argument = input.schema().fields()[0].expression();
     let variance = agg(1, AggregateFunction::VarianceSample, Some(argument.clone()), scalar(ScalarType::F64).maybe());
@@ -813,11 +813,11 @@ async fn decimal_total(input_type: LogicalType, rows: Vec<Value>) -> Result<Vec<
 async fn decimal_vector_sum_preserves_precision_overflow_and_null_cell_storage() {
     let ty = scalar(ScalarType::Decimal { precision: 1, scale: 0, bit_width: 128 }).maybe();
     assert_eq!(decimal_total(ty.clone(), vec![Value::Null, decimal_cell(9, 1, 0, 128), decimal_cell(9, 1, 0, 128)]).await.unwrap(), vec![vec![decimal_cell(18, 1, 0, 128)]]);
-    assert_eq!(decimal_total(ty.clone(), vec![Value::Null]).await.unwrap(), vec![vec![decimal_cell(0, 1, 0, 128)]]);
+    assert_eq!(decimal_total(ty.clone(), vec![Value::Null]).await.unwrap(), vec![vec![Value::Null]]);
     assert_eq!(decimal_total(ty, vec![]).await.unwrap(), vec![vec![Value::Null]]);
     let ty = scalar(ScalarType::Decimal { precision: 1, scale: -2, bit_width: 128 }).maybe();
     assert_eq!(decimal_total(ty.clone(), vec![Value::Null, decimal_cell(1, 1, -2, 128)]).await.unwrap(), vec![vec![decimal_cell(1, 1, -2, 128)]]);
-    assert_eq!(decimal_total(ty, vec![decimal_cell(1, 1, -2, 128), Value::Null]).await.unwrap(), vec![vec![decimal_cell(100, 1, -2, 128)]]);
+    assert_eq!(decimal_total(ty, vec![decimal_cell(1, 1, -2, 128), Value::Null]).await.unwrap(), vec![vec![decimal_cell(1, 1, -2, 128)]]);
 }
 
 #[tokio::test]

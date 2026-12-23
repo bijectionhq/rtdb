@@ -113,12 +113,12 @@ async fn two_local_times_or_dates_compare_as_stored_where_the_session_zone_skipp
 }
 
 #[tokio::test]
-async fn a_local_time_meets_a_zoned_one_at_the_instant_it_resolves_to() {
+async fn a_local_time_meets_a_zoned_one_at_its_instant_unless_the_zone_skipped_it() {
     let context = zoned_context("America/New_York");
     let input = values(vec![timestamp(1_772_937_000, false), timestamp(1_772_940_600, false), timestamp(1_772_940_601, false)]);
     let predicate = Expr::binary(BinaryOp::Eq, input.schema().fields()[0].expression(), Expr::Literal(timestamp(1_772_955_000, true)));
     let filter = Arc::new(Relation::new(input.schema().clone(), RelationNode::Filter { input, predicate }).unwrap());
-    assert_eq!(collect(filter, &context).await.unwrap(), vec![vec![timestamp(1_772_937_000, false)], vec![timestamp(1_772_940_600, false)]]);
+    assert_eq!(collect(filter, &context).await.unwrap(), vec![vec![timestamp(1_772_940_600, false)]]);
 }
 
 #[tokio::test]
@@ -138,7 +138,7 @@ async fn spilled_temporal_distinct_grouping_and_intersection_keep_their_key_rule
     assert_eq!(collect(intersection, &context).await.unwrap(), vec![vec![timestamp(-7_200, true)]]);
 }
 
-/// A local time, the one New York skipped beside it, and their instant in two units: equal in a filter, three groups.
+/// A local time, the one New York skipped beside it, and their instant in two units: the skipped time equals none of the others, and there are three groups.
 #[tokio::test]
 async fn a_mixed_local_and_zoned_column_groups_alike_in_every_row_order() {
     fn orders(rows: &[Value]) -> Vec<Vec<Value>> {
@@ -163,7 +163,7 @@ async fn a_mixed_local_and_zoned_column_groups_alike_in_every_row_order() {
 
         let predicate = Expr::binary(BinaryOp::Eq, column.clone(), Expr::Literal(zoned.clone()));
         let filter = Arc::new(Relation::new(schema.clone(), RelationNode::Filter { input: Arc::clone(&input), predicate }).unwrap());
-        assert_eq!(collect(filter, &context).await.unwrap().len(), 4, "{rows:?}");
+        assert_eq!(collect(filter, &context).await.unwrap().len(), 3, "{rows:?}");
 
         let distinct = Arc::new(Relation::new(schema.clone(), RelationNode::Distinct { input: Arc::clone(&input) }).unwrap());
         let distinct = collect(distinct, &context).await.unwrap();
