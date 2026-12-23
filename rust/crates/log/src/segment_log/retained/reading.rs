@@ -40,6 +40,9 @@ impl<T> Reading<T> {
 
     pub(super) closed spec fn frames(&self) -> Seq<T> { self.frames@ }
 
+    /// The first position of the span to ask for.
+    pub(super) closed spec fn begins(&self) -> u64 { self.from }
+
     /// The frame at index `i` was taken at position `floor + i`, and no pass asks for less than the target.
     #[verifier::type_invariant]
     closed spec fn unbroken(&self) -> bool {
@@ -72,9 +75,25 @@ impl<T> Reading<T> {
     }
 
     /// The first position of the span to ask for.
-    pub(super) fn from(&self) -> u64 { self.from }
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures out == self.begins(), 0 < out <= self.last() + 1,
+    ))]
+    pub(super) fn from(&self) -> u64 {
+        #[cfg(verus_keep_ghost)]
+        proof! { use_type_invariant(self); }
+        self.from
+    }
 
+    /// The span reaches the target, or the target is taken already and one more position is asked for.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures
+            out matches Span::Through(end) ==>
+                (self.target() <= end || (end == self.begins() && self.target() <= self.last())),
+            out is Probe ==> self.target() <= self.last() && (newest matches Some(base) && base <= self.begins()),
+    ))]
     pub(super) fn span(&self, newest: Option<u64>) -> Span {
+        #[cfg(verus_keep_ghost)]
+        proof! { use_type_invariant(self); }
         replay_order::retained_span(self.pass, self.from, newest)
     }
 

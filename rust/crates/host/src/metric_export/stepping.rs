@@ -105,6 +105,7 @@ impl Stepping {
         }
     }
 
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.closes()))]
     pub(super) fn is_closing(&self) -> bool {
         matches!(self, Self::Finishing | Self::Closing)
     }

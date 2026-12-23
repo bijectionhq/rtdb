@@ -55,7 +55,8 @@
     "proof::page_ids::may_stand": "rust/crates/format/src/page_ids.rs",
     "proof::page_ids::joined": "rust/crates/format/src/page_ids.rs",
     "proof::page_ids::selected_on": "rust/crates/format/src/page_ids.rs",
-    "proof::laws::a_page_of_two_leaves_hides_no_row": "verification/verus/iid_bounds/laws.rs"
+    "proof::laws::a_page_of_two_leaves_hides_no_row": "verification/verus/iid_bounds/laws.rs",
+    "proof::iid_bounds::IidPrefixRange::from_prefixes": "rust/crates/format/src/iid_bounds.rs"
   },
   "controls": {
     "a_highest_row_is_not_counted": {
@@ -309,6 +310,23 @@
         {
           "file": "rust/crates/format/src/page_walk.rs",
           "function": "below",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_range_runs_backwards": {
+      "defect": "A stored range whose first prefix is above its last is accepted.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/iid_bounds.rs",
+          "find": "if iid_native::before(&highest, &lowest) { None } else { Some(Self { first, last }) }",
+          "replace": "Some(Self { first, last })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/iid_bounds.rs",
+          "function": "from_prefixes",
           "category": "postcondition not satisfied"
         }
       ]

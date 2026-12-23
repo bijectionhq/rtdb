@@ -22,7 +22,12 @@
     "proof::quorum_proof::is_well_formed": "rust/crates/database/src/replica/quorum_proof.rs",
     "proof::laws::a_required_basis_covers_the_floor_and_the_cut": "verification/verus/read_selection/laws.rs",
     "proof::laws::a_seat_follows_nobody": "verification/verus/read_selection/laws.rs",
-    "proof::laws::a_new_tenure_continues_no_other": "verification/verus/read_selection/laws.rs"
+    "proof::laws::a_new_tenure_continues_no_other": "verification/verus/read_selection/laws.rs",
+    "proof::read_selector::ReadSelector::latest": "rust/crates/database/src/read_selector.rs",
+    "proof::read_selector::ReadSelector::linearizable": "rust/crates/database/src/read_selector.rs",
+    "proof::read_selector::ReadSelector::at_least": "rust/crates/database/src/read_selector.rs",
+    "proof::read_selector::ReadSelector::exact": "rust/crates/database/src/read_selector.rs",
+    "proof::read_selector::ReadSelector::as_of": "rust/crates/database/src/read_selector.rs"
   },
   "controls": {
     "a_reader_goes_back_below_its_floor": {
@@ -140,6 +145,57 @@
         {
           "file": "rust/crates/database/src/read_selector.rs",
           "function": "is_linearizable",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_linearizable_read_takes_the_held_head": {
+      "defect": "A linearizable read is answered at the head that the node holds, and no writer confirms it.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/read_selector.rs",
+          "find": "Self { floor: None, point: ReadPoint::Linearizable, cap: None }",
+          "replace": "Self { floor: None, point: ReadPoint::Head, cap: None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/read_selector.rs",
+          "function": "linearizable",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_floor_is_forgotten": {
+      "defect": "A read at least at a cut takes any head.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/read_selector.rs",
+          "find": "Self { floor: Some(floor), point: ReadPoint::Head, cap: None }",
+          "replace": "Self { floor: None, point: ReadPoint::Head, cap: None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/read_selector.rs",
+          "function": "at_least",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_exact_read_takes_the_head": {
+      "defect": "A read at one cut takes the head at or after it.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/read_selector.rs",
+          "find": "Self { floor: None, point: ReadPoint::Exact(basis), cap: None }",
+          "replace": "Self { floor: Some(basis), point: ReadPoint::Head, cap: None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/read_selector.rs",
+          "function": "exact",
           "category": "postcondition not satisfied"
         }
       ]

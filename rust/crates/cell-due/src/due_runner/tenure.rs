@@ -137,6 +137,13 @@ verus! {
 
         pub closed spec fn owes_a_page(&self) -> bool { !(self.repair is Settled) }
 
+        /// The time of the owed page, where one is set.
+        pub closed spec fn owed_at(&self) -> Option<T> {
+            match self.repair { Repair::At(at) => Some(at), _ => None }
+        }
+
+        pub closed spec fn has_listed(&self) -> bool { self.scanned }
+
         pub closed spec fn waits(&self) -> bool { self.phase is Waiting }
 
         pub closed spec fn pages(&self) -> bool { self.phase is Paging }
@@ -167,16 +174,22 @@ impl<T> Tenure<T> {
     }
 
     /// A listing of the shard was read to its end.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.has_listed()))]
     pub(super) fn scanned(&self) -> bool {
         self.scanned
     }
 
     /// Pressure ended the tenure.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.sweeps()))]
     pub(super) fn swept(&self) -> bool {
         self.sweeping
     }
 
     /// The time of the owed page, where it is not owed at once.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match out {
+        Some(at) => self.owed_at() == Some(*at) && self.owes_a_page(),
+        None => self.owed_at() is None,
+    }))]
     pub(super) fn repair_at(&self) -> Option<&T> {
         match &self.repair {
             Repair::At(at) => Some(at),

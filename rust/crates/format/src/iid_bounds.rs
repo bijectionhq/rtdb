@@ -396,6 +396,8 @@ impl IidPrefixRange {
     pub closed spec fn ends(self, lower: Seq<u8>, upper: Seq<u8>) -> bool {
         pads(lower, self.first@, 0) && pads(upper, self.last@, 255)
     }
+
+    pub closed spec fn named(self) -> (Seq<u8>, Seq<u8>) { (self.first@, self.last@) }
 }
 
 /// What a file records of the ids of its rows; a file without a row records nothing.
@@ -494,11 +496,27 @@ impl IidPrefixRange {
     }
 
     /// The range whose ends are the prefixes `first` and `last`; `None` when `first` is above `last`.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures
+            out matches Some(range) ==> range.named() == (first@, last@),
+            forall|low: Seq<u8>, high: Seq<u8>| #[trigger] pads(low, first@, 0) && #[trigger] pads(high, last@, 0)
+                ==> (out is None) == lex::before(high, low),
+    ))]
     pub fn from_prefixes(first: [u8; IID_PREFIX_BYTES], last: [u8; IID_PREFIX_BYTES]) -> Option<Self> {
-        if iid_native::before(&padded(last, 0), &padded(first, 0)) { None } else { Some(Self { first, last }) }
+        let (lowest, highest) = (padded(first, 0), padded(last, 0));
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert forall|low: Seq<u8>, high: Seq<u8>| #[trigger] pads(low, first@, 0) && #[trigger] pads(high, last@, 0)
+                implies low == lowest@ && high == highest@ by {
+                one_padding(low, lowest@, first@, 0);
+                one_padding(high, highest@, last@, 0);
+            }
+        }
+        if iid_native::before(&highest, &lowest) { None } else { Some(Self { first, last }) }
     }
 
     /// The prefixes of the range's lowest and highest `iid`.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures (out.0@, out.1@) == self.named()))]
     pub fn prefixes(self) -> ([u8; IID_PREFIX_BYTES], [u8; IID_PREFIX_BYTES]) { (self.first, self.last) }
 
     /// The range of the rows of both.

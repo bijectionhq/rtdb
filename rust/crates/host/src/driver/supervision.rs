@@ -105,6 +105,11 @@ impl Supervising {
         }
     }
 
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == match *self {
+        Supervising::Stopping(cause) => Some(cause),
+        Supervising::Stopped(cause) => Some(cause),
+        _ => None,
+    }))]
     pub(super) fn cause(&self) -> Option<Cause> {
         match self {
             Self::Stopping(cause) | Self::Stopped(cause) => Some(*cause),

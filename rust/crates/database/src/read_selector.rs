@@ -43,22 +43,27 @@ pub struct ReadSelector {
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl ReadSelector {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (ReadSelector { floor: None, point: ReadPoint::Head, cap: None })))]
     pub const fn latest() -> Self {
         Self { floor: None, point: ReadPoint::Head, cap: None }
     }
 
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (ReadSelector { floor: None, point: ReadPoint::Linearizable, cap: None })))]
     pub const fn linearizable() -> Self {
         Self { floor: None, point: ReadPoint::Linearizable, cap: None }
     }
 
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (ReadSelector { floor: Some(floor), point: ReadPoint::Head, cap: None })))]
     pub const fn at_least(floor: Basis) -> Self {
         Self { floor: Some(floor), point: ReadPoint::Head, cap: None }
     }
 
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (ReadSelector { floor: None, point: ReadPoint::Exact(basis), cap: None })))]
     pub const fn exact(basis: Basis) -> Self {
         Self { floor: None, point: ReadPoint::Exact(basis), cap: None }
     }
 
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (ReadSelector { floor: None, point: ReadPoint::AsOf(time), cap: None })))]
     pub const fn as_of(time: Timestamp) -> Self {
         Self { floor: None, point: ReadPoint::AsOf(time), cap: None }
     }

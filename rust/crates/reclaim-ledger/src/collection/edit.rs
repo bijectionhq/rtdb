@@ -121,6 +121,8 @@ impl<'a> RootEdit<'a> {
 
 impl Edited {
     pub(super) closed spec fn held(self) -> RootRegister { self.next }
+
+    pub(super) closed spec fn replied(self) -> Option<RegisteredRoot> { self.answer }
 }
 
 impl ParkAdmission {
@@ -133,6 +135,7 @@ impl Edited {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures *out == self.held()))]
     pub(super) fn register(&self) -> &RootRegister { &self.next }
 
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.replied()))]
     pub(super) fn answer(&self) -> Option<RegisteredRoot> { self.answer }
 }
 
@@ -177,6 +180,7 @@ impl RootRegister {
                     self.covered@.contains(#[trigger] edited.held().covered@[i])
                         || edit.brings(edited.held().covered@[i])
                 &&& !edit.released(self)
+                &&& edit matches RootEdit::Park(record) ==> edited.replied() == Some(record.root)
             },
             out matches Err(Refused::Fenced) ==> self.epoch > epoch,
             out matches Err(Refused::Regressed) ==> self.epoch <= epoch && edit.regresses(self, epoch),
