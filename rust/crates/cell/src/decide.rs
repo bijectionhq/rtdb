@@ -161,27 +161,6 @@ pub fn claim_refused(name: &str, db: Db, existing: &Head) -> Anomaly {
     }
 }
 
-/// A planned database's head from an earlier attempt, unless its timer ended it.
-pub fn unended(name: &str, existing: Versioned<Head>) -> Result<Versioned<Head>> {
-    if matches!(existing.value, Head::End { .. }) {
-        return Err(Anomaly::from_code(rtdb_cell_records::errors::PLANNED_ENDED, format!("{name}: the planned database ended before its name bound")));
-    }
-    Ok(existing)
-}
-
-/// Whether the head a create or fork made at `created` was ended or replaced by the time its name bound (`observed`,
-/// read after the bind): the timer may end it between the two, and success is never reported on an ended database.
-pub fn ended_before_bind(observed: Option<&Versioned<Head>>, created: HeadVersion) -> bool {
-    observed.is_none_or(|head| head.version != created)
-}
-
-/// Whether a created database's head had ended by the time its name bound (`observed`, read after the bind). Unlike
-/// [`ended_before_bind`] it reads a head that moved on without ending as live: once the name binds, a wake on any node
-/// may seal the head onward before the re-read, and the create is decided all the same.
-pub fn ended_by_bind(observed: Option<&Versioned<Head>>) -> bool {
-    observed.is_none_or(|head| matches!(head.value, Head::End { .. }))
-}
-
 /// What an `unbound` or `fork` timer does with the head of a database no name binds.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Unbound {
@@ -541,10 +520,6 @@ pub fn loss_decided(db: Db) -> Anomaly {
     Anomaly::from_code(rtdb_cell_records::errors::LOSS_DECIDED, format!(
         "The loss of {db} is already recorded with another successor or statement. This call declared nothing, and no repeat of it can",
     ))
-}
-
-pub fn successor_ended(successor: Db) -> Anomaly {
-    Anomaly::from_code(rtdb_cell_records::errors::LOSS_SUCCESSOR_ENDED, format!("The loss successor {successor} was ended before the loss was sealed; declare the loss again under a new retry key"))
 }
 
 /// Whether a declared loss of `name`'s database `db` may continue `durable`: while the head is `Hot` on a segment based

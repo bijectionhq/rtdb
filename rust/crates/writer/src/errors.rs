@@ -9,8 +9,6 @@ pub const BIRTH_EVIDENCE_MISSING: Code =
     Code::new("rtdb/birth-evidence-missing", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const BOUND_RECLAIM: Code = Code::new("rtdb.writer/bound-reclaim", Kind::Fault(FaultKind::Internal));
 pub const BOUND_SEED: Code = Code::new("rtdb.writer/bound-seed", Kind::Fault(FaultKind::Internal));
-pub const CHANGE_BASIS_AHEAD: Code =
-    Code::new("rtdb/change-basis-ahead", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const CUT_NOT_APPLIED: Code =
     Code::new("rtdb.writer/cut-not-applied", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const CUT_IN_PROGRESS: Code = Code::new("rtdb/cut-in-progress", Kind::Busy(BusyKind::Busy));
@@ -62,7 +60,6 @@ pub const FLUSH_CHAIN: Code = Code::new("rtdb/flush-chain", Kind::Fault(FaultKin
 pub const FLUSH_IO: Code = Code::new("rtdb.replication/flush-io", Kind::Fault(FaultKind::Internal));
 pub const FLUSH_UNSETTLED: Code = Code::new("rtdb/flush-unsettled", Kind::Busy(BusyKind::Busy));
 pub const FORK_BASIS: Code = Code::new("rtdb/fork-basis", Kind::Fault(FaultKind::Internal));
-pub const FORK_CAP_UNCUT: Code = Code::new("rtdb.writer/fork-cap-uncut", Kind::Fault(FaultKind::Internal));
 pub const FORK_CATALOG: Code = Code::new("rtdb/fork-catalog", Kind::Fault(FaultKind::Internal));
 pub const FORK_PARENT: Code = Code::new("rtdb/fork-parent", Kind::Fault(FaultKind::Internal));
 pub const FORK_ROOT_BEHIND: Code = Code::new("rtdb/fork-root-behind", Kind::Fault(FaultKind::Internal));

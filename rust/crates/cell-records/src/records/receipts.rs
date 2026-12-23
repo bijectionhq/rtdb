@@ -278,20 +278,4 @@ impl RetryId {
     pub fn new(principal: &str, key: &[u8]) -> Self {
         Self { principal: hex_lower(&Sha256::digest(principal.as_bytes())), key: hex_lower(key) }
     }
-
-    fn id(&self) -> String { format!("{}.{}", self.principal, self.key) }
-
-    /// The hashed prefix the record and its timer share.
-    pub fn prefix(&self) -> u8 {
-        let [first, ..]: [u8; 32] = Sha256::digest(self.id().as_bytes()).into();
-        first
-    }
-
-    pub fn record_key(&self, pool: &Pool) -> Result<String> {
-        Ok(self.register_key(pool)?.into_string())
-    }
-
-    pub fn register_key(&self, pool: &Pool) -> Result<RegisterKey> {
-        ControlFamily::LifecycleRetry.key(pool.as_str(), &[&self.principal, &self.key])
-    }
 }

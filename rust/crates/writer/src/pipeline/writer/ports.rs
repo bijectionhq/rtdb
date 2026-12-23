@@ -832,11 +832,6 @@ impl WriterHandle {
         self.call_control(|reply| WriterControl::TxStatus { key, reply }).await
     }
 
-    /// `TxStatus` for a receipt anchored at `anchor`, read at the shard owning that place (`Writes::tx_status_at`).
-    pub async fn tx_status_at(&self, key: &rtdb_value::retry_identity::RetryIdentity, anchor: rtdb_value::id::Place) -> Result<Receipt> {
-        self.anchored_receipt(key, None, anchor, rtdb_tx::transact::ReceiptMatch::Key).await
-    }
-
     pub async fn anchored_receipt(
         &self, key: &rtdb_value::retry_identity::RetryIdentity, namespace: Option<[u8; 32]>, anchor: rtdb_value::id::Place, wanted: rtdb_tx::transact::ReceiptMatch,
     ) -> Result<Receipt> {

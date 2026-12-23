@@ -144,14 +144,6 @@ impl DomainCollection {
         self.reach.behind()
     }
 
-    pub fn families(&self) -> &KeyHomeLineageSecrets {
-        &self.families
-    }
-
-    pub fn reclaim_registers(&self) -> &Registers {
-        &self.registers
-    }
-
     pub(crate) fn erase_collector(&self, floor: &ParkedFloor, time: &KeeperTime) -> rtdb_erasure::Collector {
         let collector = rtdb_erasure::Collector::over(&self.erasure_for(floor), time.clone());
         match floor.due_reporter() {

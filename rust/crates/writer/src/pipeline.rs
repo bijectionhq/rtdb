@@ -9,7 +9,6 @@ use {rtdb_keys::database_keys::DatabaseKeys, rtdb_unit_store::crypt::{token_keys
 use rtdb_format::log_record::ContinuingRecord as Record;
 use rtdb_fold_persisted::head::HeadState;
 use rtdb_catalog::{Limits, UnpublishedBudget};
-use rtdb_value::coord::TimedCut as Cut;
 use logkeeper_contract::{Lsn, Refusal};
 use rtdb_tx::transact::{TransactState, TransactionRecord};
 use crate::speculation::SpeculativeHead;
@@ -639,7 +638,7 @@ impl WriterCore {
     }
 
     /// The applied head: the live index over the current catalog, and the fold metadata.
-    /// A cheap clone, read without refreshing; call `head_at` or `watch_applied` for freshness.
+    /// A cheap clone, read without refreshing; call `watch_applied` for freshness.
     /// Refuses as [`Self::require_prefix`] does while no prefix is recovered: such a database may hold rows, pins and a
     /// placed family, so it is never answered as an empty one.
     pub fn applied_head(&self) -> Result<HeadState> {
@@ -667,22 +666,6 @@ impl WriterCore {
     #[cfg(test)]
     #[track_caller]
     pub(crate) fn head(&self) -> HeadState { self.applied_head().expect("the test opened this database") }
-
-    /// The head as of `at` (§2.8): the current catalog under the system-time cap of `at`, after replaying at least to its basis.
-    pub async fn head_at(&mut self, at: Cut) -> Result<HeadState> {
-        rtdb_fold_persisted::history::require_database(self.database_id(), at.basis)?;
-        self.refresh().await?;
-        let head = self.durable_transactions()?.head();
-        if at.basis.version() > head.cut().basis.version() {
-            return Err(Anomaly::from_code(crate::errors::CHANGE_BASIS_AHEAD,
-                "The requested basis has not applied"));
-        }
-        self.read_head(&HeadState::new(
-            head.snapshot().clone().with_system_time_cap(Some(at.system_time))?,
-            Arc::clone(head.catalog()),
-            Arc::clone(&head.meta),
-        ))
-    }
 
     /// Settles what a previous writer left pending, installs this database's writer at the head and appends `first` as
     /// its first record, then raises the format floor and finishes a pending erasure.

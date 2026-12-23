@@ -53,10 +53,6 @@ impl ReservationLimitsSource {
         Self { policy: crate::ReservationPolicy::Fixed(limits), cell: None, db: rtdb_store::register::Db(uuid::Uuid::nil()) }
     }
 
-    pub fn is_shared(&self) -> bool {
-        matches!(self.policy, crate::ReservationPolicy::Fixed(None))
-    }
-
     /// The database's mounted ordering policy.
     pub async fn read(&self) -> Result<Option<rtdb_typed::reservation::ChargingLimits>> {
         match &self.policy {

@@ -306,15 +306,6 @@ impl Service {
         }
     }
 
-    pub fn suspension_identity(&self) -> Option<&SuspensionId> {
-        match self {
-            Self::Serving { .. } => None,
-            Self::Suspending { identity, .. }
-            | Self::Suspended { identity, .. }
-            | Self::Resuming { identity, .. } => Some(identity),
-        }
-    }
-
     /// True only when no idle seat or writer may be held (Amendment 8).
     pub const fn requires_idle_parked(&self) -> bool {
         matches!(self, Self::Suspended { .. })

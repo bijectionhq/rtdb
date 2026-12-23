@@ -11,7 +11,6 @@ use rtdb_format::{ipc::ArrowFileWriter, metadata::MetadataBuilder, page_director
 use rtdb_format::trie::proto::TemporalMetadata;
 use rtdb_catalog::{PublishRecord, SegmentUnits, account::Written, proto::publication, recorded_rows};
 use rtdb_format::table_keys::TrieKey;
-use rtdb_value::object::published_object_key;
 use rtdb_fold_persisted::catalog::BoundedCatalog;
 use rtdb_fold_persisted::durable_roots::publication::{InStore, Output};
 use rtdb_fold_persisted::live::{BlockPages, FrozenLive, LiveTable, TableWrite};
@@ -20,14 +19,12 @@ use rtdb_index::section::SectionKey;
 use rtdb_index::section::Section;
 use rtdb_fold_persisted::live::IndexBatch;
 use rtdb_fold_persisted::persisted::batch_time_event;
-use rtdb_blob::key::ObjectKey;
 use rtdb_scratch::{ScratchRegion, ScratchWriter};
 use rtdb_fold_core::temporal::time_map::{batches_columns, batches_table};
 use rtdb_fold_core::temporal::table_class::{TableClass, table_class};
 use rtdb_format::trie::{MemoryHashTrie, StoredNode, Summary, TrieConfig, summarize_derived};
 use {
     rtdb_value::{error::{Anomaly, Result}, id::{StatsSeed, TableRef}, coord::{DatabaseId, Version}, value::Value},
-    rtdb_value::object::ObjectName,
 };
 use tokio_util::sync::CancellationToken;
 
@@ -329,11 +326,6 @@ pub(crate) async fn write_sections(
     Ok(written)
 }
 
-/// The store key a published name resolves to, which is where its producer wrote it.
-pub fn object_key(name: ObjectName) -> Result<ObjectKey> {
-    Ok(ObjectKey::new(published_object_key(name)?)?)
-}
-
 /// Writes a page for each leaf and the tree above them. Gives the summary of all rows.
 async fn write_nodes(
     trie: &MemoryHashTrie,
@@ -427,8 +419,14 @@ mod tests {
     use rtdb_value::{ordered::StructFields, position::TxId, time::Interval};
     use rtdb_store::ObjectRead;
     use rtdb_unit_store::unit_name::UnitName;
-    use rtdb_value::object::{ObjectRef, PhysicalObjectName};
+    use rtdb_blob::key::ObjectKey;
+    use rtdb_value::object::{ObjectName, ObjectRef, PhysicalObjectName, published_object_key};
     use super::*;
+
+    /// The store key a published name resolves to, which is where its producer wrote it.
+    fn object_key(name: ObjectName) -> Result<ObjectKey> {
+        Ok(ObjectKey::new(published_object_key(name)?)?)
+    }
 
     #[test]
     fn a_cut_is_due_at_the_byte_threshold_or_the_age_limit() {

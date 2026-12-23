@@ -2370,7 +2370,6 @@ rust/crates/wire/src/lib.rs	from	shell	copies the encoded cut into the message
 rust/crates/writer/src/due.rs	deserialize	shell	passes the call on with its own arguments
 rust/crates/writer/src/due.rs	record_adopted	shell	passes the call on with its own arguments
 rust/crates/writer/src/due.rs	serialize	shell	passes the call on with its own arguments
-rust/crates/writer/src/flush_cut.rs	object_key	shell	builds the value from its own arguments; open callees: published_object_key (value/src/object.rs)
 rust/crates/writer/src/flush_cut.rs	publication	shell	passes the call on with its own arguments
 rust/crates/writer/src/incidents.rs	refused	shell	records one incident; the variant names its metric and code
 rust/crates/writer/src/opener.rs	admit_pending	shell	passes the call on with its own arguments

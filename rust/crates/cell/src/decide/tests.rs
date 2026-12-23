@@ -136,22 +136,6 @@ fn an_unbound_timer_ends_only_a_parked_head() {
 }
 
 #[test]
-fn a_planned_head_its_timer_ended_is_refused() {
-    assert_eq!(unended("a", ended(None, false)).expect_err("ended").code, rtdb_cell_records::errors::PLANNED_ENDED);
-    assert!(unended("a", cold(1)).is_ok());
-    assert!(ended_before_bind(None, HeadVersion(1)));
-    assert!(ended_before_bind(Some(&cold(2)), HeadVersion(1)));
-    assert!(!ended_before_bind(Some(&cold(1)), HeadVersion(1)));
-}
-
-#[test]
-fn a_create_whose_head_moved_on_after_its_name_bound_is_still_decided() {
-    assert!(!ended_by_bind(Some(&cold(2))), "a head woken and parked again is live");
-    assert!(ended_by_bind(Some(&ended(None, false))));
-    assert!(ended_by_bind(None));
-}
-
-#[test]
 fn a_loss_of_a_parked_or_ended_head_is_refused_and_a_sealed_one_finishes() {
     let refused = |head: Head| match loss("a", db(1), head, db(2), &evidence(), Replication::Standard) {
         Loss::Refused(anomaly) => anomaly.code.name,

@@ -35,12 +35,10 @@ pub const DUE_KEY: Code = Code::new("rtdb.directory/due-key", Kind::Incorrect(In
 pub const EXTENSION_UNSUPPORTED: Code =
     Code::new("rtdb.cell/extension-unsupported", Kind::Unsupported(UnsupportedKind::Unsupported));
 pub const FEED_KEY: Code = Code::new("rtdb.multi/feed-key", Kind::Incorrect(IncorrectKind::Invalid));
-pub const FOOTPRINT_ROOT: Code = Code::new("rtdb.multi/footprint-root", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const FORK: Code = Code::new("rtdb.multi/fork", Kind::Incorrect(IncorrectKind::Invalid));
 pub const FORK_AT: Code = Code::new("rtdb.cell-logs/fork-at", Kind::Incorrect(IncorrectKind::Invalid));
 pub const FORK_ATTACH_SELECTED: Code = Code::new("rtdb.multi/fork-attach-selected", Kind::Conflict(ConflictKind::ForkAttachSelected));
 pub const FORK_BIRTH_PENDING: Code = Code::new("rtdb.multi/fork-birth-pending", Kind::Unavailable(UnavailableKind::Unavailable));
-pub const FORK_DISCARD_RECEIPT: Code = Code::new("rtdb.multi/fork-discard-receipt", Kind::Fault(FaultKind::Internal));
 pub const FORK_DISCARD_SELECTED: Code = Code::new("rtdb.multi/fork-discard-selected", Kind::Conflict(ConflictKind::ForkDiscardSelected));
 pub const FORK_DISPOSITION_MOVED: Code = Code::new("rtdb.multi/fork-disposition-moved", Kind::Busy(BusyKind::Busy));
 pub const FORK_EVIDENCE: Code = Code::new("rtdb.multi/fork-evidence", Kind::Incorrect(IncorrectKind::Invalid));
@@ -83,8 +81,6 @@ pub const LOSS_NOT_HOT: Code = Code::new("rtdb.multi/loss-not-hot", Kind::Incorr
 pub const LOSS_REFUTED: Code = rtdb_log::errors::LOSS_REFUTED;
 /// The code of a declared loss of a database whose loss is recorded with another successor or statement. It is final.
 pub const LOSS_DECIDED: Code = Code::new("rtdb.multi/loss-decided", Kind::Conflict(ConflictKind::Conflict));
-/// The code of a loss whose prepared successor was ended before the seal: nothing was decided.
-pub const LOSS_SUCCESSOR_ENDED: Code = Code::new("rtdb.multi/loss-successor-ended", Kind::Unavailable(UnavailableKind::Unavailable));
 /// The code of a loss whose newest durable point ends below the end of a segment a quorum sealed (Logkeeper
 /// `DurablePoint::covers`): its live keepers still hold those records, so nothing was declared or born.
 pub const LOSS_UNCOVERED: Code = Code::new("rtdb.multi/loss-uncovered", Kind::Unavailable(UnavailableKind::Unavailable));
@@ -215,7 +211,6 @@ pub const TERMINAL_SEAL: Code = Code::new("rtdb/terminal-seal", Kind::Fault(Faul
 /// The code of a `seal_terminal` whose successor this domain's lineage manifests list as a fork child of the sealed
 /// database but whose own manifest, the record of its cut, is not here.
 pub const TERMINAL_SUCCESSOR_UNRECORDED: Code = Code::new("rtdb.multi/terminal-successor-unrecorded", Kind::Unavailable(UnavailableKind::Unavailable));
-pub const TERMINAL_UNDECIDED: Code = Code::new("rtdb/terminal-undecided", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const UNEXPECTED_ANSWER: Code = Code::new("rtdb.peer/unexpected-answer", Kind::Fault(FaultKind::Internal));
 pub const UNKNOWN_DATABASE: Code = Code::new("rtdb.multi/unknown-database", Kind::NotFound(NotFoundKind::NoHead));
 pub const UNKNOWN_NAME: Code = Code::new("rtdb.multi/unknown-name", Kind::NotFound(NotFoundKind::Database));
@@ -246,8 +241,6 @@ pub const ANALYTICAL_VIEWS_FULL: Code = Code::new("rtdb.analytical/views-full", 
 /// A page of row deadlines lists more fork databases than one page may open. A smaller limit lists fewer, and a retry
 /// finds the forks this one opened still followed.
 pub const DEADLINE_PAGE_FORKS: Code = Code::new("rtdb.cell/deadline-page-forks", Kind::Busy(BusyKind::Busy));
-/// A shard peer asked a node that holds no home of a database of more than one shard.
-pub const SHARD_PORT: Code = Code::new("rtdb.edge/shard-port", Kind::Unsupported(UnsupportedKind::Unsupported));
 pub const TAKEOVER_POOL: Code = Code::new("rtdb.edge/takeover-pool", Kind::Forbidden(ForbiddenKind::PermissionDenied));
 
 pub const WORKER_UNREACHABLE: Code =

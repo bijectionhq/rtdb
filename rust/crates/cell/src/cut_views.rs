@@ -134,8 +134,6 @@ impl CutViews {
 
     pub fn memory(&self) -> &Arc<MemoryBudget> { &self.analytical_memory }
 
-    pub fn cache_bytes(&self) -> usize { self.cache_bytes }
-
     /// The one opener (CV0): takes a permit or refuses `rtdb.analytical/views-full` at once (CV4), opens the read-only
     /// seat `selector` names, captures its replayed head once (CV2), and admits it under the floor in force and the
     /// committed family masks read from the register after the replay (CV1, CV5, CV6).

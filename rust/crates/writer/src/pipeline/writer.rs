@@ -3494,12 +3494,6 @@ impl Writes<'_> {
         self.tx_status_in(key, None).await
     }
 
-    /// `TxStatus` for a receipt its request anchored at `anchor` (SHARD-v1 §7), read from the state at the anchor's
-    /// place. A receipt anchored at `Home` is read as [`Writes::tx_status`] reads it.
-    pub async fn tx_status_at(&mut self, key: &rtdb_value::retry_identity::RetryIdentity, anchor: rtdb_value::id::Place) -> Result<Receipt> {
-        self.anchored_receipt(key, None, anchor, rtdb_tx::transact::ReceiptMatch::Key).await
-    }
-
     pub(super) async fn anchored_receipt(
         &mut self, key: &rtdb_value::retry_identity::RetryIdentity, namespace: Option<[u8; 32]>, anchor: rtdb_value::id::Place, wanted: rtdb_tx::transact::ReceiptMatch,
     ) -> Result<Receipt> {
