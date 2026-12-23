@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use rtdb_plan::{BinaryOp, ColumnId, Expr, JoinKind, NamedExpr, QualifiedTable, RelationNode, Schema};
 use rtdb_columnar::read_value;
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_plan::{AggregateExpr, AggregateFunction, ApplyKind, Field, UnaryOp};
+use rtdb_plan::{AggregateExpr, AggregateFunction, ApplyKind, Field, SortExpr, UnaryOp};
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{logical::{LogicalType, ScalarType}, timestamp::Timestamp, value::Value};
 use tokio_util::sync::CancellationToken;
@@ -213,6 +213,9 @@ fn corpus() -> Vec<(&'static str, Arc<Relation>, bool)> {
     let summed = aggregate(customer_orders(), vec![counted(total.clone(), AggregateFunction::Sum, Some(order_amount().expression()), None)]);
     let large = Expr::binary(BinaryOp::Gt, order_amount().expression(), parameter(1, &customer_region()));
     let distinct = Arc::new(Relation::new(Schema::new(vec![order_customer()]).unwrap(), RelationNode::Distinct { input: keep(customer_orders(), &[order_customer()]) }).unwrap());
+    // Customer 1 has an order above 120, but not as the first one.
+    let first_order = Arc::new(customer_orders().sort(vec![SortExpr { expr: order_amount().expression(), descending: false, nulls_first: false }]).unwrap());
+    let large_first = select(Arc::new(first_order.limit(None, Some(literal(1))).unwrap()), Expr::binary(BinaryOp::Gt, order_amount().expression(), literal(120)));
     let amount_group = integer(21, "amount_group");
     let per_amount = grouped(customer_orders(), vec![NamedExpr { field: amount_group.clone(), expr: order_amount().expression() }],
         vec![counted(typed(22, "per_amount", int()), AggregateFunction::CountStar, None, None)]);
@@ -352,6 +355,10 @@ fn corpus() -> Vec<(&'static str, Arc<Relation>, bool)> {
             Some(Expr::binary(BinaryOp::Gt, customer_region().expression(), literal(10)))), true),
         ("exists over distinct and limit", exists(Arc::new(Arc::clone(&distinct).limit(None, Some(literal(1))).unwrap()), by_customer(), false, None), true),
         ("not exists over distinct and limit", exists(Arc::new(Arc::clone(&distinct).limit(None, Some(literal(1))).unwrap()), by_customer(), true, None), true),
+        ("exists over a selection on the first row", exists(one(Arc::clone(&large_first)), by_customer(), false, None), false),
+        ("not exists over a selection on the first row", exists(one(Arc::clone(&large_first)), by_customer(), true, None), false),
+        ("exists as a value over a selection on the first row", apply(&customers(), one(large_first), by_customer(), ApplyKind::Exists, Some(exists_field.clone())), false),
+        ("exists over a selection on a distinct", exists(one(select(Arc::clone(&distinct), Expr::binary(BinaryOp::Gt, order_customer().expression(), literal(1)))), by_customer(), false, None), true),
         ("exists as a value", apply(&customers(), one(customer_orders()), by_customer(), ApplyKind::Exists, Some(exists_field.clone())), true),
         ("uncorrelated exists as a value", apply(&customers(), one(orders()), by_customer(), ApplyKind::Exists, Some(exists_field.clone())), true),
         ("uncorrelated exists over empty dependent", apply(&customers(), one(Arc::clone(&empty_orders)), by_customer(), ApplyKind::Exists, Some(exists_field.clone())), true),
