@@ -297,11 +297,7 @@ fn key_family(column: &Column) -> Option<KeyFamily> {
 }
 
 impl Table {
-    #[allow(clippy::indexing_slicing, reason = "The first start is 0, so some page starts at or before each row.")]
-    fn position(&self, ordinal: usize) -> (usize, usize) {
-        let batch = self.starts.partition_point(|&start| start <= ordinal) - 1;
-        (batch, ordinal - self.starts[batch])
-    }
+    fn position(&self, ordinal: usize) -> (usize, usize) { crate::run_starts::place(&self.starts, ordinal) }
 
     /// The page of a row that `position` or the index placed.
     #[allow(clippy::indexing_slicing, reason = "`position` and the index name only pages of the table.")]

@@ -9,7 +9,7 @@ use crate::keys::{BatchKeyIndex, KeyColumns, KeyWork};
 use rtdb_columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch, gather_nullable_column, ordinal_column_by, poll_nested_batch};
 use rtdb_columnar::spans::{ColumnSpan, lend_column_span, lend_column_spans};
 use crate::ScalarKey;
-use crate::window_target;
+use crate::{run_starts, window_target};
 
 mod order;
 pub use order::InputOrder;
@@ -142,11 +142,7 @@ impl BatchWindow {
                 }
             }
         }
-        let group = |index: usize| {
-            let next = partitions.partition_point(|&start| start <= index);
-            let lower = next.checked_sub(1).and_then(|previous| partitions.get(previous)).copied().unwrap_or(0);
-            (lower, partitions.get(next).copied().unwrap_or(total))
-        };
+        let group = |index: usize| run_starts::partition(&partitions, total, index);
 
         for expression in &self.expressions {
             let _suffixes = memory.reserve(batches.len().checked_mul(size_of::<(rtdb_columnar::Column, Arc<rtdb_budget::memory::MemoryReservation>)>())
@@ -161,9 +157,10 @@ impl BatchWindow {
                     WindowFunction::Lead { column, offset } | WindowFunction::Lag { column, offset } => {
                         let position = self.schema.position(column).ok_or_else(|| invalid(crate::errors::WINDOW_COLUMN, "Window value column is absent"))?;
                         let single_source = shifted_span(expression.function, start, batch.len, offset, group).and_then(|span| {
-                            let page = offsets.partition_point(|&start| start <= span.start).checked_sub(1)?;
-                            let (source, &base) = batches.get(page).zip(offsets.get(page))?;
-                            (span.end - base <= source.len).then(|| (source, span.start - base..span.end - base))
+                            let (page, first) = run_starts::place(&offsets, span.start);
+                            let source = batches.get(page)?;
+                            let end = first + span.len();
+                            (end <= source.len).then_some((source, first..end))
                         });
                         if let Some((source, rows)) = single_source {
                             for row in 0..batch.len {
@@ -191,12 +188,8 @@ impl BatchWindow {
                             let index = start + row;
                             let (lower, upper) = group(index);
                             refuse_offset(expression.function, index as u64, offset)?;
-                            #[allow(clippy::indexing_slicing, reason = "The first offset is 0, so some page starts at or before each target.")]
-                            let cell = target(expression.function, lower, upper, index, offset).map(|target| {
-                                let batch = offsets.partition_point(|&start| start <= target) - 1;
-                                (batch, target - offsets[batch])
-                            });
-                            cells.push(cell);
+                            cells.push(target(expression.function, lower, upper, index, offset)
+                                .map(|target| run_starts::place(&offsets, target)));
                         }
                         #[allow(clippy::indexing_slicing, reason = "`cells` names pages by their place in `offsets`, which has one for each page.")]
                         let source = |index: usize| &batches[index];
@@ -391,7 +384,7 @@ fn shifted_runs<'a>(
                 .zip(target(function, lower, upper, present.end - 1, offset))
                 .map_or(0..0, |(first, last)| first..last + 1)
         };
-        let first = (!targets.is_empty()).then(|| offsets.partition_point(|&base| base <= targets.start) - 1);
+        let first = (!targets.is_empty()).then(|| run_starts::place(offsets, targets.start).0);
         let sources = std::iter::successors(first, move |&page| {
             offsets.get(page + 1).filter(|&&next| next < targets.end).map(|_| page + 1)
         }).map(move |page| {

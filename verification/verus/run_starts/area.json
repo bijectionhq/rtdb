@@ -1,0 +1,69 @@
+{
+  "summary": "Which run holds a row, from the rows where the runs start: place finds the page of a row of a held table and its place there, and partition gives the window partition of a row as [lower, upper). Two rows get one partition exactly when no partition starts between them (rows_share_a_partition).",
+  "caller_sources": [
+    "rust/crates/query-operators/src/batch_join.rs",
+    "rust/crates/query-operators/src/window.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::run_starts::started": "rust/crates/query-operators/src/run_starts.rs",
+    "proof::run_starts::place": "rust/crates/query-operators/src/run_starts.rs",
+    "proof::run_starts::partition": "rust/crates/query-operators/src/run_starts.rs",
+    "proof::laws::rows_share_a_partition": "verification/verus/run_starts/laws.rs"
+  },
+  "controls": {
+    "a_run_starts_after_its_first_row": {
+      "defect": "The first row of a partition is read as the last row of the partition before it.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/run_starts.rs",
+          "find": "|start: &usize| -> bool { *start <= index }",
+          "replace": "|start: &usize| -> bool { *start < index }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/run_starts.rs",
+          "function": "started",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_last_partition_ends_early": {
+      "defect": "The last partition ends at its own start, so its rows have no partition.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/run_starts.rs",
+          "find": "{ starts[started] } else { total };",
+          "replace": "{ starts[started] } else { lower };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/run_starts.rs",
+          "function": "partition",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_row_is_placed_from_the_first_run": {
+      "defect": "A row keeps its place in the whole table as its place in the page.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/run_starts.rs",
+          "find": "    (run, index - starts[run])\n",
+          "replace": "    (run, index - starts[0])\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/run_starts.rs",
+          "function": "place",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
