@@ -1200,10 +1200,6 @@ impl Anomaly {
         }
     }
 
-    pub fn is_overloaded(&self) -> bool {
-        self.overload().is_some()
-    }
-
     pub fn with_context(mut self, key: impl Into<String>, value: Value) -> Self {
         self.context.insert(key.into(), value);
         self
@@ -1513,7 +1509,7 @@ mod tests {
         let overloaded = Anomaly::overloaded(Overload::UnpublishedBytes, "full");
         assert_eq!((overloaded.overload(), overloaded.code.name), (Some(Overload::UnpublishedBytes), "rtdb/overloaded-unpublished-bytes"));
         assert_eq!(overloaded.retry(), Retry::Now);
-        assert!(!Anomaly::from_code(Code::new("rtdb/overloaded-unpublished-bytes", Kind::Busy(BusyKind::Busy)), "").is_overloaded());
+        assert_eq!(Anomaly::from_code(Code::new("rtdb/overloaded-unpublished-bytes", Kind::Busy(BusyKind::Busy)), "").overload(), None);
         let gone = Anomaly::gone("ended");
         assert!(gone.is_gone());
         assert_eq!(gone.code, Kind::Route(RouteRefusal::Gone).code());

@@ -63,10 +63,6 @@ impl RawSignedLower {
         Self(raw)
     }
 
-    pub const fn as_raw_timestamp(self) -> Timestamp {
-        self.0
-    }
-
     /// Single one-way widening under validated X-7 [`ClockBounds`]: subtracts
     /// `bounds.max_ahead_us` once via [`SignedReading::lower_bound`].
     pub const fn widen_once(self, bounds: ClockBounds) -> Option<WitnessedLower> {

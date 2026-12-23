@@ -47,9 +47,6 @@ enum AllocationBacking {
         _buffers: Vec<Buffer>,
         reservation: Arc<MemoryReservation>,
     },
-    External {
-        reservation: Arc<MemoryReservation>,
-    },
 }
 
 /// Immutable owner of one Arrow buffer's backing memory, carrying both its exact byte charge
@@ -201,34 +198,6 @@ impl FundedAllocation {
         unsafe { Buffer::from_custom_allocation(start, buffer.len(), allocation) }
     }
 
-    /// Wraps a foreign/external byte region (such as a C Data FFI import or transport block) whose
-    /// memory lifetime is owned by `custody` and whose declared byte size was admitted into `reservation`.
-    ///
-    /// # Safety
-    /// `ptr` must remain valid and immutable for `len` bytes for as long as `custody` is kept alive.
-    pub unsafe fn from_external(
-        ptr: NonNull<u8>,
-        len: usize,
-        reservation: Arc<MemoryReservation>,
-        custody: Arc<dyn FundedCustody>,
-    ) -> (Buffer, Option<Arc<Self>>) {
-        if len == 0 {
-            return (Buffer::from(MutableBuffer::new(0)), None);
-        }
-        let charged_bytes = reservation.bytes();
-        let owner = Arc::new(Self {
-            _backing: AllocationBacking::External {
-                reservation,
-            },
-            custody: Some(custody),
-            charged_bytes,
-        });
-        let allocation: Arc<dyn Allocation> = owner.clone();
-        // SAFETY: forwarded from caller's contract; `owner` keeps `custody` alive until drop.
-        let buffer = unsafe { Buffer::from_custom_allocation(ptr, len, allocation) };
-        (buffer, Some(owner))
-    }
-
     /// Exact byte capacity charged for this allocation.
     pub fn charged_bytes(&self) -> usize {
         self.charged_bytes
@@ -243,17 +212,15 @@ impl FundedAllocation {
     pub fn reservation(&self) -> &Arc<MemoryReservation> {
         match &self._backing {
             AllocationBacking::Frozen(storage) => storage.reservation(),
-            AllocationBacking::Adopted { reservation, .. }
-            | AllocationBacking::External { reservation } => reservation,
+            AllocationBacking::Adopted { reservation, .. } => reservation,
         }
     }
 
-    /// The reservation that supplied an adopted transport or external buffer.
+    /// The reservation that supplied an adopted transport buffer.
     pub fn adopted_reservation(&self) -> Option<&Arc<MemoryReservation>> {
         match &self._backing {
             AllocationBacking::Frozen(_) => None,
-            AllocationBacking::Adopted { reservation, .. }
-            | AllocationBacking::External { reservation } => Some(reservation),
+            AllocationBacking::Adopted { reservation, .. } => Some(reservation),
         }
     }
 }

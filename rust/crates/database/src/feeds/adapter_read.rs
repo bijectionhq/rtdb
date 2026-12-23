@@ -7743,7 +7743,7 @@ mod covering_scan_tests {
                 };
                 let key = row.key();
                 let iid = lineage.table(&table).of(&EntityId::Binary(key.clone()));
-                let bucket = iid.bucket(0).unwrap() as usize;
+                let bucket = usize::from(iid.0[0] >> 6);
                 let mut doc = cells::cells(&row).unwrap();
                 doc.insert(ID.to_owned(), Value::Binary(key));
                 doc.insert(

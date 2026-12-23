@@ -81,7 +81,7 @@ fn sql_parser_resolves_wide_calendar_values_before_arrow_narrowing() {
     }
     assert_eq!(rtdb_value::sql_time::parse_sql_local_datetime("2021-03-28T02:30[Europe/Paris]").unwrap().second_of_day(), 9000);
     let local = parse_sql_timestamp_cast("2021-03-28T02:30[Europe/Paris]", false).unwrap();
-    assert_eq!(rtdb_value::calendar::CivilDateTime::from_epoch_nanos(local).unwrap().second_of_day(), 12_600);
+    assert_eq!(local.rem_euclid(i128::from(rtdb_value::calendar::NANOS_PER_DAY)), 12_600 * 1_000_000_000);
     assert!(rtdb_value::sql_time::parse_sql_local_datetime("2020-01-01").is_err());
 }
 

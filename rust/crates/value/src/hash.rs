@@ -30,11 +30,6 @@ impl ValueHash {
         ((h >> 32) ^ h) as u32
     }
 
-    /// Deterministic 32-bit hash over UTF-8 text.
-    pub fn hash_str(text: &str, seed: u32) -> u32 {
-        Self::hash_bytes(text.as_bytes(), seed)
-    }
-
     /// Deterministic non-negative 32-bit OID derived from a catalog name.
     pub fn catalog_oid(parts: &[&str]) -> i32 {
         let mut h = Self::hash_bytes_64(b"rtdb.catalog.oid", 0);
@@ -192,7 +187,7 @@ mod tests {
     fn value_hash_is_deterministic_and_distinct_across_inputs() {
         assert_eq!(ValueHash::hash_bytes(b"rtdb", 0), ValueHash::hash_bytes(b"rtdb", 0));
         assert_ne!(ValueHash::hash_bytes(b"rtdb", 0), ValueHash::hash_bytes(b"rtdb", 1));
-        assert_ne!(ValueHash::hash_str("public", 0), ValueHash::hash_str("pg_catalog", 0));
+        assert_ne!(ValueHash::hash_bytes(b"public", 0), ValueHash::hash_bytes(b"pg_catalog", 0));
         let oid_public = ValueHash::catalog_oid(&["public"]);
         let oid_pg = ValueHash::catalog_oid(&["pg_catalog"]);
         assert!(oid_public >= 0);

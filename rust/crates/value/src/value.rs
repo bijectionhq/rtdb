@@ -102,18 +102,6 @@ impl Value {
         Ok(())
     }
 
-    /// Applies one typed ValueBox write without traversing collection readers.
-    /// Day values check signed32 narrowing; millisecond dates retain epoch days until Arrow output.
-    /// Physical millisecond cells retain their raw storage value.
-    /// An out-of-range day returns an overflow anomaly without changing the value; this allocates no storage.
-    pub fn admit_box_date(&mut self) -> Result<()> {
-        match self {
-            Self::Date(value) if value.unit() == DateUnit::Day => *self = value.expression_value()?,
-            _ => (),
-        }
-        Ok(())
-    }
-
     /// Reports any calendar object still awaiting physical admission, including nested cells.
     pub fn has_calendar_object(&self) -> bool {
         match self {

@@ -37,11 +37,12 @@ fn strict_extended_year_spelling_and_subsecond_epoch_flooring() {
         assert_eq!(Date::parse_iso(text).unwrap().to_string(), text);
     }
     for text in ["-0000-01-01", "+0001-01-01", "300000-01-01", "+1000000000-01-01", "2001-02-29"] { assert!(Date::parse_iso(text).is_err(), "{text}"); }
-    let previous = DateTime::from_epoch_nanos(-1).unwrap();
+    let previous = DateTime::from_epoch_second(-1, 999_999_999).unwrap();
     assert_eq!(previous.date().to_string(), "1969-12-31");
     assert_eq!(previous.nano_of_day(), NANOS_PER_DAY - 1);
     assert_eq!(previous.epoch_nanos(), -1);
-    assert_eq!(DateTime::from_epoch_nanos(local(300_000, 7, 1, 12, 0).epoch_nanos()).unwrap(), local(300_000, 7, 1, 12, 0));
+    let distant = local(300_000, 7, 1, 12, 0);
+    assert_eq!(DateTime::from_epoch_second(distant.epoch_second(), distant.nano()).unwrap(), distant);
 }
 
 #[test]

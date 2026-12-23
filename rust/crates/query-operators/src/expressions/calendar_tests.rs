@@ -725,7 +725,8 @@ async fn assert_projection_parity(timezone: &str, schema: &Schema, batch: impl F
                 assert_eq!(logical.as_ref(), Some(&declared), "{cast:?}");
             }
         } else {
-            let (packed, _scratch) = rtdb_columnar::scalar_result(&expected, &memory).unwrap().unwrap();
+            let ty = rtdb_columnar::scalar_result_type(expected.iter()).unwrap();
+            let (packed, _scratch) = rtdb_columnar::pack_scalar_values(&expected, ty, &memory).unwrap();
             let Column::Arrow { array: packed_array, field: packed_field, logical: packed_logical } = &packed else { panic!("Expected packed scalar output"); };
             assert_eq!(array.data_type(), packed_array.data_type(), "{cast:?}");
             assert_eq!(field.name(), packed_field.name(), "{cast:?}");

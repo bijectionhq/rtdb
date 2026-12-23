@@ -139,9 +139,6 @@ pub fn prefix_range(prefix: Vec<u8>) -> KeyRange {
     (prefix, end)
 }
 
-/// An f64 as eight bytes ordered by the total order.
-pub fn ordered_float(float: f64) -> [u8; 8] { crate::float_order::f64_key(float).to_be_bytes() }
-
 /// Appends the ordered form of one indexed value ([`append_scalar`]). Every NaN has one form, which sorts last.
 /// `false` for a value no ordered key holds (a decimal, a vector, a point, a geometry, a list or a struct), which appends nothing.
 pub fn ordered_field(value: &FieldValue<'_>, out: &mut Vec<u8>) -> bool {

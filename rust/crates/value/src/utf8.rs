@@ -1,11 +1,3 @@
-/// Decodes Java UTF-8 with replacement, including one replacement for an encoded surrogate.
-/// The returned text requires at most three UTF-8 bytes per input byte.
-pub fn decode_java_utf8(bytes: &[u8]) -> String {
-    let mut output = String::with_capacity(bytes.len());
-    append_java_utf8(&mut output,bytes.iter().copied());
-    output
-}
-
 pub(crate) fn append_java_utf8(output: &mut String,bytes: impl Iterator<Item = u8>) {
     let mut bytes = bytes.peekable();
     while let Some(first) = bytes.next() {
@@ -20,5 +12,24 @@ pub(crate) fn append_java_utf8(output: &mut String,bytes: impl Iterator<Item = u
             code = (code << 6) | u32::from(next & 0x3f);consumed += 1;
         }
         output.push(if consumed == width { char::from_u32(code).unwrap_or('\u{fffd}') } else { '\u{fffd}' });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::append_java_utf8;
+
+    #[test]
+    fn java_utf8_replacement_groups_encoded_surrogates_and_truncated_prefixes() {
+        for (bytes, text) in [
+            (&b"plain"[..], "plain"), (&[0xed, 0xa0, 0x80][..], "\u{fffd}"), (&[0xe1, 0x80][..], "\u{fffd}"),
+            (&[0xe1, 0x80, b'x'][..], "\u{fffd}x"), (&[0xe0, 0x80, 0x80][..], "\u{fffd}\u{fffd}\u{fffd}"),
+            (&[0xf4, 0x90, 0x80, 0x80][..], "\u{fffd}\u{fffd}\u{fffd}\u{fffd}"),
+            (&[0xf0, 0x9f, 0x98, 0x80][..], "\u{1f600}"),
+        ] {
+            let mut decoded = String::new();
+            append_java_utf8(&mut decoded, bytes.iter().copied());
+            assert_eq!(decoded, text);
+        }
     }
 }

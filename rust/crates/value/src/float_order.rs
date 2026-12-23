@@ -14,10 +14,6 @@ pub fn cmp_f64(left: f64, right: f64) -> Ordering {
     crate::scalar_order::floats(left.to_bits(), right.to_bits()).into()
 }
 
-pub fn cmp_f32(left: f32, right: f32) -> Ordering {
-    cmp_f64(f64::from(left), f64::from(right))
-}
-
 /// Encodes a binary64 value as an unsigned key ordered by [`cmp_f64`].
 pub fn f64_key(value: f64) -> u64 { crate::float_bits::key(value.to_bits()) }
 
@@ -36,14 +32,12 @@ mod tests {
         let ordered = [f64::NEG_INFINITY, -1.0, -0.0, 0.0, 1.0, f64::INFINITY, f64::NAN];
         for pair in ordered.windows(2) {
             assert_eq!(cmp_f64(pair[0], pair[1]), Ordering::Less);
-            assert_eq!(cmp_f32(pair[0] as f32, pair[1] as f32), Ordering::Less);
         }
         for value in &ordered[..ordered.len() - 1] {
             assert_eq!(f64_from_key(f64_key(*value)).to_bits(), value.to_bits());
         }
         let negative_nan = f64::from_bits(0xfff0_0000_0000_0001);
         assert_eq!(cmp_f64(negative_nan, f64::NAN), Ordering::Equal);
-        assert_eq!(cmp_f32(f32::from_bits(0xff80_0001), f32::NAN), Ordering::Equal);
         assert!(f64_from_key(f64_key(negative_nan)).is_nan());
     }
 }

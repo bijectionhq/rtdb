@@ -12,13 +12,6 @@ mod line;
 pub use cut::{Cut, DatabaseId, TimedCut};
 pub use line::{Lsn, Version, WriterEpoch};
 
-impl Version {
-    /// Converts the offset of a record in a contiguous zero-based log to its history position.
-    pub fn from_zero_based_offset(offset: i64) -> Option<Self> {
-        u64::try_from(offset).ok().map(|offset| Self(offset + 1))
-    }
-}
-
 impl WriterEpoch {
     /// The epoch of uploads that no seated writer makes, as at the birth of a fork. No head version is zero.
     pub const GENESIS: Self = Self(0);

@@ -248,11 +248,6 @@ impl DecimalSum {
         let signed = if negative { -coeff } else { coeff };
         Some((signed, DEC_SCALE - removable as u8))
     }
-
-    /// The exact mean rounded once to IEEE-754 binary64 (ties to even), or `None` when empty.
-    pub fn average_f64(&self) -> Option<f64> {
-        decimal_mean(self.limbs, DEC_SCALE, self.contributors)
-    }
 }
 
 /// The mean of `count` decimals whose exact sum is the two's-complement integer `sum` in units of `10^-scale`,
@@ -459,7 +454,6 @@ mod tests {
         let mut sum = DecimalSum::default();
         assert_eq!(sum.exact_text(), None);
         assert_eq!(sum.to_decimal_128(), None);
-        assert_eq!(sum.average_f64(), None);
 
         sum.add_decimal(15, 1);    // 1.5
         sum.add_decimal(150, 2);   // 1.50
@@ -467,7 +461,6 @@ mod tests {
         sum.add_decimal(-5, 3);    // -0.005
         assert_eq!(sum.exact_text().as_deref(), Some("d:3"));
         assert_eq!(sum.to_decimal_128(), Some((3, 0)));
-        assert_eq!(sum.average_f64(), Some(0.75));
 
         // 38-digit overflow in partial panes cancels back into 38 digits after merge.
         let max38 = 10_i128.pow(38) - 1;

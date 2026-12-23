@@ -40,10 +40,10 @@ fn raw_authority_access_distinguishes_registry_authority_and_empty_user() {
     let uri = UriParts::parse("file://bad_host/share").unwrap();
     assert_eq!(uri.raw_authority(), Some("bad_host"));
     assert_eq!(uri.host(), None);
-    assert_eq!(uri.raw_user_info(), None);
+    assert_eq!(uri.user_info(), None);
     let uri = UriParts::parse("file://@box/share").unwrap();
     assert_eq!(uri.raw_authority(), Some("@box"));
-    assert_eq!(uri.raw_user_info(), Some(""));
+    assert_eq!(uri.user_info().as_deref(), Some(""));
     assert_eq!(UriParts::parse("file:///C:/dir").unwrap().raw_authority(), None);
 }
 
@@ -107,8 +107,8 @@ fn uri_object_equality_folds_only_scheme_host_and_escape_hex_case() {
     ] {
         let left = UriParts::parse(left).unwrap();
         let right = UriParts::parse(right).unwrap();
-        assert_eq!(left.equivalent(&right),equal,"{left:?}, {right:?}");
-        assert_eq!(right.equivalent(&left),equal,"{left:?}, {right:?}");
+        assert_eq!(left.compare(&right).is_eq(),equal,"{left:?}, {right:?}");
+        assert_eq!(right.compare(&left).is_eq(),equal,"{left:?}, {right:?}");
     }
 }
 
@@ -141,7 +141,7 @@ fn java_uri_object_hash_uses_utf16_and_component_case_rules() {
     }
     for (left,right) in [("HTTP://Example.COM/a%2fb?q=%af#%bc","http://example.com/a%2Fb?q=%AF#%BC"),("s:a%af","S:a%AF"),("//registry:invalid/a%af","//registry:invalid/a%AF")] {
         let left = rtdb_value::uri::UriParts::parse(left).unwrap();let right = rtdb_value::uri::UriParts::parse(right).unwrap();
-        assert!(left.equivalent(&right));assert_eq!(left.java_hash_code(),right.java_hash_code());
+        assert!(left.compare(&right).is_eq());assert_eq!(left.java_hash_code(),right.java_hash_code());
     }
     assert_ne!(rtdb_value::uri::UriParts::parse("a/../b").unwrap().java_hash_code(),rtdb_value::uri::UriParts::parse("b").unwrap().java_hash_code());
 }

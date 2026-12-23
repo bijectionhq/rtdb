@@ -2044,15 +2044,6 @@ pub fn finish_expression_page(
     Ok(ColumnBatch { columns, len, reservation, appended })
 }
 
-pub fn scalar_result(values: &[Value], memory: &Arc<MemoryBudget>) -> Result<Option<(Column, Arc<MemoryReservation>)>> {
-    let Some(ty) = scalar_result_type(values.iter()) else { return Ok(None); };
-    match pack_scalar_values(values, ty, memory) {
-        Ok(column) => Ok(Some(column)),
-        Err(error) if error.is(&rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ResourceExhausted)) => Ok(None),
-        Err(error) => Err(error),
-    }
-}
-
 pub fn repeat_cell(value: &Value, count: usize) -> Result<Column> {
     let ty = value.logical_type();
     let (array, field) = (

@@ -110,8 +110,6 @@ impl<'a> UriParts<'a> {
     pub fn raw_authority(&self) -> Option<&'a str> {
         match self.body { UriBody::Hierarchical { authority, .. } => authority, UriBody::Opaque(_) => None }
     }
-    /// Borrows the original user information for a server authority, including an explicitly empty value.
-    pub fn raw_user_info(&self) -> Option<&'a str> { self.user_info }
     /// Host spelling is preserved, including IPv6 brackets and scope identifiers; registry authorities have no host.
     pub fn host(&self) -> Option<&'a str> { self.host }
     pub fn port(&self) -> Option<i32> { self.port }
@@ -123,11 +121,6 @@ impl<'a> UriParts<'a> {
     pub fn query(&self) -> Option<Cow<'a, str>> { match self.body { UriBody::Hierarchical { query, .. } => query.map(decode), UriBody::Opaque(_) => None } }
     /// Uses the same percent-decoding contract as `query`.
     pub fn fragment(&self) -> Option<Cow<'a, str>> { self.fragment.map(decode) }
-
-    /// Java URI object equality: the URIs share a normal form ([`UriParts::compare`]).
-    pub fn equivalent(&self, other: &Self) -> bool {
-        self.compare(other) == Ordering::Equal
-    }
 
     /// The order of URIs by their normal form, the one order equality, sorting and every comparison use.
     ///
@@ -160,7 +153,7 @@ impl<'a> UriParts<'a> {
             })
     }
 
-    /// Java URI object hash, using UTF-16 components and the same case folding as `equivalent`.
+    /// Java URI object hash, using UTF-16 components and the same case folding as [`Self::compare`].
     pub fn java_hash_code(&self) -> i32 {
         let mut hash = hash_case(0,self.scheme);
         hash = hash_component(hash,self.fragment);

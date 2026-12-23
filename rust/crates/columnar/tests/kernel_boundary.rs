@@ -8,7 +8,7 @@ use rtdb_columnar::{
     FundedStringBuilder, Selection,
     kernel::{
         FundedFilterPredicate, concat, concat_batches, filter, filter_batch, interleave,
-        interleave_batches, mutable_array_data_copy, prep_null_mask_filter, run_bounded_array,
+        interleave_batches, prep_null_mask_filter, run_bounded_array,
         take, take_batch,
     },
 };
@@ -87,7 +87,7 @@ fn passthrough_buffers_inherit_input_owners_without_double_charging() {
 }
 
 #[test]
-fn kernel_wrappers_cover_take_concat_interleave_filter_and_mutable_array_data() {
+fn kernel_wrappers_cover_take_concat_interleave_and_filter() {
     let budget = MemoryBudget::new(1 << 20);
     let b1 = build_sample_batch(&budget, 0, 8);
     let b2 = build_sample_batch(&budget, 100, 8);
@@ -136,15 +136,6 @@ fn kernel_wrappers_cover_take_concat_interleave_filter_and_mutable_array_data() 
     assert_eq!(filtered_batch.num_rows(), predicate.count());
     assert_eq!(direct_filtered.len(), predicate.count());
 
-    // mutable_array_data_copy
-    let copied = mutable_array_data_copy(&[b1.column(0).unwrap()], 4096, &budget, |data| {
-        let mut out = arrow_data::transform::MutableArrayData::new(vec![&data[0]], false, 2);
-        out.extend(0, 2, 4);
-        Ok(out.freeze())
-    })
-    .unwrap();
-    assert_eq!(copied.len(), 2);
-
     // Dropping inputs releases their allocations while kernel outputs remain independently funded.
     drop((b1, b2, mask_col, prepped, predicate));
     assert!(budget.used_bytes() > 0);
@@ -158,7 +149,6 @@ fn kernel_wrappers_cover_take_concat_interleave_filter_and_mutable_array_data() 
         filtered_col,
         filtered_batch,
         direct_filtered,
-        copied,
     ));
     assert_eq!(budget.used_bytes(), 0);
 }

@@ -813,18 +813,6 @@ pub fn filter_batch(
     })
 }
 
-/// Routes a `arrow_data::transform::MutableArrayData` copy through the bounded kernel boundary
-/// with an explicit pre-computed `bound`.
-pub fn mutable_array_data_copy(
-    sources: &[&FundedColumn],
-    bound: usize,
-    budget: &Arc<MemoryBudget>,
-    build: impl FnOnce(&[ArrayData]) -> Result<ArrayData>,
-) -> Result<FundedColumn> {
-    let data = sources.iter().map(|col| col.array().to_data()).collect::<Vec<_>>();
-    run_bounded_array(sources, bound, budget, || build(&data).map(make_array))
-}
-
 fn run_take_bound<R: RunEndIndexType>(
     array: &RunArray<R>,
     indices: &[u32],

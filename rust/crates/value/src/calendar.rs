@@ -164,10 +164,6 @@ impl CivilDateTime {
         let date = CivilDate::from_epoch_day(seconds.div_euclid(86_400))?;
         Ok(Self { date, nano_of_day: seconds.rem_euclid(86_400) as u64 * 1_000_000_000 + u64::from(nanos) })
     }
-    /// Interprets nanoseconds from the Unix epoch as a local-clock count.
-    pub fn from_epoch_nanos(nanos: i128) -> Result<Self> {
-        Self::from_epoch_second(i64::try_from(nanos.div_euclid(1_000_000_000)).map_err(|_| overflow())?, nanos.rem_euclid(1_000_000_000) as u32)
-    }
     pub fn date(self) -> CivilDate { self.date }
     pub fn nano_of_day(self) -> u64 { self.nano_of_day }
     pub fn nano(self) -> u32 { (self.nano_of_day % 1_000_000_000) as u32 }

@@ -160,12 +160,6 @@ impl RetryIdentity {
     pub fn horizon_of_ledger_bytes(bytes: &[u8]) -> Result<Option<Timestamp>> {
         ledger::inspect(bytes).map_err(invalid)
     }
-
-    /// Decodes canonical ledger bytes and reports whether the identity has expired at `witnessed`.
-    /// Malformed or untagged bytes return `Err(INVALID_RETRY_IDENTITY)` instead of silently reading as perpetual.
-    pub fn expired_ledger_bytes(bytes: &[u8], witnessed: Option<Timestamp>) -> Result<bool> {
-        Ok(ledger::expired(Self::horizon_of_ledger_bytes(bytes)?, witnessed))
-    }
 }
 
 #[derive(Serialize, Deserialize)]
@@ -277,9 +271,6 @@ mod tests {
             let bytes = key.into_bytes();
             let recovered = RetryIdentity::decode_ledger_bytes(&bytes).unwrap();
             assert_eq!(recovered.horizon(), RetryIdentity::horizon_of_ledger_bytes(&bytes).unwrap());
-            for floor in [None, Some(Timestamp(at - 1)), Some(Timestamp(at)), Some(Timestamp::MAX)] {
-                assert_eq!(recovered.expired(floor), RetryIdentity::expired_ledger_bytes(&bytes, floor).unwrap());
-            }
         }
     }
 
@@ -367,7 +358,6 @@ mod tests {
         assert!(RetryIdentity::decode_ledger_bytes(&[0x80; 24]).is_err());
         assert!(RetryIdentity::decode_ledger_bytes(&[0xff; 16]).is_err());
         assert!(RetryIdentity::horizon_of_ledger_bytes(&[0x01; 16]).is_err());
-        assert!(RetryIdentity::expired_ledger_bytes(&[0x80; 23], Some(Timestamp::MAX)).is_err());
     }
 
     #[test]

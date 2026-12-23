@@ -18,7 +18,7 @@ pub struct Database {
 pub struct Zone { pub name: String, pub rules: usize }
 
 #[derive(Debug)]
-pub struct Rules { pub initial: i32, pub fixed: bool, pub standard_initial: i32, pub standards: Vec<(i64,i32)>, pub transitions: Vec<(i64, i32)>, pub recurring: Vec<Rule> }
+pub struct Rules { pub initial: i32, pub fixed: bool, pub transitions: Vec<(i64, i32)>, pub recurring: Vec<Rule> }
 
 #[derive(Debug)]
 pub struct Rule { pub month: u8, pub day: i8, pub weekday: u8, pub second: u32, pub end_of_day: bool, pub definition: u8, pub standard: i32, pub before: i32, pub after: i32 }
@@ -106,7 +106,7 @@ impl<'a> Reader<'a> {
         let recurring: Vec<_> = (0..count).map(|_| self.rule()).collect::<Result<_, _>>()?;
         if self.position != self.bytes.len() { return Err("Trailing ZoneRules bytes".into()); }
         let fixed = standards.is_empty() && transitions.is_empty() && recurring.is_empty() && standard_initial == initial;
-        Ok(Rules { initial, fixed, standard_initial, standards, transitions, recurring })
+        Ok(Rules { initial, fixed, transitions, recurring })
     }
 }
 

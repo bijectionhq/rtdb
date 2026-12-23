@@ -83,7 +83,6 @@ pub enum LogicalType {
 
 
 impl LogicalType {
-
     /// True when this type is already a single unencoded leaf leg (`Null` or `Scalar`).
     pub fn is_plain_leg(&self) -> bool {
         matches!(self, Self::Null | Self::Scalar(_))

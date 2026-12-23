@@ -19,14 +19,6 @@ impl Iid {
 
     pub fn as_bytes(&self) -> &[u8; 16] { &self.0 }
 
-    /// Returns the unsigned two-bit bucket at a trie depth in `0..64`.
-    pub fn bucket(&self, depth: usize) -> Result<u8> {
-        let Some(byte) = self.0.get(depth / 4) else {
-            return Err(Anomaly::from_code(crate::errors::INVALID_TRIE_DEPTH, "IID trie depth exceeds 63"));
-        };
-        Ok((byte >> (6 - (depth % 4) * 2)) & 3)
-    }
-
     /// The iid of a placed row: its place's four bytes, then the first twelve of `home`, its iid at `Home`.
     pub fn placed(place: [u8; 4], home: &Self) -> Self { Self(placed::at(place, &home.0)) }
 }
@@ -360,11 +352,6 @@ impl TypedRange {
 
     pub fn end(&self) -> Option<&[u8]> { self.end.as_deref() }
 
-    /// Whether the id whose [`EntityId::handle_bytes`] are `handle` lies in the range.
-    pub fn contains_handle(&self, handle: &[u8]) -> bool {
-        self.start.as_slice() <= handle && self.end.as_deref().is_none_or(|end| handle < end)
-    }
-
     /// Whether `id` lies in the range.
     pub fn contains(&self, id: &EntityId) -> bool {
         let mut integer = [0; 8];
@@ -675,7 +662,6 @@ mod typed_range_tests {
                 for id in &ids {
                     assert_eq!(range.contains(id), lo <= id && id < hi, "{id:?} in [{lo:?}, {hi:?})");
                     assert_eq!(open.contains(id), lo <= id, "{id:?} in [{lo:?}, ..)");
-                    assert_eq!(range.contains_handle(&id.handle_bytes()), range.contains(id), "{id:?} by its handle");
                 }
             }
         }
