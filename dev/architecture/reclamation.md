@@ -284,6 +284,49 @@ Paths are relative to `rust/crates/`.
 
 `blob`, `store`, `unit-store`, `keys` and `host/src/logkeeper_logs.rs` hold the primitives. They decide nothing.
 
+#### What a stale or a repeated deletion finds
+
+Each row names one act that deletes, the proof that covers what it deletes, and what happens if the proof got old or the act runs twice.
+
+| Act | Function | Proof | If it is stale, or runs again |
+| --- | --- | --- | --- |
+| Retired files | `settle_records`, `settle_final_retirement` through `settle_retired_objects` | Claims, reach of the family and withdrawn roots, all read after the probe, then `close_after` | A stale reading fails the close. A close is for ever, and the record keeps the seals. |
+| Ended uploads | `collect_orphans` | Keeper time read before the claims, and the claims read again after the probes | The claim stays until each keyring is retired. |
+| Catalog pages | `sweep_retired_catalog_pages` | The keyring is retired in both regions, and no claim or root accounts for the page | The same close decides. |
+| Root objects | `retire_root_objects` | The ranking, with the register and the claims read again, birth roots and fork edges | A changed register stops the pass. Owed closes resume. |
+| A dropped database | `sweep_disposed`, `forget_ended`, `destroy_series` | `DisposalVerdict::Gone`, and the mark of the disposal before each deletion | Each step can be repeated. |
+| Keyrings | `puncture_retired` | No other claim, no stored name of the keyring, both regions settled | The claims are released last. |
+| Pages and keys of an erase | `EraseSwap::erase` | The punctures lie in the `PunctureScope`, the successor is published, and the intent is stored first | After a lost reply the claims stay. A successor that moved is built again. |
+| Recorded answers | `HeldAnswers::{collect_retired, purge_matching}` | The durable floor or fence stands before the first page | It can be repeated. |
+| Ledger entries of an erase | `retire_erases` through `retirement::{publish, remove}` | A settled archived receipt whose sources are current, windows that elapsed, fenced forks, and images read again | The head is compared and swapped, and the removal can be repeated. |
+| Log segments | `reconcile_segment_drops`, `disposed_log::retire` | The drop journal and the checked ending | The journal resumes. |
+| Deadline copies | `clear_ended_deadlines`, `RowDeadlineIndex::{delete_unreached, delete_all}` | A listing from before the head moved, or an `UnreadHead` | It can be repeated. A root that does not open stays alone and is reported. |
+| Payloads of a lost region | `retire_unheld_lost_payloads` | The lineage names no other reader | It can be repeated. |
+
+`MaskingMarkRegisters::close_database` closes a mark and deletes none, and `UnitPurge::scan` deletes nothing.
+
+#### What an erase removes
+
+Each row names a kind of copy of an erased row, what removes it, and what checks that before a receipt.
+
+| Copy | Removed by | Checked by |
+| --- | --- | --- |
+| Row images, undone versions and attachments | `EraseSwap::erase` over `Patcher::patch_file` | `ContentAudit::data_file` |
+| Index sections, backfills and router sections | The same patch, and `retired_router_sections` | `ContentAudit::index_sections` |
+| Statistics, Bloom filters and zone maps | A replaced metadata object, whose old one is punctured | The audit, with `value_bearing` for a catalog record |
+| Sketches | `erase_sketch_pages` | The audit |
+| Recorded answers | `close_scope` through `purge_matching` | `ScopeClosed` |
+| Receipts of writes | `ReceiptDependencies` with `SourceCut::precedes_erase` | The audit |
+| Images in a feed | Nothing: no copy is stored | |
+| Cold runs | The same swap, because `BoundedCatalog::erasure_tries` puts them in the plan | The audit, and then `build_cold_erasure` settles the manifest |
+| Files of forks | `ErasePlan::scope`, `Joins`, and an armed rewrite of each reader | The walk of each member |
+| Copies in the other region | `settle_recovery`, `review_lost_regions` | The lines of the receipt |
+| Staging files | `collect_orphans` once the claim ended | `StagingHeld` and `images_through` refuse before that |
+| Log frames | `review_frames` and the drops of the segments | `frames_destroyed` |
+| Timers and deadlines | `clear_ended_deadlines` in `review_member_images` | `ImagesHeld::Deadlines` |
+
+What an audit proved counts only while each audit that failed has an answer from a later one that passed. `Audits` in `erasure/src/progress.rs` holds both, so no reader sees the one without the other.
+
 #### Where the destruction of a key can stop
 
 Each row names a crash between two durable steps of an act that destroys a key, and what a retry finds.
@@ -878,7 +921,7 @@ Production adoption of these transitions waits for the E4 cutover and the joint 
 
 ## Cold manifest erasure settlement and lineage accounting
 
-`rtdb-reclaim::cold_erasure` provides compartment retirement and inventory decisions.
+No production code calls the inventory of `rtdb-reclaim::cold_erasure` or its loader in `writer/src/reclaim.rs`: the collector reads the archives itself, as described below.
 An erase reaches a cold run where it lies, through the issuer's lineage successors, and never edits its manifest.
 Once the erase job's audit settled every erase of a database's ledger after a manifest's settlement, the maintenance job `JobKind::ColdErasure` publishes the manifest's successor settling its runs through the table's latest erase (`spec/erasure.allium` `SettleColdErasure`).
 It reads its evidence through `rtdb_maintenance::jobs::ErasureCoverage`, which `rtdb_erasure::ProgressCoverage` serves from the erase progress records, and decides once, in `rtdb_catalog::ColdEraseSettlement::settle`.

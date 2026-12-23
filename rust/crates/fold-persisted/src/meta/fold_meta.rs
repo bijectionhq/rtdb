@@ -723,20 +723,6 @@ impl DbHead {
         Ok(self.with_cold_index(cold_index))
     }
 
-    /// O(1) crypto-shredding retirement of compartment-aligned cold manifest summaries for `table`.
-    pub fn retire_compartment_runs(
-        &self,
-        table: &TableRef,
-        compartment_unit: rtdb_value::unit_digest::UnitDigest,
-        erase_cut: Version,
-    ) -> (Self, rtdb_catalog::CompartmentRetirement) {
-        let (cold_index, retirement) = self.index.cold_index.retire_compartment(table, compartment_unit, erase_cut);
-        if retirement.retired_manifests.is_empty() {
-            return (self.clone(), retirement);
-        }
-        (self.with_cold_index(cold_index), retirement)
-    }
-
     /// Durable MVCC manifest of native `RTDBTS03` instant-series blocks and cut-stamped retraction deltas.
     pub fn instant_series(&self) -> &crate::history::InstantSeriesManifest { &self.index.instant_series }
 

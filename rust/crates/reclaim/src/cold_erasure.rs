@@ -1,11 +1,10 @@
-//! O(1) compartment crypto-shredding retirement and cold-manifest lineage reachability accounting (Band 2 pure
-//! decision kernel: no I/O, no `async`). A cold manifest's erase settlement is decided once, by
+//! Cold-manifest lineage reachability accounting (Band 2 pure decision kernel: no I/O, no `async`). A cold
+//! manifest's erase settlement is decided once, by
 //! `rtdb_catalog::ColdEraseSettlement::settle`.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_blob::{Dated, Listing, key::ObjectKey};
-use rtdb_value::{coord::Version, timestamp::Timestamp, unit_digest::UnitDigest};
 use uuid::Uuid;
 
 use crate::{
@@ -13,66 +12,6 @@ use crate::{
     reach::{MissingEvidence, ReachEvidence, ReachReaders, reach},
     removal::{RemovalDecision, decide_object_removal},
 };
-
-/// Pure Band-2 projection of a table's cold manifest summary for compartment retirement.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct ColdManifestRef {
-    pub manifest_key: ObjectKey,
-    pub min_system_from: Timestamp,
-    pub max_system_from: Timestamp,
-    pub min_recency: Timestamp,
-    pub max_recency: Timestamp,
-    pub run_count: u32,
-    pub byte_len: u64,
-    pub erase_settled_through: Version,
-    /// Present when every run in the manifest belongs to a single erasure compartment unit.
-    pub compartment: Option<UnitDigest>,
-    /// Highest data-through version among runs in this manifest.
-    pub max_through: Version,
-}
-
-impl ColdManifestRef {
-    /// Whether this manifest is compartment-aligned to `compartment_unit` at or below `erase_cut`.
-    pub fn matches_compartment(&self, compartment_unit: UnitDigest, erase_cut: Version) -> bool {
-        self.compartment == Some(compartment_unit) && self.max_through <= erase_cut
-    }
-}
-
-/// Decision for O(1) crypto-shredding retirement of compartment-aligned cold manifests.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub enum CompartmentRetirementDecision {
-    /// The compartment's `keyhome` unit key is not yet retired across every region; keep manifests live.
-    AwaitKeyRetirement,
-    /// No compartment-aligned cold manifests exist at or below `erase_cut`.
-    NothingToRetire,
-    /// Safe to retire these compartment-aligned cold manifests in O(1) without rewriting S3 data.
-    RetireManifests(Vec<ObjectKey>),
-}
-
-/// Decides whether compartment-aligned cold manifests may be retired in O(1) after crypto-shredding.
-///
-/// Enforces `PunctureReachesEveryRegion`: manifests may leave the cold archive only after the
-/// compartment's `keyhome` unit key is confirmed retired in all regions.
-pub fn plan_compartment_retirement(
-    manifests: &[ColdManifestRef],
-    compartment_unit: UnitDigest,
-    erase_cut: Version,
-    key_retired_in_all_regions: bool,
-) -> CompartmentRetirementDecision {
-    if !key_retired_in_all_regions {
-        return CompartmentRetirementDecision::AwaitKeyRetirement;
-    }
-    let retire: Vec<ObjectKey> = manifests
-        .iter()
-        .filter(|manifest| manifest.matches_compartment(compartment_unit, erase_cut))
-        .map(|manifest| manifest.manifest_key.clone())
-        .collect();
-    if retire.is_empty() {
-        CompartmentRetirementDecision::NothingToRetire
-    } else {
-        CompartmentRetirementDecision::RetireManifests(retire)
-    }
-}
 
 /// Missing evidence error for cold-manifest reachability and garbage-collection decisions.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -215,48 +154,6 @@ mod tests {
 
     fn key(name: &str) -> ObjectKey {
         ObjectKey::new(name).unwrap()
-    }
-
-    fn manifest_ref(
-        name: &str,
-        settled: u64,
-        compartment: Option<UnitDigest>,
-        max_through: u64,
-    ) -> ColdManifestRef {
-        ColdManifestRef {
-            manifest_key: key(name),
-            min_system_from: Timestamp(100),
-            max_system_from: Timestamp(500),
-            min_recency: Timestamp(200),
-            max_recency: Timestamp(900),
-            run_count: 16,
-            byte_len: 1_048_576,
-            erase_settled_through: Version(settled),
-            compartment,
-            max_through: Version(max_through),
-        }
-    }
-
-    #[test]
-    fn compartment_retirement_requires_all_region_key_retirement() {
-        let tenant = UnitDigest::of(b"tenant-shred");
-        let manifests = vec![
-            manifest_ref("tables/1/cold/t1.rcm", 10, Some(tenant), 50),
-            manifest_ref("tables/1/cold/t2.rcm", 10, Some(tenant), 90),
-            manifest_ref("tables/1/cold/shared.rcm", 10, None, 50),
-        ];
-        assert_eq!(
-            plan_compartment_retirement(&manifests, tenant, Version(60), false),
-            CompartmentRetirementDecision::AwaitKeyRetirement,
-        );
-        assert_eq!(
-            plan_compartment_retirement(&manifests, tenant, Version(60), true),
-            CompartmentRetirementDecision::RetireManifests(vec![key("tables/1/cold/t1.rcm")]),
-        );
-        assert_eq!(
-            plan_compartment_retirement(&manifests, UnitDigest::of(b"other"), Version(60), true),
-            CompartmentRetirementDecision::NothingToRetire,
-        );
     }
 
     #[test]

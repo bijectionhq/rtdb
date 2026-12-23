@@ -117,7 +117,7 @@ Stage 1 merges input pages by ascending IID and descending system time with bite
 Historical outputs (`r<date>`) store run-end encoded `_iid` and computed `_recency` bounds with optional recency cells (6 h / 24 h ladder); current outputs (`rc`) store plain 16-byte `_iid` without `_recency`.
 Every output preserves query answers at all admitted bases (`CompactionPreservesAnswers`).
 
-## Cold-tier Parquet promotion and compartment-aligned erasure
+## Cold-tier Parquet promotion and compartment-aligned runs
 
 `rtdb-maintenance::compact::cold_tier` governs graduation from warm Arrow IPC to cold Parquet (`ColdTierPolicy`, `ColdTarget`, re-exporting canonical `rtdb_format::DataFormat`).
 Level-0 and current (`rc`) runs always remain Arrow IPC at the warm page size, and historical (`r<date>`) runs stay warm in Arrow IPC until their newest recency bound ages strictly past `ColdTierPolicy::warm_window`.
@@ -135,7 +135,7 @@ The live compactor observes the units on every final row in `merge/layout.rs`.
 Only a Parquet output whose rows all name the same single unit qualifies for an isolated keyring.
 `key_tables.rs` seals its data and metadata together under a scope derived from the unit and fresh data name.
 Unattached rows, multiple units or changing owners force shared custody.
-The clustering and compartment planning helpers do not establish which key sealed a file.
+The clustering helpers do not establish which key sealed a file.
 
 Offload charges the complete encoded singleton including the original descriptor before accepting a run.
 The selection stops at 256 entries and skips candidates exceeding the remaining 512 KiB.

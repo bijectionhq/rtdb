@@ -180,21 +180,6 @@ impl HeadState {
         Ok(self.clone().with_meta(meta))
     }
 
-    /// O(1) crypto-shredding catalog transition removing compartment-aligned cold manifest summaries
-    /// for `table` once their `keyhome` unit key is retired.
-    pub fn retire_compartment_runs(
-        &self,
-        table: &TableRef,
-        compartment_unit: rtdb_value::unit_digest::UnitDigest,
-        erase_cut: Version,
-    ) -> (Self, rtdb_catalog::CompartmentRetirement) {
-        let (meta, retirement) = self.meta.retire_compartment_runs(table, compartment_unit, erase_cut);
-        if retirement.retired_manifests.is_empty() {
-            return (self.clone(), retirement);
-        }
-        (self.clone().with_meta(Arc::new(meta)), retirement)
-    }
-
     /// Durable MVCC manifest of native `RTDBTS03` instant-series blocks carried by this head.
     pub fn instant_series(&self) -> &crate::history::InstantSeriesManifest {
         self.meta.instant_series()

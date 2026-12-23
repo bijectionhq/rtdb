@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use prost::Message;
 use rtdb_blob::key::ObjectKey;
-use rtdb_catalog::{ColdArchiveRoot, ColdManifestSummary, CompartmentRetirement};
+use rtdb_catalog::{ColdArchiveRoot, ColdManifestSummary};
 use rtdb_value::{
     coord::Version,
     error::{Anomaly, Result},
@@ -28,8 +28,8 @@ use crate::{
 ///
 /// Invariant: every root held here satisfies [`ColdArchiveRoot::validate`]. The map is private and only these
 /// constructors build one: [`Schema::try_decode`] admits each summary through [`ColdArchiveRoot::push_summary`], which
-/// performs exactly `validate`'s checks; [`Self::with_table_archive`] validates the whole root; [`Self::replace_manifest`]
-/// goes through [`ColdArchiveRoot::replace_summary`]; and [`Self::retire_compartment`] only removes summaries. A restored
+/// performs exactly `validate`'s checks; [`Self::with_table_archive`] validates the whole root; and [`Self::replace_manifest`]
+/// goes through [`ColdArchiveRoot::replace_summary`]. A restored
 /// or imported head is decoded through `try_decode`, and an in-place restore keeps its predecessor's index, so an invalid
 /// archive in a checkpoint is refused there as a typed anomaly. `attach_cold_archives` therefore treats a refusal from
 /// `TrieCatalog::with_cold_archives`, whose only failure is `validate`, as an invariant breach.
@@ -109,30 +109,6 @@ impl ColdArchiveIndex {
             .ok_or_else(|| invalid(format!("Table {table} has no cold archive")))?;
         archive.replace_summary(old_manifest_key, new_summary)?;
         Ok(Self(next))
-    }
-
-    /// O(1) crypto-shredding retirement of compartment-aligned cold manifest summaries for `table`.
-    pub fn retire_compartment(
-        &self,
-        table: &TableRef,
-        compartment_unit: UnitDigest,
-        erase_cut: Version,
-    ) -> (Self, CompartmentRetirement) {
-        let Some(existing) = self.0.get(table) else {
-            return (self.clone(), CompartmentRetirement::default());
-        };
-        let mut updated = existing.clone();
-        let retirement = updated.retire_compartment(compartment_unit, erase_cut);
-        if retirement.retired_manifests.is_empty() {
-            return (self.clone(), retirement);
-        }
-        let mut next = self.0.clone();
-        if updated.is_empty() {
-            next.remove(table);
-        } else {
-            next.insert(table.clone(), updated);
-        }
-        (Self(next), retirement)
     }
 }
 

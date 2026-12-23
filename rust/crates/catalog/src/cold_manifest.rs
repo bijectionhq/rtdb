@@ -465,22 +465,6 @@ impl ColdManifest {
         Self::new(next)
     }
 
-    /// Returns a copy-on-write successor manifest with every run belonging to `compartment_unit` removed,
-    /// or `Ok(None)` if every run in the manifest belonged to that compartment.
-    pub fn without_compartment(&self, compartment_unit: UnitDigest) -> Result<Option<Self>> {
-        let kept: Vec<ColdRunEntry> = self
-            .entries
-            .iter()
-            .filter(|entry| entry.compartment_unit != Some(compartment_unit))
-            .cloned()
-            .collect();
-        if kept.is_empty() {
-            Ok(None)
-        } else {
-            Self::new(kept).map(Some)
-        }
-    }
-
     /// Returns a copy-on-write successor manifest whose entries have all settled at least through `version`.
     pub fn with_erase_settled_through(&self, version: Version) -> Self {
         Self {
@@ -578,11 +562,6 @@ impl ColdManifestSummary {
         !self.reaches(key.generation) || self.sections.binary_search(&(key.identity, key.generation)).is_ok()
     }
 
-    /// Whether every run in this manifest belongs to `compartment_unit`.
-    pub fn matches_compartment(&self, compartment_unit: UnitDigest) -> bool {
-        self.compartment == Some(compartment_unit)
-    }
-
     fn sort_key(&self) -> (Timestamp, Timestamp, &ObjectKey) {
         (self.min_recency, self.max_recency, &self.manifest_key)
     }
@@ -592,13 +571,6 @@ impl ColdManifestSummary {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ColdArchiveRoot {
     pub manifests: Vec<ColdManifestSummary>,
-}
-
-/// Result of an O(1) compartment crypto-shredding retirement over a table's [`ColdArchiveRoot`].
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct CompartmentRetirement {
-    pub retired_manifests: Vec<ColdManifestSummary>,
-    pub remaining_manifests: usize,
 }
 
 /// Result of atomically offloading historical hot runs from [`TrieCatalog`] into a [`ColdManifest`].
@@ -691,35 +663,6 @@ impl ColdArchiveRoot {
         *replaced = replacement;
         self.sort();
         Ok(())
-    }
-
-    /// Removes and returns the summary named by `manifest_key`, if present.
-    pub fn remove_summary(&mut self, manifest_key: &ObjectKey) -> Option<ColdManifestSummary> {
-        let index = self.manifests.iter().position(|existing| &existing.manifest_key == manifest_key)?;
-        Some(self.manifests.remove(index))
-    }
-
-    /// O(1) crypto-shredding retirement of every compartment-aligned manifest whose `compartment`
-    /// equals `compartment_unit` and whose runs were admitted at or below `erase_cut`.
-    pub fn retire_compartment(
-        &mut self,
-        compartment_unit: UnitDigest,
-        erase_cut: Version,
-    ) -> CompartmentRetirement {
-        let mut retired = Vec::new();
-        let mut kept = Vec::with_capacity(self.manifests.len());
-        for summary in self.manifests.drain(..) {
-            if summary.matches_compartment(compartment_unit) && summary.max_through <= erase_cut {
-                retired.push(summary);
-            } else {
-                kept.push(summary);
-            }
-        }
-        self.manifests = kept;
-        CompartmentRetirement {
-            retired_manifests: retired,
-            remaining_manifests: self.manifests.len(),
-        }
     }
 
     /// The manifests whose erase settlement lags `last_erase`, the table's latest erase.
@@ -1183,7 +1126,7 @@ mod tests {
     }
 
     #[test]
-    fn compartment_crypto_shred_and_atomic_manifest_replacement_operate_in_o1_summaries() {
+    fn a_replaced_manifest_settles_its_own_summary_and_no_other() {
         let table = TableRef::new("public", "tenant_ledger");
         let tenant_a = UnitDigest::of(b"tenant-a");
         let tenant_b = UnitDigest::of(b"tenant-b");
@@ -1207,16 +1150,6 @@ mod tests {
         let cold = catalog.cold_archive(&table).unwrap();
         assert_eq!(cold.unsettled_manifests(Version(50)).len(), 1);
         assert_eq!(cold.unsettled_manifests(Version(50))[0].manifest_key, m_a_key);
-
-        // O(1) crypto-shredding retirement of tenant A once keyhome retires its unit key.
-        let (catalog, retirement) = catalog.retire_compartment_runs(&table, tenant_a, Version(15));
-        assert_eq!(retirement.retired_manifests.len(), 1);
-        assert_eq!(retirement.retired_manifests[0].manifest_key, m_a_key);
-        assert_eq!(retirement.remaining_manifests, 1);
-        let cold = catalog.cold_archive(&table).unwrap();
-        assert_eq!(cold.len(), 1);
-        assert_eq!(cold.manifests[0].manifest_key, m_b_settled_key);
-        assert!(cold.unsettled_manifests(Version(50)).is_empty());
     }
 
     #[tokio::test]

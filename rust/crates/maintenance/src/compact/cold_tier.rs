@@ -6,33 +6,27 @@
 //! for indexed tables, 65,536-row Row Groups for append-heavy archives) without dual-format copies.
 //!
 //! When compartment clustering is enabled, cold compaction partitions single-compartment entities into
-//! dedicated cold outputs (preserving canonical ascending `_iid`, descending `_system_from` order) so
-//! closing that compartment retires its `keyhome` key in O(1) with zero S3 data rewrite, while shared
-//! multi-subject runs stay cleanly separated for Row-Group `PageView` redaction.
+//! dedicated cold outputs (preserving canonical ascending `_iid`, descending `_system_from` order).
 
 use std::cmp::Reverse;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::time::Duration;
 
 use rtdb_blob::key::ObjectKey;
 use rtdb_catalog::{
-    CatalogTrie, ColdManifestSummary, ColdOffloadOutcome, ColdRunEntry, CompartmentRetirement,
-    MAX_COLD_MANIFEST_RUNS, TrieCatalog, put_cold_manifest,
+    CatalogTrie, ColdOffloadOutcome, ColdRunEntry, MAX_COLD_MANIFEST_RUNS, TrieCatalog, put_cold_manifest,
 };
 pub use rtdb_format::DataFormat;
 pub use rtdb_format::parquet::{ARCHIVE_COLD_ROW_GROUP_ROWS, INDEXED_COLD_ROW_GROUP_ROWS};
 use rtdb_format::parquet::{DEFAULT_ZSTD_LEVEL, ParquetWriteOptions};
 use rtdb_format::table_keys::{TableSlug, TrieKey};
 use rtdb_format::trie::FileClass;
-use rtdb_format::zone_map::{FLAG_ALL_ROWS_UNIT_BOUND, PageDirectoryZoneMaps, salted_unit_tag};
-use rtdb_reclaim::{ColdManifestRef, CompartmentRetirementDecision, plan_compartment_retirement};
 use rtdb_unit_store::page_view::PATCH_RATIO_DENOMINATOR;
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_value::calendar::CivilDate;
 use rtdb_value::coord::Version;
 use rtdb_value::error::Result;
 use rtdb_value::id::{Iid, TableRef};
-use rtdb_value::object::ObjectName;
 use rtdb_value::timestamp::Timestamp;
 use rtdb_value::unit_digest::UnitDigest;
 
@@ -429,159 +423,6 @@ fn exclusive_entity_compartment<T>(entity_rows: &[ClusteredRow<T>]) -> Option<Co
     sole.map(CompartmentId::new)
 }
 
-/// Cold run metadata evaluated when planning physical erasure across cold Parquet runs.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ColdRunDescriptor {
-    /// Storage object name of the cold run's primary data file.
-    pub object: ObjectName,
-    /// Dedicated compartment when the run was sealed under a single-compartment `keyhome` key,
-    /// or `None` for shared multi-subject cold runs.
-    pub compartment: Option<CompartmentId>,
-    /// Whether the run's `UnitSet` / `PageZoneMap` indicates it holds at least one closed erasure unit.
-    pub holds_closed_unit: bool,
-    /// Data file byte length, used for write-amplification accounting.
-    pub byte_len: u64,
-}
-
-impl ColdRunDescriptor {
-    pub const fn single_compartment(object: ObjectName, compartment: CompartmentId, byte_len: u64) -> Self {
-        Self {
-            object,
-            compartment: Some(compartment),
-            holds_closed_unit: false,
-            byte_len,
-        }
-    }
-
-    pub const fn shared(object: ObjectName, holds_closed_unit: bool, byte_len: u64) -> Self {
-        Self {
-            object,
-            compartment: None,
-            holds_closed_unit,
-            byte_len,
-        }
-    }
-}
-
-/// Pure single-compartment cold run eligible for O(1) cryptographic erasure via `keyhome` key retirement
-/// with zero S3 data-file rewrite.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct CryptoShredTarget {
-    pub object: ObjectName,
-    pub compartment: CompartmentId,
-    pub byte_len: u64,
-}
-
-/// Shared multi-subject cold run that cannot be crypto-shredded as a whole and must undergo
-/// Row-Group `PageView` redaction (or full-file rewrite when `PagePatchDecision` requires it).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct RowGroupRedactionTarget {
-    pub object: ObjectName,
-    pub byte_len: u64,
-}
-
-/// Physical erasure plan partitioning affected cold runs into O(1) `keyhome` crypto-shredding
-/// targets and shared Row-Group redaction targets.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct CompartmentShredPlan {
-    /// Pure single-compartment runs whose compartment is closed: retire via `keyhome` in O(1), zero S3 rewrite.
-    pub crypto_shred: Vec<CryptoShredTarget>,
-    /// Shared multi-subject runs holding closed units: redact affected Row Groups via `PageView` / rewrite.
-    pub row_group_redact: Vec<RowGroupRedactionTarget>,
-    /// Cold runs unaffected by `closed_units` (zero I/O).
-    pub untouched: usize,
-}
-
-impl CompartmentShredPlan {
-    pub fn is_empty(&self) -> bool {
-        self.crypto_shred.is_empty() && self.row_group_redact.is_empty()
-    }
-
-    /// Total cold data bytes erased via O(1) `keyhome` key retirement without rewriting S3 files.
-    #[cfg(test)]
-    pub fn bytes_avoided_by_crypto_shred(&self) -> u64 {
-        self.crypto_shred.iter().fold(0u64, |acc, target| acc.saturating_add(target.byte_len))
-    }
-
-    /// Total cold data bytes belonging to shared runs that require Row-Group redaction or rewrite.
-    #[cfg(test)]
-    pub fn bytes_requiring_redaction(&self) -> u64 {
-        self.row_group_redact.iter().fold(0u64, |acc, target| acc.saturating_add(target.byte_len))
-    }
-}
-
-/// Classifies cold runs against `closed_units`:
-/// - A single-compartment run whose compartment is closed routes to `crypto_shred` (O(1) key retirement).
-/// - A shared multi-subject run holding a closed unit routes to `row_group_redact`.
-/// - A single-compartment run whose compartment is not closed yet defensively reports `holds_closed_unit`
-///   routes fail-safe to `row_group_redact`.
-/// - All other runs are counted as `untouched`.
-pub fn plan_compartment_shred(
-    runs: &[ColdRunDescriptor],
-    closed_units: &BTreeSet<UnitDigest>,
-) -> CompartmentShredPlan {
-    let mut plan = CompartmentShredPlan::default();
-    if closed_units.is_empty() {
-        plan.untouched = runs.len();
-        return plan;
-    }
-    for run in runs {
-        match run.compartment {
-            Some(compartment) if closed_units.contains(&compartment.0) => {
-                plan.crypto_shred.push(CryptoShredTarget {
-                    object: run.object,
-                    compartment,
-                    byte_len: run.byte_len,
-                });
-            }
-            _ if run.holds_closed_unit => {
-                plan.row_group_redact.push(RowGroupRedactionTarget {
-                    object: run.object,
-                    byte_len: run.byte_len,
-                });
-            }
-            _ => {
-                plan.untouched += 1;
-            }
-        }
-    }
-    plan
-}
-
-/// Checks whether `zone_maps` proves that every non-empty page of a cold file belongs exclusively
-/// to `unit` (all rows unit-bound with matching `single_unit_salted_tag`).
-pub fn zone_maps_pure_compartment(zone_maps: &PageDirectoryZoneMaps, unit: &UnitDigest) -> bool {
-    let expected_tag = salted_unit_tag(&zone_maps.zone_map_salt, &unit.0);
-    let mut saw_non_empty = false;
-    for page in &zone_maps.pages {
-        if page.is_empty() {
-            continue;
-        }
-        saw_non_empty = true;
-        if (page.flags & FLAG_ALL_ROWS_UNIT_BOUND) == 0 || page.single_unit_salted_tag != Some(expected_tag) {
-            return false;
-        }
-    }
-    saw_non_empty
-}
-
-/// Projects one [`ColdManifestSummary`] into the pure Band-2 [`ColdManifestRef`] judged by
-/// `rtdb-reclaim`'s cold erasure settlement and O(1) compartment retirement decisions.
-pub fn cold_manifest_ref(summary: &ColdManifestSummary) -> ColdManifestRef {
-    ColdManifestRef {
-        manifest_key: summary.manifest_key.clone(),
-        min_system_from: summary.min_system_from,
-        max_system_from: summary.max_system_from,
-        min_recency: summary.min_recency,
-        max_recency: summary.max_recency,
-        run_count: summary.run_count,
-        byte_len: summary.byte_len,
-        erase_settled_through: summary.erase_settled_through,
-        compartment: summary.compartment,
-        max_through: summary.max_through,
-    }
-}
-
 /// Selects aged historical (`r<date>`, level > 0) hot runs from `tries` eligible to offload out of
 /// the active `CatalogTrie` into an immutable [`rtdb_catalog::ColdManifest`] (capped at
 /// [`MAX_COLD_MANIFEST_RUNS`] runs per manifest). A run takes its index sections with it on its descriptor
@@ -651,65 +492,10 @@ pub async fn publish_cold_manifest_offload(
     Ok(outcome)
 }
 
-/// Executes O(1) crypto-shredding retirement of pure single-compartment cold manifests for
-/// `(table, compartment)` through `rtdb_reclaim::plan_compartment_retirement` and
-/// `TrieCatalog::retire_compartment_runs`.
-///
-/// Enforces `PunctureReachesEveryRegion`: manifests leave `ColdArchiveRoot` only once
-/// `key_retired_in_all_regions` is `true`, with zero S3 data-file rewrites.
-pub fn retire_compartment_cold_manifests(
-    catalog: &TrieCatalog,
-    table: &TableRef,
-    compartment: CompartmentId,
-    erase_cut: Version,
-    key_retired_in_all_regions: bool,
-) -> (TrieCatalog, CompartmentRetirementDecision, CompartmentRetirement) {
-    let refs: Vec<ColdManifestRef> = catalog
-        .cold_archive(table)
-        .map(|archive| archive.manifests.iter().map(cold_manifest_ref).collect())
-        .unwrap_or_default();
-    let decision = plan_compartment_retirement(&refs, compartment.0, erase_cut, key_retired_in_all_regions);
-    match &decision {
-        CompartmentRetirementDecision::RetireManifests(_) => {
-            let (next_catalog, retirement) = catalog.retire_compartment_runs(table, compartment.0, erase_cut);
-            (next_catalog, decision, retirement)
-        }
-        CompartmentRetirementDecision::AwaitKeyRetirement
-        | CompartmentRetirementDecision::NothingToRetire => {
-            (catalog.clone(), decision, CompartmentRetirement::default())
-        }
-    }
-}
-
-/// Retires every pure single-compartment target in `plan.crypto_shred` whose `keyhome` key is
-/// confirmed retired in all regions (`retired_in_all_regions`), leaving unretired compartments
-/// live and leaving shared multi-subject runs for Row-Group redaction.
-pub fn retire_shred_plan_compartments(
-    catalog: &TrieCatalog,
-    table: &TableRef,
-    plan: &CompartmentShredPlan,
-    erase_cut: Version,
-    retired_in_all_regions: &BTreeSet<UnitDigest>,
-) -> (TrieCatalog, Vec<(CompartmentId, CompartmentRetirementDecision, CompartmentRetirement)>) {
-    let compartments: BTreeSet<CompartmentId> = plan.crypto_shred.iter().map(|target| target.compartment).collect();
-    let mut current = catalog.clone();
-    let mut results = Vec::with_capacity(compartments.len());
-    for compartment in compartments {
-        let key_retired = retired_in_all_regions.contains(&compartment.0);
-        let (next, decision, retirement) =
-            retire_compartment_cold_manifests(&current, table, compartment, erase_cut, key_retired);
-        current = next;
-        results.push((compartment, decision, retirement));
-    }
-    (current, results)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::compact::decision_step::{Disposition, disposition_is_cold_candidate};
-    use rtdb_format::zone_map::{PageZoneMap, unit_bit};
-    use rtdb_value::object::ObjectSpace;
 
     const DAY_MICROS: i64 = 86_400 * 1_000_000;
 
@@ -721,10 +507,6 @@ mod tests {
 
     fn unit(tag: &[u8]) -> UnitDigest {
         UnitDigest::of(tag)
-    }
-
-    fn obj(seq: u64) -> ObjectName {
-        ObjectName { space: ObjectSpace::from_bytes([7; 32]), seq }
     }
 
     fn row(entity: u8, system_from: i64, ordinal: u64, valid_from: i64, units: Vec<UnitDigest>, label: &'static str) -> ClusteredRow<&'static str> {
@@ -885,79 +667,6 @@ mod tests {
     }
 
     #[test]
-    fn compartment_shred_plan_separates_o1_crypto_shred_from_row_group_redaction() {
-        let tenant_a = CompartmentId::new(unit(b"tenant-a"));
-        let tenant_b = CompartmentId::new(unit(b"tenant-b"));
-
-        let runs = vec![
-            ColdRunDescriptor::single_compartment(obj(1), tenant_a, 128 * 1024 * 1024),
-            ColdRunDescriptor::single_compartment(obj(2), tenant_b, 200 * 1024 * 1024),
-            ColdRunDescriptor::shared(obj(3), true, 160 * 1024 * 1024),
-            ColdRunDescriptor::shared(obj(4), false, 180 * 1024 * 1024),
-            // Defensive fail-safe: non-closed compartment whose metadata unexpectedly reports a closed unit.
-            ColdRunDescriptor {
-                object: obj(5),
-                compartment: Some(tenant_b),
-                holds_closed_unit: true,
-                byte_len: 64 * 1024 * 1024,
-            },
-        ];
-
-        let closed = BTreeSet::from([tenant_a.0]);
-        let plan = plan_compartment_shred(&runs, &closed);
-
-        assert_eq!(
-            plan.crypto_shred,
-            vec![CryptoShredTarget { object: obj(1), compartment: tenant_a, byte_len: 128 * 1024 * 1024 }]
-        );
-        assert_eq!(
-            plan.row_group_redact,
-            vec![
-                RowGroupRedactionTarget { object: obj(3), byte_len: 160 * 1024 * 1024 },
-                RowGroupRedactionTarget { object: obj(5), byte_len: 64 * 1024 * 1024 },
-            ]
-        );
-        assert_eq!(plan.untouched, 2);
-        assert_eq!(plan.bytes_avoided_by_crypto_shred(), 128 * 1024 * 1024);
-        assert_eq!(plan.bytes_requiring_redaction(), 224 * 1024 * 1024);
-    }
-
-    #[test]
-    fn zone_maps_pure_compartment_verifies_every_non_empty_page() {
-        let salt = [0x42; 32];
-        let tenant_a = unit(b"tenant-a");
-        let tenant_b = unit(b"tenant-b");
-        let pure_page = |u: &UnitDigest| PageZoneMap {
-            label_bloom_or_bitset: 0,
-            erasure_unit_bloom: unit_bit(&salt, &u.0),
-            all_erased_before_epoch: None,
-            min_valid_from: 0,
-            max_valid_to: 100,
-            flags: FLAG_ALL_ROWS_UNIT_BOUND,
-            single_unit_salted_tag: Some(salted_unit_tag(&salt, &u.0)),
-        };
-
-        let pure_file = PageDirectoryZoneMaps {
-            zone_map_salt: salt,
-            pages: vec![pure_page(&tenant_a), PageZoneMap::empty(), pure_page(&tenant_a)],
-        };
-        assert!(zone_maps_pure_compartment(&pure_file, &tenant_a));
-        assert!(!zone_maps_pure_compartment(&pure_file, &tenant_b));
-
-        let mixed_file = PageDirectoryZoneMaps {
-            zone_map_salt: salt,
-            pages: vec![pure_page(&tenant_a), pure_page(&tenant_b)],
-        };
-        assert!(!zone_maps_pure_compartment(&mixed_file, &tenant_a));
-
-        let empty_file = PageDirectoryZoneMaps {
-            zone_map_salt: salt,
-            pages: vec![PageZoneMap::empty()],
-        };
-        assert!(!zone_maps_pure_compartment(&empty_file, &tenant_a));
-    }
-
-    #[test]
     fn cold_target_write_options_and_table_slug_data_key_use_canonical_format() {
         let indexed = ColdTarget {
             format: DataFormat::Parquet,
@@ -982,7 +691,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn cold_manifest_offload_and_compartment_o1_crypto_shredding_round_trip() {
+    async fn an_offloaded_run_leaves_the_hot_tries_and_reads_back_from_its_manifest() {
         use rtdb_budget::memory::MemoryBudget;
         use rtdb_catalog::{proto::publication, read_cold_manifest};
         use rtdb_value::object::PhysicalObjectName;
@@ -1059,47 +768,6 @@ mod tests {
         assert_eq!(decoded_a.entries[0].compartment_unit, Some(tenant_a.0));
         assert_eq!(out_b.catalog.current_tries(&table).len(), 1);
         assert_eq!(out_b.catalog.cold_archive(&table).unwrap().len(), 2);
-
-        // Plan O(1) compartment crypto-shredding for tenant_a.
-        let shred_plan = plan_compartment_shred(
-            &[
-                ColdRunDescriptor::single_compartment(obj(1), tenant_a, 128 * 1024 * 1024),
-                ColdRunDescriptor::single_compartment(obj(3), tenant_b, 128 * 1024 * 1024),
-            ],
-            &BTreeSet::from([tenant_a.0]),
-        );
-
-        // Before keyhome retirement finishes in all regions, manifests MUST remain live.
-        let (still_live, pending_results) = retire_shred_plan_compartments(
-            &out_b.catalog,
-            &table,
-            &shred_plan,
-            Version(15),
-            &BTreeSet::new(),
-        );
-        assert_eq!(pending_results.len(), 1);
-        assert_eq!(pending_results[0].1, CompartmentRetirementDecision::AwaitKeyRetirement);
-        assert!(pending_results[0].2.retired_manifests.is_empty());
-        assert_eq!(still_live.cold_archive(&table).unwrap().len(), 2);
-
-        // Once keyhome confirms retirement in all regions, tenant_a's manifest retires in O(1) with zero S3 rewrite.
-        let (after_retire, retired_results) = retire_shred_plan_compartments(
-            &still_live,
-            &table,
-            &shred_plan,
-            Version(15),
-            &BTreeSet::from([tenant_a.0]),
-        );
-        assert_eq!(retired_results.len(), 1);
-        assert_eq!(
-            retired_results[0].1,
-            CompartmentRetirementDecision::RetireManifests(vec![manifest_a_key])
-        );
-        assert_eq!(retired_results[0].2.retired_manifests.len(), 1);
-        assert_eq!(retired_results[0].2.remaining_manifests, 1);
-        let remaining_archive = after_retire.cold_archive(&table).unwrap();
-        assert_eq!(remaining_archive.len(), 1);
-        assert_eq!(remaining_archive.manifests[0].manifest_key, manifest_b_key);
     }
 
     #[test]

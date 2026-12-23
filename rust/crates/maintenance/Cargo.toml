@@ -9,7 +9,6 @@ publish.workspace = true
 [dependencies]
 logkeeper-contract.workspace = true
 rtdb-domain.workspace = true
-rtdb-reclaim.workspace = true
 rtdb-reclaim-ledger.workspace = true
 rtdb-lineage.workspace = true
 rtdb-index.workspace = true

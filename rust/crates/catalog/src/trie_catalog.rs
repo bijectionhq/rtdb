@@ -663,31 +663,6 @@ impl TrieCatalog {
         Ok(next)
     }
 
-    /// O(1) crypto-shredding catalog transition removing compartment-aligned cold manifest summaries
-    /// matching `(compartment_unit, erase_cut)` once their `keyhome` unit key is retired.
-    pub fn retire_compartment_runs(
-        &self,
-        table: &TableRef,
-        compartment_unit: rtdb_value::unit_digest::UnitDigest,
-        erase_cut: Version,
-    ) -> (Self, crate::cold_manifest::CompartmentRetirement) {
-        let Some(existing) = self.tables.get(table) else {
-            return (self.clone(), crate::cold_manifest::CompartmentRetirement::default());
-        };
-        let mut state = (**existing).clone();
-        let retirement = state.cold.retire_compartment(compartment_unit, erase_cut);
-        if retirement.retired_manifests.is_empty() {
-            return (self.clone(), retirement);
-        }
-        let mut next = self.clone();
-        if state.tries.is_empty() && state.retired.is_none() && state.cold.is_empty() {
-            next.tables.remove(table);
-        } else {
-            next.tables.insert(table.clone(), Arc::new(state));
-        }
-        (next, retirement)
-    }
-
     /// The view of only the tables the predicate admits.
     pub fn retaining(&self, keep: impl Fn(&TableRef) -> bool) -> Self {
         let tables = self.tables.iter().filter(|(table, _)| keep(table)).map(|(table, tries)| (table.clone(), Arc::clone(tries))).collect();

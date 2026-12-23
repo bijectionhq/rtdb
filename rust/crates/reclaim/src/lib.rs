@@ -28,8 +28,7 @@ mod fixtures;
 
 pub use admission::{MarkCloseAdmission, OwedVerdict, UnreadAdmission, owed_verdict};
 pub use cold_erasure::{
-    ColdManifestInventory, ColdManifestRef, CompartmentRetirementDecision, MissingColdEvidence,
-    decide_cold_object_removal, plan_compartment_retirement, reach_with_cold,
+    ColdManifestInventory, MissingColdEvidence, decide_cold_object_removal, reach_with_cold,
 };
 pub use condemned::CondemnedSeries;
 pub use disposal::{
