@@ -398,6 +398,57 @@
           "category": "unable to prove post-condition of closure"
         }
       ]
+    },
+    "the_first_digit_is_not_written": {
+      "defect": "The first digit of a byte keeps its old value.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/iid_bounds.rs",
+          "find": "in_lane(out as int, byte as int, 0, bucket as int);\n            }\n            out",
+          "replace": "in_lane(out as int, byte as int, 0, bucket as int);\n            }\n            byte"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/iid_bounds.rs",
+          "function": "with_digit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_two_prefixes_change_places": {
+      "defect": "The highest prefix stands where the lowest belongs.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/iid_bounds.rs",
+          "find": "[u8; IID_PREFIX_BYTES]) { (self.first, self.last) }",
+          "replace": "[u8; IID_PREFIX_BYTES]) { (self.last, self.first) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/iid_bounds.rs",
+          "function": "prefixes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_file_may_hold_an_identifier_above_its_range": {
+      "defect": "A file counts as a holder of each identifier above its range.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/iid_bounds.rs",
+          "find": "!iid_native::before(&iid.0, &lower.0) && !iid_native::before(&upper.0, &iid.0)",
+          "replace": "!iid_native::before(&iid.0, &lower.0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/iid_bounds.rs",
+          "function": "may_hold",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

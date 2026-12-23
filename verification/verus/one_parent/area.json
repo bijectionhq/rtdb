@@ -49,6 +49,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "each_node_has_a_parent_at_first": {
+      "defect": "Each node counts as named before any page names it.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/run_index/one_parent.rs",
+          "find": "held: vec![false; nodes]",
+          "replace": "held: vec![true; nodes]"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/run_index/one_parent.rs",
+          "function": "of",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

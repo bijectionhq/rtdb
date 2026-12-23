@@ -143,6 +143,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_reader_starts_past_the_first_byte": {
+      "defect": "A reader of bits starts at the second byte.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/float_xor/bit_stream.rs",
+          "find": "Self { Self { bytes, next: 0, used: 0 } }",
+          "replace": "Self { Self { bytes, next: 1, used: 0 } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/float_xor/bit_stream.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

@@ -620,6 +620,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "the_two_bounds_change_places": {
+      "defect": "The greatest key stands where the least belongs.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/key_bound.rs",
+          "find": "(self.min.as_slice(), self.max.as_slice())",
+          "replace": "(self.max.as_slice(), self.min.as_slice())"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/key_bound.rs",
+          "function": "parts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_two_owned_bounds_change_places": {
+      "defect": "The greatest key stands where the least belongs.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/key_bound.rs",
+          "find": "(Vec<u8>, Vec<u8>) { (self.min, self.max) }",
+          "replace": "(Vec<u8>, Vec<u8>) { (self.max, self.min) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/key_bound.rs",
+          "function": "into_parts",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

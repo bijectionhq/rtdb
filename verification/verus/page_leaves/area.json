@@ -47,6 +47,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "each_leaf_is_named_at_first": {
+      "defect": "Each page counts as named before any leaf names it.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/run_index/page_leaves.rs",
+          "find": "named: vec![false; pages]",
+          "replace": "named: vec![true; pages]"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/run_index/page_leaves.rs",
+          "function": "of",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

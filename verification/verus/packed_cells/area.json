@@ -172,6 +172,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "the_cells_lose_their_bytes": {
+      "defect": "The offsets are handed on without the bytes that they cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/packed_cells.rs",
+          "find": "(Vec<u32>, Vec<u8>) { (self.offsets, self.data) }",
+          "replace": "(Vec<u32>, Vec<u8>) { (self.offsets, Vec::new()) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/packed_cells.rs",
+          "function": "into_parts",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

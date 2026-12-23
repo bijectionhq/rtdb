@@ -616,6 +616,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_new_admission_has_a_send": {
+      "defect": "An object that nobody sent starts with one send, which is never settled.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/admission.rs",
+          "find": "Self::Open { revision: 0, sends: 0, target: RecoveryTarget::Local }\n    }",
+          "replace": "Self::Open { revision: 0, sends: 1, target: RecoveryTarget::Local }\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/admission.rs",
+          "function": "initial",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

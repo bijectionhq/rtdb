@@ -82,6 +82,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "an_empty_tiling_ends_past_its_start": {
+      "defect": "A tiling without a span ends at one, so the first span leaves a gap.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/entity_history/tiling.rs",
+          "find": "Tiling { Tiling { end: 0, place: None } }",
+          "replace": "Tiling { Tiling { end: 1, place: None } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/entity_history/tiling.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

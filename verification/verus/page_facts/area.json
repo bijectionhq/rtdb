@@ -199,6 +199,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_page_forgets_its_labels": {
+      "defect": "A page names none of its labels, so a read for one of them skips the page.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/page_facts.rs",
+          "find": "assert(self.covers_one(rows[i]));\n                }\n            }\n        }\n        labels",
+          "replace": "assert(self.covers_one(rows[i]));\n                }\n            }\n        }\n        Stems::new()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/page_facts.rs",
+          "function": "labels",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

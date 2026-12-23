@@ -106,6 +106,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_block_ends_with_its_metadata": {
+      "defect": "The range of a block leaves out its body.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/file_block.rs",
+          "find": "pub fn range(&self) -> Range<u64> { self.start..self.end }",
+          "replace": "pub fn range(&self) -> Range<u64> { self.start..self.body }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/file_block.rs",
+          "function": "range",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_metadata_takes_in_the_body": {
+      "defect": "The metadata of a block reaches to the end of its body.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/file_block.rs",
+          "find": "pub fn metadata(&self) -> Range<u64> { self.start..self.body }",
+          "replace": "pub fn metadata(&self) -> Range<u64> { self.start..self.end }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/file_block.rs",
+          "function": "metadata",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

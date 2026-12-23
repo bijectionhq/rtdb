@@ -276,6 +276,40 @@
           "category": "invariant not satisfied at end of loop body"
         }
       ]
+    },
+    "no_tag_is_shared": {
+      "defect": "The tags that both sides hold are forgotten.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/label_slots.rs",
+          "find": "        stems\n    }\n\n    /// Whether both sides have a tag.\n    #[cfg_attr(verus_keep_ghost, verus_spec(out =>\n        requires self.well(), other.well(),",
+          "replace": "        Self::new()\n    }\n\n    /// Whether both sides have a tag.\n    #[cfg_attr(verus_keep_ghost, verus_spec(out =>\n        requires self.well(), other.well(),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/label_slots.rs",
+          "function": "shared",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "no_label_has_a_slot": {
+      "defect": "No label of the page has a slot, so a read for that label skips the page.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/label_slots.rs",
+          "find": "assert(labels@.take(at as int) =~= labels@); }\n        Slots { bits }",
+          "replace": "assert(labels@.take(at as int) =~= labels@); }\n        Slots { bits: 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/label_slots.rs",
+          "function": "slots",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

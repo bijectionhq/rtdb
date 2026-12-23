@@ -336,6 +336,57 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_single_word_is_not_appended": {
+      "defect": "A run of one word is left out.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/segment_bitmap/chunks.rs",
+          "find": "if bits == 0 || words == 0 { return; }",
+          "replace": "if bits == 0 || words <= 1 { return; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/segment_bitmap/chunks.rs",
+          "function": "append",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_walk_goes_back_to_the_first_chunk": {
+      "defect": "A walk stands at the first chunk again, although it has passed it.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/segment_bitmap/chunks.rs",
+          "find": "if self.held[next].end() > word { break; }\n            next += 1;\n        }\n        next",
+          "replace": "if self.held[next].end() > word { break; }\n            next += 1;\n        }\n        0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/segment_bitmap/chunks.rs",
+          "function": "passed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_merged_set_is_empty": {
+      "defect": "The merged set holds no identifier.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/segment_bitmap/chunks.rs",
+          "find": "clear_between(out.seq(), out.seq().len() as int, at);\n                }\n            }\n        }\n        out",
+          "replace": "clear_between(out.seq(), out.seq().len() as int, at);\n                }\n            }\n        }\n        Chunks::with_capacity(0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/segment_bitmap/chunks.rs",
+          "function": "merged",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

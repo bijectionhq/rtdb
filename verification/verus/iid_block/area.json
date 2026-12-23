@@ -317,6 +317,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_later_identifier_is_the_same": {
+      "defect": "Two identifiers count as one when the first is the later.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/iid_block.rs",
+          "find": "!less(left, right) && !less(right, left)",
+          "replace": "!less(left, right)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/iid_block.rs",
+          "function": "same",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_walk_starts_past_every_selected_identifier": {
+      "defect": "A walk starts behind the last selected identifier, so no selected row is found.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/iid_block.rs",
+          "find": "let at = seek_probe(probes, 0, &lower.0);\n        Self { probes, at }",
+          "replace": "let at = probes.len();\n        Self { probes, at }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/iid_block.rs",
+          "function": "from",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

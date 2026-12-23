@@ -83,6 +83,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "no_key_lies_below": {
+      "defect": "The page says that none of its keys lies below the key, so a range starts too early.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/cow_page/page_range.rs",
+          "find": "assert(cut::places(count as int)[i] == i as usize);\n        }\n    }\n    at\n}",
+          "replace": "assert(cut::places(count as int)[i] == i as usize);\n        }\n    }\n    0\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/cow_page/page_range.rs",
+          "function": "below",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }
