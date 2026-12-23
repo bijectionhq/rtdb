@@ -658,6 +658,24 @@ rust/crates/erasure/src/storage.rs	object_names	shell	takes the names of lineage
 rust/crates/erasure/src/storage.rs	open_head	shell	reads the head image with the codec's inventory; open callees: head_image_with (fold-persisted/src/catalog/pages/root.rs)
 rust/crates/erasure/src/storage.rs	parked_retention_floor	shell	passes the call to the parked floor, which decides
 rust/crates/erasure/src/storage.rs	retains_terminal_root	shell	passes the call to the parked floor, which decides
+rust/crates/flight-sql/src/execute.rs	check_erasure	shell	require_erasure_digest decides
+rust/crates/flight-sql/src/execute.rs	execute_update	shell	require_writable decides; then the update runs in the session; open callees: require_writable (flight-sql/src/service.rs), execute_update_in (this file)
+rust/crates/flight-sql/src/execute.rs	open_query	shell	passes the query and its parameters to execute_uploaded_query; open callees: query_types (grpc/src/arrow.rs), execute_uploaded_query (session/src/statement_read.rs)
+rust/crates/flight-sql/src/server.rs	drop	shell	cancels the token and closes the service
+rust/crates/flight-sql/src/server.rs	shutdown	shell	cancels the token of the server
+rust/crates/flight-sql/src/service.rs	assign_slice_uris	shell	passes the call to the router; open callees: assign_slice_uris (flight-sql/src/config.rs)
+rust/crates/flight-sql/src/service.rs	check_attachment	shell	rtdb_session::check_attachment decides
+rust/crates/flight-sql/src/service.rs	connection	shell	passes the call to the session; open callees: connection (flight-sql/src/sessions.rs)
+rust/crates/flight-sql/src/service.rs	enter	shell	the gate's admit decides; the gate is then reported; open callees: gate (this file), admit (flight-sql/src/execute.rs), report (this file)
+rust/crates/flight-sql/src/service.rs	fence_session	shell	closes the session
+rust/crates/flight-sql/src/service.rs	handoff	shell	the egress admit decides; open callees: admit (flight-sql/src/execute.rs)
+rust/crates/flight-sql/src/service.rs	leave	shell	the gate's leave decides; the gate is then reported; open callees: gate (this file), report (this file)
+rust/crates/flight-sql/src/service.rs	report_stopped	shell	sends one status
+rust/crates/flight-sql/src/service.rs	reserve	shell	the budget decides
+rust/crates/flight-sql/src/service.rs	retire_session	shell	fences the session and then retires it
+rust/crates/flight-sql/src/service.rs	sweep	shell	sweeps the three tables and publishes; open callees: publish (this file)
+rust/crates/flight-sql/src/sessions.rs	close	shell	passes the call to close_resources; open callees: close_resources (this file)
+rust/crates/flight-sql/src/sessions.rs	drop	shell	passes the call to close_resources; open callees: close_resources (this file)
 rust/crates/grpc/src/admission.rs	drop	shell	one cancellation
 rust/crates/grpc/src/arrow.rs	batch	shell	passes the call to the encoder, or projects the record batch
 rust/crates/grpc/src/arrow.rs	build	shell	reserves the given bound and then runs the caller's builder
