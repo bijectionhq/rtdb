@@ -154,6 +154,7 @@ impl PieceKey {
 }
 
 mod operation;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod unit_set;
 pub use operation::Operation;
 

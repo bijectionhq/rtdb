@@ -1,17 +1,23 @@
 pub mod bloom;
 mod bucketer;
 mod filter_step;
+#[allow(clippy::indexing_slicing, clippy::unwrap_used, reason = "Verus proves that nothing here panics.")]
 mod insert_step;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod leaf_find_step;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod leaf_merge_step;
 mod leaf_sort_step;
 mod leaf_split_step;
+#[allow(clippy::indexing_slicing, clippy::unwrap_used, reason = "Verus proves that nothing here panics.")]
 pub(crate) mod partition_step;
 mod memory;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod walk_step;
 mod event_row;
 mod metadata;
 mod reach_step;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod select_step;
 mod summary_step;
 mod published;

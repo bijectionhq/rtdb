@@ -22,6 +22,7 @@ use crate::field;
 
 use chunks::{Chunk, Chunks, Merge};
 
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod chunks;
 
 const MAGIC: &[u8; 4] = b"RSB1";

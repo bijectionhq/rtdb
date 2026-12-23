@@ -25,6 +25,7 @@ use crate::arrow_tail::footer_in;
 use crate::field;
 use crate::ipc::read::{block_header, file_block};
 
+#[allow(clippy::indexing_slicing, clippy::unwrap_used, reason = "Verus proves that nothing here panics.")]
 mod reference;
 pub use reference::{MAX_PAGE_BYTES, ROOT_REF_FIXED_BYTES};
 use reference::{ALLOCATION_BYTES, Invalid, Reference};

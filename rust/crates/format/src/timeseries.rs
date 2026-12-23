@@ -40,6 +40,7 @@ use crate::zone_map::{
 
 mod decode_charge;
 mod header_rule;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod retraction_cut;
 mod value_tag;
 

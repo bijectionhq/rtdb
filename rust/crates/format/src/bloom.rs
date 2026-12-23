@@ -8,6 +8,7 @@ use rtdb_value::{error::{Anomaly, Result}, logical::{LogicalType, ScalarType}, i
 
 use crate::field::{self, take};
 
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod probe_step;
 
 use probe_step::{Marks, all_marked, mark_all};

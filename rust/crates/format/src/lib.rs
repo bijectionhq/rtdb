@@ -1,10 +1,14 @@
 #![deny(unsafe_code)]
 #![cfg_attr(not(test), deny(clippy::disallowed_types))]
+#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
 
 pub mod alp;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 pub mod arrow_tail;
 pub mod dod;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod packed_bits;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod packed_cells;
 mod series_pack;
 pub mod basis;
@@ -30,14 +34,17 @@ pub mod parquet;
 pub mod table_keys;
 pub use event_file::EventFile;
 pub use table_keys::DataFormat;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod magic;
 pub use magic::detect_format;
 pub mod metadata;
 pub mod ordered_index_key;
 pub mod spatial_index_spec;
 pub mod vector_index_spec;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod field;
 mod file_block;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod frame_step;
 pub mod page_directory;
 pub mod probe;
@@ -45,21 +52,28 @@ pub mod run_index;
 pub mod float_xor;
 pub mod segment_bitmap;
 pub mod timeline_segments;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod tag_marks;
 mod time_rows;
 pub mod timeseries;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod label_slots;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod page_facts;
 pub mod zone_map;
 mod zone_skip;
 mod statistics;
 mod dated_file;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 pub mod key_bound;
 pub use statistics::columns_for_event_page;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod iid_block;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod iid_bounds;
 mod iid_native;
 mod iid_prefix;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 pub mod page_walk;
 
 pub mod generated {
