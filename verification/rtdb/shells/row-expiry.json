@@ -22,7 +22,7 @@
         "rust/crates/tx/src/transact/adapter_resolve/replay.rs"
       ],
       "require": {
-        "replay compares a bounded delete with the selected arm at its assigned time": "adapter::Mutation::Retract \\{ table: target, place, id, from, to, units: carried \\} => target == table && carried == units\\s*&& rtdb_value::place::row_key\\(place, id\\) == \\*key\\s*&& adapter::Instant::retract_interval\\(\\*from, \\*to, time\\)\\s*\\.is_some_and\\(\\|requested\\| requested\\.intersection\\(\\*valid\\) == Some\\(\\*valid\\)\\)"
+        "replay compares a bounded delete with the selected arm at its assigned time": "self\\.removals\\(table, key\\)\\.any\\(\\|op\\| match op \\{\\s*adapter::Mutation::Retract \\{ from, to, units: carried, \\.\\. \\} => carried == units\\s*&& adapter::Instant::retract_interval\\(\\*from, \\*to, time\\)\\s*\\.is_some_and\\(\\|requested\\| requested\\.intersection\\(valid\\) == Some\\(valid\\)\\)"
       }
     },
     {

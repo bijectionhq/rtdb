@@ -29,14 +29,22 @@ fn kind_of(change: Change) -> crate::unexplained::Kind {
 struct Asked<'a> {
     ops: &'a [adapter::Mutation],
     rows: BTreeSet<(TableName, Vec<u8>)>,
+    /// The deletes and retracts, by the row that each names.
+    removals: BTreeMap<(&'a TableName, Vec<u8>), Vec<&'a adapter::Mutation>>,
     dropped: BTreeSet<&'a TableName>,
     holds: bool,
 }
 
 impl<'a> Asked<'a> {
     fn by(ops: &'a [adapter::Mutation], adds: &[adapter::BoundedAdd]) -> Self {
+        let mut removals = BTreeMap::<_, Vec<_>>::new();
+        for op in ops {
+            if let adapter::Mutation::Delete { table, place, id, .. } | adapter::Mutation::Retract { table, place, id, .. } = op {
+                removals.entry((table, rtdb_value::place::row_key(place, id))).or_default().push(op);
+            }
+        }
         Self {
-            ops, rows: adapter::row_addresses(ops, adds),
+            ops, rows: adapter::row_addresses(ops, adds), removals,
             dropped: ops.iter().filter_map(|op| match op { adapter::Mutation::DropTable { table, .. } => Some(table), _ => None }).collect(),
             holds: ops.iter().any(|op| matches!(op, adapter::Mutation::Erase(erase) if erase.hold.is_some())),
         }
@@ -50,8 +58,21 @@ impl<'a> Asked<'a> {
     }
 
     fn deletes(&self, table: &TableName, key: &[u8], units: &BTreeSet<Vec<u8>>) -> bool {
-        self.ops.iter().any(|op| matches!(op, adapter::Mutation::Delete { table: target, place, id, units: carried }
-            if target == table && rtdb_value::place::row_key(place, id) == key && carried == units))
+        self.removals(table, key).any(|op| matches!(op, adapter::Mutation::Delete { units: carried, .. } if carried == units))
+    }
+
+    /// Whether a retract of the row carries `units` and asks for all of `valid`, once its ends are resolved at `time`.
+    fn retracts(&self, table: &TableName, key: &[u8], units: &BTreeSet<Vec<u8>>, valid: typed::ValidTime, time: Timestamp) -> bool {
+        self.removals(table, key).any(|op| match op {
+            adapter::Mutation::Retract { from, to, units: carried, .. } => carried == units
+                && adapter::Instant::retract_interval(*from, *to, time)
+                    .is_some_and(|requested| requested.intersection(valid) == Some(valid)),
+            _ => false,
+        })
+    }
+
+    fn removals<'s>(&'s self, table: &'s TableName, key: &[u8]) -> impl Iterator<Item = &'s adapter::Mutation> {
+        self.removals.get(&(table, key.to_vec())).into_iter().flatten().copied()
     }
 
     fn erases(&self, permit: &[u8; 32], units: &BTreeSet<Vec<u8>>) -> bool {
@@ -267,15 +288,23 @@ pub(in crate::transact) fn check_record(
             }
             // Each cancelled deadline's row is one the frame's writes remove: deleted, its visible version erased, or its
             // table dropped.
-            let removes = |table: &TableRef, key: &[u8]| writes.iter().any(|write| match write {
-                adapter::Write::Delete { valid, .. } if !valid.at(receipt.system_time.0).contains(receipt.system_time.0) => false,
-                adapter::Write::Delete { table: removed, key: row, .. } | adapter::Write::Erase { table: removed, key: row, ends_visible: true, .. } =>
-                    removed.table_ref() == *table && row.as_slice() == key,
-                adapter::Write::Drop(dropped) => dropped.table_ref() == *table,
-                adapter::Write::Erase { ends_visible: false, .. } | adapter::Write::Put { .. }
-                | adapter::Write::Define { .. } | adapter::Write::EndExpiries { .. } | adapter::Write::FoldExpired { .. } | adapter::Write::SetGlobal { .. } | adapter::Write::InstantSeries(_) => false,
-            });
-            if !cancelled.iter().all(|ended| removes(&ended.address.key.table, &ended.address.key.bytes)) {
+            let (mut removed, mut dropped) = (BTreeSet::new(), BTreeSet::new());
+            for write in writes.iter().filter(|_| !cancelled.is_empty()) {
+                match write {
+                    adapter::Write::Delete { valid, .. } if !valid.at(receipt.system_time.0).contains(receipt.system_time.0) => {}
+                    adapter::Write::Delete { table, key, .. } | adapter::Write::Erase { table, key, ends_visible: true, .. } => {
+                        removed.insert((table.table_ref(), key.as_slice()));
+                    }
+                    adapter::Write::Drop(table) => { dropped.insert(table.table_ref()); }
+                    adapter::Write::Erase { ends_visible: false, .. } | adapter::Write::Put { .. } | adapter::Write::Define { .. }
+                    | adapter::Write::EndExpiries { .. } | adapter::Write::FoldExpired { .. } | adapter::Write::SetGlobal { .. }
+                    | adapter::Write::InstantSeries(_) => {}
+                }
+            }
+            if !cancelled.iter().all(|ended| {
+                let key = &ended.address.key;
+                dropped.contains(&key.table) || removed.contains(&(key.table.clone(), key.bytes.as_ref()))
+            }) {
                 return Err(invalid_record());
             }
             for write in writes {
@@ -552,13 +581,8 @@ fn check_changes<'w>(
                         (Change::RemoveAlways, *table == rtdb_typed::erase::binding::attachment_table()),
                     adapter::DeleteValidTime::All => (Change::RemoveAlways, asked.deletes(table, key, units)),
                     adapter::DeleteValidTime::FromCommit => (Change::RemoveFromCommit, asked.deletes(table, key, units)),
-                    adapter::DeleteValidTime::Interval(valid) => (Change::RemoveInterval, ops.iter().any(|op| match op {
-                        adapter::Mutation::Retract { table: target, place, id, from, to, units: carried } => target == table && carried == units
-                            && rtdb_value::place::row_key(place, id) == *key
-                            && adapter::Instant::retract_interval(*from, *to, time)
-                                .is_some_and(|requested| requested.intersection(*valid) == Some(*valid)),
-                        _ => false,
-                    })),
+                    adapter::DeleteValidTime::Interval(valid) =>
+                        (Change::RemoveInterval, asked.retracts(table, key, units, *valid, time)),
                 };
                 admits(table, change, named, units.is_empty())
             }

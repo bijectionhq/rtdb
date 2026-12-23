@@ -3107,7 +3107,7 @@ class TransactionShellTests(ShellCase):
              "Write::Delete { valid, .. } if !valid.at(self.commit_time).contains(self.commit_time) => {}",
              ""),
             ("replay compares a bounded delete with the selected arm at its assigned time",
-             ".is_some_and(|requested| requested.intersection(*valid) == Some(*valid))",
+             ".is_some_and(|requested| requested.intersection(valid) == Some(valid))",
              ".is_some_and(|requested| requested.overlaps(valid))"),
             ("a row is live strictly before its expiry and always without one, by one rule",
              "Some(end) => end > at,", "Some(end) => end >= at,"),
