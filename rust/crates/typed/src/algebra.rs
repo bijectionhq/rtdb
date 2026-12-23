@@ -11,8 +11,13 @@
 
 use crate::{query::equijoin::Mode, read::ExactFallback};
 
+mod evidence;
 mod properties;
 
+pub use evidence::{
+    AchievedMaintenance, AdmittedPlan, ExecutionOutcome, ExecutionSource, FallbackReason, MaintainedAdmissionEvidence,
+    MaintainedKind, MaintainedLiveCheck, MaintainedScopeBinding, RequestedApproximation, RequestedProperties,
+};
 pub use properties::{
     Approximation, Bounds, CompositionRefusal, Continuation, CursorBinding, Dependency, Disclosure, FastPathRefusal,
     GovernedMaintenanceObligations, Identity, Maintenance, Multiplicity, MultiplicityNeed, Order, OrderTerm, Properties,
@@ -645,17 +650,6 @@ pub struct OrderLimitSpec {
     pub paged: bool,
 }
 
-/// Approximation tolerance explicitly requested by the caller or logical plan.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum RequestedApproximation {
-    /// Caller requires exact evaluation (`exact: true`, `recall >= 1.0`, or non-approximate family).
-    ExactOnly,
-    /// Caller permits recall-bounded approximate ranking (`exact: false` without `recall >= 1.0`).
-    RecallBoundedAllowed,
-    /// Caller requested an unpaged depth-bounded ranking window (exact within top-`k` depth).
-    DepthBounded,
-}
-
 impl RequestedApproximation {
     /// Canonical exact-vs-approximate classification for vector ranking inputs.
     /// Unifies `exact || recall >= 1.0` across kernel algebra, host ranked watch classification,
@@ -667,424 +661,6 @@ impl RequestedApproximation {
             Self::RecallBoundedAllowed
         }
     }
-
-    pub const fn allows_approximate(self) -> bool {
-        matches!(self, Self::RecallBoundedAllowed)
-    }
-}
-
-/// Logical intent requested by the caller before physical or disclosure eligibility is applied.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct RequestedProperties {
-    pub multiplicity: Multiplicity,
-    pub valid_time: ValidTime,
-    pub approximation: RequestedApproximation,
-    pub paged: bool,
-    pub ordered: bool,
-    pub logical_limit: Option<u64>,
-}
-
-impl FastPathRefusal {
-    pub const fn into_composition_refusal(self) -> CompositionRefusal {
-        match self {
-            Self::NotExact => CompositionRefusal::ApproximateNotAllowed,
-            Self::DisclosureRestricted
-            | Self::PerRowAdmitted
-            | Self::UnsupportedRankOrder
-            | Self::ScopeUnbound
-            | Self::ScopeMismatch
-            | Self::EpochDrifted
-            | Self::CutUncovered
-            | Self::StandingLapsed
-            | Self::IncompleteCoverage => CompositionRefusal::DisclosureUnsatisfied,
-            Self::ErasureUnitSensitive | Self::ContinuationForbidden => {
-                CompositionRefusal::ErasureUnitUnsafe
-            },
-            Self::ExpiryEnforced
-            | Self::ClockBound
-            | Self::TemporalAxisNotAtemporal
-            | Self::ValidModeMismatch => CompositionRefusal::MovingPresentNotAllowed,
-            Self::OrderNotTieBroken => CompositionRefusal::OrderNotTieBroken,
-        }
-    }
-}
-
-/// Which maintained answer class live admission evidence licenses.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum MaintainedKind {
-    /// Plain public atemporal relational delta view (`can_use_maintained_answers`).
-    PlainDelta,
-    /// Governed relational delta view over protected, erasable, expiring,
-    /// or point valid-time tables (`check_governed_maintained_structure`).
-    GovernedDelta,
-    /// Bounded ranked top-k maintained view (`can_use_ranked_top_k_maintenance`).
-    RankedTopK,
-}
-
-/// Opaque cryptographic binding of one admitted read execution scope:
-/// canonical read identity, cut position, and host-computed authorization/epoch
-/// digest covering reader, commit, world, purpose, grants, clearances, active
-/// program, structural epochs, admitted places, erasure dependency, and
-/// valid-time mode.
-///
-/// RTDB treats these digests opaquely (no shadow authority model in RTDB) and
-/// enforces exact equality across admitted plan, live lookup check, host view
-/// witness, and delivery realization so validated evidence cannot be reused
-/// for another read, cut, authority, or epoch.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct MaintainedScopeBinding {
-    read_digest: [u8; 32],
-    cut_pos: u64,
-    authority_epoch_digest: [u8; 32],
-}
-
-impl MaintainedScopeBinding {
-    /// Construct a scope binding, refusing uninitialized all-zero digests.
-    pub fn new(
-        read_digest: [u8; 32],
-        cut_pos: u64,
-        authority_epoch_digest: [u8; 32],
-    ) -> Result<Self, FastPathRefusal> {
-        if read_digest == [0u8; 32] || authority_epoch_digest == [0u8; 32] {
-            return Err(FastPathRefusal::ScopeUnbound);
-        }
-        Ok(Self { read_digest, cut_pos, authority_epoch_digest })
-    }
-
-    pub const fn read_digest(&self) -> [u8; 32] {
-        self.read_digest
-    }
-
-    pub const fn cut_pos(&self) -> u64 {
-        self.cut_pos
-    }
-
-    pub const fn authority_epoch_digest(&self) -> [u8; 32] {
-        self.authority_epoch_digest
-    }
-}
-
-/// Live database-invariant check inputs supplied at actual maintained lookup.
-///
-/// Carries no `Default` and no all-true constant; every invariant (scope
-/// equality, 3-way structural epoch equality, cut coverage, monotonic clock &
-/// temporal floor/ceiling bounds, RG-964 standing window & deadline, F12-2
-/// unit exclusion, valid-time mode, and covering predicate completeness) is
-/// verified by [`AdmittedPlan::validate_maintained_admission`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct MaintainedLiveCheck {
-    pub kind: MaintainedKind,
-    /// Scope binding computed from the live admitted read attempt (includes `cut_pos`).
-    pub expected_scope: MaintainedScopeBinding,
-    /// Read identity observed directly on the candidate view (no request cut echoed).
-    pub view_read_digest: [u8; 32],
-    /// Authority/labels/world/program/places/custody/temporal/epochs digest recomputed
-    /// strictly from the candidate view's own stored metadata (no request cut echoed).
-    pub view_authority_epoch_digest: [u8; 32],
-    /// Digest of structural epochs observed at the frame's cut.
-    pub cut_epochs_digest: [u8; 32],
-    /// Digest of live Store head structural epochs re-verified at lookup/delivery.
-    pub live_head_epochs_digest: [u8; 32],
-    /// Digest of structural epochs captured when the candidate view was seeded.
-    pub view_epochs_digest: [u8; 32],
-    pub cut_pos: u64,
-    pub view_basis_pos: u64,
-    pub view_valid_through_pos: u64,
-    pub view_last_change_pos: Option<u64>,
-    pub present_micros: i64,
-    pub view_created_clock_micros: i64,
-    pub view_valid_from_floor_micros: Option<i64>,
-    pub view_time_boundary_micros: Option<i64>,
-    pub standing_until_micros: Option<i64>,
-    pub requires_standing_window: bool,
-    pub frame_age_micros: u64,
-    pub view_age_micros: u64,
-    pub standing_window_micros: u64,
-    pub pending_erasure: bool,
-    pub frame_has_erasure_units: bool,
-    pub view_unit_free: bool,
-    pub custody_matched: bool,
-    pub valid_mode_matched: bool,
-    pub covering_predicates_complete: bool,
-}
-
-/// Validated, scope-bound admission evidence licensing delivery of one
-/// maintained answer hit.
-///
-/// Private fields with no `Default` and no static all-true constructor;
-/// constructible only through [`AdmittedPlan::validate_maintained_admission`]
-/// and re-checked against [`AdmittedPlan::maintained_scope`] at
-/// [`DeliveredProperties::realize`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct MaintainedAdmissionEvidence {
-    kind: MaintainedKind,
-    scope: MaintainedScopeBinding,
-    epochs_digest: [u8; 32],
-    present_micros: i64,
-    valid_until_micros: Option<i64>,
-}
-
-impl MaintainedAdmissionEvidence {
-    pub const fn kind(&self) -> MaintainedKind {
-        self.kind
-    }
-
-    pub const fn scope(&self) -> MaintainedScopeBinding {
-        self.scope
-    }
-
-    pub const fn epochs_digest(&self) -> [u8; 32] {
-        self.epochs_digest
-    }
-
-    pub const fn present_micros(&self) -> i64 {
-        self.present_micros
-    }
-
-    pub const fn valid_until_micros(&self) -> Option<i64> {
-        self.valid_until_micros
-    }
-
-    /// Project this validated evidence into the matching [`ExecutionSource`] variant.
-    pub const fn execution_source(self) -> ExecutionSource {
-        match self.kind {
-            MaintainedKind::PlainDelta => ExecutionSource::MaintainedDeltaHit(self),
-            MaintainedKind::GovernedDelta => ExecutionSource::MaintainedGovernedDeltaHit(self),
-            MaintainedKind::RankedTopK => ExecutionSource::MaintainedRankedHit(self),
-        }
-    }
-
-    /// Whether this evidence legally licenses `GroupStrategy::MaintainedDelta`
-    /// over `props` in [`crate::planning::plan_group`].
-    pub fn satisfies_group_properties(&self, props: &Properties) -> bool {
-        match self.kind {
-            MaintainedKind::PlainDelta => props.can_use_maintained_answers().is_ok(),
-            MaintainedKind::GovernedDelta => props.check_governed_maintained_structure().is_ok(),
-            MaintainedKind::RankedTopK => false,
-        }
-    }
-}
-
-/// Proof-carrying token constructed only after full algebraic admission succeeds.
-///
-/// Fast paths (`MaintainedAnswers`, `RetainedPages`, `OrderedSeek`) take `&AdmittedPlan` so
-/// serving without prior authoritative RTDB algebra admission is unrepresentable.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct AdmittedPlan {
-    requested: RequestedProperties,
-    eligible: Properties,
-    maintained_scope: Option<MaintainedScopeBinding>,
-}
-
-impl AdmittedPlan {
-    /// Admit `eligible` properties against caller `requested` intent, refusing any
-    /// contradiction (such as recall-bounded eligibility when exact-only was requested,
-    /// unclear fields, or paging an approximate ranking).
-    pub fn admit(
-        requested: RequestedProperties,
-        eligible: Properties,
-    ) -> Result<Self, CompositionRefusal> {
-        if !eligible.disclosure.clear_fields_only {
-            return Err(CompositionRefusal::DisclosureUnsatisfied);
-        }
-        if !requested.approximation.allows_approximate() && eligible.approximation.is_recall_bounded() {
-            return Err(CompositionRefusal::ApproximateNotAllowed);
-        }
-        if requested.paged && eligible.approximation.is_recall_bounded() {
-            return Err(CompositionRefusal::ApproximateNotAllowed);
-        }
-        Ok(Self { requested, eligible, maintained_scope: None })
-    }
-
-    /// Bind this admitted plan to one concrete maintained read execution scope
-    /// (`read_digest`, `cut_pos`, and host `authority_epoch_digest`).
-    pub const fn bind_maintained_scope(mut self, scope: MaintainedScopeBinding) -> Self {
-        self.maintained_scope = Some(scope);
-        self
-    }
-
-    pub const fn maintained_scope(&self) -> Option<MaintainedScopeBinding> {
-        self.maintained_scope
-    }
-
-    pub const fn requested(&self) -> &RequestedProperties {
-        &self.requested
-    }
-
-    pub const fn eligible(&self) -> &Properties {
-        &self.eligible
-    }
-
-    /// Refine eligible properties after an additional admitted composition stage (such as
-    /// `group_page_properties`) while preserving the original requested intent and bound scope.
-    pub fn refine_eligible(self, eligible: Properties) -> Result<Self, CompositionRefusal> {
-        let mut refined = Self::admit(self.requested, eligible)?;
-        refined.maintained_scope = self.maintained_scope;
-        Ok(refined)
-    }
-
-    pub const fn can_use_retained_pages(&self) -> Result<(), FastPathRefusal> {
-        self.eligible.can_use_retained_pages()
-    }
-
-    pub const fn can_use_maintained_answers(&self) -> Result<(), FastPathRefusal> {
-        self.eligible.can_use_maintained_answers()
-    }
-
-    pub const fn check_governed_maintained_structure(
-        &self,
-    ) -> Result<GovernedMaintenanceObligations, FastPathRefusal> {
-        self.eligible.check_governed_maintained_structure()
-    }
-
-    pub const fn can_use_ordered_seek(&self) -> Result<(), FastPathRefusal> {
-        self.eligible.can_use_ordered_seek()
-    }
-
-    pub const fn can_use_ranked_top_k_maintenance(&self) -> Result<(), FastPathRefusal> {
-        self.eligible.can_use_ranked_top_k_maintenance()
-    }
-
-    /// Validate live maintained lookup invariants against this admitted plan
-    /// and its bound scope, producing scope-bound [`MaintainedAdmissionEvidence`]
-    /// only when every algebraic, scope, 3-way epoch, cut-coverage, erasure,
-    /// standing, valid-time, and monotonic-clock invariant holds.
-    pub fn validate_maintained_admission(
-        &self,
-        check: &MaintainedLiveCheck,
-    ) -> Result<MaintainedAdmissionEvidence, FastPathRefusal> {
-        let obligations = match check.kind {
-            MaintainedKind::PlainDelta => {
-                self.can_use_maintained_answers()?;
-                GovernedMaintenanceObligations {
-                    requires_governed_evidence: false,
-                    requires_unit_exclusion: false,
-                    requires_time_boundary: false,
-                    requires_valid_time_mode: false,
-                }
-            },
-            MaintainedKind::GovernedDelta => self.check_governed_maintained_structure()?,
-            MaintainedKind::RankedTopK => {
-                self.can_use_ranked_top_k_maintenance()?;
-                GovernedMaintenanceObligations {
-                    requires_governed_evidence: false,
-                    requires_unit_exclusion: false,
-                    requires_time_boundary: false,
-                    requires_valid_time_mode: false,
-                }
-            },
-        };
-
-        let Some(plan_scope) = self.maintained_scope else {
-            return Err(FastPathRefusal::ScopeUnbound);
-        };
-        if plan_scope != check.expected_scope
-            || check.view_read_digest != plan_scope.read_digest
-            || check.view_authority_epoch_digest != plan_scope.authority_epoch_digest
-            || check.cut_pos != plan_scope.cut_pos
-        {
-            return Err(FastPathRefusal::ScopeMismatch);
-        }
-
-        if check.cut_epochs_digest == [0u8; 32]
-            || check.live_head_epochs_digest == [0u8; 32]
-            || check.view_epochs_digest == [0u8; 32]
-            || check.cut_epochs_digest != check.live_head_epochs_digest
-            || check.cut_epochs_digest != check.view_epochs_digest
-        {
-            return Err(FastPathRefusal::EpochDrifted);
-        }
-
-        if check.view_basis_pos > check.cut_pos
-            || check.view_valid_through_pos < check.cut_pos
-            || check.view_last_change_pos.is_some_and(|at| at > check.cut_pos)
-        {
-            return Err(FastPathRefusal::CutUncovered);
-        }
-
-        if check.pending_erasure {
-            return Err(FastPathRefusal::ContinuationForbidden);
-        }
-        if check.frame_has_erasure_units || !check.view_unit_free || !check.custody_matched {
-            return Err(FastPathRefusal::ErasureUnitSensitive);
-        }
-
-        if !check.valid_mode_matched {
-            return Err(FastPathRefusal::ValidModeMismatch);
-        }
-        if !check.covering_predicates_complete {
-            return Err(FastPathRefusal::IncompleteCoverage);
-        }
-
-        if check.standing_until_micros.is_some_and(|until| check.present_micros >= until) {
-            return Err(FastPathRefusal::StandingLapsed);
-        }
-        if check.requires_standing_window
-            && (check.standing_window_micros == 0
-                || check.frame_age_micros >= check.standing_window_micros
-                || check.view_age_micros >= check.standing_window_micros)
-        {
-            return Err(FastPathRefusal::StandingLapsed);
-        }
-
-        if check.present_micros < check.view_created_clock_micros {
-            return Err(FastPathRefusal::ClockBound);
-        }
-        if check.view_valid_from_floor_micros.is_some_and(|floor| check.present_micros < floor) {
-            return Err(FastPathRefusal::ClockBound);
-        }
-        if check
-            .view_time_boundary_micros
-            .is_some_and(|boundary| check.present_micros >= boundary)
-        {
-            return Err(FastPathRefusal::ClockBound);
-        }
-        if obligations.requires_time_boundary && check.view_valid_from_floor_micros.is_none() {
-            return Err(FastPathRefusal::ClockBound);
-        }
-
-        let valid_until_micros = match (check.view_time_boundary_micros, check.standing_until_micros)
-        {
-            (Some(a), Some(b)) => Some(a.min(b)),
-            (Some(a), None) | (None, Some(a)) => Some(a),
-            (None, None) => None,
-        };
-
-        Ok(MaintainedAdmissionEvidence {
-            kind: check.kind,
-            scope: plan_scope,
-            epochs_digest: check.live_head_epochs_digest,
-            present_micros: check.present_micros,
-            valid_until_micros,
-        })
-    }
-}
-
-/// Closed, disclosure-safe reason why execution fell back from an eligible fast path or router.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum FallbackReason {
-    CacheMiss,
-    NotSeeded,
-    Evicted,
-    Expired,
-    EpochChanged,
-    ClockInvalidated,
-    ErasureInvalidated,
-    NoActiveRouter,
-    ReaderLabels,
-    LookaheadExhausted,
-    Rebaselined,
-    CorpusStatsDrifted,
-    IndexVersionChanged,
-    RouterCalibrated,
-    FusedRankShift,
-    PartnerMutation,
-    GovernanceExcluded,
-    ShapeIneligible,
-    StagedWrites,
-    BudgetExceeded,
-    CrossProcess,
-    WitnessUnavailable,
 }
 
 impl FallbackReason {
@@ -1162,21 +738,6 @@ impl AttemptedFastPath {
     }
 }
 
-/// Actual runtime source that produced an answer page.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ExecutionSource {
-    Fresh,
-    MaintainedDeltaHit(MaintainedAdmissionEvidence),
-    MaintainedGovernedDeltaHit(MaintainedAdmissionEvidence),
-    MaintainedRankedHit(MaintainedAdmissionEvidence),
-    RetainedPageHit,
-    OrderedSeekPage,
-    RecomputedAfterMiss { reason: FallbackReason },
-    Rebaselined { reason: FallbackReason },
-    Restarted { reason: FallbackReason },
-    SilenceCertified,
-}
-
 impl ExecutionSource {
     /// Canonical closed wire token aligned with `bijection-query-explanation/v1`.
     pub const fn wire_str(&self) -> &'static str {
@@ -1209,18 +770,6 @@ impl ExecutionSource {
     }
 }
 
-/// Actual watch/view maintenance achieved during execution (distinct from static eligibility).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum AchievedMaintenance {
-    NotMaintained,
-    MaintainedDeltaHit,
-    MaintainedRankedHit,
-    SilenceCertified,
-    WakeOnlyCertified,
-    Rebaselined { reason: FallbackReason },
-    RecomputedFallback { reason: FallbackReason },
-}
-
 impl AchievedMaintenance {
     /// Canonical closed wire token aligned with `bijection-query-explanation/v1`.
     pub const fn wire_str(&self) -> &'static str {
@@ -1235,10 +784,6 @@ impl AchievedMaintenance {
         }
     }
 
-    pub const fn is_direct_hit(&self) -> bool {
-        matches!(self, Self::MaintainedDeltaHit | Self::MaintainedRankedHit)
-    }
-
     pub const fn fallback_reason(&self) -> Option<FallbackReason> {
         match self {
             Self::Rebaselined { reason } | Self::RecomputedFallback { reason } => Some(*reason),
@@ -1249,17 +794,6 @@ impl AchievedMaintenance {
             | Self::WakeOnlyCertified => None,
         }
     }
-}
-
-/// Runtime execution facts observed when serving an admitted plan.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ExecutionOutcome {
-    pub source: ExecutionSource,
-    pub approximation: Approximation,
-    pub continuation: Continuation,
-    pub maintenance: AchievedMaintenance,
-    pub complete: bool,
-    pub truncated: bool,
 }
 
 /// Final delivered properties separating requested intent, eligible properties, attempted fast path,
@@ -1294,128 +828,10 @@ impl DeliveredProperties {
         outcome: ExecutionOutcome,
         attempted: AttemptedFastPath,
     ) -> Result<Self, CompositionRefusal> {
-        if !admitted.requested.approximation.allows_approximate()
-            && outcome.approximation.is_recall_bounded()
-        {
-            return Err(CompositionRefusal::ApproximateNotAllowed);
-        }
-        if outcome.approximation.is_recall_bounded()
-            && !matches!(outcome.continuation, Continuation::None | Continuation::Forbidden)
-        {
-            return Err(CompositionRefusal::ApproximateNotAllowed);
-        }
-        if matches!(admitted.eligible.continuation, Continuation::Forbidden)
-            && !matches!(outcome.continuation, Continuation::None | Continuation::Forbidden)
-        {
-            return Err(CompositionRefusal::ErasureUnitUnsafe);
-        }
-        match outcome.source {
-            ExecutionSource::RetainedPageHit => {
-                admitted
-                    .can_use_retained_pages()
-                    .map_err(FastPathRefusal::into_composition_refusal)?;
-            },
-            ExecutionSource::MaintainedDeltaHit(evidence) => {
-                admitted
-                    .can_use_maintained_answers()
-                    .map_err(FastPathRefusal::into_composition_refusal)?;
-                if evidence.kind() != MaintainedKind::PlainDelta {
-                    return Err(FastPathRefusal::ScopeMismatch.into_composition_refusal());
-                }
-                match admitted.maintained_scope() {
-                    Some(scope) if scope == evidence.scope() => {},
-                    Some(_) => return Err(FastPathRefusal::ScopeMismatch.into_composition_refusal()),
-                    None => return Err(FastPathRefusal::ScopeUnbound.into_composition_refusal()),
-                }
-            },
-            ExecutionSource::MaintainedGovernedDeltaHit(evidence) => {
-                admitted
-                    .check_governed_maintained_structure()
-                    .map_err(FastPathRefusal::into_composition_refusal)?;
-                if evidence.kind() != MaintainedKind::GovernedDelta {
-                    return Err(FastPathRefusal::ScopeMismatch.into_composition_refusal());
-                }
-                match admitted.maintained_scope() {
-                    Some(scope) if scope == evidence.scope() => {},
-                    Some(_) => return Err(FastPathRefusal::ScopeMismatch.into_composition_refusal()),
-                    None => return Err(FastPathRefusal::ScopeUnbound.into_composition_refusal()),
-                }
-            },
-            ExecutionSource::MaintainedRankedHit(evidence) => {
-                if outcome.approximation.is_recall_bounded() {
-                    return Err(CompositionRefusal::ApproximateNotAllowed);
-                }
-                admitted
-                    .can_use_ranked_top_k_maintenance()
-                    .map_err(FastPathRefusal::into_composition_refusal)?;
-                if evidence.kind() != MaintainedKind::RankedTopK {
-                    return Err(FastPathRefusal::ScopeMismatch.into_composition_refusal());
-                }
-                match admitted.maintained_scope() {
-                    Some(scope) if scope == evidence.scope() => {},
-                    Some(_) => return Err(FastPathRefusal::ScopeMismatch.into_composition_refusal()),
-                    None => return Err(FastPathRefusal::ScopeUnbound.into_composition_refusal()),
-                }
-            },
-            ExecutionSource::OrderedSeekPage => {
-                admitted
-                    .can_use_ordered_seek()
-                    .map_err(FastPathRefusal::into_composition_refusal)?;
-            },
-            ExecutionSource::SilenceCertified => {
-                if outcome.approximation.is_recall_bounded() {
-                    return Err(CompositionRefusal::ApproximateNotAllowed);
-                }
-                if admitted.eligible.dependency.erasure_bound {
-                    return Err(CompositionRefusal::ErasureUnitUnsafe);
-                }
-                if matches!(admitted.eligible.dependency.maintenance, Maintenance::SnapshotOnly) {
-                    return Err(CompositionRefusal::InconsistentDelivery);
-                }
-            },
-            ExecutionSource::Fresh
-            | ExecutionSource::RecomputedAfterMiss { .. }
-            | ExecutionSource::Rebaselined { .. }
-            | ExecutionSource::Restarted { .. } => {},
-        }
-        // Delivery consistency checks: reject forged or contradictory maintenance/completeness claims.
-        let maintenance_consistent = match outcome.source {
-            ExecutionSource::MaintainedDeltaHit(_)
-            | ExecutionSource::MaintainedGovernedDeltaHit(_) => {
-                matches!(outcome.maintenance, AchievedMaintenance::MaintainedDeltaHit)
-            },
-            ExecutionSource::MaintainedRankedHit(_) => {
-                matches!(outcome.maintenance, AchievedMaintenance::MaintainedRankedHit)
-            },
-            ExecutionSource::SilenceCertified => {
-                matches!(outcome.maintenance, AchievedMaintenance::SilenceCertified)
-            },
-            ExecutionSource::Fresh
-            | ExecutionSource::RetainedPageHit
-            | ExecutionSource::OrderedSeekPage
-            | ExecutionSource::RecomputedAfterMiss { .. }
-            | ExecutionSource::Rebaselined { .. }
-            | ExecutionSource::Restarted { .. } => !matches!(
-                outcome.maintenance,
-                AchievedMaintenance::MaintainedDeltaHit
-                    | AchievedMaintenance::MaintainedRankedHit
-                    | AchievedMaintenance::SilenceCertified
-            ),
-        };
-        if !maintenance_consistent {
-            return Err(CompositionRefusal::InconsistentDelivery);
-        }
-        if outcome.complete && outcome.truncated {
-            return Err(CompositionRefusal::InconsistentDelivery);
-        }
-        if outcome.complete
-            && !matches!(outcome.continuation, Continuation::None | Continuation::Forbidden)
-        {
-            return Err(CompositionRefusal::InconsistentDelivery);
-        }
+        admitted.check_delivery(&outcome)?;
         Ok(Self {
-            requested: admitted.requested,
-            eligible: admitted.eligible.clone(),
+            requested: *admitted.requested(),
+            eligible: admitted.eligible().clone(),
             attempted,
             actual_approximation: outcome.approximation,
             actual_continuation: outcome.continuation,

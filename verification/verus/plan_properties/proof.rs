@@ -13,4 +13,7 @@ pub mod read {
 #[path = "../../../rust/crates/typed/src/algebra/properties.rs"]
 pub mod properties;
 
+#[path = "../../../rust/crates/typed/src/algebra/evidence.rs"]
+pub mod evidence;
+
 fn main() {}

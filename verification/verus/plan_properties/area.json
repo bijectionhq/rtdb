@@ -1,5 +1,5 @@
 {
-  "summary": "What an operator delivers meets what the next one asks, joined inputs keep every restriction of either, and a plan enters a retained page, a maintained view, an ordered seek or a ranked view only where its answer allows it. A governed view that asks for no evidence is one that every reader may share.",
+  "summary": "What an operator delivers meets what the next one asks, joined inputs keep every restriction of either, and a plan enters a retained page, a maintained view, an ordered seek or a ranked view only where its answer allows it. A governed view that asks for no evidence is one that every reader may share. A maintained view answers only with evidence from one lookup that shows all of that, for the read, the cut and the authority of the plan, and a delivery claims no more than its source did.",
   "caller_sources": [
     "rust/crates/typed/src/algebra.rs",
     "rust/crates/typed/src/planning.rs"
@@ -29,7 +29,46 @@
     "proof::properties::Properties::check_governed_maintained_structure": "rust/crates/typed/src/algebra/properties.rs",
     "proof::properties::Properties::can_use_ordered_seek": "rust/crates/typed/src/algebra/properties.rs",
     "proof::properties::Properties::can_use_existence_access": "rust/crates/typed/src/algebra/properties.rs",
-    "proof::properties::Properties::can_use_ranked_top_k_maintenance": "rust/crates/typed/src/algebra/properties.rs"
+    "proof::properties::Properties::can_use_ranked_top_k_maintenance": "rust/crates/typed/src/algebra/properties.rs",
+    "proof::evidence::a_shared_view_owes_nothing": "rust/crates/typed/src/algebra/evidence.rs",
+    "proof::evidence::a_licensed_view_meets_what_it_owes": "rust/crates/typed/src/algebra/evidence.rs",
+    "proof::evidence::same": "rust/crates/typed/src/algebra/evidence.rs",
+    "proof::evidence::reached": "rust/crates/typed/src/algebra/evidence.rs",
+    "proof::evidence::first": "rust/crates/typed/src/algebra/evidence.rs",
+    "proof::evidence::is_last": "rust/crates/typed/src/algebra/evidence.rs",
+    "proof::evidence::RequestedApproximation::allows_approximate": "rust/crates/typed/src/algebra/evidence.rs",
+    "proof::properties::FastPathRefusal::into_composition_refusal": "rust/crates/typed/src/algebra/properties.rs",
+    "proof::evidence::MaintainedKind::same_as": "rust/crates/typed/src/algebra/evidence.rs",
+    "proof::evidence::MaintainedScopeBinding::new": "rust/crates/typed/src/algebra/evidence.rs",
+    "proof::evidence::MaintainedScopeBinding::read_digest": "rust/crates/typed/src/algebra/evidence.rs",
+    "proof::evidence::MaintainedScopeBinding::cut_pos": "rust/crates/typed/src/algebra/evidence.rs",
+    "proof::evidence::MaintainedScopeBinding::authority_epoch_digest": "rust/crates/typed/src/algebra/evidence.rs",
+    "proof::evidence::MaintainedScopeBinding::equals": "rust/crates/typed/src/algebra/evidence.rs",
+    "proof::evidence::MaintainedAdmissionEvidence::kind": "rust/crates/typed/src/algebra/evidence.rs",
+    "proof::evidence::MaintainedAdmissionEvidence::scope": "rust/crates/typed/src/algebra/evidence.rs",
+    "proof::evidence::MaintainedAdmissionEvidence::epochs_digest": "rust/crates/typed/src/algebra/evidence.rs",
+    "proof::evidence::MaintainedAdmissionEvidence::present_micros": "rust/crates/typed/src/algebra/evidence.rs",
+    "proof::evidence::MaintainedAdmissionEvidence::valid_until_micros": "rust/crates/typed/src/algebra/evidence.rs",
+    "proof::evidence::MaintainedAdmissionEvidence::execution_source": "rust/crates/typed/src/algebra/evidence.rs",
+    "proof::evidence::MaintainedAdmissionEvidence::satisfies_group_properties": "rust/crates/typed/src/algebra/evidence.rs",
+    "proof::evidence::ExecutionSource::is_claimed_as": "rust/crates/typed/src/algebra/evidence.rs",
+    "proof::evidence::AchievedMaintenance::is_direct_hit": "rust/crates/typed/src/algebra/evidence.rs",
+    "proof::evidence::AdmittedPlan::admit": "rust/crates/typed/src/algebra/evidence.rs",
+    "proof::evidence::AdmittedPlan::bind_maintained_scope": "rust/crates/typed/src/algebra/evidence.rs",
+    "proof::evidence::AdmittedPlan::maintained_scope": "rust/crates/typed/src/algebra/evidence.rs",
+    "proof::evidence::AdmittedPlan::requested": "rust/crates/typed/src/algebra/evidence.rs",
+    "proof::evidence::AdmittedPlan::eligible": "rust/crates/typed/src/algebra/evidence.rs",
+    "proof::evidence::AdmittedPlan::refine_eligible": "rust/crates/typed/src/algebra/evidence.rs",
+    "proof::evidence::AdmittedPlan::can_use_retained_pages": "rust/crates/typed/src/algebra/evidence.rs",
+    "proof::evidence::AdmittedPlan::can_use_maintained_answers": "rust/crates/typed/src/algebra/evidence.rs",
+    "proof::evidence::AdmittedPlan::check_governed_maintained_structure": "rust/crates/typed/src/algebra/evidence.rs",
+    "proof::evidence::AdmittedPlan::can_use_ordered_seek": "rust/crates/typed/src/algebra/evidence.rs",
+    "proof::evidence::AdmittedPlan::can_use_ranked_top_k_maintenance": "rust/crates/typed/src/algebra/evidence.rs",
+    "proof::evidence::AdmittedPlan::owes_time_bound": "rust/crates/typed/src/algebra/evidence.rs",
+    "proof::evidence::AdmittedPlan::validate_maintained_admission": "rust/crates/typed/src/algebra/evidence.rs",
+    "proof::evidence::AdmittedPlan::accept": "rust/crates/typed/src/algebra/evidence.rs",
+    "proof::evidence::AdmittedPlan::check_source": "rust/crates/typed/src/algebra/evidence.rs",
+    "proof::evidence::AdmittedPlan::check_delivery": "rust/crates/typed/src/algebra/evidence.rs"
   },
   "controls": {
     "a_join_forgets_a_reader": {
@@ -113,6 +152,108 @@
         {
           "file": "rust/crates/typed/src/algebra/properties.rs",
           "function": "can_use_ordered_seek",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_view_of_another_authority_answers": {
+      "defect": "A view made under other grants answers a read.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/algebra/evidence.rs",
+          "find": "            || !same(&check.view_authority_epoch_digest, &plan_scope.authority_epoch_digest)\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/algebra/evidence.rs",
+          "function": "validate_maintained_admission",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_view_past_its_cut_answers": {
+      "defect": "A view that a later commit changed answers at the earlier cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/algebra/evidence.rs",
+          "find": "Some(at) => at > check.cut_pos,",
+          "replace": "Some(_) => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/algebra/evidence.rs",
+          "function": "validate_maintained_admission",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_expired_view_answers": {
+      "defect": "A view answers at the instant at which one of its rows expires.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/algebra/evidence.rs",
+          "find": "Some(bound) => bound <= at,",
+          "replace": "Some(bound) => bound < at,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/algebra/evidence.rs",
+          "function": "reached",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_view_without_a_time_bound_answers": {
+      "defect": "A view whose answer changes with time answers without a bound on it.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/algebra/evidence.rs",
+          "find": "None => !owes_time_bound,",
+          "replace": "None => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/algebra/evidence.rs",
+          "function": "validate_maintained_admission",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "evidence_of_another_read_is_taken": {
+      "defect": "Evidence for one read delivers the answer of another.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/algebra/evidence.rs",
+          "find": "Some(scope) => if scope.equals(&evidence.scope) { Ok(()) } else { Err(FastPathRefusal::ScopeMismatch) },",
+          "replace": "Some(_) => Ok(()),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/algebra/evidence.rs",
+          "function": "accept",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_fresh_answer_claims_a_view": {
+      "defect": "A fresh answer is reported as served from a maintained view.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/algebra/evidence.rs",
+          "find": "!maintenance.is_direct_hit() && !matches!",
+          "replace": "!matches!"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/algebra/evidence.rs",
+          "function": "is_claimed_as",
           "category": "postcondition not satisfied"
         }
       ]

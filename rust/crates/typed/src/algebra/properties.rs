@@ -804,6 +804,38 @@ pub enum FastPathRefusal {
     IncompleteCoverage,
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl FastPathRefusal {
+    /// An erasure and a refused continuation stay apart from every other refusal.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures
+            out is ErasureUnitUnsafe == (self is ErasureUnitSensitive || self is ContinuationForbidden),
+            !(out is InconsistentDelivery),
+    ))]
+    pub const fn into_composition_refusal(self) -> CompositionRefusal {
+        match self {
+            Self::NotExact => CompositionRefusal::ApproximateNotAllowed,
+            Self::DisclosureRestricted
+            | Self::PerRowAdmitted
+            | Self::UnsupportedRankOrder
+            | Self::ScopeUnbound
+            | Self::ScopeMismatch
+            | Self::EpochDrifted
+            | Self::CutUncovered
+            | Self::StandingLapsed
+            | Self::IncompleteCoverage => CompositionRefusal::DisclosureUnsatisfied,
+            Self::ErasureUnitSensitive | Self::ContinuationForbidden => {
+                CompositionRefusal::ErasureUnitUnsafe
+            },
+            Self::ExpiryEnforced
+            | Self::ClockBound
+            | Self::TemporalAxisNotAtemporal
+            | Self::ValidModeMismatch => CompositionRefusal::MovingPresentNotAllowed,
+            Self::OrderNotTieBroken => CompositionRefusal::OrderNotTieBroken,
+        }
+    }
+}
+
 /// Pure structural database obligations derived from [`Properties`] for
 /// maintained view eligibility. Carries zero live authorization approval and
 /// never licenses delivery on its own.
