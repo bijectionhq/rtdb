@@ -18,6 +18,7 @@ use rtdb_database::{DatabaseHandle, ReplicaRead};
 use crate::cut_views::CutViews;
 use crate::followers::{Followers, StandingScope, open_pool_follower};
 use crate::fresh::FreshProbes;
+use crate::lifecycle::placed_caller::covers_pool;
 use rtdb_database::read_capture::CapturedHead;
 use rtdb_cell_membership::membership::{HomeWriter, Membership};
 use rtdb_database::serving::AttachmentAccess;
@@ -101,7 +102,8 @@ impl PoolReads {
     }
 
     /// The refusal of a request for `db`, which this pool does not serve. The route is read before the birth record, which a
-    /// disposal deletes last. The head is read too: the birth record of a lost database never goes, and that of a dropped one
+    /// disposal deletes last. A caller hears of the pool on the route only if its capability covers that pool.
+    /// The head is read too: the birth record of a lost database never goes, and that of a dropped one
     /// stays as long as its disposal waits.
     async fn unserved(
         &self, db: Db, user: Option<rtdb_domain::tenant::TenantMember<'_>>,
@@ -116,7 +118,7 @@ impl PoolReads {
         {
             return Ok(not_bound());
         }
-        self.left_here(db, route.filter(|route| capability.is_none_or(|capability| reaches_pool(capability, &route.pool)))).await
+        self.left_here(db, route.filter(|route| capability.is_none_or(|capability| covers_pool(capability.pool_ceiling(), &route.pool)))).await
     }
 
     async fn route_elsewhere(&self, db: Db) -> Result<Option<rtdb_cell_records::records::RouteRecord>> {
@@ -263,12 +265,6 @@ impl PoolReads {
 /// What an unknown name is told, and a caller who may not hear that the database exists.
 fn not_bound() -> Anomaly {
     Anomaly::gone("The pool has no binding for this database")
-}
-
-/// Whether the caller may be told that its database is in `pool`.
-fn reaches_pool(capability: &rtdb_trust::trust_roots::AdmittedCapability, pool: &Pool) -> bool {
-    rtdb_domain::names::PoolName::try_from(pool.as_str().to_owned())
-        .is_ok_and(|pool| capability.leaf().pool_ceiling.admits(&pool))
 }
 
 /// The database id that a data request gives where a name stands, in the one spelling that RTDB writes.
