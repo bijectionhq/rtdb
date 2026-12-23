@@ -32,7 +32,7 @@ pub use delivery::{Keep, examined, expired, floor_after, keep, owed, within};
 mod replaced;
 pub use replaced::{PutOrigin, Replaced};
 mod told;
-pub use told::{RemovalSeen, names_series};
+pub use told::{EditKeeps, EditSeen, RemovalSeen, edit_keeps, names_series};
 use told::{PutSeen, PutTold, told_of_end, told_of_put};
 pub mod events;
 pub mod feed_hold_step;

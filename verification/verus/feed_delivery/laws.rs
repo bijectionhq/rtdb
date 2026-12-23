@@ -10,7 +10,7 @@ use crate::page_end::{FeedStop, PageEnd, first_stop, page_end};
 use crate::page_start::PageStart;
 use crate::position::{TransactionKey, rises};
 use crate::replaced::{PutOrigin, Replaced, replaced};
-use crate::told::{PutSeen, PutTold, RemovalSeen, names_series, told_of_end, told_of_put};
+use crate::told::{EditKeeps, EditSeen, PutSeen, PutTold, RemovalSeen, edit_keeps, names_series, told_of_end, told_of_put};
 use crate::row_commit::RowCommit;
 use crate::signed_line::{Coverage as Addresses, begun, coverage, covers, latest, possible, trimmed};
 use vstd::prelude::*;
@@ -553,6 +553,24 @@ pub fn a_removal_beside_an_erase_names_only_what_stands(seen: RemovalSeen)
 {
     let named = names_series(seen);
     assert(!named);
+}
+
+/// What an edit keeps after an erase agrees with what a feed told of it. The feed before the rewrite named an edit that keeps
+/// nothing by its table alone, and an edit that keeps everything is named by its series before and after.
+pub fn a_rewrite_takes_no_series_that_the_feed_named(seen: EditSeen) {
+    let named = names_series(RemovalSeen { altered: false, erased: seen.reached || seen.unseen, stands: seen.stands });
+    let keeps = edit_keeps(seen);
+    assert(keeps is Commit <==> !named);
+    assert(named && !seen.reached ==> keeps is All);
+}
+
+/// The series of an edit stays beside an erase only for a sample that stands, and its key only where no erased sample had it.
+pub fn an_erased_sample_leaves_no_series_and_no_key(seen: EditSeen)
+    requires seen.reached || seen.unseen,
+{
+    let keeps = edit_keeps(seen);
+    assert(!(keeps is Commit) ==> seen.stands);
+    assert(keeps is All ==> !seen.reached);
 }
 
 /// A reader that may not see a change, and from whose selection it takes no image, is told nothing.

@@ -3,6 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
+use crate::changes::{EditKeeps, EditSeen, edit_keeps};
 use crate::model::{MAX_KEY_BYTES, TableName, admitted_row_units};
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -132,6 +133,20 @@ impl Edit {
 
     /// Takes everything that says which sample the edit was about. The place, the id and the label can each name a person.
     pub fn forget_series(&mut self) { *self = Self::erased(self.table.clone()); }
+
+    /// Takes from the edit what an erase leaves it no reason to keep. `ended` holds the label of each sample that stands and that
+    /// the edit ended, by instant.
+    pub fn forget(&mut self, seen: EditSeen, ended: &BTreeMap<i64, &[u8]>) {
+        let samples = match edit_keeps(seen) {
+            EditKeeps::All => return,
+            EditKeeps::Series => ended.first_key_value().zip(ended.last_key_value()),
+            EditKeeps::Commit => None,
+        };
+        match samples {
+            Some(((&first, &label), (&last, _))) => self.forget_sample((first, last), label.to_vec()),
+            None => self.forget_series(),
+        }
+    }
 
     pub fn valid(&self) -> bool {
         let key = |bytes: &[u8]| !bytes.is_empty() && bytes.len() <= MAX_KEY_BYTES;

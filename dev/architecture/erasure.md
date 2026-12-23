@@ -1161,6 +1161,7 @@ It keeps an address only where it ended a sample that stands, or one that its ow
 Its extent and its label are then those of the samples that stand.
 The units of a removal need no field of their own: a block keeps a removed sample with its units until an erase takes it, so the erase finds the removal through the sample.
 An image is clean only when this rewrite changes nothing in it (`images::resolved`), so no receipt settles over a retained key that an erased sample still leads to.
+One decision, `changes::edit_keeps`, says for both stores what such an edit keeps.
 The embedded store does the same to its retained cuts (`SeriesInstants::forget`), because a snapshot stores their changes.
 Its feed orders the edits of a series by the submission, not by the series, so no ordinal moves when an edit loses its address.
 The feed has no key to tell such a change with, and no event stands at the version of the erase.

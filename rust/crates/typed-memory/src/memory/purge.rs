@@ -15,7 +15,7 @@ use rtdb_value::{
 };
 
 use rtdb_typed::{
-    changes::ChangeAction,
+    changes::{ChangeAction, EditSeen},
     erase::binding::{self, AdoptionBirth, BindingRef, BindingState, DescendantBindingProbe},
     judge::StoredRows,
     model::{PLACE, Row, TableName},
@@ -94,10 +94,10 @@ impl<'u> SeriesInstants<'u> {
         })
     }
 
-    /// Takes each erased sample out of an edit that put or removed it, as `InstantSeriesManifest::forget_edits` does in the
-    /// persisted store. The edit keeps an address only where it ended a sample that stands, and then the extent and the label
-    /// of that one. No retained cut shows what an edit of the oldest one removed, so there only a sample that stands keeps the
-    /// key.
+    /// Takes each erased sample out of an edit that put or removed it, by the decision that the persisted store takes too
+    /// ([`rtdb_typed::changes::edit_keeps`]). The edit keeps an address only where it ended a sample that stands, and then the
+    /// extent and the label of that one. No retained cut shows what an edit of the oldest one removed, so there only a sample
+    /// that stands keeps the key.
     pub(super) fn forget(&self, edit: &mut Edit, ordinal: u64, cut: &EndedHere<'_>) {
         let put = match &edit.op {
             Op::Put(sample) if !self.closes(sample) => return,
@@ -108,15 +108,10 @@ impl<'u> SeriesInstants<'u> {
         let key = Self::key(edit);
         let within = |instants: &BTreeMap<SeriesKey, BTreeSet<i64>>| instants.get(&key)
             .is_some_and(|instants| instants.range(first..=last).next().is_some());
-        if put || within(&self.gone) {
-            let standing = cut.standing(&key, (first, last), ordinal);
-            match (standing.first_key_value(), standing.last_key_value()) {
-                (Some((&first, &label)), Some((&last, _))) => edit.forget_sample((first, last), label.to_vec()),
-                _ => edit.forget_series(),
-            }
-        } else if cut.before.is_none() && !within(&self.standing) {
-            edit.forget_series();
-        }
+        let reached = put || within(&self.gone);
+        let ended = if reached { cut.standing(&key, (first, last), ordinal) } else { BTreeMap::new() };
+        let stands = if reached { !ended.is_empty() } else { within(&self.standing) };
+        edit.forget(EditSeen { reached, unseen: cut.before.is_none(), stands }, &ended);
     }
 }
 

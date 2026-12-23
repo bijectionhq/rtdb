@@ -3,7 +3,7 @@
 
 use super::{InstantSeriesKey, InstantSeriesManifest, PersistedTimeSeriesBlock, SlotEnd, held_by_the_head, invalid};
 use rtdb_format::timeseries::{RoaringBitmap, VersionedRetractions};
-use rtdb_typed::instant::{Edit, Op, Sample};
+use rtdb_typed::{changes::EditSeen, instant::{Edit, Op, Sample}};
 use rtdb_value::{coord::Version, error::Result, unit_digest::UnitDigest};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -291,13 +291,11 @@ impl InstantSeriesManifest {
                 if !gone.get(&key).is_some_and(|instants| instants.range(first..=last).next().is_some()) { continue; }
                 lost(&key, &edit.label);
                 let standing = ended.get(&key).into_iter()
-                    .flat_map(|ends| ends.range((version, first)..=(version, last))).map(|((_, at), label)| (*at, label))
-                    .chain(put.get(&key).into_iter().flat_map(|puts| puts.range(first..=last)).map(|(at, label)| (*at, label)))
+                    .flat_map(|ends| ends.range((version, first)..=(version, last))).map(|((_, at), label)| (*at, label.as_slice()))
+                    .chain(put.get(&key).into_iter().flat_map(|puts| puts.range(first..=last)).map(|(at, label)| (*at, label.as_slice())))
                     .collect::<BTreeMap<_, _>>();
-                match (standing.first_key_value(), standing.last_key_value()) {
-                    (Some((&first, &label)), Some((&last, _))) => edit.forget_sample((first, last), label.clone()),
-                    _ => edit.forget_series(),
-                }
+                // The blocks and the retained puts hold every sample that an edit of this history removed.
+                edit.forget(EditSeen { reached: true, unseen: false, stands: !standing.is_empty() }, &standing);
             }
         }
     }
