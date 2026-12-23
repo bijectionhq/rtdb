@@ -30,7 +30,7 @@ use rtdb_maintenance::jobs::{JobReply, JobRequest, JobRoot, RetirementOwner};
 use crate::flush_cut::{FlushPolicy, PublicationStores, flush_cut};
 use rtdb_fold_persisted::catalog::roots::{rewrite_root, write_root};
 use rtdb_blob::key::ObjectKey;
-use rtdb_reclaim_ledger::collection::{CollectionRecords, ParkAdmission, ParkedObject, RegisteredRoot, Retirement, RetirementWrite, TrimEvidence, TrimRefusal, WriterRoots};
+use rtdb_reclaim_ledger::collection::{CollectionRecords, ParkAdmission, ParkedObject, RegisteredRoot, Retirement, RetirementWrite, TrimEvidence, TrimRefusal, WriterRoots, immediate_local_predecessor};
 use rtdb_unit_store::publication::UploadTag;
 use rtdb_unit_store::unit_store::LineageStore;
 use rtdb_unit_store::keyrings::PublicationKeys;
@@ -2041,9 +2041,9 @@ impl FlushWriter<'_> {
         });
         let immediate_pred = immediate_covered_predecessor(&stand, &seat_db);
         let check_purged_barrier = immediate_pred.is_some_and(|(pred_id, pred_base, pred_end)| {
-            pred_end <= drop_limit
+            Lsn(pred_end) <= drop_limit
                 && !rtdb_reclaim_ledger::collection::journal_tiles_predecessor_prefix(
-                    &retirements, uuid::Uuid::from_u128(pred_id.0), pred_base.0, pred_end.0,
+                    &retirements, uuid::Uuid::from_u128(pred_id.0), pred_base, pred_end,
                 )
         });
         if through.is_none() && !has_extra_outstanding && !check_purged_barrier {
@@ -2094,95 +2094,46 @@ impl FlushWriter<'_> {
                 let mut cursor = stand.tail.first().unwrap_or(&stand.segment).clone();
                 let mut barrier: Option<(SegmentId, Lsn, Lsn)> = None;
                 let mut barrier_parent: Option<logkeeper_contract::SegmentRef> = None;
-                loop {
-                    match &cursor.genesis.predecessor {
-                        Predecessor::Segment { id, base, end, .. } => {
-                            let (pred_id, pred_base, pred_end) = (*id, *base, *end);
-                            match descriptions.probe_predecessor(log, &cursor).await.map_err(rtdb_log::log_error)? {
-                                Some(SegmentRetirementProbe::Tombstoned { opened: Some(older) }) => {
-                                    let extent = SegmentExtent::fenced(&older.genesis, pred_end);
-                                    records.record_outstanding_segment_drop(
-                                        database.options.database, uuid::Uuid::from_u128(older.id.0), extent,
-                                    ).await?;
-                                    let _ = records.settle_observed_tombstone(log, older.id, extent).await?;
-                                    walked_tombstoned.push(older.clone());
-                                    cursor = older;
-                                }
-                                Some(SegmentRetirementProbe::Tombstoned { opened: None }) => {
-                                    let extent = SegmentExtent { base: pred_base.0, end: pred_end.0, begins_log: false, predecessor: None };
-                                    records.record_outstanding_segment_drop(
-                                        database.options.database, uuid::Uuid::from_u128(pred_id.0), extent,
-                                    ).await?;
-                                    let _ = records.settle_observed_tombstone(log, pred_id, extent).await?;
-                                    barrier = Some((pred_id, pred_base, pred_end));
-                                    barrier_parent = Some(cursor.clone());
-                                    break;
-                                }
-                                Some(SegmentRetirementProbe::Undropped { segment: older, key }) => {
-                                    walked_live.push(older.clone());
-                                    opened_below.insert(older.id, (older.clone(), key));
-                                    let extent = SegmentExtent::fenced(&older.genesis, pred_end);
-                                    records.record_outstanding_segment_drop(
-                                        database.options.database, uuid::Uuid::from_u128(older.id.0), extent,
-                                    ).await?;
-                                    cursor = older;
-                                }
-                                Some(SegmentRetirementProbe::Unresolved { .. }) => {
-                                    let extent = SegmentExtent { base: pred_base.0, end: pred_end.0, begins_log: false, predecessor: None };
-                                    records.record_outstanding_segment_drop(
-                                        database.options.database, uuid::Uuid::from_u128(pred_id.0), extent,
-                                    ).await?;
-                                    blocked_tail = true;
-                                    break;
-                                }
-                                None => break,
-                            }
+                while let Some((id, base, end)) = immediate_local_predecessor(&cursor, &log.db) {
+                    let probed = match &cursor.genesis.predecessor {
+                        Predecessor::Checkpoint(parked) => super::cut_evidence::probe_parked_segment(
+                            log, database.store.as_ref(), &database.options, parked,
+                        ).await,
+                        _ => descriptions.probe_predecessor(log, &cursor).await,
+                    }.map_err(rtdb_log::log_error)?;
+                    let Some(probe) = probed else { break };
+                    let (below, extent) = match &probe {
+                        SegmentRetirementProbe::Tombstoned { opened: Some(older) }
+                        | SegmentRetirementProbe::Undropped { segment: older, .. } =>
+                            (older.id, SegmentExtent::fenced(&older.genesis, Lsn(end))),
+                        SegmentRetirementProbe::Tombstoned { opened: None } | SegmentRetirementProbe::Unresolved { .. } =>
+                            (id, SegmentExtent { base, end, begins_log: false, predecessor: None }),
+                    };
+                    records.record_outstanding_segment_drop(
+                        database.options.database, uuid::Uuid::from_u128(below.0), extent,
+                    ).await?;
+                    if matches!(probe, SegmentRetirementProbe::Tombstoned { .. }) {
+                        let _ = records.settle_observed_tombstone(log, below, extent).await?;
+                    }
+                    match probe {
+                        SegmentRetirementProbe::Tombstoned { opened: Some(older) } => {
+                            walked_tombstoned.push(older.clone());
+                            cursor = older;
                         }
-                        Predecessor::Checkpoint(cp) if cp.db.same_database(&log.db) => {
-                            let header = cp.genesis();
-                            let (parked_id, parked_base, parked_end) = (header.id(), header.base, cp.through);
-                            match super::cut_evidence::probe_parked_segment(log, database.store.as_ref(), &database.options, cp)
-                                .await.map_err(rtdb_log::log_error)? {
-                                Some(SegmentRetirementProbe::Tombstoned { opened: Some(older) }) => {
-                                    let extent = SegmentExtent::fenced(&older.genesis, parked_end);
-                                    records.record_outstanding_segment_drop(
-                                        database.options.database, uuid::Uuid::from_u128(older.id.0), extent,
-                                    ).await?;
-                                    let _ = records.settle_observed_tombstone(log, older.id, extent).await?;
-                                    walked_tombstoned.push(older.clone());
-                                    cursor = older;
-                                }
-                                Some(SegmentRetirementProbe::Tombstoned { opened: None }) => {
-                                    let extent = SegmentExtent { base: parked_base.0, end: parked_end.0, begins_log: false, predecessor: None };
-                                    records.record_outstanding_segment_drop(
-                                        database.options.database, uuid::Uuid::from_u128(parked_id.0), extent,
-                                    ).await?;
-                                    let _ = records.settle_observed_tombstone(log, parked_id, extent).await?;
-                                    barrier = Some((parked_id, parked_base, parked_end));
-                                    barrier_parent = Some(cursor.clone());
-                                    break;
-                                }
-                                Some(SegmentRetirementProbe::Undropped { segment: older, key }) => {
-                                    walked_live.push(older.clone());
-                                    opened_below.insert(older.id, (older.clone(), key));
-                                    let extent = SegmentExtent::fenced(&older.genesis, parked_end);
-                                    records.record_outstanding_segment_drop(
-                                        database.options.database, uuid::Uuid::from_u128(older.id.0), extent,
-                                    ).await?;
-                                    cursor = older;
-                                }
-                                Some(SegmentRetirementProbe::Unresolved { .. }) => {
-                                    let extent = SegmentExtent { base: parked_base.0, end: parked_end.0, begins_log: false, predecessor: None };
-                                    records.record_outstanding_segment_drop(
-                                        database.options.database, uuid::Uuid::from_u128(parked_id.0), extent,
-                                    ).await?;
-                                    blocked_tail = true;
-                                    break;
-                                }
-                                None => break,
-                            }
+                        SegmentRetirementProbe::Tombstoned { opened: None } => {
+                            barrier = Some((id, Lsn(base), Lsn(end)));
+                            barrier_parent = Some(cursor);
+                            break;
                         }
-                        _ => break,
+                        SegmentRetirementProbe::Undropped { segment: older, key } => {
+                            walked_live.push(older.clone());
+                            opened_below.insert(older.id, (older.clone(), key));
+                            cursor = older;
+                        }
+                        SegmentRetirementProbe::Unresolved { .. } => {
+                            blocked_tail = true;
+                            break;
+                        }
                     }
                 }
                 if let (Some((barrier_id, barrier_base, barrier_end)), Some(parent)) = (barrier, barrier_parent) {
@@ -2367,15 +2318,8 @@ impl FlushWriter<'_> {
 pub(super) fn immediate_covered_predecessor(
     stand: &rtdb_log::seat::Stand,
     db: &logkeeper_contract::DbRef,
-) -> Option<(logkeeper_contract::SegmentId, Lsn, Lsn)> {
-    match &stand.tail.first().unwrap_or(&stand.segment).genesis.predecessor {
-        logkeeper_contract::Predecessor::Segment { id, base, end, .. } => Some((*id, *base, *end)),
-        logkeeper_contract::Predecessor::Checkpoint(checkpoint) if checkpoint.db.same_database(db) => {
-            let header = checkpoint.genesis();
-            Some((header.id(), header.base, checkpoint.through))
-        }
-        _ => None,
-    }
+) -> Option<(logkeeper_contract::SegmentId, u64, u64)> {
+    immediate_local_predecessor(stand.tail.first().unwrap_or(&stand.segment), db)
 }
 
 async fn last_masking(log: &rtdb_log::segment_log::SegmentLog) -> Result<Lsn> {

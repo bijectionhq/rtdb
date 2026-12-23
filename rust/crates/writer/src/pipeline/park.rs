@@ -333,7 +333,7 @@ impl SeatLifecycle<'_> {
         let has_outstanding = retirements.iter().any(|(_, record)| record.state.deadline().is_none());
         let has_untiled_barrier = immediate_pred.is_some_and(|(pred_id, pred_base, pred_end)| {
             !rtdb_reclaim_ledger::collection::journal_tiles_predecessor_prefix(
-                &retirements, uuid::Uuid::from_u128(pred_id.0), pred_base.0, pred_end.0,
+                &retirements, uuid::Uuid::from_u128(pred_id.0), pred_base, pred_end,
             )
         });
         if !has_tail && !has_outstanding && !has_untiled_barrier {
@@ -354,7 +354,7 @@ impl SeatLifecycle<'_> {
         };
         let still_untiled_barrier = after_pred.is_some_and(|(pred_id, pred_base, pred_end)| {
             !rtdb_reclaim_ledger::collection::journal_tiles_predecessor_prefix(
-                &after, uuid::Uuid::from_u128(pred_id.0), pred_base.0, pred_end.0,
+                &after, uuid::Uuid::from_u128(pred_id.0), pred_base, pred_end,
             )
         });
         if still_outstanding || still_has_tail || still_untiled_barrier {
