@@ -2392,12 +2392,14 @@ A count or a total adds the signs of the index entries in its ranges at the cut,
 | `Read.OrderedPostings.a_seek_by_keys_loses_no_row` | The same where the row test and the window are each only the byte order of the keys, which Verus READ-KEY-7 says of `compare_scalars`. | `compare_values`, `append_scalar` |
 | `Read.RunDerivation.a_table_of_replayed_runs` | Runs whose sections a write derived, or a replay of the retained history, together hold every entry of the rows once. | `derive_write`, `derive_file` |
 | `Read.SectionHistory.a_served_section_holds_each_row_of_its_cut` | Whatever flushes, backfills, retirements and merges made the runs, a read that no missing section refuses posts each standing row once. A segment with a gap never has the section. | `LiveIndex::apply`, `apply_group`, `LiveSegment::merged`, `freeze`, `section_outcome`, `carry_sections` |
+| `System.CommittedPostings.a_committed_row_stands_in_its_index` | The row that a read at a cut shows stands in its index there, and `a_seek_finds_each_committed_row` that a served seek finds it. `a_standing_posting_is_a_committed_row`: a row that stands there, and that no erase hides, is one that the read shows. It holds through writes, restores, purges, merges, backfills and forks, each a step of `Derived`. | `derive_event`, `cap_run`, `derive_events`, `unerased`, the purge of a unit |
 
 These facts are read and not proved:
 
 - The deltas of a block are its entries, each at its position, and `SectionSummary::add` adds them (`SummaryBlock::new`).
 - A whole block's sum is used only when the reader admits each entry it selects, and the wide sums are exact.
 - `derive_event` stamps each entry with its event's commit, and one image derives the same key for both signs.
+- `CommittedPostings`: the index posts each put that its projection takes and that is of the table's generation. A projection without valid slices, or one that folds expiry, is covered as the file's header says. That each production function makes the step named for it in `Derived` is by reading.
 - The history a write or a repair derives from is the row's whole retained history (`RowHistories`, `section_histories`).
 - A row that a pruning merge shares with an archived run is found by an event its hot inputs lack. Every hot file is an input of such a merge.
 
