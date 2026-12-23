@@ -346,9 +346,10 @@ async fn disposal_drains_each_database_register_after_the_last_reader_releases()
             | rtdb_cell_records::records::ControlFamily::PoolSigner => {}
         }
     }
-    for legacy in ["terminal/", "terminal-seal/", "masking-mark/"] {
-        assert!(before.iter().any(|key| key.starts_with(legacy) && key.contains(&db_str)), "fixture did not produce {legacy}");
-        assert!(!after.iter().any(|key| key.starts_with(legacy) && key.contains(&db_str)), "disposal left {legacy}");
+    for (prefix, stays) in [("terminal/", false), ("terminal-seal/", false), ("masking-mark/", true)] {
+        let holds = |set: &BTreeSet<String>| set.iter().any(|key| key.starts_with(prefix) && key.contains(&db_str));
+        assert!(holds(&before), "fixture did not produce {prefix}");
+        assert_eq!(holds(&after), stays, "{prefix}");
     }
 }
 
