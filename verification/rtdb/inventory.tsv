@@ -4011,6 +4011,13 @@ verification/verus/derived_step/laws.rs	-	verus	keep	r-w1-core	What the writer d
 verification/verus/derived_step/laws.rs	derived_step	verus	keep	r-w1-core	What the writer does with the files of a derived job once the catalog at the head has judged them (derived_step)	design	active
 verification/verus/derived_step/proof.rs	-	verus	keep	r-w1-core	What the writer does with the files of a derived job once the catalog at the head has judged them (derived_step)	design	active
 verification/verus/derived_step/proof.rs	derived_step	verus	keep	r-w1-core	What the writer does with the files of a derived job once the catalog at the head has judged them (derived_step)	design	active
+rust/crates/value/src/id/handle.rs	entity_handle	verus	keep	r-w1-core	The bytes of a typed identity	design	active
+verification/verus/entity_handle/area.json	-	verus	keep	r-w1-core	The bytes of a typed identity	design	active
+verification/verus/entity_handle/area.json	entity_handle	verus	keep	r-w1-core	The bytes of a typed identity	design	active
+verification/verus/entity_handle/laws.rs	-	verus	keep	r-w1-core	The bytes of a typed identity	design	active
+verification/verus/entity_handle/laws.rs	entity_handle	verus	keep	r-w1-core	The bytes of a typed identity	design	active
+verification/verus/entity_handle/proof.rs	-	verus	keep	r-w1-core	The bytes of a typed identity	design	active
+verification/verus/entity_handle/proof.rs	entity_handle	verus	keep	r-w1-core	The bytes of a typed identity	design	active
 rust/crates/writer/src/pipeline/flush/drop_scope.rs	drop_scope	verus	keep	r-w1-core	Which log segments a writer may let go, and which it holds back (drop_scope)	design	active
 verification/verus/drop_scope/area.json	-	verus	keep	r-w1-core	Which log segments a writer may let go, and which it holds back (drop_scope)	design	active
 verification/verus/drop_scope/area.json	drop_scope	verus	keep	r-w1-core	Which log segments a writer may let go, and which it holds back (drop_scope)	design	active

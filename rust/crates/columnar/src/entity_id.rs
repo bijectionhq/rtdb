@@ -8,7 +8,7 @@ use arrow_array::{
 };
 use arrow_buffer::ScalarBuffer;
 use arrow_schema::{DataType, Field, UnionMode};
-use {rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Iid, Keyword}, logical::{LogicalType, ScalarType}}, rtdb_value::id::HandleIids};
+use {rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Handle, Iid, Keyword}, logical::{LogicalType, ScalarType}}, rtdb_value::id::HandleIids};
 
 use crate::{from_field, to_field};
 
@@ -24,32 +24,31 @@ pub enum EntityIdRef<'a> {
 impl<'a> EntityIdRef<'a> {
     /// The handle tag and sign-biased integer payload preserve typed identity order bytewise.
     pub fn handle_parts<'b>(&'b self, integer: &'b mut [u8; 8]) -> (u8, &'b [u8]) {
+        let handle = self.handle();
+        *integer = handle.word();
+        handle.parts(integer)
+    }
+
+    fn handle(&self) -> Handle<'_> {
         match self {
-            Self::String(value) => (0, value.as_bytes()),
-            Self::Keyword(value) => (1, value.as_bytes()),
-            Self::Integer(value) => {
-                *integer = rtdb_value::index_key::ordered_instant(*value);
-                (2, integer)
-            }
-            Self::Uuid(value) => (3, value),
-            Self::Binary(value) => (4, value),
+            Self::String(value) => Handle::String(value.as_bytes()),
+            Self::Keyword(value) => Handle::Keyword(value.as_bytes()),
+            Self::Integer(value) => Handle::Integer(*value),
+            Self::Uuid(value) => Handle::Uuid(value),
+            Self::Binary(value) => Handle::Binary(value),
         }
     }
 
     pub fn from_handle_bytes(handle: &'a [u8]) -> Result<Self> {
         let invalid = || Anomaly::from_code(crate::errors::INVALID_HANDLE, "Invalid complete typed identity");
-        let (tag, payload) = handle.split_first().ok_or_else(invalid)?;
-        match tag {
-            0 => Ok(Self::String(std::str::from_utf8(payload).map_err(|_| invalid())?)),
-            1 => Ok(Self::Keyword(std::str::from_utf8(payload).map_err(|_| invalid())?)),
-            2 => match rtdb_value::index_key::split_instant(payload) {
-                Some((value, [])) => Ok(Self::Integer(value)),
-                _ => Err(invalid()),
-            },
-            3 => Ok(Self::Uuid(payload.try_into().map_err(|_| invalid())?)),
-            4 => Ok(Self::Binary(payload)),
-            _ => Err(invalid()),
-        }
+        let text = |bytes| std::str::from_utf8(bytes).map_err(|_| invalid());
+        Ok(match Handle::split(handle).ok_or_else(invalid)? {
+            Handle::String(value) => Self::String(text(value)?),
+            Handle::Keyword(value) => Self::Keyword(text(value)?),
+            Handle::Integer(value) => Self::Integer(value),
+            Handle::Uuid(value) => Self::Uuid(value.try_into().map_err(|_| invalid())?),
+            Handle::Binary(value) => Self::Binary(value),
+        })
     }
 
     /// This id's iid in the table `iids` names.

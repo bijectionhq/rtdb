@@ -1,0 +1,70 @@
+{
+  "summary": "The bytes of a complete typed identity in rtdb_value::id. The owned and the borrowed identity write one tag and one payload for each kind. Reading gives the identity whose bytes were given, and refuses exactly the bytes that no identity has.",
+  "caller_sources": [
+    "rust/crates/value/src/id.rs",
+    "rust/crates/columnar/src/entity_id.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::handle::Handle::word": "rust/crates/value/src/id/handle.rs",
+    "proof::handle::Handle::parts": "rust/crates/value/src/id/handle.rs",
+    "proof::handle::Handle::split": "rust/crates/value/src/id/handle.rs",
+    "proof::laws::a_handle_names_one_identity": "verification/verus/entity_handle/laws.rs",
+    "proof::laws::a_written_handle_reads_back": "verification/verus/entity_handle/laws.rs"
+  },
+  "controls": {
+    "a_keyword_writes_the_tag_of_a_text": {
+      "defect": "A keyword and a text of the same characters share one handle.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/id/handle.rs",
+          "find": "Self::Keyword(name) => (1, name),",
+          "replace": "Self::Keyword(name) => (0, name),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/id/handle.rs",
+          "function": "parts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_uuid_of_any_length": {
+      "defect": "Bytes of another length read as a UUID.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/id/handle.rs",
+          "find": "3 if payload.len() == 16 => ",
+          "replace": "3 => "
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/id/handle.rs",
+          "function": "split",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "bytes_after_an_integer_are_dropped": {
+      "defect": "An integer handle with bytes after it reads as that integer.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/id/handle.rs",
+          "find": "Some((number, rest)) if rest.len() == 0 => {",
+          "replace": "Some((number, rest)) => {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/id/handle.rs",
+          "function": "split",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

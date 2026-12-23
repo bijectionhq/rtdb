@@ -5367,3 +5367,4 @@ It may name a row as stale because `glue.py` certifies the function; delete such
 - The rules of `page-successors` and `fold-subfolds` on `publish_derived` follow its new text. Owes `shell_tests` for them.
 - `fix(session,adapter-server)`: a native put of an absent row, and a typed `Observe` or `RequireUnique` named among the effects, need Read as a guard does.
   Owes a build, `cargo test --locked -p rtdb-host --test session a_native_put_of_an_absent_row`, `-p rtdb-adapter-server typed_submit_encoder_round_trips`, and clippy.
+- `entity_handle` (`rust/crates/value/src/id/handle.rs`): the contracts of `Handle::word`, `parts` and `split`, two laws and three controls are unproved. The index tables do not list the area yet. `EntityId` and `EntityIdRef` keep the UTF-8 check outside it.

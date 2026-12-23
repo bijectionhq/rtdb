@@ -23,6 +23,9 @@ impl Iid {
     pub fn placed(place: [u8; 4], home: &Self) -> Self { Self(placed::at(place, &home.0)) }
 }
 
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod handle;
+pub use handle::Handle;
 mod place;
 pub use place::Place;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
@@ -260,15 +263,18 @@ impl EntityId {
 
     /// The handle's tag and payload; the sign-biased integer payload keeps typed identity order bytewise.
     pub fn handle_parts<'a>(&'a self, integer: &'a mut [u8; 8]) -> (u8, &'a [u8]) {
+        let handle = self.handle();
+        *integer = handle.word();
+        handle.parts(integer)
+    }
+
+    fn handle(&self) -> Handle<'_> {
         match self {
-            Self::String(value) => (0, value.as_bytes()),
-            Self::Keyword(value) => (1, value.as_str().as_bytes()),
-            Self::Integer(value) => {
-                *integer = crate::index_key::ordered_instant(*value);
-                (2, integer)
-            }
-            Self::Uuid(value) => (3, value),
-            Self::Binary(value) => (4, value),
+            Self::String(value) => Handle::String(value.as_bytes()),
+            Self::Keyword(value) => Handle::Keyword(value.as_str().as_bytes()),
+            Self::Integer(value) => Handle::Integer(*value),
+            Self::Uuid(value) => Handle::Uuid(value),
+            Self::Binary(value) => Handle::Binary(value),
         }
     }
 
@@ -285,20 +291,14 @@ impl EntityId {
 
     pub fn from_handle_bytes(handle: &[u8]) -> Result<Self> {
         let invalid = || Anomaly::from_code(crate::errors::INVALID_HANDLE, "Invalid complete typed identity");
-        let (tag, payload) = handle.split_first().ok_or_else(invalid)?;
-        match tag {
-            0 | 1 => {
-                let value = std::str::from_utf8(payload).map_err(|_| invalid())?.to_owned();
-                Ok(if *tag == 0 { Self::String(value) } else { Self::Keyword(Keyword::from_name(value)) })
-            }
-            2 => match crate::index_key::split_instant(payload) {
-                Some((value, [])) => Ok(Self::Integer(value)),
-                _ => Err(invalid()),
-            },
-            3 => Ok(Self::Uuid(payload.try_into().map_err(|_| invalid())?)),
-            4 => Ok(Self::Binary(payload.to_vec())),
-            _ => Err(invalid()),
-        }
+        let text = |bytes| std::str::from_utf8(bytes).map(str::to_owned).map_err(|_| invalid());
+        Ok(match Handle::split(handle).ok_or_else(invalid)? {
+            Handle::String(value) => Self::String(text(value)?),
+            Handle::Keyword(value) => Self::Keyword(Keyword::from_name(text(value)?)),
+            Handle::Integer(value) => Self::Integer(value),
+            Handle::Uuid(value) => Self::Uuid(value.try_into().map_err(|_| invalid())?),
+            Handle::Binary(value) => Self::Binary(value.to_vec()),
+        })
     }
 
     pub fn retained_bytes(&self) -> usize {
