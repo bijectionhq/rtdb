@@ -1417,6 +1417,9 @@ rule FailSessionTransaction {
 -- An exact erase of a row whose newest version is a delete, a write over a put that an erase by unit redacted, and the key of a deleted row with a folded deadline are read from the whole history, since the newest version hides the put that names them.
 -- An ordered record is never refused for the size of those histories: whatever the writer acknowledged applies at open,
 -- on a follower, at recovery and in a fork.
+-- Their bytes are counted in the memory of the node until the record is applied.
+-- A replay without room waits instead, without a limit of time: it gives up what it read, and takes the one turn beyond that memory in the order of asking.
+-- The replay that has the turn is refused nothing and waits for no other reservation, so each turn ends and each replay gets one.
 -- A table defined anew starts a generation whose sections hold every version put since, so every index is sought;
 -- dropping the table leaves its sections unread, and an evolving definition that removes an index stops reading it.
 -- A table defined with place_by stores rows and indexes at the logical place carried by their keys.

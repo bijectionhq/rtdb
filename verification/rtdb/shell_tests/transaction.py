@@ -2091,15 +2091,24 @@ class TransactionShellTests(ShellCase):
             ("self.transactions.apply(frame_version.0, record)?;",))
         self.check_rejected_replacements(
             shell, "a decided write applies only after its index reads are prefetched",
-            "self.prefetch_index_reads(buffers, &record).await?;\n        self.apply_staged(position, record)",
+            "let _funded = self.prefetch_index_reads(buffers, &record).await?;\n        self.apply_staged(position, record)",
             ("self.apply_staged(position, record)",
+             "self.prefetch_index_reads(buffers, &record).await?;\n        self.apply_staged(position, record)",
              "let applied = self.apply_staged(position, record);\n        self.prefetch_index_reads(buffers, &record).await?;\n        applied"))
 
     def test_replay_refuses_no_ordered_record_for_its_size(self):
         self.check_rejected_replacements(
-            "index-prefetch", "the reads of an ordered record are admitted whatever their size",
-            "        let mut admission = replay_admission()?;\n        let mut reads = prefetch(",
-            ("        let mut admission = read_admission(64 << 20)?;\n        let mut reads = prefetch(",))
+            "index-prefetch", "the reads of an ordered record are counted and refused by no size",
+            "Admission::read(&self.memory.replay_overdraft())?",
+            ("Admission::read(&self.memory.overdraft())?", "Admission::read(&self.memory)?", "replay_admission()?"))
+        self.check_rejected_replacements(
+            "index-prefetch", "a replay that finds the turn taken gives up its reads and waits",
+            "            drop(admission);\n            admission = Admission::read(&self.memory.replay_overdraft_in_turn().await)?;",
+            ("            admission = Admission::read(&self.memory.replay_overdraft_in_turn().await)?;",))
+        self.check_rejected_replacements(
+            "index-prefetch", "the names of the text indexes are admitted whatever their size",
+            "        let mut admission = replay_admission()?;",
+            ("        let mut admission = read_admission(64 << 20)?;",))
         self.check_rejected_replacements(
             "index-prefetch", "an admission for replay has no limit",
             "read_admission(usize::MAX as u64)", ("read_admission(64 << 20)",))

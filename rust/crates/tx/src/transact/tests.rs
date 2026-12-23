@@ -2217,7 +2217,7 @@ async fn assert_whole_histories_derive_the_same(
     use rtdb_fold_persisted::persisted::{prefetch, replay_admission};
 
     let ordered = TransactionRecord::Tx(record.clone());
-    let Some(standing) = state.derivation_reads(buffers, &ordered).await? else { return Ok(()) };
+    let Some((standing, _funded)) = state.derivation_reads(buffers, &ordered).await? else { return Ok(()) };
     let rows: BTreeSet<ReadKey> = state.index_reads(&ordered).into_iter().filter_map(|key| match key {
         ReadKey::Believed { table, iid } => Some(ReadKey::Point { table, iid }),
         _ => None,
@@ -2409,6 +2409,32 @@ async fn an_add_to_a_counter_reads_the_version_that_stands_and_not_its_history()
     assert_eq!(reads.believed(&table, iid)?.len(), 1);
     let replay = seats.follower.index_reads(append.record());
     assert!(replay.contains(&ReadKey::Believed { table, iid }) && !replay.contains(&whole));
+    Ok(())
+}
+
+/// A node without a free byte refuses no ordered record. The replay waits until the turn beyond the node's memory is free.
+#[tokio::test]
+async fn a_replay_waits_for_its_turn_beyond_the_memory_of_the_node_and_gives_it_back() -> Result<()> {
+    use std::{future::Future, task::{Context, Poll, Waker}};
+
+    let seats = BoundedSeats::new().await?;
+    let put = BoundedSeats::request(2, vec![BoundedSeats::put(1, Some(1), 0)], DecisionVisibility::unrestricted());
+    let append = prepare_typed(&seats.author, &seats.buffers, &put, 2, None).await?;
+    let node = rtdb_budget::memory::MemoryBudget::new(0);
+    let replay = TransactState::new(seats.follower.head().clone(), Arc::clone(&node));
+
+    let erase = node.overdraft();
+    let held = erase.reserve(1)?;
+    let mut reads = Box::pin(replay.derivation_reads(&seats.buffers, append.record()));
+    for _ in 0..1_000 {
+        assert!(matches!(reads.as_mut().poll(&mut Context::from_waker(Waker::noop())), Poll::Pending));
+        tokio::task::yield_now().await;
+    }
+    drop(held);
+    let read = reads.await?;
+    assert!(read.is_some() && node.overdraft().reserve(1).is_err(), "the turn lasts until the record is applied");
+    drop(read);
+    assert!(node.overdraft().reserve(1).is_ok());
     Ok(())
 }
 

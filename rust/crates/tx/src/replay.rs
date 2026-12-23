@@ -175,7 +175,7 @@ pub struct Committed {
     prepared_census: Option<PreparedCensus>,
     erase_reader: Arc<rtdb_erase_ledger::erase_ledger::ErasureReader>,
     /// The buffers the reads a record derives its index entries from are prefetched through
-    /// ([`Committed::prepare_index_reads`]).
+    /// ([`TransactState::apply_prefetched`]).
     buffers: Arc<rtdb_unit_store::cache::BufferPool>,
     /// The first position this state retains, never above `head + 1`. An opening sets `head` right below it
     /// ([`Committed::over`]). A trim moves it only to a floor the log reported on a read of a position at or below
@@ -1817,7 +1817,7 @@ impl Committed {
 
     /// Load the catalog leaves the entry at `lsn` folds before stepping them.
     /// A root publication prepares its own checkpoint after checking the cut and predecessor.
-    async fn make_resident(&mut self, lsn: Lsn, entry: &Entry<Record>, batch: Option<&EntryBatch>) -> Result<()> {
+    async fn make_resident(&mut self, lsn: Lsn, entry: &Entry<Record>) -> Result<()> {
         self.prepared_census = None;
         self.prepared_census = self.prepare_census(lsn, entry).await?;
         // A covered event needs no preparation. Loading its leaves would replace the opened catalog.
@@ -1839,12 +1839,6 @@ impl Committed {
                 let localized = head.localize_fork_pages().await?;
                 self.transactions.rebase(localized)?;
             }
-        }
-        // Last, at the head the record applies to: the reads its index entries derive from (wave 46 I1).
-        if let Some(EntryBatch::Application(tx)) = batch
-            && !self.rooted(self.version_of(lsn)?)
-        {
-            self.prepare_index_reads(&TransactionRecord::Tx(tx.clone())).await?;
         }
         Ok(())
     }
@@ -1901,13 +1895,6 @@ impl Committed {
             _ => return Err(invalid("A census snapshot must accompany one control transition")),
         };
         Ok(Some(PreparedCensus { predecessor: self.head, version, sections: sections.clone(), fold: census }))
-    }
-
-    /// Prefetches at the head the reads `record` derives its index entries from ([`TransactState::index_reads`]) and
-    /// hands them to the synchronous apply: a replica derives the entries the leader derived from the same log, and
-    /// nothing derived is logged.
-    pub async fn prepare_index_reads(&mut self, record: &TransactionRecord) -> Result<()> {
-        self.transactions.prefetch_index_reads(&self.buffers, record).await
     }
 
     async fn install_restore_census(&mut self, version: Version, restored: HeadState) -> Result<()> {
@@ -2096,7 +2083,7 @@ impl Committed {
         let mut candidate = ApplyCandidate::new(self);
         candidate.charge(charge)?;
         if matches!(preparation, ReplayPreparation::LoadResidency) {
-            candidate.prefix.make_resident(lsn, &entry, checked.batch.as_ref()).await?;
+            candidate.prefix.make_resident(lsn, &entry).await?;
         }
         let receipt = candidate.prefix.fold_entry(lsn, entry, checked, resolve_version).await?;
         candidate.previous = None;
@@ -3495,7 +3482,7 @@ mod stream_index_tests {
         state.stream = coordinates;
         state.stream_fixed = true;
 
-        let refusal = state.make_resident(lsn, &entry(stale)?, None).await.unwrap_err();
+        let refusal = state.make_resident(lsn, &entry(stale)?).await.unwrap_err();
         assert_eq!(refusal.code, rtdb_fold_persisted::errors::SNAPSHOT_MISMATCH);
         assert_eq!(state.head, Lsn(7));
         assert_eq!(state.transactions.head().meta.applied_erase_mask(issuer.into_bytes()), None);
@@ -3503,7 +3490,7 @@ mod stream_index_tests {
         assert_eq!(state.transactions.head().meta.instant_series().series[&key].blocks()[0].row_count, 2);
 
         let accepted = entry(current)?;
-        state.make_resident(lsn, &accepted, None).await?;
+        state.make_resident(lsn, &accepted).await?;
         let substituted = state.apply(lsn, entry(stale)?, 0).await.unwrap_err();
         assert_eq!(substituted.code, rtdb_fold_persisted::errors::SNAPSHOT_MISMATCH);
         assert_eq!(state.head, Lsn(7));

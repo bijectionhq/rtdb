@@ -159,9 +159,12 @@
         "rust/crates/budget/src/memory.rs"
       ],
       "require": {
-        "one overdraft at a time holds bytes beyond the memory of the node": "if\\ \\*beyond\\ ==\\ 0\\ \\&\\&\\ self\\.root\\(\\)\\.lent\\.swap\\(true,\\ Ordering::AcqRel\\)\\ \\{",
+        "one overdraft at a time holds bytes beyond the memory of the node": "if\\ beyond\\.turn\\.is_none\\(\\)\\ \\{\\ beyond\\.turn\\ =\\ self\\.reserve_turn\\(\\);\\ \\}\\\n\\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ if\\ beyond\\.turn\\.is_none\\(\\)\\ \\{",
         "an overdraft pays its excess before it gives room back": "if\\ let\\ Some\\(parent\\)\\ =\\ \\&self\\.parent\\ \\{\\ parent\\.release\\(bytes\\ \\-\\ repaid\\);\\ \\}",
-        "the reads of one erase have the same limit on every node": "limit_bytes:\\ ERASE_READ_BYTES,"
+        "the reads of one erase have the same limit on every node": "pub\\ fn\\ overdraft\\(self:\\ \\&Arc<Self>\\)\\ \\->\\ Arc<Self>\\ \\{\\ self\\.overdraft_within\\(ERASE_READ_BYTES,\\ Beyond::default\\(\\)\\)\\ \\}",
+        "a node has one turn beyond its memory": "Arc::new\\(Semaphore::new\\(1\\)\\)",
+        "a replay that waited for its turn is refused nothing": "self\\.overdraft_within\\(usize::MAX,\\ Beyond\\ \\{\\ bytes:\\ 0,\\ keeps_turn:\\ turn\\.is_some\\(\\),\\ turn\\ \\}\\)",
+        "an overdraft gives its turn back with its excess": "if\\ !overdraft::keeps_turn\\(beyond\\.bytes,\\ beyond\\.keeps_turn\\)\\ \\{\\ beyond\\.turn\\ =\\ None;\\ \\}"
       }
     },
     {

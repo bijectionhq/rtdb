@@ -256,8 +256,7 @@ impl Admission {
         self.hold_staged(bytes)?;
         let retained = match &self.scope {
             Scope::Unpublished { batch, .. } => (*batch).max(bytes),
-            Scope::Erasing { .. } => 0,
-            Scope::Read | Scope::Typed => return Ok(self),
+            Scope::Erasing { .. } | Scope::Read | Scope::Typed => 0,
         };
         self.reservation.shrink_to(usize::try_from(retained)
             .map_err(|_| WritePressure::UnpublishedBytes.into_anomaly())?)?;
@@ -425,8 +424,8 @@ mod tests {
         assert_eq!(unpublished.unpublished(), 0);
         assert!(read.charge(41).is_err(), "the scope refuses past its own limit");
         assert_eq!(read.charged(), 60);
-        drop(read);
-        assert_eq!(node.used_bytes(), 0);
+        let decided = read.finish_staged(1_000).unwrap();
+        assert_eq!((decided.charged(), node.used_bytes()), (0, 0), "a decision gives its reads back before its record is stored");
     }
 
     #[test]

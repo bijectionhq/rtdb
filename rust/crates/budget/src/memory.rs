@@ -1,5 +1,6 @@
-use std::sync::{Arc, Mutex, atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering}};
+use std::sync::{Arc, Mutex, OnceLock, atomic::{AtomicU64, AtomicUsize, Ordering}};
 
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 /// Default limit for the execution memory available to a serving process.
 pub const DEFAULT_EXECUTION_MEMORY_BYTES: usize = 512 * 1024 * 1024;
@@ -35,10 +36,19 @@ pub struct MemoryBudget {
     parent: Option<Arc<MemoryBudget>>,
     funding: Option<PrepaidFunding>,
     fair: Option<Arc<dyn FairShareHook>>,
-    /// The bytes that an overdraft ([`Self::overdraft`]) holds and its parent had no room for.
-    beyond: Option<Mutex<usize>>,
-    /// Whether an overdraft below this root budget holds bytes beyond it. One does at a time.
-    lent: AtomicBool,
+    /// What an overdraft ([`Self::overdraft`]) holds that its parent had no room for.
+    beyond: Option<Mutex<Beyond>>,
+    /// The one turn to go beyond this root budget. The overdraft below it that holds the turn may do so.
+    reserve: OnceLock<Arc<Semaphore>>,
+}
+
+/// The bytes of an overdraft beyond its parent, and its turn to hold them.
+#[derive(Debug, Default)]
+struct Beyond {
+    bytes: usize,
+    turn: Option<OwnedSemaphorePermit>,
+    /// The turn was waited for, and ends with the overdraft instead of with the excess.
+    keeps_turn: bool,
 }
 
 #[derive(Debug)]
@@ -92,7 +102,7 @@ impl MemoryBudget {
             funding,
             fair: None,
             beyond: None,
-            lent: AtomicBool::new(false),
+            reserve: OnceLock::new(),
         })
     }
 
@@ -106,7 +116,7 @@ impl MemoryBudget {
             funding: None,
             fair: Some(hook),
             beyond: None,
-            lent: AtomicBool::new(false),
+            reserve: OnceLock::new(),
         })
     }
 
@@ -130,17 +140,34 @@ impl MemoryBudget {
     /// Opens a child for the reads of one erase, which other work of the node may not refuse. Its reservations count here while
     /// this budget has room, so other work sees the room taken. Those that do not fit are held beyond the node's budget, by one
     /// overdraft at a time. Together they never pass [`ERASE_READ_BYTES`].
-    pub fn overdraft(self: &Arc<Self>) -> Arc<Self> {
+    pub fn overdraft(self: &Arc<Self>) -> Arc<Self> { self.overdraft_within(ERASE_READ_BYTES, Beyond::default()) }
+
+    /// Opens a child for the reads that an ordered record needs before it applies. It counts and goes beyond the budget as
+    /// [`Self::overdraft`] does, but no size of them is refused: a database that refuses its own record never opens again. One
+    /// that finds the turn taken gives back what it holds and waits ([`Self::replay_overdraft_in_turn`]).
+    pub fn replay_overdraft(self: &Arc<Self>) -> Arc<Self> { self.overdraft_within(usize::MAX, Beyond::default()) }
+
+    /// [`Self::replay_overdraft`] once it is this replay's turn to go beyond the budget. It refuses nothing from then on, and
+    /// the turn ends with it. The replays take turns in the order they asked. One that holds the turn never waits for another
+    /// reservation, and one that waits must hold none, so each turn ends.
+    pub async fn replay_overdraft_in_turn(self: &Arc<Self>) -> Arc<Self> {
+        let turn = self.root().turns().acquire_owned().await.ok();
+        self.overdraft_within(usize::MAX, Beyond { bytes: 0, keeps_turn: turn.is_some(), turn })
+    }
+
+    fn reserve_turn(&self) -> Option<OwnedSemaphorePermit> { self.root().turns().try_acquire_owned().ok() }
+
+    fn overdraft_within(self: &Arc<Self>, limit_bytes: usize, beyond: Beyond) -> Arc<Self> {
         Arc::new(Self {
-            limit_bytes: ERASE_READ_BYTES,
+            limit_bytes,
             used_bytes: AtomicUsize::new(0),
             peak_bytes: AtomicUsize::new(0),
             refused: AtomicU64::new(0),
             parent: Some(Arc::clone(self)),
             funding: None,
             fair: None,
-            beyond: Some(Mutex::new(0)),
-            lent: AtomicBool::new(false),
+            beyond: Some(Mutex::new(beyond)),
+            reserve: OnceLock::new(),
         })
     }
 
@@ -219,6 +246,8 @@ impl MemoryBudget {
         root
     }
 
+    fn turns(&self) -> Arc<Semaphore> { Arc::clone(self.reserve.get_or_init(|| Arc::new(Semaphore::new(1)))) }
+
     /// Admits bytes at the root first and at this budget last, releasing the ancestors' admission if this one refuses.
     fn admit(&self, bytes: usize) -> std::result::Result<(), Refusal> {
         if let Some(PrepaidFunding::Reclaimable(funding)) = &self.funding {
@@ -238,11 +267,12 @@ impl MemoryBudget {
             self.acquire(bytes).map_err(|refusal| Refusal { cause: Cause::EraseTooLong, ..refusal })?;
             if bytes != 0 && self.parent.as_ref().is_some_and(|parent| parent.admit(bytes).is_err()) {
                 let mut beyond = beyond.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-                if *beyond == 0 && self.root().lent.swap(true, Ordering::AcqRel) {
+                if beyond.turn.is_none() { beyond.turn = self.reserve_turn(); }
+                if beyond.turn.is_none() {
                     let retained = self.used_bytes.fetch_sub(bytes, Ordering::AcqRel) - bytes;
                     return Err(self.refuse(Refusal { bytes, limit: self.limit_bytes, retained, cause: Cause::ReserveLent }));
                 }
-                *beyond += bytes;
+                beyond.bytes += bytes;
             }
             return Ok(());
         }
@@ -276,9 +306,9 @@ impl MemoryBudget {
             self.used_bytes.fetch_sub(bytes, Ordering::AcqRel);
             let repaid = {
                 let mut beyond = beyond.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-                let repaid = overdraft::repaid(*beyond, bytes);
-                *beyond -= repaid;
-                if repaid != 0 && *beyond == 0 { self.root().lent.store(false, Ordering::Release); }
+                let repaid = overdraft::repaid(beyond.bytes, bytes);
+                beyond.bytes -= repaid;
+                if !overdraft::keeps_turn(beyond.bytes, beyond.keeps_turn) { beyond.turn = None; }
                 repaid
             };
             if let Some(parent) = &self.parent { parent.release(bytes - repaid); }
@@ -501,4 +531,38 @@ fn one_erase_reads_no_more_than_its_limit_on_any_node() {
         assert_eq!((erase.used_bytes(), node.used_bytes()), (0, 0));
         assert!(node.overdraft().reserve(1).is_ok());
     }
+}
+
+#[test]
+fn replays_beyond_the_budget_take_turns_and_each_gets_one() {
+    use std::{future::Future, pin::Pin, task::{Context, Poll, Waker}};
+
+    /// Asks once, as a task that is not woken yet.
+    fn turn<F: Future>(waiting: &mut Pin<Box<F>>) -> Option<F::Output> {
+        match waiting.as_mut().poll(&mut Context::from_waker(Waker::noop())) {
+            Poll::Ready(output) => Some(output),
+            Poll::Pending => None,
+        }
+    }
+
+    let node = MemoryBudget::new(10);
+    let first = node.replay_overdraft();
+    let held = first.reserve(ERASE_READ_BYTES + 11).unwrap();
+    assert_eq!(node.replay_overdraft().reserve(11).unwrap_err().code, crate::errors::ERASE_RESERVE_LENT);
+
+    let mut second = Box::pin(node.replay_overdraft_in_turn());
+    let mut third = Box::pin(node.replay_overdraft_in_turn());
+    assert!(turn(&mut second).is_none());
+    assert!(turn(&mut third).is_none());
+    drop(held);
+    assert!(turn(&mut third).is_none(), "the one that asked first comes first");
+    let second = turn(&mut second).unwrap();
+    assert!(node.overdraft().reserve(11).is_err(), "a turn is held from its start");
+    let held = second.reserve(usize::MAX).unwrap();
+    drop(held);
+    assert!(turn(&mut third).is_none(), "it lasts as long as its replay");
+    drop(second);
+    let third = turn(&mut third).unwrap();
+    drop(third);
+    assert!(node.overdraft().reserve(11).is_ok());
 }

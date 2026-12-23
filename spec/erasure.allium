@@ -1459,8 +1459,9 @@ rule ClosedUnitsAreRemovedFromDataAndDerivedFilesByTheirLegalDeadline {
     -- Erase, family erase resolution and router maintenance bypass it.
     -- A transaction that erases bypasses it whichever way it names the rows, by an id or by a unit.
     -- What an erase reads does not count as unpublished, and neither its size nor a backlog of compactions refuses the erase.
-    -- It is counted in the node's memory, and one erase at a time may go beyond that memory. Another one waits for it, for one second at most, because its own database decides no write meanwhile. Then it is refused as busy and can be repeated.
+    -- It is counted in the node's memory, and one erase or replay at a time may go beyond that memory. Another erase waits for it, for one second at most, because its own database decides no write meanwhile. Then it is refused as busy and can be repeated.
     -- Limit for now: one erase reads at most 256 MiB on any node, whatever its settings, so the replay of its record reads no more.
+    -- An erase gives its reads back before its record is stored, so the recovery of its own database never waits for it.
     -- An erase that would read more is refused as history-too-long: nothing applied, the request is not at fault, no repeat succeeds, and an incident names the database and the bytes.
     -- The limit ends when an erase no longer reads whole histories.
     -- The rows that an erase writes count as unpublished like any others, so a database whose limit is full flushes in the turn of the erase and then takes it, before any later write.

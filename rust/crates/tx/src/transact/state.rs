@@ -2,7 +2,7 @@
 //! (`dev/doc/bounded-writer-cutover.md` §2.7).
 
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_catalog::{CatalogEvent, ErasedRows, OwedNotice, Taint};
+use rtdb_catalog::{Admission, CatalogEvent, ErasedRows, OwedNotice, Taint};
 use rtdb_fold_persisted::live::StagedWrite;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{coord::TimedCut as Cut, ordered::StructFields, value::Value};
@@ -1615,31 +1615,51 @@ impl TransactState {
     }
 
     /// Prefetches at this state's head the reads applying `record` derives its index entries from
-    /// ([`Self::index_reads`]) through `buffers` and hands them over ([`Self::with_index_reads`]).
-    pub async fn prefetch_index_reads(&mut self, buffers: &Arc<rtdb_unit_store::cache::BufferPool>, record: &TransactionRecord) -> Result<()> {
-        if let Some(reads) = self.derivation_reads(buffers, record).await? { self.with_index_reads(reads); }
-        Ok(())
+    /// ([`Self::index_reads`]) through `buffers` and hands them over ([`Self::with_index_reads`]). The answer holds their
+    /// memory until the record is applied.
+    async fn prefetch_index_reads(
+        &mut self, buffers: &Arc<rtdb_unit_store::cache::BufferPool>, record: &TransactionRecord,
+    ) -> Result<Option<Admission>> {
+        let Some((reads, funded)) = self.derivation_reads(buffers, record).await? else { return Ok(None) };
+        self.with_index_reads(reads);
+        Ok(Some(funded))
     }
 
-    /// What [`Self::prefetch_index_reads`] hands over, or `None` for a record that derives no entry.
+    /// What [`Self::prefetch_index_reads`] hands over and the memory that it holds, or `None` for a record that derives no
+    /// entry.
+    ///
+    /// The record is ordered, so no size of its reads is refused. Reads that the node has no room for wait for their turn
+    /// instead. The first attempt gives up everything it read before it waits, and the second already has the turn, so no
+    /// replay waits for another while that one waits for it.
     pub(super) async fn derivation_reads(
         &self, buffers: &Arc<rtdb_unit_store::cache::BufferPool>, record: &TransactionRecord,
-    ) -> Result<Option<ReadSet>> {
+    ) -> Result<Option<(ReadSet, Admission)>> {
         let TransactionRecord::Tx(tx) = record;
         let keys = self.index_reads(record);
         if keys.is_empty() {
             return Ok(None);
         }
-        let mut admission = replay_admission()?;
-        let mut reads = prefetch(self.head(), buffers, &keys, self.head.cut(), &mut admission).await?;
-        let mut bootstrap = self.sql_epoch_bootstrap_reads(tx, &keys, &reads)?;
+        let mut admission = Admission::read(&self.memory.replay_overdraft())?;
+        let mut reads = self.read_to_apply(buffers, tx, &keys, &mut admission).await;
+        if reads.as_ref().is_err_and(|refused| refused.code == rtdb_budget::errors::ERASE_RESERVE_LENT) {
+            drop(admission);
+            admission = Admission::read(&self.memory.replay_overdraft_in_turn().await)?;
+            reads = self.read_to_apply(buffers, tx, &keys, &mut admission).await;
+        }
+        Ok(Some((reads?, admission)))
+    }
+
+    async fn read_to_apply(
+        &self, buffers: &Arc<rtdb_unit_store::cache::BufferPool>, tx: &ResolvedTransact, keys: &BTreeSet<ReadKey>,
+        admission: &mut Admission,
+    ) -> Result<ReadSet> {
+        let reads = prefetch(self.head(), buffers, keys, self.head.cut(), admission).await?;
+        let mut bootstrap = self.sql_epoch_bootstrap_reads(tx, keys, &reads)?;
         if keys.contains(&whole_table(&crate::typed::cells::definitions())) {
             bootstrap.extend(self.epoch_bootstrap_reads(tx, &reads)?);
         }
-        if !bootstrap.is_empty() {
-            reads = prefetch(self.head(), buffers, &bootstrap, reads, &mut admission).await?;
-        }
-        Ok(Some(reads))
+        if bootstrap.is_empty() { return Ok(reads); }
+        prefetch(self.head(), buffers, &bootstrap, reads, admission).await
     }
 
     /// The names of the typed text indexes at this head, for a control record whose `evidence` corrects numbers that are not
@@ -1794,7 +1814,7 @@ impl TransactState {
     pub async fn apply_prefetched_staged(
         &mut self, buffers: &Arc<rtdb_unit_store::cache::BufferPool>, position: u64, record: TransactionRecord,
     ) -> Result<Applied> {
-        self.prefetch_index_reads(buffers, &record).await?;
+        let _funded = self.prefetch_index_reads(buffers, &record).await?;
         self.apply_staged(position, record)
     }
 
