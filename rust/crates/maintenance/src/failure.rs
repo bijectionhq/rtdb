@@ -188,7 +188,7 @@ impl std::fmt::Display for RefusedJob {
 }
 
 /// Whether `error` is of the Parquet writer: a value or type that Parquet cannot hold, or a file that could not be written.
-pub(crate) fn refused_by_cold_form(error: &Anomaly) -> bool { error.code == rtdb_format::errors::INVALID_PARQUET }
+pub(crate) fn refused_by_cold_form(error: &Anomaly) -> bool { error.code.is(&rtdb_format::errors::INVALID_PARQUET) }
 
 /// A live warm run whose cold file could not be written.
 #[derive(Clone, Debug, PartialEq, Eq)]

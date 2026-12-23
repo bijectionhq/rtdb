@@ -3210,7 +3210,7 @@ mod tests {
             let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
             let (_, epoch, seat) = writer(&cell, &registers).await;
             let orders: Arc<dyn ServingAttachment> = Arc::new(Orders {
-                generation: Arc::new(AttachmentGeneration { database: DATABASE, writer_epoch: epoch }),
+                generation: Arc::new(AttachmentGeneration { database: DATABASE.into(), writer_epoch: epoch }),
                 placed: HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory))
                     .with_attachment_access(AttachmentAccess::Open),
             });

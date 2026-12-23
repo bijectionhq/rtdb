@@ -1,5 +1,5 @@
 {
-  "summary": "Which cut a statement asks for and the basis that its head has to cover, where the reads of a handle take their head from, and how many databases a budget lets open at once. That the head covers the required basis is checked where the selector is resolved.",
+  "summary": "Which cut a statement asks for and the basis that its head has to cover, where the reads of a handle take their head from, and how many databases a budget lets open at once. That the head covers the required basis is checked where the selector is resolved. Which tenure of a database an attachment is of, and whether a push can be of a quorum.",
   "caller_sources": [
     "rust/crates/database/src/lib.rs",
     "rust/crates/database/src/read.rs",
@@ -18,8 +18,11 @@
     "proof::head_source::Source::follows": "rust/crates/database/src/head_source.rs",
     "proof::head_source::Source::followed": "rust/crates/database/src/head_source.rs",
     "proof::open_limit::placed_opens_for": "rust/crates/database/src/attached/open_limit.rs",
+    "proof::placement::AttachmentGeneration::continues": "rust/crates/database/src/attached/placement.rs",
+    "proof::quorum_proof::is_well_formed": "rust/crates/database/src/replica/quorum_proof.rs",
     "proof::laws::a_required_basis_covers_the_floor_and_the_cut": "verification/verus/read_selection/laws.rs",
-    "proof::laws::a_seat_follows_nobody": "verification/verus/read_selection/laws.rs"
+    "proof::laws::a_seat_follows_nobody": "verification/verus/read_selection/laws.rs",
+    "proof::laws::a_new_tenure_continues_no_other": "verification/verus/read_selection/laws.rs"
   },
   "controls": {
     "a_reader_goes_back_below_its_floor": {
@@ -69,6 +72,40 @@
         {
           "file": "rust/crates/database/src/attached/open_limit.rs",
           "function": "placed_opens_for",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_new_tenure_passes_for_the_old_one": {
+      "defect": "A session goes on under a writer that took the database over from the one it began under.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/attached/placement.rs",
+          "find": "self.writer_epoch == earlier.writer_epoch && self.database.same(earlier.database)",
+          "replace": "self.database.same(earlier.database)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/attached/placement.rs",
+          "function": "continues",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_push_without_a_digest_is_followed": {
+      "defect": "A push that names no frame is taken for one of a quorum.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/replica/quorum_proof.rs",
+          "find": "quorum_acks > 0 && !unset",
+          "replace": "quorum_acks > 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/replica/quorum_proof.rs",
+          "function": "is_well_formed",
           "category": "postcondition not satisfied"
         }
       ]

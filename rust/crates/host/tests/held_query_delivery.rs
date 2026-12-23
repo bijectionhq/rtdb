@@ -19,7 +19,7 @@ impl rtdb_observe::CatalogMetrics for Placed {
 async fn attach(node: &Node, cell: &HostedCell, name: &str, db_id: Uuid, writer_epoch: u64) -> Arc<Database> {
     let serving = Arc::new(Attachment::new(rtdb_database::serving::HostedDatabase::new(rtdb_database::DatabaseHandle::open(std::sync::Arc::new(cell.reader(db_id).await)), Arc::clone(&cell.memory)).with_attachment_access(rtdb_database::serving::AttachmentAccess::Open)));
     let permit = node.try_reserve_attachment_open().unwrap().unwrap();
-    let placement = rtdb_database::attached::AttachmentGeneration { database: db_id, writer_epoch };
+    let placement = rtdb_database::attached::AttachmentGeneration { database: db_id.into(), writer_epoch };
     node.attach_hosted(name.into(), serving, placement, permit).await.unwrap()
 }
 
@@ -125,7 +125,7 @@ async fn a_label_scoped_change_page_stops_at_the_deadline_of_an_erase_that_follo
     ).with_attachment_access(rtdb_database::serving::AttachmentAccess::Open)));
     let permit = node.try_reserve_attachment_open().unwrap().unwrap();
     let database = node.attach_hosted("tenant".into(), serving,
-        rtdb_database::attached::AttachmentGeneration { database: id, writer_epoch: 1 }, permit).await.unwrap();
+        rtdb_database::attached::AttachmentGeneration { database: id.into(), writer_epoch: 1 }, permit).await.unwrap();
 
     let cancellation = CancellationToken::new();
     let writer = database.serving().write();

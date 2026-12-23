@@ -8,7 +8,7 @@ use crate::timestamp::Timestamp;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-pub(super) type Key = (Timestamp, (u128, u64));
+pub type Key = (Timestamp, (u128, u64));
 
 #[cfg(verus_keep_ghost)]
 verus! {
@@ -27,7 +27,62 @@ pub(super) open spec fn ordinal(position: Option<(i64, u64)>, commit: u32) -> in
     }
 }
 
+/// The event of `left` comes before that of `right`.
+pub open spec fn before(left: Key, right: Key) -> bool {
+    left.0.0 < right.0.0 || left.0.0 == right.0.0
+        && (left.1.0 < right.1.0 || left.1.0 == right.1.0 && left.1.1 < right.1.1)
+}
+
 } // verus!
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == before(left, right)))]
+fn is_before(left: Key, right: Key) -> bool {
+    if left.0.0 != right.0.0 { return left.0.0 < right.0.0; }
+    if left.1.0 != right.1.0 { return left.1.0 < right.1.0; }
+    left.1.1 < right.1.1
+}
+
+/// The newest of the events that it was shown.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, Default))]
+pub struct NewestEvent(Option<Key>);
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+impl NewestEvent {
+    pub closed spec fn newest(self) -> Option<Key> { self.0 }
+}
+
+} // verus!
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl NewestEvent {
+    /// The newest once `event` was shown too.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out.newest() == Some(match self.newest() {
+            Some(held) => if before(held, event) { event } else { held },
+            None => event,
+        }),
+    ))]
+    pub fn shown(self, event: Key) -> Self {
+        match self.0 {
+            Some(held) => if is_before(held, event) { Self(Some(event)) } else { self },
+            None => Self(Some(event)),
+        }
+    }
+
+    /// Whether `event` is the newest one or comes before it.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out == (self.newest() matches Some(newest) && !before(newest, event)),
+    ))]
+    pub fn covers(self, event: Key) -> bool {
+        match self.0 {
+            Some(newest) => !is_before(newest, event),
+            None => false,
+        }
+    }
+}
 
 /// The complete ordering key of one event. Transaction IDs are signed
 /// and include the minimum and maximum representable values.

@@ -297,7 +297,7 @@ impl Running {
                 .with_capability_scope("pool".into(), id.as_bytes().to_vec()),
         ));
         let permit = self.node.try_reserve_attachment_open().unwrap().expect("a placed open slot");
-        let placement = AttachmentGeneration { database: id, writer_epoch: version };
+        let placement = AttachmentGeneration { database: id.into(), writer_epoch: version };
         self.node.attach_hosted(name.to_owned(), Arc::clone(&serving), placement, permit).await.unwrap();
         self.names.lock().unwrap().0.get_mut(name).expect("a created name").1 = Some(Placed { id, serving, seat });
     }

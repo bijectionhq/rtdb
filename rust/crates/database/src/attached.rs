@@ -2,9 +2,11 @@
 
 mod driver;
 mod open_limit;
+mod placement;
 
 pub use driver::{LocalCatalogDriver, AttachmentPort, AttachmentOpenPermit};
 pub use open_limit::placed_opens_for;
+pub use placement::AttachmentGeneration;
 
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
@@ -18,22 +20,6 @@ use crate::DatabaseHandle;
 
 /// The open databases of a set, by name.
 pub type OpenDatabases<A> = OrdMap<String, Arc<A>>;
-
-/// A database's placement on this node: the tenure its writer holds, named by the database and its writer epoch.
-/// The epoch is the version of the seal that began the tenure, so every other head CAS places afresh: a wake, a
-/// failover, a handoff, a move, a restore, an End or a declared loss, and equally this node winning back a database it
-/// released. Only the same writer's roll keeps the epoch, so an attachment reopened over a roll keeps its placement.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct AttachmentGeneration {
-    pub database: uuid::Uuid,
-    pub writer_epoch: u64,
-}
-
-impl AttachmentGeneration {
-    /// Whether `self`, a current attachment's placement, continues `earlier`: both lie in one tenure of one database.
-    /// A session or a delivery under a placement the current one does not continue refuses.
-    pub fn continues(&self, earlier: &AttachmentGeneration) -> bool { self == earlier }
-}
 
 /// A named local database with its placement identity and cancellation lifetime.
 pub trait LocalAttachment: Send + Sync + 'static {
@@ -204,7 +190,7 @@ mod placement_tests {
         use tokio::time::Instant;
 
         let catalog = Arc::new(LocalCatalog::new());
-        let placed = AttachmentGeneration { database: uuid::Uuid::from_u128(1), writer_epoch: 1 };
+        let placed = AttachmentGeneration { database: uuid::Uuid::from_u128(1).into(), writer_epoch: 1 };
         let original = Arc::new(placed);
         let replacement = Arc::new(AttachmentGeneration { writer_epoch: 2, ..placed });
         let deadline = Instant::now() + Duration::from_secs(10);
@@ -228,9 +214,9 @@ mod placement_tests {
         use tokio::time::Instant;
 
         let catalog = Arc::new(LocalCatalog::new());
-        let placed = AttachmentGeneration { database: uuid::Uuid::from_u128(1), writer_epoch: 1 };
+        let placed = AttachmentGeneration { database: uuid::Uuid::from_u128(1).into(), writer_epoch: 1 };
         let original = Arc::new(placed);
-        let replacement = Arc::new(AttachmentGeneration { database: uuid::Uuid::from_u128(2), ..placed });
+        let replacement = Arc::new(AttachmentGeneration { database: uuid::Uuid::from_u128(2).into(), ..placed });
         catalog.insert_open(Arc::new(Attachment(Arc::clone(&original)))).unwrap();
         let departed = catalog.reopen("orders");
         let deadline = Instant::now() + Duration::from_secs(10);
@@ -255,7 +241,7 @@ mod placement_tests {
         use tokio::time::Instant;
 
         let catalog = Arc::new(LocalCatalog::new());
-        let before = AttachmentGeneration { database: uuid::Uuid::from_u128(1), writer_epoch: 3 };
+        let before = AttachmentGeneration { database: uuid::Uuid::from_u128(1).into(), writer_epoch: 3 };
         catalog.insert_open(Arc::new(Attachment(Arc::new(before)))).unwrap();
         let claim = catalog.reopen("orders");
         catalog.detach("orders").unwrap();
@@ -273,7 +259,7 @@ mod placement_tests {
     #[test]
     fn a_placement_is_continued_exactly_within_its_own_tenure() {
         let placements = [1, 2].map(uuid::Uuid::from_u128).into_iter()
-            .flat_map(|database| (1..=3).map(move |writer_epoch| AttachmentGeneration { database, writer_epoch }))
+            .flat_map(|database| (1..=3).map(move |writer_epoch| AttachmentGeneration { database: database.into(), writer_epoch }))
             .collect::<Vec<_>>();
         for session in &placements {
             for current in &placements {

@@ -1,5 +1,6 @@
 use crate::coord::Cut;
 use crate::head_source::Source;
+use crate::placement::AttachmentGeneration;
 use crate::read_selector::{ReadPoint, ReadSelector};
 use vstd::prelude::*;
 
@@ -22,6 +23,14 @@ pub fn a_seat_follows_nobody(source: &Source) {
     let followed = source.followed();
     assert(!(seat && follows));
     assert(follows == (followed is Some));
+}
+
+// LAW: a placement continues itself, and none of another tenure or of another database.
+pub fn a_new_tenure_continues_no_other(earlier: AttachmentGeneration, now: AttachmentGeneration) {
+    let itself = now.continues(&now);
+    let goes_on = now.continues(&earlier);
+    assert(itself);
+    assert(goes_on ==> (now.writer_epoch == earlier.writer_epoch && now.database == earlier.database));
 }
 
 }

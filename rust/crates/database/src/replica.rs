@@ -26,6 +26,7 @@
 //! Active Object can pass it into `Writer::open`. Dropping every handle ends the task.
 
 mod answer;
+mod quorum_proof;
 mod publication;
 
 use std::sync::{
@@ -109,7 +110,7 @@ impl QuorumProofRef {
 
     /// Whether this proof carries a non-zero epoch, non-zero commitment digest, and at least one quorum ack.
     pub fn is_well_formed(&self) -> bool {
-        self.writer_epoch.0 > 0 && self.quorum_acks > 0 && self.frame_digest != [0u8; 32]
+        quorum_proof::is_well_formed(self.writer_epoch.0, self.quorum_acks, self.frame_digest)
     }
 }
 

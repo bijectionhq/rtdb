@@ -1,0 +1,34 @@
+{
+  "summary": "When two error codes are one: the same name, bound to the same kind. The equality of `Kind`, which its declaration derives, is assumed to be equality of its values.",
+  "caller_sources": [
+    "rust/crates/value/src/error.rs",
+    "rust/crates/database/src/errors.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::code::Code::is": "rust/crates/value/src/error/code.rs",
+    "proof::code::same_kind": "rust/crates/value/src/error/code.rs",
+    "proof::laws::a_code_answers_for_itself_alone": "verification/verus/error_codes/laws.rs"
+  },
+  "controls": {
+    "the_kind_is_forgotten": {
+      "defect": "Two codes that share a name are taken for one although their kinds differ.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/error/code.rs",
+          "find": "self.name == other.name && same_kind(&self.kind, &other.kind)",
+          "replace": "self.name == other.name"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/error/code.rs",
+          "function": "is",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

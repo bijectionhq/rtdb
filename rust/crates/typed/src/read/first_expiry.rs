@@ -142,7 +142,7 @@ async fn earliest<S: SectionSource>(
     Ok(first)
 }
 
-fn unbounded(error: &Anomaly) -> bool { error.code == rtdb_value::errors::ROW_PAGE_UNBOUNDED }
+fn unbounded(error: &Anomaly) -> bool { error.code.is(&rtdb_value::errors::ROW_PAGE_UNBOUNDED) }
 
 fn corrupt() -> Anomaly {
     Anomaly::from_code(rtdb_index::errors::CORRUPT_SECTION, "An expiry index entry names no instant and row")

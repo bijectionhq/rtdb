@@ -480,4 +480,14 @@ proof fn a_gathered_history_keeps_the_newest(
     }
 }
 
+// LAW: the newest of the erases shown covers each of them, in whatever order they came.
+pub fn the_newest_event_covers_each_that_was_shown(
+    seen: crate::event_order::NewestEvent, first: crate::event_order::Key, second: crate::event_order::Key,
+) {
+    let seen = seen.shown(first).shown(second);
+    let covers_first = seen.covers(first);
+    let covers_second = seen.covers(second);
+    assert(covers_first && covers_second);
+}
+
 }

@@ -13,11 +13,6 @@
     "proof::timeline::Timeline::settled": "rust/crates/index/src/derive/timeline.rs",
     "proof::start::undecided": "rust/crates/fold-persisted/src/persisted/visible/start.rs",
     "proof::standing::may_stand": "rust/crates/catalog/src/cold_manifest/standing.rs",
-    "proof::laws::a_row_shows_its_timeline": "verification/verus/visible_slices/laws.rs",
-    "proof::laws::a_settled_window_needs_no_older_version": "verification/verus/visible_slices/laws.rs",
-    "proof::laws::one_version_shows_an_instant": "verification/verus/visible_slices/laws.rs",
-    "proof::laws::a_closed_run_moves_no_start": "verification/verus/visible_slices/laws.rs",
-    "proof::laws::a_settled_read_keeps_the_newest": "verification/verus/visible_slices/laws.rs",
     "proof::window_step::WindowEdge::reach": "rust/crates/typed/src/changes/window_step.rs",
     "proof::window_step::WindowEdge::may_improve": "rust/crates/typed/src/changes/window_step.rs",
     "proof::window_step::within": "rust/crates/typed/src/changes/window_step.rs",
@@ -27,14 +22,7 @@
     "proof::window_step::latest_end": "rust/crates/typed/src/changes/window_step.rs",
     "proof::window_step::earliest_start": "rust/crates/typed/src/changes/window_step.rs",
     "proof::window_step::kept": "rust/crates/typed/src/changes/window_step.rs",
-    "proof::laws::a_closure_decides_the_window": "verification/verus/visible_slices/laws.rs",
-    "proof::laws::a_closure_keeps_the_newest": "verification/verus/visible_slices/laws.rs",
-    "proof::laws::an_erase_ends_exactly_the_slices_it_refunds": "verification/verus/visible_slices/laws.rs",
     "proof::event_order::precedence": "rust/crates/value/src/time/event_order.rs",
-    "proof::laws::the_first_definer_wins": "verification/verus/visible_slices/laws.rs",
-    "proof::laws::a_row_shows_its_winners": "verification/verus/visible_slices/laws.rs",
-    "proof::laws::an_insertion_keeps_the_newest_first": "verification/verus/visible_slices/laws.rs",
-    "proof::laws::a_sort_key_ranks_its_header": "verification/verus/visible_slices/laws.rs",
     "proof::gather::newer": "rust/crates/fold-persisted/src/persisted/visible/gather.rs",
     "proof::gather::wanted": "rust/crates/fold-persisted/src/persisted/visible/gather.rs",
     "proof::gather::page_may_add": "rust/crates/fold-persisted/src/persisted/visible/gather.rs",
@@ -43,9 +31,25 @@
     "proof::gather::gather": "rust/crates/fold-persisted/src/persisted/visible/gather.rs",
     "proof::gather::joined": "rust/crates/fold-persisted/src/persisted/visible/gather.rs",
     "proof::gather::shortened": "rust/crates/fold-persisted/src/persisted/visible/gather.rs",
+    "proof::event_order::is_before": "rust/crates/value/src/time/event_order.rs",
+    "proof::event_order::NewestEvent::shown": "rust/crates/value/src/time/event_order.rs",
+    "proof::event_order::NewestEvent::covers": "rust/crates/value/src/time/event_order.rs",
+    "proof::laws::a_row_shows_its_timeline": "verification/verus/visible_slices/laws.rs",
+    "proof::laws::a_settled_window_needs_no_older_version": "verification/verus/visible_slices/laws.rs",
+    "proof::laws::one_version_shows_an_instant": "verification/verus/visible_slices/laws.rs",
+    "proof::laws::a_closed_run_moves_no_start": "verification/verus/visible_slices/laws.rs",
+    "proof::laws::a_settled_read_keeps_the_newest": "verification/verus/visible_slices/laws.rs",
+    "proof::laws::a_closure_decides_the_window": "verification/verus/visible_slices/laws.rs",
+    "proof::laws::a_closure_keeps_the_newest": "verification/verus/visible_slices/laws.rs",
+    "proof::laws::an_erase_ends_exactly_the_slices_it_refunds": "verification/verus/visible_slices/laws.rs",
+    "proof::laws::the_first_definer_wins": "verification/verus/visible_slices/laws.rs",
+    "proof::laws::a_row_shows_its_winners": "verification/verus/visible_slices/laws.rs",
+    "proof::laws::an_insertion_keeps_the_newest_first": "verification/verus/visible_slices/laws.rs",
+    "proof::laws::a_sort_key_ranks_its_header": "verification/verus/visible_slices/laws.rs",
     "proof::laws::a_gathered_version_loses_none": "verification/verus/visible_slices/laws.rs",
     "proof::laws::a_version_left_out_is_spare": "verification/verus/visible_slices/laws.rs",
-    "proof::laws::a_gathered_history_keeps_the_newest": "verification/verus/visible_slices/laws.rs"
+    "proof::laws::a_gathered_history_keeps_the_newest": "verification/verus/visible_slices/laws.rs",
+    "proof::laws::the_newest_event_covers_each_that_was_shown": "verification/verus/visible_slices/laws.rs"
   },
   "controls": {
     "a_delete_covers_nothing": {
@@ -344,6 +348,40 @@
           "file": "rust/crates/fold-persisted/src/persisted/visible/gather.rs",
           "function": "gather",
           "category": "assertion failed"
+        }
+      ]
+    },
+    "an_erase_leaves_its_own_commit": {
+      "defect": "An erase does not cover the event of its own place in the order.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/time/event_order.rs",
+          "find": "Some(newest) => !is_before(newest, event),",
+          "replace": "Some(newest) => is_before(event, newest),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/time/event_order.rs",
+          "function": "covers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_first_erase_stays_the_newest": {
+      "defect": "A later erase of a key does not replace the earlier one, so the rows between them come back.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/time/event_order.rs",
+          "find": "if is_before(held, event) { Self(Some(event)) } else { self }",
+          "replace": "self"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/time/event_order.rs",
+          "function": "shown",
+          "category": "postcondition not satisfied"
         }
       ]
     }

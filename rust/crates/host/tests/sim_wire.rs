@@ -347,7 +347,7 @@ impl SimPgServer {
         let (node, driver) = rtdb_host::node_assembly::open(NodeOptions::default(), services).await.unwrap();
         let node_task = tokio::spawn(driver.run());
         let permit = node.try_reserve_attachment_open().unwrap().expect("open slot free");
-        let placement = AttachmentGeneration { database: DB_ID, writer_epoch: 1 };
+        let placement = AttachmentGeneration { database: DB_ID.into(), writer_epoch: 1 };
         node.attach_hosted("rtdb".to_owned(), serving, placement, permit).await.unwrap();
 
         let keyring = rtdb_session::portable::SessionStateKeyring::new(
@@ -1374,7 +1374,7 @@ impl SimGrpcServer {
         let (node, driver) = rtdb_host::node_assembly::open(NodeOptions::default(), services).await.unwrap();
         let node_task = tokio::spawn(driver.run());
         let permit = node.try_reserve_attachment_open().unwrap().expect("open slot free");
-        let placement = AttachmentGeneration { database: DB_ID, writer_epoch: 1 };
+        let placement = AttachmentGeneration { database: DB_ID.into(), writer_epoch: 1 };
         node.attach_hosted("rtdb".to_owned(), serving, placement, permit).await.unwrap();
 
         let keyring = rtdb_session::portable::SessionStateKeyring::new(

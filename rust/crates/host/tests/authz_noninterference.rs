@@ -178,7 +178,7 @@ impl World {
         let permit = self.running.node.try_reserve_attachment_open().unwrap().unwrap();
         self.running
             .node
-            .attach_hosted(TENANT.into(), attachment, AttachmentGeneration { database: id, writer_epoch: 2 }, permit)
+            .attach_hosted(TENANT.into(), attachment, AttachmentGeneration { database: id.into(), writer_epoch: 2 }, permit)
             .await
             .unwrap();
         self.tenant = Some(seat);

@@ -4041,6 +4041,18 @@ verification/verus/log_relief/laws.rs	-	verus	keep	r-w1-core	RTDB.Writer.LogReli
 verification/verus/log_relief/laws.rs	log_relief	verus	keep	r-w1-core	RTDB.Writer.LogRelief relief/settles/releases: the next step that releases retained log from ten facts of the load (log_relief)	design	active
 verification/verus/log_relief/proof.rs	-	verus	keep	r-w1-core	RTDB.Writer.LogRelief relief/settles/releases: the next step that releases retained log from ten facts of the load (log_relief)	design	active
 verification/verus/log_relief/proof.rs	log_relief	verus	keep	r-w1-core	RTDB.Writer.LogRelief relief/settles/releases: the next step that releases retained log from ten facts of the load (log_relief)	design	active
+rust/crates/value/src/instant_text/instant.rs	session_values	verus	keep	r-w1-core	Whether an applied history covers the time a reader asks for, and whether an admitted read is the one a snapshot token names.	design	active
+rust/crates/session/src/session/state/applied.rs	session_values	verus	keep	r-w1-core	Whether an applied history covers the time a reader asks for, and whether an admitted read is the one a snapshot token names.	design	active
+rust/crates/session/src/snapshot_token/named.rs	session_values	verus	keep	r-w1-core	Whether an applied history covers the time a reader asks for, and whether an admitted read is the one a snapshot token names.	design	active
+rust/crates/database/src/attached/placement.rs	read_selection	verus	keep	r-w1-core	Which head a read takes, which tenure an attachment is of, and whether a push can be of a quorum.	design	active
+rust/crates/database/src/replica/quorum_proof.rs	read_selection	verus	keep	r-w1-core	Which head a read takes, which tenure an attachment is of, and whether a push can be of a quorum.	design	active
+rust/crates/value/src/error/code.rs	error_codes	verus	keep	r-w1-core	When two error codes are one.	design	active
+verification/verus/error_codes/area.json	-	verus	keep	r-w1-core	When two error codes are one.	design	active
+verification/verus/error_codes/area.json	error_codes	verus	keep	r-w1-core	When two error codes are one.	design	active
+verification/verus/error_codes/laws.rs	-	verus	keep	r-w1-core	When two error codes are one.	design	active
+verification/verus/error_codes/laws.rs	error_codes	verus	keep	r-w1-core	When two error codes are one.	design	active
+verification/verus/error_codes/proof.rs	-	verus	keep	r-w1-core	When two error codes are one.	design	active
+verification/verus/error_codes/proof.rs	error_codes	verus	keep	r-w1-core	When two error codes are one.	design	active
 rust/crates/writer/src/pipeline/read_pins/pin_step.rs	read_pin	verus	keep	r-w1-core	A reader keeps its version and its time until its own pin goes (read_pin)	design	active
 rust/crates/writer/src/pipeline/read_pins.rs	read_pin	verus	keep	r-w1-core	A reader keeps its version and its time until its own pin goes (read_pin)	design	active
 verification/verus/read_pin/area.json	-	verus	keep	r-w1-core	A reader keeps its version and its time until its own pin goes (read_pin)	design	active

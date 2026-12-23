@@ -1921,7 +1921,7 @@ class HistoryShellTests(ShellCase):
             ("both named and unnamed ledger boundaries project the issuer's version onto the receiving history",
              "let at = self.order.erase_on_history(boundary.issuer, boundary.version.0)?;", "let at = boundary.version;"),
             ("a row erase covers versions by full event precedence",
-             "event.header().precedence() <= mark", "event.system_from <= mark.0"),
+             "self.0.covers(event.header().precedence())", "self.0.covers((event.system_from, (0, 0)))"),
             ("a positioned row takes its origin from the write version before any time lookup",
              "let position = u64::try_from(header.position?.transaction.0).ok()?;", "let position = 0;"),
         ):

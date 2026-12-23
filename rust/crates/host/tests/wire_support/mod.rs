@@ -105,7 +105,7 @@ impl Running {
         let (node, driver) = crate::fixtures::node::open(options, services).await.unwrap();
         let node_task = tokio::spawn(driver.run());
         let permit = node.try_reserve_attachment_open().unwrap().expect("a fresh placed node has an open slot");
-        let placement = AttachmentGeneration { database: DATABASE, writer_epoch: 1 };
+        let placement = AttachmentGeneration { database: DATABASE.into(), writer_epoch: 1 };
         node.attach_hosted("rtdb".to_owned(), Arc::clone(&multi), placement, permit).await.unwrap();
         let mut extra_seats = Vec::new();
         for index in 1..=isolated_databases {
@@ -114,7 +114,7 @@ impl Running {
             let seat = Seat::new(cell.writer(database, 1).await);
             let serving = Arc::new(Attachment::new(rtdb_database::serving::HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory)).with_attachment_access(rtdb_database::serving::AttachmentAccess::Open)));
             let permit = node.try_reserve_attachment_open().unwrap().expect("an open slot for the fixture database");
-            let placement = AttachmentGeneration { database, writer_epoch: 1 };
+            let placement = AttachmentGeneration { database: database.into(), writer_epoch: 1 };
             node.attach_hosted(format!("rtdb_case_{index}"), serving, placement, permit).await.unwrap();
             extra_seats.push(seat);
         }

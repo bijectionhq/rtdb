@@ -21,8 +21,10 @@ use rtdb_query::HeldJudgement;
 use crate::{QueryCapture, capture::{HeldTransactionRead, HeldWatch}, node_runtime::Database, connection::{CommitKey, OpenWrite, SessionPlacement, WriteReadMode}, session::{AccessSettings, AutonomousTxOptions, CommitMode, CommitResult, OptionUpdate, TransactionSettings, TransactionStatus}};
 use tokio_util::sync::CancellationToken;
 
+mod applied;
 mod phase;
 
+use applied::head_covers;
 use phase::ReadPin;
 pub use phase::{FailedTxn, ReadTxn, TxnState, WriteTxn};
 
@@ -1060,10 +1062,6 @@ fn fixed_timezone() -> Anomaly {
     Anomaly::from_code(crate::errors::SET_TZ_IN_WRITE_TX, "Cannot SET TIME ZONE in a read-write transaction with buffered writes")
 }
 fn allocation_overflow() -> Anomaly { Anomaly::from_code(crate::errors::SESSION_ALLOCATION, "Session allocation size exceeds usize") }
-
-fn head_covers(head: Option<TransactionKey>, requested: Instant) -> bool {
-    requested <= Timestamp::MIN.into() || head.is_some_and(|head| requested <= head.system_time.into())
-}
 
 /// The requested system time is after the latest completed transaction. The text names neither: the requested time
 /// and the latest transaction's id and system time are the `system-time` and `latest-completed-tx` context fields

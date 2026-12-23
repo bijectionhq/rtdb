@@ -1,6 +1,9 @@
-use crate::carried::{Instant, TransactionStatus};
+use crate::applied::head_covers;
+use crate::carried::TransactionStatus;
 use crate::characteristics::TxnCharacteristics;
 use crate::clock::SessionClock;
+use crate::instant::Instant;
+use crate::key::TransactionKey;
 use crate::phase::TxnState;
 use crate::stands::Stands;
 use vstd::prelude::*;
@@ -38,6 +41,15 @@ pub fn a_client_hears_the_phase_that_stands(txn: &TxnState) {
     assert(writes == (stands is Unopened || stands is Staged));
     assert(reads == (stands is Declared || stands is Pinned));
     assert(!(reads && writes));
+}
+
+// LAW: what one head covers, each later head covers too.
+pub fn a_later_head_covers_what_an_earlier_one_did(head: TransactionKey, later: TransactionKey, requested: Instant)
+    requires head.system_time.0 <= later.system_time.0,
+{
+    let covered = head_covers(Some(head), requested);
+    let still_covered = head_covers(Some(later), requested);
+    assert(covered ==> still_covered);
 }
 
 }

@@ -66,7 +66,7 @@ async fn public_probes_are_equal_with_no_default_and_a_failed_private_default() 
     let serving = Arc::new(Attachment::new(
         HostedDatabase::new(Arc::clone(seat.handle()), running.node.memory().clone()),
     ));
-    running.node.attach_hosted(MAIN.into(), serving.clone(), AttachmentGeneration { database, writer_epoch: 2 },
+    running.node.attach_hosted(MAIN.into(), serving.clone(), AttachmentGeneration { database: database.into(), writer_epoch: 2 },
         running.node.try_reserve_attachment_open().unwrap().unwrap()).await.unwrap();
 
     assert!(matches!(serving.placed().health().status(), AttachmentHealth::Failed(_)));

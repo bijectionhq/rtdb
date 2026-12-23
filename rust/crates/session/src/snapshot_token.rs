@@ -10,6 +10,8 @@
 //! re-admit the mask at redemption; an offset over `(cut, offset)` alone would resume under a mask the first page
 //! never saw.
 
+mod named;
+
 use base64::Engine as _;
 use logkeeper_contract::effects::Entropy;
 use rtdb_database::read_selector::{ReadPoint, ReadSelector};
@@ -48,7 +50,7 @@ impl SnapshotToken {
     /// Whether an admitted read, by its cut and the history that holds it, is the one this token names. A capture that
     /// is no committed read has neither, and no token names it.
     pub(crate) fn names(&self, admitted: Option<(Basis, [u8; 32])>) -> bool {
-        admitted == Some((self.cut(), self.history))
+        named::is_named(admitted, self.cut(), self.history)
     }
 
     /// Redeems this token as a [`ReadSelector`] under the redeeming session's `floor` (Pass J §3.2 M10) and the

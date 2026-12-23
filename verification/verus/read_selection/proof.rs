@@ -29,6 +29,10 @@ mod read_selector;
 mod head_source;
 #[path = "../../../rust/crates/database/src/attached/open_limit.rs"]
 mod open_limit;
+#[path = "../../../rust/crates/database/src/attached/placement.rs"]
+mod placement;
+#[path = "../../../rust/crates/database/src/replica/quorum_proof.rs"]
+mod quorum_proof;
 
 mod laws;
 

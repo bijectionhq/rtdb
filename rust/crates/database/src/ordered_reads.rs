@@ -8,7 +8,7 @@ use rtdb_typed::{changes::{ErasedEdit, surviving_slices}, model::ValidTime};
 use rtdb_value::index_key::KeyRange;
 use rtdb_format::event::{StoredEvent, StoredOperation};
 use {
-    rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Iid, TableRef, TypedRange}, labels::RowAccess, timestamp::Timestamp, coord::Cut as Basis},
+    rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Iid, TableRef, TypedRange}, labels::RowAccess, time::NewestEvent, timestamp::Timestamp, coord::Cut as Basis},
     rtdb_value::coord::TimedCut as Cut,
 };
 
@@ -259,7 +259,7 @@ impl<'a> RangeErasures<'a> {
 
 /// The newest erase encountered in one key's history.
 #[derive(Default)]
-pub struct SeenRangeErase(Option<(Timestamp, (u128, u64))>);
+pub struct SeenRangeErase(NewestEvent);
 
 impl SeenRangeErase {
     fn of(events: &[StoredEvent]) -> Self {
@@ -282,11 +282,11 @@ impl SeenRangeErase {
     }
 
     pub fn observe(&mut self, event: &StoredEvent) {
-        self.0 = self.0.max(Some(event.header().precedence()));
+        self.0 = self.0.shown(event.header().precedence());
     }
 
     pub fn covers(&self, event: &StoredEvent) -> bool {
-        self.0.is_some_and(|mark| event.header().precedence() <= mark)
+        self.0.covers(event.header().precedence())
     }
 }
 

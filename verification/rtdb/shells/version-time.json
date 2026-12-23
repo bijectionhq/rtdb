@@ -295,7 +295,7 @@
         "rust/crates/database/src/ordered_reads.rs"
       ],
       "require": {
-        "a row erase covers versions by full event precedence": "(?s)self\\.0 = self\\.0\\.max\\(Some\\(event\\.header\\(\\)\\.precedence\\(\\)\\)\\);.*?event\\.header\\(\\)\\.precedence\\(\\) <= mark",
+        "a row erase covers versions by full event precedence": "(?s)self\\.0 = self\\.0\\.shown\\(event\\.header\\(\\)\\.precedence\\(\\)\\);.*?self\\.0\\.covers\\(event\\.header\\(\\)\\.precedence\\(\\)\\)",
         "both named and unnamed ledger boundaries project the issuer's version onto the receiving history": "(?s)pub fn boundaries\\(&self,\\s*range:\\s*std::ops::RangeInclusive<Iid>\\).*?self\\.order\\.erase_on_history\\(boundary\\.issuer, boundary\\.version\\.0\\)\\.map\\(\\|at\\| \\(iid, at\\.0, self\\.line\\(boundary\\)\\)\\).*?pub fn boundaries_of\\(&self, iid: Iid\\).*?let at = self\\.order\\.erase_on_history\\(boundary\\.issuer, boundary\\.version\\.0\\)\\?;"
       }
     },

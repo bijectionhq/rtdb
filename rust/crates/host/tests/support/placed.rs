@@ -238,7 +238,7 @@ impl Placed {
         let seat = Arc::new(Seat::new(self.open_writer_with_retry(db_id, writer_node).await));
         let serving = Arc::new(Attachment::new(rtdb_database::serving::HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&self.cell.memory)).with_attachment_access(rtdb_database::serving::AttachmentAccess::Open)));
         let permit = self.node.try_reserve_attachment_open().unwrap().expect("a placed open slot is free");
-        let placement = AttachmentGeneration { database: db_id, writer_epoch: u64::try_from(epoch).unwrap() };
+        let placement = AttachmentGeneration { database: db_id.into(), writer_epoch: u64::try_from(epoch).unwrap() };
         let database = self.node.attach_hosted(name.into(), Arc::clone(&serving), placement, permit).await.unwrap();
         self.attached.lock().unwrap().insert(name.into(), Attached { db_id, serving, seat });
         database

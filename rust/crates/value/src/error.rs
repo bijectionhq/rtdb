@@ -2,6 +2,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{collections::BTreeMap, fmt, time::Duration};
 
+mod code;
+pub use code::Code;
 mod diagnostics;
 pub use diagnostics::Diagnostics;
 mod kind;
@@ -292,15 +294,6 @@ impl Kind {
     pub fn code(&self) -> Code {
         Code::new(self.name(), self.clone())
     }
-}
-
-/// An owner-declared error code bound to its `Kind` at declaration time.
-/// A decoded anomaly's `Code` is its kind's own, [`Kind::code`]. A Busy refusal may also carry
-/// the producer's name for display and forwarding through another protocol.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Code {
-    pub name: &'static str,
-    pub kind: Kind,
 }
 
 impl Code {
@@ -646,7 +639,7 @@ impl Anomaly {
         self
     }
 
-    pub fn is(&self, kind: &Kind) -> bool { &self.kind == kind }
+    pub fn is(&self, kind: &Kind) -> bool { code::same_kind(&self.kind, kind) }
 
     pub fn category(&self) -> AnomalyCategory {
         self.kind.category()

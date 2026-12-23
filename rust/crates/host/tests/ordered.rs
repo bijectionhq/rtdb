@@ -190,7 +190,7 @@ async fn a_fork_child_reads_its_parents_ordered_index() {
     let seat = Seat::new(placed.cell.writer(child_id, 1).await);
     let serving = Arc::new(Attachment::new(rtdb_database::serving::HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&placed.cell.memory)).with_attachment_access(rtdb_database::serving::AttachmentAccess::Open)));
     let permit = placed.node.try_reserve_attachment_open().unwrap().expect("a placed open slot is free");
-    let placement = AttachmentGeneration { database: child_id, writer_epoch: 1_000 };
+    let placement = AttachmentGeneration { database: child_id.into(), writer_epoch: 1_000 };
     placed.node.attach_hosted("child".into(), Arc::clone(&serving), placement, permit).await.unwrap();
 
     let child_head = seat.maintenance().applied_head().await.unwrap().make_resident(&[orders()]).await.unwrap();

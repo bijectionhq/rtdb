@@ -2,13 +2,27 @@
 
 extern crate self as rtdb_value;
 
+#[path = "../../../rust/crates/value/src/timestamp.rs"]
+pub mod timestamp;
+#[path = "../../../rust/crates/value/src/coord/line.rs"]
+mod line;
+#[path = "../../../rust/crates/value/src/coord/cut.rs"]
+mod cut;
+pub mod coord {
+    pub use crate::{cut::{Cut, DatabaseId, TimedCut}, line::Version};
+}
+#[path = "../../../rust/crates/value/src/position/key.rs"]
+mod key;
+pub mod position { pub use crate::key::TransactionKey; }
+#[path = "../../../rust/crates/value/src/instant_text/instant.rs"]
+mod instant;
+pub mod instant_text { pub use crate::instant::Instant; }
+
 /// What the shipped values carry and no checked function inspects.
 mod carried {
     use vstd::prelude::*;
 
     verus! {
-    #[derive(Clone, Copy)]
-    pub struct Instant(pub i128);
     pub struct ClientKey(pub Vec<u8>);
     pub struct HeldReadFloor(pub Vec<u8>);
     pub struct ReadOptions(pub Vec<u8>);
@@ -26,7 +40,6 @@ mod carried {
     pub enum TransactionStatus { Idle, Pending, Reading, Writing, Failed }
     }
 }
-pub mod instant_text { pub use crate::carried::Instant; }
 use carried::{ClientKey, HeldReadFloor, ReadOptions, RetainedBasis, Scope, WriteBuffer, WriteOptions};
 mod connection { pub use crate::carried::OpenWrite; }
 mod session { pub use crate::carried::TransactionStatus; }
@@ -47,6 +60,10 @@ mod clock;
 mod option_update;
 #[path = "../../../rust/crates/session/src/session/state/phase.rs"]
 mod phase;
+#[path = "../../../rust/crates/session/src/session/state/applied.rs"]
+mod applied;
+#[path = "../../../rust/crates/session/src/snapshot_token/named.rs"]
+mod named;
 
 mod laws;
 

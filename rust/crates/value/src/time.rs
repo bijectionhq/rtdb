@@ -10,6 +10,7 @@ mod origin_bytes;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod position_bytes;
 
+pub use event_order::NewestEvent;
 pub use event_position::EventPosition;
 use interval::IntervalParts;
 pub use interval::{Interval, TemporalBounds};

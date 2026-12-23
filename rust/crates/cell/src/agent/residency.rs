@@ -657,7 +657,7 @@ impl NodeServing {
             let permit = self.attachments.reserve_open()?.ok_or_else(|| {
                 ResidencyOverload::AwakeState.into_anomaly_with("The node has no free database open slot")
             })?;
-            let placement = AttachmentGeneration { database: db.0, writer_epoch };
+            let placement = AttachmentGeneration { database: db_id, writer_epoch };
             let erase_only = if seated.transient_erase() {
                 erase_only_refusal(seated.grant, &self.log().database(db.0).db)
             } else {

@@ -3018,7 +3018,7 @@ mod tests {
             .with_attachment_access(AttachmentAccess::Open);
 
         let catalog = Arc::new(LocalCatalog::<OneAttachment>::new());
-        let generation = Arc::new(AttachmentGeneration { database: db_uuid, writer_epoch: 1 });
+        let generation = Arc::new(AttachmentGeneration { database: db_uuid.into(), writer_epoch: 1 });
         catalog
             .insert_open(Arc::new(OneAttachment {
                 name: "orders".into(),
@@ -3343,7 +3343,7 @@ mod tests {
             .with_attachment_access(AttachmentAccess::Open);
 
         let catalog = Arc::new(LocalCatalog::<OneAttachment>::new());
-        let generation = Arc::new(AttachmentGeneration { database: db_uuid, writer_epoch: 1 });
+        let generation = Arc::new(AttachmentGeneration { database: db_uuid.into(), writer_epoch: 1 });
         catalog
             .insert_open(Arc::new(OneAttachment {
                 name: "orders".into(),
@@ -3625,7 +3625,7 @@ mod tests {
             .with_attachment_access(AttachmentAccess::Open);
 
         let catalog = Arc::new(LocalCatalog::<OneAttachment>::new());
-        let generation = Arc::new(AttachmentGeneration { database: db_uuid, writer_epoch: 1 });
+        let generation = Arc::new(AttachmentGeneration { database: db_uuid.into(), writer_epoch: 1 });
         catalog
             .insert_open(Arc::new(OneAttachment {
                 name: "itemsdb".into(),
@@ -3987,7 +3987,7 @@ mod tests {
             .with_attachment_access(AttachmentAccess::Open);
 
         let catalog = Arc::new(LocalCatalog::<OneAttachment>::new());
-        let generation = Arc::new(AttachmentGeneration { database: db_uuid, writer_epoch: 1 });
+        let generation = Arc::new(AttachmentGeneration { database: db_uuid.into(), writer_epoch: 1 });
         catalog
             .insert_open(Arc::new(OneAttachment {
                 name: "orders".into(),

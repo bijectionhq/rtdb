@@ -3,9 +3,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::{calendar::{CivilDate, clock_fraction, two_digits}, zone::FixedOffset};
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[serde(try_from = "InstantParts", into = "InstantParts")]
-pub struct Instant { seconds: i64, nanos: u32 }
+mod instant;
+pub use instant::Instant;
 
 #[derive(Serialize, Deserialize)]
 struct InstantParts { seconds: i64, nanos: u32 }
