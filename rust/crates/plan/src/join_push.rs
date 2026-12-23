@@ -67,6 +67,7 @@ pub open spec fn null_extended(preserved: Preserved, left: bool) -> bool {
     }
 }
 
+// lean-link: join_push
 pub open spec fn preserved_of(kind: JoinKind) -> Preserved {
     match kind {
         JoinKind::Inner => Preserved::Neither,
@@ -80,6 +81,7 @@ pub open spec fn preserved_of(kind: JoinKind) -> Preserved {
     }
 }
 
+// lean-link: join_push
 pub open spec fn condition_kept_of(kind: JoinKind) -> Preserved {
     match kind {
         JoinKind::Anti => Preserved::Left,
@@ -179,7 +181,7 @@ pub fn condition_moves(kind: JoinKind, left: bool) -> bool {
 
 /// The join of a selection on a mark, or on the negation of one. The mark's condition is the join's.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures negated ==> out is Anti, !negated ==> out is Semi,
+    ensures out == (if negated { JoinKind::Anti } else { JoinKind::Semi }),
 ))]
 // lean-link: join_push = RTDB.Query.OuterJoin.JoinKind.ofMark
 pub fn of_mark(negated: bool) -> JoinKind {

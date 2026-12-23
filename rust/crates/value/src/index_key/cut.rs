@@ -62,6 +62,7 @@ pub open spec fn keeps_below(cut: RangeCut, order: Order) -> bool {
     }
 }
 
+// lean-link: range_cut
 pub open spec fn lower_of(relation: Relation) -> RangeCut {
     match relation {
         Relation::Eq => RangeCut::Before,
@@ -71,6 +72,7 @@ pub open spec fn lower_of(relation: Relation) -> RangeCut {
     }
 }
 
+// lean-link: range_cut
 pub open spec fn upper_of(relation: Relation) -> RangeCut {
     match relation {
         Relation::Eq => RangeCut::After,

@@ -5,15 +5,15 @@
     "find": "pub open spec fn null_extended(preserved: Preserved, left: bool) -> bool {\n    match preserved {\n        Preserved::Neither => false,\n        Preserved::Left => !left,",
     "replace": "pub open spec fn null_extended(preserved: Preserved, left: bool) -> bool {\n    match preserved {\n        Preserved::Neither => false,\n        Preserved::Left => left,",
     "theorem": "link_null_extends",
-    "also_fails": ["link_pushes_into"]
+    "also_fails": ["link_pushes_into", "link_condition_pushes_into", "link_selection_moves", "link_condition_moves"]
   },
   {
     "name": "full_join_extends_nothing",
     "file": "rust/crates/plan/src/join_push.rs",
-    "find": "        Preserved::Right => left,\n        Preserved::Both => true,\n    }\n}\n\npub open spec fn preserved_of(kind: JoinKind) -> Preserved {",
-    "replace": "        Preserved::Right => left,\n        Preserved::Both => false,\n    }\n}\n\npub open spec fn preserved_of(kind: JoinKind) -> Preserved {",
+    "find": "        Preserved::Right => left,\n        Preserved::Both => true,\n    }\n}\n\n// lean-link: join_push\npub open spec fn preserved_of(kind: JoinKind) -> Preserved {",
+    "replace": "        Preserved::Right => left,\n        Preserved::Both => false,\n    }\n}\n\n// lean-link: join_push\npub open spec fn preserved_of(kind: JoinKind) -> Preserved {",
     "theorem": "link_null_extends",
-    "also_fails": ["link_pushes_into"]
+    "also_fails": ["link_pushes_into", "link_condition_pushes_into", "link_selection_moves", "link_condition_moves"]
   },
   {
     "name": "pushes_onto_the_extended_side",
@@ -25,50 +25,51 @@
   {
     "name": "condition_filters_the_kept_side",
     "file": "rust/crates/plan/src/join_push.rs",
-    "find": "    pushes_into(preserved, !left)\n}",
-    "replace": "    pushes_into(preserved, left)\n}",
+    "find": "    ensures out == !null_extended(preserved, !left),",
+    "replace": "    ensures out == !null_extended(preserved, left),",
     "theorem": "link_condition_pushes_into"
   },
   {
     "name": "anti_join_filters_its_left_side",
     "file": "rust/crates/plan/src/join_push.rs",
-    "find": "        JoinKind::Anti => Preserved::Left,\n        _ => preserved(kind),",
-    "replace": "        JoinKind::Anti => Preserved::Neither,\n        _ => preserved(kind),",
-    "theorem": "link_condition_keeps"
+    "find": "pub open spec fn condition_kept_of(kind: JoinKind) -> Preserved {\n    match kind {\n        JoinKind::Anti => Preserved::Left,",
+    "replace": "pub open spec fn condition_kept_of(kind: JoinKind) -> Preserved {\n    match kind {\n        JoinKind::Anti => Preserved::Neither,",
+    "theorem": "link_condition_keeps",
+    "also_fails": ["link_condition_moves"]
   },
   {
     "name": "single_join_takes_a_conjunct",
     "file": "rust/crates/plan/src/join_push.rs",
-    "find": "        JoinKind::Single => false,\n        _ =>",
-    "replace": "        JoinKind::Single => condition_pushes_into(Preserved::Left, left),\n        _ =>",
+    "find": "    ensures out == (!(kind is Single) && !null_extended(condition_kept_of(kind), !left)),",
+    "replace": "    ensures out == !null_extended(condition_kept_of(kind), !left),",
     "theorem": "link_condition_moves"
   },
   {
     "name": "selection_reads_the_other_side",
     "file": "rust/crates/plan/src/join_push.rs",
-    "find": "    pushes_into(preserved(kind), left)",
-    "replace": "    pushes_into(preserved(kind), !left)",
+    "find": "    ensures out == !null_extended(preserved_of(kind), left),",
+    "replace": "    ensures out == !null_extended(preserved_of(kind), !left),",
     "theorem": "link_selection_moves"
   },
   {
     "name": "filter_hides_a_second_match",
     "file": "rust/crates/plan/src/join_push.rs",
-    "find": "        JoinKind::Semi | JoinKind::Anti | JoinKind::Single => left,",
-    "replace": "        JoinKind::Semi | JoinKind::Anti => left,\n        JoinKind::Single => true,",
+    "find": "    ensures out == (left || !(kind is Semi || kind is Anti || kind is Single)),",
+    "replace": "    ensures out == (left || !(kind is Semi || kind is Anti)),",
     "theorem": "link_filter_passes"
   },
   {
     "name": "a_negated_mark_is_a_semi_join",
     "file": "rust/crates/plan/src/join_push.rs",
-    "find": "    if negated { JoinKind::Anti } else { JoinKind::Semi }",
-    "replace": "    JoinKind::Semi",
+    "find": "    ensures out == (if negated { JoinKind::Anti } else { JoinKind::Semi }),",
+    "replace": "    ensures out == JoinKind::Semi,",
     "theorem": "link_of_mark"
   },
   {
     "name": "not_in_becomes_an_anti_join",
     "file": "rust/crates/plan/src/join_push.rs",
-    "find": "    !negated || certain\n}",
-    "replace": "    true\n}",
+    "find": "    ensures out == (!negated || certain),",
+    "replace": "    ensures out == (!negated || !certain),",
     "theorem": "link_mark_joins"
   }
 ]

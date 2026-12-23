@@ -2,15 +2,15 @@
   {
     "name": "a_strict_start_reads_the_bound",
     "file": "rust/crates/value/src/index_key/cut.rs",
-    "find": "pub fn lower_cut(relation: Relation) -> RangeCut {\n    match relation {\n        Relation::Eq => RangeCut::Before,\n        Relation::Gt => RangeCut::After,",
-    "replace": "pub fn lower_cut(relation: Relation) -> RangeCut {\n    match relation {\n        Relation::Eq => RangeCut::Before,\n        Relation::Gt => RangeCut::Before,",
+    "find": "pub open spec fn lower_of(relation: Relation) -> RangeCut {\n    match relation {\n        Relation::Eq => RangeCut::Before,\n        Relation::Gt => RangeCut::After,",
+    "replace": "pub open spec fn lower_of(relation: Relation) -> RangeCut {\n    match relation {\n        Relation::Eq => RangeCut::Before,\n        Relation::Gt => RangeCut::Before,",
     "theorem": "link_lower_cut"
   },
   {
     "name": "an_inclusive_stop_drops_the_bound",
     "file": "rust/crates/value/src/index_key/cut.rs",
-    "find": "pub fn upper_cut(relation: Relation) -> RangeCut {\n    match relation {\n        Relation::Eq => RangeCut::After,\n        Relation::Lt => RangeCut::Before,\n        Relation::LtEq => RangeCut::After,",
-    "replace": "pub fn upper_cut(relation: Relation) -> RangeCut {\n    match relation {\n        Relation::Eq => RangeCut::After,\n        Relation::Lt => RangeCut::Before,\n        Relation::LtEq => RangeCut::Before,",
+    "find": "pub open spec fn upper_of(relation: Relation) -> RangeCut {\n    match relation {\n        Relation::Eq => RangeCut::After,\n        Relation::Lt => RangeCut::Before,\n        Relation::LtEq => RangeCut::After,",
+    "replace": "pub open spec fn upper_of(relation: Relation) -> RangeCut {\n    match relation {\n        Relation::Eq => RangeCut::After,\n        Relation::Lt => RangeCut::Before,\n        Relation::LtEq => RangeCut::Before,",
     "theorem": "link_upper_cut"
   },
   {

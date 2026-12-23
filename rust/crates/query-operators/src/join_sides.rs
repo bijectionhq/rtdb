@@ -96,6 +96,7 @@ pub open spec fn in_family(family: KeyFamily, rank: int) -> bool {
 
 /// The order rank of a family's values (`order.rs` `family_rank`: integers and doubles share rank 2); text and
 /// binary values (10 and 11) are one family here, and a NULL key, which equals nothing, has rank 0.
+// lean-link: join_sides
 pub open spec fn family_rank(family: KeyFamily) -> int {
     match family {
         KeyFamily::Null => 0,

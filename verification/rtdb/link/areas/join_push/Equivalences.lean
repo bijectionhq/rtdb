@@ -19,7 +19,9 @@ theorem link_pushes_into (preserved : RTDB.Query.OuterJoin.Preserved) (left : Bo
 theorem link_condition_pushes_into (preserved : RTDB.Query.OuterJoin.Preserved) (left : Bool) :
     RTDB.Link.join_push.condition_pushes_into preserved left =
       RTDB.Query.OuterJoin.conditionPushesInto preserved left := by
-  cases preserved <;> cases left <;> rfl
+  cases preserved <;> cases left <;>
+    simp [RTDB.Link.join_push.condition_pushes_into, RTDB.Link.join_push.null_extended, RTDB.Query.OuterJoin.nullExtends,
+      RTDB.Query.OuterJoin.pushesInto, RTDB.Query.OuterJoin.conditionPushesInto]
 
 /-- `join_push::preserved` is `JoinKind.preserved`. -/
 theorem link_preserved (kind : RTDB.Query.OuterJoin.JoinKind) :
@@ -34,17 +36,25 @@ theorem link_condition_keeps (kind : RTDB.Query.OuterJoin.JoinKind) :
 /-- `join_push::selection_moves` is `JoinKind.selectionMoves`. -/
 theorem link_selection_moves (kind : RTDB.Query.OuterJoin.JoinKind) (left : Bool) :
     RTDB.Link.join_push.selection_moves kind left = RTDB.Query.OuterJoin.JoinKind.selectionMoves kind left := by
-  cases kind <;> cases left <;> rfl
+  cases kind <;> cases left <;>
+    simp [RTDB.Link.join_push.selection_moves, RTDB.Link.join_push.preserved_of, RTDB.Link.join_push.null_extended,
+      RTDB.Query.OuterJoin.nullExtends, RTDB.Query.OuterJoin.pushesInto, RTDB.Query.OuterJoin.JoinKind.selectionMoves,
+      RTDB.Query.OuterJoin.JoinKind.preserved]
 
 /-- `join_push::condition_moves` is `JoinKind.conditionMoves`. -/
 theorem link_condition_moves (kind : RTDB.Query.OuterJoin.JoinKind) (left : Bool) :
     RTDB.Link.join_push.condition_moves kind left = RTDB.Query.OuterJoin.JoinKind.conditionMoves kind left := by
-  cases kind <;> cases left <;> rfl
+  cases kind <;> cases left <;>
+    simp [RTDB.Link.join_push.condition_moves, RTDB.Link.join_push.condition_kept_of, RTDB.Link.join_push.preserved_of,
+      RTDB.Link.join_push.null_extended, RTDB.Query.OuterJoin.nullExtends, RTDB.Query.OuterJoin.pushesInto,
+      RTDB.Query.OuterJoin.conditionPushesInto, RTDB.Query.OuterJoin.JoinKind.conditionMoves, RTDB.Query.OuterJoin.JoinKind.conditionKeeps,
+      RTDB.Query.OuterJoin.JoinKind.preserved]
 
 /-- `join_push::filter_passes` is `JoinKind.filterPasses`. -/
 theorem link_filter_passes (kind : RTDB.Query.OuterJoin.JoinKind) (left : Bool) :
     RTDB.Link.join_push.filter_passes kind left = RTDB.Query.OuterJoin.JoinKind.filterPasses kind left := by
-  cases kind <;> cases left <;> rfl
+  cases kind <;> cases left <;>
+    simp [RTDB.Link.join_push.filter_passes, RTDB.Query.OuterJoin.JoinKind.filterPasses]
 
 /-- `join_push::of_mark` is `JoinKind.ofMark`. -/
 theorem link_of_mark (negated : Bool) :
@@ -54,7 +64,8 @@ theorem link_of_mark (negated : Bool) :
 /-- `join_push::mark_joins` is `markJoins`. -/
 theorem link_mark_joins (negated certain : Bool) :
     RTDB.Link.join_push.mark_joins negated certain = RTDB.Query.OuterJoin.markJoins negated certain := by
-  cases negated <;> cases certain <;> rfl
+  cases negated <;> cases certain <;>
+    simp [RTDB.Link.join_push.mark_joins, RTDB.Query.OuterJoin.markJoins]
 
 #print axioms link_null_extends
 #print axioms link_pushes_into
