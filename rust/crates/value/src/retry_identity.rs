@@ -32,22 +32,25 @@ pub use ledger::{
     PERPETUAL_TAG, PerpetualIdentity, ReceiptKey, RetryIdentity, RetryWindow, earlier_horizon, expired, retain_unexpired, split_derived,
 };
 
-fn invalid(error: ledger::Invalid) -> Anomaly {
-    use ledger::Invalid;
-    let message = match error {
-        Invalid::Empty => "A retry identity cannot be empty",
-        Invalid::TooLong => "A retry identity exceeds 64 bytes",
-        Invalid::Untagged => "Untagged retry identity bytes (leading byte 0x01..=0x7F) are refused",
-        Invalid::InvalidPayloadLength => "A perpetual retry identity needs a payload of 16 to 63 bytes",
-        Invalid::ZeroPayload => "A perpetual retry identity payload must not be all zero",
-        Invalid::Truncated => "A bounded retry identity must contain 24 to 64 bytes",
-        Invalid::InvalidHorizonOrNonceLength =>
-            "A bounded retry identity needs a horizon at or after the Unix epoch and a nonce of 16 to 56 bytes",
-        Invalid::ZeroNonce => "A bounded retry identity nonce must not be all zero",
-        Invalid::ContradictoryHorizon => "A stored receipt horizon is invalid or disagrees with its retry key",
-    };
-    Anomaly::from_code(INVALID_RETRY_IDENTITY, message)
+impl ledger::Invalid {
+    /// What the caller of a refused identity reads.
+    fn said(self) -> &'static str {
+        match self {
+            Self::Empty => "A retry identity cannot be empty",
+            Self::TooLong => "A retry identity exceeds 64 bytes",
+            Self::Untagged => "Untagged retry identity bytes (leading byte 0x01..=0x7F) are refused",
+            Self::InvalidPayloadLength => "A perpetual retry identity needs a payload of 16 to 63 bytes",
+            Self::ZeroPayload => "A perpetual retry identity payload must not be all zero",
+            Self::Truncated => "A bounded retry identity must contain 24 to 64 bytes",
+            Self::InvalidHorizonOrNonceLength =>
+                "A bounded retry identity needs a horizon at or after the Unix epoch and a nonce of 16 to 56 bytes",
+            Self::ZeroNonce => "A bounded retry identity nonce must not be all zero",
+            Self::ContradictoryHorizon => "A stored receipt horizon is invalid or disagrees with its retry key",
+        }
+    }
 }
+
+fn invalid(error: ledger::Invalid) -> Anomaly { Anomaly::from_code(INVALID_RETRY_IDENTITY, error.said()) }
 
 impl ReceiptKey<'_> {
     /// Validate the stored deadline before redaction, summarization or reclamation.

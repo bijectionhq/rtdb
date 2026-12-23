@@ -1,7 +1,7 @@
 //! What the contracts of a ranked window say of the change of one key.
 
 use crate::production::{without, Window};
-use crate::window_maps::{key_of, order, RankedKey};
+use crate::window_maps::{key_of, order, RankedKey, RefillReason};
 use crate::window_step::{answers, grown};
 use vstd::prelude::*;
 
@@ -21,6 +21,16 @@ fn a_changed_key_is_answered<S: Ord + Clone, K: Ord + Clone, R>(
     assert(!left(rank));
     if !window.offer(rank, row, bytes) { return false; }
     window.is_certified(limit)
+}
+
+/// RANKED-WINDOW-4: a window that gave up its entries shows none of them, and never passes for a source without entries.
+fn an_ended_window_shows_nothing<S: Ord + Clone, K: Ord + Clone, R>(
+    window: &mut Window<S, K, R>, reason: RefillReason, key: &K, limit: usize,
+) -> (out: bool)
+    ensures !out,
+{
+    window.end(reason);
+    window.is_whole() || window.knows(key) || window.runs_past(limit)
 }
 
 }

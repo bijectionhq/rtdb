@@ -7,7 +7,7 @@
       "require": {
         "a changed key leaves the window before its new entry is placed": "let was_resident = self\\.window\\.retract\\(&key\\);",
         "an entry reaches the window with the bytes that it holds": "let bytes = checked_entry_bytes\\(measure_bytes, &rank\\.key, &rank\\.score, &row\\)\\.ok\\(\\);\\s*if self\\.window\\.offer\\(rank, row, bytes\\) \\{ Ok\\(\\(\\)\\) \\} else \\{ Err\\(RefillReason::MemoryBound\\) \\}",
-        "a batch that memory refuses drops the window": "if let Err\\(reason\\) = self\\.offer\\(rk, row, &measure_bytes\\) \\{\\s*self\\.poison\\(reason\\);\\s*return TopKStep::NeedsRefill\\(reason\\);",
+        "a batch that memory refuses drops the window": "if let Err\\(reason\\) = self\\.offer\\(rk, row, &measure_bytes\\) \\{\\s*self\\.window\\.end\\(reason\\);\\s*return TopKStep::NeedsRefill\\(reason\\);",
         "a batch answers only from a certified window": "if !self\\.window\\.is_certified\\(self\\.limit\\) \\{\\s*let reason = if dropped_below_cutoff",
         "a seed answers only from a certified window": "if !top\\.window\\.is_certified\\(limit\\) \\{\\s*return Err\\(RefillReason::LookaheadExhausted\\);"
       }
