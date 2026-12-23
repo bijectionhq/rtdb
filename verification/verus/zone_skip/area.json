@@ -1,0 +1,86 @@
+{
+  "summary": "A page is passed over only where no row in it can answer the read: its summary describes its rows, and each reason to skip refutes every row that the summary describes.",
+  "caller_sources": [
+    "rust/crates/format/src/lib.rs",
+    "rust/crates/format/src/zone_map.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::zone_skip::decide": "rust/crates/format/src/zone_skip.rs",
+    "proof::laws::a_closed_slot": "verification/verus/zone_skip/laws.rs",
+    "proof::laws::a_skipped_page_has_no_answer": "verification/verus/zone_skip/laws.rs",
+    "proof::laws::a_conservative_page_is_opened": "verification/verus/zone_skip/laws.rs"
+  },
+  "controls": {
+    "an_unlabelled_row_is_lost": {
+      "defect": "A page is skipped for its labels though one of its rows has none.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/zone_skip.rs",
+          "find": "if page.labelled && misses() {",
+          "replace": "if misses() {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/zone_skip.rs",
+          "function": "decide",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unbound_row_is_lost": {
+      "defect": "A page is skipped for its closed units though one of its rows has no unit.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/zone_skip.rs",
+          "find": "    if page.bound {",
+          "replace": "    if page.bound || page.common.is_some() {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/zone_skip.rs",
+          "function": "decide",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_window_end_is_included": {
+      "defect": "A window that ends where the page starts still opens it.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/zone_skip.rs",
+          "find": "page.first < to && from < page.last",
+          "replace": "page.first <= to && from < page.last"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/zone_skip.rs",
+          "function": "decide",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_later_erasure_counts": {
+      "defect": "A page is skipped for an erasure after the epoch that is asked.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/zone_skip.rs",
+          "find": "if before <= epoch { return",
+          "replace": "if epoch <= before { return"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/zone_skip.rs",
+          "function": "decide",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

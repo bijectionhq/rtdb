@@ -3980,6 +3980,13 @@ verification/verus/forwarded_part/laws.rs	-	verus	keep	r-w1-core	a forwarded req
 verification/verus/forwarded_part/laws.rs	forwarded_part	verus	keep	r-w1-core	a forwarded request's optional part reads back whole and has one encoding [spec/transaction.allium; rtdb-tx]	design	active
 verification/verus/forwarded_part/proof.rs	-	verus	keep	r-w1-core	a forwarded request's optional part reads back whole and has one encoding [spec/transaction.allium; rtdb-tx]	design	active
 verification/verus/forwarded_part/proof.rs	forwarded_part	verus	keep	r-w1-core	a forwarded request's optional part reads back whole and has one encoding [spec/transaction.allium; rtdb-tx]	design	active
+rust/crates/format/src/zone_skip.rs	zone_skip	verus	keep	r-w1-core	Page skip (no Lean rule): a page is passed over only where no row that its summary describes can answer the read (zone_skip)	design	active
+verification/verus/zone_skip/area.json	-	verus	keep	r-w1-core	Page skip (no Lean rule): a page is passed over only where no row that its summary describes can answer the read (zone_skip)	design	active
+verification/verus/zone_skip/area.json	zone_skip	verus	keep	r-w1-core	Page skip (no Lean rule): a page is passed over only where no row that its summary describes can answer the read (zone_skip)	design	active
+verification/verus/zone_skip/laws.rs	-	verus	keep	r-w1-core	Page skip (no Lean rule): a page is passed over only where no row that its summary describes can answer the read (zone_skip)	design	active
+verification/verus/zone_skip/laws.rs	zone_skip	verus	keep	r-w1-core	Page skip (no Lean rule): a page is passed over only where no row that its summary describes can answer the read (zone_skip)	design	active
+verification/verus/zone_skip/proof.rs	-	verus	keep	r-w1-core	Page skip (no Lean rule): a page is passed over only where no row that its summary describes can answer the read (zone_skip)	design	active
+verification/verus/zone_skip/proof.rs	zone_skip	verus	keep	r-w1-core	Page skip (no Lean rule): a page is passed over only where no row that its summary describes can answer the read (zone_skip)	design	active
 rust/crates/writer/src/pipeline/writer/park_step.rs	park_step	verus	keep	r-w1-core	An ordered submission waits no longer than its caller allows and is probed a fixed number of times (park_step)	design	active
 verification/verus/park_step/area.json	-	verus	keep	r-w1-core	An ordered submission waits no longer than its caller allows and is probed a fixed number of times (park_step)	design	active
 verification/verus/park_step/area.json	park_step	verus	keep	r-w1-core	An ordered submission waits no longer than its caller allows and is probed a fixed number of times (park_step)	design	active

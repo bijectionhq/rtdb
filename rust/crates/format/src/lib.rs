@@ -49,6 +49,7 @@ mod tag_marks;
 mod time_rows;
 pub mod timeseries;
 pub mod zone_map;
+mod zone_skip;
 mod statistics;
 mod dated_file;
 pub mod key_bound;

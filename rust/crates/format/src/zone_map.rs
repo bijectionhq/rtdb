@@ -21,7 +21,10 @@ use crate::{
     event::{EncodedEvent, EventRef, StoredEvent, StoredOperation, encoded_units},
     field,
     tag_marks::{Tag as Stem, joined, marks_of, meet, tag_mark},
+    zone_skip::{Asked, PageFacts, UnitTag, decide},
 };
+
+pub use crate::zone_skip::ZoneMapDecision;
 
 /// Fixed serialized width of one [`PageZoneMap`] entry in `RTDBDIR3`.
 pub const PAGE_ZONE_MAP_LEN: usize = 57;
@@ -447,57 +450,20 @@ impl CompiledZoneMapQuery {
     }
 
     fn evaluate_with(&self, zm: &PageZoneMap, index: Option<(&CompiledLabelLattice, usize)>) -> ZoneMapDecision {
-        if zm.is_empty() {
-            return ZoneMapDecision::SkipEmpty;
-        }
-        if let Some(valid_range) = self.valid_range {
-            if !valid_range.intersects(zm.min_valid_from, zm.max_valid_to) {
-                return ZoneMapDecision::SkipValidTime;
+        let asked = Asked {
+            window: self.valid_range.map(|range| (range.from, range.to)), epoch: self.erasure_epoch, closed_slots: None,
+        };
+        let closes = |tag: &UnitTag| !self.closed_unit_tags.is_empty()
+            && (zm.flags & FLAG_EXACT_UNIT_BITSET != 0 || meet(zm.erasure_unit_bloom, self.closed_unit_bloom))
+            && self.closed_unit_tags.contains(tag);
+        let misses = || self.clearance.as_ref().is_some_and(|clearance| {
+            clearance.domain.matches_flags(zm.flags) && match (index, &clearance.clause) {
+                (Some((lattice, page)), Some(clause)) => !lattice.intersects(page, clause),
+                _ => !meet(zm.label_bloom_or_bitset, clearance.bloom),
             }
-        }
-        if let (Some(erased_before), Some(current_epoch)) = (zm.all_erased_before_epoch, self.erasure_epoch) {
-            if current_epoch >= erased_before {
-                return ZoneMapDecision::SkipAllErased;
-            }
-        }
-        if !self.closed_unit_tags.is_empty()
-            && (zm.flags & FLAG_ALL_ROWS_UNIT_BOUND) != 0
-            && let Some(tag) = zm.single_unit_salted_tag
-        {
-            let bloom_may_hit = (zm.flags & FLAG_EXACT_UNIT_BITSET) != 0
-                || meet(zm.erasure_unit_bloom, self.closed_unit_bloom);
-            if bloom_may_hit && self.closed_unit_tags.contains(&tag) {
-                return ZoneMapDecision::SkipAllErased;
-            }
-        }
-        if let Some(clearance) = &self.clearance {
-            if clearance.domain.matches_flags(zm.flags)
-                && (zm.flags & FLAG_HAS_UNLABELED_OR_CONTROL) == 0
-                && match (index, &clearance.clause) {
-                    (Some((lattice, page)), Some(clause)) => !lattice.intersects(page, clause),
-                    _ => !meet(zm.label_bloom_or_bitset, clearance.bloom),
-                }
-            {
-                return ZoneMapDecision::SkipLabelClearance;
-            }
-        }
-        ZoneMapDecision::MayMatch
+        });
+        decide(&zm.facts(), &asked, closes, misses)
     }
-}
-
-/// Exact outcome of evaluating a [`PageZoneMap`] against a [`ZoneMapFilter`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ZoneMapDecision {
-    /// Page may contain matching readable rows and must be opened.
-    MayMatch,
-    /// Page is empty.
-    SkipEmpty,
-    /// Page has zero intersection with the reader's IFC clearance bitset.
-    SkipLabelClearance,
-    /// Page's `[min_valid_from, max_valid_to)` bounds do not intersect the requested valid-time window.
-    SkipValidTime,
-    /// Every row on the page belongs to closed/erased units or was erased before the query epoch.
-    SkipAllErased,
 }
 
 impl ZoneMapDecision {
@@ -654,56 +620,30 @@ impl PageZoneMap {
     ///
     /// Guarantees zero false negatives.
     pub fn evaluate(&self, zone_map_salt: Option<&[u8; 32]>, filter: &ZoneMapFilter<'_>) -> ZoneMapDecision {
-        if self.is_empty() {
-            return ZoneMapDecision::SkipEmpty;
-        }
+        let closed = &filter.closed_units;
+        let asked = Asked {
+            window: filter.valid_range.map(|range| (range.from, range.to)), epoch: closed.erasure_epoch,
+            closed_slots: closed.exact_closed_unit_bitset,
+        };
+        let closes = |tag: &UnitTag| zone_map_salt.is_some_and(|salt| {
+            closed.closed_unit_digests.iter().any(|digest| salted_unit_tag(salt, digest) == *tag)
+        });
+        let misses = || filter.clearance_mask.is_some_and(|clearance| !meet(self.label_bloom_or_bitset, clearance));
+        decide(&self.facts(), &asked, closes, misses)
+    }
 
-        // 1. Valid-time min-max range check.
-        if let Some(valid_range) = filter.valid_range {
-            if !valid_range.intersects(self.min_valid_from, self.max_valid_to) {
-                return ZoneMapDecision::SkipValidTime;
-            }
+    /// What this summary says of all rows of its page.
+    fn facts(&self) -> PageFacts {
+        PageFacts {
+            empty: self.is_empty(),
+            first: self.min_valid_from,
+            last: self.max_valid_to,
+            erased_before: self.all_erased_before_epoch,
+            bound: self.flags & FLAG_ALL_ROWS_UNIT_BOUND != 0,
+            slots: (self.flags & FLAG_EXACT_UNIT_BITSET != 0).then_some(self.erasure_unit_bloom),
+            common: self.single_unit_salted_tag,
+            labelled: self.flags & FLAG_HAS_UNLABELED_OR_CONTROL == 0,
         }
-
-        // 2. Erasure-epoch and closed-unit pruning.
-        if let (Some(erased_before), Some(current_epoch)) =
-            (self.all_erased_before_epoch, filter.closed_units.erasure_epoch)
-        {
-            if current_epoch >= erased_before {
-                return ZoneMapDecision::SkipAllErased;
-            }
-        }
-        if (self.flags & FLAG_ALL_ROWS_UNIT_BOUND) != 0 {
-            if (self.flags & FLAG_EXACT_UNIT_BITSET) != 0 {
-                if let Some(closed_bits) = filter.closed_units.exact_closed_unit_bitset {
-                    if self.erasure_unit_bloom != 0 && (self.erasure_unit_bloom & !closed_bits) == 0 {
-                        return ZoneMapDecision::SkipAllErased;
-                    }
-                }
-            }
-            if let (Some(tag), Some(salt)) = (self.single_unit_salted_tag, zone_map_salt) {
-                if !filter.closed_units.closed_unit_digests.is_empty()
-                    && filter
-                        .closed_units
-                        .closed_unit_digests
-                        .iter()
-                        .any(|digest| salted_unit_tag(salt, digest) == tag)
-                {
-                    return ZoneMapDecision::SkipAllErased;
-                }
-            }
-        }
-
-        // 3. IFC label/place clearance bitset intersection.
-        if let Some(clearance_mask) = filter.clearance_mask {
-            if (self.flags & FLAG_HAS_UNLABELED_OR_CONTROL) == 0
-                && !meet(self.label_bloom_or_bitset, clearance_mask)
-            {
-                return ZoneMapDecision::SkipLabelClearance;
-            }
-        }
-
-        ZoneMapDecision::MayMatch
     }
 
     /// Returns `true` iff this page may contain rows matching `filter`.
