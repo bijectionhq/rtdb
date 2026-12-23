@@ -2663,17 +2663,19 @@ async fn a_head_root_and_a_fork_wait_for_the_mark_of_the_erase_below_them() {
     cell.marks.failing.store(true, Ordering::SeqCst);
     assert!(writer.apply_transaction(&erase(2, 1)).await.unwrap_err().prior_use_unknown());
     let position = writer.state().transactions.owed_notice().unwrap().at().0;
-    let later = writer.apply_transaction(&put(3, 2, "later")).await.unwrap();
+    let refused = writer.apply_transaction(&put(3, 2, "later")).await.unwrap_err();
+    assert_eq!(refused.code, crate::errors::ERASE_UNFINISHED);
+    let erased = writer.head().cut().system_time;
     let epoch = writer.authority().unwrap();
 
     let refused = writer.flush_writer().publish_current_root(epoch).await.unwrap_err();
     assert_ne!(refused.code, crate::errors::ROOT_COVERS_UNFLUSHED, "the owed mark is asked before the rows");
     assert_eq!(writer.erasure().told_through(rtdb_value::coord::Version(position)).await.unwrap_err().code, crate::errors::ROOT_OVERTAKEN);
-    assert!(writer.forks().fork_point(later.system_time).await.is_err(), "a fork takes no cut over the unmarked erase");
+    assert!(writer.forks().fork_point(erased).await.is_err(), "a fork takes no cut over the unmarked erase");
     assert_eq!(writer.state().newest_root().unwrap().at, newest, "no root was published");
     cell.marks.failing.store(false, Ordering::SeqCst);
 
-    writer.forks().fork_point(later.system_time).await.unwrap();
+    writer.forks().fork_point(erased).await.unwrap();
     assert_eq!(marks.read(DATABASE).await.unwrap().erase, Some(position));
     assert!(writer.state().newest_root().unwrap().root_publish.frontier.0 >= position);
 }

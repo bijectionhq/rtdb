@@ -795,7 +795,8 @@ impl Observations {
     fn publish_snapshot(&self, database: &WriterCore) {
         let snapshot = (|| {
             let writer = database.seat.phase.serving()?;
-            if database.require_locally_clear().is_err() { return None; }
+            // A head whose masks lack an erase it folded would show the erased rows.
+            if database.require_locally_clear().is_err() || database.unmasked_erase().is_some() { return None; }
             let decision = writer.pipeline.decision_snapshot().ok()?;
             Some(Arc::new(PublishedSnapshot {
                 committed: confirmed::CommittedPrefix::capture(database),
@@ -2170,7 +2171,8 @@ impl WriterDesk {
             None => None,
         };
         let monotonic = database.monotonic();
-        let recovery = writer_recovery_schedule.sync(database.seat.phase.recovering(), monotonic.now());
+        let recovery = writer_recovery_schedule.sync(database.seat.phase.recovering(), monotonic.now())
+            .or_else(|| database.unfinished_erase_due(monotonic.now()));
         let ship = database.db_log.seat().and_then(|seat| recovery_schedule.plan_next(seat, monotonic.now()));
         let idle_cut = if !cuts.is_active()
             && database.options.flush_max_age != std::time::Duration::ZERO
@@ -2402,6 +2404,11 @@ impl WriterDesk {
             Upkeep::Cut(uploaded) => return self.cut_ended(uploaded).await,
             Upkeep::Ship => return self.ship(),
             Upkeep::Shipped(id, result) => return self.shipped(id, &result, monotonic.now()),
+            Upkeep::Recovery if !self.database.seat.phase.recovering() => {
+                if let Err(error) = Box::pin(self.database.erasure_work().mask_own_erase()).await {
+                    tracing::warn!(code = %error.code, "The writer will retry the publication of its erase");
+                }
+            }
             Upkeep::Recovery => {
                 Box::pin(self.database.writes().recover_after_failure()).await;
                 self.writer_recovery_schedule.record_attempt(self.database.seat.phase.recovering(), monotonic.now());

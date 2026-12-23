@@ -553,6 +553,7 @@ impl Writes<'_> {
             self.database.require_keyed_turn(turn)?;
         }
         if request.uses_erasure() {
+            self.database.erasure_work().mask_own_erase().await?;
             Box::pin(self.database.erasure_work().finish_owed_erasure()).await?;
         }
         // The copies this request keeps are not final yet, and it is the one decision that may find them.

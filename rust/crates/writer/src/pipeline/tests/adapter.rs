@@ -14,6 +14,7 @@ use rtdb_value::error::{ADAPTER_FENCED, ConflictKind, Kind, OutcomeEffect};
 use super::*;
 use crate::pipeline::writer::TransactionOrder;
 
+mod erase_gate;
 mod erased_everywhere;
 mod guard_seeks;
 

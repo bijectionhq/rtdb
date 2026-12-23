@@ -341,6 +341,9 @@ impl SpeculativeHead {
         }
     }
 
+    /// The masks that the next decision reads under.
+    pub(crate) fn lineage_erasures(&self) -> &LineageErasures { &self.erasures }
+
     /// Ends every [`DecisionSnapshot`] taken so far: a read set prefetched at one is read again at the writer's head.
     pub(crate) fn next_generation(&mut self) {
         self.conflicts.next_generation();

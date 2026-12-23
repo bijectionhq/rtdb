@@ -1826,6 +1826,7 @@
    "rtdb/empty-valid-time",
    "rtdb/encoded-union-leg",
    "rtdb/end-mismatch",
+   "rtdb/erase-unfinished",
    "rtdb/erased-since-basis",
    "rtdb/erased-under-view",
    "rtdb/erased-unit",

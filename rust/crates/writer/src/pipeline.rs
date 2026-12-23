@@ -351,6 +351,7 @@ pub struct WriterCore {
     /// The published root whose object a collection found damaged. While it is the newest one, a new root is due.
     damaged_root: Option<rtdb_reclaim_ledger::collection::RegisteredRoot>,
     row_expiry: expiry::OwnerExpiry,
+    unfinished_erase: erasure::FinishPause,
     bound_reclaim: bound_reclaim::BoundReclaim,
     bound_seed: bound_seed::BoundSeeding,
     recent_frames: recent_frames::RecentFrames,
@@ -450,6 +451,7 @@ impl WriterCore {
             unnamed_root: None,
             damaged_root: None,
             row_expiry: expiry::OwnerExpiry::default(),
+            unfinished_erase: erasure::FinishPause::default(),
             bound_reclaim: bound_reclaim::BoundReclaim::default(),
             bound_seed: bound_seed::BoundSeeding::default(),
             recent_frames: recent_frames::RecentFrames::default(),
@@ -745,8 +747,9 @@ impl WriterCore {
         *self.exact_mirror.write().unwrap_or_else(|e| e.into_inner()) = None;
     }
 
+    /// No mirror stands while the ledgers read here lack an erase that the head folded: the cut would show the erased rows.
     fn publish_exact_mirror(&self) {
-        let next = self.seat.phase.ready().and_then(|state| {
+        let next = self.seat.phase.ready().filter(|_| self.unread_erase().is_none()).and_then(|state| {
             let applied = state.capture_basis(self.durable_transactions().ok()?.head().clone()).ok()?;
             VerifiedExactState::capture(
                 self.database_id(), state.head, applied, &self.erasure_reader,

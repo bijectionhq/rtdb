@@ -68,7 +68,8 @@ pub const ERASE_HISTORY_TOO_LONG_TOTAL: &str = "rtdb_erase_history_too_long_tota
 /// Attempts to name the rows of an erase that failed: those that it left to later records, and those of a fork, which the
 /// erase of an ancestor hides there. The rows are hidden and stay stored, the database takes no write, and the erase is not
 /// reported purged. The legal deadline runs from the first record.
-/// Also attempts to remove copies under a hold whose erase never closed, which stop the writes in the same way.
+/// Also attempts to remove copies under a hold whose erase never closed, and attempts to publish an erase that its writer could
+/// not publish at its commit. Both stop the writes in the same way.
 pub const ERASE_PARTS_STALLED_TOTAL: &str = "rtdb_erase_parts_stalled_total";
 
 /// Opens of a database whose newest root object, or birth object, does not open: one that recovered from an older root and

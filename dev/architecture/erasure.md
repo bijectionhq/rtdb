@@ -410,6 +410,9 @@ After a crash the next open, write, flush or job result finds the erase owed in 
 A failed attempt raises `rtdb_erase_parts_stalled_total` with the database, the erase and the error code, also where no record names a row yet: a fork that fails there refuses its writes in the same way.
 While the database serves, its due report asks for `held_copies` as long as an erase owes names, so an attempt is made every minute and the alert stays until one succeeds.
 A parked database takes no write, so nothing wakes it for this.
+The same metric counts failed attempts to publish an erase that its writer could not publish at its commit.
+Its rows still stand in the writer's masks, so the writer refuses every fresh write with `rtdb/erase-unfinished` (`ErasureWork::mask_own_erase`) and shows no exact mirror and no speculative head until an attempt succeeds.
+It repeats the attempt by itself, with a pause that doubles from 1 to 32 seconds.
 What an operator does for each code stands beside the alert in `monitoring/README.adoc`.
 
 - **Deadline.** Every part takes the legal deadline of the first record. A part that lands later is due at once.

@@ -927,6 +927,21 @@ invariant MasksFollowTheHead {
             file.masked_under in read.admitted_masks
 }
 
+invariant NoCutShowsWhatItsEraseTook {
+    -- No cut that includes an erase is answered, or decided over, with the rows that the erase took.
+    -- An erase stages no event for those rows. Only the masks hide them, and the masks come from the ledger entry, which is written after the record commits. Until then the state holds the erase and the masks do not.
+    -- The rule compares the two positions: the newest erase of the own log that the state folded, and how far the masks that are read hold that log. It asks no flag that a failure would have to set, so it also holds for a writer that opens over such an erase.
+    -- A writer decides nothing fresh in between, single or in a group. `ErasureWork::hold_family_closure` first publishes the erase, and refuses with `rtdb/erase-unfinished` where it cannot. That refusal is Busy and says that nothing was applied.
+    -- It asks the masks of its own pipeline. The ledger reader is shared, and a read on another task can take the entry before the pipeline does.
+    -- A status, a retry of a recorded write and the publication itself are not refused by it.
+    -- A failed publication is repeated by the next decision or by the writer itself, after a pause that doubles from 1 to 32 seconds. Each failed attempt counts rtdb_erase_parts_stalled_total.
+    -- A confirmed or leased read at the writer publishes the erase first (`settle_confirmed_read`). An exact mirror and a speculative head are not shown in between (`publish_exact_mirror`, `publish_snapshot`).
+    -- No root covers an erase whose mark did not rise (`ErasureView::told_through`), so the next owner folds the erase from the log and finishes it before it decides.
+    -- Open: a followed replica masks its head by the ledger as it last read it, so it can show such rows until the entry is there. It cannot publish the entry itself.
+    for state in States where state.answers or state.decides:
+        state.newest_own_erase = null or state.masks.own_ledger_through >= state.newest_own_erase
+}
+
 invariant DisposalKeepsOwedErases {
     -- An obligation of the reclaim code (reclamation.DestroyDisposedGenerationSeries), on which the settlement of every erase rests.
     -- No database, erase ledger or masking mark is destroyed, and no mark is closed for good below an erase, while an erase it owes has no durable record outside it.

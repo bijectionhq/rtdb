@@ -1096,7 +1096,7 @@ class WriterShellTests(ShellCase):
              "self.finish_owed_erasure().await?;\n                self.database.forks().settle_fork_caps().await?;",
              "self.database.forks().settle_fork_caps().await?;"),
             ("idle reclaim and sealed recovery service the folded notice",
-             "read.mark().newest(issuer)) >= Some(owed.at().0)", "read.mark().newest(issuer)).is_some()"),
+             "if unmarked.is_none() && self.database.unmasked_erase().is_none() { return Ok(()); }", "if unmarked.is_none() { return Ok(()); }"),
             ("recovery finishes any owed erase entry and refreshes ledgers before opening",
              "self.database.erasure().ensure_owed_ledger_entry(position).await?;\n                }\n                self.refresh_ledgers_now().await",
              "self.database.erasure().ensure_owed_ledger_entry(position).await?;"),
