@@ -868,7 +868,9 @@ fn logical_array_to_physical(logical_field: &Field, array: &ArrayRef) -> Result<
 }
 
 fn physical_array_to_logical(logical_field: &Field, array: &ArrayRef) -> Result<ArrayRef> {
-    if !needs_array_transform(logical_field) {
+    if !needs_array_transform(logical_field)
+        && !decimals::stored_as_binary(logical_field.data_type(), array.data_type())
+    {
         return Ok(Arc::clone(array));
     }
     match logical_field.data_type() {

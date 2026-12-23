@@ -58,6 +58,27 @@ pub(super) fn to_binary(array: &ArrayRef) -> Result<ArrayRef> {
     }
 }
 
+/// Whether a column of `logical` holds a decimal, at any depth, whose `stored` form is fixed-width binary.
+///
+/// A decimal that Parquet can declare may be stored so too: some files hold their one-digit decimals in that form.
+/// The logical schema names the decimal, so the form has one reading.
+pub(super) fn stored_as_binary(logical: &DataType, stored: &DataType) -> bool {
+    match (logical, stored) {
+        (
+            DataType::Decimal32(_, _) | DataType::Decimal64(_, _) | DataType::Decimal128(_, _) | DataType::Decimal256(_, _),
+            DataType::FixedSizeBinary(_),
+        ) => true,
+        (DataType::Struct(logical), DataType::Struct(stored)) => logical
+            .iter()
+            .zip(stored)
+            .any(|(logical, stored)| stored_as_binary(logical.data_type(), stored.data_type())),
+        (DataType::List(logical), DataType::List(stored))
+        | (DataType::FixedSizeList(logical, _), DataType::FixedSizeList(stored, _))
+        | (DataType::Map(logical, _), DataType::Map(stored, _)) => stored_as_binary(logical.data_type(), stored.data_type()),
+        _ => false,
+    }
+}
+
 /// Reads a stored column of the decimal `data_type`.
 pub(super) fn from_stored(data_type: &DataType, array: &ArrayRef) -> Result<ArrayRef> {
     // A precision that Arrow cannot hold may be stored as a Parquet decimal of precision one.

@@ -2,8 +2,10 @@ use std::io::{Cursor, Read, Seek, SeekFrom};
 use std::ops::Range;
 use std::sync::{Arc, Mutex};
 
-use arrow_array::RecordBatch;
+use arrow_array::{Array as _, ArrayRef, ListArray, RecordBatch, StructArray, cast::AsArray as _};
 use arrow_buffer::Buffer;
+use arrow_schema::{DataType, FieldRef, Fields};
+use parquet::{arrow::ArrowWriter, file::{metadata::KeyValue, properties::{EnabledStatistics, WriterProperties}}};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_layout::{ChunkOf, PageLayout, Paging};
 use rtdb_value::{
@@ -27,7 +29,7 @@ use crate::{
 
 use super::{
     ARCHIVE_COLD_ROW_GROUP_ROWS, INDEXED_COLD_ROW_GROUP_ROWS, PARQUET_FILE, ParquetEventFile,
-    ParquetEventWriter, ParquetWriteOptions, write_parquet_file, write_parquet_pages,
+    ParquetEventWriter, ParquetWriteOptions, schema::EventParquetSchema, write_parquet_file, write_parquet_pages,
     write_patched_footer_padded, write_redacted_row_group_padded,
 };
 
@@ -462,6 +464,66 @@ fn a_decimal_that_parquet_can_declare_stays_a_parquet_decimal() {
         let amount = schema.columns().iter().find(|column| column.name() == "amount").unwrap();
         assert_eq!(amount.physical_type(), stored);
         assert_eq!((amount.type_precision(), amount.type_scale()), (precision, scale));
+    }
+}
+
+/// Every one-digit decimal of `array` as its whole coefficient in fixed-width binary.
+fn with_binary_digits(array: &ArrayRef) -> ArrayRef {
+    let retyped = |field: &FieldRef, array: &ArrayRef| {
+        Arc::new(field.as_ref().clone().with_data_type(array.data_type().clone()))
+    };
+    match array.data_type() {
+        DataType::Decimal64(1, _) | DataType::Decimal128(1, _) => super::decimals::to_binary(array).unwrap(),
+        DataType::Struct(children) => {
+            let columns: Vec<_> = array.as_struct().columns().iter().map(with_binary_digits).collect();
+            let fields: Fields = children.iter().zip(&columns).map(|(field, column)| retyped(field, column)).collect();
+            Arc::new(StructArray::new(fields, columns, array.nulls().cloned()))
+        }
+        DataType::List(item) => {
+            let values = with_binary_digits(array.as_list::<i32>().values());
+            let offsets = array.as_list::<i32>().offsets().clone();
+            Arc::new(ListArray::new(retyped(item, &values), offsets, values, array.nulls().cloned()))
+        }
+        _ => Arc::clone(array),
+    }
+}
+
+/// The file of `batch` as a build writes it that stores one-digit decimals in fixed-width binary.
+fn file_with_binary_digits(batch: &RecordBatch) -> Vec<u8> {
+    let plan = EventParquetSchema::from_logical_schema(batch.schema_ref()).unwrap();
+    let physical: ArrayRef = Arc::new(StructArray::from(plan.encode_batch(batch).unwrap()));
+    let physical = RecordBatch::from(with_binary_digits(&physical).as_struct());
+    let logical = serde_json::to_string(plan.logical_schema.as_ref()).unwrap();
+    let properties = WriterProperties::builder()
+        .set_offset_index_disabled(true)
+        .set_statistics_enabled(EnabledStatistics::Chunk)
+        .set_key_value_metadata(Some(vec![KeyValue::new(super::RTDB_LOGICAL_SCHEMA_META_KEY.to_owned(), Some(logical))]))
+        .build();
+    let mut writer = ArrowWriter::try_new(Vec::new(), physical.schema(), Some(properties)).unwrap();
+    writer.write(&physical).unwrap();
+    writer.into_inner().unwrap()
+}
+
+#[test]
+fn a_one_digit_decimal_is_read_from_both_of_its_forms_and_a_patch_does_not_mix_them() {
+    let digit = |bit_width: u16| {
+        let bytes = 5_i128.to_be_bytes()[16 - usize::from(bit_width / 8)..].to_vec();
+        Value::Decimal(DecimalValue::new(bytes, 1, 0, bit_width).unwrap())
+    };
+    for value in [digit(64), digit(128), Value::list(vec![digit(128), digit(128)])] {
+        let batch = amount_batch(value.logical_type(), value);
+        let plain = write_parquet_file(batch.schema_ref(), std::slice::from_ref(&batch)).unwrap();
+        let patched = write_redacted_row_group_padded(
+            batch.schema_ref(), &batch, 4, 1 << 20, 0, ParquetWriteOptions::default(),
+        ).unwrap().unwrap();
+        for (bytes, same_form) in [(plain, true), (file_with_binary_digits(&batch), false)] {
+            let mut reader = ParquetEventFile::open(Arc::from(bytes)).unwrap();
+            assert_batches_equivalent(&batch, &reader.read_page(0).unwrap());
+            let footer = write_patched_footer_padded(
+                reader.parquet_metadata(), &[(0, patched.metadata.clone())], 1 << 20,
+            ).unwrap();
+            assert_eq!(footer.is_some(), same_form);
+        }
     }
 }
 

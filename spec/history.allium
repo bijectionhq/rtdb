@@ -1642,6 +1642,8 @@ invariant AlignedBirth {
 -- Compacted primary table data files carry a physical `DataFormat` (`ArrowIpc` at `tables/<slug>/data/<trie>.arrow` or `Parquet` at `tables/<slug>/data/<trie>.parquet`), while L0 flushes and trie metadata files stay Arrow IPC.
 -- Parquet event files translate `EventBatch` losslessly behind the `rtdb-format` leaf boundary by encoding `_iid` as dictionary-coded `FixedSizeBinary(16)`, flattening the dense `op` union into `_op` plus nullable `_put`, flattening polymorphic user unions into tagged structs, and storing the exact Arrow logical schema in `rtdb.logical_schema`.
 -- A decimal whose precision or scale Parquet cannot declare is stored as its whole signed coefficient in fixed-width binary, so a cold run keeps every coefficient that a warm run holds.
+-- A reader takes that binary form for every decimal, because some cold runs hold their one-digit decimals in it.
+-- An in-place patch never puts a Row Group into a file that stores a column in another form, and the file is rewritten whole instead.
 -- Every other decimal stays a Parquet decimal, and a coefficient that its Parquet column would cut refuses the write.
 -- A fixed-size list of width zero keeps its row count in a cold run.
 -- A run-end column is stored plain in a cold run, with the extension type and the decimal parameters of its values.

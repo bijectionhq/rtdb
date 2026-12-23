@@ -556,12 +556,22 @@ pub fn write_redacted_row_group_padded(
     }))
 }
 
+/// Whether two Row Groups can stand in one file, whose footer declares each column's form once.
+fn same_column_forms(patched: &RowGroupMetaData, original: &RowGroupMetaData) -> bool {
+    patched.num_columns() == original.num_columns()
+        && patched.columns().iter().zip(original.columns()).all(|(patched, original)| {
+            let (patched, original) = (patched.column_descr(), original.column_descr());
+            patched.physical_type() == original.physical_type() && patched.type_length() == original.type_length()
+        })
+}
+
 /// Re-serializes `orig_metadata` with `patched_row_groups` substituted at their Row Group indices,
 /// prepending zero-padding bytes before the Thrift `FileMetaData` so the resulting footer page has
 /// exact length `orig_footer_len` and ends with `[4-byte metadata_len][PAR1]`.
 ///
 /// Refuses a replacement with another number of rows, because the index addresses rows by their place.
-/// Returns `Ok(None)` when the updated footer exceeds `orig_footer_len` (signaling whole-file rewrite).
+/// Returns `Ok(None)` when the updated footer exceeds `orig_footer_len`, or when the file stores a column in another
+/// form than this writer does (signaling whole-file rewrite).
 pub fn write_patched_footer_padded(
     orig_metadata: &ParquetMetaData,
     patched_row_groups: &[(usize, RowGroupMetaData)],
@@ -579,6 +589,9 @@ pub fn write_patched_footer_padded(
                 patched.num_rows(),
                 slot.num_rows()
             )));
+        }
+        if !same_column_forms(patched, slot) {
+            return Ok(None);
         }
         *slot = patched.clone();
     }
