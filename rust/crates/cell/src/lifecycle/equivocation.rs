@@ -10,7 +10,7 @@ use logkeeper_contract::effects::Monotonic;
 use rtdb_cell_membership::dispatch::DispatchBudget;
 use rtdb_cell_records::records::QuarantineEvidenceRecord;
 use rtdb_store::register::Db;
-use rtdb_value::error::Result;
+use rtdb_value::{error::Result, pause::next_pause};
 use rtdb_writer::{EquivocationRecorder, EquivocationReport};
 
 use super::{dispatch_unavailable, pool_heads::PoolHeads};
@@ -42,13 +42,14 @@ impl PoolEquivocations {
 impl EquivocationRecorder for PoolEquivocations {
     async fn record(&self, database: Db, report: &EquivocationReport) -> Result<()> {
         let budget = DispatchBudget::within(&self.clock, RECORD_BUDGET);
-        let mut delay = FIRST_RETRY;
+        let mut pause = None;
         let mut last = None;
         while let Some(recorded) = budget.run(self.heads.record_equivocation(database, report)).await {
             let Err(error) = recorded else { return Ok(()) };
             last = Some(error);
-            if !budget.retry_after(delay).await { break; }
-            delay = (delay * 2).min(LAST_RETRY);
+            let next = next_pause(pause, FIRST_RETRY, LAST_RETRY);
+            if !budget.retry_after(next).await { break; }
+            pause = Some(next);
         }
         Err(last.unwrap_or_else(dispatch_unavailable))
     }

@@ -1742,7 +1742,7 @@ impl WriterRecoverySchedule {
     const MAX_DELAY: std::time::Duration = std::time::Duration::from_secs(2);
 
     fn wait(previous: Option<&RecoveryWait>, now: Tick) -> RecoveryWait {
-        let pause = super::pause::next_pause(previous.map(|wait| wait.pause), Self::INITIAL_DELAY, Self::MAX_DELAY);
+        let pause = rtdb_value::pause::next_pause(previous.map(|wait| wait.pause), Self::INITIAL_DELAY, Self::MAX_DELAY);
         RecoveryWait { due: now.saturating_add(pause), pause }
     }
 

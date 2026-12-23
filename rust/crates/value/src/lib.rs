@@ -77,6 +77,7 @@ pub mod order_time;
 pub mod ordered;
 pub mod ordered_hex;
 pub mod outcome;
+pub mod pause;
 pub mod percentile;
 pub mod period_relation;
 pub mod place;

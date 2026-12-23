@@ -529,7 +529,7 @@ async fn poll_committed<F>(
 where
     F: Future<Output = Result<Lsn>>,
 {
-    let mut backoff = TAIL_POLL_FIRST_BACKOFF;
+    let mut last = None;
     loop {
         let committed = read().await?;
         found.send_replace(committed.0);
@@ -537,8 +537,9 @@ where
         if committed > applied || now >= until {
             return Ok(());
         }
-        clock.sleep_until(until.min(now + backoff)).await;
-        backoff = (backoff * 2).min(TAIL_POLL_MAX_BACKOFF);
+        let pause = rtdb_value::pause::next_pause(last, TAIL_POLL_FIRST_BACKOFF, TAIL_POLL_MAX_BACKOFF);
+        clock.sleep_until(until.min(now + pause)).await;
+        last = Some(pause);
     }
 }
 

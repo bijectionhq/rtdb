@@ -29,7 +29,6 @@ pub mod fences;
 mod flow;
 mod log_headroom;
 mod log_pressure;
-mod pause;
 pub mod flush;
 pub mod floor_raise;
 mod grant;

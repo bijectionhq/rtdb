@@ -5015,3 +5015,6 @@ Written, not run (no cargo, no terraform under the owner rule):
   `mask_refusal` keeps the refusal of an input whose mask changed after the plan, because a stored leaf can still carry a mask.
   Two tests replace the deleted merge tests: an inherited file under an erase, and a plan older than a mask.
   Nothing was compiled or run. Owed: `cargo test --locked -p rtdb-catalog publish`, `-p rtdb-fold-persisted catalog`, the shells `owned-mask`, `merge-readmission`, `sealed-changes` and `segment-unit-filter`, the Verus areas that mount `catalog/src/publish.rs` if any, the census and the rendered index tables.
+- `refactor(value)` moves the pause of a repeated step to `rtdb-value` and uses it for the retries and the tail poll of a log, the poll of a hold and the record of an equivocation.
+  Every delay is the same as before.
+  Owes `cargo test --locked -p rtdb-log a_retry_pauses`, a build of `rtdb-lineage`, `rtdb-cell` and `rtdb-writer`, and Verus `pause_step` with its 3 controls over the moved file.

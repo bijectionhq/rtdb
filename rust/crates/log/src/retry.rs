@@ -2,14 +2,15 @@
 
 use std::time::Duration;
 
-use rtdb_value::budget::Fuel;
+use rtdb_value::{budget::Fuel, pause::next_pause};
 
 /// Pauses between attempts of an operation a transient refusal interrupted: each pause doubles from the first up to a
 /// cap, and the retry is spent after a fixed number of pauses, so its caller returns the transient refusal instead of
 /// spinning. Dropping the retrying future cancels it between attempts.
 #[derive(Debug)]
 pub(crate) struct Backoff {
-    pause: Duration,
+    /// The last pause, if there was one.
+    pause: Option<Duration>,
     pauses: Fuel,
 }
 
@@ -19,14 +20,15 @@ impl Backoff {
     const PAUSES: u64 = 32;
 
     pub(crate) fn new() -> Self {
-        Self { pause: Self::FIRST, pauses: Fuel::new(Self::PAUSES) }
+        Self { pause: None, pauses: Fuel::new(Self::PAUSES) }
     }
 
     /// Pauses before the next attempt, or answers `false` once the retry is spent.
     pub(crate) async fn pause(&mut self, clock: &dyn logkeeper_contract::effects::Monotonic) -> bool {
         if !self.pauses.burn() { return false; }
-        clock.sleep(self.pause).await;
-        self.pause = self.pause.saturating_mul(2).min(Self::MAX);
+        let pause = next_pause(self.pause, Self::FIRST, Self::MAX);
+        clock.sleep(pause).await;
+        self.pause = Some(pause);
         true
     }
 }
