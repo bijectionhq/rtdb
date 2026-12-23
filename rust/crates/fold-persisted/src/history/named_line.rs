@@ -3,10 +3,13 @@
 //! The firing gate and the keyed feed read the same rule here. So the loss that a page states is the one that a firing over
 //! the same range has to give up.
 
+mod named_step;
+
 use rtdb_typed::changes::{LeftOut, LossReason, LostHistory, WriterChangeCursor};
 use rtdb_value::coord::Version;
 
 use super::DbHead;
+use named_step::{Line, Unnamed};
 
 /// Where a line can name every change from, and why it cannot below that.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -32,18 +35,15 @@ impl DbHead {
 impl NamedLine {
     /// What the range `(after, through]` holds at its start that nobody can name: exactly what its firing gives up.
     pub fn lost(self, after: WriterChangeCursor, through: Version) -> Option<LostHistory> {
-        let first = after.first_version();
-        let from = self.signed_from.map(|signed| signed.max(self.floor));
-        if first > through || from.is_some_and(|from| from <= first) { return None; }
-        let last = from.map_or(through, |from| Version(from.0 - 1).min(through));
-        let reason = if last < self.floor {
-            LossReason::BelowFloor
-        } else if last <= self.inherited {
-            LossReason::Inherited
-        } else {
-            LossReason::Unsigned
-        };
-        Some(LostHistory { through: last, reason })
+        let line = Line { floor: self.floor.0, inherited: self.inherited.0, signed_from: self.signed_from.map(|from| from.0) };
+        line.lost(after.first_version().0, through.0).map(|(last, why)| LostHistory {
+            through: Version(last),
+            reason: match why {
+                Unnamed::BelowFloor => LossReason::BelowFloor,
+                Unnamed::Inherited => LossReason::Inherited,
+                Unnamed::Unsigned => LossReason::Unsigned,
+            },
+        })
     }
 
     /// What a page over `(after, through]` that lists changes by their signed addresses leaves out. A line that records no

@@ -6754,3 +6754,8 @@ No owner hands a place to another one, and the functions that carried its state 
 | Prior law of `appended-nothing` | What enforces it now |
 | --- | --- |
 | `a moved decision passes the check of its record before it is a candidate` | A `PreparedAppend` holds an `Appendable`, which only the strict check makes. A moved decision is a `MovedAppend`, and only `MovedAppend::checked_after` makes an append of it. The law that is left names the head it is checked over. |
+
+| Prior law of `authz-firing-gate` | What enforces it now |
+| --- | --- |
+| `what is lost ends where the writer can name every change` | The contract of `named_step::Line::lost` (Verus area `named_step`): the line names every version after the stated loss and none in it. The law that is left names the facts and the range that it is asked over. |
+| `the reason of a loss is read from the head and is the first that holds` | The same contract gives the reason of the last version lost. The law that is left names the facts of the head and the class of each reason. |

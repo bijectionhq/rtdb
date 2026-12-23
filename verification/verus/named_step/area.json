@@ -1,0 +1,49 @@
+{
+  "summary": "Which versions of a range a line cannot name, and why. The stated loss ends at the last version that the line does not name: it names every later one and none before it. The firing gate gives up exactly this loss and the keyed feed states it.",
+  "caller_sources": [
+    "rust/crates/fold-persisted/src/history/named_line.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::named_step::Line::lost": "rust/crates/fold-persisted/src/history/named_line/named_step.rs",
+    "proof::laws::a_stated_loss_is_given_up_once": "verification/verus/named_step/laws.rs"
+  },
+  "controls": {
+    "a_version_below_the_floor_counts_as_named": {
+      "defect": "A line that signed early claims to name versions whose history is gone, and a feed passes over them in silence.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/named_line/named_step.rs",
+          "find": "let from = if signed < self.floor { self.floor } else { signed };",
+          "replace": "let from = signed;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/named_line/named_step.rs",
+          "function": "Line::lost",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_loss_takes_the_first_named_version": {
+      "defect": "A consumer gives up a change that the line can name.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/named_line/named_step.rs",
+          "find": "if from <= through { from - 1 }",
+          "replace": "if from <= through { from }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/named_line/named_step.rs",
+          "function": "Line::lost",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
