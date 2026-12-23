@@ -20,8 +20,10 @@ pub(crate) mod interval;
 pub mod marker_bytes;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 pub(crate) mod reverse;
+mod time_search;
 pub use interval::{RestoreLink, UndoneSpan};
 pub use reverse::{RestoreBoundary, RestoreStep};
+use time_search::Candidates;
 
 enum TimeSelection {
     Surviving(Version),
@@ -171,31 +173,29 @@ impl History {
     where
         F: Future<Output = Result<Option<Timestamp>>> + Send,
     {
-        let SurvivingSpan { first: mut low, last: mut high, marker_commit } = match Self::surviving_span(head, asked, restores, TimeSearch::FirstAtOrAfter) {
+        let SurvivingSpan { first, last, marker_commit } = match Self::surviving_span(head, asked, restores, TimeSearch::FirstAtOrAfter) {
             Ok(span) => span,
             Err(link) => return Ok(Some(link.marker)),
         };
         if marker_commit == Some(asked) {
-            return Ok(Some(low));
+            return Ok(Some(first));
         }
-        if low <= hint && hint <= high {
-            if recorded_data_time(hint).await?.is_some_and(|time| time >= asked) {
-                if hint == low || recorded_data_time(Version(hint.0 - 1)).await?.is_none_or(|time| time < asked) {
-                    return Ok(Some(hint));
+        let mut left = Candidates { first: first.0, last: last.0 };
+        if first <= hint && hint <= last {
+            let reached = recorded_data_time(hint).await?.is_some_and(|time| time >= asked);
+            left = left.after_reached(hint.0, reached);
+            if reached {
+                if left.first < hint.0 {
+                    let before = hint.0 - 1;
+                    left = left.after_reached(before, recorded_data_time(Version(before)).await?.is_some_and(|time| time >= asked));
                 }
-                high = Version(hint.0 - 1);
-            } else if hint < high {
-                low = Version(hint.0 + 1);
+                if left.first == hint.0 { return Ok(Some(hint)); }
             }
         }
-        while low < high {
-            let middle = Version(low.0 + (high.0 - low.0) / 2);
-            if recorded_data_time(middle).await?.is_some_and(|time| time >= asked) {
-                high = middle;
-            } else {
-                low = Version(middle.0 + 1);
-            }
+        while let Some(at) = left.middle() {
+            left = left.after_reached(at, recorded_data_time(Version(at)).await?.is_some_and(|time| time >= asked));
         }
+        let low = Version(left.first);
         Ok(recorded_data_time(low).await?.filter(|time| *time >= asked).map(|_| low))
     }
 
@@ -213,24 +213,18 @@ impl History {
     where
         F: Future<Output = Result<Option<Timestamp>>> + Send,
     {
-        let SurvivingSpan { first: mut low, last: mut high, .. } = match Self::surviving_span(head, asked, restores, TimeSearch::LastAtOrBefore) {
+        let SurvivingSpan { first, last, .. } = match Self::surviving_span(head, asked, restores, TimeSearch::LastAtOrBefore) {
             Ok(span) => span,
             Err(link) => return Ok(TimeSelection::Undone(link)),
         };
-        if high == head && head_time.is_none_or(|time| asked >= time) {
-            return Ok(TimeSelection::Surviving(high));
+        if last == head && head_time.is_none_or(|time| asked >= time) {
+            return Ok(TimeSelection::Surviving(last));
         }
-        while low < high {
-            // Power-of-two steps keep probes for a fixed pin stable as the head advances.
-            let step = 1_u64 << (high.0 - low.0).ilog2();
-            let middle = Version(low.0 + step);
-            if recorded_data_time(middle).await?.is_none_or(|time| time <= asked) {
-                low = middle;
-            } else {
-                high = Version(middle.0 - 1);
-            }
+        let mut left = Candidates { first: first.0, last: last.0 };
+        while let Some(at) = left.far() {
+            left = left.after_seen(at, recorded_data_time(Version(at)).await?.is_none_or(|time| time <= asked));
         }
-        Ok(TimeSelection::Surviving(low))
+        Ok(TimeSelection::Surviving(Version(left.first)))
     }
 
     fn surviving_span(

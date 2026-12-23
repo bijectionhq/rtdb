@@ -1756,12 +1756,12 @@ class HistoryShellTests(ShellCase):
             self.check_rejected_replacements(shell, law, original, (replacement,))
         self.check_rejected_replacements(
             shell, "a time resolves to the last position whose batch time is at or below it",
-            "let step = 1_u64 << (high.0 - low.0).ilog2();", ("let step = high.0 - low.0 + 1;",),
+            "while let Some(at) = left.far() {", ("while let Some(at) = left.middle() {",),
         )
         self.check_rejected_replacements(
             shell, "a time resolves to the last position whose batch time is at or below it",
             "is_none_or(|time| time <= asked)",
-            ("is_none_or(|time| time < asked)", "is_none_or(|time| time >= asked)"),
+            ("is_none_or(|time| asked > time)", "is_none_or(|time| time >= asked)"),
         )
         self.check_rejected_replacements(
             shell, "an expired feed reports the first version at its time floor or the raised version",
@@ -2959,7 +2959,7 @@ class HistoryShellTests(ShellCase):
              "if asked > link.cap_time.unwrap_or(Timestamp::MIN) {",
              ("if asked >= link.cap_time.unwrap_or(Timestamp::MIN) {",)),
             ("hosted-history-basis", "AsOf chooses the greatest eligible surviving version and preserves its asked time separately",
-             "is_none_or(|time| time <= asked)", ("is_none_or(|time| time < asked)",)),
+             "is_none_or(|time| time <= asked)", ("is_none_or(|time| asked > time)",)),
             ("hosted-history-basis", "the Exact version cannot round down and both restore endpoints survive",
              "BasisSelector::Exact(version) => version,", ("BasisSelector::Exact(_) => self.head.version(),",)),
             ("hosted-history-basis", "a reopened restore index keeps the signed cap time and marker instant after feed eviction",
@@ -3042,15 +3042,15 @@ class HistoryShellTests(ShellCase):
     def test_projected_time_floor_uses_the_first_surviving_version(self):
         for shell, law, original, mutants in (
             ("hosted-history-basis", "the time floor uses the shared restore span and takes its first inclusive version",
-             "if low <= hint && hint <= high {", ("if hint <= high {", "if low <= hint {")),
+             "if first <= hint && hint <= last {", ("if hint <= last {", "if first <= hint {")),
             ("hosted-history-basis", "the time floor uses the shared restore span and takes its first inclusive version",
-             "recorded_data_time(Version(hint.0 - 1)).await?.is_none_or(|time| time < asked)",
-             ("recorded_data_time(Version(hint.0 - 1)).await?.is_none_or(|time| time <= asked)",)),
+             "recorded_data_time(Version(before)).await?.is_some_and(|time| time >= asked)",
+             ("recorded_data_time(Version(before)).await?.is_some_and(|time| time > asked)",)),
             ("hosted-history-basis", "the time floor uses the shared restore span and takes its first inclusive version",
              "Err(link) => return Ok(Some(link.marker)),", ("Err(link) => return Ok(Some(link.cap)),",)),
             ("hosted-history-basis", "the time floor uses the shared restore span and takes its first inclusive version",
-             "recorded_data_time(middle).await?.is_some_and(|time| time >= asked)",
-             ("recorded_data_time(middle).await?.is_some_and(|time| time > asked)",)),
+             "recorded_data_time(Version(at)).await?.is_some_and(|time| time >= asked)",
+             ("recorded_data_time(Version(at)).await?.is_some_and(|time| time > asked)",)),
             ("hosted-history-basis", "the time floor supplies AsOf's observed History evidence",
              "History::first_surviving_version_at_or_after(observed.version(), time, &times.restores, |version|",
              ("History::first_surviving_version_at_or_after(observed.version(), time, &[], |version|",)),

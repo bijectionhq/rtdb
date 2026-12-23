@@ -4052,6 +4052,14 @@ verification/verus/footprint_cover/laws.rs	-	verus	keep	r-w1-core	The key ranges
 verification/verus/footprint_cover/laws.rs	footprint_cover	verus	keep	r-w1-core	The key ranges of a footprint, their union and each step to fewer of them	design	active
 verification/verus/footprint_cover/proof.rs	-	verus	keep	r-w1-core	The key ranges of a footprint, their union and each step to fewer of them	design	active
 verification/verus/footprint_cover/proof.rs	footprint_cover	verus	keep	r-w1-core	The key ranges of a footprint, their union and each step to fewer of them	design	active
+rust/crates/history/src/basis/time_search.rs	time_search	verus	keep	r-w2-fold	A read as of an instant takes the last version that the instant has seen, and a time bound the first that reaches it	design	active
+rust/crates/history/src/basis.rs	time_search	verus	keep	r-w2-fold	A read as of an instant takes the last version that the instant has seen, and a time bound the first that reaches it	design	active
+verification/verus/time_search/area.json	-	verus	keep	r-w2-fold	A read as of an instant takes the last version that the instant has seen, and a time bound the first that reaches it	design	active
+verification/verus/time_search/area.json	time_search	verus	keep	r-w2-fold	A read as of an instant takes the last version that the instant has seen, and a time bound the first that reaches it	design	active
+verification/verus/time_search/laws.rs	-	verus	keep	r-w2-fold	A read as of an instant takes the last version that the instant has seen, and a time bound the first that reaches it	design	active
+verification/verus/time_search/laws.rs	time_search	verus	keep	r-w2-fold	A read as of an instant takes the last version that the instant has seen, and a time bound the first that reaches it	design	active
+verification/verus/time_search/proof.rs	-	verus	keep	r-w2-fold	A read as of an instant takes the last version that the instant has seen, and a time bound the first that reaches it	design	active
+verification/verus/time_search/proof.rs	time_search	verus	keep	r-w2-fold	A read as of an instant takes the last version that the instant has seen, and a time bound the first that reaches it	design	active
 rust/crates/fold-persisted/src/persisted/timeseries_store/block_entry.rs	block_entry	verus	keep	r-w1-core	What the entry of a series block says of its rows, and when a read passes over the block by it	design	active
 verification/verus/block_entry/area.json	-	verus	keep	r-w1-core	What the entry of a series block says of its rows, and when a read passes over the block by it	design	active
 verification/verus/block_entry/area.json	block_entry	verus	keep	r-w1-core	What the entry of a series block says of its rows, and when a read passes over the block by it	design	active
