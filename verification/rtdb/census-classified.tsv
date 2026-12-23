@@ -1368,6 +1368,7 @@ rust/crates/session/src/txn.rs	in_doubt	shell	on_in_doubt decides; execute_actio
 rust/crates/session/src/txn.rs	not_decided	shell	on_not_decided decides; execute_action carries it out; open callees: execute_action (this file)
 rust/crates/session/src/txn.rs	settle	shell	passes the error to Standing::settle, which decides
 rust/crates/session/src/visibility.rs	query	shell	admit_scoped decides; its read goes on under the reader's labels; open callees: admit_scoped (database/src/visibility.rs)
+rust/crates/sql/src/bind.rs	check_bound	shell	the checks of the report and of the literals decide; open callees: check (sql/src/literal_admission.rs or sql/src/planning_diagnostic.rs)
 rust/crates/store-fs/src/blob_store.rs	held	shell	takes the shared file lock of a holder, or builds the store from its parts; open callees: lock_file (this file), from_probe (blob/src/namespace.rs)
 rust/crates/store-fs/src/blob_store.rs	lock	shell	takes the process mutex and then one exclusive file lock
 rust/crates/store-fs/src/blob_store.rs	open	shell	opens the lock file or probes the root, and passes the result on; open callees: open_probed (this file), from_probed (blob/src/spaces.rs), lock_file (this file)
