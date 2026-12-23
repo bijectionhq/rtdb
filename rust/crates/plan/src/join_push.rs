@@ -177,6 +177,25 @@ pub fn condition_moves(kind: JoinKind, left: bool) -> bool {
     }
 }
 
+/// The join of a selection on a mark, or on the negation of one. The mark's condition is the join's.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures negated ==> out is Anti, !negated ==> out is Semi,
+))]
+// lean-link: join_push = RTDB.Query.OuterJoin.JoinKind.ofMark
+pub fn of_mark(negated: bool) -> JoinKind {
+    if negated { JoinKind::Anti } else { JoinKind::Semi }
+}
+
+/// Whether a selection on a mark is that join. `certain` says that the condition is never unknown for a row that the
+/// mark reads. `NOT IN` leaves a row out for an unknown comparison, where an anti join would keep it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (!negated || certain),
+))]
+// lean-link: join_push = RTDB.Query.OuterJoin.markJoins
+pub fn mark_joins(negated: bool, certain: bool) -> bool {
+    !negated || certain
+}
+
 /// Whether a key filter from a join above, on this join's output columns, passes to the left side (`left`) or to the
 /// right side. A row left out on either side of an outer join leaves at most a NULL-extended row, which the equality
 /// above refuses. A semi or anti join emits no right column. A single-row join refuses a second match, so its right side
@@ -228,6 +247,13 @@ mod tests {
             assert_eq!((selection_moves(kind, true), selection_moves(kind, false)), selection, "{kind:?}");
             assert_eq!((condition_moves(kind, true), condition_moves(kind, false)), condition, "{kind:?}");
         }
+    }
+
+    #[test]
+    fn a_negated_mark_joins_only_where_no_comparison_is_unknown() {
+        assert_eq!((of_mark(false), of_mark(true)), (JoinKind::Semi, JoinKind::Anti));
+        assert!(mark_joins(false, false) && mark_joins(false, true) && mark_joins(true, true));
+        assert!(!mark_joins(true, false));
     }
 
     #[test]

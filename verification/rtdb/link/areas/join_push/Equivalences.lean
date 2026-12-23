@@ -46,6 +46,16 @@ theorem link_filter_passes (kind : RTDB.Query.OuterJoin.JoinKind) (left : Bool) 
     RTDB.Link.join_push.filter_passes kind left = RTDB.Query.OuterJoin.JoinKind.filterPasses kind left := by
   cases kind <;> cases left <;> rfl
 
+/-- `join_push::of_mark` is `JoinKind.ofMark`. -/
+theorem link_of_mark (negated : Bool) :
+    RTDB.Link.join_push.of_mark negated = RTDB.Query.OuterJoin.JoinKind.ofMark negated := by
+  cases negated <;> rfl
+
+/-- `join_push::mark_joins` is `markJoins`. -/
+theorem link_mark_joins (negated certain : Bool) :
+    RTDB.Link.join_push.mark_joins negated certain = RTDB.Query.OuterJoin.markJoins negated certain := by
+  cases negated <;> cases certain <;> rfl
+
 #print axioms link_null_extends
 #print axioms link_pushes_into
 #print axioms link_condition_pushes_into
@@ -54,5 +64,7 @@ theorem link_filter_passes (kind : RTDB.Query.OuterJoin.JoinKind) (left : Bool) 
 #print axioms link_selection_moves
 #print axioms link_condition_moves
 #print axioms link_filter_passes
+#print axioms link_of_mark
+#print axioms link_mark_joins
 
 end RTDB.Link.join_push

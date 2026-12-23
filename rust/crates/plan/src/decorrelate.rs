@@ -7,7 +7,7 @@
 use std::sync::Arc;
 use crate::{AggregateExpr, AggregateFunction, ApplyKind, BinaryOp, CastTarget, ColumnId, Expr, Field, JoinKind, NamedExpr, OrdinalityScope, PercentileFraction, Relation, RelationNode, Schema, SortExpr, UnaryOp};
 use rtdb_value::{logical::{ListKind, LogicalType, ScalarType}, error::{Anomaly, Result}, value::Value};
-use super::{Ids, with_children};
+use super::{Ids, join_push, with_children};
 
 pub fn decorrelate(relation: Arc<Relation>, ids: &mut Ids) -> Result<Arc<Relation>> {
     stacker::maybe_grow(256 * 1024, 2 * 1024 * 1024, || decorrelate_at(relation, ids))
@@ -1235,14 +1235,14 @@ fn select_mark_to_join(
     negated: bool,
 ) -> Result<Option<Arc<Relation>>> {
     let is_true_literal = *comparison == Expr::Literal(Value::Bool(true));
-    if negated && !is_true_literal { return Ok(None); }
+    if !join_push::mark_joins(negated, is_true_literal) { return Ok(None); }
     let mut conditions = Vec::new();
     if let Some(condition) = condition { conditions.extend(conjuncts(condition)); }
     if !is_true_literal { conditions.push(comparison.clone()); }
     let joined = Arc::new(Relation::join(
         Arc::clone(outer),
         Arc::clone(dependent),
-        if negated { JoinKind::Anti } else { JoinKind::Semi },
+        join_push::of_mark(negated),
         conjunction(conditions),
     )?);
     let mark = Expr::Coalesce(vec![Expr::Literal(Value::Bool(!negated)), Expr::Literal(Value::Null)]);
@@ -1281,7 +1281,7 @@ fn exists_join(outer: &Arc<Relation>, dependent: &Arc<Relation>, correlation: &C
     let Some(lifted) = lift(dependent, correlation, Needed::Existence)? else { return Ok(None) };
     if !outer.schema().ids().is_disjoint(&lifted.base.schema().ids()) { return Ok(None); }
     let conditions: Vec<Expr> = lifted.filters.into_iter().flat_map(|filter| conjuncts(&correlation.substitute(filter))).collect();
-    let joined = Arc::new(Relation::join(Arc::clone(outer), lifted.base, if negated { JoinKind::Anti } else { JoinKind::Semi }, conjunction(conditions))?);
+    let joined = Arc::new(Relation::join(Arc::clone(outer), lifted.base, join_push::of_mark(negated), conjunction(conditions))?);
     Ok(Some(Arc::new(joined.extend(vec![NamedExpr { field: output.clone(), expr: Expr::Literal(Value::Bool(!negated)) }])?)))
 }
 
@@ -1303,7 +1303,7 @@ fn mark_apply_join(outer: &Arc<Relation>, dependent: &Arc<Relation>, correlation
         Some(after_filters(comparison, &lifted.filters, correlation))
     };
     let conditions: Vec<Expr> = lifted.filters.into_iter().chain(test).flat_map(|condition| conjuncts(&correlation.substitute(condition))).collect();
-    let joined = Arc::new(Relation::join(Arc::clone(outer), lifted.base, if negated { JoinKind::Anti } else { JoinKind::Semi }, conjunction(conditions))?);
+    let joined = Arc::new(Relation::join(Arc::clone(outer), lifted.base, join_push::of_mark(negated), conjunction(conditions))?);
     let mark = Expr::Coalesce(vec![Expr::Literal(Value::Bool(!negated)), Expr::Literal(Value::Null)]);
     Ok(Some(Arc::new(joined.extend(vec![NamedExpr { field: output.clone(), expr: mark }])?)))
 }
@@ -1349,7 +1349,7 @@ fn quantified_join(outer: &Arc<Relation>, dependent: &Arc<Relation>, correlation
         after_filters(comparison, &lifted.filters, correlation)
     };
     let conditions: Vec<Expr> = lifted.filters.into_iter().chain([test]).flat_map(|condition| conjuncts(&correlation.substitute(condition))).collect();
-    let joined = Arc::new(Relation::join(Arc::clone(outer), lifted.base, if negated { JoinKind::Anti } else { JoinKind::Semi }, conjunction(conditions))?);
+    let joined = Arc::new(Relation::join(Arc::clone(outer), lifted.base, join_push::of_mark(negated), conjunction(conditions))?);
     // The comparison's column is nullable, as the apply's was.
     let mark = Expr::Coalesce(vec![Expr::Literal(Value::Bool(!negated)), Expr::Literal(Value::Null)]);
     Ok(Some(Arc::new(joined.extend(vec![NamedExpr { field: output.clone(), expr: mark }])?)))

@@ -403,6 +403,13 @@ def JoinKind.conditionMoves : JoinKind → Bool → Bool
   | .single, _ => false
   | kind, isLeft => conditionPushesInto kind.conditionKeeps isLeft
 
+/-- The join of a selection on a mark (`false`) or on its negation. Rust `join_push::of_mark`. -/
+def JoinKind.ofMark (negated : Bool) : JoinKind := if negated then .anti else .semi
+
+/-- Whether that selection is that join, where `certain` says that no comparison of the mark is unknown.
+`Semantics.a_selected_mark_is_its_join` proves it sound. Rust `join_push::mark_joins`. -/
+def markJoins (negated certain : Bool) : Bool := !negated || certain
+
 /-- Whether a key filter from a join above passes to the left side (`true`) or to the right side of a join of this kind.
 A semi or anti join emits no right column, and a single-row join refuses a second match, so it must see each one.
 Rust `join_push::filter_passes`; `Semantics.filter_on_left` and `filter_on_right` prove the passes sound. -/

@@ -56,5 +56,19 @@
     "find": "        JoinKind::Semi | JoinKind::Anti | JoinKind::Single => left,",
     "replace": "        JoinKind::Semi | JoinKind::Anti => left,\n        JoinKind::Single => true,",
     "theorem": "link_filter_passes"
+  },
+  {
+    "name": "a_negated_mark_is_a_semi_join",
+    "file": "rust/crates/plan/src/join_push.rs",
+    "find": "    if negated { JoinKind::Anti } else { JoinKind::Semi }",
+    "replace": "    JoinKind::Semi",
+    "theorem": "link_of_mark"
+  },
+  {
+    "name": "not_in_becomes_an_anti_join",
+    "file": "rust/crates/plan/src/join_push.rs",
+    "find": "    !negated || certain\n}",
+    "replace": "    true\n}",
+    "theorem": "link_mark_joins"
   }
 ]

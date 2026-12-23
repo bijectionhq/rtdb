@@ -663,6 +663,59 @@ theorem mark_is_semi (on : α → β → Truth) (l : List α) (r : List β) :
   rw [RTDB.Query.Operators.select_project, List.map_map]
   exact (List.map_id _).trans (congrArg (fun keep => l.filter keep) e)
 
+/-- The comparison as `NOT (c IS FALSE)`, which is never unknown. -/
+def unlessFalse (on : α → β → Truth) (a : α) (b : β) : Truth := some (decide (on a b ≠ some false))
+
+private theorem admits_neg_iff : ∀ t : Truth, admits (neg t) = true ↔ t = some false := by decide
+
+private theorem unless_false_refuses : ∀ t : Truth, admits (some (decide (t ≠ some false))) = false ↔ t = some false := by
+  decide
+
+/-- A negated mark is true for the rows that no candidate stands against: one whose comparison is not false. -/
+theorem admits_negated_mark (on : α → β → Truth) (a : α) (r : List β) :
+    admits (neg (markOf on a r)) = !matched (unlessFalse on) a r := by
+  rw [Bool.eq_iff_iff, admits_neg_iff, mark_false, Bool.not_eq_true']
+  unfold matched
+  rw [List.any_eq_false]
+  constructor
+  · intro all b hb accepted
+    have refused : admits (unlessFalse on a b) = false := (unless_false_refuses _).mpr (all b hb)
+    have accepted : admits (unlessFalse on a b) = true := accepted
+    rw [refused] at accepted
+    exact nomatch accepted
+  · intro none b hb
+    exact (unless_false_refuses _).mp (Bool.eq_false_iff.mpr (none b hb))
+
+/-- `NOT IN` is the anti join on `NOT (c IS FALSE)`. Rust `decorrelate::mark_apply_join` and `quantified_join` build it. -/
+theorem negated_mark_is_anti_unless_false (on : α → β → Truth) (l : List α) (r : List β) :
+    (select (fun x => neg x.2) (markJoin on l r)).map Prod.fst = antiJoin (unlessFalse on) l r := by
+  have e : (fun a => admits (neg (markOf on a r))) = fun a => !matched (unlessFalse on) a r :=
+    funext fun a => admits_negated_mark on a r
+  unfold markJoin
+  rw [RTDB.Query.Operators.select_project, List.map_map]
+  exact (List.map_id _).trans (congrArg (fun keep => l.filter keep) e)
+
+/-- A selection on a mark, or on its negation, is the join that `markJoins` lets it become. -/
+theorem a_selected_mark_is_its_join (negated certain : Bool)
+    (allowed : RTDB.Query.OuterJoin.markJoins negated certain = true) (on : α → β → Truth)
+    (known : certain = true → ∀ a b, on a b ≠ none) (l : List α) (r : List β) :
+    (select (fun x => if negated then neg x.2 else x.2) (markJoin on l r)).map Prod.fst =
+      match RTDB.Query.OuterJoin.JoinKind.ofMark negated with
+      | .anti => antiJoin on l r
+      | _ => semiJoin on l r := by
+  cases negated with
+  | false => exact mark_is_semi on l r
+  | true =>
+    have same : unlessFalse on = on := funext fun a => funext fun b => by
+      have some_truth := known allowed a b
+      unfold unlessFalse
+      cases h : on a b with
+      | none => exact absurd h some_truth
+      | some t => cases t <;> rfl
+    have joined := negated_mark_is_anti_unless_false on l r
+    rw [same] at joined
+    exact joined
+
 /-- `NOT IN` is not an anti join: an unknown comparison leaves the row out of `NOT IN`, and `NOT EXISTS` keeps it. -/
 theorem negated_mark_is_not_anti :
     select (fun a => neg (markOf (fun (_ _ : Unit) => (none : Truth)) a [()])) [()] = [] ∧
