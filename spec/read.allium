@@ -271,6 +271,8 @@
 -- The tuple predicate of a join compares in it too, so a condition between two tables and a row filter select alike.
 -- Integers and decimals of any scale compare there as numbers: 1.50 equals 1.5, and 1.005 equals no value of a column with two places but orders between 1.00 and 1.01.
 -- The row test, the columnar test, a seek of an ordered index, a continuation position and the choice of the interests that a changed row reaches agree on it.
+-- A row filter that compares a column with a value of another type orders the two by their types.
+-- No key range of an index says that, so such a comparison bounds no seek and is tested on each row or entry.
 -- One read differs from it: the extremum of a series bucket takes both zeros as one number and keeps the earliest sample.
 -- This profile is not that of SQL, where both zeros are one number (`sql.allium`).
 -- A total answers for the one zero that its request names.
