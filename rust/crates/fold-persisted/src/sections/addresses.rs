@@ -197,12 +197,6 @@ impl RowAddresses {
         })
     }
 
-    /// Whether a row event was authored at this exact storage IID.
-    pub fn has_keyed_iid(&self, table: &TableRef, iid: Iid) -> bool {
-        self.keyed_rows().any(|(held, row)| held == table && row.iid == iid
-            && rtdb_format::event::is_writer_change_key(&row.writer_receipt))
-    }
-
     /// The point route signed at this exact writer receipt.
     pub fn keyed_row(&self, receipt: [u8; 32]) -> Option<&KeyedRowAddress> { self.keyed_rows.get(&receipt) }
 
@@ -357,7 +351,6 @@ mod tests {
         let reopened = RowAddresses::try_decode(&addresses.encode().unwrap()).unwrap();
         assert_eq!(reopened.local_writer_slots().unwrap(), &slots[1..2]);
         assert_eq!(reopened.keyed_rows().map(|(_, route)| route.clone()).collect::<Vec<_>>(), routes);
-        assert!(!reopened.has_keyed_iid(&table, iid));
     }
 
     #[test]

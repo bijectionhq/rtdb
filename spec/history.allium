@@ -1025,8 +1025,7 @@ rule PinFenceSettlement {
     -- A pin that the newest witness has passed is refused rtdb/pin-expiry and orders nothing.
     -- Late means late by that witness and not by true time.
     -- An ordered placement that its own record's witness has passed folds to a pin that is not held, on every node alike, and its caller is told rtdb/pin-expiry.
-    -- One old record can still stop an open: a replacement that an earlier writer ordered into a full class, or a full account, after the fence of the pin that it replaces.
-    -- Such an open is reported as refused; only test data can hold such a record, and the operator resets that database.
+    -- A database of an earlier fold encoder is refused at its opening for its encoder, whatever pins it holds.
     -- An armed pin is therefore a Logkeeper.Settlement waiting record on its submission: pending until a receipt, a definite refusal or the fence decides it kept or released, never lapsed at its own expiry.
     -- A crash of the holder's process, a lost release and an abandoned holder are the same case: the holder never sends again, and the register decides from what it recorded.
     -- Submit and Publish use the same receipt key for the same principal and retry key.

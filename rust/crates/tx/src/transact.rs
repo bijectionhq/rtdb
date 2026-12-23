@@ -628,12 +628,6 @@ impl ResolvedTransact {
     pub fn receipt_namespace(&self) -> Option<[u8; 32]> { self.receipt_namespace }
 }
 
-impl crate::typed::bound_places::BoundReplayRecord for ResolvedTransact {
-    fn effects(&self) -> &[Effect] { &self.effects }
-
-    fn row_addresses(&self) -> Option<&rtdb_fold_persisted::sections::RowAddresses> { self.row_addresses() }
-}
-
 fn feature_required(feature: &str) -> Anomaly {
     Anomaly::from_code(crate::errors::FEATURE_REQUIRED, format!("Required feature {feature} is unavailable"))
 }

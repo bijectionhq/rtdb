@@ -2956,3 +2956,9 @@ No writer changes an anchor and no head holds one. `effect_of` in `rtdb-tx` refu
 | --- | --- |
 | `only the actor takes the next barrier and a blocking cut stops fresh intake`, its three arms of the bar | The contract of `CutBar::of` in the Verus area `writer_turns`. The law keeps the call and what it is given. |
 | `the last retention search and completed cut phases stop fresh intake`, its two arms of `blocks_intake` | The contract of `CutTask::blocks_intake` in the Verus area `cut_attempt`. The law keeps that each step asks its own task whether it has finished. |
+
+## The parents of the bounds
+
+| Prior law of `bounds-parents-placed-iid` | What enforces it now |
+| --- | --- |
+| `a checkpoint rejects a row whose IID is legacy (R87 §2.7.2)`, `a retained put refuses to replay without the authored placed IID (R87 §2.7.2)`, `opening checks the checkpoint before replaying its rows (R87 §2.7.2)` | RETIRED with the checks. Every root names the fold encoder, and `opened_base` refuses a root of another one. The parents were placed before encoder 8, so no root that opens holds an unplaced parent row. |

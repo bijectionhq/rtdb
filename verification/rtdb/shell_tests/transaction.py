@@ -5663,18 +5663,12 @@ class TransactionShellTests(ShellCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
-    def test_r87_escrow_parent_placement_and_legacy_refusal(self):
+    def test_r87_escrow_parent_placement(self):
         for shell, law, original, mutants in (
             ("bounds-parents-placed-iid", "the system definition places parent IIDs from creation (R87 §2.7.2)",
              "def.place_by = Some(PlaceBy::place());", ("def.place_by = None;",)),
             ("bounds-parents-placed-iid", "the catalog applies the intrinsic parent placement before reading an ordinary definition (R87 §2.7.2)",
              "return &BOUND_PARENT;", ("return &HOME;",)),
-            ("bounds-parents-placed-iid", "a checkpoint rejects a row whose IID is legacy (R87 §2.7.2)",
-             "|(_, versions)| !versions.is_empty())", ("|(_, versions)| versions.is_empty())",)),
-            ("bounds-parents-placed-iid", "a retained put refuses to replay without the authored placed IID (R87 §2.7.2)",
-             "if !tx.row_addresses().is_some_and(|addresses| addresses.has_keyed_iid(table, iid)) {", ("if false {",)),
-            ("bounds-parents-placed-iid", "opening checks the checkpoint before replaying its rows (R87 §2.7.2)",
-             "crate::typed::bound_places::check_opening_bounds(&head, &buffers, &catalogs.memory).await?;", ("",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 

@@ -1073,7 +1073,6 @@ impl Committed {
         let buffers = Arc::new(rtdb_unit_store::cache::BufferPool::new(
             Arc::clone(&catalogs.store), INDEX_READ_BUFFER_BYTES, Arc::clone(&catalogs.monotonic),
         ));
-        crate::typed::bound_places::check_opening_bounds(&head, &buffers, &catalogs.memory).await?;
         Ok(Self {
             transactions: TransactState::new(head, Arc::clone(&catalogs.memory))
                 .with_adapter_receipt_retention(receipt_retention),
@@ -1845,7 +1844,6 @@ impl Committed {
         if let Some(EntryBatch::Application(tx)) = batch
             && !self.rooted(self.version_of(lsn)?)
         {
-            crate::typed::bound_places::check_replay_bounds(self.transactions.head(), tx)?;
             self.prepare_index_reads(&TransactionRecord::Tx(tx.clone())).await?;
         }
         Ok(())
@@ -2031,7 +2029,6 @@ impl Committed {
                 || self.stream.check_aligned(frame.at, version).is_err() || self.rooted(version)
                 || matches!(FrameSegment::of(log, frame.at), FrameSegment::First { boundary: Some(_) })
                 || frame.meta.staging_root() != staging
-                || crate::typed::bound_places::check_replay_bounds(self.transactions.head(), tx).is_err()
             {
                 return Ok(None);
             }
