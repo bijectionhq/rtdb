@@ -56,6 +56,7 @@ External connectors submit data through RTDB's transaction surface and own upstr
 [How a writer opens from the root the log names](root-from-log-proposal.md) is a proposal, and nothing in it is built.
 [How to change the spatial cell recipe without refusing cold reads](spatial-recipe-proposal.md) is a proposal, and nothing in it is built.
 [How an operator lists and withdraws reaction enrollments](reaction-enrollment-proposal.md) is a proposal, and nothing in it is built.
+[What an audited read must prove](read-audit-proposal.md) is a proposal, and nothing in it is built.
 
 ## 1. Foundation
 
