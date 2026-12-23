@@ -236,19 +236,20 @@ impl Node {
         let started = monotonic.now();
         let needed = session_rights(operations.row_use(|writes| self.row_use(writes))?);
         let operations = operations.into_inner();
-        let admission = self.admit_write(database, needed, principal, placement, cancellation).await?;
-        let visibility = principal.decision_visibility(database);
-        let admitted = crate::admission::write_provenance(principal, database, admission)?;
-        let database = self.writable_database(database, placement)?;
         let namespace = principal.receipt_namespace().into_bytes();
         options.user = principal.user_id().map(str::to_owned);
         options.default_tz = rtdb_lang::normalize_timezone(&options.default_tz)?;
         let sampled = monotonic.now();
         let now = self.now();
         let key = SubmissionKey::for_commit(commit.key, now, commit.statement_timeout);
-        if let Some(original) = self.original_outcome(&key, principal, &database).await? {
+        if let Some(original) = self.original_outcome(&key, database, needed, principal, placement, cancellation).await? {
             return Ok(original);
         }
+        // The bind can wait, so the write's one Permit is minted after it.
+        let admission = self.admit_write(database, needed, principal, placement, cancellation).await?;
+        let visibility = principal.decision_visibility(database);
+        let admitted = crate::admission::write_provenance(principal, database, admission)?;
+        let database = self.writable_database(database, placement)?;
         let submitting = Submitting::new(key, now, commit.statement_timeout, sampled);
         let ordered = monotonic.now();
         let clocks = SubmitClocks { wall: self.clock().as_ref(), monotonic: monotonic.as_ref() };
@@ -263,9 +264,11 @@ impl Node {
     /// under it, so a commit retried after the attached name was rebound is answered from the original birth (its
     /// receipt, `RetryBirthRebound` on a complete miss, or `RetryHistoryLost` on a miss after a declared loss) or left indeterminate, and never decided afresh at the new
     /// birth. A minted session key lives in one commit call on one attachment, which a rebind ends, so it is not bound.
-    /// A node outside a cell has no bindings.
-    async fn original_outcome(&self, key: &SubmissionKey, principal: &Principal, database: &Arc<Database>) -> Result<Option<SubmittedTx>> {
+    /// A node outside a cell has no bindings. Only a principal admitted to the whole write binds a key.
+    async fn original_outcome(&self, key: &SubmissionKey, database: &str, needed: RightSet, principal: &Principal, placement: Option<&Weak<Database>>, cancellation: &CancellationToken) -> Result<Option<SubmittedTx>> {
         let (SubmissionKey::Client(_), Some(births)) = (key, self.key_births()) else { return Ok(None) };
+        self.admit_write(database, needed, principal, placement, cancellation).await?;
+        let database = self.writable_database(database, placement)?;
         let ledger_key = key.ledger_key();
         let origin = births.bind(principal, &ledger_key, database.database_id(), None).await?;
         let KeyOrigin::Rebound { original } = origin else { return Ok(None) };

@@ -887,6 +887,8 @@ invariant AdmittedConfiguredPrincipalHasAnAccount {
 -- Two differences remain: an erase alone needs only Erase on Native Transact and typed Submit but also Write in a session, and a native transaction without effects only validates and needs Read.
 -- No reason is recorded for the Write that an erase needs in a session.
 -- Each of the three admits all rights of a write as one Permit, under one observation of the roots, and records the position of that observation.
+-- That Permit is minted after the retry key's birth is bound, over SQL as over native Transact, so a right that ends during the bind refuses the write.
+-- Only a principal that already holds every right of the write binds a key.
 -- So no right of a write is judged at an earlier position than the one its events record.
 -- Publish consumes that projection for the write effect on the exact publication birth.
 -- A read-only Permit cannot supply a write projection.

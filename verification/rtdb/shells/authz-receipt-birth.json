@@ -212,7 +212,7 @@
         "rust/crates/session/src/connection/attached_connection.rs"
       ],
       "require": {
-        "a SQL client key binds to the named birth before its commit is submitted": "if\\s+let\\s+Some\\(original\\)\\s+=\\s+self\\.original_outcome\\(&key,\\s+principal,\\s+&database\\)\\.await\\?\\s+\\{\\s+return\\s+Ok\\(original\\);\\s+\\}\\s+let\\s+submitting\\s+=\\s+Submitting::new\\(key,[\\s\\S]*?submit_placed_write\\(&database,[\\s\\S]*?let\\s+origin\\s+=\\s+births\\.bind\\(principal,\\s+&ledger_key,\\s+database\\.database_id\\(\\),\\s+None\\)\\.await\\?;\\s+let\\s+KeyOrigin::Rebound\\s+\\{\\s+original\\s+\\}\\s+=\\s+origin\\s+else\\s+\\{\\s+return\\s+Ok\\(None\\)\\s+\\};[\\s\\S]*?settle_origin\\(origin,\\s+births\\.as_ref\\(\\),\\s+principal,\\s+&ledger_key\\)\\.await\\?"
+        "a SQL client key binds to the named birth before its commit is submitted": "if\\s+let\\s+Some\\(original\\)\\s+=\\s+self\\.original_outcome\\(&key, database, needed, principal, placement, cancellation\\)\\.await\\?\\s+\\{\\s+return\\s+Ok\\(original\\);\\s+\\}\\s*//[^\\n]*\\s*let admission = self\\.admit_write\\(database, needed, principal, placement, cancellation\\)\\.await\\?;[\\s\\S]*?let\\s+submitting\\s+=\\s+Submitting::new\\(key,[\\s\\S]*?submit_placed_write\\(&database,[\\s\\S]*?let\\s+origin\\s+=\\s+births\\.bind\\(principal,\\s+&ledger_key,\\s+database\\.database_id\\(\\),\\s+None\\)\\.await\\?;\\s+let\\s+KeyOrigin::Rebound\\s+\\{\\s+original\\s+\\}\\s+=\\s+origin\\s+else\\s+\\{\\s+return\\s+Ok\\(None\\)\\s+\\};[\\s\\S]*?settle_origin\\(origin,\\s+births\\.as_ref\\(\\),\\s+principal,\\s+&ledger_key\\)\\.await\\?"
       }
     },
     {
