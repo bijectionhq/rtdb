@@ -41,6 +41,7 @@ use crate::{
     workspace::fields_bytes,
 };
 
+use super::counts::{HeldRows, RowsMoved};
 use super::{BatchAnswer, Cell, DeltaJoin, Groups, Join, Reduction, Refusal, checked_add_u64, consolidate_entry};
 
 static NULL: Value = Value::Null;
@@ -1047,13 +1048,11 @@ enum IntermediateNode {
         measure_names: Vec<String>,
         counted: bool,
         extend: BTreeMap<String, Value>,
-        max_rows: usize,
-        live_rows: usize,
+        live_rows: HeldRows,
     },
     UnionAll {
         branches: Vec<IntermediateNode>,
-        max_rows: usize,
-        live_rows: usize,
+        live_rows: HeldRows,
     },
 }
 
@@ -1141,7 +1140,7 @@ impl IntermediateNode {
                 // Propagate any initial live groups (e.g. an empty global aggregate)
                 // into the enclosing parent so empty-table seeds match fresh snapshots.
                 let mut initial_rows: BTreeMap<JoinedRow, i64> = BTreeMap::new();
-                let mut live_rows: usize = 0;
+                let mut live_rows = HeldRows::within(max_rows);
                 for group in built.relation.snapshot_groups()? {
                     let (row, mult) = project_intermediate_group(
                         group,
@@ -1150,11 +1149,7 @@ impl IntermediateNode {
                         counted,
                         &extend,
                     )?;
-                    let added = usize::try_from(mult).map_err(|_| Refusal::Overflow)?;
-                    live_rows = live_rows.checked_add(added).ok_or(Refusal::RowBound)?;
-                    if live_rows > max_rows {
-                        return Err(Refusal::RowBound);
-                    }
+                    live_rows.take_row(mult)?;
                     consolidate_entry(&mut initial_rows, row, mult)?;
                 }
                 Ok((
@@ -1164,7 +1159,6 @@ impl IntermediateNode {
                         measure_names,
                         counted,
                         extend,
-                        max_rows,
                         live_rows,
                     },
                     initial_rows,
@@ -1176,20 +1170,16 @@ impl IntermediateNode {
                 }
                 let mut built_branches = Vec::with_capacity(branches.len());
                 let mut initial_rows: BTreeMap<JoinedRow, i64> = BTreeMap::new();
-                let mut live_rows: usize = 0;
+                let mut live_rows = HeldRows::within(max_rows);
                 for branch in branches {
                     let (node, init) = Self::build(branch, depth + 1, seen_sources)?;
                     for (row, weight) in init {
-                        let added = usize::try_from(weight).map_err(|_| Refusal::Overflow)?;
-                        live_rows = live_rows.checked_add(added).ok_or(Refusal::RowBound)?;
-                        if live_rows > max_rows {
-                            return Err(Refusal::RowBound);
-                        }
+                        live_rows.take_row(weight)?;
                         consolidate_entry(&mut initial_rows, row, weight)?;
                     }
                     built_branches.push(node);
                 }
-                Ok((Self::UnionAll { branches: built_branches, max_rows, live_rows }, initial_rows))
+                Ok((Self::UnionAll { branches: built_branches, live_rows }, initial_rows))
             },
         }
     }
@@ -1251,12 +1241,11 @@ impl IntermediateNode {
                 measure_names,
                 counted,
                 extend,
-                max_rows,
                 live_rows,
             } => {
                 let group_deltas = node.apply_strict(batch)?;
                 let mut row_deltas: BTreeMap<JoinedRow, i64> = BTreeMap::new();
-                let mut row_count_delta: i128 = 0;
+                let mut moved = RowsMoved::none();
                 for (group, weight) in group_deltas {
                     if weight == 0 {
                         continue;
@@ -1269,51 +1258,25 @@ impl IntermediateNode {
                         extend,
                     )?;
                     let effective = weight.checked_mul(mult).ok_or(Refusal::Overflow)?;
-                    row_count_delta = row_count_delta
-                        .checked_add(i128::from(effective))
-                        .ok_or(Refusal::Overflow)?;
+                    moved.add(effective)?;
                     consolidate_entry(&mut row_deltas, row, effective)?;
                 }
-                let next = i128::try_from(*live_rows)
-                    .map_err(|_| Refusal::Overflow)?
-                    .checked_add(row_count_delta)
-                    .ok_or(Refusal::Overflow)?;
-                if next < 0 {
-                    return Err(Refusal::InvalidMultiplicity);
-                }
-                let max = i128::try_from(*max_rows).map_err(|_| Refusal::Overflow)?;
-                if next > max {
-                    return Err(Refusal::RowBound);
-                }
-                *live_rows = usize::try_from(next).map_err(|_| Refusal::RowBound)?;
+                live_rows.take(moved)?;
                 Ok(row_deltas)
             },
-            Self::UnionAll { branches, max_rows, live_rows } => {
+            Self::UnionAll { branches, live_rows } => {
                 let mut combined: BTreeMap<JoinedRow, i64> = BTreeMap::new();
-                let mut row_count_delta: i128 = 0;
+                let mut moved = RowsMoved::none();
                 for branch in branches {
                     for (row, weight) in branch.apply(batch)? {
                         if weight == 0 {
                             continue;
                         }
-                        row_count_delta = row_count_delta
-                            .checked_add(i128::from(weight))
-                            .ok_or(Refusal::Overflow)?;
+                        moved.add(weight)?;
                         consolidate_entry(&mut combined, row, weight)?;
                     }
                 }
-                let next = i128::try_from(*live_rows)
-                    .map_err(|_| Refusal::Overflow)?
-                    .checked_add(row_count_delta)
-                    .ok_or(Refusal::Overflow)?;
-                if next < 0 {
-                    return Err(Refusal::InvalidMultiplicity);
-                }
-                let max = i128::try_from(*max_rows).map_err(|_| Refusal::Overflow)?;
-                if next > max {
-                    return Err(Refusal::RowBound);
-                }
-                *live_rows = usize::try_from(next).map_err(|_| Refusal::RowBound)?;
+                live_rows.take(moved)?;
                 Ok(combined)
             },
         }
