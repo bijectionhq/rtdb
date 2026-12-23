@@ -26,6 +26,7 @@ use async_trait::async_trait;
 use futures::{StreamExt, TryStreamExt, stream};
 use logkeeper_contract::effects::WallClock;
 use rtdb_value::{
+    algebra::join::reaches,
     error::{Anomaly, ConflictKind, Kind, NotFoundKind, Result},
     timestamp::Timestamp,
 };
@@ -43,7 +44,7 @@ use super::{
         WriterGeneration, WriterJournal,
     },
 };
-use record_step::{GrantStep, next_version, put_landed};
+use record_step::{ExposureStep, GrantStep, next_version, put_landed};
 use crate::{
     errors::KEY_HOME,
     family_head::{FamilyAddress, FamilyWitness, FamilyWitnessRead, HeadIdentity},
@@ -678,7 +679,7 @@ impl RecoveryWitness {
                 .ok_or_else(|| Anomaly::from_code(Kind::NotFound(NotFoundKind::KeyExpired).code(), "The recovery bucket is not live"))?;
             live.restorable_floor = floor;
             Ok(())
-        }, |page| page.live_bucket(bucket).is_some_and(|live| live.restorable_floor >= floor)).await
+        }, |page| page.live_bucket(bucket).is_some_and(|live| reaches(Some(live.restorable_floor), Some(floor)))).await
     }
 
     /// Record a bucket generation's destruction: it leaves the live set, and nothing that expires by its expiry is
@@ -816,7 +817,7 @@ impl RecoveryWitness {
         };
         let record = decode::<FamilyRevisionRecord>(&stored.value)?;
         if record.identity.revision != revision
-            || record.predecessor.map_or(0, |head| head.revision).checked_add(1) != Some(revision)
+            || !record_step::revision_follows(record.predecessor.map(|head| head.revision), revision)
         {
             return Err(fault("The family witness journal holds a misplaced revision"));
         }
@@ -825,7 +826,7 @@ impl RecoveryWitness {
 
     async fn advance_family_tip(&self, family: &FamilyAddress, revision: u64) -> Result<()> {
         update(self.registers(), &WitnessKey::family_tip(family), |record: Option<FamilyTipRecord>| match record {
-            Some(tip) if tip.revision >= revision => Ok(Step::Done(())),
+            Some(tip) if reaches(Some(tip.revision), Some(revision)) => Ok(Step::Done(())),
             _ => Ok(Step::Write(FamilyTipRecord { revision }, ())),
         }).await
     }
@@ -854,7 +855,7 @@ impl FamilyWitnessRead for RecoveryWitness {
                 .ok_or_else(|| fault("The family tip hint names an uncommitted revision"))?),
         };
         loop {
-            let next = tip.map_or(0, |head| head.revision).checked_add(1).ok_or_else(|| fault("Family revision exhausted"))?;
+            let next = next_version(tip.map(|head| head.revision)).ok_or_else(|| fault("Family revision exhausted"))?;
             match self.read_family_revision(family, next).await? {
                 Some(identity) => tip = Some(identity),
                 None => return Ok(tip),
@@ -874,7 +875,7 @@ impl FamilyWitness for RecoveryWitness {
     async fn compare_and_advance(
         &self, family: &FamilyAddress, expected: Option<HeadIdentity>, successor: HeadIdentity,
     ) -> Result<()> {
-        if expected.map_or(0, |head| head.revision).checked_add(1) != Some(successor.revision) {
+        if !record_step::revision_follows(expected.map(|head| head.revision), successor.revision) {
             return Err(fault("A family successor must follow its expected revision"));
         }
         if let Some(predecessor) = expected
@@ -932,15 +933,16 @@ impl WriterJournal for RecoveryWitness {
     /// receipt's generation is the expected one plus one. Only one compare from that serving state can apply.
     async fn compare_and_retire(&self, receipt: &WriterFence) -> Result<()> {
         let loss = &receipt.loss;
-        if loss.expected_writer_generation.checked_add(1) != Some(receipt.generation) {
+        if !record_step::revision_follows(Some(loss.expected_writer_generation.get()), receipt.generation.get()) {
             return Err(writer_fenced());
         }
         let admitted = AdmittedRecord { loss: loss.clone(), reader_expires_at: receipt.reader_expires_at };
         self.change_cell(&loss.source_cell, |record, now| {
             match &record.writer {
-                WriterRecord::Serving { generation, admitted: Some(current) }
-                    if *generation == loss.expected_writer_generation && *current == admitted
-                        && now < receipt.reader_expires_at => {}
+                WriterRecord::Serving { generation, admitted: Some(current) } if record_step::retires(
+                    generation.get(), loss.expected_writer_generation.get(), *current == admitted,
+                    receipt.reader_expires_at.0, now.0,
+                ) => {}
                 _ => return Err(writer_fenced()),
             }
             record.writer = WriterRecord::Retired(receipt.clone());
@@ -980,7 +982,7 @@ impl CoverageJournal for RecoveryWitness {
         let live = self.live_buckets_of(&manifest.cell, covered_databases(manifest)).await?;
         let live = super::cell::buckets_by_database(&live);
         self.change_cell(&manifest.cell, |record, now| {
-            if record.latest.as_ref().is_some_and(|latest| latest.barrier >= manifest.barrier) {
+            if !record_step::barrier_advances(record.latest.as_ref().map(|latest| latest.barrier.get()), manifest.barrier.get()) {
                 return Err(fault("The Cell manifest does not advance the current publication"));
             }
             if !matches!(record.writer, WriterRecord::Serving { .. }) {
@@ -1077,17 +1079,21 @@ impl RecoveryWitness {
     async fn register_exposure_record(&self, record: ExposureRecord) -> Result<()> {
         let key = WitnessKey::exposure(&record.fence.loss.source_cell, record.fence.loss.operation, record.cut.bucket.database);
         update(self.registers(), &key, |current: Option<ExposureRecord>| match current {
-            Some(current) if current == record => Ok(Step::Done(())),
             Some(current)
                 if current.cut != record.cut || current.region != record.region || current.fence != record.fence
                     || current.replacement != record.replacement =>
             {
                 Err(fault("Another replacement or cut is registered for this loss and source database"))
             }
-            Some(current) if current.observed_family.revision >= record.observed_family.revision => {
-                Err(fault("A restore exposure cannot regress or replace a committed family revision"))
-            }
-            Some(_) | None => Ok(Step::Write(record.clone(), ())),
+            Some(current) => match record_step::exposure_step(
+                current.observed_family == record.observed_family,
+                current.observed_family.revision, record.observed_family.revision,
+            ) {
+                ExposureStep::Keep => Ok(Step::Done(())),
+                ExposureStep::Move => Ok(Step::Write(record.clone(), ())),
+                ExposureStep::Refuse => Err(fault("A restore exposure cannot regress or replace a committed family revision")),
+            },
+            None => Ok(Step::Write(record.clone(), ())),
         }).await
     }
 }

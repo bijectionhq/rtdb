@@ -1,0 +1,16 @@
+[
+  {
+    "name": "a_revision_leaves_a_gap",
+    "file": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+    "find": "Some(last) => revision == last + 1,",
+    "replace": "Some(last) => last < revision,",
+    "theorem": "link_follows"
+  },
+  {
+    "name": "another_identity_replaces_the_exposure",
+    "file": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+    "find": "else if held < observed { ExposureStep::Move }",
+    "replace": "else if held <= observed { ExposureStep::Move }",
+    "theorem": "link_exposed"
+  }
+]

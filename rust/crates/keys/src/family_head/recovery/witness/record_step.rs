@@ -4,7 +4,14 @@
 //! expiry that has not passed (`grant_step`). A database's newest certificate publication gives way only to one of the
 //! same bucket class that covers more and expires no earlier (`publication_advances`), so an expired newest publication
 //! rules out every older one. A put whose reply was lost counts as applied only when the item reads back at the version that
-//! put would have given it, holding its exact bytes (`next_version`, `put_landed`). `verification/verus/witness_record` mounts this file; there is no Lean rule.
+//! put would have given it, holding its exact bytes (`next_version`, `put_landed`).
+//!
+//! The admitted loss retires the writer generation that it expected, while its reader grant runs (`retires`). A family revision
+//! is written only after its committed predecessor (`revision_follows`), a Cell publication only over an older barrier
+//! (`barrier_advances`), and a restore exposure moves only to a later family revision (`exposure_step`).
+//!
+//! `verification/verus/witness_record` mounts this file. The link area of the same name binds the family journal and the
+//! exposure to Lean `RTDB.Erase.FamilyHead`; the other rules have no Lean counterpart.
 
 #![allow(unexpected_cfgs)]
 
@@ -21,6 +28,39 @@ pub enum GrantStep {
     Renew,
     Refuse,
 }
+
+/// What the witness does with a restore exposure when one is registered for the same loss, source, cut and replacement.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+// lean-link: witness_record
+pub enum ExposureStep {
+    /// The registered one is this one.
+    Keep,
+    /// The exposure moves to a later family revision.
+    Move,
+    Refuse,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+pub open spec fn natural(at: Option<u64>) -> Option<nat> {
+    match at { Some(at) => Some(at as nat), None => None }
+}
+
+/// `revision` is the one that a journal takes after `last`, and one is the first.
+// lean-link: witness_record = RTDB.Erase.FamilyHead.advance
+pub open spec fn follows(last: Option<nat>, revision: nat) -> bool {
+    match last { Some(last) => revision == last + 1, None => revision == 1 }
+}
+
+/// `same` says that both exposures observed one family identity, `held` and `observed` are the revisions that they observed.
+// lean-link: witness_record = RTDB.Erase.FamilyHead.registerExposure
+pub open spec fn exposed(same: bool, held: nat, observed: nat) -> ExposureStep {
+    if same { ExposureStep::Keep } else if held < observed { ExposureStep::Move } else { ExposureStep::Refuse }
+}
+
+} // verus!
 
 /// The step for a loss that expects the writer generation `expected` and asks for a grant until `until`, at the witness
 /// time `now`. `held` is the loss the record already holds: whether it is this one, and until when its grant runs.
@@ -70,5 +110,44 @@ pub fn put_landed(next: u64, read: Option<(u64, bool)>) -> bool {
     match read {
         Some((version, same_bytes)) => version == next && same_bytes,
         None => false,
+    }
+}
+
+/// Whether `revision` is the one that a journal takes after `last`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == follows(natural(last), revision as nat)))]
+pub fn revision_follows(last: Option<u64>, revision: u64) -> bool {
+    match next_version(last) {
+        Some(next) => next == revision,
+        None => false,
+    }
+}
+
+/// Whether a loss that expects the writer generation `expected` retires the generation `serving` at the witness time `now`.
+/// `same_grant` says that the record holds this loss with this grant, which runs until `until`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (serving == expected && same_grant && now < until)))]
+pub fn retires(serving: u64, expected: u64, same_grant: bool, until: i64, now: i64) -> bool {
+    serving == expected && same_grant && now < until
+}
+
+/// Whether a Cell publication at the barrier `next` replaces the latest one, at the barrier `latest`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (match latest { Some(latest) => latest < next, None => true }),
+))]
+pub fn barrier_advances(latest: Option<u64>, next: u64) -> bool {
+    match latest {
+        Some(latest) => latest < next,
+        None => true,
+    }
+}
+
+/// The step for a restore exposure over the registered one, as `exposed` says.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == exposed(same, held as nat, observed as nat)))]
+pub fn exposure_step(same: bool, held: u64, observed: u64) -> ExposureStep {
+    if same {
+        ExposureStep::Keep
+    } else if held < observed {
+        ExposureStep::Move
+    } else {
+        ExposureStep::Refuse
     }
 }

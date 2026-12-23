@@ -1,5 +1,5 @@
 // What a run of changes leaves in a recovery witness record (`rtdb_keys` `RecoveryWitness`).
-use crate::record_step::{GrantStep, grant_step, next_version, publication_advances, put_landed};
+use crate::record_step::{ExposureStep, GrantStep, exposure_step, grant_step, next_version, publication_advances, put_landed, retires, revision_follows};
 use vstd::prelude::*;
 
 verus! {
@@ -48,6 +48,45 @@ pub fn an_expired_newest_rules_out_the_older(first: (i64, u64), later: &[(bool, 
         at = at + 1;
     }
     newest
+}
+
+/// A loss that asked once more after its grant could still retire the writer finds its grant recorded, and another loss
+/// retires nothing.
+pub fn only_the_recorded_loss_retires(generation: u64, held: (bool, i64), until: i64, now: i64) {
+    let renewed = grant_step(generation, generation, Some(held), until, now);
+    let retired = retires(generation, generation, held.0, held.1, now);
+    assert(!held.0 ==> renewed is Refuse && !retired);
+    assert(retired ==> now < held.1);
+}
+
+/// Over any run of registrations, each `(identity, revision)`, the registered exposure never observes an earlier family
+/// revision, and never another identity at the revision that it has.
+pub fn an_exposure_never_goes_back(first: (u64, u64), later: &[(u64, u64)]) -> (out: (u64, u64))
+    ensures out.1 >= first.1, out.1 == first.1 ==> out.0 == first.0,
+{
+    let mut held = first;
+    let mut at = 0usize;
+    while at < later.len()
+        invariant at <= later@.len(), held.1 >= first.1, held.1 == first.1 ==> held.0 == first.0,
+        decreases later@.len() - at,
+    {
+        let next = later[at];
+        match exposure_step(held.0 == next.0 && held.1 == next.1, held.1, next.1) {
+            ExposureStep::Move => { held = next; }
+            _ => {}
+        }
+        at = at + 1;
+    }
+    held
+}
+
+/// One revision has one predecessor.
+pub fn a_revision_follows_one_other(one: Option<u64>, two: Option<u64>, revision: u64)
+    requires one != Some(0u64), two != Some(0u64),
+{
+    let first = revision_follows(one, revision);
+    let second = revision_follows(two, revision);
+    assert(first && second ==> one == two);
 }
 
 /// An item still at the version the put observed never counts as written by it, whatever bytes it holds.

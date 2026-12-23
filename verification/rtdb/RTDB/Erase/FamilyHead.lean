@@ -18,9 +18,11 @@ The model is self-contained so the case runner can check it with `lean` alone.
 
 The managed witness premise is linearizable conditional writes and strong reads of each item in the surviving regions.
 RTDB controls neither voter identity nor membership.
-The production state root (`rtdb/recovery/family-state/v1`:
+The production state root (`rtdb/recovery/family-state/v2`:
 issuer marks, introduced retirements, applied closures) is content-addressed regional material that the owner never
 reclaims, so the reclamation obligation holds vacuously for it; the model still abstracts the root as an opaque value.
+
+The link area `witness_record` binds `advance` and `registerExposure` to the steps that `RecoveryWitness` takes.
 -/
 namespace RTDB.Erase.FamilyHead
 
