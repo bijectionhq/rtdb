@@ -1,6 +1,7 @@
 // What a reader of the epochs relies on.
 
-use crate::advance_step::{DomainAdvance, Entry, advance_buckets, domain_advance, every, fits, in_range, leaves, moves_erasure, next_epoch, reaches};
+use crate::advance_step::{DomainAdvance, Entry, advance_buckets, domain_advance, every, fits, in_range, leaves, moves_erasure, next_epoch, raise, reaches};
+use crate::compare_step::compare;
 use vstd::{array::array_as_slice, prelude::*};
 
 verus! {
@@ -44,6 +45,22 @@ pub fn a_moved_epoch_differs(epoch: u64)
 {
     let next = next_epoch(epoch, true);
     assert(next != epoch);
+}
+
+/// Once a record moved the epoch that a caller read, no comparison with it holds, at that record or after any later one.
+pub fn an_epoch_that_a_record_moved_never_holds(read: u64, in_force: u64)
+    requires in_force >= raise(read as nat, true),
+{
+    let compared = compare(Some(read), in_force);
+    assert(!(compared is Holds));
+}
+
+/// An epoch below its limit that no record moved holds.
+pub fn an_epoch_that_stood_still_holds(read: u64)
+    requires read < u64::MAX,
+{
+    let compared = compare(Some(read), next_epoch(read, false));
+    assert(compared is Holds);
 }
 
 /// A restore advances every epoch of a partitioned domain, so none that a reader observed before it recurs.

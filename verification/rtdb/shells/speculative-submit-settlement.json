@@ -20,6 +20,14 @@
     },
     {
       "paths": [
+        "rust/crates/value/src/epochs.rs"
+      ],
+      "require": {
+        "an expectation holds only where each epoch that it names holds": "let catalog = Self::holds\\(expected\\.catalog, self\\.catalog\\)\\?;\\s*let erasure = Self::holds\\(expected\\.erasure, self\\.erasure\\)\\?;\\s*Ok\\(catalog && erasure\\)[\\s\\S]*?Ok\\(\\(Some\\(epoch\\), Self::holds\\(entry\\.epoch, epoch\\)\\?\\)\\)[\\s\\S]*?let mut holds = self\\.intrinsic\\(expected, complete_erasure\\)\\?;\\s*for entry in &expected\\.domains \\{ holds &= self\\.coordinate\\(entry\\)\\?\\.1; \\}\\s*if holds \\{ Ok\\(\\(\\)\\) \\} else \\{ self\\.check\\(expected, complete_erasure\\)\\.map\\(drop\\) \\}[\\s\\S]*?let mut holds = self\\.intrinsic\\(expected, complete_erasure\\)\\?;[\\s\\S]*?holds &= held;[\\s\\S]*?if holds \\{ return Ok\\(observed\\); \\}[\\s\\S]*?Err\\(EpochRefusal::Mismatch\\("
+      }
+    },
+    {
+      "paths": [
         "rust/crates/writer/src/pipeline/adapter_submit.rs"
       ],
       "require": {

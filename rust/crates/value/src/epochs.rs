@@ -10,8 +10,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 mod advance_step;
+mod compare_step;
 pub use advance_step::{DomainAdvance, Entry};
 use advance_step::{advance_buckets, beyond, domain_advance, every, joined, moves_catalog, moves_erasure, next_epoch, single};
+use compare_step::{Compared, compare};
 
 use crate::{
     cut_selection::{CutSelection, select_epoch},
@@ -157,49 +159,43 @@ impl StructuralEpochs {
         }
     }
 
+    /// Whether the epoch in force is the expected one, where one is expected.
     // MAX remains observable for diagnostics, but cannot distinguish a further write.
-    fn checked_coordinate(expected: Option<u64>, observed: u64) -> Result<u64, EpochRefusal> {
-        if expected.is_some() && observed == u64::MAX {
-            return Err(EpochRefusal::Refused(Anomaly::from_code(crate::errors::STRUCTURAL_EPOCHS_EXHAUSTED,
-                "A saturated structural epoch cannot certify freshness")));
+    fn holds(expected: Option<u64>, observed: u64) -> Result<bool, EpochRefusal> {
+        match compare(expected, observed) {
+            Compared::Holds => Ok(true),
+            Compared::Moved => Ok(false),
+            Compared::Exhausted => Err(EpochRefusal::Refused(Anomaly::from_code(crate::errors::STRUCTURAL_EPOCHS_EXHAUSTED,
+                "A saturated structural epoch cannot certify freshness"))),
         }
-        Ok(observed)
     }
 
-    fn intrinsic(&self, expected: &EpochExpectation, complete_erasure: bool) -> Result<(), EpochRefusal> {
+    /// Whether the intrinsic epochs hold.
+    fn intrinsic(&self, expected: &EpochExpectation, complete_erasure: bool) -> Result<bool, EpochRefusal> {
         expected.require_complete_erasure(complete_erasure)?;
-        Self::checked_coordinate(expected.catalog, self.catalog)?;
-        Self::checked_coordinate(expected.erasure, self.erasure)?;
-        Ok(())
+        let catalog = Self::holds(expected.catalog, self.catalog)?;
+        let erasure = Self::holds(expected.erasure, self.erasure)?;
+        Ok(catalog && erasure)
     }
 
-    fn coordinate(&self, entry: &DomainExpectation) -> Result<Option<u64>, EpochRefusal> {
+    /// The epoch that `entry` observes, and whether it holds.
+    fn coordinate(&self, entry: &DomainExpectation) -> Result<(Option<u64>, bool), EpochRefusal> {
         let unsupported = |message: String| EpochRefusal::Refused(Anomaly::from_code(crate::errors::STRUCTURAL_EPOCHS_UNDECLARED, message));
         let epoch = match (self.domain(&entry.domain), entry.bucket) {
             (Some(DomainEpoch::Whole(epoch)), None) => *epoch,
             (Some(DomainEpoch::Partitioned(buckets)), Some(bucket)) => epoch_of(buckets, bucket),
-            (None, _) if entry.epoch.is_none() => return Ok(None),
+            (None, _) if entry.epoch.is_none() => return Ok((None, true)),
             (None, _) => return Err(unsupported(format!("No table declares the dependency domain {} at this cut", entry.domain))),
             (Some(_), _) => return Err(unsupported(format!("The dependency domain {} takes a bucket exactly when it is partitioned", entry.domain))),
         };
-        Self::checked_coordinate(entry.epoch, epoch).map(Some)
+        Ok((Some(epoch), Self::holds(entry.epoch, epoch)?))
     }
 
     /// The hit path touches only the bounded requested coordinates and allocates no observation.
     pub fn require(&self, expected: &EpochExpectation, complete_erasure: bool) -> Result<(), EpochRefusal> {
-        self.intrinsic(expected, complete_erasure)?;
-        if expected.catalog.is_none_or(|epoch| self.catalog == epoch)
-            && expected.erasure.is_none_or(|epoch| self.erasure == epoch)
-        {
-            for entry in &expected.domains {
-                let observed = self.coordinate(entry)?;
-                if entry.epoch.is_some() && entry.epoch != observed {
-                    return self.check(expected, complete_erasure).map(drop);
-                }
-            }
-            return Ok(());
-        }
-        self.check(expected, complete_erasure).map(drop)
+        let mut holds = self.intrinsic(expected, complete_erasure)?;
+        for entry in &expected.domains { holds &= self.coordinate(entry)?.1; }
+        if holds { Ok(()) } else { self.check(expected, complete_erasure).map(drop) }
     }
 
     /// Checks `expected` against these epochs. A checked entry must name a domain declared here, and every entry must
@@ -209,13 +205,19 @@ impl StructuralEpochs {
     /// `complete_erasure` is whether this database's erasure epoch is complete (an independent root): otherwise no
     /// erasure epoch is observed, and an expectation of one is refused.
     pub fn check(&self, expected: &EpochExpectation, complete_erasure: bool) -> std::result::Result<ObservedEpochs, EpochRefusal> {
-        self.intrinsic(expected, complete_erasure)?;
-        let domains = expected.domains.iter().map(|entry| self.coordinate(entry)).collect::<Result<Vec<_>, _>>()?;
+        let mut holds = self.intrinsic(expected, complete_erasure)?;
+        let mut domains = Vec::with_capacity(expected.domains.len());
+        for entry in &expected.domains {
+            let (observed, held) = self.coordinate(entry)?;
+            holds &= held;
+            domains.push(observed);
+        }
         let observed = ObservedEpochs { catalog: self.catalog, erasure: complete_erasure.then_some(self.erasure), domains };
+        if holds { return Ok(observed); }
         let changed = expected.changes(&observed)
             .ok_or_else(|| EpochRefusal::Refused(Anomaly::from_code(crate::errors::STRUCTURAL_EPOCHS_UNDECLARED,
                 "An epoch observation omitted a checked coordinate")))?;
-        if changed.is_empty() { Ok(observed) } else { Err(EpochRefusal::Mismatch(EpochMismatch { observed, changed })) }
+        Err(EpochRefusal::Mismatch(EpochMismatch { observed, changed }))
     }
 }
 

@@ -1,5 +1,5 @@
 {
-  "summary": "What one entry of a committed record advances: the catalog, the erasure epoch, and of its table's domain the whole or the buckets of the row's key and of the values that the row is left with. The persisted fold and the embedded engine both call it. Link area epoch_step proves the rules equal to Lean RTDB.Read.EpochSlice, whose whole_unchanged and slice_unchanged say what an epoch that stood still tells a reader. A restore advances every epoch of each domain, by the same step.",
+  "summary": "What one entry of a committed record advances: the catalog, the erasure epoch, and of its table's domain the whole or the buckets of the row's key and of the values that the row is left with. The persisted fold and the embedded engine both call it. Link area epoch_step proves the rules equal to Lean RTDB.Read.EpochSlice, whose whole_unchanged and slice_unchanged say what an epoch that stood still tells a reader. A restore advances every epoch of each domain, by the same step. compare_step says whether an epoch that a caller expects is still in force; one that a record moved since never holds again.",
   "caller_sources": [
     "rust/crates/value/src/epochs.rs",
     "rust/crates/tx/src/record_effect.rs",
@@ -9,6 +9,9 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::compare_step::compare": "rust/crates/value/src/epochs/compare_step.rs",
+    "proof::laws::an_epoch_that_a_record_moved_never_holds": "verification/verus/epoch_step/laws.rs",
+    "proof::laws::an_epoch_that_stood_still_holds": "verification/verus/epoch_step/laws.rs",
     "proof::advance_step::holds": "rust/crates/value/src/epochs/advance_step.rs",
     "proof::advance_step::joined": "rust/crates/value/src/epochs/advance_step.rs",
     "proof::advance_step::beyond": "rust/crates/value/src/epochs/advance_step.rs",
@@ -27,6 +30,40 @@
     "proof::laws::a_restore_moves_every_bucket": "verification/verus/epoch_step/laws.rs"
   },
   "controls": {
+    "a_later_epoch_is_taken": {
+      "defect": "An epoch that a record moved since passes as the expected one.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/epochs/compare_step.rs",
+          "find": "CutSelection::Admitted => Compared::Holds,\n        CutSelection::Retired | CutSelection::Ahead => Compared::Moved,",
+          "replace": "CutSelection::Admitted | CutSelection::Ahead => Compared::Holds,\n        CutSelection::Retired => Compared::Moved,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/epochs/compare_step.rs",
+          "function": "compare",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_epoch_at_its_limit_is_taken": {
+      "defect": "An epoch that cannot rise passes, though records after the expectation left it where it was.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/epochs/compare_step.rs",
+          "find": "    if observed == u64::MAX { return Compared::Exhausted; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/epochs/compare_step.rs",
+          "function": "compare",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "an_erase_is_not_told_to_the_domain": {
       "defect": "An erased row leaves its domain where it was.",
       "mutate": [
