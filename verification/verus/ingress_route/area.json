@@ -9,7 +9,7 @@
   ],
   "required_functions": {
     "proof::ingress_step::authorizing_pool": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
-    "proof::ingress_step::lost_may_have_applied": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
+    "proof::ingress_step::handed_on": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
     "proof::ingress_step::key_claim": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
     "proof::ingress_step::writer_read_verb": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
     "proof::ingress_step::needs_witness": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
@@ -28,14 +28,14 @@
       "mutate": [
         {
           "file": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
-          "find": "        Some(changes) => changes,\n        None => true,",
-          "replace": "        Some(changes) => changes,\n        None => false,"
+          "find": "        Some(true) | None => WriteState::MaybeHeld,",
+          "replace": "        Some(true) => WriteState::MaybeHeld,\n        None => WriteState::NotSent,"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
-          "function": "lost_may_have_applied",
+          "function": "handed_on",
           "category": "postcondition not satisfied"
         }
       ]

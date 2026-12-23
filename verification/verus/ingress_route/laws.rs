@@ -1,6 +1,6 @@
 use vstd::prelude::*;
 
-use crate::ingress_step::{authorizing_pool, key_claim, lost_may_have_applied, needs_witness, writer_read_verb, KeyClaim, WriterRead};
+use crate::ingress_step::{authorizing_pool, key_claim, handed_on, needs_witness, writer_read_verb, KeyClaim, WriterRead};
 use crate::table::{is_keyed_write, is_mutating, work, Verb};
 
 verus! {
@@ -9,14 +9,14 @@ verus! {
 pub fn a_lost_change_is_never_settled(verb: Verb)
     requires !(work(verb) is Reads),
 {
-    let out = lost_may_have_applied(Some(is_mutating(verb)));
-    assert(out);
+    let out = handed_on(Some(is_mutating(verb))).effect();
+    assert(out is MayHaveApplied);
 }
 
 /// The ingress does not know what a path without a verb does.
 pub fn an_unknown_path_is_never_settled() {
-    let out = lost_may_have_applied(None);
-    assert(out);
+    let out = handed_on(None).effect();
+    assert(out is MayHaveApplied);
 }
 
 /// A keyed write stays unsettled, and once it is sent the ingress does not claim that nothing was appended.

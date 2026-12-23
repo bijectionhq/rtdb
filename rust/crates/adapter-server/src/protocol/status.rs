@@ -9,7 +9,7 @@
 use bytes::Bytes;
 use prost::Message;
 use rtdb_typed::read::{ReadEvidence, ReadReport};
-use rtdb_value::{ending::WriteState, error::{Anomaly, BusyKind, Kind}};
+use rtdb_value::{ending::WriteState, error::{Anomaly, BusyKind, Kind, OutcomeEffect}};
 use rtdb_adapter_api::evidence::edep;
 use tonic::{Code, Status, metadata::MetadataMap};
 
@@ -27,7 +27,9 @@ pub use rtdb_adapter_api::data::v1::RefusalEffect;
 pub use rtdb_adapter_api::status::reason_for_anomaly;
 use rtdb_adapter_api::status::busy_refusal;
 
+mod class;
 mod effect;
+use class::{Class, Told};
 pub(crate) use effect::FeedPin;
 
 /// Verb-derived refusal construction for [`Refusal`].
@@ -55,10 +57,14 @@ impl RefusalVerbExt for Refusal {
 pub fn effect_for(verb: Verb, reason: &Reason, after_handoff: bool) -> RefusalEffect {
     let ended_submit = verb == Verb::Submit && matches!(reason, Reason::GenerationEnded(_));
     let unknown = outcome_unknown(reason);
-    if effect::may_have_applied(ended_submit, verb.is_keyed_write(), verb.is_mutating(), after_handoff, unknown) {
-        RefusalEffect::MayHaveApplied
-    } else {
-        RefusalEffect::NotApplied
+    told_of(effect::write_behind(ended_submit, verb.is_keyed_write(), verb.is_mutating(), after_handoff, unknown))
+}
+
+/// What a refusal tells its client of a write that stands at `write`. [`WriteState::effect`] decides it for every surface.
+pub(crate) fn told_of(write: WriteState) -> RefusalEffect {
+    match write.effect() {
+        OutcomeEffect::NotApplied => RefusalEffect::NotApplied,
+        OutcomeEffect::MayHaveApplied => RefusalEffect::MayHaveApplied,
     }
 }
 
@@ -69,331 +75,113 @@ pub(crate) fn feed_refusal(pin: FeedPin, reason: Reason) -> Refusal {
 }
 
 pub(crate) fn feed_effect(pin: FeedPin, reason: &Reason) -> RefusalEffect {
-    if effect::feed_may_have_applied(pin, outcome_unknown(reason)) { RefusalEffect::MayHaveApplied } else { RefusalEffect::NotApplied }
+    told_of(effect::feed_write(pin, outcome_unknown(reason)))
 }
 
 /// The status that ends a change feed after its open reached the writer. It does not say what became of a pin that the
 /// open asked for, so it never claims that the pin is not held.
 pub(crate) fn feed_status(pin: FeedPin, error: Status) -> Status {
-    if effect::feed_may_have_applied(pin, true) { unsettled_write_status(error) } else { error }
+    match told_of(effect::feed_write(pin, true)) {
+        RefusalEffect::MayHaveApplied => unsettled_write_status(error),
+        RefusalEffect::NotApplied => error,
+    }
 }
 
 /// The status of an open that the next hop refused. That hop knows what it did, so its typed refusal stands.
 pub(crate) fn feed_open_status(pin: FeedPin, error: Status) -> Status {
-    if effect::feed_may_have_applied(pin, true) { status_from_external(error, RefusalEffect::MayHaveApplied) } else { error }
+    match told_of(effect::feed_write(pin, true)) {
+        effect @ RefusalEffect::MayHaveApplied => status_from_external(error, effect),
+        RefusalEffect::NotApplied => error,
+    }
 }
 
-/// What a refusal says of the attempt it refuses, and of the writer binding that the attempt ran under.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Standing {
-    /// It is known what the attempt did, and nothing speaks against the binding.
-    Settled,
-    /// It is unknown what a mutating backend did with the attempt. Nothing speaks against the binding.
-    Unsettled,
-    /// The attempt did nothing, and the binding no longer reaches the writer of the database.
-    Unbound,
-    /// It is unknown what the attempt did, and whether the binding still reaches the writer.
-    UnsettledUnbound,
-}
-
-/// Every reason is listed, so a new one is classified where it is added. `Unsettled` and `Unbound` are the safe sides: a
-/// client asks again for the key, or opens another session. A binding that is wrongly kept applies nothing either, because
-/// the writer confirms it at each ordered append.
-fn standing(reason: &Reason) -> Standing {
+/// Every reason is listed, so a new one is classified where it is added. The classes that leave the outcome open or end the
+/// binding are the safe sides: a client asks again for the key, or opens another session. A binding that is wrongly kept
+/// applies nothing either, because the writer confirms it at each ordered append.
+fn class(reason: &Reason) -> Class {
     match reason {
-        Reason::Unavailable(_) => Standing::UnsettledUnbound,
-
-        Reason::SealUnavailable(_)
-        | Reason::RetryUnverifiable(_)
-        | Reason::RetryHistoryLost(_)
-        | Reason::RetryAnotherPlace(_)
-        | Reason::KeyExpired(_)
-        | Reason::KeyMissing(_)
-        | Reason::Cancelled(_)
-        | Reason::Internal(_) => Standing::Unsettled,
-
+        Reason::Unavailable(_) => Class::Lost,
+        Reason::Cancelled(_) => Class::Stopped,
+        Reason::Internal(_) => Class::Fault,
+        Reason::SealUnavailable(_) => Class::SealUnavailable,
+        Reason::RetryHistoryLost(_) | Reason::RetryAnotherPlace(_) | Reason::KeyMissing(_) => Class::KeyUnanswered,
+        Reason::RetryUnverifiable(_) | Reason::KeyExpired(_) => Class::KeyClosed,
         // A fence without an identity is the epoch of the writer.
-        Reason::Fenced(Fenced { fence: None, .. })
-        | Reason::WriterEpochStale(_)
-        | Reason::LogRegressed(_)
-        | Reason::HistoryTruncated(_)
-        | Reason::Gone(_)
-        | Reason::Moved(_)
-        | Reason::NotWriter(_)
-        | Reason::Redirect(_) => Standing::Unbound,
-
+        Reason::Fenced(Fenced { fence: None, .. }) | Reason::WriterEpochStale(_) | Reason::LogRegressed(_)
+        | Reason::HistoryTruncated(_) => Class::EpochOver,
+        Reason::Gone(_) | Reason::Moved(_) => Class::DatabaseLeft,
+        Reason::NotWriter(_) | Reason::Redirect(_) => Class::NotTheWriter,
+        Reason::AppendEnvelopeExceeded(_) => Class::TooLarge,
+        Reason::Unauthorized(_) => Class::Unauthenticated,
+        Reason::FenceEnrolledCellMove(_) | Reason::ReactionAuthorityRevoked(_) | Reason::NoStableActor(_)
+        | Reason::ConfigurationDrift(_) | Reason::Forbidden(_) | Reason::DatabaseIdTaken(_) | Reason::LedgerClass(_)
+        | Reason::ConstraintAboveWriter(_) | Reason::GrantRootRotationNotAuthorized(_)
+        | Reason::ProtectedRowUnreadable(_) => Class::Forbidden,
+        Reason::FounderAuthorityIntegrity(_) | Reason::NotAFounder(_) | Reason::ClientAdmissionTagInvalid(_)
+        | Reason::ClientAdmissionTagTooLarge(_) | Reason::OutOfWindow(_) | Reason::InvalidPredicate(_)
+        | Reason::KeyColumnChanged(_) | Reason::MemberIpv4(_) | Reason::UnitIdTooShort(_)
+        | Reason::InvalidReadWitness(_) | Reason::ErasedAggregateField(_) | Reason::VectorWork(_)
+        | Reason::LimitExceeded(_) | Reason::InvalidRequest(_) => Class::BadRequest,
+        Reason::Unsupported(_) | Reason::ReservationDisabled(_) => Class::Unsupported,
+        Reason::StagingExhausted(_) | Reason::ErasureBehind(_) | Reason::Overloaded(_) | Reason::SpanBusy(_)
+        | Reason::ReservationStockExhausted(_) => Class::Exhausted,
+        Reason::ScopedEvidenceMoved(_) | Reason::UnitErasedSinceDecision(_) | Reason::EraseRetired(_) => Class::Overtaken,
+        Reason::FounderUndeclared(_) | Reason::UnknownTable(_) | Reason::CutRetired(_) | Reason::CutUnsealable(_) =>
+            Class::Absent,
+        Reason::Withdrawn(_) => Class::Withdrawn,
+        Reason::FencesUnenrolled(_) | Reason::Busy(_) | Reason::Unindexed(_) | Reason::IncompleteHistory(_)
+        | Reason::NotSeat(_) | Reason::NotResident(_) | Reason::VectorUncalibrated(_) | Reason::CertificateRequired(_) =>
+            Class::NotYet,
         Reason::Fenced(Fenced { fence: Some(_), .. })
-        | Reason::BasisRetired(_)
-        | Reason::CursorExpired(_)
-        | Reason::BackupErased(_)
-        | Reason::FencesUnconfirmed(_)
-        | Reason::FencesUnenrolled(_)
-        | Reason::LayoutGenerationStale(_)
-        | Reason::ReactionFiringNotPending(_)
-        | Reason::ReactionSourcesRetired(_)
-        | Reason::HistoryLost(_)
-        | Reason::GlobalChanged(_)
-        | Reason::RankedContinuationStale(_)
-        | Reason::FusionImageConflict(_)
-        | Reason::BindingClosed(_)
-        | Reason::BindingConflict(_)
-        | Reason::BindingProposalExpired(_)
-        | Reason::IncarnationChanged(_)
-        | Reason::FenceLineageSuperseded(_)
-        | Reason::Busy(_)
-        | Reason::FenceEnrolledCellMove(_)
-        | Reason::NotAfterPredecessor(_)
-        | Reason::LeadsTooFar(_)
-        | Reason::AssertFailed(_)
-        | Reason::KeyConflict(_)
-        | Reason::ScopedEvidenceMoved(_)
-        | Reason::PublicationMoved(_)
-        | Reason::PublicationWrongDatabase(_)
-        | Reason::FounderUndeclared(_)
-        | Reason::FounderAuthorityIntegrity(_)
-        | Reason::NotAFounder(_)
-        | Reason::ClientAdmissionTagInvalid(_)
-        | Reason::ClientAdmissionTagTooLarge(_)
-        | Reason::RetryBirthRebound(_)
-        | Reason::ReactionAuthorityRevoked(_)
-        | Reason::PublicationAbandoned(_)
-        | Reason::StagedErased(_)
-        | Reason::StagedRestored(_)
-        | Reason::StagingExhausted(_)
-        | Reason::UnitErasedSinceDecision(_)
-        | Reason::EraseRetired(_)
-        | Reason::ErasureBehind(_)
-        | Reason::EraseStagingHeld(_)
-        | Reason::ErasureFenced(_)
-        | Reason::Unauthorized(_)
-        | Reason::NoStableActor(_)
-        | Reason::ConfigurationDrift(_)
-        | Reason::Unindexed(_)
-        | Reason::CounterBound(_)
-        | Reason::Withheld(_)
-        | Reason::IncompleteHistory(_)
-        | Reason::ClockExhausted(_)
-        | Reason::BasisAfterPredecessor(_)
-        | Reason::CounterType(_)
-        | Reason::EpochExhausted(_)
-        | Reason::Overloaded(_)
-        | Reason::NotSeat(_)
-        | Reason::GenerationEnded(_)
-        | Reason::GenerationBelowFloor(_)
-        | Reason::Withdrawn(_)
-        | Reason::NotResident(_)
-        | Reason::OutOfWindow(_)
-        | Reason::UnknownTable(_)
-        | Reason::NotErasable(_)
-        | Reason::InvalidPredicate(_)
-        | Reason::KeyColumnChanged(_)
-        | Reason::MemberIpv4(_)
-        | Reason::UnitIdTooShort(_)
-        | Reason::InvalidReadWitness(_)
-        | Reason::ErasedAggregateField(_)
-        | Reason::VectorUncalibrated(_)
-        | Reason::VectorWork(_)
-        | Reason::Forbidden(_)
-        | Reason::DatabaseIdTaken(_)
-        | Reason::Unsupported(_)
-        | Reason::ReservationDisabled(_)
-        | Reason::PinConflict(_)
-        | Reason::FeedPinLapsed(_)
-        | Reason::NameTaken(_)
-        | Reason::NoDecision(_)
-        | Reason::HeadMoved(_)
-        | Reason::NotForkedAt(_)
-        | Reason::Terminal(_)
-        | Reason::Suspended(_)
-        | Reason::WriterQuarantined(_)
-        | Reason::CutRetired(_)
-        | Reason::CutUnsealable(_)
-        | Reason::CertificateRequired(_)
-        | Reason::SpanBusy(_)
-        | Reason::Undone(_)
-        | Reason::OutsideWindow(_)
-        | Reason::ForkNeverAdmitted(_)
-        | Reason::SplitChildRejected(_)
-        | Reason::AppendEnvelopeExceeded(_)
-        | Reason::ForkAttachSelected(_)
-        | Reason::ForkDiscardSelected(_)
-        | Reason::ForkIdSpent(_)
-        | Reason::BirthEndedUnborn(_)
-        | Reason::RestoreGivenUp(_)
-        | Reason::PoolHeadReplayHistoryLoss(_)
-        | Reason::LimitExceeded(_)
-        | Reason::InvalidMutation(_)
-        | Reason::IncompatibleDefinition(_)
-        | Reason::IndexBuilding(_)
-        | Reason::StageHeld(_)
-        | Reason::LedgerClass(_)
-        | Reason::Erased(_)
-        | Reason::Expired(_)
-        | Reason::RowAbsent(_)
-        | Reason::Duplicate(_)
-        | Reason::CapacityExceeded(_)
-        | Reason::ReservationStockExhausted(_)
-        | Reason::ConstraintAboveWriter(_)
-        | Reason::PoolNotEmpty(_)
-        | Reason::PoolClosed(_)
-        | Reason::GrantRootRotationStale(_)
-        | Reason::GrantRootRotationNotAuthorized(_)
-        | Reason::ProtectedRowUnreadable(_)
-        | Reason::EpochMismatch(_)
-        | Reason::InvalidRequest(_) => Standing::Settled,
+        | Reason::BasisRetired(_) | Reason::CursorExpired(_) | Reason::BackupErased(_) | Reason::FencesUnconfirmed(_)
+        | Reason::LayoutGenerationStale(_) | Reason::ReactionFiringNotPending(_) | Reason::ReactionSourcesRetired(_)
+        | Reason::HistoryLost(_) | Reason::GlobalChanged(_) | Reason::RankedContinuationStale(_)
+        | Reason::FusionImageConflict(_) | Reason::BindingClosed(_) | Reason::BindingConflict(_)
+        | Reason::BindingProposalExpired(_) | Reason::IncarnationChanged(_) | Reason::FenceLineageSuperseded(_)
+        | Reason::NotAfterPredecessor(_) | Reason::LeadsTooFar(_) | Reason::AssertFailed(_) | Reason::KeyConflict(_)
+        | Reason::PublicationMoved(_) | Reason::PublicationWrongDatabase(_) | Reason::RetryBirthRebound(_)
+        | Reason::PublicationAbandoned(_) | Reason::StagedErased(_) | Reason::StagedRestored(_)
+        | Reason::EraseStagingHeld(_) | Reason::ErasureFenced(_) | Reason::CounterBound(_) | Reason::Withheld(_)
+        | Reason::ClockExhausted(_) | Reason::BasisAfterPredecessor(_) | Reason::CounterType(_)
+        | Reason::EpochExhausted(_) | Reason::GenerationEnded(_) | Reason::GenerationBelowFloor(_)
+        | Reason::NotErasable(_) | Reason::PinConflict(_) | Reason::FeedPinLapsed(_) | Reason::NameTaken(_)
+        | Reason::NoDecision(_) | Reason::HeadMoved(_) | Reason::NotForkedAt(_) | Reason::Terminal(_)
+        | Reason::Suspended(_) | Reason::WriterQuarantined(_) | Reason::Undone(_) | Reason::OutsideWindow(_)
+        | Reason::ForkNeverAdmitted(_) | Reason::SplitChildRejected(_) | Reason::ForkAttachSelected(_)
+        | Reason::ForkDiscardSelected(_) | Reason::ForkIdSpent(_) | Reason::BirthEndedUnborn(_)
+        | Reason::RestoreGivenUp(_) | Reason::PoolHeadReplayHistoryLoss(_) | Reason::InvalidMutation(_)
+        | Reason::IncompatibleDefinition(_) | Reason::IndexBuilding(_) | Reason::StageHeld(_) | Reason::Erased(_)
+        | Reason::Expired(_) | Reason::RowAbsent(_) | Reason::Duplicate(_) | Reason::CapacityExceeded(_)
+        | Reason::PoolNotEmpty(_) | Reason::PoolClosed(_) | Reason::GrantRootRotationStale(_)
+        | Reason::EpochMismatch(_) => Class::StateForbids,
     }
 }
 
 /// Whether `reason` leaves unknown what a mutating backend did with the attempt.
-fn outcome_unknown(reason: &Reason) -> bool {
-    matches!(standing(reason), Standing::Unsettled | Standing::UnsettledUnbound)
-}
+fn outcome_unknown(reason: &Reason) -> bool { class::outcome_unknown(class(reason)) }
 
 /// Whether a submit session ends after `refusal`: its writer binding serves no later request, or the refused request can
 /// still apply on a retry, which a later request of the session must not overtake.
 pub(crate) fn ends_submit_session(refusal: &Refusal) -> bool {
     let Some(reason) = &refusal.reason else { return true };
-    let unbound = matches!(standing(reason), Standing::Unbound | Standing::UnsettledUnbound);
-    effect::ends_session(unbound, refusal.effect() != Effect::NotApplied, retry_never_applies(reason))
-}
-
-/// Whether no retry of a submit that was refused for `reason` applies, although an earlier send of its key may have.
-fn retry_never_applies(reason: &Reason) -> bool {
-    matches!(
-        reason,
-        // The key is decided at a known position, and its answer was erased or undone.
-        Reason::RetryUnverifiable(_)
-            // The key is past its horizon, so nothing is decided under it again.
-            | Reason::KeyExpired(_)
-            // A submit over the envelope is refused before it is ordered, on every send.
-            | Reason::AppendEnvelopeExceeded(_)
-    )
+    let class = class(reason);
+    effect::ends_session(class::unbinds(class), refusal.effect() != Effect::NotApplied, class::retry_is_final(class))
 }
 
 /// The gRPC status code corresponding to a typed refusal reason.
 pub fn status_code(reason: &Reason) -> Code {
-    match reason {
-        Reason::Unauthorized(_) => Code::Unauthenticated,
-        Reason::Forbidden(_) | Reason::DatabaseIdTaken(_) | Reason::LedgerClass(_) | Reason::GrantRootRotationNotAuthorized(_)
-        | Reason::ProtectedRowUnreadable(_) | Reason::ConstraintAboveWriter(_) | Reason::FenceEnrolledCellMove(_)
-        | Reason::ReactionAuthorityRevoked(_) | Reason::NoStableActor(_) | Reason::ConfigurationDrift(_) => Code::PermissionDenied,
-        Reason::InvalidRequest(_)
-        | Reason::FounderAuthorityIntegrity(_)
-        | Reason::NotAFounder(_)
-        | Reason::ClientAdmissionTagInvalid(_)
-        | Reason::ClientAdmissionTagTooLarge(_)
-        | Reason::InvalidPredicate(_)
-        | Reason::KeyColumnChanged(_)
-        | Reason::MemberIpv4(_)
-        | Reason::UnitIdTooShort(_)
-        | Reason::InvalidReadWitness(_)
-        | Reason::ErasedAggregateField(_)
-        | Reason::OutOfWindow(_)
-        | Reason::AppendEnvelopeExceeded(_)
-        | Reason::LimitExceeded(_)
-        | Reason::VectorWork(_) => Code::InvalidArgument,
-        Reason::Unsupported(_) | Reason::ReservationDisabled(_) => Code::Unimplemented,
-        Reason::Overloaded(_) | Reason::StagingExhausted(_) | Reason::ErasureBehind(_)
-        | Reason::ReservationStockExhausted(_) | Reason::SpanBusy(_) => Code::ResourceExhausted,
-        Reason::UnitErasedSinceDecision(_) | Reason::EraseRetired(_) | Reason::ScopedEvidenceMoved(_) => Code::Aborted,
-        Reason::Gone(_)
-        | Reason::FounderUndeclared(_)
-        | Reason::Moved(_)
-        | Reason::UnknownTable(_)
-        | Reason::CutRetired(_)
-        | Reason::CutUnsealable(_) => Code::NotFound,
-        Reason::Cancelled(_) | Reason::Withdrawn(_) => Code::Cancelled,
-        Reason::Internal(_) => Code::Internal,
-        Reason::Unavailable(_)
-        | Reason::FencesUnenrolled(_)
-        | Reason::Busy(_)
-        | Reason::SealUnavailable(_)
-        | Reason::CertificateRequired(_)
-        | Reason::NotWriter(_)
-        | Reason::NotSeat(_)
-        | Reason::Redirect(_)
-        | Reason::NotResident(_)
-        | Reason::IncompleteHistory(_)
-        | Reason::Unindexed(_)
-        | Reason::VectorUncalibrated(_) => Code::Unavailable,
-        Reason::GenerationEnded(_)
-        | Reason::GenerationBelowFloor(_)
-        | Reason::KeyMissing(_)
-        | Reason::Fenced(_)
-        | Reason::FencesUnconfirmed(_)
-        | Reason::LayoutGenerationStale(_)
-        | Reason::ReactionFiringNotPending(_)
-        | Reason::ReactionSourcesRetired(_)
-        | Reason::HistoryLost(_)
-        | Reason::GlobalChanged(_)
-        | Reason::RankedContinuationStale(_)
-        | Reason::FusionImageConflict(_)
-        | Reason::BindingClosed(_)
-        | Reason::BindingConflict(_)
-        | Reason::BindingProposalExpired(_)
-        | Reason::IncarnationChanged(_)
-        | Reason::FenceLineageSuperseded(_)
-        | Reason::WriterEpochStale(_)
-        | Reason::Suspended(_)
-        | Reason::Terminal(_)
-        | Reason::HeadMoved(_)
-        | Reason::PublicationMoved(_)
-        | Reason::PublicationWrongDatabase(_)
-        | Reason::PublicationAbandoned(_)
-        | Reason::StagedErased(_)
-        | Reason::StagedRestored(_)
-        | Reason::KeyConflict(_)
-        | Reason::RetryBirthRebound(_)
-        | Reason::RetryHistoryLost(_)
-        | Reason::RetryAnotherPlace(_)
-        | Reason::KeyExpired(_)
-        | Reason::PinConflict(_)
-        | Reason::FeedPinLapsed(_)
-        | Reason::NameTaken(_)
-        | Reason::NotForkedAt(_)
-        | Reason::SplitChildRejected(_)
-        | Reason::WriterQuarantined(_)
-        | Reason::NotErasable(_)
-        | Reason::AssertFailed(_)
-        | Reason::CounterBound(_)
-        | Reason::CounterType(_)
-        | Reason::NotAfterPredecessor(_)
-        | Reason::LeadsTooFar(_)
-        | Reason::ClockExhausted(_)
-        | Reason::EpochExhausted(_)
-        | Reason::BasisRetired(_)
-        | Reason::BasisAfterPredecessor(_)
-        | Reason::CursorExpired(_)
-        | Reason::LogRegressed(_)
-        | Reason::BackupErased(_)
-        | Reason::HistoryTruncated(_)
-        | Reason::Withheld(_)
-        | Reason::NoDecision(_)
-        | Reason::RetryUnverifiable(_)
-        | Reason::ForkNeverAdmitted(_)
-        | Reason::ForkAttachSelected(_)
-        | Reason::ForkDiscardSelected(_)
-        | Reason::ForkIdSpent(_)
-        | Reason::BirthEndedUnborn(_)
-        | Reason::RestoreGivenUp(_)
-        | Reason::PoolHeadReplayHistoryLoss(_)
-        | Reason::Undone(_)
-        | Reason::InvalidMutation(_)
-        | Reason::IncompatibleDefinition(_)
-        | Reason::IndexBuilding(_)
-        | Reason::StageHeld(_)
-        | Reason::EraseStagingHeld(_)
-        | Reason::ErasureFenced(_)
-        | Reason::Erased(_)
-        | Reason::Expired(_)
-        | Reason::RowAbsent(_)
-        | Reason::Duplicate(_)
-        | Reason::CapacityExceeded(_)
-        | Reason::PoolNotEmpty(_)
-        | Reason::PoolClosed(_)
-        | Reason::GrantRootRotationStale(_)
-        | Reason::EpochMismatch(_)
-        | Reason::OutsideWindow(_) => Code::FailedPrecondition,
+    match class::told(class(reason)) {
+        Told::Unauthenticated => Code::Unauthenticated,
+        Told::PermissionDenied => Code::PermissionDenied,
+        Told::InvalidArgument => Code::InvalidArgument,
+        Told::Unimplemented => Code::Unimplemented,
+        Told::ResourceExhausted => Code::ResourceExhausted,
+        Told::Aborted => Code::Aborted,
+        Told::NotFound => Code::NotFound,
+        Told::Cancelled => Code::Cancelled,
+        Told::Internal => Code::Internal,
+        Told::Unavailable => Code::Unavailable,
+        Told::FailedPrecondition => Code::FailedPrecondition,
     }
 }
 
@@ -569,7 +357,7 @@ pub fn status_before_handoff(verb: Verb, error: Status) -> Status {
 /// How far the write of a call of `path` may be, once its handler had the request. A call that can change something may
 /// have been handed on by then.
 pub(crate) fn write_of(path: &str) -> WriteState {
-    if Verb::from_path(path).is_some_and(|verb| !verb.is_mutating()) { WriteState::Reads } else { WriteState::MaybeHeld }
+    super::ingress_step::handed_on(Verb::from_path(path).map(Verb::is_mutating))
 }
 
 /// Re-evaluate a status's `Effect` for errors raised after handing off to a verb's backend.

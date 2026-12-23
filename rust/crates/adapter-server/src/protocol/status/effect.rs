@@ -1,8 +1,8 @@
-//! Whether a refusal must answer `MAY_HAVE_APPLIED`.
+//! How far the write behind a refusal may have come.
 //!
-//! A refusal answers `NOT_APPLIED` only when no attempt it speaks for can have applied: the pin register frees a
-//! request's refusal-armed pins on that answer (RTDB.Core.PinSettlement `refuse`), so a wrong `NOT_APPLIED` lets a later
-//! applying retry hold a pin nobody keeps. Three situations leave an attempt possibly applied:
+//! `rtdb_value::ending::WriteState::effect` alone decides which states answer `MAY_HAVE_APPLIED`. The pin register frees a
+//! request's refusal-armed pins on `NOT_APPLIED` (RTDB.Core.PinSettlement `refuse`), so a wrong one lets a later applying
+//! retry hold a pin that nobody keeps. Three situations leave an attempt possibly applied:
 //!
 //! - a Submit whose speculative basis ended: its key is unresolved at every boundary;
 //! - a keyed write refused before hand-off: nothing compared its key's receipt, so an earlier attempt under the key may
@@ -18,21 +18,32 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-/// Whether the refusal may have applied. `ended_submit`: a Submit refused because its basis generation ended;
+use rtdb_value::ending::WriteState;
+
+/// The state of the write that a refusal speaks for. `ended_submit`: a Submit refused because its basis generation ended;
 /// `unknown_outcome`: the reason leaves a backend's outcome unknown.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (ended_submit || (keyed_write && !after_handoff) || (after_handoff && mutating && unknown_outcome)),
+    ensures
+        out is MaybeHeld == (ended_submit || (keyed_write && !after_handoff) || (after_handoff && mutating && unknown_outcome)),
+        !(out is Committed),
 ))]
-pub(crate) fn may_have_applied(
+pub(crate) fn write_behind(
     ended_submit: bool, keyed_write: bool, mutating: bool, after_handoff: bool, unknown_outcome: bool,
-) -> bool {
+) -> WriteState {
     if ended_submit {
-        return true;
+        return WriteState::MaybeHeld;
     }
     if !after_handoff {
-        return keyed_write;
+        return if keyed_write { WriteState::MaybeHeld } else { WriteState::NotSent };
     }
-    mutating && unknown_outcome
+    if !mutating {
+        WriteState::Reads
+    } else if unknown_outcome {
+        WriteState::MaybeHeld
+    } else {
+        // The writer refused it.
+        WriteState::NotSent
+    }
 }
 
 /// Whether a submit session ends after a refusal. `unbound`: its writer binding serves no later request;
@@ -55,14 +66,18 @@ pub(crate) enum FeedPin {
     Held,
 }
 
-/// Whether a refusal that ends a change feed may have applied.
+/// The state of the pin behind a refusal that ends a change feed.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == match pin { FeedPin::Unasked => false, FeedPin::Asked => unknown_outcome, FeedPin::Held => true },
+    ensures
+        out is Reads == (pin is Unasked),
+        out is NotSent == (pin is Asked && !unknown_outcome),
+        out is MaybeHeld == (pin is Asked && unknown_outcome),
+        out is Committed == (pin is Held),
 ))]
-pub(crate) fn feed_may_have_applied(pin: FeedPin, unknown_outcome: bool) -> bool {
+pub(crate) fn feed_write(pin: FeedPin, unknown_outcome: bool) -> WriteState {
     match pin {
-        FeedPin::Unasked => false,
-        FeedPin::Asked => unknown_outcome,
-        FeedPin::Held => true,
+        FeedPin::Unasked => WriteState::Reads,
+        FeedPin::Asked => if unknown_outcome { WriteState::MaybeHeld } else { WriteState::NotSent },
+        FeedPin::Held => WriteState::Committed,
     }
 }

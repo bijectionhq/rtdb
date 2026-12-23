@@ -3476,8 +3476,8 @@ class HistoryShellTests(ShellCase):
             "Kind::Conflict(ConflictKind::ReactionSourcesRetired) => Reason::ReactionSourcesRetired(Empty {}),",
             ("Kind::Conflict(ConflictKind::ReactionSourcesRetired) => Reason::ReactionAuthorityRevoked(Empty {}),",))
         self.check_rejected_replacements("keyed-changes", "a retired prefix reports a definite mutation refusal even after handoff",
-            "| Reason::FencesUnenrolled(_)\n        | Reason::LayoutGenerationStale(_)\n        | Reason::ReactionFiringNotPending(_)\n        | Reason::ReactionSourcesRetired(_)",
-            ("| Reason::FencesUnenrolled(_)\n        | Reason::LayoutGenerationStale(_)\n        | Reason::ReactionFiringNotPending(_)",))
+            "| Reason::ReactionFiringNotPending(_) | Reason::ReactionSourcesRetired(_)",
+            ("| Reason::ReactionFiringNotPending(_)",))
 
     def test_keyed_changes_mutants(self):
         shell = "keyed-changes"

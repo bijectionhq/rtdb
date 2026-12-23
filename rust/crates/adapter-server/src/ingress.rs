@@ -28,7 +28,7 @@ use tower::ServiceExt;
 
 use crate::protocol::{Verb, ingress_step::{self, KeyClaim, RouteRefusal}, status::{
     RefusalEffect, forbidden_status, has_terminal_status, status_from_anomaly, status_from_external,
-    unavailable_status, unknown_transport_status, unappended_write_status, unsettled_write_status,
+    told_of, unavailable_status, unknown_transport_status, unappended_write_status, unsettled_write_status, write_of,
 }};
 
 mod family;
@@ -304,11 +304,7 @@ impl RoutedIngress {
 }
 
 fn forwarded_effect(path: &str) -> RefusalEffect {
-    if ingress_step::lost_may_have_applied(Verb::from_path(path).map(Verb::is_mutating)) {
-        RefusalEffect::MayHaveApplied
-    } else {
-        RefusalEffect::NotApplied
-    }
+    told_of(write_of(path))
 }
 
 /// The answer to a call that the pool did not answer. The backend channel ends its wait at the forwarded `grpc-timeout`,

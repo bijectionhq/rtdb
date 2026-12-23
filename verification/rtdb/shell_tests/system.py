@@ -131,8 +131,8 @@ class SystemShellTests(ShellCase):
             ("encode the accepted bytes verbatim", "payload: tag.payload().to_vec()", "payload: Vec::new()"),
             ("authority and tag have separate output fields", "PermitProvenance provenance = 1;", "ClientAdmissionTag provenance = 1;"),
             ("the authority-refusal responses are definite after handoff",
-             "        | Reason::RetryBirthRebound(_)\n        | Reason::ReactionAuthorityRevoked(_)\n        | Reason::PublicationAbandoned(_)",
-             "        | Reason::PublicationAbandoned(_)"),
+             " | Reason::RetryBirthRebound(_)\n        | Reason::PublicationAbandoned(_)",
+             "\n        | Reason::PublicationAbandoned(_)"),
         ):
             self.check_rejected_replacements("authz-client-admission", law, original, (mutant,))
 

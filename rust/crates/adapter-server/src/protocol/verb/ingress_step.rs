@@ -9,6 +9,8 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+use rtdb_value::ending::WriteState;
+
 use crate::protocol::Verb;
 
 #[derive(Clone, Copy)]
@@ -43,12 +45,16 @@ pub(crate) fn authorizing_pool<'a, P>(
     }
 }
 
-/// Whether a call that the ingress sent on and lost may have applied. `changes` is `None` for a path with no verb.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (changes != Some(false))))]
-pub(crate) fn lost_may_have_applied(changes: Option<bool>) -> bool {
+/// The state of the write of a call that was handed on and has no answer. `changes` is `None` for a path with no verb.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Reads == (changes == Some(false)),
+        out is MaybeHeld == (changes != Some(false)),
+))]
+pub(crate) fn handed_on(changes: Option<bool>) -> WriteState {
     match changes {
-        Some(changes) => changes,
-        None => true,
+        Some(false) => WriteState::Reads,
+        Some(true) | None => WriteState::MaybeHeld,
     }
 }
 

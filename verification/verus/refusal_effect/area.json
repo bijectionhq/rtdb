@@ -1,5 +1,5 @@
 {
-  "summary": "A refusal answers MAY_HAVE_APPLIED exactly for an ended Submit basis, a keyed write refused before hand-off and an unknown backend outcome after hand-off on a mutating verb, so a definite NOT_APPLIED, on which the pin register frees a request's pins, is never answered for an attempt that may have applied (RTDB Core.PinSettlement). One table says of every verb whether it reads, changes state or writes under a retry key, and it names each verb. A change feed is a read unless its open enrols a cursor pin. No refusal that ends a feed denies a pin that the writer granted. A submit session goes on only when no earlier request of it can still apply on a retry.",
+  "summary": "A refusal states how far its write may have come, and WriteState::effect of rtdb-value (area outcome) says what that is told as: MAY_HAVE_APPLIED exactly for an ended Submit basis, a keyed write refused before hand-off and an unknown backend outcome after hand-off on a mutating verb, so a definite NOT_APPLIED, on which the pin register frees a request's pins, is never answered for an attempt that may have applied (RTDB Core.PinSettlement). One table says of every verb whether it reads, changes state or writes under a retry key, and it names each verb. A change feed is a read unless its open enrols a cursor pin. No refusal that ends a feed denies a pin that the writer granted. A submit session goes on only when no earlier request of it can still apply on a retry. Every reason belongs to one class, which gives its status code, whether its outcome is open, whether it ends the binding and whether a retry can still apply. An open outcome is never told with a code that blames the request, and a final reason is never told as Unavailable.",
   "flags": [
     "--no-external-by-default",
     "--triggers-mode",
@@ -7,12 +7,14 @@
     "--verify-module",
     "effect",
     "--verify-module",
+    "class",
+    "--verify-module",
     "table",
     "--verify-module",
     "laws"
   ],
   "required_functions": {
-    "proof::effect::may_have_applied": "rust/crates/adapter-server/src/protocol/status/effect.rs",
+    "proof::effect::write_behind": "rust/crates/adapter-server/src/protocol/status/effect.rs",
     "proof::laws::a_keyed_write_refused_before_handoff_may_have_applied": "verification/verus/refusal_effect/laws.rs",
     "proof::laws::an_ended_submit_may_have_applied_at_every_boundary": "verification/verus/refusal_effect/laws.rs",
     "proof::laws::an_unknown_outcome_after_handoff_may_have_applied": "verification/verus/refusal_effect/laws.rs",
@@ -24,14 +26,21 @@
     "proof::laws::a_keyed_write_is_a_change": "verification/verus/refusal_effect/laws.rs",
     "proof::laws::before_handoff_only_a_keyed_write_is_open": "verification/verus/refusal_effect/laws.rs",
     "proof::laws::a_lost_change_is_never_settled": "verification/verus/refusal_effect/laws.rs",
-    "proof::effect::feed_may_have_applied": "rust/crates/adapter-server/src/protocol/status/effect.rs",
+    "proof::effect::feed_write": "rust/crates/adapter-server/src/protocol/status/effect.rs",
     "proof::laws::a_held_pin_is_never_denied": "verification/verus/refusal_effect/laws.rs",
     "proof::laws::an_enrolment_answers_as_pin_feed": "verification/verus/refusal_effect/laws.rs",
     "proof::laws::a_feed_without_a_pin_is_a_read": "verification/verus/refusal_effect/laws.rs",
     "proof::effect::ends_session": "rust/crates/adapter-server/src/protocol/status/effect.rs",
     "proof::laws::a_session_goes_on_only_past_a_closed_request": "verification/verus/refusal_effect/laws.rs",
     "proof::laws::a_lost_submit_ends_its_session": "verification/verus/refusal_effect/laws.rs",
-    "proof::laws::a_settled_refusal_keeps_the_session": "verification/verus/refusal_effect/laws.rs"
+    "proof::laws::a_settled_refusal_keeps_the_session": "verification/verus/refusal_effect/laws.rs",
+    "proof::class::told": "rust/crates/adapter-server/src/protocol/status/class.rs",
+    "proof::class::outcome_unknown": "rust/crates/adapter-server/src/protocol/status/class.rs",
+    "proof::class::unbinds": "rust/crates/adapter-server/src/protocol/status/class.rs",
+    "proof::class::retry_is_final": "rust/crates/adapter-server/src/protocol/status/class.rs",
+    "proof::laws::an_open_outcome_is_never_told_as_a_fault_of_the_request": "verification/verus/refusal_effect/laws.rs",
+    "proof::laws::a_final_reason_does_not_invite_a_retry": "verification/verus/refusal_effect/laws.rs",
+    "proof::laws::a_session_never_passes_an_open_submit": "verification/verus/refusal_effect/laws.rs"
   },
   "controls": {
     "keyed_write_settled_before_handoff": {
@@ -39,14 +48,14 @@
       "mutate": [
         {
           "file": "rust/crates/adapter-server/src/protocol/status/effect.rs",
-          "find": "    if !after_handoff {\n        return keyed_write;\n    }",
-          "replace": "    if !after_handoff {\n        return false;\n    }"
+          "find": "return if keyed_write { WriteState::MaybeHeld } else { WriteState::NotSent };",
+          "replace": "return WriteState::NotSent;"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/adapter-server/src/protocol/status/effect.rs",
-          "function": "may_have_applied",
+          "function": "write_behind",
           "category": "postcondition not satisfied"
         }
       ]
@@ -56,14 +65,14 @@
       "mutate": [
         {
           "file": "rust/crates/adapter-server/src/protocol/status/effect.rs",
-          "find": "    mutating && unknown_outcome\n}",
-          "replace": "    false\n}"
+          "find": "    } else if unknown_outcome {\n        WriteState::MaybeHeld",
+          "replace": "    } else if unknown_outcome {\n        WriteState::NotSent"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/adapter-server/src/protocol/status/effect.rs",
-          "function": "may_have_applied",
+          "function": "write_behind",
           "category": "postcondition not satisfied"
         }
       ]
@@ -73,8 +82,8 @@
       "mutate": [
         {
           "file": "rust/crates/adapter-server/src/protocol/status/effect.rs",
-          "find": "    ensures out == (ended_submit || (keyed_write && !after_handoff) || (after_handoff && mutating && unknown_outcome)),",
-          "replace": "    ensures true,"
+          "find": "        out is MaybeHeld == (ended_submit || (keyed_write && !after_handoff) || (after_handoff && mutating && unknown_outcome)),\n",
+          "replace": ""
         }
       ],
       "expect": [
@@ -122,6 +131,11 @@
           "file": "verification/verus/refusal_effect/laws.rs",
           "function": "a_lost_submit_ends_its_session",
           "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/refusal_effect/laws.rs",
+          "function": "a_session_never_passes_an_open_submit",
+          "category": "assertion failed"
         }
       ]
     },
@@ -164,14 +178,14 @@
       "mutate": [
         {
           "file": "rust/crates/adapter-server/src/protocol/status/effect.rs",
-          "find": "        FeedPin::Held => true,\n    }\n}",
-          "replace": "        FeedPin::Held => unknown_outcome,\n    }\n}"
+          "find": "        FeedPin::Held => WriteState::Committed,\n",
+          "replace": "        FeedPin::Held => WriteState::NotSent,\n"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/adapter-server/src/protocol/status/effect.rs",
-          "function": "feed_may_have_applied",
+          "function": "feed_write",
           "category": "postcondition not satisfied"
         }
       ]
@@ -190,6 +204,40 @@
           "file": "rust/crates/adapter-server/src/protocol/status/effect.rs",
           "function": "ends_session",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_lost_answer_is_told_as_a_bad_request": {
+      "defect": "A reason after which the write may stand is told as an invalid argument.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/status/class.rs",
+          "find": "        Class::Lost | Class::SealUnavailable | Class::NotTheWriter | Class::NotYet => Told::Unavailable,",
+          "replace": "        Class::SealUnavailable => Told::InvalidArgument,\n        Class::Lost | Class::NotTheWriter | Class::NotYet => Told::Unavailable,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/refusal_effect/laws.rs",
+          "function": "an_open_outcome_is_never_told_as_a_fault_of_the_request",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_closed_key_is_told_as_unavailable": {
+      "defect": "A key that is closed for good is told as Unavailable, so a transport sends it again.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/status/class.rs",
+          "find": "        Class::Lost | Class::SealUnavailable | Class::NotTheWriter | Class::NotYet => Told::Unavailable,",
+          "replace": "        Class::Lost | Class::SealUnavailable | Class::NotTheWriter | Class::NotYet | Class::KeyClosed => Told::Unavailable,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/refusal_effect/laws.rs",
+          "function": "a_final_reason_does_not_invite_a_retry",
+          "category": "assertion failed"
         }
       ]
     }
