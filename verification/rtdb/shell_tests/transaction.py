@@ -4853,8 +4853,8 @@ class TransactionShellTests(ShellCase):
         for original, replacement in (
             ("let placed_summary = !read.local_sections && speculative.is_none()", "let placed_summary = false && speculative.is_none()"),
             ("let placed_summary = !read.local_sections && speculative.is_none()", "let placed_summary = speculative.is_none()"),
-            ("!selection.places.is_empty() || !selection.families.is_empty()", "true"),
-            ("!selection.places.is_empty() || !selection.families.is_empty()", "!selection.places.is_empty()"),
+            ("|(selection, _)| !selection.every_place()", "|_| true"),
+            ("|(selection, _)| !selection.every_place()", "|(selection, _)| !selection.places.is_empty()"),
             ("(indexed_members || exact_destinations || placed_summary) && speculative.is_none()",
              "(indexed_members || exact_destinations) && speculative.is_none()"),
             ("if (indexed_members || placed_summary || complete) && witness.is_none() && !recordable {",

@@ -7,7 +7,7 @@ use rtdb_index_witness::witness::{DerivedFootprint, WitnessEvidence};
 use rtdb_value::{coord::TimedCut, error::{Anomaly, Result}, hash::Digest, labels::ReaderScope, timestamp::Timestamp};
 use sha2::{Digest as _, Sha256};
 
-use crate::{filter::{Filter, Predicate, ValidSelect, WitnessSelection, places::{self, Stands}}, model::{Defined, Row, TableDef, TableName}, read::{self, SectionSource}, summary_witness::SummaryWitness};
+use crate::{filter::{Filter, NamedPlaces, Predicate, ValidSelect, WitnessSelection, places::{self, Stands}}, model::{Defined, Row, TableDef, TableName}, read::{self, SectionSource}, summary_witness::SummaryWitness};
 
 /// The same evidence is required on both sides of each matching edit.
 /// An empty column set still delivers the row envelope and valid-time slices.
@@ -224,6 +224,9 @@ impl Selection {
     /// Whether the selection names no place and no family, and so follows every place of its table: admission grants
     /// it only to the database's writer epoch.
     pub fn every_place(&self) -> bool { places::takes(self.naming(), Stands { listed: false, in_family: false, member: false }) }
+
+    /// The places that the selection names, for a reader that has to act on them.
+    pub fn named_places(&self) -> NamedPlaces<'_> { NamedPlaces::of(&self.places, &self.families, false) }
 
     fn naming(&self) -> places::Places { places::naming(!self.places.is_empty(), !self.families.is_empty(), false) }
 

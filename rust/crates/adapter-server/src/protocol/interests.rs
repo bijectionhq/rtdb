@@ -16,7 +16,7 @@ use witnesses::Witnesses;
 pub use witnesses::{Recheck, WatchedWitness};
 
 use rtdb_typed::summary_witness::SummaryWitness;
-use rtdb_typed::filter::{ValidSelect, WitnessSelection};
+use rtdb_typed::filter::{NamedPlaces, ValidSelect, WitnessSelection};
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap},
     sync::Arc,
@@ -112,11 +112,12 @@ impl Target {
             watch.place(keyed.rows.selection.table.table_ref(), keyed.place(), change);
             if keyed.rows.binding.is_some() { watch.control(change); }
         } else if let Some(selection) = self.selection() {
-            if selection.every_place() || !selection.families.is_empty() {
-                watch.whole(selection.table.table_ref(), change);
-            } else {
-                for place in &selection.places {
+            match selection.named_places() {
+                NamedPlaces::Listed(places) => for place in places.all() {
                     watch.place(selection.table.table_ref(), place, change);
+                },
+                NamedPlaces::Every | NamedPlaces::Families { .. } | NamedPlaces::Members => {
+                    watch.whole(selection.table.table_ref(), change);
                 }
             }
         }

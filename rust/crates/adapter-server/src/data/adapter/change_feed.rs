@@ -428,9 +428,7 @@ impl ChangeFeedPort for FeedPort {
         let witness = attachment.read_tokens().open_witness(
             sealed, head.incarnation(), &admission.scope,
         ).await.map_err(|error| refusal_of(&error))?;
-        admission.authority.admit_every_place(
-            witness.selection().places.is_empty() && witness.selection().families.is_empty(),
-        )?;
+        admission.authority.admit_every_place(witness.selection().every_place())?;
         attachment.adapter_live_witness(&head, &witness, &admission.scope, now, report).await
             .map_err(|error| refusal_of(&error))?;
         admission.authority.interest_scope_after_snapshot(self.opened.monotonic.now()).await?;

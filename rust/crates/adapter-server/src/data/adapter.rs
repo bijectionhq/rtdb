@@ -831,9 +831,7 @@ impl ReadCall {
                     let aggregate = answer.read_footprint().is_some_and(|footprint| footprint.aggregate_contributor_digest.is_some());
                     let placed_summary = !read.local_sections && speculative.is_none()
                         && (counted || aggregate)
-                        && selection.as_ref().is_some_and(|(selection, _)| {
-                            !selection.places.is_empty() || !selection.families.is_empty()
-                        });
+                        && selection.as_ref().is_some_and(|(selection, _)| !selection.every_place());
                     if complete && !(read.local_sections || indexed_members || selection.as_ref().is_some_and(|(_, exact)| *exact) || placed_summary) {
                         return Err(Reason::InvalidReadWitness(proto::Empty {}));
                     }
