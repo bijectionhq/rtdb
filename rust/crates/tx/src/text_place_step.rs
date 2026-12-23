@@ -82,6 +82,40 @@ pub(crate) fn needs_every_row(held: Held, due: bool) -> bool {
     }
 }
 
+/// What a prefetch knows of one text index at a place that a record writes, before the record is applied.
+#[derive(Clone, Copy)]
+pub(crate) struct Asked {
+    pub held: Held,
+    /// A valid-time boundary of a counted row passed.
+    pub due: bool,
+    /// The record forgets what is held, because it begins to maintain the index or because another build moved the counts last.
+    pub forgets: bool,
+    /// The record carries what it does to the counts: its writes or its erase name the index here, or it is of another build.
+    pub told: bool,
+    /// As [`Written::retiring`], for the erase that the record carries.
+    pub retiring: bool,
+}
+
+/// The stored rows that a record needs at a place beside those that it writes.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub(crate) enum Rows {
+    Written,
+    /// The counted rows whose boundary passed.
+    Due,
+    All,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is All <==> (!at.told && !at.retiring && (at.forgets || at.held is Nothing || (at.held is Sums && at.due))),
+    out is Due <==> (!at.told && !at.retiring && !at.forgets && at.held is Rows && at.due),
+))]
+pub(crate) fn rows_to_read(at: Asked) -> Rows {
+    if at.told || at.retiring { return Rows::Written; }
+    if at.forgets || needs_every_row(at.held, at.due) { return Rows::All; }
+    if at.due { Rows::Due } else { Rows::Written }
+}
+
 /// Whether a head with the counts `held` can take the recorded `edit`. Any other record does not belong to it.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == match edit { Edit::Advance => held is Rows, Edit::Count => held is Nothing },
@@ -96,6 +130,15 @@ pub(crate) fn fits(edit: Edit, held: Held) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_place_whose_counts_are_forgotten_needs_all_its_rows_unless_the_record_tells_them() {
+        let at = Asked { held: Held::Rows, due: false, forgets: true, told: false, retiring: false };
+        assert_eq!(rows_to_read(at), Rows::All);
+        assert_eq!(rows_to_read(Asked { told: true, ..at }), Rows::Written);
+        assert_eq!(rows_to_read(Asked { forgets: false, due: true, ..at }), Rows::Due);
+        assert_eq!(rows_to_read(Asked { forgets: false, ..at }), Rows::Written);
+    }
 
     #[test]
     fn a_place_that_an_erase_corrects_is_neither_counted_nor_moved_beside_it() {

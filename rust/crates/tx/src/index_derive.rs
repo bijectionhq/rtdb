@@ -18,7 +18,7 @@ use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::{Iid, PlacementCl
 
 use crate::typed::derive::{LabelDeltas, RowHistories, TextPublication, author_forgot, forget_name_left_behind, keep_only_name, key_terms, labelled_corpus_deltas, name_left_behind, recorded_name, statistics_label, unread_statistics};
 use crate::record_effect::Effect;
-use crate::text_place_step::{Edit, Held, PlaceStep, Written, fits, needs_every_row, step};
+use crate::text_place_step::{Asked, Edit, Held, PlaceStep, Rows, Written, fits, needs_every_row, rows_to_read, step};
 
 const HOME: &[u8] = b"";
 type PlaceSourceDeltas = BTreeMap<Vec<u8>, SourceDeltas>;
@@ -47,16 +47,21 @@ pub(crate) fn needs_epoch_rows(
     let begun = sql::begun_text_sections(meta.table(table), definition, time);
     for declaration in definition.maintained_sql_indexes(time).filter(|declaration| declaration.kind == sql::SEARCH_KIND) {
         for target in sql::targets(declaration, definition.generation)? {
-            if text_erase.is_some_and(|evidence| evidence.covers(&target.key, place)
-                || (evidence.has_sources() && evidence.covers_place(table, place)))
-            { continue; }
-            // A record of another build carries the index under that build's name, and nothing is counted for this build's.
-            if text_writes.is_some_and(|updates| recorded_name(&target.key, &target.projection, updates.sql_projections())
-                .is_some_and(|name| name != target.key || updates.covers_sql(&name, place))) { continue; }
-            if begun.contains(&target.key) || name_left_behind(meta, &target.key, &target.projection) { return Ok(EpochRows::Table); }
-            let Some(held) = meta.current_text_checkpoint(&target.key, place, visibility) else { return Ok(EpochRows::Table) };
-            if counts_whole_table(Some(held), time) { return Ok(EpochRows::Table); }
-            rows.extend(due_rows(held, time));
+            let held = meta.current_text_checkpoint(&target.key, place, visibility);
+            match rows_to_read(Asked {
+                held: sql_held(held),
+                due: is_due(held, time),
+                forgets: begun.contains(&target.key) || name_left_behind(meta, &target.key, &target.projection),
+                // A record of another build carries the index under that build's name, and nothing is counted for this build's.
+                told: text_erase.is_some_and(|evidence| evidence.covers(&target.key, place))
+                    || text_writes.is_some_and(|updates| recorded_name(&target.key, &target.projection, updates.sql_projections())
+                        .is_some_and(|name| name != target.key || updates.covers_sql(&name, place))),
+                retiring: text_erase.is_some_and(|evidence| evidence.has_sources() && evidence.covers_place(table, place)),
+            }) {
+                Rows::Written => {}
+                Rows::Due => rows.extend(held.into_iter().flat_map(|held| due_rows(held, time))),
+                Rows::All => return Ok(EpochRows::Table),
+            }
         }
     }
     Ok(EpochRows::Due(rows))
@@ -64,8 +69,10 @@ pub(crate) fn needs_epoch_rows(
 
 /// Whether the counts `held` of a place are made again from every row of the table at `time`.
 fn counts_whole_table(held: Option<&PlaceEpochs>, time: i64) -> bool {
-    needs_every_row(sql_held(held), held.is_some_and(|held| !held.due_partitions(time).is_empty()))
+    needs_every_row(sql_held(held), is_due(held, time))
 }
+
+fn is_due(held: Option<&PlaceEpochs>, time: i64) -> bool { held.is_some_and(|held| !held.due_partitions(time).is_empty()) }
 
 fn sql_held(held: Option<&PlaceEpochs>) -> Held {
     match held {

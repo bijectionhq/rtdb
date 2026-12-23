@@ -13,7 +13,9 @@
     "proof::production::fits": "rust/crates/tx/src/text_place_step.rs",
     "proof::laws::a_replay_takes_what_the_author_recorded": "verification/verus/text_place_step/laws.rs",
     "proof::laws::no_head_takes_both_changes": "verification/verus/text_place_step/laws.rs",
-    "proof::laws::a_count_has_every_row": "verification/verus/text_place_step/laws.rs"
+    "proof::laws::a_count_has_every_row": "verification/verus/text_place_step/laws.rs",
+    "proof::production::rows_to_read": "rust/crates/tx/src/text_place_step.rs",
+    "proof::laws::what_is_counted_was_read": "verification/verus/text_place_step/laws.rs"
   },
   "controls": {
     "held_sums_are_counted_again": {
@@ -80,6 +82,23 @@
         {
           "file": "rust/crates/tx/src/text_place_step.rs",
           "function": "fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_forgotten_place_is_not_read": {
+      "defect": "A record forgets the counts of a place and then finds no rows to count.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/text_place_step.rs",
+          "find": "if at.forgets || needs_every_row(at.held, at.due)",
+          "replace": "if needs_every_row(at.held, at.due)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/text_place_step.rs",
+          "function": "rows_to_read",
           "category": "postcondition not satisfied"
         }
       ]

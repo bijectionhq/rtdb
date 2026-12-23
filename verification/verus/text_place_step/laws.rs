@@ -1,4 +1,4 @@
-use crate::production::{Edit, Held, PlaceStep, Written, fits, needs_every_row, step};
+use crate::production::{Asked, Edit, Held, PlaceStep, Rows, Written, fits, needs_every_row, rows_to_read, step};
 use vstd::prelude::*;
 
 verus! {
@@ -17,6 +17,15 @@ pub fn no_head_takes_both_changes(held: Held) {
     let moved = fits(Edit::Advance, held);
     let counted = fits(Edit::Count, held);
     assert(!(moved && counted));
+}
+
+/// LAW: the rows of a place that a record counts were read before it is applied, where the prefetch and the step see the same
+/// counts, or the record forgets them.
+pub fn what_is_counted_was_read(asked: Asked, at: Written)
+    requires !asked.told, asked.retiring == at.retiring, !asked.forgets ==> asked.held == at.held,
+{
+    let read = rows_to_read(asked);
+    if let PlaceStep::Count = step(at) { assert(read is All); }
 }
 
 /// LAW: a place is counted only where every row was asked for, one owner holds all of it, and no erase corrects it.
