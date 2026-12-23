@@ -53,6 +53,10 @@ fn bucket() -> Bucket {
     }
 }
 
+fn eligible(bucket: &Bucket, window: Window, witnessed_now: Timestamp, restorable_floor: u64, key: DataKey) -> EligibleBucket {
+    EligibleBucket::opened(cell::LiveBucket { bucket: bucket.clone(), window, restorable_floor }, witnessed_now, key)
+}
+
 fn window() -> Window {
     Window { width_micros: NonZeroU64::new(10).unwrap(), window_micros: NonZeroU64::new(30).unwrap() }
 }
@@ -235,9 +239,7 @@ async fn certificate_retry_reseals_the_first_regions_signed_winner_under_the_par
     impl Authority {
         fn opening(&self, bucket: &Bucket, region: &str) -> EligibleBucket {
             let (witnessed_now, signed_restorable_floor) = *self.opening.lock();
-            EligibleBucket {
-                bucket: bucket.clone(), window: window(), witnessed_now, signed_restorable_floor, key: regional_key(region),
-            }
+            eligible(bucket, window(), witnessed_now, signed_restorable_floor, regional_key(region))
         }
     }
 
@@ -292,7 +294,7 @@ async fn certificate_retry_reseals_the_first_regions_signed_winner_under_the_par
     let other = test_writer(5);
     let wrongly_signed = Signed::sign(&body, &other).unwrap();
     let live = authority.open_regional_bucket(&body.bucket, &body.bucket.regional_keys[0]).await.unwrap();
-    let sealed = seal_object(&active, &body.bucket, PUBLISHED_CERTIFICATE, &live.key, wrongly_signed.as_bytes()).unwrap();
+    let sealed = seal_object(&active, &body.bucket, PUBLISHED_CERTIFICATE, live.key(), wrongly_signed.as_bytes()).unwrap();
     let tenure = authority.tenure(&body.bucket, body.writer_epoch, body.through).await.unwrap();
     assert!(open_certificate(&active, &body.bucket, &live, &tenure, PUBLISHED_CERTIFICATE, &sealed).is_err());
     assert!(first.publish(&active, &authority).await.is_err());
@@ -546,10 +548,7 @@ fn a_sealed_certificate_checks_cose_signer_tenure_and_inventory() {
     let writer = test_writer(7);
     let active = RecoveryActivation(());
     let bucket = bucket();
-    let live = EligibleBucket {
-        bucket: bucket.clone(), window: window(), witnessed_now: bucket.start,
-        signed_restorable_floor: 2, key: DataKey::new([7; 32]),
-    };
+    let live = eligible(&bucket, window(), bucket.start, 2, DataKey::new([7; 32]));
     let mut tenure = Tenure {
         domain: StorageDomain::new(bucket.domain.clone()).unwrap(),
         database: bucket.database, epoch: NonZeroU64::MIN, start: 2, end: 4,
@@ -562,7 +561,7 @@ fn a_sealed_certificate_checks_cose_signer_tenure_and_inventory() {
         suffix: vec![object("recovery/family/window/frames", 3, 3, b"frames")],
         certified: HeadIdentity { revision: 3, digest: [3; 32] },
     };
-    let seal = |signed: &[u8]| seal_object(&active, &bucket, CERTIFICATE_LOCATOR, &live.key, signed).unwrap();
+    let seal = |signed: &[u8]| seal_object(&active, &bucket, CERTIFICATE_LOCATOR, live.key(), signed).unwrap();
     let signed = Signed::sign(&body, &writer).unwrap();
     let sealed = seal(signed.as_bytes());
     let open = |tenure: &Tenure, sealed: &[u8]| {
@@ -597,10 +596,7 @@ fn a_certificate_opens_only_as_the_segment_keys_tenure_statement() {
     }
     let active = RecoveryActivation(());
     let bucket = bucket();
-    let live = EligibleBucket {
-        bucket: bucket.clone(), window: window(), witnessed_now: bucket.start,
-        signed_restorable_floor: 2, key: DataKey::new([7; 32]),
-    };
+    let live = eligible(&bucket, window(), bucket.start, 2, DataKey::new([7; 32]));
     let writer = test_writer(7);
     let tenure = Tenure {
         domain: StorageDomain::new(bucket.domain.clone()).unwrap(),
@@ -616,7 +612,7 @@ fn a_certificate_opens_only_as_the_segment_keys_tenure_statement() {
     };
     let open = |signer: &dyn Signer| {
         let signed = Signed::sign(&body, signer).unwrap();
-        let sealed = seal_object(&active, &bucket, CERTIFICATE_LOCATOR, &live.key, signed.as_bytes()).unwrap();
+        let sealed = seal_object(&active, &bucket, CERTIFICATE_LOCATOR, live.key(), signed.as_bytes()).unwrap();
         open_certificate(&active, &bucket, &live, &tenure, CERTIFICATE_LOCATOR, &sealed).map(|(body, _)| body)
     };
     assert_eq!(open(&writer).unwrap(), body);
@@ -628,46 +624,37 @@ fn a_certificate_opens_only_as_the_segment_keys_tenure_statement() {
 #[test]
 fn the_live_opening_checks_bucket_identity_policy_and_witnessed_expiry() {
     let bucket = bucket();
-    let mut live = EligibleBucket {
-        bucket: bucket.clone(), window: window(), witnessed_now: bucket.start,
-        signed_restorable_floor: 2, key: DataKey::new([7; 32]),
-    };
+    let at = |window: Window, now: Timestamp| eligible(&bucket, window, now, 2, DataKey::new([7; 32]));
+    let live = at(window(), bucket.start);
     assert!(live.check(&bucket).is_ok());
 
     let mut other = bucket.clone();
     other.regional_keys[0].generation.number += 10;
     assert!(live.check(&other).is_err());
 
-    live.window.window_micros = NonZeroU64::new(31).unwrap();
-    assert!(live.check(&bucket).is_err());
-    live.window = window();
+    let longer = Window { window_micros: NonZeroU64::new(31).unwrap(), ..window() };
+    assert!(at(longer, bucket.start).check(&bucket).is_err());
 
-    live.witnessed_now = Timestamp::MIN;
-    assert!(live.check(&bucket).is_err());
-    live.witnessed_now = Timestamp(bucket.start.0 - 1);
-    assert!(live.check(&bucket).is_err());
-    live.witnessed_now = Timestamp(bucket.expires_at.0 - 1);
-    assert!(live.check(&bucket).is_ok());
-    live.witnessed_now = bucket.expires_at;
-    let expired = live.check(&bucket).unwrap_err();
+    assert!(at(window(), Timestamp::MIN).check(&bucket).is_err());
+    assert!(at(window(), Timestamp(bucket.start.0 - 1)).check(&bucket).is_err());
+    assert!(at(window(), Timestamp(bucket.expires_at.0 - 1)).check(&bucket).is_ok());
+    let expired = at(window(), bucket.expires_at).check(&bucket).unwrap_err();
     assert!(expired.is(&Kind::NotFound(NotFoundKind::KeyExpired)));
 }
 
 #[test]
 fn a_live_recovery_bucket_cannot_offer_a_cut_below_the_signed_floor() {
     let bucket = bucket();
-    let mut live = EligibleBucket {
-        bucket: bucket.clone(), window: window(), witnessed_now: Timestamp(25),
-        signed_restorable_floor: 7, key: DataKey::new([7; 32]),
-    };
+    let with_floor = |floor: u64, now: Timestamp| eligible(&bucket, window(), now, floor, DataKey::new([7; 32]));
+    let live = with_floor(7, Timestamp(25));
     assert!(live.check_cut(&bucket, 7).is_ok());
     assert!(live.check_cut(&bucket, 8).is_ok());
     assert!(live.check_cut(&bucket, 6).unwrap_err().is(&Kind::NotFound(NotFoundKind::CutRetired)));
 
-    live.signed_restorable_floor = 8;
-    assert!(live.check_cut(&bucket, 7).unwrap_err().is(&Kind::NotFound(NotFoundKind::CutRetired)));
-    live.witnessed_now = bucket.expires_at;
-    assert!(live.check_cut(&bucket, 8).unwrap_err().is(&Kind::NotFound(NotFoundKind::KeyExpired)));
+    let raised = with_floor(8, Timestamp(25));
+    assert!(raised.check_cut(&bucket, 7).unwrap_err().is(&Kind::NotFound(NotFoundKind::CutRetired)));
+    let expired = with_floor(8, bucket.expires_at);
+    assert!(expired.check_cut(&bucket, 8).unwrap_err().is(&Kind::NotFound(NotFoundKind::KeyExpired)));
 }
 
 #[test]

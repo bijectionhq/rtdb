@@ -25,6 +25,10 @@ Not rendered yet.
 | `only the ledger's trim decision forms a trim basis` | `DatabaseLog::confirm_trim` takes a `TrimCut` by value. The ledger gives one to `CollectionRecords::trim_basis` alone. |
 | `only the archive's index accounts for kept records` | `KeptRecords::of` is `pub(super)` and its field is private, so only `seal_archive` can make one. |
 
+| Prior law of `recovery-certificate` | What enforces it now |
+| --- | --- |
+| `a recovery bucket is destroyed and closed only on a keeper round past its expiry`, its clause on `destroy` | `ExpiredBucket` and `DestroyedBucket` have a module of their own. `ExpiredBucket::of` alone makes the first, and `ExpiredBucket::destroy` takes it by value and alone makes the second. The law still binds the reading of the round. |
+
 | Prior law of `keyring-lease` | What enforces it now |
 | --- | --- |
 | `the lease cache rejects replies at or after their original deadline` | The same text is in `a lease slot refuses to store a lease that has already expired`. That a lease does not run at its end is the Verus contract of `is_running` in `keys/src/keyrings/lease_step.rs`. |

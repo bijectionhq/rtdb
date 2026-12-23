@@ -219,13 +219,7 @@ impl WitnessRecoveryAuthority {
     async fn open(&self, bucket: &Bucket, generation: Generation) -> Result<EligibleBucket> {
         let (live, witnessed_now) = self.witness.live_bucket(&self.cell, bucket).await?;
         let key = self.keys.open(bucket, generation).await?;
-        Ok(EligibleBucket {
-            bucket: live.bucket,
-            window: live.window,
-            witnessed_now,
-            signed_restorable_floor: live.restorable_floor,
-            key,
-        })
+        Ok(EligibleBucket::opened(live, witnessed_now, key))
     }
 
     /// The source lineage key, only while the witness holds the settled fence of an admitted loss, its reader is

@@ -9,7 +9,6 @@
 
 use std::{num::NonZeroU64, sync::Arc};
 
-use logkeeper_contract::{DeadlineVerdict, IrreversibleDeadline, OnlineBounds};
 use rtdb_value::{
     coord::SpaceId,
     error::Result,
@@ -18,7 +17,8 @@ use rtdb_value::{
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
-use super::{Bucket, Generation, RegionalKey, Window, bucket_step, cell::LiveBucket, fault};
+pub use super::destroyed::{DestroyedBucket, ExpiredBucket};
+use super::{Bucket, Generation, RegionalKey, Window, bucket_step, fault};
 use crate::{KeyRetirement, KeyService, StorageDomain, names::KeyName};
 
 const BUCKET_SPACE: &[u8] = b"rtdb.recovery-bucket-space/v1\0";
@@ -112,36 +112,6 @@ impl BucketSchedule {
     }
 }
 
-/// A bucket whose fixed expiry has passed for certain, the only one whose keys may be destroyed.
-pub struct ExpiredBucket(Bucket);
-
-impl ExpiredBucket {
-    /// `live` as an expired bucket, once `now`, an online keeper round, ended its uncertainty at or past the expiry
-    /// ([`DeadlineVerdict::Past`]). A round that straddles the expiry gives `None`, and a later one decides. No host clock
-    /// takes part, because one that runs fast would destroy keys that still protect a live certificate. `Past` stays true,
-    /// so the destruction needs no newer round.
-    pub fn of(live: &LiveBucket, now: OnlineBounds) -> Option<Self> {
-        match IrreversibleDeadline::at(live.bucket.expires_at.0).judge(now.into_bounded_interval()) {
-            DeadlineVerdict::Past => Some(Self(live.bucket.clone())),
-            DeadlineVerdict::NotYet | DeadlineVerdict::Undetermined => None,
-        }
-    }
-}
-
-/// An expired bucket whose three generations are tombstoned in both key buckets, the only one the witness closes.
-pub struct DestroyedBucket(Bucket);
-
-impl DestroyedBucket {
-    pub fn bucket(&self) -> &Bucket {
-        &self.0
-    }
-
-    #[cfg(test)]
-    pub(super) fn for_test(bucket: Bucket) -> Self {
-        Self(bucket)
-    }
-}
-
 /// Creates and destroys a recovery bucket's three generations in the storage domain's key home.
 /// Creation returns once both key buckets hold every generation; destruction once both hold every tombstone.
 pub struct BucketGenerations {
@@ -158,34 +128,34 @@ impl BucketGenerations {
         self.retirement.service()
     }
 
-    fn generations(&self, bucket: &Bucket) -> Result<[Generation; 3]> {
+    fn require_domain(&self, bucket: &Bucket) -> Result<()> {
         if bucket.domain != self.domain.as_str() {
             return Err(fault("Recovery bucket generations belong to another storage domain"));
         }
-        bucket.checked_generations()
+        Ok(())
     }
 
     /// Create the bucket's generations in series order. An existing live generation is adopted, so a retry completes
     /// an interrupted creation; a destroyed one refuses, so a closed bucket never comes back.
     pub async fn create(&self, bucket: &Bucket) -> Result<()> {
-        for generation in self.generations(bucket)? {
+        self.require_domain(bucket)?;
+        for generation in bucket.checked_generations()? {
             self.service().create(generation_name(generation)).await?;
         }
         Ok(())
     }
 
     /// Destroy the bucket's generations, regional first. A retry finishes a destruction an earlier pass left undone.
-    pub async fn destroy(&self, ExpiredBucket(bucket): ExpiredBucket) -> Result<DestroyedBucket> {
-        for generation in self.generations(&bucket)? {
-            self.retirement.destroy_generation(generation_name(generation)).await?;
-        }
-        Ok(DestroyedBucket(bucket))
+    pub async fn destroy(&self, expired: ExpiredBucket) -> Result<DestroyedBucket> {
+        self.require_domain(expired.bucket())?;
+        expired.destroy(&self.retirement).await
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::family_head::recovery::cell::LiveBucket;
 
     fn schedule() -> BucketSchedule {
         BucketSchedule::new(

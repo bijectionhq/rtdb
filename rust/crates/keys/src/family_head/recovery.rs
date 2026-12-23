@@ -26,6 +26,9 @@ pub mod image;
 pub mod replaced;
 mod bucket_step;
 mod cose;
+mod destroyed;
+mod opened;
+pub use opened::EligibleBucket;
 
 const BUCKET: &str = "rtdb.recovery-bucket/v2";
 
@@ -321,7 +324,7 @@ impl CertifiedShipment<'_> {
         let [first, partner] = &bucket.regional_keys;
         let live = authority.open_regional_bucket(bucket, first).await?;
         live.check_cut(bucket, through)?;
-        let sealed = seal_object(active, bucket, &self.locator, &live.key, &self.signed)?;
+        let sealed = seal_object(active, bucket, &self.locator, live.key(), &self.signed)?;
         drop(live);
         let put = custody.create(RegisteredDestination { bucket, regional: first, locator: &self.locator }, &sealed).await;
         let stored = match custody.read_sealed(bucket, &first.region, &self.locator).await {
@@ -392,8 +395,8 @@ pub async fn prepare_shipment<'a, B: RecoveryImageBuilder>(
     require_bucket_family(&family.family, &body.bucket)?;
     let live = authority.eligible_bucket(&body.bucket).await?;
     live.check_cut(&body.bucket, body.through)?;
-    body.check(live.window, locator)?;
-    if body.bucket_time > live.witnessed_now {
+    body.check(live.window(), locator)?;
+    if body.bucket_time > live.witnessed_now() {
         return Err(fault("Recovery bucket admission time is in the future"));
     }
     drop(live);
@@ -432,8 +435,8 @@ pub async fn prepare_shipment<'a, B: RecoveryImageBuilder>(
     }
     let live = authority.eligible_bucket(&body.bucket).await?;
     live.check_cut(&body.bucket, body.through)?;
-    body.check(live.window, locator)?;
-    if body.bucket_time > live.witnessed_now {
+    body.check(live.window(), locator)?;
+    if body.bucket_time > live.witnessed_now() {
         return Err(fault("Recovery bucket admission time is in the future"));
     }
     drop(live);
@@ -447,15 +450,15 @@ fn open_certificate(
     _active: &RecoveryActivation, expected: &Bucket, live: &EligibleBucket, tenure: &Tenure,
     locator: &str, sealed: &[u8],
 ) -> Result<(CertificateBody, Vec<u8>)> {
-    let opened = open_bucket_record(expected, locator, &live.key, sealed)?;
+    let opened = open_bucket_record(expected, locator, live.key(), sealed)?;
     let body = Signed::<CertificateBody>::from_bytes(&opened)
         .and_then(|signed| signed.verify_in_context(&tenure.signer, logkeeper_contract::SignKind::Tenure.context()))
         .map_err(|_| fault("Recovery certificate signature does not check"))?;
     if body.bucket != *expected || !tenure.covers(&body) {
         return Err(fault("Recovery certificate does not authenticate its exact bucket and writer cut"));
     }
-    body.check(live.window, locator)?;
-    if body.bucket_time > live.witnessed_now {
+    body.check(live.window(), locator)?;
+    if body.bucket_time > live.witnessed_now() {
         return Err(fault("Recovery bucket admission time is in the future"));
     }
     Ok((body, opened.to_vec()))
@@ -503,13 +506,13 @@ async fn ship_regional(
     let RegisteredDestination { bucket, regional, locator } = destination;
     let live = authority.open_regional_bucket(bucket, regional).await?;
     live.check_cut(bucket, through)?;
-    let sealed = seal_object(active, bucket, locator, &live.key, plain)?;
+    let sealed = seal_object(active, bucket, locator, live.key(), plain)?;
     let put = custody.create(destination, &sealed).await;
     let stored = match custody.read_sealed(bucket, &regional.region, locator).await {
         Ok(stored) => stored,
         Err(error) => { put?; return Err(error); }
     };
-    if !open_bucket_record(bucket, locator, &live.key, &stored).is_ok_and(|opened| opened.as_slice() == plain) {
+    if !open_bucket_record(bucket, locator, live.key(), &stored).is_ok_and(|opened| opened.as_slice() == plain) {
         put?;
         return Err(fault("Regional recovery readback does not open to the exact shipped plaintext"));
     }
@@ -740,30 +743,6 @@ impl RegionalFamilyRead {
         chain.push(current);
         chain.reverse();
         Ok(chain)
-    }
-}
-
-pub struct EligibleBucket {
-    pub bucket: Bucket,
-    pub window: Window,
-    pub witnessed_now: Timestamp,
-    pub signed_restorable_floor: u64,
-    pub key: DataKey,
-}
-
-impl EligibleBucket {
-    fn check(&self, expected: &Bucket) -> Result<()> {
-        check_live_bucket(expected, &self.bucket, self.window, self.witnessed_now)
-    }
-
-    fn check_cut(&self, expected: &Bucket, through: u64) -> Result<()> {
-        self.check(expected)?;
-        if through < self.signed_restorable_floor {
-            return Err(Anomaly::from_code(
-                Kind::NotFound(NotFoundKind::CutRetired).code(), "Recovery request precedes the signed restorable floor",
-            ));
-        }
-        Ok(())
     }
 }
 
@@ -1025,8 +1004,8 @@ async fn verify_certificate_read<B: RecoveryImageBuilder>(
         let (_, logical) = image.cut();
         let current = authority.open_regional_bucket(bucket, regional).await?;
         current.check_cut(bucket, cut.covered_position)?;
-        let bucket_end = bucket.end(current.window)?;
-        let witnessed_now = current.witnessed_now;
+        let bucket_end = bucket.end(current.window())?;
+        let witnessed_now = current.witnessed_now();
         drop(current);
         if family.witness.read_index(&family.family).await? == Some(opening.observed) {
             return Ok((VerifiedCertificateRead { opening, cut: logical, bucket_end, witnessed_now }, image));
@@ -1112,7 +1091,7 @@ async fn open_regional_image<B: RecoveryImageBuilder>(
         let sealed = reader.get(&object.locator).await?;
         let current = authority.open_regional_bucket(bucket, regional).await?;
         current.check_cut(bucket, through)?;
-        objects.push(open_object(active, bucket, object, &current.key, &sealed)?);
+        objects.push(open_object(active, bucket, object, current.key(), &sealed)?);
     }
     let image = check_recovery_image(&body, &chain, objects, builder, authority).await?;
     let observed = chain.last().ok_or_else(|| fault("Recovery needs an observed committed family head"))?.identity();

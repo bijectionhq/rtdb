@@ -395,8 +395,8 @@ class StorageShellTests(ShellCase):
     def test_bucket_signed_floor_mutants(self):
         for law, original, mutant in (
             ("live bucket admission preserves the inclusive signed restore floor",
-             "if through < self.signed_restorable_floor {",
-             "if through <= self.signed_restorable_floor {"),
+             "if through < self.live.restorable_floor {",
+             "if through <= self.live.restorable_floor {"),
             ("certificate publication checks the signed floor before both regional writes",
              "live.check_cut(bucket, through)?;\n        let sealed = seal_object(",
              "live.check(bucket)?;\n        let sealed = seal_object("),
