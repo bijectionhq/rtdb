@@ -30,8 +30,8 @@ pub open spec fn stays_clear(after: u64, through: u64, cap: u64, marker: u64) ->
     &&& after < cap ==> through <= cap
 }
 
-/// The histories no longer hold every version after the cursor. `dropped` says that a version of this line is older than
-/// the time floor, so that a merge can have removed one that ended before it. No cursor is exempt, the first one included:
+/// The histories no longer hold every version after the cursor. `dropped` says that the time floor passed a version that a
+/// page from the cursor can show, so that a merge can have removed one that ended by then. No cursor is exempt, the first one included:
 /// a fork or an import inherits the floor of its source with the pruned files.
 // lean-link: feed_delivery = RTDB.Read.FeedPage.expired
 pub open spec fn is_expired(after: u64, floor: u64, after_time: i64, floor_time: i64, dropped: bool) -> bool {

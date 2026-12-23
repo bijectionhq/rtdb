@@ -1496,10 +1496,14 @@ entity TypedFeedPage {
     -- Whatever ends a typed feed, the hosted and the embedded engine name a floor: a whole commit after the refused cursor, from which the same feed can go on.
     -- A cursor inside a commit can get that same commit as its floor, because the end of a commit lies after each event in it.
     -- The floor of a cursor below the retained history is the retained floor, that of an erase is the applied head, or the version through which every shard is complete, and that of an erase under a restore is at or after the marker.
-    -- Where the versions that the serving head can show end at the cursor, the floor is the next version, and the reader waits until the head holds it.
+    -- The same feed is answered at the floor that its end names, while the head has not moved: by a page, or by the marker of a restore.
+    -- Only a floor in an undone interval can lead to one more end, where an erase of that interval is due to the reader.
+    -- A cursor at the newest version has lost nothing, however far the time floor has passed that version, so the follower of a quiet database goes on.
+    -- After that, the first version with a time later than the floor is whole, so a cursor just before it goes on too.
     -- The embedded feed gives this end as `Changes::Expired`, beside the marker of a restore, with the time of the floor and the newest restore at or below it. A cursor past the head stays an error.
     -- Its time floor uses History's surviving version map, including the authenticated marker that follows an undone interval.
     -- A time floor includes every version at that timestamp unless a positional raise excludes it.
+    -- A merge also takes an image that ended at the time of the floor, so a cursor before a version of that time expires.
     -- Retained-history projection starts at the boundary's writer receipt before materializing its images.
     -- A keyed owner projection opens point histories for the admitted lane receipts, with each constituent window sought at its own frontier.
     -- Hosted history admits the keyed owner window on its applied line under the current family mask, floor and restore bounds.

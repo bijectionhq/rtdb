@@ -1531,23 +1531,28 @@ async fn open_window<Fut: Future<Output = Result<Timestamp>> + Send>(
     let min_floor = min_floor.max(owner.floor_version().0).max(home.floor_version().0).max(named.map_or(0, |at| at.0));
     let floor_time = owner.history_floor().max(home.history_floor());
     let raised = home.raised_floor();
-    let floor = || async move {
-        if floor_time == Timestamp::MIN || raised.is_some_and(|floor| floor.time >= floor_time) {
-            return Ok::<_, Anomaly>(min_floor);
-        }
-        Ok(storage.first_surviving_version_at_or_after(home, floor_time).await?
-            .unwrap_or(home.cut().basis.position()).min(seen).max(min_floor))
+    let shown_after = move |at: u64| match follows {
+        Follows::Rows(request) => copies_shown_after(home, &request.table, at),
+        Follows::Every(_) => None,
     };
-    if start.inside && named == Some(Version(after)) {
-        return expired_floor(&history, start, after, time).await.map(Err);
+    // The same feed is answered at the version that this names, at or after `least`, while the head stays: no floor lies
+    // above it, and no copy is shown after it.
+    let floor = |least: u64| async move {
+        let kept = if floor_time == Timestamp::MIN || raised.is_some_and(|floor| floor.time >= floor_time) {
+            min_floor
+        } else {
+            storage.first_surviving_version_at_or_after(home, floor_time).await?
+                .unwrap_or(home.cut().basis.position()).min(seen).max(min_floor)
+        };
+        let mut at = kept.max(least);
+        while let Some(shown) = shown_after(at) { at = shown; }
+        Ok::<_, Anomaly>(at)
+    };
+    if after < min_floor || (start.inside && named == Some(Version(after))) {
+        return expired_floor(&history, start, floor(after).await?, time).await.map(Err);
     }
-    if after < min_floor {
-        return expired_floor(&history, start, floor().await?, time).await.map(Err);
-    }
-    if let Follows::Rows(request) = &follows
-        && let Some(shown) = copies_shown_after(home, &request.table, after)
-    {
-        return expired_floor(&history, start, shown, time).await.map(Err);
+    if let Some(shown) = shown_after(after) {
+        return expired_floor(&history, start, floor(shown).await?, time).await.map(Err);
     }
     let restore = history.restore(after);
     let finishes_cap = start.finishes(restore.map(|mark| mark.position));
@@ -1562,10 +1567,10 @@ async fn open_window<Fut: Future<Output = Result<Timestamp>> + Send>(
         return Err(Anomaly::from_code(crate::errors::BASIS_UNRETAINED, "The cursor is past the applied head"));
     }
     let Some(after_time) = optional_batch_time(time, after).await? else {
-        return expired_floor(&history, start, floor().await?, time).await.map(Err);
+        return expired_floor(&history, start, floor(after).await?, time).await.map(Err);
     };
-    if cursor_is_expired(home, storage, after, min_floor, after_time, floor_time).await? {
-        return expired_floor(&history, start, floor().await?, time).await.map(Err);
+    if cursor_is_expired(home, storage, start, seen, min_floor, after_time, floor_time).await? {
+        return expired_floor(&history, start, floor(after).await?, time).await.map(Err);
     }
     let through = if finishes_cap { after } else { history.bound(after, upper)?.through };
     Ok(Ok((after_time, through)))
@@ -1732,23 +1737,34 @@ fn event_at_or_before(event: &StoredEvent, time: Timestamp, position: Option<u64
 
 /// Whether the histories have lost a version after the cursor. Every feed asks here, so no path has a rule of its own.
 async fn cursor_is_expired(
-    home: &CapturedHead, storage: &DatabaseFiles, after: u64, min_floor: u64, after_time: Timestamp, floor_time: Timestamp,
+    home: &CapturedHead, storage: &DatabaseFiles, start: PageStart, seen: u64, min_floor: u64, after_time: Timestamp,
+    floor_time: Timestamp,
 ) -> Result<bool> {
-    let dropped = after_time < floor_time && floor_drops_a_version(home, storage, floor_time).await?;
-    Ok(rtdb_typed::changes::expired(after, min_floor, after_time.0, floor_time.0, dropped))
+    let dropped = after_time < floor_time && floor_drops_a_version(home, storage, start, seen, floor_time).await?;
+    Ok(rtdb_typed::changes::expired(start.after, min_floor, after_time.0, floor_time.0, dropped))
 }
 
-/// Whether a version of the line is older than the time floor. A database younger than its window has none, and its
-/// histories are whole although its floor is above the first cursor's time. A fork or an import holds the batch times it
-/// inherited, so the versions its source could prune are found here.
-async fn floor_drops_a_version(home: &CapturedHead, storage: &DatabaseFiles, floor_time: Timestamp) -> Result<bool> {
+/// Whether the time floor passed a version that a page from `start` can show, up to `seen`. The page of a follower at the
+/// newest version shows none, however old that version is. A database younger than its window has no version older than its
+/// floor, and its histories are whole although the floor is above the first cursor's time. A fork or an import holds the
+/// batch times it inherited, so the versions its source could prune are found here.
+async fn floor_drops_a_version(
+    home: &CapturedHead, storage: &DatabaseFiles, start: PageStart, seen: u64, floor_time: Timestamp,
+) -> Result<bool> {
+    let shows = |last: u64| {
+        let last = last.min(seen);
+        rtdb_typed::changes::within(last, start.after, last, start.inside)
+    };
     // Another owner can hold a version whose time Home does not.
-    if !home.state().holds_full_history() { return Ok(true); }
+    if !home.state().holds_full_history() { return Ok(shows(seen)); }
     let below = match storage.first_surviving_version_at_or_after(home, floor_time).await? {
         Some(first) => first.saturating_sub(1),
         None => home.cut().basis.position(),
     };
-    Ok(storage.recorded_time(home, below).await?.is_some())
+    if storage.recorded_time(home, below).await?.is_none() { return Ok(false); }
+    // A merge also takes an image that ended at the floor itself, so a version at that time counts as passed.
+    let later = storage.first_surviving_version_at_or_after(home, Timestamp(floor_time.0.saturating_add(1))).await?;
+    Ok(shows(later.map_or(home.cut().basis.position(), |later| later.saturating_sub(1))))
 }
 
 async fn batch_time_at(
@@ -2814,7 +2830,7 @@ mod tests {
         let storage = DatabaseFiles::from(Arc::new(rtdb_unit_store::cache::BufferPool::in_memory(
             1 << 20, rtdb_effects::system::monotonic(),
         )));
-        for (floor_time, expired) in [(-5, None), (10, None), (11, Some(3)), (20, Some(3)), (40, Some(4))] {
+        for (floor_time, expired) in [(-5, None), (10, None), (11, Some(3)), (20, Some(3)), (29, Some(4)), (40, Some(4))] {
             let head = CapturedHead::from(base.state().clone().with_snapshot(rows.snapshot())
                 .with_catalog(Arc::new(base.state().catalog().with_floor_raised(Timestamp(floor_time))))
                 .with_meta(Arc::new(base.state().meta.advance(rtdb_value::coord::TimedCut {
@@ -2827,12 +2843,24 @@ mod tests {
                 Some(first) => assert!(matches!(window,
                     ChangeWindow::Stopped(AdapterChanges::Expired { floor, .. }) if floor == first), "{floor_time}"),
             }
+            // The same feed goes on from the version that its end names.
+            if let ChangeWindow::Stopped(AdapterChanges::Expired { floor, .. }) = window {
+                assert!(matches!(
+                    change_window(&head, &storage, PageStart { after: floor, inside: false }, None, 0, Follows::Every(&[&ReaderScope::Unrestricted])).await.unwrap(),
+                    ChangeWindow::Open { .. }
+                ), "{floor_time}");
+            }
             if floor_time == 40 {
-                // The time floor passed every version that this head serves. The end still names a floor after the cursor.
-                for (inside, next) in [(false, 5), (true, 4)] {
-                    let window = change_window(&head, &storage, PageStart { after: 4, inside }, None, 0, Follows::Every(&[&ReaderScope::Unrestricted])).await.unwrap();
-                    assert!(matches!(window, ChangeWindow::Stopped(AdapterChanges::Expired { floor, .. }) if floor == next), "{inside}");
-                }
+                // The floor passed every version that this head serves, and a follower that has them all lost none.
+                let quiet = change_window(&head, &storage, PageStart { after: 4, inside: false }, None, 0, Follows::Every(&[&ReaderScope::Unrestricted])).await.unwrap();
+                assert!(matches!(quiet, ChangeWindow::Open { through: 4, .. }));
+                let inside = change_window(&head, &storage, PageStart { after: 4, inside: true }, None, 0, Follows::Every(&[&ReaderScope::Unrestricted])).await.unwrap();
+                assert!(matches!(inside, ChangeWindow::Stopped(AdapterChanges::Expired { floor: 4, .. })));
+            }
+            // Versions 2 and 3 have the times 10 and 20. A merge takes what ended at the floor too.
+            for (after, open_through) in [(2, 11), (3, 29)] {
+                let window = change_window(&head, &storage, PageStart { after, inside: false }, None, 0, Follows::Every(&[&ReaderScope::Unrestricted])).await.unwrap();
+                assert_eq!(matches!(window, ChangeWindow::Open { .. }), floor_time <= open_through, "{after} {floor_time}");
             }
         }
     }

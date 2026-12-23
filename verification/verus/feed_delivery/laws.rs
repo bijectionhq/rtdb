@@ -3,7 +3,7 @@
 // (`fields::change_groups`) use it.
 use crate::coverage::{Coverage, Interval, end_spec};
 use crate::scoped_number::scoped_number;
-use crate::delivery::{Keep, RestoreStep, examined, is_expired, is_owed, is_within, keep, owed, restore_step, stays_clear, within};
+use crate::delivery::{Keep, RestoreStep, examined, floor_after, is_expired, is_owed, is_within, keep, owed, restore_step, stays_clear, within};
 use crate::page_start::PageStart;
 use crate::position::{TransactionKey, rises};
 use crate::replaced::{PutOrigin, Replaced, replaced};
@@ -200,19 +200,81 @@ pub proof fn a_later_batch_is_no_older(line: Seq<TransactionKey>, version: u64, 
     no_batch_up_to_it_is_later(line, version, end);
 }
 
-/// A merge removes only a version that ended before the time floor. After an admitted cursor no batch is that old, so none
-/// of their versions can have ended by then.
+/// Up to `seen`, no version after `last` is at or below the time floor.
+pub open spec fn is_last_passed(line: Seq<TransactionKey>, floor_time: i64, seen: u64, last: u64) -> bool {
+    forall|i: int| 0 <= i < line.len() && (#[trigger] line[i]).system_time.0 <= floor_time && line[i].tx_id.0 <= seen
+        ==> line[i].tx_id.0 <= last
+}
+
+/// The time floor passed a version that a page from the cursor can show (`floor_drops_a_version`).
+pub open spec fn passed(line: Seq<TransactionKey>, after: u64, inside: bool, floor_time: i64, last: u64) -> bool {
+    has_older(line, floor_time) && is_within(last, after, last, inside)
+}
+
+/// A merge removes only a version that ended at or before the time floor. After an admitted cursor the page shows no batch
+/// before the floor, so none of their versions can have ended earlier.
 pub proof fn an_admitted_cursor_has_every_later_version(
-    line: Seq<TransactionKey>, after: u64, floor: u64, floor_time: i64, at: int,
+    line: Seq<TransactionKey>, after: u64, inside: bool, floor: u64, floor_time: i64, seen: u64, last: u64, at: int,
 )
     requires
         rises(line),
-        !is_expired(after, floor, time_at(line, after), floor_time, has_older(line, floor_time)),
+        is_last_passed(line, floor_time, seen, last),
+        !is_expired(after, floor, time_at(line, after), floor_time, passed(line, after, inside, floor_time, last)),
         0 <= at < line.len(),
-        after < line[at].tx_id.0,
+        after < line[at].tx_id.0 <= seen,
     ensures floor <= after, floor_time <= line[at].system_time.0,
 {
     a_later_batch_is_no_older(line, after, at);
+}
+
+proof fn a_version_is_no_older_than_a_batch_in_it(line: Seq<TransactionKey>, version: u64, at: int)
+    requires rises(line), 0 <= at < line.len(), line[at].tx_id.0 <= version,
+    ensures line[at].system_time.0 <= time_at(line, version),
+    decreases line.len(),
+{
+    let end = line.len() - 1;
+    assert(line.last() == line[end]);
+    if line.last().tx_id.0 <= version {
+        if at < end {
+            assert(line[at].system_time.0 <= line[end].system_time.0);
+        }
+    } else {
+        let prior = line.drop_last();
+        assert(at < end);
+        assert(prior[at] == line[at]);
+        assert forall|i: int, j: int| 0 <= i < j < prior.len() implies
+            (#[trigger] prior[i]).tx_id.0 < (#[trigger] prior[j]).tx_id.0 && prior[i].system_time.0 <= prior[j].system_time.0
+        by {
+            assert(prior[i] == line[i] && prior[j] == line[j]);
+        }
+        a_version_is_no_older_than_a_batch_in_it(prior, version, at);
+    }
+}
+
+/// The feed that ends at a cursor is answered at the floor that its end names, while the head stays. `named` is at or above
+/// the position floor, and it is the newest version or its time has reached the time floor (`open_window`).
+pub fn a_feed_goes_on_from_the_floor_that_it_named(
+    after: u64, inside: bool, named: u64, Ghost(line): Ghost<Seq<TransactionKey>>, Ghost(floor): Ghost<u64>,
+    Ghost(floor_time): Ghost<i64>, Ghost(seen): Ghost<u64>, Ghost(last): Ghost<u64>,
+) -> (out: u64)
+    requires rises(line), floor <= named, last <= seen, seen <= named || floor_time <= time_at(line, named),
+    ensures
+        after <= out,
+        !is_expired(out, floor, time_at(line, out), floor_time, passed(line, out, false, floor_time, last)),
+{
+    let out = floor_after(after, inside, named);
+    proof {
+        if named < seen {
+            let time = time_at(line, out);
+            assert forall|i: int| 0 <= i < line.len() && (#[trigger] line[i]).tx_id.0 <= named implies
+                line[i].system_time.0 <= time
+            by {
+                a_version_is_no_older_than_a_batch_in_it(line, out, i);
+            }
+            no_batch_up_to_it_is_later(line, named, time);
+        }
+    }
+    out
 }
 
 /// The step a cursor inside a restore takes is a refusal, never a page.

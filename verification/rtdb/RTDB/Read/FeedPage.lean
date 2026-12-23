@@ -92,7 +92,7 @@ theorem an_undone_version_is_on_no_page {after through cap marker at_ : Nat} (st
   · exact stays.1 ⟨by omega, by omega⟩
 
 /-- The histories have lost a version after the cursor. `floor` is the position floor of the database. `dropped` says that
-a version of the line is older than the time floor. -/
+the time floor passed a version that a page from the cursor can show. -/
 def expired (after floor : Nat) (afterTime floorTime : Int) (dropped : Bool) : Prop :=
   after < floor ∨ (afterTime < floorTime ∧ dropped = true)
 
@@ -150,8 +150,9 @@ theorem a_falling_time_crosses_twice :
   exact absurd rises.2.1 (by decide)
 
 /-- Every feed refuses the cursors that `admitWindow` refuses as expired, and no others.
-`first` is the first version at or above the time floor. It is the history floor when an older version exists. A database
-younger than its window has none, and then its history floor is 0. `a_time_floor_is_crossed_once` gives `crossing`. -/
+`first` is the first version at or above the time floor. It is the history floor when the floor passed a version that the
+page can show. A database younger than its window has none, and a follower at the newest version is shown none, and then the
+history floor is 0. `a_time_floor_is_crossed_once` gives `crossing`. -/
 theorem an_expired_cursor_is_the_models {after floor first entryCount through seen : Nat} {afterTime floorTime : Int}
     {dropped : Bool} (crossing : dropped = true → (afterTime < floorTime ↔ after < first)) :
     expired after floor afterTime floorTime dropped ↔

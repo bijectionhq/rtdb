@@ -876,6 +876,7 @@ The feed reads its own history prefix directly and emits other ledger erases at 
 Range repairs and surviving images use the declarations and row versions of that receiving cut.
 An expired Changes cursor reports the first version that satisfies both the position and time floors.
 The floor of a feed that ends always lies after the refused cursor (`rtdb_typed::changes::floor_after`), so a follower that takes a new read there does not meet the same end again.
+The time floor refuses a cursor only if it passed a version that a page from the cursor can show (`floor_drops_a_version`), so a follower at the newest version of a quiet database never expires by time.
 History projects the time floor onto the surviving line, so a floor in an undone interval advances to the authenticated restore marker.
 The time floor includes the first version at its timestamp, and a positional floor can retire a prefix of that tie.
 A positioned range erase rebuilds its images using the erasing version and its visibility declaration.

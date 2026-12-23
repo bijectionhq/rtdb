@@ -38,6 +38,7 @@
     "proof::position::TransactionKey::advances": "rust/crates/value/src/position/key.rs",
     "proof::laws::a_batch_joins_the_line": "verification/verus/feed_delivery/laws.rs",
     "proof::laws::a_later_batch_is_no_older": "verification/verus/feed_delivery/laws.rs",
+    "proof::laws::a_feed_goes_on_from_the_floor_that_it_named": "verification/verus/feed_delivery/laws.rs",
     "proof::coverage::Interval::new": "rust/crates/typed/src/changes/coverage.rs",
     "proof::coverage::Interval::page": "rust/crates/typed/src/changes/coverage.rs",
     "proof::coverage::Coverage::through": "rust/crates/typed/src/changes/coverage.rs",
@@ -556,6 +557,23 @@
         {
           "file": "rust/crates/database/src/feeds/page_start.rs",
           "function": "is_empty",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_ended_feed_names_the_cursor_below_the_floor": {
+      "defect": "An ended feed names the version after its cursor, also where the floor lies higher, so the same feed ends there again.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/delivery.rs",
+          "find": "    if floor < next { next } else { floor }",
+          "replace": "    next"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/delivery.rs",
+          "function": "floor_after",
           "category": "postcondition not satisfied"
         }
       ]
