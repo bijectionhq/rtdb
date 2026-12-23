@@ -203,8 +203,7 @@ pub enum Served<T> {
     Current(T),
     /// The database left the pool read: the route's pool and generation.
     Moved { pool: Pool, route_generation: rtdb_cell_records::records::RouteGeneration },
-    Absent,
-    /// The database ended, as its End says.
+    /// The database ended, as its End says, or it has no head.
     Gone(NameGone),
 }
 
@@ -655,7 +654,9 @@ impl HeadAccess {
         let log = self.logs.of(&Pool::new(pool)).await?.database(database);
         let observed = match log.observe_head().await {
             Ok(observed) => observed,
-            Err(Refusal::NotFound) => return Ok(Served::Absent),
+            Err(Refusal::NotFound) => return Ok(Served::Gone(
+                head_evidence::headless(&self.registers.control_records(), &self.cell, Db(database)).await?,
+            )),
             Err(error) => return Err(keeper_refusal(error)),
         };
         let (head, epoch) = (&observed.head, observed.writer_epoch);

@@ -120,6 +120,18 @@ fn assert_docs(census: Census, head: &Versioned<Head>, live: u64) -> [u64; 4] {
 }
 
 #[tokio::test]
+async fn a_database_without_a_head_is_gone_only_without_its_birth_record() {
+    let fixture = Fixture::new().await;
+    let (cell, unborn) = (Cell::new("cell"), Db(Uuid::from_u128(77)));
+    let records = fixture.access.registers.control_records();
+    let birth = rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap();
+    records.create_named(&cell, unborn, &rtdb_cell_records::records::NamedRecord::new("unborn", birth)).await.unwrap();
+    assert!(matches!(fixture.access.serving_epoch("pool", unborn.0).await.unwrap(), crate::head_access::Served::Gone(crate::head_evidence::NameGone::UnderWay)));
+    records.forget_named(&cell, unborn).await.unwrap();
+    assert!(matches!(fixture.access.serving_epoch("pool", unborn.0).await.unwrap(), crate::head_access::Served::Gone(crate::head_evidence::NameGone::Unknown)));
+}
+
+#[tokio::test]
 async fn logical_census_reads_a_parked_root_and_returns_new_totals_after_an_erase() {
     let fixture = Fixture::new().await;
     let database = fixture.log.database();

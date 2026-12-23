@@ -576,7 +576,6 @@ fn served<T>(read: Result<Served<T>>) -> Reply<T> {
         Served::Current(answer) => Ok(answer),
         Served::Moved { pool, route_generation } => Err(super::moved(pool, route_generation)),
         Served::Gone(state) => Err(super::name_gone(state)),
-        Served::Absent => Err(gone(GoneCause::Unspecified)),
     }
 }
 
