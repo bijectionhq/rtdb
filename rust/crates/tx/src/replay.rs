@@ -107,7 +107,7 @@ impl ReplayError {
     pub fn into_anomaly(self) -> Anomaly {
         match self {
             Self::Regressed(error) | Self::Failed { error, .. } => error,
-            Self::Extension { kind, .. } => kind.anomaly(),
+            Self::Extension { kind, at, .. } => refused_at(kind.anomaly(), at),
         }
     }
 
@@ -121,10 +121,16 @@ impl ReplayError {
         if checkpoint::resumable(state.head.0, at.0, through.0, anchor) {
             Self::Extension { at, through, kind, resume: Box::new(state) }
         } else {
-            Self::failed(kind.anomaly(), None)
+            Self::failed(refused_at(kind.anomaly(), at), None)
         }
     }
 }
+
+/// The context entry of a refusal that names the position of the record at which a replay stopped.
+pub const REFUSED_RECORD: &str = "refused_record";
+
+/// `error`, met by a replay at the record `at`.
+pub fn refused_at(error: Anomaly, at: Lsn) -> Anomaly { error.with_context(REFUSED_RECORD, at.0.into()) }
 
 fn replay_scan_failure(error: ScanError, resume: Option<Committed>) -> ReplayError {
     match error {
@@ -1306,12 +1312,12 @@ impl Committed {
                     Ok(opening) => opening,
                     Err(error) => match ExtensionKind::from_anomaly(&error) {
                         Some(kind) => return Err(ReplayError::extension(state, lsn, end, kind, None)),
-                        None => return Err(ReplayError::failed(error, Some(state))),
+                        None => return Err(ReplayError::failed(refused_at(error, lsn), Some(state))),
                     },
                 };
                 let stored = Sha256::digest(&bytes).into();
                 if let Err(error) = opening.check_import(lsn, &state) {
-                    return Err(ReplayError::failed(error, Some(state)));
+                    return Err(ReplayError::failed(refused_at(error, lsn), Some(state)));
                 }
                 if let Err(error) = state.apply_log(db_log, lsn, opening.entry, opening.charge).await {
                     // A root is collected only once a newer one covers its cut. The opening starts at the newest root up to
@@ -1323,7 +1329,7 @@ impl Committed {
                     if let Some(kind) = ExtensionKind::from_anomaly(&error) {
                         return Err(ReplayError::extension(state, lsn, end, kind, None));
                     }
-                    return Err(ReplayError::failed(error, Some(state)));
+                    return Err(ReplayError::failed(refused_at(error, lsn), Some(state)));
                 }
                 state.read_back(stored, opening.digest).map_err(ReplayError::Regressed)?;
                 state.stand_on(records.consumed()).map_err(ReplayError::Regressed)?;
@@ -1352,7 +1358,9 @@ impl Committed {
         db_log: &SegmentLog, catalogs: &Catalogs, receipt_retention: std::time::Duration, end: Lsn,
         expected: Option<FrameCoordinates>,
     ) -> std::result::Result<Self, ReplayError> {
-        let (floor, mut decoded, retained_end) = db_log.read_retained_prefix(end, |lsn, bytes| db_log.decode_charged(lsn, bytes)).await
+        let (floor, mut decoded, retained_end) = db_log.read_retained_prefix(end, |lsn, bytes| {
+            db_log.decode_charged(lsn, bytes).map_err(|error| refused_at(error, lsn))
+        }).await
             .map_err(|error| ReplayError::failed(error, None))?;
         let predecessor = Lsn(floor.0.checked_sub(1).ok_or_else(|| ReplayError::failed(no_retained_admission_basis(), None))?);
         let extension = match &retained_end {
@@ -1488,7 +1496,7 @@ impl Committed {
         for Retained { at, entry: opening, digest, consumed } in decoded {
             let is_covered = checkpoint.as_ref().is_some_and(|(through, _, _, _)| at <= *through);
             if !is_covered {
-                opening.check_import(at, &state).map_err(|error| ReplayError::failed(error, None))?;
+                opening.check_import(at, &state).map_err(|error| ReplayError::failed(refused_at(error, at), None))?;
             }
             let exact = opening.digest;
             let previous = if is_covered {
@@ -1498,7 +1506,7 @@ impl Committed {
             };
             let DecodedEntry { entry, charge, .. } = opening;
             let mut checked = state.check_entry(at, &entry, previous, cell)
-                .map_err(|error| ReplayError::failed(error, None))?;
+                .map_err(|error| ReplayError::failed(refused_at(error, at), None))?;
             checked.segment = FrameSegment::of(db_log, at);
             if is_covered && let Some(admitted) = &mut covered {
                 admitted.advance(&checked, &entry.sections, &state.readable_schemas, exact)
@@ -1511,7 +1519,7 @@ impl Committed {
                 if let Some(kind) = ExtensionKind::from_anomaly(&error) {
                     return Err(ReplayError::extension(state, at, end, kind, anchor));
                 }
-                return Err(ReplayError::failed(error, None));
+                return Err(ReplayError::failed(refused_at(error, at), None));
             }
             state.read_back(digest, exact).map_err(ReplayError::Regressed)?;
             state.stand_on(consumed).map_err(ReplayError::Regressed)?;

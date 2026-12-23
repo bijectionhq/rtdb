@@ -113,13 +113,17 @@ impl HeadAuthority for NodeHeads {
         self.seats.locate(db).await
     }
 
+    fn woken(&self, db: Db, refused: Option<&Anomaly>) {
+        match refused {
+            Some(refused) => self.seats.report_refused_open(db, refused),
+            None => self.seats.opened(db),
+        }
+    }
+
     async fn apply_seal_again(&self, db: Db, op: SealOp, kept: &mut KeptLook) -> Result<SealOutcome> {
         let SealOp::Seat { expected_version, permit, writer_epoch, next_standing } = op else { return self.apply_seal(db, op).await };
         let seated = self.seats.seat(db, expected_version, permit, writer_epoch, &next_standing, kept).await;
-        match &seated {
-            Ok(_) => self.seats.opened(db),
-            Err(refused) => self.seats.report_refused_open(db, refused),
-        }
+        self.woken(db, seated.as_ref().err());
         seated
     }
 
@@ -236,7 +240,7 @@ impl HeadAuthority for NodeHeads {
             }
             SealOp::DeclareLost { expected_version, order, .. } => {
                 self.seats.declare_lost(db, expected_version, order).await
-                    .inspect_err(|refused| self.seats.report_refused_open(db, refused))
+                    .inspect_err(|refused| self.seats.report_refused_loss(db, refused))
             }
         }
     }
@@ -272,7 +276,7 @@ impl HeadAuthority for NodeHeads {
     ) -> Result<Born> {
         let born = self.seats.birth(db, &plan, terms, admission).await;
         if let (BirthPlan::LossSuccessor { lost, .. }, Err(refused)) = (&plan, &born) {
-            self.seats.report_refused_open(lost.db(), refused);
+            self.seats.report_refused_loss(lost.db(), refused);
         }
         born
     }

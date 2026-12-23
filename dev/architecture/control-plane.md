@@ -256,7 +256,9 @@ RTDB first tries to recover the boundary from the keepers of that segment, so a 
 Only a recovery that got nothing from the keepers leads further (`decide::keepers_gave_nothing`). An error of the object store, a register, a key or a permission is returned as it is: nothing is declared and the operator repeats the call.
 The newest checkpoint must cover everything below that segment. Otherwise an older segment holds acknowledged records that nobody asked about, and the loss is refused (`rtdb.multi/loss-uncovered`).
 That happens after two takeovers in a row that wrote nothing: the empty segment between is gone, and the records lie whole in the segment below it.
-Each refusal of that kind, and each open that `rtdb/genesis-missing`, `rtdb/segment-forgotten`, `rtdb.history/behind-schema` or `rtdb/fold-encoder` refuses, tells an operator (`rtdb_open_refused_total`, `Seats::report_refused_open`).
+Each refusal of that kind tells an operator (`rtdb_open_refused_total`, `Seats::report_refused_loss`), and so does each refused open (`Seats::report_refused_open`).
+`says` in `seats/refused_open.rs` names the refusals of an open that are not told at once: those that pass by themselves are told after five minutes of failing tries, and those of a database that is due no writer or whose root is damaged are told elsewhere.
+A code that `METRICS` does not name counts under `rtdb/open-refused`, and the log line begins with it. A replay adds the position of the record that it refused (`rtdb_tx::replay::refused_at`).
 A seat reads the way to the records before it seals ([The look before a seal](writer.md#the-look-before-a-seal)), so such a refusal leaves the head as it is.
 It is no sign of a loss. Nothing declares a loss or disposes of a database because of it, and no operator should: the head still names the way to every acknowledged record.
 Then every member of that segment is asked once in the birth of the successor and once more before the seal (`Seats::give_up_replaced`, `DatabaseLog::account_replaced`). The head, the key home and the listing of stored roots must answer first.

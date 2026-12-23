@@ -220,7 +220,7 @@
       ],
       "require": {
         "a warm replay applies what it read": "let mut records = db_log\\.records_for_replay\\(from\\.\\.=end\\);\\s*while let Some\\(record\\) = records\\.next\\(\\)\\.await \\{[\\s\\S]*?db_log\\.decode_charged\\(lsn, &bytes\\)[\\s\\S]*?state\\.apply_log\\(db_log, lsn, opening\\.entry, opening\\.charge\\)\\.await",
-        "a cold replay decodes only the retained log": "let \\(floor, mut decoded, retained_end\\) = db_log\\.read_retained_prefix\\(end, \\|lsn, bytes\\| db_log\\.decode_charged\\(lsn, bytes\\)\\)\\.await",
+        "a cold replay decodes only the retained log": "let \\(floor, mut decoded, retained_end\\) = db_log\\.read_retained_prefix\\(end, \\|lsn, bytes\\| \\{\\s*db_log\\.decode_charged\\(lsn, bytes\\)\\.map_err\\(\\|error\\| refused_at\\(error, lsn\\)\\)\\s*\\}\\)\\.await",
         "one place moves the applied head, to what the state was shown": "fn reach\\(&mut self, shown: standing::Shown\\) \\{\\s*self\\.head = Lsn\\(shown\\.head\\(\\)\\);"
       }
     },

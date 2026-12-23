@@ -828,6 +828,15 @@ One erase can wait: one that reaches a key named by a census declaration that wa
 `RaiseFloor` is refused as `Suspended` for as long as the suspension stands, also by the writer itself. Resume the database first.
 A suspension that stands for longer than the history window is counted by `rtdb_suspension_outlasts_window_total`, and the new alert `RtdbSuspensionOutlastsWindow` tells an operator.
 
+=== Every database that cannot open is reported
+
+`rtdb_open_refused_total` counted five reasons, and a database that was refused for any other one was known to its clients alone.
+A writer that refuses an acknowledged record for good is one such case: each successor is refused at the same record.
+Every refused open counts now, and `RtdbOpenRefused` tells an operator. The log line names the code and, if one record was refused, its position.
+New values of the label `code` are `rtdb/multi-replay`, `rtdb/format-unsupported`, `rtdb/memory-budget-exceeded` and `rtdb/open-refused`, which stands for every code without a value of its own.
+A refusal that passes by itself, such as a moving head, a busy node or keepers without a quorum, counts once it has lasted for five minutes. So the alert can also fire during a long outage of the keepers or the object store.
+Do not reset or drop the database because of it.
+
 === A database that cannot open because of a gap in its log is reported
 
 A database whose log misses a segment refuses every request with `rtdb/genesis-missing`, and only its clients saw that.

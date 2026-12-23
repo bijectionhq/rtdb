@@ -269,7 +269,11 @@
 -- Each take claims a fresh take number and writes its members under it, and only the take whose claim is still current freezes.
 -- It releases the admission only after the new lineage register exists.
 -- The operator supplies a rebuild identity on the authenticated operator listener, and a retry observes or resumes the same rebuild and answers the same census.
--- An open or a declared loss that is refused because a part of the log is missing is an incident that names the database and the reason: when it begins, and again after each 30 minutes in which it is tried. An open that succeeds ends it.
+-- Every refused open is an incident that names the database, the reason and, where a record was refused, the position of that record: when it begins, and again after each 30 minutes in which it is tried. An open that succeeds ends it.
+--- A reason that the build does not list is told with its own code.
+--- A refusal that passes by itself, because a head moves, something is busy or something does not answer, is told once the node's tries have failed for five minutes.
+--- A database that ended, moved to another pool, is suspended or is quarantined is due no writer, and a damaged root is an incident of its own: neither is told as a refused open.
+--- A declared loss that is refused because a part of the log is missing or another build wrote it is told in the same way. Every other refusal of it answers only its caller.
 -- A rebuild that stands open for longer than one call can take is an incident that names its identity, and again after each such time.
 -- The census and its receipts are readable by rebuild identity at any time after the binding, in ascending database order, and the read changes nothing.
 -- A member of a frozen census is disposed once: the first disposal binds its caller label, and every retry with that label replays the same lifecycle Drop receipt key, fixed by the rebuild, the database and the issuance time of the order.

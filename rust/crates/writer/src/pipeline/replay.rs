@@ -10,7 +10,7 @@ use std::sync::Arc;
 use logkeeper_contract::{Head, Lsn};
 use rtdb_log::{DatabaseLog, ends::FreshEnd, segment_log::SegmentLog};
 use rtdb_unit_store::{IoClass, ReadContext};
-use rtdb_tx::replay::{Committed, ReplayError, SegmentStart};
+use rtdb_tx::replay::{Committed, ReplayError, SegmentStart, refused_at};
 use rtdb_value::{coord::DatabaseId, error::{Anomaly, ConflictKind, FaultKind, InterruptedKind, Kind, Result}};
 
 use super::{WriterCore, writer::{AcknowledgedEnd, Answer, Unsent}, receipt_evidence::{ReceiptsNow, Prefix, Recorded}, refresh::{AfterFailure, Refresh}, seat::Health};
@@ -283,10 +283,10 @@ impl WriterCore {
 
     fn keep_replayed(&mut self, error: ReplayError) -> Anomaly {
         match error {
-            ReplayError::Extension { kind, resume, .. } => {
+            ReplayError::Extension { kind, resume, at, .. } => {
                 self.seat.phase.install(*resume);
                 self.publish_exact_mirror();
-                kind.anomaly()
+                refused_at(kind.anomaly(), at)
             }
             ReplayError::Failed { error, resume } => {
                 // Without a resumable prefix the writer is not put back.
