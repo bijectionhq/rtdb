@@ -677,6 +677,7 @@ entity TypedRead {
     -- The witness still covers it and a conservative history check can conflict.
     -- Strict continuation retains the original cut and exclusive last delivered key and id.
     -- Applying that keyset to a fresh read can instead reveal a newly inserted tie.
+    -- A sort and a continuation compare rows by one order, so the page after any row of a sorted answer neither skips nor repeats a row.
     -- At this row limit a common sequence of admitted fresh reads needs only the delivered boundary and the more bit to resume the same recipe.
     -- Replacing the held cut preserves a finite enumeration exactly when every requested page reached at the original cut passes exact replay.
     -- Even an unchanged first lookahead can hide a later insertion beyond the first witness.

@@ -50,6 +50,15 @@ pub open spec fn refined(settled: Ordering, next: Ordering, descending: bool) ->
     if settled != Ordering::Equal { settled } else if descending { reversed(next) } else { next }
 }
 
+/// Whether a row comes after a position, given how its values compare with the position's.
+pub open spec fn comes_after(values: Ordering, place: (Seq<u8>, Option<Seq<u8>>), start: (i64, Option<i64>)) -> bool {
+    values == Ordering::Greater || (values == Ordering::Equal && match place.1 {
+        None => false,
+        Some(at) => lex::before(at, place.0)
+            || (place.0 == at && match start.1 { None => false, Some(from) => start.0 > from }),
+    })
+}
+
 /// An entry at another suffix lies on the side of the cursor its suffix does, whatever follows either.
 proof fn suffix_decides(prefix: Seq<u8>, suffix: Seq<u8>, tail: Seq<u8>, cursor: Seq<u8>)
     requires suffix == cursor || apart(suffix, cursor),
@@ -258,11 +267,7 @@ pub(crate) fn refine(settled: Ordering, next: Ordering, descending: bool) -> Ord
 /// Tied rows follow by place and then by valid start, ascending in either page direction.
 /// A cursor without a place or without a start excludes the whole tie at that point.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (values == Ordering::Greater || (values == Ordering::Equal && match place.1 {
-        None => false,
-        Some(at) => lex::before(at@, place.0@)
-            || (place.0@ == at@ && match start.1 { None => false, Some(from) => start.0 > from }),
-    })),
+    ensures out == comes_after(values, (place.0@, match place.1 { Some(at) => Some(at@), None => None }), start),
 ))]
 pub(crate) fn row_follows(values: Ordering, place: (&[u8], Option<&[u8]>), start: (i64, Option<i64>)) -> bool {
     match values {

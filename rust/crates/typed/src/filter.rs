@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use rtdb_value::place::{family_of, row_key};
 use rtdb_value::truth::Relation;
 
-use super::ordered_merge::page;
+use super::ordered_merge::{page, position::{Ties, settle}};
 use super::model::{ColumnType, MAX_FILTER_TERMS, Row, TableDef, TableName, ValidTime, Value};
 
 pub(crate) mod instants;
@@ -118,25 +118,31 @@ impl Keyset {
 
     /// Extend the order values and id. Neither tie follows the direction of a sort column.
     pub fn with_ties(mut self, place: &[u8], start: i64, include_place: bool, include_valid: bool) -> Self {
-        if include_place || include_valid { self.0.push(Value::Binary(place.to_vec())); }
-        if include_valid { self.0.push(Value::Timestamp(start)); }
+        match Ties::kept(include_place, include_valid) {
+            Ties::Row => {}
+            Ties::Place => self.0.push(Value::Binary(place.to_vec())),
+            Ties::PlaceAndStart => self.0.extend([Value::Binary(place.to_vec()), Value::Timestamp(start)]),
+        }
         self
     }
 
     /// A returned continuation must retain every distinction the producer uses.
     /// Authored lower bounds can deliberately exclude an entire group of ties.
     pub fn is_page_position(&self, order: &[OrderKey], spans_places: bool, temporal: bool) -> bool {
-        self.0.len() == order.len() + 1 + usize::from(spans_places || temporal) + usize::from(temporal)
-            && self.place(order).is_some() == (spans_places || temporal)
-            && self.valid_start(order).is_some() == temporal
+        self.ties(order).is_some_and(|ties| ties.same(Ties::kept(spans_places, temporal)))
             && matches!(self.0.get(order.len()), Some(Value::Id(_)))
+    }
+
+    /// What the position carries after its order values and id, or nothing where it is no row position.
+    fn ties(&self, order: &[OrderKey]) -> Option<Ties> {
+        Ties::carried(self.0.len(), order.len() + 1, self.place(order).is_some(), self.valid_start(order).is_some())
     }
 
     /// Compare a complete position with an authored bound at the bound's precision.
     #[allow(clippy::indexing_slicing, reason = "The length is checked first, and `compare_values` reads only below it.")]
     pub fn precedes_position(&self, order: &[OrderKey], position: &Self) -> bool {
-        let len = order.len() + 1 + usize::from(self.place(order).is_some()) + usize::from(self.valid_start(order).is_some());
-        len == self.0.len() && len <= position.0.len()
+        let len = self.0.len();
+        self.ties(order).is_some() && len <= position.0.len()
             && Self::compare_values(order, len, |i| &position.0[i], self).is_gt()
     }
 
@@ -149,13 +155,11 @@ impl Keyset {
 
     /// Tests the exclusive page bound using exactly the tie-break fields it carries.
     pub fn precedes_row(&self, order: &[OrderKey], row: &Row) -> bool {
-        let (place, start) = (self.place(order), self.valid_start(order));
-        let values = order.len() + 1;
-        if self.0.len() != values + usize::from(place.is_some()) + usize::from(start.is_some()) { return false; }
-        let ordering = Self::compare_prefix(order, values, |index| {
+        if self.ties(order).is_none() { return false; }
+        let ordering = Self::compare_prefix(order, order.len() + 1, |index| {
             order.get(index).map_or(&Column::Id, |key| &key.column).value(row)
         }, self);
-        page::row_follows(ordering, (row.place.as_slice(), place), (row.valid.from, start))
+        page::row_follows(ordering, (row.place.as_slice(), self.place(order)), (row.valid.from, self.valid_start(order)))
     }
 
     pub fn place(&self, order: &[OrderKey]) -> Option<&[u8]> {
@@ -180,14 +184,11 @@ impl Keyset {
     }
 
     /// Compares the first `len` values. Values past the order's keys ascend.
+    #[allow(clippy::indexing_slicing, reason = "`settle` asks only for places below the shorter length.")]
     fn compare_prefix<V: Borrow<Value>>(order: &[OrderKey], len: usize, left: impl Fn(usize) -> V, right: &Self) -> Ordering {
-        let mut settled = Ordering::Equal;
-        for (index, right) in right.0.iter().take(len).enumerate() {
-            let descending = order.get(index).is_some_and(|key| key.descending);
-            settled = page::refine(settled, left(index).borrow().cmp(right), descending);
-            if settled.is_ne() { break; }
-        }
-        settled
+        settle(len.min(right.0.len()), |index| {
+            (left(index).borrow().cmp(&right.0[index]), order.get(index).is_some_and(|key| key.descending))
+        })
     }
 }
 
@@ -905,6 +906,32 @@ mod tests {
             next.valid = ValidTime { from: start, to: None };
             assert_eq!(cursor.precedes_row(&order, &next), follows, "a continuation resumes at the row's next slice");
             assert!(!short.precedes_row(&order, &next), "a position without ties excludes its whole row");
+        }
+    }
+
+    #[test]
+    fn pages_of_a_sorted_answer_meet_at_every_row() {
+        let order = [
+            OrderKey { column: Column::Field("n".into()), descending: true },
+            OrderKey { column: Column::ValidTo, descending: false },
+        ];
+        let mut rows = Vec::new();
+        for (n, id, place, from) in [
+            (2, b"b", b"p", 1), (1, b"a", b"q", 1), (2, b"a", b"q", 7), (2, b"a", b"p", 3), (1, b"a", b"p", 1), (2, b"a", b"p", 1),
+        ] {
+            let mut next = row(id, place, n);
+            next.valid = ValidTime { from, to: Some(20 - from) };
+            rows.push(next);
+        }
+        let position = |row: &Row| Keyset::of_page(&order, row, true, true);
+        rows.sort_by(|left, right| Keyset::compare(&order, &position(left), &position(right)));
+        for (last, stop) in rows.iter().enumerate() {
+            let cursor = position(stop);
+            assert!(cursor.is_page_position(&order, true, true));
+            for (index, row) in rows.iter().enumerate() {
+                assert_eq!(cursor.precedes_row(&order, row), last < index);
+                assert_eq!(cursor.precedes_position(&order, &position(row)), last < index);
+            }
         }
     }
 

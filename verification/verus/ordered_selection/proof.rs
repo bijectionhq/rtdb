@@ -40,6 +40,9 @@ use production as selection;
 #[path = "../../../rust/crates/typed/src/ordered_merge/page.rs"]
 mod page;
 
+#[path = "../../../rust/crates/typed/src/ordered_merge/position.rs"]
+mod position;
+
 mod keys;
 mod laws;
 

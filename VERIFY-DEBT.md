@@ -5304,3 +5304,4 @@ It may name a row as stale because `glue.py` certifies the function; delete such
 - `refactor(session)` decides whether a failed read restarts by `restart/step.rs` (new Verus area `read_restarts`, 2 laws, 3 controls).
   The answers are the same; the two debug lines of a restart are one.
   Owes a build, `cargo test --locked -p rtdb-session restart`, the area with its controls, clippy and the census.
+- `refactor(typed)`: `ordered_merge/position.rs` decides what a row position carries and compares positions for the sort and the continuation alike (READ-PAGE-11 and READ-PAGE-12 in `ordered_selection`). Not run: Verus with its three new controls, `cargo test --locked -p rtdb-typed filter`. That the order of `Value` is mirrored and transitive is a premise of READ-PAGE-11, and that `Binary` and `Timestamp` values compare as bytes and as numbers is read, not proved. The index tables are owed.

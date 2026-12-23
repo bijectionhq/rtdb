@@ -1,5 +1,5 @@
 {
-  "summary": "The ordered page's one comparator and heap step, and its continuation: suffixes in the page direction, places ascending, ties to the range number, and any chain of pages equal to one unbounded read at the cut. The encoders of indexed values and ids are injective, prefix-free and order preserving, so a stored suffix is its row's position. Two indexed values compare as their encodings sort.",
+  "summary": "The ordered page's one comparator and heap step, and its continuation: suffixes in the page direction, places ascending, ties to the range number, and any chain of pages equal to one unbounded read at the cut. The encoders of indexed values and ids are injective, prefix-free and order preserving, so a stored suffix is its row's position. Two indexed values compare as their encodings sort. A position carries exactly the ties that its read can meet, and the page after any row of a sorted answer neither skips nor repeats a row, for any directions of the keys.",
   "caller_sources": [
     "rust/crates/query-operators/src/vectorized_agg.rs",
     "rust/crates/value/src/index_key.rs",
@@ -105,7 +105,20 @@
     "proof::production::precedes": "rust/crates/typed/src/ordered_merge/selection.rs",
     "proof::production::rank_order": "rust/crates/typed/src/ordered_merge/selection.rs",
     "proof::production::rank_transitive": "rust/crates/typed/src/ordered_merge/selection.rs",
-    "proof::production::page_order_is_lawful": "rust/crates/typed/src/ordered_merge/selection.rs"
+    "proof::production::page_order_is_lawful": "rust/crates/typed/src/ordered_merge/selection.rs",
+    "proof::position::a_chained_comparison": "rust/crates/typed/src/ordered_merge/position.rs",
+    "proof::position::a_difference_stays": "rust/crates/typed/src/ordered_merge/position.rs",
+    "proof::position::a_later_row_follows": "rust/crates/typed/src/ordered_merge/position.rs",
+    "proof::position::a_mirrored_comparison": "rust/crates/typed/src/ordered_merge/position.rs",
+    "proof::position::a_row_follows_every_earlier_one": "rust/crates/typed/src/ordered_merge/position.rs",
+    "proof::position::a_sort_and_a_continuation_agree": "rust/crates/typed/src/ordered_merge/position.rs",
+    "proof::position::a_written_position_reads_back": "rust/crates/typed/src/ordered_merge/position.rs",
+    "proof::position::consecutive_pages_meet": "rust/crates/typed/src/ordered_merge/position.rs",
+    "proof::position::no_two_rows_follow_each_other": "rust/crates/typed/src/ordered_merge/position.rs",
+    "proof::position::settle": "rust/crates/typed/src/ordered_merge/position.rs",
+    "proof::position::Ties::carried": "rust/crates/typed/src/ordered_merge/position.rs",
+    "proof::position::Ties::kept": "rust/crates/typed/src/ordered_merge/position.rs",
+    "proof::position::Ties::same": "rust/crates/typed/src/ordered_merge/position.rs"
   },
   "controls": {
     "compare_numbers_backwards": {
@@ -586,6 +599,57 @@
           "file": "rust/crates/typed/src/ordered_merge/page.rs",
           "function": "stops_at_allowance",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "drop_the_start_of_a_slice": {
+      "defect": "A position of a temporal read keeps the place alone.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/ordered_merge/position.rs",
+          "find": "            Ties::PlaceAndStart\n        } else if places {",
+          "replace": "            Ties::Place\n        } else if places {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/ordered_merge/position.rs",
+          "function": "kept",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "accept_a_position_without_its_place": {
+      "defect": "A position with one more value is taken whatever the value is.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/ordered_merge/position.rs",
+          "find": "1 => if place { Some(Ties::Place) } else { None },",
+          "replace": "1 => Some(Ties::Place),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/ordered_merge/position.rs",
+          "function": "carried",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "settle_on_a_tie_of_the_first_key": {
+      "defect": "A descending key is compared as an ascending one.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/ordered_merge/position.rs",
+          "find": "refine(Ordering::Equal, next, descending)",
+          "replace": "refine(Ordering::Equal, next, false)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/ordered_merge/position.rs",
+          "function": "settle",
+          "category": "invariant not satisfied at end of loop body"
         }
       ]
     }
