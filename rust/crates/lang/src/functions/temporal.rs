@@ -548,17 +548,29 @@ fn eval_epoch_nanos_be(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> 
         return Err(time_err("epoch_nanos_be requires timestamp input"));
     };
     let nanos = i128::from(*value) * (1_000_000_000 / i128::from(unit.units_per_second()));
-    Ok(Value::Binary((nanos as i64).to_be_bytes().to_vec()))
+    let nanos = i64::try_from(nanos).map_err(|_| overflow())?;
+    Ok(Value::Binary(nanos.to_be_bytes().to_vec()))
 }
 
-fn eval_multi_field_interval(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
+fn eval_multi_field_interval(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> { interval_of_fields(args) }
+
+/// The interval of its months, days and nanoseconds, of which the last ones may be left out.
+fn interval_of_fields(args: &[Value]) -> Result<Value> {
+    if args.len() > 3 { return Err(time_err("An interval has at most 3 fields")); }
     if args.iter().any(is_null) {
         return Ok(Value::Null);
     }
-    let months = args.first().and_then(integer).unwrap_or(0) as i32;
-    let days = args.get(1).and_then(integer).unwrap_or(0) as i32;
-    let nanos = args.get(2).and_then(integer).unwrap_or(0) as i64;
-    Ok(Value::IntervalMonthDayMicro { months, days, nanoseconds: nanos })
+    Ok(Value::IntervalMonthDayMicro {
+        months: interval_field(args, 0)?, days: interval_field(args, 1)?, nanoseconds: interval_field(args, 2)?,
+    })
+}
+
+fn interval_field<T: TryFrom<i128>>(args: &[Value], index: usize) -> Result<T> {
+    let field = match args.get(index) {
+        Some(value) => integer(value).ok_or_else(|| time_err("An interval field requires an integer"))?,
+        None => 0,
+    };
+    T::try_from(field).map_err(|_| overflow())
 }
 
 fn tstz_ty() -> LogicalType {
@@ -941,4 +953,24 @@ pub enum TemporalArithOp {
     Sub,
     Mul,
     Div,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_interval_refuses_a_field_that_is_no_integer_or_does_not_fit() {
+        assert_eq!(interval_of_fields(&[Value::I64(-2), Value::I64(3)]).unwrap(),
+            Value::IntervalMonthDayMicro { months: -2, days: 3, nanoseconds: 0 });
+        assert_eq!(interval_of_fields(&[Value::I64(1), Value::Null]).unwrap(), Value::Null);
+        let wide = i64::from(i32::MAX) + 1;
+        for (fields, code) in [
+            (vec![Value::I64(wide)], OVERFLOW_ERROR), (vec![Value::I64(0), Value::I64(-wide - 1)], OVERFLOW_ERROR),
+            (vec![Value::Utf8("1".into())], crate::errors::FUNCTION_TYPE_MISMATCH),
+            (vec![Value::I64(0); 4], crate::errors::FUNCTION_TYPE_MISMATCH),
+        ] {
+            assert_eq!(interval_of_fields(&fields).unwrap_err().code.name, code.name, "{fields:?}");
+        }
+    }
 }

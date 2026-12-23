@@ -35,6 +35,17 @@ async fn sql_extract_and_trunc_normalize_fields_and_execute_real_projection() {
 }
 
 #[tokio::test]
+async fn epoch_nanos_be_refuses_an_instant_outside_the_nanosecond_range() {
+    let bytes = |nanos: i64| [vec![V::Binary(nanos.to_be_bytes().to_vec())]];
+    assert_eq!(query("SELECT EPOCH_NANOS_BE(TIMESTAMP '2262-04-11T23:47:16.854775Z')", "UTC").await.unwrap(), bytes(i64::MAX - 807));
+    assert_eq!(query("SELECT EPOCH_NANOS_BE(TIMESTAMP '1969-12-31T23:59:59.999999Z')", "UTC").await.unwrap(), bytes(-1_000));
+    for instant in ["2262-04-11T23:47:16.854776Z", "1677-09-21T00:12:43.145224Z"] {
+        let error = query(&format!("SELECT EPOCH_NANOS_BE(TIMESTAMP '{instant}')"), "UTC").await.unwrap_err();
+        assert_eq!(error.code.name, "rtdb.lang/overflow-error", "{instant}");
+    }
+}
+
+#[tokio::test]
 async fn subtracting_a_date_column_and_literal_returns_signed_days() {
     let sql = "SELECT d - DATE '1970-01-01' AS diff, DATE '1970-01-01' - d AS reverse_diff FROM (VALUES (DATE '1969-12-31')) v(d)";
     assert_eq!(query(sql, "UTC").await.unwrap(), [vec![V::I32(-1), V::I32(1)]]);

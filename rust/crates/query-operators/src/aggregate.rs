@@ -1015,7 +1015,8 @@ impl PercentileRanking {
     fn logical_type(self) -> LogicalType {
         LogicalType::Scalar(match self {
             Self::Decimal => ScalarType::F64,
-            Self::Timestamp(_) | Self::MonthDay => ScalarType::I64,
+            Self::Timestamp(_) => ScalarType::I64,
+            Self::MonthDay => ScalarType::Interval(IntervalUnit::MonthDayNano),
         })
     }
 
@@ -1027,11 +1028,11 @@ impl PercentileRanking {
             }
             (Self::MonthDay, Value::IntervalMonthDayMicro { months, days, nanoseconds }
                 | Value::IntervalMonthDayNano { months, days, nanoseconds }) => {
-                if *months > 0 {
+                if *months != 0 {
                     return Err(invalid(rtdb_value::errors::INTERVAL_MONTHS_UNCOMPARABLE,
-                        "Cannot compare month-day-micro/nano intervals with positive months"));
+                        "Cannot compare month-day-micro/nano intervals when month component is non-zero."));
                 }
-                Some(Value::I64(i64::from(*days).wrapping_mul(86_400_000_000_000).wrapping_add(*nanoseconds)))
+                Some(Value::IntervalMonthDayNano { months: 0, days: *days, nanoseconds: *nanoseconds })
             }
             _ => None,
         }.ok_or_else(|| invalid(crate::errors::PERCENTILE_INPUT, "Value does not match the percentile ranking type"))

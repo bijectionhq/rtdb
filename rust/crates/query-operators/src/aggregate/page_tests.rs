@@ -937,7 +937,7 @@ async fn discrete_percentiles_keep_month_day_peer_fields_and_nullable_layouts() 
         } else {
             Value::IntervalMonthDayNano { months, days, nanoseconds }
         };
-        let winner = interval(-1, days, -3);
+        let winner = interval(0, days, -3);
         let peer = interval(0, 0, wrapped);
         let singleton = interval(1, 0, 0);
         let ty = winner.logical_type();
@@ -952,8 +952,8 @@ async fn discrete_percentiles_keep_month_day_peer_fields_and_nullable_layouts() 
             argument: Some(schema.fields()[1].expression()), distinct: false, filter: None, order_by: vec![],
         };
         let pages = vec![
-            vec![vec![Value::I64(1), winner.clone()], vec![Value::I64(2), Value::Null]],
-            vec![vec![Value::I64(1), peer.clone()], vec![Value::I64(3), singleton.clone()]],
+            vec![vec![Value::I64(1), peer.clone()], vec![Value::I64(2), Value::Null]],
+            vec![vec![Value::I64(1), winner.clone()], vec![Value::I64(3), singleton.clone()]],
         ];
         let (mut grouped, _) = cursor(&execution, schema, pages, groups, vec![aggregate], None);
         let result = grouped.next_batch().await.unwrap().unwrap();
@@ -972,11 +972,13 @@ async fn discrete_percentiles_keep_month_day_peer_fields_and_nullable_layouts() 
         assert_eq!(batch_row(&result, 2), [Value::I64(3), singleton.clone()]);
         drop(result);
 
-        let mut compared = primitive_cursor(&execution, function, ty.clone(), ty,
-            vec![vec![peer, singleton]], None);
-        assert_eq!(compared.next_batch().await.err().unwrap().code.name,
-            "rtdb.lang/cannot-compare-mdn-interval-with-months");
-        drop(compared);
+        for months in [singleton, interval(-1, 0, 0)] {
+            let mut compared = primitive_cursor(&execution, function.clone(), ty.clone(), ty.clone(),
+                vec![vec![peer.clone(), months]], None);
+            assert_eq!(compared.next_batch().await.err().unwrap().code.name,
+                "rtdb.lang/cannot-compare-mdn-interval-with-months");
+            drop(compared);
+        }
     }
     assert_eq!(memory.used_bytes(), baseline);
 }

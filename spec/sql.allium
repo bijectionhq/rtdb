@@ -76,6 +76,7 @@
 -- Interval months and days shift a timestamp in its recorded timezone before applying the subday offset.
 -- Timestamp differences use the finer operand unit and require both timestamps to agree on whether a timezone is present.
 -- Timestamp and interval arithmetic with a null operand yields null, including when a prepared Arrow parameter folds to null.
+-- EPOCH_NANOS_BE reports overflow for an instant whose nanoseconds since 1970 do not fit a signed 64-bit integer.
 -- A one-dimensional PostgreSQL text array cast decodes its elements and nulls before applying the concrete element cast.
 -- A non-null decimal cast requires positive precision and a rounded coefficient that fits that precision.
 -- SQL FORMAT_TYPE uses the PostgreSQL catalog type descriptor for each known OID, including array names and the descriptor’s type modifier.
@@ -101,6 +102,7 @@
 -- A numeric AVG is the exact sum divided by the count of non-null inputs, rounded once to DOUBLE, on every execution path.
 -- A variance is computed from the exact sum and the exact sum of squares, integers unrounded, and rounded once to DOUBLE, so a small spread around a large mean is kept; a standard deviation is the square root of that DOUBLE.
 -- A SUM or AVG over no non-null input is null, for DECIMAL as for every other number.
+-- A percentile orders intervals as the comparison does: by days and nanoseconds without a bound, and it refuses to order an interval with months, positive or negative.
 -- EVERY and ANY are the conjunction and disjunction of their non-null inputs, null over none; an argument that may hold a value other than a boolean or null is refused when the statement is bound, and no such value is ever counted.
 
 ---- Window functions
