@@ -10,7 +10,7 @@
 
 use std::sync::Arc;
 
-use rtdb_history::basis::RestoreLink;
+use rtdb_history::basis::{RestoreLink, UndoneSpan};
 use rtdb_history::lineage::RestoreMark;
 use rtdb_history::lineage::restore::RestoreScopeChange;
 
@@ -334,6 +334,13 @@ impl Lineage {
         )
     }
 
+    /// The restore before the birth of this database that undid `position`, where the birth cut reaches its cap
+    /// ([`lookup::before_birth`]). A position whose restore went back to a cap above the birth cut never was one of this database.
+    pub(crate) fn undone_before_birth(&self, position: u64) -> Option<UndoneSpan> {
+        let birth = self.ancestors.first().map_or(u64::MAX, |parent| parent.forked_at);
+        lookup::before_birth(&self.inherited_undone, position, birth)
+    }
+
     /// What a change-feed cursor below `floor` missed of the restores: the newest whose record lies at or below
     /// `floor`, of those this fold keeps and the newest it dropped, or [`RestoreCoverage::None`] where it never folded one.
     pub fn restore_coverage(&self, floor: u64) -> RestoreCoverage {
@@ -415,15 +422,28 @@ impl DbHead {
     /// Whether a restore that this head folded, kept or evicted, has its marker above `position`.
     pub fn restored_after(&self, position: u64) -> bool { self.index.lineage.restored_after(position) }
 
+    /// Refuses a position that a restore undid, of this database or of the history it was born from. The birth keeps no time of
+    /// an inherited cap, so only [`crate::persisted::open_basis`] names it.
     pub fn check_not_undone(&self, position: u64) -> Result<()> {
         if let Some(mark) = self.index.lineage.undone_restore(position) {
             let cap_time = mark.cap_time_micros();
             return Err(Anomaly::cut_undone(self.index.cut.basis.database_id(), mark.at, mark.position, cap_time));
         }
+        if let Some(span) = self.index.lineage.undone_before_birth(position) {
+            return Err(Anomaly::cut_undone(self.index.cut.basis.database_id(), span.marker, span.cap, None));
+        }
         Ok(())
     }
 
-    /// The refusal of the newest restore that undid `position`, in this database or in the history it was born from.
+    /// The cap of the restore that undid `position`, if [`Self::check_not_undone`] refuses it.
+    pub(crate) fn undone_cap(&self, position: u64) -> Option<u64> {
+        let lineage = &self.index.lineage;
+        lineage.undone_restore(position).map(|mark| mark.position)
+            .or_else(|| lineage.undone_before_birth(position).map(|span| span.cap))
+    }
+
+    /// The refusal of the newest restore that undid `position`, in this database or in the history it was born from. It also
+    /// names a restore whose cap this database does not hold, so a floor that such a restore undid is never taken as seen.
     pub fn undone_in_history(&self, position: u64) -> Option<Anomaly> {
         if let Err(undone) = self.check_not_undone(position) { return Some(undone); }
         self.index.lineage.inherited_undone.iter().find(|span| span.contains(position))

@@ -1662,6 +1662,11 @@ rule DerivedSaltOpeningNeverRevealsRecordSalt {
 
 invariant UndoneIntervalExcluded {
     -- Any cut strictly inside (cap, marker) of any active RestoreLink is undone and must never be answered with cap state.
+    -- The same holds for an inherited interval whose cap the birth cut reaches: an exact cut inside it is refused cut_undone under the identity of this database, with the inherited marker and cap and the recorded time of the cap.
+    -- The restore is named also where the floor has passed the cut.
+    -- An inherited interval whose cap lies above the birth cut refuses no cut, because this database never held its cap.
+    -- A read that must see a floor inside any inherited interval is refused.
+    -- A filtered fork keeps no interval, and its history starts at its birth, so an older cut is retired there.
     for fold in HistoryFold:
         for link in fold.restores:
             link.cap.value < link.marker.value

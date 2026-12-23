@@ -943,7 +943,7 @@ impl crate::snapshot::ReadBasis for HeadState {
     fn cut(&self) -> Cut { HeadState::cut(self) }
     fn shown_from(&self, table: &TableRef, cut: Cut) -> u64 { self.meta.shown_from(table, cut.basis.version()) }
     fn check_not_undone(&self, position: u64) -> Result<()> { self.meta.check_not_undone(position) }
-    fn undone_cap(&self, position: u64) -> Option<u64> { self.meta.undone_restore(position).map(|mark| mark.position) }
+    fn undone_cap(&self, position: u64) -> Option<u64> { self.meta.undone_cap(position) }
     fn restored_by(&self, position: u64) -> u64 { self.meta.incarnation_at(position) }
 
     fn unresident<'a>(&self, tables: impl IntoIterator<Item = &'a TableRef>) -> Vec<TableRef> {

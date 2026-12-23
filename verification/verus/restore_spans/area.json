@@ -158,6 +158,7 @@
     "proof::lookup::scan": "rust/crates/fold-persisted/src/history/restore/lookup.rs",
     "proof::lookup::newest": "rust/crates/fold-persisted/src/history/restore/lookup.rs",
     "proof::lookup::done": "rust/crates/fold-persisted/src/history/restore/lookup.rs",
+    "proof::lookup::before_birth": "rust/crates/fold-persisted/src/history/restore/lookup.rs",
     "proof::feed_page::one_more": "rust/crates/fold-persisted/src/history/restore/feed_page.rs",
     "proof::feed_page::last_picked": "rust/crates/fold-persisted/src/history/restore/feed_page.rs",
     "proof::feed_page::in_order": "rust/crates/fold-persisted/src/history/restore/feed_page.rs",
@@ -2161,6 +2162,40 @@
         {
           "file": "rust/crates/log/src/scoped_head/revision.rs",
           "function": "room",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_child_reads_what_its_parent_undid": {
+      "defect": "A restore before the birth is never named.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/restore/lookup.rs",
+          "find": "if span.contains(version) && span.reaches(birth) {",
+          "replace": "if false && span.contains(version) && span.reaches(birth) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/restore/lookup.rs",
+          "function": "before_birth",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_child_names_a_cap_it_never_had": {
+      "defect": "The cap of the named restore lies above the birth cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/restore/lookup.rs",
+          "find": "span.contains(version) && span.reaches(birth)",
+          "replace": "span.contains(version)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/restore/lookup.rs",
+          "function": "before_birth",
           "category": "postcondition not satisfied"
         }
       ]

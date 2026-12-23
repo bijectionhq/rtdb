@@ -43,9 +43,10 @@ pub(crate) struct Lineage {
     /// The name each kept restore's fork is bound to, by the fork.
     pub(crate) kept_names: Map<[u8; 16], String>,
     /// The undone intervals of the restores this database's inherited history passed through before its birth: those of
-    /// the parent, source or lost database it continues. They judge inherited `rtdb$receipts` rows alone
-    /// ([`Self::receipt_undone`]); every other inherited row the restores undid is hidden by its file's cap or was
-    /// dropped when its file was rewritten. One for each restore done, however many receipts it undid.
+    /// the parent, source or lost database it continues. They judge inherited `rtdb$receipts` rows
+    /// ([`Self::receipt_undone`]) and the positions a reader names ([`Self::undone_before_birth`]). Every other inherited row
+    /// the restores undid is hidden by its file's cap or was dropped when its file was rewritten. One for each restore done,
+    /// however many receipts it undid.
     pub(crate) inherited_undone: Vec<UndoneSpan>,
     /// The newest restore of a database whose history this one continues, by the time of the birth, in that database's
     /// positions. A filtered fork keeps it although it keeps no [`Self::inherited_undone`]: a row that it lacks can be one

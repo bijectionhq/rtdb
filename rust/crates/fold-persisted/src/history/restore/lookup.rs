@@ -194,6 +194,64 @@ fn scan<'a, E: 'a, Project: Fn(&'a E) -> Named>(
     None
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+
+/// The restores of one line, the newest first: the cap of each one stood when it was done, and its marker is the highest yet.
+pub open spec fn one_line(history: Seq<UndoneSpan>) -> bool {
+    forall|i: int, j: int| 0 <= i < j < history.len() ==> {
+        &&& (#[trigger] history[j]).marker <= (#[trigger] history[i]).marker
+        &&& !covers(history[j], history[i].cap)
+    }
+}
+
+/// An inherited restore undid `version` and left a cap that the birth cut of this database reaches.
+pub open spec fn undone_at_birth(span: UndoneSpan, version: u64, birth: u64) -> bool {
+    covers(span, version) && span.cap <= birth
+}
+
+}
+
+/// The newest restore before the birth of this database that undid `version` and whose cap this database holds, which is
+/// where a birth at the cut `birth` reaches it. No inherited restore undid that cap, so a reader that goes on there is answered.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match out {
+        Some(span) => {
+            &&& undone_at_birth(span, version, birth)
+            &&& inherited@.contains(span)
+            &&& one_line(inherited@) ==> clear(inherited@, span.cap, 0)
+        },
+        None => forall|i: int| 0 <= i < inherited@.len() ==> !undone_at_birth(#[trigger] inherited@[i], version, birth),
+    },
+))]
+pub(super) fn before_birth(inherited: &[UndoneSpan], version: u64, birth: u64) -> Option<UndoneSpan> {
+    let mut i = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            i <= inherited@.len(),
+            forall|j: int| 0 <= j < i ==> !undone_at_birth(#[trigger] inherited@[j], version, birth),
+        decreases inherited@.len() - i,
+    ))]
+    while i < inherited.len() {
+        let span = inherited[i];
+        if span.contains(version) && span.reaches(birth) {
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                assert(inherited@[i as int] == span);
+                if one_line(inherited@) {
+                    assert forall|j: int| 0 <= j < inherited@.len() implies !covers(#[trigger] inherited@[j], span.cap) by {
+                        // A newer one that covered the cap would cover the version as well.
+                        if j < i { assert(inherited@[i as int].marker <= inherited@[j].marker); }
+                    }
+                }
+            }
+            return Some(span);
+        }
+        i += 1;
+    }
+    None
+}
+
 /// The newest restore that is asked for.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires projects(compact@, older, first@), projects(full@, recent, last@),
@@ -364,5 +422,15 @@ mod tests {
         assert!(done(Asked::Undone(3)) && done(Asked::Undone(8)) && done(Asked::Undone(21)));
         assert!(!done(Asked::Undone(6)) && !done(Asked::Undone(20)) && !done(Asked::Undone(23)));
         assert!(done(Asked::Within { first: 10, through: 21 }) && !done(Asked::Within { first: 9, through: 20 }));
+    }
+
+    #[test]
+    fn a_restore_before_the_birth_is_named_where_the_birth_cut_reaches_its_cap() {
+        let inherited = [UndoneSpan { cap: 3, marker: 13 }, UndoneSpan { cap: 5, marker: 10 }];
+        let named = |version, birth| before_birth(&inherited, version, birth).map(|span| (span.cap, span.marker));
+        for version in [4, 7, 12] { assert_eq!(named(version, 14), Some((3, 13)), "{version}"); }
+        assert_eq!(named(7, 3), Some((3, 13)));
+        assert_eq!(named(7, 2), None, "the birth cut lies below each cap");
+        for version in [3, 13, 14] { assert_eq!(named(version, 14), None, "{version}"); }
     }
 }
