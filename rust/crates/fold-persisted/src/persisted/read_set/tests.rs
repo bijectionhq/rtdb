@@ -946,4 +946,25 @@ mod row_pages {
             }
         }
     }
+
+    #[tokio::test]
+    async fn a_seek_in_a_fork_shows_of_a_valid_time_what_its_cap_leaves() {
+        let rows = [(0, 100, 900), (1, 100, 300), (2, 600, 900)].map(|(row, from, to)| {
+            StoredEvent { valid_time: Interval::from_micros(from, to).unwrap(), ..put(row, 5) }
+        });
+        let cap = ForkCap { at: 9, position: 9, system_time: Timestamp(9), valid_time: Some(Timestamp(499)) };
+        for (cap, expected) in [(None, vec![(0, 100, 900), (1, 100, 300), (2, 600, 900)]), (Some(cap), vec![(0, 100, 500), (1, 100, 300)])] {
+            let store = Store::new();
+            let file = store.file(1, current(9), vec![rows.to_vec()]).await.with_fork_cap(cap);
+            let reader = Reader::whole(store.snapshot(vec![file]), &store.storage, Arc::clone(&store.memory));
+            let range = byte_range(b"k", b"l").unwrap();
+            let seek = KeySeek { range: &range, reverse: false, wanted: None };
+            for versions in [SeekVersions::Visible, SeekVersions::Retained] {
+                let found = reader.seek(&store.table, &[seek], &|_: &[StoredEvent]| true, versions, None, &mut |_| Ok(())).await.unwrap();
+                let shown: Vec<_> = found.entries.into_iter().flatten().flat_map(|(_, events)| events)
+                    .map(|event| (event.iid.0[0], event.valid_time.lower().0, event.valid_time.upper().0)).collect();
+                assert_eq!(shown, expected);
+            }
+        }
+    }
 }

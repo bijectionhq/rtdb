@@ -610,7 +610,11 @@ impl<'a> Reader<'a> {
         charge: &mut ChargeEvent<'_>,
     ) -> Result<RangeSeek> {
         let erased = self.snapshot.lineage_erasures();
-        let open = |page: &EventBatch, row, _header| Ok(masked_stored_event(erased, table, page.read_event(row)?));
+        let open = |page: &EventBatch, row, header: EventHeader| {
+            // The page holds the valid time that was written. The header holds what the cap of a fork leaves of it.
+            let event = StoredEvent { valid_time: header.valid_time, ..page.read_event(row)? };
+            Ok(masked_stored_event(erased, table, event))
+        };
         self.seek_projecting_with_zone_map(table, seeks, counts, versions, allowance, &open, zone_map, stats, charge).await
     }
 

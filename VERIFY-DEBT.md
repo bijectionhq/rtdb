@@ -7613,3 +7613,4 @@ It may name a row as stale because `glue.py` certifies the function; delete such
   Bijection computes such keys in its grouped joins and encodes the scale that it finds, so its answers can already carry this.
   The repair is one scale for each computed key, cast before the group is formed.
 
+- **A range seek in a fork answers the valid time that the fork's cap leaves (`read_set/reader.rs`, `seek_with_zone_map`).** It answered the interval that was written, so a read behind `ReadKey::Seek` could take a row for valid after the cap. The projected seeks were right already. Not compiled or run. Owes `cargo test --locked -p rtdb-fold-persisted row_pages`.
