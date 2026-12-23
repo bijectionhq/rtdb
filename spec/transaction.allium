@@ -2077,6 +2077,7 @@ rule RefuseIncompatibleDefinition {
 -- The counter address is the logical database, deciding owner, writer tenure, window end and opaque metering scope.
 -- A distributed decision assigns its counter effects only to the coordinator and adds no participant.
 -- Staging, unselected arms, unrecorded refusals and retained retries contribute no add.
+-- Every replay of the record claims its counter section with the batch, and refuses that section without one.
 -- Adds must order before the window end and agree on the counter's closure time.
 --
 -- A counter becomes deliverable under an authenticated time floor through its closure instant, or when its original tenure seals.

@@ -2116,7 +2116,7 @@ impl Committed {
                 return Err(if rtdb_fold_persisted::catalog::selects_placed(name) {
                     rtdb_value::schema::behind_schema(name, section.schema())
                 } else {
-                    unclaimed(name)
+                    invalid(&format!("Unclaimed section family {name}"))
                 });
             };
             match family {
@@ -2333,6 +2333,7 @@ impl Committed {
                 | SectionFamily::FenceEdits
                 | SectionFamily::InstantSeriesDelta
                 | SectionFamily::SetGlobals
+                | SectionFamily::OwnerCounterEdit
                 | SectionFamily::EventAdmission
                 | SectionFamily::DecisionBinding
                 | SectionFamily::ReactionRetirements
@@ -2365,7 +2366,6 @@ impl Committed {
                         return Err(invalid("Text statistics erase evidence requires its transaction or inherited mask"));
                     }
                 }
-                SectionFamily::OwnerCounterEdit => return Err(unclaimed(section.family())),
             }
         }
         match &entry.record {
@@ -2416,8 +2416,6 @@ fn require_base_entry(entry: &Entry<Record>) -> Result<()> {
     }
     Ok(())
 }
-
-fn unclaimed(name: &str) -> Anomaly { invalid(&format!("Unclaimed section family {name}")) }
 
 pub(crate) fn invalid(message: &str) -> Anomaly {
     Anomaly::from_code(crate::errors::MULTI_REPLAY, message)

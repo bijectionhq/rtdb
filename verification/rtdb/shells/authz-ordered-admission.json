@@ -45,7 +45,7 @@
         "rust/crates/tx/src/replay.rs"
       ],
       "require": {
-        "replay refuses a transaction owner section, a write admission among them, without its batch": "SectionFamily::TableDefinitions\\s+\\|\\s+SectionFamily::ScopedHoldEdit\\s+\\|\\s+SectionFamily::FenceEdits\\s+\\|\\s+SectionFamily::InstantSeriesDelta\\s+\\|\\s+SectionFamily::SetGlobals\\s+\\|\\s+SectionFamily::EventAdmission\\s+\\|\\s+SectionFamily::DecisionBinding\\s+\\|\\s+SectionFamily::ReactionRetirements\\s+\\|\\s+SectionFamily::TextWriteUpdates\\s+\\|\\s+SectionFamily::RowAddresses\\s+=>\\s+\\{\\s+if\\s+!carries\\(SectionFamily::TxBatch\\)\\s+\\{\\s+return\\s+Err\\(invalid\\(\"A\\s+transaction\\s+owner\\s+section\\s+requires\\s+its\\s+batch\"\\)\\);"
+        "replay refuses a transaction owner section, a write admission among them, without its batch": "SectionFamily::TableDefinitions\\s+\\|\\s+SectionFamily::ScopedHoldEdit\\s+\\|\\s+SectionFamily::FenceEdits\\s+\\|\\s+SectionFamily::InstantSeriesDelta\\s+\\|\\s+SectionFamily::SetGlobals\\s+\\|\\s+SectionFamily::OwnerCounterEdit\\s+\\|\\s+SectionFamily::EventAdmission\\s+\\|\\s+SectionFamily::DecisionBinding\\s+\\|\\s+SectionFamily::ReactionRetirements\\s+\\|\\s+SectionFamily::TextWriteUpdates\\s+\\|\\s+SectionFamily::RowAddresses\\s+=>\\s+\\{\\s+if\\s+!carries\\(SectionFamily::TxBatch\\)\\s+\\{\\s+return\\s+Err\\(invalid\\(\"A\\s+transaction\\s+owner\\s+section\\s+requires\\s+its\\s+batch\"\\)\\);"
       }
     }
   ]

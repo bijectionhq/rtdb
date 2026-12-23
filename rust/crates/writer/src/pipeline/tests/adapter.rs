@@ -294,6 +294,27 @@ async fn a_follower_replays_home_transaction_metadata_with_its_batch() {
 }
 
 #[tokio::test]
+async fn an_owner_counter_add_replays_with_its_batch() {
+    use rtdb_typed::owner_counter::{Add, Key, Tenure};
+    use rtdb_value::{coord::DatabaseId, timestamp::Timestamp};
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut writer, epoch) = writer_with_history(&cell).await;
+    let add = submission(&cell, &writer, 1, vec![], vec![adapter::Mutation::AddOwnerCounter(Add {
+        key: Key { window_end_micros: 1 << 60, scope: b"meter".to_vec() }, close_at_micros: (1 << 60) + 1, amount: 7,
+    })]);
+    assert!(matches!(submit(&mut writer, epoch, add).await.adapter, Some(Evidence::Applied { .. })));
+
+    let reader = cell.reader(DATABASE).await;
+    let head = reader.head();
+    let serving = Tenure { database: DatabaseId::from_uuid(DATABASE), owner: HOME_OWNER, epoch: 1 };
+    let end = Timestamp(i64::MAX);
+    let page = head.meta.owner_counter_page(serving, head.cut().basis.version(), end, end, None);
+    assert_eq!(page.counters.iter().map(|counter| counter.amount).collect::<Vec<_>>(), [7]);
+}
+
+#[tokio::test]
 async fn fence_first_raise_enrolls_before_reading_lineage_and_later_raises_need_no_cell_store() {
     use std::{collections::BTreeSet, num::NonZeroU64, sync::Mutex};
     use rtdb_typed::fence::{FenceClaim, FenceId, FenceIssuer, FenceKey, FenceLineage, FenceRefusal, FenceValue, FenceWrite, LineageStamp};
