@@ -376,7 +376,8 @@ impl NativeService {
         let exact = continuation.is_none() && matches!(selection, Some(Selection::Exactly(_)));
         let (at, clock, offset) = applied_at(selection, continuation, now)?;
         let read = replica.read.admit(at, now, &call.cancellation).await.map_err(rtdb_wire::grpc::anomaly)?;
-        let cut = read.cut().recorded_time.unwrap_or(Timestamp::MIN);
+        let read_cut = read.cut();
+        let cut = read_cut.recorded_time.unwrap_or(Timestamp::MIN);
         let clock = if exact { cut } else { clock };
         let erasure = continued_erasure(continuation.as_ref(), &read)?;
         let inflight = InflightBasis::of(&read);
