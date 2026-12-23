@@ -1521,6 +1521,15 @@ impl SegmentLog {
     pub async fn send_shared_with_ceiling(
         &self, records: Arc<SealedRows>, kind: AppendKind, max_wall_us: Option<i64>,
     ) -> std::result::Result<Claim, AppendFailure> {
+        self.send_shared_until(records, kind, max_wall_us, std::future::pending()).await
+    }
+
+    /// The same, for a caller that can be asked to stop. A later group that waits for room while none of the batch is in
+    /// flight gives up once `stops` resolves. The groups before it landed, so the outcome of the batch is unknown.
+    pub async fn send_shared_until(
+        &self, records: Arc<SealedRows>, kind: AppendKind, max_wall_us: Option<i64>,
+        stops: impl Future<Output = ()> + Send + 'static,
+    ) -> std::result::Result<Claim, AppendFailure> {
         let seat = self.seated_on().map_err(AppendFailure::Definite)?.clone();
         let mut groups = append_group_ranges(&records).map_err(AppendFailure::Definite)?.into_iter();
         let empty = || AppendFailure::Definite(SegmentLogError::Unavailable);
@@ -1552,6 +1561,7 @@ impl SegmentLog {
             .unwrap_or_else(|| seat.stand());
         let completed_stand = Arc::clone(&sent_stand);
         let outcome = async move {
+            let mut stops = std::pin::pin!(stops);
             let mut landed = Landed::open(first_at);
             let _ = async {
                 if sent.len() == 1 && !holds && refused.is_none() && let Some(pending) = sent.pop() {
@@ -1592,7 +1602,14 @@ impl SegmentLog {
                                     if let Some(outcome) = inflight.next().await {
                                         landed.step(&mut inflight, outcome).await?;
                                     } else {
-                                        seat.writer.ready().await;
+                                        tokio::select! {
+                                            biased;
+                                            () = seat.writer.ready() => {}
+                                            () = &mut stops => {
+                                                landed.record_send_error(WriteError::Definite(Refusal::Busy), &seat.stand());
+                                                return Err(());
+                                            }
+                                        }
                                     }
                                     continue;
                                 }

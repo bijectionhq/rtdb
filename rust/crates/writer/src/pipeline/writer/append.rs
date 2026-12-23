@@ -589,7 +589,7 @@ impl Authority {
             };
             return Sending::Sent(Sent { holds: true, landed: Box::pin(landed) });
         }
-        let pending = match self.db_log.send_shared_with_ceiling(Arc::clone(&batch.records), kind, batch.witness_ceiling).await {
+        let pending = match self.db_log.send_shared_until(Arc::clone(&batch.records), kind, batch.witness_ceiling, self.leave.asked()).await {
             Ok(Claim::Sent(pending)) => pending,
             Ok(Claim::Busy) => {
                 if let Some(ticket) = ticket { ticket.unsent(); }

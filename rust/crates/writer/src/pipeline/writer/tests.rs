@@ -50,6 +50,34 @@ async fn open_write_uses_only_append_stamps_and_advances_keeper_time() {
     assert!(receipt.system_time >= Timestamp(raw.hi));
 }
 
+/// The first keeper group of a batch takes the last room, so the second waits after the first landed. A command that ends the
+/// writer ends the wait, and the batch is told as one that may be held.
+#[tokio::test]
+async fn a_batch_that_waits_for_room_behind_its_first_group_hears_that_the_writer_leaves() {
+    use crate::{pipeline::test_support::gated::Gate, test_support::{Cell, DATABASE}};
+    use std::time::Duration;
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let gate = Gate::new();
+    let mut writer = cell.logs.gated_writer(DATABASE, 1, std::num::NonZeroUsize::new(2).unwrap(), &gate).await.unwrap();
+    let epoch = writer.authority().unwrap();
+    let leave = writer.write_state.leave.clone();
+    let mut busy = gate.busy.subscribe();
+    gate.fill_after_next();
+    let beacons = vec![rtdb_format::log_record::ContinuingRecord::Beacon; logkeeper_contract::MAX_APPEND_RECORDS + 1];
+    let mut writes = writer.writes();
+    let append = writes.append_group(epoch, beacons);
+    let asks = async {
+        busy.wait_for(|busy| *busy >= 2).await.unwrap();
+        leave.ask()
+    };
+    let (ended, _leaving) = tokio::time::timeout(Duration::from_secs(30), async { tokio::join!(append, asks) }).await
+        .expect("the batch hears that the writer leaves");
+    let refused = ended.unwrap_err();
+    assert_ne!(refused.kind, rtdb_value::error::Kind::Interrupted(rtdb_value::error::InterruptedKind::Withdrawn), "the first group landed");
+}
+
 #[tokio::test]
 async fn wall_ahead_redecides_with_a_stamp_then_uses_the_learned_offset() {
     use crate::{pipeline::tests::put, test_support::{Cell, DATABASE}};

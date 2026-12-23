@@ -1462,7 +1462,7 @@ class WriterShellTests(ShellCase):
         waits = "a wait for room ends when the writer is asked to leave, and an append that finds room goes on"
         asks = "every command that ends the writer asks it to leave before it is sent"
         for law, original, mutant in (
-            (waits, "_ = asks.wait_for(|asks| *asks > 0) => Err(AttemptError::BeforeAppend(withdrawn())),", ""),
+            (waits, "() = self.asked() => Err(AttemptError::BeforeAppend(withdrawn())),", ""),
             (waits, "biased;", ""),
             (asks, "Control::FenceForMove(self.leave.ask(), basis, reply)", "Control::FenceForMove(LeaveAsks::default().ask(), basis, reply)"),
         ):
@@ -1531,6 +1531,8 @@ class WriterShellTests(ShellCase):
              "let holds = !deferred.is_empty();", "let holds = false;"),
             ("a busy initial send defers behind claimed groups without waiting for the capability",
              "deferred.extend(groups.by_ref());", "seat.writer.ready().await; deferred.extend(groups.by_ref());"),
+            ("a busy bound group delivers the oldest pending group before waiting for a capability",
+             "() = &mut stops => {", "() = std::future::pending() => {"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
         self.check_rejected_replacements(

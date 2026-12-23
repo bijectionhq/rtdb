@@ -952,6 +952,7 @@ rule GroupCommitQueuedWrites {
     -- Nothing bounds that wait, and a full node refuses no write for want of room.
     -- A shutdown, an end or a move ends the wait: the writes that were not sent are withdrawn as not written, and the command runs next.
     -- An append of the writer's own that waits for room ends the same way, and one that finds room goes on.
+    -- A batch of several keeper groups can wait for room behind a group of its own that landed, and then the command ends the wait and the batch is told as one that may be held.
     -- A writer that stays, because its move was not fenced, waits for room again.
     -- Deadline arms and cancellations join other decided writes in arrival order, with their own receipts at their own positions.
     -- Each exact keeper append folds deadline changes in position order, including removals and any earlier staged arms or cancellations in the group.

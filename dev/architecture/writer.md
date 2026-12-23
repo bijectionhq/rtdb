@@ -600,6 +600,7 @@ Other wholly definite failures allow one resend of the prepared suffix per burst
 Any uncertain outcome requires recovery before further appends.
 A wait for room in the node's shared memory has no bound and refuses no write (`writer/leave.rs`).
 A shutdown, an end or a move ends it: what was not sent is withdrawn, and the command runs next.
+A batch whose first keeper group landed cannot be withdrawn, so it is told as one that may be held (`SegmentLog::send_shared_until`).
 A discarded speculative submit with a definitively absent append returns `Refusal.withdrawn` with `EFFECT_NOT_APPLIED` and no recorded cut.
 A submit whose append may have landed returns `EFFECT_MAY_HAVE_APPLIED` and the caller resolves its retry key before re-executing.
 A submission carries an admitted time window, never an instant: home's sequencer assigns the instant at grant and judges it against the window once (`time_window.rs`, `Grant::fit`), and the decision fills every acceptance-relative term from the granted instant (SHARD-v2 §6, R55).

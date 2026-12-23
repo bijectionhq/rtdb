@@ -17,6 +17,8 @@ pub(crate) struct Gate {
     pub(crate) sent: watch::Sender<usize>,
     /// Whether the node has no room for another append.
     full: watch::Sender<bool>,
+    /// Whether the next append takes the last room.
+    fills: AtomicBool,
     /// The appends that were refused for want of room.
     pub(crate) busy: watch::Sender<usize>,
 }
@@ -26,7 +28,7 @@ impl Gate {
     pub(crate) fn new() -> Arc<Self> {
         Arc::new(Self {
             armed: AtomicBool::new(false), group_sizes: Mutex::default(), releases: Mutex::default(), sent: watch::channel(0).0,
-            full: watch::channel(false).0, busy: watch::channel(0).0,
+            full: watch::channel(false).0, fills: AtomicBool::new(false), busy: watch::channel(0).0,
         })
     }
 
@@ -34,6 +36,9 @@ impl Gate {
 
     /// Whether the node's shared memory is full from now on.
     pub(crate) fn fill(&self, full: bool) { self.full.send_replace(full); }
+
+    /// The next append takes the last room of the node.
+    pub(crate) fn fill_after_next(&self) { self.fills.store(true, Ordering::Release); }
 
     /// Holds no later group, and lets those it holds land.
     pub(crate) fn open(&self) {
@@ -68,6 +73,7 @@ impl Writer for GatedWriter {
         }
         let len = records.len();
         let pending = self.inner.append_with_ceiling(at, records, max_wall_us, start)?;
+        if self.gate.fills.swap(false, Ordering::AcqRel) { self.gate.fill(true); }
         if !self.gate.armed.load(Ordering::Acquire) {
             return Ok(pending);
         }

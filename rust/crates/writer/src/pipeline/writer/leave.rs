@@ -26,11 +26,19 @@ impl LeaveAsks {
     /// Waits until `room` ends. It gives up if the writer is asked to leave while there is none: nothing was sent, so the
     /// caller is told that its write was withdrawn. An append that finds room goes on.
     pub(super) async fn room(&self, room: impl Future<Output = ()>) -> Result<(), AttemptError> {
-        let mut asks = self.0.subscribe();
         tokio::select! {
             biased;
             () = room => Ok(()),
-            _ = asks.wait_for(|asks| *asks > 0) => Err(AttemptError::BeforeAppend(withdrawn())),
+            () = self.asked() => Err(AttemptError::BeforeAppend(withdrawn())),
+        }
+    }
+
+    /// Resolves once the writer is asked to leave, and at once if it already is.
+    pub(super) fn asked(&self) -> impl Future<Output = ()> + Send + 'static + use<> {
+        let mut asks = self.0.subscribe();
+        async move {
+            // No command can come once every sender is gone.
+            if asks.wait_for(|asks| *asks > 0).await.is_err() { std::future::pending::<()>().await; }
         }
     }
 }
