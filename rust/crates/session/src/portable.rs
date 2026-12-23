@@ -11,6 +11,7 @@ use logkeeper_contract::effects::Entropy;
 use rtdb_seal::{Binding, KeyMaterial, KeySource, NonceMode, Record, Sealed as SealedBytes};
 use rtdb_value::{
     algebra::join::raised,
+    codec::{image, read_image},
     coord::{Cut as Basis, Version},
     error::{Anomaly, Code, IncorrectKind, Kind, Result},
     instant_text::Instant,
@@ -21,7 +22,11 @@ use sha2::{Digest, Sha256};
 
 use crate::settings::SessionSettings;
 
-const PORTABLE_CODEC_VERSION: u8 = 1;
+mod stored;
+use stored::SealedHeader;
+
+/// The bytes of a [`SealedHeader`]: its tag and the key id.
+const HEADER_BYTES: usize = 1 + 4;
 
 const INVALID_PORTABLE_STATE: Code = Code::new(
     "rtdb.session/invalid-portable-state",
@@ -259,9 +264,8 @@ impl<T: Serialize + DeserializeOwned> Sealed<T> {
             None => NonceMode::Derived,
         };
         let sealed = Record::seal(&keyring.active.material, &seal_binding, mode, &plaintext)?;
-        let mut out = Vec::with_capacity(1 + 4 + sealed.len());
-        out.push(PORTABLE_CODEC_VERSION);
-        out.extend_from_slice(&key_id.to_be_bytes());
+        let mut out = Vec::with_capacity(HEADER_BYTES + sealed.len());
+        out.extend(image(&SealedHeader { key_id }));
         out.extend_from_slice(sealed.as_bytes());
         Ok(Self::from_bytes(out))
     }
@@ -272,17 +276,10 @@ impl<T: Serialize + DeserializeOwned> Sealed<T> {
         keyring: &SessionStateKeyring,
         binding: &PortableBinding,
     ) -> Result<T> {
-        let (&version, rest) = self
-            .bytes
-            .split_first()
-            .ok_or_else(|| invalid_state("Empty sealed portable record"))?;
-        if version != PORTABLE_CODEC_VERSION {
-            return Err(invalid_state("Unsupported sealed portable record version"));
-        }
-        let (id_bytes, body) = rest
-            .split_first_chunk::<4>()
-            .ok_or_else(|| invalid_state("Truncated sealed portable record key id"))?;
-        let key_id = u32::from_be_bytes(*id_bytes);
+        let (header, body) = self.bytes.split_at_checked(HEADER_BYTES)
+            .ok_or_else(|| invalid_state("Truncated sealed portable record"))?;
+        let SealedHeader { key_id } = read_image(header)
+            .map_err(|_| invalid_state("Unsupported sealed portable record version"))?;
         let key = keyring
             .key_for(key_id)
             .ok_or_else(|| invalid_state("Unknown session state key id"))?;
@@ -303,6 +300,13 @@ mod tests {
     use std::time::Duration;
 
     use super::*;
+
+    #[test]
+    fn the_head_of_a_sealed_record_is_its_version_and_the_key_id() {
+        assert_eq!(image(&SealedHeader { key_id: 0x0102_0304 }), [1, 1, 2, 3, 4]);
+        assert_eq!(image(&SealedHeader { key_id: 7 }).len(), HEADER_BYTES);
+        assert!(read_image::<SealedHeader>(&[2, 1, 2, 3, 4]).is_err(), "a later version is refused");
+    }
 
     #[test]
     fn read_floor_merges_per_database_taking_max_position() {

@@ -17,6 +17,7 @@ use crate::{
 use crate::cold_root::{EmptyBirth, ForkBirth, ImportedBirth, OwedErase, Position};
 use crate::tree_records::{DirectoryCommitment, PageLeaf, RowLeaf, TreeRoot};
 use crate::restored_arming::RestoredArming;
+use crate::portable_header::SealedHeader;
 use crate::samples::{Act, Phase, Versioned, Wide};
 use vstd::prelude::*;
 
@@ -103,15 +104,17 @@ pub fn each_entry_reads_back(
     a_written_record_reads_back(handle);
 }
 
-/// The registers of restores and held answers, and what a token key wraps and seals.
+/// The registers of restores and held answers, what a token key wraps and seals, and the head of a sealed session record.
 pub fn each_register_and_token_reads_back(
     pointer: &RestorePointer, fence: &Fence, generation: &Generation, claim: &ScopedClaim, page: &PageToken,
+    portable: &SealedHeader,
 ) {
     a_written_record_reads_back(pointer);
     a_written_record_reads_back(fence);
     a_written_record_reads_back(generation);
     a_written_record_reads_back(claim);
     a_written_record_reads_back(page);
+    a_written_record_reads_back(portable);
 }
 
 pub fn each_root_record_reads_back(position: &Position, empty: &EmptyBirth, imported: &ImportedBirth, fork: &ForkBirth, owed: &OwedErase) {

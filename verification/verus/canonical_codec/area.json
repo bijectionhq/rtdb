@@ -46,6 +46,8 @@
     "--verify-module",
     "family_header",
     "--verify-module",
+    "portable_header",
+    "--verify-module",
     "page_reference",
     "--verify-module",
     "witness_fence",
