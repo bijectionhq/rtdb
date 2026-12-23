@@ -590,6 +590,10 @@ impl Query {
                 }) {
                     return Err(format!("The group values do not fit the total projection {name}"));
                 }
+                // A group address keeps the bits of a NaN, so the rows that hold a NaN lie in several groups.
+                if group.iter().any(|value| matches!(value, Value::Float64(value) if value.0.is_nan())) {
+                    return Err("A total selects no group by a NaN".to_owned());
+                }
                 Ok(())
             }
             Shape::Text { index: name, project: projection, .. } => {
@@ -1273,6 +1277,28 @@ mod tests {
         assert_eq!(keys(&sources), expected);
         sources.push(RankedSectionsAtPlace { place: b"z", sections });
         assert!(plan.retain_scoring_sources(&mut sources).is_err());
+    }
+
+    #[test]
+    fn a_total_refuses_the_group_of_a_nan_and_keeps_the_zeros_apart() {
+        let mut def = def();
+        def.columns.push(ColumnDef { name: "f".into(), ty: ColumnType::Float64, nullable: true, backfill: None });
+        def.indexes = vec![IndexDef { name: "by_f".into(), kind: IndexKind::Total {
+            group_by: vec!["f".into()], sums: vec!["n".into()], keeps_erased: false,
+            overflow: Default::default(), on_expire: Default::default(), bound: None,
+        } }];
+        let float = |value| Value::Float64(crate::model::F64(value));
+        let group = |value: &Value| crate::index_projection::total_group_range(b"p", std::slice::from_ref(value)).unwrap();
+        let check = |value| query(Shape::Total { index: "by_f".into(), group: vec![value], frame: None }).check(&def);
+        let nans = [f64::NAN, -f64::NAN, f64::from_bits(f64::NAN.to_bits() | 1)].map(float);
+        for value in &nans {
+            assert_eq!(*value, nans[0]);
+            assert!(check(value.clone()).is_err());
+        }
+        assert_ne!(group(&nans[0]), group(&nans[1]), "equal values at two addresses");
+        for value in [float(0.0), float(-0.0), float(f64::INFINITY), Value::Null] { assert_eq!(check(value), Ok(())); }
+        assert_ne!(float(0.0), float(-0.0));
+        assert_ne!(group(&float(0.0)), group(&float(-0.0)));
     }
 
     #[test]

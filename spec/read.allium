@@ -579,6 +579,7 @@ entity TypedRead {
     -- A derived typed section that uses Float64 keys binds the encoding in its projection identity.
     -- Readers repair missing sections under that identity from retained versions at the captured cut.
     -- Total group addresses keep the ledger encoding because payload-free residues may outlive their source versions.
+    -- That encoding keeps the bits of a NaN, so equal NaNs can lie in several groups, and a total read that names a NaN group is refused.
     -- An empty intersection seeks nothing.
     -- For admitted equality inputs of at most 64 slots each, physical probing may index either side within the available ordinal and mask workspace.
     -- Every direction restores original left then right ordinals before applying relationship semantics or resuming.
