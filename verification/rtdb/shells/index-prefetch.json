@@ -44,7 +44,16 @@
         "rust/crates/tx/src/transact/state.rs"
       ],
       "require": {
-        "a decided write applies only after its index reads are prefetched": "self\\.prefetch_index_reads\\(buffers,\\s*&record\\)\\.await\\?;\\s*self\\.apply_staged\\(position,\\s*record\\)"
+        "a decided write applies only after its index reads are prefetched": "self\\.prefetch_index_reads\\(buffers,\\s*&record\\)\\.await\\?;\\s*self\\.apply_staged\\(position,\\s*record\\)",
+        "the reads of an ordered record are admitted whatever their size": "pub async fn prefetch_index_reads\\([^{]*\\{[^}]*?if keys\\.is_empty\\(\\) \\{\\s*return Ok\\(\\(\\)\\);\\s*\\}\\s*let mut admission = replay_admission\\(\\)\\?;[\\s\\S]*?async fn text_index_names\\([\\s\\S]*?let mut admission = replay_admission\\(\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/persisted/read_demand.rs"
+      ],
+      "require": {
+        "an admission for replay has no limit": "pub fn replay_admission\\(\\) -> Result<Admission> \\{ read_admission\\(usize::MAX as u64\\) \\}"
       }
     }
   ]

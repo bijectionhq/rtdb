@@ -606,6 +606,45 @@ async fn rows_after_the_root_replay_from_the_log_into_the_live_index() {
     assert!(live.values().all(|key| key == &live[&table()]), "only the tail batch is live");
 }
 
+/// The writer read all 65 versions of the row to decide the last record. Every replay reads them again.
+#[tokio::test]
+async fn a_record_that_the_writer_ordered_replays_however_much_it_reads() {
+    use rtdb_fold_persisted::meta::IndexDefinition;
+    use rtdb_tx::transact::Declaration;
+
+    const LIMIT: u64 = 512 << 20;
+    let mut cell = Cell::with_limits(rtdb_catalog::Limits { unpublished_bytes: LIMIT, l0_files_per_table: 64 });
+    cell.logs = cell.logs.clone().with_limits(rtdb_log::CellLimits::from_quiet_ms(100, LIMIT, 4 << 20));
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let version = |key: u8, text: &str| request(key, RowEffect::Put {
+        table: table(),
+        rows: vec![Row {
+            id: EntityId::Integer(1), valid: None,
+            cells: StructFields::from([
+                ("tag".into(), TxCell::Value(Value::I64(i64::from(key)))), ("text".into(), TxCell::Value(Value::Utf8(text.into()))),
+            ]),
+        }],
+        if_absent: false,
+    });
+    writer.apply_transaction(&version(1, "first")).await.unwrap();
+    writer.apply_transaction(&request(2, CatalogEffect::Declare {
+        table: table(),
+        change: Declaration::Index(IndexDefinition { name: "by_tag".into(), column: "tag".into(), additional_columns: Vec::new() }),
+    })).await.unwrap();
+    let text = "x".repeat(1 << 20);
+    for key in 3..68 {
+        writer.apply_transaction(&version(key, &text)).await.unwrap();
+    }
+    let last = writer.apply_transaction(&version(68, "last")).await.unwrap();
+    drop(writer);
+
+    assert_eq!(cell.reader(DATABASE).await.head().cut().basis, last.basis);
+    let mut reopened = cell.writer(DATABASE, 2).await;
+    assert_eq!(reopened.head().cut().basis, last.basis);
+    reopened.apply_transaction(&version(69, "after")).await.unwrap();
+}
+
 #[tokio::test]
 async fn successive_cuts_within_one_segment_trim_nothing() {
     let cell = Cell::new();

@@ -304,7 +304,7 @@ impl Cell {
         let (domain_units, faulty_units) = (shipping(domain_units), shipping(faulty_units));
         let store: Arc<UnitStore> = Arc::new(domain_units.clone());
         let time = Arc::new(AtomicI64::new(10));
-        let memory = rtdb_budget::memory::MemoryBudget::new(64 << 20);
+        let memory = rtdb_budget::memory::MemoryBudget::new((64 << 20).max(limits.unpublished_bytes as usize));
         let settings = DatabaseSettings {
             staging_stock_bytes: 64 << 20,
             monotonic: rtdb_effects::system::monotonic(),

@@ -17,6 +17,10 @@ pub fn read_admission(bytes: u64) -> Result<Admission> {
     UnpublishedBudget::new(Limits { unpublished_bytes: bytes, l0_files_per_table: u32::MAX })?.admit(0, 0)
 }
 
+/// The admission of the reads that an ordered record needs before it applies. It has no limit, so it refuses no size:
+/// the record is in the log, and a database that refuses it never opens again.
+pub fn replay_admission() -> Result<Admission> { read_admission(usize::MAX as u64) }
+
 pub async fn read_with_limit(
     head: &impl ReadBasis, storage: &Arc<BufferPool>, keys: &BTreeSet<ReadKey>, at: Cut, bytes: u64,
 ) -> Result<ReadSet> {

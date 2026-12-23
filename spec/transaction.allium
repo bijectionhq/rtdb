@@ -1408,6 +1408,8 @@ rule FailSessionTransaction {
 -- through the erase ledger.
 -- A leader derives them from the histories its decision read, and a follower or a replay from the same histories read
 -- at its head before it applies the record, so every replica holds the same entries.
+-- An ordered record is never refused for the size of those histories: whatever the writer acknowledged applies at open,
+-- on a follower, at recovery and in a fork.
 -- A table defined anew starts a generation whose sections hold every version put since, so every index is sought;
 -- dropping the table leaves its sections unread, and an evolving definition that removes an index stops reading it.
 -- A table defined with place_by stores rows and indexes at the logical place carried by their keys.

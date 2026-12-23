@@ -41,11 +41,10 @@ The definition reads every row of the table, as the first write did before. A ta
 | Limit | Where | What the caller sees |
 |---|---|---|
 | 4 MiB for one append, after compression | `rtdb_log::segment_log::record_excess` | `rtdb/log-record-too-large` on the definition, or on every write in the state above |
-| 64 MiB for the rows that one replay reads | `INDEX_READ_BYTES` in `tx/src/transact/state.rs` | an overload refusal, on the writer or on a follower |
 
 A row with 100 different terms needs about 4 KiB of counts, and most of that is digests, which do not compress.
 About 750 such rows reach the first limit at a definition.
-An index that gets another name, because its analyzer changed, meets the same limits.
+An index that gets another name, because its analyzer changed, meets the same limit.
 
 ### Where the 950 rows come from
 

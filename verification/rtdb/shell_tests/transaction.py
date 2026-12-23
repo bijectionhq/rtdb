@@ -2094,6 +2094,15 @@ class TransactionShellTests(ShellCase):
             ("self.apply_staged(position, record)",
              "let applied = self.apply_staged(position, record);\n        self.prefetch_index_reads(buffers, &record).await?;\n        applied"))
 
+    def test_replay_refuses_no_ordered_record_for_its_size(self):
+        self.check_rejected_replacements(
+            "index-prefetch", "the reads of an ordered record are admitted whatever their size",
+            "        let mut admission = replay_admission()?;\n        let mut reads = prefetch(",
+            ("        let mut admission = read_admission(64 << 20)?;\n        let mut reads = prefetch(",))
+        self.check_rejected_replacements(
+            "index-prefetch", "an admission for replay has no limit",
+            "read_admission(usize::MAX as u64)", ("read_admission(64 << 20)",))
+
     def test_witness_authority_comes_from_the_predecessor(self):
         self.check_rejected_replacements(
             "witness-owners", "the ordered judge derives witnessed guards from the predecessor",

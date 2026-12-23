@@ -19,12 +19,8 @@ use super::db_writer::{
     DbHead, HeadState, ReceiptKeys, ReceiptRow, Reads, RecordBody, RecordEndedLabels, RecordRowAddresses, RecordTextWrites, Staged,
     Version, head_cut, point, stage, whole_table,
 };
-use rtdb_fold_persisted::persisted::{ReadKey, ReadSet, prefetch, read_admission};
+use rtdb_fold_persisted::persisted::{ReadKey, ReadSet, prefetch, replay_admission};
 use super::*;
-
-/// The bytes the reads one applied record derives its index entries from may hold: the histories of the rows it writes
-/// in typed tables, and the definition registry.
-const INDEX_READ_BYTES: u64 = 64 << 20;
 
 /// The outcome of one resolve round.
 pub enum Resolved {
@@ -1624,7 +1620,7 @@ impl TransactState {
         if keys.is_empty() {
             return Ok(());
         }
-        let mut admission = read_admission(INDEX_READ_BYTES)?;
+        let mut admission = replay_admission()?;
         let mut reads = prefetch(self.head(), buffers, &keys, self.head.cut(), &mut admission).await?;
         let mut bootstrap = self.sql_epoch_bootstrap_reads(tx, &keys, &reads)?;
         if keys.contains(&whole_table(&crate::typed::cells::definitions())) {
@@ -1647,7 +1643,7 @@ impl TransactState {
         let meta = &self.head.meta;
         if evidence.is_none_or(|evidence| derive::unheld_corrections(meta, evidence).next().is_none()) { return Ok(Default::default()); }
         let registry = cells::definitions();
-        let mut admission = read_admission(INDEX_READ_BYTES)?;
+        let mut admission = replay_admission()?;
         let reads = prefetch(self.head(), buffers, &BTreeSet::from([whole_table(&registry)]), self.head.cut(), &mut admission).await?;
         let definitions = derive::registry_definitions(
             reads.range(&registry, &[], &[])?.iter().filter_map(|(_, events)| events.first()),
