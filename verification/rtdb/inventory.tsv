@@ -4043,6 +4043,14 @@ verification/verus/fence_mark/laws.rs	-	verus	keep	r-w1-core	How the mark of one
 verification/verus/fence_mark/laws.rs	fence_mark	verus	keep	r-w1-core	How the mark of one fence moves	design	active
 verification/verus/fence_mark/proof.rs	-	verus	keep	r-w1-core	How the mark of one fence moves	design	active
 verification/verus/fence_mark/proof.rs	fence_mark	verus	keep	r-w1-core	How the mark of one fence moves	design	active
+rust/crates/erasure/src/passes/erasure/extent.rs	log_extent	verus	keep	r-w1-core	evidence that the frames of a log are destroyed: a yes leaves no frame that an erase covers	design	active
+rust/crates/erasure/src/passes/erasure/frames.rs	log_extent	verus	keep	r-w1-core	evidence that the frames of a log are destroyed: a yes leaves no frame that an erase covers	design	active
+verification/verus/log_extent/area.json	-	verus	keep	r-w1-core	evidence that the frames of a log are destroyed: a yes leaves no frame that an erase covers	design	active
+verification/verus/log_extent/area.json	log_extent	verus	keep	r-w1-core	evidence that the frames of a log are destroyed: a yes leaves no frame that an erase covers	design	active
+verification/verus/log_extent/laws.rs	-	verus	keep	r-w1-core	evidence that the frames of a log are destroyed: a yes leaves no frame that an erase covers	design	active
+verification/verus/log_extent/laws.rs	log_extent	verus	keep	r-w1-core	evidence that the frames of a log are destroyed: a yes leaves no frame that an erase covers	design	active
+verification/verus/log_extent/proof.rs	-	verus	keep	r-w1-core	evidence that the frames of a log are destroyed: a yes leaves no frame that an erase covers	design	active
+verification/verus/log_extent/proof.rs	log_extent	verus	keep	r-w1-core	evidence that the frames of a log are destroyed: a yes leaves no frame that an erase covers	design	active
 rust/crates/fold-persisted/src/persisted/timeseries_store/block_dates.rs	block_dates	verus	keep	r-w2-fold	which dates the samples and the masks of a block of an instant series may carry	design	active
 verification/verus/block_dates/area.json	-	verus	keep	r-w2-fold	which dates the samples and the masks of a block of an instant series may carry	design	active
 verification/verus/block_dates/area.json	block_dates	verus	keep	r-w2-fold	which dates the samples and the masks of a block of an instant series may carry	design	active

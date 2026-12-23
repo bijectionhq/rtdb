@@ -13,7 +13,7 @@ use rtdb_fold_persisted::durable_roots::{self, ColdRoot, staged_selection::Stage
 use rtdb_log::{DatabaseLog, Witnessed, database_scope::HeldSegment};
 use rtdb_reclaim_ledger::collection::{LostLog, SegmentRetirement, SegmentRetirementState, segment_collection_frontier};
 
-use super::{frame_bound::{BoundingRoot, Unbounded, bound}, *};
+use super::{extent::{self, Evidence, Kept, LogState}, frame_bound::{BoundingRoot, Unbounded, bound}, *};
 use crate::progress::{EraseEvidence, EraseProgress, EraseProgressRecords};
 use crate::settlement::lost_regions::LostRegions;
 use rtdb_lineage::lineage_secrets::ReplacedRegion;
@@ -66,7 +66,7 @@ pub(crate) fn frames_destroyed(
     through: u64, now: Witnessed, retirements: &[(Uuid, SegmentRetirement)],
 ) -> std::result::Result<(), (FramesHeld, Lsn)> {
     let undestroyed = segment_collection_frontier(now, retirements);
-    if undestroyed.0 > through { return Ok(()); }
+    if extent::destroyed(Evidence::Dropped { through, standing: undestroyed.0 }).is_ok() { return Ok(()); }
     let reaches = |record: &&(Uuid, SegmentRetirement)| record.1.extent.base <= through;
     let held = if retirements.iter().filter(reaches).any(|(_, record)| record.state.pending()) {
         FramesHeld::KeyTombstone
@@ -78,6 +78,34 @@ pub(crate) fn frames_destroyed(
         FramesHeld::Undropped
     };
     Err((held, undestroyed))
+}
+
+/// What `head` says of its log.
+fn log_state(head: Option<&Head>) -> LogState {
+    use logkeeper_contract::{EndCause, RootBasis};
+    match head {
+        None => LogState::Absent,
+        Some(Head::Hot { .. }) => LogState::Serving,
+        Some(Head::Cold(..)) => LogState::Parked,
+        Some(Head::End { cause: EndCause::Lost { .. }, .. }) => LogState::Lost,
+        Some(Head::End { cause: EndCause::Split { .. }, .. }) => LogState::Ended { empty: false },
+        Some(Head::End { cause: EndCause::Terminal { last, .. }, basis, .. }) => LogState::Ended {
+            empty: last.is_none() && matches!(basis, RootBasis::Empty | RootBasis::Fork { .. }),
+        },
+    }
+}
+
+/// A record that every key of a log through `end` is destroyed, with its leases judged at `now`.
+fn whole(end: u64, leases: rtdb_log::WitnessedDeadline, now: Witnessed) -> extent::Whole {
+    extent::Whole { end, leased: leases.judge(now) != DeadlineVerdict::Past }
+}
+
+/// What the evidence shows, or what holds the frames.
+fn shown(evidence: Evidence) -> std::result::Result<u64, FramesHeld> {
+    extent::destroyed(evidence).map_err(|kept| match kept {
+        Kept::Leased => FramesHeld::KeyLease,
+        Kept::Unproven | Kept::Standing => FramesHeld::Undropped,
+    })
 }
 
 /// The databases whose declared loss the history of `issuer` or of one of `members` continues. Their logs hold frames
@@ -268,21 +296,17 @@ impl Collector {
     ) -> Result<std::result::Result<u64, FramesHeld>> {
         let (store, member) = (self.storage.store().as_ref(), log.database());
         let records = CollectionRecords::new(store);
+        let state = log_state(head.map(|head| &head.value));
         if let Some(disposal) = records.disposal_settled(member).await? {
-            return Ok(if disposal.lease_deadline.judge(now) == DeadlineVerdict::Past { Ok(disposal.end) } else { Err(FramesHeld::KeyLease) });
+            return Ok(shown(Evidence::Disposed(whole(disposal.end, disposal.lease_deadline, now))));
         }
-        // The complete key listing of an ended log proves every frame it ever held destroyed.
-        // Guard against any non-terminal head so terminal finality can never discharge a live log.
-        if head.is_none_or(|h| matches!(h.value, Head::End { .. }))
-            && let Some(whole) = records.log_keys_retired(member).await?
-        {
-            return Ok(if whole.lease_deadline.judge(now) == DeadlineVerdict::Past { Ok(whole.end) } else { Err(FramesHeld::KeyLease) });
+        if extent::is_over(state) && let Some(listed) = records.log_keys_retired(member).await? {
+            return Ok(shown(Evidence::Listed { log: state, whole: whole(listed.end, listed.lease_deadline, now) }));
         }
         // The lost segment may hold frames past the recorded end, so only the destruction of the whole log counts.
-        if let Some(head) = head && rtdb_log::lost_end::LostEnd::is_lost(&head.value) {
+        if let Some(head) = head && state == LogState::Lost {
             return Ok(match records.lost_log(log, head).await? {
-                LostLog::Settled(until) if until.judge(now) == DeadlineVerdict::Past => Ok(head.value.recorded().0),
-                LostLog::Settled(_) => Err(FramesHeld::KeyLease),
+                LostLog::Settled(until) => shown(Evidence::LossSettled { log: state, whole: whole(head.value.recorded().0, until, now) }),
                 LostLog::Held if !records.has_final_retirement(member).await? && !records.is_disposed(member).await? => {
                     Err(FramesHeld::LossUnreleased)
                 }
@@ -295,29 +319,16 @@ impl Collector {
             });
         }
         let retirements: Vec<_> = records.segment_retirements(member).await?;
-        let closed = head.map(|head| &head.value).filter(|head| now.lower() > erase.2 && matches!(head, Head::Cold(..) | Head::End { .. }));
-        let empty_ended = closed.is_some_and(|head| {
-            matches!(
-                head,
-                Head::End {
-                    cause: logkeeper_contract::EndCause::Terminal { last: None, .. },
-                    basis: logkeeper_contract::RootBasis::Empty | logkeeper_contract::RootBasis::Fork { .. },
-                    ..
-                }
-            )
-        });
-        if let Some(head) = closed
-            && retirements.is_empty()
-            && head.checkpoint().is_none_or(|checkpoint| !checkpoint.db.same_database(&log.db))
-            && (matches!(head, Head::Cold(..)) || empty_ended)
-        {
-            // A database still parked at its birth, or dropped without writing a frame of its own, holds no frame.
-            return Ok(Ok(0));
+        let (lower, erased) = (now.lower().0, erase.2.0);
+        let rooted = head.and_then(|head| head.value.checkpoint()).is_some_and(|checkpoint| checkpoint.db.same_database(&log.db));
+        if let Ok(none) = shown(Evidence::Unwritten { log: state, lower, erased, drops: retirements.len(), rooted }) {
+            return Ok(Ok(none));
         }
+        let closed = head.and_then(|head| extent::closed_end(state, head.value.recorded().0, lower, erased));
         // A control record carries no commit time. One above the bound was appended after the member resolved the erase, and
         // a catalog publication planned before the rewrite can still repeat the row bounds and unit filter of a file the
         // erase reached. The first covered root holds no such file, so nothing after it repeats them.
-        let through = match bound(self.bounding_root(member, erase).await?, closed.map(|head| head.recorded().0), covered) {
+        let through = match bound(self.bounding_root(member, erase).await?, closed, covered) {
             Ok(through) => through,
             Err(Unbounded::Unpublished) => return Ok(Err(FramesHeld::Unpublished)),
             Err(Unbounded::Unrewritten) => return Ok(Err(FramesHeld::Unrewritten)),

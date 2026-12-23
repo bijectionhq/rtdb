@@ -1,0 +1,194 @@
+{
+  "summary": "By which evidence each frame of a log that an erase covers counts as destroyed: a settled disposal, a complete key listing of a log that is over, the settled drops of a lost log, a log that wrote nothing, or the drop journal up to the bound of the erase. A yes leaves no covered frame that a key or a lease can open.",
+  "caller_sources": [
+    "rust/crates/erasure/src/passes/erasure/frames.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::extent::over": "rust/crates/erasure/src/passes/erasure/extent.rs",
+    "proof::extent::closed": "rust/crates/erasure/src/passes/erasure/extent.rs",
+    "proof::extent::blank": "rust/crates/erasure/src/passes/erasure/extent.rs",
+    "proof::extent::shows": "rust/crates/erasure/src/passes/erasure/extent.rs",
+    "proof::extent::is_over": "rust/crates/erasure/src/passes/erasure/extent.rs",
+    "proof::extent::closed_end": "rust/crates/erasure/src/passes/erasure/extent.rs",
+    "proof::extent::unleased": "rust/crates/erasure/src/passes/erasure/extent.rs",
+    "proof::extent::destroyed": "rust/crates/erasure/src/passes/erasure/extent.rs",
+    "proof::laws::a_yes_leaves_no_covered_frame": "verification/verus/log_extent/laws.rs",
+    "proof::laws::a_closed_end_bounds_every_covered_frame": "verification/verus/log_extent/laws.rs",
+    "proof::laws::a_settled_disposal_ends_the_wait": "verification/verus/log_extent/laws.rs"
+  },
+  "controls": {
+    "a_lease_still_opens_the_log": {
+      "defect": "A receipt says that the log of a database is punctured while a lease on its last key still runs.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/extent.rs",
+          "find": "if whole.leased { Err(Kept::Leased) } else { Ok(whole.end) }",
+          "replace": "Ok(whole.end)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/extent.rs",
+          "function": "unleased",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_listing_speaks_for_a_live_log": {
+      "defect": "A receipt says that the log of a database is punctured while a writer has made a key since the listing.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/extent.rs",
+          "find": "            if !is_over(log) { return Err(Kept::Unproven); }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/extent.rs",
+          "function": "destroyed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_parked_log_is_over": {
+      "defect": "A receipt says that the log of a database is punctured while a listing misses the segment that the next wake opens.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/extent.rs",
+          "find": "        LogState::Absent | LogState::Ended { .. } | LogState::Lost => true,\n        LogState::Serving | LogState::Parked => false,\n",
+          "replace": "        LogState::Absent | LogState::Ended { .. } | LogState::Lost | LogState::Parked => true,\n        LogState::Serving => false,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/extent.rs",
+          "function": "is_over",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "drops_of_a_lost_log_settle_any_log": {
+      "defect": "A receipt says that the log of a database is punctured while its open segment stands, because its journal was read as that of a lost log.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/extent.rs",
+          "find": "            LogState::Lost => unleased(whole),\n            LogState::Absent | LogState::Serving | LogState::Parked | LogState::Ended { .. } => Err(Kept::Unproven),\n",
+          "replace": "            LogState::Lost | LogState::Absent | LogState::Serving | LogState::Parked | LogState::Ended { .. } => unleased(whole),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/extent.rs",
+          "function": "destroyed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_journalled_drop_is_overlooked": {
+      "defect": "A receipt says that the log of a database is punctured while a drop of one of its segments is still pending.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/extent.rs",
+          "find": "if blank && erased < lower && drops == 0 && !rooted",
+          "replace": "if blank && erased < lower && !rooted"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/extent.rs",
+          "function": "destroyed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_checkpoint_of_its_own_is_overlooked": {
+      "defect": "A receipt says that the log of a database is punctured while the segments behind its checkpoint stand.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/extent.rs",
+          "find": "if blank && erased < lower && drops == 0 && !rooted",
+          "replace": "if blank && erased < lower && drops == 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/extent.rs",
+          "function": "destroyed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_ended_log_never_wrote": {
+      "defect": "A receipt says that the log of a database is punctured while the last segment of the ended log stands.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/extent.rs",
+          "find": "                LogState::Ended { empty } => empty,\n                LogState::Absent | LogState::Serving | LogState::Lost => false,\n            };\n            if blank",
+          "replace": "                LogState::Ended { .. } => true,\n                LogState::Absent | LogState::Serving | LogState::Lost => false,\n            };\n            if blank"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/extent.rs",
+          "function": "destroyed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_wake_commits_at_the_time_of_the_erase": {
+      "defect": "A receipt says that the log of a database is punctured while a wake can still commit a frame that is not later than the erase.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/extent.rs",
+          "find": "if blank && erased < lower && drops",
+          "replace": "if blank && erased <= lower && drops"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/extent.rs",
+          "function": "destroyed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_first_standing_frame_counts": {
+      "defect": "A receipt says that the log of a database is punctured while the covered frame at the frontier of the journal stands.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/extent.rs",
+          "find": "if through < standing { Ok(through) }",
+          "replace": "if through <= standing { Ok(through) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/extent.rs",
+          "function": "destroyed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_end_of_a_lost_log_bounds_it": {
+      "defect": "A receipt says that the log of a database is punctured while the lost segment holds a covered frame above the recorded end.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/extent.rs",
+          "find": "        LogState::Parked | LogState::Ended { .. } => true,\n        LogState::Absent | LogState::Serving | LogState::Lost => false,\n    };\n    if closed",
+          "replace": "        LogState::Parked | LogState::Ended { .. } | LogState::Lost => true,\n        LogState::Absent | LogState::Serving => false,\n    };\n    if closed"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/extent.rs",
+          "function": "closed_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

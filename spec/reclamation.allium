@@ -505,6 +505,7 @@ rule EraseFrameDestruction {
     -- The bound is therefore raised to the first root the erase recorded as covered, and no frame counts as destroyed before that coverage is recorded.
     -- They are destroyed once the settled and lapsed prefix of the segment journal passes that bound, or once the member's disposal receipt is past its lease deadline.
     -- A member still parked at its birth, with no journalled segment and no checkpoint of its own, holds no frame.
+    -- A listing of a log's keys counts only once the log is over, and the settled drops of a lost log only for a lost log (erasure passes/erasure/extent destroyed, Verus log_extent).
     -- Destroyed means that the segment's key is destroyed in both regions and no lease on it is left, so no holder of the bytes can read a frame.
     -- The receipt therefore reports the log Punctured and never Deleted: a keeper, a returning one of a declared loss included, may still hold the ciphertext.
     -- The result is recorded once as an erase progress fact (FramesDestroyed), which a restart reads back and no later root or segment withdraws.
