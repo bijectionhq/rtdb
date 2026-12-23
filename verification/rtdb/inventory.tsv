@@ -3997,6 +3997,15 @@ verification/verus/told_erases/laws.rs	-	verus	keep	r-w7-erase	TOLD-ERASES-1/2/3
 verification/verus/told_erases/laws.rs	told_erases	verus	keep	r-w7-erase	TOLD-ERASES-1/2/3: a held read is given every erase above its position, or a refusal	design	active
 verification/verus/told_erases/proof.rs	-	verus	keep	r-w7-erase	TOLD-ERASES-1/2/3: a held read is given every erase above its position, or a refusal	design	active
 verification/verus/told_erases/proof.rs	told_erases	verus	keep	r-w7-erase	TOLD-ERASES-1/2/3: a held read is given every erase above its position, or a refusal	design	active
+rust/crates/typed/src/maintained/joined_page.rs	joined_page	verus	keep	r-w1-core	READ-PAGE-14: a page of a maintained ranked join is the first pairs of the join, and its count of omitted left rows and its word on more pairs are exact	design	active
+rust/crates/typed/src/maintained/fused_top_k.rs	joined_page	verus	keep	r-w1-core	READ-PAGE-14: a page of a maintained ranked join is the first pairs of the join, and its count of omitted left rows and its word on more pairs are exact	design	active
+rust/crates/typed/src/maintained.rs	joined_page	verus	keep	r-w1-core	READ-PAGE-14: a page of a maintained ranked join is the first pairs of the join, and its count of omitted left rows and its word on more pairs are exact	design	active
+verification/verus/joined_page/area.json	-	verus	keep	r-w1-core	READ-PAGE-14: a page of a maintained ranked join is the first pairs of the join, and its count of omitted left rows and its word on more pairs are exact	design	active
+verification/verus/joined_page/area.json	joined_page	verus	keep	r-w1-core	READ-PAGE-14: a page of a maintained ranked join is the first pairs of the join, and its count of omitted left rows and its word on more pairs are exact	design	active
+verification/verus/joined_page/laws.rs	-	verus	keep	r-w1-core	READ-PAGE-14: a page of a maintained ranked join is the first pairs of the join, and its count of omitted left rows and its word on more pairs are exact	design	active
+verification/verus/joined_page/laws.rs	joined_page	verus	keep	r-w1-core	READ-PAGE-14: a page of a maintained ranked join is the first pairs of the join, and its count of omitted left rows and its word on more pairs are exact	design	active
+verification/verus/joined_page/proof.rs	-	verus	keep	r-w1-core	READ-PAGE-14: a page of a maintained ranked join is the first pairs of the join, and its count of omitted left rows and its word on more pairs are exact	design	active
+verification/verus/joined_page/proof.rs	joined_page	verus	keep	r-w1-core	READ-PAGE-14: a page of a maintained ranked join is the first pairs of the join, and its count of omitted left rows and its word on more pairs are exact	design	active
 rust/crates/log/src/lost_end/evidence.rs	loss_evidence	verus	keep	r-w1-core	What the record of a declared loss must show	design	active
 verification/verus/loss_evidence/area.json	-	verus	keep	r-w1-core	What the record of a declared loss must show	design	active
 verification/verus/loss_evidence/area.json	loss_evidence	verus	keep	r-w1-core	What the record of a declared loss must show	design	active

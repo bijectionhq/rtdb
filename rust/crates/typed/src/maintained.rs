@@ -7,6 +7,8 @@ mod byte_sums;
 mod counts;
 pub mod coverage;
 pub mod fused_top_k;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod joined_page;
 mod publication;
 mod ranked_answer;
 mod ranked_plan;

@@ -30,8 +30,10 @@ use crate::{
     query::{ComponentRanks, MAX_FUSE_COMPONENTS, MAX_FUSE_WINDOW, fused_order, fusion_score, valid_weights},
 };
 
+pub use super::joined_page::{JoinedMode, PartnerStored};
 use super::{
     byte_sums::{sum_bytes, times},
+    joined_page::{JoinedPage, Partners, page},
     text_top_k::{ExactTextChange, ExactTextStep, MaintainedExactTextTopK},
     top_k::{
         ExactVectorCounter, PriorRowState, RankedIndexVersion, RankedRowKey, RefillReason, ranked_index_bytes,
@@ -764,24 +766,6 @@ pub const DEFAULT_MAX_PARTNER_FANOUT_PER_KEY: usize = 64;
 /// Default upper bound on total cached partner rows across all resident left join keys.
 pub const DEFAULT_MAX_TOTAL_PARTNER_ROWS: usize = 512;
 
-/// Equality-join mode supported by bounded maintained ranked joins.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum JoinedMode {
-    Inner,
-    Left,
-    Semi,
-    Anti,
-}
-
-/// Stored representation of one admitted partner row inside [`MaintainedRankedJoinState`].
-/// `Inner` and `Left` retain the partner row payload; `Semi` and `Anti` retain only a
-/// zero-payload marker because `pair["right"]` is always null.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum PartnerStored<R> {
-    Row(R),
-    Marker,
-}
-
 /// One partner-table row mutation with full before/after evidence at the same admitted cut.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum JoinedPartnerRowChange<R> {
@@ -1198,7 +1182,7 @@ impl<T: Clone + PartialEq> MaintainedRankedJoinState<Arc<T>> {
     }
 }
 
-/// Deterministic joined output calculation matching `rtdb_typed::query::equijoin::page`
+/// Deterministic joined output calculation by [`page`], matching `rtdb_typed::query::equijoin::page`
 /// and Bijection `ranked_join.rs` (`Inner`, `Left`, `Semi`, `Anti`, `omitted`, `has_more`).
 pub fn compute_joined_pairs<R: Clone>(
     mode: JoinedMode,
@@ -1206,89 +1190,33 @@ pub fn compute_joined_pairs<R: Clone>(
     left_visible_keys: &[Option<Value>],
     partners_by_key: &BTreeMap<Value, BTreeMap<Keyset, PartnerStored<R>>>,
 ) -> Result<ComputedJoinOutput<R>, RefillReason> {
-    if pair_limit == 0 {
-        return Err(RefillReason::InvalidSeed);
-    }
-    let mut pairs: Vec<(usize, Option<R>)> = Vec::new();
-    let mut omitted: u64 = 0;
-    let mut has_more = false;
-
-    for (left_ordinal, key_opt) in left_visible_keys.iter().enumerate() {
-        let matches = key_opt.as_ref().and_then(|k| partners_by_key.get(k));
-        let has_matches = matches.is_some_and(|m| !m.is_empty());
-        match mode {
-            JoinedMode::Inner => {
-                if let Some(bucket) = matches
-                    && !bucket.is_empty()
-                {
-                    for stored in bucket.values() {
-                        if pairs.len() == pair_limit {
-                            has_more = true;
-                            break;
-                        }
-                        let PartnerStored::Row(row) = stored else {
-                            return Err(RefillReason::InvalidSeed);
-                        };
-                        pairs.push((left_ordinal, Some(row.clone())));
-                    }
-                    if has_more {
-                        break;
-                    }
-                } else {
-                    omitted = omitted.saturating_add(1);
-                }
-            }
-            JoinedMode::Left => {
-                if let Some(bucket) = matches
-                    && !bucket.is_empty()
-                {
-                    for stored in bucket.values() {
-                        if pairs.len() == pair_limit {
-                            has_more = true;
-                            break;
-                        }
-                        let PartnerStored::Row(row) = stored else {
-                            return Err(RefillReason::InvalidSeed);
-                        };
-                        pairs.push((left_ordinal, Some(row.clone())));
-                    }
-                    if has_more {
-                        break;
-                    }
-                } else {
-                    if pairs.len() == pair_limit {
-                        has_more = true;
-                        break;
-                    }
-                    pairs.push((left_ordinal, None));
-                }
-            }
-            JoinedMode::Semi => {
-                if has_matches {
-                    if pairs.len() == pair_limit {
-                        has_more = true;
-                        break;
-                    }
-                    pairs.push((left_ordinal, None));
-                } else {
-                    omitted = omitted.saturating_add(1);
-                }
-            }
-            JoinedMode::Anti => {
-                if !has_matches {
-                    if pairs.len() == pair_limit {
-                        has_more = true;
-                        break;
-                    }
-                    pairs.push((left_ordinal, None));
-                } else {
-                    omitted = omitted.saturating_add(1);
-                }
-            }
-        }
-    }
-
+    let cached = CachedPartners { left_visible_keys, partners_by_key };
+    let JoinedPage { pairs, omitted, has_more } = page(mode, pair_limit, &cached).ok_or(RefillReason::InvalidSeed)?;
+    let pairs = pairs.into_iter().map(|(left, right)| (left, right.cloned())).collect();
     Ok(ComputedJoinOutput { pairs, omitted, has_more })
+}
+
+/// The partners of the visible left rows. A left row without a join key has none.
+struct CachedPartners<'a, R> {
+    left_visible_keys: &'a [Option<Value>],
+    partners_by_key: &'a BTreeMap<Value, BTreeMap<Keyset, PartnerStored<R>>>,
+}
+
+impl<R> CachedPartners<'_, R> {
+    fn of(&self, left: usize) -> Option<&BTreeMap<Keyset, PartnerStored<R>>> {
+        self.partners_by_key.get(self.left_visible_keys.get(left)?.as_ref()?)
+    }
+}
+
+impl<R> Partners<R> for CachedPartners<'_, R> {
+    fn lefts(&self) -> usize { self.left_visible_keys.len() }
+
+    fn any(&self, left: usize) -> bool { self.of(left).is_some_and(|bucket| !bucket.is_empty()) }
+
+    fn first(&self, left: usize, most: usize) -> (Vec<&PartnerStored<R>>, bool) {
+        let bucket = self.of(left);
+        (bucket.into_iter().flat_map(BTreeMap::values).take(most).collect(), bucket.is_some_and(|bucket| bucket.len() > most))
+    }
 }
 
 #[cfg(test)]
