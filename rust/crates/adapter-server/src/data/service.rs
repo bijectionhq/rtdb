@@ -441,6 +441,26 @@ async fn frame_witness(
     })
 }
 
+/// The commands of a client for the next hop, and the failure that ends them. The next hop sees only the end of the stream,
+/// so a relay gives that failure to the client after the last reply.
+pub(crate) fn forwarded_commands<T: Send + 'static>(
+    mut commands: impl Stream<Item = Result<T, Status>> + Send + Unpin + 'static,
+) -> (impl Stream<Item = T> + Send + 'static, tokio::sync::oneshot::Receiver<Status>) {
+    let (failure, failed) = tokio::sync::oneshot::channel();
+    let forwarded = async_stream::stream! {
+        while let Some(command) = commands.next().await {
+            match command {
+                Ok(command) => yield command,
+                Err(error) => {
+                    let _ = failure.send(error);
+                    break;
+                }
+            }
+        }
+    };
+    (forwarded, failed)
+}
+
 /// Each hop judges every received frame by the origin's witness it carries, carried forward from the hop's `anchor`,
 /// sampled before it opened the feed upstream, and spends a fresh proof from the same authenticated channel for it. The
 /// hop keeps the meet of the frames' witnesses (`RelayWitness::meet`: the first ceiling, the latest floor), each of a
@@ -1841,16 +1861,12 @@ impl DataService {
     /// Relays a change feed to the writer's node: the open read ahead first, then each command as it arrives.
     async fn relay_changes(
         &self, admitted: Admitted, peer: CellChannel, metadata: MetadataMap, first: proto::ChangesCommand,
-        mut commands: Streaming<proto::ChangesCommand>, deadline: Option<Tick>,
+        commands: Streaming<proto::ChangesCommand>, deadline: Option<Tick>,
     ) -> Result<Response<Replies<proto::ChangesReply>>, Status> {
         let session = peer.relay_member(self.ingress().ok_or_else(relay_read_deadline)?.pool()).map_err(pre)?;
         let mut client = relay_to_peer(peer).await?;
         let effect = relay_effect(Verb::Changes);
-        let rest = async_stream::stream! {
-            while let Ok(Some(command)) = commands.message().await {
-                yield command;
-            }
-        };
+        let (rest, mut failed) = forwarded_commands(commands);
         let forwarded = futures::stream::once(std::future::ready(first)).chain(rest);
         let mut request = relayed_with_deadline(&metadata, forwarded, self.0.monotonic.as_ref(), deadline, effect)?;
         request.metadata_mut().insert(GATEWAY_RELAY_WITNESS_HEADER, tonic::metadata::MetadataValue::from_static("forward"));
@@ -1861,6 +1877,9 @@ impl DataService {
         let replies = async_stream::try_stream! {
             while let Some(reply) = next_until(&admitted, monotonic.as_ref(), deadline, &mut replies, effect).await? {
                 yield reply;
+            }
+            if let Ok(error) = failed.try_recv() {
+                Err(status_from_external(error, effect))?;
             }
         };
         Ok(Response::new(relayed_feed(Box::pin(replies), session, anchor,
@@ -2737,6 +2756,18 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[tokio::test]
+    async fn a_relay_keeps_the_failure_that_ends_the_commands_of_its_client() {
+        let commands = futures::stream::iter([Ok(1), Err(invalid_request_status("A malformed command")), Ok(2)]);
+        let (forwarded, mut failed) = forwarded_commands(commands);
+        assert_eq!(forwarded.collect::<Vec<_>>().await, [1]);
+        assert_eq!(failed.try_recv().unwrap().code(), tonic::Code::InvalidArgument);
+
+        let (forwarded, mut failed) = forwarded_commands(futures::stream::iter([Ok(1)]));
+        assert_eq!(forwarded.collect::<Vec<_>>().await, [1]);
+        assert!(failed.try_recv().is_err());
     }
 
     #[test]

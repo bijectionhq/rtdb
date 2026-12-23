@@ -1702,6 +1702,7 @@ entity TypedChangeFeed {
     -- An eligible acknowledgement can succeed after another stream has already advanced the same enrollment farther.
     -- This reply leaves the writer's retained commit and fixed window at the existing values.
     -- The stream emits one typed CursorPinLapsing with the acknowledged cursor and fixed keeper deadline, even when idle.
+    -- A command stream that fails ends the feed with that failure, at the serving writer and through every relay.
     position: Integer
     live_interests: Integer
     charged_bytes: Integer

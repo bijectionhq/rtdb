@@ -11,7 +11,7 @@ use rtdb_cell::peer::Dialer;
 use rtdb_cell_membership::routing::{Candidate, CellRouter};
 use rtdb_database::delivery::egress::StreamEgress;
 use rtdb_identity::network_caps::RelaySession;
-use crate::data::service::{MAX_MESSAGE_BYTES, RelayAnswer, from_wire_witness, relay_witness, relayed_feed, set_relay_witness, to_wire_witness};
+use crate::data::service::{MAX_MESSAGE_BYTES, RelayAnswer, forwarded_commands, from_wire_witness, relay_witness, relayed_feed, set_relay_witness, to_wire_witness};
 use rtdb_database::delivery::RelayWitness;
 use logkeeper_contract::effects::{RelayAnchor, Tick};
 use rtdb_effects::Effects;
@@ -195,20 +195,8 @@ impl RoutedIngress {
         let monotonic = Arc::clone(self.effects.monotonic());
         let wall = Arc::clone(self.effects.wall());
         let call = move |request: tonic::Request<tonic::Streaming<proto::ChangesCommand>>| async move {
-            let (metadata, _, mut commands) = request.into_parts();
-            let (failure, mut failed) = tokio::sync::oneshot::channel();
-            let forwarded = async_stream::stream! {
-                loop {
-                    match commands.message().await {
-                        Ok(Some(command)) => yield command,
-                        Ok(None) => break,
-                        Err(error) => {
-                            let _ = failure.send(error);
-                            break;
-                        }
-                    }
-                }
-            };
+            let (metadata, _, commands) = request.into_parts();
+            let (forwarded, mut failed) = forwarded_commands(commands);
             let mut client = rtdb_adapter_api::DataClient::new(upstream.channel)
                 .max_decoding_message_size(MAX_MESSAGE_BYTES).max_encoding_message_size(MAX_MESSAGE_BYTES);
             let request = tonic::Request::from_parts(metadata, Default::default(), forwarded);
