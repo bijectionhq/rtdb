@@ -194,7 +194,6 @@ The tree carries four `#[ignore]` tests besides the `rtdb-acceptance` launcher s
   Evidence: `ideal.py --self-test` passed at `55ada49984` (2026-12-14); the Cargo-backed checks were not run.
 - [ ] `lake build` in `verification/rtdb`, then `lake env lean RTDB/Trust/ReceiptScope.lean` and the `lean-authz-receipt-scope-*` cases in `verification/cases/lean-AuthzReceiptScope.json`.
   Already passed on these inputs: `lean/RTDB`.
-- [ ] The checker named by every `written <sha>` task in `PROOF-TASKS.md`.
 - [ ] `python3 verification/rtdb/check_verus_bindings.py`, then `BIJECTION_LOCAL_EXECUTION=owner-authorized python3 verification/rtdb/run_area.py <area>` for each area in `verification/verus/`.
   Evidence: `check_verus_bindings.py` passed at `55ada49984` (2026-12-14); no area was run.
 - [ ] `python3 verification/rtdb/check_inventory.py`.
@@ -215,7 +214,7 @@ The tree carries four `#[ignore]` tests besides the `rtdb-acceptance` launcher s
 ## 5. Clippy
 
 - [ ] `cargo clippy --locked -p <crate> --all-targets -- -D warnings` for every crate in §6; the archive explicitly owes it for 17 of them (`rtdb-cell`, `rtdb-cli`, `rtdb-edge`, `rtdb-erasure`, `rtdb-fold-core`, `rtdb-fold-persisted`, `rtdb-format`, `rtdb-host`, `rtdb-keys`, `rtdb-log`, `rtdb-plan`, `rtdb-query-operators`, `rtdb-reclaim`, `rtdb-store-fs`, `rtdb-tx`, `rtdb-unit-store`, `rtdb-writer`).
-- [ ] Clear the trie warnings in `rust/crates/format/src/trie/leaf_split_step.rs` and `partition_step.rs` together with their Verus contract and mutation updates (PROOF-TASKS `Trie lint cleanup in the verified sort and split`), and locate the TLS warnings reported by logkeeper-04 [L138].
+- [ ] Clear the trie warnings in `rust/crates/format/src/trie/leaf_split_step.rs` and `partition_step.rs` together with their Verus contract and mutation updates, and locate the TLS warnings reported by logkeeper-04 [L138].
 
 ## 6. Cargo test sweep
 
