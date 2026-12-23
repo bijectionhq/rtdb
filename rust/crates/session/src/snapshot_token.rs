@@ -45,12 +45,19 @@ impl SnapshotToken {
         Basis::new(self.database_id, self.cut_position)
     }
 
-    /// Redeems this token as a [`ReadSelector`] under the redeeming session's `floor` (Pass J §3.2 M10).
-    pub fn to_selector(&self, session_floor: Option<Basis>) -> ReadSelector {
+    /// Whether an admitted read, by its cut and the history that holds it, is the one this token names. A capture that
+    /// is no committed read has neither, and no token names it.
+    pub(crate) fn names(&self, admitted: Option<(Basis, [u8; 32])>) -> bool {
+        admitted == Some((self.cut(), self.history))
+    }
+
+    /// Redeems this token as a [`ReadSelector`] under the redeeming session's `floor` (Pass J §3.2 M10) and the
+    /// statement's own cap. The tighter cap holds, so a redemption never sees more than the token's issuer did.
+    pub fn to_selector(&self, session_floor: Option<Basis>, statement_cap: Option<Timestamp>) -> ReadSelector {
         ReadSelector {
             floor: session_floor,
             point: ReadPoint::Exact(self.cut()),
-            cap: self.cap,
+            cap: [self.cap, statement_cap].into_iter().flatten().min(),
         }
     }
 }
@@ -174,11 +181,14 @@ mod tests {
         let floor = Some(basis);
         let opened = authenticated_snapshot(&token, db_id, "alice", &ring).unwrap();
         assert_eq!(opened.history, history, "the attachment compares the history of the cut it admits");
-        assert_eq!(opened.to_selector(floor), ReadSelector {
-            floor,
-            point: ReadPoint::Exact(basis),
-            cap,
-        });
+        let redeemed = |cap| ReadSelector { floor, point: ReadPoint::Exact(basis), cap };
+        assert_eq!(opened.to_selector(floor, None), redeemed(cap));
+        assert_eq!(opened.to_selector(floor, Some(Timestamp(400))), redeemed(Some(Timestamp(400))));
+        assert_eq!(opened.to_selector(floor, Some(Timestamp(600))), redeemed(cap), "a statement never widens the cap");
+        assert!(opened.names(Some((basis, history))));
+        for other in [None, Some((basis, [0xAB; 32])), Some((Basis::new(db_id, 2), history))] {
+            assert!(!opened.names(other));
+        }
 
         assert_eq!(
             authenticated_snapshot(&token, db_id, "bob", &ring).unwrap_err().code.name,

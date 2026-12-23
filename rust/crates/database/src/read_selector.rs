@@ -57,11 +57,6 @@ impl ReadSelector {
         self
     }
 
-    pub const fn with_cap(mut self, cap: Option<Timestamp>) -> Self {
-        self.cap = cap;
-        self
-    }
-
     pub const fn is_linearizable(self) -> bool {
         matches!(self.point, ReadPoint::Linearizable)
     }

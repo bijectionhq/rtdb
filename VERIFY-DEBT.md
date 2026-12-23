@@ -5387,3 +5387,5 @@ It may name a row as stale because `glue.py` certifies the function; delete such
   One limit: an attempt measures its bound by a clock that stands still on Linux while the machine is suspended. After such a pause it can write past its timer, and nobody takes that back.
   A create now needs an answer of its pool's node before the birth record is written. No test covers `ControlDispatcher::arm_birth`.
   Nothing was compiled or run. Owed: a build, `cargo test --locked -p rtdb-cell an_attempt_past_its_bound`, `cargo test --locked -p rtdb-cell a_disposal_that_clears`, `cargo test --locked` for `rtdb-cell`, `rtdb-adapter-server` and `rtdb-host`, the shells `route-journal`, `founder-authority` and `authz-deny-by-default` with their mutants, and the census.
+- `refactor(session)`: every page of a node's own databases is released by `DatabaseAdmission::release_page`, under its current attachment and after the last wait, and `SnapshotToken` holds the rule that redeems it.
+  Owes a build, `cargo test --locked -p rtdb-session snapshot_token`, `-p rtdb-host --test held_query_delivery`, `--test session`, and clippy.

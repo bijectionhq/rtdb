@@ -846,6 +846,7 @@ invariant AdmittedConfiguredPrincipalHasAnAccount {
 -- The same name cannot use the restricted tenant selector without proof of that account.
 -- A verified capability proof keeps its monotonic expiration while authenticated root observations advance.
 -- An answer release carries the freshness of the root observation that admitted it, counted through any host suspend since.
+-- The release of a page that reads several attached databases is given after the last of them is admitted, and only while each is still the current attachment of its name.
 -- A process projects the last trusted wall sample along its monotonic clock, counting any host suspend, before verification, so re-admitting the same proof after a wall rollback cannot extend its lifetime.
 -- Independently sampled root sets within a Control process share the same capability proof clock for source publication and pool retirement.
 -- A sealed database capability carries the effective read and write projection of the raw covered labels.

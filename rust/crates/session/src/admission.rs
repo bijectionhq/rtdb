@@ -41,9 +41,15 @@ impl DatabaseAdmission {
         }
     }
 
+    /// The release of one answer page of `database`, given only while that attachment is the current one of its name.
+    /// Every page that this node reads from its own databases is released here.
+    pub(crate) fn release_page(self, principal: &Principal, database: &Arc<Database>, node: &Node) -> Result<AnswerRelease> {
+        node.catalog().with_current_attachment(database, || self.into_answer_release(principal, database.name(), node))
+    }
+
     /// Consumes `principal`'s current Read admission of `database` into the release of one answer page: a capability
     /// permit bounded by its own window from `node`'s clocks, or the configured account's current grant.
-    pub(crate) fn into_answer_release(self, principal: &Principal, database: &str, node: &Node) -> Result<AnswerRelease> {
+    fn into_answer_release(self, principal: &Principal, database: &str, node: &Node) -> Result<AnswerRelease> {
         match self {
             Self::Capability(permit) => {
                 let capability = principal.capability().ok_or_else(catalog_not_admitted)?;
@@ -271,7 +277,7 @@ impl Admitted<'_> {
             DatabaseAdmission::Capability(permit) => DatabaseAdmission::Capability(self.advanced(permit)?),
             DatabaseAdmission::Configured(scope) => DatabaseAdmission::Configured(scope.clone()),
         };
-        authority.into_answer_release(ports.principal, ports.database.name(), ports.node)
+        authority.release_page(ports.principal, ports.database, ports.node)
     }
 
     /// The read `at` admits for the statements of `sql`: unscoped, routed across shards by their bound scans; label

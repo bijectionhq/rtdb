@@ -92,25 +92,24 @@ impl Node {
     }
 
     /// Re-admits access to the databases of an already held catalog, into the release of one page that reads them.
+    /// The page is released only once every database is admitted, so no wait for one leaves the release of another stale.
     pub(crate) async fn admit_retained_catalog(
         &self, catalog: &CatalogSnapshot, principal: &Principal, cancellation: &CancellationToken,
     ) -> Result<AnswerRelease> {
-        let mut release = None;
+        let mut admitted = Vec::new();
         for name in catalog.database_names() {
             let (current, admission) = self.admit_attached(name, Right::Read, principal, None, cancellation).await?;
             if !catalog.belongs_to_storage(name, current.storage().engine_files())? {
                 return Err(lost_placement(name));
             }
-            let admitted = admission.into_answer_release(principal, name, self)?;
-            release = Some(match release {
-                Some(release) => AnswerRelease::and(release, admitted),
-                None => admitted,
-            });
+            admitted.push((current, admission));
         }
         if let Some(lease) = catalog.read_lease() {
             lease.check()?;
         }
-        release.ok_or_else(catalog_not_admitted)
+        let mut releases = admitted.into_iter().map(|(current, admission)| admission.release_page(principal, &current, self));
+        let first = releases.next().ok_or_else(catalog_not_admitted)??;
+        releases.try_fold(first, |release, next| Ok(release.and(next?)))
     }
 
     pub async fn query_context(&self, database: &str, basis: &QueryBasis<QueryCapture<Database>>, principal: &Arc<Principal>, cancellation: &CancellationToken) -> Result<Arc<QueryContext>> {
@@ -182,9 +181,8 @@ impl Node {
             };
             basis.require_applied(database, partition.snapshot().tx_basis())?;
             let history = read.map(crate::snapshot_token::history_identity);
-            if restored.is_some_and(|restored| {
-                Some(restored.history) != history || read.map(|read| read.cut().basis) != Some(restored.cut())
-            }) {
+            let admitted = read.map(|read| read.cut().basis).zip(history);
+            if restored.is_some_and(|token| !token.names(admitted)) {
                 return Err(invalid("SQL snapshot token does not match the admitted database cut"));
             }
             if let Some(floor) = basis.await_floor {
@@ -217,13 +215,7 @@ impl Node {
             || async {
                 let time = basis.snapshot_time.unwrap_or(basis.current_time.as_micros()?);
                 let at = match restored {
-                    Some(token) => {
-                        let cap = match (token.cap, basis.snapshot_time) {
-                            (Some(a), Some(b)) => Some(a.min(b)),
-                            (a, b) => a.or(b),
-                        };
-                        token.to_selector(basis.await_floor).with_cap(cap)
-                    }
+                    Some(token) => token.to_selector(basis.await_floor, basis.snapshot_time),
                     None => selector.unwrap_or_else(|| ReadSelector::as_of(time)).with_floor(basis.await_floor),
                 };
                 open_log_sql(&held, at, time, cancellation).await
@@ -542,9 +534,7 @@ impl SessionPlacement {
     pub(crate) async fn answer_release(&self, cancellation: &CancellationToken) -> Result<AnswerRelease> {
         self.while_placed(&self.database, || async {
             let (local, admission) = self.node.admit_attached(&self.database, Right::Read, &self.identity, Some(&self.placement()), cancellation).await?;
-            self.node.catalog().with_current_attachment(&local, || {
-                admission.into_answer_release(&self.identity, &self.database, &self.node)
-            })
+            admission.release_page(&self.identity, &local, &self.node)
         }).await
     }
 
