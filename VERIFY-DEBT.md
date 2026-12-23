@@ -7668,3 +7668,5 @@ It may name a row as stale because `glue.py` certifies the function; delete such
   The tests check the translation and not a review of an imported database with stored checkpoints: no fixture bears one with a review.
 - fix(typed,tx,typed-memory), 2026-12-23: a guard on a recorded page in index order replays the page from its index sections (`RecordedAnswer::replays`). Not run:
   build, `cargo test --locked -p rtdb-typed-memory ordered_section_guards`, `-p rtdb-typed recorded_answer`, `-p rtdb-tx answer`, the shell checks of `answer-guard.json`.
+- fix(tx), 2026-12-23: the replay of a recorded answer reads of each row only the versions that stand (`SignedRanks::rows` over `ReadKey::Believed`). Not run:
+  build, `cargo test --locked -p rtdb-tx answer`, `-p rtdb-database --lib engine_equivalence`, `-p rtdb-host --test session_serving answer`.

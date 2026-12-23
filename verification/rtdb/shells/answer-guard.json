@@ -173,7 +173,7 @@
       ],
       "require": {
         "text replay uses signed predecessor sections and admits the published corpus at the assigned clock": "(?s)head: head\\.make_resident\\(std::slice::from_ref\\(&table\\)\\)\\.await\\?,.*?published_text_statistics_at_clock\\(head, head\\.snapshot\\(\\)\\.lineage_erasures\\(\\), key, place, terms, access,\\s*cut\\.basis\\.version\\(\\), cut\\.system_time, live_at, limit\\).*?let snapshot = rtdb_fold_persisted::index::section_snapshot\\(&self\\.head, &key\\.table\\)\\?;\\s*repaired_sections_at\\(snapshot, self\\.buffers, key, ranges\\.clone\\(\\), self\\.head\\.cut\\(\\)\\.basis\\.position\\(\\),",
-        "temporal ranked replay loads all admitted predecessor slices": "(?s)access\\.admits_cell\\(self\\.visibility\\.and_then\\(\\|column\\| stored\\.get\\(column\\)\\)\\).*?let slices = if def\\.def\\.valid_time\\(\\) \\{ usize::MAX \\} else \\{ 1 \\};.*?budget\\.0\\)\\.await\\?;.*?cells::visible_versions\\(def, id, history\\.iter\\(\\)\\.take\\(slices\\), admitted\\)\\?"
+        "temporal ranked replay loads all admitted predecessor slices": "(?s)access\\.admits_cell\\(self\\.visibility\\.and_then\\(\\|column\\| stored\\.get\\(column\\)\\)\\).*?ReadKey::Believed \\{ table: table\\.clone\\(\\), iid: \\*iid, from: Timestamp::MIN \\}.*?budget\\.0\\)\\.await\\?;.*?cells::visible_versions\\(def, &id, rows\\.believed\\(&table, iid, Timestamp::MIN\\)\\?\\.iter\\(\\), admitted\\)\\?"
       }
     },
     {

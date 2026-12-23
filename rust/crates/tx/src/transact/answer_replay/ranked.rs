@@ -13,7 +13,7 @@ use rtdb_value::{
     timestamp::Timestamp,
 };
 
-use crate::typed::{cells, derive::{RoutedDerivation, TypedDerivation}, routers::committed_vector_routers};
+use crate::typed::{cells, derive::{RoutedDerivation, TypedDerivation}, placer::row_iid, routers::committed_vector_routers};
 
 use super::Observation;
 
@@ -83,24 +83,25 @@ impl<'a> RankedPageSource for SignedRanks<'a> {
             !rtdb_fold_persisted::census::predates_generation(generation, cells::written_position(stored))
                 && access.admits_cell(self.visibility.and_then(|column| stored.get(column)))
         };
-        let slices = if def.def.valid_time() { usize::MAX } else { 1 };
         if ranges.is_empty() { return Ok(Vec::new()); }
-        for (lo, _) in &ranges {
-            rtdb_value::place::split_key(lo).ok_or_else(crate::errors::invalid_record)?;
-        }
-        let keys = ranges.iter().map(|(lo, hi)| ReadKey::Seek { table: table.clone(), lo: lo.clone(), hi: hi.clone() }).collect();
-        let rows = prefetch(&self.head, self.buffers, &keys, self.head.cut(), budget.0).await?;
-        ranges.into_iter().map(|(lo, hi)| {
+        let (keys, class) = (self.head.snapshot().lineage_keys(), self.head.snapshot().placement(&table));
+        let points = ranges.into_iter().map(|point| {
+            let (id, _) = &point;
+            if rtdb_value::place::split_key(id).is_none() || rtdb_typed::seek::row_point(id) != point { return Err(crate::errors::invalid_record()); }
+            Ok((row_iid(keys, class, &table, id)?, point.0))
+        }).collect::<Result<Vec<_>>>()?;
+        // Of a row that is written again and again, only the versions that stand are read.
+        let asked = points.iter().map(|(iid, _)| ReadKey::Believed { table: table.clone(), iid: *iid, from: Timestamp::MIN }).collect();
+        let rows = prefetch(&self.head, self.buffers, &asked, self.head.cut(), budget.0).await?;
+        points.into_iter().map(|(iid, id)| {
             let mut found = Vec::new();
-            for (id, history) in rows.seek(&table, &lo, &hi)? {
-                for (event, row) in cells::visible_versions(def, id, history.iter().take(slices), admitted)? {
-                    if !row.live_at(self.clock.0) { continue; }
-                    let StoredOperation::Put(stored) = &event.operation else { return Err(crate::errors::invalid_record()) };
-                    let position = cells::written_position(stored).or_else(|| event.position.and_then(|at| u64::try_from(at.transaction.0).ok()))
-                        .ok_or_else(crate::errors::invalid_record)?;
-                    budget.0.charge(row.charged_bytes() as u64)?;
-                    found.push((version_of(event), (row, AdapterOrigin::Committed { database: None, position })));
-                }
+            for (event, row) in cells::visible_versions(def, &id, rows.believed(&table, iid, Timestamp::MIN)?.iter(), admitted)? {
+                if !row.live_at(self.clock.0) { continue; }
+                let StoredOperation::Put(stored) = &event.operation else { return Err(crate::errors::invalid_record()) };
+                let position = cells::written_position(stored).or_else(|| event.position.and_then(|at| u64::try_from(at.transaction.0).ok()))
+                    .ok_or_else(crate::errors::invalid_record)?;
+                budget.0.charge(row.charged_bytes() as u64)?;
+                found.push((version_of(event), (row, AdapterOrigin::Committed { database: None, position })));
             }
             Ok(found)
         }).collect()

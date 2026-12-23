@@ -4825,7 +4825,7 @@ class TransactionShellTests(ShellCase):
     def test_temporal_signed_rank_replays_effective_slices_and_logical_boundaries(self):
         for law, original, replacement in (
             ("temporal ranked replay loads all admitted predecessor slices",
-             "let slices = if def.def.valid_time() { usize::MAX } else { 1 };", "let slices = 1;"),
+             "iid: *iid, from: Timestamp::MIN }", "iid: *iid, from: self.clock }"),
             ("signed ranked continuations compare the valid start ahead of physical origin",
              ".then_with(|| row.valid.from.cmp(&position.valid_from))", ""),
             ("signed ranked continuations compare the valid start ahead of physical origin",
