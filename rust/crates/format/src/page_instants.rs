@@ -3,7 +3,8 @@
 //! A read passes over a page whose bounds exclude what it looks for, so a time outside its bounds is a row that vanishes.
 //! The summary of a page stores the bounds as floating-point seconds, and a reader widens them again. Nothing here speaks of
 //! floating point. The writer reads its bounds as a reader does and asks [`enclosed`] for the times of the page, and a page
-//! that fails is not written. The Verus area `page_instants` mounts this file.
+//! that fails is not written. A page that an earlier build wrote was not asked, so a rewrite asks [`LeafTimes::hold`] of each
+//! row that it reads. The Verus area `page_instants` mounts this file.
 
 #![allow(unexpected_cfgs)]
 
@@ -20,6 +21,35 @@ pub open spec fn within(least: Option<Timestamp>, most: Option<Timestamp>, time:
     &&& match most { Some(most) => time <= most.0, None => true }
 }
 
+}
+
+/// The bounds that the statistics of a leaf keep of the times of its rows, as a reader finds them. None where they keep none.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, Default, PartialEq, Eq))]
+pub struct LeafTimes {
+    pub least_valid_from: Option<Timestamp>,
+    pub most_valid_to: Option<Timestamp>,
+    pub least_system_from: Option<Timestamp>,
+    pub most_system_from: Option<Timestamp>,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl LeafTimes {
+    /// Whether the bounds enclose a row of these times. A read can pass over a row that they do not enclose.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out == {
+            &&& within(self.least_valid_from, None, valid_from.0)
+            &&& within(None, self.most_valid_to, valid_to.0)
+            &&& within(self.least_system_from, self.most_system_from, system_from.0)
+        },
+    ))]
+    pub fn hold(&self, valid_from: Timestamp, valid_to: Timestamp, system_from: Timestamp) -> bool {
+        let starts = match self.least_valid_from { Some(least) => least.0 <= valid_from.0, None => true };
+        let ends = match self.most_valid_to { Some(most) => valid_to.0 <= most.0, None => true };
+        let after = match self.least_system_from { Some(least) => least.0 <= system_from.0, None => true };
+        let before = match self.most_system_from { Some(most) => system_from.0 <= most.0, None => true };
+        starts && ends && after && before
+    }
 }
 
 /// The least and the greatest of `times`, or none where there is no time.
@@ -69,6 +99,16 @@ pub(crate) fn enclosed(least: Option<Timestamp>, most: Option<Timestamp>, times:
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_bounds_of_a_leaf_hold_a_row_only_where_each_of_them_does() {
+        let bound = |time| Some(Timestamp(time));
+        let times = LeafTimes { least_valid_from: bound(2), most_valid_to: bound(9), least_system_from: bound(4), most_system_from: bound(6) };
+        let hold = |times: LeafTimes, from, to, system| times.hold(Timestamp(from), Timestamp(to), Timestamp(system));
+        assert!(hold(times, 2, 9, 4) && hold(times, 3, 5, 6));
+        for (from, to, system) in [(1, 9, 5), (2, 10, 5), (2, 9, 3), (2, 9, 7)] { assert!(!hold(times, from, to, system)); }
+        assert!(hold(LeafTimes::default(), i64::MIN, i64::MAX, 0));
+    }
 
     #[test]
     fn bounds_enclose_a_page_only_where_they_hold_its_extremes() {

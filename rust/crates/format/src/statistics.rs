@@ -122,6 +122,18 @@ pub(crate) fn instant_bound(seconds: f64, lower: bool) -> Option<Timestamp> {
     Some(Timestamp(if lower { micros.floor() as i64 } else { micros.ceil() as i64 }))
 }
 
+impl crate::metadata::LeafStatistics<'_> {
+    /// The bounds of the leaf's times. Reads skip pages by them, and a rewrite holds the rows to them.
+    pub fn times(&self) -> crate::LeafTimes {
+        let least = |name| self.root_column(name).and_then(|column| column.min_timestamp());
+        let most = |name| self.root_column(name).and_then(|column| column.max_timestamp());
+        crate::LeafTimes {
+            least_valid_from: least("_valid_from"), most_valid_to: most("_valid_to"),
+            least_system_from: least("_system_from"), most_system_from: most("_system_from"),
+        }
+    }
+}
+
 /// Which byte-backed columns get a value bloom — every one, or only a root `_iid` — and the seed they hash under.
 #[derive(Clone, Copy)]
 pub(crate) struct Blooms { pub all: bool, pub seed: StatsSeed }

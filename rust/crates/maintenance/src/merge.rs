@@ -376,15 +376,24 @@ impl SegmentCompactor {
     }
 
     fn masked_page(
-        &self, job: &CompactionJob, input: &mut InputSegment, page: usize, path: &[u8],
+        &self, job: &CompactionJob, input: &mut InputSegment, place: planner::Page, path: &[u8],
         positions: EventPositionLayout, charges: &mut Vec<Arc<MemoryReservation>>, tally: &mut Tally,
     ) -> Result<Vec<PageEvent>> {
+        let page = place.page;
         let batch = read_event_page(&mut input.data.reader, page, &self.memory)?;
         let _decoded = self.memory.reserve(decoded_bound(batch.as_record_batch())?)?;
         let mut events = EventBatch::new(batch.as_record_batch().clone())?.page_events()?;
         // The task of another path takes the page's other rows.
         events.retain(|event| planner::matches_path(event.iid, path));
         *tally = tally.reading(events.len() as u64);
+        // The output gets bounds of its own, so the rewrite repairs what it tells here, and it goes on.
+        let passed_over = place.passed_over(&events);
+        if passed_over > 0 {
+            let file = rtdb_value::object::published_object_key(input.name)?;
+            tracing::error!(table = %job.table.schema_and_table(), %file, page, rows = passed_over,
+                code = crate::errors::OUTSIDE_BOUNDS.name,
+                "A page holds rows outside the time bounds that its file records, and reads may have left them out until this rewrite");
+        }
         // Whether a row stays by what was found of it, counted by the one decision of its fate.
         let mut stays = |found: Found| {
             let (counted, fate) = judge(*tally, &found);
@@ -478,7 +487,7 @@ impl SegmentCompactor {
                     if token.is_cancelled() { return Err(crate::closed()); }
                     let input = readers.get_mut(page.segment).ok_or_else(unplaced)?;
                     let tally = tallies.get_mut(page.segment).ok_or_else(unplaced)?;
-                    let events = executor.masked_page(&read_job, input, page.page, &path, positions, &mut charges, tally)?;
+                    let events = executor.masked_page(&read_job, input, page, &path, positions, &mut charges, tally)?;
                     Ok((page.segment, events))
                 }).collect::<Result<Vec<_>>>();
                 (readers, pages.map(|pages| (pages, charges, tallies)))

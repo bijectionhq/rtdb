@@ -1,8 +1,10 @@
 {
-  "summary": "The time bounds of a written page enclose the times of its rows. The writer reads its bounds as a reader does and refuses a page that they do not enclose, so a read passes over no page that holds a row it looks for.",
+  "summary": "The time bounds of a written page enclose the times of its rows. The writer reads its bounds as a reader does and refuses a page that they do not enclose, so a read passes over no page that holds a row it looks for. A rewrite asks the bounds that an earlier build recorded about each row that it reads, and tells of a row that they leave out.",
   "caller_sources": [
     "rust/crates/format/src/statistics.rs",
-    "rust/crates/format/src/metadata.rs"
+    "rust/crates/format/src/metadata.rs",
+    "rust/crates/maintenance/src/merge/planner.rs",
+    "rust/crates/fold-persisted/src/persisted/page_reader.rs"
   ],
   "flags": [
     "--no-external-by-default"
@@ -10,7 +12,9 @@
   "required_functions": {
     "proof::page_instants::extremes": "rust/crates/format/src/page_instants.rs",
     "proof::page_instants::enclosed": "rust/crates/format/src/page_instants.rs",
-    "proof::laws::a_row_that_is_looked_for_keeps_its_page": "verification/verus/page_instants/laws.rs"
+    "proof::laws::a_row_that_is_looked_for_keeps_its_page": "verification/verus/page_instants/laws.rs",
+    "proof::page_instants::LeafTimes::hold": "rust/crates/format/src/page_instants.rs",
+    "proof::laws::a_row_that_a_rewrite_admits_was_never_passed_over": "verification/verus/page_instants/laws.rs"
   },
   "controls": {
     "the_greatest_time_is_the_last_one": {
@@ -60,6 +64,23 @@
         {
           "file": "rust/crates/format/src/page_instants.rs",
           "function": "enclosed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_rewrite_overlooks_a_later_row": {
+      "defect": "A rewrite tells nothing of a row that is later than its recorded bound.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/page_instants.rs",
+          "find": "        let before = match self.most_system_from { Some(most) => system_from.0 <= most.0, None => true };",
+          "replace": "        let before = true;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/page_instants.rs",
+          "function": "hold",
           "category": "postcondition not satisfied"
         }
       ]

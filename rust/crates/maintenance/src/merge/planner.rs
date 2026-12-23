@@ -1,10 +1,19 @@
 use rtdb_format::event::EncodedEvent;
-use rtdb_format::{event::PageEvent, metadata::MetadataNode};
+use rtdb_format::{LeafTimes, event::PageEvent, metadata::MetadataNode};
 use rtdb_value::{id::Iid, error::Result};
 use super::{InputMetadata, row_heap};
 
+/// A page of one input, with the bounds that its leaf keeps of the times of the rows below the task's path.
 #[derive(Clone, Copy)]
-pub(super) struct Page { pub segment: usize, pub page: usize }
+pub(super) struct Page { pub segment: usize, pub page: usize, pub times: LeafTimes }
+
+impl Page {
+    /// How many of `events` lie outside the bounds of their leaf, so that a read can have passed over them.
+    pub fn passed_over(&self, events: &[PageEvent]) -> usize {
+        events.iter().filter(|event| !self.times.hold(event.valid_time.lower(), event.valid_time.upper(), event.system_from)).count()
+    }
+}
+
 pub(super) struct Task { pub path: Vec<u8>, pub pages: Vec<Page> }
 
 /// A node of the metadata of one input, which is at place `segment` in the job.
@@ -55,8 +64,8 @@ pub(super) fn plan(inputs: &[InputMetadata], part: &[u8]) -> Result<Vec<Task>> {
             }
         } else {
             let pages = nodes.into_iter().map(|found| {
-                let MetadataNode::Leaf { data_page_index, .. } = found.node else { return Err(crate::invalid("Merge task has a non-leaf node")); };
-                Ok(Page { segment: found.segment, page: *data_page_index })
+                let MetadataNode::Leaf { data_page_index, columns } = found.node else { return Err(crate::invalid("Merge task has a non-leaf node")); };
+                Ok(Page { segment: found.segment, page: *data_page_index, times: columns.statistics()?.times() })
             }).collect::<Result<_>>()?;
             tasks.push(Task { path, pages });
         }

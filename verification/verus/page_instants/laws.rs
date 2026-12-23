@@ -1,6 +1,6 @@
 //! A row whose time a read looks for keeps its page from being passed over.
 
-use crate::page_instants::{enclosed, within};
+use crate::page_instants::{enclosed, within, LeafTimes};
 use crate::page_times::{Held, PageTimes};
 use crate::timestamp::Timestamp;
 use vstd::prelude::*;
@@ -49,6 +49,28 @@ fn a_row_that_is_looked_for_keeps_its_page(
         }
     }
     Some((meets, reaches))
+}
+
+/// PAGE-INSTANTS-2: a row of which a rewrite tells nothing was passed over by no read. `leaf` is what the file records, whichever
+/// build wrote it, and the reader takes the same bounds from it.
+fn a_row_that_a_rewrite_admits_was_never_passed_over(
+    leaf: LeafTimes, valid_from: Timestamp, valid_to: Timestamp, system_from: Timestamp, from: i64, to: i64, than: Timestamp,
+) -> (out: (bool, bool, bool))
+    requires from < to,
+    ensures
+        out.0 && valid_from.0 < to && from < valid_to.0 ==> out.1,
+        out.0 && than.0 <= system_from.0 ==> out.2,
+{
+    let admitted = leaf.hold(valid_from, valid_to, system_from);
+    let valid = match (leaf.least_valid_from, leaf.most_valid_to) { (Some(from), Some(to)) => Some((from, to)), _ => None };
+    let page = PageTimes { max_system_from: leaf.most_system_from, valid };
+    let meets = page.may_meet(from, to);
+    let reaches = page.may_reach(than);
+    proof {
+        let held = Held { system_from: system_from.0 as int, valid_from: valid_from.0 as int, valid_to: valid_to.0 as int };
+        if admitted { assert(page.encloses(held)); }
+    }
+    (admitted, meets, reaches)
 }
 
 }

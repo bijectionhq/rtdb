@@ -1912,10 +1912,9 @@ fn extract_keyed_pages(metadata: &MetadataFile) -> Result<Arc<[KeyedPage]>> {
             .map(|(min, max)| (min.to_vec(), max.to_vec()));
         let iids = statistics.root_column("_iid").and_then(|column| column.byte_bounds())
             .and_then(|(min, max)| Some((Iid(min.try_into().ok()?), Iid(max.try_into().ok()?))));
-        let max_system_from = statistics.root_column("_system_from").and_then(|column| column.max_timestamp());
-        let valid = statistics.root_column("_valid_from").and_then(|column| column.min_timestamp())
-            .zip(statistics.root_column("_valid_to").and_then(|column| column.max_timestamp()));
-        let leaf = KeyedPage { page: *data_page_index, keys, iids, times: PageTimes { max_system_from, valid } };
+        let times = statistics.times();
+        let times = PageTimes { max_system_from: times.most_system_from, valid: times.least_valid_from.zip(times.most_valid_to) };
+        let leaf = KeyedPage { page: *data_page_index, keys, iids, times };
         pages.entry(*data_page_index).and_modify(|page| page.widen(&leaf)).or_insert(leaf);
     }
     Ok(pages.into_values().collect())

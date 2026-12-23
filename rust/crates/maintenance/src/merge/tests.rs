@@ -112,7 +112,7 @@ async fn compact_retains_erase_in_current_without_an_admitted_floor() -> Result<
     let bytes: Arc<[u8]> = rtdb_format::ipc::write_file(batch.schema_ref(), std::slice::from_ref(&batch))?.into();
     let plan = MergePlan {
         tasks: vec![planner::Task {
-            path: Vec::new(), pages: vec![planner::Page { segment: 0, page: 0 }],
+            path: Vec::new(), pages: vec![planner::Page { segment: 0, page: 0, times: Default::default() }],
         }],
         source_precedence: vec![0],
     };
@@ -190,6 +190,26 @@ async fn merged_by(rows: &[StoredEvent], cap: Option<ForkCap>, alter: impl FnOnc
     merged_recording(rows, rows.len() as u64, cap, alter).await
 }
 
+#[test]
+fn a_rewrite_finds_the_rows_that_lie_outside_the_bounds_of_their_leaf() -> Result<()> {
+    let row = |iid: u8, system: i64, from: i64, to: i64| -> Result<StoredEvent> {
+        Ok(StoredEvent {
+            admission: None, position: None, origin: None, commit_position: 0, entity_key: None, iid: Iid([iid; 16]),
+            system_from: Timestamp(system), valid_time: rtdb_value::time::Interval::new(Timestamp(from), Timestamp(to))?, recency: None,
+            operation: StoredOperation::DELETE,
+        })
+    };
+    let batch = build_event_batch(&[row(1, 5, 0, 10)?, row(2, 6, 0, 10)?, row(3, 5, 0, 11)?], None, None)?;
+    let events = EventBatch::new(batch)?.page_events()?;
+    let place = |most_valid_to: i64, most_system_from: i64| planner::Page { segment: 0, page: 0, times: rtdb_format::LeafTimes {
+        most_valid_to: Some(Timestamp(most_valid_to)), most_system_from: Some(Timestamp(most_system_from)), ..Default::default()
+    } };
+    assert_eq!(place(11, 6).passed_over(&events), 0);
+    assert_eq!(place(10, 6).passed_over(&events), 1);
+    assert_eq!(place(10, 5).passed_over(&events), 2);
+    Ok(())
+}
+
 /// [`merged_by`], with an input whose file records `recorded` rows.
 async fn merged_recording(
     rows: &[StoredEvent], recorded: u64, cap: Option<ForkCap>, alter: impl FnOnce(&mut CompactionJob),
@@ -208,7 +228,7 @@ async fn merged_recording(
     let batch = build_event_batch(rows, None, None)?;
     let bytes: Arc<[u8]> = rtdb_format::ipc::write_file(batch.schema_ref(), std::slice::from_ref(&batch))?.into();
     let plan = MergePlan {
-        tasks: vec![planner::Task { path: Vec::new(), pages: vec![planner::Page { segment: 0, page: 0 }] }],
+        tasks: vec![planner::Task { path: Vec::new(), pages: vec![planner::Page { segment: 0, page: 0, times: Default::default() }] }],
         source_precedence: vec![0],
     };
     let data = PrimaryReader { published: false, _opening: memory.reserve(bytes.len())?, reader: EventFile::Arrow(ArrowFile::open(Arc::clone(&bytes), None)?) };
@@ -310,7 +330,7 @@ async fn redacted_bounded_receipts_reclaim_at_their_horizon_while_redacted_perpe
     let batch = build_event_batch(&rows, None, None)?;
     let bytes: Arc<[u8]> = rtdb_format::ipc::write_file(batch.schema_ref(), std::slice::from_ref(&batch))?.into();
     let plan = MergePlan {
-        tasks: vec![planner::Task { path: Vec::new(), pages: vec![planner::Page { segment: 0, page: 0 }] }],
+        tasks: vec![planner::Task { path: Vec::new(), pages: vec![planner::Page { segment: 0, page: 0, times: Default::default() }] }],
         source_precedence: vec![0],
     };
     let mut erased = LineageErasures::default();
@@ -417,7 +437,7 @@ async fn a_closed_unit_reads_as_erased_before_and_after_compaction() -> Result<(
     let original = (0..input_page.len()).map(|row| input_page.read_event(row)).collect::<Result<Vec<_>>>()?;
     let bytes: Arc<[u8]> = rtdb_format::ipc::write_file(batch.schema_ref(), std::slice::from_ref(&batch))?.into();
     let plan = MergePlan {
-        tasks: vec![planner::Task { path: Vec::new(), pages: vec![planner::Page { segment: 0, page: 0 }] }],
+        tasks: vec![planner::Task { path: Vec::new(), pages: vec![planner::Page { segment: 0, page: 0, times: Default::default() }] }],
         source_precedence: vec![0],
     };
     let mut erased = LineageErasures::default();
@@ -502,7 +522,7 @@ async fn an_erasure_rewrite_recomputes_the_bounds_and_bloom_its_erased_rows_set(
     let batch = build_event_batch(&rows, Some(fields.clone()), None)?;
     let bytes: Arc<[u8]> = rtdb_format::ipc::write_file(batch.schema_ref(), std::slice::from_ref(&batch))?.into();
     let plan = MergePlan {
-        tasks: vec![planner::Task { path: Vec::new(), pages: vec![planner::Page { segment: 0, page: 0 }] }],
+        tasks: vec![planner::Task { path: Vec::new(), pages: vec![planner::Page { segment: 0, page: 0, times: Default::default() }] }],
         source_precedence: vec![0],
     };
     let schema = OutputSchema { put: Some(Arc::new(fields)), iid_encoding: None, recency: false, include_origins: false, include_admissions: false, include_units: false, include_retry_horizons: false, positions: EventPositionLayout::Unpositioned, redacted_leg: false };
@@ -2080,8 +2100,8 @@ async fn compaction_merges_mixed_arrow_and_parquet_inputs_and_seals_cold_parquet
         tasks: vec![planner::Task {
             path: Vec::new(),
             pages: vec![
-                planner::Page { segment: 0, page: 0 },
-                planner::Page { segment: 1, page: 0 },
+                planner::Page { segment: 0, page: 0, times: Default::default() },
+                planner::Page { segment: 1, page: 0, times: Default::default() },
             ],
         }],
         source_precedence: vec![0, 1],

@@ -16,6 +16,9 @@ pub const ROOT_META: Code = Code::new("rtdb.jobs/root-meta", Kind::Fault(FaultKi
 /// A rewrite cannot say what became of a row it read, so it publishes nothing and its inputs stay live.
 /// The anomaly carries the files it refuses ([`crate::UnaccountedFile`]).
 pub const UNACCOUNTED: Code = Code::new("rtdb.maintenance/unaccounted-row", Kind::Fault(FaultKind::Internal));
+/// A rewrite read rows outside the time bounds that their file records. Reads may have left them out. The rewrite goes on and
+/// writes bounds that hold them.
+pub const OUTSIDE_BOUNDS: Code = Code::new("rtdb.maintenance/rows-outside-bounds", Kind::Fault(FaultKind::Internal));
 /// A worker's reply that is no publication of the job it was asked for: its record does not decode, or its counts do not
 /// close, or it publishes something else. The same build gives it again.
 pub const UNUSABLE_REPLY: Code = Code::new("rtdb.jobs/unusable-reply", Kind::Fault(FaultKind::Internal));

@@ -63,6 +63,7 @@ mod page_facts;
 pub mod page_ids;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod page_instants;
+pub use page_instants::LeafTimes;
 pub mod zone_map;
 mod zone_skip;
 mod statistics;
