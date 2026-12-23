@@ -4035,6 +4035,13 @@ verification/verus/section_carry/laws.rs	-	verus	keep	r-w4-query	RTDB.Read.Secti
 verification/verus/section_carry/laws.rs	section_carry	verus	keep	r-w4-query	RTDB.Read.SectionHistory (carries, keepsEntry, a_carried_section_names_no_erased_version, a_carry_keeps_each_count)	design	active
 verification/verus/section_carry/proof.rs	-	verus	keep	r-w4-query	RTDB.Read.SectionHistory (carries, keepsEntry, a_carried_section_names_no_erased_version, a_carry_keeps_each_count)	design	active
 verification/verus/section_carry/proof.rs	section_carry	verus	keep	r-w4-query	RTDB.Read.SectionHistory (carries, keepsEntry, a_carried_section_names_no_erased_version, a_carry_keeps_each_count)	design	active
+rust/crates/fold-persisted/src/persisted/last_below.rs	last_below	verus	keep	r-w2-fold	which stored batch is the last one at or below a position	design	active
+verification/verus/last_below/area.json	-	verus	keep	r-w2-fold	which stored batch is the last one at or below a position	design	active
+verification/verus/last_below/area.json	last_below	verus	keep	r-w2-fold	which stored batch is the last one at or below a position	design	active
+verification/verus/last_below/laws.rs	-	verus	keep	r-w2-fold	which stored batch is the last one at or below a position	design	active
+verification/verus/last_below/laws.rs	last_below	verus	keep	r-w2-fold	which stored batch is the last one at or below a position	design	active
+verification/verus/last_below/proof.rs	-	verus	keep	r-w2-fold	which stored batch is the last one at or below a position	design	active
+verification/verus/last_below/proof.rs	last_below	verus	keep	r-w2-fold	which stored batch is the last one at or below a position	design	active
 rust/crates/query-operators/src/run_starts.rs	run_starts	verus	keep	r-w4-query	Run starts (no Lean rule): the page and the window partition that hold a row; two rows get one partition exactly when no partition starts between them (run_starts).	design	active
 rust/crates/query-operators/src/batch_join.rs	run_starts	verus	keep	r-w4-query	Run starts (no Lean rule): the page and the window partition that hold a row; two rows get one partition exactly when no partition starts between them (run_starts).	design	active
 rust/crates/query-operators/src/window.rs	run_starts	verus	keep	r-w4-query	Run starts (no Lean rule): the page and the window partition that hold a row; two rows get one partition exactly when no partition starts between them (run_starts).	design	active

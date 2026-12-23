@@ -1,0 +1,72 @@
+{
+  "summary": "Which stored batch dates a version: the last one at or below it. Rows are met in any order, and a file or a page is left out only where none of its rows can beat the one that is held.",
+  "caller_sources": [
+    "rust/crates/fold-persisted/src/persisted/page_reader.rs",
+    "rust/crates/fold-persisted/src/persisted/read_set/reader.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::last_below::LastBelow::new": "rust/crates/fold-persisted/src/persisted/last_below.rs",
+    "proof::last_below::LastBelow::wants": "rust/crates/fold-persisted/src/persisted/last_below.rs",
+    "proof::last_below::LastBelow::settles": "rust/crates/fold-persisted/src/persisted/last_below.rs",
+    "proof::last_below::LastBelow::take": "rust/crates/fold-persisted/src/persisted/last_below.rs",
+    "proof::last_below::LastBelow::into_row": "rust/crates/fold-persisted/src/persisted/last_below.rs",
+    "proof::laws::last_of_a_file": "verification/verus/last_below/laws.rs",
+    "proof::laws::the_last_batch_is_found_in_any_file": "verification/verus/last_below/laws.rs"
+  },
+  "controls": {
+    "the_batch_at_the_position_is_passed_over": {
+      "defect": "A version is dated by the batch before its own.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/last_below.rs",
+          "find": "key <= self.target && match",
+          "replace": "key < self.target && match"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/last_below.rs",
+          "function": "LastBelow::wants",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_first_batch_found_is_kept": {
+      "defect": "A version is dated by the first batch that the search meets.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/last_below.rs",
+          "find": "Some((held, _)) => *held < key, None",
+          "replace": "Some(_) => false, None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/last_below.rs",
+          "function": "LastBelow::wants",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_search_stops_at_the_first_batch": {
+      "defect": "Any batch found ends the search, and a later file with a nearer batch stays closed.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/last_below.rs",
+          "find": "Some((held, _)) => upper <= *held, None",
+          "replace": "Some(_) => true, None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/last_below.rs",
+          "function": "LastBelow::settles",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

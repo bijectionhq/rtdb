@@ -146,7 +146,7 @@
         "rust/crates/fold-persisted/src/persisted/read_set/*.rs"
       ],
       "require": {
-        "the batch predecessor returns absence when no event was found": "(?s)async fn batch_time\\(.*?self\\.batch\\(head, pos, charge\\)\\.await.*?async fn stored_batch\\(.*?if row\\.header\\.iid <= target \\&\\& found\\.as_ref\\(\\)\\.is_none_or\\(\\|best\\| row\\.header\\.iid > best\\.iid\\).*?found = Some\\(row\\.source\\.event\\(\\)\\?\\);.*?files\\.sort_by_key\\(\\|file\\| std::cmp::Reverse\\(bound\\(file\\)\\)\\);.*?if found\\.as_ref\\(\\)\\.is_some_and\\(\\|best\\| best\\.iid >= upper\\).*?trie_predecessor\\(self\\.storage, \\&self\\.memory, \\&self\\.cancellation, \\&entry\\.slug, trie, upper\\)\\.await\\?.*?\\&\\& found\\.as_ref\\(\\)\\.is_none_or\\(\\|best\\| event\\.iid > best\\.iid\\).*?found = Some\\(event\\);.*?let Some\\(event\\) = found else \\{ return Ok\\(None\\); \\};"
+        "the batch predecessor returns absence when no event was found": "(?s)async fn batch_time\\(.*?self\\.batch\\(head, pos, charge\\)\\.await.*?async fn stored_batch\\(.*?let mut found = LastBelow::new\\(number\\(target\\)\\);.*?let key = number\\(row\\.header\\.iid\\);\\s*if found\\.wants\\(key\\) \\{ found\\.take\\(key, row\\.source\\.event\\(\\)\\?\\); \\}.*?files\\.sort_by_key\\(\\|file\\| std::cmp::Reverse\\(bound\\(file\\)\\)\\);.*?if found\\.settles\\(number\\(upper\\)\\) \\{ break; \\}.*?trie_predecessor\\(self\\.storage, \\&self\\.memory, \\&self\\.cancellation, \\&entry\\.slug, trie, upper\\)\\.await\\?\\s*\\{\\s*let key = number\\(event\\.iid\\);\\s*if found\\.wants\\(key\\) \\{ found\\.take\\(key, event\\); \\}.*?let Some\\(event\\) = found\\.into_row\\(\\) else \\{ return Ok\\(None\\); \\};"
       }
     },
     {

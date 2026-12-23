@@ -1,5 +1,5 @@
 use super::*;
-use crate::persisted::{page_reader::{PrefetchConfig, memory_left, next_prefetched}, read_ahead::ReadAhead};
+use crate::persisted::{last_below::LastBelow, page_reader::{PrefetchConfig, memory_left, next_prefetched, number}, read_ahead::ReadAhead};
 use futures::stream::FuturesOrdered;
 use rtdb_catalog::rebuild_account::RebuildReason;
 use rtdb_format::page_walk::{Bounds, Selection, leaves_out};
@@ -1710,12 +1710,11 @@ impl<'a> Reader<'a> {
             TimeLookup::Predecessor { iid_hi } => iid_hi,
         };
         let table = batches_table();
-        let mut found: Option<StoredEvent> = None;
+        let mut found = LastBelow::new(number(target));
         for segment in self.snapshot.iter_segments(&table) {
             for row in segment.ordered_events()? {
-                if row.header.iid <= target && found.as_ref().is_none_or(|best| row.header.iid > best.iid) {
-                    found = Some(row.source.event()?);
-                }
+                let key = number(row.header.iid);
+                if found.wants(key) { found.take(key, row.source.event()?); }
             }
         }
         if let Some(entry) = self.snapshot.table_entry(&table) {
@@ -1724,17 +1723,14 @@ impl<'a> Reader<'a> {
             files.sort_by_key(|file| std::cmp::Reverse(bound(file)));
             for trie in files {
                 let Some(upper) = bound(trie) else { break };
-                if found.as_ref().is_some_and(|best| best.iid >= upper) {
-                    break;
-                }
-                if let Some(event) = crate::persisted::page_reader::trie_predecessor(self.storage, &self.memory, &self.cancellation, &entry.slug, trie, upper).await?
-                    && found.as_ref().is_none_or(|best| event.iid > best.iid)
-                {
-                    found = Some(event);
+                if found.settles(number(upper)) { break; }
+                if let Some(event) = crate::persisted::page_reader::trie_predecessor(self.storage, &self.memory, &self.cancellation, &entry.slug, trie, upper).await? {
+                    let key = number(event.iid);
+                    if found.wants(key) { found.take(key, event); }
                 }
             }
         }
-        let Some(event) = found else { return Ok(None); };
+        let Some(event) = found.into_row() else { return Ok(None); };
         charge(&event)?;
         let StoredOperation::Put(cells) = &event.operation else { return Ok(None); };
         Ok(time_cell(cells.get("t")).map(|time| (event.iid, time)))
