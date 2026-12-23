@@ -17,7 +17,7 @@ use rtdb_writer::{DatabaseOpener, DatabaseSettings, OpenerParts, PoolPorts, Writ
 use uuid::Uuid;
 use {rtdb_budget::memory::MemoryBudget};
 
-use super::cell_logs::CellLogs;
+use super::cell_logs::{CellLogs, FaultyAppends};
 
 pub const DEFAULT_MEMORY_BYTES: usize = 64 << 20;
 
@@ -240,6 +240,13 @@ impl HostedCell {
     pub fn with_scoped_heads(mut self) -> Self {
         self.logs = self.logs.with_scoped_heads();
         self
+    }
+
+    /// The same cell, whose node [`FaultyAppends::NODE`] appends as the test says.
+    pub fn with_faulty_appends(mut self) -> (Self, FaultyAppends) {
+        let (logs, faulty) = self.logs.with_faulty_appends();
+        self.logs = logs;
+        (self, faulty)
     }
 
     /// The same cell, whose writers opened from here on run under the cell bound `erase_inflight`.

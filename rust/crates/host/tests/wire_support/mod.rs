@@ -18,7 +18,7 @@ use tokio::net::TcpStream;
 use tokio::task::JoinHandle;
 use uuid::Uuid;
 
-const DATABASE: Uuid = Uuid::from_u128(0x5047_5749_5245);
+pub(super) const DATABASE: Uuid = Uuid::from_u128(0x5047_5749_5245);
 
 struct Metrics;
 impl CatalogMetrics for Metrics { fn metrics(&self) -> Result<CatalogRows<CatalogMetric>> { Ok(CatalogRows::new(Vec::new(), Arc::new(()))) } }
@@ -38,7 +38,7 @@ pub struct Running {
     pub(super) multi: Arc<Attachment>,
     seat: Seat,
     extra_seats: Vec<Seat>,
-    cell: HostedCell,
+    pub(super) cell: HostedCell,
 }
 
 impl Running {

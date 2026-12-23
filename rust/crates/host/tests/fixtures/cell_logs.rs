@@ -40,9 +40,38 @@ pub struct CellLogs {
     jobs: Arc<rtdb_maintenance::jobs::DomainJobs>,
     store: Arc<UnitStore>,
     scoped_heads: bool,
+    faulty: Option<FaultyAppends>,
+}
+
+/// What a test does to the appends of node [`FaultyAppends::NODE`].
+#[derive(Clone)]
+pub struct FaultyAppends {
+    /// Fails an append that then never reaches a keeper.
+    pub lost: Arc<logkeeper_testkit::FaultLog<logkeeper::Log>>,
+    /// Rewrites or holds the reply to an append that the keepers took, one entry for each append.
+    pub replies: Arc<std::sync::Mutex<std::collections::VecDeque<rtdb_log::seat::test_support::AckRewrite>>>,
+}
+
+impl FaultyAppends {
+    pub const NODE: u8 = 1;
+
+    fn wrap(&self, mut won: Won) -> Won {
+        let (writer, _) = rtdb_log::seat::test_support::InterceptAck::new(won.writer, Arc::clone(&self.replies));
+        won.writer = Box::new(writer);
+        won
+    }
 }
 
 impl CellLogs {
+    /// The same log, whose node [`FaultyAppends::NODE`] appends as the test says.
+    pub fn with_faulty_appends(mut self) -> (Self, FaultyAppends) {
+        let faulty = FaultyAppends {
+            lost: Arc::new(logkeeper_testkit::FaultLog::new(self.handle(FaultyAppends::NODE))), replies: Arc::default(),
+        };
+        self.faulty = Some(faulty.clone());
+        (self, faulty)
+    }
+
     pub fn with_append_capacity(mut self, clock: Arc<dyn logkeeper_contract::effects::Monotonic>) -> Self {
         let config = logkeeper::LogConfig::new(QUIET);
         let depth = std::num::NonZeroUsize::new(config.pipeline_depth).expect("positive keeper pipeline depth");
@@ -63,7 +92,7 @@ impl CellLogs {
     /// objects, as a node's log does.
     pub fn new(storage: DatabaseOpener, jobs: Arc<rtdb_maintenance::jobs::DomainJobs>, store: Arc<UnitStore>) -> Self {
         let keepers = KeeperCell::new(QUIET, Arc::new(logkeeper_testkit::MemorySegmentKeys::new())).expect("in-process keepers start");
-        Self { keepers, monotonic: rtdb_effects::system::monotonic(), capacity: None, limits: CellLimits::TEST_DEFAULT, storage, jobs, store, scoped_heads: false }
+        Self { keepers, monotonic: rtdb_effects::system::monotonic(), capacity: None, limits: CellLimits::TEST_DEFAULT, storage, jobs, store, scoped_heads: false, faulty: None }
     }
 
     /// Virtual-clock deterministic keepers driven by `monotonic`: zero OS threads, zero `spawn_blocking`,
@@ -79,7 +108,7 @@ impl CellLogs {
             6, 3, QUIET, Arc::new(logkeeper_testkit::MemorySegmentKeys::new()),
             Arc::clone(&monotonic), store.keys().entropy().clone(),
         ).expect("simulated in-process keepers start");
-        Self { keepers, monotonic, capacity: None, limits: CellLimits::TEST_DEFAULT, storage, jobs, store, scoped_heads: false }
+        Self { keepers, monotonic, capacity: None, limits: CellLimits::TEST_DEFAULT, storage, jobs, store, scoped_heads: false, faulty: None }
     }
 
     /// The same log, whose databases open from here on under `storage`, a reconfiguration of this cell's own.
@@ -157,6 +186,9 @@ impl CellLogs {
                 node, self.storage.parent_roots(), rtdb_fold_persisted::durable_roots::cold_root_time,
             );
             return self.database_log(log, db_id).pool().with_scoped_heads(registers).database(db_id);
+        }
+        if let Some(faulty) = self.faulty.as_ref().filter(|_| node == FaultyAppends::NODE) {
+            return self.database_log(Arc::clone(&faulty.lost), db_id);
         }
         self.database_log(Arc::new(self.handle(node)), db_id)
     }
@@ -318,6 +350,10 @@ impl CellLogs {
                 Won::failover(log, writer, self.store.as_ref(), head).await?
             }
             Head::End { .. } => return Err(Anomaly::gone("The database has ended")),
+        };
+        let won = match &self.faulty {
+            Some(faulty) if node == FaultyAppends::NODE => faulty.wrap(won),
+            _ => won,
         };
         let database = self.storage.writer_database(db_id).await?;
         match grant {
