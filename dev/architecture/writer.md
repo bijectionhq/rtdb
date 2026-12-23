@@ -772,10 +772,15 @@ If that object does not open, the walk passes it over and takes the next root wh
 The walk then proves each step of the log from there to the head. Every acknowledged record is in the log above the older root, so none is lost.
 The writer counts `rtdb_root_object_damaged_total`, and it cuts a new root in the place of the damaged one. Nobody has to act.
 
-Two states hold nothing else that answers:
+Three states hold nothing else that answers:
 
 - The database was parked and woken, and the object of the root it was parked on was damaged after the wake. The park released every older root and dropped the log below that root.
 - The database has published no root, and its birth object was damaged after a wake. The head held the birth root until the wake. The log states the class and the signed terms of the birth, but not its window, its census or the closures it inherited.
+- The log has rolled, and no root has followed the boundary root yet. That root lies at the end of the older segment, and its publication drops that segment at once. An idle database stays in this state until its next flush that publishes a root. After that root, the register keeps the boundary root beside it, and either one answers for the other.
+
+The third state is routine, and it stays as it is.
+Keeping the older segment until the next root would close it, but the segment holds the log copy of every row erased in it, and that copy has to go with the roll.
+A second root right after the boundary root would close it too, at the cost of one more root object for each roll. Nothing does that today.
 
 There the open is refused with `rtdb/root-damaged`, and each attempt counts the same series. The alert is `RtdbRootObjectDamaged`, and the log line names the database and the object.
 A read of such a database is refused in the same way. The log still holds every record after the damaged root.
@@ -785,6 +790,36 @@ An operator does this, as read in the code and not tried:
 1. Do not delete the database or its log, and do not declare a loss: a declared loss needs the same object and ends the log for good.
 2. Put the object back under the same name and with the same bytes, from a version of the bucket or from another copy. An object with other bytes is refused, because it carries its own digest. The next attempt opens the database, with every acknowledged record.
 3. If no copy of the object is left, restore the database from its latest regional recovery image. That loses the records after the image. A fork that has published no root can instead be made again from its parent, without its own writes.
+
+## Where a removal can stop
+
+Each row names a crash between two durable steps, and what the next writer opens from.
+The table is read from the code. Only the rows that name a test have one, and no test was run for this table.
+
+| Removal | It stops after | What stands | Does a writer open |
+|---|---|---|---|
+| Flush | the root object is stored, before its `RootPublish` | The register holds the root as pending. | Yes, from the root before it and the log. A pending root is not supplied. |
+| Flush | `RootPublish`, before `RootCovered` or the register edit | The log publishes the root and the register does not select it. | Yes, from the root before it. The replay finishes the publication. |
+| Roll | the new segment is installed, before the boundary root | The older segment is the tail. | Yes. The older segment goes only below a registered root. |
+| Roll | the boundary root is registered, before the older segment goes | Both answer. | Yes. The next drop pass takes the segment. |
+| Segment drop | some record keys are destroyed, oldest first | The log begins inside a segment, at a position where no root is kept. | Yes, from the newest root (`a_log_whose_drop_stopped_between_two_records_opens_from_its_newest_root`). If that root is damaged as well, an older one cannot reach the log, and the open is refused with `rtdb/root-damaged`. |
+| Segment drop | every record key, before the journal row | As above, with the segment's own key still live. | Yes. The drop repeats, and destroying a key again changes nothing. |
+| Segment drop | the journal row, before the segment's key | The row names a send. | Yes. The drop is sent again under the root registered now. |
+| Segment drop | the key in one region | The key is unsettled. | Yes. The walk records the drop as owed, and a later pass follows the tombstone to the other region. |
+| Segment drop | the key in both regions, before the row is settled | A tombstone under an open row. | Yes. The walk or the next pass settles the row. |
+| Several segments | the drop of one of them | The older ones are gone, and the log begins at a segment. | Yes, as for a segment that stopped halfway. |
+| Park | the cut, before the head's seal | The head is still `Hot`. | Yes, by a failover. |
+| Park | the seal, before the root object | The parked head alone holds the root. | Yes. A wake stores the object before its own seal replaces the head (`a_wake_that_stops_after_its_seal_leaves_the_parked_root_to_the_next_writer`). |
+| Park | the root object, before the register edit | The root is pending. | Yes. The wake registers the seal that its genesis names. |
+| Park | the register edit, before the parked segment goes | The head is `Cold`, and the segment is alive, whole or with some of its record keys destroyed. | Yes, from the parked root. The wake drops the segment or records it as owed (`a_crash_before_the_parkers_drop_leaves_the_segment_for_wake`). |
+| Wake | its seal, before the writer opens | A `Hot` head over an empty segment. | Yes, from the parked root's object. |
+| Restore of a parked database | the parked segment's drop, before the claim | The parked head. | Yes. The parked root covers the segment. |
+| Restore of a parked database | the restored head's seal, before its root object | The parked head alone holds the root. | Yes, as for a park. |
+| Restorable floor | the head's new floor, before the history below it goes | More history than the floor promises. | Yes. Collection takes the rest. |
+| Collection | a superseded root object is closed, before its bytes go | The register still selects the newer root. | Yes. A later pass finishes the deletion. |
+| Collection | the root objects, before the files that only they reach | Files that no kept root reaches. | Yes. The retirement record stays until its files are gone. |
+
+An open that is refused for another reason, such as a bucket that does not answer, changes none of these states.
 
 ## Recovery image export
 
