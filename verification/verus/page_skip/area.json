@@ -10,7 +10,11 @@
   "required_functions": {
     "proof::page_skip::may_match": "rust/crates/query-scan/src/page_skip.rs",
     "proof::laws::a_refuted_test_fails": "verification/verus/page_skip/laws.rs",
-    "proof::laws::a_skipped_page_has_no_match": "verification/verus/page_skip/laws.rs"
+    "proof::laws::a_skipped_page_has_no_match": "verification/verus/page_skip/laws.rs",
+    "proof::page_skip::one_more": "rust/crates/query-scan/src/page_skip.rs",
+    "proof::page_skip::all": "rust/crates/query-scan/src/page_skip.rs",
+    "proof::page_skip::any": "rust/crates/query-scan/src/page_skip.rs",
+    "proof::laws::a_built_test_keeps_its_rows": "verification/verus/page_skip/laws.rs"
   },
   "controls": {
     "a_page_without_a_summary_is_skipped": {
@@ -61,6 +65,40 @@
           "file": "rust/crates/query-scan/src/page_skip.rs",
           "function": "may_match",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_part_that_never_holds_is_dropped": {
+      "defect": "A conjunction forgets a part that no row satisfies.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-scan/src/page_skip.rs",
+          "find": "                SkipTest::Never => return SkipTest::Never,\n",
+          "replace": "                SkipTest::Never => {}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-scan/src/page_skip.rs",
+          "function": "all",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_part_that_always_holds_is_dropped": {
+      "defect": "A disjunction forgets a part that the summary cannot refute, so its page is skipped.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-scan/src/page_skip.rs",
+          "find": "                SkipTest::Always => return SkipTest::Always,\n",
+          "replace": "                SkipTest::Always => {}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-scan/src/page_skip.rs",
+          "function": "any",
+          "category": "invariant not satisfied at end of loop body"
         }
       ]
     }

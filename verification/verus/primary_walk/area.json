@@ -21,6 +21,8 @@
     "proof::key_bound::a_page_encloses_its_keys": "rust/crates/format/src/key_bound.rs",
     "proof::key_bound::between": "rust/crates/format/src/key_bound.rs",
     "proof::key_bound::byte_bound_prefix": "rust/crates/format/src/key_bound.rs",
+    "proof::key_bound::an_accepted_value_keeps_its_page": "rust/crates/format/src/key_bound.rs",
+    "proof::key_bound::byte_bounds_admit": "rust/crates/format/src/key_bound.rs",
     "proof::key_bound::byte_bounds_contain": "rust/crates/format/src/key_bound.rs",
     "proof::key_bound::byte_bounds_meet": "rust/crates/format/src/key_bound.rs",
     "proof::key_bound::copied": "rust/crates/format/src/key_bound.rs",
@@ -293,6 +295,23 @@
           "file": "rust/crates/format/src/key_bound.rs",
           "function": "joined",
           "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "a_long_prefix_tie_is_skipped": {
+      "defect": "A page is skipped though a value above a long constant shares its whole prefix.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/key_bound.rs",
+          "find": "            !matches!(lex_native::compare(bounds.1, byte_bound_prefix(named)), Ordering::Less)\n",
+          "replace": "            matches!(lex_native::compare(bounds.1, byte_bound_prefix(named)), Ordering::Greater)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/key_bound.rs",
+          "function": "byte_bounds_admit",
+          "category": "postcondition not satisfied"
         }
       ]
     },

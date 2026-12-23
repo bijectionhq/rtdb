@@ -74,7 +74,7 @@ struct Statistics {
     byte_bounds: Option<ByteBounds>,
 }
 
-pub use crate::key_bound::{BYTE_BOUND_PREFIX, ByteBounds, byte_bound_prefix, byte_bounds_contain, byte_bounds_meet};
+pub use crate::key_bound::{BYTE_BOUND_PREFIX, ByteBounds, ByteOrder, byte_bound_prefix, byte_bounds_admit, byte_bounds_contain, byte_bounds_meet};
 
 fn byte_cell(array: &dyn Array, row: usize) -> Option<&[u8]> {
     if array.is_null(row) { return None; }
@@ -867,5 +867,30 @@ mod float_list_tests {
         assert!(byte_bounds_contain((&long[..BYTE_BOUND_PREFIX], &long[..BYTE_BOUND_PREFIX]), &long));
         assert!(byte_bounds_contain((&long[..BYTE_BOUND_PREFIX], &long[..BYTE_BOUND_PREFIX]), &longer_after));
         assert!(!byte_bounds_contain((&long[..BYTE_BOUND_PREFIX], &long[..BYTE_BOUND_PREFIX]), b"j"));
+    }
+
+    #[test]
+    fn byte_bounds_admit_every_accepted_value_and_little_else() {
+        let long = |tail: &[u8]| [&[b'k'; BYTE_BOUND_PREFIX][..], tail].concat();
+        let values = [
+            vec![], vec![0], vec![0, 0], b"k".to_vec(), vec![b'k'; BYTE_BOUND_PREFIX - 1], long(b""), long(b"\0"), long(b"a"), long(b"z"),
+            b"l".to_vec(), vec![0xff; BYTE_BOUND_PREFIX + 1],
+        ];
+        for first in &values {
+            for second in &values {
+                let bounds = ByteBounds::with(Some(ByteBounds::with(None, first)), second);
+                for named in &values {
+                    for (order, accepts) in [
+                        (ByteOrder::Below, <[u8]>::lt as fn(&[u8], &[u8]) -> bool), (ByteOrder::AtMost, <[u8]>::le),
+                        (ByteOrder::Above, <[u8]>::gt), (ByteOrder::AtLeast, <[u8]>::ge),
+                    ] {
+                        let accepted = [first, second].iter().any(|value| accepts(value, named));
+                        let admitted = byte_bounds_admit(bounds.parts(), order, named);
+                        assert!(admitted || !accepted, "{order:?} {named:?} over {first:?} and {second:?}");
+                        if [first, second, named].iter().all(|value| value.len() < BYTE_BOUND_PREFIX) { assert_eq!(admitted, accepted); }
+                    }
+                }
+            }
+        }
     }
 }

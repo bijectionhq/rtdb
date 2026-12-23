@@ -273,6 +273,77 @@ pub fn byte_bounds_contain(bounds: (&[u8], &[u8]), target: &[u8]) -> bool {
     !matches!(lex_native::compare(prefix, bounds.0), Ordering::Less) && !matches!(lex_native::compare(bounds.1, prefix), Ordering::Less)
 }
 
+/// Where a comparison places the values that it accepts, against the value that it names.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub enum ByteOrder { Below, AtMost, Above, AtLeast }
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+/// The comparison accepts `value` against `named`.
+pub open spec fn accepted(order: ByteOrder, value: Seq<u8>, named: Seq<u8>) -> bool {
+    match order {
+        ByteOrder::Below => lex::before(value, named),
+        ByteOrder::AtMost => !lex::before(named, value),
+        ByteOrder::Above => lex::before(named, value),
+        ByteOrder::AtLeast => !lex::before(value, named),
+    }
+}
+
+/// The bounds leave room for an accepted value. A value above a short `named` has a prefix above it too. A long `named` can
+/// share its whole prefix with a value above it.
+pub open spec fn admits(bounds: (Seq<u8>, Seq<u8>), order: ByteOrder, named: Seq<u8>) -> bool {
+    match order {
+        ByteOrder::Below => lex::before(bounds.0, named),
+        ByteOrder::AtMost => !lex::before(named, bounds.0),
+        ByteOrder::Above => if named.len() < BYTE_BOUND_PREFIX { lex::before(named, bounds.1) } else { !lex::before(bounds.1, cut(named)) },
+        ByteOrder::AtLeast => !lex::before(bounds.1, cut(named)),
+    }
+}
+
+/// Law PAGE-BOUND-3. A page that holds a value the comparison accepts is admitted, so no such page is skipped.
+pub proof fn an_accepted_value_keeps_its_page(bounds: (Seq<u8>, Seq<u8>), order: ByteOrder, value: Seq<u8>, named: Seq<u8>)
+    requires encloses(bounds, value), accepted(order, value, named),
+    ensures admits(bounds, order, named),
+{
+    let v = cut(value);
+    cut_leads(value);
+    between(bounds.0, v, value);
+    lex::order(bounds.0, value);
+    lex::order(named, value);
+    match order {
+        ByteOrder::Below => { if bounds.0 != value { lex::transitive(bounds.0, value, named); } },
+        ByteOrder::AtMost => { between(bounds.0, value, named); },
+        _ => {
+            if lex::before(v, cut(named)) { cuts_order(value, named); }
+            between(cut(named), v, bounds.1);
+            if order is Above && named.len() < BYTE_BOUND_PREFIX {
+                assert(v != named) by { if v == named { assert(value.len() <= BYTE_BOUND_PREFIX); } }
+                lex::order(named, v);
+                lex::order(v, bounds.1);
+                if v != bounds.1 { lex::transitive(named, v, bounds.1); }
+            }
+        },
+    }
+}
+
+}
+
+/// Whether a page whose byte column has `bounds` may hold a value that the comparison with `named` accepts.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == admits((bounds.0@, bounds.1@), order, named@)))]
+pub fn byte_bounds_admit(bounds: (&[u8], &[u8]), order: ByteOrder, named: &[u8]) -> bool {
+    match order {
+        ByteOrder::Below => matches!(lex_native::compare(bounds.0, named), Ordering::Less),
+        ByteOrder::AtMost => !matches!(lex_native::compare(named, bounds.0), Ordering::Less),
+        ByteOrder::Above => {
+            if named.len() < BYTE_BOUND_PREFIX { return matches!(lex_native::compare(named, bounds.1), Ordering::Less); }
+            !matches!(lex_native::compare(bounds.1, byte_bound_prefix(named)), Ordering::Less)
+        }
+        ByteOrder::AtLeast => !matches!(lex_native::compare(bounds.1, byte_bound_prefix(named)), Ordering::Less),
+    }
+}
+
 /// Whether `[lo, hi)` is the range of the one key `lo`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (hi@ == lo@.push(0u8)),

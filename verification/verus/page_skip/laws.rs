@@ -12,39 +12,36 @@ pub ghost struct Meaning<T, R> {
     pub valued: spec_fn(T, R) -> bool,
 }
 
-/// The row satisfies the whole predicate.
-pub open spec fn satisfies<T, R>(test: SkipTest<T>, meaning: Meaning<T, R>, row: R) -> bool
-    decreases test,
-{
-    match test {
-        SkipTest::Always => true,
-        SkipTest::Never => false,
-        SkipTest::All(tests) => forall|i: int| 0 <= i < tests.len() ==> #[trigger] satisfies(tests[i], meaning, row),
-        SkipTest::Any(tests) => exists|i: int| 0 <= i < tests.len() && #[trigger] satisfies(tests[i], meaning, row),
-        SkipTest::Column(column) => (meaning.accepts)(column, row),
-    }
+/// Which column tests the row satisfies.
+pub open spec fn accepts_of<T, R>(meaning: Meaning<T, R>, row: R) -> spec_fn(T) -> bool {
+    |column: T| (meaning.accepts)(column, row)
 }
 
-/// A test that the summary refutes is satisfied by no row for which each refuted column test fails.
-proof fn a_refuted_test_fails<T, C, E, R, S: Fn(&T) -> Seen<C>, M: Fn(&T, C) -> Result<bool, E>>(
-    test: SkipTest<T>, sees: S, meets: M, meaning: Meaning<T, R>, row: R,
+/// The row satisfies the whole predicate.
+pub open spec fn satisfies<T, R>(test: SkipTest<T>, meaning: Meaning<T, R>, row: R) -> bool {
+    holds(test, accepts_of(meaning, row))
+}
+
+/// A test that the summary refutes does not hold where each refuted column test fails.
+proof fn a_refuted_test_fails<T, C, E, S: Fn(&T) -> Seen<C>, M: Fn(&T, C) -> Result<bool, E>>(
+    test: SkipTest<T>, sees: S, meets: M, accepts: spec_fn(T) -> bool,
 )
     requires
         refuted(test, sees, meets),
-        forall|column: T| #[trigger] column_refuted(column, sees, meets) ==> !(meaning.accepts)(column, row),
-    ensures !satisfies(test, meaning, row),
+        forall|column: T| #[trigger] column_refuted(column, sees, meets) ==> !accepts(column),
+    ensures !holds(test, accepts),
     decreases test,
 {
     match test {
         SkipTest::All(tests) => {
             let i = choose|i: int| 0 <= i < tests.len() && #[trigger] refuted(tests[i], sees, meets);
-            a_refuted_test_fails(tests[i], sees, meets, meaning, row);
-            assert(!satisfies(tests[i], meaning, row));
+            a_refuted_test_fails(tests[i], sees, meets, accepts);
+            assert(!holds(tests[i], accepts));
         },
         SkipTest::Any(tests) => {
-            assert forall|i: int| 0 <= i < tests.len() implies !#[trigger] satisfies(tests[i], meaning, row) by {
+            assert forall|i: int| 0 <= i < tests.len() implies !#[trigger] holds(tests[i], accepts) by {
                 assert(refuted(tests[i], sees, meets));
-                a_refuted_test_fails(tests[i], sees, meets, meaning, row);
+                a_refuted_test_fails(tests[i], sees, meets, accepts);
             }
         },
         SkipTest::Column(column) => { assert(column_refuted(column, sees, meets)); },
@@ -52,11 +49,50 @@ proof fn a_refuted_test_fails<T, C, E, R, S: Fn(&T) -> Seen<C>, M: Fn(&T, C) -> 
     }
 }
 
+/// A conjunction, a disjunction and a membership keep the rows that the predicate accepts, as built from the tests of their
+/// parts: a part that no summary speaks of may hold, and an absent item of a membership accepts nothing.
+fn a_built_test_keeps_its_rows<T, R>(parts: Vec<SkipTest<T>>, meaning: Ghost<Meaning<T, R>>, row: Ghost<R>, every: bool)
+    -> (out: SkipTest<T>)
+    ensures
+        every ==> satisfies(out, meaning@, row@)
+            == (forall|i: int| 0 <= i < parts@.len() ==> #[trigger] satisfies(parts@[i], meaning@, row@)),
+        !every ==> satisfies(out, meaning@, row@)
+            == (exists|i: int| 0 <= i < parts@.len() && #[trigger] satisfies(parts@[i], meaning@, row@)),
+{
+    let ghost given = parts@;
+    let ghost accepts = accepts_of(meaning@, row@);
+    let out = if every { all(parts) } else { any(parts) };
+    proof {
+        assert(satisfies(out, meaning@, row@) == holds(out, accepts));
+        assert forall|i: int| 0 <= i < given.len()
+            implies #[trigger] satisfies(given[i], meaning@, row@) == holds(given[i], accepts) by {}
+        if every {
+            if each_holds(given, accepts) {
+                assert forall|i: int| 0 <= i < given.len() implies #[trigger] satisfies(given[i], meaning@, row@) by {
+                    assert(holds(given[i], accepts));
+                }
+            } else {
+                let i = choose|i: int| 0 <= i < given.len() && !#[trigger] holds(given[i], accepts);
+                assert(!satisfies(given[i], meaning@, row@));
+            }
+        } else if some_holds(given, accepts) {
+            let i = choose|i: int| 0 <= i < given.len() && #[trigger] holds(given[i], accepts);
+            assert(satisfies(given[i], meaning@, row@));
+        } else {
+            assert forall|i: int| 0 <= i < given.len() implies !#[trigger] satisfies(given[i], meaning@, row@) by {
+                assert(!holds(given[i], accepts));
+            }
+        }
+    }
+    out
+}
+
 /// A page that a scan skips because of the query's own predicate has no row that satisfies it.
 ///
 /// The page answers for its summary: a column without a summary, or with an empty one, is null in every row, and where the
 /// tested kind is refuted and nothing lies beside it, no row satisfies the comparison. A comparison with null is not
-/// satisfied.
+/// satisfied. For bytes the last is `key_bound::an_accepted_value_keeps_its_page` over `a_page_encloses_its_keys`, and for
+/// numbers and times it is the premise DOUBLE-SCALE at `PageTest::numeric`.
 pub fn a_skipped_page_has_no_match<T, C, E, R, S, M>(
     test: &SkipTest<T>, sees: S, meets: M, meaning: Ghost<Meaning<T, R>>, rows: Ghost<Seq<R>>,
 ) -> (out: Result<bool, E>)
@@ -92,7 +128,9 @@ pub fn a_skipped_page_has_no_match<T, C, E, R, S, M>(
                         assert(!(meaning@.accepts)(column, rows@[i]));
                     }
                 }
-                a_refuted_test_fails(*test, sees, meets, meaning@, row);
+                assert forall|column: T| #[trigger] column_refuted(column, sees, meets)
+                    implies !accepts_of(meaning@, row)(column) by {}
+                a_refuted_test_fails(*test, sees, meets, accepts_of(meaning@, row));
             }
         }
     }

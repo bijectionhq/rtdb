@@ -34,6 +34,51 @@ pub struct Seen<C> {
 #[cfg(verus_keep_ghost)]
 verus! {
 
+/// The test holds where `accepts` says which column tests hold.
+pub open spec fn holds<T>(test: SkipTest<T>, accepts: spec_fn(T) -> bool) -> bool
+    decreases test,
+{
+    match test {
+        SkipTest::Always => true,
+        SkipTest::Never => false,
+        SkipTest::All(tests) => forall|i: int| 0 <= i < tests.len() ==> #[trigger] holds(tests[i], accepts),
+        SkipTest::Any(tests) => exists|i: int| 0 <= i < tests.len() && #[trigger] holds(tests[i], accepts),
+        SkipTest::Column(column) => accepts(column),
+    }
+}
+
+pub open spec fn each_holds<T>(tests: Seq<SkipTest<T>>, accepts: spec_fn(T) -> bool) -> bool {
+    forall|i: int| 0 <= i < tests.len() ==> #[trigger] holds(tests[i], accepts)
+}
+
+pub open spec fn some_holds<T>(tests: Seq<SkipTest<T>>, accepts: spec_fn(T) -> bool) -> bool {
+    exists|i: int| 0 <= i < tests.len() && #[trigger] holds(tests[i], accepts)
+}
+
+/// One more test in a conjunction and in a disjunction.
+proof fn one_more<T>(tests: Seq<SkipTest<T>>, last: SkipTest<T>, accepts: spec_fn(T) -> bool)
+    ensures
+        each_holds(tests.push(last), accepts) == (each_holds(tests, accepts) && holds(last, accepts)),
+        some_holds(tests.push(last), accepts) == (some_holds(tests, accepts) || holds(last, accepts)),
+{
+    let more = tests.push(last);
+    assert(more[tests.len() as int] == last);
+    assert forall|i: int| 0 <= i < tests.len() implies #[trigger] more[i] == tests[i] by {}
+    if each_holds(more, accepts) {
+        assert forall|i: int| 0 <= i < tests.len() implies #[trigger] holds(tests[i], accepts) by { assert(holds(more[i], accepts)); }
+        assert(holds(more[tests.len() as int], accepts));
+    }
+    if some_holds(tests, accepts) {
+        let i = choose|i: int| 0 <= i < tests.len() && #[trigger] holds(tests[i], accepts);
+        assert(holds(more[i], accepts));
+    }
+    if holds(last, accepts) { assert(holds(more[tests.len() as int], accepts)); }
+    if some_holds(more, accepts) {
+        let i = choose|i: int| 0 <= i < more.len() && #[trigger] holds(more[i], accepts);
+        if i < tests.len() { assert(holds(tests[i], accepts)); }
+    }
+}
+
 /// The summary refutes the test of `column`.
 pub open spec fn column_refuted<T, C, E, S: Fn(&T) -> Seen<C>, M: Fn(&T, C) -> Result<bool, E>>(
     column: T, sees: S, meets: M,
@@ -58,6 +103,104 @@ pub open spec fn refuted<T, C, E, S: Fn(&T) -> Seen<C>, M: Fn(&T, C) -> Result<b
     }
 }
 
+}
+
+/// The conjunction of `tests`, without the parts that decide nothing. The parts come in no particular order.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures forall|accepts: spec_fn(T) -> bool| #[trigger] holds(out, accepts) == each_holds(tests@, accepts),
+))]
+pub fn all<T>(tests: Vec<SkipTest<T>>) -> SkipTest<T> {
+    #[cfg(verus_keep_ghost)]
+    proof_decl! { let ghost given = tests@; }
+    let mut rest = tests;
+    let mut kept: Vec<SkipTest<T>> = Vec::new();
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant forall|accepts: spec_fn(T) -> bool| #[trigger] each_holds(given, accepts)
+            == (each_holds(rest@, accepts) && each_holds(kept@, accepts)),
+        decreases rest.len(),
+    ))]
+    while rest.len() > 0 {
+        #[cfg(verus_keep_ghost)]
+        proof_decl! { let ghost before = rest@; let ghost held = kept@; }
+        if let Some(test) = rest.pop() {
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                assert(before =~= rest@.push(test));
+                assert forall|accepts: spec_fn(T) -> bool| #[trigger] each_holds(given, accepts)
+                    == (each_holds(rest@, accepts) && holds(test, accepts) && each_holds(held, accepts)) by {
+                    one_more(rest@, test, accepts);
+                }
+                assert forall|accepts: spec_fn(T) -> bool| #[trigger] each_holds(held.push(test), accepts)
+                    == (each_holds(held, accepts) && holds(test, accepts)) by { one_more(held, test, accepts); }
+            }
+            match test {
+                SkipTest::Never => return SkipTest::Never,
+                SkipTest::Always => {}
+                part => kept.push(part),
+            }
+        }
+    }
+    if kept.len() == 1 {
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert forall|accepts: spec_fn(T) -> bool| #[trigger] each_holds(given, accepts) == holds(kept@[0], accepts) by {
+                assert(each_holds(rest@, accepts));
+                if each_holds(kept@, accepts) { assert(holds(kept@[0], accepts)); }
+            }
+        }
+        if let Some(only) = kept.pop() { return only; }
+    }
+    if kept.len() == 0 { return SkipTest::Always; }
+    SkipTest::All(kept)
+}
+
+/// The disjunction of `tests`, without the parts that decide nothing. The parts come in no particular order.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures forall|accepts: spec_fn(T) -> bool| #[trigger] holds(out, accepts) == some_holds(tests@, accepts),
+))]
+pub fn any<T>(tests: Vec<SkipTest<T>>) -> SkipTest<T> {
+    #[cfg(verus_keep_ghost)]
+    proof_decl! { let ghost given = tests@; }
+    let mut rest = tests;
+    let mut kept: Vec<SkipTest<T>> = Vec::new();
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant forall|accepts: spec_fn(T) -> bool| #[trigger] some_holds(given, accepts)
+            == (some_holds(rest@, accepts) || some_holds(kept@, accepts)),
+        decreases rest.len(),
+    ))]
+    while rest.len() > 0 {
+        #[cfg(verus_keep_ghost)]
+        proof_decl! { let ghost before = rest@; let ghost held = kept@; }
+        if let Some(test) = rest.pop() {
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                assert(before =~= rest@.push(test));
+                assert forall|accepts: spec_fn(T) -> bool| #[trigger] some_holds(given, accepts)
+                    == (some_holds(rest@, accepts) || holds(test, accepts) || some_holds(held, accepts)) by {
+                    one_more(rest@, test, accepts);
+                }
+                assert forall|accepts: spec_fn(T) -> bool| #[trigger] some_holds(held.push(test), accepts)
+                    == (some_holds(held, accepts) || holds(test, accepts)) by { one_more(held, test, accepts); }
+            }
+            match test {
+                SkipTest::Always => return SkipTest::Always,
+                SkipTest::Never => {}
+                part => kept.push(part),
+            }
+        }
+    }
+    if kept.len() == 1 {
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert forall|accepts: spec_fn(T) -> bool| #[trigger] some_holds(given, accepts) == holds(kept@[0], accepts) by {
+                assert(!some_holds(rest@, accepts));
+                if holds(kept@[0], accepts) { assert(some_holds(kept@, accepts)); }
+            }
+        }
+        if let Some(only) = kept.pop() { return only; }
+    }
+    if kept.len() == 0 { return SkipTest::Never; }
+    SkipTest::Any(kept)
 }
 
 /// Whether the page may hold a row that satisfies `test`. `sees` reads the page's summary for the test of a column, and
