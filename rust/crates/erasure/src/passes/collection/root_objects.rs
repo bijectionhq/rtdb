@@ -32,6 +32,7 @@ use rtdb_fold_persisted::durable_roots::{self, ColdRoot};
 
 /// Each irreversible close authorizes only its own continuation. Keep the
 /// first error for the caller without blocking unrelated closed names.
+/// It asks for no reader. Only a deletion with evidence closes a name, and a closed name never opens or takes an object again.
 pub(super) async fn resume_closed(
     store: &UnitStore, retirement: &rtdb_unit_store::retirement::ObjectRetirement, names: &[ObjectKey],
 ) -> Result<()> {
@@ -157,6 +158,8 @@ pub(super) async fn retire_root_objects(
         let register_kept = current.map(|current| current.as_ref() == Some(&registry));
         let Some(unneeded) = superseded.unneeded(&claimed, &register_kept, &lineage) else { continue };
         if !probe.close_after(store.as_ref(), unneeded).await? { continue; }
+        // This withdraws the recovery copy first. The files of the root wait until both are gone (`withdrawn_roots`), so
+        // neither region keeps a root that names a deleted file.
         retirement.retire(store.as_ref(), &key).await?;
         deleted += 1;
     }

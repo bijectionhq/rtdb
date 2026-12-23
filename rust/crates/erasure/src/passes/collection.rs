@@ -23,8 +23,9 @@ use crate::storage::{DisposalStep, ErasureStorage};
 use rtdb_store::ObjectRead;
 use super::reach::{BirthEdges, CatalogRoot, ReaderReads};
 use rtdb_reclaim::{
-    BirthReference, ClaimEvidence, ClaimantKind, Claims, Coverage, DisposalVerdict, KeepReason, MissingEvidence, ReachEvidence,
-    ReachReaders, RemovalDecision, RootSet, Unneeded, Word, decide_object_removal_from_reach, decide_swap_discard,
+    Abandoned, BirthReference, ClaimEvidence, ClaimantKind, Claims, Coverage, DisposalVerdict, KeepReason, MissingEvidence, ReachEvidence,
+    ReachReaders, RemovalDecision, RootSet, Word, decide_abandoned, decide_object_removal_from_reach,
+    decide_swap_discard,
 };
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -205,6 +206,13 @@ pub struct Collected {
     /// pack that a segment keeps because its drop is owed. It is not pending work: the pack holds no rows and keeps no
     /// certification waiting. A ledger that reads as empty asks for a pass as well ([`SILENT_LEDGER_REPEAT`]).
     pub revisit: Option<Timestamp>,
+}
+
+impl Collected {
+    fn count(&mut self, other: &Self) {
+        self.deleted += other.deleted;
+        self.pending += other.pending;
+    }
 }
 
 /// What a database's collection audit read. It never deletes or starts a pass.
@@ -1234,6 +1242,68 @@ impl WithdrawnRoots {
     }
 }
 
+/// How many names one reading of a family serves at most. Each of them is probed before it, and a probe is one request.
+const PROBED_TOGETHER: usize = 1024;
+
+/// One retirement to settle.
+struct Retiring<'r> {
+    /// `None` for a final retirement, which keeps no seals.
+    settlement: Option<RetirementSettlement<'r>>,
+    /// The recorded objects and their sealed successors, a replacement before its original. An object that the record also
+    /// adds is under the custody of the publication that took it, so it is not here.
+    objects: Vec<ObjectKey>,
+    seals: Vec<(ObjectKey, UnitSeal)>,
+    walked: Walked<super::erasure::Replaced, Anomaly>,
+    /// Whether the walk named everything.
+    whole: bool,
+    /// Also keeps a successor that the walk found, because the record does not name it. Only a final retirement can meet
+    /// one: an ordinary record leaves every object that has a claim.
+    remains: LossRemains,
+}
+
+impl<'r> Retiring<'r> {
+    #[allow(clippy::too_many_arguments)]
+    fn of(
+        db: Uuid, record_database: Uuid, settlement: Option<RetirementSettlement<'r>>, recorded: Vec<ObjectKey>,
+        seals: Vec<(ObjectKey, UnitSeal)>, walked: Walked<super::erasure::Replaced, Anomaly>, added: &BTreeSet<ObjectKey>, remains: LossRemains,
+    ) -> Result<Self> {
+        if record_database != db {
+            return Err(Anomaly::from_code(
+                crate::errors::COLLECTION_DATABASE,
+                format!("Retirement record belongs to database {record_database}, not {db}"),
+            ));
+        }
+        let mut objects = retirement_seals::settlement_order(recorded, &seals, &walked.seen().links);
+        for key in &objects {
+            if rtdb_unit_store::unit_name::exclusive_database(key).is_some_and(|owner| owner != db) {
+                return Err(Anomaly::from_code(
+                    crate::errors::COLLECTION_DATABASE,
+                    format!("Retired object {} belongs to another database, not {db}", key.as_str()),
+                ));
+            }
+        }
+        objects.retain(|key| !added.contains(key));
+        let whole = names_all(db, &walked);
+        Ok(Self { settlement, objects, seals, walked, whole, remains })
+    }
+}
+
+/// A [`Retiring`] whose names are probed.
+struct Settling<'a, 'r> {
+    settlement: Option<RetirementSettlement<'r>>,
+    originals: retirement_seals::Originals<'a>,
+    seals: &'a [(ObjectKey, UnitSeal)],
+    probed: Vec<(ObjectKey, RetirementProbe)>,
+    /// Whether something of the record stays.
+    left: bool,
+}
+
+/// What was read once after every probe of a [`Reclamation::settle_retired_objects`].
+struct AfterProbes {
+    claims: Listing<BTreeMap<ObjectKey, Vec<Claim>>>,
+    withdrawn: WithdrawnRoots,
+}
+
 fn admit_entries(held: usize, additional: usize, limit: usize) -> Result<usize> {
     held.checked_add(additional).filter(|count| *count <= limit).ok_or_else(reach_limit)
 }
@@ -1959,9 +2029,12 @@ impl Reclamation<'_> {
         let mut retired = 0usize;
         loop {
             let (page, next) = collection.staged_payload_page(db, after.as_ref()).await?;
+            // No admission closes a payload address. A payload that no other member holds now gets no holder later: the
+            // database is lost, so nobody forks it, and every other holder takes the payload over from one that holds it.
+            // So one reading of the family serves the page.
+            if !page.is_empty() { family.refresh(db).await?; }
             for payload in page {
                 let object = ObjectKey::new(payload.address.to_string())?;
-                family.refresh(db).await?;
                 if family.reader(db, &object, ReachReaders::OtherThan(db)).await?.is_some() {
                     continue;
                 }
@@ -2067,6 +2140,7 @@ impl Reclamation<'_> {
             .collect();
         self.release_rooted(&collection, db, &batch).await?;
         let mut collected = Collected::default();
+        let (mut together, mut named) = (Vec::new(), BTreeSet::new());
         for (record_key, record) in records {
             if family.root_set.holds_before(db, record.at) {
                 collected.pending += 1;
@@ -2075,22 +2149,24 @@ impl Reclamation<'_> {
             let recorded = record.retired_keys();
             let added: BTreeSet<ObjectKey> = record.added_keys().into_iter().collect();
             let walked = super::erasure::retirement_successors(store, self.storage.units(), recorded.clone(), &claims).await?;
-            let (whole, expanded) = (names_all(db, &walked), walked.seen());
-            self.report_unsettled(db, &expanded.unfollowed);
-            let Some(mut settlement) = collection.prepare_settlement(&record_key, &record, self.seals_of(&expanded.objects).await?).await? else {
+            let objects = &walked.seen().objects;
+            self.report_unsettled(db, &walked.seen().unfollowed);
+            let Some(settlement) = collection.prepare_settlement(&record_key, &record, self.seals_of(objects).await?).await? else {
                 collected.pending += 1;
                 continue;
             };
             let record_database = rtdb_reclaim_ledger::collection::CollectionKey::parse(&record_key, db)?.database();
             let seals = settlement.seals().to_vec();
-            let (deleted, left) = self.settle_retired_objects(
-                family, db, record_database, Some(&mut settlement), recorded, seals, expanded, &claims, &added, LossRemains::Free,
-            ).await?;
-            collected.deleted += deleted;
-            if left || !whole || !settlement.finish().await? {
-                collected.pending += 1;
+            let retiring = Retiring::of(db, record_database, Some(settlement), recorded, seals, walked, &added, LossRemains::Free)?;
+            // The close of a name for one record refuses the probe of another, so two that share a name go apart.
+            if named.len() + retiring.objects.len() > PROBED_TOGETHER || retiring.objects.iter().any(|key| named.contains(key)) {
+                collected.count(&self.settle_retired_objects(family, db, std::mem::take(&mut together), &claims).await?);
+                named.clear();
             }
+            named.extend(retiring.objects.iter().cloned());
+            together.push(retiring);
         }
+        collected.count(&self.settle_retired_objects(family, db, together, &claims).await?);
         Ok(collected)
     }
 
@@ -2110,15 +2186,13 @@ impl Reclamation<'_> {
             return Ok(Collected { pending: usize::from(held), ..Collected::default() });
         }
         let walked = super::erasure::retirement_successors(store, self.storage.units(), recorded.clone(), &claims).await?;
-        let (whole, expanded) = (names_all(db, &walked), walked.seen());
-        self.report_unsettled(db, &expanded.unfollowed);
-        let seals = self.seals_of(&expanded.objects).await?;
-        let (deleted, left) = self.settle_retired_objects(
-            family, db, record.database, None, recorded, seals, expanded, &claims, &BTreeSet::new(), remains,
-        ).await?;
+        self.report_unsettled(db, &walked.seen().unfollowed);
+        let seals = self.seals_of(&walked.seen().objects).await?;
+        let retiring = Retiring::of(db, record.database, None, recorded, seals, walked, &BTreeSet::new(), remains)?;
+        let settled = self.settle_retired_objects(family, db, vec![retiring], &claims).await?;
         Ok(Collected {
-            deleted,
-            pending: usize::from(left || held || !whole),
+            deleted: settled.deleted,
+            pending: usize::from(held || settled.pending > 0),
             revisit: None,
         })
     }
@@ -2132,34 +2206,62 @@ impl Reclamation<'_> {
         }
     }
 
-    /// Settles exact recorded objects and their sealed successors against current family reachability.
-    /// A record that also adds an object leaves it under the acquiring publication's custody.
-    /// `remains` also keeps a successor that the walk found, because the record does not name it. Only a final retirement
-    /// can meet one: an ordinary record leaves every object that has a claim.
-    #[allow(clippy::too_many_arguments)]
+    /// Settles the recorded objects of `records` and their sealed successors against current family reachability. No two of
+    /// the records name one object. `pending` counts the records of which something stays.
+    ///
+    /// Every name is probed first. One reading of the claims and of the family then follows all the probes, so it serves
+    /// each of these names, and [`RetirementProbe::close_after`] refuses evidence that is older than its probe.
     async fn settle_retired_objects(
-        &self, family: &mut Reachability<'_>, db: Uuid,
-        record_database: Uuid, mut settlement: Option<&mut RetirementSettlement<'_>>, recorded: Vec<ObjectKey>, seals: Vec<(ObjectKey, UnitSeal)>,
-        walked: &super::erasure::Replaced, claims: &BTreeMap<ObjectKey, Vec<Claim>>, added: &BTreeSet<ObjectKey>,
-        remains: LossRemains,
-    ) -> Result<(usize, bool)> {
-        if record_database != db {
-            return Err(Anomaly::from_code(
-                crate::errors::COLLECTION_DATABASE,
-                format!("Retirement record belongs to database {record_database}, not {db}"),
-            ));
-        }
-        let at = settlement.as_deref().map(RetirementSettlement::at);
-        let retired = retirement_seals::settlement_order(recorded, &seals, &walked.links);
-        let mut originals = retirement_seals::Originals::of(&walked.links, &walked.unfollowed);
-        for key in &retired {
-            if rtdb_unit_store::unit_name::exclusive_database(key).is_some_and(|owner| owner != db) {
-                return Err(Anomaly::from_code(
-                    crate::errors::COLLECTION_DATABASE,
-                    format!("Retired object {} belongs to another database, not {db}", key.as_str()),
-                ));
+        &self, family: &mut Reachability<'_>, db: Uuid, mut records: Vec<Retiring<'_>>, claims: &BTreeMap<ObjectKey, Vec<Claim>>,
+    ) -> Result<Collected> {
+        let store = self.storage.store().as_ref();
+        let mut settling = Vec::with_capacity(records.len());
+        for Retiring { settlement, objects, seals, walked, whole, remains } in &mut records {
+            let walked = &*walked;
+            let mut originals = retirement_seals::Originals::of(&walked.seen().links, &walked.seen().unfollowed);
+            let mut left = !*whole;
+            let mut probed = Vec::with_capacity(objects.len());
+            for key in std::mem::take(objects) {
+                // Closing this name would record a removal that says nothing is left behind it.
+                if originals.leads_to_unfollowed(&key) {
+                    left = true;
+                    continue;
+                }
+                if claims.get(&key).is_some_and(|claims| {
+                    settlement.is_some() || remains.keeps(claims) || claims.iter().any(leased_swap_claim)
+                }) {
+                    originals.replacement_waits(&key);
+                    left = true;
+                    continue;
+                }
+                let probe = RetirementProbe::begin(store, &key).await?;
+                probed.push((key, probe));
             }
+            settling.push(Settling { settlement: settlement.take(), originals, seals, probed, left });
         }
+        let mut after = None;
+        if settling.iter().any(|record| !record.probed.is_empty()) {
+            let current = CollectionRecords::new(store).claims_listing(db).await?;
+            family.refresh(db).await?;
+            after = Some(AfterProbes { claims: current, withdrawn: self.withdrawn_roots(family, db).await? });
+        }
+        let mut collected = Collected::default();
+        for record in settling {
+            let (deleted, left) = self.settle_probed(family, db, record, after.as_mut(), claims).await?;
+            collected.deleted += deleted;
+            collected.pending += usize::from(left);
+        }
+        Ok(collected)
+    }
+
+    /// Decides over each probed object of one record by what was read after the probes, deletes those that go, and answers
+    /// how many went and whether something stays.
+    async fn settle_probed(
+        &self, family: &mut Reachability<'_>, db: Uuid, record: Settling<'_, '_>, after: Option<&mut AfterProbes>,
+        claims: &BTreeMap<ObjectKey, Vec<Claim>>,
+    ) -> Result<(usize, bool)> {
+        let Settling { mut settlement, mut originals, seals, probed, mut left } = record;
+        let at = settlement.as_ref().map(RetirementSettlement::at);
         let store = self.storage.store().as_ref();
         let seals_by_key: BTreeMap<ObjectKey, UnitSeal> = seals.iter().cloned().collect();
         let lease_scope = match at {
@@ -2167,34 +2269,12 @@ impl Reclamation<'_> {
             None => LeaseScope::Unbounded,
         };
         let mut batch = RetirementBatch::new(db);
-        let mut left = false;
         let mut deleted = BTreeSet::new();
         // A candidate record precedes publication. Even an equal or newer owner
         // root can still name its inputs after abort, retry or re-admission.
         // Final disposal has already withdrawn the owner's own registration.
         let readers = if at.is_some() { ReachReaders::Any } else { ReachReaders::OtherThan(db) };
-        let mut probed = Vec::new();
-        for key in retired.into_iter().filter(|key| !added.contains(key)) {
-            // Closing this name would record a removal that says nothing is left behind it.
-            if originals.leads_to_unfollowed(&key) {
-                left = true;
-                continue;
-            }
-            if claims.get(&key).is_some_and(|claims| at.is_some() || remains.keeps(claims) || claims.iter().any(leased_swap_claim)) {
-                originals.replacement_waits(&key);
-                left = true;
-                continue;
-            }
-            let probe = RetirementProbe::begin(store, &key).await?;
-            probed.push((key, probe));
-        }
-        if !probed.is_empty() {
-            // Claims and roots can arrive after this pass took its inventory; observe both once
-            // strictly after every probe in this pass has begun so each key's happens-before order
-            // holds without O(N^2) claim listings or per-candidate reachability cache wipes.
-            let current_claims = CollectionRecords::new(store).claims_listing(db).await?;
-            family.refresh(db).await?;
-            let mut withdrawn = self.withdrawn_roots(family, db).await?;
+        if let Some(AfterProbes { claims: current_claims, withdrawn }) = after {
             // Ordinary settlement leaves outstanding uploads to collect_orphans,
             // which checks replay coverage, writer epochs and active erase jobs.
             let no_claims = current_claims.with(Claims::default());
@@ -2233,7 +2313,7 @@ impl Reclamation<'_> {
                     RemovalDecision::Keep(KeepReason::ReachableBy(_)) => left = true,
                 }
             }
-            if let Some(revision) = settlement.as_deref_mut() {
+            if let Some(revision) = settlement.as_mut() {
                 if !decided.is_empty() {
                     if decided.iter().any(|(key, ..)| seals_by_key.contains_key(key)) {
                         batch.leases.prepare(self, &[lease_scope]).await?;
@@ -2286,9 +2366,9 @@ impl Reclamation<'_> {
         }
         // A replay can have only the recorded seals left. It still owes every unshared puncture.
         if at.is_some() {
-            let pending = seals.into_iter()
-                .filter(|(key, _)| !added.contains(key) && deleted.contains(key))
-                .map(|(key, seal)| (key, Some(seal))).collect();
+            let pending = seals.iter()
+                .filter(|(key, _)| deleted.contains(key))
+                .map(|(key, seal)| (key.clone(), Some(*seal))).collect();
             for (key, seal) in self.unshared(family, db, pending).await? {
                 if let Some(seal) = seal {
                     batch.ring(seal.ring(), &[lease_scope]).objects.insert(key, Puncture::Recorded(seal));
@@ -2296,9 +2376,11 @@ impl Reclamation<'_> {
             }
         }
         self.puncture_retired(batch).await?;
+        if let Some(settlement) = settlement && !left {
+            left = !settlement.finish().await?;
+        }
         Ok((deleted.len(), left))
     }
-
 
     /// A failed swap owns only the exact attempt's unshared uploads.
     /// Sample before reading claim ownership and successor reach, then close
@@ -2586,44 +2668,38 @@ impl Reclamation<'_> {
         let mut deleted = Vec::new();
         let mut batch = RetirementBatch::new(db);
         let mut first_error = None;
+        let mut pending = 0;
         let mut probed = Vec::with_capacity(candidates.len());
-        let mut any_probe = false;
         for (key, claims_of_key) in candidates {
-            let probe = if rtdb_unit_store::unit_name::KeyFamily::of(key)?.requires_close() {
-                any_probe = true;
-                Some(RetirementProbe::begin(store, key).await?)
-            } else {
-                None
-            };
-            probed.push((key, claims_of_key, probe));
+            // No publication claims a name that is never closed, and only the end of its database permits its deletion.
+            if !rtdb_unit_store::unit_name::KeyFamily::of(key)?.requires_close() {
+                tracing::warn!(database = %db, object = %key, "Keeping a claimed object whose name is never closed");
+                pending += 1;
+                continue;
+            }
+            probed.push((key, claims_of_key, RetirementProbe::begin(store, key).await?));
+        }
+        if probed.is_empty() {
+            return Ok(Collected { deleted: 0, pending, revisit });
         }
         // Recheck claims and refresh reachability once strictly after every probe in this pass
         // has begun, preserving the per-key happens-before order without O(N^2) claim listings
         // or per-candidate reachability cache wipes.
-        let rechecked_claims = if any_probe { Some(collection.claims_listing(db).await?) } else { None };
-        let claims = match &rechecked_claims {
-            Some(current) => self.project_claims(current, rooted_through, witnessed_lower).await?,
-            None => claims,
-        };
+        let rechecked_claims = collection.claims_listing(db).await?;
+        let claims = self.project_claims(&rechecked_claims, rooted_through, witnessed_lower).await?;
         // An archive upload past its floor has expired: no claim or log tail keeps it, only reach does.
         let expired_claims = claims.with(Claims::default());
-        if !probed.is_empty() {
-            family.refresh(db).await?;
-        }
+        family.refresh(db).await?;
         // The claims name each file, so a root object can go before the files it reaches: they stay candidates
         // without it, in this pass and in one that follows a crash.
         probed.sort_by_key(|(key, ..)| durable_roots::root_key_position(db, key).is_none());
         let mut withdrawn: Option<WithdrawnRoots> = None;
-        let mut pending = 0;
         for (key, claims_of_key, probe) in probed {
             let names_root = durable_roots::root_key_position(db, key).is_some();
             if withdrawn.is_none() && !names_root {
                 withdrawn = Some(self.withdrawn_roots(family, db).await?);
             }
-            if probe.is_some()
-                && rechecked_claims.as_ref().and_then(|current| current.get(key))
-                    .is_some_and(|now| now.iter().any(|claim| !claims_of_key.contains(claim)))
-            {
+            if rechecked_claims.get(key).is_some_and(|now| now.iter().any(|claim| !claims_of_key.contains(claim))) {
                 continue;
             }
             // A header read before the probe could predate a completed upload.
@@ -2706,13 +2782,7 @@ impl Reclamation<'_> {
                 pending += 1;
                 continue;
             }
-            let ungated = match probe {
-                Some(probe) => {
-                    if !probe.close_after(store, unneeded).await? || self.seal_of(key).await? != seal { continue; }
-                    None
-                }
-                None => Some(unneeded),
-            };
+            if !probe.close_after(store, unneeded).await? || self.seal_of(key).await? != seal { continue; }
             // X08-3: a missing sealed object whose upload keyring may still be live keeps its claim until
             // either its keyring is retired (blocking late arrival) or the object lands and is punctured.
             let missing_sealed = rtdb_unit_store::unit_name::is_unit(key)
@@ -2723,7 +2793,7 @@ impl Reclamation<'_> {
                 batch.orphan(Release::Missing(claims_of_key), &scopes);
                 continue;
             }
-            let gone = self.puncture_then_delete(family, &mut batch, key, seal, &scopes, ungated).await?;
+            let gone = self.puncture_then_delete(family, &mut batch, key, seal, &scopes, None).await?;
             batch.orphan(Release::Deleted(gone, claims_of_key), &scopes);
             deleted.push(key.clone());
         }
@@ -2927,10 +2997,10 @@ impl Reclamation<'_> {
 
     /// Deletes `key`, which no current root of the lineage reaches, after puncturing it under `seal` (IDEAL §5, GC
     /// step 4). The stored header remains available for a retry until the recovery region settles the puncture. The caller
-    /// closed the name of `key`, or gives the evidence for a `key` whose family closes none.
+    /// closed the name of `key`, or gives the evidence for a `key` of an ended database whose family closes none.
     async fn puncture_then_delete(
         &self, family: &mut Reachability<'_>, batch: &mut RetirementBatch<'_>, key: &ObjectKey,
-        seal: Option<UnitSeal>, scopes: &[LeaseScope], ungated: Option<Unneeded>,
+        seal: Option<UnitSeal>, scopes: &[LeaseScope], ungated: Option<Abandoned>,
     ) -> Result<Retired> {
         let db = batch.leases.db;
         let punctured = match seal {
@@ -2954,7 +3024,7 @@ impl Reclamation<'_> {
         }
         let (retirement, store) = (self.storage.object_retirement(), self.storage.store().as_ref());
         match ungated {
-            Some(unneeded) => retirement.retire_ungated(store, unneeded).await,
+            Some(abandoned) => retirement.retire_ungated(store, abandoned).await,
             None => retirement.retire(store, key).await,
         }
     }
@@ -3367,8 +3437,8 @@ impl Reclamation<'_> {
             // A declared loss's successor patches the files of forks taken before the loss, which are no children of its
             // own. Such a fork follows its patches only while it stays linked to the lost database, and a kept patch
             // keeps it linked: the disposal is complete, and the link removed, only once this inventory is empty.
+            // Each question reads its members itself. It only selects the patches, which are asked again after their probe.
             for patch in inventory.ledger {
-                family.refresh(db_id).await?;
                 match family.erase_reader(db_id, &patch).await {
                     Ok(Reader::Found(_)) => { ledger_kept = true; }
                     Ok(Reader::Absent(_)) => { patches.insert(patch); }
@@ -3393,82 +3463,97 @@ impl Reclamation<'_> {
         let (mut count, mut kept) = (0, ledger_kept || !damaged.is_empty());
         let mut batch = RetirementBatch::new(db_id);
         let mut reached = Vec::new();
-        for key in listed {
-            let is_root = durable_roots::root_key_position(db_id, &key).is_some();
-            let probe = if rtdb_unit_store::unit_name::KeyFamily::of(&key)?.requires_close() {
-                Some(RetirementProbe::begin(store, &key).await?)
-            } else {
-                None
-            };
-            let current_claims = collection.claims_listing(db_id).await?;
-            // The sweep began with no claim on a name that needs a close, and a claim since then keeps its object.
-            if probe.is_some() && current_claims.contains_key(&key) {
-                kept = true;
-                root_remains |= is_root;
-                continue;
+        for together in listed.chunks(PROBED_TOGETHER) {
+            let mut probed = Vec::with_capacity(together.len());
+            for key in together {
+                let probe = if rtdb_unit_store::unit_name::KeyFamily::of(key)?.requires_close() {
+                    Some(RetirementProbe::begin(store, key).await?)
+                } else {
+                    None
+                };
+                probed.push((key, probe));
             }
+            // This one reading follows every probe above, so it serves each of these names, and `close_after` refuses one
+            // that is older than its probe. The claims go first, because a root takes over from a claim.
+            let current_claims = collection.claims_listing(db_id).await?;
             let no_claims = current_claims.with(Claims::default());
             family.refresh(db_id).await?;
-            let decision = match family.decide(db_id, &key, None, &no_claims, true, ReachReaders::Any).await {
-                Ok(decision) => decision,
-                Err(error) => {
-                    tracing::warn!(database = %db_id, object = %key, code = %error.code.name,
-                        "Keeping disposed object because reachability could not be proved");
-                    kept = true;
-                    root_remains |= is_root;
-                    continue;
-                }
-            };
-            let mut unneeded = match decision {
-                RemovalDecision::Delete(unneeded) if is_root || !root_remains => unneeded,
-                RemovalDecision::Keep(KeepReason::ReachableBy(_)) => {
-                    kept = true;
-                    reached.push(key);
-                    continue;
-                }
-                RemovalDecision::Delete(_) | RemovalDecision::Keep(_) => {
-                    kept = true;
-                    root_remains |= is_root;
-                    continue;
-                }
-            };
-            if !collection.is_disposed(db_id).await? {
+            let ended = Dated::read(collection.is_disposed(db_id)).await?;
+            if !*ended {
                 return Err(Anomaly::from_code(crate::errors::DISPOSED_MARK_LOST, "A disposed database id is no longer marked disposed"));
             }
-            // The decision walks from this database. A fork beside a declared loss is no member of that walk, and the
-            // walk above that asked it came before the probe.
-            if patches.contains(&key) {
-                match family.erase_reader(db_id, &key).await {
-                    Ok(Reader::Absent(since)) => unneeded = unneeded.earliest(since),
-                    Ok(Reader::Found(_)) => {
-                        kept = true;
-                        continue;
-                    }
+            for (key, probe) in probed {
+                let is_root = durable_roots::root_key_position(db_id, key).is_some();
+                // The sweep began with no claim on a name that needs a close, and a claim since then keeps its object.
+                if probe.is_some() && current_claims.contains_key(key) {
+                    kept = true;
+                    root_remains |= is_root;
+                    continue;
+                }
+                let decision = match family.decide(db_id, key, None, &no_claims, true, ReachReaders::Any).await {
+                    Ok(decision) => decision,
                     Err(error) => {
                         tracing::warn!(database = %db_id, object = %key, code = %error.code.name,
-                            "Keeping disposed patch because erase reachability could not be proved");
-                        kept = true;
-                        continue;
-                    }
-                }
-            }
-            if !self.outlives_points(family, db_id, &key).await? {
-                kept = true;
-                continue;
-            }
-            let ungated = match probe {
-                Some(probe) => {
-                    if !probe.close_after(store, unneeded).await? || self.seal_of(&key).await? != seals.get(&key).copied() {
+                            "Keeping disposed object because reachability could not be proved");
                         kept = true;
                         root_remains |= is_root;
                         continue;
                     }
-                    None
+                };
+                let mut unneeded = match decision {
+                    RemovalDecision::Delete(unneeded) if is_root || !root_remains => unneeded,
+                    RemovalDecision::Keep(KeepReason::ReachableBy(_)) => {
+                        kept = true;
+                        reached.push(key.clone());
+                        continue;
+                    }
+                    RemovalDecision::Delete(_) | RemovalDecision::Keep(_) => {
+                        kept = true;
+                        root_remains |= is_root;
+                        continue;
+                    }
+                };
+                // The decision walks from this database. A fork beside a declared loss is no member of that walk, and the
+                // walk above that asked it came before the probe.
+                if patches.contains(key) {
+                    match family.erase_reader(db_id, key).await {
+                        Ok(Reader::Absent(since)) => unneeded = unneeded.earliest(since),
+                        Ok(Reader::Found(_)) => {
+                            kept = true;
+                            continue;
+                        }
+                        Err(error) => {
+                            tracing::warn!(database = %db_id, object = %key, code = %error.code.name,
+                                "Keeping disposed patch because erase reachability could not be proved");
+                            kept = true;
+                            continue;
+                        }
+                    }
                 }
-                None => Some(unneeded),
-            };
-            self.puncture_then_delete(family, &mut batch, &key, seals.get(&key).copied(), &[LeaseScope::Unbounded], ungated).await?;
-            count += 1;
+                if !self.outlives_points(family, db_id, key).await? {
+                    kept = true;
+                    continue;
+                }
+                let ungated = match probe {
+                    Some(probe) => {
+                        if !probe.close_after(store, unneeded).await? || self.seal_of(key).await? != seals.get(key).copied() {
+                            kept = true;
+                            root_remains |= is_root;
+                            continue;
+                        }
+                        None
+                    }
+                    None => match decide_abandoned(unneeded, &ended) {
+                        Some(abandoned) => Some(abandoned),
+                        None => {
+                            kept = true;
+                            continue;
+                        }
+                    },
+                };
+                self.puncture_then_delete(family, &mut batch, key, seals.get(key).copied(), &[LeaseScope::Unbounded], ungated).await?;
+                count += 1;
+            }
         }
         self.puncture_retired(batch).await?;
         let gone = !kept && collection.read_root_register(db_id).await?.is_none();
@@ -3484,12 +3569,10 @@ impl Reclamation<'_> {
     {
         let store = self.storage.store().as_ref();
         let (mut condemned, mut incidents) = (None::<Timestamp>, Vec::new());
-        // Asked once, and only once a condemned file is still reached. With no witness nothing is judged past its
-        // deadline: the file is kept, so the next pass, which runs by the earliest `erase_by`, judges it again.
-        let mut witnessed: Option<Option<Timestamp>> = None;
+        let mut sealed = Vec::new();
         for key in keys {
             match self.seal_of(&key).await {
-                Ok(Some(_)) => {}
+                Ok(Some(_)) => sealed.push(key),
                 Ok(None) => continue,
                 Err(error) if is_damaged(&error) => {
                     self.report_unsettled(db_id, [&key]);
@@ -3497,13 +3580,16 @@ impl Reclamation<'_> {
                 }
                 Err(error) => return Err(error),
             }
-            family.refresh(db_id).await?;
+        }
+        if sealed.is_empty() { return Ok((condemned, incidents)); }
+        // The time is read before the family, so a reader found past a deadline did read the file past it. With no witness
+        // nothing is judged past its deadline: the file is kept, so the next pass, which runs by the earliest `erase_by`,
+        // judges it again.
+        let lower = self.witnessed_lower(db_id).await;
+        family.refresh(db_id).await?;
+        for key in sealed {
             if family.reader(db_id, &key, ReachReaders::Any).await?.is_none() { continue; }
             let Some(erase_by) = super::erasure::condemned_until(store, self.storage.units(), self.storage.domain_name(), &key).await? else { continue };
-            let lower = match witnessed {
-                Some(lower) => lower,
-                None => *witnessed.insert(self.witnessed_lower(db_id).await),
-            };
             if lower.is_none() {
                 tracing::warn!(database = %db_id, object = %key,
                     "No keeper witness judges whether a condemned file is reached past its erase_by; the next pass judges it");

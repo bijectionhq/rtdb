@@ -249,7 +249,9 @@ A protection can pass from one list to another without a new admission: a root t
 A database's pins and scoped holds are read from the newest root and not listed. The deletion of a root object reads the register again after its probe and stops if it changed.
 The ranking alone gives `Superseded`, which permits nothing. `Superseded::unneeded` forms the evidence from the claims, the register and the lineage as they are after the probe.
 The units of a retired erase rest on its stored retirement record, which never goes. `decide_retired_erase` forms the evidence from that record, read after the probe of each unit. No other call in production closes a name.
-Families that close no admission, such as registers, have no probe and make no comparison. `ObjectRetirement::retire_ungated` takes the evidence itself, and `retire` refuses such a name.
+Families that close no admission, such as registers and leases, have no probe and make no comparison, so nothing stops a later creation. `ObjectRetirement::retire_ungated` therefore takes `rtdb_reclaim::Abandoned`, which `decide_abandoned` forms only where the tombstone of the database was found. No reader opens an ended database, so what is written there late serves nobody, and its next inventory finds it. `retire` refuses such a name. A claimed name of this kind stays while its database lives.
+One reading of a family serves many names. `settle_retired_objects` and `sweep_disposed` probe up to 1,024 names first, a larger record alone, then read the claims, the family and the withdrawn roots once, and then decide over each name. An older reading fails `close_after`, so a batch cannot delete by an old answer. What changes after the reading either moves the admission of the name, which refuses the close, or lets go of a protection, which only keeps the name for one more pass.
+Two retirement records that name one object are settled apart, because the close for the first refuses the probe of the second.
 The disposal of a successor of a declared loss asks for the readers of each of its patches again after the probe, because a fork beside the loss is not in the walk from the successor.
 
 Collection of packs stops at a gap in the index (`whole_prefix`, `whole` of `DroppedRecord.Filed`), because its mark answers for every record below it. A pack that never arrives keeps all later packs of its database.
@@ -290,7 +292,7 @@ Each row names one act that deletes, the proof that covers what it deletes, and 
 
 | Act | Function | Proof | If it is stale, or runs again |
 | --- | --- | --- | --- |
-| Retired files | `settle_records`, `settle_final_retirement` through `settle_retired_objects` | Claims, reach of the family and withdrawn roots, all read after the probe, then `close_after` | A stale reading fails the close. A close is for ever, and the record keeps the seals. |
+| Retired files | `settle_records`, `settle_final_retirement` through `settle_retired_objects` | Claims, reach of the family and withdrawn roots, read once after the probes of all names of the batch, then `close_after` | A stale reading fails the close. A close is for ever, and the record keeps the seals. |
 | Ended uploads | `collect_orphans` | Keeper time read before the claims, and the claims read again after the probes | The claim stays until each keyring is retired. |
 | Catalog pages | `sweep_retired_catalog_pages` | The keyring is retired in both regions, and no claim or root accounts for the page | The same close decides. |
 | Root objects | `retire_root_objects` | The ranking, with the register and the claims read again, birth roots and fork edges | A changed register stops the pass. Owed closes resume. |

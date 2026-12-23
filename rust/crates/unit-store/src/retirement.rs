@@ -17,7 +17,7 @@ use crate::unit_store::UnitStore;
 use std::sync::Arc;
 
 use rtdb_blob::{EraseOutcome, RetirementHandle, key::ObjectKey};
-use rtdb_reclaim::Unneeded;
+use rtdb_reclaim::{Abandoned, Unneeded};
 use rtdb_value::error::{Anomaly, Code, ConflictKind, Kind, Result, UnavailableKind};
 
 use crate::{ephemeral::EphemeralCustody, unit_name::{Custody, KeyFamily}};
@@ -55,10 +55,6 @@ impl ObjectRetirement {
     /// so the collector never counts it as deleted and retries on the next pass.
     pub async fn retire(&self, store: &UnitStore, key: &ObjectKey) -> Result<Retired> {
         let family = mutation_family(key)?;
-        if family.custody() == Custody::Ephemeral {
-            self.retire_lease(&store.ephemeral_custody(), key).await?;
-            return Ok(Retired(key.clone()));
-        }
         if !self.0.covers_registers(store.admission_mount()) {
             return Err(Error::InvalidKey(key.to_string()).into());
         }
@@ -69,15 +65,17 @@ impl ObjectRetirement {
         Ok(Retired(key.clone()))
     }
 
-    /// Physically deletes an object whose family closes no name, such as a register. Nothing fences a creation that
-    /// comes after the readings behind `unneeded`, and nothing compares their place.
-    pub async fn retire_ungated(&self, store: &UnitStore, unneeded: Unneeded) -> Result<Retired> {
-        let key = unneeded.object();
+    /// Physically deletes an object whose family closes no name, such as a register or a lease. Nothing fences a creation
+    /// that comes after the readings, so the evidence is that of an ended database, where such a creation serves nobody.
+    pub async fn retire_ungated(&self, store: &UnitStore, abandoned: Abandoned) -> Result<Retired> {
+        let key = abandoned.object();
         let family = mutation_family(key)?;
-        if family.requires_close() || family.custody() == Custody::Ephemeral
-            || !self.0.covers_registers(store.admission_mount())
-        {
+        if family.requires_close() || !self.0.covers_registers(store.admission_mount()) {
             return Err(Error::InvalidKey(key.to_string()).into());
+        }
+        if family.custody() == Custody::Ephemeral {
+            self.retire_lease(&store.ephemeral_custody(), key).await?;
+            return Ok(Retired(key.clone()));
         }
         store.forget(key).await?;
         self.erase(key, family).await?;

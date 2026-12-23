@@ -1377,6 +1377,8 @@ rule PurgeWaitsForTurns {
 
 -- A restore or raised history floor advances the redemption floor for held answer addresses.
 -- Collection retires older held answers through its object retirement authority.
+-- The disposal of a database takes the held answers that are left.
+-- An object whose name is never closed, such as a register or a held answer, is deleted by collection only once the tombstone of its database stands or its own record permits it.
 -- The name of a held answer is keyed by the lineage secret over the digest of its body, so whoever only lists the bucket cannot test a guess of an answer against it. The cut in the name is plain, because a floor retires by cut.
 -- The body of a held answer names the units and the places of the rows that the answer read, so it is stored under a key of the lineage, bound to its name. A body that does not open there is no answer: a read refuses it as InvalidReadWitness, and the next purge or floor pass retires it. That holds of a body that an earlier build stored without a key.
 -- The name goes with the object: at the purge of an erase that reaches it, or at the first collection after a restore, an explicit raise or the history window passes its cut.

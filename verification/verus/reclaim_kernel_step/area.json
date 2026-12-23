@@ -36,6 +36,8 @@
     "proof::unneeded::Unneeded::database": "rust/crates/reclaim/src/unneeded.rs",
     "proof::unneeded::Unneeded::object": "rust/crates/reclaim/src/unneeded.rs",
     "proof::unneeded::Unneeded::earliest": "rust/crates/reclaim/src/unneeded.rs",
+    "proof::unneeded::Unneeded::abandoned": "rust/crates/reclaim/src/unneeded.rs",
+    "proof::unneeded::Abandoned::object": "rust/crates/reclaim/src/unneeded.rs",
     "proof::unneeded::Unneeded::names": "rust/crates/reclaim/src/unneeded.rs",
     "proof::unneeded::Unneeded::follows": "rust/crates/reclaim/src/unneeded.rs",
     "proof::laws::a_deletion_rests_on_evidence_about_its_own_object": "verification/verus/reclaim_kernel_step/laws.rs",
@@ -263,6 +265,23 @@
         {
           "file": "rust/crates/reclaim/src/unneeded.rs",
           "function": "earliest",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_living_database_abandons_its_names": {
+      "defect": "Permit the deletion of a name that is never closed while its database lives.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/unneeded.rs",
+          "find": "        if ended { Some(Abandoned(self.earliest(since))) } else { None }",
+          "replace": "        Some(Abandoned(self.earliest(since)))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/unneeded.rs",
+          "function": "abandoned",
           "category": "postcondition not satisfied"
         }
       ]

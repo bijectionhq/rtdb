@@ -80,7 +80,50 @@ Without one the rows of the file are lost.
 RTDB does not hide this: reads that need the file keep failing, and no pass drops the file to make them pass.
 A metadata file is the one exception that could be computed again, from its data file, and it would then have another name and need a rewrite.
 
+## Putting back a version that an operator found
+
+This part is a proposal like the rest, and nothing of it is built.
+A provider that keeps versions, or a backup outside RTDB, can still hold the bytes that both copies lost.
+Today the operator writes them into the bucket by hand, past every check of this page.
+A request takes that place: `rtdb admin put-back`, with the database, the name of the object and the bytes.
+The serving node passes it to the seated writer of the database, and no other process writes.
+
+**When the writer accepts.** All of these hold, or it writes nothing and says which one failed:
+
+- A living root, a root that a hold or a fork keeps, or the last complete recovery point names the object.
+- The length and the SHA-256 digest of the bytes are those that this root records for it. An object without a recorded digest is refused, and so is one that is stored unsealed.
+- The seal opens under the key that the header names. Where that key is destroyed, the page was erased, and the request is refused.
+- The name is open in its admission register.
+
+**What it writes.**
+A damaged object is replaced by `replace_damaged(key, tag, bytes)`, only while its tag is that of the damaged bytes that the writer read.
+A missing object is created through `begin_create`, so a retirement that runs beside it sees the send, and a closed name takes nothing.
+A repair from the recovery copy never creates an object. This request may, because a person says that the loss is one.
+The same check then runs on the recovery copy, and the next pass ships the object again.
+
+**Who may ask.**
+Only the operator certificate of the cell. No client of a database and no application token gets this right.
+Each request is recorded with the database, the name, the digest, the caller and the answer, also when it is refused.
+
+**What misuse can do.**
+The digest is the whole protection: the caller can write only the bytes that were there before.
+
+| Attempt | What stops it |
+|---|---|
+| Other bytes under the name | The recorded digest differs |
+| A page that an erase closed | The key of the page is destroyed in both regions, so the seal does not open |
+| A name that collection deleted | Its admission is closed for good |
+| A name that nothing reaches any more | No root, hold or point names it |
+| Many large requests | One at a time for each database, within the memory budget of the writer |
+
+An erase whose deadline runs meanwhile is not held up.
+The request takes no hold, and the erase plans over the root as if the object had been whole.
+What is left to misuse is the load, and the fact that a caller learns whether bytes that he has already are those of an object.
+
 ## Open for the owner
+
+- Whether `put-back` is built, and before or after the repair from the recovery copy. Both need `replace_damaged`.
+- Whether one operator is enough for `put-back`, or a second one has to agree.
 
 - Whether a repair runs by itself or only when an operator asks for it.
 - Whether a file without a recorded digest is given one by the next rewrite, so that it can be repaired later.

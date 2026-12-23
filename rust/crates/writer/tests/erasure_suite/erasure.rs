@@ -4871,6 +4871,29 @@ async fn disposal_collects_retired_objects_for_a_dropped_database() {
     assert!(!cell.stored(&object).await);
 }
 
+#[tokio::test]
+async fn a_disposal_takes_the_answers_that_the_database_still_held() {
+    use rtdb_index::read_token::AnswerHandle;
+    use rtdb_reclaim_ledger::{collection::CollectionRecords, held_answers::HeldAnswers};
+
+    let cell = Cell::new();
+    cell.set_keeper_interval(10, 10);
+    cell.create(CHILD).await;
+    let erasure = cell.erasure();
+    let held = HeldAnswers::new(cell.store.ephemeral_custody(), CHILD, erasure.object_names(CHILD).await.unwrap());
+    let body = b"an answer".to_vec();
+    let handle = AnswerHandle::from_body(1, &body);
+    let mut batch = held.reserve(held.admit().await.unwrap(), [handle].into()).await.unwrap();
+    held.hold(&mut batch, handle, body).await.unwrap();
+    assert!(held.get(handle).await.is_ok());
+
+    let ended = cell.end(CHILD).await;
+    Collector::over(&erasure, cell.keeper_time(Uuid::from_u128(1))).dispose(&cell.key_retirement, &cell.logs.observer(ended.db()), ended).await.unwrap();
+    let answers = HeldAnswers::prefix(CHILD).unwrap();
+    assert!(cell.store.list(Some(answers.key())).await.unwrap().is_empty());
+    assert!(CollectionRecords::new(cell.store.as_ref()).disposal_settled(CHILD).await.unwrap().is_some());
+}
+
 /// RG-833: a regional replacement roots, in its partner Cell, a fork family founded in the lost Cell. Disposing it
 /// disposes the family's last member here, so the lineage key the partner adopted is destroyed with it.
 #[tokio::test]

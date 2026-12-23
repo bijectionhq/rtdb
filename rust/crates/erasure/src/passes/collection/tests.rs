@@ -1610,9 +1610,7 @@ async fn a_fork_childs_objects_stay_claimed_until_it_publishes_its_own_roots() {
 }
 
 #[tokio::test]
-async fn settle_retired_objects_refuses_foreign_database_records_and_objects() {
-    use std::collections::BTreeMap;
-
+async fn a_retirement_of_a_foreign_database_or_object_is_refused() {
     let (cell, store) = fixture();
     cell.create(DATABASE).await;
     cell.create(CHILD).await;
@@ -1622,7 +1620,6 @@ async fn settle_retired_objects_refuses_foreign_database_records_and_objects() {
 
     let reclamation = cell.reclamation(DATABASE);
     let mut family = super::Reachability::of(&reclamation, CHILD).await.unwrap();
-    let claims = BTreeMap::new();
 
     let foreign_record = FinalRetirement::from_keys(DATABASE, DisposalEnd::DeclaredLoss, rtdb_log::WitnessedDeadline::from_micros(0), [foreign_root.clone()]).unwrap();
     let err = reclamation
@@ -1632,13 +1629,10 @@ async fn settle_retired_objects_refuses_foreign_database_records_and_objects() {
     assert_eq!(err.code.name, "rtdb/collection-database");
     assert!(store_ref.head_fresh(&foreign_root).await.is_ok(), "foreign record must not delete any object");
 
-    let err = reclamation
-        .settle_retired_objects(
-            &mut family, CHILD, CHILD, None, vec![foreign_root.clone()], Vec::new(), &crate::passes::erasure::Replaced::default(), &claims, &std::collections::BTreeSet::new(),
-            super::LossRemains::Free,
-        )
-        .await
-        .unwrap_err();
+    let err = super::Retiring::of(
+        CHILD, CHILD, None, vec![foreign_root.clone()], Vec::new(), rtdb_blob::Walked::default(), &std::collections::BTreeSet::new(),
+        super::LossRemains::Free,
+    ).err().unwrap();
     assert_eq!(err.code.name, "rtdb/collection-database");
     assert!(store_ref.head_fresh(&foreign_root).await.is_ok(), "foreign database object must not be deleted");
 }
@@ -1682,6 +1676,26 @@ async fn a_retired_object_lost_without_a_removal_keeps_its_record_open() {
     let claims = collection.claims(CHILD).await.unwrap();
     assert!(!retirement_successors(&store, &store, vec![unsent.clone()], &claims).await.unwrap().is_gapped());
     assert!(retirement_successors(&store, &store, vec![unsent], &none).await.unwrap().is_gapped());
+}
+
+#[tokio::test]
+async fn records_that_name_one_object_settle_in_one_pass() {
+    let (cell, store) = fixture();
+    cell.create(CHILD).await;
+    let collection = CollectionRecords::new(&store);
+    let object = |name: &str| ObjectKey::new(format!("~objects/{}/{name}", CHILD.simple())).unwrap();
+    let (first, shared, second) = (object("first"), object("shared"), object("second"));
+    for key in [&first, &shared, &second] { cell.publish_unit(CHILD, CHILD, key, Bytes::from_static(b"bytes")).await; }
+    collection.write_retirement(CHILD, &Retirement::from_keys(1, [0; 32], [first.clone(), shared.clone()], []).unwrap()).await.unwrap();
+    collection.write_retirement(CHILD, &Retirement::from_keys(2, [1; 32], [shared.clone(), second.clone()], []).unwrap()).await.unwrap();
+
+    let collected = cell.reclamation(DATABASE).collect_db(&cell.observer(CHILD)).await.unwrap();
+    assert_eq!(collected.pending, 0);
+    for key in [&first, &shared, &second] {
+        assert!(!cell.raw.holds(key).await);
+        assert_eq!(store.retirement_state(key).await.unwrap(), RetirementState::Settled);
+    }
+    assert!(collection.retirements(CHILD).await.unwrap().is_empty());
 }
 
 #[tokio::test]

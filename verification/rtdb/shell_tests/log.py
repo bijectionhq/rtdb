@@ -479,7 +479,7 @@ class LogShellTests(ShellCase):
             ("the disposal of a lost database sweeps nothing before its loss is settled",
              "collection.loss_remains(&ended).await?.kept() || ", ""),
             ("a final retirement keeps what only an undecided loss can name",
-             "expanded, &claims, &BTreeSet::new(), remains,", "expanded, &claims, &BTreeSet::new(), LossRemains::Free,"),
+             "walked, &BTreeSet::new(), remains)?;", "walked, &BTreeSet::new(), LossRemains::Free)?;"),
             ("a final retirement keeps what only an undecided loss can name",
              "        recorded.retain(|key| !claims.get(key).is_some_and(|claims| remains.keeps(claims)));\n", ""),
             ("nobody may ask or decide about a loss before that act has an access bit of its own",
@@ -500,7 +500,7 @@ class LogShellTests(ShellCase):
             ("reclaim-wiring", "retirement settlement refreshes the roots and deletes only on the kernel Delete, with every reader but a finally retired owner"),
             ("shared-reach", "an exact object the same record adds stays out of collection"),
         ):
-            self.check_rejected_replacements(shell, law, "at.is_some() || remains.keeps(claims) || ", ("at.is_some() || ",))
+            self.check_rejected_replacements(shell, law, "settlement.is_some() || remains.keeps(claims) || ", ("settlement.is_some() || ",))
 
     def test_loss_release_cannot_bypass_a_witness_or_disposal_guard(self):
         for law, original, replacement in (
@@ -1364,7 +1364,7 @@ class LogShellTests(ShellCase):
     def test_terminal_disposal_cannot_unlink_a_childs_reachable_pages(self):
         self.check_rejected_replacements(
             "reclaim-wiring", "the disposal sweep deletes only on the kernel Delete",
-            "let decision = match family.decide(db_id, &key, None, &no_claims, true, ReachReaders::Any).await {", ("let decision = match Ok::<_, rtdb_value::error::Anomaly>(RemovalDecision::Keep(KeepReason::LiveClaim)) {",),
+            "let decision = match family.decide(db_id, key, None, &no_claims, true, ReachReaders::Any).await {", ("let decision = match Ok::<_, rtdb_value::error::Anomaly>(RemovalDecision::Keep(KeepReason::LiveClaim)) {",),
         )
         self.check_rejected_replacements(
             "reclaim-wiring", "retirement settlement refreshes the roots and deletes only on the kernel Delete, with every reader but a finally retired owner",

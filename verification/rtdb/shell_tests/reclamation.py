@@ -333,7 +333,7 @@ class ReclamationShellTests(ShellCase):
 
     def test_collection_requires_fresh_reach_before_deletion_or_puncture(self):
         retired = "match family.decide(db, &key, at, &no_claims, false, readers).await? {"
-        disposed = "let decision = match family.decide(db_id, &key, None, &no_claims, true, ReachReaders::Any).await {"
+        disposed = "let decision = match family.decide(db_id, key, None, &no_claims, true, ReachReaders::Any).await {"
         alias = "if family.reader(db, &named, ReachReaders::Any).await?.is_some() {"
         current = "if let Some(roots) = roots && evidence.roots_reach(roots, key)? {"
         for law, original, replacement in (
@@ -385,8 +385,8 @@ class ReclamationShellTests(ShellCase):
 
         law = "orphan collection deletes only on the kernel Delete"
         for original, replacement in (
-            ("        let expired_claims = claims.with(Claims::default());\n        if !probed.is_empty() {\n            family.refresh(db).await?;", "        let expired_claims = claims.with(Claims::default());\n        if !probed.is_empty() {\n            "),
-            ("            Some(current) => self.project_claims(current, rooted_through, witnessed_lower).await?,\n", "            Some(_) => claims,\n"),
+            ("        let expired_claims = claims.with(Claims::default());\n        family.refresh(db).await?;", "        let expired_claims = claims.with(Claims::default());\n        "),
+            ("        let claims = self.project_claims(&rechecked_claims, rooted_through, witnessed_lower).await?;\n", ""),
             ("                unneeded = unneeded.earliest(withdrawn.since);\n", ""),
             ("Ok(Reader::Absent(since)) => unneeded = unneeded.earliest(since),\n                    Err(error) => {\n                        if erase_err", "Ok(Reader::Absent(_)) => {}\n                    Err(error) => {\n                        if erase_err"),
             ("let decision = match family.decide(db, key, None, evidence, ended, ReachReaders::Any).await {", "let decision = RemovalDecision::Keep(KeepReason::LiveClaim);"),
@@ -446,9 +446,16 @@ class ReclamationShellTests(ShellCase):
             (".earliest(claimed.since()).earliest(lineage.since());\n        Unneeded", ".earliest(claimed.since());\n        Unneeded"),
         ):
             self.check_rejected_replacements("reverse-birth", superseded, original, (mutant,))
+        # A family read before the probes, and a deletion with no closed name and no ended database, are refused.
+        for original, mutant in (
+            ("            family.refresh(db_id).await?;\n            let ended = Dated::read", "            let ended = Dated::read"),
+            ("None => match decide_abandoned(unneeded, &ended) {", "None => match Some(unneeded) {"),
+        ):
+            self.check_rejected_replacements(
+                "reclaim-wiring", "the disposal sweep deletes only on the kernel Delete", original, (mutant,))
         self.check_rejected_replacements(
             "reclaim-wiring", "the disposal sweep deletes only on the kernel Delete",
-            "if patches.contains(&key) {", ("if false {",),
+            "if patches.contains(key) {", ("if false {",),
         )
         self.check_forbidden_replacements(
             "complete-listing", "collection closes no name without its readings",
@@ -507,7 +514,7 @@ class ReclamationShellTests(ShellCase):
             (revision, "store.delete_tagged(&self.key, &self.tag).await?", "store.delete(&self.key).await?"),
             (revision, "merged.seals = self.seals.union(&other.seals).cloned().collect();", ""),
             ("retirement finishes only after settling the captured revision",
-             "if left || !whole || !settlement.finish().await? {", "if left || !settlement.finish().await? {"),
+             "if let Some(settlement) = settlement && !left {", "if let Some(settlement) = settlement {"),
         ):
             self.check_rejected_replacements("shared-reach", law, original, (mutant,))
 
@@ -560,7 +567,7 @@ class ReclamationShellTests(ShellCase):
         for law, original, mutant in (
             (settles, "RemovalDecision::Delete(unneeded) if self.outlives_points(family, db, &key).await? => {", "RemovalDecision::Delete(unneeded) => {"),
             (orphans, "if !self.outlives_points(family, db, key).await? {", "if false {"),
-            (disposal, "if !self.outlives_points(family, db_id, &key).await? {", "if false {"),
+            (disposal, "if !self.outlives_points(family, db_id, key).await? {", "if false {"),
         ):
             self.check_rejected_replacements("reclaim-wiring", law, original, (mutant,))
 
@@ -1277,8 +1284,8 @@ class ReclamationShellTests(ShellCase):
             ("orphan collection deletes only on the kernel Delete",
              "RemovalDecision::Keep(_) => continue,", "RemovalDecision::Keep(_) => {}"),
             ("the disposal sweep deletes only on the kernel Delete",
-             "RemovalDecision::Delete(_) | RemovalDecision::Keep(_) => {\n                    kept = true;\n                    root_remains |= is_root;\n                    continue;\n                }",
-             "RemovalDecision::Delete(_) | RemovalDecision::Keep(_) => {\n                    kept = true;\n                }"),
+             "RemovalDecision::Delete(_) | RemovalDecision::Keep(_) => {\n                        kept = true;\n                        root_remains |= is_root;\n                        continue;\n                    }",
+             "RemovalDecision::Delete(_) | RemovalDecision::Keep(_) => {\n                        kept = true;\n                    }"),
             ("the disposal sweep deletes only on the kernel Delete",
              "RemovalDecision::Delete(unneeded) if is_root || !root_remains => unneeded,", "RemovalDecision::Delete(unneeded) => unneeded,"),
             ("each decision reads the database protections and coverage again",
