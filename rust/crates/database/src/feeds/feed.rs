@@ -7,6 +7,7 @@ use crate::read_progress::AppliedProgress;
 use crate::read_capture::CapturedHead;
 use crate::read_files::DatabaseFiles;
 use crate::ordered_reads::{EraseLine, RangeErasures};
+use super::adapter_changes::{generation_at, of_generation};
 use super::batch_order::{Span, superseded};
 use rtdb_fold_core::temporal::time_map;
 use rtdb_fold_persisted::history::require_database;
@@ -376,6 +377,13 @@ impl ChangeSource<'_> {
 /// The bytes one change group may prefetch for its before images.
 pub const CHANGE_IMAGE_READ_BYTES: u64 = 8 << 20;
 
+/// The versions of a newest-first `history` that the table held at `at` can be made of. The rows of a dropped table still
+/// stand in the history of its name, and a change of the table defined again replaces none of them.
+pub fn table_images<'e>(head: &CapturedHead, table: &TableRef, at: Basis, history: &'e [StoredEvent]) -> impl Iterator<Item = &'e StoredEvent> + use<'e> {
+    let generation = generation_at(head, table, at.position());
+    history.iter().take_while(move |event| of_generation(event, generation))
+}
+
 pub async fn change_page(source: ChangeSource<'_>, request: &Changes, scope: &ReaderScope) -> Result<ChangePage> {
     let database_id = source.head.cut().basis.database_id();
     let position = |basis: Basis| require_database(database_id, basis).map(|()| basis.position());
@@ -427,7 +435,7 @@ pub async fn change_page(source: ChangeSource<'_>, request: &Changes, scope: &Re
         let order = BatchOrder::of(writes.iter().copied());
         for write in writes {
             let previous = before.point(&write.table, write.event.iid)?;
-            let previous: Vec<_> = previous.iter()
+            let previous: Vec<_> = table_images(source.head, &write.table, batch.cut.basis, previous)
                 .filter(|event| source.exposes_table(scope, &write.table, event.system_from)).cloned().collect();
             let mut written = write.event.clone();
             crate::visibility::project_event_at_cut(source.head, &write.table, batch.cut.basis, &mut written, scope);

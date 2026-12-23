@@ -27,6 +27,23 @@ fn a_row_left_out_is_shown_to_no_read(lines: &[Line], horizon: i64, version: u64
     }
 }
 
+/// DEFINITION-LINE-3: a scan at or after the horizon shows no row that a rewrite leaves out, so its answer does not depend on
+/// whether the rewrite ran.
+fn a_scan_shows_no_row_that_a_rewrite_leaves_out(lines: &[Line], horizon: i64, time: i64, version: u64) -> (out: (bool, bool))
+    requires rising(lines@), horizon <= time,
+    ensures out.0 ==> !out.1,
+{
+    let left_out = match dead_below(lines, horizon) {
+        Some(bound) => version < bound,
+        None => false,
+    };
+    let shows = match shown(lines, time) {
+        Some(line) => line.shows(version),
+        None => false,
+    };
+    (left_out, shows)
+}
+
 /// DEFINITION-LINE-2: a read at or after the floor resolves to the same definition on the line that an eviction leaves.
 proof fn an_eviction_changes_no_read(lines: Seq<Line>, floor: i64, gone: int, time: i64, position: u64, k: int)
     requires 0 <= gone <= lines.len(), resolves_from(lines, floor, gone),

@@ -1626,13 +1626,13 @@ async fn may_have_read(
 }
 
 /// The commit of the newest drop of the table at or below `at`, zero without one.
-fn generation_at(head: &CapturedHead, table: &TableRef, at: u64) -> u64 {
+pub(super) fn generation_at(head: &CapturedHead, table: &TableRef, at: u64) -> u64 {
     head.fold().meta.definition_at_version(table, Version(at)).map_or(0, |definition| definition.generation)
 }
 
 /// Whether `event` belongs to the table that began at `generation`. A drop deletes no stored row, so the rows of the
 /// dropped table still stand in the history, and a table defined again never held them.
-fn of_generation(event: &StoredEvent, generation: u64) -> bool {
+pub(super) fn of_generation(event: &StoredEvent, generation: u64) -> bool {
     !rtdb_fold_persisted::census::predates_generation(generation, recorded_position(event))
 }
 

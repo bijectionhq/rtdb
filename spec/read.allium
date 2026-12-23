@@ -1122,7 +1122,9 @@ entity TypedRead {
         -- A statement of an open transaction judges its current rows at the transaction's own time, never at the older cut.
         -- A scan of all system time judges every version at the cut, so it omits each version whose _expires has passed then.
         -- Every SQL route reads through that scan, and text statistics omit an expired document.
-        -- The target of a SQL ERASE is the one exception: it is every stored version, expired or not, below the history floor or not.
+        -- A SQL scan shows the rows of the table definition in force at that same instant: none while the table is dropped, and after a new definition none that was written before the drop.
+        -- A read whose cut or instant is before the drop still shows the rows of the dropped table.
+        -- The target of a SQL ERASE is the one exception: it is every stored version, expired or not, below the history floor or not, of a dropped table or not.
     }
 
     invariant SystemTimeQueryStartsAtTheFloor {
@@ -1204,7 +1206,7 @@ entity SealedSnapshotRead {
 -- At equal system times, a later declaration does not change an earlier exact cut's visibility or generation.
 -- A positioned change uses its own version's visibility declaration, for its new image and for every image that it replaces.
 -- So a declaration binds the feed from its commit on: no later event shows an image that the declaration in force at that event hides.
--- An image that was written before the newest drop of its table replaces nothing, and an erase puts it again in no feed.
+-- An image that was written before the newest drop of its table replaces nothing in any feed, typed, SQL or native, and an erase puts it again in no feed.
 -- A commit that defines, redefines or drops a table has one schema event for it in each typed feed that reads the table, hosted or embedded, before the commit's row events of that table.
 -- The event is owed for a change of the columns, a backfill, the row expiry, the valid mode, the key or the visibility, and for a drop, a first definition and a definition after a drop.
 -- It is not owed for a change of storage alone: an index, an index stage, a placement, a dependency domain or a column bound.

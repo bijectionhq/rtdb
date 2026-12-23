@@ -1,8 +1,9 @@
 {
-  "summary": "Which definitions of a table a read at or after a floor can resolve to, by time or by version, and the version below which a drop hides every row from all of them. A rewrite deletes such rows for good. Premises: the generations of a line never fall, and a version at or after the floor lies behind every definition set before it. RTDB.Erase.DroppedRows has the same bound over reads by time.",
+  "summary": "Which definitions of a table a read at or after a floor can resolve to, by time or by version, and the version below which a drop hides every row from all of them. A rewrite deletes such rows for good. Premises: the generations of a line never fall, and a version at or after the floor lies behind every definition set before it. RTDB.Erase.DroppedRows has the same bound over reads by time. A SQL scan takes the definition of its instant from the same line and shows no row that a rewrite may take.",
   "caller_sources": [
     "rust/crates/fold-persisted/src/history/definitions.rs",
-    "rust/crates/fold-persisted/src/meta/fold_meta.rs"
+    "rust/crates/fold-persisted/src/meta/fold_meta.rs",
+    "rust/crates/fold-persisted/src/snapshot/drops.rs"
   ],
   "flags": [
     "--no-external-by-default"
@@ -13,7 +14,10 @@
     "proof::line::unread": "rust/crates/fold-persisted/src/history/definitions/line.rs",
     "proof::line::dead_below": "rust/crates/fold-persisted/src/history/definitions/line.rs",
     "proof::laws::a_row_left_out_is_shown_to_no_read": "verification/verus/definition_line/laws.rs",
-    "proof::laws::an_eviction_changes_no_read": "verification/verus/definition_line/laws.rs"
+    "proof::laws::an_eviction_changes_no_read": "verification/verus/definition_line/laws.rs",
+    "proof::line::Line::shows": "rust/crates/fold-persisted/src/history/definitions/line.rs",
+    "proof::line::shown": "rust/crates/fold-persisted/src/history/definitions/line.rs",
+    "proof::laws::a_scan_shows_no_row_that_a_rewrite_leaves_out": "verification/verus/definition_line/laws.rs"
   },
   "controls": {
     "a_definition_at_the_floor_ends_its_predecessor": {
@@ -81,6 +85,40 @@
           "file": "rust/crates/fold-persisted/src/history/definitions/line.rs",
           "function": "unread",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_scan_shows_a_dropped_table": {
+      "defect": "A read of a dropped table shows the rows written after the drop's own version.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/definitions/line.rs",
+          "find": "        !self.dropped && self.generation <= version\n",
+          "replace": "        self.generation <= version\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/definitions/line.rs",
+          "function": "shows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_scan_takes_the_newest_definition": {
+      "defect": "A read takes the newest definition although it was set after the instant of the read.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/definitions/line.rs",
+          "find": "        if line.set_by(time) {\n            #[cfg(verus_keep_ghost)]\n            proof! { assert(shown_at",
+          "replace": "        if line.set_by(time) || true {\n            #[cfg(verus_keep_ghost)]\n            proof! { assert(shown_at"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/definitions/line.rs",
+          "function": "shown",
+          "category": "assertion failed"
         }
       ]
     }

@@ -10,6 +10,7 @@ use vstd::prelude::*;
 
 /// One definition of a table, as a read places itself on the line.
 #[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug))]
 pub(crate) struct Line {
     pub(crate) position: u64,
     /// `None` for a definition folded before definitions carried their time. It is older than every timed one.
@@ -80,6 +81,37 @@ impl Line {
     fn over(self, floor: i64) -> bool {
         match self.set { Some(set) => set < floor, None => false }
     }
+
+    /// Whether a read that resolves to this definition shows a row written at `version`.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (!self.dropped && self.generation <= version)))]
+    pub(crate) fn shows(self, version: u64) -> bool {
+        !self.dropped && self.generation <= version
+    }
+}
+
+/// The definition that a read at `time` resolves to.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match out {
+    Some(line) => exists|k: int| #[trigger] shown_at(lines@, time, k) && lines@[k] == line,
+    None => forall|k: int| !#[trigger] shown_at(lines@, time, k),
+}))]
+pub(crate) fn shown(lines: &[Line], time: i64) -> Option<Line> {
+    let mut at = lines.len();
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            at <= lines@.len(),
+            forall|j: int| at <= j < lines@.len() ==> !(#[trigger] lines@[j]).is_set_by(time),
+        decreases at,
+    ))]
+    while at > 0 {
+        at -= 1;
+        let line = lines[at];
+        if line.set_by(time) {
+            #[cfg(verus_keep_ghost)]
+            proof! { assert(shown_at(lines@, time, at as int)); }
+            return Some(line);
+        }
+    }
+    None
 }
 
 /// How many of the oldest definitions no read at or after `floor` resolves to.

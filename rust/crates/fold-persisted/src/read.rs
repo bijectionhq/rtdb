@@ -22,7 +22,7 @@ use rtdb_value::{coord::{Cut, TimedCut, Version}, error::{Anomaly, Result}, id::
 
 use crate::HeadState;
 use crate::live::TransactionBuffer;
-use crate::snapshot::{Snapshot, history_window};
+use crate::snapshot::{Snapshot, TableDrops, history_window};
 use crate::live::StagedWrite;
 use crate::{history::DbHead, meta::BranchTable};
 use crate::history::UNIT_UNREADABLE;
@@ -146,7 +146,13 @@ fn read_prefix(root: &HeadState, suffix: Option<Suffix<'_>>, cut: ReadCut) -> Re
     let label_version = if reads_suffix { meta.head().basis.version() } else { cut.basis.version() };
     let label_columns = label_columns_at(&meta, label_version);
     let snapshot = snapshot.with_lineage_erasures(masks).with_label_columns(label_columns);
+    let snapshot = snapshot.with_drops(drops_at(&meta, label_version, cut.recorded_time.unwrap_or(Timestamp::MIN)));
     Ok(Read { head: HeadState::new(snapshot, Arc::clone(root.catalog()), meta), cut })
+}
+
+fn drops_at(meta: &DbHead, version: Version, cut: Timestamp) -> Option<Arc<TableDrops>> {
+    let tables = meta.definitions().drops(Cut::new(meta.head().basis.database_id(), version.0));
+    (!tables.is_empty()).then(|| Arc::new(TableDrops { cut, tables }))
 }
 
 fn label_columns_at(meta: &DbHead, version: rtdb_value::coord::Version) -> std::collections::BTreeMap<TableRef, String> {

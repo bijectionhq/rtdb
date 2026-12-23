@@ -66,6 +66,17 @@ impl Definitions {
         line::dead_below(&lines(self.tables.get(table)?), horizon.0).map(Version)
     }
 
+    /// The definitions set by `basis` of each table that was ever dropped, oldest first.
+    pub(crate) fn drops(&self, basis: Basis) -> std::collections::BTreeMap<TableRef, Vec<line::Line>> {
+        self.tables.iter()
+            .filter(|(_, history)| history.iter().any(|defined| defined.definition.dropped || defined.definition.generation > 0))
+            .map(|(table, history)| {
+                let set = history.iter().filter(|defined| defined.basis.order(basis).is_some_and(|order| order.is_le()));
+                (table.clone(), set.map(Defined::line).collect())
+            })
+            .collect()
+    }
+
     /// The basis of the newest definition of `table`, if any.
     pub fn defined_at(&self, table: &TableRef) -> Option<Basis> {
         self.tables.get(table)?.last().map(|defined| defined.basis)

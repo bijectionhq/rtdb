@@ -14,7 +14,7 @@ use {
 };
 
 use crate::AdmittedQuery;
-use rtdb_database::feeds::{BatchOrder, CHANGE_IMAGE_READ_BYTES, ChangeGroup, ChangeOrder, ChangePage, ChangeSource, Changes, append_change_rows, cursor_expired};
+use rtdb_database::feeds::{BatchOrder, CHANGE_IMAGE_READ_BYTES, ChangeGroup, ChangeOrder, ChangePage, ChangeSource, Changes, append_change_rows, cursor_expired, table_images};
 
 #[derive(Clone)]
 pub struct ServingScope {
@@ -119,7 +119,8 @@ impl ServingScope {
                 let visible = |event: &StoredEvent| {
                     event_visible(head, &write.table, batch.cut.basis, event, &self.labels)
                 };
-                let mut visible_before = before.point(&write.table, write.event.iid)?.to_vec();
+                let before = before.point(&write.table, write.event.iid)?;
+                let mut visible_before: Vec<_> = table_images(head, &write.table, batch.cut.basis, before).cloned().collect();
                 let mut has_readable_predecessor = false;
                 for event in &mut visible_before {
                     if visible(event) {

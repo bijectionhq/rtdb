@@ -1035,6 +1035,45 @@ async fn both_heads_refuse_a_cut_below_the_history_floor_and_serve_one_above_it(
 }
 
 #[tokio::test]
+async fn a_table_defined_again_shows_no_row_of_the_dropped_one_to_sql_or_the_native_feed() {
+    use rtdb_tx::transact::Declaration;
+    use rtdb_value::logical::{LogicalType, ScalarType};
+
+    let (cell, clock, writer, _seat) = clocked_writer().await;
+    let cancellation = CancellationToken::new();
+    let declare = |key, change| single(key, CatalogEffect::Declare { table: TableRef::new("public", "notes"), change });
+    let transact = async |now, write: GuardedWrite| {
+        clock.advance_to(now);
+        let receipt = writer.write().transact(write.into(), &cancellation).await.unwrap();
+        assert_eq!(receipt.outcome, Outcome::Then);
+        receipt.basis
+    };
+    let read = async |at| titles(writer.query().admit(at, clock.now(), &cancellation).await.unwrap(), &cell).await;
+    let text = |title: &str| Value::Utf8(title.into());
+
+    transact(20, note(1, 1, "old")).await;
+    let before = transact(30, note(2, 2, "gone")).await;
+    transact(40, declare(3, Declaration::Drop)).await;
+    assert!(read(latest()).await.is_empty(), "a dropped table shows no row");
+    let columns = StructFields::from([("title".into(), LogicalType::Scalar(ScalarType::Utf8))]);
+    let defined = transact(50, declare(4, Declaration::Schema(columns))).await;
+    assert!(read(latest()).await.is_empty(), "a table defined again starts empty");
+    let written = transact(60, note(5, 1, "new")).await;
+    assert_eq!(read(latest()).await, vec![text("new")]);
+    let mut kept = read(ReadSelector::exact(before)).await;
+    kept.sort_by_key(|title| format!("{title:?}"));
+    assert_eq!(kept, vec![text("gone"), text("old")], "a read from before the drop still shows its rows");
+
+    let page = writer.feed().changes(Changes {
+        tables: BTreeSet::new(), after: Some(defined), until: Some(written),
+        order: ChangeOrder::Ascending, images: ChangeImages::Both, limit: 8, wait: Duration::ZERO,
+    }, &cancellation).await.unwrap();
+    let [group] = page.groups.as_slice() else { panic!("one commit") };
+    let [opened] = group.rows.as_slice() else { panic!("the put replaces no row of the dropped table") };
+    assert!(matches!(opened.kind, ChangeKind::Opened) && opened.before.is_none());
+}
+
+#[tokio::test]
 async fn both_heads_serve_an_old_cut_under_the_definition_in_force_there() {
     let (cell, clock, writer, _) = clocked_writer().await;
     let cancellation = CancellationToken::new();

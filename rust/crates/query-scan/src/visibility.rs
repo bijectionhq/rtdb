@@ -6,7 +6,7 @@
 use std::collections::BTreeSet;
 
 use rtdb_columnar::ArrowCell;
-use rtdb_fold_persisted::{erasure::project_read_op, live::IndexBatch, snapshot::Snapshot};
+use rtdb_fold_persisted::{erasure::project_read_op, live::IndexBatch, snapshot::{ShownRows, Snapshot}};
 use rtdb_plan::{Scan, TemporalFilter};
 use rtdb_typed::model::{EXPIRES, expiry_live_at};
 use rtdb_value::{
@@ -21,10 +21,13 @@ use rtdb_value::{
 /// time its database last committed at.
 pub fn expiry_instant(snapshot: &Snapshot, scan: &Scan, bounds: TemporalBounds) -> Option<Timestamp> {
     if scan.includes_expired || !snapshot.may_expire(&scan.table.name.table) { return None; }
-    let last = Timestamp(bounds.system_time.upper().0.saturating_sub(1));
+    let last = last_instant(bounds);
     let current = matches!(scan.system_time, TemporalFilter::Default | TemporalFilter::All);
     Some(snapshot.transaction_time().filter(|_| current).map_or(last, |time| time.max(last)))
 }
+
+/// The last instant of the system window of a scan, whose table definition and lifetimes the scan reads.
+fn last_instant(bounds: TemporalBounds) -> Timestamp { Timestamp(bounds.system_time.upper().0.saturating_sub(1)) }
 
 /// Per-partition-scan visibility transient joining the declared label column with the reader's authority, and the
 /// lifetime of each row with the instant the scan judges it at.
@@ -33,18 +36,22 @@ pub struct RowVisibility {
     column: Option<String>,
     visibility: ReadVisibility,
     live_at: Option<Timestamp>,
+    shown: ShownRows,
 }
 
 impl RowVisibility {
     pub fn for_partition(snapshot: &Snapshot, table: &TableRef, visibility: &ReadVisibility) -> Self {
-        Self { column: snapshot.label_column(table).map(str::to_owned), visibility: visibility.clone(), live_at: None }
+        Self { column: snapshot.label_column(table).map(str::to_owned), visibility: visibility.clone(), live_at: None, shown: ShownRows::ALL }
     }
 
-    /// The visibility every row `scan` yields over `bounds` passes, its lifetime included.
+    /// The visibility every row `scan` yields over `bounds` passes, its lifetime included. The target of an ERASE is every
+    /// stored version, those of a dropped table included.
     pub fn for_scan(snapshot: &Snapshot, scan: &Scan, bounds: TemporalBounds, visibility: &ReadVisibility) -> Self {
+        let table = &scan.table.name.table;
         Self {
             live_at: expiry_instant(snapshot, scan, bounds),
-            ..Self::for_partition(snapshot, &scan.table.name.table, visibility)
+            shown: if scan.includes_expired { ShownRows::ALL } else { snapshot.shown_rows(table, last_instant(bounds)) },
+            ..Self::for_partition(snapshot, table, visibility)
         }
     }
 
@@ -99,6 +106,7 @@ impl RowVisibility {
     /// Called only on winning versions after bitemporal resolution.
     pub fn admits_winner(&self, batch: &IndexBatch, row: usize) -> Result<bool> {
         let _recheck = rtdb_effects::buggify!("query_scan.visibility.recheck_winner", 100_000);
+        if !self.shown.admits(&batch.header(row)?) { return Ok(false); }
         let label = match self.label_column() {
             Some(column) => batch.view().put_binary_cell(row, column)?,
             None => None,
@@ -139,7 +147,7 @@ mod tests {
             valid_time: Interval::from_micros(20, 30)?, op: EventOp::Redacted,
         };
         let resolve = |scope: ReaderScope| {
-            let visibility = RowVisibility { column: Some("label".into()), visibility: scope.into(), live_at: None };
+            let visibility = RowVisibility { column: Some("label".into()), visibility: scope.into(), live_at: None, shown: ShownRows::ALL };
             let mut resolver = crate::partition::point_resolver(bounds, false, None)?.unwrap();
             resolver.resolve(EventHeader { op: visibility.project_operation(header.op), ..header })
         };

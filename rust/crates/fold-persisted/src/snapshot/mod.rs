@@ -1,7 +1,10 @@
 mod basis;
+mod drops;
 mod hold;
 mod snapshot;
 
+pub(crate) use drops::TableDrops;
+pub use drops::ShownRows;
 pub use hold::{ReadHolds, SnapshotMemos};
 pub use snapshot::Snapshot;
 pub use basis::ReadBasis;

@@ -5,6 +5,7 @@ use std::{any::Any, borrow::Cow};
 
 use rtdb_value::byte_sum::ByteSum;
 use crate::snapshot::hold::{ReadHolds, SnapshotMemos};
+use crate::snapshot::{ShownRows, TableDrops};
 
 use {
     rtdb_value::{error::{Anomaly, Result}, logical::LogicalType, id::{StatsSeed, TableIids, TableRef}, timestamp::Timestamp, coord::Version, position::TransactionKey},
@@ -71,6 +72,7 @@ struct VisibleState {
     erased: Arc<LineageErasures>,
     total_clearance: Result<rtdb_index::total::clearance::ClearanceIndex>,
     label_columns: Arc<BTreeMap<TableRef, String>>,
+    drops: Option<Arc<TableDrops>>,
     remask: Option<RemaskHandle>,
     memos: SnapshotMemos,
 }
@@ -106,6 +108,7 @@ impl Clone for VisibleState {
             erased: Arc::clone(&self.erased),
             total_clearance: self.total_clearance.clone(),
             label_columns: Arc::clone(&self.label_columns),
+            drops: self.drops.clone(),
             remask: self.remask.clone(),
             memos: SnapshotMemos::default(),
         }
@@ -145,7 +148,7 @@ impl Snapshot {
             visible: Arc::new(VisibleState {
                 trie_catalog, table_catalog, durable: live, layered: BTreeMap::new(), staged_times: imbl::OrdMap::new(),
                 basis, system_time_cap, transaction_time: None, position_cap: None, read_floor: Timestamp::MIN, lineage_keys, erased: LineageErasures::none(),
-                total_clearance: Ok(Default::default()), label_columns: Arc::default(), remask: None, memos: SnapshotMemos::default(),
+                total_clearance: Ok(Default::default()), label_columns: Arc::default(), drops: None, remask: None, memos: SnapshotMemos::default(),
             }),
             cold_successors: Arc::new(rtdb_catalog::NoSuccessors),
             mask_history: None, holds: ReadHolds::default(),
@@ -398,6 +401,18 @@ impl Snapshot {
     pub fn with_label_columns(mut self, columns: BTreeMap<TableRef, String>) -> Self {
         self.visible = Arc::new(VisibleState { label_columns: Arc::new(columns), ..(*self.visible).clone() });
         self
+    }
+
+    pub(crate) fn with_drops(mut self, drops: Option<Arc<TableDrops>>) -> Self {
+        if self.visible.drops.is_some() || drops.is_some() {
+            self.visible = Arc::new(VisibleState { drops, ..(*self.visible).clone() });
+        }
+        self
+    }
+
+    /// The rows of `table` that a read of this snapshot at `instant` shows.
+    pub fn shown_rows(&self, table: &TableRef, instant: Timestamp) -> ShownRows {
+        ShownRows::at(self.visible.drops.as_deref(), table, instant)
     }
 
     /// The declared visibility label column of `table` at this snapshot's cut, if governed.
