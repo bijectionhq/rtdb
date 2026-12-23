@@ -101,7 +101,7 @@ impl AdmittedRoutes for CellService {
             | cell_paths::ARMED_DEADLINES | cell_paths::PENDING_OWNER_COUNTER_WAKES | cell_paths::FIRED_DEADLINES | cell_paths::SERVING_SCOPE | cell_paths::WRITER_CONTINUATION | cell_paths::ROUTE | cell_paths::ROUTE_CHANGES | cell_paths::ROUTE_SNAPSHOT | cell_paths::POOL_ENVELOPE | cell_paths::CONFIRM_SCOPES | cell_paths::CREATE
             | cell_paths::DROP
             | cell_paths::FORK | cell_paths::DISCARD_FORK | cell_paths::ATTACH | cell_paths::RESTORE
-            | cell_paths::SEAL_TERMINAL | cell_paths::SUSPEND | cell_paths::READ_SUSPENSION | cell_paths::RESUME
+            | cell_paths::SEAL_TERMINAL | cell_paths::SUSPEND | cell_paths::READ_SUSPENSION | cell_paths::LIST_FORKS | cell_paths::RESUME
             | cell_paths::READ_LOSS_HOLDS | cell_paths::DECIDE_LOSS_HOLDS => Some(Route::Ordinary),
             _ => None,
         }
@@ -618,6 +618,7 @@ impl CellService {
             cell_paths::READ_SUSPENSION => {
                 unary_route!(service, request, read_suspension, proto::ReadSuspensionRequest, proto::ReadSuspensionReply)
             }
+            cell_paths::LIST_FORKS => unary_route!(service, request, list_forks, proto::ListForksRequest, proto::ListForksReply),
             cell_paths::RESUME => unary_route!(service, request, resume, proto::ResumeRequest, proto::ResumeReply),
             cell_paths::READ_LOSS_HOLDS => {
                 unary_route!(service, request, read_loss_holds, proto::ReadLossHoldsRequest, proto::LossHoldsReply)
@@ -683,6 +684,19 @@ mod tests {
                 Some(proto::refusal::Reason::Unsupported(feature)) if feature.feature == SERVED_REVISION_FEATURE
             ));
             assert_eq!(refusal.effect(), proto::refusal::Effect::NotApplied);
+        }
+    }
+
+    #[tokio::test]
+    async fn every_routed_cell_call_has_a_handler() {
+        let service = CellService::new(
+            CellRoutes::default(), None, rtdb_effects::system::monotonic(), rtdb_effects::system::wall(),
+        );
+        let paths = [cell_paths::WATCH_SESSION, cell_paths::GRANT_ROOTS, cell_paths::ROTATE_GRANT_ROOT];
+        for path in DIRECTORY.into_iter().chain(LIFECYCLE).chain(paths) {
+            let response = service.dispatch(http::Request::post(path).body(Body::empty()).unwrap()).await.unwrap();
+            let status = Status::from_header_map(response.headers()).expect("a call without an admission is refused in the headers");
+            assert_ne!(status.code(), tonic::Code::Unimplemented, "{path}");
         }
     }
 
