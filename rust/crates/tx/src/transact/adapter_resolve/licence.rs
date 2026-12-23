@@ -1,8 +1,10 @@
 //! Which changes to rows the frame of a typed record may hold.
 //!
 //! The judge derives every write of a batch from an operation, and a page of the writer from the rows that it nominates.
-//! A replay judges nothing again, so it asks here whether an operation names the row, or the judge writes that table on its
-//! own account. The Verus area `write_licence` proves the table over this file.
+//! The check of a record judges nothing again, so it asks here whether an operation names the row, or the judge writes that
+//! table on its own account. A decision that holds another change is refused before its append. A log can hold such a change
+//! from a build that did not ask, and a replay reports it and goes on: a database never stays closed for a rule that is newer
+//! than its records. The Verus area `write_licence` proves both tables over this file.
 
 #![allow(unexpected_cfgs)]
 
@@ -25,7 +27,7 @@ pub(super) enum By {
 
 /// What a write does to stored rows.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug))]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq, PartialOrd, Ord))]
 pub(super) enum Change {
     Put,
     Erase,
@@ -40,22 +42,64 @@ pub(super) enum Change {
     EndExpiries,
 }
 
-/// Whether the frame of a decision `by` may hold `change` to a row of a table of `owner`. `named` says that an operation of
+/// What explains a change that a frame holds.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub(super) enum Licence {
+    /// An operation, a page of the writer, or a table that the judge writes on its own account.
+    Given,
+    /// Nothing in the frame. A build that did not ask appended and replayed it.
+    Unexplained,
+    /// Nothing in the frame, and no build replayed it.
+    Refused,
+}
+
+/// When a record is checked.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub enum Occasion {
+    /// The log does not hold the record yet, so a refusal costs one write.
+    BeforeAppend,
+    /// The log holds the record, so a refusal closes the database.
+    Recorded,
+}
+
+/// What a check does about one change.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub(super) enum Ruling { Pass, Report, Refuse }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Pass <==> licence is Given,
+        out is Report <==> licence is Unexplained && occasion is Recorded,
+))]
+pub(super) fn ruling(occasion: Occasion, licence: Licence) -> Ruling {
+    match licence {
+        Licence::Given => Ruling::Pass,
+        Licence::Unexplained => match occasion { Occasion::Recorded => Ruling::Report, Occasion::BeforeAppend => Ruling::Refuse },
+        Licence::Refused => Ruling::Refuse,
+    }
+}
+
+/// What explains `change` to a row of a table of `owner` in the frame of a decision `by`. `named` says that an operation of
 /// the batch asks for this change, and `bare` that the change depends on no erasure unit.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        by is Sweep ==> out == (change is RemoveAlways || change is EndExpiries),
-        by is Reclaim ==> out == (owner is Bounds && change is RemoveAlways && bare),
-        by is Batch && change is EndExpiries ==> !out,
-        by is Batch && (change is Erase || change is Drop || change is RemoveInterval) ==> out == named,
-        by is Batch && change is Put ==> out == (named || owner is Bounds || owner is Bindings),
-        by is Batch && change is RemoveFromCommit ==> out == (named || (owner is Bounds && bare)),
-        by is Batch && change is RemoveAlways ==> out == (named && (owner is Bindings ==> bare)),
+        by is Sweep ==> (out is Given) == (change is RemoveAlways || change is EndExpiries),
+        by is Reclaim ==> (out is Given) == (owner is Bounds && change is RemoveAlways && bare),
+        by is Batch && change is EndExpiries ==> !(out is Given),
+        by is Batch && (change is Erase || change is Drop || change is RemoveInterval) ==> (out is Given) == named,
+        by is Batch && change is Put ==> (out is Given) == (named || owner is Bounds || owner is Bindings),
+        by is Batch && change is RemoveFromCommit ==> (out is Given) == (named || (owner is Bounds && bare)),
+        by is Batch && change is RemoveAlways ==> (out is Given) == (named && (owner is Bindings ==> bare)),
+        !(out is Given) ==> (out is Unexplained) == (by is Batch
+            && (change is Put || change is Erase || change is Drop || (change is RemoveFromCommit && bare))),
 ))]
-pub(super) fn licensed(by: By, owner: Owner, change: Change, named: bool, bare: bool) -> bool {
+pub(super) fn licensed(by: By, owner: Owner, change: Change, named: bool, bare: bool) -> Licence {
     let bounds = match owner { Owner::Bounds => true, _ => false };
     let bindings = match owner { Owner::Bindings => true, _ => false };
-    match by {
+    let given = match by {
         By::Sweep => match change { Change::RemoveAlways | Change::EndExpiries => true, _ => false },
         By::Reclaim => bounds && bare && match change { Change::RemoveAlways => true, _ => false },
         By::Batch => match change {
@@ -65,5 +109,14 @@ pub(super) fn licensed(by: By, owner: Owner, change: Change, named: bool, bare: 
             Change::RemoveAlways => named && (bare || !bindings),
             Change::EndExpiries => false,
         },
-    }
+    };
+    let replayed = match by {
+        By::Batch => match change {
+            Change::Put | Change::Erase | Change::Drop => true,
+            Change::RemoveFromCommit => bare,
+            _ => false,
+        },
+        _ => false,
+    };
+    if given { Licence::Given } else if replayed { Licence::Unexplained } else { Licence::Refused }
 }

@@ -21,7 +21,7 @@
         "rust/crates/tx/src/transact/state.rs"
       ],
       "require": {
-        "a decision passes the check of its record before it is an append": "let TransactionRecord::Tx\\(recorded\\) = judged\\.record\\(\\);\\s*Checked::after\\(head, recorded\\.receipt\\.basis\\.position\\(\\), recorded\\)[\\s\\S]{0,260}\\}\\)\\?;\\s*Ok\\(Resolved::Decided\\(PreparedAppend",
+        "a decision passes the check of its record before it is an append": "let TransactionRecord::Tx\\(recorded\\) = judged\\.record\\(\\);\\s*let appendable = Appendable::after\\(head, recorded\\)[\\s\\S]{0,260}\\}\\)\\?;\\s*Ok\\(Resolved::Decided\\(PreparedAppend",
         "a record is checked against the head it is applied to": "super::publication::publish\\(record, \\|TransactionRecord::Tx\\(tx\\)\\| \\{\\s*let checked = Checked::after\\(&self\\.head, position, tx\\)\\?;"
       }
     },
@@ -30,7 +30,7 @@
         "rust/crates/tx/src/transact/checked.rs"
       ],
       "require": {
-        "the receipt clock is checked once, against the cut and census floor of the same head, and its cut reaches adapter replay": "let order = crate::model::RecordOrder::check\\(\\s*before\\.cut\\(\\), position, receipt\\.timed_cut\\(\\), receipt\\.is_request_local\\(\\),\\s*before\\.meta\\.census_fold\\(\\)\\.moment_time\\(\\), tx\\.census_moment,\\s*\\)\\.ok_or_else\\(invalid_record\\)\\?;[\\s\\S]*?super::adapter_resolve::check_record\\(tx, before, order\\)\\?;",
+        "the receipt clock is checked once, against the cut and census floor of the same head, and its cut reaches adapter replay": "let order = crate::model::RecordOrder::check\\(\\s*before\\.cut\\(\\), position, receipt\\.timed_cut\\(\\), receipt\\.is_request_local\\(\\),\\s*before\\.meta\\.census_fold\\(\\)\\.moment_time\\(\\), tx\\.census_moment,\\s*\\)\\.ok_or_else\\(invalid_record\\)\\?;[\\s\\S]*?super::adapter_resolve::check_record\\(tx, before, order, occasion\\)\\?;",
         "the next record of a group is checked under the metadata and placements this one leaves": "let placements = self\\.tx\\.declared_placements\\(\\);\\s*let snapshot = before\\.snapshot\\(\\)\\.with_declared_placements\\(&placements\\)\\?;\\s*Ok\\(HeadState::new\\(snapshot, Arc::clone\\(before\\.catalog\\(\\)\\), Arc::clone\\(meta\\)\\)\\)"
       }
     },

@@ -1,5 +1,5 @@
 {
-  "summary": "Which row changes the frame of a typed record may hold: a change to a row that a client may write needs an operation that names it, the judge's own changes stay in the ledgers of the bounds and in the unit bindings, a page of the writer only removes, and each change that admission clears replays.",
+  "summary": "Which row changes the frame of a typed record may hold: a change to a row that a client may write needs an operation that names it, the judge's own changes stay in the ledgers of the bounds and in the unit bindings, a page of the writer only removes, each change that admission clears is explained, and a record that the log holds replays wherever an earlier build replayed it.",
   "caller_sources": [
     "rust/crates/tx/src/transact/adapter_resolve/replay.rs"
   ],
@@ -12,60 +12,12 @@
     "proof::laws::an_admitted_removal_replays": "verification/verus/write_licence/laws.rs",
     "proof::laws::a_client_s_row_changes_only_by_name": "verification/verus/write_licence/laws.rs",
     "proof::laws::the_judge_s_own_change_stays_in_its_own_tables": "verification/verus/write_licence/laws.rs",
-    "proof::laws::a_page_only_removes": "verification/verus/write_licence/laws.rs"
+    "proof::laws::a_page_only_removes": "verification/verus/write_licence/laws.rs",
+    "proof::licence::ruling": "rust/crates/tx/src/transact/adapter_resolve/licence.rs",
+    "proof::laws::a_recorded_change_replays_as_before": "verification/verus/write_licence/laws.rs",
+    "proof::laws::an_append_is_never_reported_later": "verification/verus/write_licence/laws.rs"
   },
   "controls": {
-    "an_unnamed_put_replays": {
-      "defect": "A put that no operation names is accepted at every table.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/transact/adapter_resolve/licence.rs",
-          "find": "Change::Put => named || bounds || bindings,",
-          "replace": "Change::Put => true,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/transact/adapter_resolve/licence.rs",
-          "function": "licensed",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "an_unnamed_erase_replays": {
-      "defect": "An erase or a drop that no operation asks for is accepted.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/transact/adapter_resolve/licence.rs",
-          "find": "Change::Erase | Change::Drop | Change::RemoveInterval => named,",
-          "replace": "Change::Erase | Change::Drop | Change::RemoveInterval => true,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/transact/adapter_resolve/licence.rs",
-          "function": "licensed",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "an_unnamed_removal_replays": {
-      "defect": "A removal without a unit is accepted at every table.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/transact/adapter_resolve/licence.rs",
-          "find": "named || (bounds && bare),",
-          "replace": "named || bare,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/transact/adapter_resolve/licence.rs",
-          "function": "licensed",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "a_page_puts_a_row": {
       "defect": "A page of the expiry sweep may put a row.",
       "mutate": [
@@ -96,6 +48,91 @@
         {
           "file": "rust/crates/tx/src/transact/adapter_resolve/licence.rs",
           "function": "licensed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unnamed_put_is_explained": {
+      "defect": "A put that no operation names is explained at every table.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/licence.rs",
+          "find": "Change::Put => named || bounds || bindings,",
+          "replace": "Change::Put => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/licence.rs",
+          "function": "licensed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unnamed_erase_is_explained": {
+      "defect": "An erase or a drop that no operation asks for is explained.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/licence.rs",
+          "find": "Change::Erase | Change::Drop | Change::RemoveInterval => named,",
+          "replace": "Change::Erase | Change::Drop | Change::RemoveInterval => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/licence.rs",
+          "function": "licensed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unnamed_removal_is_explained": {
+      "defect": "A removal without a unit is explained at every table.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/licence.rs",
+          "find": "named || (bounds && bare),",
+          "replace": "named || bare,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/licence.rs",
+          "function": "licensed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_recorded_put_closes_its_database": {
+      "defect": "A recorded put that no operation names is refused at replay.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/licence.rs",
+          "find": "Change::Put | Change::Erase | Change::Drop => true,",
+          "replace": "Change::Erase | Change::Drop => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/licence.rs",
+          "function": "licensed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unexplained_change_is_appended": {
+      "defect": "A new record with a change that no operation names is only reported.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/licence.rs",
+          "find": "Occasion::BeforeAppend => Ruling::Refuse }",
+          "replace": "Occasion::BeforeAppend => Ruling::Report }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/licence.rs",
+          "function": "ruling",
           "category": "postcondition not satisfied"
         }
       ]

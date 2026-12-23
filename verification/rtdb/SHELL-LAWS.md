@@ -6750,3 +6750,7 @@ No owner hands a place to another one, and the functions that carried its state 
 | `r97-shard-anchor`: R97 handoff selects whole anchors by their bound cells. | Retired. | The same function. |
 | `kept-settlement`: an absorbed grouped partial is set under its own (giver, Place version). | Retired. | `with_absorbed_grouped_carries` is deleted. A stored residue with an origin still opens, and a read sums it. |
 | `held-copy-subject-erase`: a handoff carries a held copy's hold and generation units with its source place. | Retired. | It named only a test of the deleted functions. |
+
+| Prior law of `appended-nothing` | What enforces it now |
+| --- | --- |
+| `a moved decision passes the check of its record before it is a candidate` | A `PreparedAppend` holds an `Appendable`, which only the strict check makes. A moved decision is a `MovedAppend`, and only `MovedAppend::checked_after` makes an append of it. The law that is left names the head it is checked over. |

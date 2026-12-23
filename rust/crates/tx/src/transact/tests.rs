@@ -2814,7 +2814,8 @@ async fn a_scoped_typed_submit_replays_without_its_request_local_visibility() ->
 }
 
 /// A log can hold a batch that the judge refuses since: a row with an empty label, and a row put before the drop of its table.
-/// Every path that opens, follows, restores or forks a log checks a record by `Checked::after`, which does not judge.
+/// It can also hold a change that no operation names, from a build that did not ask. Every path that opens, follows, restores
+/// or forks a log checks a record by `Checked::after`, which does not judge. `Appendable::after` checks a new one.
 #[tokio::test]
 async fn a_recorded_batch_that_the_judge_refuses_since_still_replays() -> Result<()> {
     use rtdb_typed::judge::BatchOutcome;
@@ -2881,9 +2882,21 @@ async fn a_recorded_batch_that_the_judge_refuses_since_still_replays() -> Result
     let rows = put_tx.effects.iter().filter(|effect| effect.written_table().is_some()).cloned();
     let put_then_dropped = recorded(drop_tx, &both, rows.chain(drop_tx.effects.iter().cloned()).collect());
 
-    for tx in [put_tx, drop_tx, &unlabelled, &put_then_dropped] {
+    let mut other = writes(put_tx);
+    let [Write::Put { row, .. }] = other.as_mut_slice() else { panic!("one put") };
+    row.id = vec![9];
+    let key = row.key();
+    let mut unnamed = put_tx.effects.iter().find(|effect| matches!(effect, Effect::Put { table: target, .. } if *target == table.table_ref()))
+        .cloned().expect("the put of the row");
+    let Effect::Put { cells, .. } = &mut unnamed else { unreachable!() };
+    cells.insert("_id".into(), Value::Binary(key));
+    let unnamed = recorded(put_tx, &[writes(put_tx), other].concat(), put_tx.effects.iter().cloned().chain([unnamed]).collect());
+
+    for tx in [put_tx, drop_tx, &unlabelled, &put_then_dropped, &unnamed] {
         super::checked::Checked::after(seats.follower.head(), 3, tx)?;
     }
+    super::checked::Appendable::after(seats.follower.head(), put_tx)?;
+    assert!(super::checked::Appendable::after(seats.follower.head(), &unnamed).is_err(), "a new record holds only what its batch names");
     let forged = recorded(put_tx, &emptied, put_tx.effects.clone());
     assert!(super::checked::Checked::after(seats.follower.head(), 3, &forged).is_err(), "the check compares the rows with the batch");
 

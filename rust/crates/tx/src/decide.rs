@@ -690,7 +690,7 @@ mod tests {
             for (append, predecessor) in appends.into_iter().zip([Timestamp(19), Timestamp(20)]) {
                 rebound.push(append.rebind_order(
                     &request, true, &reads, frame(3, Some(predecessor), 20), Timestamp(20), head, &state.head().meta, tx_basis, &claims, &memory,
-                ).unwrap().map(|(append, _)| append.position()));
+                ).unwrap().map(|moved| moved.checked_after(state.head()).unwrap().0.position()));
             }
             assert_eq!(rebound, [None, Some(3)]);
         }

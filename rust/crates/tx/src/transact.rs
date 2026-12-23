@@ -97,7 +97,7 @@ mod row_step;
 pub(crate) mod judged;
 pub(crate) mod state;
 pub use state::{
-    Applied, PreparedAppend, RebindableAppend, ReboundAppend, Resolved, TransactState, read_keys_for_write,
+    Applied, MovedAppend, PreparedAppend, RebindableAppend, ReboundAppend, Resolved, TransactState, read_keys_for_write,
 };
 pub mod system_tables;
 

@@ -5,7 +5,7 @@ use rtdb_fold_persisted::history::held_copies_step::HeldCopiesStep;
 use rtdb_value::retry_identity::same_slot;
 use super::*;
 use rtdb_typed::judge::bounded_add;
-use super::licence::{By, Change, licensed};
+use super::licence::{By, Change, Occasion, Ruling, licensed, ruling};
 
 use crate::transact::erasure_ids as erasures;
 
@@ -50,8 +50,11 @@ impl<'a> Asked<'a> {
 /// The checks a follower makes of an adapter record against the submit frame it carries, with no prior rows: the
 /// frame decodes and binds the request, the receipt is the frame's, and a whole record repeats every lowered storage definition and row effect in order.
 /// A record without a frame carries no adapter receipt.
+///
+/// A check that is newer than records which this build opens may refuse a record only [`Occasion::BeforeAppend`]. Of a record
+/// that the log holds it reports the finding as an incident, and it refuses what each earlier build refused.
 pub(in crate::transact) fn check_record(
-    tx: &ResolvedTransact, view: &rtdb_fold_persisted::head::HeadState, order: crate::model::RecordOrder,
+    tx: &ResolvedTransact, view: &rtdb_fold_persisted::head::HeadState, order: crate::model::RecordOrder, occasion: Occasion,
 ) -> Result<()> {
     let head = order.head();
     let meta = &view.meta;
@@ -191,6 +194,12 @@ pub(in crate::transact) fn check_record(
             }
             let by = if page.is_some() { By::Sweep } else if reclaimed.is_some() { By::Reclaim } else { By::Batch };
             let asked = Asked::by(ops, adapter.condition_adds());
+            let mut unexplained = BTreeSet::new();
+            let mut admits = |table, change, named, bare| match ruling(occasion, licensed(by, owner_of(table), change, named, bare)) {
+                Ruling::Pass => true,
+                Ruling::Report => { unexplained.insert((table, change)); true }
+                Ruling::Refuse => false,
+            };
             for write in writes {
                 let allowed = match write {
                     adapter::Write::FoldExpired { table, events, .. } => {
@@ -202,11 +211,11 @@ pub(in crate::transact) fn check_record(
                     }
                     adapter::Write::Define { .. } | adapter::Write::SetGlobal { .. } | adapter::Write::InstantSeries(_) => matches!(by, By::Batch),
                     adapter::Write::Put { table, row } =>
-                        licensed(by, owner_of(table), Change::Put, asked.puts(table, row.key()), row.units.is_empty()),
-                    adapter::Write::Drop(table) => licensed(by, owner_of(table), Change::Drop, asked.drops(table), true),
+                        admits(table, Change::Put, asked.puts(table, row.key()), row.units.is_empty()),
+                    adapter::Write::Drop(table) => admits(table, Change::Drop, asked.drops(table), true),
                     adapter::Write::Erase { table, permit, units, .. } =>
-                        licensed(by, owner_of(table), Change::Erase, asked.erases(permit, units), units.is_empty()),
-                    adapter::Write::EndExpiries { table, .. } => licensed(by, owner_of(table), Change::EndExpiries, false, true),
+                        admits(table, Change::Erase, asked.erases(permit, units), units.is_empty()),
+                    adapter::Write::EndExpiries { table, .. } => admits(table, Change::EndExpiries, false, true),
                     adapter::Write::Delete { table, key, valid, units } => {
                         let (change, named) = match valid {
                             // The deciding view chooses the all-time span for a table without valid time, and the span from the
@@ -223,7 +232,7 @@ pub(in crate::transact) fn check_record(
                                 _ => false,
                             })),
                         };
-                        licensed(by, owner_of(table), change, named, units.is_empty())
+                        admits(table, change, named, units.is_empty())
                     }
                 };
                 if !allowed { return Err(invalid_record()); }
@@ -512,6 +521,11 @@ pub(in crate::transact) fn check_record(
             {
                 return Err(invalid_record());
             }
+            for (table, change) in unexplained {
+                tracing::error!(target: "rtdb::incident", database = %rtdb_value::coord::DatabaseId(receipt.basis.database_id()),
+                    position = receipt.basis.position(), %table, ?change, code = invalid_record().code.name,
+                    "No operation of a recorded batch names this change of the table. The record replays, as it did in the build that wrote it");
+            }
         }
         BatchOutcome::Refused(cause) => {
             let effects = reclaim_effects(frame.reclaimed_bounds(), receipt.timed_cut())?;
@@ -633,6 +647,7 @@ fn check_bound_crossing(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use super::super::licence::Licence;
     use adapter::{Alternative, BoundContributors, BoundCrossing, BoundDebit, BoundDebits, BoundDisposition,
         BoundedAdd, BoundedAddGroup, Branch, CapacityDisclosure, Condition, Mutation, SubmitSite};
 
@@ -665,7 +680,7 @@ mod tests {
     }
 
     #[test]
-    fn a_change_that_no_operation_names_is_refused() {
+    fn a_change_that_no_operation_names_is_refused_before_its_append_and_reported_after() {
         let table = TableName::new("app", "stock").unwrap();
         let other = TableName::new("app", "orders").unwrap();
         let held = TableName::new("sys", "held").unwrap();
@@ -690,12 +705,18 @@ mod tests {
         assert!(Asked::by(&holds, &[]).puts(&held, key(b"two")));
 
         let bounds = rtdb_typed::bound::bounds_table().table;
-        assert!(!licensed(By::Batch, owner_of(&table), Change::Put, false, true));
-        assert!(!licensed(By::Batch, owner_of(&table), Change::RemoveFromCommit, false, true));
-        assert!(licensed(By::Batch, owner_of(&bounds), Change::Put, false, true));
-        assert!(licensed(By::Batch, owner_of(&rtdb_typed::erase::binding::table()), Change::Put, false, true));
-        assert!(licensed(By::Reclaim, owner_of(&bounds), Change::RemoveAlways, false, true));
-        assert!(!licensed(By::Reclaim, owner_of(&table), Change::RemoveAlways, true, true));
+        for change in [Change::Put, Change::Erase, Change::Drop, Change::RemoveFromCommit] {
+            let licence = licensed(By::Batch, owner_of(&table), change, false, true);
+            assert_eq!(ruling(Occasion::BeforeAppend, licence), Ruling::Refuse);
+            assert_eq!(ruling(Occasion::Recorded, licence), Ruling::Report);
+        }
+        for (change, bare) in [(Change::RemoveFromCommit, false), (Change::RemoveAlways, true), (Change::RemoveInterval, true), (Change::EndExpiries, true)] {
+            assert_eq!(ruling(Occasion::Recorded, licensed(By::Batch, owner_of(&table), change, false, bare)), Ruling::Refuse);
+        }
+        assert_eq!(licensed(By::Batch, owner_of(&bounds), Change::Put, false, true), Licence::Given);
+        assert_eq!(licensed(By::Batch, owner_of(&rtdb_typed::erase::binding::table()), Change::Put, false, true), Licence::Given);
+        assert_eq!(licensed(By::Reclaim, owner_of(&bounds), Change::RemoveAlways, false, true), Licence::Given);
+        assert_eq!(licensed(By::Reclaim, owner_of(&table), Change::RemoveAlways, true, true), Licence::Refused);
     }
 
     #[test]

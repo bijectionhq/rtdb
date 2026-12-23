@@ -9,7 +9,7 @@ use rtdb_value::{coord::TimedCut as Cut, ordered::StructFields, value::Value};
 
 use crate::{record_effect::Effect, typed::derive::RowHistories};
 
-use super::checked::Checked;
+use super::checked::{Appendable, Checked};
 use super::cut_step::{CutSource, cut_source, recorded_time};
 use super::held::{Held, Records};
 use super::judged::Judged;
@@ -44,6 +44,8 @@ pub struct PreparedAppend {
     /// The owner sections of the record's metadata, as its staged write built them.
     sections: super::MetadataSections,
     looked_up: super::receipts::LookedUp,
+    /// The strict check of the record, over the head it follows.
+    _appendable: Appendable,
 }
 
 /// A resolver-certified batch (ordinary single-table put/delete or standard typed adapter submit) and its ledger entry.
@@ -864,7 +866,7 @@ impl RebindableAppend {
         self, request: &GuardedWrite, request_matched: bool, reads: &ReadSet, frame: Frame, now: Timestamp,
         predecessor: Cut, meta: &DbHead, tx_basis: Option<rtdb_value::position::TransactionKey>,
         claims: &dyn ClaimVerifier, memory: &Arc<MemoryBudget>,
-    ) -> Result<Option<(PreparedAppend, rtdb_fold_persisted::persisted::ReadFootprint)>> {
+    ) -> Result<Option<MovedAppend>> {
         use crate::system_time::TimeReq;
         use rtdb_format::event::StoredOperation;
         use rtdb_value::claim::ClaimRegion;
@@ -1130,7 +1132,7 @@ impl RebindableAppend {
                 }
             }
         }
-        let PreparedAppend { judged, meta, mut sections, looked_up } = prepared;
+        let PreparedAppend { judged, meta, mut sections, looked_up, .. } = prepared;
         let moved = judged.rebind(|mut record, write| {
             let TransactionRecord::Tx(tx) = &mut record;
             // Update tx (receipt, adapter_frame, effects, admitted_at, census_moment) first so StoredReceipt encodes the new receipt.
@@ -1312,7 +1314,7 @@ impl ReboundAppend {
     pub fn finish_meta(
         self,
         meta: &DbHead,
-    ) -> Result<(PreparedAppend, rtdb_fold_persisted::persisted::ReadFootprint)> {
+    ) -> Result<MovedAppend> {
         let TransactionRecord::Tx(tx) = self.judged.record();
         let cut = tx.receipt.timed_cut();
         let next_meta = db_writer::advanced(meta, cut, tx.census_moment, tx.is_expiry_sweep()?)?;
@@ -1339,21 +1341,35 @@ impl ReboundAppend {
         if let Some(addresses) = self.rebound_addresses {
             next_meta.record_row_addresses(addresses)?;
         }
+        Ok(MovedAppend {
+            judged: self.judged, meta: Arc::new(next_meta), sections: self.sections, looked_up: self.looked_up, footprint: self.footprint,
+        })
+    }
+}
+
+/// A decision at its new position, whose moved record is not checked yet. [`Self::checked_after`] is the only way from here
+/// to an append.
+pub struct MovedAppend {
+    judged: Judged<TransactionRecord, Arc<StagedWrite>>,
+    meta: Arc<DbHead>,
+    sections: super::MetadataSections,
+    looked_up: super::receipts::LookedUp,
+    footprint: rtdb_fold_persisted::persisted::ReadFootprint,
+}
+
+impl MovedAppend {
+    /// The append, where the moved record passes the check before an append over `before`, the head it follows.
+    pub fn checked_after(self, before: &HeadState) -> Result<(PreparedAppend, rtdb_fold_persisted::persisted::ReadFootprint)> {
+        let TransactionRecord::Tx(tx) = self.judged.record();
+        let appendable = Appendable::after(before, tx)?;
         let prepared = PreparedAppend {
-            judged: self.judged, meta: Arc::new(next_meta), sections: self.sections, looked_up: self.looked_up,
+            judged: self.judged, meta: self.meta, sections: self.sections, looked_up: self.looked_up, _appendable: appendable,
         };
         Ok((prepared, self.footprint))
     }
 }
 
 impl PreparedAppend {
-    /// Whether a holder of `before` accepts the record, as [`Checked`] says. A decision passes this where it is made. One that
-    /// moved to another position passes it again there, before it can be appended.
-    pub fn check_after(&self, before: &HeadState) -> Result<()> {
-        let TransactionRecord::Tx(tx) = self.record();
-        Checked::after(before, self.position(), tx).map(drop)
-    }
-
     pub fn position(&self) -> u64 { self.cut().basis.position() }
     pub fn record(&self) -> &TransactionRecord { self.judged.record() }
     /// The rows staged from the record.
@@ -2313,11 +2329,11 @@ pub(crate) fn prepare(
             }
             let (judged, (meta, sections)) = judged?;
             let TransactionRecord::Tx(recorded) = judged.record();
-            Checked::after(head, recorded.receipt.basis.position(), recorded).map_err(|mut refused| {
+            let appendable = Appendable::after(head, recorded).map_err(|mut refused| {
                 refused.message = Some("Nothing was written. A replay would refuse the record of this decision, so it is not appended".into());
                 refused
             })?;
-            Ok(Resolved::Decided(PreparedAppend { judged, meta, sections, looked_up }))
+            Ok(Resolved::Decided(PreparedAppend { judged, meta, sections, looked_up, _appendable: appendable }))
         }
     }
 }
