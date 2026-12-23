@@ -26,11 +26,95 @@ use rtdb_typed::{
 };
 use rtdb_index::{derive::ProjectableImage, kept_total::KeptTotalIdentity, projection::{Kind as ProjectionKind, Ordered}};
 
+use rtdb_typed::instant::{Edit, Op, Sample};
+
 use super::erase_turn::{EraseTurn, erase_turn};
 use super::{
-    CarryBook, Effects, ErasedAddresses, Event, EventList, Folded, MemoryDatabase, Result, Shared,
+    CarryBook, Effects, Entry, ErasedAddresses, Event, EventList, Folded, MemoryDatabase, Result, Shared,
     State, StoredChange, Table, ancestry, row_erased, version_at,
 };
+
+type SeriesKey = (TableName, Vec<u8>, Vec<u8>);
+
+/// The instants of the samples that an erase of `units` reaches in the retained cuts, and of those that stand, by series.
+pub(super) struct SeriesInstants<'u> {
+    units: &'u BTreeSet<UnitDigest>,
+    gone: BTreeMap<SeriesKey, BTreeSet<i64>>,
+    standing: BTreeMap<SeriesKey, BTreeSet<i64>>,
+}
+
+impl<'u> SeriesInstants<'u> {
+    fn of(history: &imbl::OrdMap<u64, Arc<Entry>>, units: &'u BTreeSet<UnitDigest>) -> Self {
+        let mut instants = Self { units, gone: BTreeMap::new(), standing: BTreeMap::new() };
+        for entry in history.values() {
+            for (key, samples) in &entry.state.instant_series {
+                for (_, sample) in samples.values() {
+                    if instants.closes(sample) { instants.gone.entry(key.clone()).or_default().insert(sample.at_micros); }
+                }
+            }
+            for (key, sample) in Self::puts(entry) {
+                if instants.closes(sample) { instants.gone.entry(key).or_default().insert(sample.at_micros); }
+            }
+        }
+        // The removals of the oldest cut are judged by what stands alone.
+        let mut asked: BTreeSet<SeriesKey> = instants.gone.keys().cloned().collect();
+        asked.extend(history.values().next().into_iter().flat_map(|entry| Self::edits(entry)).map(Self::key));
+        if asked.is_empty() { return instants; }
+        for entry in history.values() {
+            for key in &asked {
+                let Some(samples) = entry.state.instant_series.get(key) else { continue };
+                for (_, sample) in samples.values() {
+                    if !instants.closes(sample) { instants.standing.entry(key.clone()).or_default().insert(sample.at_micros); }
+                }
+            }
+            for (key, sample) in Self::puts(entry) {
+                if asked.contains(&key) && !instants.closes(sample) {
+                    instants.standing.entry(key).or_default().insert(sample.at_micros);
+                }
+            }
+        }
+        instants
+    }
+
+    fn closes(&self, sample: &Sample) -> bool { sample.is_erased(|unit| self.units.contains(unit)) }
+
+    fn key(edit: &Edit) -> SeriesKey { (edit.table.clone(), edit.place.clone(), edit.series_id.clone()) }
+
+    fn edits(entry: &Entry) -> impl Iterator<Item = &Edit> {
+        entry.feed.iter().filter_map(|event| match &event.change.action {
+            ChangeAction::InstantSeries(edit) => Some(edit),
+            _ => None,
+        })
+    }
+
+    fn puts(entry: &Entry) -> impl Iterator<Item = (SeriesKey, &Sample)> {
+        Self::edits(entry).filter_map(|edit| match &edit.op {
+            Op::Put(sample) => Some((Self::key(edit), sample)),
+            Op::Point(_) | Op::Span { .. } => None,
+        })
+    }
+
+    /// Takes the key of each erased sample out of an edit that put or removed it, as `InstantSeriesManifest::forget_edits` does
+    /// in the persisted store. The edit keeps its series and its extent only where a sample that stands lies in that extent.
+    /// No retained cut shows what an edit of the `oldest` one removed, so there only a sample that stands keeps the key.
+    pub(super) fn forget(&self, edit: &mut Edit, oldest: bool) {
+        let put = match &edit.op {
+            Op::Put(sample) if !self.closes(sample) => return,
+            Op::Put(_) => true,
+            Op::Point(_) | Op::Span { .. } => false,
+        };
+        let Some((first, last)) = edit.op.extent() else { return };
+        let key = Self::key(edit);
+        let within = |instants: &BTreeMap<SeriesKey, BTreeSet<i64>>| instants.get(&key)
+            .is_some_and(|instants| instants.range(first..=last).next().is_some());
+        let stands = within(&self.standing);
+        if put || within(&self.gone) {
+            if stands { edit.forget_key(); } else { edit.forget_series(); }
+        } else if oldest && !stands {
+            edit.forget_series();
+        }
+    }
+}
 
 #[derive(Clone, Default)]
 pub(super) struct Family {
@@ -699,6 +783,8 @@ impl MemoryDatabase {
         self.masked_armings.extend(self.state.erased_armings(units));
         let versions: BTreeSet<_> = self.history.values().flat_map(|entry| entry.state.erased_events(units)).map(|event| event.version).collect();
         let mut work = PurgeWork::default();
+        let series = SeriesInstants::of(&self.history, units);
+        let oldest = self.history.keys().next().copied();
         let masked = &self.masked_armings;
         for position in self.history.keys().copied().collect::<Vec<_>>() {
             let entry = Arc::make_mut(self.history.get_mut(&position).expect("a retained cut exists"));
@@ -751,9 +837,13 @@ impl MemoryDatabase {
             for entries in entry.delta.values_mut() { entries.retain(|signed| !versions.contains(&signed.version)); }
             entry.expiry_transfers.retain(|(_, version)| !versions.contains(version));
             for changes in entry.changes.values_mut() { changes.images.retain(|(_, row)| !row_erased(row, units)); }
+            // An edit of a series can lose its series here, and its postings are found by it.
+            let edits_series = SeriesInstants::edits(entry).next().is_some();
+            if edits_series { self.keyed_history.forget(position, &entry.feed, &self.row_iids); }
             for feed in Arc::make_mut(&mut entry.feed) {
-                feed.purge(units);
+                feed.purge(units, &series, oldest == Some(position));
             }
+            if edits_series { self.keyed_history.record(position, &entry.feed, &self.row_iids); }
             if let Some(member) = &self.member {
                 member.replace(position, entry);
             }

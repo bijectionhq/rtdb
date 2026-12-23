@@ -12064,6 +12064,46 @@ fn a_series_feed_names_no_series_of_an_erased_sample() {
 }
 
 #[test]
+fn a_snapshot_after_an_erase_holds_no_key_of_the_erased_sample() {
+    use rtdb_typed::instant::{Edit, Op, Sample};
+
+    let mut db = series_hold_database();
+    let id = |name: &str| format!("series-{name}").into_bytes();
+    let edit = |name: &str, op| Mutation::InstantSeries(Edit {
+        table: table(), place: b"one".to_vec(), series_id: id(name), key_payload: format!("payload-{name}").into_bytes(), label: vec![1], op,
+    });
+    let put = |name: &str, unit: &[u8]| edit(name, Op::Put(Sample {
+        at_micros: 10, value: vec![1], label: vec![1], units: [unit.to_vec()].into(),
+        accepted_micros: None, expires_micros: None, expires_after_micros: None,
+    }));
+    apply(&mut db, 2, vec![put("removed", b"unit/gone"), put("alone", b"unit/gone"), put("kept", b"unit/stays")]);
+    apply(&mut db, 3, vec![edit("removed", Op::Span { from: 0, to: None }), edit("kept", Op::Point(10)), put("again", b"unit/stays")]);
+    let removal = db.cut().basis.version();
+    let order = |db: &MemoryDatabase, at: Version| db.history[&at.0].feed.iter().map(|event| event.change.id.clone()).collect::<Vec<_>>();
+    assert_eq!(order(&db, removal), ["removed", "kept", "again"].map(id), "the edits keep the order of the submission");
+    let cursor = ChangeCursor::Event { version: removal, ordinal: std::num::NonZeroU64::new(1).unwrap() };
+    let receipt = db.writer_change_cursor(cursor).unwrap();
+    let unread = db.fork_snapshot();
+    let holds = |db: &MemoryDatabase, name: &str| [db.export_full_snapshot_bytes(), db.export_snapshot_bytes()].into_iter()
+        .any(|bytes| { let bytes = bytes.unwrap(); [format!("series-{name}"), format!("payload-{name}")].iter()
+            .any(|key| bytes.windows(key.len()).any(|window| window == key.as_bytes())) });
+    assert!(["removed", "alone", "kept", "again"].iter().all(|name| holds(&db, name)));
+
+    apply(&mut db, 4, vec![erase_unit(b"unit/gone")]);
+    assert_eq!(["removed", "alone", "kept", "again"].map(|name| holds(&db, name)), [false, false, true, true]);
+    assert_eq!(db.writer_change_cursor(cursor).unwrap(), receipt, "an erase keeps the receipt of the edit");
+    let restored = MemoryDatabase::from_full_snapshot_bytes([9; 32], &db.export_full_snapshot_bytes().unwrap()).unwrap();
+    assert_eq!(order(&restored, removal), order(&db, removal));
+
+    // The cut that shows what the oldest edit removed is gone before the erase.
+    let mut reclaimed = unread;
+    reclaimed.reclaim(removal).unwrap();
+    assert!(holds(&reclaimed, "removed"));
+    apply(&mut reclaimed, 4, vec![erase_unit(b"unit/gone")]);
+    assert!(!holds(&reclaimed, "removed"));
+}
+
+#[test]
 fn series_label_change_requires_a_removal_visible_to_the_old_subscriber() {
     use rtdb_typed::instant::{Edit, Op, Sample};
     use rtdb_value::labels::LabelScope;

@@ -204,7 +204,9 @@ impl MemoryDatabase {
         let index = usize::try_from(ordinal.get() - 1).map_err(|_| stale_lane())?;
         let event = self.history[&version.0].feed.get(index).ok_or_else(stale_lane)?;
         let table = event.change.table.table_ref();
-        let key = rtdb_value::place::row_key(&event.change.place, &event.change.id);
+        // An erase can take the series from an edit, and its receipt has to stay.
+        let id = if matches!(event.change.action, ChangeAction::InstantSeries(_)) { &[][..] } else { event.change.id.as_slice() };
+        let key = rtdb_value::place::row_key(&event.change.place, id);
         let iid = self.row_iids.row_digest(&table, &key);
         let receipt = change_event_key(&table, ChangeEventOrder::Writer(ordinal.get()), &[&iid[..16]]);
         Ok(WriterChangeCursor::event(version, receipt))

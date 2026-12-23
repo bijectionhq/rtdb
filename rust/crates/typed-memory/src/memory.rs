@@ -716,7 +716,7 @@ struct Entry {
 }
 
 impl Entry {
-    // sort_feed places every edit to the same address together, including invisible ones.
+    // sort_feed places every change of the same row together, including invisible ones.
     fn sole_edit(&self, ordinal: NonZeroU64, row: &RowChange) -> bool {
         let index = ordinal.get() as usize - 1;
         let same = |other: &StoredChange| {
@@ -843,11 +843,32 @@ struct Removal {
     masks_image: bool,
 }
 
+/// Orders the changes of one commit. The edits of a series keep the order of the submission, as they do in the persisted store,
+/// so their order says nothing of a series that an erase takes from them.
 fn sort_feed(feed: &mut [StoredChange]) {
     feed.sort_by(|left, right| {
-        let (left, right) = (&left.change, &right.change);
-        (&left.table, &left.place, &left.id).cmp(&(&right.table, &right.place, &right.id))
+        (&left.change.table, left.series_ordinal, &left.change.place, &left.change.id)
+            .cmp(&(&right.change.table, right.series_ordinal, &right.change.place, &right.change.id))
     });
+}
+
+/// The puts of one commit to the series of one table by place and series, each with its position in the submission.
+#[derive(Default)]
+struct CommitPuts<'a> {
+    at: u64,
+    by_series: BTreeMap<(&'a [u8], &'a [u8]), Vec<(u64, &'a rtdb_typed::instant::Sample)>>,
+}
+
+impl<'a> CommitPuts<'a> {
+    fn of(at: u64, feed: &'a [StoredChange], table: &TableName) -> Self {
+        let mut by_series = BTreeMap::<_, Vec<_>>::new();
+        for event in feed.iter().filter(|event| event.change.table == *table) {
+            if let ChangeAction::InstantSeries(edit) = &event.change.action && let rtdb_typed::instant::Op::Put(sample) = &edit.op {
+                by_series.entry((edit.place.as_slice(), edit.series_id.as_slice())).or_default().push((event.series_ordinal, sample));
+            }
+        }
+        Self { at, by_series }
+    }
 }
 
 type FeedPosition = (u64, u64);
@@ -1453,7 +1474,9 @@ impl MemoryDatabase {
 
     /// Whether the change `stored` of the commit `at` is told with its key. Only an edit of a series that shows no sample may
     /// not be.
-    fn names_series(&self, at: u64, stored: &StoredChange, erased: &BTreeSet<UnitDigest>) -> bool {
+    fn names_series<'a>(
+        &'a self, at: u64, stored: &StoredChange, erased: &BTreeSet<UnitDigest>, puts: &mut CommitPuts<'a>,
+    ) -> bool {
         use rtdb_typed::instant::Op;
 
         let ChangeAction::InstantSeries(edit) = &stored.change.action else { return true };
@@ -1475,13 +1498,9 @@ impl MemoryDatabase {
         let marked = self.history.range(at..).any(|(_, entry)| entry.erased.series.contains(&place));
         reached |= marked;
         if !stands && !erased.is_empty() {
-            let feed = &self.history[&at].feed;
-            let own = feed.partition_point(|event| event.row() < stored.row());
-            for event in feed.iter().skip(own).take_while(|event| event.row() == stored.row()) {
-                if event.series_ordinal < stored.series_ordinal
-                    && let ChangeAction::InstantSeries(earlier) = &event.change.action
-                    && let Op::Put(sample) = &earlier.op && edit.op.covers(sample.at_micros)
-                {
+            if puts.at != at { *puts = CommitPuts::of(at, &self.history[&at].feed, &edit.table); }
+            for (ordinal, sample) in puts.by_series.get(&(edit.place.as_slice(), edit.series_id.as_slice())).into_iter().flatten() {
+                if *ordinal < stored.series_ordinal && edit.op.covers(sample.at_micros) {
                     if sample.is_erased(closed) { reached = true; } else { stands = true; }
                 }
             }
@@ -1639,12 +1658,13 @@ impl MemoryDatabase {
         let mut next = ChangeCursor::Commit(Version(through));
         // An erase that ends the feed answers what a cursor below the retained history gets, with the head as the floor: it names no
         // erase.
+        let mut puts = CommitPuts::default();
         for ((at, ordinal), time, stored) in candidates {
             if stored.change.table != rows.table { continue; }
             if let FeedSelection::Keyed(keyed, _) = selection && self.erased_off_the_range(keyed, at, stored, scope, starts_empty) {
                 return ended();
             }
-            let Some(Selected { change, replaced }) = stored.select(rows, valid, scope, &erased, time, def, (&self.history[&at], at), self.names_series(at, stored, &erased))? else {
+            let Some(Selected { change, replaced }) = stored.select(rows, valid, scope, &erased, time, def, (&self.history[&at], at), self.names_series(at, stored, &erased, &mut puts))? else {
                 if rows.admits_place(&stored.change.place) && stored.ends_feed(scope, &self.history[&at].erased, starts_empty) {
                     return ended();
                 }
@@ -2263,9 +2283,10 @@ impl StoredChange {
     }
 
     /// Drops what the closed units mask from the retained change and keeps how it is shown.
-    fn purge(&mut self, erased: &BTreeSet<UnitDigest>) {
+    fn purge(&mut self, erased: &BTreeSet<UnitDigest>, series: &purge::SeriesInstants<'_>, oldest: bool) {
         if let ChangeAction::InstantSeries(edit) = &mut self.change.action {
-            rtdb_typed::changes::purge_series_event(edit, |unit| erased.contains(unit));
+            series.forget(edit, oldest);
+            self.change.id.clone_from(&edit.series_id);
             return;
         }
         match &self.change.action {

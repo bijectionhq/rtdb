@@ -844,6 +844,9 @@ The feed of an instant series gave the put of an erased sample as a removal with
 It is now an `erased_address` without a key, also for data that is already stored.
 The `event_key` of an edit of a series no longer depends on the series, so it stays the same over an erase.
 A cursor of the earlier build that stands inside a commit on such an edit is answered as an expired cursor, so its reader reads the table again and follows from there.
+In the embedded store an erase now also takes the series id of the erased sample, and the key of every edit that removed it, out of the retained changes and so out of every later snapshot.
+A snapshot that an earlier build wrote after an erase can still hold them, and it loses them when its history is reclaimed.
+The embedded feed gives the edits of a series within one commit in the order of the submission, as the hosted feed does.
 A removal that a client wrote is told in the same way if an erase has taken a sample of its place since, unless the history still holds a sample that it removed.
 A client that gets an `erased_address` for a series compares its copy of the table with a read, because the erased put can have replaced a sample that the client holds.
 
