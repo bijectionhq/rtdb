@@ -93,8 +93,40 @@ impl OpenErases {
     pub(crate) open spec fn newest_erase(self) -> u64 {
         if self.line().len() > 0 { self.line().last().last() } else { floor(self.closed_at()) }
     }
+
+    /// The position of this erase still stands in the closed prefix or in one of the first `n` entries.
+    pub(crate) open spec fn names_in(self, n: int, erase: u64) -> bool {
+        self.closed_at() == Some(erase)
+            || exists|i: int| 0 <= i < n && ((#[trigger] self.line()[i]).start == erase || self.line()[i].last() == erase)
+    }
+
+    pub(crate) open spec fn names(self, erase: u64) -> bool { self.names_in(self.line().len() as int, erase) }
 }
 
+pub(crate) open spec fn lists(named: Seq<u64>, erase: u64) -> bool {
+    exists|t: int| 0 <= t < named.len() && #[trigger] named[t] == erase
+}
+
+proof fn a_longer_list_keeps_its_names(named: Seq<u64>, at: u64)
+    ensures lists(named.push(at), at), forall|erase: u64| #[trigger] lists(named, erase) ==> lists(named.push(at), erase),
+{
+    assert(named.push(at)[named.len() as int] == at);
+    assert forall|erase: u64| #[trigger] lists(named, erase) implies lists(named.push(at), erase) by {
+        let t = choose|t: int| 0 <= t < named.len() && #[trigger] named[t] == erase;
+        assert(named.push(at)[t] == erase);
+    }
+}
+
+}
+
+/// `named` with the erase at `at`, where that lies above `after` and through `through`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out@ == if after < at && at <= through { named@.push(at) } else { named@ },
+))]
+fn with_name(named: Vec<u64>, at: u64, after: u64, through: u64) -> Vec<u64> {
+    let mut named = named;
+    if after < at && at <= through { named.push(at); }
+    named
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
@@ -179,6 +211,7 @@ impl OpenErases {
                 &&& !next.has_closed(position)
                 &&& forall|i: int| 0 <= i < self.line().len() && (#[trigger] self.line()[i]).is_open(now, inflight)
                     ==> !next.has_closed(self.line()[i].start)
+                &&& next.line().last().start == position && self.newest_erase() > 0 ==> next.names(self.newest_erase())
                 &&& next.line().last().deadline <= deadline
                 &&& next.line().last().start == position ==> next.line().last()
                     == (Entry { start: position, deadline, observation: Observation::Admitted(now) })
@@ -262,6 +295,17 @@ impl OpenErases {
                 }
             }
             assert(next.line()[last].holds(position));
+            if entry.start == position && self.newest_erase() > 0 {
+                let before = self.newest_erase();
+                if old.len() > 0 { assert(old[old.len() - 1].start <= old[old.len() - 1].last()); }
+                if first < old.len() {
+                    assert(line[old.len() - 1 - first] == old[old.len() - 1]);
+                    assert(next.line()[old.len() - 1 - first].last() == before);
+                } else {
+                    assert(next.closed_at() == Some(before));
+                }
+                assert(next.names(before));
+            }
             assert forall|i: int| 0 <= i < self.line().len() && (#[trigger] self.line()[i]).is_open(now, inflight)
                 implies !next.has_closed(self.line()[i].start) by {
                 assert(old[i].is_open(now, inflight));
@@ -329,6 +373,61 @@ impl OpenErases {
             }
         }
         Some(told)
+    }
+
+    /// The erases above `after` and through `through` whose positions this list still has, oldest first: the last closed one,
+    /// and the first and last of each entry. The others inside a joined entry or the closed prefix have lost theirs.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires self.wf(),
+        ensures
+            forall|t: int| 0 <= t < out@.len() ==> after < (#[trigger] out@[t]) <= through && self.knows(out@[t]),
+            forall|erase: u64| #[trigger] self.names(erase) && after < erase <= through ==> lists(out@, erase),
+    ))]
+    pub(crate) fn named(&self, after: u64, through: u64) -> Vec<u64> {
+        let mut named: Vec<u64> = Vec::new();
+        if let Some(closed) = self.closed {
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                a_longer_list_keeps_its_names(named@, closed);
+                assert(self.has_closed(closed));
+            }
+            named = with_name(named, closed, after, through);
+        }
+        let mut n: usize = 0;
+        #[cfg_attr(verus_keep_ghost, verus_spec(
+            invariant
+                self.wf(), n <= self.entries@.len(),
+                forall|t: int| 0 <= t < named@.len() ==> after < (#[trigger] named@[t]) <= through && self.knows(named@[t]),
+                forall|erase: u64| #[trigger] self.names_in(n as int, erase) && after < erase <= through ==> lists(named@, erase),
+            decreases self.entries@.len() - n,
+        ))]
+        while n < self.entries.len() {
+            let entry = self.entries[n];
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                assert(self.line()[n as int] == entry);
+                assert(entry.start <= entry.last());
+                assert(self.line()[n as int].holds(entry.start) && self.line()[n as int].holds(entry.last()));
+                a_longer_list_keeps_its_names(named@, entry.start);
+            }
+            named = with_name(named, entry.start, after, through);
+            #[cfg(verus_keep_ghost)]
+            proof! { a_longer_list_keeps_its_names(named@, entry.last()); }
+            if entry.start < entry.through() { named = with_name(named, entry.through(), after, through); }
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                assert forall|erase: u64| #[trigger] self.names_in(n + 1, erase) && after < erase <= through
+                    implies lists(named@, erase) by {
+                    if !self.names_in(n as int, erase) {
+                        let i = choose|i: int| 0 <= i < n + 1
+                            && ((#[trigger] self.line()[i]).start == erase || self.line()[i].last() == erase);
+                        assert(i == n);
+                    }
+                }
+            }
+            n += 1;
+        }
+        named
     }
 
     /// The deadline of the newest entry that starts at or below `position`.
@@ -418,6 +517,16 @@ mod tests {
         assert_eq!(joined.told_above(1_999), None);
         assert_eq!(joined.told_above(2_000), Some(Vec::new()));
         assert_eq!(joined.after(2_000, 1, 40, HOUR), None);
+    }
+
+    #[test]
+    fn the_last_closed_erase_and_both_ends_of_a_joined_entry_keep_their_names() {
+        let closed = recorded(&[(5, 100, 120), (7, 101, 121), (9, 9_000, 9_900)]);
+        assert_eq!(closed.closed(), Some(7));
+        assert_eq!(closed.named(0, u64::MAX), [7, 9]);
+        assert_eq!((closed.named(0, 8), closed.named(7, 9)), (vec![7], vec![9]));
+        let run = Entry { start: 5, deadline: 9, observation: Observation::CompactedThrough(8) };
+        assert_eq!(OpenErases::restored(Some(3), vec![run]).unwrap().named(0, u64::MAX), [3, 5, 8]);
     }
 
     #[test]

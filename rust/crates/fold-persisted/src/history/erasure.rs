@@ -434,15 +434,8 @@ impl Erasure {
     /// The newest own erase, zero where there is none.
     pub(crate) fn last_erase(&self) -> u64 { self.open.newest() }
 
-    /// The erases above `after` and through `through` that are still named: not the closed ones, nor those
-    /// inside a compacted span.
-    pub fn named_erases(&self, after: u64, through: u64) -> Vec<u64> {
-        let mut named: Vec<u64> = self.open.entries().iter()
-            .flat_map(|entry| [entry.start, entry.through()])
-            .filter(|&at| after < at && at <= through).collect();
-        named.dedup();
-        named
-    }
+    /// The erases above `after` and through `through` whose positions the head still has, oldest first.
+    pub(crate) fn named_erases(&self, after: u64, through: u64) -> Vec<u64> { self.open.named(after, through) }
 
     /// Include the closed prefix and every live observation, even after the first closure.
     pub(crate) fn fingerprint_into(&self, digest: &mut sha2::Sha256) {
@@ -505,7 +498,7 @@ impl Erasure {
 
 #[cfg(test)]
 #[test]
-fn a_head_names_its_open_erases_between_two_positions() {
+fn a_head_names_its_erases_between_two_positions() {
     use rtdb_value::coord::Cut as Basis;
 
     let mut erasure = Erasure::default();

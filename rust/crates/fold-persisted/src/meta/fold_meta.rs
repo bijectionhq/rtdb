@@ -923,12 +923,19 @@ impl DbHead {
 
     pub fn erase_by(&self, position: u64) -> EraseBy { self.index.erasure.erase_by(position) }
 
-    /// This database's own erases through `through` that the head still names. A fork inherits the names of its
-    /// parent's, which stand in the parent's ledger.
-    pub fn own_erases(&self, through: u64) -> Vec<u64> {
-        let born = self.index.lineage.ancestors.first().map_or(0, |parent| parent.forked_at);
-        self.index.erasure.named_erases(born, through)
+    /// This database's own erases through `through` whose positions the head still has, open or closed, oldest first. A fork
+    /// inherits the names of its parent's, which stand in the parent's ledger.
+    ///
+    /// Every own erase below one of them came before it in the ledger, so a ledger that has them all, numbered without a gap,
+    /// lost none of the older ones either (`decision::in_order` of `rtdb_erase_ledger`).
+    pub fn own_erases(&self, through: u64) -> Vec<u64> { self.index.erasure.named_erases(self.born(), through) }
+
+    /// The newest own erase, open or closed.
+    pub fn newest_own_erase(&self) -> Option<Version> {
+        Some(self.index.erasure.last_erase()).filter(|&at| at > self.born()).map(Version)
     }
+
+    fn born(&self) -> u64 { self.index.lineage.ancestors.first().map_or(0, |parent| parent.forked_at) }
 
     pub fn applied_erase_mask(&self, ancestor: [u8; 16]) -> Option<u64> { self.index.erasure.applied_erase_mask(ancestor) }
 

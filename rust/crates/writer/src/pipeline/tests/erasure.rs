@@ -256,6 +256,56 @@ async fn a_writer_puts_a_lost_masking_mark_back_and_stores_the_incident_first() 
     assert!(LostMark::of(cell.store.as_ref(), DATABASE).await.unwrap().unwrap().writer_epoch > incident.writer_epoch);
 }
 
+/// The next erase closes the one before it, and the mark and the entry of that one are gone. What is left in the ledger has no
+/// gap, so only the head shows the loss. A mark that went back below the lost entry would show its row again in every fork.
+#[tokio::test]
+async fn a_closed_erase_that_lost_its_mark_and_its_entry_is_never_passed_over() {
+    use rtdb_erase_ledger::{errors::MASKING_MARK_MISSING, erase_ledger, masking_mark::MaskingMarkRegisters};
+    use rtdb_fold_core::erasure::EraseInflight;
+    use rtdb_lineage::lineage::lost_mark::{LostMark, Outcome};
+    use rtdb_store::register::Db;
+
+    let cell = Cell::new();
+    cell.at(1_000);
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    for id in 1..=3 { writer.apply_transaction(&put(id, id.into(), "row")).await.unwrap(); }
+    writer.apply_transaction(&erase(4, 1)).await.unwrap();
+    writer.apply_transaction(&erase(5, 2)).await.unwrap();
+    writer.flush_writer().flush().await.unwrap().expect("live rows are due");
+    let entries = erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap();
+    let [first, second] = entries[..] else { panic!("each erase has its entry: {entries:?}") };
+    assert!(writer.state().newest_root().unwrap().root_publish.frontier.0 >= second);
+    drop(writer);
+
+    let closes = rtdb_history::erasure_time::LEGAL_ERASURE_BOUND + EraseInflight::MAX;
+    cell.at(2_000 + 2 * i64::try_from(closes.as_micros()).unwrap());
+    let mut writer = cell.writer(DATABASE, 2).await;
+    assert!(writer.state().transactions.owed_notice().is_none(), "the root covers both erases");
+    cell.faults.fail_next_write("/erase-ledger/");
+    assert!(writer.apply_transaction(&erase(6, 3)).await.unwrap_err().prior_use_unknown());
+    let owed = writer.state().transactions.owed_notice().unwrap();
+    let third = owed.at().0;
+    assert_eq!((owed.after(), owed.before().map(|at| at.0)), (None, Some(second)));
+    assert_eq!(writer.state().transactions.head().meta.own_erases(u64::MAX), [second, third], "the third erase closed the others");
+
+    let entry = rtdb_blob::key::ObjectKey::new(format!("data/test/erase-ledger/{}/{second:016x}", DATABASE.simple())).unwrap();
+    let (kept, _) = cell.store.get_tagged(&entry).await.unwrap().expect("the entry of the second erase");
+    let mark = MaskingMarkRegisters::masking_mark_key("test", Db(DATABASE)).unwrap();
+    cell.store.delete(&entry).await.unwrap();
+    rtdb_log::terminal_register::Registers::new(cell.marks_space()).objects().delete(&mark).await.unwrap();
+
+    assert_eq!(writer.erasure_work().finish_owed_erasure().await.unwrap_err().code, MASKING_MARK_MISSING);
+    assert_eq!(LostMark::of(cell.store.as_ref(), DATABASE).await.unwrap().unwrap().outcome, Outcome::Undecided);
+    assert_eq!(erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap(), [first], "the third erase took no number");
+
+    cell.store.create(&entry, kept).await.unwrap();
+    writer.erasure_work().finish_owed_erasure().await.unwrap();
+    let marks = writer.options.masking_marks.clone().expect("the cell keeps masking marks");
+    assert_eq!(marks.read(DATABASE).await.unwrap().erase, Some(third));
+    assert_eq!(erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap(), [first, second, third]);
+}
+
 /// The mark and the entry of the first erase are gone. The writer cannot decide, however often it tries, and says so once.
 /// With the entry back it decides by itself.
 #[tokio::test]

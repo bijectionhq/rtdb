@@ -1,6 +1,6 @@
 //! Laws of the erases that a head accounts for, over the functions that record and tell them.
 
-use super::open::{tells, Entry, OpenErases};
+use super::open::{lists, tells, Entry, OpenErases};
 use vstd::prelude::*;
 
 verus! {
@@ -63,6 +63,17 @@ fn a_repeated_erase_changes_nothing(open: &OpenErases, erase: Recorded, inflight
     if let Some(next) = open.after(erase.position, erase.now, erase.deadline, inflight) {
         let again = next.after(erase.position, erase.now, erase.deadline, inflight);
         assert(again is None);
+    }
+}
+
+/// TOLD-ERASES-4: the head names the erase before its newest one, open or closed, unless the two joined. A writer that puts a
+/// lost masking mark back therefore asks the ledger for it.
+fn the_erase_before_the_newest_is_named(open: &OpenErases, erase: Recorded, inflight: i64)
+    requires open.wf(), 0 <= inflight, 0 < open.newest_erase() < erase.position,
+{
+    if let Some(next) = open.after(erase.position, erase.now, erase.deadline, inflight) {
+        let named = next.named(0, u64::MAX);
+        assert(next.line().last().start == erase.position ==> lists(named@, open.newest_erase()));
     }
 }
 

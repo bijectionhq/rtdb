@@ -14,7 +14,7 @@ use crate::retirement::{self, Retirement};
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 pub mod decision;
 
-use decision::{ProvedMark, ToldThrough, is_whole, may_pass, proved_mark};
+use decision::{ProvedMark, ToldThrough, in_order, is_whole, may_pass, proved_mark};
 
 /// `masking-mark/<domain>/<db>`: the newest position of a database's erase ledger, which a descendant reads
 /// in place of listing it. Its writer advances it before acknowledging the erase at that position, so
@@ -211,7 +211,7 @@ impl LostMark {
     /// This mark with the `numbers` that its listed entries carry, in their order.
     pub(crate) fn numbered(self, numbers: &[u64]) -> Self {
         let first = retirement::entries(self.retired).saturating_add(1);
-        let numbered = numbers.len() == self.positions.len() && (first..).zip(numbers).all(|(expected, number)| expected == *number);
+        let numbered = numbers.len() == self.positions.len() && in_order(first, numbers);
         Self { numbered, ..self }
     }
 
@@ -223,7 +223,8 @@ impl LostMark {
     }
 
     /// Where the mark had come, as far as the log and this ledger show it ([`proved_mark`]). `None` also where the ledger
-    /// lost an entry with it: the mark would count the ledger as whole.
+    /// lost an entry with it: the mark would count the ledger as whole. `remembered` has to name the newest erase that was told.
+    /// The numbers then show every older one (`decision::a_numbered_ledger_lost_nothing_older`).
     pub fn proved(&self, told: ToldThrough, owed: Option<u64>, remembered: &[u64]) -> Option<ProvedMark> {
         if !self.numbered { return None; }
         proved_mark(told, &self.positions, self.retired(), owed, remembered)

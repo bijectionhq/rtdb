@@ -143,6 +143,46 @@ pub open spec fn numbers(entries: nat, gone: nat, listed: nat) -> bool {
     gone + listed == entries
 }
 
+/// The listed entries carry the numbers from `first` on, one after the other.
+pub open spec fn ranked(first: nat, numbers: Seq<u64>) -> bool {
+    forall|i: int| 0 <= i < numbers.len() ==> #[trigger] numbers[i] == first + i
+}
+
+/// Every entry that the ledger ever had, in the order of the log. A listed one carries its rank there, and the last one
+/// retired is the one after which so many are gone.
+pub open spec fn lists_the_log(log: Seq<u64>, positions: Seq<u64>, numbers: Seq<u64>, retired: Option<u64>, gone: nat) -> bool {
+    &&& forall|i: int, j: int| 0 <= i < j < log.len() ==> (#[trigger] log[i]) < (#[trigger] log[j])
+    &&& positions.len() == numbers.len()
+    &&& forall|i: int| 0 <= i < positions.len() ==> 1 <= (#[trigger] numbers[i]) <= log.len() && log[numbers[i] - 1] == positions[i]
+    &&& match retired { Some(retired) => 0 < gone <= log.len() && log[gone - 1] == retired, None => gone == 0 }
+}
+
+/// ERASE-MARK-1: a ledger whose entries are numbered without a gap from the retired ones on, and which accounts for the
+/// `k`-th erase, accounts for every erase before it. So the writer has to ask only for the newest erase that it knows.
+pub proof fn a_numbered_ledger_lost_nothing_older(
+    log: Seq<u64>, positions: Seq<u64>, numbers: Seq<u64>, retired: Option<u64>, gone: nat, k: int,
+)
+    requires
+        lists_the_log(log, positions, numbers, retired, gone), ranked(gone + 1, numbers),
+        0 <= k < log.len(), accounted(positions, retired, log[k]),
+    ensures forall|j: int| 0 <= j <= k ==> accounted(positions, retired, #[trigger] log[j]),
+{
+    assert forall|j: int| 0 <= j <= k implies accounted(positions, retired, #[trigger] log[j]) by {
+        if j < gone {
+            if j < gone - 1 { assert(log[j] < log[gone - 1]); }
+        } else if j < k {
+            if gone > 0 && log[k] <= log[gone - 1] { assert(log[gone - 1] < log[k]); }
+            let i = choose|i: int| 0 <= i < positions.len() && #[trigger] positions[i] == log[k];
+            let rank = numbers[i] - 1;
+            assert(log[rank] == log[k] && rank == gone + i);
+            if rank < k { assert(log[rank] < log[k]); }
+            if k < rank { assert(log[k] < log[rank]); }
+            assert(numbers[j - gone] == gone + 1 + (j - gone));
+            assert(positions[j - gone] == log[j]);
+        }
+    }
+}
+
 /// The first `n` positions are the ones through the mark, up to the first that is above it.
 pub open spec fn cuts(positions: Seq<u64>, through: u64, n: int) -> bool {
     &&& 0 <= n <= positions.len()
@@ -267,6 +307,24 @@ pub fn is_whole(register: Option<Option<u64>>, entries: usize, told: bool) -> bo
 pub fn may_enter(mark: Option<u64>, after: Option<u64>, others: usize, retired: bool) -> bool {
     let held = match mark { Some(_) => true, None => others == 0 && !retired };
     may_pass(mark, after) && held
+}
+
+/// Whether the listed entries carry the `numbers` from `first` on without a gap, so none is lost between two that are listed.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == ranked(first as nat, numbers@)))]
+pub fn in_order(first: u64, numbers: &[u64]) -> bool {
+    let mut n: usize = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant n <= numbers@.len(), forall|i: int| 0 <= i < n ==> (#[trigger] numbers@[i]) == first + i,
+        decreases numbers@.len() - n,
+    ))]
+    while n < numbers.len() {
+        match first.checked_add(n as u64) {
+            Some(expected) => if numbers[n] != expected { return false; },
+            None => return false,
+        }
+        n += 1;
+    }
+    true
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == accounted(positions@, retired, at)))]
@@ -525,6 +583,13 @@ mod tests {
         assert_eq!(short.owes(), Some(9), "the lost mark may have reached it");
         assert_eq!(short.finished(7), None);
         assert_eq!(short.finished(9).map(|done| (done.erase(), done.owes())), Some((Some(9), None)));
+    }
+
+    #[test]
+    fn entries_with_a_gap_in_their_numbers_are_not_in_order() {
+        assert!(in_order(4, &[]) && in_order(4, &[4, 5, 6]));
+        assert!(!in_order(4, &[4, 6]) && !in_order(4, &[5]) && !in_order(4, &[4, 4]));
+        assert!(!in_order(u64::MAX, &[u64::MAX, 0]));
     }
 
     #[test]

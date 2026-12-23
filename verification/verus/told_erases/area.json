@@ -3,7 +3,8 @@
   "caller_sources": [
     "rust/crates/fold-persisted/src/history/erasure.rs",
     "rust/crates/fold-persisted/src/history/snapshots.rs",
-    "rust/crates/fold-persisted/src/head.rs"
+    "rust/crates/fold-persisted/src/head.rs",
+    "rust/crates/fold-persisted/src/meta/fold_meta.rs"
   ],
   "flags": [
     "--no-external-by-default"
@@ -21,7 +22,11 @@
     "proof::open::OpenErases::earliest_below": "rust/crates/fold-persisted/src/history/erasure/open.rs",
     "proof::laws::a_reader_learns_every_recorded_erase_above": "verification/verus/told_erases/laws.rs",
     "proof::laws::an_open_erase_refuses_no_reader_below_it": "verification/verus/told_erases/laws.rs",
-    "proof::laws::a_repeated_erase_changes_nothing": "verification/verus/told_erases/laws.rs"
+    "proof::laws::a_repeated_erase_changes_nothing": "verification/verus/told_erases/laws.rs",
+    "proof::open::with_name": "rust/crates/fold-persisted/src/history/erasure/open.rs",
+    "proof::open::a_longer_list_keeps_its_names": "rust/crates/fold-persisted/src/history/erasure/open.rs",
+    "proof::open::OpenErases::named": "rust/crates/fold-persisted/src/history/erasure/open.rs",
+    "proof::laws::the_erase_before_the_newest_is_named": "verification/verus/told_erases/laws.rs"
   },
   "controls": {
     "a_reader_inside_a_joined_entry_is_given_a_part": {
@@ -123,6 +128,40 @@
           "file": "rust/crates/fold-persisted/src/history/erasure/open.rs",
           "function": "restored",
           "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_closed_erase_loses_its_name": {
+      "defect": "The head no longer names the last erase that closed, so nothing asks the ledger for it.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/erasure/open.rs",
+          "find": "            named = with_name(named, closed, after, through);\n",
+          "replace": "            let _ = closed;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/erasure/open.rs",
+          "function": "named",
+          "category": "invariant not satisfied before loop"
+        }
+      ]
+    },
+    "the_end_of_a_joined_entry_loses_its_name": {
+      "defect": "Only the first erase of a joined entry is named.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/erasure/open.rs",
+          "find": "            if entry.start < entry.through() { named = with_name(named, entry.through(), after, through); }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/erasure/open.rs",
+          "function": "named",
+          "category": "assertion failed"
         }
       ]
     }

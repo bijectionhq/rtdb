@@ -2013,6 +2013,8 @@ impl TransactState {
     fn install_head(
         &mut self, records: Records, head: HeadState, taints: Vec<(rtdb_value::coord::Version, CatalogEvent)>, owed: Option<OwedNotice>,
     ) -> Result<()> {
+        // The next head may join this erase with that one, and then no longer names it.
+        let before = self.head.meta.newest_own_erase();
         let head = super::publication::apply_effects(head, taints, |candidate, (at, event)| {
             // A root cut while this erase was acknowledged folds its taint already: the cut's `RootPublish` follows it.
             if let CatalogEvent::Erase(taint) = &event
@@ -2023,7 +2025,7 @@ impl TransactState {
             candidate.step(at, &event)
         })?;
         self.head = self.head.appended(records, head, head_cut, HeadState::keeping_witness_of).ok_or_else(invalid_record)?;
-        if let Some(notice) = owed { self.owed_notice = Some(Arc::new(notice.following(self.owed_notice.as_deref()))); }
+        if let Some(notice) = owed { self.owed_notice = Some(Arc::new(notice.following(self.owed_notice.as_deref()).over(before))); }
         Ok(())
     }
 

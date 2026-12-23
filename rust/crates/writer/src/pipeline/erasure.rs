@@ -512,6 +512,8 @@ impl ErasureView<'_> {
         let root = state.newest_root().map_or(0, |root| root.root_publish.frontier.0);
         let told = decision::told_before(DatabaseId::from_uuid(options.database), root, after);
         let mut remembered = state.transactions.head().meta.own_erases(told.through());
+        // The owed erase may have joined the one before it, whose name the head lost with that.
+        remembered.extend(notice.and_then(|owed| owed.before()).map(|before| before.0).filter(|&before| before <= told.through()));
         remembered.extend(after);
         let proved = lost.proved(told, owed, &remembered);
 

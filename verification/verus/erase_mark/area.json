@@ -16,7 +16,9 @@
     "rust/crates/writer/src/pipeline/fork/boundary.rs",
     "rust/crates/tx/src/transact/state.rs",
     "rust/crates/writer/src/pipeline/writer/decisions.rs",
-    "rust/crates/writer/src/pipeline/seat.rs"
+    "rust/crates/writer/src/pipeline/seat.rs",
+    "rust/crates/catalog/src/taint.rs",
+    "rust/crates/fold-persisted/src/meta/fold_meta.rs"
   ],
   "required_functions": {
     "proof::decision::at_or_above": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
@@ -40,7 +42,9 @@
     "proof::decision::ProvedMark::database": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
     "proof::decision::same_digest": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
     "proof::decision::closes_the_record": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
-    "proof::decision::is_held": "rust/crates/erase-ledger/src/masking_mark/decision.rs"
+    "proof::decision::is_held": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
+    "proof::decision::in_order": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
+    "proof::decision::a_numbered_ledger_lost_nothing_older": "rust/crates/erase-ledger/src/masking_mark/decision.rs"
   },
   "controls": {
     "a_mark_passes_an_erase_without_an_entry": {
@@ -278,6 +282,23 @@
           "file": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
           "function": "is_held",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_gap_in_the_numbers_goes_unnoticed": {
+      "defect": "A ledger that lost an entry in the middle counts as numbered.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
+          "find": "            Some(expected) => if numbers[n] != expected { return false; },\n",
+          "replace": "            Some(expected) => if numbers[n] < expected { return false; },\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
+          "function": "in_order",
+          "category": "invariant not satisfied at end of loop body"
         }
       ]
     }
