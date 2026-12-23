@@ -527,18 +527,18 @@ rust/crates/database/src/replica.rs	spawn_with_push	shell	passes the subscriptio
 rust/crates/database/src/replica.rs	subscribe	shell	subscribes once to the channel
 rust/crates/database/src/replica.rs	subscriber_count	shell	reads the receiver count of the channel
 rust/crates/database/src/serving.rs	adapter_abandon	shell	runs the call of the handle under the caller's cancellation
-rust/crates/database/src/serving.rs	adapter_cut_opening	shell	passes the position to the handle inside serve; open callees: read_cut_opening (database/src/adapter.rs)
+rust/crates/database/src/serving.rs	adapter_cut_opening	shell	passes the position to the handle; open callees: read_cut_opening (database/src/adapter.rs)
 rust/crates/database/src/serving.rs	adapter_definition	shell	reads the definition at the linearizable head
 rust/crates/database/src/serving.rs	adapter_exact_seal	shell	runs the call of the handle under the caller's cancellation; open callees: adapter_exact_seal (database/src/adapter.rs)
 rust/crates/database/src/serving.rs	adapter_feed_family_advanced	shell	inherited_unit_masks_advanced_since decides; open callees: inherited_unit_masks_advanced_since (fold-core/src/erasure/mask.rs)
-rust/crates/database/src/serving.rs	adapter_handoff	shell	passes the call to the handle inside serve
+rust/crates/database/src/serving.rs	adapter_handoff	shell	passes the call to the handle
 rust/crates/database/src/serving.rs	adapter_publish	shell	passes the publication to the handle inside serve_keyed; open callees: serve_keyed (this file)
 rust/crates/database/src/serving.rs	adapter_stage_publication	shell	runs the call of the handle under the caller's cancellation
 rust/crates/database/src/serving.rs	adapter_submit_ordered	shell	passes the submission to the handle inside serve_keyed; open callees: serve_keyed (this file)
-rust/crates/database/src/serving.rs	adapter_submit_writer	shell	passes the call to the writer inside serve; open callees: bind_submit_writer (writer/src/pipeline/writer.rs)
+rust/crates/database/src/serving.rs	adapter_submit_writer	shell	passes the call to the writer; open callees: bind_submit_writer (writer/src/pipeline/writer.rs)
 rust/crates/database/src/serving.rs	adapter_tip_seal	shell	runs the call of the handle under the caller's cancellation
 rust/crates/database/src/serving.rs	adapter_witnessed_lower	shell	reads the lower bound of one witnessed time
-rust/crates/database/src/serving.rs	adapter_writer	shell	passes the call to the handle inside serve
+rust/crates/database/src/serving.rs	adapter_writer	shell	passes the call to the handle
 rust/crates/database/src/serving.rs	admit	shell	runs admitted, which decides, under the caller's cancellation; open callees: admitted (this file)
 rust/crates/database/src/serving.rs	admit_statement_cut_within	shell	runs wait_for_statement_cut under the caller's cancellation; open callees: wait_for_statement_cut (this file)
 rust/crates/database/src/serving.rs	admitted_feed_head	shell	takes the head of admitted_change_head
@@ -546,29 +546,29 @@ rust/crates/database/src/serving.rs	check_erased_since	shell	runs the check of t
 rust/crates/database/src/serving.rs	clear_erased_since	shell	check_erased_since decides; its region is the clearance
 rust/crates/database/src/serving.rs	confirmed_fences	shell	copies the fences of one linearizable head; open callees: state (database/src/delivery/egress.rs)
 rust/crates/database/src/serving.rs	feed_router_places	shell	passes the positions to changed_router_places; open callees: changed_router_places (tx/src/typed/routers.rs)
-rust/crates/database/src/serving.rs	finish_block	shell	passes the call to the handle inside serve; open callees: finish_block (database/src/lib.rs)
+rust/crates/database/src/serving.rs	finish_block	shell	passes the call to the handle; open callees: finish_block (database/src/lib.rs)
 rust/crates/database/src/serving.rs	follower	shell	require_follows decides
 rust/crates/database/src/serving.rs	keeper_round	shell	reads one witnessed time
 rust/crates/database/src/serving.rs	live_feed_hold	shell	passes the witnessed time to named_feed_hold of the linearizable head; open callees: named_feed_hold (database/src/read_capture.rs)
-rust/crates/database/src/serving.rs	lookup_reaction_layout	shell	passes the call to the writer inside serve
-rust/crates/database/src/serving.rs	open_reaction_lane	shell	passes the call to the writer inside serve
-rust/crates/database/src/serving.rs	pin_feed	shell	passes the pin to the handle inside serve
+rust/crates/database/src/serving.rs	lookup_reaction_layout	shell	passes the call to the writer
+rust/crates/database/src/serving.rs	open_reaction_lane	shell	passes the call to the writer
+rust/crates/database/src/serving.rs	pin_feed	shell	passes the pin to the handle
 rust/crates/database/src/serving.rs	pin_register	shell	reads the witnessed time and the linearizable head and passes them to pin_register
 rust/crates/database/src/serving.rs	plan_join_order_at_least	shell	passes the minimum cut to plan_join_order_cut; open callees: plan_join_order_cut (this file)
-rust/crates/database/src/serving.rs	raise_floor	shell	passes the requested floor to the handle inside serve
-rust/crates/database/src/serving.rs	reaction_lane_for_firing	shell	passes the call to the writer inside serve
+rust/crates/database/src/serving.rs	raise_floor	shell	passes the requested floor to the handle
+rust/crates/database/src/serving.rs	reaction_lane_for_firing	shell	passes the call to the writer
 rust/crates/database/src/serving.rs	recorded_adapter_answer	shell	runs the call of the handle under the caller's cancellation
 rust/crates/database/src/serving.rs	redeem_adapter_conflict	shell	runs the call of the handle under the caller's cancellation
-rust/crates/database/src/serving.rs	refuse_pin_request	shell	passes the key to the handle inside serve
-rust/crates/database/src/serving.rs	release_pin	shell	passes the name to the handle inside serve
-rust/crates/database/src/serving.rs	require_declared_key_history	shell	passes the call to the writer, which decides, inside serve
+rust/crates/database/src/serving.rs	refuse_pin_request	shell	passes the key to the handle
+rust/crates/database/src/serving.rs	release_pin	shell	passes the name to the handle
+rust/crates/database/src/serving.rs	require_declared_key_history	shell	passes the call to the writer, which decides
 rust/crates/database/src/serving.rs	require_keyed_history	shell	require_keyed_history of the linearizable head decides; open callees: require_keyed_history (database/src/confirmed_head.rs)
 rust/crates/database/src/serving.rs	runtime_now	shell	reads the clock
 rust/crates/database/src/serving.rs	serving	shell	passes the name to database, which decides; open callees: database (database/src/attached.rs)
 rust/crates/database/src/serving.rs	transact	shell	passes the request and the route to transact_via; open callees: transact_via (database/src/writes.rs), anchor_route (this file)
 rust/crates/database/src/serving.rs	tx_status_anchored	shell	passes the key and the route to tx_status_anchored_via; open callees: anchor_route (this file)
 rust/crates/database/src/serving.rs	tx_status_at	shell	passes the key and the route to tx_status_at_via; open callees: tx_status_at_via (database/src/writes.rs), anchor_route (this file)
-rust/crates/database/src/serving.rs	update_cursor_pin	shell	passes the command to the handle inside serve
+rust/crates/database/src/serving.rs	update_cursor_pin	shell	passes the command to the handle
 rust/crates/database/src/transaction.rs	with_permit_provenance	shell	passes the provenance to the request, which decides
 rust/crates/database/src/writes.rs	transact	shell	passes the call to transact_via without a route; open callees: transact_via (this file)
 rust/crates/database/src/writes.rs	transact_at_epoch	shell	require_unrestricted_decision decides; then the writer transacts; open callees: require_unrestricted_decision (database/src/transaction.rs)
