@@ -879,6 +879,19 @@ An operator who wants no caller to read one database has no command for it. A lo
 
 Recommended: keep the promise. Build the last point once the build has shown its condition, because it acts within one read. Add the order only if an operator needs it for another reason.
 
+**How a descendant would refuse by itself.** This is read in the code; none of it is built.
+
+- **What it reads.** `ErasureReader::refresh` reads the mark of each ancestor. Where that mark reads as never erased, it would also read `lineage/<ancestor>/lost-mark` and ask `LostMark::unsettled_silence`.
+- **When.** Together with the mark, so within its lease (`L_KEY`). A reader that is open keeps its masks until then, and it hides the rows if it read the ledger before the loss.
+- **The refusal.** `rtdb.erasure/masking-mark-missing`, as for a lost mark. It names the ancestor and the erase.
+- **Who is hit.** Only a descendant whose line leaves the ancestor below the lost erase, so the birth cut has to be compared with the position in the record. The ancestor and the descendants born later go on.
+- **How it ends.** The entry is put back and the next writer of the ancestor settles the record, a person removes the record, or the disposal of the ancestor sweeps it.
+- **What it costs.** One more read of a small object for each ancestor that never erased, once in each lease. That is the usual case, so the answer has to be kept with the mark.
+- **What it breaks.** A writer of the descendant opens through the same `refresh`, so it would refuse too. Then nobody could repeat the erase there, which is the only repair without a copy. The refusal must bind readers and not the writer that erases.
+- **What it does not end.** After such a repair the ledger of the ancestor still holds no entry, so its next writer stores the record again and the descendants refuse again. A record needs an outcome that says which descendants were repaired.
+- **What it misses.** Nothing is on record until a writer of the ancestor opens. Until then the descendants show the rows, as today.
+- **What a real build must show first.** A database that an older build left with an erase and no entry does not open. Otherwise every early descendant of a healthy database stops.
+
 ### Receipts of a suspension
 
 A receipt says that the order applied, and only ReadSuspension says whether the suspension still stands.
