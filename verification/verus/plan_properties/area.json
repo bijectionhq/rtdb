@@ -20,7 +20,6 @@
     "proof::properties::Approximation::is_recall_bounded": "rust/crates/typed/src/algebra/properties.rs",
     "proof::properties::Approximation::exact_fallback": "rust/crates/typed/src/algebra/properties.rs",
     "proof::properties::Approximation::join": "rust/crates/typed/src/algebra/properties.rs",
-    "proof::properties::Continuation::is_resumable_without_recompute": "rust/crates/typed/src/algebra/properties.rs",
     "proof::properties::Continuation::recomputes_per_page": "rust/crates/typed/src/algebra/properties.rs",
     "proof::properties::Bounds::join": "rust/crates/typed/src/algebra/properties.rs",
     "proof::properties::Properties::satisfies": "rust/crates/typed/src/algebra/properties.rs",
@@ -745,23 +744,6 @@
         {
           "file": "rust/crates/typed/src/algebra/properties.rs",
           "function": "exact_fallback",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "continuation_is_resumable_without_recompute_always_true": {
-      "defect": "`is_resumable_without_recompute` always ends with the answer `true`.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed/src/algebra/properties.rs",
-          "find": "matches!(self, Self::OrderedSeek { .. } | Self::RetainedState { .. })",
-          "replace": "true"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed/src/algebra/properties.rs",
-          "function": "is_resumable_without_recompute",
           "category": "postcondition not satisfied"
         }
       ]

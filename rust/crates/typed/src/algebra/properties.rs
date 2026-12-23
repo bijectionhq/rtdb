@@ -508,11 +508,6 @@ pub enum Continuation {
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Continuation {
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self is OrderedSeek || self is RetainedState)))]
-    pub const fn is_resumable_without_recompute(self) -> bool {
-        matches!(self, Self::OrderedSeek { .. } | Self::RetainedState { .. })
-    }
-
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self is RecomputesPerPage)))]
     pub const fn recomputes_per_page(self) -> bool {
         matches!(self, Self::RecomputesPerPage { .. })

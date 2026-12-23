@@ -26,7 +26,6 @@ pub const FENCE_CENSUS_UNSETTLED: Code = Code::new("rtdb/fence-census-unsettled"
 pub const FENCE_REBUILD_UNKNOWN: Code = Code::new("rtdb/fence-rebuild-unknown", Kind::NotFound(rtdb_value::error::NotFoundKind::FenceRebuildUnknown));
 pub const FENCE_REBUILD_CONFLICT: Code = Code::new("rtdb/fence-rebuild-conflict", Kind::Conflict(ConflictKind::FenceRebuildConflict));
 
-pub const GLOBAL_CHANGED: Code = Code::new("rtdb/global-changed", Kind::Conflict(ConflictKind::GlobalChanged));
 pub const READ_PAGE_BYTES: Code = Code::new(
     "rtdb.typed/read-page-bytes",
     Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::MemoryBudget)),

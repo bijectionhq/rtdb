@@ -362,12 +362,6 @@ pub fn parent_key_of(id: &BoundId) -> Vec<u8> { row_key(BOUND_PLACE, id) }
 /// The storage key of `owner`'s block row of the bound whose identity is `id`.
 pub fn block_key_of(id: &BoundId, owner: u64) -> Vec<u8> { row_key(&owner.to_be_bytes(), id) }
 
-/// The shard a block row stored at `key` lies at: the owner its key's place names. `None` for a key that names no owner.
-pub fn block_owner_of_key(key: &[u8]) -> Option<u64> {
-    let (place, _) = rtdb_value::place::split_key(key)?;
-    Some(u64::from_be_bytes(place.try_into().ok()?))
-}
-
 /// The scope group's bytes: the scope columns' values in declared order. `None` for a type a total cannot group by.
 pub(crate) fn scope_bytes(values: &[Value]) -> Option<Vec<u8>> {
     scope::bytes(values, &|value: &crate::model::F64| value.0.to_bits())
@@ -591,7 +585,7 @@ mod tests {
         assert_eq!((read_block(&stored), block_owner(&stored), block_bound(&stored)), (Some(block), Some(3), Some(key().id())));
         assert_ne!(key().block_key(3), key().block_key(4), "each owner has its own block");
         assert_ne!(key().parent_key(), key().block_key(0));
-        assert_eq!((block_owner_of_key(&key().block_key(3)), stored.key()), (Some(3), key().block_key(3)), "a block's key names the shard it lies at");
+        assert_eq!(stored.key(), key().block_key(3));
     }
 
     #[test]

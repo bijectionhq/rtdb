@@ -24,7 +24,7 @@ use crate::{
         join_chain::{self, DagRelationship, MAX_RELATIONSHIPS},
         resumable::{SeekInputs, SeekPlan, plan_group_seek_with_receipt},
     },
-    read::{AccessPath, ExactFallback},
+    read::ExactFallback,
 };
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
@@ -147,23 +147,6 @@ impl PhysicalStrategy {
             Self::WindowStreamingIndex => "window_streaming_index",
             Self::WindowTopKPerPartition => "window_top_k_per_partition",
             Self::WindowMaterializedSort => "window_materialized_sort",
-        }
-    }
-
-    pub const fn from_access_path(access: AccessPath) -> Self {
-        match access {
-            AccessPath::NoAccess => Self::NoAccess,
-            AccessPath::PlaceSeek => Self::PlaceScan,
-            AccessPath::PrimaryKeySeek => Self::PrimaryKeySeek,
-            AccessPath::OrderedIndexSeek => Self::OrderedIndexSeek,
-            AccessPath::UnitsSeek => Self::UnitsSeek,
-            AccessPath::WholeTable => Self::WholeTableScan,
-            AccessPath::Text => Self::RankTextBm25,
-            AccessPath::VectorExact => Self::RankVectorExact,
-            AccessPath::VectorApproximate => Self::RankVectorApproximate,
-            AccessPath::Spatial => Self::RankSpatialDistance,
-            AccessPath::Fuse => Self::RankFused,
-            AccessPath::Total => Self::GroupIndexOnly,
         }
     }
 
@@ -637,21 +620,6 @@ impl RelationStats {
         }
     }
 
-    /// Whether these statistics may legally steer physical cost selection on a public-clear scope.
-    pub const fn is_usable(
-        &self,
-        disclosure: &Disclosure,
-        staged: bool,
-        allow_cost_alternatives: bool,
-    ) -> bool {
-        !self.stale
-            && !staged
-            && is_public_clear(disclosure, allow_cost_alternatives)
-            && self.provenance.is_admissible(None)
-            && !self.provenance.sketches_dropped
-            && self.committed_rows.is_some()
-    }
-
     /// Strict step-level usability check ensuring zero fabricated defaults and zero
     /// partial-stats cost inversion (`CH-03`):
     /// - Requires public clear atemporal properties, fresh cut-exact provenance, and `committed_rows`.
@@ -876,33 +844,6 @@ pub const fn sorted_workspace(right: usize) -> usize {
 /// most triples its final size while it grows.
 pub const fn run_workspace(right: usize) -> usize {
     sorted_workspace(right).saturating_mul(3).saturating_add(4 * size_of::<usize>())
-}
-
-/// Compare search costs over the exact admitted lengths. Emitting matches
-/// costs up to left * right for every strategy, independently of the search
-/// cost. Never reserve output from a uniform-key assumption. The checks for
-/// order are linear and are part of every choice.
-pub fn join_strategy(inputs: JoinInputs, scratch_bytes: usize) -> JoinStrategy {
-    let JoinInputs { left, right, left_ordered, right_ordered } = inputs;
-    if left == 0 || right == 0 {
-        return JoinStrategy::Nested;
-    }
-    // Two partition points per probe. This models comparisons, not a CPU
-    // ceiling.
-    let depth = (usize::BITS - right.leading_zeros()) as usize;
-    let direct = left.saturating_mul(right);
-    let seek = left.saturating_mul(2 * depth);
-    let mut best = (direct, JoinStrategy::Nested);
-    let mut consider = |cost: usize, strategy| if cost < best.0 { best = (cost, strategy) };
-    if right_ordered {
-        consider(seek, JoinStrategy::Seek);
-        if left_ordered {
-            consider(right.saturating_add(left.saturating_mul(depth)), JoinStrategy::Merge);
-        }
-    } else if scratch_bytes >= sorted_workspace(right) {
-        consider(right.saturating_mul(depth).saturating_add(seek), JoinStrategy::Sorted);
-    }
-    best.1
 }
 
 /// How an equality join reads its right relation for one batch of distinct
@@ -3012,7 +2953,7 @@ impl<'a, K: Ord> JoinMatches<'a, K> {
 mod tests {
     use super::{
         JOIN_SCRATCH_BYTES, JoinAccess, JoinAccessInputs, JoinInputs, JoinMatches, JoinStrategy, ProbeAccess,
-        ProbeInputs, join_access, join_strategy, probe_access, sorted_workspace,
+        ProbeInputs, join_access, plan_join_strategy, probe_access, sorted_workspace,
     };
 
     #[test]
@@ -3126,6 +3067,7 @@ mod tests {
     fn search_cost_order_and_workspace_choose_only_admissible_strategies() {
         let inputs = |left, right, left_ordered, right_ordered| JoinInputs { left, right, left_ordered, right_ordered };
         let bytes = JOIN_SCRATCH_BYTES;
+        let join_strategy = |inputs, scratch_bytes| plan_join_strategy(inputs, scratch_bytes, &crate::algebra::Disclosure::PUBLIC, true).plan;
         assert_eq!(join_strategy(inputs(0, 64, true, true), bytes), JoinStrategy::Nested);
         assert_eq!(join_strategy(inputs(2, 4, false, false), bytes), JoinStrategy::Nested);
         assert_eq!(join_strategy(inputs(64, 1024, false, true), 0), JoinStrategy::Seek);

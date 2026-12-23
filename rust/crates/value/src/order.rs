@@ -676,7 +676,6 @@ pub struct Direction {
 
 impl Direction {
     pub const ASC_NULLS_LAST: Self = Self { descending: false, nulls_first: false };
-    pub const ASC_NULLS_FIRST: Self = Self { descending: false, nulls_first: true };
     pub const DESC_NULLS_FIRST: Self = Self { descending: true, nulls_first: true };
     pub const DESC_NULLS_LAST: Self = Self { descending: true, nulls_first: false };
 

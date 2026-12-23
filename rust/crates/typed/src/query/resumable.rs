@@ -188,16 +188,6 @@ impl ResumeStrategy {
             Self::SeekProgressEmpty => "seek_progress_empty",
         }
     }
-
-    /// True iff this resumed page read at least part of its answer from bounded retained state.
-    pub const fn used_retained_state(self) -> bool {
-        matches!(self, Self::RetainedHit | Self::RetainedThenSeek)
-    }
-
-    /// True iff this resumed page recomputed the full input at the sealed cut.
-    pub const fn recomputed_full_input(self) -> bool {
-        matches!(self, Self::RecomputedPage)
-    }
 }
 
 /// Closed, disclosure-safe reason why a retained continuation snapshot fell
@@ -713,13 +703,6 @@ mod tests {
     #[test]
     fn resume_strategy_and_fallback_report_truthful_classification() {
         assert_eq!(ResumeStrategy::RetainedHit.as_str(), "retained_hit");
-        assert!(ResumeStrategy::RetainedHit.used_retained_state());
-        assert!(!ResumeStrategy::RetainedHit.recomputed_full_input());
-        assert!(ResumeStrategy::RetainedThenSeek.used_retained_state());
-        assert!(!ResumeStrategy::PartitionRefold.used_retained_state());
-        assert!(!ResumeStrategy::PartitionRefold.recomputed_full_input());
-        assert!(ResumeStrategy::RecomputedPage.recomputed_full_input());
-        assert!(!ResumeStrategy::RecomputedPage.used_retained_state());
         assert_eq!(ResumeStrategy::RunSplitResume.as_str(), "run_split_resume");
         assert_eq!(ResumeStrategy::SeekProgressEmpty.as_str(), "seek_progress_empty");
         assert_eq!(ResumeFallback::CrossProcess.as_str(), "cross_process");

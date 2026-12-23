@@ -9,7 +9,7 @@
 //! [`crate::query::join_chain`] never alter delivered [`Properties`] and never
 //! enter a continuation seal or answer.
 
-use crate::{query::equijoin::Mode, read::ExactFallback};
+use crate::query::equijoin::Mode;
 
 mod evidence;
 mod properties;
@@ -194,26 +194,6 @@ impl Properties {
             valid_time,
             disclosure,
             dependency: Dependency::snapshot(clock_bound, disclosure.erasure_unit_sensitive),
-            approximation: Approximation::Exact,
-            continuation: Continuation::None,
-            bounds: Bounds {
-                logical_limit,
-                work_charged: true,
-                workspace_charged: true,
-                reply_byte_split: false,
-            },
-        }
-    }
-
-    /// Properties of a native series bucket or resampling reduction.
-    pub const fn series_window(disclosure: Disclosure, logical_limit: Option<u64>) -> Self {
-        Self {
-            order: Order::ValidTime { ascending: true },
-            identity: Identity::EntitySlice,
-            multiplicity: Multiplicity::Unique,
-            valid_time: ValidTime::Interval { closed: true },
-            disclosure,
-            dependency: Dependency::snapshot(disclosure.expiry_enforced, disclosure.erasure_unit_sensitive),
             approximation: Approximation::Exact,
             continuation: Continuation::None,
             bounds: Bounds {
@@ -636,13 +616,6 @@ impl RequestedApproximation {
 }
 
 impl FallbackReason {
-    pub const fn from_exact_fallback(reason: ExactFallback) -> Self {
-        match reason {
-            ExactFallback::ReaderLabels => Self::ReaderLabels,
-            ExactFallback::NoActiveRouter => Self::NoActiveRouter,
-        }
-    }
-
     /// True iff this reason depends solely on declared schema, query shape, or
     /// frame policy — never on underlying row statistics, cache residency, or
     /// cross-reader runtime state.
@@ -905,6 +878,7 @@ pub fn compose_order_limit(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::read::ExactFallback;
 
     fn public_scan(col: &str) -> Properties {
         Properties::index_scan(vec![col.into()], false, ValidTime::Atemporal, Disclosure::PUBLIC, true, Some(1024))
