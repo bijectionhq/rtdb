@@ -3,12 +3,15 @@
 pub mod catalog;
 pub mod rows;
 mod addresses;
+pub(crate) mod fields;
 mod ordered_codec;
+mod plain;
 mod text_erase;
 mod text_writes;
 use rtdb_value::coord::HOME_OWNER;
 pub(crate) use catalog::opened_base;
-pub use catalog::{BATCH_SEAL_BYTES, CatalogPublish, FOLD_ENCODER, FlushCut, Removed, RootCovered, RootPublish, SketchesDropped};
+pub use catalog::{BATCH_SEAL_BYTES, CatalogPublish, FOLD_ENCODER, FlushCut, Removed, RootPublish, SketchesDropped};
+pub use plain::{HistoryFloorRaised, HistoryPinRequestRefused, HistoryWindow, Punctured, RootCovered};
 pub use addresses::{KeyedRowAddress, RowAddress, RowAddresses, RowSlot};
 pub use rows::TxBatch;
 pub use text_erase::{TextEraseCorrections, TextErasePartitions, TextEraseSources};
@@ -19,8 +22,9 @@ use std::collections::BTreeSet;
 use prost::Message;
 use rtdb_value::schema::{Schema, SchemaId};
 use rtdb_value::{
-    coord::{DatabaseId, Version},
+    coord::Version,
     error::{Anomaly, Result},
+    proto_field::FieldError,
     timestamp::Timestamp,
 };
 
@@ -155,122 +159,40 @@ impl TryFrom<proto::HistoryPinReleased> for HistoryPinReleased {
     }
 }
 
-/// A request refused definitely with no receipt: the pins it arms settle as its refusal settles them, and the request is
-/// fenced until the latest expiry among the placements this frees ([`crate::history::DbHead::pin_request_refused`]).
-/// `request` is the settling digest of its transaction key ([`rtdb_history::history_pin::settling_key`]).
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct HistoryPinRequestRefused {
-    pub request: [u8; 32],
-}
-
 impl Schema for HistoryPinRequestRefused {
     const NAME: &'static str = HISTORY_PIN_REQUEST_REFUSED_NAME;
     const ID: SchemaId = HISTORY_PIN_REQUEST_REFUSED_ID;
 
-    fn encode(&self) -> Result<Vec<u8>> {
-        Ok(proto::HistoryPinRequestRefused { request: Some(self.request.to_vec()) }.encode_to_vec())
-    }
+    fn encode(&self) -> Result<Vec<u8>> { Ok(self.payload()) }
 
-    fn try_decode(bytes: &[u8]) -> Result<Self> {
-        let refused = proto::HistoryPinRequestRefused::decode(bytes).map_err(|error| invalid(error.to_string()))?;
-        let request = refused.request.ok_or_else(|| invalid("A refused pin request names its request"))?;
-        Ok(Self { request: request.try_into().map_err(|_| invalid("A refused pin request is a 32-byte digest"))? })
-    }
-}
-
-/// Sets the database's history retention window in microseconds.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct HistoryWindow {
-    pub micros: u64,
+    fn try_decode(bytes: &[u8]) -> Result<Self> { Self::read_payload(bytes).map_err(unread) }
 }
 
 impl Schema for HistoryWindow {
     const NAME: &'static str = HISTORY_WINDOW_NAME;
     const ID: SchemaId = HISTORY_WINDOW_ID;
 
-    fn encode(&self) -> Result<Vec<u8>> {
-        Ok(proto::HistoryWindow { micros: Some(self.micros) }.encode_to_vec())
-    }
+    fn encode(&self) -> Result<Vec<u8>> { Ok(self.payload()) }
 
-    fn try_decode(bytes: &[u8]) -> Result<Self> {
-        proto::HistoryWindow::decode(bytes).map_err(|error| invalid(error.to_string()))?.try_into()
-    }
-}
-
-impl TryFrom<proto::HistoryWindow> for HistoryWindow {
-    type Error = Anomaly;
-
-    fn try_from(window: proto::HistoryWindow) -> Result<Self> {
-        let micros = window.micros.ok_or_else(|| invalid("A history window requires its duration in microseconds"))?;
-        Ok(Self { micros })
-    }
-}
-
-/// Raises the database's history floor to its batch at `position`, whose system time is `time` (microseconds): reads
-/// below it are refused `CutRetired` from the record on, and the history below it becomes collectable. A raise is
-/// monotone: the head refuses one that does not lie above the floor it raised last (spec/history.allium `RaiseFloor`).
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct HistoryFloorRaised {
-    pub position: Version,
-    pub time: i64,
+    fn try_decode(bytes: &[u8]) -> Result<Self> { Self::read_payload(bytes).map_err(unread) }
 }
 
 impl Schema for HistoryFloorRaised {
     const NAME: &'static str = HISTORY_FLOOR_RAISED_NAME;
     const ID: SchemaId = HISTORY_FLOOR_RAISED_ID;
 
-    fn encode(&self) -> Result<Vec<u8>> {
-        Ok(proto::HistoryFloorRaised { position: Some(self.position.0), time: Some(self.time) }.encode_to_vec())
-    }
+    fn encode(&self) -> Result<Vec<u8>> { Ok(self.payload()) }
 
-    fn try_decode(bytes: &[u8]) -> Result<Self> {
-        proto::HistoryFloorRaised::decode(bytes).map_err(|error| invalid(error.to_string()))?.try_into()
-    }
-}
-
-impl TryFrom<proto::HistoryFloorRaised> for HistoryFloorRaised {
-    type Error = Anomaly;
-
-    fn try_from(raised: proto::HistoryFloorRaised) -> Result<Self> {
-        let position = raised.position.ok_or_else(|| invalid("A history floor raise requires its position"))?;
-        let time = raised.time.ok_or_else(|| invalid("A history floor raise requires its system time"))?;
-        Ok(Self { position: Version(position), time })
-    }
-}
-
-/// Records that an erase keyring swap punctured objects for the erase at `erase` in `issuer`'s lineage.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct Punctured {
-    pub issuer: DatabaseId,
-    pub erase: Version,
+    fn try_decode(bytes: &[u8]) -> Result<Self> { Self::read_payload(bytes).map_err(unread) }
 }
 
 impl Schema for Punctured {
     const NAME: &'static str = PUNCTURED_NAME;
     const ID: SchemaId = PUNCTURED_ID;
 
-    fn encode(&self) -> Result<Vec<u8>> {
-        Ok(proto::Punctured {
-            issuer: Some(self.issuer.0.to_vec()),
-            erase: Some(self.erase.0),
-        }.encode_to_vec())
-    }
+    fn encode(&self) -> Result<Vec<u8>> { Ok(self.payload()) }
 
-    fn try_decode(bytes: &[u8]) -> Result<Self> {
-        proto::Punctured::decode(bytes).map_err(|error| invalid(error.to_string()))?.try_into()
-    }
-}
-
-impl TryFrom<proto::Punctured> for Punctured {
-    type Error = Anomaly;
-
-    fn try_from(punctured: proto::Punctured) -> Result<Self> {
-        let issuer = punctured.issuer.and_then(|bytes| bytes.try_into().ok())
-            .map(DatabaseId)
-            .ok_or_else(|| invalid("A puncture record requires a 16-byte issuer database id"))?;
-        let erase = punctured.erase.ok_or_else(|| invalid("A puncture record requires its erase version"))?;
-        Ok(Self { issuer, erase: Version(erase) })
-    }
+    fn try_decode(bytes: &[u8]) -> Result<Self> { Self::read_payload(bytes).map_err(unread) }
 }
 
 /// Installs a new census register declaration version.
@@ -452,8 +374,13 @@ pub(crate) fn invalid(message: impl rtdb_value::error::Wording) -> Anomaly {
     Anomaly::from_code(crate::errors::FOLD_INVALID_SECTION, message)
 }
 
+/// Bytes that are not the message of the section that names them.
+fn unread(error: FieldError) -> Anomaly { invalid(format!("A section does not decode: {error}")) }
+
 #[cfg(test)]
 mod tests {
+    use rtdb_value::coord::DatabaseId;
+
     use super::*;
 
     #[test]

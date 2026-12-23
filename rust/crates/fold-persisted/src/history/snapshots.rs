@@ -1041,6 +1041,9 @@ pub(super) const SNAPSHOT: RecordReader = RecordReader::new(crate::errors::FOLD_
 
 pub(super) fn malformed(error: prost::DecodeError) -> Anomaly { invalid(error.to_string()) }
 
+/// Bytes that are not the message of the section that names them.
+pub(super) fn unread(error: rtdb_value::proto_field::FieldError) -> Anomaly { invalid(format!("A section does not decode: {error}")) }
+
 pub(super) fn invalid(message: impl rtdb_value::error::Wording) -> Anomaly {
     Anomaly::from_code(crate::errors::FOLD_INVALID_SNAPSHOT, message)
 }

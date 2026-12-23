@@ -1,0 +1,136 @@
+{
+  "summary": "A section whose message holds only numbers and digests has exactly one form: it reads back as what was written, and no other bytes are read. The registers of the newest deciding version and of the index rows of a birth hold what was folded into them.",
+  "caller_sources": [
+    "rust/crates/fold-persisted/src/sections.rs",
+    "rust/crates/fold-persisted/src/sections/catalog.rs",
+    "rust/crates/fold-persisted/src/history/decided_through.rs",
+    "rust/crates/fold-persisted/src/history/index_rows.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::fields::one_form": "rust/crates/fold-persisted/src/sections/fields.rs",
+    "proof::fields::ends": "rust/crates/fold-persisted/src/sections/fields.rs",
+    "proof::fields::last": "rust/crates/fold-persisted/src/sections/fields.rs",
+    "proof::fields::write_one": "rust/crates/fold-persisted/src/sections/fields.rs",
+    "proof::fields::read_one": "rust/crates/fold-persisted/src/sections/fields.rs",
+    "proof::fields::write_two": "rust/crates/fold-persisted/src/sections/fields.rs",
+    "proof::fields::read_two": "rust/crates/fold-persisted/src/sections/fields.rs",
+    "proof::fields::write_three": "rust/crates/fold-persisted/src/sections/fields.rs",
+    "proof::fields::read_three": "rust/crates/fold-persisted/src/sections/fields.rs",
+    "proof::plain::HistoryPinRequestRefused::payload": "rust/crates/fold-persisted/src/sections/plain.rs",
+    "proof::plain::HistoryPinRequestRefused::read_payload": "rust/crates/fold-persisted/src/sections/plain.rs",
+    "proof::plain::HistoryWindow::payload": "rust/crates/fold-persisted/src/sections/plain.rs",
+    "proof::plain::HistoryWindow::read_payload": "rust/crates/fold-persisted/src/sections/plain.rs",
+    "proof::plain::HistoryFloorRaised::payload": "rust/crates/fold-persisted/src/sections/plain.rs",
+    "proof::plain::HistoryFloorRaised::read_payload": "rust/crates/fold-persisted/src/sections/plain.rs",
+    "proof::plain::Punctured::payload": "rust/crates/fold-persisted/src/sections/plain.rs",
+    "proof::plain::Punctured::read_payload": "rust/crates/fold-persisted/src/sections/plain.rs",
+    "proof::plain::RootCovered::payload": "rust/crates/fold-persisted/src/sections/plain.rs",
+    "proof::plain::RootCovered::read_payload": "rust/crates/fold-persisted/src/sections/plain.rs",
+    "proof::newest::DecidedThrough::at": "rust/crates/fold-persisted/src/history/decided_through/newest.rs",
+    "proof::newest::DecidedThrough::is_known": "rust/crates/fold-persisted/src/history/decided_through/newest.rs",
+    "proof::newest::DecidedThrough::decide": "rust/crates/fold-persisted/src/history/decided_through/newest.rs",
+    "proof::newest::DecidedThrough::payload": "rust/crates/fold-persisted/src/history/decided_through/newest.rs",
+    "proof::newest::DecidedThrough::read_payload": "rust/crates/fold-persisted/src/history/decided_through/newest.rs",
+    "proof::record::IndexRows::is_known": "rust/crates/fold-persisted/src/history/index_rows/record.rs",
+    "proof::record::IndexRows::inherited": "rust/crates/fold-persisted/src/history/index_rows/record.rs",
+    "proof::record::IndexRows::payload": "rust/crates/fold-persisted/src/history/index_rows/record.rs",
+    "proof::record::IndexRows::read_payload": "rust/crates/fold-persisted/src/history/index_rows/record.rs",
+    "proof::laws::refused": "verification/verus/section_fields/laws.rs",
+    "proof::laws::window": "verification/verus/section_fields/laws.rs",
+    "proof::laws::floor": "verification/verus/section_fields/laws.rs",
+    "proof::laws::punctured": "verification/verus/section_fields/laws.rs",
+    "proof::laws::covered": "verification/verus/section_fields/laws.rs",
+    "proof::laws::decided": "verification/verus/section_fields/laws.rs",
+    "proof::laws::index_rows": "verification/verus/section_fields/laws.rs"
+  },
+  "controls": {
+    "bytes_after_the_last_field_are_ignored": {
+      "defect": "A section with bytes that no build wrote opens as a valid one.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/fields.rs",
+          "find": "Ok((value, rest)) => match end(rest) {",
+          "replace": "Ok((value, rest)) => match { let _ = rest; end(&[]) } {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/fields.rs",
+          "function": "last",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_second_field_takes_the_number_of_the_first": {
+      "defect": "A section is written under the numbers of another message.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/fields.rs",
+          "find": "    a.put(&mut out, 1);\n    b.put(&mut out, 2);\n    #[cfg(verus_keep_ghost)]\n    proof! { assert(out@ =~= two(a, b)); }",
+          "replace": "    a.put(&mut out, 1);\n    b.put(&mut out, 1);\n    #[cfg(verus_keep_ghost)]\n    proof! { assert(out@ =~= two(a, b)); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/fields.rs",
+          "function": "write_two",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_root_covers_its_own_publication": {
+      "defect": "A root is taken as covered by a publication that does not follow it.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/plain.rs",
+          "find": "if through >= publication {",
+          "replace": "if through > publication {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/plain.rs",
+          "function": "read_payload",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_late_record_takes_the_decided_version_back": {
+      "defect": "A seal takes a parent that a client wrote to for one that only a sweep wrote to.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/decided_through/newest.rs",
+          "find": "if newest.0 >= version.0 { return; }",
+          "replace": "if newest.0 == version.0 { return; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/decided_through/newest.rs",
+          "function": "decide",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_fork_of_a_child_without_entries_says_nothing": {
+      "defect": "An erase by unit misses the inherited rows without entries and reports that it is done.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/index_rows/record.rs",
+          "find": "if parent_whole { Self(None) }",
+          "replace": "if !parent_whole { Self(None) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/index_rows/record.rs",
+          "function": "inherited",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

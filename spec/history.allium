@@ -108,6 +108,7 @@
 -- At the append site the current seat must still continue a sealed segment and its base must immediately follow the promised end.
 -- The live prefix must equal that end.
 -- A flush cut encodes its optional transaction before exactly one tip in canonical protobuf field order.
+-- A history window, a floor raise, a refused pin request, a puncture, a root coverage, the decided version and the index rows of a birth hold each field once in the order of its number, and a reader refuses any other bytes.
 -- A recorded transaction zero differs from an absent transaction.
 -- A boundary names its physical end, and an own cut requires its transaction and exactly 184 seal bytes.
 -- The reader refuses nonminimal numbers, wrong tags, duplicate fields, truncation and trailing bytes.
