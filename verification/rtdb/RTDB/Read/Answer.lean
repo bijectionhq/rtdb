@@ -45,7 +45,7 @@ theorem owed_is_select {files : List File} {valid cut : Int} (p : Event → Trut
 theorem point_answers {files opened : List File} {top floor valid cut : Int} {iid : Nat} (p : Event → Truth)
     (described : ∀ f ∈ files, Described (rowsOf files) top f)
     (sub : ∀ f ∈ opened, f ∈ files)
-    (opens : ∀ f ∈ files, PointOpens f floor iid → f ∈ opened)
+    (opens : ∀ f ∈ files, (∃ e ∈ f.rows, e.iid = iid) → PointOpens f floor iid → f ∈ opened)
     (before : cut < top) (fromValid : floor ≤ valid) (fromCut : floor ≤ cut)
     (e : Event) (asked : e.iid = iid) :
     Owed opened p valid cut e ↔ Owed files p valid cut e := by
@@ -80,7 +80,7 @@ theorem index_answers {files : List File} {opened : Nat → List File} {nominate
     {top floor valid cut : Int} (p : Event → Truth)
     (described : ∀ f ∈ files, Described (rowsOf files) top f)
     (sub : ∀ iid, ∀ f ∈ opened iid, f ∈ files)
-    (opens : ∀ iid, ∀ f ∈ files, PointOpens f floor iid → f ∈ opened iid)
+    (opens : ∀ iid, ∀ f ∈ files, (∃ e ∈ f.rows, e.iid = iid) → PointOpens f floor iid → f ∈ opened iid)
     (nominates : ∀ f ∈ files, ∀ e ∈ f.rows, admits (p e) = true → nominated e.iid)
     (before : cut < top) (fromValid : floor ≤ valid) (fromCut : floor ≤ cut) (e : Event) :
     (nominated e.iid ∧ Owed (opened e.iid) p valid cut e) ↔ Owed files p valid cut e := by

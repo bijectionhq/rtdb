@@ -1,5 +1,5 @@
 {
-  "summary": "Bits packed into words: marking one bit changes no other, a bit past the end is never held, and the words are the one form of their bits.",
+  "summary": "Bits packed into words: marking one bit changes no other, a bit past the end is never held, and the words are the one form of their bits. A page's IID filter admits every IID that it was built from.",
   "caller_sources": [
     "rust/crates/format/src/lib.rs",
     "rust/crates/format/src/timeseries.rs",
@@ -20,7 +20,13 @@
     "proof::packed_bits::PackedBits::all": "rust/crates/format/src/packed_bits.rs",
     "proof::laws::a_mark_is_found": "verification/verus/packed_bits/laws.rs",
     "proof::laws::nothing_is_held_past_the_end": "verification/verus/packed_bits/laws.rs",
-    "proof::packed_bits::last_byte_mask": "rust/crates/format/src/packed_bits.rs"
+    "proof::packed_bits::last_byte_mask": "rust/crates/format/src/packed_bits.rs",
+    "proof::filter_step::mix": "rust/crates/format/src/trie/filter_step.rs",
+    "proof::filter_step::probe": "rust/crates/format/src/trie/filter_step.rs",
+    "proof::filter_step::place": "rust/crates/format/src/trie/filter_step.rs",
+    "proof::filter_step::mark_entry": "rust/crates/format/src/trie/filter_step.rs",
+    "proof::filter_step::admits_entry": "rust/crates/format/src/trie/filter_step.rs",
+    "proof::laws::a_filter_never_denies_what_it_was_built_from": "verification/verus/packed_bits/laws.rs"
   },
   "controls": {
     "the_tail_is_kept": {
@@ -87,6 +93,40 @@
         {
           "file": "rust/crates/format/src/packed_bits.rs",
           "function": "last_byte_mask",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_place_is_not_marked": {
+      "defect": "The last place of an IID is left unmarked.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/trie/filter_step.rs",
+          "find": "        marks.mark(place(probe, size, i));",
+          "replace": "        if i + 1 < PROBES { marks.mark(place(probe, size, i)); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/trie/filter_step.rs",
+          "function": "mark_entry",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "the_probe_starts_elsewhere": {
+      "defect": "A lookup mixes the halves in another order than the filter was built with.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/trie/filter_step.rs",
+          "find": "    let first = mix(low ^ mix(high));\n    (first, mix(",
+          "replace": "    let first = mix(high ^ mix(low));\n    (first, mix("
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/trie/filter_step.rs",
+          "function": "probe",
           "category": "postcondition not satisfied"
         }
       ]

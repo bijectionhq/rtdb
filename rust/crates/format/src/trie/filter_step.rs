@@ -1,0 +1,133 @@
+//! The marks that an IID leaves in a page's filter. `verification/verus/packed_bits` mounts this file.
+//!
+//! An IID marks `PROBES` places. The filter admits an IID where all its places are marked, so it admits each IID that it was
+//! built from, whatever was marked after it (`mark_entry`). It may also admit an IID that no one put there.
+
+#![allow(unexpected_cfgs)]
+
+use crate::packed_bits::PackedBits;
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+/// How many places each IID marks.
+const PROBES: u64 = 5;
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+pub closed spec fn mixed(value: u64) -> u64 {
+    let a = value.wrapping_add(0x9e37_79b9_7f4a_7c15u64);
+    let b = (a ^ (a >> 30u64)).wrapping_mul(0xbf58_476d_1ce4_e5b9u64);
+    let c = (b ^ (b >> 27u64)).wrapping_mul(0x94d0_49bb_1331_11ebu64);
+    c ^ (c >> 31u64)
+}
+
+pub closed spec fn probed(low: u64, high: u64) -> (u64, u64) {
+    let first = mixed(low ^ mixed(high));
+    (first, mixed(first ^ high) | 1u64)
+}
+
+pub closed spec fn placed(probe: (u64, u64), size: int, i: u64) -> int {
+    (probe.0.wrapping_add(i.wrapping_mul(probe.1)) as int) % size
+}
+
+pub closed spec fn marks_first(marks: PackedBits, probe: (u64, u64), count: u64) -> bool {
+    forall|i: u64| i < count ==>
+        0 <= #[trigger] placed(probe, marks.size(), i) < marks.size() && marks.bits()[placed(probe, marks.size(), i)]
+}
+
+/// Every place of the IID with these two halves is marked.
+pub closed spec fn admits(marks: PackedBits, low: u64, high: u64) -> bool {
+    marks_first(marks, probed(low, high), PROBES)
+}
+
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == mixed(value)))]
+fn mix(value: u64) -> u64 {
+    let a = value.wrapping_add(0x9e37_79b9_7f4a_7c15u64);
+    let b = (a ^ (a >> 30u64)).wrapping_mul(0xbf58_476d_1ce4_e5b9u64);
+    let c = (b ^ (b >> 27u64)).wrapping_mul(0x94d0_49bb_1331_11ebu64);
+    c ^ (c >> 31u64)
+}
+
+/// Where an IID's places start and how far apart they are. A locality prefix leaves the leading bytes of an IID far from
+/// uniform, so both halves are mixed.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == probed(low, high)))]
+fn probe(low: u64, high: u64) -> (u64, u64) {
+    let first = mix(low ^ mix(high));
+    (first, mix(first ^ high) | 1u64)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires size > 0,
+    ensures out == placed(probe, size as int, i), out < size,
+))]
+fn place(probe: (u64, u64), size: usize, i: u64) -> usize {
+    let hash = probe.0.wrapping_add(i.wrapping_mul(probe.1));
+    #[cfg(verus_keep_ghost)]
+    proof! { vstd::arithmetic::div_mod::lemma_mod_pos_bound(hash as int, size as int); }
+    (hash % (size as u64)) as usize
+}
+
+/// Puts an IID in the filter. The filter then admits it, and still admits every IID that it admitted before.
+#[cfg_attr(verus_keep_ghost, verus_spec(
+    requires old(marks).well(), old(marks).size() > 0,
+    ensures
+        final(marks).well(),
+        final(marks).size() == old(marks).size(),
+        admits(*final(marks), low, high),
+        forall|l: u64, h: u64| admits(*old(marks), l, h) ==> #[trigger] admits(*final(marks), l, h),
+))]
+pub fn mark_entry(marks: &mut PackedBits, low: u64, high: u64) {
+    let size = marks.len();
+    let probe = probe(low, high);
+    let mut i = 0u64;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            size > 0,
+            i <= PROBES,
+            probe == probed(low, high),
+            marks.well(),
+            marks.size() == size,
+            old(marks).size() == size,
+            marks_first(*marks, probe, i),
+            forall|at: int| 0 <= at < size && old(marks).bits()[at] ==> #[trigger] marks.bits()[at],
+        decreases PROBES - i,
+    ))]
+    while i < PROBES {
+        marks.mark(place(probe, size, i));
+        i += 1;
+    }
+}
+
+/// Whether the filter admits an IID.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires marks.well(), marks.size() > 0,
+    ensures out == admits(*marks, low, high),
+))]
+pub fn admits_entry(marks: &PackedBits, low: u64, high: u64) -> bool {
+    let size = marks.len();
+    let probe = probe(low, high);
+    let mut i = 0u64;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            size > 0,
+            i <= PROBES,
+            probe == probed(low, high),
+            marks.well(),
+            marks.size() == size,
+            marks_first(*marks, probe, i),
+        decreases PROBES - i,
+    ))]
+    while i < PROBES {
+        let at = place(probe, size, i);
+        if !marks.holds(at) {
+            #[cfg(verus_keep_ghost)]
+            proof! { assert(!marks.bits()[placed(probe, marks.size(), i)]); }
+            return false;
+        }
+        i += 1;
+    }
+    true
+}

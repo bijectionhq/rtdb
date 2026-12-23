@@ -215,11 +215,12 @@ theorem rows_sub {files opened : List File} (sub : ∀ f ∈ opened, f ∈ files
   exact mem_rowsOf.mpr ⟨f, sub f fm, held⟩
 
 /-- **Point reads, range reads and counts.** Whatever its date, cap or level, the file of a current event is opened, and
-the read shows an event exactly if the table does. -/
+the read shows an event exactly if the table does. A reader may skip a file that holds no row of the entity. Its IID filter
+finds such files, and never denies one that holds a row (Verus `packed_bits`, `mark_entry`). -/
 theorem point_reads_the_row {files opened : List File} {top floor valid cut : Int} {iid : Nat}
     (described : ∀ f ∈ files, Described (rowsOf files) top f)
     (sub : ∀ f ∈ opened, f ∈ files)
-    (opens : ∀ f ∈ files, PointOpens f floor iid → f ∈ opened)
+    (opens : ∀ f ∈ files, (∃ e ∈ f.rows, e.iid = iid) → PointOpens f floor iid → f ∈ opened)
     (before : cut < top) (fromValid : floor ≤ valid) (fromCut : floor ≤ cut)
     {e : Event} (asked : e.iid = iid) :
     Current (rowsOf opened) e valid cut ↔ Current (rowsOf files) e valid cut := by
@@ -229,7 +230,7 @@ theorem point_reads_the_row {files opened : List File} {top floor valid cut : In
     obtain ⟨f, fm, held⟩ := mem_rowsOf.mp now.1
     have bounds := (described f fm).iids t held
     rw [same] at bounds
-    exact mem_rowsOf.mpr ⟨f, opens f fm
+    exact mem_rowsOf.mpr ⟨f, opens f fm ⟨t, held, same⟩
       ⟨current_passes_date (described f fm) held now before fromValid fromCut, bounds⟩, held⟩
   constructor
   · intro ⟨member, covers, most⟩
@@ -391,7 +392,7 @@ theorem index_reads_the_row {files : List File} {opened : Nat → List File} {no
     {wanted : Event → Prop} {top floor valid cut : Int}
     (described : ∀ f ∈ files, Described (rowsOf files) top f)
     (sub : ∀ iid, ∀ f ∈ opened iid, f ∈ files)
-    (opens : ∀ iid, ∀ f ∈ files, PointOpens f floor iid → f ∈ opened iid)
+    (opens : ∀ iid, ∀ f ∈ files, (∃ e ∈ f.rows, e.iid = iid) → PointOpens f floor iid → f ∈ opened iid)
     (nominates : ∀ f ∈ files, ∀ e ∈ f.rows, wanted e → nominated e.iid)
     (before : cut < top) (fromValid : floor ≤ valid) (fromCut : floor ≤ cut) (e : Event) :
     (nominated e.iid ∧ Current (rowsOf (opened e.iid)) e valid cut ∧ wanted e) ↔

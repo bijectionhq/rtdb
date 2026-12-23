@@ -1,6 +1,7 @@
 // What an owner of packed bits relies on.
 
 use crate::packed_bits::PackedBits;
+use crate::filter_step::{admits_entry, mark_entry};
 use vstd::prelude::*;
 
 verus! {
@@ -24,6 +25,18 @@ fn nothing_is_held_past_the_end(len: usize, at: usize)
     bits.mark(at);
     let held = bits.holds(at);
     assert(!held && bits.size() == len);
+}
+
+/// An IID that was put in a filter is admitted, whatever is put there after it. IIDs are given by their halves.
+fn a_filter_never_denies_what_it_was_built_from(size: usize, first: (u64, u64), second: (u64, u64))
+    requires size > 0,
+{
+    let mut marks = PackedBits::new(size);
+    mark_entry(&mut marks, first.0, first.1);
+    mark_entry(&mut marks, second.0, second.1);
+    let early = admits_entry(&marks, first.0, first.1);
+    let late = admits_entry(&marks, second.0, second.1);
+    assert(early && late);
 }
 
 }

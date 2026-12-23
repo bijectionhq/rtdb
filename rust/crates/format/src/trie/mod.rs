@@ -1,5 +1,6 @@
 pub mod bloom;
 mod bucketer;
+mod filter_step;
 mod insert_step;
 mod leaf_find_step;
 mod leaf_merge_step;

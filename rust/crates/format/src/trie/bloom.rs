@@ -1,35 +1,21 @@
 use rtdb_value::{error::{Anomaly, Result}, id::Iid};
 
+use super::filter_step::{admits_entry, mark_entry};
 use crate::{field, packed_bits::PackedBits};
 
-/// Bit positions each IID sets in a page's filter.
-pub const K: usize = 5;
 const BITS_PER_ENTRY: u32 = 10;
 const MAX_BITS: u32 = 1 << 24;
 
-/// The bit positions of `iid` in a filter of `bits` bits; insert and probe both call this, so a filter
-/// cannot report a false negative for an IID it was built from.
-pub fn value_positions(iid: &Iid, bits: u32) -> [u32; K] {
-    let bits = u64::from(bits.max(1));
-    let low = u64::from_le_bytes(std::array::from_fn(|i| iid.0[i]));
-    let high = u64::from_le_bytes(std::array::from_fn(|i| iid.0[8 + i]));
-    // A locality prefix leaves the leading bytes of an IID far from uniform, so both halves are mixed.
-    let first = mix(low ^ mix(high));
-    let step = mix(first ^ high) | 1;
-    std::array::from_fn(|i| (first.wrapping_add((i as u64).wrapping_mul(step)) % bits) as u32)
+/// The two halves of an IID, little-endian.
+fn halves(iid: &Iid) -> (u64, u64) {
+    let (low, high) = iid.0.split_at(8);
+    let half = |bytes: &[u8]| u64::from_le_bytes(std::array::from_fn(|i| bytes[i]));
+    (half(low), half(high))
 }
 
-fn mix(mut value: u64) -> u64 {
-    value = value.wrapping_add(0x9e37_79b9_7f4a_7c15);
-    value = (value ^ (value >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-    value = (value ^ (value >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
-    value ^ (value >> 31)
-}
-
-/// An IID membership filter over one page.
+/// An IID membership filter over one page. It never denies an IID that was inserted (`filter_step`). It has at least one bit.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Bloom {
-    bits: u32,
     marks: PackedBits,
 }
 
@@ -37,25 +23,26 @@ impl Bloom {
     /// A filter sized for `entries` IIDs at about one percent false positives.
     pub fn with_capacity(entries: usize) -> Self {
         let bits = u32::try_from(entries).unwrap_or(u32::MAX).saturating_mul(BITS_PER_ENTRY).clamp(64, MAX_BITS);
-        Self { bits, marks: PackedBits::new(bits as usize) }
+        Self { marks: PackedBits::new(bits as usize) }
     }
 
-    pub fn bits(&self) -> u32 { self.bits }
+    /// At most `MAX_BITS`.
+    pub fn bits(&self) -> u32 { self.marks.len() as u32 }
 
     pub fn insert(&mut self, iid: &Iid) {
-        for position in value_positions(iid, self.bits) {
-            self.marks.mark(position as usize);
-        }
+        let (low, high) = halves(iid);
+        mark_entry(&mut self.marks, low, high);
     }
 
     pub fn may_contain(&self, iid: &Iid) -> bool {
-        value_positions(iid, self.bits).iter().all(|&position| self.marks.holds(position as usize))
+        let (low, high) = halves(iid);
+        admits_entry(&self.marks, low, high)
     }
 
     /// The bit count, then each word, all little-endian.
     pub fn to_bytes(&self) -> Vec<u8> {
         let mut bytes = Vec::with_capacity(4 + 8 * self.marks.words().len());
-        bytes.extend_from_slice(&self.bits.to_le_bytes());
+        bytes.extend_from_slice(&self.bits().to_le_bytes());
         for word in self.marks.words() { bytes.extend_from_slice(&word.to_le_bytes()); }
         bytes
     }
@@ -71,7 +58,7 @@ impl Bloom {
         let words = words.iter().map(|word| u64::from_le_bytes(*word)).collect();
         let marks = PackedBits::exact(words, bits as usize)
             .ok_or_else(|| invalid("IID filter sets bits past its bit count"))?;
-        Ok(Self { bits, marks })
+        Ok(Self { marks })
     }
 }
 
@@ -84,9 +71,10 @@ mod tests {
     use super::*;
 
     fn iid(seed: u64) -> Iid {
+        let scattered = seed.wrapping_mul(0x9e37_79b9_7f4a_7c15);
         let mut bytes = [0; 16];
-        bytes[..8].copy_from_slice(&mix(seed).to_le_bytes());
-        bytes[8..].copy_from_slice(&mix(!seed).to_le_bytes());
+        bytes[..8].copy_from_slice(&scattered.to_le_bytes());
+        bytes[8..].copy_from_slice(&seed.to_le_bytes());
         Iid(bytes)
     }
 
@@ -103,9 +91,23 @@ mod tests {
 
     #[test]
     fn iids_sharing_a_locality_prefix_still_spread_across_the_filter() {
-        let prefixed = |seed: u8| { let mut bytes = [7; 16]; bytes[15] = seed; Iid(bytes) };
-        let positions = (0..=255).flat_map(|seed| value_positions(&prefixed(seed), 4096)).collect::<std::collections::BTreeSet<_>>();
-        assert!(positions.len() > 900, "{}", positions.len());
+        let mut filter = Bloom::with_capacity(410);
+        assert_eq!(filter.bits(), 4100);
+        for seed in 0..=255 {
+            let mut bytes = [7; 16];
+            bytes[15] = seed;
+            filter.insert(&Iid(bytes));
+        }
+        let marked = filter.marks.words().iter().map(|word| word.count_ones()).sum::<u32>();
+        assert!(marked > 900, "{marked}");
+    }
+
+    #[test]
+    fn an_iid_marks_the_places_that_stored_filters_hold() {
+        let mut filter = Bloom::with_capacity(1);
+        let iid = Iid(std::array::from_fn(|i| i as u8));
+        filter.insert(&iid);
+        assert_eq!(filter.to_bytes(), [&64u32.to_le_bytes()[..], &0x0000924800000000u64.to_le_bytes()].concat());
     }
 
     #[test]
