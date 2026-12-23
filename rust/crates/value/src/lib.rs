@@ -72,8 +72,8 @@ pub mod relay;
 pub mod list_value;
 pub mod logical;
 pub mod murmur3;
-#[cfg(feature = "arrow")]
 pub mod nearest_integer;
+#[cfg(feature = "arrow")]
 pub mod numeric;
 #[cfg(feature = "arrow")]
 pub mod numeric_list;
