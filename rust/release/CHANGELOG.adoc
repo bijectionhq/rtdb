@@ -466,6 +466,14 @@ A Flight SQL client that cancelled a `DoPut` in the middle, or stopped while it 
 Such a request is now refused, and nothing of it runs.
 A bulk ingest outside a transaction still commits each batch as it comes, so the batches before the cut stay.
 
+=== A query with more than one row of arguments is refused
+
+A prepared Flight SQL query took the first row of the arguments that were bound to it and ignored the others in silence, so the answer was that of one row.
+The bind is now refused with `rtdb.columnar/argument-rows`, and so is a ticket of the earlier build that carries several rows. Bind and run the query once for each row.
+The same holds for a `SET` with several rows of arguments over Flight SQL.
+An `INSERT`, `UPDATE`, `PATCH`, `DELETE` or `ERASE` that is bound as a query and run by `GetFlightInfo` still takes several rows in one Arrow batch. A second batch was ignored and is now refused: use `CommandPreparedStatementUpdate`, which takes them all.
+The C ABI and ADBC refused such a query before, with `rtdb.ffi/incorrect-arg-count`. A PostgreSQL `Bind` and a native query carry one row by their form.
+
 === A stored object is read only from an answer that says where it ends
 
 A whole object that the object store sent without a length and without chunks was taken as it came, so one whose connection was lost midway could pass for a shorter object until its key, digest or format refused it.

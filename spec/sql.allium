@@ -11,6 +11,7 @@
 
 -- SQL query settings belong to a statement query and apply throughout its nested queries, subject to explicit table extents.
 -- Unevaluated clock and snapshot time expressions validate scalar names, arities and literals without resolving operand overloads.
+-- A query takes one row of arguments and refuses more.
 -- Row and Arrow execution resolve statement settings from the bound plan and argument row before constructing the execution context.
 -- Splitting an ordered input into Arrow batches preserves the arrival order of tied Top-K survivors and the multiplicity and order of primitive join matches.
 -- Top-K reuses vacated source slots and charges survivor gathering during compaction and fallback.

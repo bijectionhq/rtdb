@@ -21,7 +21,7 @@ const INVALID_ARGUMENTS: Code = Code::new(
     Kind::Incorrect(IncorrectKind::Invalid),
 );
 
-const ARGUMENT_ROWS: Code = Code::new(
+pub const ARGUMENT_ROWS: Code = Code::new(
     "rtdb.columnar/argument-rows",
     Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::RowCount)),
 );
@@ -109,25 +109,29 @@ impl ArgumentBatch {
     }
 }
 
-fn check_limits(batch: &RecordBatch, limits: ArgumentLimits) -> Result<()> {
-    if batch.num_rows() == 0 {
+/// Refuses the arguments of a statement that runs once unless they are one row: a second row would be lost in silence.
+pub fn require_one_row(rows: usize) -> Result<()> {
+    check_rows(rows, 1)
+}
+
+fn check_rows(rows: usize, max_rows: usize) -> Result<()> {
+    if rows == 0 {
         return Err(Anomaly::from_code(
             INVALID_ARGUMENTS,
             "Query parameter batch has no rows",
         ));
     }
-    if batch.num_rows() > limits.max_rows {
-        return Err(
-            Anomaly::from_code(
-                ARGUMENT_ROWS,
-                format!(
-                    "Query parameter batch has {} rows, exceeding limit {}",
-                    batch.num_rows(),
-                    limits.max_rows
-                ),
-            ),
-        );
+    if rows > max_rows {
+        return Err(Anomaly::from_code(
+            ARGUMENT_ROWS,
+            format!("Query parameter batch has {rows} rows, exceeding limit {max_rows}"),
+        ));
     }
+    Ok(())
+}
+
+fn check_limits(batch: &RecordBatch, limits: ArgumentLimits) -> Result<()> {
+    check_rows(batch.num_rows(), limits.max_rows)?;
     if batch.num_columns() > limits.max_columns {
         return Err(
             Anomaly::from_code(

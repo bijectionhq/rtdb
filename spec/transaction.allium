@@ -402,6 +402,7 @@ entity Transaction {
 -- The C ABI uses the shared session statement and write ports.
 -- It refuses SQL begin, commit and rollback at statement admission and exposes those actions separately on the session.
 -- A bound SET takes one argument row and a prepared data modification can take an argument batch.
+-- A bind that carries more rows than the statement takes is refused on every surface, and none of its rows is dropped in silence.
 
 ---- Rules
 

@@ -1,10 +1,10 @@
 use std::sync::Arc;
 use arrow_flight::{FlightData, PutResult, sql::{Command, CommandStatementIngest, CommandStatementUpdate, DoPutUpdateResult}};
 use prost::Message;
-use rtdb_columnar::FundedBatch;
+use rtdb_columnar::{FundedBatch, arguments::{ARGUMENT_ROWS, require_one_row}};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_session::{IngestDocuments, PutDocuments, UploadedSqlArguments};
-use rtdb_value::{ending::WriteState, id::TableRef};
+use rtdb_session::{IngestDocuments, PreparedSql, PutDocuments, UploadedSqlArguments};
+use rtdb_value::{ending::WriteState, error::Anomaly, id::TableRef};
 use tonic::{Response, Status, Streaming};
 use rtdb_grpc::status::{after_committed_rows, cancelled, invalid, flight_unsupported as unsupported, with_write};
 use rtdb_wire::grpc::anomaly as status;
@@ -68,6 +68,24 @@ impl Upload {
         }
         Ok(arguments)
     }
+    /// The arguments that a prepared query keeps until `GetFlightInfo` runs it.
+    /// They are one batch, and one row unless the statement `writes`: what is not kept would be lost in silence.
+    async fn query_arguments(&mut self, writes: bool) -> Result<Option<FundedBatch>, Status> {
+        let mut kept: Option<FundedBatch> = None;
+        while let Some(batch) = self.next().await? {
+            if batch.num_columns() == 0 { return Ok(None); }
+            let held = kept.as_ref().map_or(0, FundedBatch::num_rows);
+            if writes && held != 0 && batch.num_rows() != 0 {
+                return Err(status(Anomaly::from_code(
+                    ARGUMENT_ROWS,
+                    "A prepared statement that GetFlightInfo runs takes its arguments in one Arrow batch; DoPut with CommandPreparedStatementUpdate takes several",
+                )));
+            }
+            if !writes && batch.num_rows() != 0 { require_one_row(held.saturating_add(batch.num_rows())).map_err(status)?; }
+            if held == 0 { kept = Some(batch); }
+        }
+        Ok(kept.or_else(|| self.decoder.empty_batch()))
+    }
 }
 impl Service {
     pub async fn upload(&self, call: Call, mut input: Streaming<FlightData>) -> Result<Response<Output<PutResult>>, Status> {
@@ -97,12 +115,8 @@ impl Service {
                     let prepared = self.prepared(&call, &command.prepared_statement_handle)?;
                     drop(command);
                     drop(charge);
-                    let params = match upload.next().await? {
-                        Some(batch) if batch.as_record_batch().num_columns() != 0 => Some(wire::BoundParameters::new(batch, self.memory())?),
-                        Some(_) => None,
-                        None => upload.decoder.empty_batch()
-                            .map(|batch| wire::BoundParameters::new(batch, self.memory())).transpose()?,
-                    };
+                    let params = upload.query_arguments(prepared.plan.as_ref().is_some_and(PreparedSql::is_dml)).await?
+                        .map(|batch| wire::BoundParameters::new(batch, self.memory())).transpose()?;
                     *prepared.params() = params; Ok(Vec::new())
                 }
                 Command::CommandPreparedStatementUpdate(command) => {

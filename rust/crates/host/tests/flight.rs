@@ -82,9 +82,13 @@ impl Client {
         Any::decode(response[0].body.as_ref()).unwrap().unpack().unwrap().unwrap()
     }
     async fn upload<M: ProstMessageExt>(&mut self, command: M, batches: Vec<RecordBatch>) {
+        self.try_upload(command, batches).await.unwrap();
+    }
+    async fn try_upload<M: ProstMessageExt>(&mut self, command: M, batches: Vec<RecordBatch>) -> std::result::Result<(), Status> {
         let schema = batches[0].schema(); let mut data = arrow_flight::utils::batches_to_flight_data(schema.as_ref(), batches).unwrap();
         data[0].flight_descriptor = Some(FlightDescriptor::new_cmd(command.as_any().encode_to_vec()));
-        let request = self.request(futures::stream::iter(data)); let _: Vec<_> = self.client.do_put(request).await.unwrap().into_inner().try_collect().await.unwrap();
+        let request = self.request(futures::stream::iter(data));
+        self.client.do_put(request).await?.into_inner().try_collect::<Vec<_>>().await.map(drop)
     }
 }
 fn integer(batch: &RecordBatch, column: usize, row: usize) -> i64 { batch.column(column).as_any().downcast_ref::<Int64Array>().unwrap().value(row) }
@@ -701,7 +705,7 @@ async fn prepared_parameters_are_positional_all_batches_update_and_old_ticket_ke
     client.upload(command, vec![arguments(vec![4, 5])]).await;
     assert_eq!(integer(&client.query("SELECT count(*) AS n FROM docs").await[0], 0, 0), 5);
     let query = client.prepare("SELECT ? AS n", None).await;
-    client.upload(CommandPreparedStatementQuery { prepared_statement_handle: query.prepared_statement_handle.clone() }, vec![arguments(vec![41, 99])]).await;
+    client.upload(CommandPreparedStatementQuery { prepared_statement_handle: query.prepared_statement_handle.clone() }, vec![arguments(vec![41])]).await;
     let descriptor = FlightDescriptor::new_cmd(CommandPreparedStatementQuery { prepared_statement_handle: query.prepared_statement_handle.clone() }.as_any().encode_to_vec());
     let request = client.request(descriptor.clone()); let old = client.client.get_flight_info(request).await.unwrap().into_inner();
     client.upload(CommandPreparedStatementQuery { prepared_statement_handle: query.prepared_statement_handle }, vec![arguments(vec![42])]).await;
@@ -711,6 +715,41 @@ async fn prepared_parameters_are_positional_all_batches_update_and_old_ticket_ke
     let current = client.redeem(&current).await;
     assert_eq!(current[0].schema().as_ref(), &current_schema);
     assert_eq!(integer(&current[0], 0, 0), 42);
+    running.stop().await;
+}
+
+#[tokio::test]
+async fn a_bind_with_more_rows_than_the_statement_takes_is_refused_and_keeps_the_earlier_bind() {
+    let running = Running::start(None, FlightTransport::default()).await;
+    let mut client = Client::connect(&running.server, None).await;
+    let refusal = |error: Status| rtdb_wire::grpc::decode_status_anomaly(&error).unwrap().code;
+    let bound = |handle: &Bytes| CommandPreparedStatementQuery { prepared_statement_handle: handle.clone() };
+    let described = |handle: &Bytes| FlightDescriptor::new_cmd(bound(handle).as_any().encode_to_vec());
+
+    let query = client.prepare("SELECT ? AS n", None).await.prepared_statement_handle;
+    client.upload(bound(&query), vec![arguments(vec![]), arguments(vec![41])]).await;
+    for batches in [vec![arguments(vec![1, 2])], vec![arguments(vec![1]), arguments(vec![2])]] {
+        let error = client.try_upload(bound(&query), batches).await.unwrap_err();
+        assert_eq!(refusal(error), rtdb_columnar::arguments::ARGUMENT_ROWS);
+    }
+    let request = client.request(described(&query));
+    let info = client.client.get_flight_info(request).await.unwrap().into_inner();
+    assert_eq!(integer(&client.redeem(&info).await[0], 0, 0), 41);
+
+    let insert = client.prepare("INSERT INTO docs (_id) VALUES (?)", None).await.prepared_statement_handle;
+    let error = client.try_upload(bound(&insert), vec![arguments(vec![1]), arguments(vec![2])]).await.unwrap_err();
+    assert_eq!(refusal(error), rtdb_columnar::arguments::ARGUMENT_ROWS);
+    client.upload(bound(&insert), vec![arguments(vec![1, 2])]).await;
+    let request = client.request(described(&insert));
+    client.client.get_flight_info(request).await.unwrap();
+    assert_eq!(integer(&client.query("SELECT count(*) AS n FROM docs").await[0], 0, 0), 2);
+
+    let set = client.prepare("SET TIME ZONE ?", None).await.prepared_statement_handle;
+    let update = CommandPreparedStatementUpdate { prepared_statement_handle: set };
+    let zones = StringArray::from(vec!["Europe/Paris", "Europe/Rome"]);
+    let zones = RecordBatch::try_from_iter([("zone", Arc::new(zones) as arrow_array::ArrayRef)]).unwrap();
+    let error = client.try_upload(update, vec![zones]).await.unwrap_err();
+    assert_eq!(refusal(error), rtdb_columnar::arguments::ARGUMENT_ROWS);
     running.stop().await;
 }
 
@@ -739,7 +778,7 @@ async fn ticket_carries_its_arrow_parameters_across_rebind() {
     client.update("INSERT INTO docs (_id) VALUES (1)", None).await;
     let query = client.prepare("SELECT ? AS n FROM docs WHERE _id = 1", None).await;
     let command = CommandPreparedStatementQuery { prepared_statement_handle: query.prepared_statement_handle };
-    client.upload(command.clone(), vec![arguments(vec![41, 99])]).await;
+    client.upload(command.clone(), vec![arguments(vec![41])]).await;
     let descriptor = FlightDescriptor::new_cmd(command.as_any().encode_to_vec());
     let request = client.request(descriptor.clone());
     let info = client.client.get_flight_info(request).await.unwrap().into_inner();

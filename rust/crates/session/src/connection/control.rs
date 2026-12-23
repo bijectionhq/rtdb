@@ -310,6 +310,7 @@ impl Session {
     ) -> Result<ControlResult> {
         let arguments = arguments.map(crate::UploadedSqlArguments::arguments);
         if let Some(arguments) = arguments && let Some(page) = arguments.first_arrow_page() {
+            rtdb_columnar::arguments::require_one_row(arguments.row_count())?;
             let parameters = ControlArguments::from_arrow(page, arguments.execution_types(), memory)?;
             Box::pin(self.execute_control_arrow_with(statement, Some(&parameters), cancellation, options)).await
         } else {
