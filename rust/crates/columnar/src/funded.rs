@@ -1,3 +1,5 @@
+#![allow(unsafe_code)]
+
 use std::fmt::{self, Debug, Formatter};
 use std::panic::RefUnwindSafe;
 use std::ptr::NonNull;

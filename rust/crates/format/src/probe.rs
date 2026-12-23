@@ -1,4 +1,5 @@
 //! Fixed-width probes. Only complete arrays enter the architecture-specific kernels.
+#![allow(unsafe_code)]
 
 /// Hint that the caller will soon read this element.
 #[inline]
@@ -10,6 +11,7 @@ pub fn prefetch_read_l1<T>(_slot: &T) {
         _mm_prefetch::<_MM_HINT_T0>(core::ptr::from_ref(_slot).cast());
     }
     #[cfg(target_arch = "aarch64")]
+    // SAFETY: as above.
     unsafe {
         core::arch::asm!("prfm pldl1keep, [{addr}]", addr = in(reg) core::ptr::from_ref(_slot),
             options(readonly, nostack, preserves_flags));
@@ -27,6 +29,7 @@ pub(crate) fn equal16(a: &[u8; 16], b: &[u8; 16]) -> bool {
         _mm_movemask_epi8(_mm_cmpeq_epi8(x, y)) == 0xffff
     }
     #[cfg(all(target_arch = "aarch64", target_feature = "neon"))]
+    // SAFETY: both loads have exactly 16 readable bytes.
     unsafe {
         use core::arch::aarch64::*;
         vminvq_u8(vceqq_u8(vld1q_u8(a.as_ptr()), vld1q_u8(b.as_ptr()))) == 255
@@ -37,10 +40,12 @@ pub(crate) fn equal16(a: &[u8; 16], b: &[u8; 16]) -> bool {
 
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx2")]
+// SAFETY: the caller has seen that the processor has AVX2.
 unsafe fn equal_avx2(a: &[u8; 32], b: &[u8; 32]) -> bool {
     use core::arch::x86_64::*;
     // SAFETY: each array covers a complete unaligned vector.
     let x = unsafe { _mm256_loadu_si256(a.as_ptr().cast()) };
+    // SAFETY: as above.
     let y = unsafe { _mm256_loadu_si256(b.as_ptr().cast()) };
     _mm256_movemask_epi8(_mm256_cmpeq_epi8(x, y)) == -1
 }
@@ -66,6 +71,7 @@ fn contains8(values: &[[u8; 2]; 8], low: u16) -> bool {
         _mm_movemask_epi8(_mm_cmpeq_epi16(x, _mm_set1_epi16(low as i16))) != 0
     }
     #[cfg(all(target_arch = "aarch64", target_feature = "neon"))]
+    // SAFETY: the block holds 16 readable bytes.
     unsafe {
         use core::arch::aarch64::*;
         let x = vreinterpretq_u16_u8(vld1q_u8(values.as_ptr().cast()));
@@ -103,6 +109,7 @@ pub(crate) fn compare16(a: &[u8; 16], b: &[u8; 16]) -> std::cmp::Ordering {
         _mm_movemask_epi8(_mm_cmpeq_epi8(x, y)).trailing_ones() as usize
     };
     #[cfg(all(target_arch = "aarch64", target_feature = "neon"))]
+    // SAFETY: each load reads one complete 16-byte array.
     let first = unsafe {
         use core::arch::aarch64::*;
         let lanes = [0u8, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15];

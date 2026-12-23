@@ -1,4 +1,5 @@
 //! CLI entry point for `rtdb-acceptance`.
+#![forbid(unsafe_code)]
 
 use std::collections::BTreeMap;
 use std::env;

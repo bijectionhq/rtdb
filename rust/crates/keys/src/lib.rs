@@ -1,5 +1,6 @@
 //! Key management crate (Pass L §3.3, X13): publication keyrings, dense per-database generation
 //! series, lineage derivation, `KeyService`, `FaultyKeyService`, and `KeyRetirement`.
+#![forbid(unsafe_code)]
 
 #![cfg_attr(not(test), deny(clippy::disallowed_methods))]
 

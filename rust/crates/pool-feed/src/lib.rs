@@ -23,6 +23,7 @@
 //!   predecessor's certified tail up to its terminal page, and descends into successors by their
 //!   exact `start_cursors`. A replay refusal produces an explicit
 //!   [`Continuity::Reset`] with [`ResetReason::Gap`] and never advances past the gap silently.
+#![forbid(unsafe_code)]
 
 use std::collections::BTreeSet;
 use std::sync::Arc;

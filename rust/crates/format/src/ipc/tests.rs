@@ -1,3 +1,5 @@
+#![allow(unsafe_code)]
+
 use std::borrow::Cow;
 use std::io::{Cursor, Read};
 use std::ops::Range;

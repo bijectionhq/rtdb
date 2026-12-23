@@ -5,6 +5,7 @@
 //! records. So what makes one is a free function of this crate and never a method of the type. `rtdb-log` re-exports the
 //! types alone, so a crate that does not depend on this one can hold a value and cannot name what makes it. Only `rtdb-log`
 //! and `rtdb-reclaim-ledger` may depend on it (`EXCLUSIVE` in `tools/crate-graph/ideal.py`).
+#![forbid(unsafe_code)]
 
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
 

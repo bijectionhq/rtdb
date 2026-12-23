@@ -1,4 +1,5 @@
 //! Pool membership, placement and routing in a cell.
+#![forbid(unsafe_code)]
 
 pub mod dispatch;
 pub mod membership;

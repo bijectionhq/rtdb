@@ -1,6 +1,7 @@
 //! Google Cloud Storage byte provider leaf (Pass L §3.1, §3.5).
 //!
 //! Single native HTTP client over the configured endpoint and host-supplied [`credential_port::GcsCredentialPort`].
+#![forbid(unsafe_code)]
 
 pub mod blob_store;
 pub mod credential_port;

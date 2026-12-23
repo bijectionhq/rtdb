@@ -7,6 +7,7 @@
 /// setting, and nothing changes there.
 ///
 /// Root, `CAP_SYS_PTRACE`, the kernel, the hypervisor and physical access can still read the memory.
+#[allow(unsafe_code)]
 pub fn disable() -> std::io::Result<()> {
     #[cfg(unix)]
     {
@@ -28,6 +29,7 @@ pub fn disable() -> std::io::Result<()> {
 }
 
 #[cfg(all(test, unix))]
+#[allow(unsafe_code)]
 mod tests {
     #[test]
     fn a_process_that_disabled_core_dumps_leaves_none() {

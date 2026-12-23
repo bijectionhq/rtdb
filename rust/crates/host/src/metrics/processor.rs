@@ -45,9 +45,11 @@ fn sample(at: Tick) -> Option<CpuSample> {
 }
 
 #[cfg(unix)]
+#[allow(unsafe_code)]
 fn process_cpu_time() -> Option<Duration> {
     // SAFETY: `getrusage` only writes the `rusage` it is given, which is plain data valid when zeroed.
     let mut usage: libc::rusage = unsafe { std::mem::zeroed() };
+    // SAFETY: as above.
     if unsafe { libc::getrusage(libc::RUSAGE_SELF, &mut usage) } != 0 { return None; }
     let time = |value: libc::timeval| Duration::from_secs(value.tv_sec.max(0) as u64) + Duration::from_micros(value.tv_usec.max(0) as u64);
     Some(time(usage.ru_utime) + time(usage.ru_stime))
@@ -72,6 +74,7 @@ fn parse_system_ticks(line: &str) -> Option<SystemTicks> {
 }
 
 #[cfg(any(target_os = "linux", target_vendor = "apple"))]
+#[allow(unsafe_code)]
 fn load_average() -> Option<f64> {
     let mut load = [0f64; 1];
     // SAFETY: the buffer holds the one sample requested.

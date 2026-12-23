@@ -190,8 +190,12 @@ static SANCOV_RECORDING: AtomicBool = AtomicBool::new(true);
 /// LLVM SanitizerCoverage module initializer (`-sanitizer-coverage-trace-pc-guard`).
 ///
 /// Assigns unique non-zero guard IDs to every basic-block / edge guard slot in `[start, stop)`.
+///
+/// # Safety
+/// `[start, stop)` is the guard section of one loaded module, which LLVM alone passes, before the module runs.
 #[cfg(feature = "sancov")]
 #[unsafe(no_mangle)]
+#[allow(unsafe_code)]
 pub unsafe extern "C" fn __sanitizer_cov_trace_pc_guard_init(start: *mut u32, stop: *mut u32) {
     if start.is_null() || stop.is_null() || start == stop {
         return;
@@ -218,8 +222,12 @@ pub unsafe extern "C" fn __sanitizer_cov_trace_pc_guard_init(start: *mut u32, st
 ///
 /// Lock-free, allocation-free, and calls no crate-local helpers so LLVM instrumentation of other
 /// functions in this crate can never recurse into this hook.
+///
+/// # Safety
+/// `guard` is null or a slot of a section that the initializer has seen.
 #[cfg(feature = "sancov")]
 #[unsafe(no_mangle)]
+#[allow(unsafe_code)]
 pub unsafe extern "C" fn __sanitizer_cov_trace_pc_guard(guard: *mut u32) {
     if guard.is_null() || !SANCOV_RECORDING.load(Ordering::Relaxed) {
         return;

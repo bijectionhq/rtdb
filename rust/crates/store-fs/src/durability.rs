@@ -128,6 +128,7 @@ impl Media for Publication<'_> {
 }
 
 #[cfg(target_vendor = "apple")]
+#[allow(unsafe_code)]
 pub fn unsupported_full_sync(file: &File) -> std::io::Result<Option<std::io::Error>> {
     #[cfg(test)]
     BARRIERS.set(BARRIERS.get() + 1);
@@ -147,6 +148,7 @@ pub fn unsupported_full_sync(file: &File) -> std::io::Result<Option<std::io::Err
 /// Makes `file`'s writes reach stable storage no later than any write issued after this returns.
 /// Under [`AppleSync::Full`] on Apple platforms that is `F_BARRIERFSYNC`, falling back to `F_FULLFSYNC` where unsupported;
 /// elsewhere, and under [`AppleSync::Fsync`], it is the ordinary sync.
+#[allow(unsafe_code)]
 pub fn order_before_later_writes(file: &File, policy: AppleSync) -> std::io::Result<()> {
     #[cfg(target_vendor = "apple")]
     if policy == AppleSync::Full {

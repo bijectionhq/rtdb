@@ -3,6 +3,7 @@
 //! Each operation sees the transaction's admitted read view and its earlier writes.
 //! The resolver implements the writer's resolution port and hands back effects and read evidence for ordered admission.
 //! SQL syntax and name binding belong to rtdb-sql and rtdb-plan.
+#![forbid(unsafe_code)]
 
 #![recursion_limit = "256"]
 #![cfg_attr(not(test), deny(clippy::disallowed_methods, clippy::disallowed_types))]

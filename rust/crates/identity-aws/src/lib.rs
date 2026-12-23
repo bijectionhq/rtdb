@@ -5,6 +5,7 @@
 //! region scope, under one regional root. The function signs with the
 //! `BlankEndEntityCertificate_APIPassthrough` template, so the CSR's own
 //! names are ignored and the function's are the only ones issued.
+#![forbid(unsafe_code)]
 
 use std::{
     sync::Arc,

@@ -8,6 +8,7 @@ fn failure(error: impl std::fmt::Display) -> Anomaly {
 }
 
 #[cfg(target_os = "linux")]
+#[allow(unsafe_code)]
 fn pin(index: usize) -> io::Result<()> {
     // SAFETY: both masks have libc's exact size. Only an in-range bit from
     // the calling thread's allowed set is written to the singleton mask.

@@ -14,6 +14,7 @@ pub struct ThreadCpu;
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 impl CpuMeter for ThreadCpu {
+    #[allow(unsafe_code)]
     fn thread_cpu(&self) -> Result<Duration> {
         let mut ts = libc::timespec {
             tv_sec: 0,

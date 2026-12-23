@@ -1,3 +1,5 @@
+#![forbid(unsafe_code)]
+
 use std::{collections::BTreeMap, sync::{Arc, LazyLock, atomic::{AtomicU64, Ordering}}};
 use parking_lot::Mutex;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};

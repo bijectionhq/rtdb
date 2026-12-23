@@ -1,3 +1,5 @@
+#![forbid(unsafe_code)]
+
 pub mod access;
 mod access_step;
 pub mod actor;

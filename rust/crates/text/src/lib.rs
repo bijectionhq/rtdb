@@ -1,5 +1,6 @@
 //! Text analysis shared by full-text search's index and its residual check, so that both see the same tokens.
 //! Behavioural spec: dev/doc/fts.allium.
+#![forbid(unsafe_code)]
 #![cfg_attr(not(test), deny(clippy::disallowed_types))]
 
 mod stop_words;

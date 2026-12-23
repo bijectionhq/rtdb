@@ -27,6 +27,7 @@
 //!
 //! The registers and timers are inert (T9): every act re-reads the head it depends on, so a stale route, ring or timer
 //! costs a redirect or a wasted wake, never safety.
+#![forbid(unsafe_code)]
 
 #![recursion_limit = "256"]
 

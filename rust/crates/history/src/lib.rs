@@ -1,4 +1,5 @@
 //! Records and passive register contracts for a database's history.
+#![forbid(unsafe_code)]
 #![cfg_attr(not(test), deny(clippy::disallowed_types))]
 
 pub mod admission;

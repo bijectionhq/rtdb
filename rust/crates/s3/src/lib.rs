@@ -3,6 +3,7 @@
 //!
 //! Single native `aws-sdk-s3` client stack over the host-supplied [`credential_port::S3CredentialPort`].
 //! Reads no environment, assumes no `"us-east-1"` region, and probes capabilities once at open.
+#![forbid(unsafe_code)]
 
 pub mod blob_store;
 pub mod credential_port;

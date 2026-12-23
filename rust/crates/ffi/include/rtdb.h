@@ -54,6 +54,8 @@ struct ArrowArray {
  * Errors decode as rtdb.error.v1.Error protobuf bytes via error_bytes (no SQLSTATE, no Transit).
  * Settings and transaction characteristics cross via session_configure as rtdb.session.v1 protobuf bytes.
  * Values cross solely via the Arrow C Data Interface.
+ * Until a call returns, an input pointer is null or readable for the length beside it, and an output pointer is null
+ * or writable, aligned and disjoint from every other argument. An Arrow structure is valid as that interface says.
  * session_open and session_open_as require non-empty database and application_name strings.
  * Authentication mode 0 uses the configured in-process development owner.
  * Modes 2 and 3 authenticate by password and OAuth client credentials, respectively.

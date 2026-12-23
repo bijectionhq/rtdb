@@ -1,4 +1,5 @@
 //! Provider-neutral byte-storage contract, disjoint spaces, tag-CAS registers and I/O admission (Pass L).
+#![forbid(unsafe_code)]
 
 pub mod contract;
 pub mod error;

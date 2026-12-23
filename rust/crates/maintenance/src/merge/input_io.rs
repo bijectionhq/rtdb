@@ -212,6 +212,7 @@ impl RangedInput {
             runtime: Arc::clone(runtime) })
     }
 
+    #[allow(unsafe_code)]
     fn open(self, layout: rtdb_format::ipc::FileLayout) -> Result<ArrowFile> {
         if !layout.uncompressed || self.retention.limit_bytes() == 0 {
             return ArrowFile::from_inspected_reader(self, None, layout);

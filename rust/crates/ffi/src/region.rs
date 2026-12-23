@@ -1,3 +1,5 @@
+#![forbid(unsafe_code)]
+
 use std::{future::Future, sync::{Arc, atomic::{AtomicBool, Ordering}}};
 use parking_lot::{Mutex, RwLock, RwLockReadGuard};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};

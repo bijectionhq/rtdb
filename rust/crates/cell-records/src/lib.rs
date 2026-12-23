@@ -1,4 +1,5 @@
 //! Durable cell records, register protocols and head evidence.
+#![forbid(unsafe_code)]
 
 #[cfg(test)]
 mod cyclic_inventory;

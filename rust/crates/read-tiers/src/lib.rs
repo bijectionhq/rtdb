@@ -3,6 +3,7 @@
 //!
 //! Dependency direction: `rtdb-unit-store -> rtdb-read-tiers -> rtdb-blob`.
 //! Holds no keys, no plaintext, no `UnitOpener`, and no peer TLS server.
+#![forbid(unsafe_code)]
 
 pub mod cache;
 pub mod decoded_cache;

@@ -4,6 +4,7 @@
 //! It owns the passive [`TransitCodec`] for decoding XTDB Transit JSON and MessagePack into
 //! native [`rtdb_value::value::Value`] values (refusing JVM-only kinds with [`TransitRefusal`]),
 //! and encoding native values and Arrow cells back into Transit.
+#![forbid(unsafe_code)]
 
 pub mod arrow_json;
 pub mod codec;

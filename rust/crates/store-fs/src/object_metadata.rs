@@ -80,6 +80,7 @@ fn existing_file_tag(metadata: &Metadata, path: &Path) -> Result<Tag> {
 }
 
 #[cfg(any(target_os = "linux", target_vendor = "apple"))]
+#[allow(unsafe_code)]
 mod platform {
     use std::os::fd::AsRawFd;
 

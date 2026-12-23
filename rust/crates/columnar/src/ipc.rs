@@ -49,6 +49,7 @@ impl FundedIpcAllocator {
 }
 
 impl BufferAllocator for FundedIpcAllocator {
+    #[allow(unsafe_code)]
     fn allocate_aligned(
         &mut self,
         len: usize,
@@ -111,6 +112,7 @@ pub fn fund_ipc_body(
 
 /// Copies `bytes` into a 64-byte aligned `BudgetAlloc`-backed IPC body buffer and returns its
 /// [`FundedAllocation`] owner.
+#[allow(unsafe_code)]
 pub fn copy_into_funded_ipc_body(
     bytes: &[u8],
     budget: &Arc<MemoryBudget>,

@@ -1,4 +1,5 @@
 //! Durable due invitations, shard scheduling and the fired-due index.
+#![forbid(unsafe_code)]
 #![recursion_limit = "256"]
 #![cfg_attr(not(test), deny(clippy::disallowed_methods, clippy::disallowed_types))]
 

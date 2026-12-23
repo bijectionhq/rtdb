@@ -1,3 +1,5 @@
+#![allow(unsafe_code)]
+
 use std::{borrow::Cow, ffi::{CStr, CString, c_char, c_void}, mem::size_of, sync::Arc};
 use arrow_array::{
     Array, RecordBatch, RecordBatchOptions, StructArray, cast::AsArray,
@@ -262,13 +264,17 @@ struct ArrayLease { private: *mut c_void, release: Option<unsafe extern "C" fn(*
 struct SchemaLease { private: *mut c_void, release: Option<unsafe extern "C" fn(*mut FFI_ArrowSchema)>, format: *const c_char, _full_format: Option<CString>, _reservation: Arc<MemoryReservation> }
 
 fn attach_export_owner(array: &mut FFI_ArrowArray, owner: Arc<ArrayExport>) {
+    // SAFETY: arrow-rs built this array, so it has `n_children` live children that nothing else refers to.
     for index in 0..array.n_children as usize { unsafe { attach_export_owner(&mut **array.children.add(index), Arc::clone(&owner)); } }
+    // SAFETY: as above, for the one dictionary.
     if !array.dictionary.is_null() { unsafe { attach_export_owner(&mut *array.dictionary, Arc::clone(&owner)); } }
     let lease = Box::new(ArrayLease { private: array.private_data, release: array.release, _owner: owner });
     array.private_data = Box::into_raw(lease).cast(); array.release = Some(release_array);
 }
 fn retain_schema(schema: &mut FFI_ArrowSchema, reservation: Arc<MemoryReservation>, annotations: &mut impl Iterator<Item = ExportAnnotation>) -> Result<()> {
+    // SAFETY: arrow-rs built this schema, so it has `n_children` live children that nothing else refers to.
     for index in 0..schema.n_children as usize { unsafe { retain_schema(&mut **schema.children.add(index), Arc::clone(&reservation), annotations)?; } }
+    // SAFETY: as above, for the one dictionary.
     if !schema.dictionary.is_null() { unsafe { retain_schema(&mut *schema.dictionary, Arc::clone(&reservation), annotations)?; } }
     let format = schema.format;
     let full_format = if schema.format() == "+m" {
@@ -292,7 +298,11 @@ fn retain_schema(schema: &mut FFI_ArrowSchema, reservation: Arc<MemoryReservatio
     schema.private_data = Box::into_raw(lease).cast(); schema.release = Some(release_schema);
     Ok(())
 }
+/// # Safety
+/// The pointer is null or an array that [`attach_export_owner`] prepared.
 unsafe extern "C" fn release_array(pointer: *mut FFI_ArrowArray) {
+    // SAFETY: a set `release` means that the lease was not taken back yet. It then gets arrow-rs's own fields again,
+    // which its release expects, and cleared `release` makes a second call do nothing.
     let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| unsafe {
         let Some(array) = pointer.as_mut() else { return; };
         if array.release.is_none() { return; }
@@ -302,7 +312,10 @@ unsafe extern "C" fn release_array(pointer: *mut FFI_ArrowArray) {
         array.release = None;
     }));
 }
+/// # Safety
+/// The pointer is null or a schema that [`retain_schema`] prepared.
 unsafe extern "C" fn release_schema(pointer: *mut FFI_ArrowSchema) {
+    // SAFETY: as for `release_array`.
     let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| unsafe {
         let Some(schema) = pointer.as_mut() else { return; };
         if schema.release.is_none() { return; }
@@ -314,13 +327,16 @@ unsafe extern "C" fn release_schema(pointer: *mut FFI_ArrowSchema) {
     }));
 }
 
-// The producer must keep the C strings, metadata and child pointers readable.
+/// # Safety
+/// The producer keeps the C strings, metadata and child pointers of a valid C Data schema readable.
 unsafe fn foreign_schema_bound(schema: &FFI_ArrowSchema, depth: usize) -> Result<usize> {
     if depth > 64 || schema.n_children < 0 { return Err(super::invalid("Arrow schema nesting or child count is invalid")); }
     let mut bytes = 4096;
     for pointer in [schema.format, schema.name] {
+        // SAFETY: the producer's strings end in NUL.
         if !pointer.is_null() { bytes = super::add(bytes, super::mul(unsafe { CStr::from_ptr(pointer) }.to_bytes().len(), 8)?)?; }
     }
+    // SAFETY: the caller's contract.
     unsafe {
         visit_foreign_metadata(schema, |text, _| {
             bytes = super::add(bytes, super::add(super::mul(text.len(), 8)?, 256)?)?;
@@ -329,36 +345,51 @@ unsafe fn foreign_schema_bound(schema: &FFI_ArrowSchema, depth: usize) -> Result
     }
     if schema.n_children > 0 && schema.children.is_null() { return Err(super::invalid("Arrow schema children pointer is null")); }
     for index in 0..schema.n_children as usize {
+        // SAFETY: the producer has `n_children` readable child pointers.
         let child = unsafe { *schema.children.add(index) };
+        // SAFETY: each is null or a valid schema.
         let child = unsafe { child.as_ref() }.ok_or_else(|| super::invalid("Arrow schema child is null"))?;
+        // SAFETY: a child has the contract of its parent.
         bytes = super::add(bytes, unsafe { foreign_schema_bound(child, depth + 1) }?)?;
     }
+    // SAFETY: a dictionary has the contract of its schema.
     if !schema.dictionary.is_null() { bytes = super::add(bytes, unsafe { foreign_schema_bound(&*schema.dictionary, depth + 1) }?)?; }
     Ok(bytes)
 }
 
+/// # Safety
+/// The schema's metadata is null or encoded as the C Data Interface says. The counts and lengths in it are trusted.
 unsafe fn visit_foreign_metadata(schema: &FFI_ArrowSchema, mut visit: impl FnMut(&[u8], bool) -> Result<()>) -> Result<()> {
     if schema.metadata.is_null() { return Ok(()); }
     let mut pointer = schema.metadata.cast::<u8>();
+    // SAFETY: the encoding starts with its number of entries.
     let count = unsafe { pointer.cast::<i32>().read_unaligned() };
     if count < 0 { return Err(super::invalid("Arrow metadata has a negative entry count")); }
+    // SAFETY: the entries follow the count.
     pointer = unsafe { pointer.add(4) };
     for _ in 0..count {
         for is_key in [true, false] {
+            // SAFETY: each string of the counted entries starts with its length.
             let length = unsafe { pointer.cast::<i32>().read_unaligned() };
             if length < 0 { return Err(super::invalid("Arrow metadata has a negative string length")); }
             let length = length as usize;
             let next = super::add(length, 4)?;
+            // SAFETY: the string has that many bytes after its length.
             let text = unsafe { std::slice::from_raw_parts(pointer.add(4), length) };
             visit(text, is_key)?;
+            // SAFETY: `next` is the size of the string just read, with its length.
             pointer = unsafe { pointer.add(next) };
         }
     }
     Ok(())
 }
 
-// Arrow's schema parser can skip metadata on dictionary value nodes.
+/// Arrow's schema parser can skip metadata on dictionary value nodes.
+///
+/// # Safety
+/// As for [`foreign_schema_bound`].
 unsafe fn foreign_schema_needs_carrier(schema: &FFI_ArrowSchema, dictionary_order: &mut Vec<bool>) -> Result<bool> {
+    // SAFETY: the caller's contract.
     unsafe {
         visit_foreign_metadata(schema, |text, is_key| {
             let text = std::str::from_utf8(text).map_err(|error| arrow_error(error.into()))?;
@@ -376,10 +407,12 @@ unsafe fn foreign_schema_needs_carrier(schema: &FFI_ArrowSchema, dictionary_orde
             || format.split(',').nth(2).is_some_and(|width| !matches!(width, "32" | "64" | "128" | "256"))
     });
     for child in schema.children() {
+        // SAFETY: a child has the contract of its parent.
         needs_carrier |= unsafe { foreign_schema_needs_carrier(child, dictionary_order) }?;
         if child.dictionary().is_some() { dictionary_order.push(child.dictionary_ordered()); }
     }
     if let Some(dictionary) = schema.dictionary() {
+        // SAFETY: a dictionary has the contract of its schema.
         needs_carrier |= unsafe { foreign_schema_needs_carrier(dictionary, dictionary_order) }?;
     }
     Ok(needs_carrier)
@@ -395,9 +428,13 @@ pub(crate) struct ParameterTypes {
     _reservation: Arc<MemoryReservation>,
 }
 
+/// # Safety
+/// As for [`foreign_schema_bound`].
 pub(crate) unsafe fn read_parameter_types(schema: &FFI_ArrowSchema, memory: &Arc<MemoryBudget>) -> Result<ParameterTypes> {
     if schema.release.is_none() { return Err(super::invalid("Arrow parameter schema has already been released")); }
+    // SAFETY: the caller's contract, and the schema is not released.
     let _import = memory.reserve(unsafe { foreign_schema_bound(schema, 0) }?)?;
+    // SAFETY: as above.
     let schema = unsafe { import_foreign_schema(schema) }?;
     let reservation = memory.reserve(rtdb_columnar::ipc::schema_translation_bound(&schema)?)?;
     let types = schema.fields().iter().map(|field| rtdb_columnar::from_field(field)).collect::<Result<_>>()?;
@@ -407,22 +444,34 @@ pub(crate) unsafe fn read_parameter_types(schema: &FFI_ArrowSchema, memory: &Arc
 /// Takes ownership of a valid Arrow C Data array and schema by replacing both with released structs.
 /// Foreign buffers are copied into native Arrow allocations before returning, including on zero-row binds.
 /// Decimal precision and scale come from C format strings; reserved native field annotations are rejected.
+///
+/// # Safety
+/// Both structures are valid as the C Data Interface says, and the schema describes the array.
 pub(crate) unsafe fn import_arguments(array: &mut FFI_ArrowArray, schema: &mut FFI_ArrowSchema, memory: &Arc<MemoryBudget>) -> Result<BoundArguments> {
+    // SAFETY: the caller's contract.
     unsafe { import_arguments_with_lifetime(array, schema, memory, false) }
 }
 
+/// # Safety
+/// As for [`import_arguments`]. The producer also keeps the buffers readable until the array is released.
 pub(crate) unsafe fn import_retained_arguments(array: &mut FFI_ArrowArray, schema: &mut FFI_ArrowSchema, memory: &Arc<MemoryBudget>) -> Result<BoundArguments> {
+    // SAFETY: the caller's contract.
     unsafe { import_arguments_with_lifetime(array, schema, memory, true) }
 }
 
+/// # Safety
+/// As for [`import_arguments`], and for [`import_retained_arguments`] with `retain`.
 unsafe fn import_arguments_with_lifetime(
     array: &mut FFI_ArrowArray, schema: &mut FFI_ArrowSchema, memory: &Arc<MemoryBudget>, retain: bool,
 ) -> Result<BoundArguments> {
     if array.release.is_none() || schema.release.is_none() { return Err(super::invalid("Arrow bind inputs have already been released")); }
+    // SAFETY: the caller's contract, and the schema is not released.
     let schema_charge = memory.reserve(unsafe { foreign_schema_bound(schema, 0) }?)?;
     let array = std::mem::replace(array, FFI_ArrowArray::empty());
     let schema = std::mem::replace(schema, FFI_ArrowSchema::empty());
+    // SAFETY: as above. The schema is ours until it is dropped.
     let native_schema = Arc::new(unsafe { import_foreign_schema(&schema) }?);
+    // SAFETY: the array is ours now, and the caller says that this schema describes it.
     let imported = unsafe { from_ffi_and_data_type(array, DataType::Struct(native_schema.fields().clone())) }.map_err(arrow_error)?;
     let imported = normalize_foreign_rows(imported)?;
     imported.validate_full().map_err(arrow_error)?;
@@ -495,8 +544,11 @@ fn select_foreign_rows(data: ArrayData, start: usize, len: usize) -> Result<Arra
     ArrayData::builder(ty).len(len).nulls(nulls).buffers(buffers).offset(offset).child_data(children).build().map_err(arrow_error)
 }
 
+/// # Safety
+/// As for [`foreign_schema_bound`].
 unsafe fn import_foreign_schema(schema: &FFI_ArrowSchema) -> Result<Schema> {
     let mut dictionary_order = Vec::new();
+    // SAFETY: the caller's contract.
     let needs_carrier = unsafe { foreign_schema_needs_carrier(schema, &mut dictionary_order) }?;
     let mut decimals = Vec::new();
     let imported = if needs_carrier {

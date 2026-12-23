@@ -1,4 +1,5 @@
 //! The codes this crate raises, each bound to its kind at declaration.
+#![forbid(unsafe_code)]
 
 use rtdb_value::error::{BusyKind, Code, FaultKind, IncorrectKind, InterruptedKind, Kind, UnavailableKind};
 

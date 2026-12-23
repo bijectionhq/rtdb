@@ -27,6 +27,7 @@
 //!   The control pool carries no DNS SAN.
 //!
 //! Each issuance reads current membership for a member-account caller and the create-only binding for a data pool.
+#![forbid(unsafe_code)]
 
 use std::{process::ExitCode, sync::Arc, time::Duration};
 

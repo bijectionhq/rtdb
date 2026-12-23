@@ -6,6 +6,7 @@
 //! session takes: pgwire, gRPC and Flight SQL, cell ingress, health. Sockets are the leaves of
 //! [`TcpNetwork`]; [`faulty::Faulty`] drops the one deterministic pipe (`logkeeper_net::SimWire`) under
 //! every stream it accepts or dials.
+#![forbid(unsafe_code)]
 
 pub mod errors;
 pub mod contract;

@@ -1,4 +1,11 @@
 //! Versioned blocking C ABI (`rtdb_abi_v5()`); ownership and thread-safety requirements are in `include/rtdb.h`.
+//!
+//! # Safety
+//! This is the contract of every function of the table, and each trusts nothing else about its caller. Until the call
+//! returns, an input pointer is null or readable for the length beside it, and an output pointer is null or a
+//! writable, aligned value of its type that no other argument overlaps. An Arrow structure is one that the C Data
+//! Interface allows. A null pointer that the call needs is refused. Handles are looked up and never dereferenced.
+#![allow(unsafe_code)]
 #![recursion_limit = "256"]
 mod arrow;
 mod auth;
@@ -234,9 +241,14 @@ fn mul(left: usize, right: usize) -> Result<usize> {
     left.checked_mul(right).ok_or_else(|| invalid("Allocation size exceeds usize"))
 }
 
+/// # Safety
+/// The pointer is null or an output of the table's contract, and the reference does not outlive the call.
 unsafe fn output<'a, T>(pointer: *mut T) -> Result<&'a mut T> {
+    // SAFETY: the caller's contract. Null gives no reference.
     unsafe { pointer.as_mut() }.ok_or_else(|| invalid("Output pointer is null"))
 }
+/// # Safety
+/// The span is an input of the table's contract, and the slice does not outlive the call.
 unsafe fn bytes<'a>(pointer: *const u8, length: usize) -> Result<&'a [u8]> {
     if length == 0 {
         return Ok(&[]);
@@ -244,28 +256,39 @@ unsafe fn bytes<'a>(pointer: *const u8, length: usize) -> Result<&'a [u8]> {
     if pointer.is_null() || length > isize::MAX as usize {
         return Err(invalid("Input pointer or length is invalid"));
     }
+    // SAFETY: the caller's contract. The pointer is not null and the length was checked.
     Ok(unsafe { std::slice::from_raw_parts(pointer, length) })
 }
+/// # Safety
+/// As for [`bytes`].
 unsafe fn text<'a>(pointer: *const u8, length: usize) -> Result<&'a str> {
+    // SAFETY: the caller's contract.
     std::str::from_utf8(unsafe { bytes(pointer, length) }?).map_err(|_| invalid("Text input is not UTF-8"))
 }
+/// # Safety
+/// As for [`bytes`].
 unsafe fn optional_text<'a>(data: *const u8, length: usize) -> Result<Option<&'a str>> {
     if data.is_null() && length == 0 {
         Ok(None)
     } else {
+        // SAFETY: the caller's contract.
         unsafe { text(data, length).map(Some) }
     }
 }
+/// # Safety
+/// The pointer is null or an output of the table's contract.
 unsafe fn call(error: *mut u64, work: impl FnOnce() -> Result<()>) -> i32 {
     if error.is_null() {
         return 1;
     }
+    // SAFETY: the pointer is not null, so it is a writable output.
     unsafe { *error = 0; }
     let result = catch_unwind(AssertUnwindSafe(work))
         .unwrap_or_else(|_| Err(Anomaly::from_code(crate::errors::PANIC, "A native call panicked")));
     match result {
         Ok(()) => 0,
         Err(failure) => {
+            // SAFETY: as above.
             unsafe { *error = catch_unwind(AssertUnwindSafe(|| handles::diagnostic(failure))).unwrap_or(1); }
             1
         }
@@ -331,9 +354,12 @@ unsafe extern "C" fn database_open_ephemeral(
     }
 }
 
+/// # Safety
+/// Both spans are inputs of the table's contract.
 unsafe fn attach_region(
     config: *const u8, config_length: usize, name: *const u8, name_length: usize, memory_bytes: usize,
 ) -> Result<Arc<region::EmbeddedRegion>> {
+    // SAFETY: the caller's contract.
     unsafe { region::EmbeddedRegion::open(text(config, config_length)?, text(name, name_length)?, memory_bytes) }
 }
 
@@ -923,9 +949,12 @@ unsafe extern "C" fn database_pgwire_client_host(
     }
 }
 
+/// # Safety
+/// `out` is null or writable for `capacity` bytes, and `length` is an output of the table's contract.
 unsafe fn write_client_host(
     address: Option<std::net::SocketAddr>, out: *mut u8, capacity: usize, length: *mut usize,
 ) -> Result<()> {
+    // SAFETY: the caller's contract.
     let length = unsafe { output(length)? };
     let host = address
         .map(|address| if address.ip().is_unspecified() { "localhost".to_owned() } else { address.ip().to_string() })
@@ -937,6 +966,7 @@ unsafe fn write_client_host(
         if out.is_null() {
             return Err(invalid("Host buffer is null"));
         }
+        // SAFETY: `out` is not null and has room for `capacity` bytes, which is no less than the host's length.
         unsafe { std::ptr::copy_nonoverlapping(host.as_ptr(), out, host.len()) };
     }
     *length = host.len();

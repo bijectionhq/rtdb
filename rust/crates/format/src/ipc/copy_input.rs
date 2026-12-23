@@ -55,6 +55,7 @@ impl DecoderBound {
 ///
 /// # Safety
 /// Every retained range must expose the same immutable bytes as the completed file.
+#[allow(unsafe_code)]
 pub unsafe fn open_file<R, F>(
     mut file: R, length: u64, memory: &Arc<MemoryBudget>,
     retained_ranges: impl FnOnce(&R, &Arc<MemoryReservation>) -> Option<F>,

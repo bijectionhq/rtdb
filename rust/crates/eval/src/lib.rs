@@ -8,6 +8,7 @@
 //!   short-circuiting active-row-mask selection.
 //! - [`fold_unconditional_immutable`]: bind-time constant folding strictly for unconditional
 //!   `Immutable` calls/casts on literals (failed fold is a bind error, zero catch-and-discard).
+#![forbid(unsafe_code)]
 #![cfg_attr(not(test), deny(clippy::disallowed_types))]
 
 pub mod fold;

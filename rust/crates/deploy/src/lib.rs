@@ -4,6 +4,7 @@
 //! It owns the one configuration document ([`config::Config`]), the sealed [`deployment::Deployment`] a process runs
 //! on, the real providers each deployment opens ([`providers::providers`]), and the IAM policy of the cell's registers
 //! bucket, rendered from the register-family grant classes ([`iam`]).
+#![forbid(unsafe_code)]
 
 pub mod aws_credentials;
 pub mod errors;

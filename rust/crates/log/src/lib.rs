@@ -2,6 +2,7 @@
 //! and the keeper-witnessed time folded into each entry.
 //! It is also where a database's id becomes the address Logkeeper knows it by ([`address`]), and where Logkeeper's
 //! refusals become RTDB's anomalies ([`refusal`]).
+#![forbid(unsafe_code)]
 
 // The scoped head and its annex share the same integer codec.
 use rtdb_value::big_endian as head_word;

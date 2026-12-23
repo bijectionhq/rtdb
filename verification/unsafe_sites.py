@@ -1,0 +1,350 @@
+#!/usr/bin/env python3
+"""Refuse unsafe Rust that no register names, and a crate that does not close itself to more.
+
+The proofs read safe Rust. Unsafe code can break any of them, so each shipped
+site is trusted by name. `unsafe_sites.tsv` has one row for each shipped file
+that holds some: its sites by kind, the premise it rests on (`PREMISES`) and
+why it stands. The premises are stated in Bijection's
+`verification/assumptions.md`. This check reads the sources, compiles nothing
+and refuses
+
+- a file whose sites differ from its row, a row whose file holds none, and a
+  row whose premise has no statement,
+- a site without its invariant: a `SAFETY:` comment on it, or a `# Safety`
+  section on a function or a trait. The functions of a foreign ABI, and the
+  blocks in them, may share one `//! # Safety` section at the head of their file.
+  An exported symbol is counted only, for its row gives the reason,
+- a crate root that does not refuse unsafe code. It says `forbid`, or `deny`
+  when a file of its package has a row. A root that is itself a foreign table
+  may say `allow`, and then each file without a row says `forbid`,
+- an `allow(unsafe_code)` in a file without a row, and a row whose file has none.
+
+Verus writes `assume_specification` and `spec const` out as unsafe code. A crate
+with one of them says so under `not(verus_keep_ghost)`, which is every build
+that ships. A crate without one says it plainly.
+
+Tests, benchmarks, examples, build scripts, `vendor/` and items that only Verus
+compiles are not read. The check reads text: an `unsafe` that a macro of another
+crate writes is not seen.
+
+The file is the same in Bijection, RTDB and Logkeeper, and each has its own
+register beside it. `--list` prints the sites, `--self-test` runs the controls.
+"""
+
+import argparse
+import bisect
+from collections import Counter
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tomllib
+
+ROOT = Path(__file__).resolve().parents[1]
+REGISTER = Path(__file__).with_suffix(".tsv")
+ASSUMPTIONS = ROOT / "verification" / "assumptions.md"
+
+PREMISES = ("unsafe-os", "unsafe-engine", "unsafe-host-abi", "unsafe-caller", "unsafe-cpu", "unsafe-memory",
+            "unsafe-marker")
+KINDS = ("block", "fn", "impl", "trait", "extern", "export")
+
+LITERAL = re.compile(
+    r"//[^\n]*|/\*|\b(?:br|cr|r)(#*)\".*?\"\1|\"(?:\\.|[^\"\\])*\""
+    r"|'(?:\\(?:x[0-9a-fA-F]{2}|u\{[0-9a-fA-F_]+\}|.)|[^\\'\n])'", re.S)
+COMMENT_EDGE = re.compile(r"/\*|\*/")
+UNSAFE = re.compile(
+    r"\bunsafe\s*(?:(?P<block>\{|let\b)|(?P<extern>extern\s*(?:\"[^\"]*\"\s*)?\{)|(?P<impl>impl\b)|(?P<trait>(?:auto\s+)?trait\b)"
+    r"|(?P<fn>(?:extern\s*(?:\"[^\"]*\"\s*)?)?fn\s+\w)|(?P<pointer>(?:extern\s*(?:\"[^\"]*\"\s*)?)?fn\s*\()"
+    r"|(?P<export>\(\s*(?:no_mangle|export_name|link_section)\b))"
+    r"|#!?\[\s*(?P<bare>no_mangle|export_name|link_section)\b|\bunsafe\b")
+UNSHIPPED_ITEM = re.compile(r"#\[cfg\((?:(?:test|verus_keep_ghost)|all\(\s*(?:test|verus_keep_ghost)\b[^\]]*)\)\]\s*(?:#\[[^\]]*\]\s*)*")
+UNSHIPPED_FILE = re.compile(r"(?m)^#!\[cfg\((?:test|verus_keep_ghost)\)\]")
+GHOST = re.compile(r"\bassume_specification\b|\bspec(?:\s*\(\w+\))?\s+(?:const|static)\b")
+SHIPPED_ONLY = r"cfg_attr\(\s*not\(\s*(?:verus_keep_ghost|all\(\s*verus_keep_ghost\s*,[^()]*\))\s*\)\s*,"
+FORBID = re.compile(r"#!\[\s*(?:cfg_attr\([^\]]*)?\bforbid\(\s*unsafe_code\b")
+SHIPPED = re.compile(r"#!\[\s*" + SHIPPED_ONLY + r"\s*(?:forbid|deny)\(\s*unsafe_code\b")
+# A crate may deny on the one target that has its unsafe code and forbid on the others.
+DENY = re.compile(r"#!\[\s*(?:cfg_attr\([^\]]*)?\bdeny\(\s*unsafe_code\b")
+OPEN = re.compile(r"#!\[\s*allow\(\s*unsafe_code\b")
+ALLOW = re.compile(r"\ballow\([^)]*\bunsafe_code\b")
+STATED = re.compile(r"\bSAFETY\b[^:\n]{0,40}:|#\s*Safety\b")
+SHARED = re.compile(r"(?m)^//! # Safety\b")
+FOREIGN_FN = re.compile(r"\bunsafe\s+extern\s*(?:\"[^\"]*\"\s*)?fn\s+\w")
+
+
+def code(text):
+    """The source with comments and the text of literals blanked, offsets kept."""
+    out, at = [], 0
+    while found := LITERAL.search(text, at):
+        out.append(text[at:found.start()])
+        end = found.end()
+        if found[0] == "/*":
+            depth = 1
+            while depth and (edge := COMMENT_EDGE.search(text, end)):
+                depth, end = depth + (1 if edge[0] == "/*" else -1), edge.end()
+            end = len(text) if depth else end
+        word = text[found.start():end]
+        blank = re.sub(r"[^\n]", " ", word)
+        out.append('"' + blank[1:-1] + '"' if word[0] in '"brc' and len(word) > 1 else blank)
+        at = end
+    return "".join(out) + text[at:]
+
+
+def closing(blanked, start):
+    """The offset after the bracket that closes the one at `start`."""
+    depth = 0
+    for found in re.finditer(r"[{}]", blanked[start:]):
+        depth += 1 if found[0] == "{" else -1
+        if depth == 0:
+            return start + found.end()
+    return len(blanked)
+
+
+def shipped(blanked):
+    """The blanked source without the items that only a test build or Verus has."""
+    if UNSHIPPED_FILE.search(blanked):
+        return re.sub(r"[^\n]", " ", blanked)
+    at = 0
+    while found := UNSHIPPED_ITEM.search(blanked, at):
+        stop = re.compile(r"[{;]").search(blanked, found.end())
+        end = len(blanked) if stop is None else closing(blanked, stop.start()) if stop[0] == "{" else stop.end()
+        blanked = blanked[:found.start()] + re.sub(r"[^\n]", " ", blanked[found.start():end]) + blanked[end:]
+        at = end
+    return blanked
+
+
+def stated(lines, blanked, line):
+    """Whether the invariant stands on the site's statement or first in its block."""
+    if STATED.search(lines[line]):
+        return True
+    for below in range(line + 1, len(lines)):
+        if not lines[below].lstrip().startswith("//"):
+            break
+        if STATED.search(lines[below]):
+            return True
+    for above in range(line - 1, -1, -1):
+        text, rest = lines[above].strip(), blanked[above].strip()
+        if text.startswith(("//", "*", "/*")):
+            if STATED.search(text):
+                return True
+        elif not rest or (rest[-1] in ";{}," and not rest.startswith("#[")):
+            return False
+    return False
+
+
+def sites(text):
+    """`(line, kind, stated)` of each shipped site."""
+    blanked = shipped(code(text))
+    lines, blanks = text.split("\n"), blanked.split("\n")
+    starts = [0] + [found.end() for found in re.finditer("\n", text)]
+    entries = []
+    for found in FOREIGN_FN.finditer(blanked) if SHARED.search(text) else ():
+        body = blanked.find("{", found.end())
+        entries.append((found.start(), closing(blanked, body) if body >= 0 else found.end()))
+    foreign, out = [], []
+    for found in UNSAFE.finditer(blanked):
+        kind = "export" if found["bare"] else next((name for name in ("pointer", *KINDS) if found.groupdict().get(name)), "other")
+        if kind == "pointer" or any(first < found.start() < last for first, last in foreign):
+            continue
+        if kind == "extern":
+            foreign.append((found.start(), closing(blanked, found.end() - 1)))
+        line = bisect.bisect_right(starts, found.start()) - 1
+        said = (kind == "export" or stated(lines, blanks, line)
+                or kind in ("fn", "block") and any(first <= found.start() < last for first, last in entries))
+        out.append((line + 1, kind, said))
+    return out
+
+
+def tested(path):
+    """Whether a path holds no shipped source."""
+    parts = path.split("/")
+    return bool({"vendor", "tests", "bench", "benches", "examples", "fixtures", "fuzz", "test_support"} & set(parts[:-1])
+                or re.search(r"(?:^|_)tests?\.rs$", parts[-1]) or parts[-1] == "build.rs")
+
+
+def package_roots(manifest, directory, files):
+    """The crate roots of a package that ship: its library and its binaries."""
+    data = tomllib.loads(manifest)
+    if "package" not in data:
+        return None
+    base = "" if directory == "." else directory + "/"
+    named = [data.get("lib", {}).get("path", "src/lib.rs"), "src/main.rs"]
+    named += [target["path"] for target in data.get("bin", []) if "path" in target]
+    roots = {str(Path(base + path)) for path in named}
+    inner = re.compile(re.escape(base) + r"src/bin/(?:[^/]+\.rs|[^/]+/main\.rs)")
+    return sorted(path for path in files if (path in roots or inner.fullmatch(path)) and not tested(path))
+
+
+def register(text):
+    rows = {}
+    for number, line in enumerate(text.splitlines(), 1):
+        if not line or line.startswith("#"):
+            continue
+        cells = line.split("\t")
+        if len(cells) != 4 or not all(cells) or cells[0] in rows:
+            raise SystemExit(f"{REGISTER.name}:{number}: a row is one path, its sites, its premise and the reason, stated once")
+        rows[cells[0]] = cells[1:]
+    return rows
+
+
+def spelled(found):
+    count = Counter(kind for _, kind, _ in found)
+    return " ".join(f"{kind}={count[kind]}" for kind in (*KINDS, "other") if count[kind])
+
+
+def refusals(texts, packages, rows, assumptions):
+    """`texts` by path, `packages` as `(directory, roots)`, and the register's rows."""
+    out = []
+    held = {path: sites(text) for path, text in texts.items() if "unsafe" in text or "no_mangle" in text}
+    held = {path: found for path, found in held.items() if found}
+    for path, found in sorted(held.items()):
+        for line, kind, said in found:
+            if kind == "other":
+                out.append(f"{path}:{line}: this use of unsafe is not one that the check reads")
+            elif not said:
+                out.append(f"{path}:{line}: the {kind} does not state its invariant in a SAFETY comment")
+        if path not in rows:
+            out.append(f"{path}: {spelled(found)}: unsafe code without a row in {REGISTER.name}")
+        elif rows[path][0] != spelled(found):
+            out.append(f"{path}: holds {spelled(found)}, and its row says {rows[path][0]}")
+    for path, (_, premise, _) in sorted(rows.items()):
+        if path not in held:
+            out.append(f"{REGISTER.name}: {path} holds no unsafe code")
+        if premise not in PREMISES:
+            out.append(f"{REGISTER.name}: {path}: {premise} is not a premise")
+    if assumptions is not None:
+        out += [f"assumptions.md does not state {premise}" for premise in PREMISES if f"| `{premise}` |" not in assumptions]
+    bases = sorted((directory for directory, _ in packages), key=len, reverse=True)
+    members = {}
+    for path in texts:
+        owner = next((base for base in bases if base == "." or path.startswith(base + "/")), None)
+        members.setdefault(owner, []).append(path)
+    for path, text in sorted(texts.items()):
+        if "unsafe_code" in text and path not in rows and ALLOW.search(shipped(code(text))):
+            out.append(f"{path}: allows unsafe code and has no row in {REGISTER.name}")
+    for directory, roots in packages:
+        inside = members.get(directory, [])
+        unsafe = [path for path in inside if path in rows]
+        ghost = any(GHOST.search(texts[path]) and GHOST.search(code(texts[path])) for path in inside)
+        for root in roots:
+            blanked = code(texts[root])
+            forbids, denies = FORBID.search(blanked), DENY.search(blanked)
+            if not forbids and not denies and root in rows and OPEN.search(blanked):
+                out += [f"{path}: does not refuse unsafe code, and its crate root allows it. Say #![forbid(unsafe_code)]"
+                        for path in inside if path not in rows and not FORBID.search(code(texts[path]))]
+            elif not forbids and not denies:
+                out.append(f"{root}: does not refuse unsafe code. Say #![forbid(unsafe_code)]")
+            elif denies and not unsafe and not (forbids and ghost):
+                out.append(f"{root}: denies unsafe code and its package holds none. Say #![forbid(unsafe_code)]")
+            elif ghost and not SHIPPED.search(blanked):
+                out.append(f"{root}: Verus writes unsafe code here. Say it under not(verus_keep_ghost)")
+            elif not ghost and SHIPPED.search(blanked):
+                out.append(f"{root}: refuses unsafe code only outside Verus, and Verus writes none here")
+        if any(DENY.search(code(texts[root])) for root in roots):
+            out += [f"{path}: has a row and does not say allow(unsafe_code)" for path in unsafe
+                    if not ALLOW.search(code(texts[path]))]
+    return out
+
+
+def listed(*patterns):
+    out = subprocess.run(["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", *patterns],
+                         cwd=ROOT, check=True, capture_output=True).stdout.decode().split("\0")
+    return sorted(path for path in set(out) if path and (ROOT / path).is_file())
+
+
+def read_sources():
+    texts = {path: (ROOT / path).read_text(encoding="utf-8") for path in listed("*.rs")
+             if not tested(path) and not path.startswith("verification/")}
+    packages = []
+    for manifest in listed("Cargo.toml", "*/Cargo.toml"):
+        directory = str(Path(manifest).parent)
+        if tested(manifest) or directory.startswith("verification"):
+            continue
+        roots = package_roots((ROOT / manifest).read_text(encoding="utf-8"), directory, texts)
+        if roots is not None:
+            packages.append((directory, roots))
+    return texts, packages
+
+
+def self_test():
+    forbid, deny, allow = "#![forbid(unsafe_code)]\n", "#![deny(unsafe_code)]\n", "#[allow(unsafe_code)]\n"
+    said = "    // SAFETY: the pointer is live.\n"
+    body = f"{allow}fn read(p: *const u8) -> u8 {{\n{said}    unsafe {{ *p }}\n}}\n"
+    row = {"a/src/os.rs": ["block=1", "unsafe-os", "a call"]}
+
+    def judge(texts, rows=None):
+        return refusals(texts, [("a", ["a/src/lib.rs"])], rows or {}, None)
+
+    admitted = {
+        "a closed crate": ({"a/src/lib.rs": forbid}, None),
+        "a registered site": ({"a/src/lib.rs": deny + "mod os;\n", "a/src/os.rs": body}, row),
+        "unsafe in a comment, a string and a test": ({"a/src/lib.rs": forbid + "// unsafe { x }\nconst A: &str = \"unsafe { x }\";\n"
+                                                      "#[cfg(test)]\nmod tests {\n    fn t() { unsafe { x() } }\n}\n"}, None),
+        "a contract that Verus writes out": ({"a/src/lib.rs": "#![cfg_attr(not(verus_keep_ghost), forbid(unsafe_code))]\n"
+                                              "assume_specification [f](x: u8) -> u8;\n"}, None),
+        "functions that share one contract": (
+            {"a/src/lib.rs": deny, "a/src/os.rs": f"//! # Safety\n//! The caller keeps p live.\n{allow}"
+             "unsafe extern \"C\" fn read(p: *const u8) -> u8 {\n    unsafe { *p }\n}\n"},
+            {"a/src/os.rs": ["block=1 fn=1", "unsafe-caller", "a table"]}),
+        "a file that only Verus compiles": ({"a/src/lib.rs": forbid, "a/src/os.rs": "#![cfg(verus_keep_ghost)]\nunsafe trait T {}\n"}, None),
+        "a crate that is one foreign table": (
+            {"a/src/lib.rs": "#![allow(unsafe_code)]\n#[unsafe(no_mangle)]\nextern \"C\" fn f() {}\n", "a/src/safe.rs": forbid},
+            {"a/src/lib.rs": ["export=1", "unsafe-caller", "a table"]}),
+        "a pointer type": ({"a/src/lib.rs": forbid + "type F = unsafe extern \"C\" fn(u8);\n"}, None),
+    }
+    refused = {
+        "an open crate": ({"a/src/lib.rs": "fn f() {}\n"}, None),
+        "deny where nothing is unsafe": ({"a/src/lib.rs": deny}, None),
+        "a site without a row": ({"a/src/lib.rs": deny, "a/src/os.rs": body}, None),
+        "a site more than its row": ({"a/src/lib.rs": deny, "a/src/os.rs": body + body}, row),
+        "a row without a site": ({"a/src/lib.rs": deny, "a/src/os.rs": allow}, row),
+        "a site without its invariant": ({"a/src/lib.rs": deny, "a/src/os.rs": body.replace(said, "")}, row),
+        "the invariant of the statement before": ({"a/src/lib.rs": deny, "a/src/os.rs": body.replace(said, said + "    one();\n")}, row),
+        "a row without its allowance": ({"a/src/lib.rs": deny, "a/src/os.rs": body.replace(allow, "")}, row),
+        "an allowance without a row": ({"a/src/lib.rs": forbid, "a/src/os.rs": allow + "fn f() {}\n"}, None),
+        "an open file beside a foreign table": (
+            {"a/src/lib.rs": "#![allow(unsafe_code)]\n#[unsafe(no_mangle)]\nextern \"C\" fn f() {}\n", "a/src/safe.rs": "fn g() {}\n"},
+            {"a/src/lib.rs": ["export=1", "unsafe-caller", "a table"]}),
+        "an unknown premise": ({"a/src/lib.rs": deny, "a/src/os.rs": body}, {"a/src/os.rs": ["block=1", "trust", "a call"]}),
+        "a plain forbid that Verus breaks": ({"a/src/lib.rs": forbid + "pub spec const A: u8 = 1;\n"}, None),
+        "a needless exception for Verus": ({"a/src/lib.rs": "#![cfg_attr(not(verus_keep_ghost), forbid(unsafe_code))]\n"}, None),
+    }
+    for name, (texts, rows) in admitted.items():
+        if found := judge(texts, rows):
+            raise SystemExit(f"unsafe sites self-test: {name} was refused: {found}")
+    for name, (texts, rows) in refused.items():
+        if not judge(texts, rows):
+            raise SystemExit(f"unsafe sites self-test: {name} was admitted")
+    if not refusals({"a/src/lib.rs": forbid}, [("a", ["a/src/lib.rs"])], {}, "no table"):
+        raise SystemExit("unsafe sites self-test: a premise without a statement was admitted")
+    print(f"unsafe sites self-test: PASS ({len(refused) + 1} refused, {len(admitted)} admitted)")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--self-test", action="store_true")
+    parser.add_argument("--list", action="store_true", help="print the sites and refuse nothing")
+    arguments = parser.parse_args()
+    if arguments.self_test:
+        return self_test()
+    texts, packages = read_sources()
+    if not texts or not packages:
+        raise SystemExit("unsafe sites: no source was read")
+    if arguments.list:
+        for path, text in texts.items():
+            for line, kind, said in sites(text):
+                print(f"{path}:{line}\t{kind}\t{'stated' if said else 'NOT STATED'}")
+        return None
+    rows = register(REGISTER.read_text(encoding="utf-8"))
+    assumptions = ASSUMPTIONS.read_text(encoding="utf-8") if ASSUMPTIONS.is_file() else None
+    refused = refusals(texts, packages, rows, assumptions)
+    if refused:
+        print(f"{len(refused)} refusals", *refused, sep="\n")
+        raise SystemExit(1)
+    count = sum(int(part.split("=")[1]) for row in rows.values() for part in row[0].split())
+    print(f"{count} unsafe sites in {len(rows)} files are named, and {len(packages)} packages refuse any other")
+    return None
+
+
+if __name__ == "__main__":
+    sys.exit(main())

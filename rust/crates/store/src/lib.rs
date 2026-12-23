@@ -1,4 +1,5 @@
 //! Byte-level object storage and conditional registers.
+#![forbid(unsafe_code)]
 
 pub mod register;
 pub mod value_envelope;

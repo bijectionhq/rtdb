@@ -9,6 +9,7 @@
 //!   group.
 //! - Active [`AcceptanceRun`]: provides each case's RTDB service and selects over case completion, per-case timeout,
 //!   unexpected service exit, and cancellation.
+#![forbid(unsafe_code)]
 
 mod case;
 mod clients;

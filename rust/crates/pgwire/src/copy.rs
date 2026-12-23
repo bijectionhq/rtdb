@@ -295,6 +295,7 @@ impl CopyInput {
         }
     }
 
+    #[allow(unsafe_code)]
     fn arrow_reader(self, memory: &Arc<MemoryBudget>, autocommit: bool) -> Result<ArrowCopy> {
         let Self { storage, format, table, length, _reservation: input, .. } = self;
         if format == CopyFormat::ArrowFile {

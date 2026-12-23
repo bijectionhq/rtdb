@@ -4,6 +4,7 @@
 //! `logkeeper_contract::effects::Host`), and the sole paused-runtime builder (`deterministic::DeterministicEffects`).
 //! [`actor`] owns the loop of an Active Object over a pure core.
 //! This crate defines no clock, timer or randomness port of its own.
+#![deny(unsafe_code)]
 
 pub mod actor;
 pub mod buggify;

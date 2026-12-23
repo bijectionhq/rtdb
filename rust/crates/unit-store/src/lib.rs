@@ -1,4 +1,5 @@
 //! Admitted storage I/O, byte custody and read caching.
+#![deny(unsafe_code)]
 
 #[cfg(test)]
 extern crate self as rtdb_unit_store;

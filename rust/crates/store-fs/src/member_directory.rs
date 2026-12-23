@@ -6,6 +6,7 @@ use std::{ffi::OsString, path::Path, sync::Weak};
 use rtdb_blob::{ObjectKey, error::Result};
 
 #[cfg(any(target_os = "linux", target_vendor = "apple"))]
+#[allow(unsafe_code)]
 mod platform {
     use std::{
         ffi::{CStr, CString},
@@ -32,7 +33,7 @@ mod platform {
         identity: (u64, u64),
     }
 
-    // The cursor owns the stream and can move to a provider worker. Every
+    // SAFETY: the cursor owns the stream and can move to a provider worker. Every
     // enumeration call requires exclusive access and the cursor cannot be cloned.
     unsafe impl Send for Directory {}
 

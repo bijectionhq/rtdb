@@ -209,21 +209,10 @@ impl Drop for SpanReceiver {
 mod tests {
     use super::*;
     use std::pin::pin;
-    use std::task::{Context, RawWaker, RawWakerVTable};
-
-    fn noop_waker() -> Waker {
-        const VTABLE: RawWakerVTable = RawWakerVTable::new(
-            |p| RawWaker::new(p, &VTABLE),
-            |_| {},
-            |_| {},
-            |_| {},
-        );
-        unsafe { Waker::from_raw(RawWaker::new(std::ptr::null(), &VTABLE)) }
-    }
+    use std::task::Context;
 
     fn poll_ready<F: std::future::Future>(future: F) -> F::Output {
-        let waker = noop_waker();
-        let mut cx = Context::from_waker(&waker);
+        let mut cx = Context::from_waker(Waker::noop());
         match pin!(future).poll(&mut cx) {
             Poll::Ready(output) => output,
             Poll::Pending => panic!("expected span receiver to be ready"),

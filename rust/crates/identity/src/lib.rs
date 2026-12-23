@@ -16,6 +16,7 @@
 //! - [`Renewal`] renews at `T_cert/3` and tells the agent to hand off its
 //!   holdings before expiry.
 //! - Process keys implement the signing port in `rtdb-crypto`.
+#![forbid(unsafe_code)]
 
 mod certificate;
 pub mod contract;

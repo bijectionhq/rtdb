@@ -2,6 +2,7 @@
 //!
 //! Single native HTTP client over the host-supplied [`credential_port::AzureCredentialPort`].
 //! Reads no environment, runs no subprocess, contacts no IMDS, and never creates containers at open.
+#![forbid(unsafe_code)]
 
 pub mod blob_store;
 mod connection;

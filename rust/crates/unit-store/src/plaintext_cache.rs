@@ -57,6 +57,7 @@ pub struct SystemPageLock;
 
 impl PageLock for SystemPageLock {
     #[cfg(any(target_os = "linux", target_vendor = "apple"))]
+    #[allow(unsafe_code)]
     fn lock(&self, bytes: &[u8]) -> std::io::Result<()> {
         // SAFETY: the range is a live allocation the caller keeps for as long as it stays locked.
         if unsafe { libc::mlock(bytes.as_ptr().cast(), bytes.len()) } == 0 { Ok(()) } else { Err(std::io::Error::last_os_error()) }
@@ -68,6 +69,7 @@ impl PageLock for SystemPageLock {
     }
 
     #[cfg(any(target_os = "linux", target_vendor = "apple"))]
+    #[allow(unsafe_code)]
     fn unlock(&self, bytes: &[u8]) {
         // SAFETY: as for `lock`; unlocking a range never invalidates it.
         unsafe { libc::munlock(bytes.as_ptr().cast(), bytes.len()) };
@@ -90,6 +92,7 @@ enum PlaintextAllocation {
 }
 
 /// Advise only whole pages owned by this allocation. Advice is best effort.
+#[allow(unsafe_code)]
 fn advise_hugepage(bytes: &mut [u8]) {
     #[cfg(target_os = "linux")]
     {
@@ -128,6 +131,7 @@ fn hugepage_advice_preserves_all_bytes() {
     assert!(bytes.iter().all(|&b| b == 0x5a));
 }
 
+#[allow(unsafe_code)]
 fn page_size() -> usize {
     #[cfg(any(target_os = "linux", target_vendor = "apple"))]
     {

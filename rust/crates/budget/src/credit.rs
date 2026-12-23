@@ -26,6 +26,7 @@ impl<T> FrozenVec<T> {
 }
 
 /// Transfers the vector's existing allocation and exact charge to a frozen owner without copying.
+#[allow(unsafe_code)]
 pub fn freeze_funded_vec<T>(values: FundedVec<T>) -> FrozenVec<T> {
     let bytes = values.capacity() * std::mem::size_of::<T>();
     let reservation = values.allocator().credit().clone().into_or_split_reservation(bytes)
@@ -234,6 +235,7 @@ impl BudgetAlloc {
 // SAFETY: Every allocation is backed by `Global` and remains valid for any clone of `BudgetAlloc`
 // until deallocated through `Global::deallocate`. Cloning `BudgetAlloc` clones the shared `Credit`
 // handle without moving or invalidating any heap allocation.
+#[allow(unsafe_code)]
 unsafe impl Allocator for BudgetAlloc {
     fn allocate(&self, layout: Layout) -> std::result::Result<NonNull<[u8]>, AllocError> {
         let size = layout.size();
@@ -265,6 +267,7 @@ unsafe impl Allocator for BudgetAlloc {
         }
     }
 
+    // SAFETY: the caller keeps the contract of `Allocator::deallocate`, and `Global` gets the same pointer and layouts.
     unsafe fn deallocate(&self, ptr: NonNull<u8>, layout: Layout) {
         let size = layout.size();
         // SAFETY: forwarded from caller's `Allocator::deallocate` contract.
@@ -274,6 +277,7 @@ unsafe impl Allocator for BudgetAlloc {
         }
     }
 
+    // SAFETY: the caller keeps the contract of `Allocator::grow`, and `Global` gets the same pointer and layouts.
     unsafe fn grow(
         &self,
         ptr: NonNull<u8>,
@@ -297,6 +301,7 @@ unsafe impl Allocator for BudgetAlloc {
         }
     }
 
+    // SAFETY: the caller keeps the contract of `Allocator::grow_zeroed`, and `Global` gets the same pointer and layouts.
     unsafe fn grow_zeroed(
         &self,
         ptr: NonNull<u8>,
@@ -320,6 +325,7 @@ unsafe impl Allocator for BudgetAlloc {
         }
     }
 
+    // SAFETY: the caller keeps the contract of `Allocator::shrink`, and `Global` gets the same pointer and layouts.
     unsafe fn shrink(
         &self,
         ptr: NonNull<u8>,

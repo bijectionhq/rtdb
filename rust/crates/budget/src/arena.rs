@@ -1,3 +1,5 @@
+#![allow(unsafe_code)]
+
 use std::alloc::Layout;
 use std::cell::RefCell;
 use std::mem::needs_drop;

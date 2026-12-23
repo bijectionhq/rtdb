@@ -1,4 +1,5 @@
 //! Serving ports for a placed database and its captured reads.
+#![forbid(unsafe_code)]
 
 #![recursion_limit = "256"]
 

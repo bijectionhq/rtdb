@@ -1,4 +1,5 @@
 //! Filesystem object storage and probed durability (Pass L §3.1).
+#![deny(unsafe_code)]
 
 #![cfg_attr(not(test), deny(clippy::disallowed_methods))]
 

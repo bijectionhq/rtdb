@@ -3,6 +3,7 @@
 //! [`External`] checks the configured [`EgressPolicy`] for third-party destinations.
 //! [`Infrastructure`] grants exact configured HTTP origins and can mint a typed instance metadata destination.
 //! Connections use the injected network port and a [`NonZeroTimeout`].
+#![forbid(unsafe_code)]
 
 mod connection_pool;
 mod aws;

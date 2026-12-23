@@ -9,6 +9,7 @@
 //!
 //! Every transcendental function goes through `libm`, so native and Wasm
 //! builds return identical bits; a source test refuses the `std` methods.
+#![forbid(unsafe_code)]
 #![cfg_attr(not(test), deny(clippy::disallowed_types))]
 
 use std::borrow::Cow;

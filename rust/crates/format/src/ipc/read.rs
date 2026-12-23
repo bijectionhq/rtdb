@@ -146,6 +146,7 @@ impl Seek for BufferedReader {
     }
 }
 impl RetainedReader for BufferedReader {
+    #[allow(unsafe_code)]
     fn block_slice(&mut self, range: Range<usize>, _record: bool, _alignment: usize) -> Result<Option<Buffer>> {
         Ok((range.end <= self.buffer.len()).then(|| {
             let view = self.buffer.slice_with_length(range.start, range.len());
@@ -158,6 +159,7 @@ impl RetainedReader for BufferedReader {
 }
 
 impl ArrowFile {
+    #[allow(unsafe_code)]
     pub fn open(bytes: Arc<[u8]>, projection: Option<Vec<usize>>) -> Result<Self> {
         let pointer = std::ptr::NonNull::new(bytes.as_ptr().cast_mut()).expect("Arc slice pointer is non-null");
         let length = bytes.len();
@@ -185,6 +187,7 @@ impl ArrowFile {
     ///
     /// # Safety
     /// The reader and every supplied view must expose the same immutable file bytes.
+    #[allow(unsafe_code)]
     pub unsafe fn from_reader_with_retained_ranges<R: Read + Seek + Send + 'static>(
         mut reader: R, projection: Option<Vec<usize>>,
         mut retain: impl FnMut(Range<u64>) -> Option<Bytes> + Send + 'static,
@@ -198,6 +201,7 @@ impl ArrowFile {
     ///
     /// # Safety
     /// The layout, reader, and every supplied view must describe the same immutable file bytes.
+    #[allow(unsafe_code)]
     pub unsafe fn from_inspected_reader_with_retained_ranges<R: Read + Seek + Send + 'static>(
         reader: R, projection: Option<Vec<usize>>, layout: FileLayout,
         retain: impl FnMut(&mut R, Range<u64>) -> Result<Option<Bytes>> + Send + 'static,

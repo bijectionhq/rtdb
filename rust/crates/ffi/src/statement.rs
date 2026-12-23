@@ -1,3 +1,5 @@
+#![forbid(unsafe_code)]
+
 use std::sync::Arc;
 use tokio::sync::Mutex;
 use arrow_schema::SchemaRef;
