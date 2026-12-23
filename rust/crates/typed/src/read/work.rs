@@ -123,6 +123,13 @@ impl std::error::Error for ReadRefusal {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> { Some(&self.reason) }
 }
 
+impl ReadObservation {
+    /// An observation only raises the evidence, and a read that panics in one gives no answer.
+    fn evidence(&self) -> std::sync::MutexGuard<'_, ReadEvidence> {
+        self.evidence.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+}
+
 impl From<bool> for ReadReport {
     fn from(enabled: bool) -> Self {
         Self(Arc::new(ReadObservation {
@@ -136,20 +143,20 @@ impl ReadReport {
     pub fn enabled(&self) -> bool { self.0.work.is_some() }
 
     pub fn observe_cover(&self, stamp: Option<u64>) -> Result<()> {
-        let mut evidence = self.0.evidence.lock().expect("read evidence");
+        let mut evidence = self.0.evidence();
         evidence.cover = evidence.cover.max(stamp);
         Ok(())
     }
 
     pub fn observe_placed_edep(&self, dependency: Option<u64>) -> Result<()> {
-        let mut evidence = self.0.evidence.lock().expect("read evidence");
+        let mut evidence = self.0.evidence();
         evidence.placed |= dependency.is_some();
         evidence.cover = evidence.cover.max(dependency);
         Ok(())
     }
 
     pub fn observe_registry_cover(&self, owner: u32, stamp: Option<u64>) -> Result<()> {
-        let mut evidence = self.0.evidence.lock().expect("read evidence");
+        let mut evidence = self.0.evidence();
         let joined = evidence.cover.max(stamp);
         let previous = evidence.registry_covers.get(&owner).copied().flatten();
         let owner_join = previous.max(stamp);
@@ -159,7 +166,7 @@ impl ReadReport {
         Ok(())
     }
 
-    pub fn evidence(&self) -> ReadEvidence { self.0.evidence.lock().expect("read evidence").clone() }
+    pub fn evidence(&self) -> ReadEvidence { self.0.evidence().clone() }
 
     pub fn refusal(&self, reason: Anomaly) -> ReadRefusal {
         let ReadEvidence { cover, placed, registry_covers } = self.evidence();
@@ -169,19 +176,19 @@ impl ReadReport {
 
     pub(super) fn record(&self, work: &[QueryWork]) {
         if let Some(recorded) = &self.0.work {
-            *recorded.lock().expect("query work report") = work.to_vec();
+            *recorded.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = work.to_vec();
         }
     }
 
     pub fn discard(&self) {
         if let Some(recorded) = &self.0.work {
-            recorded.lock().expect("query work report").clear();
+            recorded.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clear();
         }
     }
 
     pub fn refused(&self) -> Vec<QueryWork> {
         let Some(recorded) = &self.0.work else { return Vec::new(); };
-        let mut work = std::mem::take(&mut *recorded.lock().expect("query work report"));
+        let mut work = std::mem::take(&mut *recorded.lock().unwrap_or_else(std::sync::PoisonError::into_inner));
         for report in &mut work {
             report.choice = None;
             report.plan = None;

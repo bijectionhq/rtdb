@@ -1,6 +1,6 @@
 //! One journal reader per node feeds held route reads through a bounded in-memory view.
 
-use std::{collections::BTreeMap, sync::{Arc, Mutex}, time::Duration};
+use std::{collections::BTreeMap, sync::{Arc, Mutex, MutexGuard, PoisonError}, time::Duration};
 
 use futures::{StreamExt, stream};
 use logkeeper_contract::effects::{Monotonic, Tick};
@@ -42,12 +42,13 @@ struct Interest<'a> {
 
 impl Drop for Interest<'_> {
     fn drop(&mut self) {
-        let mut interest = self.view.interest.lock().expect("route interests");
-        let pool = interest.get_mut(self.pool).expect("held pool interest");
-        let count = pool.positions.get_mut(&self.after).expect("held route interest");
-        *count -= 1;
-        if *count == 0 {
-            pool.positions.remove(&self.after);
+        let mut interest = self.view.interests();
+        let Some(pool) = interest.get_mut(self.pool) else { return };
+        if let Some(count) = pool.positions.get_mut(&self.after) {
+            *count = count.saturating_sub(1);
+            if *count == 0 {
+                pool.positions.remove(&self.after);
+            }
         }
         if pool.positions.is_empty() {
             interest.remove(self.pool);
@@ -62,16 +63,21 @@ struct PoolRead {
 }
 
 impl RouteView {
+    /// An interest only says which positions to read, so the lock goes on after a panic under it.
+    fn interests(&self) -> MutexGuard<'_, BTreeMap<Pool, PoolInterest>> {
+        self.interest.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     fn reads(&self) -> Vec<PoolRead> {
-        self.interest.lock().expect("route interests").iter().map(|(pool, interest)| PoolRead {
+        self.interests().iter().filter_map(|(pool, interest)| Some(PoolRead {
             pool: pool.clone(),
-            after: *interest.positions.first_key_value().expect("pool interest is nonempty").0,
+            after: *interest.positions.first_key_value()?.0,
             page: interest.page.clone(),
-        }).collect()
+        })).collect()
     }
 
     fn subscribe(&self, pool: &Pool, after: RoutePosition) -> watch::Receiver<Page> {
-        let mut interest = self.interest.lock().expect("route interests");
+        let mut interest = self.interests();
         let pool = interest.entry(pool.clone()).or_insert_with(|| PoolInterest {
             positions: BTreeMap::new(), page: watch::channel(None).0,
         });

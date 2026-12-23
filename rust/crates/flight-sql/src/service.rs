@@ -1,5 +1,5 @@
 use rtdb_session::node_runtime::registry::{Leased, Lookup, Registry, lease_duration};
-use std::{pin::Pin, sync::{Arc, Mutex}};
+use std::{pin::Pin, sync::{Arc, Mutex, MutexGuard, PoisonError}};
 use arrow_flight::{self as flight, flight_service_server::FlightService, sql::{Any, Command, ProstMessageExt, TicketStatementQuery}};
 use bytes::Bytes;
 use futures::Stream;
@@ -68,19 +68,21 @@ pub(crate) struct Inner {
 pub(crate) struct Calls { gate: Mutex<DrainGate>, status: watch::Sender<ServerStatus> }
 impl Calls {
     fn new(status: watch::Sender<ServerStatus>) -> Self { Self { gate: Mutex::new(DrainGate::new()), status } }
+    /// Every step of the gate is whole, so it goes on after a panic under its lock.
+    fn gate(&self) -> MutexGuard<'_, DrainGate> { self.gate.lock().unwrap_or_else(PoisonError::into_inner) }
     /// `None` once the service closes.
     fn enter(&self) -> Option<GateEntry> {
-        let mut gate = self.gate.lock().expect("call gate lock");
+        let mut gate = self.gate();
         let entry = gate.admit()?;
         self.report(&gate);
         Some(entry)
     }
     fn leave(&self, entry: GateEntry) {
-        let mut gate = self.gate.lock().expect("call gate lock");
+        let mut gate = self.gate();
         gate.leave(entry);
         self.report(&gate);
     }
-    fn close(&self) { self.gate.lock().expect("call gate lock").close(); }
+    fn close(&self) { self.gate().close(); }
     /// Reports the count under the gate's lock, so that the reports keep the order of the changes.
     fn report(&self, gate: &DrainGate) {
         self.status.send_modify(|status| status.active_calls = usize::try_from(gate.inside()).unwrap_or(usize::MAX));
@@ -90,8 +92,9 @@ impl Calls {
         let mut status = self.status.subscribe();
         loop {
             status.mark_unchanged();
-            if self.gate.lock().expect("call gate lock").drained() { return; }
-            status.changed().await.expect("the calls hold the status sender");
+            if self.gate().drained() { return; }
+            // `self` holds the sender, and only the gate ends the wait.
+            let _ = status.changed().await;
         }
     }
     pub(crate) fn report_stopped(&self) { self.status.send_modify(|status| status.stopped = true); }
@@ -615,7 +618,7 @@ impl FlightService for Service {
                 }
                 Command::CommandPreparedStatementQuery(command) => {
                     let prepared = self.prepared(&call, &command.prepared_statement_handle)?;
-                    let params = prepared.params.lock().expect("parameters lock").clone();
+                    let params = prepared.params().clone();
                     if call.session.is_stateless_placement() {
                         rtdb_budget::future::boxed(|| self.stateless_query_endpoints(&call, &prepared.sql, prepared.plan.as_ref(), params, &hints)).await?
                     } else {

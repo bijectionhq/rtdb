@@ -130,7 +130,7 @@ pub(crate) struct Prepared {
     pub sql: String,
     pub plan: Option<PreparedSql>,
     pub scope: PreparedScope,
-    pub params: Mutex<Option<Arc<BoundParameters>>>,
+    params: Mutex<Option<Arc<BoundParameters>>>,
     _place: LeasePlace,
     _reservation: Arc<MemoryReservation>,
 }
@@ -146,8 +146,13 @@ impl Prepared {
     ) -> Self {
         Self { owner, sql, plan, scope, params: Mutex::new(None), _place: place, _reservation: reservation }
     }
+
+    /// The parameters change in one step, so the lock goes on after a panic under it.
+    pub fn params(&self) -> std::sync::MutexGuard<'_, Option<Arc<BoundParameters>>> {
+        self.params.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
 }
 
 impl Leased for Prepared {
-    fn close(&self) { *self.params.lock().expect("prepared parameters lock") = None; }
+    fn close(&self) { *self.params() = None; }
 }

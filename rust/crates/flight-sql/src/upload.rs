@@ -97,7 +97,7 @@ impl Service {
                         None => upload.decoder.empty_batch()
                             .map(|batch| wire::BoundParameters::new(batch, self.memory())).transpose()?,
                     };
-                    *prepared.params.lock().expect("prepared parameters lock") = params; Ok(Vec::new())
+                    *prepared.params() = params; Ok(Vec::new())
                 }
                 Command::CommandPreparedStatementUpdate(command) => {
                     self.require_writable()?;

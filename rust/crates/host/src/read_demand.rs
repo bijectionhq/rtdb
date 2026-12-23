@@ -13,7 +13,7 @@
 
 use std::collections::BTreeMap;
 use std::num::NonZeroU32;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use rtdb_adapter_server::data::adapter::FollowerFanout;
@@ -39,7 +39,7 @@ pub(crate) enum ReadPlace {
 }
 
 /// Passive Object: the bounded reads this node routed for its clients, the read demand its pool's follower service
-/// scales on.
+/// scales on. The counts are advice, so their locks go on after a panic.
 #[derive(Debug)]
 pub(crate) struct PoolReadDemand {
     total: AtomicU64,
@@ -81,7 +81,7 @@ impl PoolReadDemand {
     pub(crate) fn place_certified(&self, database: DatabaseId, now: Tick) -> FollowerFanout {
         self.count(database, now);
         let minute = now.saturating_duration_since(self.started).as_secs() / 60;
-        let mut databases = self.certified.lock().expect("certified read demand");
+        let mut databases = self.certified.lock().unwrap_or_else(PoisonError::into_inner);
         if databases.len() == self.tracked_databases && !databases.contains_key(&database) {
             if let Some(oldest) = databases.iter().min_by_key(|(_, reads)| reads.minute).map(|(&id, _)| id) {
                 databases.remove(&oldest);
@@ -97,19 +97,19 @@ impl PoolReadDemand {
         let ticket = reads.ticket;
         reads.ticket = ticket.wrapping_add(1);
         let width = reads.count.max(reads.previous).div_ceil(self.reads_per_minute);
-        let width = NonZeroU32::new(u32::try_from(width).unwrap_or(u32::MAX)).expect("a read has been counted");
+        let width = NonZeroU32::new(u32::try_from(width).unwrap_or(u32::MAX)).unwrap_or(NonZeroU32::MIN);
         FollowerFanout { width, ticket }
     }
 
     fn count(&self, database: DatabaseId, now: Tick) {
         self.total.fetch_add(1, Ordering::Relaxed);
         let second = now.saturating_duration_since(self.started).as_secs();
-        self.placement.lock().expect("read placement demand").record(second, database, 1);
+        self.placement.lock().unwrap_or_else(PoisonError::into_inner).record(second, database, 1);
     }
 
     pub(crate) fn placement(&self, now: Tick) -> ReadPlacementLoad {
         let second = now.saturating_duration_since(self.started).as_secs();
-        let observed = self.placement.lock().expect("read placement demand").observe(second);
+        let observed = self.placement.lock().unwrap_or_else(PoisonError::into_inner).observe(second);
         ReadPlacementLoad {
             reads: DatabaseLoadCounts {
                 total: observed.total,

@@ -2,7 +2,7 @@
 //! (`FlightSessionKeyring`).
 
 use std::collections::BTreeMap;
-use std::sync::{Arc, Mutex, Weak};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
 use hmac::{Hmac, Mac};
 use rtdb_auth::Principal;
@@ -141,8 +141,13 @@ impl FlightClientSession {
         }
     }
 
+    /// Each change of the state is one step, so the lock goes on after a panic under it, and the session still closes.
+    fn state(&self) -> MutexGuard<'_, FlightSessionState> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     pub fn register_read(&self, register: impl FnOnce() -> Result<(), Status>) -> Result<(), Status> {
-        let state = self.state.lock().expect("session lock");
+        let state = self.state();
         if matches!(*state, FlightSessionState::Closed) {
             return Err(Status::not_found("session closed"));
         }
@@ -154,7 +159,7 @@ impl FlightClientSession {
     }
 
     pub fn closed(&self) -> bool {
-        matches!(*self.state.lock().expect("session lock"), FlightSessionState::Closed)
+        matches!(*self.state(), FlightSessionState::Closed)
     }
 
     pub fn placed_database(&self) -> Option<&str> {
@@ -236,7 +241,7 @@ impl FlightClientSession {
         node: &Node,
         close: bool,
     ) -> Result<(String, Option<Arc<Database>>), Status> {
-        let state = self.state.lock().expect("session lock");
+        let state = self.state();
         let catalog = match &*state {
             FlightSessionState::Open { catalog, .. } => {
                 catalog.as_ref().map(|selection| selection.name.as_str())
@@ -258,7 +263,7 @@ impl FlightClientSession {
                 })
             })
             .transpose()?;
-        match &mut *self.state.lock().expect("session lock") {
+        match &mut *self.state() {
             FlightSessionState::Open { catalog, .. } => {
                 *catalog = selection;
                 Ok(())
@@ -285,7 +290,7 @@ impl FlightClientSession {
 
     pub fn connection(&self, database: &str, node: &Node) -> Result<Arc<ConnectionResource>, Status> {
         self.require_database(database, node)?;
-        let mut state = self.state.lock().expect("session lock");
+        let mut state = self.state();
         let FlightSessionState::Open { connections, .. } = &mut *state else {
             return Err(Status::not_found("session closed"));
         };
@@ -299,7 +304,7 @@ impl FlightClientSession {
     }
 
     fn close_resources(&self) {
-        let state = std::mem::replace(&mut *self.state.lock().expect("session lock"), FlightSessionState::Closed);
+        let state = std::mem::replace(&mut *self.state(), FlightSessionState::Closed);
         if let FlightSessionState::Open { connections, .. } = state {
             for (connection, _) in connections.into_values() {
                 connection.close();

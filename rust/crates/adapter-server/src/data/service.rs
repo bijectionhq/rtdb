@@ -1352,7 +1352,7 @@ impl DataService {
                     Ok(read) => read,
                     Err(super::adapter::CheckedReadFailure::Reason(reason)) => return Err(reason),
                     Err(super::adapter::CheckedReadFailure::EpochMismatch(mismatch)) => {
-                        *published_epoch_status.lock().unwrap() = Some(status_from_refusal(
+                        *published_epoch_status.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(status_from_refusal(
                             proto::Refusal::new(Reason::EpochMismatch(mismatch.clone()), RefusalEffect::NotApplied),
                             "The structural epochs at the read's cut differ from its expectation",
                         ));
@@ -1370,7 +1370,7 @@ impl DataService {
                         } else {
                             pre(refusal)
                         };
-                        *published_epoch_status.lock().unwrap() = Some(status);
+                        *published_epoch_status.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(status);
                         return Err(Reason::Unavailable(proto::Empty {}));
                     }
                 };
@@ -1378,7 +1378,7 @@ impl DataService {
                 // Only a page that passed its final scope check publishes the view that fences its delivery.
                 let chunks = read.chunks.inspect(move |page| {
                     if page.is_ok() {
-                        *published_delivery.lock().unwrap() = Some(Arc::clone(&view));
+                        *published_delivery.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(Arc::clone(&view));
                     }
                 });
                 Ok(Box::pin(chunks) as ReadStream)
@@ -1387,10 +1387,10 @@ impl DataService {
         )?);
         let mut first = next_until(&admitted, self.0.monotonic.as_ref(), deadline, &mut replies, RefusalEffect::NotApplied).await?
             .ok_or_else(|| internal_status("Missing adapter read reply", RefusalEffect::NotApplied))?;
-        if let Some(status) = epoch_status.lock().unwrap().take() {
+        if let Some(status) = epoch_status.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take() {
             return Err(status);
         }
-        let first_view = delivery.lock().unwrap().take();
+        let first_view = delivery.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take();
         let (cutoff, first_grant) = match &first_view {
             Some(view) => {
                 let grant = read_grant(&admitted, view.as_ref()).await?;
@@ -1456,7 +1456,7 @@ impl DataService {
                     rtdb_effects::yield_now().await;
                 }
                 service.check_replica_delivery(&admitted, &database).await?;
-                let view = delivery.lock().unwrap().take();
+                let view = delivery.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take();
                 if let Some(view) = view {
                     let grant = read_grant(&admitted, view.as_ref()).await?;
                     let authority = read_release(&admitted, &release).await?;

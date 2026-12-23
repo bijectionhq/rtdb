@@ -63,9 +63,10 @@ impl CapabilityProofClock {
         Self { monotonic, wall_sample: Mutex::new(None) }
     }
 
+    /// The sample changes in one step, so its lock goes on after a panic.
     /// Bounds proof use after a rollback and makes verification of the same proof preserve its original cutoff.
     fn proof_sample(&self, wall: WallTime) -> (Tick, WallTime) {
-        let mut clock = self.wall_sample.lock().expect("proof clock poisoned");
+        let mut clock = self.wall_sample.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let now = HeldSince::now(&self.monotonic);
         if let Some((sampled_at, sampled_wall)) = *clock {
             let elapsed = sampled_at.elapsed(&self.monotonic).as_nanos().div_ceil(1_000);

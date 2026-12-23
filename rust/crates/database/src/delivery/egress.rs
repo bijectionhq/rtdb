@@ -11,7 +11,7 @@ use std::{
     future::Future,
     io,
     pin::Pin,
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, MutexGuard},
     task::Context,
 };
 
@@ -56,6 +56,15 @@ struct EgressState {
 }
 
 impl StreamEgress {
+    /// A panic under the lock may have lost the cutoff, so it closes the stream.
+    fn state(&self) -> MutexGuard<'_, EgressState> {
+        self.state.lock().unwrap_or_else(|poisoned| {
+            let mut state = poisoned.into_inner();
+            state.closed = true;
+            state
+        })
+    }
+
     /// Admits one answer page's grant, consuming the `release` authority for it, under the cutoff relayed with the
     /// request when there is one and the release's own window when it has one.
     pub fn admit(&self, grant: DeliveryGrant, release: AnswerRelease, relay: Option<DeliveryCutoff>) -> Result<()> {
@@ -73,7 +82,7 @@ impl StreamEgress {
             grant.observe_answer();
             return Ok(());
         };
-        let mut state = self.state.lock().expect("answer egress state");
+        let mut state = self.state();
         state.install(cutoff).map_err(transport)?;
         grant.check()?;
         grant.observe_answer();
@@ -90,14 +99,14 @@ impl StreamEgress {
             return Err(transport(expired()));
         }
         let cutoff = cutoff.bounded_by(&release).ok_or_else(|| transport(expired()))?;
-        let admitted = self.state.lock().expect("answer egress state").install(cutoff).map_err(transport)?;
+        let admitted = self.state().install(cutoff).map_err(transport)?;
         self.body.wake();
         Ok(admitted)
     }
 
     fn cutoff(&self, cx: &mut Context<'_>) -> io::Result<Option<DeliveryCutoff>> {
         self.body.register(cx.waker());
-        let state = self.state.lock().expect("answer egress state");
+        let state = self.state();
         if !state.is_live() {
             return Err(expired());
         }
@@ -106,12 +115,12 @@ impl StreamEgress {
 
     /// Whether no later frame may enter the stream: it was closed, or an answer it admitted has lapsed.
     pub fn has_lapsed(&self) -> bool {
-        !self.state.lock().expect("answer egress state").is_live()
+        !self.state().is_live()
     }
 
     /// Refuses every later frame and releases the grants the stream admitted.
     pub fn close(&self) {
-        let mut state = self.state.lock().expect("answer egress state");
+        let mut state = self.state();
         state.closed = true;
         let grants = std::mem::take(&mut state.grants);
         drop(state);

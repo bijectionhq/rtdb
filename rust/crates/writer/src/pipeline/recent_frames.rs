@@ -71,7 +71,7 @@ impl RecentFrames {
 
     /// The batch proved last, if `at` is one of its positions.
     pub(super) fn proved(&self, at: Lsn) -> Option<BatchSeal> {
-        let proved = self.proved.lock().unwrap();
+        let proved = self.proved.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         proved.as_ref().map(PlainBatch::seal).filter(|seal| seal.holds(at))
     }
 
@@ -81,12 +81,13 @@ impl RecentFrames {
     ) -> Result<Option<SealedFrame>> {
         let first = Lsn(seal.previous_last.0 + 1);
         let Some(rows) = self.groups.iter().rev().find_map(|group| group.rows(first, seal.last)) else { return Ok(None) };
-        let mut proved = self.proved.lock().unwrap();
+        let mut proved = self.proved.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if proved.as_ref().is_none_or(|batch| batch.seal() != seal) {
             *proved = PlainBatch::new(seal, rows.iter().map(|row| row.commit).collect());
         }
         let Some(path) = proved.as_ref().and_then(|batch| batch.path(at)) else { return Ok(None) };
-        let opening = FrameOpening::decode(&rows[(at.0 - first.0) as usize].opening)?;
+        let Some(row) = rows.get((at.0 - first.0) as usize) else { return Ok(None) };
+        let opening = FrameOpening::decode(&row.opening)?;
         Ok(Some(SealedFrame {
             witness: WriterSeal { genesis: genesis.clone(), seal: Some(seal) },
             frame: FrameProof::new(opening, path, replication),

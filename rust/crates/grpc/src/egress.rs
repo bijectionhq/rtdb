@@ -9,7 +9,7 @@
 
 use std::{
     pin::Pin,
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, MutexGuard, PoisonError, TryLockError},
     task::{Context, Poll, ready},
     time::Duration,
 };
@@ -67,6 +67,17 @@ struct Answer {
     unpulled: Option<Instant>,
 }
 
+fn held(answer: &Mutex<Answer>) -> MutexGuard<'_, Answer> {
+    answer.lock().unwrap_or_else(without_body)
+}
+
+/// A body whose poll panicked is not polled again.
+fn without_body(poisoned: PoisonError<MutexGuard<'_, Answer>>) -> MutexGuard<'_, Answer> {
+    let mut answer = poisoned.into_inner();
+    answer.body = None;
+    answer
+}
+
 /// A call's response body under its stream's answer egress; it holds the answers the call admitted until it is dropped.
 struct EgressBody {
     answer: Arc<Mutex<Answer>>,
@@ -83,7 +94,11 @@ async fn drop_unread(answer: Arc<Mutex<Answer>>, egress: Arc<StreamEgress>, conn
     loop {
         tokio::time::sleep(WATCHED_EVERY).await;
         // A body that is being polled has a client that reads.
-        let Ok(mut held) = answer.try_lock() else { continue };
+        let mut held = match answer.try_lock() {
+            Ok(held) => held,
+            Err(TryLockError::WouldBlock) => continue,
+            Err(TryLockError::Poisoned(poisoned)) => without_body(poisoned),
+        };
         let Some(since) = held.unpulled else { continue };
         if since.elapsed() < UNPULLED && !egress.has_lapsed() {
             continue;
@@ -101,7 +116,7 @@ async fn drop_unread(answer: Arc<Mutex<Answer>>, egress: Arc<StreamEgress>, conn
 impl EgressBody {
     fn lapse(&mut self, error: std::io::Error) -> Poll<Option<Result<Frame<Bytes>, Status>>> {
         self.ended = true;
-        let unsent = self.answer.lock().expect("answer body").body.take();
+        let unsent = held(&self.answer).body.take();
         drop(unsent);
         Poll::Ready(Some(Err(rtdb_wire::grpc::anomaly(Anomaly::from_code(
             rtdb_database::errors::ANSWER_EGRESS, error.to_string(),
@@ -122,7 +137,7 @@ impl http_body::Body for EgressBody {
             return this.lapse(error);
         }
         let polled = {
-            let mut answer = this.answer.lock().expect("answer body");
+            let mut answer = held(&this.answer);
             answer.unpulled = None;
             let Some(body) = answer.body.as_mut() else {
                 drop(answer);
@@ -147,11 +162,11 @@ impl http_body::Body for EgressBody {
     }
 
     fn is_end_stream(&self) -> bool {
-        self.ended || self.answer.lock().expect("answer body").body.as_ref().is_none_or(Body::is_end_stream)
+        self.ended || held(&self.answer).body.as_ref().is_none_or(Body::is_end_stream)
     }
 
     fn size_hint(&self) -> SizeHint {
-        self.answer.lock().expect("answer body").body.as_ref().map_or_else(SizeHint::default, Body::size_hint)
+        held(&self.answer).body.as_ref().map_or_else(SizeHint::default, Body::size_hint)
     }
 }
 

@@ -51,10 +51,10 @@ pub struct SubmitWorkReport {
 }
 
 impl SubmitWork {
-    pub fn report(&self) -> SubmitWorkReport { *self.0.lock().expect("submit work report") }
+    pub fn report(&self) -> SubmitWorkReport { *self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner) }
 
     fn count(&self, field: impl FnOnce(&mut SubmitWorkReport) -> &mut u64) {
-        let mut report = self.0.lock().expect("submit work report");
+        let mut report = self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let count = field(&mut report);
         *count = count.saturating_add(1);
     }

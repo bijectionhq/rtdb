@@ -173,18 +173,17 @@ impl ReadPlanCache {
         plans: Option<&Arc<SharedPlans>>,
     ) -> ValueResult<PreparedSql> {
         {
-            let mut cached = self.0.lock().expect("plan cache lock");
+            let mut cached = self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
             if let Some(index) = cached.iter().position(|(name, plan)| {
                 *name == scope && plan.source() == sql && plan.parameter_types() == types
-            }) {
-                let entry = cached.remove(index).expect("matching prepared statement");
+            }) && let Some(entry) = cached.remove(index) {
                 let plan = entry.1.clone().with_plan_cache(plans);
                 cached.push_back(entry);
                 return Ok(plan);
             }
         }
         let prepared = prepare_read(sql, context, types, plans)?;
-        let mut cached = self.0.lock().expect("plan cache lock");
+        let mut cached = self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if cached.len() == 32 {
             cached.pop_front();
         }

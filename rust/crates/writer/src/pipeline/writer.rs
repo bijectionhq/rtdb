@@ -381,7 +381,8 @@ impl RefreshCohort {
             tracing::debug!(target: "rtdb::writer::commit", refresh_stamp_requests = 1u64);
             seat.prepare_cohort(self.members).await.ok().map(std::sync::Mutex::new)
         }).await;
-        round.as_ref()?.lock().expect("refresh stamp iterator").next()
+        // A stamp serves one read. After a panic the round gives none.
+        round.as_ref()?.lock().ok()?.next()
     }
 }
 
