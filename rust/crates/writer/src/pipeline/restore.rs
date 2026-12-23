@@ -868,7 +868,7 @@ impl Forks<'_> {
                 _ => error,
             });
         }
-        publication.keys.publish().await
+        Ok(publication.keys.publish().await?)
     }
 
     async fn finish_committed_restore(

@@ -1086,7 +1086,7 @@ pub struct FollowedServices {
 }
 
 impl FollowedServices {
-    pub fn masked(&self, head: &HeadState) -> HeadState {
+    pub fn masked(&self, head: &HeadState) -> Result<HeadState> {
         erasure::mask_applied_head(head, &self.erasure_reader)
     }
 }
