@@ -1,0 +1,52 @@
+{
+  "summary": "What the answer to an arm tells of rows that its request does not give. submit::reads_rows asks tells_of_rows, and an arm that tells of a row needs Read. An arm that needs no right has one answer whatever is stored, and one that needs it does tell of a row.",
+  "caller_sources": [
+    "rust/crates/typed/src/submit.rs",
+    "rust/crates/tx/src/publication.rs",
+    "rust/crates/adapter-server/src/protocol/native.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::disclosure::tells_of_rows": "rust/crates/typed/src/submit/disclosure.rs",
+    "proof::laws::an_arm_without_the_right_learns_nothing": "verification/verus/arm_disclosure/laws.rs",
+    "proof::laws::an_arm_with_the_right_tells_of_a_row": "verification/verus/arm_disclosure/laws.rs"
+  },
+  "controls": {
+    "a_deadline_on_an_absent_row_is_free": {
+      "defect": "A caller without Read arms a deadline on a row that it does not write, and the refusal tells whether the row is there.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/disclosure.rs",
+          "find": "            RestsOn::Stored | RestsOn::Presence { given: false } => {",
+          "replace": "            RestsOn::Presence { given: false } => {}\n            RestsOn::Stored => {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/disclosure.rs",
+          "function": "tells_of_rows",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "only_the_first_operation_is_asked": {
+      "defect": "Only the first operation of an arm is asked, and a guard behind it is answered to a caller without Read.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/disclosure.rs",
+          "find": "        next += 1;\n    }\n    false",
+          "replace": "        next += 1;\n        return false;\n    }\n    false"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/disclosure.rs",
+          "function": "tells_of_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

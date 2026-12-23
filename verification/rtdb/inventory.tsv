@@ -4036,6 +4036,13 @@ verification/verus/log_relief/laws.rs	log_relief	verus	keep	r-w1-core	RTDB.Write
 verification/verus/log_relief/proof.rs	-	verus	keep	r-w1-core	RTDB.Writer.LogRelief relief/settles/releases: the next step that releases retained log from ten facts of the load (log_relief)	design	active
 verification/verus/log_relief/proof.rs	log_relief	verus	keep	r-w1-core	RTDB.Writer.LogRelief relief/settles/releases: the next step that releases retained log from ten facts of the load (log_relief)	design	active
 rust/crates/catalog/src/cold_manifest/span.rs	cold_skip	verus	keep	r-w2-fold	the bounds of a cold manifest hold for each of its runs, so a skipped manifest hides no run	design	active
+rust/crates/typed/src/submit/disclosure.rs	arm_disclosure	verus	keep	r-w1-core	What the answer to an arm tells of rows that its request does not give	design	active
+verification/verus/arm_disclosure/area.json	-	verus	keep	r-w1-core	What the answer to an arm tells of rows that its request does not give	design	active
+verification/verus/arm_disclosure/area.json	arm_disclosure	verus	keep	r-w1-core	What the answer to an arm tells of rows that its request does not give	design	active
+verification/verus/arm_disclosure/laws.rs	-	verus	keep	r-w1-core	What the answer to an arm tells of rows that its request does not give	design	active
+verification/verus/arm_disclosure/laws.rs	arm_disclosure	verus	keep	r-w1-core	What the answer to an arm tells of rows that its request does not give	design	active
+verification/verus/arm_disclosure/proof.rs	-	verus	keep	r-w1-core	What the answer to an arm tells of rows that its request does not give	design	active
+verification/verus/arm_disclosure/proof.rs	arm_disclosure	verus	keep	r-w1-core	What the answer to an arm tells of rows that its request does not give	design	active
 rust/crates/cell-records/src/ended_name.rs	ended_name	verus	keep	r-w1-core	What becomes of the name of a database that ended	design	active
 verification/verus/ended_name/area.json	-	verus	keep	r-w1-core	What becomes of the name of a database that ended	design	active
 verification/verus/ended_name/area.json	ended_name	verus	keep	r-w1-core	What becomes of the name of a database that ended	design	active

@@ -4,6 +4,8 @@
 pub mod columnar;
 pub mod decision;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod disclosure;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod erase_only;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod fit;
@@ -12,6 +14,7 @@ mod instant;
 pub mod reaction;
 mod recorded;
 
+use disclosure::{RestsOn, tells_of_rows};
 pub use columnar::ColumnarSubmitBatch;
 pub use erase_only::erases_only;
 pub use instant::Instant;
@@ -468,26 +471,27 @@ pub enum Mutation {
 /// Whether the answer to `arm` tells the caller about stored rows that the request does not give. Such an arm needs Read.
 /// A deadline set on a row that the arm does not write whole tells whether that row is there.
 pub fn reads_rows(arm: &[Mutation]) -> bool {
-    if arm.iter().any(Mutation::reads_rows) { return true; }
-    let mut armed = arm.iter().filter_map(|op| match op {
-        Mutation::RowDeadline(edit) => Some(&edit.address.key),
-        _ => None,
-    }).peekable();
-    if armed.peek().is_none() { return false; }
-    let written: BTreeSet<Key> = arm.iter().filter_map(Mutation::live_row).collect();
-    armed.any(|key| !written.contains(key))
+    let written: BTreeSet<Key> = if arm.iter().any(|op| matches!(op, Mutation::RowDeadline(_))) {
+        arm.iter().filter_map(Mutation::live_row).collect()
+    } else {
+        BTreeSet::new()
+    };
+    let parts: Vec<_> = arm.iter().map(|op| op.rests_on(&written)).collect();
+    tells_of_rows(&parts)
 }
 
 impl Mutation {
-    fn reads_rows(&self) -> bool {
+    /// What its answer rests on, where its arm leaves the rows `written` live.
+    fn rests_on(&self, written: &BTreeSet<Key>) -> RestsOn {
         match self {
-            Self::Delta(_) | Self::Observe(_) | Self::RequireUnique(_) => true,
-            Self::RowDeadline(edit) => edit.names_event(),
+            Self::Delta(_) | Self::Observe(_) | Self::RequireUnique(_) => RestsOn::Stored,
+            Self::RowDeadline(edit) if edit.names_event() => RestsOn::Stored,
+            Self::RowDeadline(edit) => RestsOn::Presence { given: written.contains(&edit.address.key) },
             Self::InstantSeries(_) | Self::Define(_) | Self::DefineGoverned { .. } | Self::DefineWithCoverage { .. }
             | Self::PrepareIndex { .. } | Self::ExpireIndexStage(_) | Self::DropTable { .. } | Self::Put { .. }
             | Self::PutBound { .. } | Self::Delete { .. } | Self::Retract { .. } | Self::Add(_) | Self::Erase(_)
             | Self::Reaction(_) | Self::SweepExpired(_) | Self::ReclaimBounds(_) | Self::SeedBound(_) | Self::Fence(_)
-            | Self::SetGlobal { .. } | Self::AddOwnerCounter(_) | Self::SettleOwnerCounter(_) => false,
+            | Self::SetGlobal { .. } | Self::AddOwnerCounter(_) | Self::SettleOwnerCounter(_) => RestsOn::Request,
         }
     }
 
