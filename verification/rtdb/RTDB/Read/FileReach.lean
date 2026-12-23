@@ -44,13 +44,73 @@ namespace RTDB.Read.FileReach
 
 open RTDB.Read.DatedFile
 
+/-- The rank of an event among those of its entity: the position of its commit, then its ordinal in that commit. One commit
+may write an entity more than once. `event_order.rs` `precedence` puts the system time first, and along a served history the
+times and the positions rise together (`StampedHistory.monotone`). -/
+structure Rank where
+  position : Nat
+  ordinal : Nat
+  deriving DecidableEq
+
+namespace Rank
+
+instance : LT Rank := ⟨fun a b => a.position < b.position ∨ (a.position = b.position ∧ a.ordinal < b.ordinal)⟩
+instance : LE Rank := ⟨fun a b => a.position < b.position ∨ (a.position = b.position ∧ a.ordinal ≤ b.ordinal)⟩
+
+theorem lt_def {a b : Rank} :
+    a < b ↔ a.position < b.position ∨ (a.position = b.position ∧ a.ordinal < b.ordinal) := Iff.rfl
+
+theorem le_def {a b : Rank} :
+    a ≤ b ↔ a.position < b.position ∨ (a.position = b.position ∧ a.ordinal ≤ b.ordinal) := Iff.rfl
+
+instance (a b : Rank) : Decidable (a < b) :=
+  inferInstanceAs (Decidable (a.position < b.position ∨ (a.position = b.position ∧ a.ordinal < b.ordinal)))
+
+instance (a b : Rank) : Decidable (a ≤ b) :=
+  inferInstanceAs (Decidable (a.position < b.position ∨ (a.position = b.position ∧ a.ordinal ≤ b.ordinal)))
+
+theorem le_of_eq {a b : Rank} (same : a = b) : a ≤ b := by
+  subst same
+  exact Or.inr ⟨rfl, Nat.le_refl _⟩
+
+theorem not_lt {a b : Rank} : ¬ a < b ↔ b ≤ a := by
+  rw [lt_def, le_def]
+  omega
+
+theorem le_of_not_lt {a b : Rank} (no : ¬ a < b) : b ≤ a := not_lt.mp no
+
+theorem not_le_of_lt {a b : Rank} (less : a < b) : ¬ b ≤ a := fun le => not_lt.mpr le less
+
+theorem le_of_lt {a b : Rank} (less : a < b) : a ≤ b := by
+  rw [lt_def] at less
+  rw [le_def]
+  omega
+
+theorem lt_asymm {a b : Rank} (less : a < b) : ¬ b < a := not_lt.mpr (le_of_lt less)
+
+theorem le_trans {a b c : Rank} (first : a ≤ b) (second : b ≤ c) : a ≤ c := by
+  rw [le_def] at first second ⊢
+  omega
+
+theorem lt_of_le_of_lt {a b c : Rank} (first : a ≤ b) (second : b < c) : a < c := by
+  rw [le_def] at first
+  rw [lt_def] at second ⊢
+  omega
+
+theorem lt_of_lt_of_le {a b c : Rank} (first : a < b) (second : b ≤ c) : a < c := by
+  rw [lt_def] at first ⊢
+  rw [le_def] at second
+  omega
+
+end Rank
+
 /-- One stored version, deletion or redaction. `order` is its rank among the events of its entity. -/
 structure Event where
   iid : Nat
   lo : Int
   hi : Int
   start : Int
-  order : Nat
+  order : Rank
   deriving DecidableEq
 
 def Event.Covers (e : Event) (valid cut : Int) : Prop :=
@@ -73,13 +133,13 @@ theorem greatest {events : List Event} (p : Event → Prop) {e : Event} (member 
       · refine ⟨first, List.mem_cons_self .., better.1, ?_⟩
         intro x xm xp
         rcases List.mem_cons.mp xm with same | later
-        · exact Nat.le_of_eq (congrArg Event.order same)
-        · exact Nat.le_trans (most x later xp) (Nat.le_of_lt better.2)
+        · exact Rank.le_of_eq (congrArg Event.order same)
+        · exact Rank.le_trans (most x later xp) (Rank.le_of_lt better.2)
       · refine ⟨t, List.mem_cons_of_mem _ tm, tp, ?_⟩
         intro x xm xp
         rcases List.mem_cons.mp xm with same | later
         · subst same
-          exact Nat.le_of_not_lt (fun lt => better ⟨xp, lt⟩)
+          exact Rank.le_of_not_lt (fun lt => better ⟨xp, lt⟩)
         · exact most x later xp
     · have here : p first := by
         rcases List.mem_cons.mp member with same | later
@@ -89,7 +149,7 @@ theorem greatest {events : List Event} (p : Event → Prop) {e : Event} (member 
       refine ⟨first, List.mem_cons_self .., here, ?_⟩
       intro x xm xp
       rcases List.mem_cons.mp xm with same | later
-      · exact Nat.le_of_eq (congrArg Event.order same)
+      · exact Rank.le_of_eq (congrArg Event.order same)
       · exact absurd ⟨x, later, xp⟩ found
 
 /-- Every covered entity shows some event, at least as great as any that covers it. -/
@@ -109,7 +169,7 @@ theorem answer_kept {events opened : List Event} {valid cut : Int}
     refine ⟨sub e member, covers, ?_⟩
     intro o om same oc
     obtain ⟨t, now, tiid, most⟩ := shows_some om oc
-    exact Nat.le_trans most (top t (reach t now) (tiid.trans same) now.2.1)
+    exact Rank.le_trans most (top t (reach t now) (tiid.trans same) now.2.1)
   · intro now
     exact ⟨reach e now, now.2.1, fun o om => now.2.2 o (sub o om)⟩
 
@@ -186,7 +246,7 @@ theorem current_is_open {events : List Event} {e : Event} {valid cut top : Int} 
     apply Classical.byContradiction
     intro no
     exact absurd (now.2.2 o om facts.1 ⟨facts.2.1, facts.2.2.1, Int.not_lt.mp no⟩)
-      (Nat.not_le_of_lt facts.2.2.2)
+      (Rank.not_le_of_lt facts.2.2.2)
   exact starts ▸ later
 
 /-- The date test. A cap makes the date unknown (`CatalogTrie::may_hold_at`, `CatalogTrie::bounding_recency`). -/
@@ -237,7 +297,7 @@ theorem point_reads_the_row {files opened : List File} {top floor valid cut : In
     refine ⟨smaller e member, covers, ?_⟩
     intro o om same oc
     obtain ⟨t, now, tiid, above⟩ := shows_some om oc
-    exact Nat.le_trans above
+    exact Rank.le_trans above
       (most t (reach t now (tiid.trans (same.trans asked))) (tiid.trans same) now.2.1)
   · intro now
     exact ⟨reach e now asked, now.2.1, fun o om => now.2.2 o (smaller o om)⟩
@@ -344,7 +404,7 @@ theorem scan_reads_the_row {files opened : List File} {top lo hi since till vali
     have shown := current_shows (described f fm) held now before valids cuts
     by_cases older : t.start < e.start
     · -- An older event is a lesser one, so nothing above `e` was left out.
-      exact Nat.le_trans above (Nat.le_of_lt (ordered t now.1 e (smaller e member) (tiid.trans same) older))
+      exact Rank.le_trans above (Rank.le_of_lt (ordered t now.1 e (smaller e member) (tiid.trans same) older))
     · have newer : e.start ≤ t.start := Int.not_lt.mp older
       have starts := ((described m (sub m mm)).starts e inside).1
       have ends := ((described f fm).starts t held).2
@@ -358,7 +418,7 @@ theorem scan_reads_the_row {files opened : List File} {top lo hi since till vali
               (Or.inr (Or.inr ⟨m, sub m mm, showing, sound m (sub m mm) e inside want, reaches⟩))
           · have ended := cuts.2
             exact False.elim (by omega)
-      exact Nat.le_trans above
+      exact Rank.le_trans above
         (most t (mem_rowsOf.mpr ⟨f, read, held⟩) (tiid.trans same) now.2.1)
   · intro now
     obtain ⟨f, fm, held⟩ := mem_rowsOf.mp now.1
@@ -427,9 +487,9 @@ theorem index_reads_the_row {files : List File} {opened : Nat → List File} {no
     exact ⟨nominates f fm e held want, same.mpr shown, want⟩
 
 /-- A match, the event that superseded it, and the only other match, of another entity. -/
-def oldMatch : Event := ⟨1, 0, 1000, 10, 1⟩
-def newerEvent : Event := ⟨1, 0, 1000, 20, 2⟩
-def otherMatch : Event := ⟨2, 0, 1000, 60, 1⟩
+def oldMatch : Event := ⟨1, 0, 1000, 10, ⟨1, 0⟩⟩
+def newerEvent : Event := ⟨1, 0, 1000, 20, ⟨2, 0⟩⟩
+def otherMatch : Event := ⟨2, 0, 1000, 60, ⟨1, 0⟩⟩
 
 /-- The page of `newerEvent` ends at 50, before the only other match starts at 60, so a scan that ignores `stale` drops it.
 The page of `oldMatch` is past its date. Read all the same, it shows at 100 a match that the table does not show. -/
@@ -440,7 +500,7 @@ theorem a_match_from_a_past_page_is_stale :
   · refine ⟨List.mem_cons_self .., ⟨by decide, by decide, by decide⟩, ?_⟩
     intro o om same _
     rcases List.mem_cons.mp om with first | rest
-    · exact Nat.le_of_eq (congrArg Event.order first)
+    · exact Rank.le_of_eq (congrArg Event.order first)
     · rcases List.mem_cons.mp rest with second | nothing
       · rw [second] at same
         exact absurd same (by decide)

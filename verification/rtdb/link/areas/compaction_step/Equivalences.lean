@@ -139,8 +139,8 @@ open RTDB.Read.FileReach RTDB.Read.CatalogHistory
 open RTDB.Read.DatedFile (closing closing_le closing_le_top)
 open RTDB.Read.PageBuilder (page)
 
-/-- An event as the Verus laws read a version: its valid time, whether it erases, and its place in the history. -/
-def versionOf (erases : Event → Bool) (e : Event) : Int × Int × Bool × Nat := (e.lo, e.hi, erases e, e.order)
+/-- An event as the Verus laws read a version: its valid time, whether it erases, and its commit position. -/
+def versionOf (erases : Event → Bool) (e : Event) : Int × Int × Bool × Nat := (e.lo, e.hi, erases e, e.order.position)
 
 /-- What the merge does with the versions of entity `iid`. `run` are those among its inputs, newest first. -/
 structure KeyMerge (erases : Event → Bool) (last : Option Int) (inputs outputs : List Event) (iid : Nat)

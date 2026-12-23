@@ -9,7 +9,8 @@ set_option autoImplicit false
 
 Along a served history, the frames that carry table events come in commit order: each starts strictly later and sits
 at a higher position than every earlier one (`monotone`), and a frame's events carry its time and its position
-(`stamps`). Bijection's `SpineStore` takes both as premises (`Monotone`, `Stamps`) to order the fold's rows for a scan.
+(`stamps`). In a frame they rank by the ordinal of their operation (`batch_ascends`). Bijection's `SpineStore` takes the
+first two as premises (`Monotone`, `Stamps`) to order the fold's rows for a scan.
 
 They follow from what the writer does:
 
@@ -19,7 +20,7 @@ They follow from what the writer does:
 * `Positioned`: each slot holds the frame of its position, as `RTDBSubstrate.frameAtPosition` states for every run of
   the model (`Positioned 0`).
 * `eventsOf`: a batch frame's events of one table, each put or delete at the batch's time and ranked by the frame's
-  position (`EventHeader::precedence`: system time first, then position).
+  position and the operation's ordinal (`EventHeader::precedence`: system time, then position, then ordinal).
 
 Only batch frames carry events, so the order is stated over `batchFrames`; a frame of another entry (a claim, a
 publication) decodes to no event. `Compose.WriterClock` derives `Stamped` for every history a writer leaves.
@@ -133,40 +134,77 @@ theorem served_monotone {h : List (Database.Slot V)} (stamped : Stamped none h)
 
 /-! ## The events of a frame -/
 
+/-- The event of one operation with its ordinal, in the batch at `t` and `pos`. -/
+def eventOf (iidOf : Iid → Nat) (table : TableRef) (t : Int) (pos : Nat) (x : Op V × Nat) : Option Event :=
+  match x.1 with
+  | .put named iid valid _ => if named = table then some ⟨iidOf iid, valid.lo, valid.hi, t, ⟨pos, x.2⟩⟩ else none
+  | .delete named iid valid => if named = table then some ⟨iidOf iid, valid.lo, valid.hi, t, ⟨pos, x.2⟩⟩ else none
+  | _ => none
+
 /-- The events of `table` in a frame: each put or delete of its batch, at the batch's time and ranked by the frame's
-position. Other entries carry none. -/
+position, then by the ordinal of its operation. Other entries carry none. -/
 def eventsOf (iidOf : Iid → Nat) (table : TableRef) (f : Framed V) : List Event :=
   match f.stored.entry with
-  | .batch b => b.ops.filterMap fun op =>
-      match op with
-      | .put t iid valid _ => if t = table then some ⟨iidOf iid, valid.lo, valid.hi, b.t, f.pos⟩ else none
-      | .delete t iid valid => if t = table then some ⟨iidOf iid, valid.lo, valid.hi, b.t, f.pos⟩ else none
-      | _ => none
+  | .batch b => b.ops.zipIdx.filterMap (eventOf iidOf table b.t f.pos)
   | _ => []
+
+theorem eventOf_stamps {iidOf : Iid → Nat} {table : TableRef} {t : Int} {pos : Nat} {x : Op V × Nat} {e : Event}
+    (made : eventOf iidOf table t pos x = some e) : e.start = t ∧ e.order = ⟨pos, x.2⟩ := by
+  unfold eventOf at made
+  split at made
+  · split at made
+    · cases made
+      exact ⟨rfl, rfl⟩
+    · cases made
+  · split at made
+    · cases made
+      exact ⟨rfl, rfl⟩
+    · cases made
+  · cases made
 
 /-- **A frame's events carry its time and its position** (Bijection `SpineStore.Stamps`, with `time := frameTime` and
 `rank := Framed.pos`). -/
 theorem stamps (iidOf : Iid → Nat) (table : TableRef) (f : Framed V) :
-    ∀ e ∈ eventsOf iidOf table f, e.start = frameTime f ∧ e.order = f.pos := by
+    ∀ e ∈ eventsOf iidOf table f, e.start = frameTime f ∧ e.order.position = f.pos := by
   unfold eventsOf frameTime
   cases f.stored.entry with
   | batch b =>
     try dsimp only
     intro e member
-    obtain ⟨_op, _, made⟩ := List.mem_filterMap.mp member
-    split at made
-    · split at made
-      · cases made
-        exact ⟨rfl, rfl⟩
-      · cases made
-    · split at made
-      · cases made
-        exact ⟨rfl, rfl⟩
-      · cases made
-    · cases made
+    obtain ⟨_x, _, made⟩ := List.mem_filterMap.mp member
+    obtain ⟨start, order⟩ := eventOf_stamps made
+    exact ⟨start, congrArg RTDB.Read.FileReach.Rank.position order⟩
   | _ =>
     intro e member
     simp at member
+
+theorem indexed_ascends {α : Type} : ∀ (xs : List α) (k : Nat), (xs.zipIdx k).Pairwise fun a b => a.2 < b.2
+  | [], _ => List.Pairwise.nil
+  | x :: rest, k => by
+    rw [List.zipIdx_cons]
+    refine List.pairwise_cons.mpr ⟨fun p member => ?_, indexed_ascends rest (k + 1)⟩
+    have least := List.le_snd_of_mem_zipIdx member
+    show k < p.2
+    omega
+
+/-- **A later operation of one batch ranks higher**, so where two writes of an entity in one commit overlap, the
+later one shows. -/
+theorem batch_ascends (iidOf : Iid → Nat) (table : TableRef) (f : Framed V) :
+    (eventsOf iidOf table f).Pairwise fun a b => a.order < b.order := by
+  unfold eventsOf
+  cases f.stored.entry with
+  | batch b =>
+    try dsimp only
+    refine List.pairwise_filterMap.mpr ((indexed_ascends b.ops 0).imp fun {x y} below => ?_)
+    intro e made e' made'
+    show e.order < e'.order
+    rw [(eventOf_stamps made).2, (eventOf_stamps made').2]
+    exact Or.inr ⟨rfl, below⟩
+  | _ => exact List.Pairwise.nil
+
+/-- An event of a later commit ranks higher, whatever the ordinals. -/
+theorem later_commit_outranks {a b : Event} (later : a.order.position < b.order.position) : a.order < b.order :=
+  Or.inl later
 
 /-- Control: a writer that reused its predecessor's time would not be stamped; `assign` refuses it. -/
 theorem a_repeated_time_is_not_stamped (lead : Option Nat) (request : History.Time.TimeReq) :
@@ -176,5 +214,6 @@ theorem a_repeated_time_is_not_stamped (lead : Option Nat) (request : History.Ti
 #print axioms monotone
 #print axioms served_monotone
 #print axioms stamps
+#print axioms batch_ascends
 
 end RTDB.System.Compose.StampedHistory

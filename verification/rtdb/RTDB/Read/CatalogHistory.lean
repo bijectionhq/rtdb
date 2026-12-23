@@ -39,8 +39,6 @@ say that they do. The law is `Holds`: each row of the files is an event, and an 
 
 A row without a position in a level-0 file may be split by the newer rows of its own time (`same_time_step.rs`). The rows of a
 served history have positions and are never split. Runs that went to the cold archive are not in `listed`.
-`StampedHistory.eventsOf` ranks the writes of one batch equally, so `Replaced` and `Erased` say nothing between two operations
-of one batch on one entity.
 -/
 
 namespace RTDB.Read.CatalogHistory
@@ -91,15 +89,15 @@ theorem Erased.mono {erases : Event → Bool} {few many : List Event} {e : Event
 theorem Erased.older {erases : Event → Bool} {events : List Event} {o e : Event} (gone : Erased erases events o)
     (same : o.iid = e.iid) (before : e.order ≤ o.order) : Erased erases events e := by
   obtain ⟨p, member, marks, piid, above⟩ := gone
-  exact ⟨p, member, marks, piid.trans same, Nat.lt_of_le_of_lt before above⟩
+  exact ⟨p, member, marks, piid.trans same, Rank.lt_of_le_of_lt before above⟩
 
 theorem newest_erase {erases : Event → Bool} {events : List Event} {e : Event} (gone : Erased erases events e) :
     ∃ o ∈ events, erases o = true ∧ o.iid = e.iid ∧ e.order < o.order ∧ ¬ Erased erases events o := by
   obtain ⟨o, member, marks, same, later⟩ := gone
   obtain ⟨t, tm, tp, most⟩ := greatest (fun p => erases p = true ∧ p.iid = e.iid) member ⟨marks, same⟩
-  refine ⟨t, tm, tp.1, tp.2, Nat.lt_of_lt_of_le later (most o member ⟨marks, same⟩), ?_⟩
+  refine ⟨t, tm, tp.1, tp.2, Rank.lt_of_lt_of_le later (most o member ⟨marks, same⟩), ?_⟩
   rintro ⟨p, pm, pmarks, piid, above⟩
-  exact Nat.not_lt.mpr (most p pm ⟨pmarks, piid.trans tp.2⟩) above
+  exact Rank.not_lt.mpr (most p pm ⟨pmarks, piid.trans tp.2⟩) above
 
 /-- **What a read shows after erases.** It shows an event exactly when the history without its erases would show it and no
 newer erase takes it. No older version appears in the place of an erased one, because the erase took that too. -/
@@ -111,13 +109,13 @@ theorem standing_shows {erases : Event → Bool} {events : List Event} {e : Even
     obtain ⟨present, live, kept⟩ := mem_standing.mp member
     refine ⟨⟨present, covers, ?_⟩, live, kept⟩
     intro o om same oc
-    refine Nat.not_lt.mp fun above => ?_
+    refine Rank.not_lt.mp fun above => ?_
     have olive : erases o = false := by
       cases marks : erases o with
       | false => rfl
       | true => exact (kept ⟨o, om, marks, same, above⟩).elim
-    have okept : ¬ Erased erases events o := fun gone => kept (gone.older same (Nat.le_of_lt above))
-    exact Nat.not_lt.mpr (most o (mem_standing.mpr ⟨om, olive, okept⟩) same oc) above
+    have okept : ¬ Erased erases events o := fun gone => kept (gone.older same (Rank.le_of_lt above))
+    exact Rank.not_lt.mpr (most o (mem_standing.mpr ⟨om, olive, okept⟩) same oc) above
   · rintro ⟨⟨present, covers, most⟩, live, kept⟩
     exact ⟨mem_standing.mpr ⟨present, live, kept⟩, covers, fun o om => most o (mem_standing.mp om).1⟩
 
@@ -165,7 +163,7 @@ theorem Holds.current_is_held (held : Holds erases floor events rows) {t : Event
   · exact kept gone
   · obtain ⟨o, om, same, lo, hi, start, above⟩ := replaced valid shown.2.1.1 shown.2.1.2.1
     have begun : o.start ≤ cut := by omega
-    exact Nat.not_lt.mpr (shown.2.2 o om same ⟨lo, hi, begun⟩) above
+    exact Rank.not_lt.mpr (shown.2.2 o om same ⟨lo, hi, begun⟩) above
 
 /-- **From the floor on, the rows answer as the whole history.** -/
 theorem Holds.answers (held : Holds erases floor events rows) {valid cut : Int} (admitted : floor ≤ cut) (e : Event) :
@@ -270,8 +268,8 @@ theorem mem_left {catalog : TableCat} {pub : Publication} {c : RTDB.Repr.Catalog
     c ∈ left catalog pub ↔ c ∈ catalog.live ∧ c.name ∉ pub.inputs := by
   simp only [left, List.mem_filter, decide_eq_true_eq]
 
-/-- A cap hides the rows after `edge`. An erase of the parent applies through it. -/
-def seen (erases : Event → Bool) (edge : Nat) (e : Event) : Bool := decide (e.order ≤ edge) || erases e
+/-- A cap hides the rows of the commits after `edge`. An erase of the parent applies through it. -/
+def seen (erases : Event → Bool) (edge : Nat) (e : Event) : Bool := decide (e.order.position ≤ edge) || erases e
 
 def capAt (keep : Event → Bool) (f : File) : File := { f with rows := f.rows.filter keep, capped := true }
 
@@ -308,7 +306,7 @@ inductive Catalogued (erases : Event → Bool) (top : Int) : Pages → Int → L
       (before : Catalogued erases top put floor events catalog)
       (same : ∀ c, c ∈ child.live ↔ c ∈ catalog.live)
       (caps : ∀ c ∈ catalog.live, after c = (put c).map (capAt (seen erases edge)))
-      (late : ∀ o ∈ events, edge < o.order → floor ≤ o.start) :
+      (late : ∀ o ∈ events, edge < o.order.position → floor ≤ o.start) :
       Catalogued erases top after floor (events.filter (seen erases edge)) child
   | masked {put after : Pages} {floor : Int} {events : List Event} {catalog : TableCat} {gone : Event → Bool}
       (before : Catalogued erases top put floor events catalog)
@@ -413,10 +411,10 @@ theorem Catalogued.holds {put : Pages} {floor : Int} {events : List Event} {cata
     have cut := ih.restrict (seen erases edge) fun x _ stays o om _ above why => by
       rcases why with marks | ⟨_, start⟩
       · simp [seen, marks]
-      · by_cases beyond : edge < o.order
+      · by_cases beyond : edge < o.order.position
         · have := late o om beyond
           omega
-        · have low : o.order ≤ edge := Nat.not_lt.mp beyond
+        · have low : o.order.position ≤ edge := Nat.not_lt.mp beyond
           simp [seen, low]
     refine cut.congr fun x => ?_
     rw [← mapped_rows (keep := seen erases edge) (change := capAt (seen erases edge)) (fun _ => rfl) caps x, mem_rowsIn, mem_rowsIn]
@@ -615,7 +613,7 @@ theorem catalog_point_reads {put : Pages} {horizon : Int} {events : List Event} 
     refine ⟨stands e member asked, covers, ?_⟩
     intro o om same oc
     obtain ⟨t, now, tiid, above⟩ := shows_some om oc
-    exact Nat.le_trans above (most t (reach t now (tiid.trans (same.trans asked))) (tiid.trans same) now.2.1)
+    exact Rank.le_trans above (most t (reach t now (tiid.trans (same.trans asked))) (tiid.trans same) now.2.1)
   · intro now
     exact ⟨reach e now asked, now.2.1, fun o om same => now.2.2 o (stands o om (same.trans asked)) same⟩
 
@@ -674,7 +672,7 @@ theorem catalog_scan_reads {put : Pages} {horizon : Int} {events : List Event} {
       have stored := held.real o om
       have newer : e.start ≤ o.start := by
         refine Int.not_lt.mp fun older => ?_
-        exact Nat.lt_asymm above (ordered o stored e mine same older)
+        exact Rank.lt_asymm above (ordered o stored e mine same older)
       refine kept ⟨o, mem_rowsOf.mpr ⟨f, ?_, has⟩, marks, same, above⟩
       have bounds := (records f fm).1.starts o has
       by_cases late : till ≤ o.start
@@ -693,9 +691,9 @@ theorem catalog_scan_reads {put : Pages} {horizon : Int} {events : List Event} {
     intro o om same oc
     obtain ⟨t, shown, tiid, above⟩ := shows_some om oc
     obtain ⟨current, tlive, tkept⟩ := standing_shows.mp shown
-    refine Nat.le_trans above ?_
+    refine Rank.le_trans above ?_
     by_cases older : t.start < e.start
-    · exact Nat.le_of_lt (ordered t current.1 e mine (tiid.trans same) older)
+    · exact Rank.le_of_lt (ordered t current.1 e mine (tiid.trans same) older)
     · obtain ⟨f, fm, has⟩ := mem_rowsOf.mp (held.current_is_held admitted shown)
       have opens := read f fm (current_shows (records f fm).1 has current before valids cuts) t has (tiid.trans same)
         (Int.not_lt.mp older)
@@ -745,15 +743,20 @@ open RTDB.System.Compose.StampedHistory (batchFrames eventsOf)
 
 variable {V : Type}
 
-/-- The erases of `table` in a frame, one for each entity that they name. `Op.erase scope bound` takes the versions below
-`bound`, which is its rank here. -/
+/-- The rank of an erase at `position`. One whose `bound` is its own position takes every version before it, those of its own
+batch too. One with a lower `bound` takes the versions of the commits before `bound`. `Core.Temporal.History` lowers an
+erase in the same way. -/
+def eraseRank (bound position ordinal : Nat) : Rank := if bound < position then ⟨bound, 0⟩ else ⟨position, ordinal⟩
+
+/-- The erases of `table` in a frame, one for each entity that they name. -/
 def erasuresOf (iidOf : RTDB.Core.Iid → Nat) (table : RTDB.Core.TableRef) (f : RTDB.Core.Framed V) : List Event :=
   match f.stored.entry with
-  | .batch b => b.ops.flatMap fun op =>
-      match op with
+  | .batch b => b.ops.zipIdx.flatMap fun x =>
+      match x.1 with
       | .erase scope bound =>
         if scope.table = table then
-          scope.iids.map fun iid => ⟨iidOf iid, RTDB.Repr.Span.all.lower, RTDB.Repr.Span.all.upper, b.t, bound⟩
+          scope.iids.map fun iid => ⟨iidOf iid, RTDB.Repr.Span.all.lower, RTDB.Repr.Span.all.upper, b.t,
+            eraseRank bound f.pos x.2⟩
         else []
       | _ => []
   | _ => []
@@ -852,8 +855,8 @@ theorem decoded_addressable {e : Event} (stored : Stored64 e) : Addressable e :=
 /-! ## Controls -/
 
 /-- One version, replaced at 20. A merge with the horizon 30 leaves it out. -/
-def replacedVersion : Event := ⟨1, 0, 1000, 10, 1⟩
-def newerVersion : Event := ⟨1, 0, 1000, 20, 2⟩
+def replacedVersion : Event := ⟨1, 0, 1000, 10, ⟨1, 0⟩⟩
+def newerVersion : Event := ⟨1, 0, 1000, 20, ⟨2, 0⟩⟩
 
 /-- The files then do not hold every event, so `Holds` cannot be equality, and a read before the horizon shows the lack. -/
 theorem a_read_below_the_horizon_misses_a_version :
@@ -869,7 +872,7 @@ theorem a_read_below_the_horizon_misses_a_version :
     · exact (absent later).elim
   · intro o member _ covers
     rcases List.mem_cons.mp member with same | later
-    · exact Nat.le_of_eq (congrArg Event.order same)
+    · exact Rank.le_of_eq (congrArg Event.order same)
     · rw [List.mem_singleton.mp later] at covers
       exact absurd covers.2.2 (by decide)
   · intro member
