@@ -175,6 +175,15 @@ impl OwnerSnapshot {
     }
 }
 
+/// The refusal of a database that the caller may not read, which is the answer for an unknown id. A refused grant root says
+/// nothing of the database.
+fn as_unknown(refused: Reason) -> Reason {
+    match refused {
+        Reason::Unauthorized(refused) if refused.root_id.is_none() => Reason::Forbidden(Empty {}),
+        refused => refused,
+    }
+}
+
 impl OwnerFeedPort {
     pub async fn open(
         heads: Arc<NodeHeads>, open: OwnerFeedOpen<'_>, authorized_pool: &str,
@@ -194,11 +203,7 @@ impl OwnerFeedPort {
         let wall = Arc::clone(&watch.wall);
         let authority = heads.owner_authority(&opener, open.database, open.name).await?;
         authority.require_route_pool(authorized_pool)?;
-        authority.admit_reader(&opener, &local_pool, wall.now()).map_err(|reason| match reason {
-            // The answer for an unknown id. A refused grant root says nothing of the database.
-            Reason::Unauthorized(refused) if refused.root_id.is_none() => Reason::Forbidden(Empty {}),
-            reason => reason,
-        })?;
+        authority.admit_reader(&opener, &local_pool, wall.now()).map_err(as_unknown)?;
         let OwnerFeedOpen { after, scope, .. } = open;
         let snapshot = OwnerSnapshot::capture(&heads, &authority, &local_pool, &scope, after).await?;
         snapshot.selection(&scope)?;
@@ -585,6 +590,23 @@ mod tests {
         assert!(authority.admit_reader(&admit(coverage(owner_db)), "owner", now).is_err());
         let wrong_birth = Coverage::Database { id: authority.database().0, birth_key: vec![0], labels: LabelCoverage::All };
         assert!(authority.admit_reader(&admit(wrong_birth), "owner", now).is_err());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_owner_feed_answers_an_uncovered_database_as_an_unknown_one() {
+        let auth = authenticator().await;
+        let authority = home();
+        let roots = roots(pool("owner"), &PoolSigner::new(1, &[5; 32]));
+        let now = WallTime::from_micros(1);
+        let elsewhere = auth.admit_capability_chain(
+            &chain_for(coverage(uuid::Uuid::from_u128(77)), KEY, Timestamp(20)).encode_cbor(),
+            ConnectionProof::Keyed(KEY), ChainBearer::KeyOnly, &roots, now,
+        ).unwrap();
+        let refused = authority.admit_reader(&elsewhere, "owner", now).err().unwrap();
+        // `NodeHeads::owner_authority` answers this for an id that no database has.
+        assert_eq!(as_unknown(refused), Reason::Forbidden(Empty {}));
+        let root = Reason::Unauthorized(proto::refusal::Unauthorized { root_id: Some("operator".into()), ..Default::default() });
+        assert_eq!(as_unknown(root.clone()), root);
     }
 
     #[tokio::test(start_paused = true)]

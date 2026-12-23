@@ -30,7 +30,7 @@ use rtdb_database::delivery::cleared::{Cleared, NoErasable};
 use rtdb_domain::names::RootId;
 use rtdb_trust::{authorization::DirectoryRead, trust_roots::AdmittedCapability};
 
-use super::{address_step::{Confirmed, asks_elsewhere}, basis_bytes};
+use super::{address_step::{Confirmed, NameGrant, PoolTold, asks_elsewhere, names, pool_told}, basis_bytes};
 
 mod pool_envelope;
 mod pool_watch;
@@ -136,7 +136,7 @@ impl NodeHeads {
                 let database_id = Bytes::copy_from_slice(&query.database.0);
                 match self.answer_one(principal, query, database_id.clone(), writer_epoch, challenge).await {
                     Ok((evidence, release)) => UnaryAnswer::cleared(Cleared::unerasable(evidence, NoErasable::Directory), release),
-                    Err(reason) => UnaryAnswer::refused(proto::HeadEvidence { database_id, head: Some(refused(reason)), ..Default::default() }),
+                    Err(reason) => UnaryAnswer::refused(proto::HeadEvidence { database_id, head: Some(refused(within_ceiling(principal, reason))), ..Default::default() }),
                 }
             })
             .buffered(IN_FLIGHT)
@@ -283,11 +283,16 @@ fn authorize_whole_name(principal: &Principal, name: Option<&str>, right: Right)
 /// Whether a grant names the database that was born as `name`, by the answer of `authorize`. A refusal of the whole name is no
 /// error: it is told only as [`super::unbound`] says, and an error here would show that the id has a database.
 fn granted<T>(name: Option<&str>, authorize: impl FnOnce(&str) -> Result<T>) -> Result<bool> {
-    match name.map(authorize) {
-        None => Ok(false),
-        Some(Ok(_)) => Ok(true),
-        Some(Err(error)) if error.code == rtdb_auth::errors::DATABASE_NOT_GRANTED => Ok(false),
-        Some(Err(error)) => Err(error),
+    let judged = name.map(authorize);
+    let grant = match &judged {
+        None => NameGrant::Unnamed,
+        Some(Ok(_)) => NameGrant::Covered,
+        Some(Err(error)) if error.code == rtdb_auth::errors::DATABASE_NOT_GRANTED => NameGrant::Ungranted,
+        Some(Err(_)) => NameGrant::Refused,
+    };
+    match (names(grant), judged) {
+        (None, Some(Err(error))) => Err(error),
+        (named, _) => Ok(named == Some(true)),
     }
 }
 
@@ -346,6 +351,9 @@ impl BoundHeads {
         Ok((entries, release))
     }
 
+    /// `answer` as the caller may hear it ([`within_ceiling`]).
+    fn told<T>(&self, answer: Reply<T>) -> Reply<T> { answer.map_err(|reason| within_ceiling(&self.principal, reason)) }
+
     /// The rights that the bound principal has now, for one release.
     async fn renewed(&self) -> Reply<Renewed<'_>> { self.heads.renewed(&self.principal).await }
 
@@ -392,11 +400,11 @@ impl BoundHeads {
     }
 
     pub async fn restorable_floors(&self, database: DatabaseId) -> Reply<(proto::RestorableFloors, rtdb_auth::AnswerRelease)> {
-        self.incarnation_floors(database).await
+        self.told(self.incarnation_floors(database).await)
     }
 
     pub async fn retained_floor(&self, database: DatabaseId) -> Reply<(proto::RetainedFloor, rtdb_auth::AnswerRelease)> {
-        self.retained_history_floor(database).await
+        self.told(self.retained_history_floor(database).await)
     }
 
     pub async fn logical_census(&self, queries: Vec<CensusQuery>) -> crate::protocol::release::UnaryAnswer<Vec<proto::LogicalCensusEntry>> {
@@ -404,7 +412,7 @@ impl BoundHeads {
     }
 
     pub async fn seals_after(&self, request: DecodedSealsAfter) -> Reply<(proto::SealsAfterPage, AnswerRelease)> {
-        self.seal_history(request).await
+        self.told(self.seal_history(request).await)
     }
 
     pub async fn restore_chain(&self, request: DecodedRestoreChain) -> Reply<(proto::RestoreChainPage, AnswerRelease)> {
@@ -412,28 +420,32 @@ impl BoundHeads {
     }
 
     pub async fn pending_row_dues(&self, request: DecodedPendingRowDues) -> Reply<(Cleared<crate::protocol::PendingRowDuesResponse>, AnswerRelease)> {
-        self.read_pending_row_dues(request).await
+        self.told(self.read_pending_row_dues(request).await)
     }
 
     pub async fn armed_deadlines(&self, request: DecodedArmedDeadlines) -> Reply<(Cleared<proto::ArmedDeadlinesPage>, AnswerRelease)> {
-        self.read_armed_deadlines(request).await
+        self.told(self.read_armed_deadlines(request).await)
     }
 
     pub async fn fired_deadlines(&self, request: DecodedFiredDeadlines) -> Reply<(Cleared<proto::FiredDeadlinesPage>, AnswerRelease)> {
-        self.read_fired_deadlines(request).await
+        self.told(self.read_fired_deadlines(request).await)
     }
 
     pub async fn sealed_changes(
         &self, request: DecodedSealedChanges,
     ) -> Reply<(Cleared<crate::protocol::SealedChangeResponse>, crate::protocol::interests::InterestIndex, rtdb_auth::AnswerRelease)> {
-        self.sealed_changes_read(request).await
+        self.told(self.sealed_changes_read(request).await)
     }
 
     pub async fn sealed_read(&self, request: DecodedSealedRead) -> Reply<(Cleared<proto::ReadPage>, rtdb_auth::AnswerRelease)> {
-        self.sealed_snapshot_read(request).await
+        self.told(self.sealed_snapshot_read(request).await)
     }
 
     pub async fn fork_filter_opening(&self, database_id: DatabaseId) -> Reply<(proto::ForkFilterOpening, AnswerRelease)> {
+        self.told(self.read_fork_filter_opening(database_id).await)
+    }
+
+    async fn read_fork_filter_opening(&self, database_id: DatabaseId) -> Reply<(proto::ForkFilterOpening, AnswerRelease)> {
         let id = uuid::Uuid::from_bytes(database_id.0);
         let (child, pool) = self.fork_filter_pool(id).await?;
         let reader = self.heads.fork_filter_reader.as_ref().ok_or(Reason::Unavailable(Empty {}))?;
@@ -510,12 +522,15 @@ impl BoundHeads {
             let now = watch.wall.now();
             capability.check(now).map_err(|error| refusal(&error))?;
             let member = self.principal.tenant_member();
-            let found = self.heads.access.route(db, |access| access.admits(member), |_| Ok(true), covers(capability, db, now))
+            let found = self.heads.access.route(db, |access| access.admits(member), |_| Ok(true), covers_key(capability, db, now))
                 .await.map_err(|error| refusal(&error))?;
             let (birth_key, route) = match found {
                 Ok(found) => found,
                 Err(_) => return Err(self.heads.end_or_unknown(&self.principal, capability, db, now).await),
             };
+            if let PoolTold::OutsideCeiling = pool_told(Some(in_ceiling(capability, route.pool.as_str()))) {
+                return Err(outside_ceiling());
+            }
             let pool = rtdb_domain::names::PoolName::try_from(route.pool.as_str().to_owned())
                 .map_err(|_| Reason::Unauthorized(Default::default()))?;
             self.heads.access.confirm_database_route(db, &route).await.map_err(|error| refusal(&error))?.map_err(super::name_gone)?;
@@ -567,8 +582,8 @@ impl BoundHeads {
     }
 
     async fn admitted_scope(&self, database: DatabaseId) -> Reply<(AdmittedDatabase, proto::ServingScope)> {
-        let (admitted, pool) = self.readable_address(database).await?;
-        let epoch = served(self.heads.access.serving_epoch(&pool, admitted).await)?;
+        let (admitted, pool) = self.told(self.readable_address(database).await)?;
+        let epoch = self.told(served(self.heads.access.serving_epoch(&pool, admitted).await))?;
         Ok((admitted, self.placed_scope(database, epoch, &pool)))
     }
 
@@ -576,10 +591,10 @@ impl BoundHeads {
     pub(crate) async fn writer_continuation(&self, asked: DecodedWriterContinuation) -> Reply<(proto::ServingScope, Continuation)> {
         let DecodedWriterContinuation { scope, restored_at } = asked;
         let database = DatabaseId(*scope.database_id.0.as_bytes());
-        let (admitted, pool) = self.readable_address(database).await?;
-        let (epoch, continuation) = served(
+        let (admitted, pool) = self.told(self.readable_address(database).await)?;
+        let (epoch, continuation) = self.told(served(
             self.heads.access.writer_continuation(&pool, admitted, scope.writer_epoch, restored_at).await,
-        )?;
+        ))?;
         Ok((self.placed_scope(database, epoch, &pool), continuation))
     }
 
@@ -603,7 +618,7 @@ impl BoundHeads {
             if let Some((admitted, _)) = confirmed.map_err(|error| refusal(&error))? {
                 (admitted, watch.serving_pool().to_owned())
             } else if let Some(route) = self.heads.access.moved_from(
-                capability.pool().as_str(), db, |access| access.admits(self.principal.tenant_member()), covers(capability, db, now),
+                capability.pool().as_str(), db, |access| access.admits(self.principal.tenant_member()), covers_key(capability, db, now),
             ).await.map_err(|error| refusal(&error))? {
                 self.heads.access.confirm_database_route(db, &rtdb_cell::head_access::DatabaseRoute {
                     pool: route.pool.clone(), generation: route.generation,
@@ -632,10 +647,32 @@ fn reads(
 fn covers(
     capability: &AdmittedCapability, db: uuid::Uuid, now: logkeeper_contract::effects::WallTime,
 ) -> impl Fn(&Pool, &[u8]) -> Result<bool> {
-    move |pool, birth_key| {
-        let Ok(pool) = rtdb_domain::names::PoolName::try_from(pool.as_str().to_owned()) else { return Ok(false) };
-        Ok(capability.leaf().pool_ceiling.admits(&pool) && reads(capability, db, birth_key, now)?)
+    move |pool, birth_key| Ok(in_ceiling(capability, pool.as_str()) && reads(capability, db, birth_key, now)?)
+}
+
+/// As [`covers`], for an answer that leaves out a pool outside the ceiling by itself.
+fn covers_key(
+    capability: &AdmittedCapability, db: uuid::Uuid, now: logkeeper_contract::effects::WallTime,
+) -> impl Fn(&Pool, &[u8]) -> Result<bool> {
+    move |_, birth_key| reads(capability, db, birth_key, now)
+}
+
+fn in_ceiling(capability: &AdmittedCapability, pool: &str) -> bool {
+    rtdb_domain::names::PoolName::try_from(pool.to_owned()).is_ok_and(|pool| capability.leaf().pool_ceiling.admits(&pool))
+}
+
+/// `reason` as `principal` may hear it. A pool that the ceiling of its capability does not cover is not named.
+fn within_ceiling(principal: &Principal, reason: Reason) -> Reason {
+    let Reason::Moved(moved) = &reason else { return reason };
+    match pool_told(principal.capability().map(|capability| in_ceiling(capability, &moved.pool))) {
+        PoolTold::Named => reason,
+        PoolTold::OutsideCeiling => outside_ceiling(),
     }
+}
+
+/// What a capability hears of a database that it may read in a pool that its ceiling does not cover.
+fn outside_ceiling() -> Reason {
+    Reason::Unauthorized(proto::refusal::Unauthorized { outside_pool_ceiling: true, ..Default::default() })
 }
 
 /// What a head that serves answered, or why it does not serve here.

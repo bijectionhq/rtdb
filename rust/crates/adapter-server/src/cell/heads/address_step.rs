@@ -49,3 +49,51 @@ pub(super) fn tells(unbound: Unbound) -> bool {
         Unbound::Unknown | Unbound::Ungranted => false,
     }
 }
+
+/// What a capability is told of the pool that serves a database which it may read.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub(super) enum PoolTold {
+    /// Its name and route generation.
+    Named,
+    /// Only that it lies outside the ceiling, so that the caller can ask for a wider one.
+    OutsideCeiling,
+}
+
+/// A pool is named only to a caller whose ceiling covers it. `ceiling` is absent for a configured account, whose grants name
+/// databases and no pools.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out is Named <==> ceiling !== Some(false)))]
+pub(super) fn pool_told(ceiling: Option<bool>) -> PoolTold {
+    match ceiling {
+        Some(false) => PoolTold::OutsideCeiling,
+        None | Some(true) => PoolTold::Named,
+    }
+}
+
+/// How the grants of a configured account answer for the name of a database.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub(super) enum NameGrant {
+    /// The database has no name that a grant could hold.
+    Unnamed,
+    Covered,
+    /// No grant names the database.
+    Ungranted,
+    /// A grant names it and does not reach as far as the question, or the grants could not be judged.
+    Refused,
+}
+
+/// Whether a grant names the database. `None` tells the caller the refusal itself: a refusal for a name that no grant holds
+/// would show that the id has a database.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (match grant {
+    NameGrant::Covered => Some(true),
+    NameGrant::Unnamed | NameGrant::Ungranted => Some(false),
+    NameGrant::Refused => None,
+})))]
+pub(super) fn names(grant: NameGrant) -> Option<bool> {
+    match grant {
+        NameGrant::Covered => Some(true),
+        NameGrant::Unnamed | NameGrant::Ungranted => Some(false),
+        NameGrant::Refused => None,
+    }
+}

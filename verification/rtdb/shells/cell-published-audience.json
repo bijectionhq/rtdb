@@ -5,7 +5,7 @@
         "rust/crates/adapter-server/src/cell/heads/route.rs"
       ],
       "require": {
-        "a capability route proves published membership before matching its coverage": "let member = self\\.principal\\.tenant_member\\(\\);\\s*let found = self\\.heads\\.access\\.route\\(db, \\|access\\| access\\.admits\\(member\\), \\|_\\| Ok\\(true\\), covers\\(capability, db, now\\)\\)[\\s\\S]+?capability\\.rights_on"
+        "a capability route proves published membership before matching its coverage": "let member = self\\.principal\\.tenant_member\\(\\);\\s*let found = self\\.heads\\.access\\.route\\(db, \\|access\\| access\\.admits\\(member\\), \\|_\\| Ok\\(true\\), covers_key\\(capability, db, now\\)\\)[\\s\\S]+?capability\\.rights_on"
       }
     },
     {

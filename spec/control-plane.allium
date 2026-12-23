@@ -2274,6 +2274,7 @@ rule RouteIsTheAuthorityForAPool {
     -- Any other missing thing is named for what it is: a table, a receipt, a retired position, an incomplete history, an unreachable object or an invalid request.
     -- A wake at the departed pool checks the published destination binding and the keeper head before answering Moved without opening a local attachment.
     -- A capability's footprint or census read of a covered database whose audience the caller is in, or of any covered database under a census client root, bound in another pool answers Moved{pool, route_generation} from that binding's route whether the database moved there or was born there, since a chain names no pool; an uncovered one is Unauthorized.
+    -- A pool that the ceiling of the caller's chain does not cover is never named by a directory read, a head read, a sealed read, a footprint, a census or a floor. A chain that may read the database hears Unauthorized with outside_pool_ceiling there, so that it can ask for a wider ceiling.
     -- The route read (`Cell.Route`) answers {pool, route_generation} from the route on any node of the cell, once the route's pool binds the database; between a move's adoption and its route rebinding it answers Unavailable, never the pool the database left.
     when: RouteGenerationObserved(db, generation)
     requires: generation <= db.route_generation

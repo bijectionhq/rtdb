@@ -431,8 +431,11 @@ class TrustShellTests(ShellCase):
              "authorize_database(owner_pool, self.database().0, &birth_key,\n            &rtdb_domain::tenant::ExplicitCeilings::NONE,",
              "authorize_database(capability.pool().as_str(), self.database().0, &birth_key,\n            &rtdb_domain::tenant::ExplicitCeilings::NONE,"),
             ("route and departure lookups require the resolved pool in the signed ceiling",
-             "Ok(capability.leaf().pool_ceiling.admits(&pool) && reads(capability, db, birth_key, now)?)",
+             "Ok(in_ceiling(capability, pool.as_str()) && reads(capability, db, birth_key, now)?)",
              "Ok(reads(capability, db, birth_key, now)?)"),
+            ("route and departure lookups require the resolved pool in the signed ceiling",
+             "match pool_told(principal.capability().map(|capability| in_ceiling(capability, &moved.pool))) {",
+             "match pool_told(None) {"),
         ):
             self.check_rejected_replacements("authz-signed-pools", law, original, (mutant,))
 

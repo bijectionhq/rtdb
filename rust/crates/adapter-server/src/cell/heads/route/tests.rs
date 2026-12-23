@@ -2736,7 +2736,7 @@ async fn moved_at_admission_returns_gone_moved_for_covered_credentials_and_unaut
     use rtdb_crypto::{KeyDigest, PublicKey, signed::Signed};
     use rtdb_identity::NodeKey;
     use rtdb_trust::{
-        capability::{Chain, Coverage, DUE_TICKET_MICROS, LabelCoverage, Leaf, RootCeiling, RootRef, RootRule, RootTransition},
+        capability::{Chain, Coverage, DUE_TICKET_MICROS, LabelCoverage, Leaf, PoolCeiling, RootCeiling, RootRef, RootRule, RootTransition},
         rights::{Right, RightSet},
     };
     use rtdb_value::{key_range::KeyRange};
@@ -2807,7 +2807,7 @@ async fn moved_at_admission_returns_gone_moved_for_covered_credentials_and_unaut
     let roots = GrantRoots::new(store, Cell::new("cell"));
     roots.install_test_epoch().await.unwrap();
     let root_id = RootId::try_from("billing".to_owned()).unwrap();
-    let rights = RightSet::only(Right::ReadFootprint);
+    let rights = RightSet::only(Right::ReadFootprint).with(Right::Read);
     roots.apply(1, RootTransition::Register {
         id: root_id.clone(),
         ceiling: RootCeiling { pool_ceiling: rtdb_trust::capability::PoolCeiling::CellWide, coverage: Coverage::Cell, rights },
@@ -2821,9 +2821,9 @@ async fn moved_at_admission_returns_gone_moved_for_covered_credentials_and_unaut
         AuthConfig::Disabled, MemoryBudget::new(1 << 20), rtdb_effects::system::monotonic(), None,
     ).await.unwrap();
     let cell_name = CellName::try_from("cell".to_owned()).unwrap();
-    let issue = |coverage: Coverage| {
+    let issue_within = |pool_ceiling: PoolCeiling, coverage: Coverage| {
         let leaf = Leaf {
-            pool_ceiling: rtdb_trust::capability::PoolCeiling::CellWide,
+            pool_ceiling,
             cell: cell_name.clone(),
             root: RootRef::Operator(root_id.clone()),
             root_version: 1,
@@ -2844,6 +2844,7 @@ async fn moved_at_admission_returns_gone_moved_for_covered_credentials_and_unaut
             wall_now,
         ).unwrap()
     };
+    let issue = |coverage: Coverage| issue_within(PoolCeiling::CellWide, coverage);
 
     let moved_key = rtdb_log::feed_key::at_birth(&[], moved.0);
     let mut moved_key_end = moved_key.clone();
@@ -2885,6 +2886,16 @@ async fn moved_at_admission_returns_gone_moved_for_covered_credentials_and_unaut
         let census = backend.logical_census(vec![census_query(moved)]).await.into_parts().0;
         assert_eq!(census[0].outcome, Some(CensusOutcome::Refusal(outside_audience.clone())));
     }
+    // A chain of one pool that may read the database learns that a wider ceiling helps, and not where the database is.
+    let outside_ceiling = Reason::Unauthorized(proto::refusal::Unauthorized { outside_pool_ceiling: true, ..Default::default() });
+    let here = PoolCeiling::only(rtdb_domain::names::PoolName::try_from("pool".to_owned()).unwrap());
+    let one_pool = route.bind(issue_within(here, Coverage::Cell), None);
+    assert_eq!(one_pool.database_route(moved_id).await.err(), Some(outside_ceiling.clone()));
+    let outside_ceiling = proto::Refusal::new(outside_ceiling, crate::protocol::RefusalEffect::NotApplied);
+    let fp = one_pool.retained_footprint(vec![footprint_query(moved)]).await.into_parts().0;
+    assert_eq!(fp[0].outcome, Some(FootprintOutcome::Refusal(outside_ceiling.clone())));
+    let census = one_pool.logical_census(vec![census_query(moved)]).await.into_parts().0;
+    assert_eq!(census[0].outcome, Some(CensusOutcome::Refusal(outside_ceiling)));
     // A credential covering a database born in another pool is sent to the route's pool and generation; one that does
     // not cover it learns nothing.
     let born_moved_refusal = proto::Refusal::new(

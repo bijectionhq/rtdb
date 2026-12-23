@@ -3093,7 +3093,7 @@ class ControlPlaneShellTests(ShellCase):
             ("a disposed end is told only to a grant that names the id and its birth key",
              "birth_key, .. } if id == db.as_bytes() => match", "birth_key, .. } => match"),
             ("an end is told only to a grant whose pools and read right cover the database",
-             "Ok(capability.leaf().pool_ceiling.admits(&pool) && reads(capability, db, birth_key, now)?)", "reads(capability, db, birth_key, now)"),
+             "Ok(in_ceiling(capability, pool.as_str()) && reads(capability, db, birth_key, now)?)", "reads(capability, db, birth_key, now)"),
             ("route and scope questions answer a database that does not serve the grant in one place",
              "Err(_) => return Err(self.heads.end_or_unknown(&self.principal, capability, db, now).await),",
              "Err(_) => return Err(Reason::Unauthorized(Default::default())),"),

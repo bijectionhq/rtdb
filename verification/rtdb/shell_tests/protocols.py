@@ -130,10 +130,10 @@ class ProtocolsShellTests(ShellCase):
     def test_cell_published_audience_mutants(self):
         for law, original, mutant in (
             ("a capability route proves published membership before matching its coverage",
-             "self.heads.access.route(db, |access| access.admits(member), |_| Ok(true), covers(capability, db, now))",
-             "self.heads.access.route(db, |_| true, |_| Ok(true), covers(capability, db, now))"),
+             "self.heads.access.route(db, |access| access.admits(member), |_| Ok(true), covers_key(capability, db, now))",
+             "self.heads.access.route(db, |_| true, |_| Ok(true), covers_key(capability, db, now))"),
             ("a capability route proves published membership before matching its coverage",
-             "|_| Ok(true), covers(capability, db, now))", "|_| Ok(true), |_, _| Ok(true))"),
+             "|_| Ok(true), covers_key(capability, db, now))", "|_| Ok(true), |_, _| Ok(true))"),
             ("a capability feed obtains the birth key only for its proved member",
              "node.access.admitted_birth_feed_key(db, principal.tenant_member()).await",
              "node.access.birth_feed_key(db).await"),

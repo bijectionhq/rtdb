@@ -285,6 +285,7 @@ Do not list `assignment` for the sake of one client: every leaf below that root 
 
 A caller with the right to footprints is refused `Unauthorized { outside_footprint_audience }` for a database outside its audience, for one that its grant does not cover and for one that does not exist.
 `RetainedFootprint` and `LogicalCensus` answer one entry for each named database, in request order, so a refused database is told and no partial sum passes for the whole.
+A database that the grant covers in a pool outside its pool ceiling is refused `Unauthorized { outside_pool_ceiling }`, and the pool is not named.
 
 ## Whole-cell route grants
 

@@ -1,5 +1,5 @@
 {
-  "summary": "A caller hears the same of a database that its grants do not name as of an id that no database has, and a register that could not be read refuses nobody.",
+  "summary": "A caller hears the same of a database that its grants do not name as of an id that no database has, a register that could not be read refuses nobody, and a pool is named only to a caller whose ceiling covers it.",
   "caller_sources": [
     "rust/crates/adapter-server/src/cell/heads.rs",
     "rust/crates/adapter-server/src/cell/heads/route.rs"
@@ -10,6 +10,10 @@
   "required_functions": {
     "proof::address_step::asks_elsewhere": "rust/crates/adapter-server/src/cell/heads/address_step.rs",
     "proof::address_step::tells": "rust/crates/adapter-server/src/cell/heads/address_step.rs",
+    "proof::address_step::pool_told": "rust/crates/adapter-server/src/cell/heads/address_step.rs",
+    "proof::address_step::names": "rust/crates/adapter-server/src/cell/heads/address_step.rs",
+    "proof::laws::a_pool_outside_the_ceiling_is_not_named": "verification/verus/database_address/laws.rs",
+    "proof::laws::a_name_without_a_grant_is_no_error": "verification/verus/database_address/laws.rs",
     "proof::laws::not_there_is_not_yours": "verification/verus/database_address/laws.rs",
     "proof::laws::an_unread_register_refuses_nobody": "verification/verus/database_address/laws.rs"
   },
@@ -44,6 +48,40 @@
         {
           "file": "rust/crates/adapter-server/src/cell/heads/address_step.rs",
           "function": "asks_elsewhere",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_pool_outside_the_ceiling_is_named": {
+      "defect": "A chain of one pool learns in which other pool a database is served.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/heads/address_step.rs",
+          "find": "        Some(false) => PoolTold::OutsideCeiling,\n        None | Some(true) => PoolTold::Named,",
+          "replace": "        None | Some(_) => PoolTold::Named,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/heads/address_step.rs",
+          "function": "pool_told",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_missing_grant_is_an_error": {
+      "defect": "The refusal for a name that no grant holds shows that the id has a database.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/heads/address_step.rs",
+          "find": "        NameGrant::Unnamed | NameGrant::Ungranted => Some(false),\n        NameGrant::Refused => None,\n    }\n}",
+          "replace": "        NameGrant::Unnamed => Some(false),\n        NameGrant::Ungranted | NameGrant::Refused => None,\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/heads/address_step.rs",
+          "function": "names",
           "category": "postcondition not satisfied"
         }
       ]

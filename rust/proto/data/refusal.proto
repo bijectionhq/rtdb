@@ -59,6 +59,10 @@ message Refusal {
     // the database whole. A chain under a root that the pool's configuration names in censusClientRoots needs no place in
     // the audience. The refusal is the same for a database that does not exist, so it never tells that one does.
     bool outside_footprint_audience = 5;
+    // Set when the chain may read the database and its pool ceiling does not cover the pool that serves it. The pool is not
+    // named. The same question under a chain with a wider ceiling is answered. Set by Route, ServingScope,
+    // WriterContinuation and the reads that field 5 lists.
+    bool outside_pool_ceiling = 6;
   }
 
   message VectorUncalibrated {
