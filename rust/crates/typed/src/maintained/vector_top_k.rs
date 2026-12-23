@@ -256,10 +256,6 @@ impl<R: Clone + PartialEq> MaintainedExactVectorTopK<R> {
         Ok(())
     }
 
-    pub fn invalidate_restore(&mut self) {
-        self.invalidate_with(RefillReason::RestoreInvalidated);
-    }
-
     pub fn invalidate_with(&mut self, reason: RefillReason) {
         self.operator.invalidate_with(reason);
         self.counter = ExactVectorCounter::new(0, 0, self.within);

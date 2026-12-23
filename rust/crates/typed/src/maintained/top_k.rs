@@ -346,11 +346,6 @@ impl<S: Ord + Clone, K: Ord + Clone, R: Clone + PartialEq> MaintainedTopK<S, K, 
         self.snapshot_bytes_checked(measure_bytes).unwrap_or(u64::MAX)
     }
 
-    /// Immediately zero all retained entries and poison on database restore.
-    pub fn invalidate_restore(&mut self) {
-        self.poison(RefillReason::RestoreInvalidated);
-    }
-
     /// Immediately zero all retained entries and poison with a specific [`RefillReason`].
     pub fn invalidate_with(&mut self, reason: RefillReason) {
         self.poison(reason);

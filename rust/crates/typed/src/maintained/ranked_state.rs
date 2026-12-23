@@ -5911,6 +5911,27 @@ mod tests {
             assert!(entries.is_empty());
         }
 
+        // A restore ends every leg and the partner index too, whether its holder tells it or a page does.
+        for told in [true, false] {
+            let mut restored = seed(&spec, "é", 1);
+            restored.ingest_partner_rows(3, vec![(seller("é"), origin(3))], None, |_| true).unwrap();
+            let mut restored = restored.finish().unwrap();
+            assert!(restored.snapshot_bytes_checked().unwrap() > 0);
+            if told {
+                restored.handle_restore();
+            } else {
+                assert_eq!(restored.step_page(&RankedChangePage { restored: true, groups: vec![] }),
+                    RankedStateStep::NeedsRefill(RefillReason::RestoreInvalidated));
+            }
+            assert!(restored.is_poisoned() && !restored.is_complete() && !restored.is_partner_complete());
+            assert_eq!(restored.retained_bytes(), 0);
+            assert_eq!(restored.snapshot_bytes_checked(), Ok(0));
+            let RankedSnapshot::JoinedLeft { left, .. } = restored.snapshot_answer() else { panic!() };
+            let RankedSnapshot::Fused { entries, .. } = *left else { panic!() };
+            assert!(entries.is_empty());
+            assert_eq!(restored.step_page(&clear_page(vec![])), RankedStateStep::NeedsRefill(RefillReason::Poisoned));
+        }
+
         let mut invalid = seed(&spec, "é", 1);
         invalid.ingest_partner_rows(3, vec![], None, |_| true).unwrap();
         let mut invalid = invalid.finish().unwrap();
