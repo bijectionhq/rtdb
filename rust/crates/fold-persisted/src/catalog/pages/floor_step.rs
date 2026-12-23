@@ -9,44 +9,70 @@
 
 #![allow(unexpected_cfgs)]
 
+#[cfg(not(verus_keep_ghost))]
+use serde::{Deserialize, Serialize};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
+
+/// The history floor of a catalog, in microseconds. Only a rise and an image change it.
+#[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize))]
+pub(super) struct CatalogFloor {
+    /// The floor that the last image records; `None` before any.
+    #[cfg_attr(not(verus_keep_ghost), serde(default))]
+    recorded: Option<i64>,
+    /// The floor raised since that image. The bytes of the image do not hold it.
+    #[cfg_attr(not(verus_keep_ghost), serde(skip))]
+    raised: Option<i64>,
+}
 
 #[cfg(verus_keep_ghost)]
 verus! {
 
-/// The floor of a catalog: the one raised since its image, else the one its image records, else the first time.
-pub open spec fn floor_is(live: Option<i64>, recorded: Option<i64>) -> i64 {
-    match live {
-        Some(at) => at,
-        None => match recorded { Some(at) => at, None => i64::MIN },
-    }
-}
-
 pub open spec fn later(left: i64, right: i64) -> i64 { if left < right { right } else { left } }
 
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == floor_is(live, recorded)))]
-pub(super) fn floor(live: Option<i64>, recorded: Option<i64>) -> i64 {
-    match live {
-        Some(at) => at,
-        None => match recorded { Some(at) => at, None => i64::MIN },
+impl CatalogFloor {
+    /// The one raised since the image, else the one the image records, else the first time.
+    pub closed spec fn time(&self) -> i64 {
+        match self.raised {
+            Some(at) => at,
+            None => match self.recorded { Some(at) => at, None => i64::MIN },
+        }
     }
+
+    /// The image records the whole floor.
+    pub closed spec fn on_page(&self) -> bool { self.raised is None }
 }
 
-/// What stands beside the recorded floor once the floor is asked to rise to `time`: it rises, or stays.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures floor_is(out, recorded) == later(floor_is(live, recorded), time),
-))]
-pub(super) fn raised(live: Option<i64>, recorded: Option<i64>, time: i64) -> Option<i64> {
-    if time > floor(live, recorded) { Some(time) } else { live }
 }
 
-/// What the next image records, with nothing left beside it: the same floor.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures floor_is(None, out) == floor_is(live, recorded)))]
-pub(super) fn recorded(live: Option<i64>, recorded: Option<i64>) -> Option<i64> {
-    if live.is_some() { live } else { recorded }
+impl CatalogFloor {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.time()))]
+    pub(super) fn at(&self) -> i64 {
+        match self.raised {
+            Some(at) => at,
+            None => match self.recorded { Some(at) => at, None => i64::MIN },
+        }
+    }
+
+    /// Whether an image made now holds the whole floor.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.on_page()))]
+    pub(super) fn is_recorded(&self) -> bool { self.raised.is_none() }
+
+    /// The floor rises to `time`, or stays.
+    #[cfg_attr(verus_keep_ghost, verus_spec(ensures
+        final(self).time() == later(old(self).time(), time),
+        time <= old(self).time() ==> *final(self) == *old(self),
+    ))]
+    pub(super) fn raise(&mut self, time: i64) {
+        if time > self.at() { self.raised = Some(time); }
+    }
+
+    /// The next image records the same floor, with nothing left beside it.
+    #[cfg_attr(verus_keep_ghost, verus_spec(ensures final(self).time() == old(self).time(), final(self).on_page()))]
+    pub(super) fn record(&mut self) {
+        if self.raised.is_some() { self.recorded = self.raised; }
+        self.raised = None;
+    }
 }
 
 /// Where a root asks the floor to rise: to the start of the window, and no further than the oldest pin.

@@ -176,13 +176,12 @@
         "rust/crates/fold-persisted/src/catalog/pages.rs"
       ],
       "require": {
-        "the history floor moves only by the verified step": "pub fn read_floor\\(&self\\) -> Timestamp \\{ Timestamp\\(floor_step::floor\\(self\\.live_floor, self\\.readable_from\\)\\) \\}\\s*fn advance_floor\\(&mut self, time: i64\\) \\{\\s*self\\.live_floor = floor_step::raised\\(self\\.live_floor, self\\.readable_from, time\\);\\s*\\}\\s*fn checkpoint_floor\\(&mut self\\) \\{\\s*self\\.readable_from = floor_step::recorded\\(self\\.live_floor, self\\.readable_from\\);\\s*self\\.live_floor = None;\\s*\\}",
         "a rebuilt catalog takes the fold of its source, and no other crate installs one": "pub fn with_history_of\\(&self, source: &BoundedCatalog\\) -> Self \\{ self\\.with_fold\\(source\\.root\\.fold\\.clone\\(\\)\\) \\}\\s*pub\\(crate\\) fn with_fold\\(",
         "a catalog refuses to forget a live file": "if let Some\\(name\\) = names\\.iter\\(\\)\\.find\\(\\|name\\| cat\\.live_file\\(name\\)\\.is_some\\(\\)\\) \\{\\s*return Err\\(Decision::RemovedLive\\(\\*name\\)\\.into\\(\\)\\);\\s*\\}",
         "no production step retires a table": "#\\[cfg\\(test\\)\\]\\s*fn retire_table\\("
       },
       "forbid": {
-        "no other code assigns the history floor": "live_floor = (?!floor_step::raised\\(|None;)|readable_from = (?!floor_step::recorded\\()|live_floor\\.(take|insert|replace|get_or)"
+        "no other code replaces the history floor": "\\.floor = "
       }
     },
     {
@@ -194,7 +193,7 @@
         "a fork child keeps the fold of the image it is made from": "pub fn reincarnate\\(&self, child: SpaceId, basis: Version\\) -> Result<Self> \\{[^}]*\\}\\s*let mut next = self\\.clone\\(\\);\\s*next\\.tables\\.clear_pruning_frontiers\\(\\);\\s*next\\.root\\.database_id = child;\\s*next\\.root\\.version_line = child;\\s*next\\.root\\.next_page = 0;\\s*next\\.root\\.at = basis;\\s*Ok\\(next\\)"
       },
       "forbid": {
-        "no root code assigns the history floor or replaces the fold": "live_floor|readable_from|root\\.fold = "
+        "no root code replaces the fold or its history floor": "root\\.fold = |fold\\.floor"
       }
     },
     {

@@ -249,13 +249,8 @@ pub struct FoldImage {
     /// the merges' own records, which the log trims, so an image whose head folded a lower floor is always refused.
     /// See [`FoldImage::reclaimed_within`].
     reclaimed_through: Option<i64>,
-    /// The history floor folded from the roots published before this image, in microseconds; `None` before any.
-    /// See [`FoldImage::read_floor`].
-    #[serde(default)]
-    readable_from: Option<i64>,
-    /// Advances between checkpoints without changing the bytes of the installed image.
-    #[serde(skip)]
-    live_floor: Option<i64>,
+    /// The history floor folded from the roots published before this image. See [`FoldImage::read_floor`].
+    floor: floor_step::CatalogFloor,
     /// The version the image covers, where it differs from the log position its root covers: only a split stream's
     /// can (SHARD-v1 §8). `None` reads as that position, see [`FoldImage::frontier`]. The top page carries it after
     /// its positional fields, so it is skipped here.
@@ -275,22 +270,15 @@ impl FoldImage {
 
     /// The history floor: the earliest system time from which the database's files still hold every version, and so
     /// the earliest a read below the head is served at and the earliest a definition may still be resolved at.
-    /// This is the only place the floor is read. It moves only by `floor_step`, which never lowers it.
+    /// This is the only place the floor is read. No step of `CatalogFloor` lowers it.
     /// It is a function of `RootPublish`, `HistoryWindow` and `HistoryFloorRaised` records alone, never of a clock or a
     /// replica's retained log, so writer, followers and roots agree on it. Compaction's drop test is to read it too.
-    pub fn read_floor(&self) -> Timestamp { Timestamp(floor_step::floor(self.live_floor, self.readable_from)) }
+    pub fn read_floor(&self) -> Timestamp { Timestamp(self.floor.at()) }
 
-    fn advance_floor(&mut self, time: i64) {
-        self.live_floor = floor_step::raised(self.live_floor, self.readable_from, time);
-    }
-
-    fn checkpoint_floor(&mut self) {
-        self.readable_from = floor_step::recorded(self.live_floor, self.readable_from);
-        self.live_floor = None;
-    }
+    fn checkpoint_floor(&mut self) { self.floor.record(); }
 
     /// Whether an image of this fold records its whole floor. The floor raised since the last image is on no page.
-    fn records_floor(&self) -> bool { self.live_floor.is_none() }
+    fn records_floor(&self) -> bool { self.floor.is_recorded() }
 
     /// Folds the `RootPublish` of a root through `t_through` under the history window `window` and the oldest pin `pin`
     /// then in force: the floor rises to `t_through - window`, or to the pin when that is lower, and never falls, so
@@ -298,14 +286,14 @@ impl FoldImage {
     /// pin's time.
     pub fn fold_publish(&mut self, t_through: Timestamp, window: std::time::Duration, pin: Option<Timestamp>) {
         let window = i64::try_from(window.as_micros()).unwrap_or(i64::MAX);
-        self.advance_floor(floor_step::trailing(t_through.0.saturating_sub(window), pin.map(|pin| pin.0)));
+        self.floor.raise(floor_step::trailing(t_through.0.saturating_sub(window), pin.map(|pin| pin.0)));
     }
 
     /// Folds a `HistoryFloorRaised` whose batch's system time is `time`: the floor rises to `time` and never falls, so
     /// from the record on no read below it is served, and the next root that publishes it lets collection go below it.
     /// The writer clamped the raise below every live pin before it logged it, so no pin is consulted here.
     pub fn fold_raise(&mut self, time: Timestamp) {
-        self.advance_floor(time.0);
+        self.floor.raise(time.0);
     }
 
     /// Folds a merge that reclaimed the receipts whose retries were over at `floor`.

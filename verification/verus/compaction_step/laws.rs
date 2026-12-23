@@ -2,7 +2,7 @@ use crate::account::{Accounted, Grants, Reason, Tally, Written, closed, count_of
 use crate::coord::DatabaseId;
 use crate::decision_step::{Key, KeyAdvance, advance, before};
 use crate::fate_step::{all_closed, date_holds, end_of, CellsSeen};
-use crate::floor_step::{floor, floor_is, later, raised, recorded, trailing};
+use crate::floor_step::{CatalogFloor, trailing};
 use crate::horizon_step::cell_closed_by_horizon;
 use crate::mask_step::{Slot, grown, reads};
 use crate::page_statement::{defined_by, keeps_newest, newest};
@@ -601,12 +601,15 @@ pub proof fn no_rewrite_dropped_from_the_floor_on(floors: Seq<i64>, kept: Seq<Op
 }
 
 /// One root and one raise after it, then the image of them: the floor is at least what it was, and the image opens with it.
-fn the_floor_never_falls(live: Option<i64>, image: Option<i64>, start: i64, pin: Option<i64>, raise: i64) {
-    let before = floor(live, image);
-    let published = raised(live, image, trailing(start, pin));
-    let moved = raised(published, image, raise);
-    let next = recorded(moved, image);
-    let opened = floor(None, next);
+fn the_floor_never_falls(floor: CatalogFloor, start: i64, pin: Option<i64>, raise: i64) {
+    let mut floor = floor;
+    let before = floor.at();
+    floor.raise(trailing(start, pin));
+    floor.raise(raise);
+    floor.record();
+    let opened = floor.at();
+    let whole = floor.is_recorded();
+    assert(whole);
     assert(opened >= before);
     assert(opened >= raise);
     assert(pin is Some && pin->Some_0 >= before && raise <= before ==> opened <= pin->Some_0);

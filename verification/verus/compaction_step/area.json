@@ -112,9 +112,10 @@
     "proof::laws::a_rebuilt_table_holds_what_its_sources_held": "verification/verus/compaction_step/laws.rs",
     "proof::laws::a_rebuild_forgets_no_source": "verification/verus/compaction_step/laws.rs",
     "proof::laws::a_version_from_the_floor_on_stays": "verification/verus/compaction_step/laws.rs",
-    "proof::floor_step::floor": "rust/crates/fold-persisted/src/catalog/pages/floor_step.rs",
-    "proof::floor_step::raised": "rust/crates/fold-persisted/src/catalog/pages/floor_step.rs",
-    "proof::floor_step::recorded": "rust/crates/fold-persisted/src/catalog/pages/floor_step.rs",
+    "proof::floor_step::CatalogFloor::at": "rust/crates/fold-persisted/src/catalog/pages/floor_step.rs",
+    "proof::floor_step::CatalogFloor::is_recorded": "rust/crates/fold-persisted/src/catalog/pages/floor_step.rs",
+    "proof::floor_step::CatalogFloor::raise": "rust/crates/fold-persisted/src/catalog/pages/floor_step.rs",
+    "proof::floor_step::CatalogFloor::record": "rust/crates/fold-persisted/src/catalog/pages/floor_step.rs",
     "proof::floor_step::trailing": "rust/crates/fold-persisted/src/catalog/pages/floor_step.rs",
     "proof::laws::no_rewrite_dropped_from_the_floor_on": "verification/verus/compaction_step/laws.rs",
     "proof::laws::the_floor_never_falls": "verification/verus/compaction_step/laws.rs"
@@ -958,14 +959,14 @@
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/catalog/pages/floor_step.rs",
-          "find": "if time > floor(live, recorded) { Some(time) } else { live }",
-          "replace": "Some(time)"
+          "find": "if time > self.at() { self.raised = Some(time); }",
+          "replace": "self.raised = Some(time);"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/fold-persisted/src/catalog/pages/floor_step.rs",
-          "function": "raised",
+          "function": "raise",
           "category": "postcondition not satisfied"
         }
       ]
@@ -975,14 +976,14 @@
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/catalog/pages/floor_step.rs",
-          "find": "if live.is_some() { live } else { recorded }",
-          "replace": "recorded"
+          "find": "if self.raised.is_some() { self.recorded = self.raised; }",
+          "replace": ""
         }
       ],
       "expect": [
         {
           "file": "rust/crates/fold-persisted/src/catalog/pages/floor_step.rs",
-          "function": "recorded",
+          "function": "record",
           "category": "postcondition not satisfied"
         }
       ]

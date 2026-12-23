@@ -115,6 +115,13 @@ Between `rtdb-log` and `rtdb-reclaim-ledger` the edge does not separate modules:
 | --- | --- |
 | The two answers of a search, the first damage that it keeps and the choice of a sealed object over its siblings, as text | `RootSearch` and `Found` in `durable_roots/root_choice.rs` have private fields, and Verus `root_choice` proves each step. The rule keeps only what the caller passes in. |
 
+### The history floor of a catalog
+
+| Prior law of `sealed-changes` | What enforces it now |
+| --- | --- |
+| `the history floor moves only by the verified step` | `CatalogFloor` in `catalog/pages/floor_step.rs` has private fields. Its two changes are `raise` and `record`, and Verus `compaction_step` proves that neither lowers the floor. |
+| `no other code assigns the history floor`, for the two fields | The same. The rule still refuses a floor that is replaced whole. |
+
 ## Receipt rows after removal of placed handoff
 
 The former `retaining_places` filter was the only source of a missing receipt row or excluded deadline edits.

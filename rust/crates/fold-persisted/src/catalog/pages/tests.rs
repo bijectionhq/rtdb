@@ -1867,7 +1867,8 @@ async fn fold_metadata_and_sigma_cat_are_restored_by_install() {
     let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
     let empty = BoundedCatalog::empty(database_id(), registry(), store.clone(), rtdb_keys::memory::object_name_key(), PageCache::new(MemoryBudget::new(1 << 20)));
     let meta = DbHead::genesis([1; 16]);
-    let fold = FoldImage { readable_from: Some(4), ..FoldImage::default() };
+    let mut fold = FoldImage::default();
+    fold.fold_raise(Timestamp(4));
     let first = empty.step(Version(2), &flush(0, 1, 100)).unwrap()
         .with_fold(fold).with_head_image_with(&meta, &crate::BaseHead, &crate::catalog::roots::base_inventory()).unwrap();
     assert!(first.root.head.pages.len() > 1, "metadata past the inline bound is a subtree of pages");
@@ -1881,7 +1882,10 @@ async fn fold_metadata_and_sigma_cat_are_restored_by_install() {
     assert_eq!(installed.fold(), first.fold());
     assert_eq!(installed.fold_digest(rtdb_value::coord::Lsn(0)).unwrap(), first.fold_digest(rtdb_value::coord::Lsn(0)).unwrap(), "replay to the same image reproduces sigma_cat");
     assert_ne!(first.fold_digest(rtdb_value::coord::Lsn(0)).unwrap(), first.top_digest(rtdb_value::coord::Lsn(0)).unwrap());
-    let raised = first.with_fold(FoldImage { readable_from: Some(5), ..first.fold().clone() });
+    let mut later = first.fold().clone();
+    later.fold_raise(Timestamp(5));
+    later.checkpoint_floor();
+    let raised = first.with_fold(later);
     assert_ne!(raised.fold_digest(rtdb_value::coord::Lsn(0)).unwrap(), first.fold_digest(rtdb_value::coord::Lsn(0)).unwrap());
 }
 
@@ -2013,7 +2017,7 @@ fn an_image_records_the_floor_raised_since_the_last_one() {
     assert!(!fold.records_floor(), "a raised floor is on no page yet");
     fold.checkpoint_floor();
     assert!(fold.records_floor());
-    assert_eq!((fold.readable_from, fold.read_floor()), (Some(7), Timestamp(7)));
+    assert_eq!(fold.read_floor(), Timestamp(7));
     fold.fold_raise(Timestamp(4));
     fold.checkpoint_floor();
     assert_eq!(fold.read_floor(), Timestamp(7), "neither a lower raise nor an image lowers it");

@@ -15,7 +15,7 @@ A root is one identity (`RootId`: the position it covers and its top page digest
 
 "Withheld" (Rust `WriterCore::withheld_root`) is the record unwritten with the `covered` line pending: the
 reason is the line, not a state beside the record. Retirement is not a verdict: it is the CutView floor
-passing the root's position (`retired`), a reading of the live, monotone `readable_from`. The image a
+passing the root's position (`retired`), a reading of the live, monotone `CatalogFloor`. The image a
 root names is the Fold read at its cut (`CutView.read_admitted`), which no admitting floor changes.
 Opening a segment is `Fold.clean` at the segment's floor: a cold-woken empty segment is the clean with
 nothing retained after the checkpoint, served by the same `clean_reads`.
@@ -443,7 +443,7 @@ theorem open_empty_serves {E M : Type} (F : Logkeeper.Fold.Fold E M) (log : List
 
 /-! ## The read floor: a Fold of the log's witnessed record times (owner addendum 3)
 
-`readable_from` is the fold of the floor events the log carries (Rust `FoldImage::fold_publish` of a
+The floor (`CatalogFloor`) is the fold of the floor events the log carries (Rust `FoldImage::fold_publish` of a
 `RootPublish`'s witnessed `t_through` under its window, `FoldImage::fold_raise` of a
 `HistoryFloorRaised`'s witnessed batch time). Its inputs are log entries only: no clock is read, so a
 wall clock in 2026 or in 1970 cannot move it, and every replica folding the same log reaches the same

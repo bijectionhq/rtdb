@@ -2757,10 +2757,6 @@ class HistoryShellTests(ShellCase):
 
     def test_the_history_floor_never_falls_and_no_live_file_is_dropped(self):
         for law, original, replacement in (
-            ("the history floor moves only by the verified step",
-             "self.live_floor = floor_step::raised(self.live_floor, self.readable_from, time);", "self.live_floor = Some(time);"),
-            ("the history floor moves only by the verified step",
-             "self.readable_from = floor_step::recorded(self.live_floor, self.readable_from);\n", ""),
             ("a rebuilt catalog takes the fold of its source, and no other crate installs one",
              "pub(crate) fn with_fold(", "pub fn with_fold("),
             ("a catalog refuses to forget a live file",
@@ -2795,9 +2791,9 @@ class HistoryShellTests(ShellCase):
         ):
             self.check_rejected_replacements("sealed-changes", law, original, (replacement,))
         for law, original, replacement in (
-            ("no other code assigns the history floor",
-             "        self.live_floor = None;\n", "        self.live_floor = None;\n        self.live_floor = Some(0);\n"),
-            ("no root code assigns the history floor or replaces the fold",
+            ("no other code replaces the history floor",
+             "self.floor.record();", "self.floor = Default::default();"),
+            ("no root code replaces the fold or its history floor",
              "        next.root.fold.checkpoint_floor();\n", "        next.root.fold.checkpoint_floor();\n        next.root.fold = FoldImage::default();\n"),
             ("no other code takes a file from the live ones",
              "            next.leaves.admit(file.clone(), Life { admitted: at, removed: None, first, producer: own, source_catalog });\n",
