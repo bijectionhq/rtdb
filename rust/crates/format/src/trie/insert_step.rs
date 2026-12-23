@@ -282,7 +282,7 @@ verus! {
     }
 
     /// The leaves of a tree that grew from an empty leaf cut its rows into runs: each row stands in them as often as it
-    /// was added, and nothing else does (Lean `Read.FlushedPages.mem_grownTree`).
+    /// was added, and nothing else does (Lean `Read.PageBuilder.Cuts`).
     pub(crate) proof fn a_new_tree_cuts_its_rows<N: Layer>(node: N, rows: Seq<u32>, out: N, iid_at: IidAt)
         requires
             node.shape() == (Shape::<N>::Leaf { path: path_of(node), data: Seq::empty(), log: Seq::empty() }),

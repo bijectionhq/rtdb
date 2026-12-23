@@ -51,6 +51,7 @@ structure Event where
   hi : Int
   start : Int
   order : Nat
+  deriving DecidableEq
 
 def Event.Covers (e : Event) (valid cut : Int) : Prop :=
   e.lo ≤ valid ∧ valid < e.hi ∧ e.start ≤ cut
@@ -134,6 +135,16 @@ def closers (events : List Event) (e : Event) (valid : Int) : List Int :=
   (events.filter (fun o =>
     decide (o.iid = e.iid ∧ o.lo ≤ valid ∧ valid < o.hi ∧ e.order < o.order))).map (fun o => o.start)
 
+theorem mem_closers {events : List Event} {e : Event} {valid t : Int} : t ∈ closers events e valid ↔
+    ∃ o, (o ∈ events ∧ o.iid = e.iid ∧ o.lo ≤ valid ∧ valid < o.hi ∧ e.order < o.order) ∧ o.start = t := by
+  simp only [closers, List.mem_map, List.mem_filter, decide_eq_true_eq]
+
+theorem closers_mono {few many : List Event} {e : Event} {valid : Int} (sub : ∀ x ∈ few, x ∈ many) :
+    ∀ t ∈ closers few e valid, t ∈ closers many e valid := by
+  intro t closes
+  obtain ⟨o, ⟨member, rest⟩, start⟩ := mem_closers.mp closes
+  exact mem_closers.mpr ⟨o, ⟨sub o member, rest⟩, start⟩
+
 /-- What the records of a file say of its rows. `top` is past every cut. The date bounds the last instant at which each
 row can be current, unless a cap hides versions. -/
 structure Described (events : List Event) (top : Int) (f : File) : Prop where
@@ -142,6 +153,17 @@ structure Described (events : List Event) (top : Int) (f : File) : Prop where
   starts : ∀ e ∈ f.rows, f.startFrom ≤ e.start ∧ e.start ≤ f.startTo
   dated : f.capped = false → ∀ d, f.date = some d → ∀ e ∈ f.rows, ∀ v, e.lo ≤ v → v < e.hi →
     min (v + 1) (closing top (closers events e v)) ≤ d
+
+/-- Records still describe their rows when the history grows: a new event only closes a row earlier. -/
+theorem Described.more {few many : List Event} {top : Int} {f : File} (sub : ∀ x ∈ few, x ∈ many)
+    (described : Described few top f) : Described many top f where
+  iids := described.iids
+  valid := described.valid
+  starts := described.starts
+  dated := fun plain d dated e member v lo hi => by
+    have bound := described.dated plain d dated e member v lo hi
+    have earlier := closing_mono (top := top) (closers_mono (e := e) (valid := v) sub)
+    omega
 
 theorem lt_closing {top cut : Int} (times : List Int) (before : cut < top) (each : ∀ t ∈ times, cut < t) :
     cut < closing top times := by

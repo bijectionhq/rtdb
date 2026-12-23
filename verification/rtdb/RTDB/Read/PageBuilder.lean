@@ -22,9 +22,8 @@ the least lower and the greatest upper end, Verus `page_summary`).
 * `build`: the writer over a table's events, one page per run of `chunks`. `build_keeps` and `build_described` are
   the two fields of Bijection's `SpineStore.Builds` for this builder.
 * `listed`: the pages a checkpoint's catalog lists (`RecoveredImage.Material`, its hot catalog's live records), each
-  opened from its record to the pages it holds. When the catalog lists the writer's pages over the prefix
-  (`ListsBuilt`), its files hold exactly the prefix's events (`listed_keeps`, Bijection's `checkpointed`) and are described (`listed_described`,
-  `cpDescribed`). `Read.FlushedPages` proves `Partitions` and `ListsBuilt` of the flush.
+  opened from its record to the pages it holds. `Read.CatalogHistory` says what they hold of the history, after flushes,
+  merges, erases and forks.
 
 What stays read: that `summarize`'s `reduce` in `metadata.rs` folds `join_summary` over the headers in order, which is
 `summarizeDerived`'s shape, and that a record opens to the page written under its digest (`PageBytes.read`).
@@ -163,10 +162,10 @@ def Partitions (chunks : List Event → List (List Event)) : Prop :=
 def build (erases : Event → Bool) (chunks : List Event → List (List Event)) (events : List Event) : List File :=
   (chunks events).filterMap fun rows => page erases rows false none
 
-/-- **The writer keeps exactly its events** (`SpineStore.Builds.keeps`). -/
-theorem build_keeps {erases : Event → Bool} {chunks : List Event → List (List Event)} (partition : Partitions chunks)
-    (events : List Event) (x : Event) : x ∈ rowsOf (build erases chunks events) ↔ x ∈ events := by
-  rw [mem_rowsOf, partition events x]
+/-- The pages of runs that cut the events hold exactly them. -/
+theorem cut_pages_keep {erases : Event → Bool} {runs : List (List Event)} {events : List Event} (cut : Cuts runs events)
+    (x : Event) : x ∈ rowsOf (runs.filterMap fun rows => page erases rows false none) ↔ x ∈ events := by
+  rw [mem_rowsOf, cut x]
   constructor
   · rintro ⟨f, member, held⟩
     obtain ⟨rows, chunk, built⟩ := List.mem_filterMap.mp member
@@ -176,6 +175,11 @@ theorem build_keeps {erases : Event → Bool} {chunks : List Event → List (Lis
     obtain ⟨f, built⟩ := page_exists erases rows false none (List.ne_nil_of_mem held)
     obtain ⟨s, _, rfl⟩ := page_some built
     exact ⟨_, List.mem_filterMap.mpr ⟨rows, chunk, built⟩, held⟩
+
+/-- **The writer keeps exactly its events** (`SpineStore.Builds.keeps`). -/
+theorem build_keeps {erases : Event → Bool} {chunks : List Event → List (List Event)} (partition : Partitions chunks)
+    (events : List Event) (x : Event) : x ∈ rowsOf (build erases chunks events) ↔ x ∈ events :=
+  cut_pages_keep (partition events) x
 
 /-- **The writer's pages are described** over the events it was given (`SpineStore.Builds.described`). A flushed page
 has no date, so the merge's dating premise is vacuous. -/
@@ -196,47 +200,8 @@ the pages of that file (read under its digest). A flushed file has a page for ea
 def listed (opens : RTDB.Repr.Catalog.File → List File) (m : Material) : List File :=
   m.catalog.hot.live.flatMap opens
 
-/-- The catalog lists the writer's pages over `events`: each page of a live record is one the writer built from a run of
-them (`wrote`), and the page of each nonempty run is in some live record (`named`). -/
-structure ListsBuilt (erases : Event → Bool) (chunks : List Event → List (List Event)) (events : List Event)
-    (opens : RTDB.Repr.Catalog.File → List File) (m : Material) : Prop where
-  wrote : ∀ c ∈ m.catalog.hot.live, ∀ f ∈ opens c, ∃ rows ∈ chunks events, page erases rows false none = some f
-  named : ∀ rows ∈ chunks events, rows ≠ [] →
-    ∃ c ∈ m.catalog.hot.live, ∃ f ∈ opens c, page erases rows false none = some f
-
-/-- **The catalog's files hold exactly the prefix's events** (Bijection `SpineStore`'s `checkpointed`). -/
-theorem listed_keeps {erases : Event → Bool} {chunks : List Event → List (List Event)} (partition : Partitions chunks)
-    {events : List Event} {opens : RTDB.Repr.Catalog.File → List File} {m : Material}
-    (lists : ListsBuilt erases chunks events opens m) (x : Event) :
-    x ∈ rowsOf (listed opens m) ↔ x ∈ events := by
-  rw [mem_rowsOf, partition events x]
-  constructor
-  · rintro ⟨f, member, held⟩
-    obtain ⟨c, live, opened⟩ := List.mem_flatMap.mp member
-    obtain ⟨rows, chunk, built⟩ := lists.wrote c live f opened
-    obtain ⟨s, _, rfl⟩ := page_some built
-    exact ⟨rows, chunk, held⟩
-  · rintro ⟨rows, chunk, held⟩
-    obtain ⟨c, live, f, opened, built⟩ := lists.named rows chunk (List.ne_nil_of_mem held)
-    obtain ⟨s, _, rfl⟩ := page_some built
-    exact ⟨_, List.mem_flatMap.mpr ⟨c, live, opened⟩, held⟩
-
-/-- **The catalog's files are described** over the prefix's events (`cpDescribed`). -/
-theorem listed_described {erases : Event → Bool} {chunks : List Event → List (List Event)}
-    (partition : Partitions chunks) {events : List Event} {top : Int}
-    {opens : RTDB.Repr.Catalog.File → List File} {m : Material} (lists : ListsBuilt erases chunks events opens m)
-    (addressable : ∀ e ∈ events, erases e = true → Addressable e) :
-    ∀ f ∈ listed opens m, Described events top f := by
-  intro f member
-  obtain ⟨c, live, opened⟩ := List.mem_flatMap.mp member
-  obtain ⟨rows, chunk, built⟩ := lists.wrote c live f opened
-  exact page_described built (fun e inRows => addressable e ((partition events e).mpr ⟨rows, chunk, inRows⟩))
-    (fun _ d dated => by cases dated)
-
 #print axioms page_described
 #print axioms build_keeps
 #print axioms build_described
-#print axioms listed_keeps
-#print axioms listed_described
 
 end RTDB.Read.PageBuilder
