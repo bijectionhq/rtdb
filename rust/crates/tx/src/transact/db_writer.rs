@@ -1046,6 +1046,7 @@ fn stage_over(
         crate::index_settlement::republish_erased_corpora(&write, effects, histories, base, &mut meta, evidence)?;
     }
     sections.text_erase = evidence.cloned();
+    meta.retire_resting_text();
     let write = write.with_index(index);
     Ok(Staged { write: Arc::new(write.with_automatic_expiries(automatic_expiries).with_erased_series(lost.places)), meta: Arc::new(meta), sections, ended_labels: ended })
 }

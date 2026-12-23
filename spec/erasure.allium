@@ -2055,7 +2055,8 @@ rule FamilyEraseCompletesInTwoPhases {
 -- It keeps an address only where it ended a sample that stands, or one that its own commit had put before it. The extent and the label are then those of the samples that stand.
 -- An edit that no standing sample needs names a reserved series in the empty place instead, which no submission may use.
 -- A removal that hit no sample, such as a repeated delete or a trim of an empty stretch, loses its address too as soon as an erase takes any sample of its series, and no receipt settles before that.
--- A removal of a series that holds no sample when the erase commits, or that is written after it, names no unit, so no erase finds it. It goes with its commit as the read floor passes a later commit that edits a series.
+-- A removal of a series that holds no sample when the erase commits, or that is written after it, names no unit, so no erase finds it. It goes with its commit as the read floor passes a later commit that edits a series, and in a database without such a commit it stays.
+-- So an application whose series or place names a person ends its trims and deletes of that series before it erases the person.
 -- The closure marks each table that lost a sample with its version, and names no place. There the feed of a reader who may hold the sample ends with a rebuild, whatever part of the table they follow.
 -- A restore keeps the marks above its cap, and a raise of the history floor drops those below it.
 -- A failed rewrite publishes no partially rewritten head.

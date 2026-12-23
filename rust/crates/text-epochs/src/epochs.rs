@@ -470,6 +470,20 @@ impl PlaceEpochs {
     /// name their rows cannot tell.
     pub fn is_emptied(&self) -> bool { self.sources.as_ref().is_some_and(Sources::is_empty) }
 
+    /// Whether this place counts no document now and no row begins to count at a later valid time.
+    ///
+    /// Row versions that were retracted may still be recorded. An erase cannot name one that the files dropped before it, so
+    /// the record of such a version is no reason to keep the place's name. A shared place's history does not say what the
+    /// place counts.
+    pub fn counts_nothing(&self) -> bool {
+        self.has_live_source_history()
+            && self.images.partitions.values().all(|epochs| epochs.live.as_ref().is_some_and(|live| live.value.documents == 0))
+            && self.expiry.values().all(|timeline| timeline.live.as_ref().is_some_and(|live| live.is_empty()))
+    }
+
+    /// The time from which this place has counted nothing ([`Self::counts_nothing`]).
+    pub fn resting_since(&self) -> Option<Timestamp> { self.images.clock.filter(|_| self.counts_nothing()) }
+
     /// Drops those of `labels` under which no row version is left. A label can name a person as a place can.
     ///
     /// The erase took every contribution out of the samples of such a label, so it counted zero at each cut and a reader finds

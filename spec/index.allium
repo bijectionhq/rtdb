@@ -303,6 +303,9 @@ rule ReadTotal {
 -- Maintenance begins at a declaration, and again after a drop or after a stage whose lease ended.
 -- A record that ends the declaration of a text projection forgets every checkpoint of it too, because their addresses name places in clear and no later erase corrects them.
 -- A checkpoint leaves with the erase of the last row version that it counted, and a label in it with the last one under that label. The empty place, which names nobody, keeps its own.
+-- A version that was replaced or deleted counts nothing, and an erase cannot name one that compaction dropped before it. So a named place leaves with the erase after which it counts nothing, whatever versions its checkpoint still records.
+-- Without an erase it leaves with the first commit after it has counted nothing for the readable window, or up to the ordered history floor. The writer and each replay judge that by the commit alone. In a database without commits it stays.
+-- A label is recorded there as a digest under the lineage secret, and one under which only replaced or deleted versions are left stays as long as its place.
 -- A read without a checkpoint takes exact statistics at any cut, and an answer that rested on the checkpoint is stale. So no reader goes on with a number that an erase corrected.
 -- Its next write at a place seeds the checkpoint from that place's rows.
 -- Where the counts of these rows alone fit no log record, the author refuses the write as `rtdb/log-record-too-large` and names the table and the index.
