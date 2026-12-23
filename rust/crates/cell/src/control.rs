@@ -64,6 +64,9 @@ use rtdb_cell_records::timing::{ACT_TIMEOUT, ForkTimeWitness, TargetClockPolicy,
 use rtdb_cell_membership::routing::{CellRouter, RouteControl};
 use rtdb_cell_records::standing::Standing;
 
+/// How far Control's clock may lie behind true time at least before the keeper time that a node states is disbelieved.
+const WITNESS_CLOCK_LAG: Duration = Duration::from_secs(60);
+
 const ROOT_NOTIFIERS: usize = 32;
 const ROOT_NOTIFY_TIMEOUT: Duration = Duration::from_secs(1);
 /// How long the control process caches routes and rings.
@@ -571,6 +574,17 @@ impl ControlPlane {
             configured_clock_policy: clock_policy_floor,
             reclamation_turn: tokio::sync::Mutex::new(()),
         }), appender_driver))
+    }
+
+    /// `witness`, which a node states as its keeper round, unless it lies ahead of true time by this process's clock. The floors
+    /// that a witness raises never go down and hold for the whole cell, so one that is ahead would end every retry key at once.
+    fn believed(&self, witness: ForkTimeWitness) -> Result<ForkTimeWitness> {
+        let behind = Duration::from_micros(self.configured_clock_policy.into_inner().max_behind_us).max(WITNESS_CLOCK_LAG);
+        if witness.is_ahead_of(rtdb_value::timestamp::Timestamp(self.wall.now().as_micros()), behind) {
+            tracing::warn!(lo_micros = witness.lo_micros(), "A node stated a keeper time that lies ahead of Control's clock");
+            return Err(Anomaly::from_code(rtdb_log::errors::UNWITNESSED, "The stated keeper time lies ahead of Control's clock"));
+        }
+        Ok(witness)
     }
 
     /// Join the deployment before serving, and reopen any stronger prior deployment on every turn.
@@ -1316,6 +1330,7 @@ impl ControlHandler {
         let cell = self.plane.desk.cell();
         let records = self.plane.desk.records();
         let authority = records.active_authority_incarnation(cell).await?;
+        let witness = self.plane.believed(witness)?;
         let bound = (limit as usize).min(rtdb_cell_records::records::MAX_RECEIPT_BIRTH_SWEEP_PAGE);
         let target_policy = TargetClockPolicy::CellWide(self.plane.acquire_clock_policy().await?);
         let _turn = self.plane.reclamation_turn.lock().await;

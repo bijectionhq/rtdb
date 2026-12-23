@@ -24,27 +24,30 @@ struct Entry {
 /// Passive Object: the roster entries that this node has read. An entry is used again until the lease that it states ends,
 /// so an order costs no read, and a Control process that renews no more gives orders for that long and no longer.
 pub struct ControlEntries {
+    records: ControlRecords,
+    cell: Cell,
+    wall: Arc<dyn WallClock>,
     monotonic: Arc<dyn Monotonic>,
     held: parking_lot::Mutex<BTreeMap<NodeId, Entry>>,
 }
 
 impl ControlEntries {
-    pub fn new(monotonic: Arc<dyn Monotonic>) -> Self {
-        Self { monotonic, held: parking_lot::Mutex::default() }
+    pub fn new(records: ControlRecords, cell: Cell, wall: Arc<dyn WallClock>, monotonic: Arc<dyn Monotonic>) -> Self {
+        Self { records, cell, wall, monotonic, held: parking_lot::Mutex::default() }
     }
 
-    /// Admits an order of `peer` as one of a live Control process of `cell`.
-    pub(crate) async fn require(&self, records: &ControlRecords, cell: &Cell, wall: &dyn WallClock, peer: &Certified) -> Result<()> {
-        if !Membership::certified_control(cell, peer) {
+    /// Admits an order of `peer` as one of a live Control process of this cell.
+    pub(crate) async fn require(&self, peer: &Certified) -> Result<()> {
+        if !Membership::certified_control(&self.cell, peer) {
             return Err(super::unauthenticated());
         }
         let node = NodeId::new(peer.node.to_string());
-        if self.holds(&node, cell, wall, peer) {
+        if self.holds(&node, peer) {
             return Ok(());
         }
         let read = HeldSince::now(&self.monotonic);
-        let now = wall_millis(wall);
-        let lease = Membership::control_lease(records, cell, wall, peer).await.map_err(|error| {
+        let now = wall_millis(self.wall.as_ref());
+        let lease = Membership::control_lease(&self.records, &self.cell, self.wall.as_ref(), peer).await.map_err(|error| {
             tracing::warn!(node = node.as_str(), code = %error.code, "The Control roster could not be read, so an order of Control was refused");
             unseen("The Control roster cannot be read; retry")
         })?;
@@ -56,10 +59,10 @@ impl ControlEntries {
         Ok(())
     }
 
-    fn holds(&self, node: &NodeId, cell: &Cell, wall: &dyn WallClock, peer: &Certified) -> bool {
+    fn holds(&self, node: &NodeId, peer: &Certified) -> bool {
         self.held.lock().get(node).is_some_and(|entry| {
             let within_read = entry.read.elapsed(&self.monotonic) < entry.left;
-            Membership::held_entry_admits(cell, peer, entry.expires_at, wall_millis(wall), within_read)
+            Membership::held_entry_admits(&self.cell, peer, entry.expires_at, wall_millis(self.wall.as_ref()), within_read)
         })
     }
 }

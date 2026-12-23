@@ -99,6 +99,13 @@ impl NodeHandler {
         seats.arm_asked_dues(&from, asked).await
     }
 
+    /// Whether `peer` is a live node of the pool that this cell's recovery is run by.
+    async fn admits_coordinator(&self, images: &crate::lifecycle::region_recovery::shipping::HeldImages, peer: &Certified) -> Result<bool> {
+        Ok(images.admits(peer) && rtdb_cell_membership::membership::Membership::admits_published_peer(
+            &self.records, self.node.seats().cell(), self.wall.as_ref(), peer,
+        ).await?)
+    }
+
     async fn keep_served_claim(&self, peer: &Certified, db: Db, segment: uuid::Uuid, position: u64) -> Result<()> {
         if !rtdb_cell_membership::membership::Membership::admits_reader(
             &self.records, self.node.seats().cell(), self.node.pool(), self.wall.as_ref(), peer,
@@ -149,9 +156,10 @@ impl Handler for NodeHandler {
         };
         // A node judges the certificate and the roster of Control before it looks at the order itself.
         let asks_as_control = peer.scope.is_control() && matches!(&request,
-            Request::Act(_) | Request::Read(_) | Request::FenceRecovery(_) | Request::PartnerRecovery(_) | Request::PoolKek(_));
+            Request::Act(_) | Request::Read(_) | Request::FenceRecovery(_) | Request::PartnerRecovery(_) | Request::PoolKek(_)
+                | Request::RootsRotated { .. });
         if asks_as_control
-            && let Err(error) = self.controls.require(&self.records, self.node.seats().cell(), self.wall.as_ref(), &peer).await
+            && let Err(error) = self.controls.require(&peer).await
         {
             let _ = peer::write_frame(&mut channel, &Answer::refused(&error)).await;
             return;
@@ -233,26 +241,34 @@ impl Handler for NodeHandler {
             }
             Request::PoolKek(_) => Answer::refused(&peer::unauthenticated()),
             Request::ShipRecoveryImage(shipment) => match &self.images {
-                Some(images) if images.admits(&peer) => match images.ship(&shipment).await {
-                    Ok(cut) => Answer::RecoveryImageShipped(cut),
+                Some(images) => match self.admits_coordinator(images, &peer).await {
+                    Ok(true) => match images.ship(&shipment).await {
+                        Ok(cut) => Answer::RecoveryImageShipped(cut),
+                        Err(error) => Answer::refused(&error),
+                    },
+                    Ok(false) => Answer::refused(&peer::unauthenticated()),
                     Err(error) => Answer::refused(&error),
                 },
-                Some(_) => Answer::refused(&peer::unauthenticated()),
                 None => Answer::refused(&Anomaly::from_code(
                     rtdb_keys::errors::KEY_HOME, "This node ships no recovery images",
                 )),
             },
             Request::RefreshParkRecovery { db, expected_version } => match &self.images {
-                Some(images) if images.admits(&peer) => match self.node.residency().refresh_park_recovery(db, expected_version).await {
-                    Ok(()) => Answer::Done,
+                Some(images) => match self.admits_coordinator(images, &peer).await {
+                    Ok(true) => match self.node.residency().refresh_park_recovery(db, expected_version).await {
+                        Ok(()) => Answer::Done,
+                        Err(error) => Answer::refused(&error),
+                    },
+                    Ok(false) => Answer::refused(&peer::unauthenticated()),
                     Err(error) => Answer::refused(&error),
                 },
-                _ => Answer::refused(&peer::unauthenticated()),
+                None => Answer::refused(&peer::unauthenticated()),
             },
-            Request::RootsRotated { version, .. } => {
+            Request::RootsRotated { version } if asks_as_control => {
                 (self.roots_rotated)(version);
                 Answer::Done
             }
+            Request::RootsRotated { .. } => Answer::refused(&peer::unauthenticated()),
             Request::OpenServedClaims => match self.open_served_claims().await {
                 Ok(()) => Answer::Done,
                 Err(error) => Answer::refused(&error),
@@ -293,6 +309,8 @@ pub struct FollowerHandler {
     /// The node's gRPC listener, which serves relayed and cell-ingress connections.
     pub grpc: Option<Arc<dyn AdapterIngress>>,
     pub roots_rotated: Arc<dyn Fn(u64) + Send + Sync>,
+    /// The Control processes that this follower believes about the roots.
+    pub controls: peer::control_entries::ControlEntries,
     /// The relayed reads in flight, and whether the follower still takes new ones.
     pub relays: Arc<FollowerRelays>,
 }
@@ -387,10 +405,13 @@ impl Handler for FollowerHandler {
 
     async fn handle(&self, request: Request, mut channel: CellChannel) {
         let answer = match request {
-            Request::RootsRotated { version, .. } => {
-                (self.roots_rotated)(version);
-                Answer::Done
-            }
+            Request::RootsRotated { version } => match self.controls.require(channel.peer()).await {
+                Ok(()) => {
+                    (self.roots_rotated)(version);
+                    Answer::Done
+                }
+                Err(error) => Answer::refused(&error),
+            },
             Request::SealHandoff { .. } | Request::ProbeKeys(_)
             | Request::Act(_) | Request::Read(_) | Request::FenceRecovery(_) | Request::PartnerRecovery(_)
             | Request::ShipRecoveryImage(_) | Request::RefreshParkRecovery { .. } | Request::Maintain { .. } | Request::RunScopeJob { .. }

@@ -727,6 +727,9 @@ A process of an earlier build refuses the receipt of such an order, because the 
 A certificate of the control pool was enough for a node to carry out an act, a read, a recovery or a pool key request.
 Now the process also needs a live entry in the Control roster.
 A Control process that was stopped or taken out of the roster can order for at most 15 more seconds, the length of its lease.
+The same holds for its notice that the grant roots were rotated.
+A recovery image is shipped only for a live node of the designated pool.
+Control ignores a keeper time that lies more than a minute ahead of its own clock, or more than its configured clock bound if that is larger, and logs a warning. A Control host whose clock is that far behind collects no receipts.
 During the start of a Control process, a node can answer `rtdb.multi/control-unseen`. It has done nothing then, and Control asks again.
 A node needs its read right on the roster for this, which the policies of this release and earlier ones already give.
 

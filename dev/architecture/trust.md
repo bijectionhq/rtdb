@@ -250,7 +250,7 @@ In both cases the delegate uses the seed of value 3, and the leaf names the 32-b
 
 Grant roots are the cell's: one `RootSet` in the cell's `grant-roots` register (`GrantClass::CellAdmin`, which nodes read and only control writes), published only by `rtdb_trust::admin::TrustRootAdmin` (read, `RootSet::apply`, publish over the read tag).
 Each pool's signer is the pool's own, in its `pool-signer` register; a node holds `PoolRoots` (the cell set and its own pool's signer) under `RootVersions { cell, signer }`, and a pool-signer chain names its pool (`RootRef::PoolSigner { pool }`) and admits only there.
-After an edit the control process wakes the live nodes of every data pool (`RootsRotated`); footprint reads need no other pool's roots, since every pool holds the same cell set.
+After an edit the control process wakes the live nodes of every data pool (`RootsRotated`, taken only from a process in the live Control roster); footprint reads need no other pool's roots, since every pool holds the same cell set.
 `rtdb grant-root show | register | widen | remove` calls `rtdb.operator.v1.Operator` through `rtdb_adapter_api::OperatorClient`.
 The server and client reject the retired pool selector in grant-root requests and replies before decoding can discard it.
 Each edit names the next version of the grant root set and concurrent edits conflict.

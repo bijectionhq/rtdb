@@ -217,7 +217,7 @@ impl ControlPlane {
                         &DispatchBudget::within(self.dialer.monotonic(), FORK_TIME_PROBE_TIMEOUT);
                     let request = LifecycleRead::ForkTime { minimum: required_probe_policy };
                     if let Some(Ok(answer)) = probe_budget.run(self.dispatcher.read(pool, request, probe_budget)).await
-                        && let Ok(witness) = answer.fork_time_witness()
+                        && let Ok(witness) = answer.fork_time_witness().and_then(|witness| self.believed(witness))
                     {
                         if witness.covers(required_probe_policy.into_inner())
                             && prior.is_none_or(|floor| witness.safe_lower() > floor)
@@ -1068,6 +1068,24 @@ mod tests {
         harness.dispatcher.set_source(pool, answer(closes + 1));
         assert_eq!(repeat().await.floor, 1);
         assert_eq!(plane.store_admission().await.unwrap().unwrap().floor, 1);
+        agent.withdraw().await;
+    }
+
+    #[tokio::test]
+    async fn a_keeper_time_ahead_of_controls_clock_raises_no_floor() {
+        let pool = Pool::new("liar");
+        let bounds = ValidatedClockBounds::DEFAULT;
+        let now = rtdb_effects::system::effects().wall().now().as_micros();
+        let lo = now + 3_600_000_000;
+        let stated = ForkTimeWitness::from_validated(lo, lo, bounds, bounds).unwrap();
+        let harness = TestControlHarness::new(BTreeMap::from([(pool.clone(), PoolTimeSource::Fixed(stated))])).await;
+        let (plane, agent) = harness.start_control(std::slice::from_ref(&pool), ClockBounds::DEFAULT).await;
+        plane.reclaim_cell_step().await.unwrap();
+        assert_eq!(harness.dispatcher.take_probed(), std::slice::from_ref(&pool));
+        assert!(harness.records().receipt_birth_floor(&harness.cell).await.unwrap().is_none());
+        assert!(plane.believed(stated).is_err());
+        let true_time = ForkTimeWitness::from_validated(now, now, bounds, bounds).unwrap();
+        assert_eq!(plane.believed(true_time).unwrap(), true_time);
         agent.withdraw().await;
     }
 

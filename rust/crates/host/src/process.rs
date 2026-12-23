@@ -1213,7 +1213,9 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
         served: settings.own_log.clone(),
         pool_keks: settings.pool_keks,
         asked: AskedWindows::new(Arc::clone(effects.monotonic())),
-        controls: rtdb_cell::peer::control_entries::ControlEntries::new(Arc::clone(effects.monotonic())),
+        controls: rtdb_cell::peer::control_entries::ControlEntries::new(
+            registers.control_records(), agent.seats().cell().clone(), Arc::clone(effects.wall()), Arc::clone(effects.monotonic()),
+        ),
     });
     driver.spawn(rtdb_cell::peer::serve(peer, effects.monotonic().clone(), settings.identity, Arc::clone(effects.wall()), handler, cancellation.clone()));
     {

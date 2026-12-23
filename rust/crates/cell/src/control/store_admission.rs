@@ -46,7 +46,7 @@ impl ControlPlane {
         for pool in self.membership().receipt_probe_window(None, MAX_WITNESS_POOLS) {
             let budget = &DispatchBudget::within(self.dialer.monotonic(), WITNESS_WITHIN);
             if let Some(Ok(answer)) = budget.run(self.dispatcher.read(&pool, LifecycleRead::ForkTime { minimum }, budget)).await
-                && let Ok(witness) = answer.fork_time_witness()
+                && let Ok(witness) = answer.fork_time_witness().and_then(|witness| self.believed(witness))
                 && witness.covers(minimum.into_inner())
             {
                 return Ok(witness);

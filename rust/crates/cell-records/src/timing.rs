@@ -8,6 +8,7 @@ use rtdb_store::register::Millis;
 use rtdb_value::{
     error::{Anomaly, Result},
     lapse::WitnessedLower,
+    timestamp::Timestamp,
 };
 use serde::{Deserialize, Serialize};
 
@@ -159,6 +160,12 @@ impl ForkTimeWitness {
             witnessed.policy_floor(),
             witnessed.effective_bounds(),
         )
+    }
+
+    /// Whether this lower bound lies further ahead of `wall` than a true one can, where `wall` lies at most `behind` behind
+    /// true time. A node states its keeper round in its own words, so Control compares the round with its own clock.
+    pub fn is_ahead_of(&self, wall: Timestamp, behind: Duration) -> bool {
+        i128::from(self.lo_micros) > i128::from(wall.0) + behind.as_micros() as i128
     }
 
     /// Constructs a validated witness from verified bounds components.
@@ -336,6 +343,16 @@ mod tests {
 
     fn witness_at_ms(lo_ms: i64, policy: ValidatedClockBounds, effective: ValidatedClockBounds) -> ForkTimeWitness {
         ForkTimeWitness::from_validated(lo_ms * 1_000, lo_ms * 1_000 + 1_000, policy, effective).unwrap()
+    }
+
+    #[test]
+    fn a_witness_is_ahead_only_past_what_the_clock_can_lie_behind() {
+        let witness = witness_at_ms(61_000, ValidatedClockBounds::DEFAULT, ValidatedClockBounds::DEFAULT);
+        let behind = Duration::from_secs(60);
+        assert!(!witness.is_ahead_of(Timestamp(1_000_000), behind));
+        assert!(witness.is_ahead_of(Timestamp(999_999), behind));
+        let end = ForkTimeWitness::from_validated(i64::MAX, i64::MAX, ValidatedClockBounds::DEFAULT, ValidatedClockBounds::DEFAULT).unwrap();
+        assert!(end.is_ahead_of(Timestamp(i64::MAX - 60_000_001), behind));
     }
 
     #[test]

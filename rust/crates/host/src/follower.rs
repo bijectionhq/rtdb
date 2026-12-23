@@ -290,7 +290,10 @@ pub(crate) async fn start_follower(sections: FollowerSections, providers: Follow
         Arc::new(move |version| heads.roots_rotated(version)) as Arc<dyn Fn(u64) + Send + Sync>
     };
     let pool_nodes = Arc::new(MemberNodes { cell: cell.clone(), pool: pool.clone(), records: registers.control_records(), wall: Arc::clone(effects.wall()) });
-    let handler = Arc::new(FollowerHandler { pool_nodes, grpc, roots_rotated, relays });
+    let controls = rtdb_cell::peer::control_entries::ControlEntries::new(
+        registers.control_records(), cell.clone(), Arc::clone(effects.wall()), Arc::clone(effects.monotonic()),
+    );
+    let handler = Arc::new(FollowerHandler { pool_nodes, grpc, roots_rotated, controls, relays });
     driver.spawn(rtdb_cell::peer::serve(listener, effects.monotonic().clone(), identity, Arc::clone(effects.wall()), handler, cancellation.clone()));
     {
         let server = server.clone();

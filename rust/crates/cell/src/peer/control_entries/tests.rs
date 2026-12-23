@@ -20,7 +20,6 @@ impl Monotonic for Ahead {
 
 struct Fixture {
     records: ControlRecords,
-    cell: Cell,
     peer: Certified,
     micros: Arc<AtomicI64>,
     wall: Arc<dyn WallClock>,
@@ -32,15 +31,16 @@ impl Fixture {
     fn new() -> Self {
         let micros = Arc::new(AtomicI64::new(1_000_000));
         let clock = Arc::new(Ahead(rtdb_effects::system::monotonic(), AtomicU64::new(0)));
+        let records = ControlRecords::on(RegisterStore::in_memory());
+        let wall = rtdb_effects::manual::SharedWall::over(Arc::clone(&micros));
         Self {
-            records: ControlRecords::on(RegisterStore::in_memory()), cell: Cell::new("cell"),
             peer: Certified {
                 node: rtdb_domain::names::NodeId::new(Uuid::from_u128(1)).unwrap(), scope: PoolAddress::control("cell").unwrap(),
                 role: PoolRole::Control, placement: None, key: [1; 32],
                 not_after: std::time::SystemTime::UNIX_EPOCH + Duration::from_secs(3_600),
             },
-            wall: rtdb_effects::manual::SharedWall::over(Arc::clone(&micros)), micros,
-            entries: ControlEntries::new(clock.clone()), clock,
+            entries: ControlEntries::new(records.clone(), Cell::new("cell"), Arc::clone(&wall), clock.clone()),
+            records, micros, wall, clock,
         }
     }
 
@@ -62,9 +62,7 @@ impl Fixture {
         assert!(self.records.member_standing(&pool, &node).withdraw(entry, wall_millis(self.wall.as_ref())).await.unwrap());
     }
 
-    async fn require(&self, peer: &Certified) -> Result<()> {
-        self.entries.require(&self.records, &self.cell, self.wall.as_ref(), peer).await
-    }
+    async fn require(&self, peer: &Certified) -> Result<()> { self.entries.require(peer).await }
 }
 
 fn assert_retryable(refused: Result<()>) {
