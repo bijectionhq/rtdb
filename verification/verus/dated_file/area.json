@@ -20,7 +20,13 @@
     "proof::probe_step::all_marked": "rust/crates/format/src/bloom/probe_step.rs",
     "proof::laws::an_added_value_is_found": "verification/verus/dated_file/laws.rs",
     "proof::select_step::pushed": "rust/crates/format/src/trie/select_step.rs",
-    "proof::select_step::select": "rust/crates/format/src/trie/select_step.rs"
+    "proof::select_step::select": "rust/crates/format/src/trie/select_step.rs",
+    "proof::reach_step::a_version_that_ends_a_match_is_read": "rust/crates/format/src/trie/reach_step.rs",
+    "proof::reach_step::an_erase_of_a_match_is_read": "rust/crates/format/src/trie/reach_step.rs",
+    "proof::reach_step::may_end": "rust/crates/format/src/trie/reach_step.rs",
+    "proof::reach_step::may_limit": "rust/crates/format/src/trie/reach_step.rs",
+    "proof::reach_step::all_known": "rust/crates/format/src/trie/reach_step.rs",
+    "proof::reach_step::ends_one": "rust/crates/format/src/trie/reach_step.rs"
   },
   "controls": {
     "an_undated_file_is_skipped": {
@@ -197,6 +203,108 @@
         {
           "file": "rust/crates/format/src/trie/select_step.rs",
           "function": "select",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_match_of_the_same_time_is_not_ended": {
+      "defect": "A page whose newest version starts with the oldest match is left out.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/trie/reach_step.rs",
+          "find": "if page.system.1 < first.1 { return false; }",
+          "replace": "if page.system.1 <= first.1 { return false; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/trie/reach_step.rs",
+          "function": "may_limit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_end_in_valid_time_is_missed": {
+      "defect": "A version that ends a match only from an earlier valid time is left out.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/trie/reach_step.rs",
+          "find": "    of.system.0 <= page.system.1 && page.valid.0 < of.valid.1 && of.valid.0 < page.valid.1\n}\n\n/// Whether a version of a page may end one of the first",
+          "replace": "    of.system.0 <= page.system.1 && of.valid.0 <= page.valid.0 && page.valid.0 < of.valid.1 && of.valid.0 < page.valid.1\n}\n\n/// Whether a version of a page may end one of the first"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/trie/reach_step.rs",
+          "function": "may_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_page_beside_the_first_match_is_left_out": {
+      "defect": "A page is left out though its last version reaches the first match in valid time.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/trie/reach_step.rs",
+          "find": "first.0 <= until || first.1 <= until),\n        None",
+          "replace": "first.1 <= until),\n        None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/trie/reach_step.rs",
+          "function": "may_limit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_undated_page_erases_nothing": {
+      "defect": "A page without a date is left out though it may hold an erase.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/trie/reach_step.rs",
+          "find": "None => (true, true)",
+          "replace": "None => (false, true)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/trie/reach_step.rs",
+          "function": "may_limit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_match_without_bounds_is_ended_by_none": {
+      "defect": "A match without bounds is taken for one that nothing ends.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/trie/reach_step.rs",
+          "find": "            None => return true,\n        }\n        i += 1;",
+          "replace": "            None => {}\n        }\n        i += 1;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/trie/reach_step.rs",
+          "function": "ends_one",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_page_without_bounds_is_passed_over": {
+      "defect": "A page without bounds is taken for a known one.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/trie/reach_step.rs",
+          "find": "if !known(pages[i]) { return false; }",
+          "replace": "if !known(pages[i]) && i > 0 { return false; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/trie/reach_step.rs",
+          "function": "all_known",
           "category": "invariant not satisfied at end of loop body"
         }
       ]

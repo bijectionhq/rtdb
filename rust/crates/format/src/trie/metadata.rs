@@ -7,6 +7,7 @@ use {
 
 use super::bloom::Bloom;
 
+use super::reach_step::{Extent, Limits, all_known, may_limit};
 use super::select_step::{Content, PageTests, select};
 use super::summary_step::{Bounds, BoundsSummary, join_summary};
 #[cfg(test)]
@@ -167,9 +168,11 @@ impl TemporalSummary {
     }
     fn intersects_system_time(self, bounds: TemporalBounds) -> bool { self.min_system_from < bounds.system_time.upper() }
     fn may_hold_erase(self) -> bool { self.min_valid_from == Timestamp::MIN && self.max_valid_to == Timestamp::MAX }
-    fn can_affect(self, emit: Self) -> bool {
-        emit.min_system_from <= self.max_system_from
-            && self.min_valid_from < emit.max_valid_to && emit.min_valid_from < self.max_valid_to
+    fn extent(self) -> Extent {
+        Extent {
+            valid: (self.min_valid_from.0, self.max_valid_to.0),
+            system: (self.min_system_from.0, self.max_system_from.0),
+        }
     }
 }
 
@@ -291,7 +294,7 @@ fn select_pages_impl<'a>(
     emitted.clear();
     dependent.clear();
     eligible.extend(pages.filter(|page| options.iid.is_none_or(|iid| page.may_hold(iid))));
-    if options.bypass_temporal_pruning || eligible.iter().any(|page| page.temporal.is_none() || page.recency.is_none()) {
+    if options.bypass_temporal_pruning || !all_known(eligible.as_slice(), |page: &PageSummary| page.temporal.is_some() && page.recency.is_some()) {
         std::mem::swap(eligible, emitted);
         return;
     }
@@ -320,13 +323,13 @@ impl PageTests<PageSummary> for Scan {
 
     fn may_limit(&self, page: &PageSummary, first: (i64, i64), pages: &[&PageSummary], count: usize) -> bool {
         let Some(temporal) = page.temporal else { return false; };
-        let (options, valid_from, system_from) = (self.0, Timestamp(first.0), Timestamp(first.1));
-        let minimum_recency = options.bounds.valid_time.lower().min(options.bounds.system_time.lower());
-        system_from <= temporal.max_system_from
-            && (temporal.may_hold_erase() && page.recency.is_none_or(|recency| minimum_recency < recency)
-                || options.projects_temporal_columns && !options.clamp_valid_time
-                    && page.recency.is_none_or(|recency| recency >= valid_from || recency >= system_from)
-                    && pages.iter().take(count).any(|candidate| candidate.temporal.is_none_or(|t| temporal.can_affect(t))))
+        let options = self.0;
+        let read = Limits {
+            least: options.bounds.valid_time.lower().min(options.bounds.system_time.lower()).0,
+            projects: options.projects_temporal_columns && !options.clamp_valid_time,
+        };
+        may_limit(temporal.extent(), page.recency.map(|recency| recency.0), read, first, pages, count,
+            |of: &PageSummary| of.temporal.map(TemporalSummary::extent))
     }
 }
 
