@@ -1338,7 +1338,7 @@ async fn staged_present_keeps_guard_answers_and_receipt_coverage_in_both_orders(
 }
 
 /// A read at an older cut takes the keys of a range and each row since that cut, and a seek at the head takes what stands there.
-/// Both show what the whole histories show, over puts at many valid times, deletes and erases.
+/// Both show what the whole histories show, over puts at many valid times, deletes, erases and a new definition of the table.
 #[tokio::test]
 async fn rows_since_a_cut_and_a_seek_at_the_head_show_what_their_whole_histories_show() -> Result<()> {
     use adapter::{EraseUnits, Instant, Mutation, PutRow};
@@ -1348,7 +1348,9 @@ async fn rows_since_a_cut_and_a_seek_at_the_head_show_what_their_whole_histories
     use rtdb_value::coord::{DatabaseId, SpaceId};
 
     const DATABASE: DatabaseId = DatabaseId(*uuid::Uuid::from_u128(0x0000000000004000800000000000000a).as_bytes());
-    const LAST: u64 = 60;
+    const LAST: u64 = 90;
+    /// The table is dropped here and defined anew by the next commit, so the rows before it belong to an ended generation.
+    const DROPPED: u64 = 30;
 
     let store = rtdb_unit_store::memory::writer();
     let memory = rtdb_budget::memory::MemoryBudget::new(16 << 20);
@@ -1368,7 +1370,8 @@ async fn rows_since_a_cut_and_a_seek_at_the_head_show_what_their_whole_histories
     for at in 1..=LAST {
         let id = any(4) as u8;
         let op = match any(8) {
-            _ if at == 1 => Mutation::Define(TableDef {
+            _ if at == DROPPED => { carried.clear(); Mutation::DropTable { table: table(), permit: [7; 32] } }
+            _ if at == 1 || at == DROPPED + 1 => Mutation::Define(TableDef {
                 table: table(), columns: vec![], indexes: vec![], valid_mode: true.into(), expires: false, place_by: None, domain: None,
             }),
             _ if at == LAST => delete(9),
@@ -1430,6 +1433,7 @@ async fn rows_since_a_cut_and_a_seek_at_the_head_show_what_their_whole_histories
             assert_eq!(standing, whole(view.cut)?);
             let before = cuts.iter().rev().nth(1).copied().expect("a cut before the last");
             let ended = rtdb_value::place::row_key(b"here", &[9]);
+            assert!(whole(cuts[DROPPED as usize])?.is_empty() && !standing.is_empty(), "no row of the ended generation shows");
             assert!(whole(before)?.contains_key(&ended) && !standing.contains_key(&ended));
             Ok(())
         })
