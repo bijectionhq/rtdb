@@ -3989,7 +3989,8 @@ async fn a_derived_job_whose_object_was_collected_appends_nothing() {
 /// follower still counts.
 #[tokio::test]
 async fn a_derived_file_is_published_only_after_the_mark_of_the_erase_that_it_applied() {
-    use rtdb_maintenance::jobs::JobBuilder;
+    use rtdb_catalog::Decision;
+    use rtdb_maintenance::jobs::{JobBuilder, JobKind, JobReply};
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -4000,7 +4001,11 @@ async fn a_derived_file_is_published_only_after_the_mark_of_the_erase_that_it_ap
     cell.marks.failing.store(true, Ordering::SeqCst);
     assert!(writer.apply_transaction(&erase(2, 1)).await.unwrap_err().prior_use_unknown());
     let position = writer.state().transactions.owed_notice().unwrap().at().0;
-    let request = cell.jobs.compaction_requests(DATABASE, writer.flush_read().job_root().unwrap()).await.unwrap().remove(0);
+    let planned = async |writer: &WriterCore| {
+        cell.jobs.compaction_requests(DATABASE, writer.flush_read().job_root().unwrap()).await.unwrap().into_iter()
+            .find(|request| matches!(&request.job, JobKind::Compaction { table: offered, .. } if *offered == table())).unwrap()
+    };
+    let request = planned(&writer).await;
     assert_eq!(request.ledger.newest(*DATABASE.as_bytes()), Some(position), "the job applies the ledger of its own database whole");
     let record = cell.jobs.build(&request, &tokio_util::sync::CancellationToken::new()).await.unwrap().unwrap();
     let publication = rtdb_catalog::PublicationRequest::prepare(record, request.ledger.clone()).unwrap();
@@ -4013,9 +4018,15 @@ async fn a_derived_file_is_published_only_after_the_mark_of_the_erase_that_it_ap
     assert_eq!(writer.state().head, before, "nothing is appended below the mark");
     cell.marks.failing.store(false, Ordering::SeqCst);
 
-    let accepted = prepare(&writer).await;
-    assert_eq!(writer.flush_writer().publish_derived(accepted).await.unwrap(), rtdb_catalog::Decision::Applied);
-    assert_eq!(marks.read(DATABASE).await.unwrap().erase, Some(position));
+    let older = prepare(&writer).await;
+    assert_eq!(writer.flush_writer().publish_derived(older).await.unwrap(), Decision::ErasedSincePlan(rtdb_value::coord::Version(position)),
+        "a plan from below the erase does not name it");
+    assert_eq!(marks.read(DATABASE).await.unwrap().erase, Some(position), "the publication finished the mark before it was judged");
+
+    writer.flush_writer().flush().await.unwrap();
+    let request = planned(&writer).await;
+    let built = cell.jobs.build(&request, &tokio_util::sync::CancellationToken::new()).await.unwrap().unwrap();
+    assert_eq!(writer.flush_writer().accept_job(&request, JobReply::Built(built)).await.unwrap(), Some(Decision::Applied));
 }
 
 #[tokio::test]

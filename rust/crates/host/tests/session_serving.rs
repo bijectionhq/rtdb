@@ -4176,6 +4176,85 @@ async fn a_follower_proves_the_exact_frame_applied_after_it_opened() {
     assert_eq!(follower.handle().adapter_cut_evidence(position).await.unwrap(), Some(original));
 }
 
+/// A merge under an erase leaves out what the erase hides, and a file that it did not read can still retract it. So a read
+/// that waits for its head takes its masks after the wait: an erase and its merge that land meanwhile are in both.
+#[tokio::test]
+async fn a_bounded_follower_read_that_an_erase_and_its_merge_overtake_is_admitted_under_that_erase() {
+    use rtdb_database::{ReadConsistency, feeds::AdapterReadEvidence::None as NoEvidence};
+    use rtdb_typed::{model::{IndexDef, IndexKind}, query::{Answer, Shape}, submit::{EraseUnits, Evidence, Mutation}};
+
+    let (cell, clock) = HostedClock::new(100);
+    let id = Uuid::from_u128(1);
+    cell.create(id).await;
+    let writer = cell.writer(id, 1).await;
+    let epoch = writer.adapter_writer().await.unwrap().epoch;
+    let seat = Seat::new(writer);
+    let driver = HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory));
+    let cancel = CancellationToken::new();
+    let scope = ReaderScope::Unrestricted;
+    let submit = async |retry: u8, ops: Vec<Mutation>| {
+        clock.advance_by(10);
+        let request = typed_submit(driver.database_id(), retry, ops);
+        let receipt = driver.adapter_submit(epoch, [4; 32], request, None, DecisionVisibility::unrestricted(), &cancel).await.unwrap().0;
+        assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })));
+        receipt.basis.position()
+    };
+    let units = BTreeSet::from([b"unit/subject".to_vec()]);
+    let subject = |text| {
+        let mut put = note_write(b"erased", Some(text));
+        let Mutation::Put { row, .. } = &mut put else { unreachable!() };
+        row.units = units.clone();
+        put
+    };
+    let Mutation::Define(mut definition) = notes_definition() else { unreachable!() };
+    definition.indexes.push(IndexDef {
+        name: "all".into(),
+        kind: IndexKind::Total { group_by: Vec::new(), sums: Vec::new(), keeps_erased: false, overflow: Default::default(), on_expire: Default::default(), bound: None },
+    });
+    submit(1, vec![Mutation::Define(definition)]).await;
+    let written = submit(2, vec![subject("first"), note_write(b"kept", Some("kept"))]).await;
+    seat.maintenance().retained_root(None).await.unwrap();
+    let replaced = submit(3, vec![subject("second")]).await;
+
+    let follower = HostedDatabase::new(DatabaseHandle::follow(Arc::new(cell.reader(id).await)).await.unwrap(), Arc::clone(&cell.memory));
+    let handle = follower.handle();
+    let until = handle.monotonic().now().saturating_add(Duration::from_secs(60));
+    let lagging = handle.admitted_head(replaced, until).await.unwrap();
+    let early = InflightBasis::of(&handle.admit_replica_read(&lagging, None).await.unwrap().mask(&lagging));
+
+    let total = || notes_query(Shape::Total { index: "all".into(), group: Vec::new(), frame: None });
+    let target = replaced + 32;
+    let ReadConsistency::Bounded(bound) = ReadConsistency::of(None, None, Some(target)) else { panic!("a cut bounds the read") };
+    let mut waiting = std::pin::pin!(follower.adapter_read_replica(vec![total()], bound, until, NoEvidence, &scope, &cancel, false));
+    assert!(tokio::time::timeout(Duration::from_millis(500), &mut waiting).await.is_err(), "no write reached the cut yet");
+
+    submit(4, vec![Mutation::Erase(EraseUnits { units: units.clone(), permit: [7; 32], hold: None, requested_at: None })]).await;
+    let table = notes().table_ref();
+    let tainted = async || {
+        let head = seat.maintenance().applied_head().await.unwrap();
+        head.catalog().tries(&table).await.unwrap().files().iter().any(|file| file.tainted)
+    };
+    assert!(tainted().await, "a file still holds the erased row");
+    rewrite_erasures(&cell, id, &seat).await;
+    assert!(!tainted().await, "the merge left the erased row out");
+    let mut retry = 5;
+    while submit(retry, vec![note_write(b"kept", Some(&format!("kept {retry}")))]).await < target { retry += 1; }
+
+    let read = waiting.await.unwrap();
+    assert!(read.rows.cut.basis.position() >= target);
+    assert_eq!(read.rows.answers[0].answer, Answer::Total { count: 1, sums: Vec::new() });
+    assert!(read.delivery.grant(&cancel).await.is_ok(), "the read holds the erase that its head was merged under");
+
+    let late = InflightBasis::of(&handle.admit_replica_read(&lagging, None).await.unwrap().mask(&lagging));
+    assert!(handle.check_current_family(&late, None).await.is_ok(), "an older head is admitted under the newer erase");
+    assert_eq!(handle.check_current_family(&early, None).await.err().unwrap().code, rtdb_fold_core::errors::ERASED_SINCE_BASIS);
+    for position in [written, replaced] {
+        let (read, delivery) = follower.adapter_read(vec![total()], Some(position), NoEvidence, &scope, &cancel, false).await.unwrap();
+        assert_eq!(read.answers[0].answer, Answer::Total { count: 1, sums: Vec::new() }, "the erased row is absent at {position} too");
+        assert!(delivery.grant(&cancel).await.is_ok());
+    }
+}
+
 #[tokio::test]
 async fn an_exact_adapter_read_proves_a_cold_restore_marker() {
     use rtdb_database::feeds::AdapterReadEvidence::Exact;
