@@ -3144,6 +3144,12 @@ value ReactionSlotTransition {
     -- A lane reopened by a restore uses the restore marker generation and keeps its receipt frontiers.
     -- LookupReactionLane returns the enrollment key selector, the exact lane range and guard, and all exclusive receipt-frontier windows.
     -- Bound registration and lane edits recheck the returned generation and revision when they are used.
+    -- For a reaction without a key LookupReactionLane takes the cursor that its host keeps, and says where the host can start to read for the pending wake.
+    -- The event of a wake that a commit arms at an empty slot is a digest of the version and the address. So a commit that the head still names as a change of the place, and that gives this event, armed the wake.
+    -- The reaction checkpoint before that commit has the empty slot, so nothing was owed there, and the position that the host had consumed by then.
+    -- The host starts just before that commit if its cursor covers that position and neither a restore nor a definition that changes what it is owed lies in between. The floor does not matter then.
+    -- A host that consumed ahead of its cursor is told so: it still owes itself what lies in between.
+    -- Everything else is answered with the cursor of the host: a commit that the head no longer names, a wake that a consume in parts, a restore, a fork or an erase of an ancestor armed.
     -- LookupReactionLayout binds the addressed database, current incarnation and enroller to the selected layout and seals evidence for an unrestricted reader's ordered Publish guard.
     -- Lookup requires the enroller and unrestricted read authority.
     -- A firing that no longer occupies the pending slot refuses ReactionFiringNotPending.

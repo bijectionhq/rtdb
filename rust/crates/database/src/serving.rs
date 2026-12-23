@@ -1220,6 +1220,13 @@ impl HostedDatabase {
         self.handle.writes.reaction_lane_for_firing(firing, principal).await
     }
 
+    /// Asks the attached writer where the host of a pending unkeyed wake can start to read.
+    pub async fn member_start(
+        &self, wake: rtdb_typed::submit::reaction::MemberWake, principal: rtdb_value::hash::Digest,
+    ) -> Result<rtdb_typed::submit::reaction::MemberStart> {
+        self.handle.writes.member_start(wake, principal).await
+    }
+
     /// Checks the current signed-history enrollment for a standalone declared-column filter.
     pub async fn require_declared_key_history(
         &self, table: rtdb_value::id::TableRef, key: rtdb_typed::changes::KeySelector, predecessor: rtdb_value::coord::Version,

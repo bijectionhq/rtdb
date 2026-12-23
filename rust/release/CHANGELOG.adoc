@@ -1506,7 +1506,19 @@ The lane still states a loss (`BELOW_FLOOR`) if the floor passed it and a restor
 Any other change of the definition from before the floor is not told.
 
 A reaction without a key held no history before and holds none now.
-If the floor passes the cursor that its host keeps, the next page is refused as `EXPIRED`, also if nothing of the reaction lies in between, and the host has to start again from the table.
+If the floor passes the cursor that its host keeps, the next page is refused as `EXPIRED`, also if nothing of the reaction lies in between.
+Under the new capability `typed.reaction-member-start` the host asks first: `LookupReactionLane` with the address and the event of the pending wake, and with its cursor in the new field `host`.
+The answer `member` has one of three forms, and holds as long as that wake is pending.
+
+* `after`: every owed change lies after this version. Set the cursor there and read, however far the floor has moved.
+* `owes_through`: the host consumed through this version ahead of its cursor. Read on from the cursor. If the page is `EXPIRED`, some of that is lost and the host has to start again from the table.
+* `own_cursor`: nothing more is known. Read on from the cursor.
+
+A server of an earlier build ignores the field and refuses the address, so look for the capability first.
+Write the cursor in the same commit as every `Advance`, also when there was nothing to deliver, or the answer is `owes_through` later.
+An `Advance` with effects over such a quiet range no longer has to state it as lost history. Stating it is still accepted.
+The embedded engine has no such call.
+
 The embedded engine follows the same rule now. An erase there no longer waits for a quiet lane, only for one that has a wake.
 There a lane stops at every definition of its table, so after `reclaim` it states a loss also for a harmless change of the definition.
 A lane below the floor gives its wake up only with a named loss.

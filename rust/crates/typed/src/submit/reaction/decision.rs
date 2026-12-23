@@ -196,13 +196,7 @@ impl ReactionDecision {
     pub fn edit_enrollment(&mut self, edit: EnrollmentEdit) { self.enrollments.push(edit); }
 
     fn edit(&mut self, address: ReactionAddress) -> &mut ReactionSlotEdit {
-        let version = self.version;
-        let next_event = super::deterministic_reaction_event_id(
-            b"rtdb/reaction-observe/v1\0",
-            version,
-            address.row(),
-            Uuid::nil(),
-        );
+        let next_event = address.wake_event(self.version);
         self.slots.entry(address).or_insert_with(|| ReactionSlotEdit {
             observed: false, consumed: None, next_event,
         })

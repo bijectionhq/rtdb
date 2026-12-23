@@ -91,6 +91,23 @@ message LookupReactionLaneRequest {
   optional uint64 writer_epoch = 3;
   RowDeadlineAddress address = 4;
   bytes event_id = 5;
+  // Only for a reaction without a key, under typed.reaction-member-start: the cursor that its host keeps.
+  // The address and the event then name a pending wake of that reaction, and the reply says only where the host can start.
+  ChangeCursor host = 6;
+}
+
+// Where the host of a pending wake of a reaction without a key can start to read.
+// It holds as long as that wake is pending.
+message ReactionMemberStart {
+  oneof start {
+    // Every change that the host is owed lies after this version, however far the history floor has moved.
+    uint64 after = 1;
+    // The host consumed through this version, ahead of its cursor. It still owes itself what lies in between.
+    // It reads after its own cursor, and an expired page there means that some of that is lost.
+    uint64 owes_through = 2;
+    // Nothing more is proved. The host reads after its own cursor.
+    Empty own_cursor = 3;
+  }
 }
 
 message LookupReactionLaneReply {
@@ -104,6 +121,8 @@ message LookupReactionLaneReply {
   // Event positions have interest 0.
   repeated ReactionLaneCursor.Window windows = 3;
   ChangeKeySelector key = 4;
+  // Set if and only if the request names the cursor of a host. No other field is set then.
+  ReactionMemberStart member = 7;
 }
 
 // Returns one never-placed keyed enrollment's layout and its common-guard witness.

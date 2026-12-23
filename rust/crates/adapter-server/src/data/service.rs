@@ -2928,6 +2928,7 @@ mod tests {
     fn capabilities_publish_reaction_lane_lookup() {
         assert_eq!(DataService::route(data_paths::LOOKUP_REACTION_LANE), Some(Route::Read));
         assert!(verbs::data_features().iter().any(|name| name == rtdb_adapter_api::typed::changes::keyed::FIRING_LOOKUP_FEATURE));
+        assert!(verbs::data_features().iter().any(|name| name == rtdb_adapter_api::typed::changes::keyed::MEMBER_START_FEATURE));
     }
 
     #[test]

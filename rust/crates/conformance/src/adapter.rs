@@ -433,6 +433,7 @@ impl Runner for Adapter {
                 purpose: rtdb_history::row_deadline::REACTION_PURPOSE.into(),
             }),
             event_id: Bytes::copy_from_slice(due.event.as_bytes()),
+            host: None,
         });
         let reply = self.data.lookup_reaction_lane(request).await?.into_inner();
         let guard = reply.guard.ok_or("the lane lookup lacks its guard")?;

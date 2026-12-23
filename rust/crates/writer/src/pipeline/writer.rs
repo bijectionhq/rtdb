@@ -43,6 +43,7 @@ use submission::{JoinedRetries, Staged, stage_batch};
 pub mod row_deadlines;
 pub mod firing_gate;
 mod firing_sources;
+mod member_start;
 
 use rtdb_tx::transaction_api::{PHYSICAL_ERASURE, TIMED_TRANSACT, TRANSACT_REQUIRES};
 use rtdb_log::no_writer;

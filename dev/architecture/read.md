@@ -1309,6 +1309,9 @@ Repartition changes the layout generation and count in the same Publish decision
 A lane with unequal constituent frontiers seeks each hash window at its own cursor before merging the receipts.
 LookupReactionLayout returns the enroller's layout and a witnessed guard from one committed root, including before the first posting.
 LookupReactionLane joins the exact pending UUID with the current generation, lane start, revision and frontiers.
+For a reaction without a key it takes the cursor of the host and answers a `ReactionMemberStart` (`writer/src/pipeline/writer/member_start.rs`): after which version every owed change lies, that the host consumed ahead of its cursor, or nothing beyond its own cursor.
+It finds the commit that armed the wake by the event id, among at most 256 commits that the head names as changes of the place, and reads the slot and the consumed position from the reaction checkpoint before that commit.
+The firing gate uses the same proof, so a firing after a long quiet time states no lost history.
 A sealed layout witness also guards an unchanged-count deployment.
 A stale old-generation firing is converted on demand at its exact place, including through the durable fired-index sweep.
 Conversion seeks each new window independently and coalesces into any current wake, preserving its event UUID.

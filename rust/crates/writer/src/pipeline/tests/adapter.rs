@@ -5,7 +5,7 @@ use logkeeper_contract::{HeadVersion, Heads, Next, SegmentReads, Sealed};
 use rtdb_fold_persisted::census::Totals;
 use crate::recovery::Won;
 use rtdb_format::census::COUNTER_FIELD;
-use rtdb_typed::submit::{self as adapter, AddResult, Branch, Evidence, Guard, Key, Refusal};
+use rtdb_typed::submit::{self as adapter, AddResult, Branch, Evidence, Guard, Key, Refusal, reaction::MemberStart};
 use rtdb_index::total::Overflow;
 use rtdb_tx::transact::Receipt;
 use rtdb_tx::transaction_api::settlement::Outcome;
@@ -10630,6 +10630,14 @@ impl FollowedPlace {
         (armed.event_id, after)
     }
 
+    /// Where the host of the pending `event` starts, if its cursor is complete through `host`.
+    async fn start(&self, event: Uuid, host: Version) -> MemberStart {
+        use rtdb_typed::{changes::WriterChangeCursor, submit::reaction::{MemberWake, ReactionAddress}};
+
+        let address = ReactionAddress::new(self.table.table_ref(), ADAPTER_PLACE, Self::REACTION).unwrap();
+        self.writer.member_start(&MemberWake { address, event, host: WriterChangeCursor::commit(host) }, PRINCIPAL).await.unwrap()
+    }
+
     /// Consumes the place through `through` under the pending `event`, together with an effect, so the gate judges it.
     async fn consume(&mut self, event: Uuid, through: Version) -> Result<Version> {
         let mut effect = put_value(b"derived", b"effect");
@@ -11032,11 +11040,10 @@ async fn a_firing_steps_over_the_versions_that_a_restore_undid() {
 }
 
 #[tokio::test]
-async fn a_firing_over_history_below_the_raised_floor_is_refused() {
+async fn a_firing_over_an_unconsumed_change_below_the_raised_floor_is_refused() {
     let mut followed = FollowedPlace::open().await;
-    let first = followed.change(ADAPTER_PLACE, 1).await;
-    let (event, _) = followed.fire().await;
-    followed.consume(event, first).await.unwrap();
+    let enrolled = followed.writer.head().cut().basis.version();
+    followed.change(ADAPTER_PLACE, 1).await;
     let quiet = followed.change(b"elsewhere", 3).await;
     let second = followed.change(ADAPTER_PLACE, 1).await;
     let (event, _) = followed.fire().await;
@@ -11045,6 +11052,86 @@ async fn a_firing_over_history_below_the_raised_floor_is_refused() {
         let refused = followed.consume(event, through).await.unwrap_err();
         assert_eq!(refused.kind, Kind::NotFound(rtdb_value::error::NotFoundKind::CutRetired), "through {through:?}");
     }
+    assert_eq!(followed.start(event, enrolled).await, MemberStart::OwnCursor);
+}
+
+#[tokio::test]
+async fn a_quiet_reaction_passes_the_raised_floor_and_its_host_learns_where_to_start() {
+    let mut followed = FollowedPlace::open().await;
+    let first = followed.change(ADAPTER_PLACE, 1).await;
+    let (event, _) = followed.fire().await;
+    let consuming = followed.consume(event, first).await.unwrap();
+    let quiet = followed.change(b"elsewhere", 3).await;
+    let second = followed.change(ADAPTER_PLACE, 1).await;
+    let (event, after) = followed.fire().await;
+    assert_eq!(after, Some(first));
+    followed.writer.raise_floor(quiet.0).await.unwrap();
+
+    let start = MemberStart::After(Version(second.0 - 1));
+    assert_eq!(followed.start(event, first).await, start);
+    assert_eq!(followed.start(event, consuming).await, start);
+    assert_eq!(followed.start(event, Version(first.0 - 1)).await, MemberStart::OwesEarlier { through: first },
+        "the host consumed ahead of its cursor and still owes itself the first change");
+    assert_eq!(followed.start(event, second).await, MemberStart::OwnCursor, "its own cursor is as good");
+    followed.consume(event, second).await.unwrap();
+}
+
+#[tokio::test]
+async fn the_first_wake_of_a_reaction_names_its_start_too() {
+    let mut followed = FollowedPlace::open().await;
+    let enrolled = followed.writer.head().cut().basis.version();
+    let quiet = followed.change(b"elsewhere", 3).await;
+    let change = followed.change(ADAPTER_PLACE, 1).await;
+    let (event, after) = followed.fire().await;
+    assert_eq!(after, None);
+    followed.writer.raise_floor(quiet.0).await.unwrap();
+    assert_eq!(followed.start(event, enrolled).await, MemberStart::After(Version(change.0 - 1)));
+    followed.consume(event, change).await.unwrap();
+}
+
+/// The head goes on naming an erased row's change and the erase itself, so both prove their wake.
+#[tokio::test]
+async fn a_change_whose_row_is_erased_and_an_erase_each_prove_the_wake_that_they_armed() {
+    let mut followed = FollowedPlace::open().await;
+    let enrolled = followed.writer.head().cut().basis.version();
+    followed.change(b"elsewhere", 1).await;
+    let written = followed.write(vec![put_unit(b"subject", b"erased", UNIT)]).await.unwrap();
+    let first = followed.write(vec![erase_unit(UNIT)]).await.unwrap();
+    let (event, _) = followed.fire().await;
+    assert_eq!(followed.start(event, enrolled).await, MemberStart::After(Version(written.0 - 1)), "the change stays owed");
+    // The erased change refuses every effect, so the host only settles it.
+    followed.write(vec![adapter::Mutation::Reaction(rtdb_typed::submit::reaction::ReactionMutation::Advance {
+        interest: FollowedPlace::REACTION, place: ADAPTER_PLACE.to_vec(), event, through: first, lost: None,
+    })]).await.unwrap();
+
+    let kept = followed.write(vec![put_unit(b"subject", b"again", OTHER_UNIT)]).await.unwrap();
+    let (event, _) = followed.fire().await;
+    followed.consume(event, kept).await.unwrap();
+    followed.change(b"elsewhere", 1).await;
+    let erase = followed.write(vec![erase_unit(OTHER_UNIT)]).await.unwrap();
+    let (event, _) = followed.fire().await;
+    assert_eq!(followed.start(event, kept).await, MemberStart::After(Version(erase.0 - 1)));
+}
+
+#[tokio::test]
+async fn a_wake_of_a_consume_in_parts_and_a_restore_leave_the_host_at_its_cursor() {
+    let mut followed = FollowedPlace::open().await;
+    let first = followed.change(ADAPTER_PLACE, 1).await;
+    let second = followed.change(ADAPTER_PLACE, 1).await;
+    let (event, _) = followed.fire().await;
+    followed.consume(event, first).await.unwrap();
+    let (event, _) = followed.fire().await;
+    assert_eq!(followed.start(event, first).await, MemberStart::OwnCursor, "the consume armed this wake, and no change did");
+    followed.consume(event, second).await.unwrap();
+
+    let time = followed.writer.head().cut().system_time;
+    followed.change(b"elsewhere", 1).await;
+    followed.cell.reach(time.0 + 2_000);
+    followed.writer.forks().restore_to(time).await.unwrap();
+    followed.change(b"elsewhere", 1).await;
+    followed.change(ADAPTER_PLACE, 1).await;
+    let (event, _) = followed.fire().await;
+    assert_eq!(followed.start(event, second).await, MemberStart::OwnCursor, "the host has to meet the restore");
 }
 
 #[tokio::test]

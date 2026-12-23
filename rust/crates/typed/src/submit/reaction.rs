@@ -302,6 +302,11 @@ impl ReactionAddress {
     }
 
     pub fn row(&self) -> &RowAddress { &self.0 }
+
+    /// The event of the wake that a matching commit at `at` arms where none is pending.
+    pub fn wake_event(&self, at: Version) -> Uuid {
+        deterministic_reaction_event_id(b"rtdb/reaction-observe/v1\0", at, &self.0, Uuid::nil())
+    }
 }
 
 /// One enrollment and exact member place, independent of lane and layout generation.
@@ -380,6 +385,25 @@ pub struct ReactionFiring {
 pub struct ReactionLaneLookup<C> {
     pub key: KeySelector,
     pub lane: Lane<C>,
+}
+
+/// A pending wake of an unkeyed reaction, with the cursor that its host keeps.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct MemberWake {
+    pub address: ReactionAddress,
+    pub event: Uuid,
+    pub host: WriterChangeCursor,
+}
+
+/// Where the host of a pending unkeyed wake can start to read. It holds as long as that wake is pending.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum MemberStart {
+    /// Every change that the host is owed lies after this version, however far the history floor has moved.
+    After(Version),
+    /// The host consumed through this version, ahead of its cursor. It still owes itself what lies in between.
+    OwesEarlier { through: Version },
+    /// Nothing more is proved. The host reads after its own cursor.
+    OwnCursor,
 }
 
 /// A current lane with work owed at the head that is converting a superseded wake.

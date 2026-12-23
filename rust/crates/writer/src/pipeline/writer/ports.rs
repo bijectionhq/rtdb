@@ -13,7 +13,7 @@ use rtdb_history::history_pin::{CursorPinCommand, CursorPinGrant, HistoryPinStat
 use rtdb_tx::publication::{Part, PartKey, PublicationId, StoredPartBody};
 use rtdb_typed::{
     changes::{KeySelector, WriterChangeCursor, lanes::{Lane, LaneGuard}},
-    submit::{HistoryWindow, reaction::{ReactionAddress, ReactionFiring, ReactionLaneLookup}},
+    submit::{HistoryWindow, reaction::{MemberStart, MemberWake, ReactionAddress, ReactionFiring, ReactionLaneLookup}},
 };
 use rtdb_value::coord::TerminalCut;
 use rtdb_store::{fork_upload::staging::WritingForkStaging};
@@ -82,6 +82,7 @@ pub(super) enum WriterControl {
         principal: rtdb_value::hash::Digest,
         reply: Reply<ReactionLaneLookup<WriterChangeCursor>>,
     },
+    MemberStart { wake: MemberWake, principal: rtdb_value::hash::Digest, reply: Reply<MemberStart> },
     RequireDeclaredKeyHistory { table: rtdb_value::id::TableRef, key: KeySelector, predecessor: Version, reply: Reply<()> },
     EraseSite(Reply<crate::EraseSite>),
     ReadMasks(Reply<std::sync::Arc<rtdb_fold_core::erasure::LineageErasures>>),
@@ -416,6 +417,9 @@ impl WriterControl {
             Self::ReactionLaneForFiring { firing, principal, reply } => {
                 let result = db.reaction_lane_for_firing(&firing, principal).await;
                 let _ = reply.send(result);
+            }
+            Self::MemberStart { wake, principal, reply } => {
+                let _ = reply.send(db.member_start(&wake, principal).await);
             }
             Self::RequireDeclaredKeyHistory { table, key, predecessor, reply } => {
                 let result = db.require_declared_key_history(&table, &key, predecessor).await;
@@ -1003,6 +1007,11 @@ impl WriterHandle {
         &self, firing: ReactionFiring, principal: rtdb_value::hash::Digest,
     ) -> Result<ReactionLaneLookup<WriterChangeCursor>> {
         self.call_control(|reply| WriterControl::ReactionLaneForFiring { firing, principal, reply }).await
+    }
+
+    /// Where the host of a pending unkeyed wake of this database can start to read.
+    pub async fn member_start(&self, wake: MemberWake, principal: rtdb_value::hash::Digest) -> Result<MemberStart> {
+        self.call_control(|reply| WriterControl::MemberStart { wake, principal, reply }).await
     }
 
     /// Certifies the registered column's coverage from a standalone Changes interest's lower cut.

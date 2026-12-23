@@ -585,6 +585,14 @@ impl ReadCall {
         self.attachment().reaction_lane_for_firing(firing, submit_principal(&self.principal)).await
     }
 
+    pub(crate) async fn member_start(
+        &self, wake: rtdb_typed::submit::reaction::MemberWake,
+    ) -> Result<rtdb_typed::submit::reaction::MemberStart, Anomaly> {
+        let scope = self.reader_scope();
+        rtdb_typed::submit::reaction::require_read_scope(Some(&scope))?;
+        self.attachment().member_start(wake, submit_principal(&self.principal)).await
+    }
+
     pub(crate) async fn named_global_changes(
         &self, keys: &std::collections::BTreeSet<Vec<u8>>, after: Option<rtdb_typed::submit::global_changes::Cursor>,
     ) -> Result<(rtdb_typed::submit::global_changes::Page, rtdb_database::read_progress::AppliedProgress), Anomaly> {

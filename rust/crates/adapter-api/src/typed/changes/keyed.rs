@@ -4,8 +4,9 @@ use rtdb_typed::{
     changes::{KeySelector, LossReason, LostHistory, WriterChangeCursor, lanes::{Lane, LaneCommit, LaneCount, LaneGuard}},
     interest::{ChangeProjection, Selection},
     model::{MAX_KEY_BYTES, declared_identifier},
-    submit::reaction::{ReactionFiring, ReactionLaneLookup, ReactionLaneMutation, reaction_id},
+    submit::reaction::{MemberStart, MemberWake, ReactionAddress, ReactionFiring, ReactionLaneLookup, ReactionLaneMutation, reaction_id},
 };
+use rtdb_history::row_deadline::RowAddress;
 use rtdb_value::{coord::Version};
 use rtdb_domain::{cell::KeyHashRange};
 use tonic::Status;
@@ -17,6 +18,7 @@ use crate::status::invalid_request_status as invalid;
 pub const FEATURE: &str = "typed.keyed-reactions";
 pub const FIXED_FANOUT_FEATURE: &str = "typed.keyed-reactions-fixed-fanout";
 pub const FIRING_LOOKUP_FEATURE: &str = "typed.reaction-lane-lookup";
+pub const MEMBER_START_FEATURE: &str = "typed.reaction-member-start";
 pub const DEBT_FEATURE: &str = "typed.reaction-debt";
 
 pub fn reaction_firing(wire: &proto::LookupReactionLaneRequest) -> Result<ReactionFiring, Status> {
@@ -28,6 +30,22 @@ pub fn reaction_firing(wire: &proto::LookupReactionLaneRequest) -> Result<Reacti
     }
     let event = reaction_id(&wire.event_id).ok_or_else(invalid_firing)?;
     ReactionFiring::new(table.table_ref(), &address.row_key, event).ok_or_else(invalid_firing)
+}
+
+/// The pending wake of an unkeyed reaction, where the lookup names the cursor of its host.
+pub fn member_wake(wire: &proto::LookupReactionLaneRequest) -> Result<Option<MemberWake>, Status> {
+    let Some(host) = &wire.host else { return Ok(None); };
+    let invalid_wake = || invalid("A lookup with the cursor of the host requires an exact firing of a reaction without a key");
+    let address = wire.address.as_ref().ok_or_else(invalid_wake)?;
+    if address.purpose != rtdb_history::row_deadline::REACTION_PURPOSE || ReactionAddress::lane_parts(&address.row_key).is_some() {
+        return Err(invalid_wake());
+    }
+    let row = RowAddress { table: super::super::table(address.table.as_ref())?.table_ref(), row_key: address.row_key.to_vec() };
+    Ok(Some(MemberWake {
+        address: ReactionAddress::try_from(row).map_err(|_| invalid_wake())?,
+        event: reaction_id(&wire.event_id).ok_or_else(invalid_wake)?,
+        host: change_cursor(Some(host))?,
+    }))
 }
 
 pub fn lane_guard_to_wire(guard: LaneGuard) -> proto::ReactionLaneGuard {
@@ -193,13 +211,54 @@ pub fn lane_cursor_to_wire(lane: &Lane<WriterChangeCursor>, interest: u64) -> pr
 
 pub fn reaction_lane_lookup_to_wire(lookup: &ReactionLaneLookup<WriterChangeCursor>) -> proto::LookupReactionLaneReply {
     let proto::ReactionLaneCursor { guard, lane_range, windows } = lane_cursor_to_wire(&lookup.lane, 0);
-    proto::LookupReactionLaneReply { guard, lane_range, windows, key: Some(key_selector_to_wire(&lookup.key)) }
+    proto::LookupReactionLaneReply { guard, lane_range, windows, key: Some(key_selector_to_wire(&lookup.key)), member: None }
+}
+
+pub fn member_start_to_wire(start: MemberStart) -> proto::LookupReactionLaneReply {
+    use proto::reaction_member_start::Start;
+    let start = match start {
+        MemberStart::After(version) => Start::After(version.0),
+        MemberStart::OwesEarlier { through } => Start::OwesThrough(through.0),
+        MemberStart::OwnCursor => Start::OwnCursor(proto::Empty {}),
+    };
+    proto::LookupReactionLaneReply { member: Some(proto::ReactionMemberStart { start: Some(start) }), ..Default::default() }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use prost::Message;
+
+    #[test]
+    fn only_a_lookup_with_the_cursor_of_the_host_asks_where_an_unkeyed_reaction_starts() {
+        use proto::reaction_member_start::Start;
+
+        let table = rtdb_typed::model::TableName::new("app", "jobs").unwrap();
+        let address = ReactionAddress::new(table.table_ref(), b"queue", Uuid::from_u128(1)).unwrap();
+        let request = |address: &ReactionAddress, host| proto::LookupReactionLaneRequest {
+            address: Some(proto::RowDeadlineAddress {
+                table: Some(super::super::super::table_to_wire(&table)), row_key: address.row().row_key.clone().into(),
+                purpose: rtdb_history::row_deadline::REACTION_PURPOSE.into(),
+            }),
+            event_id: Uuid::from_u128(2).as_bytes().to_vec().into(), host, ..Default::default()
+        };
+        let host = || Some(proto::ChangeCursor { position: 7, event: None });
+        assert_eq!(member_wake(&request(&address, host())).unwrap(), Some(MemberWake {
+            address: address.clone(), event: Uuid::from_u128(2), host: WriterChangeCursor::commit(Version(7)),
+        }));
+        assert_eq!(member_wake(&request(&address, None)).unwrap(), None);
+        assert!(reaction_firing(&request(&address, None)).is_err(), "an unkeyed reaction has no lane");
+        assert!(member_wake(&request(&address.lane(Version(3), 0), host())).is_err(), "a lane holds its own frontier");
+
+        for (start, wire) in [
+            (MemberStart::After(Version(89)), Start::After(89)), (MemberStart::OwesEarlier { through: Version(20) }, Start::OwesThrough(20)),
+            (MemberStart::OwnCursor, Start::OwnCursor(proto::Empty {})),
+        ] {
+            let reply = member_start_to_wire(start);
+            assert_eq!(reply.member.unwrap().start, Some(wire));
+            assert!(reply.guard.is_none() && reply.windows.is_empty());
+        }
+    }
 
     #[test]
     fn reaction_lane_lookup_encodes_current_range_and_receipt_windows() {
