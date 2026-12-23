@@ -40,6 +40,10 @@ pub(super) enum Change {
     RemoveInterval,
     /// Ends expiry postings and touches no row.
     EndExpiries,
+    /// Counts expired events in a total. It is named where the frame ends the row or the version of each event.
+    Fold,
+    /// Sets a definition, a global or a sample of a series, which are no typed rows.
+    Declare,
 }
 
 /// What explains a change that a frame holds.
@@ -86,10 +90,12 @@ pub(super) fn ruling(occasion: Occasion, licence: Licence) -> Ruling {
 /// the batch asks for this change, and `bare` that the change depends on no erasure unit.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        by is Sweep ==> (out is Given) == (change is RemoveAlways || change is EndExpiries
+        by is Sweep && !(change is Fold) ==> (out is Given) == (change is RemoveAlways || change is EndExpiries
             || (owner is Bounds && bare && (change is Put || change is RemoveFromCommit))),
         by is Reclaim ==> (out is Given) == (owner is Bounds && change is RemoveAlways && bare),
         by is Batch && change is EndExpiries ==> !(out is Given),
+        change is Fold ==> (out is Given) == (named && !(by is Reclaim)),
+        change is Declare ==> (out is Given) == (by is Batch),
         by is Batch && (change is Erase || change is Drop || change is RemoveInterval) ==> (out is Given) == named,
         by is Batch && change is Put ==> (out is Given) == (named || owner is Bounds || owner is Bindings),
         by is Batch && change is RemoveFromCommit ==> (out is Given) == (named || (owner is Bounds && bare)),
@@ -105,15 +111,17 @@ pub(super) fn licensed(by: By, owner: Owner, change: Change, named: bool, bare: 
             Change::RemoveAlways | Change::EndExpiries => true,
             // A bound that counted a deleted row gets its quantity back.
             Change::Put | Change::RemoveFromCommit => bounds && bare,
+            Change::Fold => named,
             _ => false,
         },
         By::Reclaim => bounds && bare && match change { Change::RemoveAlways => true, _ => false },
         By::Batch => match change {
             Change::Put => named || bounds || bindings,
-            Change::Erase | Change::Drop | Change::RemoveInterval => named,
+            Change::Erase | Change::Drop | Change::RemoveInterval | Change::Fold => named,
             Change::RemoveFromCommit => named || (bounds && bare),
             Change::RemoveAlways => named && (bare || !bindings),
             Change::EndExpiries => false,
+            Change::Declare => true,
         },
     };
     let replayed = match by {

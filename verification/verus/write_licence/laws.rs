@@ -28,7 +28,7 @@ fn a_client_s_row_changes_only_by_name(owner: Owner, change: Change, bare: bool)
     let put = may_touch(Caller::Typed, owner, Act::Put);
     let remove = may_touch(Caller::Typed, owner, Act::Remove);
     let unnamed = ruling(Occasion::BeforeAppend, licensed(By::Batch, owner, change, false, bare));
-    assert(put || remove ==> unnamed is Refuse);
+    assert((put || remove) && !(change is Declare) ==> unnamed is Refuse);
 }
 
 /// What the judge writes on its own account lies in tables whose rows no client may put or remove, and names no unit when
@@ -37,8 +37,8 @@ fn the_judge_s_own_change_stays_in_its_own_tables(owner: Owner, change: Change, 
     let put = may_touch(Caller::Typed, owner, Act::Put);
     let remove = may_touch(Caller::Typed, owner, Act::Remove);
     let own = licensed(By::Batch, owner, change, false, bare);
-    assert(own is Given ==> !put && !remove && (owner is Bounds || owner is Bindings));
-    assert(own is Given && !(change is Put) ==> bare);
+    assert(own is Given && !(change is Declare) ==> !put && !remove && (owner is Bounds || owner is Bindings));
+    assert(own is Given && !(change is Put) && !(change is Declare) ==> bare);
 }
 
 /// A page of the writer erases and drops nothing, and puts only what a sweep gives back to the ledger of a bound.
@@ -50,6 +50,21 @@ fn a_page_puts_only_refunds(sweeps: bool, owner: Owner, bare: bool) {
     assert(put is Given ==> sweeps && owner is Bounds && bare);
     assert(!(put is Given) ==> put is Refused);
     assert(erase is Refused && drop is Refused);
+}
+
+/// Each change that a batch makes for an operation is appended, in a table where admission clears the operation. A new kind of
+/// change has no answer here until one is written. Only a page of the sweep ends expiry postings alone. That the check finds
+/// the operation, or the end of the row that a fold counts, is not proved: it searches the operations of the record.
+fn a_change_of_an_operation_is_appended(owner: Owner, change: Change, bare: bool) {
+    let put = may_touch(Caller::Typed, owner, Act::Put);
+    let remove = may_touch(Caller::Typed, owner, Act::Remove);
+    let ruled = ruling(Occasion::BeforeAppend, licensed(By::Batch, owner, change, true, bare));
+    match change {
+        Change::Put => assert(put ==> ruled is Pass),
+        Change::RemoveAlways | Change::RemoveFromCommit | Change::RemoveInterval => assert(remove ==> ruled is Pass),
+        Change::Erase | Change::Drop | Change::Fold | Change::Declare => assert(ruled is Pass),
+        Change::EndExpiries => assert(ruled is Refuse),
+    }
 }
 
 /// Each put that the judge makes on its own account is appended in a batch, and in a sweep where it goes to the ledger of a
@@ -101,6 +116,8 @@ spec fn replayed_before(change: Change, named: bool, bare: bool) -> bool {
         Change::RemoveFromCommit => bare || named,
         Change::RemoveAlways | Change::RemoveInterval => named,
         Change::EndExpiries => false,
+        Change::Fold => named,
+        Change::Declare => true,
     }
 }
 

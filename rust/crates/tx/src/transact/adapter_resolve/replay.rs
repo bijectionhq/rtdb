@@ -22,6 +22,8 @@ fn kind_of(change: Change) -> crate::unexplained::Kind {
         Change::Erase => Kind::Erase,
         Change::Drop => Kind::Drop,
         Change::RemoveAlways | Change::RemoveFromCommit | Change::RemoveInterval | Change::EndExpiries => Kind::Remove,
+        // No replay reports a fold or a declaration: it passes or it is refused.
+        Change::Fold | Change::Declare => Kind::Put,
     }
 }
 
@@ -573,13 +575,17 @@ fn check_changes<'w>(
     for write in writes {
         let allowed = match write {
             adapter::Write::FoldExpired { table, events, .. } => {
-                !events.is_empty() && events.iter().all(|event| {
+                let explained = !events.is_empty() && events.iter().all(|event| {
                     let row = (table, event.key.clone());
                     let version = VersionAt { system_from: Timestamp(event.version.system_from), version: event.version.version, ordinal: event.version.ordinal };
                     event.deadline <= time.0 && (ended_rows.contains(&row) || erased_versions.contains(&(row, version)))
-                })
+                });
+                admits(table, Change::Fold, explained, true)
             }
-            adapter::Write::Define { .. } | adapter::Write::SetGlobal { .. } | adapter::Write::InstantSeries(_) => matches!(by, By::Batch),
+            adapter::Write::Define { def, .. } => admits(&def.table, Change::Declare, true, true),
+            adapter::Write::InstantSeries(edit) => admits(&edit.table, Change::Declare, true, true),
+            // A global lies in no table.
+            adapter::Write::SetGlobal { .. } => matches!(by, By::Batch),
             adapter::Write::Put { table, row } =>
                 admits(table, Change::Put, asked.puts(table, row.key()), row.units.is_empty()),
             adapter::Write::Drop(table) => admits(table, Change::Drop, asked.drops(table), true),
@@ -831,7 +837,7 @@ mod tests {
             assert_eq!(ruling(Occasion::BeforeAppend, licence), Ruling::Refuse);
             assert_eq!(ruling(Occasion::Recorded, licence), Ruling::Report);
         }
-        for (change, bare) in [(Change::RemoveFromCommit, false), (Change::RemoveAlways, true), (Change::RemoveInterval, true), (Change::EndExpiries, true)] {
+        for (change, bare) in [(Change::RemoveFromCommit, false), (Change::RemoveAlways, true), (Change::RemoveInterval, true), (Change::EndExpiries, true), (Change::Fold, true)] {
             assert_eq!(ruling(Occasion::Recorded, licensed(By::Batch, owner_of(&table), change, false, bare)), Ruling::Refuse);
         }
         assert_eq!(licensed(By::Batch, owner_of(&bounds), Change::Put, false, true), Licence::Given);

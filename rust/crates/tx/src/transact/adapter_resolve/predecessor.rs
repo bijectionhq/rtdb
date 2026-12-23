@@ -190,6 +190,8 @@ pub(super) struct ViewPredecessor<'view, 'reads> {
     answers: BTreeMap<(Vec<u8>, [u8; 32]), WitnessCheck>,
     unit_versions: Vec<UnitVersion>,
     hold_family: Option<std::sync::Arc<[adapter::FamilyHoldVersion]>>,
+    /// The versions of `hold_family` and of `unit_versions` that one erase reads. A batch can hold many erases.
+    family_lookup: std::sync::OnceLock<FamilyLookup>,
     /// Each unit read, with whether an erase at or before the head closed it.
     erased: BTreeMap<Vec<u8>, bool>,
     /// Coverage at the decision basis for each new projection a define names.
@@ -198,6 +200,26 @@ pub(super) struct ViewPredecessor<'view, 'reads> {
     /// key): the deadlines a removal cancels.
     deadlines: BTreeMap<(TableName, Option<Vec<u8>>), Vec<HeldDeadline>>,
     has_open_ancestor: bool,
+}
+
+/// Where the versions stand that the erases of a batch copy into their holds.
+struct FamilyLookup {
+    /// The position in the family of each version that carries a unit.
+    family: BTreeMap<Vec<u8>, Vec<usize>>,
+    /// The position of each version of this database that has its image.
+    local: BTreeMap<(TableName, Vec<u8>, VersionAt), usize>,
+}
+
+impl FamilyLookup {
+    fn of(own: &[UnitVersion], family: &[adapter::FamilyHoldVersion]) -> Self {
+        let mut by_unit = BTreeMap::<_, Vec<_>>::new();
+        for (at, version) in family.iter().enumerate() {
+            for unit in &version.source.units { by_unit.entry(unit.clone()).or_default().push(at); }
+        }
+        let local = own.iter().enumerate().filter(|(_, version)| version.row.is_some())
+            .map(|(at, version)| ((version.table.clone(), version.key.clone(), version.version), at)).collect();
+        Self { family: by_unit, local }
+    }
 }
 
 impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
@@ -223,7 +245,7 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
             binding_adoption: request.binding_adoption.clone(),
             unique_counts: BTreeMap::new(), scoped_holders: BTreeMap::new(), sought: BTreeMap::new(),
             changes: BTreeMap::new(), indexed_guards: BTreeMap::new(), witnesses: BTreeMap::new(), answers: BTreeMap::new(), unit_versions: Vec::new(), erased: BTreeMap::new(),
-            hold_family: request.hold_family.clone(),
+            hold_family: request.hold_family.clone(), family_lookup: Default::default(),
             coverage: BTreeMap::new(), deadlines: BTreeMap::new(),
             has_open_ancestor: !view.meta().ancestors().is_empty() && !request.closed_ancestors,
         };
@@ -756,16 +778,17 @@ impl Predecessor for ViewPredecessor<'_, '_> {
         let versions = self.hold_family.as_deref().ok_or(Refusal::EvidenceUnavailable)?;
         let issuer = self.view.cut.basis.database_id();
         // A version without an image here, of a dropped table or an earlier generation, is copied from the captured evidence.
-        let local: BTreeMap<_, _> = self.unit_versions.iter().filter(|version| version.row.is_some()).map(|version| {
-            ((version.table.clone(), version.key.clone(), version.version), &version.row)
-        }).collect();
+        let lookup = self.family_lookup.get_or_init(|| FamilyLookup::of(&self.unit_versions, versions));
+        let named: BTreeSet<usize> = units.iter().filter_map(|unit| lookup.family.get(unit)).flatten().copied().collect();
         let mut seen = BTreeMap::new();
         let mut selected = Vec::new();
-        for version in versions.iter().filter(|version| !version.source.units.is_disjoint(units)) {
+        for version in named.into_iter().filter_map(|at| versions.get(at)) {
             let key = (version.source.table.clone(), version.source.key.clone(), version.source.version);
             let image = (&version.source.row, version.label_column.as_deref());
-            if version.database.0 == issuer && let Some(local) = local.get(&key) {
-                if (*local, self.label_column(&version.source.table)) != image {
+            if version.database.0 == issuer
+                && let Some(local) = lookup.local.get(&key).and_then(|at| self.unit_versions.get(*at))
+            {
+                if (&local.row, self.label_column(&version.source.table)) != image {
                     return Err(Refusal::EvidenceUnavailable);
                 }
                 // §2.10-H.15.7: a pre-copied version that is also the issuer's own is judged here once, and copied by neither path.

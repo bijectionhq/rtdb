@@ -21,7 +21,8 @@
     "proof::own_write::OwnTable::owner": "rust/crates/typed/src/judge/own_write.rs",
     "proof::own_write::Ended::span": "rust/crates/typed/src/judge/own_write.rs",
     "proof::laws::a_put_of_the_judge_is_appended": "verification/verus/write_licence/laws.rs",
-    "proof::laws::an_end_of_the_judge_is_appended": "verification/verus/write_licence/laws.rs"
+    "proof::laws::an_end_of_the_judge_is_appended": "verification/verus/write_licence/laws.rs",
+    "proof::laws::a_change_of_an_operation_is_appended": "verification/verus/write_licence/laws.rs"
   },
   "controls": {
     "a_page_puts_a_row": {
@@ -31,6 +32,23 @@
           "file": "rust/crates/tx/src/transact/adapter_resolve/licence.rs",
           "find": "Change::Put | Change::RemoveFromCommit => bounds && bare,",
           "replace": "Change::Put | Change::RemoveFromCommit => bare,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/licence.rs",
+          "function": "licensed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_sweep_folds_a_row_that_stays": {
+      "defect": "A page of the expiry sweep may count an event whose row the frame does not end.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/licence.rs",
+          "find": "bounds && bare,\n            Change::Fold => named,",
+          "replace": "bounds && bare,\n            Change::Fold => true,"
         }
       ],
       "expect": [
@@ -80,8 +98,8 @@
       "mutate": [
         {
           "file": "rust/crates/tx/src/transact/adapter_resolve/licence.rs",
-          "find": "Change::Erase | Change::Drop | Change::RemoveInterval => named,",
-          "replace": "Change::Erase | Change::Drop | Change::RemoveInterval => true,"
+          "find": "Change::Erase | Change::Drop | Change::RemoveInterval | Change::Fold => named,",
+          "replace": "Change::Erase | Change::Drop | Change::RemoveInterval | Change::Fold => true,"
         }
       ],
       "expect": [
