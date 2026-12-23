@@ -16,6 +16,7 @@ from gate import ERRORS, ROOT, changed_paths, git, guarded, print_probe, probe, 
 from proof_cache import CaseRecord, cache_config, compute_key, get_cached_result, host_platform_id, put_cached_result
 
 sys.path.insert(0, str(ROOT / "verification"))
+import control_scope
 import run
 
 VERUS = ROOT / "verification/verus"
@@ -24,7 +25,8 @@ DEPENDENCIES = ROOT / "verification/rtdb/dependencies"
 
 
 SHARED = {
-    "Cargo.toml", "Cargo.lock", "verification/run.py", "verification/mutants.py", "verification/rtdb/run_area.py",
+    "Cargo.toml", "Cargo.lock", "verification/run.py", "verification/mutants.py", "verification/control_scope.py",
+    "verification/rtdb/run_area.py",
     "verification/rtdb/gate.py", "verification/rtdb/tools.env",
     "verification/rtdb/lakefile.lean", "verification/rtdb/lake-manifest.json",
 }
@@ -108,6 +110,18 @@ def area_input_digests(manifest, dep_blobs=None):
     return digests
 
 
+def case_keys(config):
+    """For each case, the key of any pass and the key of a pass that the whole area judged."""
+    baseline = compute_key("case", {
+        "case": "baseline", "required_functions": config.get("required_functions", {}),
+    })
+    keys = {"baseline": (baseline, baseline)}
+    for name, control in config.get("controls", {}).items():
+        case = {"case": name, "control": control}
+        keys[name] = (compute_key("case", case), compute_key("case", {**case, "controls": "full"}))
+    return keys
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("areas", nargs="*")
@@ -122,8 +136,10 @@ def main():
     parser.add_argument("--no-cache", action="store_true", help="bypass S3 proof cache reads and writes")
     parser.add_argument("--cached-only", action="store_true",
                         help="print the selected areas without a recorded pass and run no proof")
-    parser.add_argument("--jobs", type=int, default=int(os.environ.get("RTDB_VERUS_JOBS", "1")),
-                        help="parallel control workers per area (default: 1)")
+    parser.add_argument("--full-controls", action="store_true",
+                        help="judge every control on the whole area, not only where its edit can show")
+    parser.add_argument("-j", "--jobs", type=int, default=control_scope.default_jobs("RTDB_VERUS_JOBS"),
+                        help="parallel control workers per area (default: %(default)s, by processors and memory)")
     parser.add_argument("--keep-going", action="store_true",
                         help="continue across areas on failure and report summary")
     args = parser.parse_args()
@@ -188,7 +204,7 @@ def main():
             options = SimpleNamespace(
                 verus=env["RTDB_VERUS"], evidence=evidence,
                 verus_command=in_slot, verus_env=env, verus_wait=wait_for_disk, profile=args.profile,
-                mutants=args.mutants,
+                mutants=args.mutants, full_controls=args.full_controls,
                 verus_slot=lambda command: guarded(command, env, heavy=True),
             )
             if args.profile is not None:
@@ -198,21 +214,23 @@ def main():
             for name in sorted(selected):
                 manifest = available[name]
                 digests = area_input_digests(manifest, dependencies.get(manifest))
-                key = compute_key("verus-v1", {
+                area = {
                     "repo": "rtdb",
                     "area": name,
                     "platform": host_platform_id(),
                     "verus": versions["verus"],
                     "z3": versions["z3"],
                     "input_digests": digests,
-                })
-                area_keys[name] = (key, digests)
+                }
+                # As for a case: the key of any pass, then that of a pass with every control judged on the whole area.
+                area_keys[name] = (compute_key("verus-v1", area),
+                                   compute_key("verus-v1", {**area, "controls": "full"}), digests)
             cached = set()
             if not args.mutants and not args.evidence and cache_config() is not None:
                 with ThreadPoolExecutor(max_workers=8) as pool:
                     futs = {
-                        pool.submit(get_cached_result, "verus-v1", f"rtdb-{name}", key, digests): name
-                        for name, (key, digests) in area_keys.items()
+                        pool.submit(get_cached_result, "verus-v1", f"rtdb-{name}", keys[args.full_controls], digests): name
+                        for name, (*keys, digests) in area_keys.items()
                     }
                     for fut in as_completed(futs):
                         if fut.result() is not None:
@@ -235,7 +253,7 @@ def main():
                     for name in sorted(uncached):
                         manifest = available[name]
                         config = json.loads(manifest.read_bytes())
-                        key, digests = area_keys[name]
+                        digests = area_keys[name][-1]
                         manifest_rel = manifest.relative_to(ROOT).as_posix()
                         source_digests = {k: v for k, v in digests.items() if k != manifest_rel}
                         rec_key = compute_key("verus-case-v1", {
@@ -247,31 +265,25 @@ def main():
                             "flags": config.get("flags", []),
                             "sources": source_digests,
                         })
-                        case_keys = {
-                            "baseline": compute_key("case", {
-                                "case": "baseline",
-                                "required_functions": config.get("required_functions", {}),
-                            }),
-                        }
-                        for cname, ctrl in config.get("controls", {}).items():
-                            case_keys[cname] = compute_key("case", {"case": cname, "control": ctrl})
-                        case_records[name] = (CaseRecord("verus-case-v1", f"rtdb-{name}", rec_key, toolchain), case_keys)
+                        record = CaseRecord("verus-case-v1", f"rtdb-{name}", rec_key, toolchain)
+                        case_records[name] = (record, case_keys(config))
 
                 def on_area_pass(name):
                     if args.mutants or args.evidence:
                         return
-                    key, digests = area_keys[name]
-                    put_cached_result("verus-v1", f"rtdb-{name}", key, {
-                        "area": name,
-                        "status": "PASS",
-                        "versions": {k: versions[k] for k in ("verus", "z3")},
-                        "input_digests": digests,
-                    })
+                    *keys, digests = area_keys[name]
+                    for key in keys if args.full_controls else keys[:1]:
+                        put_cached_result("verus-v1", f"rtdb-{name}", key, {
+                            "area": name,
+                            "status": "PASS",
+                            "versions": {k: versions[k] for k in ("verus", "z3")},
+                            "input_digests": digests,
+                        })
 
                 run.verify_verus(
                     options, scratch, areas=uncached, dependencies=dependencies,
                     case_records=case_records if use_case_cache else None,
-                    jobs=args.jobs if not args.evidence else 1,
+                    jobs=args.jobs,
                     on_area_pass=on_area_pass,
                     keep_going=args.keep_going,
                 )

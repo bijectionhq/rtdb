@@ -12,6 +12,13 @@ The runner accepts only the common declared and resolved Cargo and Lake revision
 The run record pins the commit and the completed area records each mounted module's digest beside the RTDB sources.
 The ordinary Verus run omits these dependency areas.
 
+A baseline always verifies everything that its area selects.
+A control is judged first where its edit can show: in the edited function when the edit stays inside one executable body, else in the modules that hold the edit and the declared refusals.
+Only the exact declared diagnostics count there. Any other answer is discarded, and a larger scope judges, the whole area last.
+A pass in the modules after an edit of a contract, specification, type or constant does not show that no other module fails. The run prints how many controls passed that way, and the area's `<area>-inputs.json` names the scope of each.
+`run_area.py AREA --full-controls` judges every control on the whole area. A scoped pass in the cache never answers for that run, and a whole-area pass answers for both.
+`-j N` sets how many controls of an area run at once. [control_scope.py](../control_scope.py) states why a scope is sound. Bijection and Logkeeper carry the same file and self-test.
+
 This file maps individual obligations to their production code and the proofs that cover them.
 The per-subsystem map from each `spec/<subsystem>.allium` to its Lean modules, Verus areas and shell rules is [spec/README.md](../../spec/README.md).
 [System guarantees](#system-guarantees) at the end maps each `guarantee` in `spec/rtdb.allium` to its proof sources.
