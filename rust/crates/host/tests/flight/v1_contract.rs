@@ -13,6 +13,9 @@ use rtdb_value::{error::AnomalyCategory, id::EntityId};
 #[path = "reserved_names.rs"]
 mod reserved_names;
 
+#[path = "../support/silent_control.rs"]
+mod silent_control;
+
 const CHANGE_IMAGE_HEADER: &str = "x-rtdb-changes-images";
 
 /// A caller of `rtdb.v1.Rtdb` on the listener, beside a Flight SQL session it writes fixtures through. Each rtdb.v1
@@ -242,7 +245,7 @@ async fn exact_replica_reads_serve_only_exact_queries_of_databases_outside_the_w
     }
 
     let resolver = Arc::new(Resolver(std::sync::Mutex::new(None)));
-    let native = support::Native { exact_replicas: Some(resolver.clone()) };
+    let native = support::Native { exact_replicas: Some(resolver.clone()), ..Default::default() };
     let read = RightSet::only(Right::Read);
     let auth = AuthConfig::UserList {
         users: ["rtdb", "label-a", "empty-labels", "public-only"].into_iter()
@@ -547,7 +550,7 @@ async fn narrowed_replica_capability_is_refused(
     let running = Running::start_with_grpc(
         None, FlightTransport::default(), FlightPorts::default(),
         support::Grpc {
-            native: Some(support::Native { exact_replicas: Some(resolver) }),
+            native: Some(support::Native { exact_replicas: Some(resolver), ..Default::default() }),
             trust_roots: Some(Arc::new(Roots(freshness))), tls: Some(tls), ..Default::default()
         }, &[],
     ).await;
@@ -674,7 +677,7 @@ async fn exact_replica_mid_stream_erasure_and_revocation_abort_delivery() {
     }
 
     let resolver = Arc::new(Resolver(std::sync::Mutex::new(None)));
-    let native = support::Native { exact_replicas: Some(resolver.clone()) };
+    let native = support::Native { exact_replicas: Some(resolver.clone()), ..Default::default() };
     let auth = AuthConfig::UserList {
         users: [("rtdb".into(), rtdb_auth::LocalAccount::new(rtdb_auth::PasswordHash::bcrypt("secret").unwrap(), rtdb_auth::AccountIncarnation::new([1; 16]).unwrap()))].into(),
         rules: vec![rtdb_auth::MethodRule::any(rtdb_auth::Method::Password)],
@@ -2301,6 +2304,60 @@ async fn all_label_native_receipts_are_private_to_the_authenticated_principal() 
     missing(bob.tx_status(status(3)).await.unwrap_err());
     assert!(!alice.transact(legacy_body.clone()).await.unwrap().replayed);
     assert!(!bob.transact(legacy_body).await.unwrap().replayed);
+    running.stop().await;
+}
+
+/// Control is silent. A Transact and a TxStatus get the receipt of their own caller and request, and every other one learns
+/// that its write may have applied. None of them writes.
+#[tokio::test]
+async fn while_control_is_silent_a_native_request_gets_only_the_receipt_of_its_own_caller_and_request() {
+    use rtdb_auth::{Method, MethodRule, PasswordHash, PolicyGrant};
+    use rtdb_value::error::{Kind, UnavailableKind};
+
+    let password = rtdb_auth::LocalAccount::new(PasswordHash::bcrypt("secret").unwrap(), rtdb_auth::AccountIncarnation::new([1; 16]).unwrap());
+    let authentication = AuthConfig::UserList {
+        users: [("alice".into(), password.clone()), ("bob".into(), password)].into(),
+        rules: vec![MethodRule::any(Method::Password)],
+        grants: ["alice", "bob"].into_iter().map(|user| {
+            (user.to_owned(), [(DEFAULT_DATABASE.to_owned(), PolicyGrant::rights(RightSet::ALL))].into())
+        }).collect(),
+    };
+    let control = Arc::new(silent_control::SilentControl::default());
+    let native = support::Native { key_births: Some(control.clone()), ..Default::default() };
+    let grpc = support::Grpc { native: Some(native), auth: Some(authentication), ..Default::default() };
+    let running = Running::start_with_grpc(None, FlightTransport::default(), FlightPorts::default(), grpc, &[]).await;
+    let mut alice = V1::connect(&running.server, Some("alice:secret")).await;
+    let mut bob = V1::connect(&running.server, Some("bob:secret")).await;
+    let put = |key, n| v1::TransactRequest {
+        retry_key: v1_retry_key(key),
+        ops: vec![v1::Op { op: Some(v1::op::Op::Put(v1::Put {
+            table: "public.silent_control".into(), if_absent: false,
+            rows: vec![v1::Row { cells: [("_id".into(), integer_cell(i64::from(key))), ("n".into(), integer_cell(n))].into() }],
+        })) }],
+        ..Default::default()
+    };
+    let status = |key| v1::TxStatusRequest { retry_key: v1_retry_key(key), ..Default::default() };
+    let first = alice.transact(put(1, 10)).await.unwrap();
+    assert!(!first.replayed);
+
+    control.answers(false);
+    let first = v1::Receipt { replayed: true, ..first };
+    assert_eq!(alice.transact(put(1, 10)).await.unwrap(), first);
+    assert_eq!(alice.tx_status(status(1)).await.unwrap(), first);
+    let unknown = |status| {
+        let detail = error(status, Kind::Unavailable(UnavailableKind::Unavailable));
+        assert_eq!(detail.diagnostics.unwrap().effect, rtdb_wire::error::v1::OutcomeEffect::MayHaveApplied as i32);
+    };
+    unknown(alice.transact(put(1, 11)).await.unwrap_err());
+    unknown(alice.transact(put(2, 20)).await.unwrap_err());
+    unknown(alice.tx_status(status(2)).await.unwrap_err());
+    unknown(bob.transact(put(1, 10)).await.unwrap_err());
+    unknown(bob.tx_status(status(1)).await.unwrap_err());
+
+    control.answers(true);
+    assert_eq!(ints(&query(&mut alice, input("SELECT n FROM silent_control ORDER BY n")).await.0), [10]);
+    assert!(!alice.transact(put(2, 20)).await.unwrap().replayed);
+    assert!(!bob.transact(put(1, 10)).await.unwrap().replayed);
     running.stop().await;
 }
 

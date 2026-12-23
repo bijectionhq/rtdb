@@ -169,6 +169,14 @@
       "forbid": {
         "a placed retry never visits every receipt": "(?s)fn stored_receipt_anchors\\((?:(?!\\n\\}).)*EventSelection::Span\\(Iid::MIN, Iid::MAX\\)"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/family/request.rs"
+      ],
+      "require": {
+        "a request is asked for by the fingerprint that its own retry compares": "pub fn recorded_fingerprint\\(&self, anchor: Place\\) -> Result<\\[u8; 32\\]> \\{\\s*Ok\\(self\\.retry_fingerprint\\(&self\\.canonical_request_at\\(anchor\\)\\?\\)\\)\\s*\\}\\s*pub fn canonical_request\\(&self\\) -> Result<CanonicalRequest> \\{ self\\.canonical_request_at\\(self\\.anchor\\) \\}"
+      }
     }
   ]
 }

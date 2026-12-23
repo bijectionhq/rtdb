@@ -24,6 +24,9 @@ use rtdb_value::{error::{IncorrectKind, Kind, Result}, position::{TxBasis, TxId}
 #[path = "support/placed.rs"]
 mod placed;
 use placed::Placed;
+#[path = "support/silent_control.rs"]
+mod silent_control;
+use silent_control::SilentControl;
 #[path = "fixtures/authz.rs"]
 mod authz;
 
@@ -555,34 +558,6 @@ async fn a_keyed_commit_resent_under_its_key_is_answered_its_decision_and_anothe
     placed.stop().await;
 }
 
-/// Key bindings of a cell whose Control stops answering.
-#[derive(Default)]
-struct SilentControl(std::sync::atomic::AtomicBool);
-
-#[async_trait::async_trait]
-impl rtdb_session::key_births::KeyBirths for SilentControl {
-    async fn bind(
-        &self, _: &rtdb_auth::Principal, _: &rtdb_value::retry_identity::RetryIdentity, _: [u8; 16],
-        _: Option<&rtdb_tx::transaction_api::request::Anchor>,
-    ) -> Result<rtdb_session::key_births::KeyOrigin> {
-        use rtdb_session::key_births::KeyOrigin;
-        Ok(if self.0.load(std::sync::atomic::Ordering::Relaxed) { KeyOrigin::Unanswered } else { KeyOrigin::Current })
-    }
-
-    async fn resolve(
-        &self, principal: &rtdb_auth::Principal, key: &rtdb_value::retry_identity::RetryIdentity, database: [u8; 16],
-        anchor: Option<&rtdb_tx::transaction_api::request::Anchor>,
-    ) -> Result<rtdb_session::key_births::KeyOrigin> {
-        self.bind(principal, key, database, anchor).await
-    }
-
-    async fn original_receipt(
-        &self, _: &rtdb_auth::Principal, _: &rtdb_value::retry_identity::RetryIdentity, _: rtdb_value::coord::DatabaseId,
-    ) -> Result<rtdb_session::key_births::OriginalReceipt> {
-        panic!("no key is rebound")
-    }
-}
-
 #[tokio::test]
 async fn while_control_is_silent_a_keyed_commit_gets_only_the_receipt_of_its_own_request() {
     use rtdb_auth::{PolicyGrant, Right, RightSet};
@@ -597,7 +572,7 @@ async fn while_control_is_silent_a_keyed_commit_gets_only_the_receipt_of_its_own
     let first = commit_keyed(&mut session, b"order-9", not_after, insert()).await;
     assert!(first.committed());
 
-    control.0.store(true, std::sync::atomic::Ordering::Relaxed);
+    control.answers(false);
     let again = commit_keyed(&mut session, b"order-9", not_after, insert()).await;
     assert!(again.committed());
     assert_eq!(again.tx_key(), first.tx_key());

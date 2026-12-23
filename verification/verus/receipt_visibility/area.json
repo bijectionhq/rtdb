@@ -124,6 +124,7 @@
     "proof::storage::record": "verification/verus/receipt_visibility/storage.rs",
     "proof::storage::injective": "verification/verus/receipt_visibility/storage.rs",
     "proof::storage::round_trip": "verification/verus/receipt_visibility/storage.rs",
+    "proof::storage::a_key_is_answered_only_for_its_own_caller_and_request": "verification/verus/receipt_visibility/storage.rs",
     "proof::storage::failed_write": "verification/verus/receipt_visibility/storage.rs",
     "proof::storage::shorter_suffix": "verification/verus/receipt_visibility/storage.rs",
     "proof::storage::prefix": "verification/verus/receipt_visibility/storage.rs",
@@ -226,6 +227,23 @@
     "proof::recorded::origin_sized": "rust/crates/tx/src/transact/recorded.rs"
   },
   "controls": {
+    "a_receipt_answers_another_request": {
+      "defect": "A receipt answers a request that it did not decide.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/judge_step.rs",
+          "find": "    retained == Some(requested)\n",
+          "replace": "    retained.is_some()\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/judge_step.rs",
+          "function": "same_commitment",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "drop_same_cut": {
       "defect": "An event at the system cut becomes invisible.",
       "mutate": [

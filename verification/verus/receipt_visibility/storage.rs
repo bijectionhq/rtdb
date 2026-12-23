@@ -352,6 +352,23 @@ fn round_trip(payload: &[u8], fields: Fields, requested: [u8; 32]) {
     }
 }
 
+/// A row of the receipt ledger answers a key only for the caller that wrote it and for the request that it decided. A retry
+/// and a keyed request that comes while Control is silent both ask through these two comparisons. The namespace stands for
+/// the caller, and the fingerprint for the request.
+fn a_key_is_answered_only_for_its_own_caller_and_request(
+    payload: &[u8], fields: Fields, key: &[u8], caller: Option<[u8; 32]>, recorded_key: &[u8], request: [u8; 32],
+) {
+    let Some(wire) = record(payload, payload.len(), fields) else { return; };
+    let Some((inner, opened)) = body::decode(wire.as_slice()) else { assert(false); return; };
+    assert(inner@ == payload@ && opened == fields);
+    let slot = crate::retry_identity::same_slot(key, caller, recorded_key, opened.namespace);
+    let same = judge_step::same_commitment(Some(opened.fingerprint), request);
+    proof {
+        if same { assert(fields.fingerprint =~= request); }
+        assert((slot && same) == (key@ == recorded_key@ && fields.namespace == caller && fields.fingerprint == request));
+    }
+}
+
 fn failed_write(origin: recorded::Origin<'_>, answer_size: usize, fields: Fields) {
     let Some(declared) = origin.len(answer_size) else { return; };
     let fail = |v: Vec<u8>| -> (out: Option<Vec<u8>>)

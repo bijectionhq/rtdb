@@ -86,6 +86,8 @@ pub struct Grpc {
 pub struct Native {
     /// The exact replicas it reads the databases this node does not write on.
     pub exact_replicas: Option<Arc<dyn ExactReplicaResolver>>,
+    /// The key bindings of its cell; absent, the node stands outside a cell.
+    pub key_births: Option<Arc<dyn rtdb_session::key_births::KeyBirths>>,
 }
 
 struct Placed { id: Uuid, serving: Arc<Attachment>, seat: Arc<Seat> }
@@ -222,6 +224,10 @@ impl Running {
             services.cpu = effects.cpu().cloned();
         }
         let (node, driver) = crate::fixtures::node::open(setup.options.clone(), services).await.unwrap(); let node_task = tokio::spawn(driver.run());
+        let node = match setup.grpc.as_ref().and_then(|grpc| grpc.native.as_ref()?.key_births.clone()) {
+            Some(births) => node.with_key_births(births),
+            None => node,
+        };
         let transport = setup.transport.clone();
         let maximum_concurrent_calls = transport.maximum_concurrent_calls;
         let page_token_ttl = transport.page_token_ttl;
