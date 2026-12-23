@@ -5924,6 +5924,35 @@ async fn a_repeated_feed_hold_returns_its_original_cut_and_another_cursor_under_
 }
 
 #[tokio::test]
+async fn a_pin_that_expires_before_its_own_records_witness_is_refused_and_the_database_opens_again() {
+    use rtdb_history::history_pin::{PIN_EXPIRY, PinClass, PinTerms};
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    cell.at(1_000_000);
+    let first = writer.apply_transaction(&put(1, 1, "idle")).await.unwrap();
+    let until = Timestamp(first.system_time.0 + 1_000_000);
+    cell.at(until.0 + 1_000_000);
+    let epoch = writer.authority().unwrap();
+    writer.writes().append_control(epoch, Record::Beacon).await.unwrap();
+    assert!(writer.head().meta.witnessed_lo().unwrap() < until, "the head's witness has not reached the expiry");
+    let ordered = writer.head().applied_version();
+
+    let timed = writer.forks().pin_time("nightly", first.system_time, until).await.unwrap_err();
+    assert_eq!(timed.code, PIN_EXPIRY);
+    let fed = writer.forks().pin_feed("feed", first.basis.position(), until, PinClass::Read, PinTerms::default()).await.unwrap_err();
+    assert_eq!(fed.code, PIN_EXPIRY);
+    assert_eq!(writer.head().applied_version(), ordered, "a refused pin orders nothing");
+
+    let later = longest(first.system_time);
+    writer.forks().pin_time("nightly", first.system_time, later).await.unwrap();
+    let mut reopened = cell.writer(DATABASE, 2).await;
+    assert_eq!(reopened.head().meta.pin("nightly").map(|pin| pin.expires), Some(later));
+    reopened.apply_transaction(&put(2, 2, "after")).await.unwrap();
+}
+
+#[tokio::test]
 async fn a_renewed_feed_hold_survives_floor_advancement_past_its_original_expiry() {
     use rtdb_log::restorable_floor::RestorableFloor;
 

@@ -119,7 +119,7 @@ impl Forks<'_> {
     /// keeps the later expiry.
     /// Refuses `basis-retired` below [`ForkHistory::restorable_range`] or past the head, `PIN_OUT_OF_WINDOW` for an
     /// expiry not after `time` or beyond [`MAX_HISTORY_WINDOW`](rtdb_history::history_pin::MAX_HISTORY_WINDOW) of it, `rtdb/pin-conflict` for a name held at another
-    /// time, and `CapacityExceeded` naming the class once the durable class of the database's pin register is full.
+    /// time, `rtdb/pin-expiry` once the newest keeper witness has reached `expires`, and `CapacityExceeded` naming the class once the durable class of the database's pin register is full.
     /// A named time pin outlives its caller until its expiry, so it is a durable hold (R45).
     pub async fn pin_time(&mut self, name: &str, time: Timestamp, expires: Timestamp) -> Result<HistoryPinState> {
         self.database.refresh().await?;
@@ -144,39 +144,53 @@ impl Forks<'_> {
             let log = &self.database.db_log.seat().ok_or_else(no_writer)?.log;
             let floor = RestorableFloor::from_head(&log.head().await.map_err(log_error)?).map_err(log_error)?;
             if !admits_hold(cut, time.0, floor.position, range.from.0) { return Err(basis_retired()); }
-            // A repeat of a held pin keeps the version of the record that first set it, which the renewal names.
-            let meta = &self.database.require_prefix()?.transactions.head().meta;
-            if meta.pin_closed(name, None) {
-                return Err(rtdb_history::history_pin::closed_refusal(name));
+            loop {
+                // Judged when the control runs, however long it waited, under the witness that its record will carry.
+                let meta = self.database.head_under_next_witness()?;
+                if meta.pin_closed(name, None) {
+                    return Err(rtdb_history::history_pin::closed_refusal(name));
+                }
+                if let Some(settling) = terms.settling
+                    && settling.on == rtdb_history::history_pin::SettlesOn::Refusal
+                    && meta.request_refused(&settling.request, None)
+                {
+                    return Err(rtdb_history::history_pin::refused_request_refusal(name));
+                }
+                rtdb_history::history_pin::check_arm(terms.settling, meta.index().witnessed_lo())?;
+                rtdb_history::history_pin::require_feed_owner(name, meta.pin(name), terms)?;
+                // A repeat of a held pin keeps the version of the record that first set it, which the renewal names.
+                let original_at = self.database.applied_head()?.meta.pin(name)
+                    .filter(|held| held.time == time && held.after == after && held.class == class).and_then(|held| held.at);
+                let checked = rtdb_value::schema::Framed::encode(&rtdb_fold_persisted::sections::HistoryPin {
+                    name: name.to_owned(), time: time.0, expires: expires.0, after: after.map(rtdb_value::coord::Version), original_at: None, cursor_started: None,
+                    class,
+                    settling: terms.settling,
+                    account: terms.account,
+                })?;
+                let pinned = meta.fold_control(&checked, meta.head().basis.position())?;
+                let expires = pinned.pin(name).ok_or_else(pin_lapsed)?.expires;
+                let before = meta.placement_stands_until(name, expires, terms.settling);
+                let section = rtdb_value::schema::Framed::encode(&rtdb_fold_persisted::sections::HistoryPin {
+                    name: name.to_owned(), time: time.0, expires: expires.0, after: after.map(rtdb_value::coord::Version),
+                    original_at: original_at.map(rtdb_value::coord::Version),
+                    cursor_started: None,
+                    class,
+                    settling: terms.settling,
+                    account: terms.account,
+                })?;
+                match self.database.writes().append_sections_before(writer_epoch, rtdb_history::Entry::new(vec![section])?, before).await {
+                    // Nothing was sent. If a newer witness reached the bound first, the pin is judged again under it.
+                    Err(late) if late.code == crate::errors::SHARD_LATE => {
+                        if self.database.head_under_next_witness()?.index().witnessed_lo() <= meta.index().witnessed_lo() {
+                            return Err(if before == expires { pin_lapsed() } else { late });
+                        }
+                    }
+                    appended => {
+                        appended?;
+                        return self.database.applied_head()?.meta.pin(name).ok_or_else(pin_lapsed);
+                    }
+                }
             }
-            if let Some(settling) = terms.settling
-                && settling.on == rtdb_history::history_pin::SettlesOn::Refusal
-                && meta.request_refused(&settling.request, None)
-            {
-                return Err(rtdb_history::history_pin::refused_request_refusal(name));
-            }
-            rtdb_history::history_pin::check_arm(terms.settling, meta.index().witnessed_lo())?;
-            rtdb_history::history_pin::require_feed_owner(name, meta.pin(name), terms)?;
-            let original_at = meta.pin(name).filter(|held| held.time == time && held.after == after && held.class == class).and_then(|held| held.at);
-            let checked = rtdb_value::schema::Framed::encode(&rtdb_fold_persisted::sections::HistoryPin {
-                name: name.to_owned(), time: time.0, expires: expires.0, after: after.map(rtdb_value::coord::Version), original_at: None, cursor_started: None,
-                class,
-                settling: terms.settling,
-                account: terms.account,
-            })?;
-            let pinned = meta.fold_control(&checked, meta.head().basis.position())?;
-            let held = pinned.pin(name).map(|held| HistoryPinState { at: original_at, ..held })
-                .ok_or_else(|| Anomaly::from_code(PIN_EXPIRY, "The pin would expire before it is held"))?;
-            let section = rtdb_value::schema::Framed::encode(&rtdb_fold_persisted::sections::HistoryPin {
-                name: name.to_owned(), time: time.0, expires: held.expires.0, after: after.map(rtdb_value::coord::Version),
-                original_at: held.at.map(rtdb_value::coord::Version),
-                cursor_started: None,
-                class,
-                settling: terms.settling,
-                account: terms.account,
-            })?;
-            self.database.writes().append_sections(writer_epoch, rtdb_history::Entry::new(vec![section])?).await?;
-            Ok(held)
         }).await
     }
 
@@ -252,13 +266,14 @@ impl Forks<'_> {
             Some(held) => {
                 if let Some(expires) = feed_renewal(name, held, after, until, class, terms)? {
                     self.pin_from(name, held.time, expires, Some(after), class, terms).await?;
+                } else if self.database.head_under_next_witness()?.pin(name).is_none() {
+                    return Err(pin_lapsed());
                 }
-                held
+                self.database.applied_head()?.meta.pin(name).ok_or_else(pin_lapsed)?
             }
             None => {
                 let time = self.database.fork_history().basis_time(Basis::new(self.database.database_id(), after)).await?;
-                self.pin_from(name, time, until, Some(after), class, terms).await?;
-                self.database.applied_head()?.meta.pin(name).ok_or_else(pin_unknown)?
+                self.pin_from(name, time, until, Some(after), class, terms).await?
             }
         };
         let at = held.at.ok_or_else(|| Anomaly::from_code(crate::errors::PIN_POSITION, "A logged pin carries its record's position"))?;
@@ -281,6 +296,7 @@ impl ForkHistory<'_> {
     }
 }
 
-fn pin_unknown() -> Anomaly {
-    Anomaly::from_code(crate::errors::PIN_UNKNOWN, "No pin of that name holds")
+/// The refusal of a pin that the witness of its own record has passed, before the record is ordered or after.
+fn pin_lapsed() -> Anomaly {
+    Anomaly::from_code(PIN_EXPIRY, "The pin would expire before it is held")
 }

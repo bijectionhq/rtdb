@@ -3728,18 +3728,23 @@ impl Writes<'_> {
         self.commit_one(writer_epoch, write).await.map(drop)
     }
 
+    /// [`Self::append_sections`] for a record that no witness may carry from `before` on. It is refused `SHARD_LATE` unsent
+    /// once the newest witness reaches `before`.
+    pub(super) async fn append_sections_before(
+        &mut self, writer_epoch: AppendAuthority, sections: rtdb_history::Entry, before: Timestamp,
+    ) -> Result<()> {
+        let sections = RecordSections::plain(sections)?;
+        self.database.require_settled_epoch(writer_epoch)?;
+        let mut write = self.reserve_control(writer_epoch, Record::Beacon)?;
+        write.carry(sections);
+        write.admit_before = Some(before);
+        self.commit_one(writer_epoch, write).await.map(drop)
+    }
+
     pub(super) async fn order_cursor_pin(
         &mut self, writer_epoch: AppendAuthority, pin: rtdb_fold_persisted::sections::HistoryPin, before: Timestamp,
     ) -> Result<Version> {
-        let mut meta = self.database.applied_head()?.meta.as_ref().clone();
-        // Both `meta.witnessed_lo()` and `pending_lower_under()` are already widened once, so this
-        // prediction matches the deterministic fold in `tx/src/replay.rs` identically (F15-P8-3)
-        // and reflects any stricter clock policy floor installed before sealing.
-        if let Some(lo) = self.database.db_log.seat().and_then(|seat| {
-            seat.witnessed.pending_lower_under(seat.log.policy_floor())
-        }) {
-            meta = meta.witnessed(Timestamp(lo.as_micros()));
-        }
+        let meta = self.database.head_under_next_witness()?;
         if let Some(enrollment) = pin.original_at {
             let held = meta.pin(&pin.name)
                 .filter(|held| held.at == Some(enrollment.0)

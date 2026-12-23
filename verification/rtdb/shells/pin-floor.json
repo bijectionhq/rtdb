@@ -9,7 +9,8 @@
     {
       "paths": ["rust/crates/fold-persisted/src/history/pins.rs"],
       "require": {
-        "both folded placements absorb closed names before admission": "(?s)fn apply_cursor_pin\\(.*?if self\\.closed\\.rejects\\(&name, pin\\.expires, witnessed_lo\\) \\{\\s+return Ok\\(\\(\\)\\);\\s+\\}\\s+let pin = fold_cursor_pin\\(.*?fn apply_pin\\(.*?if self\\.closed\\.rejects\\(&name, pin\\.expires, witnessed_lo\\) \\{\\s+return Ok\\(\\(\\)\\);"
+        "both folded placements absorb closed names before admission": "(?s)fn apply_cursor_pin\\(.*?if self\\.closed\\.rejects\\(&name, pin\\.expires, witnessed_lo\\) \\{\\s+return Ok\\(\\(\\)\\);\\s+\\}\\s+let pin = fold_cursor_pin\\(.*?fn apply_pin\\(.*?if self\\.closed\\.rejects\\(&name, pin\\.expires, witnessed_lo\\) \\{\\s+return Ok\\(\\(\\)\\);",
+        "a placement that its own record's witness has passed is not held, and stops no replay": "if !self\\.pins\\.contains_key\\(&name\\) \\{\\s+if !pin\\.holds\\(witnessed_lo\\) \\{ return Ok\\(\\(\\)\\); \\}"
       }
     },
     {
@@ -36,6 +37,7 @@
       ],
       "require": {
         "a cursor pin takes the verified admission of a hold before its record": "async fn update_cursor_pin\\([\\s\\S]*?let read_floor = self\\.database\\.fork_history\\(\\)\\.restorable_range\\(\\)\\.await\\?\\.from;\\s*if !admits_hold\\(after\\.0, time\\.unwrap_or\\(Timestamp::MIN\\)\\.0, floor\\.position, read_floor\\.0\\) \\{\\s*return Err\\(basis_retired\\(\\)\\);[\\s\\S]*?order_cursor_pin\\(",
+        "a pin is judged under the witness that its record will carry": "let meta = self\\.database\\.head_under_next_witness\\(\\)\\?;\\s*if meta\\.pin_closed\\(name, None\\)[\\s\\S]*?let pinned = meta\\.fold_control\\(&checked,[\\s\\S]*?let before = meta\\.placement_stands_until\\(name, expires, terms\\.settling\\);[\\s\\S]*?append_sections_before\\(writer_epoch, rtdb_history::Entry::new\\(vec!\\[section\\]\\)\\?, before\\)\\.await",
         "a held feed pin is confirmed only by a writer that read the log": "async fn pin_feed\\([^{]*\\{\\s*self\\.database\\.refresh\\(\\)\\.await\\?;\\s*self\\.database\\.authority\\(\\)\\?;"
       }
     },
@@ -44,6 +46,7 @@
         "rust/crates/writer/src/pipeline.rs"
       ],
       "require": {
+        "the next witness is the pending one, beside the folded one": "fn head_under_next_witness\\(&self\\)[\\s\\S]*?pending_lower_under\\(seat\\.log\\.policy_floor\\(\\)\\)\\);\\s*Ok\\(match pending \\{ Some\\(lo\\) => meta\\.witnessed\\(Timestamp\\(lo\\.as_micros\\(\\)\\)\\), None => meta \\}\\)",
         "the window already in force is confirmed only by a writer that read the log": "async fn set_history_window\\([^{]*\\{\\s*self\\.require_admitted\\([^;]*;\\s*self\\.refresh\\(\\)\\.await\\?;\\s*let writer_epoch = self\\.authority\\(\\)\\?;\\s*if self\\.history_window\\(\\)\\? == window \\{ return Ok\\(\\(\\)\\); \\}",
         "a pin at one shard holds the head's time at the head and every time below it": "let time = if cut\\.basis\\.position\\(\\) == at\\.0 \\{ cut\\.system_time \\} else \\{ Timestamp::MIN \\};\\s*Ok\\(\\(self\\.read_pins\\.pin\\(at,\\s*time\\),\\s*head\\)\\)"
       }

@@ -85,7 +85,6 @@ pub const PARK_TAIL_MOVING: Code = Code::new("rtdb/park-tail-moving", Kind::Busy
 pub const PARK_TAIL_RETAINED: Code = Code::new("rtdb/park-tail-retained", Kind::Busy(BusyKind::Busy));
 pub const PARK_UNSETTLED: Code = Code::new("rtdb/park-unsettled", Kind::Busy(BusyKind::ParkUnsettled));
 pub const PIN_POSITION: Code = Code::new("rtdb/pin-position", Kind::Fault(FaultKind::Internal));
-pub const PIN_UNKNOWN: Code = Code::new("rtdb/pin-unknown", Kind::NotFound(NotFoundKind::NotFound));
 pub const PIPELINE_FULL: Code = Code::new("rtdb/pipeline-full", Kind::Busy(BusyKind::Busy));
 pub const PREDECESSOR_UNSIGNED: Code = Code::new("rtdb/predecessor-unsigned", Kind::Fault(FaultKind::Internal));
 pub const PUBLISH_UNSETTLED: Code = Code::new("rtdb/publish-unsettled", Kind::Busy(BusyKind::Busy));

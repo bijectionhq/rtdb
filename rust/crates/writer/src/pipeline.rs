@@ -645,6 +645,16 @@ impl WriterCore {
         self.read_head(self.durable_transactions()?.head())
     }
 
+    /// The metadata of the applied head under the keeper witness that the next record carries. A replay folds that witness
+    /// before the sections of the record, so a control record that depends on time is judged over this head.
+    fn head_under_next_witness(&self) -> Result<rtdb_fold_persisted::history::DbHead> {
+        let meta = self.applied_head()?.meta.as_ref().clone();
+        // The folded and the pending bound are both widened once already. The policy floor counts in, since a stricter clock
+        // policy can be installed before the record is sealed.
+        let pending = self.db_log.seat().and_then(|seat| seat.witnessed.pending_lower_under(seat.log.policy_floor()));
+        Ok(match pending { Some(lo) => meta.witnessed(Timestamp(lo.as_micros())), None => meta })
+    }
+
     /// The applied head with every stored row that a count has to hold. Held copies that no closing record keeps are among them,
     /// because the record that removes them takes them out of the count.
     fn counted_head(&self) -> Result<HeadState> { self.erasure().masked(self.durable_transactions()?.head()) }

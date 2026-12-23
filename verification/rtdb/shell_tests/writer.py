@@ -1956,6 +1956,20 @@ class WriterShellTests(ShellCase):
             "if !admits_hold(cut, time.0, floor.position, range.from.0) { return Err(basis_retired()); }",
             ("", "if !admits_hold(cut, time.0, 0, range.from.0) { return Err(basis_retired()); }"))
 
+    def test_a_pin_is_judged_under_the_witness_of_its_own_record(self):
+        for law, original, mutants in (
+            ("a pin is judged under the witness that its record will carry",
+             "let meta = self.database.head_under_next_witness()?;\n                if meta.pin_closed(name, None)",
+             ("let meta = self.database.applied_head()?.meta;\n                if meta.pin_closed(name, None)",)),
+            ("a pin is judged under the witness that its record will carry",
+             "let before = meta.placement_stands_until(name, expires, terms.settling);", ("let before = expires;",)),
+            ("a placement that its own record's witness has passed is not held, and stops no replay",
+             "if !pin.holds(witnessed_lo) { return Ok(()); }", ("",)),
+            ("the next witness is the pending one, beside the folded one",
+             "Some(lo) => meta.witnessed(Timestamp(lo.as_micros())), None => meta", ("_ => meta",)),
+        ):
+            self.check_rejected_replacements("pin-floor", law, original, mutants)
+
     def test_an_answer_that_appends_nothing_reads_the_log_first(self):
         shell = "pin-floor"
         window = "the window already in force is confirmed only by a writer that read the log"

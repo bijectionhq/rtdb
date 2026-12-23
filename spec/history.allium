@@ -1019,6 +1019,14 @@ rule PinFenceSettlement {
     -- Both engines check the fence even on an unchanged renewal before returning its original cut.
     -- The writer checks again after resolving the history floor, and replay cannot recreate a release target lost at the header witness.
     -- An arming whose fence the folded bound has already reached is refused OutOfWindow; a replay that folds one settles it at once.
+    -- The writer judges a pin when its request runs, under the keeper witness that the pin's own record will carry, since the fold takes that witness before the pin.
+    -- The record is sealed only while its witness is below the pin's expiry, the expiry of the live pin that it renews, and every fence that its admission counts on.
+    -- Below them a later witness never raises the charged count, so the fold admits what the writer ordered.
+    -- A pin that the newest witness has passed is refused rtdb/pin-expiry and orders nothing.
+    -- Late means late by that witness and not by true time.
+    -- An ordered placement that its own record's witness has passed folds to a pin that is not held, on every node alike, and its caller is told rtdb/pin-expiry.
+    -- One old record can still stop an open: a replacement that an earlier writer ordered into a full class, or a full account, after the fence of the pin that it replaces.
+    -- Such an open is reported as refused; only test data can hold such a record, and the operator resets that database.
     -- An armed pin is therefore a Logkeeper.Settlement waiting record on its submission: pending until a receipt, a definite refusal or the fence decides it kept or released, never lapsed at its own expiry.
     -- A crash of the holder's process, a lost release and an abandoned holder are the same case: the holder never sends again, and the register decides from what it recorded.
     -- Submit and Publish use the same receipt key for the same principal and retry key.

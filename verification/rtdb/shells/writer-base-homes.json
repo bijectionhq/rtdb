@@ -29,7 +29,7 @@
         "rust/crates/writer/src/pipeline/backup.rs"
       ],
       "require": {
-        "A named pin checks its local floor before appending the hold": "let floor = RestorableFloor::from_head\\(&log\\.head\\(\\)\\.await\\.map_err\\(log_error\\)\\?\\)\\.map_err\\(log_error\\)\\?;\\s*if !admits_hold\\(cut, time\\.0, floor\\.position, range\\.from\\.0\\) \\{ return Err\\(basis_retired\\(\\)\\); \\}[\\s\\S]*?self\\.database\\.writes\\(\\)\\.append_sections\\(writer_epoch, rtdb_history::Entry::new\\(vec!\\[section\\]\\)\\?\\)\\.await\\?;"
+        "A named pin checks its local floor before appending the hold": "let floor = RestorableFloor::from_head\\(&log\\.head\\(\\)\\.await\\.map_err\\(log_error\\)\\?\\)\\.map_err\\(log_error\\)\\?;\\s*if !admits_hold\\(cut, time\\.0, floor\\.position, range\\.from\\.0\\) \\{ return Err\\(basis_retired\\(\\)\\); \\}[\\s\\S]*?self\\.database\\.writes\\(\\)\\.append_sections_before\\(writer_epoch, rtdb_history::Entry::new\\(vec!\\[section\\]\\)\\?, before\\)\\.await"
       }
     }
   ]

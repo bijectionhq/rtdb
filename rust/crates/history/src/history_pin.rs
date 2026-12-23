@@ -671,6 +671,16 @@ pub fn fold_cursor_pin<'a>(
     }
 }
 
+/// The keeper witness below which the fold admits a new or renewed pin wherever its writer did: it lapses no pin that the
+/// writer took for live, and settles no arming that the writer counted on. `fences` are those of the armings on the pin's own
+/// request and of `held`, the live pin that it renews. A fence disarms a released pin, which then charges its class again.
+pub fn placement_stands_until(
+    expires: Timestamp, held: Option<HistoryPinState>, fences: impl IntoIterator<Item = Timestamp>,
+) -> Timestamp {
+    let fence = fences.into_iter().map(|fence| fence.0).min();
+    Timestamp(pin_charge::stands_until(expires.0, held.map(|held| held.expires.0), fence))
+}
+
 /// The live pin under `name`, in any class, and the pins of `class` [`charged`] against a new pin armed with `asking`.
 fn live_membership<'a>(
     name: &str, class: PinClass, asking: Option<PinSettling>, pins: impl IntoIterator<Item = (&'a String, &'a HistoryPinState)>,

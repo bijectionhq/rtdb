@@ -1,15 +1,23 @@
 {
   "summary": "History register charge, selected count, maximum survivor count and account/class admission.",
-  "flags": ["--no-external-by-default", "--verify-module", "budget", "--verify-module", "production"],
+  "flags": ["--no-external-by-default", "--verify-module", "budget", "--verify-module", "production", "--verify-module", "laws"],
   "foreign_contracts": ["logkeeper-count-admits-one"],
   "required_functions": {
     "proof::production::charged": "rust/crates/history/src/pin_charge.rs",
     "proof::production::count_step": "rust/crates/history/src/pin_charge.rs",
     "proof::production::surviving": "rust/crates/history/src/pin_charge.rs",
     "proof::production::default_slots": "rust/crates/history/src/pin_charge.rs",
-    "proof::production::admits": "rust/crates/history/src/pin_charge.rs"
+    "proof::production::admits": "rust/crates/history/src/pin_charge.rs",
+    "proof::production::stands_until": "rust/crates/history/src/pin_charge.rs",
+    "proof::laws::a_later_witness_below_every_fence_never_raises_the_count": "verification/verus/pin_charge/laws.rs",
+    "proof::laws::what_the_writer_orders_the_fold_accepts": "verification/verus/pin_charge/laws.rs"
   },
   "controls": {
+    "a_fence_does_not_bound_the_record": {
+      "defect": "A record carries a witness past the fence of an arming that its admission counted on.",
+      "mutate": [{"file":"rust/crates/history/src/pin_charge.rs","find":"pub fn stands_until(expires: i64, held: Option<i64>, fence: Option<i64>) -> i64 {\n    let first = match held { Some(held) => if held < expires { held } else { expires }, None => expires };\n    match fence { Some(fence) => if fence < first { fence } else { first }, None => first }","replace":"pub fn stands_until(expires: i64, held: Option<i64>, fence: Option<i64>) -> i64 {\n    let first = match held { Some(held) => if held < expires { held } else { expires }, None => expires };\n    first"}],
+      "expect": [{"file":"rust/crates/history/src/pin_charge.rs","function":"stands_until","category":"postcondition not satisfied"}]
+    },
     "commit_arm_takes_another_release": {
       "defect": "A refusal keeps both commit arms.",
       "mutate": [{"file":"rust/crates/history/src/pin_charge.rs","find":"pub fn charged(live: bool, placement: bool, releases: bool) -> bool {\n    live && !(placement && releases)","replace":"pub fn charged(live: bool, placement: bool, releases: bool) -> bool {\n    live && !releases"}],
