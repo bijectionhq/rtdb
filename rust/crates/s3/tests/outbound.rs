@@ -128,6 +128,8 @@ async fn probe_and_exercise_registers(reply: Lifecycle) {
                     "<ListVersionsResult><IsTruncated>false</IsTruncated></ListVersionsResult>", None),
                 ("GET /test-bucket/registers/one", "206 Partial Content", "etag: \"fixture\"\r\nContent-Range: bytes 0-1/4\r\nConnection: close\r\n", "rt", None),
                 ("GET /test-bucket/immutable/one", "206 Partial Content", "Content-Range: bytes 0-1/4\r\nConnection: close\r\n", "rt", None),
+                ("GET /test-bucket/registers/one", "200 OK", "etag: \"fixture\"\r\nConnection: close\r\n", "rt", None),
+                ("GET /test-bucket/immutable/one", "200 OK", "Connection: close\r\n", "rt", None),
                 ("GET /test-bucket/immutable/one", "206 Partial Content", "Content-Range: bytes 0-1/4\r\n", "rt", Some("range: bytes=0-1")),
                 ("GET /test-bucket/immutable/one", "206 Partial Content", "Content-Range: bytes 0-1/4\r\n", "rt", Some("range: bytes=2-3")),
             ]);
@@ -155,10 +157,10 @@ async fn probe_and_exercise_registers(reply: Lifecycle) {
                 connection.read_exact(&mut payload).await.unwrap();
                 assert_eq!(&payload, b"rtdb");
             }
-            let response = format!(
-                "HTTP/1.1 {status}\r\n{headers}Content-Type: application/xml\r\nContent-Length: {}\r\n\r\n{body}",
-                body.len(),
-            );
+            // A whole object that only the end of its connection ends: no header says whether more was to come.
+            let names_no_end = status == "200 OK" && headers.contains("Connection: close\r\n");
+            let length = if names_no_end { String::new() } else { format!("Content-Length: {}\r\n", body.len()) };
+            let response = format!("HTTP/1.1 {status}\r\n{headers}Content-Type: application/xml\r\n{length}\r\n{body}");
             connection.write_all(response.as_bytes()).await.unwrap();
             if headers.contains("Connection: close\r\n") {
                 connection.shutdown().await.unwrap();
@@ -219,11 +221,15 @@ async fn probe_and_exercise_registers(reply: Lifecycle) {
         assert!(matches!(versions, Err(Error::Remote { .. })), "{versions:?}");
         let register = provider.registers.get_tagged(&key, &ctx).await;
         let whole = provider.immutable.read(&key, None, &ctx).await;
+        let endless_register = provider.registers.get_tagged(&key, &ctx).await;
+        let endless_object = provider.immutable.read(&key, None, &ctx).await;
         assert_eq!(provider.immutable.read(&key, Some(0..2), &ctx).await.unwrap(), "rt");
         let shifted = provider.immutable.read(&key, Some(2..4), &ctx).await;
         assert!(matches!(shifted, Err(Error::Remote { .. })), "{shifted:?}");
         assert!(matches!(register, Err(Error::Remote { .. })), "{register:?}");
         assert!(matches!(whole, Err(Error::Remote { .. })), "{whole:?}");
+        assert!(matches!(endless_register, Err(Error::Remote { .. })), "{endless_register:?}");
+        assert!(matches!(endless_object, Err(Error::Remote { .. })), "{endless_object:?}");
     };
     tokio::time::timeout(Duration::from_secs(10), async { tokio::join!(serve, exercise) }).await.unwrap();
 }
