@@ -1,5 +1,5 @@
 {
-  "summary": "A time series block's retraction deltas ascend by version, and a read at a cut sees exactly the prefix committed at or before it (RTDB Read.Changes seenAt, seen_prefix_is_filter): every VersionedRetractions operation (mask, point and range checks, count, delta recording, compaction, fork truncation, rewind) takes that prefix; a later cut sees more, a delta at the cut is the last one seen, and a new delta goes right after the prefix. slot_at is record_delta's placement: a delta at a recorded version merges into the last seen one, any other is inserted right after the seen prefix, which keeps the deltas ascending (inserted_ascends). follows is decode's order check: a delta is accepted only after an older one, so every decoded sequence ascends (pushed_ascends).",
+  "summary": "A time series block's retraction deltas ascend by version, and a read at a cut sees exactly the prefix committed at or before it (RTDB Read.Changes seenAt, seen_prefix_is_filter): every VersionedRetractions operation (mask, point and range checks, count, delta recording, compaction, fork truncation, rewind) takes that prefix; a later cut sees more, a delta at the cut is the last one seen, and a new delta goes right after the prefix. slot_at is record_delta's placement: a delta at a recorded version merges into the last seen one, any other is inserted right after the seen prefix, which keeps the deltas ascending (inserted_ascends). follows is decode's order check: a delta is accepted only after an older one, so every decoded sequence ascends (pushed_ascends). The frame around the bitmaps is read whole or not at all: retractions that are stored read back, bytes that are read are their one stored form, and bytes that are refused store none (read_retractions, stored_retractions_read_back, retractions_have_one_stored_form, a_refused_input_stores_no_retractions); one delta behind its block likewise (read_block_delta). The bytes inside a bitmap are not decided here.",
   "caller_sources": [
     "rust/crates/format/src/timeseries.rs"
   ],
@@ -10,7 +10,9 @@
     "--verify-module",
     "retraction_cut",
     "--verify-module",
-    "laws"
+    "laws",
+    "--verify-module",
+    "retraction_frame"
   ],
   "required_functions": {
     "proof::retraction_cut::seen_at": "rust/crates/format/src/timeseries/retraction_cut.rs",
@@ -21,7 +23,22 @@
     "proof::retraction_cut::slot_at": "rust/crates/format/src/timeseries/retraction_cut.rs",
     "proof::retraction_cut::inserted_ascends": "rust/crates/format/src/timeseries/retraction_cut.rs",
     "proof::retraction_cut::follows": "rust/crates/format/src/timeseries/retraction_cut.rs",
-    "proof::retraction_cut::pushed_ascends": "rust/crates/format/src/timeseries/retraction_cut.rs"
+    "proof::retraction_cut::pushed_ascends": "rust/crates/format/src/timeseries/retraction_cut.rs",
+    "proof::retraction_frame::read_bitmap": "rust/crates/format/src/timeseries/retraction_frame.rs",
+    "proof::retraction_frame::write_bitmap": "rust/crates/format/src/timeseries/retraction_frame.rs",
+    "proof::retraction_frame::read_delta": "rust/crates/format/src/timeseries/retraction_frame.rs",
+    "proof::retraction_frame::write_delta": "rust/crates/format/src/timeseries/retraction_frame.rs",
+    "proof::retraction_frame::read_block_delta": "rust/crates/format/src/timeseries/retraction_frame.rs",
+    "proof::retraction_frame::read_retractions": "rust/crates/format/src/timeseries/retraction_frame.rs",
+    "proof::retraction_frame::a_stored_bitmap_reads_back": "rust/crates/format/src/timeseries/retraction_frame.rs",
+    "proof::retraction_frame::a_bitmap_has_one_stored_form": "rust/crates/format/src/timeseries/retraction_frame.rs",
+    "proof::retraction_frame::a_stored_delta_reads_back": "rust/crates/format/src/timeseries/retraction_frame.rs",
+    "proof::retraction_frame::a_delta_has_one_stored_form": "rust/crates/format/src/timeseries/retraction_frame.rs",
+    "proof::laws::stored_deltas_read_back": "verification/verus/retraction_cut/laws.rs",
+    "proof::laws::deltas_have_one_stored_form": "verification/verus/retraction_cut/laws.rs",
+    "proof::laws::stored_retractions_read_back": "verification/verus/retraction_cut/laws.rs",
+    "proof::laws::retractions_have_one_stored_form": "verification/verus/retraction_cut/laws.rs",
+    "proof::laws::a_refused_input_stores_no_retractions": "verification/verus/retraction_cut/laws.rs"
   },
   "controls": {
     "a_delta_at_the_cut_is_unseen": {
@@ -105,6 +122,57 @@
         {
           "file": "rust/crates/format/src/timeseries/retraction_cut.rs",
           "function": "follows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "bytes_after_a_blocks_delta_are_let_through": {
+      "defect": "Bytes after the delta of a block are dropped.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/timeseries/retraction_frame.rs",
+          "find": "    if rest.len() != 0 { return Err(Misread::Trailing); }\n    #[cfg(verus_keep_ghost)]\n    proof! { assert(rest@ =~= Seq::empty()); }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/timeseries/retraction_frame.rs",
+          "function": "read_block_delta",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "deltas_are_read_in_any_order": {
+      "defect": "Deltas are taken in any order of their versions.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/timeseries/retraction_frame.rs",
+          "find": "        if !retraction_cut::follows(newest, frame.version) { return Err(Misread::Order); }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/timeseries/retraction_frame.rs",
+          "function": "read_retractions",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_bitmap_of_any_length_is_read": {
+      "defect": "A bitmap may declare any length.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/timeseries/retraction_frame.rs",
+          "find": "    if length > MAX_BITMAP_BYTES { return Err(Misread::BitmapLimit); }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/timeseries/retraction_frame.rs",
+          "function": "read_bitmap",
           "category": "postcondition not satisfied"
         }
       ]

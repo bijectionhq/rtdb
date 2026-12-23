@@ -6,6 +6,12 @@ extern crate self as rtdb_value;
 pub mod coord;
 #[path = "../../../rust/crates/format/src/timeseries/retraction_cut.rs"]
 mod retraction_cut;
+#[path = "../../../rust/crates/format/src/field.rs"]
+mod field;
+#[path = "../../../rust/crates/format/src/timeseries/retraction_frame.rs"]
+mod retraction_frame;
+#[path = "../../../rust/crates/value/src/varint.rs"]
+pub mod varint;
 
 mod laws;
 
