@@ -468,8 +468,8 @@ mod tests {
 
     #[test]
     fn a_frame_of_an_unknown_kind_hides_the_last_time_of_its_pack() {
-        let header = |flags: u8, time: i64, rest: &[u8]| {
-            let mut bytes = vec![10, 0x81];
+        let header = |variant: u8, flags: u8, time: i64, rest: &[u8]| {
+            let mut bytes = vec![10, variant];
             bytes.extend([1; 16]);
             bytes.extend([4; 32]);
             bytes.push(flags);
@@ -478,12 +478,14 @@ mod tests {
             bytes.extend(rest);
             FrameHeader::decode(&bytes).unwrap()
         };
-        let mut mark = vec![0x13];
-        mark.extend([2; 32]);
-        let (first, second, mark) = (header(0x11, 10, &[]), header(0x11, 20, &[]), header(0x19, 30, &mark));
+        let known = |time| header(1, 0x11, time, &[]);
+        let mut control = vec![0x13];
+        control.extend([2; 32]);
+        let (first, second, unknown) = (known(10), known(20), header(0x81, 0x19, 30, &control));
         assert_eq!(last_committed([&first, &second].into_iter()).unwrap(), Some(Timestamp(20)));
-        assert_eq!(last_committed([&mark, &second].into_iter()).unwrap(), Some(Timestamp(20)));
-        assert!(last_committed([&first, &mark].into_iter()).is_err());
+        assert_eq!(last_committed([&unknown, &second].into_iter()).unwrap(), Some(Timestamp(20)));
+        assert_eq!(last_committed([&first, &unknown].into_iter()).unwrap_err().code,
+            rtdb_history::errors::FRAME_EXTENSION_UNSUPPORTED);
     }
 
     #[test]

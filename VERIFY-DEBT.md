@@ -7687,3 +7687,5 @@ It may name a row as stale because `glue.py` certifies the function; delete such
 - `rtdb-cow-tree`: `new_references_leave_summary_bytes_empty_and_reused_references_keep_them` built two leaves of one row, which the writer joins at the next write since a page below the root is at least half full, so the new root was a leaf and had no children. The test now builds two leaves of half a page, and `two_short_leaves_become_one_root_leaf_with_every_row` holds the joined case. Not run: both tests.
 - fix(history,read), 2026-12-23: a child refuses an exact cut that a restore of its parent undid (`Lineage::undone_before_birth`, Verus `restore_spans` `before_birth`, two controls). Not run:
   build, `cargo test --locked -p rtdb-fold-persisted --lib open_basis`, `-- lookup`, `-- fork_child`, Verus area `restore_spans`, the shell checks. Read, not proved: that the inherited list is `one_line`.
+- test(reclaim-ledger), 2026-12-23: `a_frame_of_an_unknown_kind_hides_the_last_time_of_its_pack` gave its known frames the variant of an unknown one. Not run:
+  `cargo test --locked -p rtdb-reclaim-ledger --lib a_frame_of_an_unknown_kind`.
