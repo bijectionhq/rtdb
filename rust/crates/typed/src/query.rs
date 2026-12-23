@@ -455,6 +455,7 @@ impl Query {
             Shape::Rows { project: projection, order, after, .. } => {
                 row_project(projection)?;
                 check_order(order, def)?;
+                // The position of a page in storage order is a row key, which is no order value and no id.
                 if crate::read::primary_order(&self.predicate, order) {
                     return crate::read::check_primary_cursor(&self.predicate, after.as_ref(), def.valid_time());
                 }
@@ -462,14 +463,18 @@ impl Query {
                     return Err("Expiry requires primary row order".into());
                 }
                 match after {
-                    Some(after) if after.0.len() == order.len() + 1 => Ok(()),
+                    Some(after) if after.0.len() == order.len() + 1 => {}
                     Some(after) if (after.0.len() == order.len() + 2
                         || (def.valid_time() && after.0.len() == order.len() + 3 && after.valid_start(order).is_some()))
                         && after.place(order).is_some_and(|place| {
                         (1..=super::model::MAX_KEY_BYTES).contains(&place.len()) && self.predicate.admits_place(place)
-                    }) => Ok(()),
-                    Some(_) => Err("A row cursor holds the order values and id, optionally followed by the place and valid start".to_owned()),
-                    _ => Ok(()),
+                    }) => {}
+                    Some(_) => return Err("A row cursor holds the order values and id, optionally followed by the place and valid start".to_owned()),
+                    None => return Ok(()),
+                }
+                match after.as_ref().and_then(|after| after.mistyped(order, def)) {
+                    Some(operand) => Err(operand.to_string()),
+                    None => Ok(()),
                 }
             }
             Shape::UnitRows { project: projection, after, .. } => {
@@ -1166,6 +1171,31 @@ mod tests {
         let Answer::Rows { rows: page, resume } = crate::read::row_answer(&read, &def(), read.predicate.spans_places(), rows.iter().map(|(row, extra)| (row, extra)), &mut Workspace::default()).unwrap() else { panic!("rows") };
         assert_eq!(page.iter().map(|(row, _)| row.id.clone()).collect::<Vec<_>>(), vec![b"b".to_vec(), b"d".to_vec()]);
         assert_eq!(resume, Some(Keyset(vec![Value::Int64(2), Value::Id(b"d".to_vec())])));
+    }
+
+    #[test]
+    fn a_page_resumes_after_a_row_key_in_storage_order_alone() {
+        let key = || Value::Binary(rtdb_value::place::row_key(b"p", b"a"));
+        let id = || Value::Id(b"a".to_vec());
+        let by = |column| vec![OrderKey { column, descending: false }];
+        let n = || by(Column::Field("n".into()));
+        let check = |places: &[&[u8]], order: Vec<OrderKey>, after| {
+            let mut read = query(Shape::Rows { project: Projection::All, order, limit: 2, after: Some(Keyset(after)) });
+            read.predicate.places = places.iter().map(|place| place.to_vec()).collect();
+            read.check(&def())
+        };
+        let (one, two): ([&[u8]; 1], [&[u8]; 2]) = ([b"p"], [b"p", b"q"]);
+        assert_eq!(check(&one, vec![], vec![key()]), Ok(()));
+        assert_eq!(check(&one, by(Column::Id), vec![key()]), Ok(()));
+        assert!(check(&one, vec![], vec![Value::Binary(vec![1])]).is_err(), "bytes that are no row key");
+        assert!(check(&one, vec![], vec![id()]).is_err());
+        assert!(check(&one, n(), vec![key()]).is_err(), "a row key under another order");
+        assert_eq!(check(&two, vec![], vec![id(), Value::Binary(b"q".to_vec())]), Ok(()));
+        assert_eq!(check(&two, vec![], vec![key()]).unwrap_err(), "The operand for column _id must be Id, and it is Binary");
+        for value in [Value::Int64(1), Value::Null] {
+            assert_eq!(check(&one, n(), vec![value, id()]), Ok(()));
+        }
+        assert_eq!(check(&one, n(), vec![key(), id()]).unwrap_err(), "The operand for column n must be Int64, and it is Binary");
     }
 
     #[test]

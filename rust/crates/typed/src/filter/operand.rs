@@ -1,8 +1,8 @@
-//! The operands that a filter's admission refuses.
+//! The operands and the positions that an admission refuses.
 
 use std::{borrow::Cow, fmt};
 
-use super::{Column, Filter, Predicate, kind::{self, Fault, Kind}};
+use super::{Column, Filter, Keyset, OrderKey, Predicate, kind::{self, Fault, Kind}};
 use crate::model::{ColumnType, EXPIRES, ID, TableDef, UNITS, VALID_FROM, VALID_TO, Value};
 
 /// A test whose operand is of a kind that its column does not compare with.
@@ -100,6 +100,16 @@ fn contained(ty: &ColumnType, value: &Value) -> Option<Fault> {
     kind::contained(Kind::of_type(item), Kind::of_value(value)).or_else(|| items(item, value))
 }
 
+impl Keyset {
+    /// The first order value, or the id after them, of a kind that its column does not compare with. A null is of every
+    /// kind, as an absent value has a place in every order.
+    pub(crate) fn mistyped(&self, order: &[OrderKey], def: &TableDef) -> Option<MistypedOperand> {
+        order.iter().map(|key| &key.column).chain([&Column::Id]).zip(&self.0).find_map(|(column, value)| {
+            operand(&column.shown(def)?, value).map(|fault| MistypedOperand { column: column.clone(), fault })
+        })
+    }
+}
+
 impl Filter {
     /// The first test whose operand is of a kind that its column does not compare with. A null operand is of every kind,
     /// as its test is unknown for each row.
@@ -113,7 +123,8 @@ impl Filter {
             Self::Contains { column, value } => (column, contained(&column.shown(def)?, value)),
             Self::And(terms) | Self::Or(terms) => return terms.iter().find_map(|term| term.mistyped_operand(def)),
             Self::Not(term) => return term.mistyped_operand(def),
-            Self::Prefix { .. } | Self::IsNull(_) | Self::Keyset { .. } | Self::PlaceSet { .. } | Self::PlaceSetUnion { .. } => return None,
+            Self::Keyset { order, key, .. } => return key.mistyped(order, def),
+            Self::Prefix { .. } | Self::IsNull(_) | Self::PlaceSet { .. } | Self::PlaceSetUnion { .. } => return None,
         };
         fault.map(|fault| MistypedOperand { column: column.clone(), fault })
     }
@@ -129,7 +140,7 @@ impl Predicate {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{filter::Compare, model::{ColumnDef, F64, TableName}};
+    use crate::{filter::{Compare, KeysetSide}, model::{ColumnDef, F64, TableName}};
 
     fn def() -> TableDef {
         let column = |name: &str, ty| ColumnDef { name: name.into(), ty, nullable: true, backfill: None };
@@ -186,6 +197,22 @@ mod tests {
         assert_eq!(holds(field("n"), Value::Int64(1)).unwrap(), "Column n is Int64, and a containment test needs a list");
         let whole = Filter::Compare { column: field("counts"), op: Compare::Eq, value: Value::List(vec![Value::Decimal { scale: 0, unscaled: 1 }]) };
         assert_eq!(message(&whole).unwrap(), "The operand for an item of column counts must be Int64, and it is Decimal");
+    }
+
+    #[test]
+    fn a_position_holds_the_kinds_of_its_order_and_then_an_id() {
+        let id = || Value::Id(vec![1]);
+        let at = |columns: &[&str], values: Vec<Value>| message(&Filter::Keyset {
+            order: columns.iter().map(|name| OrderKey { column: field(name), descending: false }).collect(),
+            key: Keyset(values), side: KeysetSide::After,
+        });
+        for value in [Value::Int64(1), Value::Null, Value::Decimal { scale: 1, unscaled: 15 }] {
+            assert_eq!(at(&["n", "f"], vec![value, Value::Null, id()]), None);
+        }
+        assert_eq!(at(&[], vec![Value::Id(vec![])]), None);
+        assert_eq!(at(&["n"], vec![Value::Binary(vec![1]), id()]).unwrap(), "The operand for column n must be Int64, and it is Binary");
+        assert_eq!(at(&["n", "f"], vec![Value::Int64(1), Value::Int64(1), id()]).unwrap(), "The operand for column f must be Float64, and it is Int64");
+        assert_eq!(at(&["n"], vec![Value::Int64(1), Value::Binary(vec![1])]).unwrap(), "The operand for column _id must be Id, and it is Binary");
     }
 
     #[test]

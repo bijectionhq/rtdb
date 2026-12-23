@@ -6,8 +6,8 @@ use rtdb_index::{lifecycle::StageLease, total::{Overflow, TotalFrame}};
 use rtdb_typed::{
     erase::binding,
     filter::{
-        Column, Compare, Filter, MembershipInterval, MembershipIntervalSet, MembershipRegistry,
-        PlaceSetSelector, PlaceSetUnion, Predicate, ValidSelect,
+        Column, Compare, Filter, Keyset, KeysetSide, MembershipInterval, MembershipIntervalSet, MembershipRegistry,
+        OrderKey, PlaceSetSelector, PlaceSetUnion, Predicate, ValidSelect,
     },
     generation_floor::GenerationFloor,
     instant,
@@ -76,6 +76,7 @@ pub fn vectors(epoch: Timestamp) -> Vec<Vector> {
     vectors.extend(f.refusals());
     vectors.push(f.visibility_declarations());
     vectors.push(f.operand_kinds());
+    vectors.push(f.position_kinds());
     vectors.push(f.placement_declarations());
     vectors.push(f.retraction());
     vectors.push(f.uniqueness());
@@ -2185,6 +2186,57 @@ impl Fixture {
             features: &[],
             setup: vec![self.batch(1, vec![define(&def)])],
             operation,
+        }
+    }
+
+    fn position_kinds(&self) -> Vector {
+        let mut def = self.def("position_kinds");
+        def.columns.push(column("n", ColumnType::Int64, true, None));
+        def.indexes.push(IndexDef { name: "by_n".into(), kind: IndexKind::Ordered { columns: vec!["n".into()] } });
+        let written = |id: u8| {
+            let mut row = row(HERE, id, "kept");
+            row.columns.insert("n".into(), Term::Value(Value::Int64(i64::from(id))));
+            put(&def, row)
+        };
+        let by = |column, descending| vec![OrderKey { column, descending }];
+        let n = || by(Column::Field("n".into()), false);
+        let page = |order: Vec<OrderKey>, after: Vec<Value>| shape(&def, Shape::Rows {
+            project: Projection::All, order, limit: 32, after: Some(Keyset(after)),
+        });
+        let beyond = |values: Vec<Value>| Predicate {
+            filter: Some(Filter::Keyset { order: n(), key: Keyset(values), side: KeysetSide::After }), ..predicate(&def, HERE)
+        };
+        let counted = |values: Vec<Value>| Query { predicate: beyond(values), ..shape(&def, Shape::Count) };
+        let shown = |id: u8| cells(HERE, id, [("body", Value::Utf8("kept".into())), ("n", Value::Int64(i64::from(id)))]);
+        let (key, id) = (|id: u8| Value::Binary(row_key(HERE, &[id])), |id: u8| Value::Id(vec![id]));
+        let refused = || Expected::Read(ReadAnswer::InvalidQuery);
+        let mut two_places = page(vec![], vec![key(2)]);
+        two_places.predicate.places.insert(THERE.to_vec());
+        let guarded = |retry, values| Batch {
+            guards: vec![Guard::Absent { predicate: beyond(values) }], ..self.batch(retry, vec![written(4)])
+        };
+        let at = || Some("written");
+        Vector {
+            name: "a page resumes after a row key in storage order, and after values of its order's own kinds elsewhere",
+            features: &[],
+            setup: vec![self.batch(1, vec![define(&def)])],
+            operation: vec![
+                applied(self.batch(2, vec![written(1), written(2), written(3)]), "written"),
+                read(at(), page(vec![], vec![key(2)]), shown(3)),
+                read(at(), page(by(Column::Id, true), vec![key(2)]), shown(1)),
+                read(at(), page(n(), vec![Value::Int64(2), id(2)]), shown(3)),
+                read(at(), counted(vec![Value::Null, id(9)]), Expected::Read(ReadAnswer::Count(3))),
+                read(at(), counted(vec![Value::Decimal { scale: 1, unscaled: 15 }, id(9)]), Expected::Read(ReadAnswer::Count(2))),
+                read(at(), page(n(), vec![key(2), id(2)]), refused()),
+                read(at(), page(n(), vec![Value::Int64(2), Value::Binary(vec![2])]), refused()),
+                read(at(), page(vec![], vec![Value::Binary(vec![2])]), refused()),
+                read(at(), two_places, refused()),
+                read(at(), counted(vec![key(2), id(2)]), refused()),
+                submit(guarded(3, vec![key(2), id(2)]), Expected::Refused(Refusal::InvalidPredicate {
+                    detail: "Guard 0: The operand for column n must be Int64, and it is Binary".into(),
+                })),
+                applied(guarded(4, vec![Value::Int64(3), id(3)]), "guarded"),
+            ],
         }
     }
 
