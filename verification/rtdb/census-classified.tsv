@@ -840,7 +840,6 @@ rust/crates/domain/src/tenant.rs	declared	shell	try_from and require_within deci
 rust/crates/effects/src/entropy.rs	uuid_from	shell	fills the bytes once; uuid_v4 sets the version; open callees: fill_bytes (effects/src/deterministic.rs)
 rust/crates/effects/src/lib.rs	consume_budget	shell	passes the call to the runtime
 rust/crates/effects/src/lib.rs	yield_now	shell	yields once
-rust/crates/erase-ledger/src/erase_ledger.rs	captured_masks	shell	copies the held masks and their marks; open callees: newest (this file)
 rust/crates/erase-ledger/src/erase_ledger.rs	committed	shell	whole reads the entries; committed_prefix decides over them; open callees: whole (this file), committed_prefix (this file)
 rust/crates/erase-ledger/src/erase_ledger.rs	corrupt	shell	words an error
 rust/crates/erase-ledger/src/erase_ledger.rs	discharged_by	shell	names the evidence of each member of the scope for is_discharged, which decides
@@ -855,7 +854,7 @@ rust/crates/erase-ledger/src/erase_ledger.rs	prefixes	shell	names three director
 rust/crates/erase-ledger/src/erase_ledger.rs	purge_positions	shell	gives back the positions and the prepared flag of accounted_positions, without the mark; open callees: accounted_positions (this file)
 rust/crates/erase-ledger/src/erase_ledger.rs	put_mark_back	shell	restores the lost mark, if there is one
 rust/crates/erase-ledger/src/erase_ledger.rs	raise	shell	passes the call to advance_masking_mark, which decides; open callees: advance_masking_mark (erase-ledger/src/masking_mark.rs)
-rust/crates/erase-ledger/src/erase_ledger.rs	read_mark	shell	copies the marks of the held masks; open callees: newest (this file)
+rust/crates/erase-ledger/src/erase_ledger.rs	reading	shell	copies the held reading
 rust/crates/erase-ledger/src/erase_ledger.rs	record_logged_puncture	shell	one put of the record; open callees: put_once (this file)
 rust/crates/erase-ledger/src/erase_ledger.rs	restore	shell	passes the mark to the restore of the mark registers; open callees: restore (erase-ledger/src/masking_mark.rs)
 rust/crates/erase-ledger/src/erase_ledger.rs	scope	shell	copies the held ids
@@ -2431,7 +2430,7 @@ rust/crates/writer/src/pipeline/cut_evidence/home_archive.rs	idle_time_checkpoin
 rust/crates/writer/src/pipeline/erasure.rs	entered_after	shell	the verified entered_after decides
 rust/crates/writer/src/pipeline/erasure.rs	finish_mark_publication	shell	passes the call on with its own arguments; open callees: release_published (lineage/src/lineage/hold_fence.rs)
 rust/crates/writer/src/pipeline/erasure.rs	masked	shell	passes the call on with its own arguments
-rust/crates/writer/src/pipeline/erasure.rs	newest_read_entry	shell	asks the read mark for this database's newest entry; open callees: read_mark (erase-ledger/src/erase_ledger.rs)
+rust/crates/writer/src/pipeline/erasure.rs	newest_read_entry	shell	asks the held reading for this database's newest entry; open callees: reading, mark (erase-ledger/src/erase_ledger.rs)
 rust/crates/writer/src/pipeline/erasure.rs	replace_damaged_root	shell	passes the call on with its own arguments
 rust/crates/writer/src/pipeline/erasure.rs	require_ledger_room	shell	require_room_for decides; open callees: require_room_for (this file), ledger_subjects (tx/src/transact.rs)
 rust/crates/writer/src/pipeline/erasure/hold.rs	close_family_hold	shell	passes the call on with its own arguments

@@ -50,24 +50,25 @@ impl WriterCore {
     /// Confirms that the masks used by a recorded-cut census still belong to that cut, and that no unapplied
     /// ancestor erase mask has changed the database's logical census without advancing its head.
     pub async fn confirm_recorded_masks(&mut self, recorded: u64) -> Result<bool> {
-        let Some(ledgers) = self.erasure_reader.read_mark() else { return Ok(false); };
+        let Some(read) = self.erasure_reader.reading() else { return Ok(false); };
+        let ledgers = read.mark();
         let own = self.options.database;
         if ledgers.newest(*own.as_bytes()).is_some_and(|position| position > recorded) {
             return Ok(false);
         }
-        if !self.unapplied_lineage_masks(&ledgers)?.is_empty() {
+        if !self.unapplied_lineage_masks(ledgers)?.is_empty() {
             return Ok(false);
         }
         self.erasure_work().refresh_ledgers_now().await?;
-        Ok(self.erasure_reader.read_mark().as_ref() == Some(&ledgers))
+        Ok(self.erasure_reader.reading().is_some_and(|now| now.mark() == ledgers))
     }
 
     /// Refreshes ancestor masking state afresh and reports whether any inherited erase mask
     /// needs to advance this database's head register.
     pub async fn pending_lineage_masks(&mut self) -> Result<bool> {
         self.erasure_work().refresh_ledgers_now().await?;
-        let Some(ledgers) = self.erasure_reader.read_mark() else { return Ok(false); };
-        Ok(!self.unapplied_lineage_masks(&ledgers)?.is_empty())
+        let Some(read) = self.erasure_reader.reading() else { return Ok(false); };
+        Ok(!self.unapplied_lineage_masks(read.mark())?.is_empty())
     }
 
     /// The single mask-advance path: records new ancestor erase masks as an ordered erase effect
@@ -116,9 +117,9 @@ impl WriterCore {
     async fn apply_lineage_mask_part(&mut self) -> Result<bool> {
         self.erasure_work().finish_owed_erasure().await?;
         self.erasure_work().hold_family_closure().await?;
-        let Some((masks, ledgers)) = self.erasure_reader.captured_masks() else { return Ok(false); };
-        if masks.has_unresolved() { return Ok(false); }
-        let erases = self.unapplied_lineage_masks(&ledgers)?;
+        let Some(read) = self.erasure_reader.reading() else { return Ok(false); };
+        if read.erasures().has_unresolved() { return Ok(false); }
+        let erases = self.unapplied_lineage_masks(read.mark())?;
         if !erases.is_empty() {
             if self.erase_models_under(&erases).await? { return Ok(true); }
             use rtdb_fold_persisted::{history::lineage_mask::LineageMask, sections::{CensusSnapshot, TextEraseCorrections}};

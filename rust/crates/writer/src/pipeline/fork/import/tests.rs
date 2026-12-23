@@ -1095,7 +1095,7 @@ async fn a_certified_image_replays_a_sealed_ledger_erase_and_its_replacement_owe
     assert!(reader.erasure_reader.current().closes(&unit), "reads admit the owed erase under the family mask from birth");
 
     let mut replacement = cell.writer(REPLACEMENT, 1).await;
-    let (pending, _) = replacement.erasure_reader.captured_masks().expect("the wake merged the imported mask");
+    let pending = Arc::clone(replacement.erasure_reader.reading().expect("the wake merged the imported mask").erasures());
     assert!(pending.closes(&unit) && pending.closes(&other));
     let unresolved = pending.unresolved();
     assert_eq!(unresolved.len(), 1);
@@ -1239,7 +1239,7 @@ async fn recovered_boundary(owes: bool) -> (
 
     // The seat opens and appends its genesis; only the served open resolves the owed erase.
     let interrupted = cell.writer(REPLACEMENT, 1).await;
-    let (initial, _) = interrupted.erasure_reader.captured_masks().unwrap();
+    let initial = Arc::clone(interrupted.erasure_reader.reading().unwrap().erasures());
     assert_eq!((initial.closes(&unit), initial.unresolved().len()), (owes, usize::from(owes)));
     drop(interrupted);
     let log = cell.logs.database_log(std::sync::Arc::new(cell.logs.handle(1)), REPLACEMENT);

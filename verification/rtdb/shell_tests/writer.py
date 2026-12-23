@@ -390,10 +390,10 @@ class WriterShellTests(ShellCase):
              ("        self.database.erasure_work().hold_family_closure().await?;\n",)),
             # The separating history: a mask without a resolution proves clean a recovered root that still holds the row.
             ('k12-refreeze-after-clear', "an inherited mask is recorded only for family erases that the same capture shows resolved",
-             "        self.erasure_work().hold_family_closure().await?;\n        let Some((masks, ledgers)) = self.erasure_reader.captured_masks() else { return Ok(false); };\n        if masks.has_unresolved() { return Ok(false); }\n",
-             ("        let Some((masks, ledgers)) = self.erasure_reader.captured_masks() else { return Ok(false); };\n        if masks.has_unresolved() { return Ok(false); }\n",
-              "        self.erasure_work().hold_family_closure().await?;\n        let Some((masks, ledgers)) = self.erasure_reader.captured_masks() else { return Ok(false); };\n",
-              "        self.erasure_work().hold_family_closure().await?;\n        let Some((masks, ledgers)) = self.erasure_reader.captured_masks() else { return Ok(false); };\n        if masks.has_unresolved() { return Ok(false); }\n        let Some(ledgers) = self.erasure_reader.read_mark() else { return Ok(false); };\n")),
+             "        self.erasure_work().hold_family_closure().await?;\n        let Some(read) = self.erasure_reader.reading() else { return Ok(false); };\n        if read.erasures().has_unresolved() { return Ok(false); }\n",
+             ("        let Some(read) = self.erasure_reader.reading() else { return Ok(false); };\n        if read.erasures().has_unresolved() { return Ok(false); }\n",
+              "        self.erasure_work().hold_family_closure().await?;\n        let Some(read) = self.erasure_reader.reading() else { return Ok(false); };\n",
+              "        self.erasure_work().hold_family_closure().await?;\n        let Some(read) = self.erasure_reader.reading() else { return Ok(false); };\n        if read.erasures().has_unresolved() { return Ok(false); }\n        let Some(read) = self.erasure_reader.reading() else { return Ok(false); };\n")),
             # The separating history: the parent's review finds the mask, no entry that names the model, and says purged.
             ('k12-refreeze-after-clear', "a fork takes the models that miss an ancestor's erase, and writes their ledger entry, before it records the mask",
              "            if self.erase_models_under(&erases).await? { return Ok(true); }\n",
@@ -1096,7 +1096,7 @@ class WriterShellTests(ShellCase):
              "self.finish_owed_erasure().await?;\n                self.database.forks().settle_fork_caps().await?;",
              "self.database.forks().settle_fork_caps().await?;"),
             ("idle reclaim and sealed recovery service the folded notice",
-             "mark.newest(issuer)) >= Some(owed.at().0)", "mark.newest(issuer)).is_some()"),
+             "read.mark().newest(issuer)) >= Some(owed.at().0)", "read.mark().newest(issuer)).is_some()"),
             ("recovery finishes any owed erase entry and refreshes ledgers before opening",
              "self.database.erasure().ensure_owed_ledger_entry(position).await?;\n                }\n                self.refresh_ledgers_now().await",
              "self.database.erasure().ensure_owed_ledger_entry(position).await?;"),

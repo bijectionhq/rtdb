@@ -359,7 +359,7 @@
         "rust/crates/writer/src/pipeline/writer/publication.rs"
       ],
       "require": {
-        "Protected Stage carries the database mark and lineage mask in its fold set": "let lineage = self.erasure_reader.read_mark\\(\\).ok_or_else\\(no_writer\\)\\?;\\s*let mark = lineage.newest\\(\\*self.options.database.as_bytes\\(\\)\\);\\s*let closures = std::iter::empty\\(\\);\\s*crate::publication::PreparedStagePart::at_attach_grant\\(body, salt, closures, mark, lineage\\)\\?"
+        "Protected Stage carries the database mark and lineage mask in its fold set": "let lineage = self.erasure_reader.reading\\(\\).ok_or_else\\(no_writer\\)\\?.mark\\(\\).clone\\(\\);\\s*let mark = lineage.newest\\(\\*self.options.database.as_bytes\\(\\)\\);\\s*let closures = std::iter::empty\\(\\);\\s*crate::publication::PreparedStagePart::at_attach_grant\\(body, salt, closures, mark, lineage\\)\\?"
       }
     },
     {

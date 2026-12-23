@@ -105,10 +105,10 @@ impl WriterCore {
         let store = Arc::clone(&self.store);
         let records = CollectionRecords::new(store.as_ref());
         for _ in 0..DROP_ATTEMPTS {
-            let masked_under = self.erasure_reader.read_mark().ok_or_else(|| {
+            let read = self.erasure_reader.reading().ok_or_else(|| {
                 Anomaly::from_code(crate::errors::LOSS_BOUNDARY_PENDING, "The lineage chain's erase ledgers have not been read")
             })?;
-            self.require_boundary_masked(&masked_under)?;
+            self.require_boundary_masked(read.mark())?;
             let upload_expires = self.flush_read().upload_lease_expires().await?;
             let root = self.boundary_root(log, end, epoch.epoch.0, last_masking, upload_expires).await?;
             let digest = root_digest(&ColdRoot::Root(root.clone()).encode()?);

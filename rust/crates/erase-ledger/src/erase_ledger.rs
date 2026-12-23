@@ -1570,10 +1570,26 @@ impl ExactMasking for ExactMaskWitness {
     }
 }
 
+/// What one reading of the ledgers of a chain found: every erase that reaches the database, and the newest entry of each
+/// ledger that says so. Only [`ErasureReader::refresh`] forms one. A chain without any erase was read too, and its reading
+/// names each ledger and hides nothing.
+#[derive(Clone, Debug)]
+pub struct Reading {
+    erasures: Arc<LineageErasures>,
+    mark: LedgerMark,
+}
+
+impl Reading {
+    pub fn erasures(&self) -> &Arc<LineageErasures> { &self.erasures }
+
+    pub fn mark(&self) -> &LedgerMark { &self.mark }
+}
+
 #[derive(Debug, Default)]
 struct LedgerCache {
     ledgers: BTreeMap<Uuid, Arc<CapturedLedger>>,
-    current: Option<Arc<LineageErasures>>,
+    /// `None` until the ledgers were read under the present `birth_masks`.
+    current: Option<Reading>,
     /// The opening root owns the ordered jobs. Refresh only merges this projection.
     birth_masks: LineageErasures,
     charge: Option<Arc<MemoryReservation>>,
@@ -1652,8 +1668,8 @@ impl ErasureReader {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .current
-            .clone()
-            .unwrap_or_else(LineageErasures::none)
+            .as_ref()
+            .map_or_else(LineageErasures::none, |reading| Arc::clone(&reading.erasures))
     }
 
     /// The newest entry of each ledger of the chain as of the last refresh.
@@ -1664,27 +1680,26 @@ impl ErasureReader {
 
     /// Confirm the exact cached mask without advancing the writer's reader or borrowing it across I/O.
     /// A changed chain, retirement frontier or issuer mark requires a full ordered refresh.
-    pub async fn confirmed_masks(&self, chain: &[Uuid]) -> Result<Option<(Arc<LineageErasures>, LedgerMark)>> {
-        let (masks, ledgers) = {
+    pub async fn confirmed_masks(&self, chain: &[Uuid]) -> Result<Option<Reading>> {
+        let (reading, ledgers) = {
             let cache = self.cache.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-            let Some(masks) = &cache.current else { return Ok(None) };
+            let Some(reading) = &cache.current else { return Ok(None) };
             if chain.len() != cache.ledgers.len() || chain.iter().any(|db| !cache.ledgers.contains_key(db)) {
                 return Ok(None);
             }
-            (Arc::clone(masks), cache.ledgers.clone())
+            (reading.clone(), cache.ledgers.clone())
         };
-        let mark = LedgerMark(ledgers.iter().map(|(db, ledger)| (*db.as_bytes(), ledger.newest())).collect());
         if let Some(marks) = &self.marks {
-            if marks.marked_past(&mark).await? { return Ok(None); }
-        } else if overtaken(self.store.as_ref(), &self.domain, None, chain, &mark).await? {
+            if marks.marked_past(&reading.mark).await? { return Ok(None); }
+        } else if overtaken(self.store.as_ref(), &self.domain, None, chain, &reading.mark).await? {
             return Ok(None);
         }
         for (db, ledger) in ledgers {
             let retired = retirement::frontier(self.store.as_ref(), &self.domain, db).await?.map(|record| record.through);
             if retired != ledger.retired { return Ok(None); }
         }
-        if !Arc::ptr_eq(&masks, &self.current()) { return Ok(None); }
-        Ok(Some((masks, mark)))
+        if !self.reading().is_some_and(|now| Arc::ptr_eq(&reading.erasures, &now.erasures)) { return Ok(None); }
+        Ok(Some(reading))
     }
 
     /// The subjects that the ledgers of the chain hold as last read, counted as [`Self::refresh`] counts them.
@@ -1692,20 +1707,10 @@ impl ErasureReader {
         self.cache.lock().unwrap_or_else(std::sync::PoisonError::into_inner).subjects()
     }
 
-    /// [`Self::mark`], once the ledgers have been read at all.
-    pub fn read_mark(&self) -> Option<LedgerMark> {
-        let cache = self.cache.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        cache.current.as_ref().map(|_| {
-            LedgerMark(cache.ledgers.iter().map(|(db, ledger)| (*db.as_bytes(), ledger.newest())).collect())
-        })
-    }
-
-    /// The immutable masks and the exact ledger prefix they cover, captured under one cache lock.
-    pub fn captured_masks(&self) -> Option<(Arc<LineageErasures>, LedgerMark)> {
-        let cache = self.cache.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        let masks = Arc::clone(cache.current.as_ref()?);
-        let mark = LedgerMark(cache.ledgers.iter().map(|(db, ledger)| (*db.as_bytes(), ledger.newest())).collect());
-        Some((masks, mark))
+    /// The newest reading: the masks and the exact ledger prefix that they cover. `None` says that the ledgers were not read,
+    /// or not since the root that the database opened from named other erases it owes.
+    pub fn reading(&self) -> Option<Reading> {
+        self.cache.lock().unwrap_or_else(std::sync::PoisonError::into_inner).current.clone()
     }
 
     /// The entries of a newly reflected ancestor suffix in the captured committed prefix.
@@ -1884,7 +1889,7 @@ impl ErasureReader {
         }));
         let dropped = cache.ledgers.keys().any(|db| !chain.contains(db));
         if let Some(current) = &cache.current && read.is_empty() && !dropped {
-            return Ok(Arc::clone(current));
+            return Ok(Arc::clone(&current.erasures));
         }
         cache.ledgers.retain(|db, _| chain.contains(db));
         cache.ledgers.extend(read);
@@ -1901,7 +1906,8 @@ impl ErasureReader {
         }
         merged.extend_inherited(&cache.birth_masks);
         let merged = Arc::new(merged);
-        cache.current = Some(Arc::clone(&merged));
+        let mark = LedgerMark(cache.ledgers.iter().map(|(db, ledger)| (*db.as_bytes(), ledger.newest())).collect());
+        cache.current = Some(Reading { erasures: Arc::clone(&merged), mark });
         Ok(merged)
     }
 
@@ -2677,12 +2683,12 @@ mod tests {
         assert!(Arc::ptr_eq(&first, &reader.current()));
         let mut changed = closure(4, 7);
         reader.owe_from_birth(&[changed.clone(), b.clone()])?;
-        assert!(reader.captured_masks().is_none());
+        assert!(reader.reading().is_none());
         let next = reader.refresh(&[member], AncestorMarks::Fresh).await?;
         assert!(next.inherited_unit_masks_advanced_since(&first));
         changed.erase.erase_by = Timestamp(49);
         reader.owe_from_birth(&[changed, b])?;
-        assert!(reader.captured_masks().is_none());
+        assert!(reader.reading().is_none());
         let final_masks = reader.refresh(&[member], AncestorMarks::Fresh).await?;
         assert!(final_masks.closed_due().any(|pair| pair == ([7; 32], Timestamp(49))));
         Ok(())
@@ -2703,7 +2709,7 @@ mod tests {
 
         let reader = ErasureReader::new(Arc::clone(&store) as Arc<UnitStore>, "test".into(), child, Some(marks.clone()));
         let erasures = reader.refresh(&[child, parent], AncestorMarks::Fresh).await.unwrap();
-        let captured = reader.read_mark().unwrap();
+        let captured = reader.reading().unwrap().mark().clone();
         assert!(erasures.erases(&docs, first, Timestamp(10), 0, 0));
         assert!(!erasures.erases(&docs, second, Timestamp(15), 0, 0));
         assert!(reader.remasked(&captured, &erasures).await.unwrap().is_none());
@@ -2731,13 +2737,13 @@ mod tests {
         marks.advance(memory.writer(), parent, 1).await.unwrap();
         let reader = ErasureReader::new(store, "test".into(), child, Some(marks.clone()));
         let chain = [child, parent];
-        assert!(reader.captured_masks().is_none());
+        assert!(reader.reading().is_none());
         let initial = reader.refresh(&chain, AncestorMarks::Fresh).await.unwrap();
         let initial_mark = reader.mark();
-        let (original, original_mark) = reader.captured_masks().unwrap();
-        let (held, mark) = reader.confirmed_masks(&chain).await.unwrap().unwrap();
-        assert!(Arc::ptr_eq(&initial, &held));
-        assert_eq!(initial_mark, mark);
+        let original = reader.reading().unwrap();
+        let held = reader.confirmed_masks(&chain).await.unwrap().unwrap();
+        assert!(Arc::ptr_eq(&initial, held.erasures()));
+        assert_eq!(&initial_mark, held.mark());
         assert!(reader.confirmed_masks(&[child]).await.unwrap().is_none());
         let first_key = Raw::at(&entry_key("test", parent, 1).unwrap());
         let first_page = Raw::at(&page_key("test", parent, 1, 0, 0, 0).unwrap());
@@ -2758,11 +2764,11 @@ mod tests {
         let (new_entry_reads, new_page_reads) = (probe.reads_under(&new_key), probe.reads_under(&new_page));
         let head_reads = probe.reads_under(&parent_head);
         let refreshed = reader.refresh(&chain, AncestorMarks::Fresh).await.unwrap();
-        let (current, current_mark) = reader.captured_masks().unwrap();
-        assert!(Arc::ptr_eq(&original, &initial));
-        assert_eq!(original_mark, initial_mark);
-        assert!(Arc::ptr_eq(&current, &refreshed));
-        assert_eq!(current_mark, reader.mark());
+        let current = reader.reading().unwrap();
+        assert!(Arc::ptr_eq(original.erasures(), &initial));
+        assert_eq!(original.mark(), &initial_mark);
+        assert!(Arc::ptr_eq(current.erasures(), &refreshed));
+        assert_eq!(current.mark(), &reader.mark());
         assert_eq!(reader.mark().newest(*parent.as_bytes()), Some(4));
         assert_eq!(reader.mark().newest(*child.as_bytes()), Some(7));
         for iid in [first, second, third] {
@@ -3044,7 +3050,7 @@ mod tests {
         let (committed, prepared) = ([1; 32], [2; 32]);
         let member = ErasureReader::new(Arc::clone(&store) as Arc<UnitStore>, "test".into(), fork, Some(marks.clone()));
         let before = member.refresh(&[fork, root], AncestorMarks::Fresh).await.unwrap();
-        let held = member.read_mark().unwrap();
+        let held = member.reading().unwrap().mark().clone();
         assert_eq!(before.admitted_custody_edeps().max(), None);
         for (position, digest, stamp) in [(6, committed, 800), (9, prepared, 901)] {
             write(store.as_ref(), "test", root, position, Timestamp(10), Timestamp(90), &[], &[], &[digest], &[], &[root, fork], Some(stamp), EraseInflight::default())

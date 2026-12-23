@@ -4284,7 +4284,7 @@ async fn an_unflushed_lost_forks_erase_still_hides_what_its_successor_inherits()
     handle.sibling(successor).adopt_fork(cold.root, basis).await.unwrap();
     let mut born = wake_db(&cell, &handle, successor).await;
     born.erasure_work().refresh_ledgers_now().await.unwrap();
-    assert!(born.erasure_reader.read_mark().unwrap().newest(*CHILD.as_bytes()).is_some(), "the lost fork's ledger is in its chain");
+    assert!(born.erasure_reader.reading().unwrap().mark().newest(*CHILD.as_bytes()).is_some(), "the lost fork's ledger is in its chain");
     assert_eq!(born.family_ancestors().unwrap(), [CHILD, DATABASE], "a fence the lost fork issued gates it");
     assert_eq!(super::visible_docs(&born).await, 1, "the acknowledged erase outlives the loss");
     born.apply_transaction(&put(4, 1, "written again")).await.unwrap();

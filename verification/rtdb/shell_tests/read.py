@@ -679,7 +679,7 @@ class ReadShellTests(ShellCase):
     def test_exact_mirror_rejects_stale_ledger_evidence(self):
         law = "a mirror probe projects the captured masks and keeps their exact evidence"
         for original, mutant in (
-            ("ledger().exact_masking(mark.clone())", "ledger().exact_masking(reader.mark())"),
+            ("ledger().exact_masking(read.mark().clone())", "ledger().exact_masking(reader.mark())"),
             ("Arc::clone(&masks.erasures)", "masks.reader.current()"),
             ("masks.mark.clone()", "masks.reader.mark()"),
             ("head.projected().clone()", "head.applied.clone()"),

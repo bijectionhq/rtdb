@@ -65,7 +65,7 @@ impl WriterHandle {
         let chain = rtdb_maintenance::jobs::lineage_chain(
             snapshot.domain_objects.as_ref(), Uuid::from_bytes(self.database_id), descent,
         ).await?;
-        let Some((masks, mark)) = snapshot.erasures.confirmed_masks(&chain).await? else { return Ok(None) };
+        let Some(read) = snapshot.erasures.confirmed_masks(&chain).await? else { return Ok(None) };
         let still_live = self.snapshot.borrow().as_ref().is_some_and(|current| {
             current.decision.mark.generation == snapshot.decision.mark.generation
                 && prefix.answers(cut, current) == Answers::Now
@@ -73,9 +73,9 @@ impl WriterHandle {
         if !still_live || self.input.is_closed() {
             return Ok(None);
         }
-        let head = prefix.head.for_readers(masks)
-            .with_erasure_reader(Arc::clone(&snapshot.erasures), mark.clone());
-        Ok(Some((head, mark)))
+        let head = prefix.head.for_readers(Arc::clone(read.erasures()))
+            .with_erasure_reader(Arc::clone(&snapshot.erasures), read.mark().clone());
+        Ok(Some((head, read.mark().clone())))
     }
 }
 

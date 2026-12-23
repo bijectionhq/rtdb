@@ -275,7 +275,7 @@ impl WriterCore {
         let mut prepared = if staged_units.is_empty() {
             crate::publication::PreparedStagePart::new(body, salt)
         } else {
-            let lineage = self.erasure_reader.read_mark().ok_or_else(no_writer)?;
+            let lineage = self.erasure_reader.reading().ok_or_else(no_writer)?.mark().clone();
             let mark = lineage.newest(*self.options.database.as_bytes());
             let closures = std::iter::empty();
             crate::publication::PreparedStagePart::at_attach_grant(body, salt, closures, mark, lineage)?

@@ -20,8 +20,8 @@ pub const HOLD_XACT_WAIT: std::time::Duration = std::time::Duration::from_secs(5
 /// Admits an applied head under the stream's current family erasure reading.
 pub fn mask_applied_head(head: &HeadState, reader: &Arc<ErasureReader>) -> HeadState {
     let head = head.with_lineage_erasures(reader.current());
-    let Some(mark) = reader.read_mark() else { return head };
-    head.with_erasure_reader(Arc::clone(reader), mark)
+    let Some(read) = reader.reading() else { return head };
+    head.with_erasure_reader(Arc::clone(reader), read.mark().clone())
 }
 
 /// The `Hot` tenure a writerless recovery observed: `segment` is the one the head named, with its whole genesis, at the
@@ -177,7 +177,7 @@ impl ErasureWork<'_> {
             Box::pin(self.remove_unfinished_copies()).await?;
         }
         let own = *self.database.options.database.as_bytes();
-        if self.database.erasure_reader.read_mark().is_some_and(|mark| mark.0.iter().all(|(database, _)| *database == own))
+        if self.database.erasure_reader.reading().is_some_and(|read| read.mark().0.iter().all(|(database, _)| *database == own))
             && !self.database.erasure_reader.current().has_unresolved()
         {
             return Ok(());
@@ -355,7 +355,7 @@ impl ErasureWork<'_> {
                 // Publication can stop after the mark but before refreshing this reader.
                 let Some(owed) = self.database.require_prefix()?.transactions.owed_notice() else { return Ok(()) };
                 let issuer = *self.database.options.database.as_bytes();
-                if self.database.erasure_reader.read_mark().and_then(|mark| mark.newest(issuer)) >= Some(owed.at().0) {
+                if self.database.erasure_reader.reading().and_then(|read| read.mark().newest(issuer)) >= Some(owed.at().0) {
                     return Ok(());
                 }
             }
@@ -506,7 +506,7 @@ impl ErasureView<'_> {
 
     /// The newest entry of the own ledger that this database's reader took. The mark had reached it.
     fn newest_read_entry(&self) -> Option<u64> {
-        self.database.erasure_reader.read_mark().and_then(|mark| mark.newest(*self.database.options.database.as_bytes()))
+        self.database.erasure_reader.reading().and_then(|read| read.mark().newest(*self.database.options.database.as_bytes()))
     }
 
     /// What the log shows of how far this database's descendants were told ([`decision::told_before`]).
@@ -853,7 +853,7 @@ impl ErasureView<'_> {
     async fn told_mark(&self, owed: u64) -> Result<Option<u64>> {
         let database = self.database.options.database;
         // A mark only rises, so one that was read at or above the erase still answers for it.
-        let read = self.database.erasure_reader.read_mark().and_then(|mark| mark.newest(*database.as_bytes()));
+        let read = self.database.erasure_reader.reading().and_then(|read| read.mark().newest(*database.as_bytes()));
         if read >= Some(owed) { return Ok(read); }
         Ok(self.marks()?.read(database).await?.erase)
     }

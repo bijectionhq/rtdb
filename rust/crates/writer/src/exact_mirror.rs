@@ -35,8 +35,9 @@ impl VerifiedExactState {
         database_id: [u8; 16], committed_lsn: Lsn, applied: HeadState, reader: &Arc<ErasureReader>,
         ledger: impl FnOnce() -> EraseLedger,
     ) -> Self {
-        let masks = reader.captured_masks().map(|(erasures, mark)| MirrorMasks {
-            erasures, reader: Arc::clone(reader), evidence: ledger().exact_masking(mark.clone()), mark,
+        let masks = reader.reading().map(|read| MirrorMasks {
+            erasures: Arc::clone(read.erasures()), reader: Arc::clone(reader),
+            evidence: ledger().exact_masking(read.mark().clone()), mark: read.mark().clone(),
         });
         Self { database_id, committed_lsn, head: Arc::new(MirrorHead { applied, masks, projected: OnceLock::new() }) }
     }
