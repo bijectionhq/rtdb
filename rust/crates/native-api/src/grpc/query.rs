@@ -268,8 +268,8 @@ impl NativeService {
         }
     }
 
-    /// The release and the closure check of one page of `target`'s answer, once its read is still deliverable to the
-    /// caller.
+    /// The closure check of one page of `target`'s answer and its release, asked for last: no wait lies between the rights of
+    /// the caller and the page that leaves under them.
     async fn check_target_delivery(
         &self,
         call: &NativeCall,
@@ -278,14 +278,14 @@ impl NativeService {
     ) -> Result<(AnswerRelease, Cleared<()>), Status> {
         match target {
             QueryTarget::Catalog(database) => {
-                let release = self.check_query_delivery(call, database)?;
                 let closure = database.serving().placed().clear_erased_since(inflight, &call.cancellation).await.map_err(rtdb_wire::grpc::anomaly)?;
-                self.check_attachment(call, database)?;
-                Ok((release, closure))
+                self.renew_caller(call).await?;
+                Ok((self.check_query_delivery(call, database)?, closure))
             }
             QueryTarget::ExactReplica(replica) => {
                 self.check_target_attachment(call, target)?;
                 let closure = replica.read.clear_erased_since(inflight, &call.cancellation).await.map_err(rtdb_wire::grpc::anomaly)?;
+                self.renew_caller(call).await?;
                 self.check_target_attachment(call, target)?;
                 let release = self.admit_exact_replica(call, replica)?.into_answer_release().map_err(rtdb_wire::grpc::anomaly)?;
                 Ok((release, closure))
@@ -298,7 +298,13 @@ impl NativeService {
         Timestamp(self.node().now().0.saturating_add(ttl))
     }
 
-    /// The release of one page of `database`'s answer, once its read is still deliverable to the caller.
+    /// Refuses a caller whose account or chain was withdrawn since the call was admitted.
+    pub(crate) async fn renew_caller(&self, call: &NativeCall) -> Result<(), Status> {
+        call.run(async { call.caller.principal.revalidate(self.node().now()).await.map_err(rtdb_wire::grpc::anomaly) }).await
+    }
+
+    /// The release of one page of `database`'s answer, once its read is still deliverable to the caller. A page that
+    /// leaves after a wait renews the caller first.
     pub(crate) fn check_query_delivery(
         &self,
         call: &NativeCall,

@@ -1004,11 +1004,11 @@ impl Service {
                 rtdb_effects::yield_now().await;
             }
             let redeemed = self.redeem_first_batch(&call, &ticket).await?;
-            let release = match &redeemed { Some(FirstBatch { read, .. }) => Some(read.admit(self, &call).await?), None => None };
-            Ok::<_, Status>((redeemed, release))
+            if let Some(FirstBatch { read, .. }) = &redeemed { drop(read.admit(self, &call).await?); }
+            Ok::<_, Status>(redeemed)
         };
-        let (redeemed, release) = call.cancellation.run_until_cancelled(work).await.ok_or_else(cancelled).and_then(|result| result).map_err(|error| call.error(error))?;
-        let (Some(FirstBatch { mut cursor, read, schema, first }), Some(release)) = (redeemed, release) else {
+        let redeemed = call.cancellation.run_until_cancelled(work).await.ok_or_else(cancelled).and_then(|result| result).map_err(|error| call.error(error))?;
+        let Some(FirstBatch { mut cursor, read, schema, first }) = redeemed else {
             return crate::service::result_stream(call, vec![Ok(wire::schema_data(&Schema::empty(), self.memory())?)]);
         };
         let stream_memory = read.analytical_memory.clone().unwrap_or_else(|| Arc::clone(self.memory()));
@@ -1018,6 +1018,8 @@ impl Service {
         let stream: Output<FlightData> = Box::pin(async_stream::try_stream! {
             let _call = call;
             let schema_data = wire::schema_data(&schema, &stream_memory)?;
+            // The client may poll the stream long after the call was answered, so the caller is admitted here.
+            let release = read.admit(&service, &_call).await?;
             _call.handoff(initial, release, cutoff.clone())?;
             yield schema_data;
             let mut encoder = wire::Encoder::new(&schema, &stream_memory).inspect_err(|_| cursor.record_consumer_error())?;
@@ -1050,8 +1052,9 @@ impl Service {
                         if rtdb_effects::buggify!("flight_sql::frame_backpressure") {
                             rtdb_effects::yield_now().await;
                         }
-                        let release = read.admit(&service, &_call).await?;
                         let grant = cursor.delivery_grant().await.map_err(|error| read.told(error))?;
+                        // Asked for last, so that no wait lies between the rights of the caller and the frame.
+                        let release = read.admit(&service, &_call).await?;
                         _call.handoff(grant, release, cutoff.clone())?;
                     }
                     yield data;

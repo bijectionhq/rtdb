@@ -507,6 +507,12 @@ Other errors that say that a node is stopping have the state `57P01` too, where 
 * A cursor of the C ABI that belongs to a transaction answers `rtdb.session/serialization-failure` once an erase overtook the transaction, and no longer `rtdb/erased-since-basis`.
 * Closing a session of the C ABI with an open transaction no longer answers an error. The transaction is rolled back.
 
+=== A withdrawn account ends a running native answer
+
+Each frame of a native `Query` and `Changes` asked again for the grant or the capability chain of the caller, but not for an account that an identity provider vouches for.
+If the provider withdrew the account while an answer ran, the answer went on to its end.
+It now stops at the next frame after the renewal fails, as over the PostgreSQL protocol and Flight SQL.
+
 === A native put that names only `_valid_to` is refused
 
 Such a row used to hold from the beginning of time, while an `INSERT` in SQL gives it the time of its statement.
