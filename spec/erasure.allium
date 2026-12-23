@@ -1958,6 +1958,8 @@ rule FamilyEraseCompletesInTwoPhases {
 
 
 -- Cold Parquet rewrites preserve row addresses, slot erased versions and rebuild changed metadata leaves.
+-- They read every page, so they also rebuild a leaf whose time bounds do not enclose the rows of its page, and raise rtdb_rows_outside_bounds_total.
+-- A patch of an Arrow file reads only the pages that the erase reached and carries the time bounds of the others unchecked.
 -- The data puncture shares the metadata compare when colocated and otherwise follows regional publication, subject to outside-subtree reach.
 -- A root or manifest alone never authorizes destruction.
 -- Regional settlement, durable lease accounting and the later witnessed expiry remain separate from the logical successor.

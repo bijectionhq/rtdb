@@ -256,6 +256,30 @@ impl std::fmt::Display for Refused {
     }
 }
 
+/// Reports of a page that holds rows outside the time bounds that its file records, one for each time a rewrite meets such a
+/// page. The merge that finds one writes a file with right bounds, so a file is reported until its merge is published.
+pub const ROWS_OUTSIDE_BOUNDS_TOTAL: &str = "rtdb_rows_outside_bounds_total";
+
+/// Rows that lie outside the time bounds that their file records of their page. Reads may have left them out.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OutsideBounds {
+    pub database: uuid::Uuid,
+    pub table: TableRef,
+    /// The store key of the file's data object.
+    pub file: String,
+    pub page: usize,
+    pub rows: usize,
+}
+
+/// What an operator reads: the page, what reads did and what the rewrite does.
+impl std::fmt::Display for OutsideBounds {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(formatter, "Page {} of {} of table {} holds {} rows outside the time bounds that the file records. Reads may have \
+            left them out, and may have shown rows that one of them ends or erases. This rewrite writes right bounds",
+            self.page, self.file, self.table.schema_and_table(), self.rows)
+    }
+}
+
 /// How far the physical removal of a database's closed units is behind its legal deadlines.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RemovalState {
@@ -306,6 +330,9 @@ pub trait CompactionObserver: Send + Sync {
 
     /// Called when a removal falls behind or its state changes, and again at an interval for as long as it lasts.
     fn removal_behind(&self, behind: &RemovalBehind);
+
+    /// Called by the node or worker that rewrites a file, for each page with rows outside its recorded time bounds.
+    fn outside_bounds(&self, found: &OutsideBounds);
 }
 
 /// Logs each failure as one ERROR event whose fields are the failure's own.
@@ -326,6 +353,11 @@ impl CompactionObserver for LoggingCompactionObserver {
     fn removal_behind(&self, behind: &RemovalBehind) {
         tracing::error!(database = %behind.database, state = ?behind.state, files = behind.files, bytes = behind.bytes, refused = ?behind.refused,
             code = rtdb_catalog::errors::ERASURE_BEHIND.name, "{behind}");
+    }
+
+    fn outside_bounds(&self, found: &OutsideBounds) {
+        tracing::error!(database = %found.database, table = %found.table.schema_and_table(), file = %found.file, page = found.page,
+            rows = found.rows, code = crate::errors::OUTSIDE_BOUNDS.name, "{found}");
     }
 
     fn refused(&self, refused: &Refused) {

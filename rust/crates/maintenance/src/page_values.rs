@@ -18,7 +18,7 @@ use {
     rtdb_columnar::frame_digest::frame_digest,
 };
 
-use rtdb_format::{event::{DELETE_UNITS_FIELD, ENTITY_KEY_FIELD, WRITE_ADMISSION_FIELD}, batch::EventBatch, ipc::PageDecoder, metadata::{LeafColumns, MetadataFile, MetadataNode}, page_directory::PageDirectory, run_index::RunIndexRef};
+use rtdb_format::{LeafTimes, event::{DELETE_UNITS_FIELD, ENTITY_KEY_FIELD, WRITE_ADMISSION_FIELD}, batch::EventBatch, ipc::PageDecoder, metadata::{LeafColumns, MetadataFile, MetadataNode}, page_directory::PageDirectory, run_index::RunIndexRef};
 
 fn invalid(message: impl std::fmt::Display) -> Anomaly {
     Anomaly::from_code(crate::errors::PAGE_PATCH, message.to_string())
@@ -202,10 +202,25 @@ pub fn patch_block_slots(
 pub struct PatchBasis {
     /// The blocks whose leaves carry blooms beyond `_iid`'s: a leaf rebuilt in the place of one of them carries them too.
     pub blooming: std::collections::BTreeSet<usize>,
+    /// The time bounds that the file records of each page.
+    times: BTreeMap<usize, LeafTimes>,
     pages: Option<(Arc<PageDirectory>, Arc<PageDecoder>)>,
 }
 
 impl PatchBasis {
+    /// How many rows of `batch`, the page `page` as stored, lie outside the time bounds that the file records of it. A page
+    /// without a leaf has no bounds, and an erase must not stop at it.
+    pub fn passed_over(&self, page: usize, batch: &RecordBatch) -> Result<usize> {
+        let Some(times) = self.times.get(&page) else { return Ok(0) };
+        let events = EventBatch::new(batch.clone())?;
+        let mut outside = 0;
+        for row in 0..batch.num_rows() {
+            let header = events.header(row)?;
+            if !times.hold(header.valid_time.lower(), header.valid_time.upper(), header.system_from) { outside += 1; }
+        }
+        Ok(outside)
+    }
+
     /// The published directory of the Arrow data file, `length` bytes long, and its decoder. A block is re-encoded only
     /// from bytes this directory verifies, since the patch gives it a new digest.
     pub fn pages(&self, length: u64) -> Result<(Arc<PageDirectory>, Arc<PageDecoder>)> {
@@ -220,19 +235,19 @@ pub fn patch_basis(bytes: Bytes, run_index: Option<&RunIndexRef>, memory: &Arc<M
     let length = u64::try_from(bytes.len()).map_err(invalid)?;
     let opened = MetadataFile::read_reserved(Cursor::new(bytes), run_index.map(|index| (index, length)), memory)?;
     let mut blooming = std::collections::BTreeSet::new();
+    let mut times = BTreeMap::new();
     for node in opened.file.nodes() {
-        if let MetadataNode::Leaf { data_page_index, columns } = node
-            && columns.statistics()?.has_blooms()
-        {
-            blooming.insert(*data_page_index);
-        }
+        let MetadataNode::Leaf { data_page_index, columns } = node else { continue };
+        let statistics = columns.statistics()?;
+        if statistics.has_blooms() { blooming.insert(*data_page_index); }
+        times.insert(*data_page_index, statistics.times());
     }
     let pages = match &opened.point {
         Some(point) => Some((Arc::clone(&point.directory.pages), Arc::clone(&point.directory.decoder))),
         None => opened.file.page_directory(|bytes| memory.reserve(bytes))?
             .map(|(directory, decoder)| (Arc::new(directory), Arc::new(decoder))),
     };
-    Ok(PatchBasis { blooming, pages })
+    Ok(PatchBasis { blooming, times, pages })
 }
 
 /// A trie's metadata rebuilt over its patched blocks, in the form it was stored in: its run index where it had one.
@@ -264,7 +279,8 @@ pub fn rewrite_parquet_metadata(
 
 /// `bytes`, a trie's metadata published with `run_index`, with each leaf `blocks` names rebuilt from its patched block's
 /// statistics and that block's digest replaced in the page directory, and without the file's column sketches, which a
-/// register that cannot forget a value would carry; every other leaf and digest is carried as it was.
+/// register that cannot forget a value would carry; every other leaf and digest is carried as it was. A patch does not read
+/// the pages of those leaves, so nobody asks here whether their time bounds hold. The merge that rewrites the file does.
 pub fn patch_metadata(
     bytes: Bytes, run_index: Option<&RunIndexRef>, blocks: &BTreeMap<usize, (Vec<Value>, [u8; 32])>, memory: &Arc<MemoryBudget>,
 ) -> Result<PatchedMetadata> {
@@ -534,6 +550,11 @@ mod tests {
         let blocks = BTreeMap::from([(1, (patched.leaf.clone(), patched.digest))]);
 
         let basis = patch_basis(original.write().unwrap().into(), None, &memory).unwrap();
+        assert_eq!(basis.passed_over(0, &pages[0]).unwrap(), 0);
+        assert_eq!(basis.passed_over(pages.len(), &pages[0]).unwrap(), 0, "no leaf records that page");
+        let narrow = PatchBasis { times: BTreeMap::from([(0, LeafTimes { most_system_from: Some(Timestamp(i64::MIN)), ..LeafTimes::default() })]),
+            ..patch_basis(original.write().unwrap().into(), None, &memory).unwrap() };
+        assert_eq!(narrow.passed_over(0, &pages[0]).unwrap(), pages[0].num_rows());
         let (published, footer) = basis.pages(file.len() as u64).unwrap();
         let mut taken = block(&footer, &file, 1);
         published.verify(1, &taken).unwrap();

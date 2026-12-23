@@ -156,7 +156,7 @@ rule PlanAvailableJob {
     -- When a removal falls behind its deadlines, its alert and its throttle name the refused files that it waits for.
     -- A refused rewrite of an inherited file does not stop the rewrites of the others that an erase waits for.
     -- A merge holds each row that it reads to the time bounds that the row's leaf records, because reads skip pages by them and a file of an earlier build was written unchecked.
-    -- A row outside them does not stop the merge: it logs rtdb.maintenance/rows-outside-bounds with the table, the file, the page and the number of rows, and its output records bounds that hold them.
+    -- A row outside them does not stop the merge: it raises rtdb_rows_outside_bounds_total with the database, the table, the file, the page and the number of rows, and its output records bounds that hold them.
     -- An offload moves files and reads no row, so its record carries no count.
     -- The refusal names each input at fault with the rows it records and the rows read, or every input when only the outputs disagree.
     -- The node that plans the database raises rtdb_rewrite_unaccounted_total with the database, the table, the file and both counts.

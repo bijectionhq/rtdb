@@ -98,6 +98,10 @@ groups:
         expr: increase(rtdb_rewrite_unaccounted_total{job="rtdb"}[15m]) > 0
         annotations:
           summary: A live file could not be rewritten because its rows do not account for its record, and an erasure can wait for it
+      - alert: RtdbRowsOutsideBounds
+        expr: increase(rtdb_rows_outside_bounds_total{job="rtdb"}[1h]) > 0
+        annotations:
+          summary: A file held rows outside the time bounds that it records of a page, so reads may have left them out, or shown rows that one of them ends or erases. The rewrite that found it writes right bounds. The log line names the database, the table, the file and the page, and the RTDB monitoring guide says under "Writer incidents" what to do
       - alert: RtdbJobUnusableReply
         expr: increase(rtdb_job_unusable_reply_total{job="rtdb"}[15m]) > 0
         annotations:

@@ -208,7 +208,7 @@ fn erasure_policy(settings: &crate::config::DomainSettings) -> Result<rtdb_fold_
 /// and collects nothing: it builds the jobs a writer dispatches to it.
 pub(crate) fn worker_jobs(
     configuration: &NodeConfiguration, media: StorageMedia, memory: &Arc<MemoryBudget>,
-    cache: Option<&Arc<DiskCache>>, effects: &rtdb_effects::Effects,
+    cache: Option<&Arc<DiskCache>>, effects: &rtdb_effects::Effects, incidents: Option<Arc<dyn rtdb_observe::IncidentSink>>,
 ) -> Result<Arc<DomainJobs>> {
     let StorageMedia { domain, objects, keys, keyrings, .. } = media;
     let Keys::Shared(_) = keys else {
@@ -223,13 +223,18 @@ pub(crate) fn worker_jobs(
     let merge_config = crate::maintenance::merge_config(configuration)?;
     let erasure = erasure_policy(&configuration.domain_storage)?;
     // A worker plans nothing: it builds under the ledgers its request names, so it reads no masking mark.
-    Ok(Arc::new(DomainJobs::new(
+    let jobs = DomainJobs::new(
         domain, opened.units, page_cache, Arc::clone(&opened.settings.lineage_secrets),
         Arc::new(ByReachability::without_retirement()), crate::node_assembly::default_derived_kinds(),
         Arc::clone(&opened.settings.memory),
         Arc::clone(effects.monotonic()), Arc::new(rtdb_erasure::ProgressCoverage), erasure, None,
     ).with_head_codec(crate::database_runtime::install().head_codec())
-        .with_merge_config(merge_config)))
+        .with_merge_config(merge_config);
+    // Without an exporter nothing reads a counter, and the default observer logs.
+    Ok(Arc::new(match incidents {
+        Some(incidents) => jobs.with_observer(Arc::new(rtdb_writer::incidents::CompactionIncidents::new(incidents))),
+        None => jobs,
+    }))
 }
 
 /// The opener of the storage domain over `media` for a read follower, which reads the domain's databases and never

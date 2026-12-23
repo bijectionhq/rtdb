@@ -697,7 +697,7 @@ impl DomainJobs {
         let merge_config = self.merge_config_for(&head.meta, table);
         let compactor = SegmentCompactor::new(DatabaseId(request.database_id), Arc::clone(store), Arc::new(AtRoot(value)),
             Arc::clone(&self.memory), merge_config, Arc::clone(&self.monotonic))?
-            .with_projections(projections, storage);
+            .with_projections(projections, storage).with_observer(Arc::clone(&self.observer));
         compactor.execute(&job, cancellation).await.map(Some)
     }
 

@@ -122,13 +122,20 @@ pub struct SegmentCompactor {
     pub(crate) projections: Option<(Arc<Maintained>, Arc<rtdb_unit_store::cache::BufferPool>)>,
     /// The runtime port: whether the merge may run beside its caller, and the ranged inputs' reads.
     monotonic: Arc<dyn Monotonic>,
+    observer: Arc<dyn crate::CompactionObserver>,
 }
 
 impl SegmentCompactor {
     pub fn new(database: DatabaseId, store: Arc<UnitStore>, snapshots: Arc<dyn SnapshotSource>, memory: Arc<MemoryBudget>,
         config: MergeConfig, monotonic: Arc<dyn Monotonic>) -> Result<Self> {
         if config.page_size == 0 || config.temporary_byte_limit == 0 { return Err(crate::invalid("Compaction page size and temporary byte limit must be positive")); }
-        Ok(Self { database, store, snapshots, memory, config, projections: None, monotonic })
+        Ok(Self { database, store, snapshots, memory, config, projections: None, monotonic,
+            observer: Arc::new(crate::LoggingCompactionObserver) })
+    }
+
+    pub(crate) fn with_observer(mut self, observer: Arc<dyn crate::CompactionObserver>) -> Self {
+        self.observer = observer;
+        self
     }
 
     pub(crate) fn with_projections(mut self, projections: Maintained, storage: Arc<rtdb_unit_store::cache::BufferPool>) -> Self {
@@ -389,10 +396,10 @@ impl SegmentCompactor {
         // The output gets bounds of its own, so the rewrite repairs what it tells here, and it goes on.
         let passed_over = place.passed_over(&events);
         if passed_over > 0 {
-            let file = rtdb_value::object::published_object_key(input.name)?;
-            tracing::error!(table = %job.table.schema_and_table(), %file, page, rows = passed_over,
-                code = crate::errors::OUTSIDE_BOUNDS.name,
-                "A page holds rows outside the time bounds that its file records, and reads may have left them out until this rewrite");
+            self.observer.outside_bounds(&crate::OutsideBounds {
+                database: self.database.uuid(), table: job.table.clone(), file: rtdb_value::object::published_object_key(input.name)?,
+                page, rows: passed_over,
+            });
         }
         // Whether a row stays by what was found of it, counted by the one decision of its fate.
         let mut stays = |found: Found| {

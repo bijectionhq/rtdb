@@ -288,6 +288,15 @@ impl<'a> Patcher<'a> {
                 let funded = reader.read_page_funded(index, memory)?;
                 let batch = funded.as_record_batch();
                 let slot = |iid, at, version, ordinal| subjects.slot(site.table, iid, at, version, ordinal);
+                let outside = basis.passed_over(index, batch)?;
+                if outside > 0 {
+                    // The database is the one whose erase rewrites the file, which a descendant can hold too.
+                    let found = rtdb_maintenance::OutsideBounds {
+                        database: issuer, table: site.table.clone(), file: site.original.to_string(), page: index, rows: outside,
+                    };
+                    self.storage.incidents().record(rtdb_observe::Incident::new(rtdb_maintenance::ROWS_OUTSIDE_BOUNDS_TOTAL,
+                        rtdb_maintenance::errors::OUTSIDE_BOUNDS.name, found.to_string()).with_database(issuer.to_string()));
+                }
                 let next = match rtdb_maintenance::page_values::slot_event_page(
                     batch, slot, blooming.contains(&index), site.seed, memory,
                 )? {
@@ -295,7 +304,12 @@ impl<'a> Patcher<'a> {
                         changed.insert(index, redacted.leaf);
                         redacted.batch
                     }
-                    None => batch.clone(),
+                    None => {
+                        if outside > 0 {
+                            changed.insert(index, rtdb_format::columns_for_event_page(batch, blooming.contains(&index), site.seed)?);
+                        }
+                        batch.clone()
+                    }
                 };
                 batches.push(next);
                 funding.push(funded);

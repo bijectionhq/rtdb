@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use rtdb_maintenance::{CompactionFailure, CompactionObserver, LoggingCompactionObserver, Refused, RemovalBehind, RemovalState};
+use rtdb_maintenance::{CompactionFailure, CompactionObserver, LoggingCompactionObserver, OutsideBounds, ROWS_OUTSIDE_BOUNDS_TOTAL, Refused, RemovalBehind, RemovalState};
 use rtdb_observe::{Incident, IncidentSink};
 use rtdb_value::error::Code;
 
@@ -75,12 +75,13 @@ pub const ROOT_OBJECT_DAMAGED_TOTAL: &str = "rtdb_root_object_damaged_total";
 pub const RECOVERY_SHIP_STALLED_TOTAL: &str = "rtdb_recovery_ship_stalled_total";
 
 /// Metric name and anomaly code for each series a host registers at startup.
-pub const METRICS: [(&str, Code); 18] = [
+pub const METRICS: [(&str, Code); 19] = [
     (WRITER_EQUIVOCATED_TOTAL, crate::errors::WRITER_EQUIVOCATED),
     (SUSPENSION_NON_ERASE_RECORD_TOTAL, crate::errors::SUSPENSION_NON_ERASE_RECORD),
     (SUSPENSION_LAPSE_LEFT_TOTAL, crate::errors::SUSPENDED),
     (BOUNDARY_ROOT_PENDING_TOTAL, crate::errors::BOUNDARY_ROOT_PENDING),
     (REWRITE_UNACCOUNTED_TOTAL, rtdb_maintenance::errors::UNACCOUNTED),
+    (ROWS_OUTSIDE_BOUNDS_TOTAL, rtdb_maintenance::errors::OUTSIDE_BOUNDS),
     (JOB_UNUSABLE_REPLY_TOTAL, rtdb_maintenance::errors::UNUSABLE_REPLY),
     (COLD_RUN_REFUSED_TOTAL, rtdb_maintenance::errors::STAYS_WARM),
     (ERASURE_BEHIND_TOTAL, rtdb_catalog::errors::ERASURE_BEHIND),
@@ -96,7 +97,7 @@ pub const METRICS: [(&str, Code); 18] = [
     (RECOVERY_SHIP_STALLED_TOTAL, crate::errors::RECOVERY_SHIP_STALLED),
 ];
 
-/// Passive: raises an incident for each file a rewrite refuses, each run that cannot move to the cold tier, each job without a
+/// Passive: raises an incident for each file a rewrite refuses, each page with rows outside its recorded time bounds, each run that cannot move to the cold tier, each job without a
 /// usable reply and each removal that is behind,
 /// and logs failed jobs.
 pub struct CompactionIncidents(Arc<dyn IncidentSink>);
@@ -125,5 +126,10 @@ impl CompactionObserver for CompactionIncidents {
         };
         self.0.record(Incident::new(metric, rtdb_catalog::errors::ERASURE_BEHIND.name, behind.to_string())
             .with_database(behind.database.to_string()));
+    }
+
+    fn outside_bounds(&self, found: &OutsideBounds) {
+        self.0.record(Incident::new(ROWS_OUTSIDE_BOUNDS_TOTAL, rtdb_maintenance::errors::OUTSIDE_BOUNDS.name, found.to_string())
+            .with_database(found.database.to_string()));
     }
 }

@@ -33,9 +33,11 @@ use crate::spec::WorkerSections;
 /// A worker's disk cache size when the engine settings give only a path.
 const DEFAULT_WORKER_CACHE_BYTES: u64 = 1 << 30;
 
-/// A worker's process telemetry: its registry with its disk cache's series, published by the configured metric modules.
+/// A worker's process telemetry: its registry with its disk cache's series and its rewrites' findings, published by the configured metric modules.
 struct Telemetry {
     exporter: MetricsExporter,
+    /// Counts what a rewrite here finds of the files that it reads.
+    incidents: Arc<dyn rtdb_observe::IncidentSink>,
     registrations: Vec<MetricRegistration>,
 }
 
@@ -54,10 +56,11 @@ fn telemetry(
         .transpose()?
         .into_iter()
         .collect();
+    let incidents = registry.register_incidents([(rtdb_maintenance::ROWS_OUTSIDE_BOUNDS_TOTAL, rtdb_maintenance::errors::OUTSIDE_BOUNDS)])?;
     let opened = MetricsExporter::open(
         &configuration.modules, configuration.cloudwatch.as_ref(), registry, process, effects, network,
     )?;
-    Ok(opened.map(|(_, exporter)| Telemetry { exporter, registrations }))
+    Ok(opened.map(|(_, exporter)| Telemetry { exporter, incidents, registrations }))
 }
 
 /// Assembles a compaction worker under one [`HostDriver`], delegating membership presence to [`MembershipAgent`]
@@ -84,15 +87,6 @@ pub(crate) async fn start_worker(sections: WorkerSections, providers: WorkerProv
         )?),
         None => None,
     };
-    let jobs = match worker_jobs(&configuration, storage, &memory, disk.as_ref(), &effects) {
-        Ok(jobs) => jobs,
-        Err(error) => {
-            if let Some(disk) = disk {
-                disk.close_and_wait().await;
-            }
-            return Err(error);
-        }
-    };
     let listener = match network.bind(peer.into()).await {
         Ok(listener) => listener,
         Err(error) => {
@@ -111,11 +105,21 @@ pub(crate) async fn start_worker(sections: WorkerSections, providers: WorkerProv
             return Err(error);
         }
     };
+    let incidents = telemetry.as_ref().map(|telemetry| Arc::clone(&telemetry.incidents));
+    let jobs = match worker_jobs(&configuration, storage, &memory, disk.as_ref(), &effects, incidents) {
+        Ok(jobs) => jobs,
+        Err(error) => {
+            if let Some(disk) = disk {
+                disk.close_and_wait().await;
+            }
+            return Err(error);
+        }
+    };
     let listening = listener.local_addr();
     let addr = rtdb_cell::peer::advertised(&listening, advertise_host.as_deref())?;
     let Supervision { mut driver, commands, lifecycle } = supervision;
     let cancellation = driver.cancellation();
-    if let Some(Telemetry { exporter, registrations }) = telemetry {
+    if let Some(Telemetry { exporter, registrations, .. }) = telemetry {
         driver.hold(registrations);
         let cancellation = cancellation.clone();
         driver.watch(exporter.run_until(cancellation));

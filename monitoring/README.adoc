@@ -273,6 +273,12 @@ A sparse checkout can hide `monitoring/`, so a search of the working tree finds 
 |A live file whose rows do not account for its record was not rewritten. Counted at the refusal, then once a minute.
 |`RtdbRewriteUnaccounted`
 
+|`rtdb_rows_outside_bounds_total`
+|A rewrite met a page with rows outside the time bounds that its file records. Counted for each such page, by the node or the worker that rewrites. Until then reads may have left those rows out, or shown rows that one of them ends or erases.
+The log line names the database, the table, the file and the page. The rewrite writes right bounds, so that file needs nothing more once its merge is published.
+What to do: read again what was reported from that table, and keep the log line, because no build is known that writes such a file. A file that no rewrite takes is not checked, and no command forces one.
+|`RtdbRowsOutsideBounds`
+
 |`rtdb_job_unusable_reply_total`
 |No worker gave a usable reply to a maintenance job. Counted at the refusal, then once a minute while a plan wants the job.
 |`RtdbJobUnusableReply`
