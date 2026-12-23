@@ -1214,7 +1214,7 @@ fn only_a_refusal_says_that_a_pool_does_not_admit_the_caller() {
     assert_eq!(admitted_here(Ok(7)).unwrap(), Some(7));
     assert_eq!(admitted_here::<()>(Err(Anomaly::from_code(rtdb_trust::errors::WORKLOAD_GRANT, "denied"))).unwrap(), None);
     for code in [rtdb_log::errors::REFUSED_UNAVAILABLE, rtdb_log::errors::REFUSED_BUSY, rtdb_store::errors::CODEC] {
-        assert_eq!(admitted_here::<()>(Err(Anomaly::from_code(code, "unread"))).unwrap_err().code, code);
+        assert_eq!(admitted_here::<()>(Err(Anomaly::from_code(code.clone(), "unread"))).unwrap_err().code, code);
     }
 }
 
