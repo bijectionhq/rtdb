@@ -76,6 +76,33 @@ A control that weakens a contract together with its body shows that an
 independent law refuses the pair. Generated mutants leave contracts alone, so
 they never replace one.
 
+## When a find text no longer matches
+
+A hand-written control replaces its `find` text by its `replace` text, and `find` must occur once in the source.
+A refactor that renames, moves or reformats that code leaves the control without its place.
+`verification/heal_controls.py` finds these controls and carries each edit from the last commit where it matched to the current source.
+It repairs an edit only when the change around it is mechanical, so the control plants the same defect as before.
+
+| Mode | What it does |
+| --- | --- |
+| `--check` | Lists the edits that do not match once and proposes nothing |
+| `--dry-run` | Shows each repair and each refusal. This is the default |
+| `--apply` | Writes the repairs into the registers |
+| `--json` | Gives the same report as JSON, with any mode |
+
+`MANUAL_REVIEW` means that the tool cannot show that the defect is the same, and it names the commit and the reason.
+A person then reads that change and writes the edit again, or retires the control if its defect can no longer be written.
+The tool runs no compiler and no prover.
+A repaired control still owes the run of its area, so record that run in `VERIFY-DEBT.md`.
+
+Some controls edit a Logkeeper source.
+The tool reads it at the commit that RTDB pins, from a clone of Logkeeper beside this repository.
+`--logkeeper DIR` names another clone.
+
+Bijection, RTDB and Logkeeper carry the same `heal_controls.py` and `heal_controls_selftest.py`.
+Keep the copies identical.
+`python3 -B verification/heal_controls_selftest.py` tests the tool and needs only git and Python.
+
 ## What a kill means
 
 Verus refuses a mutant when it cannot prove it. That is evidence that the

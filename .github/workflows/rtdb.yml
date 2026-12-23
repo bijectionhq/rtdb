@@ -52,6 +52,8 @@ jobs:
         run: |
           python3 -B verification/unsafe_sites.py --self-test
           python3 -B verification/unsafe_sites.py
+      - name: Repair of negative controls
+        run: python3 -B verification/heal_controls_selftest.py
       - name: Reviewed shells
         run: |
           (cd verification/rtdb && python3 -B -m unittest test_shell_audit)

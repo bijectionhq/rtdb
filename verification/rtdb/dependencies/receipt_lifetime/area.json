@@ -804,8 +804,8 @@
       "mutate": [
         {
           "file": "rust/crates/value/src/lapse/deadline.rs",
-          "find": "Lease::<()>::pending_at(deadline.0).usable(Some(witnessed_upper.0))",
-          "replace": "Lease::<()>::pending_at(witnessed_upper.0).usable(Some(deadline.0))"
+          "find": "Lease::<()>::pending_at(deadline.0).usable(WitnessedTime::at_most(witnessed_upper.0))",
+          "replace": "Lease::<()>::pending_at(witnessed_upper.0).usable(WitnessedTime::at_most(deadline.0))"
         }
       ],
       "expect": [
