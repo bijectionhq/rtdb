@@ -1402,6 +1402,12 @@ class ReclamationShellTests(ShellCase):
         ):
             self.check_rejected_replacements(
                 "reverse-birth", "a reader of a listed root asks for its name after it read the object", original, (replacement,))
+        for original, replacement in (
+            ("read_open_root(store, path.key(), ObjectRead::Whole).await", "store.read_object(path.key(), ObjectRead::Whole).await.map(Some)"),
+            ("read_open_root(store, key, ObjectRead::Whole).await", "store.read_object(key, ObjectRead::Whole).await.map(Some)"),
+        ):
+            self.check_rejected_replacements(
+                "reverse-birth", "a birth is read only from a root object whose name is open", original, (replacement,))
         ranking_keeps = "root ranking keeps registered, fork-edge, birth-referenced and claimed roots"
         for original in (
             "coord.is_some_and(|(at, digest)| input.roots.live.contains(&(input.database, at, digest)))",

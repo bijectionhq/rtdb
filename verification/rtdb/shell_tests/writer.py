@@ -1255,15 +1255,21 @@ class WriterShellTests(ShellCase):
     def test_a_page_without_an_entry_never_stops_an_erase(self):
         law = "a page that no entry names never stops an erase, and the entry names the set that holds its own pages"
         for original, replacement in (
-            ("Err(error) if holds_another_page(sealing, &key, &error).await? => {", "Err(Error::CorruptUnit { .. }) => {"),
-            ("Error::KeyPunctured { .. } | Error::UnitKeyMissing { .. } => match store.header_of(key).await {",
-             "Error::KeyPunctured { .. } => match store.header_of(key).await {"),
+            ("Err(error) if sealing.holds_another_unit(&key, &error).await? => {", "Err(Error::CorruptUnit { .. }) => {"),
             ("continue 'sets;", "continue;"),
             ("let key = page_key(domain, issuer, position, set, *table, *page)?;", "let key = page_key(domain, issuer, position, 0, *table, *page)?;"),
             ("let page_set = store_pages(sealing, domain, issuer, position, &pages).await?;",
              "store_pages(sealing, domain, issuer, position, &pages).await?;\n    let page_set = 0;"),
         ):
             self.check_rejected_replacements("placed-erase-receipt", law, original, (replacement,))
+        taken = "a unit that no key opens takes a name only where an object stands under it"
+        for original, replacement in (
+            ("Error::KeyPunctured { .. } | Error::UnitKeyMissing { .. } => match self.header_of(key).await {",
+             "Error::KeyPunctured { .. } => match self.header_of(key).await {"),
+            ("                Err(Error::MissingObject(_)) => Ok(false),\n                Err(error) => Err(error),",
+             "                Err(Error::MissingObject(_)) => Ok(true),\n                Err(error) => Err(error),"),
+        ):
+            self.check_rejected_replacements("keyring-lease", taken, original, (replacement,))
 
     def test_a_shipped_object_of_an_owed_erase_comes_back_with_its_shipped_bytes(self):
         law = "an entry or a page that was shipped and then lost comes back from its copy before anything is sealed anew"
@@ -3932,6 +3938,8 @@ class WriterShellTests(ShellCase):
              "conflict.predecessor >= closed || turns.contains_key(&receipt.sequence);", "conflict.predecessor >= closed;"),
             ("A grant that a root could not carry is refused",
              "if next.snapshot_bytes() > MAX_SNAPSHOT_BYTES {", "if false {"),
+            ("a new root passes a page name whose unit no key opens",
+             "Err(error) if store.holds_another_unit(&key, &error).await? =>", "Err(error) if false =>"),
             ("Every root is read back before a page of it is stored",
              "    catalog.require_openable()?;\n    let mut candidate", "    let mut candidate"),
             ("Every root is read back before a page of it is stored",

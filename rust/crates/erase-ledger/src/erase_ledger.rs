@@ -1295,15 +1295,13 @@ fn form_pages(rows: Rows<'_>) -> Result<FormedPages> {
 /// is create-only, so this writer takes the next set and leaves it. Each set that is passed over holds a stored page, so the
 /// search ends.
 async fn store_pages(sealing: &UnitStore, domain: &str, issuer: Uuid, position: u64, pages: &[(usize, u32, Bytes)]) -> Result<u32> {
-    use rtdb_blob::error::Error;
-
     let mut set = 0u32;
     'sets: loop {
         for (table, page, bytes) in pages {
             let key = page_key(domain, issuer, position, set, *table, *page)?;
             match put_unit(sealing, key.clone(), bytes.clone()).await {
                 Ok(()) => {}
-                Err(error) if holds_another_page(sealing, &key, &error).await? => {
+                Err(error) if sealing.holds_another_unit(&key, &error).await? => {
                     set = set.checked_add(1).ok_or_else(|| corrupt("The erase has no free set of page names"))?;
                     continue 'sets;
                 }
@@ -1311,22 +1309,6 @@ async fn store_pages(sealing: &UnitStore, domain: &str, issuer: Uuid, position: 
             }
         }
         return Ok(set);
-    }
-}
-
-/// Whether storing a page at `key` failed with `error` because the name holds a page that says something else or does not
-/// open. A missing key can also be this writer's own, so the name must hold an object.
-async fn holds_another_page(store: &UnitStore, key: &ObjectKey, error: &rtdb_blob::error::Error) -> Result<bool> {
-    use rtdb_blob::error::Error;
-
-    match error {
-        Error::ConflictingObject(_) | Error::CorruptUnit { .. } => Ok(true),
-        Error::KeyPunctured { .. } | Error::UnitKeyMissing { .. } => match store.header_of(key).await {
-            Ok(_) | Err(Error::CorruptUnit { .. }) => Ok(true),
-            Err(Error::MissingObject(_)) => Ok(false),
-            Err(error) => Err(error.into()),
-        },
-        _ => Ok(false),
     }
 }
 

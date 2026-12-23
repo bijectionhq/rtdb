@@ -769,6 +769,20 @@ impl UnitStore {
         }
     }
 
+    /// Whether storing a unit at `key` failed with `error` because the name holds one that says something else or does not
+    /// open. A missing key can also be this writer's own, so the name must hold an object.
+    pub async fn holds_another_unit(&self, key: &ObjectKey, error: &Error) -> Result<bool> {
+        match error {
+            Error::ConflictingObject(_) | Error::CorruptUnit { .. } => Ok(true),
+            Error::KeyPunctured { .. } | Error::UnitKeyMissing { .. } => match self.header_of(key).await {
+                Ok(_) | Err(Error::CorruptUnit { .. }) => Ok(true),
+                Err(Error::MissingObject(_)) => Ok(false),
+                Err(error) => Err(error),
+            },
+            _ => Ok(false),
+        }
+    }
+
     /// What the stored unit `key` is sealed under, read from its header at the provider.
     pub async fn seal_of(&self, key: &ObjectKey) -> Result<UnitSeal> {
         Ok(self.header_of(key).await?.seal)

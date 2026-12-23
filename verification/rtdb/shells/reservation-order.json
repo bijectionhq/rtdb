@@ -532,6 +532,7 @@
         "rust/crates/fold-persisted/src/catalog/roots.rs"
       ],
       "require": {
+        "a new root passes a page name whose unit no key opens": "Err\\(error\\) if is_spent_name\\(&error\\) => error,[\\s\\S]*?ADMISSION_CLOSED, rtdb_blob::error::IMMUTABLE_OBJECT_CONFLICT[\\s\\S]*?\\n        put_page\\(store, key, bytes\\)\\.await\\?;[\\s\\S]*?Err\\(error\\) if store\\.holds_another_unit\\(&key, &error\\)\\.await\\? => Err\\(rtdb_blob::error::Error::ConflictingObject\\(key\\.to_string\\(\\)\\)\\.into\\(\\)\\),",
         "Every root is read back before a page of it is stored": "catalog\\.require_delta\\(since, published\\.through\\)\\?;\\s*catalog\\.require_openable\\(\\)\\?;\\s*match write_candidate\\([\\s\\S]*?catalog\\.require_delta\\(since, through\\)\\?;\\s*catalog\\.require_openable\\(\\)\\?;\\s*let mut candidate"
       }
     },

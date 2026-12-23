@@ -1043,6 +1043,7 @@ A database that is stuck today gets through at its next collection, without a st
 
 The same holds for a root object. A root opens without a key, so every reader of a listed root now asks whether its name is closed and takes none that arrived after that.
 Before, one crash while a root was uploaded could keep a living database from ever deleting a file again.
+A database also writes its next root where a page of an abandoned one arrived too late. Before, it wrote none until a collection had taken that page.
 
 After such a crash an erase settles up to about 15 minutes later than before, because the lease of the upload has to end first.
 A database that is being dropped stays at `DROPPING` for as long.

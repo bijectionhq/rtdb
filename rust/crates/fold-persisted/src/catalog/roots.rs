@@ -495,6 +495,7 @@ fn require_whole_reads(pages: impl IntoIterator<Item = usize>, limit: usize) -> 
 ///
 /// Page numbers go on from the last published root, so an attempt that died or was given up can hold a number that this image
 /// takes for another page. The image then moves past every number that was ever taken, as it does past a retired one.
+/// So does a name that holds a page which no key opens, as an attempt leaves it whose bytes arrived after its keyring was retired.
 /// A name whose admission register is damaged or has no revision left refuses like a taken one, so the image passes it as well.
 /// The search fails only when no page number is left.
 pub async fn write_root(
@@ -565,9 +566,19 @@ async fn write_candidate(
     // The pages of a published root are written again as they are.
     if published.is_none() { require_whole_reads(pages.iter().map(|(_, bytes)| bytes.len()), ROOT_PAGE_BYTES)?; }
     for (key, bytes) in pages {
-        store.put_unit(&UnitName::new(key)?, &FIXED, bytes).await?;
+        put_page(store, key, bytes).await?;
     }
     Ok(Some((root, sealed)))
+}
+
+/// Stores a page of a root under its number. Late bytes of an attempt whose keyring is retired hold a name and open for
+/// nobody, so such a name refuses like any other that holds another page, and a new root passes it.
+pub(in crate::catalog) async fn put_page(store: &UnitStore, key: rtdb_blob::key::ObjectKey, bytes: bytes::Bytes) -> Result<rtdb_unit_store::StoredUnit> {
+    match store.put_unit(&UnitName::new(key.clone())?, &FIXED, bytes).await {
+        Ok(stored) => Ok(stored),
+        Err(error) if store.holds_another_unit(&key, &error).await? => Err(rtdb_blob::error::Error::ConflictingObject(key.to_string()).into()),
+        Err(error) => Err(error.into()),
+    }
 }
 
 fn rootless() -> Anomaly { Anomaly::from_code(crate::errors::INVALID_FLUSH, "A catalog delta always ends with its top page") }
@@ -1226,6 +1237,35 @@ mod tests {
         assert_eq!(last.next_page(), full);
         let refused = write_root(&ready, &since, Lsn(7), &catalogs.store).await.unwrap_err();
         assert_eq!(refused.code, crate::errors::PAGE_NUMBERS);
+    }
+
+    /// Unrun. The bytes of an abandoned attempt arrived after its keyring was retired, so its page numbers hold pages that
+    /// nobody opens.
+    #[tokio::test]
+    async fn write_root_passes_pages_that_no_key_opens() {
+        use rtdb_unit_store::{memory::WRITER_LINEAGE, publication::UploadTag};
+        use rtdb_value::coord::WriterEpoch;
+
+        let leaf = rtdb_blob::memory::MemoryBlobStore::content_tagged("unreadable-pages");
+        let base = rtdb_unit_store::memory::units_of(&leaf, rtdb_keys::memory::boot_clock_keyrings()).confined_to(WRITER_LINEAGE);
+        let publication = || base.publication(UploadTag::writer(base.store(), PARENT, WriterEpoch::GENESIS));
+        let (abandoned, late) = publication();
+        let (_keys, store) = publication();
+        let catalogs = Catalogs { store: Arc::clone(&store), ..catalogs() };
+        let before = BoundedCatalog::empty(
+            database_id(PARENT), rtdb_catalog::TableCatalog::default(), Arc::clone(&store),
+            catalogs.lineage_keys.object_names().clone(), Arc::clone(&catalogs.cache),
+        );
+        let registry = rtdb_catalog::TableCatalog::default().with_entries_for([table()]).unwrap();
+        let image = catalogs.checkpoint(&before.with_table_catalog(Arc::new(registry)).unwrap(), &parent_meta()).unwrap();
+        let through = Lsn(7);
+        for (key, bytes) in image.write_delta(&before, through).unwrap().objects().unwrap() {
+            late.put_unit(&UnitName::new(key).unwrap(), &FIXED, bytes).await.unwrap();
+        }
+        store.keys().retire(abandoned.ring().unwrap()).await.unwrap();
+
+        let (_, written) = write_root(&image, &before, through, &store).await.unwrap();
+        assert!(written.next_page() > image.next_page());
     }
 
     #[tokio::test]
