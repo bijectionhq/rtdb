@@ -43,7 +43,7 @@
     "proof::publication::Standing::withheld": "rust/crates/typed/src/maintained/publication.rs",
     "proof::publication::Standing::withhold": "rust/crates/typed/src/maintained/publication.rs",
     "proof::publication::Standing::publish": "rust/crates/typed/src/maintained/publication.rs",
-    "proof::publication::Published::with": "rust/crates/typed/src/maintained/publication.rs",
+    "proof::publication::Published::answer": "rust/crates/typed/src/maintained/publication.rs",
     "proof::publication::BatchAnswer::is_failed": "rust/crates/typed/src/maintained/publication.rs",
     "proof::publication::BatchAnswer::settled": "rust/crates/typed/src/maintained/publication.rs",
     "proof::publication::staged": "rust/crates/typed/src/maintained/publication.rs",
@@ -198,8 +198,8 @@
       "mutate": [
         {
           "file": "rust/crates/typed/src/maintained/publication.rs",
-          "find": "if restored { Published::Restored } else { Published::Continued }",
-          "replace": "Published::Continued"
+          "find": "if restored { Published::Restored(changes) } else { Published::Continued(changes) }",
+          "replace": "Published::Continued(changes)"
         }
       ],
       "expect": [
@@ -261,13 +261,13 @@
         }
       ]
     },
-    "a_held_answer_looks_published": {
-      "defect": "A publication that is held back says that the answer is the new one.",
+    "a_held_answer_is_forgotten": {
+      "defect": "A publication is held back and the state forgets it, so readers see the old answer.",
       "mutate": [
         {
           "file": "rust/crates/typed/src/maintained/publication.rs",
-          "find": "        Published::Held\n    }",
-          "replace": "        Published::Continued\n    }"
+          "find": "        self.withheld = true;\n        Published::Held",
+          "replace": "        Published::Held"
         }
       ],
       "expect": [
@@ -278,13 +278,13 @@
         }
       ]
     },
-    "a_held_answer_is_readable": {
-      "defect": "An owner that cannot wait takes an answer that is held back.",
+    "a_restored_answer_is_refused": {
+      "defect": "An owner that cannot wait is refused an answer that is readable again.",
       "mutate": [
         {
           "file": "rust/crates/typed/src/maintained/publication.rs",
-          "find": "            Published::Continued | Published::Restored => Ok(()),\n            Published::Held => Err(Refusal::Overflow),",
-          "replace": "            Published::Continued | Published::Restored | Published::Held => Ok(()),"
+          "find": "            Published::Continued(deltas) | Published::Restored(deltas) => Ok(deltas),\n            Published::Held => Err(Refusal::Overflow),",
+          "replace": "            Published::Continued(deltas) => Ok(deltas),\n            Published::Restored(_) | Published::Held => Err(Refusal::Overflow),"
         }
       ],
       "expect": [

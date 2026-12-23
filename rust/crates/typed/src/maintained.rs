@@ -1049,20 +1049,13 @@ impl<K: Ord + Clone, V: Ord + Clone + PartialEq> Groups<K, V> {
         self.standing.withheld()
     }
 
-    /// Currently published live groups in key order, ready for snapshot or page rendering.
-    pub fn live_groups(&self) -> impl Iterator<Item = (&K, &[Cell<V>])> {
-        self.groups.iter().filter_map(|(key, group)| {
-            group.published.as_deref().map(|cells| (key, cells))
-        })
-    }
-
-    /// Currently published live groups, refusing [`Refusal::Overflow`] whenever
+    /// Currently published live groups in key order, refusing [`Refusal::Overflow`] whenever
     /// an uncommitted overflow is pending so stale pre-overflow groups are never served.
     pub fn live_groups_checked(&self) -> Result<impl Iterator<Item = (&K, &[Cell<V>])>, Refusal> {
         if self.standing.withheld() {
             return Err(Refusal::Overflow);
         }
-        Ok(self.live_groups())
+        Ok(self.groups.iter().filter_map(|(key, group)| group.published.as_deref().map(|cells| (key, cells))))
     }
 
     fn touch(&mut self, key: K) -> &mut Group<V> {
@@ -1380,17 +1373,18 @@ impl<K: Ord + Clone, V: Ord + Clone + PartialEq> Groups<K, V> {
         Ok(())
     }
 
-    /// Publishes the touched groups. It emits nothing where every published group stays equal, and where a group has no
-    /// representable answer and the publication is [`Published::Held`].
-    pub fn finish(
+    /// Publishes the touched groups. The publication carries what `tell` makes of each group that leaves the answer (`-1`)
+    /// or enters it (`1`), and nothing where every published group stays equal. Where a group has no representable answer
+    /// it is [`Published::Held`].
+    pub fn finish<T>(
         &mut self,
         global: Option<K>,
-        emit: impl FnMut(&K, &[Cell<V>], i64),
-    ) -> Result<Published, Refusal> {
+        tell: impl Fn(&K, &[Cell<V>], i64) -> T,
+    ) -> Result<Published<Vec<T>>, Refusal> {
         self.finish_checked(
             global,
             None::<(&mut u64, u64, fn(&K) -> Result<u64, Refusal>, fn(&V) -> Result<u64, Refusal>)>,
-            emit,
+            tell,
         )
     }
 
@@ -1398,28 +1392,28 @@ impl<K: Ord + Clone, V: Ord + Clone + PartialEq> Groups<K, V> {
     /// the staging vectors or storing new published answers, preserving `touched`
     /// on [`Published::Held`] so a later retraction recovers atomically without
     /// dropping sibling groups.
-    pub fn finish_with_budget<FK, FV>(
+    pub fn finish_with_budget<FK, FV, T>(
         &mut self,
         global: Option<K>,
         used_bytes: &mut u64,
         max_bytes: u64,
         key_bytes: FK,
         value_bytes: FV,
-        emit: impl FnMut(&K, &[Cell<V>], i64),
-    ) -> Result<Published, Refusal>
+        tell: impl Fn(&K, &[Cell<V>], i64) -> T,
+    ) -> Result<Published<Vec<T>>, Refusal>
     where
         FK: Fn(&K) -> Result<u64, Refusal>,
         FV: Fn(&V) -> Result<u64, Refusal>,
     {
-        self.finish_checked(global, Some((used_bytes, max_bytes, key_bytes, value_bytes)), emit)
+        self.finish_checked(global, Some((used_bytes, max_bytes, key_bytes, value_bytes)), tell)
     }
 
-    fn finish_checked<FK, FV>(
+    fn finish_checked<FK, FV, T>(
         &mut self,
         global: Option<K>,
         mut budget: Option<(&mut u64, u64, FK, FV)>,
-        mut emit: impl FnMut(&K, &[Cell<V>], i64),
-    ) -> Result<Published, Refusal>
+        tell: impl Fn(&K, &[Cell<V>], i64) -> T,
+    ) -> Result<Published<Vec<T>>, Refusal>
     where
         FK: Fn(&K) -> Result<u64, Refusal>,
         FV: Fn(&V) -> Result<u64, Refusal>,
@@ -1523,10 +1517,9 @@ impl<K: Ord + Clone, V: Ord + Clone + PartialEq> Groups<K, V> {
         };
 
         let shown = |key: &K| self.groups.get(key).map(|group| group.published.as_ref()).ok_or(Refusal::InvalidPlan);
-        for delta in changes(&updates, shown, |before, after| before == after)? {
-            emit(delta.key, delta.shown, delta.weight);
-        }
-        let publication = self.standing.publish();
+        let told = changes(&updates, shown, |before, after| before == after)?
+            .into_iter().map(|delta| tell(delta.key, delta.shown, delta.weight)).collect();
+        let publication = self.standing.publish(told);
         for Update { key, next, remove } in updates {
             let group = self.groups.get_mut(key).ok_or(Refusal::InvalidPlan)?;
             if group.published != next {
@@ -1670,6 +1663,17 @@ mod tests {
         }
     }
 
+    type Told<K, V> = Vec<(K, Vec<Cell<V>>, i64)>;
+
+    fn told<K: Ord + Clone, V: Ord + Clone>(groups: &mut Groups<K, V>) -> Told<K, V> {
+        groups.finish(None, |key, cells, weight| (key.clone(), cells.to_vec(), weight)).unwrap().readable().unwrap()
+    }
+
+    /// The last answer that enters.
+    fn entered<K: Ord + Clone, V: Ord + Clone>(groups: &mut Groups<K, V>) -> Option<Vec<Cell<V>>> {
+        told(groups).into_iter().rev().find(|(_, _, weight)| *weight > 0).map(|(_, cells, _)| cells)
+    }
+
     #[test]
     fn retract_last_non_null_and_keep_null_group_until_last_row() {
         let mut groups = Groups::<u8, i32>::new(vec![Reduction::Sum, Reduction::Min]);
@@ -1677,16 +1681,11 @@ mod tests {
         let null = [Cell::Null, Cell::Null];
         groups.change(1, &row, 2).unwrap();
         groups.change(1, &null, 1).unwrap();
-        groups.finish(None, |_, cells, weight| {
-            assert_eq!(cells, &[Cell::Integer(14), Cell::Ordered(7)]);
-            assert_eq!(weight, 1);
-        }).unwrap().readable().unwrap();
+        assert_eq!(told(&mut groups), vec![(1, vec![Cell::Integer(14), Cell::Ordered(7)], 1)]);
         groups.change(1, &row, -2).unwrap();
-        let mut output = Vec::new();
-        groups.finish(None, |_, cells, w| output.push((cells.to_vec(), w))).unwrap().readable().unwrap();
-        assert_eq!(output, vec![(vec![Cell::Integer(14), Cell::Ordered(7)], -1), (null.to_vec(), 1)]);
+        assert_eq!(told(&mut groups), vec![(1, vec![Cell::Integer(14), Cell::Ordered(7)], -1), (1, null.to_vec(), 1)]);
         groups.change(1, &null, -1).unwrap();
-        groups.finish(None, |_, _, w| assert_eq!(w, -1)).unwrap().readable().unwrap();
+        assert_eq!(told(&mut groups), vec![(1, null.to_vec(), -1)]);
         assert!(groups.groups.is_empty());
     }
 
@@ -1700,19 +1699,15 @@ mod tests {
         for n in [1.0, 1e20, 2.0] {
             replay.change((), &cells(n), 1).unwrap();
         }
-        replay.finish(None, |_, _, _| {}).unwrap().readable().unwrap();
+        told(&mut replay);
         replay.change((), &cells(1e20), -1).unwrap();
         for n in [2.0, 1.0] {
             seed.change((), &cells(n), 1).unwrap();
         }
         for groups in [&mut seed, &mut replay] {
-            let mut answer = None;
-            groups.finish(None, |_, values, w| {
-                if w > 0 { answer = Some(values.to_vec()); }
-            }).unwrap().readable().unwrap();
-            assert_eq!(answer, Some(vec![Cell::Float(F64(3.0)), Cell::Float(F64(1.5))]));
+            assert_eq!(entered(groups), Some(vec![Cell::Float(F64(3.0)), Cell::Float(F64(1.5))]));
             groups.change((), &cells(f64::MAX), 2).unwrap();
-            assert_eq!(groups.finish(None, |_, _, _| panic!()), Ok(Published::Held));
+            assert_eq!(groups.finish(None, |_, _, _| ()), Ok(Published::Held));
         }
     }
 
@@ -1721,11 +1716,6 @@ mod tests {
         use rtdb_value::exact_sum::ExactSum;
         use crate::model::F64;
 
-        let answer = |groups: &mut Groups<(), ()>| {
-            let mut answer = None;
-            groups.finish(None, |_, values, w| if w > 0 { answer = Some(values.to_vec()); }).unwrap().readable().unwrap();
-            answer
-        };
         for order in [[1e16, 1.0, -1e16], [-1e16, 1e16, 1.0], [1.0, -1e16, 1e16]] {
             let mut groups = Groups::<(), ()>::new(vec![Reduction::Sum]);
             groups.change((), &[Cell::Float(F64(0.1))], 3).unwrap();
@@ -1737,11 +1727,11 @@ mod tests {
             exact.add_float(0.1, 3);
             exact.add_float(1.0, 1);
             exact.add_integer(4);
-            assert_eq!(answer(&mut groups), Some(vec![Cell::Float(F64(exact.value()))]));
+            assert_eq!(entered(&mut groups), Some(vec![Cell::Float(F64(exact.value()))]));
             for n in order { groups.change((), &[Cell::Float(F64(n))], -1).unwrap(); }
             groups.change((), &[Cell::Float(F64(0.1))], -3).unwrap();
             // Without float contributors the integer type returns.
-            assert_eq!(answer(&mut groups), Some(vec![Cell::Integer(4)]));
+            assert_eq!(entered(&mut groups), Some(vec![Cell::Integer(4)]));
         }
     }
 
@@ -1751,9 +1741,9 @@ mod tests {
         for n in [i64::MAX, 1, -1] {
             groups.change((), &[Cell::Integer(n)], 1).unwrap();
         }
-        groups.finish(None, |_, cells, _| assert_eq!(cells, &[Cell::Integer(i64::MAX)])).unwrap().readable().unwrap();
+        assert_eq!(entered(&mut groups), Some(vec![Cell::Integer(i64::MAX)]));
         groups.change((), &[Cell::Integer(-1)], -1).unwrap();
-        assert_eq!(groups.finish(None, |_, _, _| panic!()), Ok(Published::Held));
+        assert_eq!(groups.finish(None, |_, _, _| ()), Ok(Published::Held));
     }
 
     #[test]
@@ -1789,20 +1779,20 @@ mod tests {
         let mut groups = Groups::<u8, i32>::with_limit(vec![Reduction::Count], 2).unwrap();
         groups.change(1, &[Cell::Integer(1)], 1).unwrap();
         groups.change(2, &[Cell::Integer(1)], 1).unwrap();
-        groups.finish(None, |_, _, _| {}).unwrap().readable().unwrap();
+        told(&mut groups);
         assert_eq!(groups.len(), 2);
 
         // Replacing group 1 with group 3 stays within the limit of 2 live groups.
         groups.change(1, &[Cell::Integer(1)], -1).unwrap();
         groups.change(3, &[Cell::Integer(1)], 1).unwrap();
-        groups.finish(None, |_, _, _| {}).unwrap().readable().unwrap();
+        told(&mut groups);
         assert_eq!(groups.len(), 2);
-        let live: Vec<u8> = groups.live_groups().map(|(k, _)| *k).collect();
+        let live: Vec<u8> = groups.live_groups_checked().unwrap().map(|(k, _)| *k).collect();
         assert_eq!(live, vec![2, 3]);
 
         // Adding a third live group refuses atomically before emitting.
         groups.change(4, &[Cell::Integer(1)], 1).unwrap();
-        assert_eq!(groups.finish(None, |_, _, _| panic!("over-bound must not emit")), Err(Refusal::GroupBound));
+        assert_eq!(groups.finish(None, |_, _, _| ()), Err(Refusal::GroupBound));
     }
 
     #[test]
@@ -1812,32 +1802,29 @@ mod tests {
         groups.change(1, &[Cell::Decimal { scale: 2, unscaled: max_dec }], 1).unwrap();
         groups.change(1, &[Cell::Decimal { scale: 2, unscaled: 100 }], 1).unwrap();
         groups.change(1, &[Cell::Decimal { scale: 2, unscaled: -100 }], 1).unwrap();
-        let mut published = Vec::new();
-        groups.finish(None, |_, cells, w| published.push((cells.to_vec(), w))).unwrap().readable().unwrap();
-        assert_eq!(published, vec![(vec![Cell::Decimal { scale: 2, unscaled: max_dec }], 1)]);
+        let published = told(&mut groups);
+        assert_eq!(published, vec![(1, vec![Cell::Decimal { scale: 2, unscaled: max_dec }], 1)]);
 
         // Retracting -100 pushes total past 38 digits -> atomic Overflow refusal.
         groups.change(1, &[Cell::Decimal { scale: 2, unscaled: -100 }], -1).unwrap();
-        assert_eq!(groups.finish(None, |_, _, _| panic!("overflow must not emit")), Ok(Published::Held));
+        assert_eq!(groups.finish(None, |_, _, _| ()), Ok(Published::Held));
 
         // Retracting max_dec in a subsequent step restores exact valid sum 100 (no sticky overflow).
         groups.change(1, &[Cell::Decimal { scale: 2, unscaled: max_dec }], -1).unwrap();
-        let mut recovered = Vec::new();
-        groups.finish(None, |_, cells, w| recovered.push((cells.to_vec(), w))).unwrap().readable().unwrap();
+        let recovered = told(&mut groups);
         assert_eq!(recovered, vec![
-            (vec![Cell::Decimal { scale: 2, unscaled: max_dec }], -1),
-            (vec![Cell::Decimal { scale: 2, unscaled: 100 }], 1),
+            (1, vec![Cell::Decimal { scale: 2, unscaled: max_dec }], -1),
+            (1, vec![Cell::Decimal { scale: 2, unscaled: 100 }], 1),
         ]);
 
         // Retracting all decimal contributors returns Cell::Null.
         let mut g2 = Groups::<u8, ()>::with_limit(vec![Reduction::Sum], 8).unwrap();
         g2.change(1, &[Cell::Decimal { scale: 2, unscaled: 250 }], 2).unwrap();
         g2.change(1, &[Cell::Null], 1).unwrap();
-        g2.finish(None, |_, cells, _| assert_eq!(cells, &[Cell::Decimal { scale: 2, unscaled: 500 }])).unwrap().readable().unwrap();
+        assert_eq!(entered(&mut g2), Some(vec![Cell::Decimal { scale: 2, unscaled: 500 }]));
         g2.change(1, &[Cell::Decimal { scale: 2, unscaled: 250 }], -2).unwrap();
-        let mut out = Vec::new();
-        g2.finish(None, |_, cells, w| out.push((cells.to_vec(), w))).unwrap().readable().unwrap();
-        assert_eq!(out, vec![(vec![Cell::Decimal { scale: 2, unscaled: 500 }], -1), (vec![Cell::Null], 1)]);
+        let out = told(&mut g2);
+        assert_eq!(out, vec![(1, vec![Cell::Decimal { scale: 2, unscaled: 500 }], -1), (1, vec![Cell::Null], 1)]);
     }
 
     #[test]
@@ -1845,21 +1832,19 @@ mod tests {
         let mut groups = Groups::<u8, ()>::with_limit(vec![Reduction::Sum], 8).unwrap();
         groups.change(1, &[Cell::Float(F64(1e308))], 1).unwrap();
         groups.change(1, &[Cell::Float(F64(1.0))], 1).unwrap();
-        groups.finish(None, |_, _, _| {}).unwrap().readable().unwrap();
+        told(&mut groups);
         groups.change(1, &[Cell::Float(F64(1e308))], -1).unwrap();
-        let mut after_extreme = None;
-        groups.finish(None, |_, cells, w| if w > 0 { after_extreme = Some(cells.to_vec()); }).unwrap().readable().unwrap();
+        let after_extreme = entered(&mut groups);
         assert_eq!(after_extreme, Some(vec![Cell::Float(F64(1.0))]));
 
         // Inserting NaN or infinity refuses Overflow at publication, and retracting restores exact 1.0.
         for special in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
             groups.change(1, &[Cell::Float(F64(special))], 1).unwrap();
-            assert_eq!(groups.finish(None, |_, _, _| panic!("non-finite must refuse")), Ok(Published::Held));
+            assert_eq!(groups.finish(None, |_, _, _| ()), Ok(Published::Held));
             groups.change(1, &[Cell::Float(F64(special))], -1).unwrap();
-            let mut restored = Vec::new();
-            groups.finish(None, |_, cells, w| restored.push((cells.to_vec(), w))).unwrap().readable().unwrap();
+            let restored = told(&mut groups);
             assert!(restored.is_empty());
-            assert_eq!(groups.live_groups().next().unwrap().1, &[Cell::Float(F64(1.0))]);
+            assert_eq!(groups.live_groups_checked().unwrap().next().unwrap().1, &[Cell::Float(F64(1.0))]);
         }
     }
 
@@ -1892,9 +1877,8 @@ mod tests {
         g.change(1, &[Cell::Null, Cell::Null], 1).unwrap();
         g.change(1, &[Cell::Integer(1), Cell::Ordered(20)], 1).unwrap();
         assert_eq!(g.distinct_entries(), 2);
-        let mut out = Vec::new();
-        g.finish(None, |_, cells, w| out.push((cells.to_vec(), w))).unwrap().readable().unwrap();
-        assert_eq!(out, vec![(vec![Cell::Integer(3), Cell::Integer(2)], 1)]);
+        let out = told(&mut g);
+        assert_eq!(out, vec![(1, vec![Cell::Integer(3), Cell::Integer(2)], 1)]);
 
         // Third distinct entry refuses DistinctBound atomically before mutating.
         assert_eq!(g.change(1, &[Cell::Integer(1), Cell::Ordered(30)], 1), Err(Refusal::DistinctBound));
@@ -1912,21 +1896,18 @@ mod tests {
         let mut dec_g = Groups::<u8, ()>::with_bounds(vec![Reduction::Sum, Reduction::Average], 8, 8).unwrap();
         dec_g.change(1, &[Cell::Decimal { scale: 1, unscaled: 15 }, Cell::Decimal { scale: 1, unscaled: 15 }], 1).unwrap();
         dec_g.change(1, &[Cell::Decimal { scale: 3, unscaled: 500 }, Cell::Decimal { scale: 3, unscaled: 500 }], 1).unwrap();
-        let mut ans = Vec::new();
-        dec_g.finish(None, |_, cells, w| if w > 0 { ans = cells.to_vec(); }).unwrap().readable().unwrap();
-        assert_eq!(ans, vec![Cell::Decimal { scale: 3, unscaled: 2000 }, Cell::Float(F64(1.0))]);
+        let ans = entered(&mut dec_g);
+        assert_eq!(ans, Some(vec![Cell::Decimal { scale: 3, unscaled: 2000 }, Cell::Float(F64(1.0))]));
         dec_g.change(1, &[Cell::Decimal { scale: 3, unscaled: 500 }, Cell::Decimal { scale: 3, unscaled: 500 }], -1).unwrap();
-        dec_g.finish(None, |_, cells, w| if w > 0 { ans = cells.to_vec(); }).unwrap().readable().unwrap();
-        assert_eq!(ans, vec![Cell::Decimal { scale: 1, unscaled: 15 }, Cell::Float(F64(1.5))]);
+        let ans = entered(&mut dec_g);
+        assert_eq!(ans, Some(vec![Cell::Decimal { scale: 1, unscaled: 15 }, Cell::Float(F64(1.5))]));
 
         // The mean of the exact sum is rounded once. Rounding the sum, the power of ten or the quotient first misses it.
         let mut means = Groups::<u8, ()>::with_bounds(vec![Reduction::Average], 8, 8).unwrap();
         means.change(1, &[Cell::Decimal { scale: 1, unscaled: 3 }], 3).unwrap();
         means.change(2, &[Cell::Decimal { scale: 0, unscaled: (1 << 53) + 1 }], 3).unwrap();
         means.change(3, &[Cell::Decimal { scale: 38, unscaled: -(10_i128.pow(37)) }], 7).unwrap();
-        let mut rounded = Vec::new();
-        means.finish(None, |key, cells, _| rounded.push((*key, cells.to_vec()))).unwrap().readable().unwrap();
-        rounded.sort_by_key(|(key, _)| *key);
+        let rounded: Vec<_> = told(&mut means).into_iter().map(|(key, cells, _)| (key, cells)).collect();
         assert_eq!(rounded, vec![
             (1, vec![Cell::Float(F64(0.3))]),
             (2, vec![Cell::Float(F64((1_i64 << 53) as f64))]),
@@ -1940,40 +1921,36 @@ mod tests {
         let max_dec = 10_i128.pow(38) - 1;
         f12_17.change(1, &[Cell::Decimal { scale: 1, unscaled: 125 }], 1).unwrap();
         f12_17.change(1, &[Cell::Decimal { scale: 38, unscaled: 1 }], 1).unwrap();
-        assert_eq!(f12_17.finish(None, |_, _, _| panic!("40-digit sum must overflow")), Ok(Published::Held));
+        assert_eq!(f12_17.finish(None, |_, _, _| ()), Ok(Published::Held));
         f12_17.change(1, &[Cell::Decimal { scale: 38, unscaled: 1 }], -1).unwrap();
-        let mut recovered_12_5 = Vec::new();
-        f12_17.finish(None, |_, cells, w| if w > 0 { recovered_12_5 = cells.to_vec(); }).unwrap().readable().unwrap();
-        assert_eq!(recovered_12_5, vec![Cell::Decimal { scale: 1, unscaled: 125 }]);
+        let recovered_12_5 = entered(&mut f12_17);
+        assert_eq!(recovered_12_5, Some(vec![Cell::Decimal { scale: 1, unscaled: 125 }]));
 
         // Counterexample #2: 6 rows of (10^38 - 1) at scale 0 + transient 10^-38 at scale 38
         // stays exact in Signed384 and recovers to exact max_dec once 5 big rows & scale-38 row retract.
         let mut f12_17_big = Groups::<u8, ()>::with_bounds(vec![Reduction::Sum], 8, 8).unwrap();
         f12_17_big.change(1, &[Cell::Decimal { scale: 0, unscaled: max_dec }], 6).unwrap();
         f12_17_big.change(1, &[Cell::Decimal { scale: 38, unscaled: 1 }], 1).unwrap();
-        assert_eq!(f12_17_big.finish(None, |_, _, _| panic!("must overflow at publish")), Ok(Published::Held));
+        assert_eq!(f12_17_big.finish(None, |_, _, _| ()), Ok(Published::Held));
         f12_17_big.change(1, &[Cell::Decimal { scale: 38, unscaled: 1 }], -1).unwrap();
         f12_17_big.change(1, &[Cell::Decimal { scale: 0, unscaled: max_dec }], -5).unwrap();
-        let mut recovered_big = Vec::new();
-        f12_17_big.finish(None, |_, cells, w| if w > 0 { recovered_big = cells.to_vec(); }).unwrap().readable().unwrap();
-        assert_eq!(recovered_big, vec![Cell::Decimal { scale: 0, unscaled: max_dec }]);
+        let recovered_big = entered(&mut f12_17_big);
+        assert_eq!(recovered_big, Some(vec![Cell::Decimal { scale: 0, unscaled: max_dec }]));
 
         // 3. Overflow on group 1 MUST NOT clear touched for sibling group 2; recovery publishes both.
         let mut ov = Groups::<u8, ()>::with_bounds(vec![Reduction::Sum], 8, 8).unwrap();
         ov.change(1, &[Cell::Integer(i64::MAX)], 1).unwrap();
-        ov.finish(None, |_, _, _| {}).unwrap().readable().unwrap();
+        told(&mut ov);
         ov.change(1, &[Cell::Integer(1)], 1).unwrap();
         ov.change(2, &[Cell::Integer(42)], 1).unwrap();
-        assert_eq!(ov.finish(None, |_, _, _| panic!("overflow must not emit")), Ok(Published::Held));
+        assert_eq!(ov.finish(None, |_, _, _| ()), Ok(Published::Held));
         assert!(ov.is_withheld());
         assert!(ov.live_groups_checked().is_err());
 
         ov.change(1, &[Cell::Integer(1)], -1).unwrap();
-        let mut rec = Vec::new();
-        let publication = ov.finish(None, |k, cells, w| rec.push((*k, cells.to_vec(), w))).unwrap();
-        assert_eq!(publication, Published::Restored);
+        let publication = ov.finish(None, |k, cells, w| (*k, cells.to_vec(), w)).unwrap();
+        assert_eq!(publication, Published::Restored(vec![(2, vec![Cell::Integer(42)], 1)]));
         assert!(!ov.is_withheld());
-        assert_eq!(rec, vec![(2, vec![Cell::Integer(42)], 1)]);
         assert_eq!(ov.live_groups_checked().unwrap().count(), 2);
     }
 

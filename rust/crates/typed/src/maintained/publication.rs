@@ -28,14 +28,15 @@ pub enum BatchAnswer<D> {
     Failed(Refusal),
 }
 
-/// What a publication did to the answer.
+/// What a publication did to the answer, with its changes. They are reached only where the answer is readable, so a caller
+/// cannot take a publication that is held back for one without changes.
 #[must_use]
 #[cfg_attr(not(verus_keep_ghost), derive(Clone, Copy, Debug, PartialEq, Eq))]
-pub enum Published {
+pub enum Published<D> {
     /// The answer is the new one, and the answer before it was readable.
-    Continued,
+    Continued(D),
     /// The answer is the new one, and an overflow held back the answer before it.
-    Restored,
+    Restored(D),
     /// A touched group has no representable answer. Nothing was told, every touched group stays touched, and nothing is
     /// readable until a later publication answers [`Self::Restored`].
     Held,
@@ -331,53 +332,53 @@ impl Standing {
 
     /// A group has no representable answer, so readers see none until the next publication.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures final(self).is_withheld(), out is Held))]
-    pub(super) fn withhold(&mut self) -> Published {
+    pub(super) fn withhold<D>(&mut self) -> Published<D> {
         self.withheld = true;
         Published::Held
     }
 
-    /// The answer is readable from now on. It counts as restored exactly where it was held back.
+    /// The answer is readable from now on, and `changes` lead to it. It counts as restored exactly where it was held back.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
             !final(self).is_withheld(),
-            out == if old(self).is_withheld() { Published::Restored } else { Published::Continued },
+            out == if old(self).is_withheld() { Published::Restored(changes) } else { Published::Continued(changes) },
     ))]
-    pub(super) fn publish(&mut self) -> Published {
+    pub(super) fn publish<D>(&mut self, changes: D) -> Published<D> {
         let restored = self.withheld;
         self.withheld = false;
-        if restored { Published::Restored } else { Published::Continued }
+        if restored { Published::Restored(changes) } else { Published::Continued(changes) }
     }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-impl Published {
+impl<D> Published<D> {
     /// The answer to the batch that led to this publication.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures out == match self {
-            Published::Continued => BatchAnswer::Applied(deltas),
-            Published::Restored => BatchAnswer::Restored(deltas),
+            Published::Continued(deltas) => BatchAnswer::Applied(deltas),
+            Published::Restored(deltas) => BatchAnswer::Restored(deltas),
             Published::Held => BatchAnswer::Held,
         },
     ))]
-    pub(super) fn with<D>(self, deltas: D) -> BatchAnswer<D> {
+    pub(super) fn answer(self) -> BatchAnswer<D> {
         match self {
-            Published::Continued => BatchAnswer::Applied(deltas),
-            Published::Restored => BatchAnswer::Restored(deltas),
+            Published::Continued(deltas) => BatchAnswer::Applied(deltas),
+            Published::Restored(deltas) => BatchAnswer::Restored(deltas),
             Published::Held => BatchAnswer::Held,
         }
     }
 
-    /// For an owner that cannot wait for a later publication, so that an answer that is held back is a refusal.
+    /// The changes for an owner that cannot wait for a later publication, so that an answer that is held back is a refusal.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures out == match self {
-            Published::Continued => Ok::<(), Refusal>(()),
-            Published::Restored => Ok(()),
+            Published::Continued(deltas) => Ok(deltas),
+            Published::Restored(deltas) => Ok(deltas),
             Published::Held => Err(Refusal::Overflow),
         },
     ))]
-    pub fn readable(self) -> Result<(), Refusal> {
+    pub fn readable(self) -> Result<D, Refusal> {
         match self {
-            Published::Continued | Published::Restored => Ok(()),
+            Published::Continued(deltas) | Published::Restored(deltas) => Ok(deltas),
             Published::Held => Err(Refusal::Overflow),
         }
     }
@@ -415,7 +416,15 @@ impl<D> BatchAnswer<D> {
 
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
-    use super::{Move, changes, deltas, staged};
+    use super::{Move, Published, Refusal, changes, deltas, staged};
+
+    #[test]
+    fn only_a_readable_publication_hands_out_its_changes() {
+        for published in [Published::Continued(()), Published::Restored(())] {
+            assert_eq!(published.readable(), Ok::<(), Refusal>(()));
+        }
+        assert_eq!(Published::<()>::Held.readable(), Err(Refusal::Overflow));
+    }
 
     #[test]
     fn a_group_tells_its_change_and_an_equal_answer_tells_nothing() {

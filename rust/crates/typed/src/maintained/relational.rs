@@ -578,7 +578,7 @@ impl MaintainedRelation {
         let reductions = spec.measures.iter().map(RelationMeasure::reduction).collect();
         let mut groups = Groups::with_bounds(reductions, spec.group_limit, spec.distinct_limit)?;
         if spec.group_by.is_empty() && spec.empty_global {
-            groups.finish(Some(GroupKey::empty()), |_, _, _| {})?.readable()?;
+            groups.finish(Some(GroupKey::empty()), |_, _, _| ())?.readable()?;
         }
         let mut relation = Self { spec, stages, joins, partner_scopes, groups, retained: 0, poisoned: false };
         relation.retained = relation.measure_retained_bytes()?;
@@ -936,7 +936,6 @@ impl MaintainedRelation {
         }
 
         let global = (self.spec.group_by.is_empty() && self.spec.empty_global).then(GroupKey::empty);
-        let mut group_deltas = Vec::new();
         let published = self.groups.finish_with_budget(
             global,
             &mut used_bytes,
@@ -944,20 +943,14 @@ impl MaintainedRelation {
             checked_group_key_bytes,
             checked_relation_value_bytes,
             |key, cells, weight| {
-                group_deltas.push((
-                    Group {
-                        key: key.to_values(),
-                        measures: cells.iter().map(cell_to_value).collect(),
-                    },
-                    weight,
-                ));
+                (Group { key: key.to_values(), measures: cells.iter().map(cell_to_value).collect() }, weight)
             },
         )?;
         self.retained = used_bytes;
         if used_bytes > self.spec.max_bytes {
             return Err(Refusal::MemoryBound);
         }
-        Ok(published.with(group_deltas))
+        Ok(published.answer())
     }
 
     /// Current live groups in key order, identical to a fresh `JoinReduction::finish()`.
