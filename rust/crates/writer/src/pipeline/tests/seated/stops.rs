@@ -2,6 +2,10 @@
 //! stops one of its services at one step, and opens the database again on another node.
 
 use std::fmt::Debug;
+use std::sync::atomic::AtomicU64;
+
+use rtdb_history::frame_header::{FrameAddress, FrameCoordinates, FrameHeader, FrameOpening, RestoredRecordOpening};
+use rtdb_log::segment_log::commitment::{OpeningPurpose, RecordProtection, SealHeader};
 
 use super::*;
 
@@ -34,6 +38,59 @@ const CALLS: [LogCall; 5] = [LogCall::Seal, LogCall::SetAnnex, LogCall::DropSegm
 const MOST_STEPS: u64 = 2_000;
 
 fn told(error: impl Debug) -> String { format!("{error:?}") }
+
+/// The record keys of a writer that lets `left` more of them be destroyed and refuses the rest.
+struct StoppedKeys {
+    keys: Arc<dyn RecordProtection>,
+    left: AtomicU64,
+    refused: AtomicU64,
+}
+
+#[async_trait::async_trait]
+impl RecordProtection for StoppedKeys {
+    fn coordinates(&self, header: &FrameHeader) -> Result<FrameCoordinates> { self.keys.coordinates(header) }
+
+    fn validate_retained_operation(
+        &self, record: &rtdb_format::log_record::Record, header: &FrameHeader, at: logkeeper_contract::Lsn,
+    ) -> Result<()> {
+        self.keys.validate_retained_operation(record, header, at)
+    }
+
+    async fn seal(
+        &self, at: logkeeper_contract::Lsn, address: FrameAddress, header: SealHeader<'_>, plain: &[u8],
+    ) -> Result<(FrameOpening, bytes::Bytes, Option<RestoredRecordOpening>)> {
+        self.keys.seal(at, address, header, plain).await
+    }
+
+    async fn open(
+        &self, at: logkeeper_contract::Lsn, opening: &FrameOpening, commit: &[u8; 32], sealed: &[u8],
+        facts: &dyn rtdb_format::log_record::RecordFacts, purpose: OpeningPurpose,
+    ) -> Result<Option<bytes::Bytes>> {
+        self.keys.open(at, opening, commit, sealed, facts, purpose).await
+    }
+
+    async fn open_restore_opening(
+        &self, at: logkeeper_contract::Lsn, opening: &FrameOpening, commit: &[u8; 32], sealed: &[u8],
+        facts: &dyn rtdb_format::log_record::RecordFacts,
+    ) -> Result<Option<RestoredRecordOpening>> {
+        self.keys.open_restore_opening(at, opening, commit, sealed, facts).await
+    }
+
+    async fn puncture(
+        &self, released: rtdb_log::ReleasedRecord, opening: &FrameOpening, sealed: &[u8],
+        facts: &dyn rtdb_format::log_record::RecordFacts,
+    ) -> Result<()> {
+        if self.left.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |left| left.checked_sub(1)).is_err() {
+            self.refused.fetch_add(1, Ordering::SeqCst);
+            return Err(rtdb_log::log_error(Refusal::Unreachable));
+        }
+        self.keys.puncture(released, opening, sealed, facts).await
+    }
+
+    async fn fault(&self, segment: &SegmentRef, at: logkeeper_contract::Lsn, seal: BatchSeal) {
+        self.keys.fault(segment, at, seal).await;
+    }
+}
 
 /// Three committed rows, of which a root holds the first at least, and what an [`Act`] needs before it begins.
 struct World {
@@ -84,6 +141,16 @@ impl World {
     }
 
     fn seated(&mut self) -> &mut WriterCore { self.writer.as_mut().expect("the act begins with a writer") }
+
+    /// Lets the seated writer destroy `keys` more record keys.
+    fn stop_keys_after(&mut self, keys: u64) -> Arc<StoppedKeys> {
+        let writer = self.seated();
+        let stopped = Arc::new(StoppedKeys {
+            keys: writer.db_log.protection().expect("a writer protects its records"), left: AtomicU64::new(keys), refused: AtomicU64::new(0),
+        });
+        writer.db_log = writer.db_log.clone().with_record_protection(stopped.clone());
+        stopped
+    }
 
     async fn roll(&mut self) -> Stopped {
         self.log.lose_member(segment(&self.handle).await.id);
@@ -222,6 +289,26 @@ async fn an_act_that_stops_after_any_durable_step_loses_no_row_and_no_receipt() 
             world.faults.inject(call, WriteError::unknown(UnknownCause::Keepers));
             let ended = world.run(act).await;
             world.check(act, ended.is_ok(), &format!("{act:?}, the log does not answer {call:?}")).await;
+        }
+    }
+}
+
+/// A drop destroys the keys of a segment's records one by one, oldest first. It stops before each of them in turn, so the log
+/// begins at every record of the segment once.
+#[tokio::test]
+async fn a_drop_that_stops_between_any_two_record_keys_loses_no_row_and_no_receipt() {
+    for step in 0.. {
+        let case = format!("the drop stops after {step} record keys");
+        assert!(step < MOST_STEPS, "{case}");
+        let mut world = World::before(Act::Drop).await;
+        let keys = world.stop_keys_after(step);
+        let ended = world.run(Act::Drop).await;
+        let stopped = keys.refused.load(Ordering::SeqCst) > 0;
+        assert!(stopped || ended.is_ok(), "{case}: nothing stopped it, but {ended:?}");
+        world.check(Act::Drop, ended.is_ok(), &case).await;
+        if !stopped {
+            assert!(step > 1, "the drop destroyed fewer than two record keys");
+            break;
         }
     }
 }
