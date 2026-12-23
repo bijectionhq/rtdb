@@ -1,0 +1,50 @@
+{
+  "summary": "A visible segment of a row counts one in its group at each instant from the head on that it covers, and nothing at any other, so a grouped constraint counts a row that changes its group once.",
+  "caller_sources": [
+    "rust/crates/tx/src/transact/candidate/tally.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::segment_steps::steps": "rust/crates/tx/src/transact/candidate/segment_steps.rs",
+    "proof::laws::a_row_that_moves_counts_in_one_group": "verification/verus/segment_steps/laws.rs",
+    "proof::laws::an_ended_segment_frees_its_place": "verification/verus/segment_steps/laws.rs"
+  },
+  "controls": {
+    "an_ended_segment_still_counts": {
+      "defect": "A segment never steps the count down, so a row that ended still takes capacity.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/candidate/segment_steps.rs",
+          "find": "if end == i64::MAX { None } else { Some(end) }",
+          "replace": "None::<i64>"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/candidate/segment_steps.rs",
+          "function": "steps",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_future_segment_counts_at_once": {
+      "defect": "A segment that starts after the head counts from the start of time.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/candidate/segment_steps.rs",
+          "find": "if start == now { i64::MIN } else { start }",
+          "replace": "i64::MIN"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/candidate/segment_steps.rs",
+          "function": "steps",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

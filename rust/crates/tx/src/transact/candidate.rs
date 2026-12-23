@@ -11,6 +11,7 @@ use super::*;
 use crate::erased_units;
 
 mod counted_row;
+mod segment_steps;
 mod tally;
 
 /// The entity's versions this arm wrote, in write order; an erase hides everything before it.

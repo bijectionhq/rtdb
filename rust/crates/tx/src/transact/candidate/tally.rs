@@ -176,7 +176,8 @@ fn contribution(rule: &GroupedCount, history: &[Version], now: Timestamp) -> Res
         if let Some(version) = visible(history, at) { add(version, Timestamp::MIN, None)?; }
     } else if now < Timestamp::MAX {
         for (start, end, version) in visible_segments(history, Interval::new(now, Timestamp::MAX)?) {
-            add(version, if start == now { Timestamp::MIN } else { start }, (end != Timestamp::MAX).then_some(end))?;
+            let (from, until) = segment_steps::steps(start.0, end.0, now.0);
+            add(version, Timestamp(from), until.map(Timestamp))?;
         }
     }
     Ok(groups)
