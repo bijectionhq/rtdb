@@ -941,9 +941,9 @@ impl PublicationKeys {
         }
     }
 
-    /// The deterministic publication keyring for one pure erasure compartment (`compartment_unit`)
-    /// inside fork family `lineage`, so retiring that single keyring crypto-shreds every cold run
-    /// sealed under it in O(1) across both key-home regions.
+    /// The keyring of one cold object of the fork family `lineage` whose rows all name one erasure unit.
+    /// `compartment_unit` is its `cold_object_scope`, over that unit and the object's name, so no other object is sealed
+    /// under this keyring.
     pub fn for_compartment(
         keyrings: Arc<UnitKeyrings>,
         lineage: LineageId,
