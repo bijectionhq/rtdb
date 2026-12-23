@@ -11,7 +11,7 @@ use crate::{
     lost_end::GivenUp,
 };
 
-mod accounting;
+pub(crate) mod accounting;
 mod descent;
 
 /// The observation that proves a range can never be read again. A keeper or key home that does not answer proves nothing,

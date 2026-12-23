@@ -281,24 +281,21 @@ impl CollectionRecords<'_> {
     }
 
     /// One attempt to free the segment of `row` on every member that owes it, by a node of its own pool. `true` once the
-    /// row is gone. `destroyed` holds the members whose stores an operator recorded as destroyed. While the key is not
-    /// tombstoned in both regions nothing is sent and nothing settles.
+    /// row is gone. `destroyed` holds the members whose stores an operator recorded as destroyed. One of them that still
+    /// answers owes until it signs. While the key is not tombstoned in both regions nothing is sent and nothing settles.
     pub async fn settle_keeper_release(
         &self, log: &DatabaseLog, row: &KeeperRelease, destroyed: &[Member],
     ) -> Result<bool> {
         let Some(erased) = log.confirm_tombstoned_segment_drop(row.kept.segment).await? else {
             return Ok(false);
         };
-        let released = log.release_members(&erased, &row.kept, &row.owing()).await.map_err(rtdb_log::log_error)?;
-        let evidence: Vec<MemberEvidence> = row.kept.members.iter().map(|member| {
-            if released.iter().any(|answer| answer.member() == member) {
-                MemberEvidence::Answered
-            } else if destroyed.contains(member) {
-                MemberEvidence::StoreDestroyed
-            } else {
-                MemberEvidence::Silent
-            }
-        }).collect();
+        let released = log.release_members(&erased, &row.kept, &row.owing(), destroyed).await.map_err(rtdb_log::log_error)?;
+        let evidence: Vec<MemberEvidence> = row.kept.members.iter()
+            .map(|member| match released.iter().find(|gone| gone.member() == member) {
+                Some(gone) if gone.store_destroyed() => MemberEvidence::StoreDestroyed,
+                Some(_) => MemberEvidence::Answered,
+                None => MemberEvidence::Silent,
+            }).collect();
         let key = row.key().encode()?;
         let mut backoff = self.store.cas_backoff();
         loop {

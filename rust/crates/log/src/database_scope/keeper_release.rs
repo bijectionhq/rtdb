@@ -21,14 +21,14 @@ use logkeeper_contract::{
 use logkeeper_proto::{SegReply, SegRequest};
 
 use super::{DatabaseLog, PoolLog, RegionalSegmentDrop};
-use crate::keeper::MAX_CALL_TIMEOUT;
+use crate::{keeper::MAX_CALL_TIMEOUT, unread::accounting::{Owes, owes}};
 
 /// How long one request to one keeper may take in a release pass.
 pub const RELEASE_CALL_TIMEOUT: Duration = MAX_CALL_TIMEOUT;
 
 /// Requests one member can be sent in one release pass, one after the other: Logkeeper's release fences a member that
-/// has not seen the segment fenced, then drops it again.
-pub const RELEASE_CALLS_PER_MEMBER: u32 = 3;
+/// has not seen the segment fenced, then drops it again. One whose store is recorded as destroyed is then asked once more.
+pub const RELEASE_CALLS_PER_MEMBER: u32 = 4;
 
 /// A segment and the keepers that its genesis chose, which is all that asking them to drop it takes. A checked successor
 /// names both, so a segment whose genesis no keeper describes any more can still be asked for.
@@ -66,14 +66,20 @@ pub(crate) fn predecessor_issued_by_ms(successor: &SegmentGenesis) -> u64 {
     successor.issued_ms().saturating_add(u64::try_from(margin.as_millis()).unwrap_or(u64::MAX))
 }
 
-/// A genesis member's own answer that it stores nothing of one segment. Only [`DatabaseLog::release_members`] makes one.
+/// Shows that one genesis member stores nothing of one segment. Only [`DatabaseLog::release_members`] makes one, from
+/// what the member answers in this pass. It stays true: a store that dropped the segment takes it never again, and one that never held it
+/// signs that only once no genesis of it can still arrive.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MemberReleased {
     member: Member,
+    stated: bool,
 }
 
 impl MemberReleased {
     pub fn member(&self) -> &Member { &self.member }
+
+    /// The member was silent, and the operator's record that its store is destroyed stands for its answer.
+    pub fn store_destroyed(&self) -> bool { self.stated }
 }
 
 /// A member that did not say itself that it stores nothing of a segment.
@@ -128,6 +134,18 @@ fn gave_up(
 /// signed drop of its own store.
 fn released_by(dropped: &[SignedDrop], member: &Member, segment: SegmentId, issued_by_ms: u64, verifier: &dyn IdentityVerifier) -> bool {
     dropped.iter().any(|signed| signed.settles(member, segment, issued_by_ms, verifier))
+}
+
+/// Judges the members of `recorded`, whose stores an operator recorded as destroyed, once each was asked. `owing` holds those
+/// that did not sign that they store nothing. A member that gave any other answer has a store, whatever the record says.
+fn released_on_record(recorded: Vec<Member>, owing: &[Owing]) -> Vec<MemberReleased> {
+    recorded.into_iter().filter_map(|member| match owing.iter().find(|owing| owing.member == member) {
+        None => Some(MemberReleased { member, stated: false }),
+        Some(owing) => match owes(owing.answered, Some(())) {
+            Owes::Destroyed(()) => Some(MemberReleased { member, stated: true }),
+            Owes::Answering | Owes::Silent => None,
+        },
+    }).collect()
 }
 
 /// Whether `answer` can come from the exact store of `member`. A signed answer names its store: one that replaced the
@@ -252,12 +270,14 @@ impl DatabaseLog {
     }
 
     /// Asks each member of `kept` in `owed` once, through Logkeeper's `Maintenance::release`, to drop the segment, and
-    /// answers those whose own store signed that it holds nothing of it. `erased` shows that the segment's key is
+    /// answers those whose own store signed that it holds nothing of it. `recorded` holds the members whose stores an operator
+    /// recorded as destroyed. A release does not say whether a member that signed nothing answered at all, so each of them is
+    /// asked again, and its record counts only if it is silent. `erased` shows that the segment's key is
     /// tombstoned in both regions, so nothing readable is lost. `NotInScope` when the segment belongs to another pool,
     /// whose nodes ask instead. A release Logkeeper does not admit (its own read of the key is not yet retired in both
     /// buckets) sent nothing and releases nobody.
     pub async fn release_members(
-        &self, erased: &RegionalSegmentDrop, kept: &SegmentKeepers, owed: &[Member],
+        &self, erased: &RegionalSegmentDrop, kept: &SegmentKeepers, owed: &[Member], recorded: &[Member],
     ) -> ReadResult<Vec<MemberReleased>> {
         if !kept.db.same_database(&self.db) || erased.segment != kept.segment || !erased.db.same_database(&self.db)
             || owed.iter().any(|member| !kept.members.contains(member))
@@ -272,10 +292,15 @@ impl DatabaseLog {
             ReleaseAnswer::Asked { dropped } => dropped,
         };
         let verifier = self.verifier.as_ref();
-        Ok(owed.iter()
-            .filter(|member| released_by(&dropped, member, kept.segment, kept.issued_by_ms, verifier))
-            .map(|member| MemberReleased { member: member.clone() })
-            .collect())
+        let (signed, rest): (Vec<_>, Vec<_>) = owed.iter().cloned()
+            .partition(|member| released_by(&dropped, member, kept.segment, kept.issued_by_ms, verifier));
+        let mut released: Vec<_> = signed.into_iter().map(|member| MemberReleased { member, stated: false }).collect();
+        let recorded: Vec<_> = rest.into_iter().filter(|member| recorded.contains(member)).collect();
+        if !recorded.is_empty() {
+            let owing = self.members_not_empty(&kept.db, kept.segment, &recorded, kept.issued_by_ms).await?;
+            released.extend(released_on_record(recorded, &owing));
+        }
+        Ok(released)
     }
 }
 
@@ -285,6 +310,15 @@ mod tests {
     use logkeeper_proto::SegRefusal;
 
     use super::*;
+
+    #[test]
+    fn a_record_of_a_destroyed_store_stands_only_for_a_silent_member() {
+        let member = |id| Member { keeper: KeeperId(id), zone: Zone::new("z1").unwrap(), store: StoreIncarnation(id) };
+        let owing = [Owing { member: member(1), answered: true }, Owing { member: member(2), answered: false }];
+        let released = released_on_record(vec![member(1), member(2), member(3)], &owing);
+        let shown: Vec<_> = released.iter().map(|gone| (gone.member().clone(), gone.store_destroyed())).collect();
+        assert_eq!(shown, [(member(2), true), (member(3), false)], "the first has a store, and the last one signed");
+    }
 
     #[test]
     fn a_member_is_released_only_by_its_own_stores_signed_answer_that_nothing_is_left() {
