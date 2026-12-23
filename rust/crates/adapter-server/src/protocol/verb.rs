@@ -134,6 +134,9 @@ impl Verb {
     /// under that key, so only a writer that compared the key's receipt can answer NOT_APPLIED.
     pub fn is_keyed_write(self) -> bool { table::is_keyed_write(self) }
 
+    /// Whether this verb bears a database under the caller's retry key.
+    pub fn bears(self) -> bool { table::bears(self) }
+
     /// Whether this verb can mutate durable state.
     pub fn is_mutating(self) -> bool { table::is_mutating(self) }
 }

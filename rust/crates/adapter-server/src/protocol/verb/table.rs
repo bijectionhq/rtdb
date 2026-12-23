@@ -156,6 +156,12 @@ pub(crate) fn is_keyed_write(verb: Verb) -> bool {
     }
 }
 
+/// Whether the verb bears a database. An earlier attempt can have borne it, whatever a repeat of the order is refused for.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (verb is Create || verb is Attach)))]
+pub(crate) fn bears(verb: Verb) -> bool {
+    matches!(verb, Verb::Create | Verb::Attach)
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == !(work(verb) is Reads)))]
 pub(crate) fn is_mutating(verb: Verb) -> bool {
     match work(verb) {

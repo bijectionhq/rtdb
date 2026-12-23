@@ -17,12 +17,14 @@
     "proof::effect::write_behind": "rust/crates/adapter-server/src/protocol/status/effect.rs",
     "proof::laws::a_keyed_write_refused_before_handoff_may_have_applied": "verification/verus/refusal_effect/laws.rs",
     "proof::laws::an_ended_submit_may_have_applied_at_every_boundary": "verification/verus/refusal_effect/laws.rs",
+    "proof::laws::a_birth_refused_for_its_caller_may_stand": "verification/verus/refusal_effect/laws.rs",
     "proof::laws::an_unknown_outcome_after_handoff_may_have_applied": "verification/verus/refusal_effect/laws.rs",
     "proof::laws::a_read_refusal_is_definite": "verification/verus/refusal_effect/laws.rs",
     "proof::laws::a_definite_reason_after_handoff_is_not_applied": "verification/verus/refusal_effect/laws.rs",
     "proof::table::work": "rust/crates/adapter-server/src/protocol/verb/table.rs",
     "proof::table::is_keyed_write": "rust/crates/adapter-server/src/protocol/verb/table.rs",
     "proof::table::is_mutating": "rust/crates/adapter-server/src/protocol/verb/table.rs",
+    "proof::table::bears": "rust/crates/adapter-server/src/protocol/verb/table.rs",
     "proof::laws::a_keyed_write_is_a_change": "verification/verus/refusal_effect/laws.rs",
     "proof::laws::before_handoff_only_a_keyed_write_is_open": "verification/verus/refusal_effect/laws.rs",
     "proof::laws::a_lost_change_is_never_settled": "verification/verus/refusal_effect/laws.rs",
@@ -60,6 +62,23 @@
         }
       ]
     },
+    "refused_birth_settled": {
+      "defect": "A birth refused for its caller answers NOT_APPLIED although an earlier attempt can have borne the database.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/status/effect.rs",
+          "find": "    if ended_submit || birth_untold {",
+          "replace": "    if ended_submit {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/status/effect.rs",
+          "function": "write_behind",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "unknown_outcome_settled": {
       "defect": "A mutating verb whose backend outcome is unknown answers NOT_APPLIED.",
       "mutate": [
@@ -82,7 +101,7 @@
       "mutate": [
         {
           "file": "rust/crates/adapter-server/src/protocol/status/effect.rs",
-          "find": "        out is MaybeHeld == (ended_submit || (keyed_write && !after_handoff) || (after_handoff && mutating && unknown_outcome)),\n",
+          "find": "        out is MaybeHeld == (ended_submit || birth_untold || (keyed_write && !after_handoff) || (after_handoff && mutating && unknown_outcome)),\n",
           "replace": ""
         }
       ],
@@ -95,6 +114,11 @@
         {
           "file": "verification/verus/refusal_effect/laws.rs",
           "function": "an_ended_submit_may_have_applied_at_every_boundary",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/refusal_effect/laws.rs",
+          "function": "a_birth_refused_for_its_caller_may_stand",
           "category": "assertion failed"
         },
         {

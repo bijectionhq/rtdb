@@ -27,7 +27,7 @@ use tonic::{Status, body::Body, codegen::Service, metadata::MetadataMap, transpo
 use tower::ServiceExt;
 
 use crate::protocol::{Verb, ingress_step::{self, KeyClaim, RouteRefusal}, status::{
-    FeedPin, RefusalEffect, feed_open_status, feed_status, forbidden_status, has_terminal_status, status_from_anomaly, status_from_external,
+    FeedPin, RefusalEffect, birth_status, feed_open_status, feed_status, forbidden_status, has_terminal_status, status_from_anomaly, status_from_external,
     told_of, unavailable_status, unknown_transport_status, unappended_write_status, unsettled_write_status, write_of,
 }};
 
@@ -334,7 +334,7 @@ fn lost_call(error: &(dyn std::error::Error + 'static), effect: RefusalEffect) -
 /// The ingress's own refusal of a call, which it had `sent` on or not.
 fn ingress_refusal(verb: Option<Verb>, status: Status, sent: bool) -> Status {
     match ingress_step::key_claim(verb.is_some_and(Verb::is_keyed_write), sent) {
-        KeyClaim::Unkeyed => status,
+        KeyClaim::Unkeyed => birth_status(verb, status),
         KeyClaim::Unsettled => unsettled_write_status(status),
         KeyClaim::Unappended => unappended_write_status(status),
     }

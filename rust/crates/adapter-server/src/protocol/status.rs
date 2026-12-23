@@ -54,10 +54,17 @@ impl RefusalVerbExt for Refusal {
 /// so an earlier attempt under it may have applied. An ended Submit basis leaves the key unresolved at any boundary.
 /// After hand-off on a mutating verb, definite refusals are [`RefusalEffect::NotApplied`] and
 /// unknown-outcome refusals are [`RefusalEffect::MayHaveApplied`].
+/// A birth refused for its caller is [`RefusalEffect::MayHaveApplied`] at any boundary: the caller can have lost its right
+/// after an earlier attempt bore the database, and the refusal is the same whether it did or not.
 pub fn effect_for(verb: Verb, reason: &Reason, after_handoff: bool) -> RefusalEffect {
     let ended_submit = verb == Verb::Submit && matches!(reason, Reason::GenerationEnded(_));
     let unknown = outcome_unknown(reason);
-    told_of(effect::write_behind(ended_submit, verb.is_keyed_write(), verb.is_mutating(), after_handoff, unknown))
+    told_of(effect::write_behind(ended_submit, verb.bears() && refuses_the_caller(reason), verb.is_keyed_write(), verb.is_mutating(), after_handoff, unknown))
+}
+
+/// Whether `reason` speaks of the caller and its grant alone. An account that needs a chain has ordered no birth before.
+fn refuses_the_caller(reason: &Reason) -> bool {
+    matches!(reason, Reason::Unauthorized(_) | Reason::Forbidden(_))
 }
 
 /// What a refusal tells its client of a write that stands at `write`. [`WriteState::effect`] decides it for every surface.
@@ -347,12 +354,22 @@ pub fn unappended_write_status(error: Status) -> Status {
 }
 
 /// The status of `verb` refused before its backend ran. A keyed write keeps its reason, leaves its key unsettled and
-/// states that this exchange appended nothing.
+/// states that this exchange appended nothing. A birth refused for its caller is left unsettled too.
 pub fn status_before_handoff(verb: Verb, error: Status) -> Status {
     if verb.is_keyed_write() {
         unappended_write_status(error)
     } else {
-        status_from_external(error, RefusalEffect::NotApplied)
+        birth_status(Some(verb), status_from_external(error, RefusalEffect::NotApplied))
+    }
+}
+
+/// `status`, unsettled where it refuses the caller of a birth. Every other status stays as it is.
+pub(crate) fn birth_status(verb: Option<Verb>, status: Status) -> Status {
+    let refused = decode_status_refusal(&status).and_then(|refusal| refusal.reason);
+    if verb.is_some_and(Verb::bears) && refused.as_ref().is_some_and(refuses_the_caller) {
+        unsettled_write_status(status)
+    } else {
+        status
     }
 }
 

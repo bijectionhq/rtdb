@@ -527,6 +527,8 @@ A genesis declaration fixes its name, id and pool for good, so the timer names a
 An unborn genesis id has no 7-day limit, because the deployment could not begin again under the same name. It ends when its pool drains.
 A first claim that meets a birth of its own reservation is dispatched again as a retry, so the caller gets the database that its later key bore.
 Any other Create of a reserved id is refused `rtdb.multi/claimed-id-taken`, and one of an ended id `rtdb.multi/planned-ended`.
+A Create or an Attach that is refused for its caller (`Unauthorized`, `Forbidden`) carries `EFFECT_MAY_HAVE_APPLIED`, whether an earlier attempt bore the database or not (`status::effect_for`).
+The caller can have lost its right after that attempt, so it must not conclude that no database was born. It repeats the request with a chain that admits it.
 The caller whose birth ended unborn is told exactly that when it repeats its request, under any retry key: `rtdb.multi/birth-ended-unborn` (`BirthEndedUnborn`). It has nothing to delete and creates under another id.
 Before disposal the birth record and the fenced head slot prove it. Disposal then writes `UnbornBirth`, a digest of the id, the caller and the request, which is never deleted, so the answer never lapses. Another caller, or the same one with another request, gets the answer of any ended id.
 A caller that reaches the database of that birth is told so (`DatabaseIdTaken`), and any other gets the same `Forbidden` as for a grant that creates nothing.

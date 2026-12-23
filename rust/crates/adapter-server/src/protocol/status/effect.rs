@@ -21,16 +21,17 @@ use vstd::prelude::*;
 use rtdb_value::ending::WriteState;
 
 /// The state of the write that a refusal speaks for. `ended_submit`: a Submit refused because its basis generation ended;
+/// `birth_untold`: a birth refused for a reason that does not say what an earlier attempt at it did;
 /// `unknown_outcome`: the reason leaves a backend's outcome unknown.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out is MaybeHeld == (ended_submit || (keyed_write && !after_handoff) || (after_handoff && mutating && unknown_outcome)),
+        out is MaybeHeld == (ended_submit || birth_untold || (keyed_write && !after_handoff) || (after_handoff && mutating && unknown_outcome)),
         !(out is Committed),
 ))]
 pub(crate) fn write_behind(
-    ended_submit: bool, keyed_write: bool, mutating: bool, after_handoff: bool, unknown_outcome: bool,
+    ended_submit: bool, birth_untold: bool, keyed_write: bool, mutating: bool, after_handoff: bool, unknown_outcome: bool,
 ) -> WriteState {
-    if ended_submit {
+    if ended_submit || birth_untold {
         return WriteState::MaybeHeld;
     }
     if !after_handoff {

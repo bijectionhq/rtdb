@@ -466,6 +466,8 @@ message Refusal {
   // For a keyed Submit, Publish or PublishPages this also covers prior attempts under the same authenticated key.
   // NOT_APPLIED therefore requires that the writer compared the key's receipt. A refusal raised before that comparison,
   // whatever its reason, is MAY_HAVE_APPLIED: resolve it by retrying the same request under the same key and principal.
+  // For Create and Attach a refusal of the caller (Unauthorized, Forbidden) is
+  // MAY_HAVE_APPLIED too: the caller can have lost its right after an earlier attempt took effect.
   // NOT_APPLIED without recorded_cut speaks up to this decision only: an attempt still in flight may be ordered later.
   // Only recorded_cut closes the key, so a caller with an unanswered attempt settles it on a recorded refusal.
   // A caller that knows no other exchange used the key can settle it on appended_nothing instead.

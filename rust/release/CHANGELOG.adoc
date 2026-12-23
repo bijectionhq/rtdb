@@ -101,6 +101,13 @@ Until the last Control process is replaced, the caller of a birth that ended unb
 A client of an earlier build reads `ERROR_KIND_CONFLICT_BIRTH_ENDED_UNBORN` as an internal fault, and the refusal `birth_ended_unborn` as a refusal without a reason.
 It does not retry either.
 
+=== A refused birth no longer says that nothing happened
+
+Create and Attach that are refused for their caller (`Unauthorized`, `Forbidden`) now carry `EFFECT_MAY_HAVE_APPLIED`.
+An earlier release said `EFFECT_NOT_APPLIED`, also to a caller whose chain expired or whose root was revoked after its first attempt bore the database.
+The reason and the status code stay the same.
+A client that reads one of these reasons as "no database was born" has to read the effect, and repeats the same request with a chain that admits it.
+
 === Units to erase again
 
 A purge receipt that an earlier build issued for an erase by unit proves nothing about these rows with the unit, which could still be stored:

@@ -3,7 +3,7 @@
 // what `WriteState::effect` says of the state that `write_behind` gives.
 use crate::class::{outcome_unknown, retry_is_final, told, unbinds, Class};
 use crate::effect::{ends_session, feed_write, write_behind, FeedPin};
-use crate::table::{is_keyed_write, is_mutating, work, Verb};
+use crate::table::{bears, is_keyed_write, is_mutating, work, Verb};
 use crate::outcome::OutcomeEffect;
 use vstd::prelude::*;
 
@@ -11,31 +11,40 @@ verus! {
 
 /// A keyed write refused before hand-off never claims that nothing applied: no receipt of its key was compared.
 pub fn a_keyed_write_refused_before_handoff_may_have_applied(ended_submit: bool, mutating: bool, unknown: bool) {
-    let effect = write_behind(ended_submit, true, mutating, false, unknown).effect();
+    let effect = write_behind(ended_submit, false, true, mutating, false, unknown).effect();
     assert(effect is MayHaveApplied);
 }
 
 /// A Submit whose basis ended may have applied whether or not it reached the writer.
 pub fn an_ended_submit_may_have_applied_at_every_boundary(keyed: bool, mutating: bool, after: bool, unknown: bool) {
-    let effect = write_behind(true, keyed, mutating, after, unknown).effect();
+    let effect = write_behind(true, false, keyed, mutating, after, unknown).effect();
+    assert(effect is MayHaveApplied);
+}
+
+/// A birth refused for its caller may stand, before and after hand-off, and it is a change under no write key.
+pub fn a_birth_refused_for_its_caller_may_stand(verb: Verb, after: bool, unknown: bool)
+    requires verb is Create || verb is Attach,
+{
+    let birth = bears(verb);
+    let effect = write_behind(false, birth, is_keyed_write(verb), is_mutating(verb), after, unknown).effect();
     assert(effect is MayHaveApplied);
 }
 
 /// A refusal after hand-off whose reason leaves the backend's outcome unknown never claims that nothing applied.
 pub fn an_unknown_outcome_after_handoff_may_have_applied(ended_submit: bool, keyed: bool) {
-    let effect = write_behind(ended_submit, keyed, true, true, true).effect();
+    let effect = write_behind(ended_submit, false, keyed, true, true, true).effect();
     assert(effect is MayHaveApplied);
 }
 
 /// A verb that neither mutates nor writes under a key always refuses definitely.
 pub fn a_read_refusal_is_definite(after: bool, unknown: bool) {
-    let effect = write_behind(false, false, false, after, unknown).effect();
+    let effect = write_behind(false, false, false, false, after, unknown).effect();
     assert(effect is NotApplied);
 }
 
 /// After hand-off, a refusal whose reason is definite is NOT_APPLIED, keyed or not.
 pub fn a_definite_reason_after_handoff_is_not_applied(keyed: bool, mutating: bool) {
-    let effect = write_behind(false, keyed, mutating, true, false).effect();
+    let effect = write_behind(false, false, keyed, mutating, true, false).effect();
     assert(effect is NotApplied);
 }
 
@@ -48,7 +57,7 @@ pub fn a_keyed_write_is_a_change(verb: Verb) {
 
 /// Before hand-off, only the two publications and a Submit leave open whether an attempt applied.
 pub fn before_handoff_only_a_keyed_write_is_open(verb: Verb, unknown: bool) {
-    let effect = write_behind(false, is_keyed_write(verb), is_mutating(verb), false, unknown).effect();
+    let effect = write_behind(false, false, is_keyed_write(verb), is_mutating(verb), false, unknown).effect();
     assert((effect is MayHaveApplied) == (verb is Submit || verb is Publish || verb is PublishPages));
 }
 
@@ -56,7 +65,7 @@ pub fn before_handoff_only_a_keyed_write_is_open(verb: Verb, unknown: bool) {
 pub fn a_lost_change_is_never_settled(verb: Verb)
     requires !(work(verb) is Reads),
 {
-    let effect = write_behind(false, is_keyed_write(verb), is_mutating(verb), true, true).effect();
+    let effect = write_behind(false, false, is_keyed_write(verb), is_mutating(verb), true, true).effect();
     assert(effect is MayHaveApplied);
 }
 
@@ -68,7 +77,7 @@ pub fn a_session_goes_on_only_past_a_closed_request(unbound: bool, open: bool, r
 
 /// A Submit whose outcome is lost ends its session, unless its reason says that no retry of it applies.
 pub fn a_lost_submit_ends_its_session(unbound: bool) {
-    let open = write_behind(false, is_keyed_write(Verb::Submit), is_mutating(Verb::Submit), true, true).effect();
+    let open = write_behind(false, false, is_keyed_write(Verb::Submit), is_mutating(Verb::Submit), true, true).effect();
     let ends = ends_session(unbound, matches!(open, OutcomeEffect::MayHaveApplied), false);
     assert(ends);
 }
@@ -88,7 +97,7 @@ pub fn a_held_pin_is_never_denied(unknown: bool) {
 /// An open of Changes that enrols a pin answers a refused enrolment as PinFeed does.
 pub fn an_enrolment_answers_as_pin_feed(unknown: bool) {
     let feed = feed_write(FeedPin::Asked, unknown).effect();
-    let pin_feed = write_behind(false, is_keyed_write(Verb::PinFeed), is_mutating(Verb::PinFeed), true, unknown).effect();
+    let pin_feed = write_behind(false, false, is_keyed_write(Verb::PinFeed), is_mutating(Verb::PinFeed), true, unknown).effect();
     assert((feed is MayHaveApplied) == (pin_feed is MayHaveApplied));
 }
 
@@ -115,7 +124,7 @@ pub fn a_final_reason_does_not_invite_a_retry(class: Class) {
 /// Whatever the class, a session never goes on over a submit whose retry can still apply.
 pub fn a_session_never_passes_an_open_submit(class: Class) {
     let unknown = outcome_unknown(class);
-    let write = write_behind(false, is_keyed_write(Verb::Submit), is_mutating(Verb::Submit), true, unknown);
+    let write = write_behind(false, false, is_keyed_write(Verb::Submit), is_mutating(Verb::Submit), true, unknown);
     let open = matches!(write.effect(), OutcomeEffect::MayHaveApplied);
     let last = retry_is_final(class);
     let ends = ends_session(unbinds(class), open, last);

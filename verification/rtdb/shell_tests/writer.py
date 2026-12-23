@@ -3246,7 +3246,7 @@ class WriterShellTests(ShellCase):
                         f"        self.released(run(&admitted, verbs::{verb}(")
             self.check_rejected_replacements(
                 "suspension", "Directory reads go directly to their evidence route", dispatch,
-                ("self.lifecycle(&admitted)?;\n        " + dispatch, dispatch.replace("body.writer_epoch", "None")))
+                ("let _ = self.lifecycle(&admitted);\n        " + dispatch, dispatch.replace("body.writer_epoch", "None")))
         grant_roots = "Ok(Response::new(verbs::grant_roots(heads, &body)?))"
         self.check_rejected_replacements(
             "suspension", "Directory reads go directly to their evidence route", grant_roots,

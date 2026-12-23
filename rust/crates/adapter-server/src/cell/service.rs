@@ -39,7 +39,7 @@ use crate::protocol::release::{UnaryAnswer, released_reply};
 use crate::protocol::{
     RefusalEffect, Verb, anomaly_refusal, proto, requirement::require_known_features,
     status::{
-        RefusalVerbExt, cancelled_status, forbidden_status, status_from_anomaly, status_from_external, status_from_refusal,
+        RefusalVerbExt, cancelled_status, forbidden_status, status_before_handoff, status_from_anomaly, status_from_external, status_from_refusal,
         unauthorized_status, unsupported_status, write_of,
     },
     watch_bytes_refusal, watch_memory, watch_subscription_refusal,
@@ -142,8 +142,11 @@ impl AdmittedRoutes for CellService {
         })
     }
 
-    fn refusal(_path: &str, status: Status) -> Status {
-        status_from_external(status, RefusalEffect::NotApplied)
+    fn refusal(path: &str, status: Status) -> Status {
+        match Verb::from_path(path) {
+            Some(verb) => status_before_handoff(verb, status),
+            None => status_from_external(status, RefusalEffect::NotApplied),
+        }
     }
 
     fn write_state(path: &str) -> WriteState { write_of(path) }
@@ -188,7 +191,7 @@ macro_rules! lifecycle {
             let admitted = Admitted::of(&request)?;
             let body = request.into_inner();
             let _charged = charge(admitted.memory(), body.encoded_len(), 32)?;
-            let backend = self.lifecycle(&admitted)?;
+            let backend = self.lifecycle(&admitted).map_err(|error| status_before_handoff(Verb::$verb, error))?;
             $(let backend = backend.$part();)?
             Ok(Response::new(run(&admitted, verbs::$name(&backend, body), lifecycle_effect(Verb::$verb)).await??))
         }
@@ -748,6 +751,23 @@ mod tests {
         let code = response.headers().get("grpc-status").expect("grpc-status");
         assert_eq!(code, (tonic::Code::Unimplemented as i32).to_string().as_str());
         assert!(response.headers().contains_key("grpc-status-details-bin"), "the refusal rides in the status details");
+    }
+
+    #[test]
+    fn a_birth_refused_for_its_caller_before_its_handler_leaves_an_earlier_attempt_open() {
+        use crate::protocol::status::decode_status_refusal;
+        use proto::refusal::Effect;
+
+        let refused = |path: &str, status: Status| decode_status_refusal(&CellService::refusal(path, status)).unwrap();
+        for path in [cell_paths::CREATE, cell_paths::ATTACH] {
+            for status in [unauthorized_status("expired"), Status::unauthenticated("revoked"), forbidden_status("not granted")] {
+                let refusal = refused(path, status);
+                assert_eq!(refusal.effect(), Effect::MayHaveApplied, "{path}");
+                assert!(!refusal.appended_nothing);
+            }
+            assert_eq!(refused(path, Status::invalid_argument("malformed")).effect(), Effect::NotApplied);
+        }
+        assert_eq!(refused(cell_paths::HEADS, forbidden_status("not granted")).effect(), Effect::NotApplied);
     }
 
     #[test]
