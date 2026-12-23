@@ -1,15 +1,14 @@
-# Proposal: maintenance counts the rows of a new text index
+# Proposal: text counts leave the head, and maintenance builds them
 
-**This is a proposal. Only the refusals of step 0 and step 3 are built.** It was written on 2026-12-23 from the source.
+**This is a proposal. Only the refusals and the due rows ([Steps](#steps)) are built.** It was written on 2026-12-23 from the source.
 Nothing was compiled, run or measured, and every size is an estimate.
 
-## The larger limit: the head holds the counts of every row
-
-`Sources` in `rtdb-text-epochs` keeps the counts of each row in the head, and each checkpoint writes them.
-100,000 rows with 100 different terms each are about 400 MiB in the memory of the writer and of each follower.
-Nothing on this page removes that. The build below removes the limit of one log record, and [its budget](#the-budget-of-the-head) only stops a build before the head is too large.
-To remove it, the counts of single rows have to leave the head and be read from the text sections, which is a larger design.
-Decide that one first, because it also decides what a batch of the build has to write.
+1. **Today** the head holds the counts of every row of a text index: about 400 MiB for 100,000 rows with 100 terms, in the writer and in each follower.
+2. **Today** a text index on a table with more than about 750 such rows is refused, and after a fork or a restore a larger indexed table takes no write until its index is dropped.
+3. **Proposed:** the head keeps only the sums of each place. The counts of one row are computed from the row where they are needed, and are stored nowhere.
+4. **Proposed:** an index without sums is in the state **building**. Writes go on, ranks stay exact, and a maintenance job adds the sums.
+5. **The two belong together:** the sums of many rows are small enough for the log, and a place that loses its sums only has to be built again.
+6. **One question for the owner:** may both go in as one change of the stored forms? Recommendation: yes, with the format break if that comes soon.
 
 ## What fails today
 
@@ -55,102 +54,141 @@ A head without counts for a place is allowed, and ranks are exact there. But no 
   This is why a record carries the counts.
 
 It would also be slow: each write to such a place reads all its rows and counts them, only to find again that they do not fit, and above 64 MiB of rows it still fails.
-Step 1 needs one stored form as well, and it reads no rows. So it is the smallest step that ends the failed writes.
+So the head has to say that an index is not counted yet, and that is a stored form.
 
-## The states of one index
+## The stored form
 
-The head holds one state for each text index of a table generation, under the identity of the index.
+A text index has sums for each place and visibility label: the number of documents, their length, and for each term the number of documents that have it.
+From these it publishes the samples that a ranked search uses. The sums stay in the head.
+The counts of each single row (`Sources` in `rtdb-text-epochs`) leave it. They have three uses today, and each has another source:
+
+| Use | Where the counts come from instead |
+|---|---|
+| A write replaces or deletes a row | the row before the write. The decision holds it already, because it retracts the row's postings |
+| A row begins or ends by valid time | the head keeps the id and the next boundary of each row that has one, and the decision reads the rows that are due, as it does now |
+| An erase takes a row out of the sums and out of the retained samples | the retained versions of the erased row, read by the decision of the erase before their bytes go |
+
+The counts of a row depend only on its text, its label, the identity of the index and the key of the lineage. The identity names the analyzer of the build, so another analyzer is another index.
+**A replay never computes them.** The record carries the changes of the sums, as it carries the changes of each row today, so a replay under later erases reaches the same sums.
+
+If the versions of an erased row cannot be read any more, the place goes back to **building**. This happens in a fork whose parent has emptied the page.
+Today such a fork needs the counts in the head, and that is the one thing that the proposed form gives up.
+
+### Compared with two others
+
+For 100,000 rows with 100 terms each and 200,000 different terms:
+
+| | **Computed from the row** (recommended) | An entry for each row in the text sections | A map of row counts in its own pages below the root |
+|---|---|---|---|
+| In the memory of each node | about 20 MiB of sums, and at most 10 MiB of boundaries | the same | the same, and the pages in use |
+| Stored besides the sums | nothing | about 60 MiB as terms, 320 MiB as digests | about 330 MiB, and a new path of pages for each write until collection |
+| A write reads | nothing more than today | one section lookup for each changed row, or the row where the file has no section | one or two pages for each changed row |
+| A cold open reads | the sums, about 10 MiB | the same | the same, and the root of the map |
+| An erase reads | each retained version of the erased rows | their entries | their pages |
+| An erase must rewrite | the sums in the head | the sums, and the entries with the row's postings, whose files it rewrites anyway | the sums, and each page with one of the rows, in every retained root |
+| When the bytes are gone or missing | building again | building again, also where only a section is missing | does not happen while the root is readable |
+| New stored forms | the state, and one record | these, and a new kind of entry with a rebuild of every text section | these, and a paged map with its own collection and erase |
+
+The second stores what the row says already. The third is the only one that never reads a row for an erase, and it pays for that with a second store that every erase and every collection has to know.
+
+### What stays in the head
+
+The sums of each term stay, about 100 bytes for each different term of a place. A million different terms are about 100 MiB.
+So the head grows with the vocabulary and no longer with the rows. A limit is still needed, and [the budget](#the-budget-of-the-head) is now on the sums.
+If the vocabulary becomes the limit, only the terms in 4096 or more documents need sums, because a search counts the rarer ones from the postings already. That can follow later as its own change.
+
+### Finding a wrong sum
+
+Today a replay compares an erase with the counts that it holds for the row. Without them it can only see a sum below zero.
+So the maintenance job also compares the sums with the text sections at one cut, now and then, and sets a place that differs back to **building**, with an alert.
+
+## The states of one place of an index
 
 | State | A write to the table | A search |
 |---|---|---|
-| **building** | reads no other row. It records the new counts of the rows that it changes, and puts their ids into the set `touched` | counts exactly, as for an index without counts today |
-| **counted** | as today | as today |
+| **building** | reads no other row, and records the change of the sums since the cut of the build | counts exactly, as for an index without counts today |
+| **counted** | as today, without the counts of single rows | as today |
 
-- A definition that begins an index sets **building**, in the record that carries the definition.
-  A table that the same record creates has no rows, so its index begins as **counted**, and small databases keep today's path.
-- A new name for an index is a new index. The old name's counts stay until the new one is counted, and then go.
-- `Seed` and `Initialize` are no longer written. Their decoders stay until the next format break, because logs hold them.
+These begin as **building**: an index that is defined or staged on a table with rows, each index of a fork and of a restored database, an index with a new name, and a place whose evidence was lost.
+An index on a table without rows begins as **counted**, so small databases keep today's path.
+The first write no longer counts rows that were there before it, so nothing on this page is refused any more.
 
-## The record
+## The build
 
-A new section family `rtdb.fold.TextCountBatch`, admitted by its first use. A build that does not know it refuses the database as `BehindSchema`.
+Sums can be added in any order. So the build needs no ranges of rows and no list of rows that changed meanwhile:
 
-| Field | Meaning |
+1. **Begin.** The job sends a record that names the index and place. The cut of this record is the cut of the build, and the change of the sums starts at zero there.
+2. **Read.** The job adds up all rows at that cut, from the text sections and hot files, under one pin and within its memory.
+3. **Send.** It sends the sums in parts of at most 1 MiB, by ranges of terms. 200,000 terms are about seven parts.
+4. **End.** The last part adds the sums and the changes since the cut, publishes the first sample at its own cut, and turns the state into **counted**.
+
+| Field of a part | Meaning |
 |---|---|
-| `index` | table, identity and generation |
-| `from`, `to` | a range of row ids. `from` is where the last batch ended. An absent `to` means the end |
-| `read_at` | the cut at which the rows were read |
-| `ledger` | the newest erase that the builder had seen, as `PlannedMark` states it for other publications |
-| `rows` | for each row version: place, label, counts and deadlines, in the form `SourceDeltas` has today |
+| `index`, `place` | the table, identity, generation and place |
+| `cut` | the cut of the build. Parts of another build are refused |
+| `ledger` | the newest erase that the job had seen, as `PlannedMark` states it for other publications |
+| `from`, `to` | a range of term digests. `from` is where the last part ended, and an absent `to` ends the build |
+| `sums` | for each label: documents, length, terms, and boundaries of valid time with the rows that have them |
 
-A batch holds at most 1 MiB of encoded rows, so it always fits one append.
-The checkpoint of the head gains the state, the end of the last batch, and `touched`.
+The boundaries of rows are parts of their own, before the terms, so that each part fits one append.
+The writer checks a part against the head alone, and reads no row for it: the state, the cut, `from`, and that no erase of the table is newer than `ledger`.
 
-## Who builds, and how a batch is checked
-
-The maintenance job that builds missing sections plans the next batch for each index in **building**.
-It reads hot files, cold runs and the live rows at one pinned cut, in the order of row ids, within the memory of the job, and sends the batch to the writer as it sends a publication.
-
-The writer accepts a batch at its place in the log only if all of these hold. It reads no row for that.
-
-1. The index is still maintained, with this identity and generation, and it is in **building**.
-2. `from` is the end of the last batch. So two builders cannot both add one range, and a repeated batch is refused.
-3. `read_at` is not before the record that began the index, and lies in this incarnation of the log.
-4. No erase of the table is newer than `ledger`. Otherwise the job reads the range again, and no counts of an erased row enter the log.
-
-The fold then adds the rows of the batch, **except those in `touched`**: a later write already recorded these.
-That rule is the reason why the order of writes and batches does not matter.
-The last batch turns the state into **counted**, publishes the first sample of each place at its own cut, and drops `touched`.
-
-- **Erase during the build.** The erase removes the counts of the row and puts its id into `touched`.
-- **Deadlines.** A row that ended before the last batch is taken out when the first sample is made, from the deadlines in its counts.
-- **Crash.** A batch is in the log or it is not. The next job reads the end of the last batch from the head and goes on there.
-- **Takeover.** The new writer has the same head, so the same rules hold. A batch of the old epoch is refused like every other append of it.
-- **Restore.** A restore to a cut inside the build returns to the state at that cut. One before the definition removes the state.
-- **Fork.** A child inherits the state and goes on with its own job. A filtered child starts again from the first row id.
+- **Valid time.** The build and each change during it count at the clock of the cut. Boundaries that pass meanwhile stay noted, and the first write after the end applies them.
+  Otherwise a row that ends and is then deleted during the build would stay in the sums.
+- **Erase.** It takes out what the row's changes after the cut added. What the row had at the cut is not in a part that the job reads after the erase, and parts from before it are refused, so the job begins again.
+  A table that is erased more often than one build takes stays in **building**. Its ranks stay exact, and the listing says so.
+- **Crash and takeover.** Parts are in the log or they are not. The next job goes on at the last `to` while the cut is still readable, and begins again otherwise.
+- **Restore.** Every place begins as **building** at the restored cut. **Fork.** The same at its birth, whole or filtered.
+- **Several owners of one place.** Each owner builds the sums of its own rows, as each holds its own partial today.
 
 ## What a search answers meanwhile
 
 Ranks stay exact. They cost more, because the counts are made for each search, and a search that needs too much memory is refused as today.
 A ranked search under row visibility can answer `Unsupported`, and cold rows without a section answer `rtdb.index/section-missing`, both as today.
 The refusal should say that the index is being built.
+After a fork or a restore this holds for every text index until its build ends. Today the first write ends it, where the counts fit.
 
 ## What an operator sees
 
-- A row for each building index in the index listing: state, rows counted, rows estimated from the file records, and the time of the last batch.
+- A row for each building index in the index listing: state, cut of the build, parts sent, and the time of the last part.
 - One log line when a build begins, one when it ends, and one when it has not moved for ten minutes, with the cause.
-- Two gauges: `rtdb_text_builds` and the age of the oldest last batch. The second is the one to alert on.
+- Two gauges: `rtdb_text_builds` and the age of the oldest last part. The second is the one to alert on.
 
-A build that cannot go on stays in **building**: writes go on and ranks stay exact. Two causes are named: one row whose counts exceed a batch, and the budget below.
+A build that cannot go on stays in **building**: writes go on and ranks stay exact. Two causes are named: erases that keep coming, and the budget below.
 
 ## The budget of the head
 
-The build stops when the counts of all text indexes in a head pass a budget, proposed at 256 MiB, and says so.
-Without it, a build that works would end the writer by memory instead.
-Beyond it the counts of single rows have to leave the head, as [the first section](#the-larger-limit-the-head-holds-the-counts-of-every-row) says.
+A build stops when the sums of all text indexes in a head pass a budget, and says so. Without it, a build that works would end the writer by memory instead.
+It starts at 256 MiB, and the first real table decides whether that is right.
 
 ## Steps
 
 | Step | What | Stored form | Size |
 |---|---|---|---|
-| 0 | the refusal names the table, the index and the limit, and says to drop the index | none | small |
-| 1 | the state **building**: the first write to a full table no longer reads or records its rows | the state | medium |
-| 2 | the job, the batch and its checks, and what the operator sees | the family above | large |
-| 3 | a due SQL row is found by the deadlines in the counts, not by reading the table. **Built** | none | medium |
+| 0 | the refusal of a write names the table, the index and the limit, and a definition that no write could count is refused. **Built** | none | small |
+| 1 | the states, and sums without the counts of rows. A new index on a full table takes writes, and has exact ranks | the state, the changes in a record, and the head without `Sources` | large |
+| 2 | the job, its parts and their checks, the comparison with the sections, and what the operator sees | the family `rtdb.fold.TextSums` | large |
+| 3 | a due SQL row is found without reading the table. **Built** | none | medium |
 
-Step 1 alone ends the failed writes. An index on a full table then has exact ranks until step 2 fills it.
-Steps 1 and 2 touch `rtdb-fold-persisted`, `rtdb-text-epochs`, `rtdb-tx`, `rtdb-maintenance` and the writer's publication path.
+Steps 1 and 2 are one decision and two landings. Step 1 alone ends the failed writes and the memory of the rows.
+Both touch `rtdb-fold-persisted`, `rtdb-text-epochs`, `rtdb-tx`, `rtdb-maintenance` and the writer's publication path.
+
+- **Before the first data** the forms with counts of rows are removed (`SourceDeltas` in `TextWriteUpdates`, `Seed`, `Initialize`, `Sources`).
+- **After it** a head that holds them has the sums as well, so the first write drops the counts of rows, under a feature name that an older build refuses. The old decoders then stay until the next break.
 
 ## The tests
 
-- **Just above the limit:** a table whose counts are a little over one append, once as typed table and once as SQL table. The index is created, the next write succeeds, the build ends after at least two batches, and the ranks before and after are those of a table that was indexed while empty.
-- The same with a write, an erase and a deadline between two batches, for a row on each side of the last `to`.
-- Refused batches: a gap, a repeat, another generation, and an erase newer than `ledger`.
-- A writer that stops between two batches, and a follower that opens from a root taken there.
-- One row whose counts exceed a batch, and the budget: writes go on, and the listing names the cause.
+- **Just above today's limit:** a table whose counts are a little over one append, once as typed table and once as SQL table. The index is created, the next write succeeds, the build ends after at least two parts, and the ranks before and after are those of a table that was indexed while empty.
+- The same with a write, an erase, and a row that ends by valid time and is then deleted, each between two parts.
+- Refused parts: a gap, a repeat, another cut, another generation, and an erase newer than `ledger`.
+- A writer that stops between two parts, and a follower that opens from a root taken there.
+- An erase of a row with several retained versions gives each retained sample the values that it has when the row was never there.
+- A fork whose parent emptied the page of an erased row builds the place again and opens.
+- A table that grew with its index, then a restore: the next write succeeds.
 
-## Questions for the owner
+## The question for the owner
 
-1. Is step 1 wanted at once, before step 2? Recommendation: yes. It ends the outage with one small stored form.
-2. Is 256 MiB of counts for each database the right budget? Recommendation: measure one real table first.
-3. Do steps 1 and 2 go into [the one format break](format-changes-before-first-data.md)? Recommendation: yes, if it comes soon. They do not depend on it.
+**May the counts of single rows leave the head, and an index have the state building, as one change of the stored forms?**
+Recommendation: yes, and in [the one format break](format-changes-before-first-data.md) (row 24) if it is ready in time. It does not depend on the break.
+
+What a no means: the limits in [What fails today](#what-fails-today) stay, and a text index is for tables of some hundred rows, or for tables that had it from the start and are never forked or restored.

@@ -19,7 +19,7 @@ Nothing was compiled, run or measured for it, and every size is an estimate.
 | 4 | May a node read the clock policy of its cell's pools without Control (row 23)? | yes: Control writes a copy where nodes read already, so no grant is added ([control outage](control-outage-proposal.md), part A) |
 | 5 | The repaired descendants in the record of a lost erase mark (row 20) | yes, if the proposal in [control plane](control-plane.md) is accepted |
 | 6 | Labels of erases (rows 10 and 11) | yes, but after row 1, and not as a reason to wait |
-| 7 | The build state of a text index (row 24) | yes, if it is ready in time; it does not depend on the break |
+| 7 | May the counts of single rows leave the head, and a text index have a build state (row 24)? One question for both | yes, if it is ready in time; it does not depend on the break |
 | 8 | Row commitments for audits (row 13) | only if somebody needs proofs offline |
 | 9 | What a reader of labels may learn from positions (last section). It closes no database, but its date is the same | give the event key a served form before the first reader of labels has data; leave the feed positions |
 
@@ -69,7 +69,7 @@ The numbers are names and not an order.
 | 20 | The record of a lost erase mark names the repaired descendants, each with the version of its erase | a descendant cannot refuse by itself after a ledger was lost ([control plane](control-plane.md)) | medium | lineage records, the published erase call | a new record format | **in, if the owner accepts that proposal** |
 | 10 | `ended_by_table` in the transaction record, and a column of the batch row | a reader of labels is told of an erase in another table of the same commit ([erase labels](erase-labels-proposal.md), part 1) | medium | `rtdb-tx`, `rtdb-fold-persisted`, both judges of an erase | a feature name | **in if the break waits for nothing**, otherwise later |
 | 11 | Labels in the mark of an erased sample | every reader of labels at a place is told when any sample there goes (part 3) | small to medium | instant series, both feeds | a feature name | as row 10 |
-| 24 | A build state for each text index, and the records of its build | a write to a full table fails after a text index was added to it ([text counts](text-count-build-proposal.md), steps 1 and 2) | medium, then large | `rtdb-fold-persisted`, `rtdb-text-epochs`, `rtdb-tx`, maintenance | a feature name | as row 10 |
+| 24 | A head without the counts of each text row, a build state for each text index, and the records of its build | the head holds about 4 KiB for each indexed row, and a text index on a full table is refused ([text counts](text-count-build-proposal.md), steps 1 and 2) | large, twice | `rtdb-fold-persisted`, `rtdb-text-epochs`, `rtdb-tx`, maintenance | a feature name | as row 10 |
 | 25 | A cold run says at which history floor it was pruned, and a publication brings an archived run back among the live files ([archive and floor](archive-floor-proposal.md)) | after a raise of the history floor some runs stay hot for ever, and an archived one keeps its old versions for ever | small, then medium | `rtdb-catalog`, `rtdb-fold-persisted`, maintenance | a new manifest version and a feature name | **in** for the first half; the second as row 10 |
 | 13 | Row commitments for audits | no commitment binds a row as it stands after a write ([audited reads](read-audit-proposal.md), part b) | large | log, writer, SQL writes, client verifier | a feature name, two releases | **out**, unless proofs are wanted |
 
