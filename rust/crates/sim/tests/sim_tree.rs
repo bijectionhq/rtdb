@@ -20,12 +20,13 @@
 //! - Persistent JSON frontier corpus (`RTDB_VOPR_FRONTIER_FILE`) and deterministic
 //!   `shrink_lineage` minimization.
 
-include!("support/allocator.rs");
+include!("../../host/tests/support/allocator.rs");
 
-#[path = "support/history_law.rs"]
+#[path = "../../host/tests/support/history_law.rs"]
 mod history_law;
+#[path = "../../host/tests/support/mod.rs"]
 mod support;
-#[path = "support/backoff.rs"]
+#[path = "../../host/tests/support/backoff.rs"]
 mod backoff;
 
 use std::{

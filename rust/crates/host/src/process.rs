@@ -1042,23 +1042,17 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
                 // a node configured otherwise starts nothing. Each database's writer open checks it again (`open_writer`).
                 rtdb_log::backstop(own_log.limits.quota_bytes, opener.settings().limits.unpublished_bytes)?;
                 #[cfg(feature = "servers")]
+                let read_demand = register_pool_read_demand(metrics, &cell, &pool, Arc::clone(&demand))?;
+                #[cfg(not(feature = "servers"))]
+                let read_demand = ();
                 let demand_registration = (
-                    register_pool_read_demand(metrics, &cell, &pool, Arc::clone(&demand))?,
+                    read_demand,
                     own_log.append_capacity().map(|capacity| {
                         crate::logkeeper_logs::register_append_metrics(metrics, &cell, &pool, Arc::clone(capacity))
                     }).transpose()?,
                     crate::metrics::register_writer_key(metrics, Arc::clone(&settings.log_client))?,
                     crate::metrics::register_destroyed_store_answers(metrics)?,
                     crate::metrics::register_root_sizes(metrics, Arc::clone(opener.root_sizes()))?,
-                    own_log.wall_gap().map(|gap| crate::metrics::register_wall_gap(metrics, Arc::clone(gap))).transpose()?,
-                );
-                #[cfg(not(feature = "servers"))]
-                let demand_registration = (
-                    own_log.append_capacity().map(|capacity| {
-                        crate::logkeeper_logs::register_append_metrics(metrics, &cell, &pool, Arc::clone(capacity))
-                    }).transpose()?,
-                    crate::metrics::register_writer_key(metrics, Arc::clone(&settings.log_client))?,
-                    crate::metrics::register_destroyed_store_answers(metrics)?,
                     own_log.wall_gap().map(|gap| crate::metrics::register_wall_gap(metrics, Arc::clone(gap))).transpose()?,
                 );
                 #[cfg(feature = "servers")]
