@@ -67,6 +67,7 @@ mod first_expiry;
 mod held;
 mod minimum;
 mod page_cuts;
+mod page_room;
 mod primary;
 pub mod series;
 mod work;

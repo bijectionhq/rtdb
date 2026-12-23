@@ -24,7 +24,11 @@ use crate::{
     seek,
 };
 
-use super::{AccessPath, AdapterRow, QueryWork, SectionSource, primary_cmp};
+use super::{
+    AccessPath, AdapterRow, QueryWork, SectionSource,
+    page_room::{WalkCount, history_cost, most_edits},
+    primary_cmp,
+};
 
 /// Metadata key tagging columns whose Arrow physical type alone does not name their RTDB typed type.
 pub const ARROW_TYPED_KEY: &str = "rtdb.typed";
@@ -419,9 +423,8 @@ pub struct RowRange {
 /// source advances the range. Unvisited ranges remain unresolved even if empty.
 pub struct PrimaryWalk<'a> {
     ranges: &'a [RowRange],
-    next: usize,
     limit: NonZeroUsize,
-    candidates: usize,
+    count: WalkCount,
     frontier: Option<Vec<u8>>,
 }
 
@@ -433,16 +436,16 @@ impl<'a> PrimaryWalk<'a> {
                 return Err(unbounded("Primary ranges overlap or are out of order"));
             }
         }
-        Ok(Self { ranges, next: 0, limit, candidates: 0, frontier: None })
+        Ok(Self { ranges, limit, count: WalkCount::new(ranges.len(), limit.get()), frontier: None })
     }
 
     pub fn limit(&self) -> NonZeroUsize { self.limit }
-    pub fn candidates(&self) -> usize { self.candidates }
+    pub fn candidates(&self) -> usize { self.count.candidates() }
     /// The last key the source observed. Every version of it is in the window.
     pub(crate) fn frontier(&self) -> Option<&[u8]> { self.frontier.as_deref() }
 
     pub fn current(&self) -> Option<(&'a RowRange, NonZeroUsize)> {
-        Some((self.ranges.get(self.next)?, NonZeroUsize::new(self.limit.get() + 1 - self.candidates)?))
+        Some((self.ranges.get(self.count.next())?, NonZeroUsize::new(self.count.wants())?))
     }
 
     pub fn observe(&mut self, key: &[u8], counts: bool) -> Result<()> {
@@ -450,21 +453,22 @@ impl<'a> PrimaryWalk<'a> {
         if !key_walk::reports(range.reverse, &range.keys.0, &range.keys.1, self.frontier.as_deref(), key) {
             return Err(unbounded("Primary seek returned a repeated or out-of-range key"));
         }
+        if !self.count.hold(counts) {
+            return Err(unbounded("Primary seek exceeded its window"));
+        }
         self.frontier = Some(key.to_vec());
-        self.candidates += usize::from(counts);
         Ok(())
     }
 
     pub fn drained(&mut self, range: &RowRange) -> Result<()> {
-        if !self.ranges.get(self.next).is_some_and(|expected| std::ptr::eq(expected, range)) {
+        if !self.ranges.get(self.count.next()).is_some_and(|expected| std::ptr::eq(expected, range)) || !self.count.advance() {
             return Err(unbounded("Primary seek completed another range"));
         }
-        self.next += 1;
         Ok(())
     }
 
     pub(crate) fn unresolved(&self) -> Result<bool> {
-        key_walk::leaves_keys(self.next, self.ranges.len(), self.candidates, self.limit.get())
+        key_walk::leaves_keys(self.count.next(), self.ranges.len(), self.count.candidates(), self.limit.get())
             .ok_or_else(|| unbounded("Primary seek stopped before filling or draining its window"))
     }
 }
@@ -501,17 +505,15 @@ impl RowWindow {
 
     /// The most edits of one key that `admit_history` still accepts.
     pub fn max_history_edits(&self, temporal: bool) -> usize {
-        let left = self.edits.left() as usize;
-        if temporal { left.div_ceil(2) } else { left }
+        most_edits(self.edits.left(), temporal) as usize
     }
 
     /// An embedded edit can introduce at most two surviving slice boundaries.
     pub fn admit_history(&mut self, edits: usize, temporal: bool) -> Result<()> {
-        let work = if temporal { edits.saturating_mul(2).saturating_sub(1) } else { edits };
-        if !self.edits.spend(work as u64) {
-            return Err(unbounded("The row history exceeds the primary page's slice allowance"));
-        }
-        Ok(())
+        history_cost(edits as u64, temporal, self.edits.left())
+            .is_some_and(|cost| self.edits.spend(cost))
+            .then_some(())
+            .ok_or_else(|| unbounded("The row history exceeds the primary page's slice allowance"))
     }
 }
 

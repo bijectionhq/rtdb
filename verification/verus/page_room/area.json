@@ -1,0 +1,89 @@
+{
+  "summary": "A walk of a primary page never leaves its ranges and holds at most one row past the page, and a history is resolved exactly where the rest of its allowance pays for it.",
+  "caller_sources": [
+    "rust/crates/typed/src/read/primary.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::page_room::WalkCount::new": "rust/crates/typed/src/read/page_room.rs",
+    "proof::page_room::WalkCount::next": "rust/crates/typed/src/read/page_room.rs",
+    "proof::page_room::WalkCount::candidates": "rust/crates/typed/src/read/page_room.rs",
+    "proof::page_room::WalkCount::wants": "rust/crates/typed/src/read/page_room.rs",
+    "proof::page_room::WalkCount::hold": "rust/crates/typed/src/read/page_room.rs",
+    "proof::page_room::WalkCount::advance": "rust/crates/typed/src/read/page_room.rs",
+    "proof::page_room::most_edits": "rust/crates/typed/src/read/page_room.rs",
+    "proof::page_room::history_cost": "rust/crates/typed/src/read/page_room.rs"
+  },
+  "controls": {
+    "a_walk_stops_at_the_page": {
+      "defect": "The walk does not ask for the row that tells whether more follow.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/page_room.rs",
+          "find": "if left == usize::MAX { left } else { left + 1 }",
+          "replace": "left"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/page_room.rs",
+          "function": "wants",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_walk_reads_past_its_ranges": {
+      "defect": "A walk goes on after its last range.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/page_room.rs",
+          "find": "if self.next >= self.ranges { return false; }",
+          "replace": "if self.next > self.ranges { return false; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/page_room.rs",
+          "function": "advance",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_history_costs_too_much": {
+      "defect": "The most edits of a history cost more than is left.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/page_room.rs",
+          "find": "left / 2 + left % 2",
+          "replace": "left / 2 + 1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/page_room.rs",
+          "function": "most_edits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_history_is_refused_early": {
+      "defect": "A history that the allowance pays for is refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/page_room.rs",
+          "find": "left / 2 + left % 2",
+          "replace": "left / 2"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/page_room.rs",
+          "function": "most_edits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
