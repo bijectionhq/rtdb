@@ -175,6 +175,10 @@ pub struct Committed {
     /// trimmed read keeps the prefix only when the floor is `head + 1` (`replay_order::after_trim`). Applying a record
     /// only raises `head`. Lean `RTDB.System.Multi.SuccessionTokens.floor_bound`.
     pub floor: Lsn,
+    /// Where the log began when this state opened or was last trimmed, never above `floor`. It lies below `floor` after an
+    /// open that left out the records under its image ([`checkpoint::first_replayed`]), and where a state opened from a root
+    /// object read a log that begins below it. This state holds no record from here to `floor`. A user that needs one reads
+    /// the log, and then the archive, and never takes its absence here for an answer.
     pub log_floor: Lsn,
     pub head: Lsn,
     /// The register's time evidence when this state was opened at a cold head.
@@ -749,6 +753,29 @@ impl DecodedEntry {
             })
         }).map_err(invalid_import)
     }
+}
+
+/// The root publications and the coverage that `frames` record, which a replay leaves out of a log that begins at `floor`.
+/// The newest root can be published and not yet covered. Its own records then name no covered root, and a takeover would be
+/// refused for a covered root that only these frames name.
+///
+/// A coverage whose publication lies below `floor` is left out. A drop goes no further than a covered root, and the
+/// publication of that root lies above it, so the newest covered root always keeps both its records.
+fn observed_roots(
+    frames: impl Iterator<Item = Retained<DecodedEntry>>, floor: Lsn,
+) -> Result<rtdb_reclaim_ledger::root_history::RootHistory> {
+    let mut history = rtdb_reclaim_ledger::root_history::RootHistory::default();
+    for Retained { at, entry, .. } in frames {
+        let sections = &entry.entry.sections;
+        if let Some(publish) = sections.decode_section::<rtdb_fold_persisted::sections::RootPublish>()? {
+            history.publish(at.0, (publish.0.through.0, publish.0.root))?;
+        } else if let Some(covered) = sections.decode_section::<rtdb_fold_persisted::sections::RootCovered>()?
+            && covered.publication >= floor.0
+        {
+            history.cover(at.0, covered.publication, (covered.through, covered.root))?;
+        }
+    }
+    Ok(history)
 }
 
 fn invalid_import(reason: birth::Refusal) -> Anomaly {
@@ -1420,7 +1447,8 @@ impl Committed {
                 .map(Lsn).ok_or_else(|| ReplayError::failed(no_retained_admission_basis(), None))?,
             None => floor,
         };
-        decoded.retain(|frame| frame.at >= first);
+        let below = decoded.partition_point(|frame| frame.at < first);
+        let observed = observed_roots(decoded.drain(..below), floor).map_err(|error| ReplayError::failed(error, None))?;
         let checkpoint = root.as_ref().map(|root| (
             Lsn(root.root_publish.through.0), head.meta.admitted_schemas().clone(), root.root_publish.chain, root.at,
         ));
@@ -1432,6 +1460,7 @@ impl Committed {
         let mut state = Self::over(head, catalogs, receipt_retention, first, root.or(opened_root)).await
             .map_err(|error| ReplayError::failed(error, None))?;
         state.log_floor = floor;
+        if first > floor { state.inherit_roots(observed); }
         state.opened_before_publish = before_publish;
         if let Some(cold) = imported && let Some(birth) = cold.imported() {
             state.imported_digest = Some(logkeeper_contract::root_digest(&cold.encode().map_err(|error| ReplayError::failed(error, None))?));

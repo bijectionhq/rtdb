@@ -4316,6 +4316,13 @@ async fn a_segment_below_the_newest_root_that_no_writer_dropped_stays_in_the_tai
 /// where no root is kept, below a trust batch.
 #[tokio::test]
 async fn a_log_whose_drop_stopped_between_two_records_opens_from_its_newest_root() {
+    drop_stopped_between_two_records(true).await;
+    drop_stopped_between_two_records(false).await;
+}
+
+/// `covered` says whether the newest root's coverage reached the log. Where it did not, only a record under that root names
+/// the covered root that the register holds.
+async fn drop_stopped_between_two_records(covered: bool) {
     use rtdb_domain::principal_revocation::{PrincipalRevocations, TerminalPrincipalRevocation};
     use rtdb_fold_persisted::history::PrincipalRevocationCheckpoint;
     use rtdb_value::schema::Schema;
@@ -4339,6 +4346,16 @@ async fn a_log_whose_drop_stopped_between_two_records_opens_from_its_newest_root
     let at = first.head().meta.principal_revocations().receipt(&principal).unwrap().1;
     first.apply_transaction(&put(2, 2, "after the trust batch")).await.unwrap();
     first.flush_writer().flush().await.unwrap().expect("a root over the trust batch");
+    let rows = if covered { 2 } else {
+        first.apply_transaction(&put(3, 3, "under a root that nothing covers")).await.unwrap();
+        let registered = first.state().root_history.newest_covered(None).expect("the first root is covered");
+        log.limit_appends(KEY, 3);
+        first.flush_writer().flush().await.expect_err("the crash: the RootPublish commits, its RootCovered does not");
+        let register = rtdb_reclaim_ledger::collection::CollectionRecords::new(cell.store.as_ref())
+            .read_root_register(DATABASE).await.unwrap().unwrap();
+        assert!(register.holds(registered));
+        3
+    };
 
     let s1 = segment(&handle).await;
     let page = handle.segments.read(&s1, s1.genesis.base, 1).await.unwrap();
@@ -4347,7 +4364,7 @@ async fn a_log_whose_drop_stopped_between_two_records_opens_from_its_newest_root
 
     let (second, opened) = fail_over(&cell, &log, [2; 32]).await;
     assert_eq!(opened.tail, vec![s1]);
-    assert_eq!(super::visible_docs(&second).await, 2);
+    assert_eq!(super::visible_docs(&second).await, rows);
     assert_eq!(second.head().meta.principal_revocations().receipt(&principal), Some((&row, at)));
 }
 

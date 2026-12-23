@@ -3445,8 +3445,8 @@
       "mutate": [
         {
           "file": "rust/crates/tx/src/replay/checkpoint.rs",
-          "find": "if checked { Some(floor) } else { replay_order::following(image) }",
-          "replace": "Some(floor)"
+          "find": "if floor > above { None } else if checked { Some(floor) } else { Some(above) }",
+          "replace": "if floor > above { None } else { Some(floor) }"
         }
       ],
       "expect": [
@@ -3462,8 +3462,25 @@
       "mutate": [
         {
           "file": "rust/crates/tx/src/replay/checkpoint.rs",
-          "find": "if checked { Some(floor) } else { replay_order::following(image) }",
-          "replace": "if checked { Some(floor) } else { replay_order::following(image).and_then(replay_order::following) }"
+          "find": "if floor > above { None } else if checked { Some(floor) } else { Some(above) }",
+          "replace": "if floor > above { None } else if checked { Some(floor) } else { replay_order::following(above) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/checkpoint.rs",
+          "function": "first_replayed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "replay_opens_over_a_gap": {
+      "defect": "Open over an image that ends below the start of the log.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/checkpoint.rs",
+          "find": "if floor > above { None } else if checked { Some(floor) } else { Some(above) }",
+          "replace": "if checked { Some(floor) } else { Some(above) }"
         }
       ],
       "expect": [
