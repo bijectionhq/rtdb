@@ -45,6 +45,46 @@ pub(crate) struct Owed {
     pub(crate) standing_read: i64,
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+
+proof fn share_fits(base: int, share: int)
+    requires 0 <= base <= 0xffff_ffff_ffff_ffff, 0 <= share <= 385 * 0xffff_ffff,
+    ensures 0 <= base * share <= 0xffff_ffff_ffff_ffff * (385 * 0xffff_ffff),
+{
+    assert(0 <= base * share <= 0xffff_ffff_ffff_ffff * (385 * 0xffff_ffff)) by (nonlinear_arith)
+        requires 0 <= base <= 0xffff_ffff_ffff_ffff, 0 <= share <= 385 * 0xffff_ffff;
+}
+
+} // verus!
+
+/// How many nanoseconds an idle seat stays where `open` of `most` places are taken, or `None` where it stays for all of `base`.
+/// Above three quarters the time falls evenly to a twentieth of `base` at the last place. It is never below `least`, unless
+/// `base` is.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is None <==> most > 0 && 4 * open <= 3 * most,
+        out matches Some(pause) ==> pause <= base,
+        out matches Some(pause) ==> pause >= least || pause == base,
+        out matches Some(pause) ==> pause == base || pause == least
+            || pause == if open >= most { base * 5 / 100 } else { base * (385 * most - 380 * open) / (100 * most) },
+))]
+pub(crate) fn crowded_pause(base: u64, least: u64, open: u32, most: u32) -> Option<u64> {
+    if most > 0 && 4 * (open as u64) <= 3 * (most as u64) { return None; }
+    let (share, whole): (u64, u64) = if open >= most {
+        (5, 100)
+    } else {
+        (385 * (most as u64) - 380 * (open as u64), 100 * (most as u64))
+    };
+    #[cfg(verus_keep_ghost)]
+    proof! { share_fits(base as int, share as int); }
+    let shared = (base as u128) * (share as u128) / (whole as u128);
+    if shared >= base as u128 { return Some(base); }
+    let shared = shared as u64;
+    let pause = if shared > least { shared } else { least };
+    Some(if pause < base { pause } else { base })
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == if a <= b { a } else { b }))]
 fn earlier(a: i64, b: i64) -> i64 { if a <= b { a } else { b } }
 
@@ -133,6 +173,18 @@ mod tests {
         assert_eq!(park_at(SeatUse::Idle { since: None }, false, 30), Some(0), "a seat that was never used parks at once");
         assert_eq!(park_at(SeatUse::Idle { since: Some(-10) }, true, 30), Some(0), "so does one held for an erase that ended");
         assert_eq!(park_at(SeatUse::Idle { since: Some(1) }, false, i64::MAX), Some(i64::MAX));
+    }
+
+    #[test]
+    fn a_crowded_node_keeps_an_idle_seat_for_less_time() {
+        assert_eq!(crowded_pause(1_000, 10, 75, 100), None);
+        assert_eq!(crowded_pause(1_000, 10, 80, 100), Some(810));
+        assert_eq!(crowded_pause(1_000, 10, 90, 100), Some(430));
+        assert_eq!(crowded_pause(1_000, 10, 100, 100), Some(50));
+        assert_eq!(crowded_pause(1_000, 10, 7, 0), Some(50), "a node without places is full");
+        assert_eq!(crowded_pause(1_000, 200, 100, 100), Some(200));
+        assert_eq!(crowded_pause(100, 200, 100, 100), Some(100), "no pause grows");
+        assert_eq!(crowded_pause(u64::MAX, 0, u32::MAX, u32::MAX - 1), Some(u64::MAX / 20));
     }
 
     #[test]
