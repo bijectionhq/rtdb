@@ -1,97 +1,14 @@
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 mod grant_step;
+mod set;
 mod write_step;
 
 pub use grant_step::Grant;
+pub use set::{Right, RightSet};
 pub use write_step::{WritePath, WriteUse};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Ord, PartialOrd, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-#[repr(u8)]
-pub enum Right {
-    Read = 0,
-    Write = 1,
-    HandoffWriter = 2,
-    ReadFootprint = 3,
-    ReadProtected = 4,
-    Span = 5,
-    RetirePool = 6,
-    // Ordinals 7 and 8 are reserved.
-    Erase = 9,
-    Export = 10,
-}
-
-impl Right {
-    pub const ALL: [Self; 9] = [
-        Self::Read,
-        Self::Write,
-        Self::HandoffWriter,
-        Self::ReadFootprint,
-        Self::ReadProtected,
-        Self::Span,
-        Self::RetirePool,
-        Self::Erase,
-        Self::Export,
-    ];
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub struct RightSet(u16);
-
 impl RightSet {
-    pub const NONE: Self = Self(0);
-    pub const ALL: Self = Self(0x7f);
-    const KNOWN_BITS: Self = Self::ALL.with(Right::Erase).with(Right::Export);
-    pub const DATABASE_ALL: Self = Self::only(Right::Read)
-        .with(Right::Write)
-        .with(Right::ReadFootprint)
-        .with(Right::ReadProtected);
-
-    /// Every right that a write needs on its path. Native Transact, a session and typed Submit all ask here.
-    pub fn of_write(path: WritePath, used: WriteUse) -> Self {
-        let [erase, write, read] = [Right::Erase, Right::Write, Right::Read].map(|right| Self::only(right).0);
-        Self(write_step::needed_bits(path, used, write_step::WriteBits { erase, write, read }))
-    }
-
-    /// What a configured grant of these rights answers to a request that needs all of `needed`.
-    pub fn grant(self, needed: Self) -> Grant {
-        let told = grant_step::Told { read: Self::only(Right::Read).0, write: Self::only(Right::Write).0 };
-        grant_step::grant(self.0, needed.0, told)
-    }
-
-    pub const fn only(right: Right) -> Self {
-        Self(1 << right as u8)
-    }
-
-    pub const fn with(self, right: Right) -> Self {
-        Self(self.0 | Self::only(right).0)
-    }
-
-    pub const fn union(self, other: Self) -> Self {
-        Self(self.0 | other.0)
-    }
-
-    pub const fn bits(self) -> u16 {
-        self.0
-    }
-
-    pub const fn from_bits(bits: u16) -> Option<Self> {
-        if Self(bits).is_subset_of(Self::KNOWN_BITS) { Some(Self(bits)) } else { None }
-    }
-
-    pub const fn is_empty(self) -> bool {
-        self.0 == 0
-    }
-
-    pub const fn contains(self, right: Right) -> bool {
-        Self::only(right).is_subset_of(self)
-    }
-
-    pub const fn is_subset_of(self, ceiling: Self) -> bool {
-        self.0 & ceiling.0 == self.0
-    }
-
     pub fn iter(self) -> impl Iterator<Item = Right> {
         Right::ALL.into_iter().filter(move |right| self.contains(*right))
     }
@@ -147,6 +64,11 @@ mod tests {
         assert_eq!(of(WritePath::Typed, true, false, false), erase);
         assert_eq!(of(WritePath::Session, true, false, false), erase.union(write));
         assert_eq!(of(WritePath::Native, false, false, false), read);
+    }
+
+    #[test]
+    fn a_right_has_the_bit_of_its_ordinal() {
+        for right in Right::ALL { assert_eq!(RightSet::only(right).bits(), 1 << right as u8); }
     }
 
     #[test]

@@ -2,6 +2,7 @@
 
 use crate::grant_step::{Grant, Told, grant, granted, holds};
 use crate::write_step::{WriteBits, WritePath, WriteUse, holds_needs, needed_bits, needs};
+use crate::set::{Right, RightSet};
 use vstd::prelude::*;
 
 verus! {
@@ -102,6 +103,24 @@ pub fn a_grant_admits_what_the_write_needs(held: u16, path: WritePath, used: Wri
         assert(needed == 0 <==> holds_needs(0, asked, bits));
     }
     assert(answer is Whole <==> (asked.erase || asked.write || asked.read) && holds_needs(held, asked, bits));
+}
+
+/// A right alone admits its own work and no other: who may only read can neither write nor erase, who may only write learns
+/// nothing of stored rows, and Erase does not follow from Write.
+pub fn a_right_alone_admits_its_own_work(right: Right, path: WritePath, used: WriteUse) {
+    let out = RightSet::only(right).grant(RightSet::of_write(path, used));
+    assert(out is Whole ==> {
+        &&& used.erases ==> right == Right::Erase
+        &&& used.writes ==> right == Right::Write
+        &&& used.reads ==> right == Right::Read
+    });
+}
+
+/// A set that grows by one right gains that right and nothing else.
+pub fn a_grant_grows_by_what_is_named(held: RightSet, right: Right, other: Right) {
+    let before = held.contains(other);
+    let after = held.with(right).contains(other);
+    assert(after == (before || other == right));
 }
 
 }

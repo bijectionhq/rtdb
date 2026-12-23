@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/trust/src/rights.rs"
+        "rust/crates/trust/src/rights/set.rs"
       ],
       "require": {
         "Export is explicit and aggregate rights exclude it": "(?s)Export = 10,.*?pub const ALL: Self = Self\\(0x7f\\);\\s*const KNOWN_BITS: Self = Self::ALL.with\\(Right::Erase\\).with\\(Right::Export\\);"

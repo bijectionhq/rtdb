@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/trust/src/rights.rs",
+        "rust/crates/trust/src/rights/set.rs",
         "rust/crates/trust/src/access.rs"
       ],
       "require": {
