@@ -102,7 +102,108 @@ theorem sum_absent (xs : List (Option Int)) (absent : ∀ x ∈ xs, x = none) : 
 
 end Absent
 
+/-! ## What a rewrite may leave out, and what it may compute early
+
+`decorrelate::exclude_null_keys` drops dependent rows below the join, and a single join refuses a second match.
+Dropping rows that match nothing changes neither the matches nor the refusal (`excluding_keeps_matches`,
+`excluding_keeps_the_refusal`). Dropping a match hides the refusal
+(`Controls.a_dropped_match_hides_the_refusal`), so a join passes its key filters to no single join's dependent side.
+
+A computation can fail. `decorrelate::settle` therefore selects first (`a_selection_guards_its_computation`), and moves
+only a computation that never fails above a selection (`a_total_computation_moves_above_a_selection`). -/
+
+section Early
+
+variable {Left Right α γ : Type}
+
+/-- Rows that `keep` drops match nothing, so the matches of `row` stay as they are. -/
+theorem excluding_keeps_matches (on : Left → Right → Truth) (row : Left) (right : List Right) (keep : Right → Bool)
+    (kept : ∀ item ∈ right, accepts (on row item) = true → keep item = true) :
+    (right.filter keep).filter (fun item => accepts (on row item)) = right.filter (fun item => accepts (on row item)) := by
+  rw [List.filter_filter]
+  apply List.filter_congr
+  intro item found
+  cases matched : accepts (on row item) with
+  | false => simp
+  | true => simp [kept item found matched]
+
+/-- The match of `row` in a single join, absent where there is none. `none` is the refusal of a second match. -/
+def single (on : Left → Right → Truth) (row : Left) (right : List Right) : Option (Option Right) :=
+  match right.filter (fun item => accepts (on row item)) with
+  | [] => some none
+  | [matched] => some (some matched)
+  | _ => none
+
+theorem excluding_keeps_the_refusal (on : Left → Right → Truth) (row : Left) (right : List Right) (keep : Right → Bool)
+    (kept : ∀ item ∈ right, accepts (on row item) = true → keep item = true) :
+    single on row (right.filter keep) = single on row right := by
+  unfold single
+  rw [excluding_keeps_matches on row right keep kept]
+
+/-- `f` over every row, or `none` where it fails on one. -/
+def computed (f : Right → Option γ) : List Right → Option (List γ)
+  | [] => some []
+  | row :: rest =>
+    match f row, computed f rest with
+    | some value, some values => some (value :: values)
+    | _, _ => none
+
+theorem computed_succeeds (f : Right → Option γ) (rows : List Right) (total : ∀ row ∈ rows, (f row).isSome = true) :
+    (computed f rows).isSome = true := by
+  induction rows with
+  | nil => rfl
+  | cons row rest ih =>
+    have here := total row (by simp)
+    have there := ih (fun other found => total other (by simp [found]))
+    cases first : f row with
+    | none => simp [first] at here
+    | some value =>
+      cases others : computed f rest with
+      | none => simp [others] at there
+      | some values => simp [computed, first, others]
+
+/-- A computation after a selection fails on no row that the selection drops. -/
+theorem a_selection_guards_its_computation (f : Right → Option γ) (keep : Right → Bool) (rows : List Right)
+    (total : ∀ row ∈ rows, keep row = true → (f row).isSome = true) :
+    (computed f (rows.filter keep)).isSome = true :=
+  computed_succeeds f _ (fun row found => total row (List.mem_filter.mp found).1 (List.mem_filter.mp found).2)
+
+/-- A computation that never fails gives the same rows on either side of a selection. -/
+theorem a_total_computation_moves_above_a_selection (g : Right → γ) (keep : Right → Bool) (rows : List Right) :
+    (rows.map (fun row => (row, g row))).filter (fun pair => keep pair.1)
+      = (rows.filter keep).map (fun row => (row, g row)) := by
+  rw [List.filter_map]
+  rfl
+
+/-- `decorrelate::filtered_left_unnest`: a predicate on the outer row alone keeps the whole list or none of it, which is
+the list that the rewritten `CASE` gives the outer unnest. -/
+theorem an_outer_predicate_keeps_all_or_none (predicate : Truth) (elements : List α) :
+    elements.filter (fun _ => accepts predicate) = if accepts predicate then elements else [] := by
+  cases accepts predicate with
+  | false => induction elements <;> simp_all
+  | true => induction elements <;> simp_all
+
+/-- `optimize::fuse_bounds`: a projection of copies gives the same rows above its bounds and beneath them. -/
+theorem bounds_move_beneath_copies (copy : Right → γ) (offset fetch : Nat) (rows : List Right) :
+    ((rows.map copy).drop offset).take fetch = ((rows.drop offset).take fetch).map copy := by
+  rw [List.map_take, List.map_drop]
+
+end Early
+
 namespace Controls
+
+/-- A filter from outside that drops one of two matches turns the refusal into an answer. -/
+theorem a_dropped_match_hides_the_refusal :
+    single (fun (_ : Unit) (_ : Nat) => some true) () [1, 2] = none
+      ∧ single (fun (_ : Unit) (_ : Nat) => some true) () ([1, 2].filter (fun value => value == 1)) = some (some 1) :=
+  ⟨rfl, rfl⟩
+
+/-- A quotient computed before its guard fails on the row that the guard drops. -/
+theorem a_computation_before_its_guard_fails :
+    computed (fun value : Nat => if value = 0 then none else some (10 / value)) [5, 0] = none
+      ∧ computed (fun value : Nat => if value = 0 then none else some (10 / value)) ([5, 0].filter (fun value => value != 0))
+        = some [2] :=
+  ⟨rfl, rfl⟩
 
 /-- Without the match marker, `COUNT(*)` counts an unmatched row's null extension: 1, where the apply gives 0. -/
 theorem unfiltered_count_star_counts_the_extension {Left Right α : Type} (on : Left → Right → Truth) (row : Left)
