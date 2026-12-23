@@ -48,6 +48,8 @@ struct CellShared {
     partitions: Partitions,
     /// Segments whose writer's calls no longer reach the keepers, by the writer's key.
     silenced: Arc<Mutex<HashMap<logkeeper_contract::SegmentId, KeyDigest>>>,
+    /// Who keeps the claims of each node that serves, one per node as a process has one.
+    claims: Mutex<HashMap<NodeId, crate::served::ClaimKeeper>>,
 }
 
 struct CellClocks {
@@ -245,6 +247,7 @@ impl KeeperCell {
                 segment_keys,
                 partitions: Arc::default(),
                 silenced: Arc::default(),
+                claims: Mutex::default(),
             }),
         }
     }
@@ -283,6 +286,16 @@ impl KeeperCell {
     /// starts does. It never reuses a witnessed interval, so a clock the test sets is read at once.
     pub fn handle(&self, node: u8, roots: Arc<dyn logkeeper_contract::RootFetch>) -> logkeeper::Log {
         self.handle_on(node, roots, self.shared.registers.clone())
+    }
+
+    /// Who keeps what `node` serves. Every log of the node shares it: a second keeper would fence the node's served log under
+    /// the first, whose next answer then has no claim.
+    pub fn claims(&self, node: NodeId, roots: Arc<dyn logkeeper_contract::RootFetch>) -> crate::served::ClaimKeeper {
+        self.shared.claims.lock().entry(node).or_insert_with(|| {
+            let log = Arc::new(self.handle(u8::try_from(node.0).expect("a cell's nodes are numbered in a byte"), roots));
+            let served = crate::served::node_served_log(self.shared.scope.cell.clone(), self.shared.scope.pool.clone(), node);
+            crate::served::ClaimKeeper::Own(Arc::new(crate::served::Revocations::over(log.clone(), log, served, self.verifier())))
+        }).clone()
     }
 
     pub fn scoped_handle(

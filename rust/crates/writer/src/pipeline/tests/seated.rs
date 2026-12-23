@@ -64,8 +64,10 @@ fn assert_same_batch_seal(
 }
 
 /// One memory log world: its registers, segments and keepers, and the hooks a test reaches them through.
+///
+/// Each node has one keeper of its served claims, as a process has.
 #[derive(Clone)]
-struct Mem(Arc<std::sync::Mutex<MemoryLogWorld>>);
+struct Mem(Arc<std::sync::Mutex<MemoryLogWorld>>, Arc<std::sync::Mutex<std::collections::BTreeMap<KeyDigest, rtdb_log::served::ClaimKeeper>>>);
 
 struct MemoryKeyTombstones(Arc<logkeeper_testkit::MemorySegmentKeys>);
 
@@ -88,14 +90,14 @@ impl SegmentKeyReconciliation for MemoryKeyTombstones {
 
 impl Mem {
     fn new() -> Self {
-        let mem = Self(MemoryLog::world(Q));
+        let mem = Self(MemoryLog::world(Q), Arc::default());
         mem.set_time(10);
         mem
     }
 
     /// An empty world whose keepers sign with this one's identities, as another register under the same cell CA.
     fn sharing(&self) -> Self {
-        let mem = Self(MemoryLog::world_sharing(Q, self.world().identities()));
+        let mem = Self(MemoryLog::world_sharing(Q, self.world().identities()), Arc::default());
         mem.set_time(10);
         mem
     }
@@ -115,6 +117,11 @@ impl Mem {
         clock_bounds: logkeeper_contract::ClockBounds,
     ) -> DatabaseLog {
         let (keys, verifier) = self.roles();
+        let claims = self.1.lock().unwrap().entry(key).or_insert_with(|| {
+            let log = Arc::new(self.handle(cell, key));
+            let served = rtdb_log::served::node_served_log(scope().cell, scope().pool, NodeId(u128::from(key[0])));
+            rtdb_log::served::ClaimKeeper::Own(Arc::new(rtdb_log::served::Revocations::over(log.clone(), log, served, verifier.clone())))
+        }).clone();
         rtdb_log::PoolLog::over(
             rtdb_effects::system::monotonic(),
             Arc::new(self.handle(cell, key)),
@@ -123,6 +130,7 @@ impl Mem {
             rtdb_log::CellLimits::TEST_DEFAULT.with_clock_bounds(clock_bounds),
             scope(),
         )
+        .with_claims(claims)
         .with_segment_key_reconciliation(Arc::new(MemoryKeyTombstones(keys)))
         .database(db)
     }
