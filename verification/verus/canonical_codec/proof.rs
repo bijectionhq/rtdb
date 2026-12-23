@@ -44,6 +44,8 @@ pub mod binding_unit;
 pub mod stage_expiry;
 #[path = "../../../rust/crates/keys/src/family_head/stored.rs"]
 pub mod family_header;
+#[path = "../../../rust/crates/format/src/cow_page/stored.rs"]
+pub mod page_reference;
 
 pub mod samples;
 mod laws;

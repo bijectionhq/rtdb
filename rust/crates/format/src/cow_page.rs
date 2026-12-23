@@ -15,7 +15,7 @@ use arrow_ipc::{
 };
 use arrow_schema::{DataType, Field, Schema, SchemaRef};
 use bytes::Bytes;
-use rtdb_value::error::{Anomaly, Result};
+use rtdb_value::{codec::image, error::{Anomaly, Result}};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
@@ -25,10 +25,11 @@ use crate::arrow_tail::footer_in;
 use crate::field;
 use crate::ipc::read::{block_header, file_block};
 
-#[allow(clippy::indexing_slicing, clippy::unwrap_used, reason = "Verus proves that nothing here panics.")]
+#[allow(clippy::indexing_slicing, reason = "Verus proves that nothing here panics.")]
 mod reference;
 pub use reference::{MAX_PAGE_BYTES, ROOT_REF_FIXED_BYTES};
-use reference::{ALLOCATION_BYTES, Invalid, Reference};
+use reference::{Invalid, Reference};
+mod stored;
 
 mod page_range;
 use page_range::in_order;
@@ -113,51 +114,47 @@ impl RootRef {
     }
 
     pub fn encode(&self) -> Vec<u8> {
-        Reference {
-            database: *self.address.database_id.as_bytes(),
-            sequence: self.address.sequence,
+        let header = stored::Header {
+            magic: *reference::MAGIC,
+            allocation: allocation(self.address),
             digest: self.digest.0,
             length: self.length,
-            height: self.height,
-            summary: &self.summary,
-        }
-        .encode()
+            height: [self.height],
+        };
+        Reference { header, summary: &self.summary }.encode()
     }
 
     pub fn decode(bytes: &[u8]) -> Result<Self> {
-        let root = reference::decode(bytes).map_err(invalid_reference)?;
+        let Reference { header, summary } = reference::decode(bytes).map_err(invalid_reference)?;
+        let [height] = header.height;
         Ok(Self(RootParts {
-            address: PhysicalObjectName {
-                database_id: Uuid::from_bytes(root.database),
-                sequence: root.sequence,
-            },
-            digest: PageDigest(root.digest),
-            length: root.length,
-            height: root.height,
-            summary: root.summary.to_vec(),
+            address: address(&header.allocation),
+            digest: PageDigest(header.digest),
+            length: header.length,
+            height,
+            summary: summary.to_vec(),
         }))
     }
 }
 
-fn encode_allocation(name: PhysicalObjectName) -> [u8; ALLOCATION_BYTES] {
-    reference::allocation(name.database_id.as_bytes(), name.sequence)
+fn allocation(name: PhysicalObjectName) -> stored::Allocation {
+    stored::Allocation { database: *name.database_id.as_bytes(), sequence: name.sequence }
+}
+
+fn address(allocation: &stored::Allocation) -> PhysicalObjectName {
+    PhysicalObjectName { database_id: Uuid::from_bytes(allocation.database), sequence: allocation.sequence }
 }
 
 fn decode_allocation(bytes: &[u8]) -> Result<PhysicalObjectName> {
-    let (database, sequence) = reference::open_allocation(bytes).map_err(invalid_reference)?;
-    Ok(PhysicalObjectName {
-        database_id: Uuid::from_bytes(database),
-        sequence,
-    })
+    Ok(address(&reference::open_allocation(bytes).map_err(invalid_reference)?))
 }
 
 fn invalid_reference(error: Invalid) -> Anomaly {
     invalid(match error {
         Invalid::Magic => "Invalid root encoding",
-        Invalid::TruncatedAddress => "Truncated page allocation address",
         Invalid::AddressWidth => "Invalid page allocation address width",
         Invalid::Database => "Invalid page allocation database id",
-        Invalid::TruncatedDescriptor => "Truncated page reference",
+        Invalid::Truncated => "Truncated page reference",
         Invalid::Limits => "Page reference exceeds the tree limits",
     })
 }
@@ -266,7 +263,7 @@ pub fn encode(page: &Page, height: u8) -> Result<(PageDescriptor, Bytes)> {
             let mut allocations = BinaryBuilder::new();
             for child in children {
                 digests.append_value(child.root.digest.0).map_err(invalid)?;
-                allocations.append_value(encode_allocation(child.root.address));
+                allocations.append_value(image(&allocation(child.root.address)));
             }
             vec![
                 Arc::new(binary(children.iter().map(|child| child.first.as_slice()))),
@@ -545,10 +542,16 @@ mod tests {
             }).unwrap();
             let encoded = root.encode();
             assert_eq!(encoded.len(), ROOT_REF_FIXED_BYTES + root.summary.len());
-            assert_eq!(&encoded[..8], b"RTDBCOW2");
-            assert_eq!(&encoded[8..32], &encode_allocation(root.address));
+            assert_eq!(encoded, [
+                &b"RTDBCOW2"[..], database_id.as_bytes(), &u64::MAX.to_be_bytes(), &[0xab; 32], &MAX_PAGE_BYTES.to_be_bytes(),
+                &[64], &[0, 255, 0],
+            ].concat());
+            assert_eq!(encoded[8..32], image(&allocation(root.address)));
             assert_eq!(decode_allocation(&encoded[8..32]).unwrap(), root.address);
             assert_eq!(RootRef::decode(&encoded).unwrap(), root);
+            assert!((0..ROOT_REF_FIXED_BYTES).all(|end| RootRef::decode(&encoded[..end]).is_err()));
+            assert!((0..24).all(|end| decode_allocation(&encoded[8..8 + end]).is_err()));
+            assert!(decode_allocation(&encoded[8..33]).is_err());
         }
     }
 
@@ -590,7 +593,7 @@ mod tests {
     #[test]
     fn allocated_reference_rejects_a_malformed_database_id() {
         let mut bytes = reference::MAGIC.to_vec();
-        bytes.extend_from_slice(&[1; ALLOCATION_BYTES]);
+        bytes.extend_from_slice(&[1; 24]);
         bytes.extend_from_slice(&[1; 32]);
         bytes.extend_from_slice(&64u64.to_be_bytes());
         bytes.push(0);

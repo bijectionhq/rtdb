@@ -81,7 +81,6 @@ control	rust/crates/format/src/batch/legs.rs	owed	Legs::columns Legs::new		No ne
 control	rust/crates/format/src/bloom/place_walk.rs	owed	PlaceWalk::over		No negative control breaks the promise yet.
 control	rust/crates/format/src/bloom/run_step.rs	owed	Runs::admit bounds		No negative control breaks the promise yet.
 control	rust/crates/format/src/cow_page/page_range.rs	owed	below		No negative control breaks the promise yet.
-control	rust/crates/format/src/cow_page/reference.rs	owed	allocation		No negative control breaks the promise yet.
 control	rust/crates/format/src/dod/directory.rs	owed	read_entry		No negative control breaks the promise yet.
 control	rust/crates/format/src/entity_history/tiling.rs	owed	Tiling::new Tiling::reaches		No negative control breaks the promise yet.
 control	rust/crates/format/src/field.rs	owed	array put put_u16 put_u64 span u16_le u32_le u64_le		No negative control breaks the promise yet.

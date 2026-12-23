@@ -3,7 +3,11 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_value::big_endian;
+use rtdb_value::codec::{CanonicalCodec, image, read_image};
+#[cfg(verus_keep_ghost)]
+use rtdb_value::codec::{Image, Pair, image_spec};
+
+use super::stored::{Allocation, Header};
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
@@ -18,23 +22,17 @@ pub const ROOT_REF_FIXED_BYTES: usize = 8 + ALLOCATION_BYTES + 32 + 8 + 1;
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 pub const MAX_PAGE_BYTES: u64 = 128 * 1024 * 1024;
 
-#[derive(Clone, Copy)]
 pub(super) struct Reference<'a> {
-    pub database: [u8; 16],
-    pub sequence: u64,
-    pub digest: [u8; 32],
-    pub length: u64,
-    pub height: u8,
+    pub header: Header,
     pub summary: &'a [u8],
 }
 
 #[cfg_attr(not(verus_keep_ghost), derive(Debug))]
 pub(super) enum Invalid {
     Magic,
-    TruncatedAddress,
     AddressWidth,
     Database,
-    TruncatedDescriptor,
+    Truncated,
     Limits,
 }
 
@@ -51,22 +49,54 @@ pub(super) open spec fn bounds(height: u8, length: u64) -> bool {
     height <= 64 && 1 <= length <= 134217728
 }
 
-impl Reference<'_> {
-    pub(super) open spec fn wire(self) -> Seq<u8> {
-        MAGIC@ + self.database@ + big_endian::bytes(self.sequence) + self.digest@
-            + big_endian::bytes(self.length) + seq![self.height] + self.summary@
-    }
-
-    pub(super) open spec fn valid(self) -> bool {
-        allowed_database(self.database@) && bounds(self.height, self.length)
-    }
+pub(super) open spec fn admitted(header: Header) -> bool {
+    &&& header.magic@ == MAGIC@
+    &&& allowed_database(header.allocation.database@)
+    &&& bounds(header.height@[0], header.length)
 }
 
-pub(super) open spec fn complete(bytes: Seq<u8>) -> bool {
-    &&& bytes.len() >= 73
-    &&& bytes.take(8) == MAGIC@
-    &&& allowed_database(bytes.subrange(8, 24))
-    &&& bounds(bytes[72], big_endian::value(bytes.skip(64)))
+impl Reference<'_> {
+    pub(super) open spec fn wire(self) -> Seq<u8> { self.header.ahead(self.summary@) }
+
+    pub(super) open spec fn valid(self) -> bool { admitted(self.header) }
+}
+
+/// Every header can be written, and all have one width.
+pub(super) proof fn one_width(header: Header, rest: Seq<u8>)
+    ensures header.fits(), header.ahead(rest).len() == ROOT_REF_FIXED_BYTES + rest.len(),
+{
+    reveal(Header::__codec_pack);
+    reveal(Allocation::__codec_pack);
+    reveal(Pair::__fits);
+    reveal(Pair::__ahead);
+}
+
+/// Two references of the same bytes state the same.
+pub(super) proof fn one_reference(a: Header, b: Header, rest: Seq<u8>, tail: Seq<u8>)
+    requires a.ahead(rest) == b.ahead(tail),
+    ensures
+        a.magic@ == b.magic@,
+        a.allocation.database@ == b.allocation.database@, a.allocation.sequence == b.allocation.sequence,
+        a.digest@ == b.digest@, a.length == b.length, a.height@ == b.height@, rest == tail,
+{
+    one_width(a, rest);
+    one_width(b, tail);
+    a.exact(&b, rest, tail);
+    reveal(Header::__codec_pack);
+    reveal(Allocation::__codec_pack);
+    reveal(Pair::__same);
+}
+
+/// The same for the address in a row of a branch page.
+pub(super) proof fn one_allocation(a: Allocation, b: Allocation)
+    ensures
+        a.fits(),
+        image_spec(&a) == image_spec(&b) ==> a.database@ == b.database@ && a.sequence == b.sequence,
+{
+    reveal(Allocation::__codec_pack);
+    reveal(Pair::__fits);
+    reveal(Pair::__same);
+    if image_spec(&a) == image_spec(&b) { a.exact(&b, Seq::empty(), Seq::empty()); }
 }
 
 } // verus!
@@ -100,40 +130,44 @@ pub(super) fn valid_database(id: &[u8; 16]) -> bool {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out@ == database@ + big_endian::bytes(sequence),
-))]
-pub(super) fn allocation(database: &[u8; 16], sequence: u64) -> [u8; ALLOCATION_BYTES] {
-    let mut bytes = [0; ALLOCATION_BYTES];
-    bytes[..16].copy_from_slice(database);
-    bytes[16..].copy_from_slice(&big_endian::encode(sequence));
-    bytes
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out is Ok <==> (bytes@.len() == 24 && allowed_database(bytes@.take(16))),
-        out matches Ok((id, n)) ==> allowed_database(id@) && bytes@ == id@ + big_endian::bytes(n),
+        out matches Ok(read) ==> allowed_database(read.database@) && bytes@ == image_spec(&read),
+        out is Err ==> forall|other: Allocation| allowed_database(other.database@) ==> #[trigger] image_spec(&other) != bytes@,
 ))]
-pub(super) fn open_allocation(bytes: &[u8]) -> Result<([u8; 16], u64), Invalid> {
-    if bytes.len() != ALLOCATION_BYTES { return Err(Invalid::AddressWidth); }
-    let mut database = [0; 16];
-    database.copy_from_slice(&bytes[..16]);
-    if !valid_database(&database) { return Err(Invalid::Database); }
-    let (sequence, _) = big_endian::split(&bytes[16..]).unwrap();
-    Ok((database, sequence))
+pub(super) fn open_allocation(bytes: &[u8]) -> Result<Allocation, Invalid> {
+    let read = match read_image::<Allocation>(bytes) {
+        Ok(read) => read,
+        Err(_) => {
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                assert forall|other: Allocation| allowed_database(other.database@) implies
+                    #[trigger] image_spec(&other) != bytes@ by { one_allocation(other, other); }
+            }
+            return Err(Invalid::AddressWidth);
+        },
+    };
+    if !valid_database(&read.database) {
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert forall|other: Allocation| allowed_database(other.database@) implies
+                #[trigger] image_spec(&other) != bytes@ by { one_allocation(other, read); }
+        }
+        return Err(Invalid::Database);
+    }
+    Ok(read)
 }
 
 impl Reference<'_> {
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures out@ == self.wire(), out@.len() == ROOT_REF_FIXED_BYTES + self.summary@.len(),
     ))]
-    pub(super) fn encode(self) -> Vec<u8> {
-        let mut bytes = Vec::with_capacity(ROOT_REF_FIXED_BYTES.saturating_add(self.summary.len()));
-        bytes.extend_from_slice(MAGIC);
-        bytes.extend_from_slice(&allocation(&self.database, self.sequence));
-        bytes.extend_from_slice(&self.digest);
-        bytes.extend_from_slice(&big_endian::encode(self.length));
-        bytes.push(self.height);
+    pub(super) fn encode(&self) -> Vec<u8> {
+        let mut bytes = image(&self.header);
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            one_width(self.header, self.summary@);
+            assert(self.header.ahead(self.summary@) == bytes@ + self.summary@);
+        }
         bytes.extend_from_slice(self.summary);
         bytes
     }
@@ -141,32 +175,32 @@ impl Reference<'_> {
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out is Ok <==> complete(bytes@),
         out matches Ok(root) ==> root.valid() && bytes@ == root.wire(),
+        out is Err ==> forall|other: Header, rest: Seq<u8>| admitted(other) ==> #[trigger] other.ahead(rest) != bytes@,
 ))]
 pub(super) fn decode(bytes: &[u8]) -> Result<Reference<'_>, Invalid> {
-    if bytes.len() < 8 || bytes[..8] != MAGIC[..] { return Err(Invalid::Magic); }
-    #[cfg(verus_keep_ghost)]
-    proof! { assert(bytes@.take(8) =~= MAGIC@); };
-    if bytes.len() < 32 { return Err(Invalid::TruncatedAddress); }
-    let (database, sequence) = open_allocation(&bytes[8..32])?;
-    if bytes.len() < ROOT_REF_FIXED_BYTES { return Err(Invalid::TruncatedDescriptor); }
-    let mut digest = [0; 32];
-    digest.copy_from_slice(&bytes[32..64]);
-    let (length, _) = big_endian::split(&bytes[64..]).unwrap();
-    let height = bytes[72];
-    if !in_bounds(height, length) { return Err(Invalid::Limits); }
-    let root = Reference { database, sequence, digest, length, height, summary: &bytes[ROOT_REF_FIXED_BYTES..] };
+    let (header, summary) = match Header::restore(bytes) {
+        Ok(read) => read,
+        Err(_) => {
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                assert forall|other: Header, rest: Seq<u8>| admitted(other) implies
+                    #[trigger] other.ahead(rest) != bytes@ by { one_width(other, rest); }
+            }
+            return Err(Invalid::Truncated);
+        },
+    };
     #[cfg(verus_keep_ghost)]
     proof! {
-        let address = bytes@.subrange(8, 32);
-        assert(address == database@ + big_endian::bytes(sequence));
-        assert(address.skip(16) =~= big_endian::bytes(sequence));
-        assert(bytes@.subrange(8, 24) =~= database@);
-        assert(bytes@.subrange(24, 32) =~= big_endian::bytes(sequence));
-        assert(bytes@.subrange(32, 64) =~= digest@);
-        assert(bytes@.subrange(64, 72) =~= big_endian::bytes(length));
-        assert(bytes@ =~= root.wire());
-    };
-    Ok(root)
+        assert forall|other: Header, rest: Seq<u8>| admitted(other) && !admitted(header) implies
+            #[trigger] other.ahead(rest) != bytes@ by {
+            if other.ahead(rest) == bytes@ { one_reference(other, header, rest, summary@); }
+        }
+        assert(header.magic@.subrange(0, 8) =~= header.magic@);
+        assert(MAGIC@.subrange(0, 8) =~= MAGIC@);
+    }
+    if header.magic[..] != MAGIC[..] { return Err(Invalid::Magic); }
+    if !valid_database(&header.allocation.database) { return Err(Invalid::Database); }
+    if !in_bounds(header.height[0], header.length) { return Err(Invalid::Limits); }
+    Ok(Reference { header, summary })
 }

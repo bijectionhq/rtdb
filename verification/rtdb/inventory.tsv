@@ -7693,3 +7693,10 @@ rust/crates/query/src/analysis.rs	work_counts	verus	keep	r-w4-query	EXPLAIN ANAL
 rust/crates/query-scan/src/partition.rs	page_range	verus	keep	r-w4-query	RTDB.Read.FileReach (scan_reads_the_row): a scan task has every page with an id of its range, and a share reads the ids of its range alone [spec/read.allium]	design	active
 rust/crates/query-scan/src/scan_tasks.rs	page_range	verus	keep	r-w4-query	RTDB.Read.FileReach (scan_reads_the_row): a scan task has every page with an id of its range, and a share reads the ids of its range alone [spec/read.allium]	design	active
 rust/crates/writer/src/pipeline/writer/submission.rs	cut_attempt	verus	keep	r-w1-core	The attempts of one checkpoint: the last retention search closes intake, and an overtaken checkpoint ends after its limit (cut_attempt)	design	active
+rust/crates/format/src/cow_page/stored.rs	canonical_codec	verus	keep	r-w1-core	A record with a derived codec has one form: it reads back field by field, no two values share their bytes, and all other bytes are refused (Lean RTDB.Recovery.StoredRecords)	design	active
+rust/crates/format/src/cow_page/stored.rs	staged_payload	verus	keep	r-w1-core	Canonical staged payload page sequences, reopening and minimum direct reference stock [P7-05]	design	active
+rust/crates/value/src/codec.rs	staged_payload	verus	keep	r-w1-core	Canonical staged payload page sequences, reopening and minimum direct reference stock [P7-05]	design	active
+rust/crates/value/src/framing.rs	staged_payload	verus	keep	r-w1-core	Canonical staged payload page sequences, reopening and minimum direct reference stock [P7-05]	design	active
+rust/crates/value/src/record_field.rs	staged_payload	verus	keep	r-w1-core	Canonical staged payload page sequences, reopening and minimum direct reference stock [P7-05]	design	active
+rust/crates/codec-derive/src/lib.rs	staged_payload	verus	keep	r-w1-core	Canonical staged payload page sequences, reopening and minimum direct reference stock [P7-05]	design	active
+rust/crates/codec-derive/Cargo.toml	staged_payload	verus	keep	r-w1-core	Canonical staged payload page sequences, reopening and minimum direct reference stock [P7-05]	design	active

@@ -8,7 +8,7 @@ use crate::{
 // The records of `each_entry_reads_back`.
 use crate::{
     binding_unit::UnitImage, family_header::{First, Later}, generation_unit::GenerationUnit, lease_header::LeaseHeader,
-    stage_expiry::StageExpiry, timeline_entries::{Child, Point},
+    page_reference::{Allocation, Header}, stage_expiry::StageExpiry, timeline_entries::{Child, Point},
 };
 use crate::samples::{Act, Phase, Versioned, Wide};
 use vstd::prelude::*;
@@ -81,7 +81,7 @@ pub fn each_record_reads_back(
 /// The entries that fill a list or stand in a row, and the forms of names and of a key-home header.
 pub fn each_entry_reads_back(
     generation: &GenerationUnit, lease: &LeaseHeader, point: &Point, child: &Child, unit: &UnitImage, stage: &StageExpiry,
-    first: &First, later: &Later,
+    first: &First, later: &Later, reference: &Header, address: &Allocation,
 ) {
     a_written_record_reads_back(generation);
     a_written_record_reads_back(lease);
@@ -91,6 +91,8 @@ pub fn each_entry_reads_back(
     a_written_record_reads_back(stage);
     a_written_record_reads_back(first);
     a_written_record_reads_back(later);
+    a_written_record_reads_back(reference);
+    a_written_record_reads_back(address);
 }
 
 /// What follows a header is what was written behind it.
