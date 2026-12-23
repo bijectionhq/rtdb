@@ -54,8 +54,8 @@
       "mutate": [
         {
           "file": "rust/crates/typed/src/algebra/properties.rs",
-          "find": "(MultiplicityNeed::UniqueOnly | MultiplicityNeed::UnweightedOnly, Multiplicity::CountedBag) => {\n                return Err(CompositionRefusal::MultiplicityCollapse);\n            },",
-          "replace": "(MultiplicityNeed::UniqueOnly | MultiplicityNeed::UnweightedOnly, Multiplicity::CountedBag) => {},"
+          "find": "Multiplicity::Bag => {},\n                Multiplicity::CountedBag => return Err(CompositionRefusal::MultiplicityCollapse),",
+          "replace": "Multiplicity::Bag => {},\n                Multiplicity::CountedBag => {},"
         }
       ],
       "expect": [

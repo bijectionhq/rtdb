@@ -311,20 +311,19 @@ impl Maintenance {
             !(out is SnapshotOnly) ==> calibrated(out) == (calibrated(self) || calibrated(other)),
     ))]
     pub const fn join(self, other: Self) -> Self {
-        match (self, other) {
-            (Self::SnapshotOnly, _) | (_, Self::SnapshotOnly) => Self::SnapshotOnly,
-            (Self::RankedLookahead { calibrated: a }, Self::RankedLookahead { calibrated: b }) => {
-                Self::RankedLookahead { calibrated: a || b }
+        match self {
+            Self::SnapshotOnly => Self::SnapshotOnly,
+            Self::RankedLookahead { calibrated } => match other {
+                Self::SnapshotOnly => Self::SnapshotOnly,
+                Self::RankedLookahead { calibrated: too } => Self::RankedLookahead { calibrated: calibrated || too },
+                Self::WakeOnly { .. } | Self::DeltaMaintained => self,
             },
-            (Self::RankedLookahead { calibrated }, _) | (_, Self::RankedLookahead { calibrated }) => {
-                Self::RankedLookahead { calibrated }
+            Self::WakeOnly { widened } => match other {
+                Self::WakeOnly { widened: too } => Self::WakeOnly { widened: widened || too },
+                Self::DeltaMaintained => self,
+                Self::SnapshotOnly | Self::RankedLookahead { .. } => other,
             },
-            (Self::WakeOnly { widened: a }, Self::WakeOnly { widened: b }) => {
-                Self::WakeOnly { widened: a || b }
-            },
-            (Self::WakeOnly { widened }, Self::DeltaMaintained)
-            | (Self::DeltaMaintained, Self::WakeOnly { widened }) => Self::WakeOnly { widened },
-            (Self::DeltaMaintained, Self::DeltaMaintained) => Self::DeltaMaintained,
+            Self::DeltaMaintained => other,
         }
     }
 }
@@ -412,18 +411,20 @@ impl Approximation {
             out is RecallBounded == (self is RecallBounded || other is RecallBounded),
     ))]
     pub const fn join(self, other: Self) -> Self {
-        match (self, other) {
-            (Self::RecallBounded { truncated: a }, Self::RecallBounded { truncated: b }) => {
-                Self::RecallBounded { truncated: a || b }
+        match self {
+            Self::RecallBounded { truncated } => match other {
+                Self::RecallBounded { truncated: too } => Self::RecallBounded { truncated: truncated || too },
+                Self::Exact | Self::ExactFallback(_) | Self::DepthTruncated => self,
             },
-            (Self::RecallBounded { truncated }, _) | (_, Self::RecallBounded { truncated }) => {
-                Self::RecallBounded { truncated }
+            Self::DepthTruncated => match other {
+                Self::RecallBounded { .. } => other,
+                Self::Exact | Self::ExactFallback(_) | Self::DepthTruncated => self,
             },
-            (Self::DepthTruncated, _) | (_, Self::DepthTruncated) => Self::DepthTruncated,
-            (Self::ExactFallback(reason), _) | (_, Self::ExactFallback(reason)) => {
-                Self::ExactFallback(reason)
+            Self::ExactFallback(_) => match other {
+                Self::RecallBounded { .. } | Self::DepthTruncated => other,
+                Self::Exact | Self::ExactFallback(_) => self,
             },
-            (Self::Exact, Self::Exact) => Self::Exact,
+            Self::Exact => other,
         }
     }
 }
@@ -566,16 +567,17 @@ impl Properties {
     /// Check whether these delivered properties satisfy `req`.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out is Ok == meets(*self, req)))]
     pub const fn satisfies(&self, req: Requirements) -> Result<(), CompositionRefusal> {
-        match (req.multiplicity, self.multiplicity) {
-            (MultiplicityNeed::Any | MultiplicityNeed::WeightAware, _) => {},
-            (MultiplicityNeed::UniqueOnly, Multiplicity::AtMostOne | Multiplicity::Unique) => {},
-            (MultiplicityNeed::UniqueOnly, Multiplicity::Bag) => {
-                return Err(CompositionRefusal::RequiresUniqueInput);
+        match req.multiplicity {
+            MultiplicityNeed::Any | MultiplicityNeed::WeightAware => {},
+            MultiplicityNeed::UniqueOnly => match self.multiplicity {
+                Multiplicity::AtMostOne | Multiplicity::Unique => {},
+                Multiplicity::Bag => return Err(CompositionRefusal::RequiresUniqueInput),
+                Multiplicity::CountedBag => return Err(CompositionRefusal::MultiplicityCollapse),
             },
-            (MultiplicityNeed::UniqueOnly | MultiplicityNeed::UnweightedOnly, Multiplicity::CountedBag) => {
-                return Err(CompositionRefusal::MultiplicityCollapse);
+            MultiplicityNeed::UnweightedOnly => match self.multiplicity {
+                Multiplicity::AtMostOne | Multiplicity::Unique | Multiplicity::Bag => {},
+                Multiplicity::CountedBag => return Err(CompositionRefusal::MultiplicityCollapse),
             },
-            (MultiplicityNeed::UnweightedOnly, Multiplicity::AtMostOne | Multiplicity::Unique | Multiplicity::Bag) => {},
         }
         if req.requires_exact && !self.approximation.is_exact() {
             return Err(CompositionRefusal::ApproximateNotAllowed);
@@ -760,24 +762,14 @@ impl Properties {
         if matches!(self.continuation, Continuation::Forbidden) {
             return Err(FastPathRefusal::ContinuationForbidden);
         }
-        match (&self.order, self.dependency.maintenance) {
-            (
-                Order::Rank {
-                    kind:
-                        RankOrder::SpatialDistance
-                        | RankOrder::SpatialLeaf
-                        | RankOrder::VectorDistance
-                        | RankOrder::TextBm25
-                        | RankOrder::FusedScore,
-                    tie_broken: true,
-                },
-                _,
-            )
-            | (Order::LeftMajorRightIndex, Maintenance::RankedLookahead { calibrated: false }) => {
-                Ok(())
+        let ranked = match &self.order {
+            Order::Rank { tie_broken, .. } => *tie_broken,
+            Order::LeftMajorRightIndex => {
+                matches!(self.dependency.maintenance, Maintenance::RankedLookahead { calibrated: false })
             },
-            _ => Err(FastPathRefusal::UnsupportedRankOrder),
-        }
+            Order::Unordered | Order::Index { .. } | Order::GroupKey { .. } | Order::ValidTime { .. } => false,
+        };
+        if ranked { Ok(()) } else { Err(FastPathRefusal::UnsupportedRankOrder) }
     }
 }
 

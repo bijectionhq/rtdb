@@ -27,7 +27,8 @@
     "proof::valid::ValidSelect::at_commit": "rust/crates/typed/src/filter/valid.rs",
     "proof::valid::ValidSelect::before_present": "rust/crates/typed/src/filter/valid.rs",
     "proof::instant::Instant::at_commit": "rust/crates/typed/src/submit/instant.rs",
-    "proof::instant::Instant::retract_interval": "rust/crates/typed/src/submit/instant.rs"
+    "proof::instant::Instant::retract_interval": "rust/crates/typed/src/submit/instant.rs",
+    "proof::valid_time::an_overwrite_leaves_the_rest": "rust/crates/typed/src/model/valid_time.rs"
   },
   "controls": {
     "a_window_runs_past_its_instant": {

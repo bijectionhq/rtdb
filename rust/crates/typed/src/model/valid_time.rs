@@ -44,9 +44,32 @@ pub open spec fn sooner(a: Option<i64>, b: Option<i64>) -> Option<i64> {
     }
 }
 
+pub open spec fn shared(held: ValidTime, edit: ValidTime) -> Option<ValidTime> {
+    made(later(held.from, edit.from), sooner(held.to, edit.to))
+}
+
+/// What is left of `held` before `both`, the part that it shares with an edit.
+pub open spec fn left_before(held: ValidTime, both: ValidTime) -> Option<ValidTime> { made(held.from, Some(both.from)) }
+
+/// What is left of `held` after `both`.
+pub open spec fn left_after(held: ValidTime, both: ValidTime) -> Option<ValidTime> {
+    match both.to { Some(end) => made(end, held.to), None => None }
+}
+
 /// The part exists and holds at `at`.
 pub open spec fn part_holds(part: Option<ValidTime>, at: i64) -> bool {
     match part { Some(valid) => holds(valid, at), None => false }
+}
+
+/// The two parts hold at exactly the instants of `held` that the edit does not cover. The greatest instant is no instant.
+pub proof fn an_overwrite_leaves_the_rest(held: ValidTime, edit: ValidTime, at: i64)
+    requires at < i64::MAX,
+    ensures
+        shared(held, edit) is None ==> !(holds(held, at) && holds(edit, at)),
+        shared(held, edit) matches Some(both) ==>
+            (part_holds(left_before(held, both), at) || part_holds(left_after(held, both), at))
+                == (holds(held, at) && !holds(edit, at)),
+{
 }
 
 }
@@ -77,9 +100,9 @@ impl ValidTime {
     /// What an overwrite by `edit` leaves of the version, before the edit and after it. A disjoint edit has no effect.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
-            out is None ==> forall|at: i64| at < i64::MAX && #[trigger] holds(self, at) ==> !holds(edit, at),
-            out matches Some(edges) ==> forall|at: i64| at < i64::MAX ==>
-                (part_holds(edges@[0], at) || part_holds(edges@[1], at)) == (#[trigger] holds(self, at) && !holds(edit, at)),
+            out is None == (shared(self, edit) is None),
+            out matches Some(edges) ==> edges@[0] == left_before(self, shared(self, edit)->Some_0),
+            out matches Some(edges) ==> edges@[1] == left_after(self, shared(self, edit)->Some_0),
     ))]
     pub fn overwrite_edges(self, edit: Self) -> Option<[Option<Self>; 2]> {
         let overlap = self.intersection(edit)?;
@@ -94,7 +117,7 @@ impl ValidTime {
     /// The instants at which both versions hold.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
-            out == made(later(self.from, other.from), sooner(self.to, other.to)),
+            out == shared(self, other),
             out matches Some(both) ==> forall|at: i64| #[trigger] holds(both, at) == (holds(self, at) && holds(other, at)),
             out is None ==> forall|at: i64| at < i64::MAX && #[trigger] holds(self, at) ==> !holds(other, at),
     ))]

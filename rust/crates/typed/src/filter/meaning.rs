@@ -136,6 +136,16 @@ pub proof fn connectives(terms: Vec<Filter>, row: spec_fn(Column) -> Value, n: n
     }
 }
 
+/// `filter` is not true of `row` where the id of `row` is `held`.
+pub open spec fn rejects(filter: Filter, held: Value, row: spec_fn(Column) -> Value) -> bool {
+    row(Column::Id) == held ==> truth(filter, row) != Some(true)
+}
+
+/// `filter` is true of no row whose id is `held`.
+pub open spec fn rejects_id(filter: Filter, held: Value) -> bool {
+    forall|row: spec_fn(Column) -> Value| #[trigger] rejects(filter, held, row)
+}
+
 pub open spec fn is_id(value: Value, id: Seq<u8>) -> bool { value matches Value::Id(own) && own@ == id }
 
 pub open spec fn lists_id(values: Seq<Value>, id: Seq<u8>) -> bool {
@@ -431,8 +441,7 @@ pub(super) fn decided<V: Cell, R: Fn(&Column) -> V>(filter: &Filter, read: &R, w
 /// Whether every term may be true of a row whose id is `held`.
 #[allow(clippy::ptr_arg)]
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures !out ==> forall|row: spec_fn(Column) -> Value| row(Column::Id) == *held
-        ==> #[trigger] all_of(*terms, row, terms@.len()) != Some(true),
+    ensures !out ==> exists|i: int| 0 <= i < terms@.len() && #[trigger] rejects_id(terms@[i], *held),
     decreases *terms, 1nat,
 ))]
 fn each_may(terms: &Vec<Filter>, held: &Value) -> bool {
@@ -444,13 +453,7 @@ fn each_may(terms: &Vec<Filter>, held: &Value) -> bool {
     while at < terms.len() {
         if !may_select(&terms[at], held) {
             #[cfg(verus_keep_ghost)]
-            proof! {
-                assert forall|row: spec_fn(Column) -> Value| row(Column::Id) == *held
-                    implies #[trigger] all_of(*terms, row, terms@.len()) != Some(true) by {
-                    assert(truth(terms@[at as int], row) != Some(true));
-                    connectives(*terms, row, terms@.len());
-                }
-            }
+            proof! { assert(rejects_id(terms@[at as int], *held)); }
             return false;
         }
         at += 1;
@@ -461,8 +464,7 @@ fn each_may(terms: &Vec<Filter>, held: &Value) -> bool {
 /// Whether some term may be true of a row whose id is `held`.
 #[allow(clippy::ptr_arg)]
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures !out ==> forall|row: spec_fn(Column) -> Value| row(Column::Id) == *held
-        ==> #[trigger] any_of(*terms, row, terms@.len()) != Some(true),
+    ensures !out ==> forall|i: int| 0 <= i < terms@.len() ==> #[trigger] rejects_id(terms@[i], *held),
     decreases *terms, 1nat,
 ))]
 fn one_may(terms: &Vec<Filter>, held: &Value) -> bool {
@@ -470,20 +472,12 @@ fn one_may(terms: &Vec<Filter>, held: &Value) -> bool {
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             at <= terms@.len(),
-            forall|i: int, row: spec_fn(Column) -> Value| 0 <= i < at && row(Column::Id) == *held
-                ==> #[trigger] truth(terms@[i], row) != Some(true),
+            forall|i: int| 0 <= i < at ==> #[trigger] rejects_id(terms@[i], *held),
         decreases terms@.len() - at,
     ))]
     while at < terms.len() {
         if may_select(&terms[at], held) { return true; }
         at += 1;
-    }
-    #[cfg(verus_keep_ghost)]
-    proof! {
-        assert forall|row: spec_fn(Column) -> Value| row(Column::Id) == *held
-            implies #[trigger] any_of(*terms, row, terms@.len()) != Some(true) by {
-            connectives(*terms, row, terms@.len());
-        }
     }
     false
 }
@@ -491,8 +485,7 @@ fn one_may(terms: &Vec<Filter>, held: &Value) -> bool {
 /// Whether `filter` may be true of a row whose id is `held`, whatever its other columns hold. A filter that may not be
 /// true selects no image of that row.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures !out ==> forall|row: spec_fn(Column) -> Value| row(Column::Id) == *held
-        ==> #[trigger] truth(*filter, row) != Some(true),
+    ensures !out ==> rejects_id(*filter, *held),
     decreases *filter, 0nat,
 ))]
 pub(super) fn may_select(filter: &Filter, held: &Value) -> bool {
@@ -501,8 +494,37 @@ pub(super) fn may_select(filter: &Filter, held: &Value) -> bool {
         Filter::In { column: Column::Id, values } => listed(held, values.as_slice(), true),
         Filter::Prefix { column: Column::Id, prefix } => begun(held, prefix, true),
         Filter::IsNull(Column::Id) => is_null(held),
-        Filter::And(terms) => each_may(terms, held),
-        Filter::Or(terms) => one_may(terms, held),
+        Filter::And(terms) => {
+            let may = each_may(terms, held);
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                if !may {
+                    let i = choose|i: int| 0 <= i < terms@.len() && #[trigger] rejects_id(terms@[i], *held);
+                    assert forall|row: spec_fn(Column) -> Value| #[trigger] rejects(*filter, *held, row) by {
+                        connectives(*terms, row, terms@.len());
+                        assert(rejects(terms@[i], *held, row));
+                    }
+                }
+            }
+            may
+        }
+        Filter::Or(terms) => {
+            let may = one_may(terms, held);
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                if !may {
+                    assert forall|row: spec_fn(Column) -> Value| #[trigger] rejects(*filter, *held, row) by {
+                        connectives(*terms, row, terms@.len());
+                        if truth(*filter, row) == Some(true) {
+                            let i = choose|i: int| 0 <= i < terms@.len() && truth(#[trigger] terms@[i], row) == Some(true);
+                            assert(rejects_id(terms@[i], *held));
+                            assert(rejects(terms@[i], *held, row));
+                        }
+                    }
+                }
+            }
+            may
+        }
         // A term that may be true does not disprove its negation, and the id decides no other test.
         Filter::Not(_) | Filter::Compare { .. } | Filter::In { .. } | Filter::Prefix { .. } | Filter::IsNull(_)
         | Filter::Contains { .. } | Filter::Keyset { .. } | Filter::PlaceSet { .. } | Filter::PlaceSetUnion { .. } => true,
