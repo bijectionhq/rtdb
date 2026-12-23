@@ -12,7 +12,8 @@
     "proof::production::reaches": "rust/crates/typed/src/total_rule.rs",
     "proof::production::counts": "rust/crates/typed/src/total_rule.rs",
     "proof::production::moved": "rust/crates/typed/src/total_rule.rs",
-    "proof::production::counts_ended": "rust/crates/typed/src/total_rule.rs"
+    "proof::production::counts_ended": "rust/crates/typed/src/total_rule.rs",
+    "proof::production::counts_erased": "rust/crates/typed/src/total_rule.rs"
   },
   "controls": {
     "a_hidden_carry_is_counted": {
@@ -105,8 +106,8 @@
       "mutate": [
         {
           "file": "rust/crates/typed/src/total_rule.rs",
-          "find": "if ended_at < end { keeps_erased } else { folds }",
-          "replace": "{ let _ = (end, folds, ended_at); keeps_erased }"
+          "find": "        Some(end) if end <= ended_at => folds,",
+          "replace": "        Some(end) if end <= ended_at && keeps_erased && !folds => true,\n        Some(end) if end <= ended_at => folds,"
         }
       ],
       "expect": [
@@ -122,14 +123,31 @@
       "mutate": [
         {
           "file": "rust/crates/typed/src/total_rule.rs",
-          "find": "if ended_at < end { keeps_erased }",
-          "replace": "if ended_at <= end { keeps_erased }"
+          "find": "Some(end) if end <= ended_at => folds",
+          "replace": "Some(end) if end < ended_at => folds"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/typed/src/total_rule.rs",
           "function": "counts_ended",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_erase_carries_a_row_that_expired": {
+      "defect": "The record of an erase carries a row that had expired, and the issuer's fold of expired rows counts it again.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/total_rule.rs",
+          "find": "Some(end) => keeps_erased && ended_at < end",
+          "replace": "Some(end) => keeps_erased && ended_at <= end"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/total_rule.rs",
+          "function": "counts_erased",
           "category": "postcondition not satisfied"
         }
       ]

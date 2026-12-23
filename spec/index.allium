@@ -405,6 +405,7 @@ rule ReadTotal {
 -- Grouped carries use structural place visibility where governed and a total with no capacity bound.
 -- An inherited mask's record names each row that it ends and whose count a total keeps, with the payload-free group and coefficients of a grouped total. The writer reads them before the mask applies, and the record settles them.
 -- A row counts there as it did at the issuer's erase: alive then in the totals that keep erased rows, expired then in the totals that fold expired rows, and in either case once.
+-- At the issuer the erase record carries only the rows that were alive, and the fold of expired rows, a record of its own, carries the others.
 -- A row that the fork wrote again or deleted before the mask is not the ancestor's to count. A second mask over a row settles nothing, because the first one took it out of the census.
 -- The mask leaves the row cut in place, so its counts are admitted at that cut, and a total at the head reads the same before and after the record.
 -- KeptTotalsOfAFork: a fork counts each inherited row that an erase of its parent ended at most once, in its own record or in the counts that it inherits, and never in both.

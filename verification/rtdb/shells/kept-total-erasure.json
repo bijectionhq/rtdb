@@ -48,7 +48,7 @@
         "rust/crates/tx/src/transact/candidate.rs"
       ],
       "require": {
-        "a live erase authors its group from the exact unexpired predecessor and committed coverage": "(?s)if deadline\\.is_some_and\\(\\|expiry\\| expiry <= self\\.cut\\.system_time\\.0\\) \\{ return Ok\\(BTreeSet::new\\(\\)\\); \\}.*?if !versions\\.iter\\(\\)\\.any\\(\\|mark\\| mark\\.time == visible\\.system_from && mark\\.version == version\\.version && mark\\.ordinal == version\\.ordinal\\).*?let group = index_projection::kept_group\\(&defined, &projection, &image\\.project\\(added\\)\\)\\?;"
+        "a live erase authors its group from the exact unexpired predecessor and committed coverage": "(?s)kept\\.retain\\(\\|\\(_, projection, _, _\\)\\| index_projection::counts_erased\\(projection, deadline, self\\.cut\\.system_time\\.0\\)\\);\\s*if kept\\.is_empty\\(\\) \\{ return Ok\\(BTreeSet::new\\(\\)\\); \\}.*?if !versions\\.iter\\(\\)\\.any\\(\\|mark\\| mark\\.time == visible\\.system_from && mark\\.version == version\\.version && mark\\.ordinal == version\\.ordinal\\).*?let group = index_projection::kept_group\\(&defined, &projection, &image\\.project\\(added\\)\\)\\?;"
       }
     },
     {

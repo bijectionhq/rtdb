@@ -247,7 +247,7 @@ impl State {
                         if let Some(image) = source {
                             let mut carries = Vec::new();
                             for (index, projection, added, section) in maintained_keys(&table_state.def, table_state.generation, time) {
-                                if !rtdb_typed::index_projection::keeps_on_erase(&projection) { continue; }
+                                if !rtdb_typed::index_projection::counts_erased(&projection, image.row.expires, time) { continue; }
                                 let group = rtdb_typed::index_projection::kept_group(&table_state.def, &projection, &image.project(added))
                                     .map_err(|_| Refusal::EvidenceUnavailable)?;
                                 kept_totals.insert(KeptTotalIdentity {

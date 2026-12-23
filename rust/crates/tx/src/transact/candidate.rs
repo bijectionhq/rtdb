@@ -477,13 +477,14 @@ impl<'a> Candidate<'a> {
         let Some(stored) = self.row(&cells::definitions(), &id, self.cut.system_time)?.and_then(|row| row.cells)
             else { return Ok(BTreeSet::new()); };
         let defined = cells::decode_definition(&stored)?;
-        let kept: Vec<_> = index_projection::maintained_keys(&defined, 0, self.cut.system_time.0)
+        let mut kept: Vec<_> = index_projection::maintained_keys(&defined, 0, self.cut.system_time.0)
             .filter(|(_, projection, _, _)| index_projection::keeps_on_erase(projection)).collect();
         if kept.is_empty() { return Ok(BTreeSet::new()); }
         let Some(visible) = self.row(table, row_id, self.cut.system_time)? else { return Ok(BTreeSet::new()); };
         let Some(stored) = visible.cells.as_ref() else { return Ok(BTreeSet::new()); };
         let deadline = if defined.def.expires { cells::expiry(stored)? } else { None };
-        if deadline.is_some_and(|expiry| expiry <= self.cut.system_time.0) { return Ok(BTreeSet::new()); }
+        kept.retain(|(_, projection, _, _)| index_projection::counts_erased(projection, deadline, self.cut.system_time.0));
+        if kept.is_empty() { return Ok(BTreeSet::new()); }
         let forged = || super::db_writer::kept_event_forged("A kept transfer could not identify its erased predecessor");
         let EntityId::Binary(key) = row_id else { return Err(forged()); };
         let (place, _) = rtdb_value::place::split_key(key).ok_or_else(forged)?;

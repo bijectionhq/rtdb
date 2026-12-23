@@ -1408,7 +1408,7 @@ class TransactionShellTests(ShellCase):
         )
         for law, original, replacement in (
             ("a live erase authors its group from the exact unexpired predecessor and committed coverage",
-             "expiry <= self.cut.system_time.0", "expiry < self.cut.system_time.0"),
+             "index_projection::counts_erased(projection, deadline, self.cut.system_time.0)", "index_projection::keeps_on_erase(projection)"),
             ("a live erase authors its group from the exact unexpired predecessor and committed coverage",
              "mark.ordinal == version.ordinal", "true"),
             ("a live erase authors its group from the exact unexpired predecessor and committed coverage",
