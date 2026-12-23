@@ -79,7 +79,7 @@ pub use pool_kek::{OperatorRequest, PoolKekOrder};
 mod store_admission;
 pub use store_admission::{STORE_ADMISSION_TERM_MICROS, StoreAdmissionEdit, StoreAdmissionRecord};
 pub use drop::{DropHolds, DropOrigin, DropRecord, FenceTold, HoldDecision, HoldStatement, MAX_DROP_CALLER_LABEL_BYTES};
-pub use ended::{DatabaseEnd, EndedDatabase};
+pub use ended::{DatabaseEnd, EndedDatabase, UnbornBirth};
 pub use fork::{DiscardedBirth, ENDED_ATTACH_KEPT_MILLIS, ForkDiscard, ForkDiscardFence, ForkDiscardTarget, ForkDisposition};
 pub use loss::{LostHome, LossCut, LossRecord, LossStage, SurvivingCut, UndoneInterval};
 pub use quarantine::{QuarantineBound, QuarantineEvidenceRecord, QuarantineRecord, QuarantineStatus};
@@ -234,12 +234,14 @@ pub enum ControlFamily {
     DestroyedKeeperStore,
     /// Cell-scoped end of a database whose birth record disposal deleted.
     EndedDatabase,
+    /// Cell-scoped trace of a birth that ended before its database was born.
+    UnbornBirth,
     /// Who ordered the replacement of one KEK generation of a pool. Control alone reads and writes it.
     PoolKekOrder,
 }
 
 impl ControlFamily {
-    pub const ALL: [Self; 54] = [
+    pub const ALL: [Self; 55] = [
         Self::Route,
         Self::RouteName,
         Self::PoolClass,
@@ -293,6 +295,7 @@ impl ControlFamily {
         Self::PoolSegmentHold,
         Self::DestroyedKeeperStore,
         Self::EndedDatabase,
+        Self::UnbornBirth,
         Self::PoolKekOrder,
     ];
 
@@ -384,6 +387,7 @@ impl ControlFamily {
             Self::PoolSegmentHold => RegisterFamily::new(GrantClass::PoolMutable, WriteDiscipline::CasThenDelete, OWNER, "pool-segment-hold", 1),
             Self::DestroyedKeeperStore => RegisterFamily::new(GrantClass::CellAdmin, WriteDiscipline::CreateOnly, OWNER, "destroyed-keeper-store", 1),
             Self::EndedDatabase => Self::create_only(CreateOnlyScope::Cell, WriteDiscipline::CreateOnly, "ended-database", 1),
+            Self::UnbornBirth => Self::create_only(CreateOnlyScope::Cell, WriteDiscipline::CreateOnly, "unborn-birth", 1),
             Self::PoolKekOrder => RegisterFamily::new(GrantClass::CellControlOnly, WriteDiscipline::Cas, OWNER, "pool-kek-order", 1),
         }
     }
@@ -1121,7 +1125,9 @@ impl ControlRecords {
             return Err(Anomaly::from_code(crate::errors::FEED_KEY, "The feed key is too long"));
         }
         // Disposal records the end before it deletes the birth record, so reading them in this order misses neither.
-        if self.name_bindings().read(&key).await?.is_none() && self.ended(cell, db).await?.is_some() {
+        if self.name_bindings().read(&key).await?.is_none()
+            && (self.ended(cell, db).await?.is_some() || self.unborn_birth(cell, db).await?.is_some())
+        {
             return Err(Anomaly::from_code(crate::errors::PLANNED_ENDED, format!("{db} ended; no database is born under it again")));
         }
         self.name_bindings().create(&key, &record).await

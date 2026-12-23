@@ -208,6 +208,7 @@ impl Kind {
             Self::Conflict(ConflictKind::ForkAttachSelected) => "rtdb.error/conflict-fork-attach-selected",
             Self::Conflict(ConflictKind::ForkDiscardSelected) => "rtdb.error/conflict-fork-discard-selected",
             Self::Conflict(ConflictKind::ForkIdSpent) => "rtdb.error/conflict-fork-id-spent",
+            Self::Conflict(ConflictKind::BirthEndedUnborn) => "rtdb.error/conflict-birth-ended-unborn",
             Self::Conflict(ConflictKind::RestoreGivenUp) => "rtdb.error/conflict-restore-given-up",
             Self::Conflict(ConflictKind::ReadFenceAdvanced) => "rtdb.error/conflict-read-fence-advanced",
             Self::Conflict(ConflictKind::LedgerOvertaken) => "rtdb.error/conflict-ledger-overtaken",
@@ -873,6 +874,7 @@ mod tests {
             Kind::Conflict(ConflictKind::ForkAttachSelected),
             Kind::Conflict(ConflictKind::ForkDiscardSelected),
             Kind::Conflict(ConflictKind::ForkIdSpent),
+            Kind::Conflict(ConflictKind::BirthEndedUnborn),
             Kind::Conflict(ConflictKind::RestoreGivenUp),
             Kind::Unsupported(UnsupportedKind::BehindSchema),
         ];

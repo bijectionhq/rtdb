@@ -139,6 +139,15 @@ impl ActDispatcher for ControlDispatcher {
         self.registers.timers().arm_named(&marker, "control", Some(&expires_at.to_string())).await
     }
 
+    async fn ended_unborn(&self, pool: &Pool, db: Db) -> Result<bool> {
+        let cell = Cell::new(self.dialer.identity().scope().cell.as_str());
+        match self.heads.read(&self.head_reference(&cell, pool, db).await?).await {
+            Err(logkeeper_contract::Refusal::RetiredUnborn { .. }) => Ok(true),
+            Ok(_) | Err(logkeeper_contract::Refusal::NotFound) => Ok(false),
+            Err(error) => Err(rtdb_log::log_error(error)),
+        }
+    }
+
     async fn dispatch(&self, pool: &Pool, act: LifecycleAct, budget: &DispatchBudget) -> Result<LifecycleOutcome> {
         let db = act.db().ok_or_else(|| Anomaly::from_code(rtdb_cell_records::errors::CONTROL_POOL, "This act stays on the control desk"))?;
         let key = db.to_string();
@@ -327,6 +336,7 @@ impl ControlPlane {
             .map_err(|error| Anomaly::from_code(rtdb_cell_records::errors::REQUEST_FINGERPRINT, error.to_string()))?;
         let fingerprint = rtdb_value::ordered_hex::hex_bytes(&Sha256::digest(canonical));
         let owner = RetryId::new(&order.principal, order.key.as_bytes());
+        self.desk.refuse_ended_unborn(db, &owner, &fingerprint).await?;
         if records.named(cell, db).await?.is_none() {
             let pool = self.choose_pool(&request.pool_class, db, None, None).await?;
             let watermark = records.receipt_watermarks().read(&records.receipt_watermark_key(&pool)?).await?

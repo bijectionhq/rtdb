@@ -59,7 +59,51 @@ fn birth_key_digest(db: Db, birth_key: &[u8]) -> [u8; 32] {
     digest.finalize().into()
 }
 
+/// A birth that ended before its database was born (`ControlFamily::UnbornBirth`), where its caller had chosen the id. Register
+/// disposal writes it before it deletes the birth record, and nothing changes or deletes it, so that caller learns the end
+/// however late it asks again. The record outlives every erase, so it holds a digest alone.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct UnbornBirth {
+    order: [u8; 32],
+}
+
+impl UnbornBirth {
+    /// `None` where every attempt planned an id of its own, because then nobody asks for this one again.
+    pub fn of(db: Db, reserved: &Provisioned) -> Option<Self> {
+        reserved.held_until_micros.map(|_| Self { order: order_digest(db, &reserved.owner, &reserved.request) })
+    }
+
+    /// Whether the caller of `owner` reserved this birth with `request`, under whichever of its keys.
+    pub fn was_ordered_by(&self, db: Db, owner: &RetryId, request: &str) -> bool { self.order == order_digest(db, owner, request) }
+}
+
+/// Both texts are digests in hexadecimal of one length, so no two orders run together.
+fn order_digest(db: Db, owner: &RetryId, request: &str) -> [u8; 32] {
+    let mut digest = Sha256::new();
+    digest.update(b"rtdb/unborn-birth/order/v1\0");
+    digest.update(db.0.as_bytes());
+    digest.update(owner.principal.as_bytes());
+    digest.update(request.as_bytes());
+    digest.finalize().into()
+}
+
 impl ControlRecords {
+    fn unborn_births(&self) -> Register<UnbornBirth> { self.store.family(ControlFamily::UnbornBirth.declaration()) }
+
+    /// Records for good that `db` ended unborn.
+    pub async fn record_unborn(&self, cell: &Cell, db: Db, unborn: &UnbornBirth) -> Result<()> {
+        let key = ControlFamily::UnbornBirth.key(cell.as_str(), &[&db.to_string()])?;
+        let _ = self.unborn_births().create(&key, unborn).await?;
+        Ok(())
+    }
+
+    /// The birth that ended unborn under `db`, once its registers were disposed of.
+    pub async fn unborn_birth(&self, cell: &Cell, db: Db) -> Result<Option<UnbornBirth>> {
+        let key = ControlFamily::UnbornBirth.key(cell.as_str(), &[&db.to_string()])?;
+        Ok(self.unborn_births().read(&key).await?.map(|record| record.value))
+    }
+
     fn ended_databases(&self) -> Register<EndedDatabase> { self.store.family(ControlFamily::EndedDatabase.declaration()) }
 
     /// Records the end of `db` for good. The first record stands.
@@ -79,6 +123,29 @@ impl ControlRecords {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn an_unborn_birth_is_known_to_the_caller_that_reserved_it_and_its_id_stays_spent() {
+        let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
+        let (cell, db) = (Cell::new("c1"), Db(uuid::Uuid::from_u128(1)));
+        let reserved = Provisioned {
+            owner: RetryId::new("alice", b"monday"), request: "aa".into(), pool: Pool::new("p1"),
+            stale_work_bound_micros: None, held_until_micros: Some(7),
+        };
+        let unborn = UnbornBirth::of(db, &reserved).unwrap();
+        records.record_unborn(&cell, db, &unborn).await.unwrap();
+        assert_eq!(records.unborn_birth(&cell, db).await.unwrap(), Some(unborn.clone()));
+
+        assert!(unborn.was_ordered_by(db, &RetryId::new("alice", b"friday"), "aa"), "a later key of the same caller");
+        assert!(!unborn.was_ordered_by(db, &RetryId::new("bob", b"monday"), "aa"));
+        assert!(!unborn.was_ordered_by(db, &RetryId::new("alice", b"monday"), "bb"), "another request");
+        assert!(!unborn.was_ordered_by(Db(uuid::Uuid::from_u128(2)), &reserved.owner, "aa"));
+
+        let birth = NamedRecord::new("orders", BirthStatement::new([0x5a; 32]).unwrap());
+        assert_eq!(records.create_named(&cell, db, &birth).await.unwrap_err().code, crate::errors::PLANNED_ENDED);
+        assert!(records.ended(&cell, db).await.unwrap().is_none(), "no database ended under it");
+        assert!(UnbornBirth::of(db, &Provisioned { held_until_micros: None, ..reserved }).is_none(), "nobody asks again for a planned id");
+    }
 
     #[tokio::test]
     async fn the_first_recorded_end_stands_and_answers_only_its_own_birth_key() {

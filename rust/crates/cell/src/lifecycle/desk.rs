@@ -915,6 +915,8 @@ pub trait ActDispatcher: Send + Sync {
     /// born under or that ended unborn. Before the birth is reserved, so that no reservation is left without an end. Only the
     /// control process reserves births.
     async fn arm_birth(&self, _pool: &Pool, _db: Db, _budget: &DispatchBudget) -> Result<()> { Ok(()) }
+    /// Whether the id `db` was fenced in `pool` before a database was born under it. Only the control process asks.
+    async fn ended_unborn(&self, _pool: &Pool, _db: Db) -> Result<bool> { Ok(false) }
 }
 
 /// Passive lifecycle admission desk hosted by the control process (Pass C §3.2).

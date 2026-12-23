@@ -490,7 +490,10 @@ Once an attempt that never bound its name has ended, the name is free, although 
 A genesis declaration fixes its name, id and pool for good, so the timer names a born genesis database and leaves an unborn one to the control process, which repeats the declaration at every start.
 An unborn genesis id has no 7-day limit, because the deployment could not begin again under the same name. It ends when its pool drains.
 A first claim that meets a birth of its own reservation is dispatched again as a retry, so the caller gets the database that its later key bore.
-Any other Create of a reserved id is refused `rtdb.multi/claimed-id-taken`, and one of an ended id `rtdb.multi/planned-ended`. A caller that reaches the database of that birth is told so (`DatabaseIdTaken`), and any other gets the same `Forbidden` as for a grant that creates nothing.
+Any other Create of a reserved id is refused `rtdb.multi/claimed-id-taken`, and one of an ended id `rtdb.multi/planned-ended`.
+The caller whose birth ended unborn is told exactly that when it repeats its request, under any retry key: `rtdb.multi/birth-ended-unborn` (`BirthEndedUnborn`). It has nothing to delete and creates under another id.
+Before disposal the birth record and the fenced head slot prove it. Disposal then writes `UnbornBirth`, a digest of the id, the caller and the request, which is never deleted, so the answer never lapses. Another caller, or the same one with another request, gets the answer of any ended id.
+A caller that reaches the database of that birth is told so (`DatabaseIdTaken`), and any other gets the same `Forbidden` as for a grant that creates nothing.
 
 The pool's `head/` registers and the cell's `route/<cell>/` register are the only authority for which pool holds a database (round 28 G3); a client's copy is a hint.
 A route record carries its claim's `incarnation` and a `RouteGeneration`: 1 when a vacant name is claimed, one more at every change of the route's pool.
@@ -518,7 +521,7 @@ A pool without a node ends nothing until one comes back.
 | State | Answer | Who ends it | After how long |
 | --- | --- | --- | --- |
 | A birth has a record and no head or no name | `rtdb.multi/database-under-way` | The `Unbound` timer ends the database, or binds the name where its caller chose the id. An operator can drop it by name before, once it has a head and its claim of the name stands. | 7 minutes after the last attempt began |
-| An id that its caller chose, unborn | the same, by id | The caller's retry, or the `Unbound` timer | 7 days from the first request, or when the pool closes |
+| An id that its caller chose, unborn | the same, by id | The caller's retry, or the `Unbound` timer. The caller's repeat is then refused `rtdb.multi/birth-ended-unborn`. | 7 days from the first request, or when the pool closes |
 | A declared genesis database, unborn | the same, by id | The deployment repeats the birth. | As long as it is declared and its pool takes births |
 | A prepared fork | the same, by id | An attach, a discard or the `Fork` timer | The expiry that the preparation names |
 | A fork whose attach stopped | the same | Control finishes the attach (`recover_attaches`). | The next scan, every 5 seconds |

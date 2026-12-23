@@ -249,6 +249,9 @@ pub enum ConflictKind {
     ForkDiscardSelected,
     /// The child id of a fork is spent: no fork exists under it and none ever will. The caller plans another id.
     ForkIdSpent,
+    /// The birth that this caller reserved ended before its database was born. Nothing exists under the id and nothing ever
+    /// will. The caller creates under another id.
+    BirthEndedUnborn,
     /// A declared loss gave up this restore. It undid nothing and never will. The caller restores under a new key.
     RestoreGivenUp,
     /// The census read fence advanced past a batch's commit time: the writer resolves the batch again.
@@ -543,6 +546,7 @@ impl Kind {
                 | ConflictKind::ForkAttachSelected
                 | ConflictKind::ForkDiscardSelected
                 | ConflictKind::ForkIdSpent
+                | ConflictKind::BirthEndedUnborn
                 | ConflictKind::RestoreGivenUp
                 | ConflictKind::ReadFenceAdvanced
                 | ConflictKind::LedgerOvertaken

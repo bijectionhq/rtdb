@@ -47,6 +47,9 @@ pub const FORK_EVIDENCE: Code = Code::new("rtdb.multi/fork-evidence", Kind::Inco
 /// The child id of a fork is spent: no fork exists under it and none ever will. An id that is known to belong to a birth of
 /// another origin is refused with [`CLAIMED_ID_TAKEN`].
 pub const FORK_ID_SPENT: Code = Code::new("rtdb.multi/fork-id-spent", Kind::Conflict(ConflictKind::ForkIdSpent));
+/// The birth that the caller reserved ended unborn, so its id is spent. Only that caller is told, when it repeats its request.
+/// Anybody else is refused with [`PLANNED_ENDED`].
+pub const BIRTH_ENDED_UNBORN: Code = Code::new("rtdb.multi/birth-ended-unborn", Kind::Conflict(ConflictKind::BirthEndedUnborn));
 pub const FORK_NEVER_ADMITTED: Code = Code::new("rtdb.multi/fork-never-admitted", Kind::Conflict(ConflictKind::ForkNeverAdmitted));
 pub const FORK_RETRY_TIME: Code = Code::new("rtdb.multi/fork-retry-time", Kind::Incorrect(IncorrectKind::Invalid));
 /// An Attach whose audience and explicit ceilings have another digest than the one the fork's birth signed.

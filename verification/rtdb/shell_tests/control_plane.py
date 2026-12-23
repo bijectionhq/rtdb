@@ -3010,6 +3010,8 @@ class ControlPlaneShellTests(ShellCase):
         for law, original, replacement in (
             ("disposal records the end of a database before its birth record goes",
              "records.record_end(cell, db, &rtdb_cell_records::records::EndedDatabase::of(db, birth, end)).await?;", ""),
+            ("disposal records an unborn end for its caller before the birth record goes",
+             "records.record_unborn(cell, db, &unborn).await?;", ""),
             ("the kept end holds a digest of the birth key and no name", "birth_key: [u8; 32],", "birth_key: Vec<u8>,"),
             ("the first recorded end of a database stands", "self.ended_databases().create(&key, ended)", "self.ended_databases().put(&key, ended)"),
             ("a disposed end is told only to a grant that names the id and its birth key",
@@ -3074,6 +3076,12 @@ class ControlPlaneShellTests(ShellCase):
              "if clearing == Clearing::Settle && entry.body.claim.as_ref().is_some_and(|claim| claim.rearmed)", "if false"),
         ):
             self.check_rejected_replacements("authz-receipt-birth", law, original, (mutant,))
+
+    def test_an_unborn_end_is_told_to_its_own_caller_alone(self):
+        self.check_rejected_replacements(
+            "route-journal", "that a birth ended unborn is told only to the caller that reserved it with the same request", "reserved.owned_by(owner) && reserved.request == request =>",
+            ("reserved.request == request =>", "reserved.owned_by(owner) =>"),
+        )
 
     def test_a_due_is_settled_only_by_an_outcome_that_ends_it(self):
         self.check_rejected_replacements(

@@ -692,6 +692,13 @@ impl RegisterDisposer<'_> {
                 format!("{db} ended by a drop in {pool} but {elsewhere} still names it; its cell registers are kept")));
         }
         let birth = records.named(cell, db).await?.map(|record| record.value);
+        // Only an unborn id proves that nothing lives under it without naming the end of a database.
+        if end.is_none()
+            && let Some(unborn) = birth.as_ref().and_then(|birth| birth.provisioned.as_ref())
+                .and_then(|reserved| rtdb_cell_records::records::UnbornBirth::of(db, reserved))
+        {
+            records.record_unborn(cell, db, &unborn).await?;
+        }
         if let (Some(birth), Some(end)) = (&birth, end) {
             records.record_end(cell, db, &rtdb_cell_records::records::EndedDatabase::of(db, birth, end)).await?;
         }
@@ -1038,7 +1045,7 @@ async fn register_disposal_keeps_every_register_of_a_pool_that_still_names_the_d
 #[cfg(test)]
 #[tokio::test]
 async fn register_disposal_accepts_a_retired_unborn_head_slot() {
-    use rtdb_cell_records::records::{NameRecord, NamedRecord};
+    use rtdb_cell_records::records::{NameRecord, NamedRecord, Provisioned, RetryId};
 
     struct UnbornHead(logkeeper_contract::UnbornFenceReceipt);
 
@@ -1058,7 +1065,13 @@ async fn register_disposal_accepts_a_retired_unborn_head_slot() {
     records.index_name(&cell, db, &pool, name).await.unwrap();
     records.claim_route(&cell, name, &pool, db, true).await.unwrap();
     records.put_name(&pool, name, None, &NameRecord::bound(db)).await.unwrap();
-    records.create_named(&cell, db, &NamedRecord::new(name, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())).await.unwrap();
+    let owner = RetryId::new("alice", b"monday");
+    records.create_named(&cell, db, &NamedRecord {
+        provisioned: Some(Provisioned {
+            owner: owner.clone(), request: "aa".into(), pool: pool.clone(), stale_work_bound_micros: None, held_until_micros: Some(7),
+        }),
+        ..NamedRecord::new(name, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())
+    }).await.unwrap();
     let disposal = DueMarker::of_db(pool.clone(), 0, DueKind::RegisterDisposal, db);
     registers.timers().arm(&disposal, "node").await.unwrap();
     let node = NodeId::new("n");
@@ -1083,6 +1096,9 @@ async fn register_disposal_accepts_a_retired_unborn_head_slot() {
     assert!(records.named(&cell, db).await.unwrap().is_none());
     assert!(records.name(&pool, name).await.unwrap().is_none());
     assert!(records.read_named_route(&cell, name).await.unwrap().is_none());
+    let unborn = records.unborn_birth(&cell, db).await.unwrap().expect("the caller of the birth can still learn its end");
+    assert!(unborn.was_ordered_by(db, &owner, "aa"));
+    assert!(records.ended(&cell, db).await.unwrap().is_none(), "no database ended");
 }
 
 #[cfg(test)]

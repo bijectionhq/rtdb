@@ -432,6 +432,11 @@ impl LifecycleDesk {
         }
         let request_ref = &request;
         self.with_receipt(pool_ref, receipt_key, now_millis, fingerprint, ReceiptClaim::Ordinary(planned), move |created_fresh, _| async move {
+            // The reservation of a placed create was asked before its receipt.
+            if let LifecycleRequest::Create { founder: FounderProvision::Declare { id_chosen: true, .. }, planned, .. } = request_ref {
+                let owner = rtdb_cell_records::records::RetryId::new(caller.principal(), receipt_key.key.as_bytes());
+                self.refuse_ended_unborn(*planned, &owner, &rtdb_value::ordered_hex::hex_bytes(&fingerprint)).await?;
+            }
             if matches!(request_ref, LifecycleRequest::Create { .. } | LifecycleRequest::Fork { .. }) {
                 self.records.require_open_route_pool(&self.cell, pool_ref).await?;
             }

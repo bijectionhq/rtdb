@@ -2233,6 +2233,9 @@ rule CreateChoosesOnePoolInTheRequestedClass {
     -- A first claim that meets a birth of its own reservation is dispatched again as a retry.
     -- It ends a born database whose name is taken, and any unnamed birth whose pool is closed or whose caller did not choose the id.
     -- CreateInstallation with a chosen id is continued in the same way. Without one, and for the operator's create, each order plans a new id and is given again.
+    -- The caller whose birth ended unborn is refused BirthEndedUnborn when it repeats its request under any retry key, and nobody else is told.
+    -- Disposal records that end for good before it deletes the birth record, so this answer never lapses.
+    -- An id that ended unborn takes no second birth record in any pool.
     -- A Create of an id that another birth holds or that ended is refused DatabaseIdTaken to a caller that reaches the database of that birth, and Forbidden to every other hosted caller.
     -- A fork retry uses the immutable admitted birth image and verifies its parent cut before settling that same create-only head.
     -- A replay reads that reservation and settles the same pool receipt.

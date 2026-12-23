@@ -46,7 +46,8 @@ import "rtdb.admission.v1.proto";
 // birth that finished answers the same, or Moved once the database left the
 // pool that it was born in, or PoolClosed under a later key while that pool is
 // closed. An unborn birth is kept for 7 days from the first request and while
-// its pool takes births. Then its id is spent, and the name becomes free.
+// its pool takes births. Then its id is spent, and the name becomes free. The
+// same request then answers BirthEndedUnborn, for good.
 // Any other birth of the id, and any birth of an ended id, is refused
 // DatabaseIdTaken, or Forbidden for a caller that does not reach the database.
 

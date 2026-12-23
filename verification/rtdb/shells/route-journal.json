@@ -37,6 +37,7 @@
         "rust/crates/cell/src/lifecycle/desk/operations.rs"
       ],
       "require": {
+        "that a birth ended unborn is told only to the caller that reserved it with the same request": "reserved\\.owned_by\\(owner\\) && reserved\\.request == request =>\\s*self\\.dispatcher\\.ended_unborn\\(&reserved\\.pool, db\\)\\.await\\?,\\s*Some\\(_\\) => false,\\s*None => [^\\n]*was_ordered_by\\(db, owner, request\\)\\),",
         "the timer of a birth is armed before its record, which is written in time for it": "self\\.dispatcher\\.arm_birth\\(pool,\\s+db,\\s+&DispatchBudget::standard\\(&self\\.monotonic\\)\\)\\.await\\?;\\s+self\\.records\\.create_named\\(&self\\.cell,\\s+db,\\s+record\\)\\.await[\\s\\S]*?biased;\\s+\\(\\)\\s+=\\s+self\\.monotonic\\.sleep\\(crate::lifecycle::BIRTH_RECORDED_WITHIN\\)\\s+=>\\s+Err\\("
       }
     },

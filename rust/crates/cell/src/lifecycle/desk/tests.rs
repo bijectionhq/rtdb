@@ -537,6 +537,62 @@ async fn the_caller_that_reserved_a_birth_continues_it_under_a_later_key() {
     assert!(!planned.owned_by(&RetryId::new("alice", b"wednesday")), "nobody asks again for an id that the attempt planned");
 }
 
+/// A pool that bears nothing and has fenced every id that the flag covers.
+struct FencedPool(std::sync::atomic::AtomicBool);
+#[async_trait]
+impl ActDispatcher for FencedPool {
+    async fn ended_unborn(&self, _pool: &Pool, _db: Db) -> Result<bool> { Ok(self.0.load(Ordering::SeqCst)) }
+    async fn dispatch(&self, _pool: &Pool, _act: LifecycleAct, _budget: &DispatchBudget) -> Result<LifecycleOutcome> {
+        Err(Anomaly::from_code(rtdb_cell_records::errors::PLANNED_ENDED, "the id is spent"))
+    }
+    async fn read(&self, _pool: &Pool, read: LifecycleRead, _budget: &DispatchBudget) -> Result<LifecycleReadAnswer> {
+        panic!("unexpected read {read:?}")
+    }
+}
+
+#[tokio::test]
+async fn a_birth_that_ended_unborn_says_so_to_its_own_caller_alone_before_and_after_disposal() {
+    use rtdb_cell_records::errors::{BIRTH_ENDED_UNBORN, PLANNED_ENDED};
+    use rtdb_cell_records::records::UnbornBirth;
+
+    let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
+    let policy = HistoryPolicy::new(Duration::from_secs(3600), Duration::from_secs(86_400)).unwrap();
+    let dispatcher = Arc::new(FencedPool(std::sync::atomic::AtomicBool::new(false)));
+    let desk = LifecycleDesk::new(&rtdb_effects::system::effects(), Cell::new("c1"), records.clone(), policy, 30_000, Arc::new(AllowAll), dispatcher.clone(), rtdb_history::erasure_time::LEGAL_ERASURE_BOUND);
+    let (cell, db) = (Cell::new("c1"), Db(Uuid::from_u128(31)));
+    let request = |name: &str| LifecycleRequest::Create {
+        statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(),
+        founder: FounderProvision::Declare { stale_work_bound_micros: None, id_chosen: true },
+        audience: TenantSelectors::for_local("c1".to_owned().try_into().unwrap(), "alice", rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]), None).unwrap(),
+        custody_edep: None,
+        name: DatabaseName::parse(name).unwrap(),
+        pool: Pool::new("p1"),
+        history_window: None,
+        planned: db,
+        class: DatabaseClass::Data,
+        census: CensusRegister::ungrouped(), ceilings: Default::default(),
+    };
+    let asked = async |principal: &str, key: &str, name: &str| {
+        let caller = CallerScope::Pool { principal: principal.into(), pool: Pool::new("p1") };
+        let key = ReceiptKey { issued_at_millis: 1_000, principal: principal.into(), key: key.into() };
+        desk.admit(&caller, &key, 1_000, request(name)).await.unwrap_err().code
+    };
+
+    assert_eq!(asked("alice", "monday", "orders").await, PLANNED_ENDED, "the pool does not say that the id is fenced");
+    dispatcher.0.store(true, Ordering::SeqCst);
+    assert_eq!(asked("alice", "friday", "orders").await, BIRTH_ENDED_UNBORN, "a later key of the same request");
+    let another = asked("alice", "saturday", "billing").await;
+    assert_ne!(another, BIRTH_ENDED_UNBORN, "another request is another birth");
+    assert_ne!(asked("bob", "monday", "orders").await, BIRTH_ENDED_UNBORN);
+
+    let reserved = records.named(&cell, db).await.unwrap().unwrap().value.provisioned.unwrap();
+    records.record_unborn(&cell, db, &UnbornBirth::of(db, &reserved).unwrap()).await.unwrap();
+    records.forget_named(&cell, db).await.unwrap();
+    assert_eq!(asked("alice", "sunday", "orders").await, BIRTH_ENDED_UNBORN);
+    assert_eq!(asked("bob", "sunday", "orders").await, PLANNED_ENDED);
+    assert_eq!(asked("alice", "sunday-2", "billing").await, PLANNED_ENDED);
+}
+
 /// Every first claim is refused, as where a later key already bore the database.
 struct BornElsewhere(parking_lot::Mutex<Vec<IdClaim>>);
 #[async_trait]

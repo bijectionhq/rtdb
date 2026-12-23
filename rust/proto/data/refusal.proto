@@ -782,6 +782,10 @@ message Refusal {
     // feed opened. It says nothing of the cursor, which may still be readable. Take a new pin at the cursor and open the
     // feed again under it. Taking the pin is refused if the history no longer reaches the cursor.
     Empty feed_pin_lapsed = 168;
+    // NOT_APPLIED: the birth that this caller reserved with this request ended before its database was born. No database exists
+    // under the id and none ever will, so there is nothing to delete, and the name is free for another birth. Told only to
+    // the caller that reserved the birth and repeats its request, under any retry key. It is final. Create under another id.
+    Empty birth_ended_unborn = 169;
   }
   reserved 139;
   reserved "edep_floor_unwitnessed";

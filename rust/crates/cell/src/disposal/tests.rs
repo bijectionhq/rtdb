@@ -308,6 +308,7 @@ async fn disposal_drains_each_database_register_after_the_last_reader_releases()
             | rtdb_cell_records::records::ControlFamily::PoolSegmentHold
             | rtdb_cell_records::records::ControlFamily::DestroyedKeeperStore
             | rtdb_cell_records::records::ControlFamily::PoolKekOrder
+            | rtdb_cell_records::records::ControlFamily::UnbornBirth
             | rtdb_cell_records::records::ControlFamily::PoolClass
             | rtdb_cell_records::records::ControlFamily::PoolClassBalance
             | rtdb_cell_records::records::ControlFamily::GenesisDatabase

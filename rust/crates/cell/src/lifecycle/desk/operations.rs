@@ -63,6 +63,26 @@ impl LifecycleDesk {
         }
     }
 
+    /// Refuses the birth of `db` with [`BIRTH_ENDED_UNBORN`] when the caller of `owner` reserved it with this `request` and it
+    /// ended unborn. Any other order goes on and gets the answer that an id in use gives, so nobody learns of a birth that is
+    /// not its own.
+    ///
+    /// [`BIRTH_ENDED_UNBORN`]: rtdb_cell_records::errors::BIRTH_ENDED_UNBORN
+    pub(crate) async fn refuse_ended_unborn(&self, db: Db, owner: &rtdb_cell_records::records::RetryId, request: &str) -> Result<()> {
+        // Disposal records the end before it deletes the birth record, so reading them in this order misses neither.
+        let ended = match self.records.named(&self.cell, db).await?.map(|birth| birth.value.provisioned) {
+            Some(Some(reserved)) if reserved.owned_by(owner) && reserved.request == request =>
+                self.dispatcher.ended_unborn(&reserved.pool, db).await?,
+            Some(_) => false,
+            None => self.records.unborn_birth(&self.cell, db).await?.is_some_and(|unborn| unborn.was_ordered_by(db, owner, request)),
+        };
+        if ended {
+            return Err(Anomaly::from_code(rtdb_cell_records::errors::BIRTH_ENDED_UNBORN,
+                format!("The birth of {db} ended before the database was born, and its id is spent; create under another id")));
+        }
+        Ok(())
+    }
+
     /// Reserves the birth of `db` in `pool`: arms the timer that ends it if no attempt finishes it, then writes its birth
     /// `record`, unless one stands. An attempt that stalls between the two writes no record that the timer can no longer find.
     pub(crate) async fn reserve_birth(&self, pool: &Pool, db: Db, record: &NamedRecord) -> Result<()> {
