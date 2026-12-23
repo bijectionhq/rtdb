@@ -399,17 +399,17 @@ class StorageShellTests(ShellCase):
     def test_bucket_signed_floor_mutants(self):
         for law, original, mutant in (
             ("live bucket admission preserves the inclusive signed restore floor",
-             "if through < self.live.restorable_floor {",
-             "if through <= self.live.restorable_floor {"),
+             "if at < self.live.restorable_floor {",
+             "if at <= self.live.restorable_floor {"),
             ("certificate publication checks the signed floor before both regional writes",
-             "live.check_cut(bucket, through)?;\n        let sealed = seal_object(",
+             "live.check_cut(bucket, at)?;\n        let sealed = seal_object(",
              "live.check(bucket)?;\n        let sealed = seal_object("),
             ("both registered regional readbacks and the keeper tenure precede signing",
-             "live.check_cut(bucket, through)?;\n    let sealed = seal_object(",
+             "live.check_cut(bucket, at)?;\n    let sealed = seal_object(",
              "live.check(bucket)?;\n    let sealed = seal_object("),
             ("certificate publication checks eligibility again after the exact partner readback",
-             "ship_regional(active, custody, authority, destination, through, &signed).await?;\n        authority.eligible_bucket(bucket).await?.check_cut(bucket, through)?;",
-             "ship_regional(active, custody, authority, destination, through, &signed).await?;\n        "),
+             "ship_regional(active, custody, authority, destination, at, &signed).await?;\n        authority.eligible_bucket(bucket).await?.check_cut(bucket, at)?;",
+             "ship_regional(active, custody, authority, destination, at, &signed).await?;\n        "),
             ("the first region's authenticated certificate bytes decide the partner copy and coverage digest",
              "Ok(ShippedDatabaseCut(certified_cut(&self.body, &self.locator, &signed)))",
              "Ok(ShippedDatabaseCut(certified_cut(&self.body, &self.locator, &stored)))"),
@@ -417,8 +417,11 @@ class StorageShellTests(ShellCase):
              "if certified_cut(&body, &cut.certificate_locator, &signed) != cut {",
              "if body.through != cut.covered_position {"),
             ("restore opens the live bucket before reading any regional bytes",
-             "live.check_cut(bucket, through)?;\n    drop(live);",
+             "live.check_cut(bucket, at)?;\n    drop(live);",
              "live.check(bucket)?;\n    drop(live);"),
+            ("certificate reads drop the checked image and recheck live bucket and family authorities before returning evidence",
+             "current.check_cut(bucket, Version(cut.covered_version))?;",
+             "current.check_cut(bucket, Version(cut.covered_position))?;"),
         ):
             self.check_rejected_replacements("recovery-certificate", law, original, (mutant,))
 

@@ -28,6 +28,7 @@ use futures::{StreamExt, TryStreamExt, stream};
 use logkeeper_contract::{DeadlineVerdict, IrreversibleDeadline, OnlineBounds, effects::WallClock};
 use rtdb_value::{
     algebra::join::reaches,
+    coord::Version,
     error::{Anomaly, ConflictKind, Kind, NotFoundKind, Result},
     timestamp::Timestamp,
 };
@@ -348,7 +349,7 @@ impl LiveRecord {
     }
 
     fn live(&self) -> LiveBucket {
-        LiveBucket { bucket: self.bucket.clone(), window: self.window(), restorable_floor: self.restorable_floor }
+        LiveBucket { bucket: self.bucket.clone(), window: self.window(), restorable_floor: Version(self.restorable_floor) }
     }
 }
 
@@ -657,11 +658,11 @@ impl RecoveryWitness {
 
     /// Register one live bucket generation with its immutable class window and initial restorable floor. The caller created
     /// its keys before, which the key home refuses for a generation that was ever destroyed.
-    pub async fn register_bucket(&self, cell: &str, bucket: &Bucket, window: Window, floor: u64) -> Result<()> {
+    pub async fn register_bucket(&self, cell: &str, bucket: &Bucket, window: Window, floor: Version) -> Result<()> {
         bucket.check(window, bucket.start)?;
         let entry = LiveRecord {
             bucket: bucket.clone(), width_micros: window.width_micros, window_micros: window.window_micros,
-            restorable_floor: floor,
+            restorable_floor: floor.0,
         };
         self.enrolled_cell(cell).await?;
         self.change_page(cell, bucket.database, |page| {
@@ -681,13 +682,13 @@ impl RecoveryWitness {
     }
 
     /// Raise a live bucket's restorable floor. A lower or equal floor is already applied.
-    pub async fn advance_floor(&self, cell: &str, bucket: &Bucket, floor: u64) -> Result<()> {
+    pub async fn advance_floor(&self, cell: &str, bucket: &Bucket, floor: Version) -> Result<()> {
         self.change_page(cell, bucket.database, |page| {
             let live = page.live.iter_mut().find(|live| live.bucket == *bucket);
-            match (record_step::bucket_floor(live.as_ref().map(|live| live.restorable_floor), floor), live) {
+            match (record_step::bucket_floor(live.as_ref().map(|live| live.restorable_floor), floor.0), live) {
                 (PageStep::Keep, _) => Ok(false),
                 (PageStep::Write, Some(live)) => {
-                    live.restorable_floor = floor;
+                    live.restorable_floor = floor.0;
                     Ok(true)
                 }
                 (PageStep::Refuse, _) | (PageStep::Write, None) => {

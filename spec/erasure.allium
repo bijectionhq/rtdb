@@ -1973,7 +1973,8 @@ rule FamilyEraseCompletesInTwoPhases {
 -- With both regions available, the qualified settlement bound is the recovery window plus bucket width and deletion latency.
 -- A partial result identifies each unavailable region and the start of its outage after available regions settle.
 -- Partial settlement cannot discharge Replica or change bucket expiry or the signed restore floor.
--- Certificate preparation, publication retry and restore compare the covered position with the signed restorable floor from the live bucket opening.
+-- Certificate preparation, publication retry and restore compare the covered version with the signed restorable floor from the live bucket opening.
+-- The floor is a version of the database's own line. The log position of the cut is another number after a restore in place and in a replacement, so it is never compared with the floor.
 -- A cut at the floor is eligible only while the bucket is live.
 -- A cut below the floor refuses before regional object I/O, and reopening the bucket after a certificate read rechecks the floor before decoding.
 -- ReadRecoveryCertificate routes to the exact named database and positive writer epoch under current unrestricted Read.

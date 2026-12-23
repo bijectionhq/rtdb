@@ -111,7 +111,7 @@ impl CellCoverageRead for Cuts {
             live_buckets: vec![LiveBucket {
                 bucket: bucket(),
                 window: Window { width_micros: NonZeroU64::new(10).unwrap(), window_micros: NonZeroU64::new(30).unwrap() },
-                restorable_floor: 0,
+                restorable_floor: rtdb_value::coord::Version(0),
             }],
             writer: WriterGeneration::Serving { generation: ONE, admitted_loss: None },
         };

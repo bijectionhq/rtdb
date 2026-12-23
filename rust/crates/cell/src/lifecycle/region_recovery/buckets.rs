@@ -27,7 +27,7 @@ use rtdb_keys::family_head::recovery::{
 };
 use rtdb_log::restorable_floor::RestorableFloor;
 use rtdb_store::register::Cell;
-use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
+use rtdb_value::{coord::Version, error::{Anomaly, Result}, timestamp::Timestamp};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
@@ -71,7 +71,7 @@ struct BucketLedger {
 struct Census {
     database: Uuid,
     founder: Uuid,
-    floor: u64,
+    floor: Version,
 }
 
 impl RecoveryBuckets {
@@ -112,7 +112,7 @@ impl RecoveryBuckets {
             }
             let floor = RestorableFloor::from_head(&head).map_err(|_| fault("A database head carries no readable restorable floor"))?;
             let founder = self.databases.opener().founder(db.0).await?;
-            census.push(Census { database: db.0, founder, floor: floor.position });
+            census.push(Census { database: db.0, founder, floor: Version(floor.position) });
         }
         Ok(census)
     }
@@ -162,7 +162,7 @@ impl BucketLedger {
 }
 
 /// Live buckets of `database` whose restorable floor is below the database's retained-history floor.
-fn floors_to_raise(live: &[LiveBucket], database: Uuid, floor: u64) -> impl Iterator<Item = &LiveBucket> {
+fn floors_to_raise(live: &[LiveBucket], database: Uuid, floor: Version) -> impl Iterator<Item = &LiveBucket> {
     live.iter().filter(move |live| live.bucket.database == database && live.restorable_floor < floor)
 }
 
@@ -190,7 +190,7 @@ mod tests {
         LiveBucket {
             bucket: schedule.covering(Uuid::from_u128(database), Uuid::from_u128(9), Timestamp(at)).unwrap(),
             window: schedule.window(),
-            restorable_floor: floor,
+            restorable_floor: Version(floor),
         }
     }
 
@@ -210,7 +210,7 @@ mod tests {
             StorageDomain::new("domain").unwrap(), "standard".into(), window(10, 40), ["a".into(), "b".into()],
         ).unwrap();
         let buckets = [live(&schedule, 1, 0, 3), live(&schedule, 1, 10, 7), live(&schedule, 2, 0, 1)];
-        let raised: Vec<_> = floors_to_raise(&buckets, Uuid::from_u128(1), 5).map(|live| live.bucket.epoch.get()).collect();
+        let raised: Vec<_> = floors_to_raise(&buckets, Uuid::from_u128(1), Version(5)).map(|live| live.bucket.epoch.get()).collect();
         assert_eq!(raised, vec![1]);
     }
 
@@ -254,7 +254,7 @@ mod tests {
         /// One pass at keeper time `now` on a host whose clock reads `host`.
         async fn with_host_clock(&self, now: i64, host: i64, floor: u64) -> Vec<LiveBucket> {
             self.clock.store(host, std::sync::atomic::Ordering::SeqCst);
-            self.ledger.pass(vec![Census { database: DATABASE, founder: FOUNDER, floor }], round_at(now)).await.unwrap();
+            self.ledger.pass(vec![Census { database: DATABASE, founder: FOUNDER, floor: Version(floor) }], round_at(now)).await.unwrap();
             self.ledger.witness.live_buckets(CELL).await.unwrap()
         }
 
@@ -269,7 +269,7 @@ mod tests {
     }
 
     fn epochs(live: &[LiveBucket]) -> Vec<(u64, u64)> {
-        live.iter().map(|live| (live.bucket.epoch.get(), live.restorable_floor)).collect()
+        live.iter().map(|live| (live.bucket.epoch.get(), live.restorable_floor.0)).collect()
     }
 
     #[tokio::test]
@@ -304,7 +304,7 @@ mod tests {
         assert!(pass.states(&first).await.iter().all(|state| *state == GenerationState::Destroyed));
 
         // A closed epoch is never registered again, in the witness or in the key home.
-        assert!(pass.ledger.witness.register_bucket(CELL, &first, pass.ledger.schedule.window(), 7).await.is_err());
+        assert!(pass.ledger.witness.register_bucket(CELL, &first, pass.ledger.schedule.window(), Version(7)).await.is_err());
         assert!(pass.ledger.generations.create(&first).await.is_err());
         assert!(pass.ledger.witness.live_buckets(CELL).await.unwrap().iter().all(|live| live.bucket != first));
     }

@@ -7,7 +7,7 @@ use std::{num::NonZeroU64, sync::Arc};
 
 use async_trait::async_trait;
 use logkeeper_contract::OnlineBounds;
-use rtdb_value::error::{Anomaly, Result};
+use rtdb_value::{coord::Version, error::{Anomaly, Result}};
 use uuid::Uuid;
 
 use super::{ExposureRecord, RecoveryWitness};
@@ -287,7 +287,7 @@ impl RecoveryAuthority for WitnessRecoveryAuthority {
             "The certified recovery generation is not live",
         ))?;
         check_live_bucket(&cut.bucket, &live.bucket, live.window, view.now)?;
-        if cut.covered_position < live.restorable_floor {
+        if Version(cut.covered_version) < live.restorable_floor {
             return Err(Anomaly::from_code(
                 rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::CutRetired).code(),
                 "Recovery exposure precedes the restorable floor",

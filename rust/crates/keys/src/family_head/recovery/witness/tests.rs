@@ -99,7 +99,7 @@ fn loss(replacement_cell: &str) -> RegionLoss {
 async fn enrolled(table: &Arc<MemoryWitnessTable>, clock: &Clock) -> Arc<RecoveryWitness> {
     let serving = witness(table, SERVING, clock);
     serving.enroll_cell(CELL, Uuid::from_u128(1), NonZeroU64::new(4).unwrap()).await.unwrap();
-    serving.register_bucket(CELL, &bucket(1), window(), 0).await.unwrap();
+    serving.register_bucket(CELL, &bucket(1), window(), Version(0)).await.unwrap();
     serving
 }
 
@@ -109,11 +109,11 @@ async fn changing_class_cannot_duplicate_close_or_revive_the_same_physical_keys(
     let witness = enrolled(&table, &Clock::at(150)).await;
     let original = bucket(1);
     let alias = Bucket { class: "other".into(), ..original.clone() };
-    assert!(witness.register_bucket(CELL, &alias, window(), 0).await.is_err());
+    assert!(witness.register_bucket(CELL, &alias, window(), Version(0)).await.is_err());
     assert!(witness.close_bucket(CELL, &DestroyedBucket::for_test(alias.clone())).await.is_err());
     witness.close_bucket(CELL, &DestroyedBucket::for_test(original.clone())).await.unwrap();
     witness.close_bucket(CELL, &DestroyedBucket::for_test(original.clone())).await.unwrap();
-    assert!(witness.register_bucket(CELL, &alias, window(), 0).await.is_err());
+    assert!(witness.register_bucket(CELL, &alias, window(), Version(0)).await.is_err());
 }
 
 async fn publish(witness: &RecoveryWitness, barrier: u64, position: u64) -> [u8; 32] {
@@ -147,7 +147,7 @@ async fn a_cell_with_more_databases_than_one_item_holds_keeps_its_coverage() {
         certificate_locator: format!("recovery/source/park/{database}/certificate"), ..cut(database, 10)
     }).collect();
     for cut in &cuts {
-        serving.register_bucket(CELL, &cut.bucket, window(), 0).await.unwrap();
+        serving.register_bucket(CELL, &cut.bucket, window(), Version(0)).await.unwrap();
     }
     let barrier = |parked: &[DatabaseCut]| CellBarrier {
         cell: CELL.into(),
@@ -184,7 +184,7 @@ async fn closed_buckets_leave_nothing_behind_on_their_page() {
     let mut next = bucket(1);
     for epoch in 2..=50 {
         serving.close_bucket(CELL, &DestroyedBucket::for_test(next.clone())).await.unwrap();
-        assert!(serving.register_bucket(CELL, &next, window(), 0).await.is_err(), "a closed bucket never comes back");
+        assert!(serving.register_bucket(CELL, &next, window(), Version(0)).await.is_err(), "a closed bucket never comes back");
         let database = next.database;
         let number = |below: u64| Generation { database, number: 3 * epoch - below };
         next = Bucket {
@@ -198,7 +198,7 @@ async fn closed_buckets_leave_nothing_behind_on_their_page() {
             escrow: number(0),
             ..next
         };
-        serving.register_bucket(CELL, &next, window(), 0).await.unwrap();
+        serving.register_bucket(CELL, &next, window(), Version(0)).await.unwrap();
         assert_eq!(serving.read_page(CELL, bucket_page(database)).await.unwrap().live.len(), 1);
     }
 }
@@ -396,7 +396,7 @@ async fn a_lost_region_leaves_coverage_fence_and_family_reads_and_writes_in_the_
     let clock = Clock::at(150);
     let serving = enrolled(&table, &clock).await;
     let digest = publish(&serving, 1, 10).await;
-    serving.advance_floor(CELL, &bucket(1), 5).await.unwrap();
+    serving.advance_floor(CELL, &bucket(1), Version(5)).await.unwrap();
     let declared = admitted(loss("replacement"));
     serving.admit_loss(&declared).await.unwrap();
     let fence = JournalWriterAuthority::new(Arc::new(activation_for_test()), serving.clone()).fence(&declared).await.unwrap();
@@ -414,10 +414,10 @@ async fn a_lost_region_leaves_coverage_fence_and_family_reads_and_writes_in_the_
     assert_eq!(FamilyWitnessRead::read_index(recovery.as_ref(), &family()).await.unwrap(), Some(head));
     assert_eq!(recovery.committed_at(&family(), 1).await.unwrap(), head);
 
-    recovery.advance_floor(CELL, &bucket(1), 8).await.unwrap();
+    recovery.advance_floor(CELL, &bucket(1), Version(8)).await.unwrap();
     let (certificate, view) = recovery.latest(CELL).await.unwrap().unwrap();
     assert!(verify_latest_cell_cut(&certificate, CELL, &view).is_ok());
-    assert_eq!(view.live_buckets[0].restorable_floor, 8);
+    assert_eq!(view.live_buckets[0].restorable_floor, Version(8));
 }
 
 #[tokio::test]

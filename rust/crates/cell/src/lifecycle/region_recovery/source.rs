@@ -318,7 +318,7 @@ mod tests {
     use std::num::NonZeroU64;
 
     use rtdb_keys::family_head::recovery::{Window, buckets::BucketSchedule};
-    use rtdb_value::timestamp::Timestamp;
+    use rtdb_value::{coord::Version, timestamp::Timestamp};
 
     use super::*;
 
@@ -371,7 +371,7 @@ mod tests {
         ).unwrap();
         let (database, founder) = (Uuid::from_u128(1), Uuid::from_u128(2));
         let live = |at: i64| LiveBucket {
-            bucket: schedule.covering(database, founder, Timestamp(at)).unwrap(), window: schedule.window(), restorable_floor: 0,
+            bucket: schedule.covering(database, founder, Timestamp(at)).unwrap(), window: schedule.window(), restorable_floor: Version(0),
         };
         let buckets = [live(0), live(10), live(20)];
         assert_eq!(covering(&buckets, database, Timestamp(10), "standard", founder).unwrap().epoch.get(), 2);

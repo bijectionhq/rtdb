@@ -389,7 +389,7 @@ pub fn decode_view(wire: &wire::CellRecoveryView) -> Result<CellRecoveryView> {
                         width_micros: nonzero(live.width_micros)?,
                         window_micros: nonzero(live.window_micros)?,
                     },
-                    restorable_floor: live.restorable_floor,
+                    restorable_floor: rtdb_value::coord::Version(live.restorable_floor),
                 })
             })
             .collect::<Result<_>>()?,
@@ -410,7 +410,7 @@ pub fn encode_view(view: &CellRecoveryView) -> wire::CellRecoveryView {
                 bucket: Some(encode_bucket(&live.bucket)),
                 width_micros: live.window.width_micros.get(),
                 window_micros: live.window.window_micros.get(),
-                restorable_floor: live.restorable_floor,
+                restorable_floor: live.restorable_floor.0,
             })
             .collect(),
         writer: Some(encode_writer(&view.writer)),
@@ -531,7 +531,7 @@ mod tests {
                     width_micros: NonZeroU64::new(10).unwrap(),
                     window_micros: NonZeroU64::new(30).unwrap(),
                 },
-                restorable_floor: 2,
+                restorable_floor: rtdb_value::coord::Version(2),
             })
             .collect();
         let view = CellRecoveryView {
@@ -634,9 +634,9 @@ mod tests {
         other_key.manifest.as_mut().unwrap().databases[1].bucket.as_mut().unwrap().regional_keys[1].generation += 1;
         assert!(verify_cell_cut(&decode(&other_key).unwrap(), "source", &view).is_err());
 
-        view.live_buckets[1].restorable_floor = 13;
+        view.live_buckets[1].restorable_floor = rtdb_value::coord::Version(13);
         assert!(verify_cell_cut(&decoded, "source", &view).is_err());
-        view.live_buckets[1].restorable_floor = 12;
+        view.live_buckets[1].restorable_floor = rtdb_value::coord::Version(12);
         view.now = Timestamp(40);
         assert!(verify_cell_cut(&decoded, "source", &view).is_err());
         view.now = Timestamp(39);

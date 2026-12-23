@@ -1,5 +1,5 @@
 use super::*;
-use rtdb_value::coord::Cut;
+use rtdb_value::coord::{Cut, Version};
 
 use aws_lc_rs::signature::{Ed25519KeyPair, KeyPair as _};
 use rtdb_crypto::SignatureAlgorithm;
@@ -54,7 +54,7 @@ fn bucket() -> Bucket {
 }
 
 fn eligible(bucket: &Bucket, window: Window, witnessed_now: Timestamp, restorable_floor: u64, key: DataKey) -> EligibleBucket {
-    EligibleBucket::opened(cell::LiveBucket { bucket: bucket.clone(), window, restorable_floor }, witnessed_now, key)
+    EligibleBucket::opened(cell::LiveBucket { bucket: bucket.clone(), window, restorable_floor: Version(restorable_floor) }, witnessed_now, key)
 }
 
 fn window() -> Window {
@@ -348,7 +348,7 @@ async fn certificate_retry_reseals_the_first_regions_signed_winner_under_the_par
 
     for (after_partner_read, expected) in [
         ((body.bucket.expires_at, body.through), NotFoundKind::KeyExpired),
-        ((body.through_time, body.through + 1), NotFoundKind::CutRetired),
+        ((body.through_time, body.through_version + 1), NotFoundKind::CutRetired),
     ] {
         let opening = Arc::new(Mutex::new((body.bucket_time, 2)));
         let authority = Authority { signer: writer_key.clone(), opening: opening.clone() };
@@ -648,14 +648,14 @@ fn a_live_recovery_bucket_cannot_offer_a_cut_below_the_signed_floor() {
     let bucket = bucket();
     let with_floor = |floor: u64, now: Timestamp| eligible(&bucket, window(), now, floor, DataKey::new([7; 32]));
     let live = with_floor(7, Timestamp(25));
-    assert!(live.check_cut(&bucket, 7).is_ok());
-    assert!(live.check_cut(&bucket, 8).is_ok());
-    assert!(live.check_cut(&bucket, 6).unwrap_err().is(&Kind::NotFound(NotFoundKind::CutRetired)));
+    assert!(live.check_cut(&bucket, Version(7)).is_ok());
+    assert!(live.check_cut(&bucket, Version(8)).is_ok());
+    assert!(live.check_cut(&bucket, Version(6)).unwrap_err().is(&Kind::NotFound(NotFoundKind::CutRetired)));
 
     let raised = with_floor(8, Timestamp(25));
-    assert!(raised.check_cut(&bucket, 7).unwrap_err().is(&Kind::NotFound(NotFoundKind::CutRetired)));
+    assert!(raised.check_cut(&bucket, Version(7)).unwrap_err().is(&Kind::NotFound(NotFoundKind::CutRetired)));
     let expired = with_floor(8, bucket.expires_at);
-    assert!(expired.check_cut(&bucket, 8).unwrap_err().is(&Kind::NotFound(NotFoundKind::KeyExpired)));
+    assert!(expired.check_cut(&bucket, Version(8)).unwrap_err().is(&Kind::NotFound(NotFoundKind::KeyExpired)));
 }
 
 #[test]
@@ -815,14 +815,15 @@ fn a_stale_cell_certificate_is_refused_for_recovery() {
         head,
         now: Timestamp(now),
         latest: Some(latest),
-        live_buckets: vec![LiveBucket { bucket: bucket.clone(), window: window(), restorable_floor: floor }],
+        live_buckets: vec![LiveBucket { bucket: bucket.clone(), window: window(), restorable_floor: Version(floor) }],
         writer: WriterGeneration::Serving { generation: NonZeroU64::MIN, admitted_loss: None },
     };
 
-    assert!(verify_latest_cell_cut(&certificate, "source", &view(25, 7, digest)).is_ok());
+    assert!(verify_latest_cell_cut(&certificate, "source", &view(25, 45, digest)).is_ok(),
+        "the floor is a version, and the cut at log position 7 has the version 45");
     let expired = verify_cell_cut(&certificate, "source", &view(40, 7, digest)).err().unwrap();
     assert!(expired.is(&Kind::NotFound(NotFoundKind::KeyExpired)), "the certified bucket expired");
-    let retired = verify_cell_cut(&certificate, "source", &view(25, 8, digest)).err().unwrap();
+    let retired = verify_cell_cut(&certificate, "source", &view(25, 46, digest)).err().unwrap();
     assert!(retired.is(&Kind::NotFound(NotFoundKind::CutRetired)), "the cut fell below the signed floor");
     assert!(verify_latest_cell_cut(&certificate, "source", &view(25, 7, [9; 32])).is_err(), "a later publication superseded it");
     let advanced = IssuerMark { position: 3, ..head };

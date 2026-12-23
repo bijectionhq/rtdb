@@ -415,6 +415,26 @@ Not built, and each blocks the activation of regional recovery:
 
 - The birth root of a replacement asks for no masking mark, unlike every other root, and the certificate does not state how far the source's mark had come.
   So the newest erase of the image may never have been published to the source's descendants, and nobody publishes it after the import. Either the certificate states the mark and the image is refused above it, or the birth owes that erase.
+- One database can take the certified cut from its whole Cell. The cut of a Cell is refused as a whole when the bucket of one database expired, or when the restorable floor of one database rose above its cut. A caller of `RaiseFloor` can do the second at any time. A loss before the next publication then brings back no database.
+- The reader grant of a loss cannot be renewed once the fence is settled. A database that was not imported when the grant ends never comes back. Until that is built, the admission has to name an expiry at the end of the images' buckets.
+
+### Where the way back can stop
+
+The way is: the barrier, an image of each database in both regions, the manifest, the declared loss with its fence, the import, and the first write of the replacement.
+What comes back is the newest published manifest and never a mixture of two.
+
+| Where | What stops it | What ends it, and who sees it |
+| --- | --- | --- |
+| The whole way | This build runs none of it (`RecoveryActivation`). | A deployment that configures recovery logs an error at the start. |
+| The images | One database gives none: its seat moved, an object of it is damaged and has no whole copy, it has no route, or its buckets are not there. The whole Cell then keeps the cut of the pass before. | A moved seat is over with the next pass. A damaged object stays until its bytes are put back. The log names each such database, and `RtdbRegionCoverageStale` pages. |
+| A parked database | Its image cannot be made again. The Cell goes on with the old one until that one expires, and then has no cut. | The log names the database on each pass. |
+| The end of the images | An image ends with its bucket, `windowSeconds` after the start of that bucket. | See below. |
+| The import of one database | Its copy in the recovery region is damaged. | Only this database does not come back. The others do. |
+| A ledger database | It is never imported. | Nothing. Its records do not come back. |
+
+**A loss has a deadline.** Nobody makes a new image for a lost Cell, so all of its data ends with the buckets of its last cut. Counted from that cut this is at least `windowSeconds` less `widthSeconds` for a database that is served. With 4 hours and 1 hour that is 3 hours.
+Every database has to be imported before. The window is short on purpose, since an image outlives an erase by no more than it.
+`ReadCellRecovery` shows the buckets of the last cut, each with the time at which it ends. Choose `windowSeconds` by the time that people need to declare a loss and import every database of the Cell.
 
 ### What a rebuilt cell receives
 
@@ -606,6 +626,7 @@ A database's buckets of one class follow each other every class width (`rtdb_key
 Each bucket owns three generations in the domain's key home, one per region of the sorted pair and one escrow, in a generation space of its own per database, disjoint from the token-key series; epoch `e` owns the dense numbers `3e − 2`, `3e − 1` and `3e`.
 Each pass, for every database of the barrier census, creates the generations of the bucket covering the pass's keeper round and of its successor through `BucketGenerations` and registers both with the class window and the database's restorable floor, so a capture at a width boundary always finds a live bucket.
 It raises each live bucket's floor to the head annex's restorable floor as the writer raises it, so no certificate offers a cut below retained history.
+The floor is a version of the database's own line, and a cut is held to it by its covered version, never by its log position.
 A bucket whose fixed expiry the pass's keeper round lies wholly at or past has its three generations tombstoned in both key buckets and is then closed in the witness, so a retried pass finishes an interrupted destruction and a closed epoch never returns.
 The lifecycle runs more often than once per width, and its construction refuses a shipper period that breaks the cadence rule.
 `WitnessBarriers` (`region_recovery/barrier.rs`) is the production `BarrierReservation` and the witness's only `reserve_barrier` caller.

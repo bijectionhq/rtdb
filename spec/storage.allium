@@ -594,7 +594,8 @@ entity PublicationReceipt {
 -- One bucket lifecycle owner per source Cell registers, raises and closes buckets in the witness; nothing else does.
 -- A database's buckets of one class tile witnessed time by the class width, and each owns one generation per region and one escrow generation in the domain's key home.
 -- The owner creates the generations of the bucket covering a fresh keeper round and of its successor before registering them, so a capture at a width boundary finds a live bucket.
--- A live bucket's restorable floor follows the database's retained-history floor upward.
+-- A live bucket's restorable floor follows the database's retained-history floor upward. It is a version, and a certified cut is held to it by its covered version.
+-- A pass that publishes nothing names in the log each database that kept it from publishing.
 -- An expired bucket's generations are destroyed in both key buckets before the witness closes it, and a closed epoch is never registered again.
 -- A bucket has expired only on a keeper round that lies wholly at or past its expiry; no host clock destroys a bucket.
 -- A replacement birth uses a detached COSE_Sign1 signature over its canonical CBOR binding.

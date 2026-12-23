@@ -219,14 +219,18 @@ impl ImageShipper {
         run_job(Ticked::new(this.period, || async move {
             match tokio::time::timeout(this.period, this.ship_once()).await {
                 Ok(Ok(_)) => {}
-                Ok(Err(error)) => tracing::warn!(cell = %this.cell, code = %error.code.name, "recovery image pass did not publish"),
+                Ok(Err(error)) => tracing::warn!(
+                    cell = %this.cell, code = %error.code.name, reason = %error,
+                    "recovery image pass did not publish, so the newest certified cut of every database of the cell stays as it is"
+                ),
                 Err(_) => tracing::warn!(cell = %this.cell, "recovery image pass exceeded its period"),
             }
         }), cancel.cancelled()).await;
     }
 
     /// One whole-Cell pass. Each barrier database ships on the node holding its writer seat, all at once; any refusal
-    /// leaves the previous coverage selected and the next barrier retries.
+    /// leaves the previous coverage selected and the next barrier retries. One database holds back all of them, so the
+    /// pass waits for every answer and the log names each database that refused.
     pub async fn ship_once(&self) -> Result<CellCertificate> {
         let ShipperPorts { barriers, journal, publications, holders, custody, authority } = &self.ports;
         let barrier_id = barriers.reserve(&self.cell).await?;
@@ -235,10 +239,19 @@ impl ImageShipper {
             return Err(fault("The witness returned another Cell barrier"));
         }
         let barrier = &barrier;
-        let shipped = futures::future::try_join_all(barrier.databases.iter().map(|at| async move {
-            let cut = select_shipment(holders.as_ref(), barrier, at).await?;
-            confirm_shipped_cut(&self.active, cut, custody.as_ref(), authority.as_ref()).await
-        })).await?;
+        let shipped = futures::future::join_all(barrier.databases.iter().map(|at| async move {
+            let confirmed = async {
+                let cut = select_shipment(holders.as_ref(), barrier, at).await?;
+                confirm_shipped_cut(&self.active, cut, custody.as_ref(), authority.as_ref()).await
+            }.await;
+            if let Err(error) = &confirmed {
+                tracing::warn!(
+                    cell = %self.cell, database = %at.database, code = %error.code.name, reason = %error,
+                    "a database without a recovery image keeps the cut of its whole cell from being published"
+                );
+            }
+            confirmed
+        })).await.into_iter().collect::<Result<Vec<_>>>()?;
         let certificate = publish_cell_cut(&self.active, &self.cell, barrier_id, shipped, journal.as_ref()).await?;
         record_publications(publications.as_ref(), &certificate).await?;
         Ok(certificate)

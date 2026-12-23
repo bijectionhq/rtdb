@@ -5,7 +5,7 @@
 
 use sha2::{Digest, Sha256};
 
-use rtdb_value::error::Result;
+use rtdb_value::{coord::Version, error::Result};
 
 use super::{
     CertificateBody, CertifiedShipment, RecoveryActivation, RecoveryAuthority, RecoveryCustody, RegisteredDestination,
@@ -55,10 +55,11 @@ impl CertifiedShipment<'_> {
         let custody = self.custody;
         let bucket = &self.body.bucket;
         let through = self.body.through;
-        authority.eligible_bucket(bucket).await?.check_cut(bucket, through)?;
+        let at = Version(self.body.through_version);
+        authority.eligible_bucket(bucket).await?.check_cut(bucket, at)?;
         let [first, partner] = &bucket.regional_keys;
         let live = authority.open_regional_bucket(bucket, first).await?;
-        live.check_cut(bucket, through)?;
+        live.check_cut(bucket, at)?;
         let sealed = seal_object(active, bucket, &self.locator, live.key(), &self.signed)?;
         drop(live);
         let put = custody.create(RegisteredDestination { bucket, regional: first, locator: &self.locator }, &sealed).await;
@@ -68,15 +69,15 @@ impl CertifiedShipment<'_> {
         };
         let tenure = authority.tenure(bucket, self.body.writer_epoch, through).await?;
         let live = authority.open_regional_bucket(bucket, first).await?;
-        live.check_cut(bucket, through)?;
+        live.check_cut(bucket, at)?;
         let (winner, signed) = open_certificate(active, bucket, &live, &tenure, &self.locator, &stored)?;
         drop(live);
         if winner != self.body {
             return Err(fault("The registered certificate locator holds a different recovery cut"));
         }
         let destination = RegisteredDestination { bucket, regional: partner, locator: &self.locator };
-        ship_regional(active, custody, authority, destination, through, &signed).await?;
-        authority.eligible_bucket(bucket).await?.check_cut(bucket, through)?;
+        ship_regional(active, custody, authority, destination, at, &signed).await?;
+        authority.eligible_bucket(bucket).await?.check_cut(bucket, at)?;
         Ok(ShippedDatabaseCut(certified_cut(&self.body, &self.locator, &signed)))
     }
 }
@@ -90,18 +91,19 @@ pub async fn confirm_shipped_cut(
 ) -> Result<ShippedDatabaseCut> {
     let bucket = &cut.bucket;
     let through = cut.covered_position;
-    authority.eligible_bucket(bucket).await?.check_cut(bucket, through)?;
+    let at = Version(cut.covered_version);
+    authority.eligible_bucket(bucket).await?.check_cut(bucket, at)?;
     let tenure = authority.tenure(bucket, cut.writer_epoch, through).await?;
     for regional in &bucket.regional_keys {
         let stored = custody.read_sealed(bucket, &regional.region, &cut.certificate_locator).await?;
         let live = authority.open_regional_bucket(bucket, regional).await?;
-        live.check_cut(bucket, through)?;
+        live.check_cut(bucket, at)?;
         let (body, signed) = open_certificate(active, bucket, &live, &tenure, &cut.certificate_locator, &stored)?;
         drop(live);
         if certified_cut(&body, &cut.certificate_locator, &signed) != cut {
             return Err(fault("A shipped database cut disagrees with the certificate its regions hold"));
         }
     }
-    authority.eligible_bucket(bucket).await?.check_cut(bucket, through)?;
+    authority.eligible_bucket(bucket).await?.check_cut(bucket, at)?;
     Ok(ShippedDatabaseCut(cut))
 }

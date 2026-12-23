@@ -157,6 +157,12 @@ impl WitnessBarriers {
         let head = observe(&log_after).await?;
         let view = self.witness.view(self.cell.as_str(), &[db.0]).await?;
         if let Some(cut) = self.reusable_park(db, &head, &view).await? {
+            if let Err(error) = &refresh {
+                tracing::warn!(
+                    cell = %self.cell.as_str(), database = %db.0, code = %error.code.name, reason = %error,
+                    "a parked database keeps an old recovery image, and the cut of its whole cell ends when that image expires"
+                );
+            }
             return Ok(cut);
         }
         refresh?;
@@ -169,7 +175,7 @@ impl WitnessBarriers {
         let Some(park) = park_binding(db, head) else { return Ok(None) };
         let Some(cut) = self.witness.parked_cut(self.cell.as_str(), &park).await? else { return Ok(None) };
         let floor = rtdb_log::restorable_floor::RestorableFloor::from_head(&head.head).map_err(rtdb_log::log_error)?;
-        Ok((cut.covered_position >= floor.position && reusable(&cut, view)).then_some(cut))
+        Ok((cut.covered_version >= floor.position && reusable(&cut, view)).then_some(cut))
     }
 }
 
@@ -274,7 +280,7 @@ mod tests {
             StorageDomain,
             family_head::recovery::{Window, buckets::BucketSchedule, cell::{LiveBucket, WriterGeneration}},
         };
-        use rtdb_value::timestamp::Timestamp;
+        use rtdb_value::{coord::Version, timestamp::Timestamp};
         use uuid::Uuid;
 
         let window = Window { width_micros: NonZeroU64::new(10).unwrap(), window_micros: NonZeroU64::new(40).unwrap() };
@@ -300,8 +306,8 @@ mod tests {
             now: Timestamp(19),
             latest: None,
             live_buckets: vec![
-                LiveBucket { bucket: old, window, restorable_floor: 5 },
-                LiveBucket { bucket: next.clone(), window, restorable_floor: 5 },
+                LiveBucket { bucket: old, window, restorable_floor: Version(12) },
+                LiveBucket { bucket: next.clone(), window, restorable_floor: Version(12) },
             ],
             writer: WriterGeneration::Serving { generation: NonZeroU64::MIN, admitted_loss: None },
         };
@@ -317,7 +323,7 @@ mod tests {
         };
         assert!(reusable(&refreshed, &view));
         assert!(!rotation_due(&refreshed, &view));
-        view.live_buckets[1].restorable_floor = 7;
+        view.live_buckets[1].restorable_floor = Version(14);
         assert!(!reusable(&refreshed, &view));
     }
 

@@ -16,6 +16,7 @@ use logkeeper_contract::{DeadlineVerdict, IrreversibleDeadline, OnlineBounds};
 use rtdb_blob::ObjectKey;
 use rtdb_crypto::{PublicKey, Signer, signed::Signed};
 use rtdb_value::{
+    coord::Version,
     error::{Anomaly, ConflictKind, Kind, NotFoundKind, Result},
     timestamp::Timestamp,
 };
@@ -60,7 +61,7 @@ impl DatabaseCut {
         if self.covered_time > self.bucket_time || self.bucket_time > now {
             return Err(fault("The Cell certificate covers a future cut"));
         }
-        if self.covered_position < live.restorable_floor {
+        if Version(self.covered_version) < live.restorable_floor {
             return Err(Anomaly::from_code(Kind::NotFound(NotFoundKind::CutRetired).code(), "A certified Cell cut is retired"));
         }
         Ok(())
@@ -239,7 +240,8 @@ pub async fn publish_cell_cut(
 pub struct LiveBucket {
     pub bucket: Bucket,
     pub window: Window,
-    pub restorable_floor: u64,
+    /// The oldest version of the database's own line that a restore may select.
+    pub restorable_floor: Version,
 }
 
 /// Read independently of the certificate at a fresh quorum-confirmed ReadIndex.

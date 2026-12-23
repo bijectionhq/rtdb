@@ -7,7 +7,7 @@ use logkeeper_contract::OnlineBounds;
 use rtdb_seal::{Binding, KeyMaterial, KeySource, NonceMode, Record, Sealed};
 use rtdb_blob::ObjectKey;
 use rtdb_crypto::{PublicKey, Signer, signed::Signed};
-use rtdb_value::{coord::{DatabaseId, Lsn, TimedCut}, error::{Anomaly, Kind, NotFoundKind, Result}, timestamp::Timestamp};
+use rtdb_value::{coord::{DatabaseId, Lsn, TimedCut, Version}, error::{Anomaly, Kind, NotFoundKind, Result}, timestamp::Timestamp};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
@@ -44,7 +44,7 @@ const CHAIN: &[u8] = b"rtdb.recovery-issuer-chain/v1\0";
 
 /// The owner releases this gate after the qualification recorded in VERIFY-DEBT.
 ///
-/// Three defects must be fixed first.
+/// Five defects must be fixed first.
 ///
 /// - A replacement roots its fork family in its own storage domain (`inherit_birth`), so the
 ///   family register of the source's domain does not list it. A dropped sibling there is then judged to have no living relative,
@@ -58,6 +58,11 @@ const CHAIN: &[u8] = b"rtdb.recovery-issuer-chain/v1\0";
 ///   that runs fast destroys no bucket any more (`buckets::ExpiredBucket`), but until true time catches up every certificate
 ///   is refused as expired, also for the partner of a lost region. Judge the liveness of a certificate on keeper rounds, and
 ///   number the barriers without a clock.
+/// - One database refuses the certified cut of its whole Cell (`verified::verify_cell_cut`): its bucket expires, or its
+///   restorable floor rises above its cut, which a tenant can ask for at any time. A loss before the next publication then
+///   brings back no database. Refuse the import of that database alone.
+/// - The reader grant of a loss cannot be renewed once the fence is settled (`cell::WriterGeneration`), so a database that was
+///   not imported before the grant ended never comes back, although its image is still there.
 pub struct RecoveryActivation(());
 
 impl RecoveryActivation {
@@ -321,7 +326,7 @@ pub async fn prepare_shipment<'a, B: RecoveryImageBuilder>(
 ) -> Result<CertifiedShipment<'a>> {
     require_bucket_family(&family.family, &body.bucket)?;
     let live = authority.eligible_bucket(&body.bucket).await?;
-    live.check_cut(&body.bucket, body.through)?;
+    live.check_cut(&body.bucket, Version(body.through_version))?;
     body.check(live.window(), locator)?;
     if body.bucket_time > live.witnessed_now() {
         return Err(fault("Recovery bucket admission time is in the future"));
@@ -344,7 +349,7 @@ pub async fn prepare_shipment<'a, B: RecoveryImageBuilder>(
     let opened = inventory.iter().map(|(_, plain)| Zeroizing::new(plain.to_vec())).collect();
     drop(check_recovery_image(&body, &chain, opened, builder, authority).await?);
 
-    authority.eligible_bucket(&body.bucket).await?.check_cut(&body.bucket, body.through)?;
+    authority.eligible_bucket(&body.bucket).await?.check_cut(&body.bucket, Version(body.through_version))?;
     custody.register_shipment(&body, locator).await?;
     let expected = custody::registration(&body, locator)?;
     for medium in [&family.serving, &family.recovery] {
@@ -357,11 +362,11 @@ pub async fn prepare_shipment<'a, B: RecoveryImageBuilder>(
     for region in &body.bucket.regional_keys {
         for (object, plain) in &inventory {
             let destination = RegisteredDestination { bucket: &body.bucket, regional: region, locator: &object.locator };
-            ship_regional(active, custody, authority, destination, body.through, plain).await?;
+            ship_regional(active, custody, authority, destination, Version(body.through_version), plain).await?;
         }
     }
     let live = authority.eligible_bucket(&body.bucket).await?;
-    live.check_cut(&body.bucket, body.through)?;
+    live.check_cut(&body.bucket, Version(body.through_version))?;
     body.check(live.window(), locator)?;
     if body.bucket_time > live.witnessed_now() {
         return Err(fault("Recovery bucket admission time is in the future"));
@@ -428,11 +433,11 @@ pub trait RecoveryRead: Send + Sync {
 /// met an earlier attempt's seal of the same plaintext counts as that attempt's copy, and any other bytes refuse.
 async fn ship_regional(
     active: &RecoveryActivation, custody: &dyn RecoveryCustody, authority: &dyn RecoveryAuthority,
-    destination: RegisteredDestination<'_>, through: u64, plain: &[u8],
+    destination: RegisteredDestination<'_>, at: Version, plain: &[u8],
 ) -> Result<()> {
     let RegisteredDestination { bucket, regional, locator } = destination;
     let live = authority.open_regional_bucket(bucket, regional).await?;
-    live.check_cut(bucket, through)?;
+    live.check_cut(bucket, at)?;
     let sealed = seal_object(active, bucket, locator, live.key(), plain)?;
     let put = custody.create(destination, &sealed).await;
     let stored = match custody.read_sealed(bucket, &regional.region, locator).await {
@@ -941,7 +946,7 @@ async fn verify_certificate_read<B: RecoveryImageBuilder>(
         let (image, opening) = open_regional_image(active, family, cut, regional, reader, authority, builder).await?;
         let (_, logical) = image.cut();
         let current = authority.open_regional_bucket(bucket, regional).await?;
-        current.check_cut(bucket, cut.covered_position)?;
+        current.check_cut(bucket, Version(cut.covered_version))?;
         let bucket_end = bucket.end(current.window())?;
         let witnessed_now = current.witnessed_now();
         drop(current);
@@ -997,14 +1002,14 @@ async fn open_regional_image<B: RecoveryImageBuilder>(
     reader: &dyn RecoveryRead, authority: &dyn RecoveryAuthority, builder: &B,
 ) -> Result<(B::Image, CertificateReadOpening)> {
     let bucket = &cut.bucket;
-    let through = cut.covered_position;
+    let (through, at) = (cut.covered_position, Version(cut.covered_version));
     let live = authority.open_regional_bucket(bucket, regional).await?;
-    live.check_cut(bucket, through)?;
+    live.check_cut(bucket, at)?;
     drop(live);
     let tenure = authority.tenure(bucket, cut.writer_epoch, through).await?;
     let sealed = reader.get(&cut.certificate_locator).await?;
     let current = authority.open_regional_bucket(bucket, regional).await?;
-    current.check_cut(bucket, through)?;
+    current.check_cut(bucket, at)?;
     let (body, certificate) = open_certificate(active, bucket, &current, &tenure, &cut.certificate_locator, &sealed)?;
     drop(current);
     if <[u8; 32]>::from(Sha256::digest(&certificate)) != cut.certificate_digest {
@@ -1024,11 +1029,11 @@ async fn open_regional_image<B: RecoveryImageBuilder>(
     let mut objects = Vec::new();
     for object in std::iter::once(&body.base).chain(&body.suffix) {
         let live = authority.open_regional_bucket(bucket, regional).await?;
-        live.check_cut(bucket, through)?;
+        live.check_cut(bucket, at)?;
         drop(live);
         let sealed = reader.get(&object.locator).await?;
         let current = authority.open_regional_bucket(bucket, regional).await?;
-        current.check_cut(bucket, through)?;
+        current.check_cut(bucket, at)?;
         objects.push(open_object(active, bucket, object, current.key(), &sealed)?);
     }
     let image = check_recovery_image(&body, &chain, objects, builder, authority).await?;
