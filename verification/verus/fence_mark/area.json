@@ -1,0 +1,108 @@
+{
+  "summary": "How the mark of one fence moves. FenceRegister::raise, the seal of a span and the join of two registers ask these steps. A raise that changes a fence passes its old holder, a sealed fence stays sealed, a retry keeps the first receipt, and registers join to the same marks in any order.",
+  "caller_sources": [
+    "rust/crates/typed/src/fence.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::mark::below": "rust/crates/typed/src/fence/mark.rs",
+    "proof::mark::latest": "rust/crates/typed/src/fence/mark.rs",
+    "proof::mark::raised": "rust/crates/typed/src/fence/mark.rs",
+    "proof::mark::joined": "rust/crates/typed/src/fence/mark.rs",
+    "proof::mark::sealed_at": "rust/crates/typed/src/fence/mark.rs",
+    "proof::laws::a_raise_passes_the_old_holder": "verification/verus/fence_mark/laws.rs",
+    "proof::laws::a_sealed_fence_stays_sealed": "verification/verus/fence_mark/laws.rs",
+    "proof::laws::a_retry_keeps_the_receipt": "verification/verus/fence_mark/laws.rs",
+    "proof::laws::registers_meet_in_any_order": "verification/verus/fence_mark/laws.rs",
+    "proof::laws::a_join_loses_no_raise": "verification/verus/fence_mark/laws.rs"
+  },
+  "controls": {
+    "a_sealed_fence_is_raised": {
+      "defect": "A sealed fence is below a value, and a raise opens it again.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/fence/mark.rs",
+          "find": "        (Held::Sealed, _) => false,",
+          "replace": "        (Held::Sealed, _) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/fence/mark.rs",
+          "function": "below",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_equal_raise_moves_the_receipt": {
+      "defect": "A retry of a raise gets a new receipt.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/fence/mark.rs",
+          "find": "(Held::At(one), Held::At(other)) => one < other,",
+          "replace": "(Held::At(one), Held::At(other)) => one <= other,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/fence/mark.rs",
+          "function": "below",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_join_keeps_the_lower_receipt": {
+      "defect": "The join of two registers takes the earlier receipt.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/fence/mark.rs",
+          "find": "fn latest(one: u64, other: u64) -> u64 { if one < other { other } else { one } }",
+          "replace": "fn latest(one: u64, other: u64) -> u64 { if one < other { one } else { other } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/fence/mark.rs",
+          "function": "latest",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_join_takes_the_lower_fence": {
+      "defect": "The join of two registers lowers a fence.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/fence/mark.rs",
+          "find": "    (below(one.held, other.held), latest(one.raised_at, other.raised_at))",
+          "replace": "    (below(other.held, one.held), latest(one.raised_at, other.raised_at))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/fence/mark.rs",
+          "function": "joined",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_second_seal_moves_the_receipt": {
+      "defect": "A repeated seal gets a new receipt.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/fence/mark.rs",
+          "find": "        Some(old) => if join { latest(old, at) } else { old },",
+          "replace": "        Some(old) => latest(old, at),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/fence/mark.rs",
+          "function": "sealed_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

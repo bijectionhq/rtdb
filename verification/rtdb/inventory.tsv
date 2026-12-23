@@ -4028,6 +4028,13 @@ verification/verus/log_relief/laws.rs	-	verus	keep	r-w1-core	RTDB.Writer.LogReli
 verification/verus/log_relief/laws.rs	log_relief	verus	keep	r-w1-core	RTDB.Writer.LogRelief relief/settles/releases: the next step that releases retained log from ten facts of the load (log_relief)	design	active
 verification/verus/log_relief/proof.rs	-	verus	keep	r-w1-core	RTDB.Writer.LogRelief relief/settles/releases: the next step that releases retained log from ten facts of the load (log_relief)	design	active
 verification/verus/log_relief/proof.rs	log_relief	verus	keep	r-w1-core	RTDB.Writer.LogRelief relief/settles/releases: the next step that releases retained log from ten facts of the load (log_relief)	design	active
+rust/crates/typed/src/fence/mark.rs	fence_mark	verus	keep	r-w1-core	How the mark of one fence moves	design	active
+verification/verus/fence_mark/area.json	-	verus	keep	r-w1-core	How the mark of one fence moves	design	active
+verification/verus/fence_mark/area.json	fence_mark	verus	keep	r-w1-core	How the mark of one fence moves	design	active
+verification/verus/fence_mark/laws.rs	-	verus	keep	r-w1-core	How the mark of one fence moves	design	active
+verification/verus/fence_mark/laws.rs	fence_mark	verus	keep	r-w1-core	How the mark of one fence moves	design	active
+verification/verus/fence_mark/proof.rs	-	verus	keep	r-w1-core	How the mark of one fence moves	design	active
+verification/verus/fence_mark/proof.rs	fence_mark	verus	keep	r-w1-core	How the mark of one fence moves	design	active
 rust/crates/fold-persisted/src/persisted/timeseries_store/block_dates.rs	block_dates	verus	keep	r-w2-fold	which dates the samples and the masks of a block of an instant series may carry	design	active
 verification/verus/block_dates/area.json	-	verus	keep	r-w2-fold	which dates the samples and the masks of a block of an instant series may carry	design	active
 verification/verus/block_dates/area.json	block_dates	verus	keep	r-w2-fold	which dates the samples and the masks of a block of an instant series may carry	design	active

@@ -12,6 +12,7 @@ use rtdb_value::{
 use serde::{Deserialize, Serialize};
 
 mod authority;
+mod mark;
 pub use authority::{FenceAuthority, FenceAuthorityRefusal, FenceIssuer, FenceWrite, LineageStamp};
 
 /// Identifies the database incarnation even when a name has moved to a different history line.
@@ -180,6 +181,14 @@ pub enum FenceValue {
 impl FenceValue {
     pub fn at(value: u64) -> Option<Self> {
         NonZeroU64::new(value).map(Self::At)
+    }
+
+    fn mark(self, raised_at: Version) -> mark::Mark {
+        let held = match self {
+            Self::At(value) => mark::Held::At(value.get()),
+            Self::Sealed => mark::Held::Sealed,
+        };
+        mark::Mark { held, raised_at: raised_at.0 }
     }
 }
 
@@ -365,7 +374,7 @@ impl LedgerFences {
         while let (Some(FenceUpper::To(from)), Some(&upper)) = (cuts.next(), cuts.peek()) {
             let old = self.seal_at(from);
             let raised_at = if span.contains(from) {
-                Some(old.map_or(at, |old| if join { old.max(at) } else { old }))
+                Some(Version(mark::sealed_at(old.map(|old| old.0), at.0, join)))
             } else {
                 old
             };
@@ -401,7 +410,8 @@ impl LedgerFences {
             }
         } else {
             let entry = self.entries.entry(key).or_insert((value, at));
-            *entry = (entry.0.max(value), entry.1.max(at));
+            let (takes, raised_at) = mark::joined(entry.0.mark(entry.1), value.mark(at));
+            *entry = (if takes { value } else { entry.0 }, Version(raised_at));
         }
     }
 
@@ -595,14 +605,11 @@ impl FenceRegister {
     }
 
     pub fn raise(&mut self, fence: FenceId, value: FenceValue, at: Version) -> bool {
-        let current = self.get(fence);
-        if current.is_some_and(|current| current.value >= value) {
-            return false;
-        }
-        let raised_at = current.map_or(at, |current| current.raised_at.max(at));
+        let current = self.get(fence).map(|current| current.value.mark(current.raised_at));
+        let Some(raised_at) = mark::raised(current, value.mark(at).held, at.0) else { return false };
         self.ledger_mut(fence.namespace, fence.key.lineage.ledger)
             .entries
-            .insert(fence.key, (value, raised_at));
+            .insert(fence.key, (value, Version(raised_at)));
         true
     }
 
