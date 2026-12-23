@@ -103,7 +103,8 @@ impl ReadDefinitions {
 
     /// The columns of `table` under the newest definition at the cut that is set by `cap`, the time a statement lowers
     /// its read to. A table that is dropped then has the columns of its last definition, whose rows an earlier system time
-    /// still shows.
+    /// still shows. A rewrite takes a definition only once its successor lies below the history floor, and that floor
+    /// refuses every read that would show a row by it, so what is missing here decides no value.
     pub fn of(&self, table: &TableRef, cap: Option<Timestamp>) -> Result<Arc<DefinedColumns>> {
         let mut versions = self.history.tables.get(table).into_iter().flatten()
             .filter(|defined| defined.version <= self.through && cap.is_none_or(|cap| defined.system_from <= cap))
@@ -271,6 +272,42 @@ mod tests {
         assert_eq!(retyped(7), born, "the table between them stored the same type");
         assert_eq!(retyped(5), born);
         assert_eq!(retyped(2), BTreeMap::new());
+    }
+
+    #[test]
+    fn a_read_that_the_floor_admits_finds_each_definition_that_it_shows_a_row_by() {
+        let table = TableRef::new("app", "t");
+        let of_type = |ty: ColumnType| {
+            let mut defined = defined(0, true);
+            defined.def.columns[0].ty = ty;
+            defined
+        };
+        let at = |at, generation, defined| DefinedVersion { generation, ..version(at, defined) };
+        let line = || vec![
+            at(8, 8, None), at(6, 5, Some(of_type(ColumnType::Int64))), at(5, 5, None),
+            at(3, 0, Some(of_type(ColumnType::Utf8))), at(2, 0, Some(of_type(ColumnType::Utf8))),
+        ];
+        // A rewrite keeps a version while a read at the floor or later can resolve to it.
+        let kept = |floor: i64| {
+            let mut later = None;
+            line().into_iter().filter(|version| later.replace(version.system_from).is_none_or(|ended| ended.0 >= floor)).collect::<Vec<_>>()
+        };
+        let read = |versions| ReadDefinitions {
+            history: Arc::new(DefinitionHistory { through: Version(9), tables: [(table.clone(), versions)].into() }),
+            through: Version(9), applied: Map::new(),
+        };
+        let (whole, dropped) = (read(line()), Timestamp(50));
+        for floor in 0..=100 {
+            let rewritten = read(kept(floor));
+            for cap in floor.max(20)..=100 {
+                let (all, left) = (whole.of(&table, Some(Timestamp(cap))).unwrap(), rewritten.of(&table, Some(Timestamp(cap))).unwrap());
+                let shows_rows = cap < 50 || (60..80).contains(&cap);
+                if shows_rows { assert_eq!((&left.types, left.generation), (&all.types, all.generation), "{floor} {cap}"); }
+                // A read at the cut can name an earlier time from the floor on, and so a row of the first table.
+                if Timestamp(floor) < dropped && (60..80).contains(&cap) { assert_eq!(left.retyped, all.retyped, "{floor} {cap}"); }
+            }
+        }
+        assert!(read(kept(81)).of(&table, None).unwrap().types.is_empty(), "the dropped table has no definition left, and no row");
     }
 
     #[test]
