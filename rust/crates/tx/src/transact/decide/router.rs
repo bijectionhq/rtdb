@@ -191,7 +191,8 @@ pub(crate) fn decide_calibration<'v>(
 fn append_router<'v>(
     view: &View<'v>, vacant: Vacant<'v>, key: TxKey, effects: Vec<Effect>, frame: Frame, now: Timestamp,
 ) -> Result<Decision<'v>> {
-    let time = frame.time.ok_or_else(invalid_record)?.assigned().map_err(crate::system_time::time_refusal)?;
+    let grant = GrantedTime::for_cut(view.cut, now, Some(frame.time.ok_or_else(invalid_record)?)).ok_or_else(invalid_record)?;
+    let time = grant.assigned().map_err(crate::system_time::time_refusal)?;
     let census_moment = frame.census_moment.ok_or_else(invalid_record)?;
     let fingerprint = router_fingerprint(&key.key)?;
     let canonical = proto::RequestKey { key: Some(key.key.as_bytes().to_vec()) }.encode_to_vec();

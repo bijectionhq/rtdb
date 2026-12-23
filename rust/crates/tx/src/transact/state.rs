@@ -889,7 +889,7 @@ impl RebindableAppend {
                         return Ok(None);
                     }
                 }
-                let Some(time) = frame.time else { return Ok(None) };
+                let Some(time) = frame.time.and_then(|time| GrantedTime::for_cut(predecessor, now, Some(time))) else { return Ok(None) };
                 if !matches!(time.request, TimeReq::Observed(_)) { return Ok(None); }
                 let Some(census_moment) = frame.census_moment else { return Ok(None) };
                 let cut = Cut {

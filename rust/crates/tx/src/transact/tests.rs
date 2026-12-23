@@ -2292,12 +2292,19 @@ impl BoundedSeats {
 
     /// Dispatches a family erase resolution at `position`, under a witness whose ceiling is the time it asks for.
     async fn resolve(&self, erase: &rtdb_fold_core::erasure::FamilyErase, position: u64) -> Result<crate::decide::Dispatched> {
+        self.resolve_after(self.author.cut().predecessor_time(), erase, position).await
+    }
+
+    /// The same under a grant whose predecessor is `granted_after`.
+    async fn resolve_after(
+        &self, granted_after: Option<Timestamp>, erase: &rtdb_fold_core::erasure::FamilyErase, position: u64,
+    ) -> Result<crate::decide::Dispatched> {
         use crate::{decide::{DecisionContext, Dispatched, dispatch_request}, model::Frame, request::{FamilyResolution, Request}};
         use rtdb_fold_persisted::persisted::{ReadSet, prefetch, read_admission};
 
         let head = self.author.head();
         let now = Timestamp(20 * position as i64);
-        let time = GrantedTime { predecessor: head.cut().predecessor_time(), request: crate::system_time::TimeReq::Observed(now.0), lead: None };
+        let time = GrantedTime { predecessor: granted_after, request: crate::system_time::TimeReq::Observed(now.0), lead: None };
         let frame = Frame::at(rtdb_value::coord::Version(position)).granted(time).with_census_moment(now).with_witnessed_upper(now);
         let claims = rtdb_unit_store::crypt::tokens::VerifiedClaims::default();
         let request = Request::Resolve(FamilyResolution::new(head.cut().basis.database_id(), erase.clone(), 0));
@@ -2311,6 +2318,21 @@ impl BoundedSeats {
             }
         }
     }
+}
+
+#[tokio::test]
+async fn a_family_erase_resolution_refuses_a_grant_from_before_its_head() -> Result<()> {
+    let mut seats = BoundedSeats::new().await?;
+    let put = BoundedSeats::request(2, vec![BoundedSeats::put(1, Some(1), 0)], DecisionVisibility::unrestricted());
+    seats.adopt_and_replay(&put, 2).await?;
+    let erase = rtdb_fold_core::erasure::FamilyErase {
+        issuer: [1; 16], position: 9, units: [rtdb_value::unit_digest::UnitDigest::of(b"unit/subject").0].into(),
+    };
+    let last = seats.author.cut().predecessor_time().unwrap();
+
+    assert_eq!(seats.resolve_after(Some(Timestamp(last.0 - 1)), &erase, 3).await.err(), Some(crate::errors::invalid_record()));
+    assert!(seats.resolve_after(Some(last), &erase, 3).await.is_ok());
+    Ok(())
 }
 
 /// A member's resolution ends the rows its own history holds, so the bound that charged them has their room again. A retry of

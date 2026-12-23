@@ -27,7 +27,7 @@ node.
 | Premise | Where it comes from |
 | --- | --- |
 | `opened` | The journal of a new database is empty (`Run.opened`). A successor of a declared loss starts from a prefix (`Run.survives`). |
-| `granted` | Read: every batch frame is written through `GrantedTime::for_cut` over the head that its writer holds, and `assigned`. |
+| `granted` | Read: every decision passes its grant through `GrantedTime::for_cut` at its head and takes the time of `assigned`. No type says so. |
 | `HeadTimes.moves` | Read: a stored head is read back with the time that it was written with, and replay folds every slot after it. |
 -/
 
