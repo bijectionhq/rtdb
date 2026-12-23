@@ -244,7 +244,8 @@ pub fn require_subject_routes(
     match scope.for_table(label_column.is_some()) {
         RowAccess::All => Ok(()),
         RowAccess::Labels(labels)
-            if families.is_empty() && places.iter().all(|place| labels.contains(place)) =>
+            // Routes that name nothing select every place.
+            if !places.is_empty() && families.is_empty() && places.iter().all(|place| labels.contains(place)) =>
         {
             Ok(())
         }

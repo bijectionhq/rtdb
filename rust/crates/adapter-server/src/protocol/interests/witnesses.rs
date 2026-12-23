@@ -61,7 +61,7 @@ impl WatchedWitness {
                 root.include(keys, &data, Some(place));
             }
         } else if footprint.membership().is_none() {
-            if !selection.families.is_empty() || footprint.is_place_selection() && selection.places.is_empty() {
+            if selection.predicate().grows() {
                 root.include(keys, &data, None);
             }
             for place in &selection.places {
@@ -256,9 +256,14 @@ mod tests {
     fn witnessed(
         keys: &LineageKeys, table: &str, place: &[u8], footprint: DerivedFootprint<SummaryWitness>,
     ) -> WatchedWitness {
+        selecting(keys, table, BTreeSet::from([place.to_vec()]), footprint)
+    }
+
+    fn selecting(
+        keys: &LineageKeys, table: &str, places: BTreeSet<Vec<u8>>, footprint: DerivedFootprint<SummaryWitness>,
+    ) -> WatchedWitness {
         let selection = WitnessSelection {
-            table: TableName::new("app", table).unwrap(),
-            places: BTreeSet::from([place.to_vec()]), families: BTreeSet::new(), valid: ValidSelect::All,
+            table: TableName::new("app", table).unwrap(), places, families: BTreeSet::new(), valid: ValidSelect::All,
         };
         let cut = TimedCut { basis: Cut::new([1; 16], 4), system_time: Timestamp(10) };
         let evidence = WitnessEvidence::new(cut, 0, &ReaderScope::Unrestricted, selection, footprint, Timestamp(10));
@@ -293,6 +298,25 @@ mod tests {
         let mut membership = FeedActivity::default();
         membership.record(FeedTouch::Place(registry.clone(), keys.change_place(&registry, b"roster")));
         assert_eq!(witnesses.candidates(&membership, Timestamp(10), None, WallTime::from_micros(20)), BTreeSet::from([1]));
+    }
+
+    #[test]
+    fn a_touch_at_a_new_place_selects_an_answer_over_every_place() {
+        let keys = LineageKeys::derive(&[7; 32]).unwrap();
+        let data = TableRef::new("app", "data");
+        let found = || {
+            let section = SectionKey { table: data.clone(), identity: [7; 32], generation: 1 };
+            DerivedFootprint::ranges(section, vec![prefix_range(ordered_place(b"home"))])
+        };
+        let mut witnesses = Witnesses::default();
+        let mut watch = FeedWatch::default();
+        for (id, places) in [(1, BTreeSet::new()), (2, BTreeSet::from([b"home".to_vec()]))] {
+            witnesses.insert(id, &selecting(&keys, "data", places, found()), &mut watch);
+            witnesses.observed(id, None);
+        }
+        let mut page = FeedActivity::default();
+        page.record(FeedTouch::Place(data.clone(), keys.change_place(&data, b"away")));
+        assert_eq!(witnesses.candidates(&page, Timestamp(10), None, WallTime::from_micros(20)), BTreeSet::from([1]));
     }
 
     #[test]

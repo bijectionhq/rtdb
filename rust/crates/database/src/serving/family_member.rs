@@ -319,6 +319,9 @@ mod tests {
             require_subject_routes(&scope(b"root"), Some("_place"), &routes, &BTreeSet::new()).is_err()
         );
         assert!(
+            require_subject_routes(&scope(b"root"), Some("_place"), &BTreeSet::new(), &BTreeSet::new()).is_err()
+        );
+        assert!(
             require_subject_routes(
                 &scope(b"descendant"),
                 Some("_place"),
