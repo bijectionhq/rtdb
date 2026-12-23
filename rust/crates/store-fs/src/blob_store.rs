@@ -354,9 +354,15 @@ fn abort_stage(root: &Path, stage_id: Uuid, apple_sync: AppleSync) -> Result<boo
     Ok(removed)
 }
 
+/// The handles of a staged upload and of a fork upload.
+const STAGED_UPLOAD: &[u8] = rtdb_value::format_tag::named(b"rtdb/fs-upload/v1\0");
+const FORK_UPLOAD: &[u8] = rtdb_value::format_tag::named(b"rtdb/fs-fork-upload/v1\0");
+
 fn fork_stage_id(token: &ForkUploadToken, namespace: &NamespaceId) -> Result<Uuid> {
     token.verify_namespace(namespace)?;
-    Uuid::from_slice(token.opaque()).map_err(|_| Error::Task("invalid filesystem fork handle".into()))
+    token.body(FORK_UPLOAD)
+        .and_then(|body| Uuid::from_slice(body).ok())
+        .ok_or_else(|| Error::Task("invalid filesystem fork handle".into()))
 }
 
 fn read_meta(root: &Path, key: &ObjectKey, caller: &Weak<()>) -> Result<BlobMeta> {
@@ -495,7 +501,9 @@ impl Inventory<'_> {
 
 fn decode_token(token: &UploadToken, expected_ns: &NamespaceId) -> Result<Uuid> {
     token.verify_namespace(expected_ns)?;
-    Uuid::from_slice(token.opaque()).map_err(|_| Error::InvalidKey(token.key().to_string()))
+    token.body(STAGED_UPLOAD)
+        .and_then(|body| Uuid::from_slice(body).ok())
+        .ok_or_else(|| Error::InvalidKey(token.key().to_string()))
 }
 
 struct ChildDirectory {
@@ -868,7 +876,7 @@ impl BlobStore for FsBlobStore {
             let published = staged.file.publish_new().map_err(failed)?
                 .ok_or_else(|| failed(std::io::ErrorKind::AlreadyExists.into()))?;
             published.settle().map(drop).map_err(failed)?;
-            Ok(UploadToken::mint(namespace, key, generation.as_bytes().to_vec()))
+            Ok(UploadToken::mint(namespace, key, STAGED_UPLOAD, generation.as_bytes()))
         }).await
     }
 
@@ -975,7 +983,7 @@ impl BlobStore for FsBlobStore {
             sync_file(&marker, apple_sync).map_err(|error| Error::io(&path, error))?;
             sync_directory(&root.join(STAGE_DIR), apple_sync).map_err(|error| Error::io(&path, error))
         }).await?;
-        Ok(ForkUploadToken::mint(id, self.namespace.clone(), key.clone(), stage_id.as_bytes().to_vec()))
+        Ok(ForkUploadToken::mint(id, self.namespace.clone(), key.clone(), FORK_UPLOAD, stage_id.as_bytes()))
     }
 
     async fn transfer_fork(

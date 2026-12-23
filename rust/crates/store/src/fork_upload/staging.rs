@@ -593,7 +593,8 @@ mod tests {
             to_attach.id,
             rtdb_blob::NamespaceId::from_probe("test"),
             key_b,
-            b"h1".to_vec(),
+            b"rtdb/test-upload/v1\0",
+            b"h1",
         );
         let allocated = writer.record_allocation(&to_attach, token).await.unwrap();
         let attached = writer.authorize(&allocated).await.unwrap();
@@ -642,7 +643,7 @@ mod tests {
         };
         writer.admit(&upload).await.unwrap();
         let token = ForkUploadToken::mint(upload.id, rtdb_blob::NamespaceId::from_probe("test"),
-            upload.key.clone(), vec![1]);
+            upload.key.clone(), b"rtdb/test-upload/v1\0", &[1]);
         writer.clone().abort().await.unwrap();
         let allocated = writer.record_allocation(&upload, token).await.unwrap();
         assert!(writer.authorize(&allocated).await.is_err());
@@ -709,7 +710,7 @@ mod tests {
             };
             writer.admit(&upload).await.unwrap();
             let allocated = writer.record_allocation(&upload, ForkUploadToken::mint(
-                id, rtdb_blob::NamespaceId::from_probe("test"), key.clone(), vec![n as u8],
+                id, rtdb_blob::NamespaceId::from_probe("test"), key.clone(), b"rtdb/test-upload/v1\0", &[n as u8],
             )).await.unwrap();
             writer.authorize(&allocated).await.unwrap();
         }
@@ -730,7 +731,7 @@ mod tests {
             assert!(receipt.into_outcome(&left[1]).is_none());
         }
         let other_token = ForkUploadToken::mint(
-            held.id, rtdb_blob::NamespaceId::from_probe("test"), key.clone(), vec![99],
+            held.id, rtdb_blob::NamespaceId::from_probe("test"), key.clone(), b"rtdb/test-upload/v1\0", &[99],
         );
         for changed in [
             ForkUpload { key: ObjectKey::new("collection/other").unwrap(), ..held.clone() },

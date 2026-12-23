@@ -215,7 +215,7 @@ async fn gcs_stages_aligned_file_chunks_and_verifies_each_provider_offset() {
         tokio::fs::write(file.path(), vec![7; size]).await.unwrap();
         let key = ObjectKey::new("file").unwrap();
         let token = store.stage(&key, StagePayload::File(file.path().to_owned())).await.unwrap();
-        assert!(token.opaque().len() < 512);
+        assert!(token.body(STAGED_UPLOAD).unwrap().len() < 512);
         assert!(matches!(store.complete(&token).await.unwrap(), CreateOutcome::Created(Tag(tag)) if tag == "17"));
     };
     tokio::time::timeout(Duration::from_secs(10), async { tokio::join!(serve, exercise) }).await.unwrap();

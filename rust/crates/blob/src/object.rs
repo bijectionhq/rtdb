@@ -1,7 +1,7 @@
 use std::{collections::BTreeSet, fs::File, io::Read, num::NonZeroUsize, path::{Path, PathBuf}};
 
 use bytes::Bytes;
-use rtdb_value::{position::PhysicalObjectVersion, timestamp::Timestamp};
+use rtdb_value::{format_tag, position::PhysicalObjectVersion, timestamp::Timestamp};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
@@ -317,13 +317,14 @@ impl ForkUploadToken {
         ForkReply { token: self.clone(), request, outcome }
     }
 
-    pub fn mint(id: ForkUploadId, namespace: NamespaceId, key: ObjectKey, opaque: Vec<u8>) -> Self {
-        Self { id, native: UploadToken::mint(namespace, key, opaque) }
+    pub fn mint(id: ForkUploadId, namespace: NamespaceId, key: ObjectKey, format: &'static [u8], body: &[u8]) -> Self {
+        Self { id, native: UploadToken::mint(namespace, key, format, body) }
     }
 
     pub fn id(&self) -> ForkUploadId { self.id }
     pub fn key(&self) -> &ObjectKey { self.native.key() }
-    pub fn opaque(&self) -> &[u8] { self.native.opaque() }
+    /// See [`UploadToken::body`].
+    pub fn body(&self, format: &'static [u8]) -> Option<&[u8]> { self.native.body(format) }
 
     pub fn verify_namespace(&self, expected: &NamespaceId) -> Result<()> {
         self.native.verify_namespace(expected)
@@ -348,8 +349,9 @@ pub struct UploadToken {
 
 impl UploadToken {
     /// Minted by a provider leaf when staging an upload in its probed namespace.
-    pub fn mint(namespace: NamespaceId, key: ObjectKey, opaque: Vec<u8>) -> Self {
-        Self { namespace, key, opaque }
+    /// `format` is the [`format_tag`] of the leaf's handle: a token outlives the process that minted it.
+    pub fn mint(namespace: NamespaceId, key: ObjectKey, format: &'static [u8], body: &[u8]) -> Self {
+        Self { namespace, key, opaque: [format, body].concat() }
     }
 
     pub fn namespace(&self) -> &NamespaceId {
@@ -360,8 +362,9 @@ impl UploadToken {
         &self.key
     }
 
-    pub fn opaque(&self) -> &[u8] {
-        &self.opaque
+    /// The leaf's handle, or `None` when another leaf or another version of this one wrote it.
+    pub fn body(&self, format: &'static [u8]) -> Option<&[u8]> {
+        format_tag::body(format, &self.opaque)
     }
 
     /// Checks that this token was minted by `expected_namespace` before a leaf acts on it.

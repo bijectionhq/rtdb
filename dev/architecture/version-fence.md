@@ -26,8 +26,13 @@ The shell `format-tags` binds each reader below to its tag.
 | Erase retirement and its head | `rtdb/erase-retirement/v1`, `rtdb/erase-retirement-head/v1` | `erase-ledger` `retirement::{decode, observed_head}` | invalid retirement |
 | Erase progress | `rtdb/erase-progress/v1` | `erasure` `progress::verify_and_decode` | `ERASE_PROGRESS` |
 | Erase metadata patch | `rtdb/erase-metadata-patch/v1` | `erasure` `Replacement::decode` | corrupt patch |
+| Upload token | `rtdb/<leaf>-upload/v1` for the leaves `azure`, `fs`, `gcs`, `memory` and `s3` | `blob` `UploadToken::body` | invalid upload token |
+| Fork upload token | `rtdb/<leaf>-fork-upload/v1` for the same leaves | `blob` `ForkUploadToken::body` | invalid fork handle |
+| Scan fragment | `rtdb/scan-fragment/v1` | `query-scan` `ScanFragment::decode_wire` | `FRAGMENT_DECODE` |
 | Restore version pointer | `rtdb/restore-version/v1` | `reclaim-ledger` `receipt_seals::restore_marker` | malformed seal pack |
 
+A fork upload token is kept in the `fork-staging` register, so an attempt that was staged before the tags cannot be drained.
+Only tests were found to call the codec of a scan fragment.
 The names of an annex control record and a progress record digest the tag with the body.
 
 ## Formats with their own version
@@ -94,5 +99,3 @@ These bytes have no version of their own. The object that holds them has one, an
 ## Open
 
 - The retirement and orphan scan positions hold sixteen untagged bytes. Logkeeper has versioned them, and RTDB takes the change with its next Logkeeper pin.
-- The Azure upload token (`azure` `blob_store.rs` `decode_token`) is JSON without a version. It is checked for its namespace and its block ids.
-- `ScanFragment::{encode_wire, decode_wire}` in `query-scan` has no version. Only tests were found to call it.

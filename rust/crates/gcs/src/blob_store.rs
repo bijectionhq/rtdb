@@ -89,6 +89,10 @@ pub struct GcsBlobStore {
     io: Arc<IoRegion>,
 }
 
+/// The handles of a staged upload and of a fork upload.
+const STAGED_UPLOAD: &[u8] = rtdb_value::format_tag::named(b"rtdb/gcs-upload/v1\0");
+const FORK_UPLOAD: &[u8] = rtdb_value::format_tag::named(b"rtdb/gcs-fork-upload/v1\0");
+
 impl GcsBlobStore {
     fn physical_key(&self, key: &ObjectKey) -> Result<ObjectKey> {
         match &self.prefix {
@@ -99,8 +103,9 @@ impl GcsBlobStore {
 
     fn decode_token(&self, token: &UploadToken) -> Result<GcsUploadTokenPayload> {
         token.verify_namespace(&self.namespace)?;
-        let payload: GcsUploadTokenPayload = serde_json::from_slice(token.opaque())
-            .map_err(|error| Error::Task(format!("malformed GCS upload token: {error}")))?;
+        let payload: GcsUploadTokenPayload = token.body(STAGED_UPLOAD)
+            .and_then(|body| serde_json::from_slice(body).ok())
+            .ok_or_else(|| Error::Task("malformed GCS upload token".into()))?;
         if payload.crc32c.is_empty()
             || payload.tail.len() >= RESUMABLE_ALIGNMENT
             || payload.offset % RESUMABLE_ALIGNMENT as u64 != 0
@@ -995,7 +1000,7 @@ impl BlobStore for GcsBlobStore {
                 offset,
                 tail: tail.to_vec(),
             }).map_err(|error| Error::Task(error.to_string()))?;
-            Ok(UploadToken::mint(store.namespace.clone(), key.clone(), opaque))
+            Ok(UploadToken::mint(store.namespace.clone(), key.clone(), STAGED_UPLOAD, &opaque))
         }).await
     }
 
@@ -1066,7 +1071,7 @@ impl BlobStore for GcsBlobStore {
         self.io.run_async(&ReadContext::foreground(), async move {
             let key = &key;
             let session_url = store.begin_resumable(key, UploadOperationId::from_uuid(id.0)).await?;
-            Ok(ForkUploadToken::mint(id, store.namespace.clone(), key.clone(), session_url.as_str().as_bytes().to_vec()))
+            Ok(ForkUploadToken::mint(id, store.namespace.clone(), key.clone(), FORK_UPLOAD, session_url.as_str().as_bytes()))
         }).await
     }
 
@@ -1288,8 +1293,9 @@ impl GcsBlobStore {
 
     fn fork_session(&self, token: &ForkUploadToken) -> Result<Url> {
         token.verify_namespace(&self.namespace)?;
-        let raw = std::str::from_utf8(token.opaque())
-            .map_err(|_| session_error(token.key(), "invalid fork resumable handle"))?;
+        let raw = token.body(FORK_UPLOAD)
+            .and_then(|body| std::str::from_utf8(body).ok())
+            .ok_or_else(|| session_error(token.key(), "invalid fork resumable handle"))?;
         self.session_url(token.key(), raw)
     }
 

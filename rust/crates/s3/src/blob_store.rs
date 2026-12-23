@@ -271,8 +271,9 @@ impl S3BlobStore {
 
     fn decode_token<Parts: DeserializeOwned>(&self, token: &UploadToken) -> Result<S3UploadTokenPayload<Parts>> {
         token.verify_namespace(&self.namespace)?;
-        serde_json::from_slice(token.opaque())
-            .map_err(|error| Error::Task(format!("malformed S3 upload token: {error}")))
+        token.body(STAGED_UPLOAD)
+            .and_then(|body| serde_json::from_slice(body).ok())
+            .ok_or_else(|| Error::Task("malformed S3 upload token".into()))
     }
 }
 
@@ -1005,7 +1006,7 @@ impl BlobStore for S3BlobStore {
                             size,
                         })
                         .map_err(|error| Error::Task(error.to_string()))?;
-                        Ok(UploadToken::mint(namespace, key_owned, opaque))
+                        Ok(UploadToken::mint(namespace, key_owned, STAGED_UPLOAD, &opaque))
                     }
                     Err(upload_err) => {
                         match abort_multipart(&client, &bucket, &physical, &key_owned, &upload_id).await {
@@ -1083,7 +1084,7 @@ impl BlobStore for S3BlobStore {
             if upload_id.is_empty() {
                 return Err(fork_multipart_error(&key, "fork multipart allocation returned an empty upload ID"));
             }
-            Ok(ForkUploadToken::mint(id, namespace, key, upload_id.into_bytes()))
+            Ok(ForkUploadToken::mint(id, namespace, key, FORK_UPLOAD, upload_id.as_bytes()))
         }).await
     }
 
@@ -1294,9 +1295,13 @@ impl S3BlobStore {
     }
 }
 
+/// The handles of a staged upload and of a fork upload.
+const STAGED_UPLOAD: &[u8] = rtdb_value::format_tag::named(b"rtdb/s3-upload/v1\0");
+const FORK_UPLOAD: &[u8] = rtdb_value::format_tag::named(b"rtdb/s3-fork-upload/v1\0");
+
 fn fork_multipart_id<'a>(token: &'a ForkUploadToken, namespace: &NamespaceId) -> Result<&'a str> {
     token.verify_namespace(namespace)?;
-    std::str::from_utf8(token.opaque()).ok().filter(|id| !id.is_empty())
+    token.body(FORK_UPLOAD).and_then(|body| std::str::from_utf8(body).ok()).filter(|id| !id.is_empty())
         .ok_or_else(|| fork_multipart_error(token.key(), "invalid fork multipart handle"))
 }
 
@@ -2008,7 +2013,8 @@ pub(crate) mod tests {
             let id = ForkUploadId("00000000-0000-0000-0000-000000000001".parse().unwrap());
             let token = store.allocate_fork(&key, id, 4).await.unwrap();
             assert_eq!(parts.load(Ordering::SeqCst), 0);
-            assert_eq!(token.opaque(), b"fixture-upload");
+            assert_eq!(token.body(FORK_UPLOAD), Some(b"fixture-upload".as_slice()));
+            assert_eq!(token.body(STAGED_UPLOAD), None);
             let expected = ExpectedObject { sha256: sha256(b"data"), length: Some(4) };
             let result = store.transfer_fork(&token, StagePayload::Bytes(Bytes::from_static(b"data")), expected).await.unwrap().open(&token, expected).unwrap();
             assert!(matches!(result, CreateOutcome::Created(_)));
@@ -2419,7 +2425,7 @@ pub(crate) mod tests {
                     digest: sha256(b"data"),
                     size: 4,
                 };
-                let token = UploadToken::mint(store.namespace().clone(), key, serde_json::to_vec(&payload).unwrap());
+                let token = UploadToken::mint(store.namespace().clone(), key, STAGED_UPLOAD, &serde_json::to_vec(&payload).unwrap());
                 store.complete(&token).await
             };
             let outcome = tokio::time::timeout(Duration::from_secs(10), async {
@@ -2514,7 +2520,7 @@ pub(crate) mod tests {
                 digest: sha256(b"data"),
                 size: 4,
             };
-            let token = UploadToken::mint(store.namespace().clone(), key, serde_json::to_vec(&payload).unwrap());
+            let token = UploadToken::mint(store.namespace().clone(), key, STAGED_UPLOAD, &serde_json::to_vec(&payload).unwrap());
             assert_eq!(store.complete(&token).await.unwrap(), CreateOutcome::Created(Tag("\"e1\"".into())));
             assert!(matches!(store.complete(&token).await, Err(Error::Closed(_))));
             assert!(matches!(store.complete(&token).await, Err(Error::ConflictingObject(_))));
@@ -2588,7 +2594,7 @@ pub(crate) mod tests {
             let (store, _) = open_probed(&config, http, Arc::new(ForkTestCredentials), IoRegion::new(rtdb_effects::system::monotonic())).await.unwrap();
             let key = ObjectKey::new("staged/item").unwrap();
             let empty = ForkUploadToken::mint(ForkUploadId(UploadOperationId::mint().0), store.namespace().clone(),
-                key.clone(), b"empty".to_vec());
+                key.clone(), FORK_UPLOAD, b"empty");
             assert_eq!(store.cancel_fork(&empty).await.unwrap().open(&empty, ()).unwrap(), ForkCancellation::AllocationReleased);
             assert_eq!(store.cancel_fork(&empty).await.unwrap().open(&empty, ()).unwrap(), ForkCancellation::AllocationReleased);
             let payload = S3UploadTokenPayload {
@@ -2598,7 +2604,7 @@ pub(crate) mod tests {
                 digest: sha256(b"data"),
                 size: 4,
             };
-            let token = UploadToken::mint(store.namespace().clone(), key, serde_json::to_vec(&payload).unwrap());
+            let token = UploadToken::mint(store.namespace().clone(), key, STAGED_UPLOAD, &serde_json::to_vec(&payload).unwrap());
             assert_eq!(store.abort(&token).await.unwrap(), AbortOutcome::Unconfirmed);
             assert_eq!(store.abort(&token).await.unwrap(), AbortOutcome::Unconfirmed);
             let ended = store.abort(&token).await.unwrap();
@@ -2676,7 +2682,7 @@ pub(crate) mod tests {
             config.endpoint = Some(origin);
             let (store, _) = open_probed(&config, http, Arc::new(ForkTestCredentials), IoRegion::new(rtdb_effects::system::monotonic())).await.unwrap();
             let key = ObjectKey::new("staged/mp-item").unwrap();
-            let token = ForkUploadToken::mint(fork_id, store.namespace().clone(), key, b"u-mp".to_vec());
+            let token = ForkUploadToken::mint(fork_id, store.namespace().clone(), key, FORK_UPLOAD, b"u-mp");
             let expected = ExpectedObject { sha256: sha256(b"data"), length: Some(4) };
             let owned = store.completed_fork(&token, expected).await.unwrap().open(&token, expected).unwrap().expect("owned multipart commit");
             assert_eq!(owned.tag, Tag("\"mp-1\"".into()));

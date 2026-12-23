@@ -94,6 +94,10 @@ enum AzureVersioning {
     Unversioned,
 }
 
+/// The handles of a staged upload and of a fork upload.
+const STAGED_UPLOAD: &[u8] = rtdb_value::format_tag::named(b"rtdb/azure-upload/v1\0");
+const FORK_UPLOAD: &[u8] = rtdb_value::format_tag::named(b"rtdb/azure-fork-upload/v1\0");
+
 impl AzureBlobStore {
     fn physical_key(&self, key: &ObjectKey) -> Result<ObjectKey> {
         match &self.prefix {
@@ -118,8 +122,9 @@ impl AzureBlobStore {
 
     fn decode_token(&self, token: &UploadToken) -> Result<AzureUploadTokenPayload> {
         token.verify_namespace(&self.namespace)?;
-        let payload: AzureUploadTokenPayload = serde_json::from_slice(token.opaque())
-            .map_err(|error| Error::Task(format!("malformed Azure upload token: {error}")))?;
+        let payload: AzureUploadTokenPayload = token.body(STAGED_UPLOAD)
+            .and_then(|body| serde_json::from_slice(body).ok())
+            .ok_or_else(|| Error::Task("malformed Azure upload token".into()))?;
         if (payload.block_ids.is_empty() && payload.size != 0)
             || payload.block_ids.len() > AZURE_MAX_BLOCKS
             || !payload.block_ids.iter().all(|id| valid_block_id(id))
@@ -1102,7 +1107,7 @@ impl BlobStore for AzureBlobStore {
                 size,
             })
             .map_err(|error| Error::Task(error.to_string()))?;
-            Ok(UploadToken::mint(store.namespace.clone(), key.clone(), opaque))
+            Ok(UploadToken::mint(store.namespace.clone(), key.clone(), STAGED_UPLOAD, &opaque))
         }).await
     }
 
@@ -1154,7 +1159,7 @@ impl BlobStore for AzureBlobStore {
         let namespace = self.namespace.clone();
         self.io.run_async(&ReadContext::foreground(), async move {
             let run_id = Uuid::new_v4();
-            Ok(ForkUploadToken::mint(id, namespace, key, run_id.as_bytes().to_vec()))
+            Ok(ForkUploadToken::mint(id, namespace, key, FORK_UPLOAD, run_id.as_bytes()))
         }).await
     }
 
@@ -1334,7 +1339,9 @@ impl AzureBlobStore {
     }
     fn fork_block_run(&self, token: &ForkUploadToken) -> Result<Uuid> {
         token.verify_namespace(&self.namespace)?;
-        Uuid::from_slice(token.opaque()).map_err(|_| Error::Task("invalid Azure fork handle".into()))
+        token.body(FORK_UPLOAD)
+            .and_then(|body| Uuid::from_slice(body).ok())
+            .ok_or_else(|| Error::Task("invalid Azure fork handle".into()))
     }
 
     async fn put_blocks(

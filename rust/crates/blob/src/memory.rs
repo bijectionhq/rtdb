@@ -37,6 +37,10 @@ use crate::{
     store::{BlobRetirement, BlobStore, DEFAULT_LIST_PAGE_LIMIT},
 };
 
+/// The handles of a staged upload and of a fork upload.
+const STAGED_UPLOAD: &[u8] = rtdb_value::format_tag::named(b"rtdb/memory-upload/v1\0");
+pub const FORK_UPLOAD: &[u8] = rtdb_value::format_tag::named(b"rtdb/memory-fork-upload/v1\0");
+
 #[derive(Clone, PartialEq, Eq)]
 enum Creator {
     Staged(UploadOperationId),
@@ -249,11 +253,16 @@ impl MemoryBlobStore {
 
     fn parse_token(&self, token: &UploadToken) -> Result<Uuid> {
         token.verify_namespace(&self.namespace)?;
-        let bytes: [u8; 16] = token
-            .opaque()
-            .try_into()
-            .map_err(|_| Error::Task("invalid memory upload token".into()))?;
-        Ok(Uuid::from_bytes(bytes))
+        token.body(STAGED_UPLOAD)
+            .and_then(|body| Uuid::from_slice(body).ok())
+            .ok_or_else(|| Error::Task("invalid memory upload token".into()))
+    }
+
+    fn fork_allocation(&self, token: &ForkUploadToken) -> Result<Uuid> {
+        token.verify_namespace(&self.namespace)?;
+        token.body(FORK_UPLOAD)
+            .and_then(|body| Uuid::from_slice(body).ok())
+            .ok_or_else(|| Error::Task("invalid memory fork handle".into()))
     }
 }
 
@@ -451,7 +460,7 @@ impl BlobStore for MemoryBlobStore {
             id,
             StagedEntry { key: key.clone(), bytes, aborted: false, completed: false },
         );
-        Ok(UploadToken::mint(self.namespace.clone(), key.clone(), id.as_bytes().to_vec()))
+        Ok(UploadToken::mint(self.namespace.clone(), key.clone(), STAGED_UPLOAD, id.as_bytes()))
     }
 
     async fn complete(&self, token: &UploadToken) -> Result<CreateOutcome> {
@@ -536,7 +545,7 @@ impl BlobStore for MemoryBlobStore {
             0xB10B_F09C_0000_0000_0000_0000_0000_0000
                 | u128::from(self.next_tag.fetch_add(1, Ordering::Relaxed)),
         );
-        let token = ForkUploadToken::mint(id, self.namespace.clone(), key.clone(), allocation.as_bytes().to_vec());
+        let token = ForkUploadToken::mint(id, self.namespace.clone(), key.clone(), FORK_UPLOAD, allocation.as_bytes());
         self.state.lock().fork_allocations.insert(allocation, token.clone());
         Ok(token)
     }
@@ -544,9 +553,7 @@ impl BlobStore for MemoryBlobStore {
     async fn transfer_fork(
         &self, token: &ForkUploadToken, payload: StagePayload, expected: ExpectedObject,
     ) -> Result<ForkReply<CreateOutcome>> {
-        token.verify_namespace(&self.namespace)?;
-        let allocation = Uuid::from_slice(token.opaque())
-            .map_err(|_| Error::Task("invalid memory fork handle".into()))?;
+        let allocation = self.fork_allocation(token)?;
         let key = token.key();
         let bytes = payload.into_verified_bytes(key, expected).await?;
         let mut state = self.state.lock();
@@ -564,9 +571,7 @@ impl BlobStore for MemoryBlobStore {
     }
 
     async fn cancel_fork(&self, token: &ForkUploadToken) -> Result<ForkReply<ForkCancellation, ()>> {
-        token.verify_namespace(&self.namespace)?;
-        let allocation = Uuid::from_slice(token.opaque())
-            .map_err(|_| Error::Task("invalid memory fork handle".into()))?;
+        let allocation = self.fork_allocation(token)?;
         let mut state = self.state.lock();
         if let Some(recorded) = state.fork_allocations.get(&allocation) {
             if recorded != token { return Err(Error::InvalidKey(token.key().to_string())); }
@@ -580,9 +585,7 @@ impl BlobStore for MemoryBlobStore {
         token: &ForkUploadToken,
         expected: ExpectedObject,
     ) -> Result<ForkReply<Option<BlobMeta>>> {
-        token.verify_namespace(&self.namespace)?;
-        let _ = Uuid::from_slice(token.opaque())
-            .map_err(|_| Error::Task("invalid memory fork handle".into()))?;
+        self.fork_allocation(token)?;
         let op = Creator::Fork(token.clone());
         let state = self.state.lock();
         let observed = state

@@ -9,7 +9,7 @@ use rtdb_blob::{
     ListContinuation, ListPage, NamespaceId, ReadContext, ReplaceOutcome, StagePayload, StorageRoot, Tag, UploadToken,
     error::{Error, Result},
     key::ObjectKey,
-    memory::MemoryBlobStore,
+    memory::{FORK_UPLOAD, MemoryBlobStore},
     probe::Probe,
     sha256,
 };
@@ -502,7 +502,7 @@ async fn unconfirmed_fork_cancel_settles_owned_lost_success_and_keeps_absent_or_
     assert!(matches!(transfer.open(&other_native, expected), Err(Error::CorruptUnit { .. })));
     assert!(blob.completed_fork(&other_native, expected).await.unwrap().open(&other_native, expected).unwrap().is_none());
     let wrong_op = ForkUploadToken::mint(ForkUploadId(Uuid::new_v4()), blob.namespace().clone(),
-        full_owned.clone(), other_native.opaque().to_vec());
+        full_owned.clone(), FORK_UPLOAD, other_native.body(FORK_UPLOAD).unwrap());
     assert!(blob.cancel_fork(&wrong_op).await.is_err());
     let wrong_content = ExpectedObject { sha256: [0; 32], ..expected };
     let reply = blob.completed_fork(&owned_token, expected).await.unwrap();

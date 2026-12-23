@@ -1,4 +1,4 @@
-use std::sync::Arc;
+use std::{io::Write, sync::Arc};
 
 use futures::future::BoxFuture;
 use rtdb_budget::memory::MemoryBudget;
@@ -9,6 +9,7 @@ use rtdb_plan::{Scan, TemporalFilter};
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{
     error::{Anomaly, Result},
+    format_tag,
     id::{Iid, TableRef},
     position::TransactionKey,
     time::{Interval, TemporalBounds},
@@ -16,6 +17,9 @@ use rtdb_value::{
 };
 use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
+
+/// The request a coordinator sends to the node that owns a fragment.
+const FRAGMENT: &[u8] = format_tag::named(b"rtdb/scan-fragment/v1\0");
 
 /// The deepest split: 4^4 = 256 fragments.
 const MAXIMUM_DEPTH: u8 = 4;
@@ -133,13 +137,18 @@ impl ScanFragment {
             return Err(invalid(crate::errors::FRAGMENT_PREDICATE, "A scan fragment carries only portable predicates"));
         }
         let mut encoded = FragmentBytes::new(memory)?;
-        ciborium::into_writer(self, &mut encoded)
-            .map_err(|error| invalid(rtdb_format::errors::FRAGMENT_ENCODE, format!("Failed to encode scan fragment: {error}")))?;
+        let refused = |error: &dyn std::fmt::Display| {
+            invalid(rtdb_format::errors::FRAGMENT_ENCODE, format!("Failed to encode scan fragment: {error}"))
+        };
+        encoded.write_all(FRAGMENT).map_err(|error| refused(&error))?;
+        ciborium::into_writer(self, &mut encoded).map_err(|error| refused(&error))?;
         Ok(encoded)
     }
 
     /// Decodes a typed CBOR fragment request and verifies that every carried predicate is portable.
     pub fn decode_wire(bytes: &[u8]) -> Result<Self> {
+        let bytes = format_tag::body(FRAGMENT, bytes)
+            .ok_or_else(|| invalid(rtdb_format::errors::FRAGMENT_DECODE, "The scan fragment has another format"))?;
         let fragment: Self = ciborium::from_reader(bytes)
             .map_err(|error| invalid(rtdb_format::errors::FRAGMENT_DECODE, format!("Failed to decode scan fragment: {error}")))?;
         if fragment.scan.predicates.iter().any(|predicate| !portable(predicate)) {
@@ -301,10 +310,12 @@ mod tests {
         let memory = MemoryBudget::new(1 << 20);
         let err = invalid_fragment.encode_wire(&memory).unwrap_err();
         assert_eq!(err.code.name, "rtdb.query/fragment-predicate");
-        let mut raw = Vec::new();
+        let mut raw = FRAGMENT.to_vec();
         ciborium::into_writer(&invalid_fragment, &mut raw).unwrap();
         let err = ScanFragment::decode_wire(&raw).unwrap_err();
         assert_eq!(err.code.name, "rtdb.query/fragment-predicate");
+        let err = ScanFragment::decode_wire(&raw[FRAGMENT.len()..]).unwrap_err();
+        assert_eq!(err.code, rtdb_format::errors::FRAGMENT_DECODE);
     }
 }
 

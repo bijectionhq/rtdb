@@ -82,6 +82,22 @@
       "require": {
         "staged payload custody checks its version before it reads a field": "let \\(version, bytes\\) = bytes\\.split_first\\(\\)[^;]*;\\s*if \\*version != 2 \\{ return Err\\([^;]*; \\}\\s*let Some\\(\\(epoch, bytes\\)\\)"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/blob/src/object.rs"
+      ],
+      "require": {
+        "an upload token hands out its handle only behind the tag of the leaf": "pub fn mint\\(namespace: NamespaceId, key: ObjectKey, format: &'static \\[u8\\], body: &\\[u8\\]\\) -> Self \\{\\s*Self \\{ namespace, key, opaque: \\[format, body\\]\\.concat\\(\\) \\}[\\s\\S]*?pub fn body\\(&self, format: &'static \\[u8\\]\\) -> Option<&\\[u8\\]> \\{\\s*format_tag::body\\(format, &self\\.opaque\\)\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/query-scan/src/fragment.rs"
+      ],
+      "require": {
+        "a scan fragment is decoded only behind its tag": "let bytes = format_tag::body\\(FRAGMENT, bytes\\)[^;]*\\?;\\s*let fragment: Self = ciborium::from_reader\\(bytes\\)"
+      }
     }
   ]
 }

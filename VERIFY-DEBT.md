@@ -29,6 +29,12 @@ Every push to `main` is preceded by a manual `dev/check-static.sh` run.
 
 ## Run first
 
+- [ ] **An upload token and a scan fragment name their format.** Nothing was compiled, tested or proved, and `dev/check-static.sh` was not run.
+  Each blob leaf mints its token under its own tag and opens it through `UploadToken::body`; the raw bytes have no accessor any more.
+  `cargo check --locked --workspace --all-targets`, then `cargo test --locked -p rtdb-blob -p rtdb-azure -p rtdb-gcs -p rtdb-s3 -p rtdb-store-fs -p rtdb-store -p rtdb-unit-store -p rtdb-query-scan`.
+  The shell `format-tags` with 2 new rules and mutants, and `staging-disposal`, whose S3 allocation rule names the new call.
+  Reset: a fork-staging attempt that recorded a token before this change is refused by its leaf. Recreate the database, or delete the attempt and its uploads by hand.
+
 - [ ] **A key cannot be serialized, and one type holds a credential's text.** Nothing was compiled, tested or proved, and `dev/check-static.sh` was not run.
   `rtdb-outbound` no longer enables `zeroize`'s `serde` feature, so no `Zeroizing` in the workspace implements `Serialize`. `ClientIdentity`, which holds a private key, `TransportSecurity` and `TrustAnchors` lost theirs.
   Both lockfiles were edited by hand: `zeroize` lists no `serde`, and `rtdb-deploy` lists `rtdb-auth`. Check them with `cargo metadata --locked`. A `serde` that returns there names a dependency that enables the feature again.
