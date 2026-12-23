@@ -67,7 +67,7 @@ mod change_port;
 mod publication;
 mod change_feed;
 pub(crate) use authority_step::LineageSwap;
-use authority_step::{Change, Guard, Held, describes, guard, part_guards, reads_every_place};
+use authority_step::{Change, Guard, Held, TagWithoutGrant, attributed, describes, guard, part_guards, reads_every_place, submits};
 pub(crate) use change_feed::FeedPort;
 use change_port::Lifecycle;
 use change_feed::AttachedChanges;
@@ -1261,9 +1261,8 @@ impl WriteCall {
             let mut submit = transaction.bind(writer.db_log);
             submit.resolve_literal_unions();
             let turn = order.turn?;
-            if visibility.bound_authority() != rtdb_value::labels::BoundAuthority::Write
-                && !rtdb_typed::submit::erases_only(&submit.ops, submit.alternative.as_ref())
-            {
+            let writes = visibility.bound_authority() == rtdb_value::labels::BoundAuthority::Write;
+            if !submits(writes, rtdb_typed::submit::erases_only(&submit.ops, submit.alternative.as_ref())) {
                 return Err(Reason::Unauthorized(Default::default()));
             }
             // A fence lineage and an owner counter belong to a stable actor; a principal without one writes neither.
@@ -1692,10 +1691,9 @@ impl WriteCall {
                 (self.principal.decision_visibility(self.database.name()), provenance)
             }
         };
-        match provenance {
-            Some(provenance) => Ok((visibility, Some(WriteAdmission { provenance, client_tag }))),
-            None if client_tag.is_some() => Err(Reason::Unavailable(proto::Empty {})),
-            None => Ok((visibility, None)),
+        match attributed(provenance, client_tag) {
+            Ok(held) => Ok((visibility, held.map(|(provenance, client_tag)| WriteAdmission { provenance, client_tag }))),
+            Err(TagWithoutGrant) => Err(Reason::Unavailable(proto::Empty {})),
         }
     }
 

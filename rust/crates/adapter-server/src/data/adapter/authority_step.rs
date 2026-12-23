@@ -86,3 +86,29 @@ pub(crate) struct LineageSwap {
 pub(super) fn lineage_swap(_change: Change, writes_every_label: bool) -> Option<LineageSwap> {
     if writes_every_label { Some(LineageSwap { _sealed: () }) } else { None }
 }
+
+/// Whether a submission may be decided. One that only erases needs no Write, as the right to erase admitted it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (writes || erases_only)))]
+pub(super) fn submits(writes: bool, erases_only: bool) -> bool {
+    writes || erases_only
+}
+
+/// The client gave a tag to record beside its grant, and the caller has no grant to record.
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub(super) struct TagWithoutGrant;
+
+/// The grant and the client's tag that a write records. A tag is recorded beside a grant or refused, never dropped.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures match (grant, tag) {
+        (Some(grant), tag) => out == Ok::<Option<(G, Option<T>)>, TagWithoutGrant>(Some((grant, tag))),
+        (None, Some(_)) => out is Err,
+        (None, None) => out == Ok::<Option<(G, Option<T>)>, TagWithoutGrant>(None),
+    },
+))]
+pub(super) fn attributed<G, T>(grant: Option<G>, tag: Option<T>) -> Result<Option<(G, Option<T>)>, TagWithoutGrant> {
+    match (grant, tag) {
+        (Some(grant), tag) => Ok(Some((grant, tag))),
+        (None, Some(_)) => Err(TagWithoutGrant),
+        (None, None) => Ok(None),
+    }
+}

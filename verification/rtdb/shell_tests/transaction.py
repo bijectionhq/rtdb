@@ -3553,8 +3553,8 @@ class TransactionShellTests(ShellCase):
         law = "a typed submit places the admitted principal scope on the writer decision"
         self.check_rejected_replacements(
             "decisions-refuse", law,
-            "if visibility.bound_authority() != rtdb_value::labels::BoundAuthority::Write\n                && !rtdb_typed::submit::erases_only(&submit.ops, submit.alternative.as_ref())\n            {",
-            ("if false\n            {",),
+            "if !submits(writes, rtdb_typed::submit::erases_only(&submit.ops, submit.alternative.as_ref())) {",
+            ("if false {",),
         )
         self.check_rejected_replacements(
             "decisions-refuse", law, "let principal = self.receipt_principal();",

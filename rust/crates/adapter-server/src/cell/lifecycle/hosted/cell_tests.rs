@@ -1006,6 +1006,29 @@ async fn a_hosted_caller_forks_attaches_and_splits_only_a_database_that_it_reach
             assert_eq!(asked, Err(Reason::NoDecision(Empty {})), "{source:?}");
         }
     }
+
+    // The same key as an actor of another cell is in no audience here. The receipt of its own order admits that order alone.
+    let TenantSelector::CapabilityKey { key_digest, .. } = cell_wide.creator else { panic!("an assigned key names its actor") };
+    let elsewhere = TenantSelector::CapabilityKey {
+        cell: rtdb_domain::names::CellName::try_from("elsewhere".to_owned()).unwrap(), key_digest,
+    };
+    let visitor = super::super::BoundLifecycle {
+        caller: CallerScope::Pool { principal: rtdb_trust::actor::lifecycle_principal(key_digest, &elsewhere), pool: api.pool.clone() },
+        creator: elsewhere, ..assigned(&api, 8, RightSet::only(Right::Read), bits, Coverage::Cell)
+    };
+    let ask = |source| visitor.seal_terminal(split_from(own, source, proto::LifecycleMode::ReplayOnly));
+    for source in [None, Some(own), Some(ancestor), Some(foreign)] {
+        assert_eq!(ask(source).await, Err(forbidden.clone()), "{source:?}");
+    }
+    let ordered = LifecycleRequest::SealTerminal {
+        pool: api.pool.clone(), db: own, evidence: split_from(own, Some(ancestor), proto::LifecycleMode::Order).evidence,
+    };
+    let key = ReceiptKey::issued(visitor.caller.principal(), &issued_key(5)).unwrap();
+    api.desk.admit(&visitor.caller, &key, 1, ordered).await.unwrap();
+    assert_eq!(ask(Some(ancestor)).await, Err(Reason::NoDecision(Empty {})));
+    for source in [None, Some(own), Some(foreign)] {
+        assert_eq!(ask(source).await, Err(forbidden.clone()), "{source:?}");
+    }
 }
 
 /// Records each attach that reaches the placement, and answers none.

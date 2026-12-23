@@ -1,5 +1,5 @@
 {
-  "summary": "What a data call may ask beyond the right that bound it. Without the writer epoch, only a caller that may read every row reads every place, and only one that may also write and span guards every place. A publication part never spans, and the writer epoch alone describes no table. A change runs only under a verb that changes, and a lineage swap also needs Write over every label. Both need a permit that only these functions make. That the epoch is current is confirmed at delivery, and what the principal holds is read from the source.",
+  "summary": "What a data call may ask beyond the right that bound it. Without the writer epoch, only a caller that may read every row reads every place, and only one that may also write and span guards every place. A publication part never spans, and the writer epoch alone describes no table. A change runs only under a verb that changes, and a lineage swap also needs Write over every label. Both need a permit that only these functions make. That the epoch is current is confirmed at delivery, and what the principal holds is read from the source. A submission without Write only erases, and a client tag is recorded beside a grant or refused.",
   "caller_sources": [
     "rust/crates/adapter-server/src/data/adapter.rs"
   ],
@@ -18,7 +18,11 @@
     "proof::laws::no_guard_over_every_place_passes_unnoticed": "verification/verus/place_authority/laws.rs",
     "proof::laws::a_part_never_spans": "verification/verus/place_authority/laws.rs",
     "proof::laws::an_epoch_alone_describes_nothing": "verification/verus/place_authority/laws.rs",
-    "proof::laws::a_swap_needs_a_change_and_every_label": "verification/verus/place_authority/laws.rs"
+    "proof::laws::a_swap_needs_a_change_and_every_label": "verification/verus/place_authority/laws.rs",
+    "proof::authority_step::submits": "rust/crates/adapter-server/src/data/adapter/authority_step.rs",
+    "proof::authority_step::attributed": "rust/crates/adapter-server/src/data/adapter/authority_step.rs",
+    "proof::laws::only_an_erasure_goes_without_write": "verification/verus/place_authority/laws.rs",
+    "proof::laws::no_tag_is_dropped": "verification/verus/place_authority/laws.rs"
   },
   "controls": {
     "a_scoped_reader_reads_every_place": {
@@ -102,6 +106,40 @@
         {
           "file": "rust/crates/adapter-server/src/data/adapter/authority_step.rs",
           "function": "lineage_swap",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_reader_submits": {
+      "defect": "A caller without Write submits more than an erasure.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/data/adapter/authority_step.rs",
+          "find": "    writes || erases_only\n}",
+          "replace": "    writes || !erases_only\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/data/adapter/authority_step.rs",
+          "function": "submits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_tag_is_dropped": {
+      "defect": "A tag that cannot be recorded is dropped without a word.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/data/adapter/authority_step.rs",
+          "find": "(None, Some(_)) => Err(TagWithoutGrant),\n        (None, None) => Ok(None),",
+          "replace": "(None, Some(_)) => Ok(None),\n        (None, None) => Ok(None),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/data/adapter/authority_step.rs",
+          "function": "attributed",
           "category": "postcondition not satisfied"
         }
       ]

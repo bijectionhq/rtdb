@@ -1,6 +1,6 @@
 use vstd::prelude::*;
 
-use crate::authority_step::{change, describes, guard, lineage_swap, part_guards, reads_every_place, Guard, Held};
+use crate::authority_step::{attributed, change, describes, guard, lineage_swap, part_guards, reads_every_place, submits, Guard, Held};
 
 verus! {
 
@@ -49,6 +49,22 @@ pub fn a_swap_needs_a_change_and_every_label(changes: bool, every_label: bool) {
         None => None,
     };
     assert(swap is Some == (changes && every_label));
+}
+
+/// Without Write, a submission that does more than erase is never decided.
+pub fn only_an_erasure_goes_without_write(erases_only: bool) {
+    let out = submits(false, erases_only);
+    assert(out == erases_only);
+}
+
+/// A client learns of a tag that cannot be recorded.
+pub fn no_tag_is_dropped(grant: Option<u64>, tag: u64) {
+    let out = attributed(grant, Some(tag));
+    assert(match out {
+        Ok(Some(held)) => held.1 == Some(tag),
+        Ok(None) => false,
+        Err(_) => grant is None,
+    });
 }
 
 }

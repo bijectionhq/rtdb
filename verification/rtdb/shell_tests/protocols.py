@@ -1775,7 +1775,7 @@ class ProtocolsShellTests(ShellCase):
              "let (visibility, provenance) = permit.into_write_admission(actor).map_err(|error| refusal_of(&error))?;",
              "let (_, provenance) = permit.into_write_admission(actor).map_err(|error| refusal_of(&error))?;\n                let visibility = self.principal.decision_visibility(self.database.name());"),
             ("typed Submit consumes the exact capability projection for the effects that can be selected",
-             "None if client_tag.is_some() => Err(Reason::Unavailable(proto::Empty {})),\n", ""),
+             "match attributed(provenance, client_tag) {", "match attributed(provenance, None) {"),
             ("typed Submit consumes the exact capability projection for the effects that can be selected",
              "        self.authorize(rights)\n", "        self.authorize(RightSet::only(Right::Write))\n"),
         ):
