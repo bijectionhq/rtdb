@@ -3459,6 +3459,37 @@ mod erase_retirement {
         assert!(run().run_erasures(DATABASE).await.unwrap().is_empty());
     }
 
+    /// The receipt of the disposal takes the birth record. A create attempt that was stopped can write it again, and the
+    /// family has a key then.
+    #[tokio::test]
+    async fn the_settled_disposal_of_an_issuer_with_a_birth_record_ends_the_root_that_its_erase_waits_for() {
+        let (cell, ledger, writer) = retirement_fixture();
+        for position in [4, 8] { publish_erase(&ledger, &writer, position, &[[1; 32]], Default::default()).await; }
+        record_found(&cell, 8, &[EraseProgress::RootOwed { db: DATABASE.into_bytes(), at: 6, root: [6; 32] }]).await;
+        let evidence = async |position: u64| EraseProgressRecords::new(&cell.store, DOMAIN).evidence(DATABASE, position).await.unwrap();
+        let run = || crate::Collector::over(&cell.erasure, cell.keeper_time(DATABASE));
+        assert!(evidence(8).await.owes_a_root());
+
+        let records = CollectionRecords::new(&cell.store);
+        records.prepare_declared_loss_completion(DATABASE, 9, rtdb_log::WitnessedDeadline::from_micros(EXPIRED)).await.unwrap();
+        let leases = records.finish_disposal(DATABASE, cell.erasure.object_retirement()).await.unwrap().unwrap().lease_deadline;
+        cell.world.lock().unwrap().set_time(leases.as_micros() + 1);
+        assert!(run().run_erasures(DATABASE).await.unwrap().is_empty());
+        assert!(evidence(8).await.disposed.is_empty(), "no family is left to seal a record for");
+
+        lineage_secrets::write_birth(&cell.store, DATABASE, DATABASE).await.unwrap();
+        let early = run().run_erasures(DATABASE).await.unwrap_err();
+        assert_eq!(early.code, rtdb_log::errors::LOG_UNAVAILABLE, "a write of the cut-off writer can still land: {early:?}");
+        assert!(evidence(8).await.owes_a_root());
+
+        cell.world.lock().unwrap().set_time(leases.after_late_writes().unwrap().as_micros() + 1);
+        assert!(run().run_erasures(DATABASE).await.unwrap().is_empty());
+        let settled = evidence(8).await;
+        assert!(!settled.owes_a_root());
+        assert_eq!(settled.disposed, [(DATABASE.into_bytes(), 9)].into());
+        assert!(evidence(4).await.disposed.is_empty(), "an erase that waits for no root needs no record");
+    }
+
     /// `ReplacedRegionIsOutstanding`. Control: the same evidence purges the erase of a family founded here.
     #[tokio::test]
     async fn an_erase_of_an_imported_family_names_each_lost_region_until_it_is_stated_destroyed() {

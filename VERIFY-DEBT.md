@@ -4984,7 +4984,7 @@ It may name a row as stale because `glue.py` certifies the function; delete such
   Already passed on these inputs: `lean/RTDB.System.Compose.BornFork`.
 - fix(erasure): a takeover drops a pending root from the register, and the next writer can register the same root again. A pass recorded the pending roots that its plan had read as judged although its audit had not opened them, a receipt asked only its second reading of the register, and an issuer that owed a root and was disposed of kept its receipt waiting for good. Found by a review of `6760ed49a1`. Lean `RTDB.Erase.DroppedRoot` (2 controls). Nothing was compiled or run.
   Owes `lake build RTDB.Erase.DroppedRoot`, Verus `erase_joins` (new `audit_judged` with the control `judge_a_root_above_the_newest`), the shell gates `erase-shards`, `erase-retirement`, `purge-receipt`, `answer-guard`, `predicate-erasure`, `registered-retained-roots`, `lost-roots`, `owner-mask-fence` with their mutants, and `cargo test -p rtdb-erasure -p rtdb-writer` (new: `an_audit_judges_what_it_opened_and_what_a_published_root_replaced`, `a_root_that_left_the_register_and_came_back_was_not_read`).
-  Not covered: no test runs a takeover inside a pass or inside a receipt, and none runs `Collector::discharge_issuer`.
+  Not covered: no test runs a takeover inside a pass or inside a receipt.
   Already passed on these inputs: `lean/RTDB.Erase.DroppedRoot`.
 - fix(erasure): a receipt asks what was judged before its first reading of the register, because a pass can count a root as replaced after a takeover dropped it, while the receipt still passes the claims of its files by that root. `RTDB.Erase.DroppedRoot` no longer assumes that a published root names the files of a dropped one (3 controls). Nothing was compiled or run.
   Owes `lake build RTDB.Erase.DroppedRoot`, the shell gate `purge-receipt` with its mutants, `cargo test -p rtdb-erasure`.
@@ -5070,7 +5070,7 @@ It may name a row as stale because `glue.py` certifies the function; delete such
   Not covered: no test runs a disposal beside a birth whose head is missing (`Collector::birth_without_head`), and none destroys the series of a database and then opens a page that was stored later. A birth that a declared loss or a fork registered and that nobody finishes or refuses keeps the erase of its parent pending, with a warning in the log and no incident. The disposal destroys generation 1 only where key retirement is configured (`Reclamation::forget_ended`). In a living database, a process that read the index before an erase, stopped, and then stores a page leaves the row in a sealed page until the next review.
   Already passed on these inputs: `lean/RTDB.Erase.SealedCopies`.
 - open: rows left at the end of the reclamation strand (2026-12-22).
-  Tests that run a takeover inside a pass and inside a receipt, and one that runs `Collector::discharge_issuer`.
+  Tests that run a takeover inside a pass and inside a receipt.
   Four shell rules matched no source before `6760ed49a1`: `retirement-gate` "the domain collector setter stores only checked retirement authority", `root-publication-exclusive` "HG6 every mask publication adds its own Publishing instance and settles the issuer's subtree before the mark", `erase-follow-up-dues` "a recovered ledger entry arms its follow-ups again before the masking mark passes the erase", `reverse-birth` "current reads use exact catalog roots before testing membership". All four were read on 2026-12-23: the source does what each name says.
   No erase run inside the open of a successor, because the database does not serve until it ends. A bound for one run in the writer's turn that keeps its progress. A growing pause between tries, held in memory. An incident for a root that stays withheld.
   `SetHistoryWindow` narrows the window without an expected value and without a statement about legal holds. The fence census skips a head whose route names another pool, and a Hot head without a route, instead of answering that it is unsettled (suspected, by reading).
@@ -7354,7 +7354,7 @@ It may name a row as stale because `glue.py` certifies the function; delete such
   To write first:
   - `rtdb-host`: a keyed lane passes the birth of a fork and of a loss successor through the wire;
   - `rtdb-cell`: a node without the key of its segment hands the database to a second node whose key home answers;
-  - `rtdb-erasure`: a takeover inside a pass, a takeover inside a receipt, and a run of `Collector::discharge_issuer`.
+  - `rtdb-erasure`: a takeover inside a pass, and a takeover inside a receipt.
 - Two starts that an entry above asks for (2026-12-23): a keeper host on the selected AMI with swap, crash kernels and hibernation off, and both alert files loaded in Prometheus while keeper hosts of two zones are gone.
   Needs a machine.
 - **A table drop under the turn of another caller, and two reopens (tx, writer, 2026-12-23, unverified).** `candidate_changes` takes the definition of a dropped table from the versions that stand, which are the ones its decision read. Before, the drop failed with `rtdb/read-set-miss` instead of yielding. By reading, a replay never asks for the whole history of a row that its record only wrote: the author computes the coordinates and the labels, and the entry carries them. Owed: `cargo test --locked -p rtdb-writer --lib a_table_drop_yields_to_the_turn_of_another_caller` and `… a_writer_reopens_after_a_change_whose_coordinates_lie_below_the_standing_version`.
@@ -7830,3 +7830,5 @@ It may name a row as stale because `glue.py` certifies the function; delete such
 - fix(tx): a SQL claim fails after an erase by unit of a row that it read, and a row claim is tested against each kind of later change. Nothing ran.
   Owes `cargo test --locked -p rtdb-tx --lib a_sql_claim` and `-p rtdb-tx --lib a_row_claim_fails_after`.
   No law composes `claim_step::unchanged` with `RTDB.Read.BelievedRead`: that the versions left out decide no claim is shown by reading and by tests.
+- test(erasure), 2026-12-23: a run of `Collector::discharge_issuer` for an issuer whose disposal has settled. By reading, `finish_disposal` takes the birth record before it stores the receipt, so the function records something only where a stopped create attempt writes the record again. In every other run it returns at once. Whether the function is needed is open. Not run:
+  `cargo test --locked -p rtdb-erasure --lib the_settled_disposal_of_an_issuer_with_a_birth_record`.
