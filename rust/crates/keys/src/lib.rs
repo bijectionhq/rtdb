@@ -29,10 +29,6 @@ pub mod tokens;
 pub use bucket::{
     BucketKeyService, BucketPosture, DomainKey, KeyBucket, KeyPosture, Medium, RegionalGenerations, StorageDomain,
 };
-pub use compartment::{
-    CompartmentKeyScope, compartment_key_space, compartment_keyring_id,
-    is_database_series_retired_in_all_regions, is_generation_retired_in_all_regions,
-};
 #[cfg(any(test, feature = "test-support"))]
 pub use faulty::FaultyKeyService;
 pub use service::{

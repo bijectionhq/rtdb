@@ -856,10 +856,6 @@ rust/crates/keys/src/bucket/memory.rs	decrypt	shell	one Record::open call, which
 rust/crates/keys/src/bucket/memory.rs	encrypt	shell	one Record::seal call; open callees: bind (keys/src/bucket.rs)
 rust/crates/keys/src/bucket/memory.rs	get	shell	one lookup under the lock
 rust/crates/keys/src/bucket/memory.rs	names	shell	copies the names of the map
-rust/crates/keys/src/compartment.rs	compartment_unit_keyring	shell	passes the lineage and the unit to PublicationKeys::for_compartment
-rust/crates/keys/src/compartment.rs	ensure_compartment_key	shell	passes the keyring of the unit to ensure_keyring
-rust/crates/keys/src/compartment.rs	keyring_id	shell	passes the lineage and the unit to compartment_keyring_id; open callees: compartment_keyring_id (this file)
-rust/crates/keys/src/compartment.rs	retire_compartment_key	shell	passes the keyring of the unit to retire; open callees: retire (keys/src/keyrings/keyring.rs)
 rust/crates/keys/src/database_keys.rs	destroy_series	shell	passes the space of the grant to destroy_series_in; open callees: destroy_series_in (this file)
 rust/crates/keys/src/database_keys.rs	state	shell	passes the named generation to the service; open callees: state (keys/src/bucket.rs or keys/src/family_head/recovery/family_state.rs or keys/src/memory.rs)
 rust/crates/keys/src/database_secret.rs	fixed_subkeys	shell	passes the secret to DatabaseSubkeys::derive

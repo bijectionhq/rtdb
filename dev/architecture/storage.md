@@ -312,7 +312,7 @@ For a pure Parquet output, `cold_object_scope` combines the compartment digest a
 `PublicationKeys::for_compartment` uses that scope within the lineage.
 `File::cold_compartment` checks the expected ring and the separate data and metadata ordinals.
 A sibling output with the same unit has its own scope, so a compartment label alone cannot retire its key.
-`CompartmentKeyScope::is_compartment_key_retired_in_all_regions` settles the keyring through `UnitKeyrings::settle` and returns `true` only on `KeyringRegions::Retired` (failing closed `false` for `Live`, `Behind`, or `Absent`), and `is_generation_retired_in_all_regions` similarly requires `replica_in_step` and `GenerationState::Destroyed` across both key buckets.
+Its retirement is the retirement of any other keyring, and counts only once `UnitKeyrings::settle` answers `KeyringRegions::Retired`.
 
 ### What a region recovery promises
 

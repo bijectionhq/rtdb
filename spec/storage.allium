@@ -779,7 +779,8 @@ rule CompareAndSwapRegister {
 rule RetireKeyGeneration {
     -- A retired key generation can no longer seal or open units once its objects are superseded and drained.
     -- Each pure Parquet data object has a dedicated keyring derived from its lineage, exact single unit and fresh immutable name.
-    -- Two-region compartment retirement (`CompartmentKeyScope::is_compartment_key_retired_in_all_regions` and `is_generation_retired_in_all_regions`) fails closed (`false`) until both serving and recovery key buckets hold the tombstone (`KeyringRegions::Retired` or `GenerationState::Destroyed` with `replica_in_step`).
+    -- That keyring counts as retired only where `UnitKeyrings::settle` answers `KeyringRegions::Retired`, so both key buckets hold its tombstone.
+    -- A generation reads `GenerationState::Destroyed` only where both key buckets hold its tombstone, and `Destroying` while only the serving one does.
     when: KeyGenerationRetired(store, gen, successor_gen)
     requires: gen != successor_gen and not store.retired_keys.contains(successor_gen)
 
