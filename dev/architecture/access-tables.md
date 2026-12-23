@@ -24,7 +24,7 @@ The requests are the variants of `Request` in `rust/crates/cell/src/peer.rs`, un
 | `DisposeRegisters` | The register key | The marker is of the sender's pool, and the head proves the drop | Sound |
 | `RotateGrantRoot` | The rotation | The signatures of the rotation itself | Sound |
 | `RegisterReceiptPolicy` | The clock bounds of a node | Certificate alone, because a node sends it before it publishes its entry | Small, open. The bounds join and never shrink, up to `MAX_CLOCK_BOUND_US`, so one node can delay collection in its pool for good |
-| `ReclaimReceiptBirths` | A keeper time | Control's own clock bounds it from above (60 s, or the configured lag) | Closed upwards. The keepers sign nothing here, so a wrong upper end can still keep a store admission open |
+| `ReclaimReceiptBirths` | A keeper time | Control's own clock bounds it from above (60 s, or the configured lag) | Closed upwards. It raises receipt floors alone, by up to that lag too early. See "Keeper time" |
 
 ### From Control to a data node
 
@@ -35,7 +35,19 @@ The requests are the variants of `Request` in `rust/crates/cell/src/peer.rs`, un
 | `RootsRotated` | A version of the grant roots | Live entry, reused no longer than its lease | Closed. Before, a former Control could name the highest version and stop all admission |
 | `AppendRoutes` | The pool | Live entry | Sound |
 | `Maintenance.Apply` | Database, work | Live entry at the open and at each call | Sound |
-| `Read` of the fork time, answered by the node | A keeper time | Control's own clock bounds it from above | Closed upwards, as for `ReclaimReceiptBirths` |
+| `Read` of the fork time, answered by the node | A keeper time | Control's own clock bounds it from above, and for a store admission from below too | Closed in the harmful direction. Small, open: a node can still delay a store admission. See "Keeper time" |
+
+#### Keeper time
+
+A node states keeper time in its own words, and the keepers' signatures stay with the node.
+Logkeeper's `Witnessed` could go to Control: it carries the nonce and every signed answer, and `Witnessed::offline_bounds` checks it without the round.
+We do not send it, for three reasons:
+
+- It would prove the lower end only. A lower end stays true for ever, so an old answer does no harm there. Control sees no sign that the upper end is new: `Clock::witness` draws the nonce itself, so Control cannot give one.
+- Control holds no trust anchors of the keepers today, and would need them and the retired list.
+- What it would win is the lag of 60 s by which a node can raise a receipt floor too early. The store admission does not depend on it.
+
+To close it, Logkeeper has to take a nonce from the caller of `Clock::witness`. Then Control sends one with `Read(ForkTime)` and the answer proves both ends.
 
 ### Between nodes
 

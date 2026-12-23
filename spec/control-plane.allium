@@ -1518,6 +1518,7 @@ rule CellIngressDispatchesEachAuthorizedRpc {
 -- A node and a read follower take the notice of a root rotation under an entry as for a read. The version in it closes admission until the roots of that version are read, so a dead Control process could otherwise close it for good. A node that refuses the notice reads the roots within 30 seconds.
 -- A node ships a recovery image, or seats and parks a head for one, only for a node of the designated pool that the published membership of that pool holds as live.
 -- A keeper time that a node states is believed only up to Control's own clock and what that clock can lie behind, 60 seconds at least. This holds for the floor of receipt births, for the receipt watermarks and for the floor of a store admission, which hold for the whole cell and never go down.
+-- A store admission's wait also trusts no early time of a node. The round is widened to hold Control's own time and what its clock can lie behind by the cell's policy, so the floor moves only after the whole wait by Control's clock and by the stated round.
 -- Without a live entry, or while the roster cannot be read, the order is refused CONTROL_UNSEEN. The refusal is retryable, and nothing was done.
 -- A Control process enters, renews and repairs the roster in the registers alone. It needs none of these orders for that, so a lost or empty roster heals when the Control processes that run enter it again.
 -- The local pool desk executes its admitted seal without issuing or consuming peer authority.

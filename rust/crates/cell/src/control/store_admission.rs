@@ -40,7 +40,8 @@ impl ControlPlane {
         }
     }
 
-    /// One keeper round, answered by a live pool under at least the cell's clock policy.
+    /// One keeper round, answered by a live pool under at least the cell's clock policy. The answer is the word of a node, and a
+    /// floor that moves early lets a build write that the admission no longer lists. So it is widened to hold Control's own time.
     async fn keeper_witness(&self) -> Result<ForkTimeWitness> {
         let minimum = self.acquire_clock_policy().await?;
         for pool in self.membership().receipt_probe_window(None, MAX_WITNESS_POOLS) {
@@ -49,7 +50,8 @@ impl ControlPlane {
                 && let Ok(witness) = answer.fork_time_witness().and_then(|witness| self.believed(witness))
                 && witness.covers(minimum.into_inner())
             {
-                return Ok(witness);
+                let behind = i64::try_from(minimum.into_inner().max_behind_us).unwrap_or(i64::MAX);
+                return Ok(witness.holding(rtdb_value::timestamp::Timestamp(self.wall.now().as_micros().saturating_add(behind))));
             }
         }
         Err(Anomaly::from_code(rtdb_log::errors::UNWITNESSED, "No pool of the cell answered with keeper time"))

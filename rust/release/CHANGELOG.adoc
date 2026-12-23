@@ -863,6 +863,7 @@ One that died without leaving it orders nothing once its lease of 15 seconds has
 Its reads, and its notice that the grant roots were rotated, are taken for the rest of that lease.
 A recovery image is shipped only for a live node of the designated pool.
 Control ignores a keeper time that lies more than a minute ahead of its own clock, or more than its configured clock bound if that is larger, and logs a warning. A Control host whose clock is that far behind collects no receipts.
+A store admission's floor moves only once Control's own clock has passed the whole wait too. A node that stated an old keeper time could end that wait at once.
 During the start of a Control process, a node can answer `rtdb.multi/control-unseen`. It has done nothing then, and Control asks again.
 A node needs its read right on the roster for this, which the policies of this release and earlier ones already give.
 
