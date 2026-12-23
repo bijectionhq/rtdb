@@ -62,6 +62,7 @@ External connectors submit data through RTDB's transaction surface and own upstr
 [How a keeper accepts evidence of a CA that may no longer connect](logkeeper-retired-ca-proposal.md) is a proposal to Logkeeper, and nothing in it is built.
 [Which evidence still needs a former CA](ca-census-proposal.md) is a proposal, and nothing in it is built.
 [How a write session waits for memory](memory-wait-proposal.md) is a proposal, and nothing in it is built.
+[How much memory one SQL transaction may take](transaction-memory-proposal.md) is a proposal, and nothing in it is built.
 
 ## 1. Foundation
 
