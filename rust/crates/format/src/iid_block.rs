@@ -258,6 +258,78 @@ fn seek(keys: &[[u8; 16]], from: usize, key: &[u8; 16]) -> usize {
     at
 }
 
+/// Where the rows of `key` begin and end, looked for from row `from` on. Every row before `from` has a lesser key.
+///
+/// The steps double until one reaches the key, and a bisection of the last step ends the search.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires ascending(keys@), from <= keys@.len(),
+    ensures
+        from <= out.0 <= out.1 <= keys@.len(),
+        forall|i: int| from <= i < out.0 ==> lex::before(#[trigger] keys@[i]@, key@),
+        forall|i: int| out.0 <= i < out.1 ==> #[trigger] keys@[i]@ == key@,
+        forall|i: int| out.1 <= i < keys@.len() ==> lex::before(key@, #[trigger] keys@[i]@),
+))]
+pub(crate) fn rows_of(keys: &[[u8; 16]], from: usize, key: &[u8; 16]) -> (usize, usize) {
+    let mut low = from;
+    let mut step = 1usize;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            ascending(keys@), from <= low <= keys@.len(), 1 <= step, step <= keys@.len() || step == 1,
+            forall|i: int| from <= i < low ==> lex::before(#[trigger] keys@[i]@, key@),
+        ensures step <= keys@.len() - low ==> !lex::before(keys@[low + step - 1]@, key@),
+        decreases keys@.len() - low,
+    ))]
+    while step <= keys.len() - low && less(&keys[low + step - 1], key) {
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert forall|i: int| from <= i < low + step implies lex::before(#[trigger] keys@[i]@, key@) by {
+                if i >= low { trails(keys@[i]@, keys@[low + step - 1]@, key@); }
+            }
+        }
+        low += step;
+        if step <= keys.len() / 2 { step *= 2; }
+    }
+    let high = if step <= keys.len() - low { low + step - 1 } else { keys.len() };
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert forall|i: int| high <= i < keys@.len() implies !lex::before(#[trigger] keys@[i]@, key@) by {
+            chained(key@, keys@[high as int]@, keys@[i]@);
+        }
+        assert forall|i: int, j: int| low <= i < j < high && lex::before(#[trigger] keys@[j]@, key@)
+            implies lex::before(#[trigger] keys@[i]@, key@) by {
+            trails(keys@[i]@, keys@[j]@, key@);
+        }
+    }
+    let test = {
+        #[cfg_attr(verus_keep_ghost, verus_spec(held => ensures held == lex::before(item@, key@)))]
+        |item: &[u8; 16]| -> bool { less(item, key) }
+    };
+    #[cfg(verus_keep_ghost)]
+    proof_with! { Ghost(|item: [u8; 16]| lex::before(item@, key@)) }
+    let start = cut::partition_within(keys, low, high, test);
+    let mut end = start;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            ascending(keys@), start <= end <= keys@.len(),
+            forall|i: int| start <= i < keys@.len() ==> !lex::before(#[trigger] keys@[i]@, key@),
+            forall|i: int| start <= i < end ==> #[trigger] keys@[i]@ == key@,
+        ensures end < keys@.len() ==> lex::before(key@, keys@[end as int]@),
+        decreases keys@.len() - end,
+    ))]
+    while end < keys.len() && !less(key, &keys[end]) {
+        #[cfg(verus_keep_ghost)]
+        proof! { lex::order(key@, keys@[end as int]@); }
+        end += 1;
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert forall|i: int| end <= i < keys@.len() implies lex::before(key@, #[trigger] keys@[i]@) by {
+            leads(key@, keys@[end as int]@, keys@[i]@);
+        }
+    }
+    (start, end)
+}
+
 /// [`seek`] in a selection.
 #[inline]
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

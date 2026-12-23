@@ -18,26 +18,6 @@ pub fn prefetch_read_l1<T>(_slot: &T) {
     }
 }
 
-#[inline]
-pub(crate) fn equal16(a: &[u8; 16], b: &[u8; 16]) -> bool {
-    // SAFETY: both unaligned loads have exactly 16 readable bytes.
-    #[cfg(target_arch = "x86_64")]
-    unsafe {
-        use core::arch::x86_64::*;
-        let x = _mm_loadu_si128(a.as_ptr().cast());
-        let y = _mm_loadu_si128(b.as_ptr().cast());
-        _mm_movemask_epi8(_mm_cmpeq_epi8(x, y)) == 0xffff
-    }
-    #[cfg(all(target_arch = "aarch64", target_feature = "neon"))]
-    // SAFETY: both loads have exactly 16 readable bytes.
-    unsafe {
-        use core::arch::aarch64::*;
-        vminvq_u8(vceqq_u8(vld1q_u8(a.as_ptr()), vld1q_u8(b.as_ptr()))) == 255
-    }
-    #[cfg(not(any(target_arch = "x86_64", all(target_arch = "aarch64", target_feature = "neon"))))]
-    { a == b }
-}
-
 /// Original positions in key order, grouping equal keys contiguously.
 #[allow(clippy::indexing_slicing, reason = "The order holds the positions of the keys.")]
 pub fn permutation<T: Ord>(keys: &[T]) -> Vec<usize> {
@@ -89,7 +69,6 @@ mod tests {
                     let x = a.first_chunk::<16>().unwrap();
                     let y = b.first_chunk::<16>().unwrap();
                     assert_eq!(compare16(x, y), x.cmp(y));
-                    assert_eq!(equal16(x, y), x == y);
                 }
             }
         }

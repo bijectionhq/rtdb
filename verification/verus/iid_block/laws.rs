@@ -1,4 +1,4 @@
-use crate::iid_block::{chained, contains, holds, in_order, intersects, intervals_meet, meets, of_page, selection_meets};
+use crate::iid_block::{chained, contains, holds, in_order, intersects, intervals_meet, meets, of_page, rows_of, selection_meets};
 use crate::id::Iid;
 use crate::lex;
 use vstd::prelude::*;
@@ -104,6 +104,43 @@ fn intervals_skip_no_file(rows: Ghost<Seq<[u8; 16]>>, spans: &[(Iid, Iid)], firs
                 }
             }
         }
+    }
+}
+
+/// LAW IID-BLOCK-7. A batch read that looks for each wanted id behind the rows of the one before it finds every row of
+/// every wanted id.
+fn a_batch_read_finds_every_row(keys: &[[u8; 16]], probes: &[Iid])
+    requires
+        crate::iid_block::ascending(keys@),
+        forall|i: int, j: int| 0 <= i < j < probes@.len() ==> lex::before((#[trigger] probes@[i]).0@, (#[trigger] probes@[j]).0@),
+{
+    let mut cursor = 0usize;
+    let mut j = 0usize;
+    while j < probes.len()
+        invariant
+            crate::iid_block::ascending(keys@), cursor <= keys@.len(),
+            forall|i: int, k: int| 0 <= i < k < probes@.len() ==> lex::before((#[trigger] probes@[i]).0@, (#[trigger] probes@[k]).0@),
+            forall|r: int, k: int| 0 <= r < cursor && j <= k < probes@.len() ==> lex::before(#[trigger] keys@[r]@, (#[trigger] probes@[k]).0@),
+        decreases probes@.len() - j,
+    {
+        let (start, end) = rows_of(keys, cursor, &probes[j].0);
+        proof {
+            let wanted = probes@[j as int].0@;
+            assert forall|r: int| 0 <= r < keys@.len() && #[trigger] keys@[r]@ == wanted implies start <= r < end by {
+                lex::order(wanted, wanted);
+                if r < cursor { assert(lex::before(keys@[r]@, probes@[j as int].0@)); }
+            }
+            assert forall|r: int, k: int| 0 <= r < end && j + 1 <= k < probes@.len()
+                implies lex::before(#[trigger] keys@[r]@, (#[trigger] probes@[k]).0@) by {
+                if start <= r {
+                    assert(keys@[r]@ == wanted);
+                } else if cursor <= r {
+                    lex::transitive(keys@[r]@, wanted, probes@[k].0@);
+                }
+            }
+        }
+        cursor = end;
+        j += 1;
     }
 }
 

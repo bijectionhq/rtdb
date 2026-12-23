@@ -1,12 +1,13 @@
 {
-  "summary": "A page's sorted block of entity ids answers a point, a range and a selection exactly, so a read that skips a page on it skips no row it wants. The ids and the id intervals of a read answer exactly whether one lies between two bounds, so a read that skips a file, a branch or a page by its bounds skips no row it wants. A walk beside rows whose ids never descend tells of each whether it is wanted. A new block holds the id of every row of its page, as often as the page has it, so a point read of a row finds its page. That a patch keeps the ids of a page, and that the bounds enclose them, are premises of the laws. The one trusted library specification is the value of u128::from_be_bytes (iid_native).",
+  "summary": "A page's sorted block of entity ids answers a point, a range and a selection exactly, so a read that skips a page on it skips no row it wants. The ids and the id intervals of a read answer exactly whether one lies between two bounds, so a read that skips a file, a branch or a page by its bounds skips no row it wants. A walk beside rows whose ids never descend tells of each whether it is wanted. A batch read of ascending ids finds every row of every wanted id, in a page whose ids ascend. A new block holds the id of every row of its page, as often as the page has it, so a point read of a row finds its page. That a patch keeps the ids of a page, and that the bounds enclose them, are premises of the laws. The one trusted library specification is the value of u128::from_be_bytes (iid_native).",
   "caller_sources": [
     "rust/crates/format/src/run_index.rs",
     "rust/crates/fold-persisted/src/persisted/page_reader.rs",
     "rust/crates/fold-persisted/src/persisted/read_set/scan.rs",
     "rust/crates/query-operators/src/join_filters.rs",
     "rust/crates/query/src/scan.rs",
-    "rust/crates/format/src/metadata.rs"
+    "rust/crates/format/src/metadata.rs",
+    "rust/crates/format/src/iid_prefix.rs"
   ],
   "flags": [
     "--no-external-by-default"
@@ -36,7 +37,9 @@
     "proof::laws::a_written_block_hides_no_row": "verification/verus/iid_block/laws.rs",
     "proof::iid_native::number_order": "rust/crates/format/src/iid_native.rs",
     "proof::iid_native::extended": "rust/crates/format/src/iid_native.rs",
-    "proof::iid_native::before": "rust/crates/format/src/iid_native.rs"
+    "proof::iid_native::before": "rust/crates/format/src/iid_native.rs",
+    "proof::iid_block::rows_of": "rust/crates/format/src/iid_block.rs",
+    "proof::laws::a_batch_read_finds_every_row": "verification/verus/iid_block/laws.rs"
   },
   "controls": {
     "a_descent_is_accepted": {
@@ -171,6 +174,40 @@
         {
           "file": "rust/crates/format/src/iid_native.rs",
           "function": "before",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_last_step_ends_the_search": {
+      "defect": "The rows behind the last step that landed are not searched.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/iid_block.rs",
+          "find": "low + step - 1 } else { keys.len() }",
+          "replace": "low + step - 1 } else { low }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/iid_block.rs",
+          "function": "rows_of",
+          "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "a_found_row_is_left_out": {
+      "defect": "A batch read finds the first row of an id and reports none.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/iid_block.rs",
+          "find": "    (start, end)\n}",
+          "replace": "    (start, start)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/iid_block.rs",
+          "function": "rows_of",
           "category": "postcondition not satisfied"
         }
       ]
