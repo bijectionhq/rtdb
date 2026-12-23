@@ -477,6 +477,18 @@ pub fn compare_values(left: &Value, right: &Value) -> Ordering {
     }
 }
 
+/// The one form of an exact number: an integer where the value is one that `Int64` holds, and otherwise the decimal
+/// with no trailing zero (verified `decimal_order::reduced`). Two exact numbers have the same form exactly where
+/// [`compare_values`] ties them. Every other value is its own form.
+pub fn number_form(value: Value) -> Value {
+    let Value::Decimal { scale, unscaled } = value else { return value };
+    let (unscaled, scale) = decimal_order::reduced(unscaled, scale);
+    match i64::try_from(unscaled) {
+        Ok(whole) if scale == 0 => Value::Int64(whole),
+        _ => Value::Decimal { scale, unscaled },
+    }
+}
+
 /// The canonical order of two operands of one domain ([`compare_values`]). A null has its place there; a predicate asks
 /// [`compare_truth`]. Refuses non-comparable variants and cross-domain pairs (such as `Int64` vs `Float64`) instead of
 /// falling through to enum-discriminant order.

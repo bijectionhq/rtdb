@@ -1,5 +1,5 @@
 {
-  "summary": "The exact order of two decimals at every coefficient size: decimals compares the signs, then the coefficients at the larger scale within i128 (None when that leaves i128), and numerals decides the same order over coefficients written as numerals (the big-integer path of order.rs compare_decimals): the signs, the places of the leading digits, then the digits padded with zeros to one length (padded_value: rescaling is padding; digit_order_value: equal-length digits order by value lexicographically). Both are proved against the spec decimal_order, which link area decimal_order proves equal to Lean RTDB.Query.Relational.decimalOrder (text_value is numeralText). The order is mirrored and transitive across scales.",
+  "summary": "The exact order of two decimals at every coefficient size: decimals compares the signs, then the coefficients at the larger scale within i128 (None when that leaves i128), and numerals decides the same order over coefficients written as numerals (the big-integer path of order.rs compare_decimals): the signs, the places of the leading digits, then the digits padded with zeros to one length (padded_value: rescaling is padding; digit_order_value: equal-length digits order by value lexicographically). Both are proved against the spec decimal_order, which link area decimal_order proves equal to Lean RTDB.Query.Relational.decimalOrder (text_value is numeralText). The order is mirrored and transitive across scales. reduced writes a decimal with no trailing zero, and decimals of one value have one such form.",
   "caller_sources": [
     "rust/crates/value/src/order.rs",
     "rust/crates/typed/src/query/tuple_expr.rs"
@@ -32,7 +32,10 @@
     "proof::laws::a_factor_keeps_the_order": "verification/verus/decimal_order/laws.rs",
     "proof::laws::at_one_scale": "verification/verus/decimal_order/laws.rs",
     "proof::laws::the_order_is_mirrored": "verification/verus/decimal_order/laws.rs",
-    "proof::laws::the_order_is_transitive": "verification/verus/decimal_order/laws.rs"
+    "proof::laws::the_order_is_transitive": "verification/verus/decimal_order/laws.rs",
+    "proof::production::reduced": "rust/crates/value/src/decimal_order.rs",
+    "proof::laws::more_places_end_in_a_zero": "verification/verus/decimal_order/laws.rs",
+    "proof::laws::one_value_has_one_reduced_form": "verification/verus/decimal_order/laws.rs"
   },
   "controls": {
     "signs_reversed": {
@@ -155,6 +158,40 @@
         {
           "file": "rust/crates/value/src/decimal_order.rs",
           "function": "read_numeral",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_trailing_zero_stays": {
+      "defect": "A decimal keeps a trailing zero, so an equal decimal has another form.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/decimal_order.rs",
+          "find": "while left > 0 && rest % 10 == 0 {",
+          "replace": "while left > 1 && rest % 10 == 0 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/decimal_order.rs",
+          "function": "reduced",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_reduced_decimal_keeps_its_scale": {
+      "defect": "A digit is dropped and the scale stays.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/decimal_order.rs",
+          "find": "    (if negative { -(rest as i128) } else { rest as i128 }, left)",
+          "replace": "    (if negative { -(rest as i128) } else { rest as i128 }, scale)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/decimal_order.rs",
+          "function": "reduced",
           "category": "postcondition not satisfied"
         }
       ]

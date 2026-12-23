@@ -887,6 +887,39 @@ mod tests {
     }
 
     #[test]
+    fn a_row_reaches_every_interest_whose_number_it_equals_or_follows() {
+        use rtdb_typed::{filter::{Column, Compare, Filter, Keyset, KeysetSide, OrderKey}, model::{Row, ValidTime, Value}};
+
+        let field = || Column::Field("n".into());
+        let decimal = |unscaled, scale| Value::Decimal { scale, unscaled };
+        let equals = |value| Filter::Compare { column: field(), op: Compare::Eq, value };
+        let after = |value| Filter::Keyset {
+            order: vec![OrderKey { column: field(), descending: false }],
+            key: Keyset(vec![value, Value::Id(b"m".to_vec())]), side: KeysetSide::After,
+        };
+        let filters = [
+            equals(decimal(500, 2)), equals(decimal(50, 1)), equals(Value::Int64(5)), equals(decimal(5005, 3)),
+            after(decimal(49, 1)), after(Value::Int64(4)), after(decimal(5005, 3)), after(Value::Utf8("x".into())), after(Value::Int64(9)),
+        ];
+        let mut index = InterestIndex::default();
+        for (id, filter) in (1..).zip(&filters) {
+            let selected = Selection { filter: Some(filter.clone()), ..selection("items", &[b"home"], &[]) };
+            index.register_scoped(id, selected, ReaderScope::Unrestricted, None).unwrap();
+        }
+        for held in [decimal(500, 2), decimal(5, 0), Value::Int64(5), decimal(5005, 3), decimal(501, 2), decimal(1000, 2)] {
+            let row = Arc::new(Row {
+                id: b"a".to_vec(), place: b"home".to_vec(), units: Default::default(), valid: ValidTime::ALWAYS,
+                expires: None, columns: BTreeMap::from([("n".to_owned(), held.clone())]),
+            });
+            let reached: Vec<_> = index.reading(&table("items"), b"home", Some((&row.id, &[], &row))).map(|(id, ..)| id).collect();
+            let matched: Vec<_> = (1..).zip(&filters).filter(|(_, filter)| filter.matches(&row)).map(|(id, _)| id).collect();
+            assert_eq!(reached, matched, "{held:?}");
+        }
+        for id in (1..).take(filters.len()) { assert!(index.unregister(id)); }
+        assert!(reading(&index, "items", b"home").is_empty());
+    }
+
+    #[test]
     fn a_place_pins_its_rows_only_while_every_interest_of_it_pins_one() {
         use rtdb_typed::{filter::{Column, Compare, Filter}, model::Value};
 

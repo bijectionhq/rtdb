@@ -188,7 +188,7 @@ impl Keyset {
     #[allow(clippy::indexing_slicing, reason = "`settle` asks only for places below the shorter length.")]
     fn compare_prefix<V: Borrow<Value>>(order: &[OrderKey], len: usize, left: impl Fn(usize) -> V, right: &Self) -> Ordering {
         settle(len.min(right.0.len()), |index| {
-            (left(index).borrow().cmp(&right.0[index]), order.get(index).is_some_and(|key| key.descending))
+            (leaf::compare(left(index).borrow(), &right.0[index]), order.get(index).is_some_and(|key| key.descending))
         })
     }
 }
@@ -793,6 +793,45 @@ mod tests {
             assert!(matches!(column, Column::Field(name) if name == "n"));
             column.read(&image)
         }));
+    }
+
+    #[test]
+    fn a_filter_compares_exact_numbers_by_value_at_any_scale() {
+        use Compare::{Eq, Ge, Gt, Le, Lt, Ne};
+        let decimal = |unscaled, scale| Value::Decimal { scale, unscaled };
+        let holding = |value| {
+            let mut row = row(b"a", b"p", 0);
+            row.columns.insert("n".into(), value);
+            row
+        };
+        let field = || Column::Field("n".into());
+        let equal: &[Compare] = &[Eq, Le, Ge];
+        let cases: [(Value, Value, &[Compare]); 10] = [
+            (decimal(150, 2), decimal(15, 1), equal),
+            (decimal(15, 1), decimal(1500, 3), equal),
+            (decimal(500, 2), Value::Int64(5), equal),
+            (Value::Int64(5), decimal(500, 2), equal),
+            (decimal(100, 2), decimal(1005, 3), &[Ne, Lt, Le]),
+            (decimal(101, 2), decimal(1005, 3), &[Ne, Gt, Ge]),
+            (decimal(-101, 2), decimal(-1005, 3), &[Ne, Lt, Le]),
+            (Value::Int64(1), decimal(15, 1), &[Ne, Lt, Le]),
+            (Value::Int64(2), decimal(15, 1), &[Ne, Gt, Ge]),
+            (decimal(1, 38), decimal(i128::MAX, 0), &[Ne, Lt, Le]),
+        ];
+        for (held, operand, holds) in cases {
+            let row = holding(held.clone());
+            for op in [Eq, Ne, Lt, Le, Gt, Ge] {
+                let test = Filter::Compare { column: field(), op, value: operand.clone() };
+                assert_eq!(test.matches(&row), holds.contains(&op), "{held:?} {op:?} {operand:?}");
+            }
+            let member = Filter::In { column: field(), values: vec![decimal(77, 0), operand.clone()] };
+            assert_eq!(member.matches(&row), holds.contains(&Eq));
+            let listed = Filter::Contains { column: field(), value: operand.clone() };
+            assert_eq!(listed.matches(&holding(Value::List(vec![held.clone()]))), holds.contains(&Eq));
+            let key = Keyset(vec![operand, Value::Id(b"0".to_vec())]);
+            let after = Filter::Keyset { order: vec![OrderKey { column: field(), descending: false }], key, side: KeysetSide::After };
+            assert_eq!(after.matches(&row), holds.contains(&Ge), "the id follows the position's id where the numbers tie");
+        }
     }
 
     #[test]

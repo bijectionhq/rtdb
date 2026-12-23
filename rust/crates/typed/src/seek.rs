@@ -46,7 +46,7 @@ use super::ordered_merge::page;
 use super::{
     filter::{Column, Compare, Filter, Keyset, OrderKey, Predicate},
     model::{ColumnType, IndexKind, Row, TableDef, TableName, Value},
-    query::{Measure, Query, Shape},
+    query::{Measure, Query, Shape, tuple_expr::number_form},
 };
 
 /// One index a typed table keeps.
@@ -563,16 +563,17 @@ pub fn conjuncts(filter: &Filter) -> impl Iterator<Item = &Filter> {
 }
 
 /// The values equality, membership or a null test require, intersected across conjuncts. Equality and membership hold
-/// on no null, so only the null test pins one.
+/// on no null, so only the null test pins one. An index holds no decimal column, so a decimal pins the integer that
+/// equals it, or nothing where none does.
 fn pinned(filter: &Filter, column: &str) -> Option<BTreeSet<Value>> {
     let mut found: Option<BTreeSet<Value>> = None;
     for term in conjuncts(filter) {
         let values: BTreeSet<Value> = match term {
             Filter::Compare { column: Column::Field(name), op: Compare::Eq, value } if name == column => {
-                [value.clone()].into_iter().filter(|value| !value.is_null()).collect()
+                indexed(value).into_iter().collect()
             }
             Filter::In { column: Column::Field(name), values } if name == column => {
-                values.iter().filter(|value| !value.is_null()).cloned().collect()
+                values.iter().filter_map(indexed).collect()
             }
             Filter::IsNull(Column::Field(name)) if name == column => BTreeSet::from([Value::Null]),
             _ => continue,
@@ -583,6 +584,14 @@ fn pinned(filter: &Filter, column: &str) -> Option<BTreeSet<Value>> {
         });
     }
     found
+}
+
+/// The value that an index entry holds where a column equals `value`.
+fn indexed(value: &Value) -> Option<Value> {
+    match number_form(value.clone()) {
+        Value::Null | Value::Decimal { .. } => None,
+        value => Some(value),
+    }
 }
 
 /// The window that the comparisons of one column leave ([`window::of`]).
@@ -894,6 +903,42 @@ mod tests {
         assert!(within(&range, &key));
         assert_eq!(range.1, row_key(b"p", b"a\0"));
         assert!(!within(&range, &range.1));
+    }
+
+    #[test]
+    fn a_decimal_seeks_the_integer_that_equals_it_and_bounds_no_window() {
+        use crate::model::{ColumnDef, IndexDef};
+        let def = TableDef {
+            table: TableName::new("app", "t").unwrap(),
+            columns: vec![ColumnDef { name: "n".into(), ty: ColumnType::Int64, nullable: true, backfill: None }],
+            indexes: vec![IndexDef { name: "by_n".into(), kind: IndexKind::Ordered { columns: vec!["n".into()] } }],
+            valid_mode: false.into(), expires: false, place_by: None, domain: None,
+        };
+        let field = || Column::Field("n".into());
+        let decimal = |unscaled, scale| Value::Decimal { scale, unscaled };
+        let test = |op, value| Filter::Compare { column: field(), op, value };
+        let row = |n| Row {
+            id: b"a".to_vec(), place: b"p".to_vec(), valid: Default::default(), expires: None, units: BTreeSet::new(),
+            columns: std::collections::BTreeMap::from([("n".to_owned(), Value::Int64(n))]),
+        };
+        for filter in [
+            test(Compare::Eq, decimal(500, 2)),
+            test(Compare::Eq, decimal(55, 1)),
+            Filter::In { column: field(), values: vec![decimal(500, 2), Value::Int64(6), decimal(65, 1)] },
+            Filter::And(vec![test(Compare::Eq, decimal(50, 1)), test(Compare::Eq, Value::Int64(5))]),
+            test(Compare::Gt, decimal(55, 1)),
+            Filter::And(vec![test(Compare::Ge, Value::Int64(5)), test(Compare::Lt, decimal(65, 1))]),
+        ] {
+            let ReadSeek::Ordered { window, .. } = read_seek(&def, Some(&filter)) else {
+                assert!(matches!(filter, Filter::Compare { op: Compare::Gt, .. }), "{filter:?} seeks the index");
+                continue;
+            };
+            for n in 4..8 {
+                let (sought, matched) = (window.admits_row(&["n".to_owned()], &row(n)), filter.matches(&row(n)));
+                assert!(sought || !matched, "{filter:?} loses {n}");
+                if !matches!(filter, Filter::And(_)) { assert_eq!(sought, matched, "{filter:?} at {n}"); }
+            }
+        }
     }
 
     #[test]

@@ -1,14 +1,16 @@
-use std::{collections::{BTreeMap, BTreeSet, HashMap}, sync::Arc};
+use std::{collections::{BTreeMap, BTreeSet, HashMap}, mem::{Discriminant, discriminant}, sync::Arc};
 
 use rtdb_typed::{
     filter::{Column, Compare, Filter, Keyset, KeysetSide, OrderKey},
     model::{Row, Value},
+    query::tuple_expr::number_form,
 };
 
 use super::{InterestId, intervals::{Bounds, Intervals}};
 
 pub(super) enum Shape {
     Ids(Vec<Arc<[u8]>>),
+    /// Each value is the one form of its number, as the probe makes it from a row.
     Equality { columns: Arc<[String]>, values: Arc<[Value]> },
     Keyset { order: Arc<[OrderKey]>, bounds: Bounds },
     Residual,
@@ -51,7 +53,7 @@ impl Shape {
         }
         if !equality.is_empty() {
             let (columns, values): (Vec<_>, Vec<_>) = equality.into_iter()
-                .map(|(column, value)| (column.clone(), value.clone())).unzip();
+                .map(|(column, value)| (column.clone(), number_form(value.clone()))).unzip();
             return Self::Equality { columns: columns.into(), values: values.into() };
         }
         if let Some((order, (after, through))) = ranges.into_iter().next() {
@@ -67,12 +69,20 @@ impl Shape {
 type Ids = BTreeSet<InterestId>;
 type EqualityValues = HashMap<Arc<[Value]>, Ids>;
 
+/// The kinds of the values of a range's two bounds. A number of one type has no order with one of another beside a value
+/// of a third, so an interval index holds only bounds of the same kinds.
+type Kinds = [Vec<Discriminant<Value>>; 2];
+
+fn kinds(bounds: &Bounds) -> Kinds {
+    [&bounds.after, &bounds.through].map(|bound| bound.iter().flat_map(|key| &key.0).map(discriminant).collect())
+}
+
 #[derive(Default)]
 pub(super) struct PlaceInterests {
     pub(super) all: Ids,
     by_id: HashMap<Arc<[u8]>, Ids>,
     by_equality: HashMap<Arc<[String]>, EqualityValues>,
-    ranges: BTreeMap<Arc<[OrderKey]>, Intervals>,
+    ranges: BTreeMap<Arc<[OrderKey]>, HashMap<Kinds, Intervals>>,
     residual: Ids,
 }
 
@@ -95,7 +105,7 @@ impl PlaceInterests {
                 self.by_equality.entry(Arc::clone(columns)).or_default().entry(Arc::clone(values)).or_default().insert(id);
             }
             Shape::Keyset { order, bounds } => {
-                self.ranges.entry(Arc::clone(order)).or_default().insert(order, bounds, id);
+                self.ranges.entry(Arc::clone(order)).or_default().entry(kinds(bounds)).or_default().insert(order, bounds, id);
             }
             Shape::Residual => { self.residual.insert(id); }
         }
@@ -121,9 +131,13 @@ impl PlaceInterests {
                 if prefixes.is_empty() { self.by_equality.remove(columns); }
             }
             Shape::Keyset { order, bounds } => {
-                let Some(intervals) = self.ranges.get_mut(order) else { return };
-                intervals.remove(order, bounds, id);
-                if intervals.is_empty() { self.ranges.remove(order); }
+                let Some(ranges) = self.ranges.get_mut(order) else { return };
+                let kinds = kinds(bounds);
+                if let Some(intervals) = ranges.get_mut(&kinds) {
+                    intervals.remove(order, bounds, id);
+                    if intervals.is_empty() { ranges.remove(&kinds); }
+                }
+                if ranges.is_empty() { self.ranges.remove(order); }
             }
             Shape::Residual => { self.residual.remove(&id); }
         }
@@ -134,11 +148,12 @@ impl PlaceInterests {
         found.extend(&self.residual);
         for row in images {
             for (columns, matches) in &self.by_equality {
-                let values = columns.iter().map(|column| row.columns.get(column).cloned().unwrap_or(Value::Null)).collect::<Vec<_>>();
+                let values = columns.iter().map(|column| row.columns.get(column).cloned().map_or(Value::Null, number_form)).collect::<Vec<_>>();
                 if let Some(ids) = matches.get(values.as_slice()) { found.extend(ids); }
             }
-            for (order, intervals) in &self.ranges {
-                intervals.probe(order, &Keyset::of(order, row), found);
+            for (order, ranges) in &self.ranges {
+                let key = Keyset::of(order, row);
+                for intervals in ranges.values() { intervals.probe(order, &key, found); }
             }
         }
     }

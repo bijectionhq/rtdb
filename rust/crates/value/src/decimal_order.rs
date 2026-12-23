@@ -56,6 +56,9 @@ pub open spec fn decimal_order(left: int, left_scale: int, right: int, right_sca
     }
 }
 
+/// The coefficient ends in no zero that a smaller scale leaves out.
+pub open spec fn reduced_form(unscaled: int, scale: int) -> bool { scale == 0 || unscaled % 10 != 0 }
+
 /// A power of ten is positive.
 pub proof fn ten_to_positive(exponent: nat)
     ensures ten_to(exponent) >= 1,
@@ -448,6 +451,54 @@ pub fn decimals(left: i128, left_scale: i32, right: i128, right_scale: i32) -> O
     Some(if wider { scalar_order::integers(left, scaled) } else { scalar_order::integers(scaled, right) })
 }
 
+/// The coefficient and scale that write a decimal with no trailing zero. Decimals of one value have one such form.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out.1 <= scale,
+        reduced_form(out.0 as int, out.1 as int),
+        decimal_order(unscaled as int, scale as int, out.0 as int, out.1 as int) == Order::Equal,
+))]
+pub fn reduced(unscaled: i128, scale: u8) -> (i128, u8) {
+    // Its magnitude leaves `i128`, and it ends in no zero.
+    if unscaled == i128::MIN {
+        #[cfg(verus_keep_ghost)]
+        proof! { assert(unscaled as int * ten_to(0) == unscaled as int) by { assert(ten_to(0) == 1); } }
+        return (unscaled, scale);
+    }
+    let negative = unscaled < 0;
+    let magnitude: u128 = if negative { (-unscaled) as u128 } else { unscaled as u128 };
+    let mut rest: u128 = magnitude;
+    let mut left: u8 = scale;
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(ten_to(0) == 1); }
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            left <= scale,
+            rest <= magnitude,
+            magnitude <= i128::MAX,
+            magnitude as int == rest as int * ten_to((scale - left) as nat),
+        decreases left,
+    ))]
+    while left > 0 && rest % 10 == 0 {
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            let power = ten_to((scale - left) as nat);
+            let tenth = (rest / 10) as int;
+            assert(ten_to((scale - left + 1) as nat) == 10 * power);
+            assert(rest as int == 10 * tenth);
+            assert(tenth * (10 * power) == (10 * tenth) * power) by (nonlinear_arith);
+        }
+        rest = rest / 10;
+        left = left - 1;
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        let power = ten_to((scale - left) as nat);
+        assert((-(rest as int)) * power == -(rest as int * power)) by (nonlinear_arith);
+    }
+    (if negative { -(rest as i128) } else { rest as i128 }, left)
+}
+
 /// Reads a numeral: whether it is negative and where its significant digits start (after the sign and any leading
 /// zeros, so at the end for zero), or `None` when `text` is not a numeral.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -717,6 +768,16 @@ mod tests {
         assert!(matches!(decimals(1, 40, 1, 0), None));
         assert!(matches!(decimals(1, 0, 15, 1), Some(Order::Less)));
         assert!(matches!(decimals(i128::MAX, 0, 1, 1), None));
+    }
+
+    #[test]
+    fn decimals_of_one_value_reduce_to_one_form() {
+        assert_eq!(reduced(150, 2), (15, 1));
+        assert_eq!(reduced(-1500, 3), (-15, 1));
+        assert_eq!(reduced(500, 2), (5, 0));
+        assert_eq!(reduced(500, 0), (500, 0));
+        assert_eq!(reduced(0, 38), (0, 0));
+        assert_eq!(reduced(i128::MIN, 2), (i128::MIN, 2));
     }
 
     #[test]

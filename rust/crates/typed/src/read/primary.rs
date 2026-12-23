@@ -197,7 +197,11 @@ fn value_matches_vectorized_column(column: &Column, value: &Value, def: &TableDe
         Column::Id => matches!(value, Value::Id(_)),
         Column::ValidFrom | Column::ValidTo | Column::Expires => matches!(value, Value::Timestamp(_)),
         Column::Units => false,
-        Column::Field(name) => def.column(name).is_some_and(|c| c.ty.admits(value)),
+        Column::Field(name) => def.column(name).is_some_and(|c| match (&c.ty, value) {
+            // Exact numbers compare by value whatever their type and scale.
+            (ColumnType::Int64 | ColumnType::Decimal { .. }, Value::Int64(_) | Value::Decimal { .. }) => true,
+            (ty, value) => ty.admits(value),
+        }),
     }
 }
 
@@ -1051,6 +1055,14 @@ fn vectorized_filter_matches_scalar_semantics_across_types_nulls_and_fallbacks()
         Filter::In { column: field("n"), values: vec![Value::Int64(20)] },
         Filter::In { column: field("n"), values: vec![] },
         Filter::In { column: field("n"), values: vec![Value::Int64(20), Value::Null] },
+        Filter::Compare { column: field("n"), op: Compare::Gt, value: Value::Decimal { scale: 1, unscaled: 195 } },
+        Filter::In { column: field("n"), values: vec![Value::Decimal { scale: 2, unscaled: 2000 }] },
+        Filter::Compare { column: field("d"), op: Compare::Eq, value: Value::Decimal { scale: 2, unscaled: 250 } },
+        Filter::Compare { column: field("d"), op: Compare::Eq, value: Value::Decimal { scale: 1, unscaled: 25 } },
+        Filter::Compare { column: field("d"), op: Compare::Le, value: Value::Decimal { scale: 3, unscaled: 1005 } },
+        Filter::Compare { column: field("d"), op: Compare::Eq, value: Value::Decimal { scale: 3, unscaled: 1005 } },
+        Filter::Compare { column: field("d"), op: Compare::Lt, value: Value::Decimal { scale: 2, unscaled: i128::MAX } },
+        Filter::Compare { column: field("d"), op: Compare::Ge, value: Value::Int64(5) },
         f_pref.clone(), f_nan.clone(), f_neg.clone(), Filter::IsNull(field("flag")),
     ];
     for test in &tests {
@@ -1068,6 +1080,9 @@ fn vectorized_filter_matches_scalar_semantics_across_types_nulls_and_fallbacks()
                         if cells.is_null(at) { return Value::Null; }
                         match name.as_str() {
                             "n" => Value::Int64(cells.as_any().downcast_ref::<Int64Array>().unwrap().value(at)),
+                            "d" => Value::Decimal {
+                                scale: 2, unscaled: cells.as_any().downcast_ref::<Decimal128Array>().unwrap().value(at),
+                            },
                             "flag" => Value::Bool(cells.as_any().downcast_ref::<BooleanArray>().unwrap().value(at)),
                             "f" => Value::Float64(F64(cells.as_any().downcast_ref::<Float64Array>().unwrap().value(at))),
                             "s" => Value::Utf8(cells.as_any().downcast_ref::<StringArray>().unwrap().value(at).into()),

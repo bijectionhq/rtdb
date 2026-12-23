@@ -1,7 +1,7 @@
 // The order of decimals is an order of values, whatever scales they are written at: a sort and a page continuation that
 // share it can neither skip nor repeat a row.
 
-use crate::production::{by_value, decimal_order, ten_to, ten_to_add, ten_to_positive};
+use crate::production::{by_value, decimal_order, reduced_form, ten_to, ten_to_add, ten_to_positive};
 use crate::scalar_order::reverse_order;
 use crate::truth::Order;
 use vstd::prelude::*;
@@ -69,6 +69,37 @@ pub proof fn the_order_is_transitive(a: int, a_scale: int, b: int, b_scale: int,
     at_one_scale(a, a_scale, b, b_scale, scale);
     at_one_scale(b, b_scale, c, c_scale, scale);
     at_one_scale(a, a_scale, c, c_scale, scale);
+}
+
+proof fn more_places_end_in_a_zero(left: int, left_scale: int, right: int, right_scale: int)
+    requires
+        0 <= right_scale < left_scale,
+        decimal_order(left, left_scale, right, right_scale) == Order::Equal,
+    ensures !reduced_form(left, left_scale),
+{
+    let less = ten_to((left_scale - right_scale - 1) as nat);
+    assert(ten_to((left_scale - right_scale) as nat) == 10 * less);
+    assert(right * (10 * less) == 10 * (right * less)) by (nonlinear_arith);
+}
+
+/// A router that files decimals by their reduced form finds every one that ties.
+pub proof fn one_value_has_one_reduced_form(left: int, left_scale: int, right: int, right_scale: int)
+    requires
+        0 <= left_scale,
+        0 <= right_scale,
+        reduced_form(left, left_scale),
+        reduced_form(right, right_scale),
+        decimal_order(left, left_scale, right, right_scale) == Order::Equal,
+    ensures left == right && left_scale == right_scale,
+{
+    if right_scale < left_scale {
+        more_places_end_in_a_zero(left, left_scale, right, right_scale);
+    } else if left_scale < right_scale {
+        the_order_is_mirrored(left, left_scale, right, right_scale);
+        more_places_end_in_a_zero(right, right_scale, left, left_scale);
+    } else {
+        assert(ten_to(0) == 1);
+    }
 }
 
 }

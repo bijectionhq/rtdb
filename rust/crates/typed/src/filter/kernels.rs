@@ -12,7 +12,7 @@ use arrow_buffer::BooleanBuffer;
 use arrow_ord::cmp as arrow_cmp;
 use rtdb_value::error::Anomaly;
 
-use super::{Column, Compare};
+use super::{Column, Compare, leaf};
 use crate::model::{ColumnType, EXPIRES, F64, ID, TableDef, UNITS, VALID_FROM, VALID_TO, Value};
 
 pub(super) use rtdb_value::error::Result;
@@ -89,6 +89,27 @@ fn compared(op: Compare, left: &dyn Datum, right: &dyn Datum) -> Result<Mask> {
     })
 }
 
+/// The rows whose number for `column` compares so with `value`, an exact number that Arrow cannot compare with the column's
+/// type and scale.
+fn numbers(page: &Page<'_>, column: &Column, declared: Option<&ColumnType>, op: Compare, value: &Value) -> Result<Mask> {
+    let rows = page.batch.num_rows();
+    match declared {
+        Some(ColumnType::Int64) => {
+            let cells = typed::<Int64Array>(page, column)?;
+            Ok(BooleanBuffer::collect_bool(rows, |at| {
+                !cells.is_null(at) && op.holds(leaf::compare(&Value::Int64(cells.value(at)), value))
+            }))
+        }
+        Some(ColumnType::Decimal { scale, .. }) => {
+            let cells = typed::<Decimal128Array>(page, column)?;
+            Ok(BooleanBuffer::collect_bool(rows, |at| {
+                !cells.is_null(at) && op.holds(leaf::compare(&Value::Decimal { scale: *scale, unscaled: cells.value(at) }, value))
+            }))
+        }
+        _ => Err(unsupported()),
+    }
+}
+
 /// The rows whose value for `column` compares so with `value`, which is not null.
 pub(super) fn compare(page: &Page<'_>, column: &Column, op: Compare, value: &Value) -> Result<Mask> {
     let rows = page.batch.num_rows();
@@ -101,25 +122,26 @@ pub(super) fn compare(page: &Page<'_>, column: &Column, op: Compare, value: &Val
         }));
     }
     let cells = column_array(page, column)?;
+    let declared = match column {
+        Column::Field(name) => page.def.column(name).map(|column| &column.ty),
+        _ => None,
+    };
     match value {
         Value::Bool(right) => compared(op, cells, &Scalar::new(BooleanArray::from(vec![*right]))),
-        Value::Int64(right) => compared(op, cells, &Scalar::new(Int64Array::from(vec![*right]))),
+        Value::Int64(right) if declared == Some(&ColumnType::Int64) => compared(op, cells, &Scalar::new(Int64Array::from(vec![*right]))),
         // Arrow orders floats otherwise than the canonical order (-0.0 < +0.0, NaN == NaN > +Inf).
         Value::Float64(right) => {
             let cells = typed::<Float64Array>(page, column)?;
             Ok(BooleanBuffer::collect_bool(rows, |at| !cells.is_null(at) && op.holds(F64(cells.value(at)).cmp(right))))
         }
-        Value::Decimal { scale, unscaled } => {
-            let declared = match column {
-                Column::Field(name) => page.def.column(name).map(|column| &column.ty),
-                _ => None,
-            };
-            let Some(ColumnType::Decimal { precision, scale: own }) = declared else { return Err(unsupported()); };
-            if own != scale { return Err(unsupported()); }
-            let right = Decimal128Array::from(vec![*unscaled]).with_precision_and_scale(*precision, *scale as i8)
-                .map_err(|error| invalid(error.to_string()))?;
-            compared(op, cells, &Scalar::new(right))
-        }
+        Value::Int64(_) | Value::Decimal { .. } => match (declared, value) {
+            (Some(own @ ColumnType::Decimal { precision, scale }), Value::Decimal { unscaled, .. }) if own.admits(value) => {
+                let right = Decimal128Array::from(vec![*unscaled]).with_precision_and_scale(*precision, *scale as i8)
+                    .map_err(|error| invalid(error.to_string()))?;
+                compared(op, cells, &Scalar::new(right))
+            }
+            _ => numbers(page, column, declared, op, value),
+        },
         Value::Utf8(right) => compared(op, cells, &Scalar::new(StringArray::from(vec![right.as_str()]))),
         Value::Binary(right) | Value::Id(right) => compared(op, cells, &Scalar::new(BinaryArray::from(vec![right.as_slice()]))),
         Value::Timestamp(right) =>
