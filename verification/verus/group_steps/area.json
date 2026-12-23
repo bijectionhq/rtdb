@@ -1,0 +1,74 @@
+{
+  "summary": "The count of a group as steps over valid time. A merge keeps the total at every instant from the floor on, and a count it returns is never below zero.",
+  "caller_sources": [
+    "rust/crates/fold-persisted/src/history/group_counts.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::group_steps::total_splits": "rust/crates/fold-persisted/src/history/group_steps.rs",
+    "proof::group_steps::total_pushes": "rust/crates/fold-persisted/src/history/group_steps.rs",
+    "proof::group_steps::total_inserts": "rust/crates/fold-persisted/src/history/group_steps.rs",
+    "proof::group_steps::total_updates": "rust/crates/fold-persisted/src/history/group_steps.rs",
+    "proof::group_steps::total_settles": "rust/crates/fold-persisted/src/history/group_steps.rs",
+    "proof::group_steps::count_at": "rust/crates/fold-persisted/src/history/group_steps.rs",
+    "proof::group_steps::add": "rust/crates/fold-persisted/src/history/group_steps.rs",
+    "proof::group_steps::add_all": "rust/crates/fold-persisted/src/history/group_steps.rs",
+    "proof::group_steps::merge": "rust/crates/fold-persisted/src/history/group_steps.rs",
+    "proof::laws::a_merged_count_answers_for_both": "verification/verus/group_steps/laws.rs"
+  },
+  "controls": {
+    "a_step_at_the_floor_moves": {
+      "defect": "Every step is moved to the start of time, so a later one counts at the floor.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/group_steps.rs",
+          "find": "if time.0 < floor.0 { Timestamp(i64::MIN) } else { time }",
+          "replace": "Timestamp(i64::MIN)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/group_steps.rs",
+          "function": "add_all",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_negative_count_passes": {
+      "defect": "A count below zero at some instant is returned, and a reader takes it for none.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/group_steps.rs",
+          "find": "        if running < 0 { return None; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/group_steps.rs",
+          "function": "merge",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "an_instant_leaves_its_own_step_out": {
+      "defect": "A step at the asked instant does not count.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/group_steps.rs",
+          "find": "        if time.0 <= at.0 { sum += step as i128; }",
+          "replace": "        if time.0 < at.0 { sum += step as i128; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/group_steps.rs",
+          "function": "count_at",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    }
+  }
+}

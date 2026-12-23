@@ -1,0 +1,17 @@
+#![feature(proc_macro_hygiene)]
+
+extern crate self as rtdb_value;
+
+#[path = "../../../rust/crates/value/src/timestamp.rs"]
+pub mod timestamp;
+
+#[path = "../../../rust/crates/value/src/algebra/cut.rs"]
+pub mod algebra_cut;
+pub mod algebra { pub use crate::algebra_cut as cut; }
+
+#[path = "../../../rust/crates/fold-persisted/src/history/group_steps.rs"]
+mod group_steps;
+
+mod laws;
+
+fn main() {}

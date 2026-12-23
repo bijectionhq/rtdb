@@ -22,7 +22,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::meta::BranchTable;
 
-use super::Definitions;
+use super::{Definitions, group_steps};
 
 /// The most steps one group's row holds; a write that would exceed it is refused `Busy`.
 pub const MAX_GROUP_COUNT_STEPS: usize = 4096;
@@ -79,10 +79,7 @@ impl CountedGroup {
 pub struct GroupCount(Vec<(Timestamp, i64)>);
 
 impl GroupCount {
-    pub fn at(&self, at: Timestamp) -> u64 {
-        let total: i64 = self.0.iter().take_while(|(time, _)| *time <= at).map(|(_, step)| step).sum();
-        u64::try_from(total).unwrap_or(0)
-    }
+    pub fn at(&self, at: Timestamp) -> u64 { group_steps::count_at(&self.0, at) }
 
     pub fn is_empty(&self) -> bool { self.0.is_empty() }
 
@@ -99,22 +96,11 @@ impl GroupCount {
 
     /// This count with `steps` added, the steps below `floor` merged into one at the start of time.
     pub fn merged(&self, steps: &[(Timestamp, i64)], floor: Timestamp) -> Result<Self> {
-        let mut merged = std::collections::BTreeMap::<Timestamp, i64>::new();
-        for &(time, step) in self.0.iter().chain(steps) {
-            let time = if time < floor { Timestamp::MIN } else { time };
-            let sum = merged.entry(time).or_default();
-            *sum = sum.checked_add(step).ok_or_else(negative)?;
-        }
-        merged.retain(|_, step| *step != 0);
-        let mut running = 0i64;
-        for step in merged.values() {
-            running += step;
-            if running < 0 { return Err(negative()); }
-        }
+        let merged = group_steps::merge(&self.0, steps, floor).ok_or_else(out_of_range)?;
         if merged.len() > MAX_GROUP_COUNT_STEPS {
             return Err(Anomaly::from_code(crate::errors::GROUP_COUNT_FULL, "The group's count holds too many future steps"));
         }
-        Ok(Self(merged.into_iter().collect()))
+        Ok(Self(merged))
     }
 
     /// The count row of `group`.
@@ -141,8 +127,8 @@ impl GroupCount {
     }
 }
 
-fn negative() -> Anomaly {
-    Anomaly::from_code(crate::errors::GROUP_COUNT, "A grouped count would fall below zero")
+fn out_of_range() -> Anomaly {
+    Anomaly::from_code(crate::errors::GROUP_COUNT, "A grouped count would fall below zero or leave its range")
 }
 
 impl Definitions {

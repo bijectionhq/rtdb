@@ -4004,6 +4004,13 @@ verification/verus/timestamp_floor/laws.rs	-	verus	keep	r-w1-core	A tick of any 
 verification/verus/timestamp_floor/laws.rs	timestamp_floor	verus	keep	r-w1-core	A tick of any unit is in the last microsecond that is not after it, and rounding keeps order.	design	active
 verification/verus/timestamp_floor/proof.rs	-	verus	keep	r-w1-core	A tick of any unit is in the last microsecond that is not after it, and rounding keeps order.	design	active
 verification/verus/timestamp_floor/proof.rs	timestamp_floor	verus	keep	r-w1-core	A tick of any unit is in the last microsecond that is not after it, and rounding keeps order.	design	active
+rust/crates/fold-persisted/src/history/group_steps.rs	group_steps	verus	keep	r-w2-fold	the count of a group as steps over valid time: a merge keeps every total from its floor on	design	active
+verification/verus/group_steps/area.json	-	verus	keep	r-w2-fold	the count of a group as steps over valid time: a merge keeps every total from its floor on	design	active
+verification/verus/group_steps/area.json	group_steps	verus	keep	r-w2-fold	the count of a group as steps over valid time: a merge keeps every total from its floor on	design	active
+verification/verus/group_steps/laws.rs	-	verus	keep	r-w2-fold	the count of a group as steps over valid time: a merge keeps every total from its floor on	design	active
+verification/verus/group_steps/laws.rs	group_steps	verus	keep	r-w2-fold	the count of a group as steps over valid time: a merge keeps every total from its floor on	design	active
+verification/verus/group_steps/proof.rs	-	verus	keep	r-w2-fold	the count of a group as steps over valid time: a merge keeps every total from its floor on	design	active
+verification/verus/group_steps/proof.rs	group_steps	verus	keep	r-w2-fold	the count of a group as steps over valid time: a merge keeps every total from its floor on	design	active
 rust/crates/value/src/logical/decimal_join.rs	decimal_join	verus	keep	r-w4-query	Common type of two decimals (no Lean rule): it holds the integer and fraction digits of both, or there is none (decimal_join)	design	active
 verification/verus/decimal_join/area.json	-	verus	keep	r-w4-query	Common type of two decimals (no Lean rule): it holds the integer and fraction digits of both, or there is none (decimal_join)	design	active
 verification/verus/decimal_join/area.json	decimal_join	verus	keep	r-w4-query	Common type of two decimals (no Lean rule): it holds the integer and fraction digits of both, or there is none (decimal_join)	design	active

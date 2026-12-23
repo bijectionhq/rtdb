@@ -31,6 +31,8 @@ mod global_generations;
 mod index_rows;
 mod owner_counters;
 mod group_counts;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod group_steps;
 mod held_copies;
 pub mod held_copies_step;
 pub use held_copies::HeldPreparation;

@@ -174,6 +174,25 @@ mod tests {
     use super::*;
 
     #[test]
+    fn an_index_declared_again_after_a_drop_in_the_same_record_starts_a_new_run() {
+        let docs = TableRef::new("public", "docs");
+        let index = IndexDefinition { name: "by_owner".into(), column: "owner".into(), additional_columns: Vec::new() };
+        let cut = |at: u64| Cut { basis: Basis::new([1; 16], at), system_time: Timestamp(at as i64 * 10) };
+        let table = |generation| BranchTable {
+            generation, indexes: [(index.name.clone(), index.clone())].into(), ..BranchTable::default()
+        };
+        let mut definitions = Definitions::default();
+        let mut define = |definition, at, floor, limit| definitions.define(docs.clone(), definition, cut(at), Timestamp(floor), limit).unwrap();
+        define(table(0), 1, i64::MIN, 8);
+        define(BranchTable { generation: 2, dropped: true, ..BranchTable::default() }, 2, i64::MIN, 8);
+        define(table(2), 2, i64::MIN, 8);
+        define(table(2), 3, i64::MIN, 8);
+        assert_eq!(definitions.index_version(&docs, &index, cut(3).basis), Some(cut(2).basis));
+        definitions.define(docs.clone(), table(2), cut(4), Timestamp(40), 4).unwrap();
+        assert_eq!(definitions.index_version(&docs, &index, cut(4).basis), Some(cut(2).basis), "the evicted drop is not crossed");
+    }
+
+    #[test]
     fn a_definition_or_a_drop_reshapes_only_the_table_that_it_names() {
         let (docs, other) = (TableRef::new("public", "docs"), TableRef::new("public", "other"));
         let mut definitions = Definitions::default();
