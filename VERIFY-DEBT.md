@@ -5188,3 +5188,6 @@ It may name a row as stale because `glue.py` certifies the function; delete such
   The machine keeps its states and steps, so no theorem about it changes.
   Read: that every batch is granted over the head of its writer, that a stored head is read back with its time, and that replay folds every slot after it.
   Nothing was elaborated. Owed: Lean `RTDB.System.Compose.WriterClock` and `NodeClock`, and the rendered index tables.
+- `refactor(net)`: the listener takes its pause after a failed accept from `rtdb_value::pause::next_pause`.
+  The first pause, the doubling, the cap and the reset on an accepted stream are the same.
+  Owes a build, `cargo test --locked -p rtdb-net listen`, the area `pause_step` and clippy.

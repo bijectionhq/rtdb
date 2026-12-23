@@ -3,7 +3,7 @@
 use std::{future::Future, sync::Arc, sync::atomic::{AtomicU64, Ordering}, time::Duration};
 
 use logkeeper_contract::effects::Monotonic;
-use rtdb_value::error::Result;
+use rtdb_value::{error::Result, pause::next_pause};
 use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
@@ -112,7 +112,7 @@ impl Listening {
     {
         let serve = Arc::new(serve);
         let refuse = Arc::new(refuse);
-        let mut backoff = self.config.backoff_initial;
+        let mut paused = None;
         let mut tasks = JoinSet::new();
         let connections = CancellationToken::new();
         // Keep saturated clients that wait on protocol refusal from accumulating tasks.
@@ -128,16 +128,17 @@ impl Listening {
 
             let mut stream = match accepted {
                 Ok(stream) => {
-                    backoff = self.config.backoff_initial;
+                    paused = None;
                     stream
                 }
                 Err(error) => {
                     self.metrics.accept_errors.fetch_add(1, Ordering::Relaxed);
+                    let backoff = next_pause(paused, self.config.backoff_initial, self.config.backoff_max);
+                    paused = Some(backoff);
                     tracing::warn!(%error, delay_ms = backoff.as_millis() as u64, "Listener accept failed; backing off");
                     if self.shutdown.run_until_cancelled(self.monotonic.sleep(backoff)).await.is_none() {
                         break;
                     }
-                    backoff = backoff.saturating_mul(2).min(self.config.backoff_max);
                     continue;
                 }
             };

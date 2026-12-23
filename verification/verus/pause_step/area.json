@@ -1,5 +1,5 @@
 {
-  "summary": "How long a step that failed or changed nothing waits before it runs again. pause_after gives the first pause, then doubles it up to the longest, so a step never spins and its pause never shrinks. The recovery and the log relief of a writer, the retries and the tail poll of a log, the poll of a hold and the record of an equivocation read it.",
+  "summary": "How long a step that failed or changed nothing waits before it runs again. pause_after gives the first pause, then doubles it up to the longest, so a step never spins and its pause never shrinks. The recovery and the log relief of a writer, the retries and the tail poll of a log, the poll of a hold, the record of an equivocation and the listener whose accept failed read it.",
   "caller_sources": [
     "rust/crates/value/src/pause.rs",
     "rust/crates/writer/src/pipeline/writer.rs",
@@ -7,7 +7,8 @@
     "rust/crates/log/src/retry.rs",
     "rust/crates/log/src/segment_log.rs",
     "rust/crates/lineage/src/lineage/hold_fence/gate.rs",
-    "rust/crates/cell/src/lifecycle/equivocation.rs"
+    "rust/crates/cell/src/lifecycle/equivocation.rs",
+    "rust/crates/net/src/listen.rs"
   ],
   "flags": [
     "--no-external-by-default"
