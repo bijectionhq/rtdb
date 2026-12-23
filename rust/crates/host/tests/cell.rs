@@ -2011,7 +2011,7 @@ async fn a_node_of_a_registered_pool_starts_and_serves_without_control() {
 }
 
 // Rows that expire in a database whose writer died and that nobody asks for.
-// Setup: the first node writes a row that expires in an hour, and its next visit of the seat arms the due. Then it dies.
+// Setup: the first node writes a row that expires in an hour and dies at once. The due stands when the write is answered.
 // Actions and assertions: the due fires on the second node, which seats a writer. The due then waits for the row again.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_row_expiry_due_seats_a_writer_over_one_that_died() {
@@ -2023,16 +2023,10 @@ async fn a_row_expiry_due_seats_a_writer_over_one_that_died() {
     let db = cell.create("orders", &first).await.unwrap();
     let expires = cell.witness(POOL).await.unwrap().hi + 3_600_000_000;
     first.put_expiring_doc(db, expires).await.unwrap();
-    let armed = tokio::time::timeout(Duration::from_secs(60), async {
-        loop {
-            let due = second.registers().timers().markers_of(&second.pool(), &db.to_string()).await.unwrap().into_iter()
-                .find(|marker| marker.kind == DueKind::RowExpiry);
-            if let Some(due) = due { break due; }
-            tokio::time::sleep(Duration::from_millis(100)).await;
-        }
-    }).await.expect("the held seat arms its next expiry");
-    assert!(armed.at > expires / 1_000, "a live writer sweeps first");
     first.kill().await;
+    let armed = second.registers().timers().markers_of(&second.pool(), &db.to_string()).await.unwrap().into_iter()
+        .find(|marker| marker.kind == DueKind::RowExpiry).expect("the first expiring row leaves its due behind");
+    assert!(armed.at > expires / 1_000, "a live writer sweeps first");
     tokio::time::sleep(MEMBER_TTL + Q * 2).await;
 
     let again = tokio::time::timeout(Duration::from_secs(60), async {

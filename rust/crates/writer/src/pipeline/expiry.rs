@@ -1,7 +1,10 @@
 //! Automatic expiry for the unsharded writer, and the arming clock a shard's sweep timer reads (SHARD-v2 R69: every owner
 //! nominates from its own ordered deadline index; no owner walks a head's expiry index to serve).
 
+mod invitation;
+mod invitation_step;
 mod owner;
+pub use invitation::ExpiryInvitation;
 pub(super) use owner::OwnerExpiry;
 
 use std::sync::Arc;

@@ -19,6 +19,14 @@
       "forbid": {
         "the serving expiry pass never walks an index by place, table, or head version (R69)": "async fn sweep_row_expiry_page(?:(?!\\n    (?:pub|async fn|fn)\\b)[\\s\\S])*?\\b(?:expiry_step|expiry_keys|expiry_indexes|seek_ranges|seed_automatic_expiry)\\s*\\("
       }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/writer/append.rs"
+      ],
+      "require": {
+        "the row expiry due is armed before the group with the first expiring row takes its place in the log": "filter_map\\(\\|frame\\| frame\\.write\\.armed_expiry_micros\\)\\.min\\(\\) \\{\\s*Box::pin\\(self\\.invite_row_expiry\\(row\\)\\)\\.await;\\s*\\}\\s*let cut = acknowledged::Cut \\{[\\s\\S]*?self\\.next = next\\(expected\\)"
+      }
     }
   ]
 }

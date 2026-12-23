@@ -1003,6 +1003,10 @@ class HistoryShellTests(ShellCase):
             "index.fired_automatic_expiries(roots, through, PAGE).await?",
             ("enumerate_places(roots).await?",),
         )
+        self.check_rejected_replacements(
+            "automatic-expiry", "the row expiry due is armed before the group with the first expiring row takes its place in the log",
+            "Box::pin(self.invite_row_expiry(row)).await;", ("let _ = row;",),
+        )
         self.check_forbidden_replacements(
             "automatic-expiry", "the serving expiry pass never walks an index by place, table, or head version (R69)",
             "let deadlines = {",

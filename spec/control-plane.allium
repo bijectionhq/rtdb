@@ -2819,7 +2819,10 @@ value DueInvitation {
 
 -- A row expiry invitation for a parked database is armed from its settled root before the Cold head is exposed.
 -- A held seat whose writer states a next row expiry keeps the same invitation armed one hour behind that expiry, or behind now when it is over, so a writer that dies leaves it standing.
--- The seat writes it once for an expiry and again only for an earlier one; a database without an expiring row writes nothing.
+-- The writer arms it before it appends the first expiring row, so a writer that dies right after that row leaves it standing.
+-- A later row finds it standing and writes nothing, and an arm that fails refuses no write: the next visit of the seat makes up for it.
+-- The seat's visit writes it for expiring rows that the seat opened with, and again only for an earlier expiry; a database without an expiring row writes nothing.
+-- A fire that meets the arm of an append on its way keeps the invitation.
 -- The earlier time wins when a park and a seat name different ones.
 -- Such an invitation that finds the head Hot asks for the writer: a live one names the next time, and one that is gone is replaced under node admission, whose writer sweeps.
 -- The invitations of the databases of a dead node come at their own times, so nothing lists those databases and they are not started together.

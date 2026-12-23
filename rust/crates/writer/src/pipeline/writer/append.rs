@@ -82,6 +82,8 @@ pub(in crate::pipeline) struct Authority {
     pub(super) census_fence_reader: Option<Arc<dyn crate::CensusFenceReader>>,
     pub(super) memory: Arc<rtdb_budget::memory::MemoryBudget>,
     pub(super) due_reporter: Option<Arc<dyn crate::due::DueReporter>>,
+    pub(super) row_expiry: super::super::expiry::OwnerExpiry,
+    pub(super) wall: Arc<dyn logkeeper_contract::effects::WallClock>,
     pub(super) lineage_keys: rtdb_keys::lineage::LineageKeys,
     pub(in crate::pipeline) writer_epoch: AppendAuthority,
     pub(super) next: Lsn,
@@ -495,6 +497,9 @@ impl Authority {
         if has_reaction_edits {
             self.owner_reactions = None;
         }
+        if let Some(row) = frames.iter().filter_map(|frame| frame.write.armed_expiry_micros).min() {
+            Box::pin(self.invite_row_expiry(row)).await;
+        }
         let cut = acknowledged::Cut {
             database: self.db_log.database_id(), epoch: self.writer_epoch.epoch, through: expected, offset: self.stream.offset,
         };
@@ -505,6 +510,17 @@ impl Authority {
         let witness_ceiling = frames.iter().filter_map(|frame| frame.write.witness_ceiling).min();
         let decided_wall_us = frames.iter().filter_map(|frame| frame.write.decided_wall_us).min();
         Ok(Prepared { witness_ceiling, member_ceiling: witness_ceiling, decided_wall_us, records: Arc::new(records), row_deadlines, cut, frames, tail, restore_opening })
+    }
+
+    /// Arms the row expiry due before the first row that expires is durable, so a writer that dies right after it leaves the
+    /// due behind. An arm that fails refuses no write: the next visit of the seat arms it.
+    async fn invite_row_expiry(&self, row: i64) {
+        let Some(reporter) = &self.due_reporter else { return };
+        let Some(arming) = self.row_expiry.claim_invitation(row, self.wall.now().as_micros()) else { return };
+        match reporter.arm_row_expiry(self.db_log.database, arming.at()).await {
+            Ok(()) => arming.answered(),
+            Err(error) => tracing::warn!(database = %self.db_log.database, code = %error.code.name, "Could not arm the first row expiry of a database"),
+        }
     }
 
     #[cold]

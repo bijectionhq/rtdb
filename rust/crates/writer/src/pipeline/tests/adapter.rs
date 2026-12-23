@@ -1820,6 +1820,49 @@ async fn row_expiry_sweep_fires_on_an_idle_serving_writer() {
     assert!(pipeline.inspect(|writer| writer.head().cut().system_time.0).await >= 2_000);
 }
 
+/// The first expiring row arms one due before it is durable, and later rows find it. A due queue that does not answer refuses
+/// no write.
+#[tokio::test]
+async fn the_first_expiring_row_arms_one_due_and_a_failed_arm_refuses_nothing() {
+    use crate::due::{DueKey, DuePurpose, DueReporter, DueSet, ReportPosition};
+
+    #[derive(Default)]
+    struct Expiries { armed: std::sync::Mutex<Vec<i64>>, silent: bool }
+    impl DueReporter for Expiries {
+        fn report<'a>(&'a self, _: Uuid, _: ReportPosition, set: &'a DueSet) -> futures::future::BoxFuture<'a, Result<()>> {
+            if let Some(DuePurpose::RowExpiry { at_micros }) = set.by_key().get(&DueKey::RowExpiry) {
+                self.armed.lock().unwrap().push(*at_micros);
+                if self.silent {
+                    return Box::pin(async { Err(Anomaly::from_code(crate::errors::ROW_DEADLINE_TIMER, "The due queue does not answer")) });
+                }
+            }
+            Box::pin(async { Ok(()) })
+        }
+    }
+
+    for silent in [false, true] {
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let mut writer = cell.writer(DATABASE, 1).await;
+        let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
+        let due = Arc::new(Expiries { silent, ..Expiries::default() });
+        writer.options.due_reporter = Some(due.clone());
+        cell.at(1_000);
+        let mut definition = adapter_definition();
+        definition.expires = true;
+        let plain = submission(&cell, &writer, 1, vec![], vec![adapter::Mutation::Define(definition)]);
+        assert!(matches!(submit(&mut writer, epoch, plain).await.adapter, Some(Evidence::Applied { .. })));
+        assert!(due.armed.lock().unwrap().is_empty(), "a database without an expiring row arms nothing");
+        for (key, id, expires) in [(2, b"one", 9_000), (3, b"two", 9_500), (4, b"six", 8_000)] {
+            let write = submission(&cell, &writer, key, vec![], vec![expiring_put(ADAPTER_PLACE, id, expires)]);
+            assert!(matches!(submit(&mut writer, epoch, write).await.adapter, Some(Evidence::Applied { .. })));
+        }
+        assert_eq!(*due.armed.lock().unwrap(), [9_000 + 3_600_000_000]);
+        assert_eq!(writer.row_expiry_due(), Some(8_000));
+        assert_eq!(writer.row_expiry.invitation().owed(8_000, 1_000), Some(8_000 + 3_600_000_000), "the seat's visit names the earlier one");
+    }
+}
+
 /// The adapter rows holding a value that `database` reads at `cut`, as (id, value).
 async fn adapter_rows_at(database: &WriterCore, cut: rtdb_value::coord::TimedCut) -> Vec<(Vec<u8>, Vec<u8>)> {
     stored_rows_at(database, cut).await.into_iter().filter_map(|(key, cells)| {

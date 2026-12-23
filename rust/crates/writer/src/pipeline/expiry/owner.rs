@@ -18,13 +18,21 @@ const PAGE: NonZeroUsize = NonZeroUsize::new(SWEEP_PAGE_SIZE).unwrap();
 
 /// Passive timer state owned by the unsharded writer.
 /// A retired arm may leave an earlier wake, which the time index resolves at that wake.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(in crate::pipeline) struct OwnerExpiry {
     next: Option<i64>,
     retry_at: Option<i64>,
+    invitation: super::ExpiryInvitation,
 }
 
 impl OwnerExpiry {
+    pub(in crate::pipeline) fn invitation(&self) -> &super::ExpiryInvitation { &self.invitation }
+
+    /// The arm that the writer owes before it appends a row that expires at `row`.
+    pub(in crate::pipeline) fn claim_invitation(&self, row: i64, now: i64) -> Option<super::invitation::Arming> {
+        self.invitation.claim(self.next, row, now)
+    }
+
     pub(in crate::pipeline) fn arm(&mut self, deadline: i64) {
         if self.next.is_none_or(|next| deadline < next) {
             self.next = Some(deadline);
@@ -58,6 +66,7 @@ impl WriterCore {
     }
 
     pub(in crate::pipeline) async fn open_automatic_expiry(&mut self) -> Result<()> {
+        self.row_expiry.invitation.forget();
         if self.options.row_deadline_store.is_none() {
             return Ok(());
         }

@@ -693,6 +693,8 @@ pub struct WriterStatus {
     pub roll_due: Option<tokio::time::Instant>,
     /// When the next row of this database expires, in microseconds.
     pub row_expiry_due: Option<i64>,
+    /// The due that stands for the case that the writer dies before it sweeps those rows.
+    pub expiry_invitation: super::expiry::ExpiryInvitation,
     /// What the seat holds: the one projection of the writer's seat lifecycle every residency verdict reads.
     pub occupancy: super::seat::SeatOccupancy,
 }
@@ -711,6 +713,7 @@ impl WriterStatus {
             needs_reseal: seat.needs_reseal(),
             roll_due: seat.roll_due(),
             row_expiry_due: database.row_expiry_due(),
+            expiry_invitation: database.row_expiry.invitation().clone(),
             occupancy: seat.occupancy(),
         }
     }
@@ -3518,6 +3521,8 @@ impl WriteView<'_> {
             census_fence_reader: self.database.options.census_fence_reader.clone(),
             memory: Arc::clone(&self.database.options.memory),
             due_reporter: self.database.options.due_reporter.clone(),
+            row_expiry: self.database.row_expiry.clone(),
+            wall: Arc::clone(&self.database.options.wall),
             lineage_keys: self.database.options.lineage_keys.clone(),
             writer_epoch,
             next: next(writer.acknowledged)?,

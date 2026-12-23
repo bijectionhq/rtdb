@@ -157,7 +157,9 @@ Whether a node serves pgwire is one typed switch, `process.node.pgwire` (`rtdb_d
 
 The cell arms a `row_expiry` wake from the writer's settled park before sealing the Cold head.
 It retains the invitation while the head is suspended, wakes a Cold serving database, and settles an invitation for an ended database.
-A held seat keeps the same invitation armed one hour behind its next row expiry (`cell/src/agent/residency.rs` `invite_row_expiry`).
+A held seat keeps the same invitation armed one hour behind its next row expiry.
+The writer arms it before it appends the first expiring row (`writer/src/pipeline/writer/append.rs` `invite_row_expiry`), and the visit of the seat arms it for rows that the seat opened with, for an earlier row and after a failed arm (`cell/src/agent/residency.rs` `invite_row_expiry`).
+Both read and write one record of what stands (`ExpiryInvitation`).
 A live writer sweeps before that time and names the next one when it is asked.
 Where the writer died and nobody asks for the database, the invitation seats a new writer, which sweeps.
 Nothing is written for a database without an expiring row, and each database of a dead node comes at its own time.

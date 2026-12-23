@@ -683,7 +683,8 @@ After an hour, and again after each hour, it now logs the class under `rtdb.inci
 A row with an expiry was removed by the writer of its database, or by a wake of the parked database.
 Where a node died while it held the database and no request came for it, its expired rows stayed stored without limit.
 Such a database now gets a writer at most about an hour after its next row expires.
-This costs one write to the due queue when a node takes up a database that has an expiring row, and about one look an hour while rows expire.
+The writer arms that before its first expiring row, so it also holds where the node dies right after the row.
+This costs one write to the due queue before the first expiring row or when a node takes up a database that has one, and about one look an hour while rows expire.
 A database without an expiring row costs nothing more.
 
 === An erase no longer waits for ever for a fork whose node is up

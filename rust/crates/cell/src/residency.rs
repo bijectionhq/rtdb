@@ -198,8 +198,6 @@ pub(crate) struct ServingAttachment {
     pub(crate) standing_due: Instant,
     /// When the last read of this seat's head that found it still here began.
     pub(crate) standing_read: Instant,
-    /// When the row expiry due comes that this seat keeps armed for the case that its writer dies.
-    pub(crate) expiry_invited: Option<rtdb_store::register::Millis>,
     pub(crate) jobs: JobPlan,
 }
 
