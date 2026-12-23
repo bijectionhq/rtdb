@@ -31,6 +31,7 @@ the fork's own.
 * No batch of `h` erases a row of the table (`unerased`). An erase takes older versions out of the files.
 * No drop of the table lies in the window. A merge drops the rows of a dropped generation.
 * No restore undid a version of the window, since an undone batch is not in `h`.
+* The database is no filtered fork, whose files hold only the rows that its filter selected.
 
 ## What stays an assumption
 
