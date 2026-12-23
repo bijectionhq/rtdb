@@ -82,6 +82,88 @@ Now each execution is planned under the types of its own arguments.
 Before, it accepted the clause and dropped it, so two rows could hold one value of that column.
 A table that an earlier build created this way has no such key: look for duplicates before you rely on one.
 
+=== SQL functions and casts that answered a wrong value
+
+These functions gave a wrong value without an error, and now give the right one.
+Each line has an example, with the old answer last.
+
+* A `DECIMAL` cast to an integer type went through a double.
+`'9007199254740993'::DECIMAL(20, 0)::BIGINT` is `9007199254740993`, and was `9007199254740992`.
+The largest `BIGINT` is no longer refused.
+A transit client that sends the decimal 2^63 as an `i64` is now refused; the largest `BIGINT` was stored in its place.
+* The negation and `ABS` of a `DECIMAL` went through a double too.
+`-('900719925474099.31'::DECIMAL(20, 2))` keeps every digit and stays a `DECIMAL(20, 2)`.
+* A number of seconds cast to a `DURATION` lost its last microsecond.
+`CAST(2.01 AS DURATION)` is 2.01 seconds, and was 2.009999.
+* `ROUND` of a large number to many places was infinite.
+`ROUND(1.0e300, 10)` is `1.0e300`.
+* `AGE` counted a month whose time of day was not reached, and could be a day off where the end is before the start.
+`AGE(TIMESTAMP '2020-09-08 06:00:00', TIMESTAMP '2019-09-08 12:00:00')` is 11 months, 30 days and 18 hours, and was 12 months and 18 hours.
+`AGE(TIMESTAMP '2020-01-01 00:00:00', TIMESTAMP '2020-01-01 23:59:59.5')` is minus 23:59:59.5, and was plus half a second.
+* `FORMAT` dropped an argument that is not text, and `%L` wrote it in an internal form.
+`FORMAT('%s', 42)` is `42`, and was empty.
+* `SPLIT_PART` split at every character where the delimiter is empty.
+`SPLIT_PART('abc', '', 1)` is `abc`.
+* `EXTRACT(DECADE FROM ...)` was one too high before year 0 unless the year ends a decade: year -5 is in decade -1, and was in decade 0.
+* `PERIOD` and `CONTAINS` read a local timestamp as UTC, and now place it in the session zone, as they place a date.
+With the zone `Asia/Tokyo`, `PERIOD(DATE '2020-01-01', DATE '2020-01-02') CONTAINS TIMESTAMP '2020-01-01 23:00:00'` is true, and was false.
+* A timestamp taken to a coarser unit was rounded up before 1970 in a cast between units, a period, `CONTAINS` and `RANGE_BINS`.
+It is now rounded down there too, so 1969-12-31T23:59:59.999999999Z in microseconds ends in `.999999`, and was 1970-01-01T00:00Z.
+
+A row keeps the value that was stored in it.
+Look for columns that a statement filled from one of these, and compute them again where the value matters.
+A job that derives `_id` or `_valid_from` from one of them can address another row when it runs again after the upgrade.
+During a rolling release, a statement gets the answer of the build that runs it, and the parts of one Flight SQL answer can come from nodes of both builds.
+Finish the release before you compare such results.
+
+=== Other SQL answers that change
+
+Numbers:
+
+* The remainder keeps the sign of the dividend: `-7 % 2` is `-1`, and was `1`.
+* `GREATEST` and `LEAST` skip a null argument: `GREATEST(5, NULL, 12)` is `12`, and was null.
+Over decimals their result type holds every digit of each argument, and a pair that no type can hold is refused.
+* A `DECIMAL` sorts by its value, also where two values share the nearest double.
+* A `DECIMAL` `SUM` over nulls alone is null, and was `0` in a grouped query.
+* The average and the variance of integers are computed exactly and rounded once.
+The variance of equal `BIGINT` values above 2^53 is `0`.
+A variance that no double holds is refused, and was NaN or infinite.
+* The `SUM` and `AVG` of durations are exact, and an overflow is refused.
+* `NaN` equals itself and is above every other number, in filters, joins, `IN` and `GROUP BY`.
+* `EVERY` and `ANY` refuse an argument that is not a boolean.
+
+Dates and times:
+
+* `EPOCH_NANOS_BE` refuses an instant outside 1677 to 2262, and a `PATCH` a bound outside the range of a timestamp.
+Both used to take another instant.
+* A percentile over intervals refuses an interval with months.
+* `GROUP BY`, `DISTINCT` and set operations keep a timestamp with a zone apart from a local one or a date.
+* Two local times compare as they are written, also where the session zone skips one of them.
+
+Rows:
+
+* A row whose `_expires` has passed is absent, also before it is swept, and so is a row of a dropped table.
+* A filtered scan could show a row as it was before its last update, or a deleted row, and `UPDATE`, `DELETE` and `INSERT ... SELECT` could write from it.
+* A scan could leave out matching rows where a column holds infinite values, values of several types, or dates and local timestamps in a session outside UTC.
+* `FOR ALL SYSTEM_TIME` starts at the history floor, and a selector wholly below it is refused with `rtdb/history-window`.
+* An outer join no longer pairs a null key with a null key.
+* A join, `IN` or `DISTINCT` finds every pair that `=` finds equal, such as a date and an instant, one instant in two units, or two spellings of a URI.
+* A null inside a list or struct groups with a null at the same place, and `IS DISTINCT FROM` answers true or false for such values.
+* `ORDER BY ... LIMIT` over an ordered index could stop early, or miss a keyword equal to a text and unsigned values above the signed range.
+* An `EXISTS` over a query with a `LIMIT` tests only the rows that the limit keeps.
+* A scalar subquery in a join is refused whenever it gives a second row.
+* A correlated subquery computes nothing over rows that its `WHERE` leaves out, so `10 / v` beside `v <> 0` no longer fails.
+* URIs sort by their normal form, and `MIN`, `MAX`, `<` and `>` take them.
+
+Text and shapes:
+
+* A `KEYWORD` literal takes the spellings that a cast to `KEYWORD` takes, and refuses others.
+* `PARSE_IDENT` keeps a dot inside a quoted part, and refuses an empty or unterminated part.
+* Spatial predicates and distances are right for short arcs, near a pole and where a box is only touched.
+
+A key of a join now also filters the pages beneath a `GROUP BY` of the joined side.
+A total that would overflow in a group which the join drops may then be missing as an error.
+
 === How much a region loss costs
 
 A node of a cell that ships recovery images exports `rtdb_region_uncovered_commits` for each database it writes, and `rtdb_region_covered_timestamp_seconds`.
