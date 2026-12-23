@@ -57,6 +57,7 @@ mod director;
 mod claim_step;
 mod claims;
 mod firing;
+pub mod late;
 mod leave_step;
 mod ranges;
 pub mod row_deadlines;
@@ -340,6 +341,8 @@ pub trait DueExecutor: Send + Sync {
     /// Where the dues that follow `db` run.
     async fn due_place(&self, db: Db) -> Result<DuePlace>;
     async fn head_state(&self, db: Db) -> Result<HeadFireState>;
+    /// A time that the keepers of the pool witness to have passed.
+    async fn confirmed_time(&self) -> Result<rtdb_value::timestamp::Timestamp>;
     async fn maintain(&self, db: Db, work: &MaintenanceWork) -> Result<FireOutcome>;
     async fn fire_row_deadline(&self, db: Db, timer: &rtdb_row_deadlines::EventTimer) -> Result<()>;
     async fn convert_reaction_firings(
@@ -522,6 +525,7 @@ pub struct DueRunner {
     promotions: Arc<Semaphore>,
     saturation: Arc<Notify>,
     failures: TimerFailureCounters,
+    late: late::RowDueWatch,
 }
 
 // Shared by every pool and node in this process, including overlapping restarts.
@@ -640,7 +644,10 @@ impl DirectorDesk<'_> {
     /// The tokens change here, before the future is polled, so a revocation finds the grant of every earlier start.
     fn carry_out(&self, start: DirectorStart<DueBucket, Rotation, Slot>) -> BoxFuture<'_, DirectorNews<DueBucket, Rotation, Slot>> {
         match start {
-            DirectorStart::Read => self.read().map(DirectorNews::Listed).boxed(),
+            DirectorStart::Read => self.read().map(|owned| {
+                if let Some(owned) = &owned { self.runner.late.listed(owned.iter().map(|(shard, _)| shard)); }
+                DirectorNews::Listed(owned)
+            }).boxed(),
             DirectorStart::Admit => {
                 let withdrawn = self.cancellation.child_token();
                 *self.waiting.lock() = withdrawn.clone();
@@ -658,7 +665,9 @@ impl DirectorDesk<'_> {
                 let grant = BucketGrant { split, stop: self.cancellation.child_token() };
                 self.grants.lock().insert(shard.clone(), grant.stop.clone());
                 async move {
+                    self.runner.late.serves(&shard, true);
                     let hints = self.serve(&shard, grant, slot, hints).await;
+                    self.runner.late.serves(&shard, false);
                     self.grants.lock().remove(&shard);
                     DirectorNews::Returned { shard, hints }
                 }.boxed()
@@ -744,6 +753,7 @@ impl DueRunner {
     pub fn new(parts: DueRunnerParts) -> Self {
         let DueRunnerParts { cell, pool, node, monotonic, wall, config, registers, executor, ownership, claims } = parts;
         let wake_permits = Arc::new(Semaphore::new(config.max_wake_concurrency));
+        let late = late::RowDueWatch::new(Arc::clone(&monotonic));
         Self {
             cell,
             pool,
@@ -761,6 +771,7 @@ impl DueRunner {
             promotions: Arc::clone(&PROMOTIONS),
             saturation: Arc::clone(&SATURATION),
             failures: TimerFailureCounters::default(),
+            late,
         }
     }
 
@@ -768,6 +779,12 @@ impl DueRunner {
 
     /// This runner's failed-attempt counters, by due kind.
     pub fn failures(&self) -> &TimerFailureCounters { &self.failures }
+
+    /// How late the row dues of this node's shards are, and whether the shards are worked on. It reads no storage.
+    pub fn row_dues(&self) -> late::RowDueReading {
+        let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
+        self.late.reading(now, |shard| self.takes(&shard.rank_key(&self.pool), now))
+    }
 
     /// Whether this node still takes due items of the shard with this rank key.
     fn takes(&self, rank_key: &str, now: Millis) -> bool {

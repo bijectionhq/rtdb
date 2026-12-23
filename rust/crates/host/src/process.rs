@@ -1227,6 +1227,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
     driver.hold((
         demand_registration,
         crate::metrics::register_due_failures(server.metric_registry(), Arc::clone(agent.due_runner()))?,
+        crate::metrics::register_row_dues(server.metric_registry(), Arc::clone(agent.due_runner()))?,
         crate::metrics::register_awaited_births(server.metric_registry(), Arc::clone(agent.awaited_births()))?,
         crate::metrics::register_pending_retirements(server.metric_registry(), Arc::clone(agent.pending_retirements()))?,
         crate::metrics::register_untaken_jobs(server.metric_registry(), Arc::clone(agent.untaken_jobs()))?,

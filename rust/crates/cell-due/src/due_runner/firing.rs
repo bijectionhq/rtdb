@@ -121,6 +121,7 @@ impl DueRunner {
                         Ok(Some(renewed)) => {
                             last_confirmed_send = send_tick;
                             last_confirmed_boot = send_boot;
+                            self.late.stands(&renewed.work.marker, &renewed, None, now, now.saturating_add(millis(ceiling)), "");
                             held = renewed.work;
                             if claim_monotonic_exhausted(
                                 elapsed_since(last_confirmed_send, last_confirmed_boot),
@@ -199,6 +200,7 @@ impl DueRunner {
         let Some(claim) = timers.retime(work, now.saturating_add(millis(ceiling)), Attempt::Claim { by: &self.node }).await? else {
             return Ok(());
         };
+        self.late.stands(&work.marker, &claim, None, now, now.saturating_add(millis(ceiling)), "");
         let Some((outcome, held)) = self
             .run_claimed(self.fire_marker(&work.marker, &claim.work.marker), claim.work.clone(), claim_send, claim_boot)
             .await
@@ -267,7 +269,28 @@ impl DueRunner {
                 }
             }
         }
+        match claim_end(fired, after) {
+            ClaimEnd::Discharge | ClaimEnd::AtTime => self.late.ended(&work.marker),
+            _ => {
+                let waits = matches!(fired, Fired::NotYet) || matches!(after, PlaceAfter::Away);
+                self.late.stands(&work.marker, &claim, Some(waits), now, now.saturating_add(millis(ceiling)), &error);
+            }
+        }
+        self.confirm_time(&work.marker).await;
         Ok(())
+    }
+
+    /// Asks the keepers for their time now and then while row dues are fired, so that the node can say how late they are.
+    async fn confirm_time(&self, fired: &DueMarker) {
+        if !late::is_row_due(fired) || !self.late.asks() { return; }
+        tokio::select! {
+            biased;
+            answer = self.executor.confirmed_time() => match answer {
+                Ok(at) => self.late.confirm(at.0),
+                Err(error) => tracing::debug!(code = %error.code.name, "The keepers did not confirm their time"),
+            },
+            () = self.monotonic.sleep(late::CONFIRM_WITHIN) => {}
+        }
     }
 
     /// Fires what `marker` names as its due purpose (Pass C §3.3).

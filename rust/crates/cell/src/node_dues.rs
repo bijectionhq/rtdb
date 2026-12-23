@@ -1176,6 +1176,11 @@ impl DueExecutor for NodeDueExecutor {
         Ok(())
     }
 
+    async fn confirmed_time(&self) -> Result<rtdb_value::timestamp::Timestamp> {
+        let witness = self.acts.heads().fork_time(rtdb_cell_records::timing::ValidatedClockBounds::DEFAULT).await?;
+        Ok(rtdb_value::timestamp::Timestamp(witness.lo_micros()))
+    }
+
     async fn settle_restore(&self, db: Db, due_since: Millis) -> Result<FireOutcome> {
         let ended = self.end_restore(db).await;
         if let Err(error) = &ended {

@@ -206,6 +206,7 @@ impl Desk<Tenure<Instant>, ShardNews> for ShardDesk<'_> {
                     self.batch = take_ready(&mut self.deadlines, self.fire_after, now).into();
                 }
                 let more = self.deadlines.first_key_value().is_some_and(|(_, work)| work.marker.at <= now);
+                self.watch_first();
                 TenureNews::Woke { ranks, taken: !self.batch.is_empty(), more }
             }
             ShardNews::Ranges(None) => TenureNews::Unlinked,
@@ -219,10 +220,12 @@ impl Desk<Tenure<Instant>, ShardNews> for ShardDesk<'_> {
                     self.listed.insert(key.clone());
                 }
                 self.deadlines.insert(key, work);
+                self.watch_first();
                 TenureNews::Armed
             }
             ShardNews::Invitation(Ok((work, false))) => {
                 self.deadlines.remove(&work.key());
+                self.watch_first();
                 TenureNews::Removed { empty: self.deadlines.is_empty() }
             }
             ShardNews::Invitation(Err(broadcast::error::RecvError::Lagged(_))) => TenureNews::Missed,
@@ -257,7 +260,11 @@ impl Desk<Tenure<Instant>, ShardNews> for ShardDesk<'_> {
                 });
                 TenureNews::Split { split }
             }
-            TenureAct::Fire { split } => TenureNews::Fired { retry: (!self.fire(split).await).then(|| self.next_review()) },
+            TenureAct::Fire { split } => {
+                let fired = self.fire(split).await;
+                self.watch_first();
+                TenureNews::Fired { retry: (!fired).then(|| self.next_review()) }
+            }
             TenureAct::ReadPage { acquire } => {
                 let scan = if acquire { QueueScan::Acquire } else { QueueScan::Repair };
                 self.read_page(scan).await
@@ -269,6 +276,7 @@ impl Desk<Tenure<Instant>, ShardNews> for ShardDesk<'_> {
                     self.deadlines.retain(|key, _| self.listed.contains(key));
                 }
                 self.leave_listing();
+                self.watch_first();
                 TenureNews::Closed { empty: self.deadlines.is_empty(), retry: self.next_review() }
             }
         }
@@ -278,6 +286,14 @@ impl Desk<Tenure<Instant>, ShardNews> for ShardDesk<'_> {
 impl ShardDesk<'_> {
     fn now(&self) -> Millis {
         rtdb_cell_records::timing::wall_millis(self.runner.wall.as_ref())
+    }
+
+    /// Tells the watch the first row due that the shard holds.
+    fn watch_first(&self) {
+        let row = |work: &&DueWork| late::is_row_due(&work.marker);
+        // The cache is in the order of time.
+        let first = self.batch.iter().filter(row).chain(self.deadlines.values().find(row)).map(|work| work.marker.at).min();
+        self.runner.late.first(&self.family.shard, first);
     }
 
     fn ranks_first(&self, now: Millis) -> bool {

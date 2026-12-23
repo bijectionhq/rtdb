@@ -98,6 +98,16 @@ groups:
         expr: sum by (kind, rtdb_cell, rtdb_pool) (increase(rtdb_due_failures_total{job="rtdb",phase="overdue"}[15m])) > 0
         annotations:
           summary: Due work of the kind {{ $labels.kind }} keeps failing, for more than an hour or, for unbound, for more than a day. The warning "A due item escalated" with overdue=true names the database and the last error code, and the RTDB monitoring guide says what to do for each kind
+      - alert: RtdbRowDuesLate
+        expr: max by (rtdb_cell, rtdb_pool) (rtdb_row_due_late_oldest_age_seconds{job="rtdb",waits="false"}) > 600
+        for: 5m
+        annotations:
+          summary: A row deadline, such as a reaction wake or the expiry of a row, is more than ten minutes past its time and has not fired. The warning "A row due is past its time and did not fire" names the database, the table and the last error code
+      - alert: RtdbDueShardsIdle
+        expr: max by (rtdb_cell, rtdb_pool) (rtdb_due_shards_idle_seconds{job="rtdb"}) > 300
+        for: 5m
+        annotations:
+          summary: A node has not worked on due items that it owns for more than five minutes, so no due of them fires, of whatever kind. Check that the node reads the control store, and its logs for "Could not read the due queue's shards"
       - alert: RtdbErasureNearDeadline
         expr: increase(rtdb_erasure_pass_failed_near_deadline_total{job="rtdb"}[15m]) > 0 or increase(rtdb_erasure_pass_contended_total{job="rtdb"}[15m]) > 0
         annotations:

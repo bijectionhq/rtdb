@@ -411,6 +411,12 @@ It now does what `SET TRANSACTION TIME ZONE` does: the zone holds until the tran
 It is refused outside a transaction, and after the first query or write of one.
 Use `SET TIME ZONE` for the session.
 
+=== Late row deadlines are told
+
+`rtdb_row_due_late_oldest_age_seconds` says how long the oldest reaction wake, row deadline or row expiry is past its time, and `rtdb_due_shards_idle_seconds` whether a node works on the due items that it owns.
+`RtdbRowDuesLate` and `RtdbDueShardsIdle` alert on them.
+No series names a database; the log line does, with the table.
+
 === An idle transaction or cursor of the C ABI lets erased rows go
 
 A program that opened a transaction or a cursor through the C ABI and then made no further call kept the rows of its snapshot in the engine for ever, also after an erase of them had run out.

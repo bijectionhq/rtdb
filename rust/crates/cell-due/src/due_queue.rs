@@ -542,12 +542,16 @@ impl Attempt<'_> {
     }
 }
 
-/// The successor a [`DueRegisters::retime`] indexed, with the failure count and the time of the first failure it carries.
+/// The successor a [`DueRegisters::retime`] indexed, with what it carries.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Retimed {
     pub work: DueWork,
     pub failures: u8,
     pub failing_since: Option<Millis>,
+    /// The time it was armed for, which no claim or back-off moves.
+    pub deadline: Millis,
+    /// What it was armed with.
+    pub payload: Option<String>,
 }
 
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
@@ -1583,8 +1587,9 @@ impl DueRegisters<'_> {
                 *turn = turn.wrapping_add(1);
                 body.name = Some(serde_json::to_string(&after).map_err(|_| invalid())?);
             }
+            let (deadline, payload) = (body.deadline, body.name.clone());
             if let Some(successor) = self.replace_occurrence(&key, index, work, at, body).await? {
-                return Ok(Some(Retimed { work: successor, failures, failing_since }));
+                return Ok(Some(Retimed { work: successor, failures, failing_since, deadline, payload }));
             }
         }
     }

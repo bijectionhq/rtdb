@@ -79,6 +79,7 @@ impl DueExecutor for MockExecutor {
         Ok(if *self.move_fenced.lock() { DuePlace::Held } else { DuePlace::Here })
     }
     async fn head_state(&self, _db: Db) -> Result<HeadFireState> { Ok(*self.head.lock()) }
+    async fn confirmed_time(&self) -> Result<rtdb_value::timestamp::Timestamp> { Ok(rtdb_value::timestamp::Timestamp(7_200_000_000)) }
     async fn maintain(&self, db: Db, _work: &MaintenanceWork) -> Result<FireOutcome> {
         self.purposes.lock().push(db);
         if let Some(peer) = &self.peer {
@@ -2099,4 +2100,58 @@ fn the_head_decides_where_a_due_runs_and_the_route_must_follow_it() {
     assert_eq!(DuePlace::away(there.clone(), Some(&there)), DuePlace::Elsewhere(there.clone()));
     assert_eq!(DuePlace::away(there.clone(), None), DuePlace::Elsewhere(there.clone()), "a database without a route is where its head is");
     assert_eq!(DuePlace::away(there, Some(&other)), DuePlace::Held);
+}
+
+/// The keepers confirm two hours, and the deadline is at one. A suspended database makes its due wait, and is told apart.
+#[tokio::test]
+async fn a_row_due_that_did_not_fire_is_as_late_as_the_time_that_the_keepers_confirmed() {
+    let exec = Arc::new(MockExecutor::default());
+    let (registers, runner) = runner(exec.clone());
+    let (pool, db, timers) = (Pool::new("p"), Db(Uuid::from_u128(79)), registers.timers());
+    let row = hold_timer(3_600_000_000, 80);
+    row_deadlines::arm_timer(&registers, &Cell::new("cell"), &pool, db, &row, "n").await.unwrap();
+    let marker = DueMarker::of_row_deadline(pool.clone(), db, &row);
+    assert_eq!(runner.row_dues().late, None, "nothing is late before the keepers confirmed a time");
+
+    *exec.head.lock() = HeadFireState::Suspended;
+    let left = fired_once(&registers, &runner, &marker).await;
+    assert!(left.at > marker.at, "the queue holds the due under a later time");
+    let hour = 3_600_000..3_660_000;
+    let late = runner.row_dues().late.unwrap();
+    assert!(hour.contains(&late.oldest_waiting_age_millis) && late.oldest_age_millis == 0, "{late:?}");
+
+    *exec.head.lock() = HeadFireState::Cold;
+    *exec.unplaced.lock() = true;
+    let left = fired_once(&registers, &runner, &left).await;
+    let late = runner.row_dues().late.unwrap();
+    assert!(hour.contains(&late.oldest_age_millis) && late.oldest_waiting_age_millis == 0, "{late:?}");
+
+    *exec.unplaced.lock() = false;
+    let work = timers.due(&pool, &left.prefix(), Millis::MAX, 64).await.unwrap().into_iter().find(|work| work.marker == left).unwrap();
+    runner.fire_work(&work, false).await.unwrap();
+    assert_eq!(runner.row_dues().late, Some(late::LateRowDues::default()), "it fired");
+}
+
+#[test]
+fn a_shard_counts_as_idle_while_nothing_works_on_it_and_its_first_row_due_counts_as_late() {
+    use rtdb_effects::deterministic::{DeterministicEffects, FaultPlan, Seed};
+    let det = DeterministicEffects::new(Seed(1), FaultPlan::empty()).unwrap();
+    let monotonic = Arc::clone(det.effects().monotonic());
+    det.block_on(async {
+        let watch = late::RowDueWatch::new(Arc::clone(&monotonic));
+        let shard = DueMarker::of_db(Pool::new("p"), 1, DueKind::Collect, Db(Uuid::from_u128(1))).prefix();
+        watch.listed([&shard].into_iter());
+        monotonic.sleep(Duration::from_secs(60)).await;
+        watch.listed([&shard].into_iter());
+        assert_eq!(watch.reading(0, |_| true).idle_millis, 60_000);
+        assert_eq!(watch.reading(0, |_| false).idle_millis, 0, "another node owns it");
+        watch.serves(&shard, true);
+        watch.first(&shard, Some(1_000));
+        assert!(watch.asks() && !watch.asks());
+        watch.confirm(5_000_000);
+        monotonic.sleep(Duration::from_secs(10)).await;
+        let reading = watch.reading(0, |_| true);
+        assert_eq!(reading.idle_millis, 10_000, "the shards were not listed since");
+        assert_eq!(reading.late.unwrap().oldest_age_millis, 9_000, "half of the time that this node counted");
+    });
 }
