@@ -27,6 +27,8 @@ mod mask;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod meaning;
 mod operand;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod unmet;
 mod valid;
 
 pub(crate) use {kernels::Page, mask::masked};

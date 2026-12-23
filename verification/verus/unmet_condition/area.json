@@ -1,0 +1,87 @@
+{
+  "summary": "Whether any row can meet a condition. Predicate::unmet asks first_refused over the top-level conjuncts of a guard, and is_key for each key that one names. A refused condition selects no row, so its absence guard could never fail. A condition of which a row can meet every conjunct is never refused.",
+  "caller_sources": [
+    "rust/crates/typed/src/filter/operand.rs",
+    "rust/crates/typed/src/judge.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::unmet::is_key": "rust/crates/typed/src/filter/unmet.rs",
+    "proof::unmet::first_refused": "rust/crates/typed/src/filter/unmet.rs",
+    "proof::laws::a_refused_guard_could_never_fail": "verification/verus/unmet_condition/laws.rs",
+    "proof::laws::a_condition_that_a_row_can_meet_passes": "verification/verus/unmet_condition/laws.rs",
+    "proof::laws::a_lone_test_is_refused_where_no_row_meets_it": "verification/verus/unmet_condition/laws.rs"
+  },
+  "controls": {
+    "an_empty_key_is_a_key": {
+      "defect": "A guard over an empty key is admitted, and it can never fail.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/filter/unmet.rs",
+          "find": "-> bool { 1 <= len && len <= most }",
+          "replace": "-> bool { len <= most }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/filter/unmet.rs",
+          "function": "is_key",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unheld_key_passes": {
+      "defect": "A guard over a key that no row can have is admitted.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/filter/unmet.rs",
+          "find": "            Conjunct::Key(held) => !held,",
+          "replace": "            Conjunct::Key(_) => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/filter/unmet.rs",
+          "function": "first_refused",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_held_null_is_refused": {
+      "defect": "A guard over the null of a nullable column is refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/filter/unmet.rs",
+          "find": "            Conjunct::Null(held) => alone && !held,",
+          "replace": "            Conjunct::Null(_) => alone,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/filter/unmet.rs",
+          "function": "first_refused",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_null_test_beside_others_is_refused": {
+      "defect": "A program that selects nothing on purpose is refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/filter/unmet.rs",
+          "find": "            Conjunct::Null(held) => alone && !held,",
+          "replace": "            Conjunct::Null(held) => !held,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/filter/unmet.rs",
+          "function": "first_refused",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

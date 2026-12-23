@@ -2,7 +2,7 @@
 
 use std::{borrow::Cow, fmt};
 
-use super::{Column, Compare, Filter, Keyset, OrderKey, Predicate, kind::{self, Fault, Kind}, meaning};
+use super::{Column, Compare, Filter, Keyset, OrderKey, Predicate, kind::{self, Fault, Kind}, meaning, unmet::{Conjunct, first_refused, is_key}};
 use crate::model::{ColumnType, EXPIRES, ID, MAX_KEY_BYTES, TableDef, UNITS, VALID_FROM, VALID_TO, Value, canonical_geometry};
 
 /// A test whose operand is of a kind that its column does not compare with, or of a shape that no value of the column has.
@@ -185,30 +185,34 @@ impl Column {
 }
 
 impl Filter {
-    /// The first top-level conjunct that names no key a row can have. A null operand and bounds that no value meets are not
-    /// asked about: a program computes both, and nothing then matches as it means.
-    fn unheld_key(&self) -> Option<Column> {
-        let unheld = |key: &[u8]| !(1..=MAX_KEY_BYTES).contains(&key.len());
-        let (column, unheld) = match self {
-            Self::And(terms) => return terms.iter().find_map(Self::unheld_key),
-            Self::Compare { column: Column::Id, .. } | Self::In { column: Column::Id, .. } =>
-                (Column::Id, meaning::named_ids(self).is_some_and(|ids| ids.iter().all(|id| unheld(id)))),
-            Self::Prefix { column: Column::Id, prefix: Value::Binary(prefix) } => (Column::Id, prefix.len() > MAX_KEY_BYTES),
-            Self::Contains { column: Column::Units, value: Value::Binary(unit) } => (Column::Units, unheld(unit)),
-            _ => return None,
-        };
-        unheld.then_some(column)
+    /// The top-level conjuncts in order.
+    fn conjuncts(&self) -> Vec<&Filter> {
+        match self {
+            Self::And(terms) => terms.iter().flat_map(Self::conjuncts).collect(),
+            term => vec![term],
+        }
+    }
+
+    /// The column that a conjunct asks about, and what a row can hold for it. Bounds that no value meets are not asked about.
+    fn meetable(&self, def: &TableDef) -> (Conjunct, Column) {
+        let held = |key: &[u8]| is_key(key.len(), MAX_KEY_BYTES);
+        match self {
+            Self::IsNull(column) => (Conjunct::Null(column.holds_null(def)), column.clone()),
+            Self::Prefix { column: Column::Id, prefix: Value::Binary(prefix) } => (Conjunct::Key(prefix.len() <= MAX_KEY_BYTES), Column::Id),
+            Self::Contains { column: Column::Units, value: Value::Binary(unit) } => (Conjunct::Key(held(unit)), Column::Units),
+            _ => (meaning::named_ids(self).map_or(Conjunct::Other, |ids| Conjunct::Key(ids.iter().any(|id| held(id)))), Column::Id),
+        }
     }
 }
 
 impl Predicate {
-    /// Why no row can meet this predicate. A null test counts only as the whole condition over a row, because a program
-    /// selects nothing on purpose by a null test beside its negation.
+    /// Why no row can meet this predicate.
     pub(crate) fn unmet(&self, def: &TableDef) -> Option<Unmet> {
-        match self.row_filter()? {
-            Filter::IsNull(column) => (!column.holds_null(def)).then(|| Unmet::Null(column.clone())),
-            filter => filter.unheld_key().map(Unmet::Key),
-        }
+        let filter = self.row_filter()?;
+        let (asked, mut columns): (Vec<_>, Vec<_>) = filter.conjuncts().into_iter().map(|term| term.meetable(def)).unzip();
+        let at = first_refused(&asked, !matches!(filter, Filter::And(_)))?;
+        let column = columns.swap_remove(at);
+        Some(if matches!(filter, Filter::IsNull(_)) { Unmet::Null(column) } else { Unmet::Key(column) })
     }
 
     /// [`Filter::mistyped_operand`] of the test over a row, which is the residual of a place set.
@@ -284,7 +288,11 @@ mod tests {
     #[test]
     fn a_conjunct_that_names_no_key_of_a_row_is_found() {
         let key = |length| vec![1; length];
-        let named = |filter: Filter| Filter::And(vec![Filter::IsNull(field("n")), filter]).unheld_key();
+        let def = def();
+        let named = |filter: Filter| Predicate {
+            table: def.table.clone(), places: Default::default(), families: Default::default(), valid: crate::filter::ValidSelect::All,
+            filter: Some(Filter::And(vec![Filter::IsNull(field("n")), filter])),
+        }.unmet(&def).map(|unmet| match unmet { Unmet::Key(column) | Unmet::Null(column) => column });
         let id = |op, length| Filter::Compare { column: Column::Id, op, value: Value::Id(key(length)) };
         let among = |values: Vec<Value>| Filter::In { column: Column::Id, values };
         let unit = |length| Filter::Contains { column: Column::Units, value: Value::Binary(key(length)) };
