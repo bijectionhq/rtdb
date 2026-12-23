@@ -9,11 +9,12 @@
 //! its part between the box's meridians reaches the box's latitudes; that
 //! part's latitudes run between its ends and the plane's vertex, when the
 //! vertex lies on it. An edge whose plane holds the poles runs along one or
-//! two meridians. An edge against a corner of the box is the sign of a determinant,
-//! and its highest and lowest points against a parallel are signs of rational
-//! numbers, so both are decided exactly on the directions. Where no edge of an area meets the box, the area holds the
-//! whole box or none of it, and the box's middle settles which: an edge that
-//! passes a corner by less than rounding can leave that corner on either side.
+//! two meridians. An edge against a corner of the box is the sign of a
+//! determinant, and its highest and lowest points against a parallel are signs
+//! of rational numbers, so both are decided exactly on the directions. Where
+//! no edge of an area meets the box, the area holds the whole box or none of
+//! it, and the box's middle settles which: an edge that passes a corner by
+//! less than rounding can leave that corner on either side.
 //!
 //! Positions keep the [`BoxRegion`] rule of `classify_box`: longitudes -180
 //! and 180 name one meridian, and every longitude at a pole names the pole.

@@ -18,7 +18,7 @@ executes over a sorted partition (spec `sql.allium`, Aggregates, Window function
   (`averageQuotient_between`), so narrowing it refuses nothing the inputs did not.
 * The variance numerator `n * squares - total * total` (`spread`) is the sum of squared differences of the inputs,
   one value at a time (`spread_cons`), so it is never negative (`spread_nonneg`) and depends on the bag only
-  (`spread_perm`). Rust `variance_double` reads it from the two exact sums and answers zero for a negative rounding.
+  (`spread_perm`). Rust `variance_double` computes it from the two exact sums and rounds the quotient once.
 * `MIN` and `MAX` fold one rule (`replaces`, Rust `extremum::replaces`, link area `extremum`): the first value is taken,
   and a later one only when it is strictly below (MIN) or above (MAX) the candidate. The answer is NULL exactly when
   no input is present (`extremum_none_iff`), is one of the inputs (`extremum_mem`), and is at or below every input for
@@ -302,7 +302,7 @@ theorem spread_cons (x : Int) (xs : List Int) : spread (x :: xs) = spread xs + d
   grind
 
 /-- The variance numerator is never negative, so a variance is at least zero and a standard deviation exists. Rust
-`ScalarAccumulator::variance_double` answers zero where rounding the two exact sums leaves a negative difference. -/
+`ScalarAccumulator::variance_double` answers zero where an underflowing square leaves the exact numerator below zero. -/
 theorem spread_nonneg : ∀ xs : List Int, 0 ≤ spread xs
   | [] => by simp [spread, squares, total]
   | x :: xs => by

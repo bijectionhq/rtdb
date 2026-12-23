@@ -2,6 +2,9 @@ use std::{cmp::Ordering, sync::Arc};
 
 use arrow_array::{cast::AsArray, types::*};
 use arrow_schema::DataType;
+use num_bigint::BigInt;
+use num_rational::Ratio;
+use num_traits::ToPrimitive;
 use rtdb_columnar::ArrowCell;
 use rtdb_plan::{AggregateExpr, AggregateFunction, PercentileKind};
 use rtdb_plan::EmissionMode;
@@ -434,10 +437,10 @@ impl ScalarAccumulator {
         }
     }
 
-    /// The variance `(squares - sum * sum / n) / (n - sample)` from the two exact sums, each rounded once, so the
-    /// answer depends on the bag of inputs only (Lean `Aggregates.spread_perm`). The exact numerator is never negative
-    /// (`Aggregates.spread_nonneg`), so a negative difference is rounding, and the variance is zero there: a standard
-    /// deviation is never NaN unless an input is.
+    /// The variance `(n * squares - sum * sum) / (n * (n - sample))` of the two exact sums, rounded once, so it depends
+    /// on the bag of inputs only (Lean `Aggregates.spread_perm`) and keeps a small spread around a large mean. The
+    /// exact numerator is never negative (`Aggregates.spread_nonneg`); a square that underflows can leave one below
+    /// zero, and the variance is zero there. A sum or a sum of squares that is not finite is read as a double.
     pub fn variance_double(&self, function: &AggregateFunction) -> Option<f64> {
         use AggregateFunction as A;
         let sample = matches!(function, A::VarianceSample | A::StddevSample);
@@ -452,7 +455,10 @@ impl ScalarAccumulator {
         let sum = rounded(&self.accumulator)?;
         let squares = rounded(&self.squares)?;
         if self.count < if sample { 2 } else { 1 } { return None; }
-        let difference = (squares - sum * sum / self.count as f64) / (self.count - i64::from(sample)) as f64;
+        let difference = match (dyadic(&self.accumulator), dyadic(&self.squares)) {
+            (Some(sum), Some(squares)) => spread(self.count, sum, squares, self.count - i64::from(sample))?,
+            _ => (squares - sum * sum / self.count as f64) / (self.count - i64::from(sample)) as f64,
+        };
         // `NaN < 0.0` is false, so a NaN input stays NaN.
         let variance = if difference < 0.0 { 0.0 } else { difference };
         Some(if matches!(function, A::StddevPopulation | A::StddevSample) { variance.sqrt() } else { variance })
@@ -507,6 +513,24 @@ impl ScalarAccumulator {
         };
         Ok(value)
     }
+}
+
+/// The exact value of a finite linear measure, as an integer times a power of two.
+fn dyadic(state: &ScalarState) -> Option<(BigInt, i64)> {
+    let ScalarState::Linear(sum, _) = state else { return None; };
+    let text = sum.exact_text()?;
+    let (digits, exponent) = text.split_once('@')?;
+    Some((BigInt::parse_bytes(digits.as_bytes(), 16)?, exponent.parse().ok()?))
+}
+
+/// `(count * squares - sum * sum) / (count * divisor)`, rounded once.
+fn spread(count: i64, (sum, sum_place): (BigInt, i64), (squares, squares_place): (BigInt, i64), divisor: i64) -> Option<f64> {
+    let place = squares_place.min(2 * sum_place);
+    let mut numerator = ((squares * count) << u64::try_from(squares_place - place).ok()?)
+        - ((&sum * &sum) << u64::try_from(2 * sum_place - place).ok()?);
+    let mut denominator = BigInt::from(count) * divisor;
+    if place < 0 { denominator <<= place.unsigned_abs(); } else { numerator <<= place.unsigned_abs(); }
+    Ratio::new_raw(numerator, denominator).to_f64()
 }
 
 /// A finished duration SUM or AVG: the exact value narrowed once to the duration range (verified `sum_total::narrow`,
@@ -687,4 +711,34 @@ pub fn duration_null(index: usize) -> rtdb_value::error::Anomaly {
 
 fn invalid(code: rtdb_value::error::Code, message: impl std::fmt::Display) -> rtdb_value::error::Anomaly {
     rtdb_value::error::Anomaly::from_code(code, message.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn variance(values: &[f64], function: &AggregateFunction) -> Option<f64> {
+        let memory = rtdb_budget::memory::MemoryBudget::new(1 << 20);
+        let mut state = ScalarAccumulator::default();
+        for &value in values {
+            state.count += 1;
+            state.add_numeric(NumericCell::Float64(value), &LogicalType::Scalar(ScalarType::F64), &memory).unwrap();
+            state.add_square(value, &memory).unwrap();
+        }
+        state.variance_double(function)
+    }
+
+    #[test]
+    fn a_variance_keeps_a_small_spread_around_a_large_mean() {
+        use AggregateFunction as A;
+        for mean in [0.0, 1e8, 1e9, 1e15] {
+            let values = [mean, mean + 1.0, mean + 2.0];
+            assert_eq!(variance(&values, &A::VarianceSample), Some(1.0), "{mean}");
+            assert_eq!(variance(&values, &A::VariancePopulation), Some(2.0 / 3.0), "{mean}");
+            assert_eq!(variance(&values, &A::StddevSample), Some(1.0), "{mean}");
+        }
+        assert_eq!(variance(&[0.1; 3], &A::VarianceSample), Some(0.0));
+        assert_eq!(variance(&[1.0], &A::VarianceSample), None);
+        assert!(variance(&[1.0, f64::NAN], &A::VarianceSample).unwrap().is_nan());
+    }
 }
