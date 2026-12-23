@@ -1254,6 +1254,7 @@ rule RecordInPlaceRestore {
     -- Head and Exact do not apply the AsOf time interval.
     -- R123b: a restore to the current head appends one Beacon at the next assigned version when it carries a client stamp.
     -- The Beacon binds the admitted cover and retry digest, joins the owner register and preserves the incarnation and masks.
+    -- A restore by time of an awake writer takes no retry identity, so a repeated call is a second restore. At the recorded time of the first cap it appends a second marker and takes back the writes since the first. At a later time below the first marker it is refused cut_undone.
     -- A parked restore that ends before its append is declined, whatever the error was: the private segment is fenced and shown to be empty, and the head returns to its parked base.
     -- An append that the writer refuses before it claims a position counts as not started.
     -- A started append that the log refuses for certain is declined in the same way, unless the refusal is an equivocation or the fence finds a record.

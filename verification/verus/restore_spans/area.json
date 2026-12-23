@@ -137,6 +137,7 @@
     "proof::chain::advance": "rust/crates/fold-persisted/src/history/restore/chain.rs",
     "proof::chain::visit": "rust/crates/fold-persisted/src/history/restore/chain.rs",
     "proof::chain::valid": "rust/crates/fold-persisted/src/history/restore/chain.rs",
+    "proof::chain::keep": "rust/crates/fold-persisted/src/history/restore/chain.rs",
     "proof::install": "verification/verus/restore_spans/proof.rs",
     "proof::cap_round_trip": "verification/verus/restore_spans/proof.rs",
     "proof::impossible_genesis": "verification/verus/restore_spans/proof.rs",
@@ -2196,6 +2197,40 @@
         {
           "file": "rust/crates/fold-persisted/src/history/restore/lookup.rs",
           "function": "before_birth",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_evicted_restore_is_forgotten": {
+      "defect": "The oldest restore is dropped and not made compact.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/restore/chain.rs",
+          "find": "    compact.push(evict(&whole));\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/restore/chain.rs",
+          "function": "keep",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "one_restore_too_many_is_kept_whole": {
+      "defect": "A fold keeps 65 restores whole.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/restore/chain.rs",
+          "find": "if full.len() <= MAX_RESTORES {",
+          "replace": "if full.len() <= MAX_RESTORES + 1 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/restore/chain.rs",
+          "function": "keep",
           "category": "postcondition not satisfied"
         }
       ]

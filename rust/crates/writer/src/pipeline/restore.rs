@@ -626,6 +626,10 @@ impl Forks<'_> {
     /// A parked database restores with [`Forks::restore_cold`] instead.
     /// Refuses `rtdb/history-window` below [`ForkHistory::restorable_range`] and `rtdb/restore-unflushed`
     /// (Busy) when rows remain above the flushed head.
+    ///
+    /// The call takes no retry key, so a repeated call is a second restore. Where `time` is the recorded time of the first
+    /// cap, it writes a second marker and takes back every write made since the first. At a later time below the first
+    /// marker it is refused `cut-undone`. A caller that does not know how its call ended reads the newest restore first.
     pub async fn restore_to(&mut self, time: Timestamp) -> Result<Restored> {
         // §2.10-H.19 G10, U13: the restore holds `HOLD(lineage)` from before its first read to after its last write.
         let party = self.database.take_restore_hold_party().await?;

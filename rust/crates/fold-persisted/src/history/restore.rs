@@ -103,6 +103,8 @@ impl<K> Restore<K> {
 }
 
 impl EvictedRestore {
+    fn of<K>(whole: &Restore<K>) -> Self { Self { link: whole.link(), previous_marker: whole.previous_marker } }
+
     fn named(&self) -> chain::Named { (self.previous_marker, self.link) }
 }
 
@@ -284,14 +286,9 @@ impl Lineage {
     /// its kept name, and names the fork that keeps its undone head.
     pub(crate) fn record_restore(&mut self, restore: RestoreRecord) {
         let Restore { position, cap, marker_commit, at, through, root, kept, scope_change, previous_marker } = restore;
-        self.restores.push(Restore { position, cap, marker_commit, at, through, root, kept: kept.as_ref().map(|kept| kept.child), scope_change, previous_marker });
-        if self.restores.len() > MAX_RESTORES {
-            let evicted = self.restores.remove(0);
-            self.evicted_restore.push(EvictedRestore { link: evicted.link(), previous_marker: evicted.previous_marker });
-            if let Some(kept) = evicted.kept {
-                self.kept_names.remove(&kept);
-            }
-        }
+        let next = Restore { position, cap, marker_commit, at, through, root, kept: kept.as_ref().map(|kept| kept.child), scope_change, previous_marker };
+        let evicted = chain::keep(&mut self.evicted_restore, &mut self.restores, next, EvictedRestore::of);
+        if let Some(unpinned) = evicted.and_then(|whole| whole.kept) { self.kept_names.remove(&unpinned); }
         if let Some(KeptFork { child, name }) = kept {
             self.kept_names.insert(child, name);
         }
