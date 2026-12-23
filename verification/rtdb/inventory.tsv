@@ -3990,6 +3990,15 @@ verification/verus/log_relief/laws.rs	-	verus	keep	r-w1-core	RTDB.Writer.LogReli
 verification/verus/log_relief/laws.rs	log_relief	verus	keep	r-w1-core	RTDB.Writer.LogRelief relief/settles/releases: the next step that releases retained log from ten facts of the load (log_relief)	design	active
 verification/verus/log_relief/proof.rs	-	verus	keep	r-w1-core	RTDB.Writer.LogRelief relief/settles/releases: the next step that releases retained log from ten facts of the load (log_relief)	design	active
 verification/verus/log_relief/proof.rs	log_relief	verus	keep	r-w1-core	RTDB.Writer.LogRelief relief/settles/releases: the next step that releases retained log from ten facts of the load (log_relief)	design	active
+rust/crates/typed/src/query/pair_page.rs	pair_page	verus	keep	r-w1-core	READ-PAGE-15: pages of an equality join that follow each other's positions give every pair of the join once and in order	design	active
+rust/crates/typed/src/query/equijoin.rs	pair_page	verus	keep	r-w1-core	READ-PAGE-15: pages of an equality join that follow each other's positions give every pair of the join once and in order	design	active
+rust/crates/typed/src/query.rs	pair_page	verus	keep	r-w1-core	READ-PAGE-15: pages of an equality join that follow each other's positions give every pair of the join once and in order	design	active
+verification/verus/pair_page/area.json	-	verus	keep	r-w1-core	READ-PAGE-15: pages of an equality join that follow each other's positions give every pair of the join once and in order	design	active
+verification/verus/pair_page/area.json	pair_page	verus	keep	r-w1-core	READ-PAGE-15: pages of an equality join that follow each other's positions give every pair of the join once and in order	design	active
+verification/verus/pair_page/laws.rs	-	verus	keep	r-w1-core	READ-PAGE-15: pages of an equality join that follow each other's positions give every pair of the join once and in order	design	active
+verification/verus/pair_page/laws.rs	pair_page	verus	keep	r-w1-core	READ-PAGE-15: pages of an equality join that follow each other's positions give every pair of the join once and in order	design	active
+verification/verus/pair_page/proof.rs	-	verus	keep	r-w1-core	READ-PAGE-15: pages of an equality join that follow each other's positions give every pair of the join once and in order	design	active
+verification/verus/pair_page/proof.rs	pair_page	verus	keep	r-w1-core	READ-PAGE-15: pages of an equality join that follow each other's positions give every pair of the join once and in order	design	active
 rust/crates/fold-persisted/src/history/erasure/told.rs	told_erases	verus	keep	r-w7-erase	TOLD-ERASES-1/2/3: a held read is given every erase above its position, or a refusal	design	active
 verification/verus/told_erases/area.json	-	verus	keep	r-w7-erase	TOLD-ERASES-1/2/3: a held read is given every erase above its position, or a refusal	design	active
 verification/verus/told_erases/area.json	told_erases	verus	keep	r-w7-erase	TOLD-ERASES-1/2/3: a held read is given every erase above its position, or a refusal	design	active

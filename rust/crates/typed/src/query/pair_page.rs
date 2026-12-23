@@ -1,0 +1,186 @@
+//! The page of pairs of an equality join.
+//!
+//! A left slot gives [`emissions`] pairs once its right run is known. [`PairPage`] takes the left slots one after another from a
+//! position and ends at its limit with the position of the next pair. The Verus area `pair_page` proves that pages which follow
+//! each other's positions give every pair of the join once and in order.
+
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
+#[derive(Clone, Copy)]
+pub enum Mode {
+    Inner,
+    Left,
+    Semi,
+    Anti,
+}
+
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
+#[derive(Clone, Copy)]
+pub struct Pair {
+    pub left: usize,
+    pub right: Option<usize>,
+}
+
+/// The next pair: a left ordinal and the number of its pairs already
+/// emitted. It depends only on the inputs and the logical order, never on
+/// the strategy.
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, Default, Eq, PartialEq))]
+#[derive(Clone, Copy)]
+pub struct Resume {
+    pub left: usize,
+    pub emitted: usize,
+}
+
+/// The position names no pair that is still to emit.
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
+pub struct StalePosition;
+
+/// The pairs of one page from a position on, and the position of the next pair once the page is full.
+pub(super) struct PairPage {
+    pub(super) pairs: Vec<Pair>,
+    pub(super) resume: Option<Resume>,
+    from: Resume,
+    limit: usize,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+pub open spec fn emitted(mode: Mode, matches: int) -> int {
+    match mode {
+        Mode::Inner => matches,
+        Mode::Left => if matches == 0 { 1 } else { matches },
+        Mode::Semi => if matches > 0 { 1 } else { 0 },
+        Mode::Anti => if matches == 0 { 1 } else { 0 },
+    }
+}
+
+/// The first pair that a page from `from` on takes of the left slot.
+pub open spec fn first_of(from: Resume, left: int) -> int {
+    if left == from.left { from.emitted as int } else { 0 }
+}
+
+/// Where a page with `room` for more pairs ends in a left slot that gives `count` pairs.
+pub open spec fn end_of(first: int, count: int, room: int) -> int {
+    if count - first > room { first + room } else { count }
+}
+
+impl PairPage {
+    pub closed spec fn from(self) -> Resume { self.from }
+
+    pub closed spec fn limit(self) -> int { self.limit as int }
+
+    pub open spec fn open(self) -> bool { self.resume is None && self.pairs@.len() <= self.limit() }
+}
+
+}
+
+/// Pairs one left slot emits once its right run is known. Semi and anti
+/// need only whether the run is empty.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == emitted(mode, matches as int)))]
+pub fn emissions(mode: Mode, matches: usize) -> usize {
+    match mode {
+        Mode::Inner => matches,
+        Mode::Left => if matches == 0 { 1 } else { matches },
+        Mode::Semi => if matches > 0 { 1 } else { 0 },
+        Mode::Anti => if matches == 0 { 1 } else { 0 },
+    }
+}
+
+/// Whether a pair of the mode names its right slot. Semi and anti need no more than one match to decide.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (mode is Inner || mode is Left)))]
+pub(super) fn names_right(mode: Mode) -> bool {
+    match mode {
+        Mode::Inner | Mode::Left => true,
+        Mode::Semi | Mode::Anti => false,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl PairPage {
+    /// An empty page from `from` on. The start is a position of every join, also of one without left slots.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures
+            out is Err == (from.left >= lefts && (from.left > 0 || from.emitted > 0)),
+            out matches Ok(page) ==> page.open() && page.pairs@.len() == 0 && page.from() == from && page.limit() == limit,
+    ))]
+    pub(super) fn starting(from: Resume, lefts: usize, limit: usize) -> Result<Self, StalePosition> {
+        if from.left >= lefts && (from.left > 0 || from.emitted > 0) {
+            return Err(StalePosition);
+        }
+        Ok(Self { pairs: Vec::with_capacity(limit), resume: None, from, limit })
+    }
+
+    /// How many pairs of the left slot earlier pages hold.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == first_of(self.from(), left as int)))]
+    pub(super) fn skipped(&self, left: usize) -> usize {
+        if left == self.from.left { self.from.emitted } else { 0 }
+    }
+
+    /// Takes the pairs of the left slot that fit. `right` gives the right slot of its `nth` pair. The answer is whether the page
+    /// goes on with the next left slot. A position inside the slot always names a pair still to emit.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires
+            old(self).open(),
+            forall|nth: usize| nth < count ==> #[trigger] call_requires(right, (nth,)),
+        ensures
+            final(self).from() == old(self).from(),
+            final(self).limit() == old(self).limit(),
+            ({
+                let first = first_of(old(self).from(), left as int);
+                let end = end_of(first, count as int, old(self).limit() - old(self).pairs@.len());
+                let held = old(self).pairs@.len() as int;
+                &&& out is Err == (first > 0 && first >= count)
+                &&& out is Err ==> *final(self) == *old(self)
+                &&& out matches Ok(on) ==> {
+                    &&& on == (end == count)
+                    &&& final(self).resume == if on { None } else { Some(Resume { left, emitted: end as usize }) }
+                    &&& final(self).pairs@.len() == held + (end - first)
+                    &&& final(self).pairs@.take(held) == old(self).pairs@
+                    &&& forall|i: int| held <= i < final(self).pairs@.len() ==> {
+                        let pair = #[trigger] final(self).pairs@[i];
+                        pair.left == left && call_ensures(right, ((first + (i - held)) as usize,), pair.right)
+                    }
+                }
+            }),
+    ))]
+    pub(super) fn take<R: Fn(usize) -> Option<usize>>(&mut self, left: usize, count: usize, right: R) -> Result<bool, StalePosition> {
+        let first = self.skipped(left);
+        if first > 0 && first >= count {
+            return Err(StalePosition);
+        }
+        let room = self.limit - self.pairs.len();
+        let more = count - first > room;
+        let end = if more { first + room } else { count };
+        let mut nth = first;
+        #[cfg_attr(verus_keep_ghost, verus_spec(
+            invariant
+                forall|nth: usize| nth < count ==> #[trigger] call_requires(right, (nth,)),
+                first <= nth <= end <= count,
+                self.from() == old(self).from(),
+                self.limit() == old(self).limit(),
+                self.resume is None,
+                self.pairs@.len() == old(self).pairs@.len() + (nth - first),
+                self.pairs@.take(old(self).pairs@.len() as int) =~= old(self).pairs@,
+                forall|i: int| old(self).pairs@.len() <= i < self.pairs@.len() ==> {
+                    let pair = #[trigger] self.pairs@[i];
+                    pair.left == left
+                        && call_ensures(right, ((first + (i - old(self).pairs@.len())) as usize,), pair.right)
+                },
+            decreases end - nth,
+        ))]
+        while nth < end {
+            let slot = right(nth);
+            self.pairs.push(Pair { left, right: slot });
+            nth += 1;
+        }
+        if more {
+            self.resume = Some(Resume { left, emitted: end });
+        }
+        Ok(!more)
+    }
+}

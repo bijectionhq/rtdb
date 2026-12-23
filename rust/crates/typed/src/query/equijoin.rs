@@ -3,8 +3,10 @@
 //! order to the continuation and projects only the selected row ordinals.
 //! Larger inputs are windows of a resumable caller, and [`JoinReduction`]
 //! folds the groups of a join across them. Nothing here admits a row.
+pub use super::pair_page::{Mode, Pair, Resume, emissions};
 use super::{
     Group, LiveRows, MeasureFold, NULL, admit_group,
+    pair_page::{PairPage, StalePosition, names_right},
     tuple_expr::{GroupKey, ScalarError, ScalarExpr, compare_values},
     tuple_predicate::TuplePredicate,
 };
@@ -93,29 +95,6 @@ pub fn key_of(values: Vec<Value>, equality: KeyEquality) -> Result<Option<JoinKe
     Ok(Some(key))
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum Mode {
-    Inner,
-    Left,
-    Semi,
-    Anti,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct Pair {
-    pub left: usize,
-    pub right: Option<usize>,
-}
-
-/// The next pair: a left ordinal and the number of its pairs already
-/// emitted. It depends only on the inputs and the logical order, never on
-/// the strategy.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub struct Resume {
-    pub left: usize,
-    pub emitted: usize,
-}
-
 /// What the operator did for this page. Operator telemetry only: it never
 /// enters a cursor or seal and describes admitted inputs only.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -135,6 +114,14 @@ pub struct Page {
     pub receipt: Receipt,
 }
 
+impl Page {
+    fn of(page: PairPage, strategy: JoinStrategy, workspace_bytes: usize, replayed: usize) -> Self {
+        let PairPage { pairs, resume, .. } = page;
+        let receipt = Receipt { strategy, workspace_bytes, enumerated: replayed + pairs.len(), replayed };
+        Self { pairs, resume, receipt }
+    }
+}
+
 /// Only the physical probes lose duplicates. Null and absent fields have
 /// no equality range. A nonempty range must be observed even on a miss.
 /// Keys are any totally ordered lowered value whose order is the right
@@ -149,23 +136,9 @@ pub fn probes<K: Ord + Copy>(left: &[Option<K>]) -> Result<Vec<K>> {
     Ok(keys)
 }
 
-/// Pairs one left slot emits once its right run is known. Semi and anti
-/// need only whether the run is empty.
-pub fn emissions(mode: Mode, matches: usize) -> usize {
-    match mode {
-        Mode::Inner => matches,
-        Mode::Left => matches.max(1),
-        Mode::Semi => usize::from(matches > 0),
-        Mode::Anti => usize::from(matches == 0),
-    }
-}
-
 /// The right ordinal of a left slot's `nth` pair, if the mode emits it.
 fn partner(mode: Mode, run: &Run<'_>, nth: usize) -> Option<usize> {
-    match mode {
-        Mode::Inner | Mode::Left => run.get(nth),
-        Mode::Semi | Mode::Anti => None,
-    }
+    if names_right(mode) { run.get(nth) } else { None }
 }
 
 /// Every pair of the join in left-major, right-ascending order, whatever the
@@ -185,35 +158,21 @@ pub fn page<K: Ord>(
     if left.len() > SIDE_LIMIT || right.len() > SIDE_LIMIT || !(1..=SIDE_LIMIT).contains(&limit) {
         return Err(Anomaly::from_code(INVALID_PREDICATE, "Invalid equality join window"));
     }
-    let stale = || Anomaly::from_code(INVALID_PREDICATE, "Stale equality join position");
-    if from != Resume::default() && from.left >= left.len() {
-        return Err(stale());
-    }
+    let mut page = PairPage::starting(from, left.len(), limit).map_err(stale_equality)?;
     let index = JoinMatches::new(left, right, scratch_bytes);
     let strategy = index.strategy();
-    let mut receipt = Receipt { strategy, workspace_bytes: index.workspace_bytes(), enumerated: 0, replayed: 0 };
-    let mut pairs = Vec::with_capacity(limit.min(left.len().saturating_mul(right.len().max(1))));
+    let mut replayed = 0;
     for ordinal in from.left..left.len() {
         let run = index.run(ordinal);
-        let count = emissions(mode, run.len());
-        let skip = if ordinal == from.left { from.emitted } else { 0 };
-        // A position always names a pair still to emit.
-        if skip > 0 && skip >= count {
-            return Err(stale());
-        }
-        if strategy == JoinStrategy::Nested {
-            receipt.replayed += skip;
-            receipt.enumerated += skip;
-        }
-        for nth in skip..count {
-            if pairs.len() == limit {
-                return Ok(Page { pairs, resume: Some(Resume { left: ordinal, emitted: nth }), receipt });
-            }
-            pairs.push(Pair { left: ordinal, right: partner(mode, &run, nth) });
-            receipt.enumerated += 1;
-        }
+        let goes_on = page.take(ordinal, emissions(mode, run.len()), |nth| partner(mode, &run, nth)).map_err(stale_equality)?;
+        if strategy == JoinStrategy::Nested { replayed += page.skipped(ordinal); }
+        if !goes_on { break; }
     }
-    Ok(Page { pairs, resume: None, receipt })
+    Ok(Page::of(page, strategy, index.workspace_bytes(), replayed))
+}
+
+fn stale_equality(_: StalePosition) -> Anomaly {
+    Anomaly::from_code(INVALID_PREDICATE, "Stale equality join position")
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -937,35 +896,16 @@ impl MaterializedRight {
         if left_keys.len() > SIDE_LIMIT || !(1..=SIDE_LIMIT).contains(&limit) {
             return Err(Anomaly::from_code(INVALID_PREDICATE, "Invalid equality join window"));
         }
-        let stale = || Anomaly::from_code(INVALID_PREDICATE, "Stale equality join position");
-        if from != Resume::default() && from.left >= left_keys.len() {
-            return Err(stale());
-        }
-        let mut receipt = Receipt { strategy: JoinStrategy::Seek, workspace_bytes: 0, enumerated: 0, replayed: 0 };
-        let mut pairs = Vec::with_capacity(limit);
+        let mut page = PairPage::starting(from, left_keys.len(), limit).map_err(stale_equality)?;
         for (ordinal, key) in left_keys.iter().enumerate().skip(from.left) {
             let range = match key {
                 Some(key) => self.range_for(key),
                 None => 0..0,
             };
-            let count = emissions(mode, range.len());
-            let skip = if ordinal == from.left { from.emitted } else { 0 };
-            if skip > 0 && skip >= count {
-                return Err(stale());
-            }
-            for nth in skip..count {
-                if pairs.len() == limit {
-                    return Ok(Page { pairs, resume: Some(Resume { left: ordinal, emitted: nth }), receipt });
-                }
-                let right = match mode {
-                    Mode::Inner | Mode::Left => (nth < range.len()).then_some(range.start + nth),
-                    Mode::Semi | Mode::Anti => None,
-                };
-                pairs.push(Pair { left: ordinal, right });
-                receipt.enumerated += 1;
-            }
+            let right = |nth: usize| (names_right(mode) && nth < range.len()).then(|| range.start + nth);
+            if !page.take(ordinal, emissions(mode, range.len()), right).map_err(stale_equality)? { break; }
         }
-        Ok(Page { pairs, resume: None, receipt })
+        Ok(Page::of(page, JoinStrategy::Seek, 0, 0))
     }
 
     /// Emit up to `limit` pairs against `left_rows` (and `left_keys` when keyed),
@@ -988,17 +928,8 @@ impl MaterializedRight {
         if let Some(predicate) = on_predicate {
             predicate.check()?;
         }
-        let stale = || Anomaly::from_code(INVALID_PREDICATE, "Stale join position");
-        if from != Resume::default() && from.left >= left_rows.len() {
-            return Err(stale());
-        }
-        let mut receipt = Receipt {
-            strategy: if self.unkeyed { JoinStrategy::Nested } else { JoinStrategy::Seek },
-            workspace_bytes: 0,
-            enumerated: 0,
-            replayed: 0,
-        };
-        let mut pairs = Vec::with_capacity(limit);
+        let stale = |_: StalePosition| Anomaly::from_code(INVALID_PREDICATE, "Stale join position");
+        let mut page = PairPage::starting(from, left_rows.len(), limit).map_err(stale)?;
         for (ordinal, left_row) in left_rows.iter().enumerate().skip(from.left) {
             let range = if self.unkeyed {
                 0..self.rows.len()
@@ -1008,55 +939,21 @@ impl MaterializedRight {
                     None => 0..0,
                 }
             };
-            let skip = if ordinal == from.left { from.emitted } else { 0 };
-            if matches!(mode, Mode::Semi | Mode::Anti) {
-                let mut any_match = false;
-                for right_row in self.rows.iter().take(range.end).skip(range.start) {
-                    let matched = match on_predicate {
-                        Some(predicate) => eval_on_pair(predicate, left_row, right_row)?,
-                        None => true,
-                    };
-                    if matched {
-                        any_match = true;
-                        break;
-                    }
-                }
-                let count = usize::from(if mode == Mode::Semi { any_match } else { !any_match });
-                if skip > 0 && skip >= count {
-                    return Err(stale());
-                }
-                for nth in skip..count {
-                    if pairs.len() == limit {
-                        return Ok(Page { pairs, resume: Some(Resume { left: ordinal, emitted: nth }), receipt });
-                    }
-                    pairs.push(Pair { left: ordinal, right: None });
-                    receipt.enumerated += 1;
-                }
-            } else {
-                let mut matched_slots: Vec<usize> = Vec::new();
-                for (slot, right_row) in self.rows.iter().enumerate().take(range.end).skip(range.start) {
-                    let matched = match on_predicate {
-                        Some(predicate) => eval_on_pair(predicate, left_row, right_row)?,
-                        None => true,
-                    };
-                    if matched {
-                        matched_slots.push(slot);
-                    }
-                }
-                let count = emissions(mode, matched_slots.len());
-                if skip > 0 && skip >= count {
-                    return Err(stale());
-                }
-                for nth in skip..count {
-                    if pairs.len() == limit {
-                        return Ok(Page { pairs, resume: Some(Resume { left: ordinal, emitted: nth }), receipt });
-                    }
-                    pairs.push(Pair { left: ordinal, right: matched_slots.get(nth).copied() });
-                    receipt.enumerated += 1;
+            let mut matched_slots: Vec<usize> = Vec::new();
+            for (slot, right_row) in self.rows.iter().enumerate().take(range.end).skip(range.start) {
+                let matched = match on_predicate {
+                    Some(predicate) => eval_on_pair(predicate, left_row, right_row)?,
+                    None => true,
+                };
+                if matched {
+                    matched_slots.push(slot);
+                    if !names_right(mode) { break; }
                 }
             }
+            let right = |nth: usize| if names_right(mode) { matched_slots.get(nth).copied() } else { None };
+            if !page.take(ordinal, emissions(mode, matched_slots.len()), right).map_err(stale)? { break; }
         }
-        Ok(Page { pairs, resume: None, receipt })
+        Ok(Page::of(page, if self.unkeyed { JoinStrategy::Nested } else { JoinStrategy::Seek }, 0, 0))
     }
 
     /// Fold one window of left rows directly into `reduction` against this materialized right relation.

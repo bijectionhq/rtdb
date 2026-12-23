@@ -19,6 +19,7 @@ pub mod group_page;
 pub mod join_chain;
 pub mod join_traversal;
 pub mod resumable;
+mod pair_page;
 mod ranked;
 mod section;
 mod fuse;

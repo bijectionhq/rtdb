@@ -149,6 +149,8 @@
 -- A series stored as frames is read as its samples: a visible frame ends where the next visible one starts, and a field a frame does not carry is a sample without that field, never zero.
 -- A resampled series never extrapolates: an instant without a deciding sample within the declared gap is missing, which is neither zero nor null.
 -- The nearest sample decides a resampled instant even when it holds no number, and the reading names the samples it used.
+-- Pages of an equality join that follow each other's positions give every pair once, in the order of the left slots and then of the right ones (READ-PAGE-15, Verus pair_page).
+-- A position that names no pair still to emit is stale.
 -- A grouped equality join folds every pair of both complete admitted windows, so a group never reflects a sample of either side.
 -- Its count measure counts pairs, a left or anti row without a partner included, and right fields of an absent partner are null.
 -- Semi and anti joins group and measure left fields only, and a joined sum refuses any non-integer value.

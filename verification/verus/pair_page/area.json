@@ -1,0 +1,106 @@
+{
+  "summary": "Pages of an equality join that follow each other's positions give every pair of the join once and in order. A page ends at its limit with the position of the next pair, and a position that names no such pair is stale. How many pairs a left slot gives depends on the mode and on its matches only.",
+  "caller_sources": [
+    "rust/crates/typed/src/query/equijoin.rs",
+    "rust/crates/typed/src/query.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::pair_page::emissions": "rust/crates/typed/src/query/pair_page.rs",
+    "proof::pair_page::names_right": "rust/crates/typed/src/query/pair_page.rs",
+    "proof::pair_page::PairPage::starting": "rust/crates/typed/src/query/pair_page.rs",
+    "proof::pair_page::PairPage::skipped": "rust/crates/typed/src/query/pair_page.rs",
+    "proof::pair_page::PairPage::take": "rust/crates/typed/src/query/pair_page.rs",
+    "proof::laws::a_page_loses_no_pair": "verification/verus/pair_page/laws.rs",
+    "proof::laws::the_modes_share_the_left_slots": "verification/verus/pair_page/laws.rs"
+  },
+  "controls": {
+    "a_left_row_without_a_match_is_lost": {
+      "defect": "A left join gives nothing for a left slot without a match.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/pair_page.rs",
+          "find": "        Mode::Left => if matches == 0 { 1 } else { matches },\n        Mode::Semi => if matches > 0 { 1 } else { 0 },\n        Mode::Anti => if matches == 0 { 1 } else { 0 },\n    }\n}\n\n/// Whether",
+          "replace": "        Mode::Left => matches,\n        Mode::Semi => if matches > 0 { 1 } else { 0 },\n        Mode::Anti => if matches == 0 { 1 } else { 0 },\n    }\n}\n\n/// Whether"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/pair_page.rs",
+          "function": "emissions",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_page_starts_a_slot_again": {
+      "defect": "A page gives the pairs of its first left slot again.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/pair_page.rs",
+          "find": "if left == self.from.left { self.from.emitted } else { 0 }",
+          "replace": "0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/pair_page.rs",
+          "function": "skipped",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_spent_position_is_taken": {
+      "defect": "A position that names no pair is taken.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/pair_page.rs",
+          "find": "        if first > 0 && first >= count {",
+          "replace": "        if first > count {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/pair_page.rs",
+          "function": "take",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_next_position_is_the_start_of_the_slot": {
+      "defect": "A full page names the first pair of the left slot as the next.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/pair_page.rs",
+          "find": "Some(Resume { left, emitted: end })",
+          "replace": "Some(Resume { left, emitted: first })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/pair_page.rs",
+          "function": "take",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_position_past_the_join_is_taken": {
+      "defect": "A position behind the last left slot starts a page.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/pair_page.rs",
+          "find": "        if from.left >= lefts && (from.left > 0 || from.emitted > 0) {",
+          "replace": "        if from.left > lefts {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/pair_page.rs",
+          "function": "starting",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
