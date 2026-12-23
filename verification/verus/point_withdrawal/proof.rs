@@ -1,0 +1,39 @@
+#[path = "../../../rust/crates/erasure/src/passes/collection/withdrawal.rs"]
+mod production;
+
+use production::Step;
+use vstd::prelude::*;
+
+verus! {
+
+fn no_object_goes_while_a_point_claims_it(late: bool, waits: bool) {
+    let next = production::step(late, waits, true);
+    assert(next != Step::Collect);
+}
+
+/// The withdrawal changes `claimed` alone. So the same pass goes on with the objects after it, and so does the next pass
+/// where that one stopped in between.
+fn a_pass_after_a_withdrawal_goes_on(late: bool, waits: bool) {
+    let first = production::step(late, waits, true);
+    let second = production::step(late, waits, false);
+    assert(first == Step::Withdraw ==> second == Step::Collect);
+}
+
+fn nothing_goes_before_the_margin(waits: bool, claimed: bool) {
+    let next = production::step(false, waits, claimed);
+    assert(next == Step::Hold);
+}
+
+/// What goes had left every root from `oldest` on.
+fn a_kept_root_covers_what_goes(at: u64, oldest: u64, kept: u64)
+    requires
+        oldest <= kept,
+{
+    if production::falls_under(at, oldest) {
+        assert(at <= kept);
+    }
+}
+
+}
+
+fn main() {}

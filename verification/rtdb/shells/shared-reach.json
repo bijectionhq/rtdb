@@ -127,6 +127,17 @@
         "a claimed object is rooted by the published roots alone": "(?s)pub\\(super\\) struct Rooted\\(ObjectKey\\);.*?async fn in_published_roots\\(.*?let mut rooted = Vec::new\\(\\);\\s*for &\\(at, digest\\) in family\\.root_set\\.published\\.iter\\(\\)\\.rev\\(\\) \\{\\s*if candidates\\.is_empty\\(\\) \\{ break; \\}\\s*visit_catalog_objects\\(self\\.storage, &\\[db_root\\(db, at, digest\\)\\], Names::Current, &family\\.probes\\.cache, \\|Reached \\{ key, \\.\\. \\}\\| \\{\\s*if candidates\\.remove\\(&key\\) \\{ rooted\\.push\\(Rooted\\(key\\)\\); \\}.*?\\.await\\?\\.whole\\(\\)\\?;\\s*\\}\\s*Ok\\(rooted\\)",
         "a reader takes custody through a birth, a pinned fork root or its own published root": "(?s)async fn takes_custody\\(.*?for root in roots\\.cut\\.live \\{\\s*if \\(roots\\.birth == Some\\(root\\) \\|\\| roots\\.fork_pins\\.contains\\(&root\\)\\s*\\|\\| \\(root\\.0 == reader && roots\\.cut\\.published\\.contains\\(&\\(root\\.1, root\\.2\\)\\)\\)\\)\\s*&& self\\.probes\\.catalog_contains\\(root, key\\)\\.await\\?\\s*\\{\\s*return Ok\\(Some\\(Rooted\\(key\\.clone\\(\\)\\)\\)\\);\\s*\\}\\s*\\}\\s*Ok\\(None\\)"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/erasure/src/passes/collection/late_erase.rs"
+      ],
+      "require": {
+        "an erase near its deadline takes objects only once no complete point needs them": "let mut next = step\\(late, !going\\.is_empty\\(\\), self\\.point_needs\\(db, &roots, &going\\)\\.await\\?\\);\\s*if next == Step::Withdraw \\{\\s*self\\.withdraw_points\\(db, &roots\\)\\.await\\?;\\s*next = step\\(late, !going\\.is_empty\\(\\), self\\.point_needs\\(db, &roots, &going\\)\\.await\\?\\);\\s*\\}\\s*if next == Step::Collect \\{ self\\.collect_superseded\\(log, head, oldest\\)\\.await\\?; \\}",
+        "the point of the newest root and of a kept root is never withdrawn": "fn unkept\\(&self, db: Uuid\\)[\\s\\S]*?\\.filter\\(\\|\\(root, _\\)\\| \\*root != self\\.newest && !self\\.kept\\.contains\\(root\\)\\)[\\s\\S]*?unkept\\.sort_unstable\\(\\);[\\s\\S]*?async fn withdraw_points\\([\\s\\S]*?for \\(\\(through, _\\), key\\) in roots\\.unkept\\(db\\) \\{\\s*if !store\\.holds_recovery_copy\\(key\\)\\.await\\? \\{ continue; \\}\\s*store\\.withdraw_recovery_point\\(key\\)\\.await\\?;",
+        "a pass over an incomplete point takes no retirement past the oldest kept root": "if falls_under\\(record\\.at, oldest\\) \\{ going\\.extend\\(record\\.retired_keys\\(\\)\\); \\}[\\s\\S]*?replication, Some\\(oldest\\),\\s*\\)\\.await\\?;\\s*let mut due = records\\.retirements\\(db\\)\\.await\\?;\\s*due\\.retain\\(\\|\\(_, record\\)\\| falls_under\\(record\\.at, oldest\\)\\);[\\s\\S]*?self\\.settle_records\\(&mut family, db, due\\)\\.await\\?;",
+        "a point whose names are not all read counts as one that needs the objects": "if unread && store\\.holds_recovery_copy\\(key\\)\\.await\\? \\{ return Ok\\(true\\); \\}[\\s\\S]*?Ok\\(!whole \\|\\| going\\.iter\\(\\)\\.any\\(\\|key\\| named\\.contains_key\\(key\\)\\)\\)"
+      }
     }
   ]
 }

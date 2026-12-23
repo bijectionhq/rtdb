@@ -254,6 +254,29 @@ The visitor passes each object with what its parent records of it (`rtdb_unit_st
 The root object goes last, so a recovery point whose root is there is complete.
 A pass therefore starts from the newest root that is there whole (`held_by_last_point`) and sends only what that root's own pages do not name.
 Where an object is damaged, gone or has another copy, the pass ships the rest, sends no root and refuses `rtdb.erasure/recovery-point-incomplete`, whose context names what is missing.
+It then collects nothing, so the last complete point keeps what it names while an operator repairs the object.
+An erase does not wait for that past its deadline. Inside the margin in which `rtdb_erasure_images_held_late_total` is raised, the pass takes what falls under the erase (`let_late_erases_go`): what a root before the oldest kept one named, and ended uploads that no root names.
+Where the last complete point needs one of these objects, the pass first withdraws it: it replaces the copy of each older root object with a tombstone, the last complete point last. Only then do objects go.
+The tombstone is the one record of that step, so a pass that follows a crash finds no complete point and goes on.
+Where the last complete point needs none of them, it stays.
+An outage of the recovery region is no damage. The pass fails there before it takes anything, and the receipt of the erase needs both regions in any case.
+An object whose header is damaged too hides which objects replaced it. Then nothing is taken, and the erase raises its own incident.
+While no complete point stands, each pass raises `rtdb_erasure_recovery_point_lost_total`.
+A new point becomes complete once the bytes are put back, or once the newest root no longer names the object: its table is dropped, or retention removes the whole file. A merge or a rewrite cannot leave the object out, because it has to read it.
+A process remembers up to 65,536 copies that it saw arrive, so the passes over an incomplete point do not send the whole database each time. After a restart they do once.
+
+**A finer rule, not built.** The pass above treats a damaged object as if every superseded object could matter to it. A rule for each object would keep only what helps to repair that one: the files that a merge read to write it. Such a file still holds the rows, so the damaged one could be written again from it, and everything else could go at once. This needs a recorded link from each merged file to its inputs, which no stored form has today: a retirement record names what one root left, and not which file took its rows. An erase would still win over the link, because an input that holds an erased row has to go by the deadline.
+
+**A point that names its loss, not built.** Where the damaged object holds rows that nobody can read any more, a point with a list of what it misses is better than none. It would also make the withdrawal needless, since the newest root could be shipped at once. It is a new stored form that each reader of a point has to understand, so it needs a decision first.
+
+**What each pass sends again.** The names that an erase puts in place of others are in no page of the root, so the last complete point does not cover them. A pass of a process that has not seen them arrive reads each once and sends it once. That is at most the live patches and replacement files of the erases since each file was last merged: for one file no more than one patch for each erase that reached it. A merge ends it for its inputs.
+
+**A scrub, not built.** The passes check an object once, when they send it. Nothing reads it again until a query, a merge or an erase needs it, so damage that comes later is found late, in either region.
+A scrub would read each stored object once in a period and compare it with what its root records. For a database of 1 TB it reads 1 TB in the serving region, and as much again across regions if it reads the copies too. Over 30 days that is 0.4 MB/s for each region, plus one request for each object.
+It would find a damaged file while its copy is whole, and a damaged copy while the file is whole. Both can be repaired then, and later perhaps not.
+It would also find a unit filter that leaves out a unit its file holds. An erase asks the filter first and would skip such a file, and its receipt would be false. The audit of the erase asks the same filter, so it does not find this. A merge compares the filter of each input with its rows (`rtdb.maintenance/units-missed`), but a file at the last level that nothing overlaps is never an input again, and the archived runs that a merge writes are not compared after they are written.
+So a scrub has to open each file without asking its filter, check the digest of the data first, and then compare the filter and the exact unit set with the rows.
+It needs a place to go on from after a restart: a stored cursor, or a position that follows from the time and the name of the object.
 A segment drop retires the segment's copy at once, and the root that covers it is shipped by a later pass. No recovery sees that gap.
 A replacement reads the certified image, which keeps its own copies under the certificate's prefix, and never the segment copies or the shipped checkpoints.
 Today no code reads those two after a loss: only an erase ledger entry is restored from this history, in the serving region.

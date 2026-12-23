@@ -196,6 +196,13 @@ groups:
         expr: increase(rtdb_erasure_images_held_late_total{job="rtdb"}[15m]) > 0
         annotations:
           summary: A database still stores a root, a page or an upload that an erase covers, and the deadline of the erase is near or has passed
+      - alert: RtdbRecoveryPointLost
+        # Each pass over the database counts it again while it lasts, and a pass can wait for more than an hour.
+        expr: increase(rtdb_erasure_recovery_point_lost_total{job="rtdb"}[3h]) > 0
+        labels:
+          severity: critical
+        annotations:
+          summary: A database has no whole recovery point from now on. If its region is lost, its recovery history cannot give it back. Put the bytes of the damaged objects that the log line names back, and the next collection pass makes a new point
       - alert: RtdbErasureAuditFailed
         expr: increase(rtdb_erasure_audit_failed_total{job="rtdb"}[1h]) > 0
         annotations:

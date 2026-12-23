@@ -511,6 +511,25 @@ class ReclamationShellTests(ShellCase):
         ):
             self.check_rejected_replacements("shared-reach", law, original, (mutant,))
 
+    def test_an_erase_near_its_deadline_withdraws_a_point_before_it_takes_an_object(self):
+        order = "an erase near its deadline takes objects only once no complete point needs them"
+        point = "the point of the newest root and of a kept root is never withdrawn"
+        bound = "a pass over an incomplete point takes no retirement past the oldest kept root"
+        unread = "a point whose names are not all read counts as one that needs the objects"
+        for law, original, mutant in (
+            (order, "            self.withdraw_points(db, &roots).await?;\n", ""),
+            (order, "if next == Step::Collect {", "if next != Step::Hold {"),
+            (order, "            next = step(late, !going.is_empty(), self.point_needs(db, &roots, &going).await?);\n", "            next = Step::Collect;\n"),
+            (point, "*root != self.newest && ", ""),
+            (point, " && !self.kept.contains(root)", ""),
+            (point, "store.withdraw_recovery_point(key).await?;", "store.withdraw_recovery_point(key).await.ok();"),
+            (bound, "        due.retain(|(_, record)| falls_under(record.at, oldest));\n", ""),
+            (bound, "replication, Some(oldest),", "replication, None,"),
+            (unread, "if unread && store.holds_recovery_copy(key).await? { return Ok(true); }", ""),
+            (unread, "Ok(!whole || ", "Ok("),
+        ):
+            self.check_rejected_replacements("shared-reach", law, original, (mutant,))
+
     def test_the_erase_job_plans_each_retained_family_member_catalog(self):
         for law, original, replacement in (
             ("outside reach protects files named by another reader's retained roots",

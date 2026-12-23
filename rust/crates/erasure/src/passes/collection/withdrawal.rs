@@ -1,0 +1,55 @@
+//! When an erase goes although a damaged object keeps the newest recovery point incomplete.
+//!
+//! An incomplete point keeps what the last complete one names, so that an operator has time to repair the damaged object.
+//! An erase cannot wait for that past its deadline. Inside the margin of the deadline the pass takes what falls under the
+//! erase. The complete point that needs one of those objects is withdrawn first: its root object is the claim that the
+//! recovery history holds every object of the point, and that claim may never outlive one of them.
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+/// What a pass over an incomplete point does next.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Step {
+    /// Nothing goes, and the last complete point stays.
+    Hold,
+    /// The claims of the points that need one of the objects go. No object does.
+    Withdraw,
+    /// The objects go.
+    Collect,
+}
+
+/// Whether the objects that a retirement at `at` names left before `oldest`, the oldest root the database keeps of its own,
+/// or with it. Every kept root shows the erase by then, so only an older root names them.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (at <= oldest)))]
+pub(super) fn falls_under(at: u64, oldest: u64) -> bool { at <= oldest }
+
+/// The next step where the incident of an erase is due or not (`late`), objects wait to go under it or not (`waits`), and
+/// the recovery history may still claim a complete point that needs one of them or not (`claimed`).
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out == (if !(late && waits) { Step::Hold } else if claimed { Step::Withdraw } else { Step::Collect }),
+))]
+pub(super) fn step(late: bool, waits: bool, claimed: bool) -> Step {
+    if !late || !waits { return Step::Hold; }
+    if claimed { Step::Withdraw } else { Step::Collect }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_object_goes_only_near_the_deadline_and_after_the_claim_that_needs_it() {
+        assert_eq!(step(false, true, false), Step::Hold);
+        assert_eq!(step(true, false, true), Step::Hold);
+        assert_eq!((step(true, true, true), step(true, true, false)), (Step::Withdraw, Step::Collect));
+    }
+
+    #[test]
+    fn a_retirement_past_the_oldest_kept_root_waits_for_the_repair() {
+        assert!(falls_under(7, 7) && !falls_under(8, 7));
+    }
+}

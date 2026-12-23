@@ -247,6 +247,7 @@ pub struct UnitStore {
     read_ctx: ReadContextSource,
     local_io: Arc<rtdb_blob::IoRegion>,
     damaged: Arc<crate::damaged::DamagedObjects>,
+    sent: Arc<crate::recovery_point::SentCopies>,
 }
 
 impl UnitStore {
@@ -287,6 +288,7 @@ impl UnitStore {
                 lineage: None,
                 read_ctx: ReadContextSource::fixed(ReadContext::foreground()),
                 damaged: Arc::default(),
+                sent: Arc::default(),
             })
         })
     }
@@ -301,7 +303,7 @@ impl UnitStore {
 
     /// Attaches the recovery history medium to the node that publishes and retires closures.
     pub fn with_recovery_history(self, recovery_history: impl RecoveryCopies + 'static) -> Self {
-        Self { recovery_history: Some(Arc::new(recovery_history)), ..self }
+        Self { recovery_history: Some(Arc::new(recovery_history)), sent: Arc::default(), ..self }
     }
 
     /// Names the Control whose signed statements this node acts on. A node without one acts on none.
@@ -356,7 +358,11 @@ impl UnitStore {
             stored => stored?,
         };
         match self.hold_to_record(key, recorded, &stored).await {
-            Ok(()) => self.send_copy(history.as_ref(), key, stored).await,
+            Ok(()) => {
+                let shipment = self.send_copy(history.as_ref(), key, stored).await?;
+                if matches!(shipment, Shipment::Held) { self.sent.add(reached); }
+                Ok(shipment)
+            }
             Err(error) if unlike_record(&error) => {
                 let error = self.damaged.found(key, StoredKind::Object, error.into());
                 Ok(if self.copy_is_recorded(history.as_ref(), key, recorded).await? { Shipment::Held } else { Shipment::Missing(error) })
@@ -365,10 +371,34 @@ impl UnitStore {
         }
     }
 
+    /// Whether this process saw the copy of `reached` arrive whole. `false` says nothing: another process may have sent it.
+    pub fn saw_recovery_copy(&self, reached: &Reached) -> bool { self.sent.contain(reached) }
+
     /// Whether the recovery history holds the recorded bytes of `reached`. A copy that differs raises its incident.
     pub async fn recovery_copy_is_whole(&self, Reached { key, recorded }: &Reached) -> Result<bool> {
         let Some(history) = &self.recovery_history else { return Ok(false) };
         self.copy_is_recorded(history.as_ref(), key, recorded).await
+    }
+
+    /// Whether a copy of `key` stands in the recovery history, whole or damaged.
+    pub async fn holds_recovery_copy(&self, key: &ObjectKey) -> Result<bool> {
+        let Some(history) = &self.recovery_history else { return Ok(false) };
+        if !self.transfer_registered(key, history.bucket_name()).await? { return Ok(false); }
+        match history.read(key).await {
+            Ok(copy) => Ok(copy.is_some()),
+            Err(Error::ErasedUnderView) => Ok(false),
+            Err(error) => Err(error),
+        }
+    }
+
+    /// Takes the recovery copy of a root object back, and with it the claim that the point of that root is complete. The name
+    /// stays taken, so no shipment brings the claim back. The object in the serving region stays.
+    pub async fn withdraw_recovery_point(&self, root: &ObjectKey) -> Result<()> {
+        if KeyFamily::of(root)? != KeyFamily::RootOfPositions { return Err(Error::InvalidKey(root.to_string())); }
+        match &self.recovery_history {
+            Some(history) => history.retire(root).await,
+            None => Ok(()),
+        }
     }
 
     /// Whether the recovery history holds the bytes of `key` that its name records, from an earlier shipment.
