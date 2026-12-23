@@ -1,7 +1,7 @@
 //! Supply the embedded peer to the database crate's differential scenarios.
 #![recursion_limit = "256"]
 
-use rtdb_database::feeds::engine_equivalence::{self, Page, Reference};
+use rtdb_database::feeds::engine_equivalence::{self, Followed, Page, Reference};
 use rtdb_typed::{
     changes::{ChangeCursor, ChangeLimits, Changes, Selected},
     interest::Selection,
@@ -50,12 +50,20 @@ impl Reference for Embedded {
         })
     }
 
-    fn changes(&self, after: u64, selection: &Selection, scope: &ReaderScope) -> Vec<(u64, Selected)> {
+    fn restore(&mut self, cap: u64, time: Timestamp) { self.0.restore(cap, time).unwrap(); }
+
+    fn changes(&self, after: u64, selection: &Selection, scope: &ReaderScope) -> Followed {
         let page = self.0.changes(ChangeCursor::Commit(Version(after)), None, ChangeLimits::default(), selection, scope).unwrap();
-        let Changes::Page { groups, .. } = page else { panic!("an open feed") };
-        groups.into_iter().flat_map(|group| group.events.into_iter().map(move |event| {
+        let (cursor, groups) = match page {
+            Changes::Page { cursor, groups, .. } => (cursor, groups),
+            Changes::Restored { cap, at, .. } => return Followed::Restored { cap: cap.0, at: at.0 },
+            Changes::Expired(_) => return Followed::Ended,
+        };
+        let ChangeCursor::Commit(through) = cursor else { panic!("a page of whole commits") };
+        let changes = groups.into_iter().flat_map(|group| group.events.into_iter().map(move |event| {
             (group.at.0, Selected { change: event.change, replaced: event.replaced })
-        })).collect()
+        })).collect();
+        Followed::Page { through: through.0, changes }
     }
 
     fn watch(&self, held: &Guard, scope: &ReaderScope) -> RegisteredWitness {
@@ -116,6 +124,31 @@ fn a_guard_tells_a_reader_of_labels_nothing_of_a_hidden_row() {
 #[test]
 fn a_feed_follows_a_row_through_a_change_of_its_label() {
     engine_equivalence::a_feed_follows_a_row_through_a_change_of_its_label::<Embedded>();
+}
+
+#[test]
+fn a_follower_keeps_an_exact_copy_through_changes_of_labels() {
+    engine_equivalence::a_follower_keeps_an_exact_copy_through_changes_of_labels::<Embedded>();
+}
+
+#[test]
+fn a_follower_keeps_an_exact_copy_through_an_erase() {
+    engine_equivalence::a_follower_keeps_an_exact_copy_through_an_erase::<Embedded>();
+}
+
+#[test]
+fn a_follower_keeps_an_exact_copy_through_a_drop() {
+    engine_equivalence::a_follower_keeps_an_exact_copy_through_a_drop::<Embedded>();
+}
+
+#[test]
+fn a_follower_keeps_an_exact_copy_through_a_restore() {
+    engine_equivalence::a_follower_keeps_an_exact_copy_through_a_restore::<Embedded>();
+}
+
+#[test]
+fn a_follower_keeps_an_exact_copy_of_a_series_through_an_erase() {
+    engine_equivalence::a_follower_keeps_an_exact_copy_of_a_series_through_an_erase::<Embedded>();
 }
 
 #[test]

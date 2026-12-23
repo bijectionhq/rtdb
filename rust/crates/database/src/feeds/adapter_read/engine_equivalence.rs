@@ -9,7 +9,7 @@ use rtdb_fold_persisted::durable_roots::{self, ColdImage};
 use rtdb_index_witness::witness::WitnessEvidence;
 use rtdb_log::{CellLimits, DatabaseLog, memory::KeeperCell};
 use rtdb_typed::{
-    changes::{ChangeAction, RowChange, Selected},
+    changes::{ChangeAction, Replaced, RowChange, Selected},
     filter::{Column, Compare, Filter, Keyset, OrderKey, Predicate, ValidSelect, WitnessSelection},
     interest::{ChangeProjection, Selection},
     model::{ColumnDef, ColumnType, Defined, Row, TableDef, TableName, ValidTime, Value},
@@ -88,8 +88,10 @@ pub trait Reference {
     fn epochs(&self, at: Option<Version>, expected: &EpochExpectation) -> std::result::Result<ObservedEpochs, EpochRefusal>;
     fn read(&self, query: &Query, at: Option<u64>, scope: &ReaderScope, record: bool, max_bytes: Option<u64>)
         -> impl Future<Output = Result<Page>>;
-    /// The changes after `after`, each at its position, as `scope` is given them.
-    fn changes(&self, after: u64, selection: &Selection, scope: &ReaderScope) -> Vec<(u64, Selected)>;
+    /// Restores the database to the commit `cap` by a commit at `time`.
+    fn restore(&mut self, cap: u64, time: Timestamp);
+    /// The next page of the feed after the commit `after`, as `scope` is given it.
+    fn changes(&self, after: u64, selection: &Selection, scope: &ReaderScope) -> Followed;
     /// Watches the recorded answer that `held` guards.
     fn watch(&self, held: &Guard, scope: &ReaderScope) -> Self::Watch;
     /// The commit that ended a watched answer by `now`.
@@ -228,15 +230,20 @@ impl<R: Reference> InMemoryHostedHarness<R> {
         }
     }
 
+    fn tick(&mut self) -> Timestamp {
+        self.serial += 1;
+        let time = i64::from(self.serial) * 1_000_000;
+        self.keepers.set_time(time);
+        self.wall.store(time, Ordering::SeqCst);
+        Timestamp(time)
+    }
+
     /// Decides one submission of one caller on both engines, which must answer alike.
     async fn decide(
         &mut self, visibility: &DecisionVisibility, ops: Vec<Mutation>, guards: Vec<Guard>, embedded: Vec<Guard>,
         alternative: Option<Alternative>,
     ) -> Evidence {
-        self.serial += 1;
-        let time = i64::from(self.serial) * 1_000_000;
-        self.keepers.set_time(time);
-        self.wall.store(time, Ordering::SeqCst);
+        let Timestamp(time) = self.tick();
         let seat = self.hosted.handle().adapter_writer().await.unwrap();
         let mut key = [self.serial; 16];
         key[0] = 1;
@@ -360,56 +367,286 @@ impl<R: Reference> InMemoryHostedHarness<R> {
             }
             _ => None,
         };
-        let answer = rows.answers.pop().unwrap();
-        let actual = match rows.columnar_answers.remove(&0) {
-            Some(page) => {
-                let rows = decode_wire_batch_to_rows(&answer.def, &page.batch).unwrap();
-                Answer::Rows { rows, resume: page.resume }
-            }
-            None => answer.answer,
-        };
+        let actual = take_answer(&mut rows);
         assert_eq!(actual, memory.answer);
         Ok((actual, held))
     }
 
     /// The changes of the place [`PLACE`] of `def` after `after`, which both engines must give `scope` alike.
     async fn followed(&self, def: &TableDef, after: u64, scope: &ReaderScope) -> Vec<(u64, Selected)> {
+        let defined = Definitions::from([(0, Some(def.clone()))]);
+        let Followed::Page { changes: hosted, .. } = self.hosted_changes(&defined, after, scope).await else { panic!("an open feed") };
+        let Followed::Page { changes: embedded, .. } = self.embedded.changes(after, &followed_place(), scope) else { panic!("an open feed") };
+        assert_eq!(hosted, embedded);
+        hosted
+    }
+
+    /// The next page of the hosted feed after `after`, as the adapter turns it into changes for its client.
+    async fn hosted_changes(&self, defined: &Definitions, after: u64, scope: &ReaderScope) -> Followed {
         use rtdb_value::{ordered::StructFields, place::{place_key_range, split_key}, time::Interval, value::Value as Cell};
 
-        let selection = Selection {
-            table: def.table.clone(), places: [PLACE.to_vec()].into(), families: BTreeSet::new(), filter: None,
-            projection: ChangeProjection::Full,
-        };
+        let selection = followed_place();
         let request = AdapterChangesRequest {
-            columns: None, table: def.table.table_ref(), ranges: vec![place_key_range(PLACE).unwrap()], pinned_rows: BTreeMap::new(),
+            columns: None, table: table().table_ref(), ranges: vec![place_key_range(PLACE).unwrap()], pinned_rows: BTreeMap::new(),
             after, after_event: None, scan_events: None, through: None, scope: scope.clone(),
         };
-        let AdapterChanges::Touches { touches, times, .. } =
-            self.hosted.adapter_changes(request, &CancellationToken::new()).await.unwrap() else { panic!("an open feed") };
-        let defined = Defined::fresh(def.clone());
-        let mut hosted = Vec::new();
+        let (through, touches, times) = match self.hosted.adapter_changes(request, &CancellationToken::new()).await.unwrap() {
+            AdapterChanges::Touches { through, touches, times, .. } => (through, touches, times),
+            AdapterChanges::Restored { past, .. } => return Followed::Restored { cap: past.cap(), at: past.at() },
+            AdapterChanges::Expired { .. } => return Followed::Ended,
+        };
+        let def = definition(defined, through);
+        let rows = def.clone().map(Defined::fresh);
+        let mut changes = Vec::new();
         // A page drops the touches that show this reader nothing.
-        for touch in touches.iter().filter(|touch| !touch.withheld && (touch.visible || !touch.before.is_empty())) {
+        for mut touch in touches.into_iter().filter(|touch| !touch.withheld && (touch.visible || !touch.before.is_empty())) {
+            if def.is_none() {
+                // No row outlives the drop that ends the page.
+                if matches!(touch.change, AdapterChange::Put { .. } | AdapterChange::Delete | AdapterChange::InstantSeries(_)
+                    | AdapterChange::ErasedSample) { continue; }
+                touch.before.clear();
+            }
             let row = |valid: Interval, cells: &StructFields<Cell>| -> Row {
-                rtdb_tx::typed::cells::projected_row(&defined, &touch.key, valid, cells, None, |_| Ok(())).unwrap()
+                let rows = rows.as_ref().expect("a defined table");
+                rtdb_tx::typed::cells::projected_row(rows, &touch.key, valid, cells, None, |_| Ok(())).unwrap()
             };
             let action = match &touch.change {
                 AdapterChange::Put { cells, valid } => ChangeAction::Put(row(*valid, cells)),
                 AdapterChange::Delete => ChangeAction::Delete,
-                change => panic!("a put or a delete: {change:?}"),
+                AdapterChange::InstantSeries(edit) => ChangeAction::InstantSeries(edit.clone()),
+                AdapterChange::ErasedImage | AdapterChange::ErasedRemoval => ChangeAction::Erased,
+                AdapterChange::Erase { end } if end.as_deref().is_some_and(|end| end.strip_suffix(&[0]) == Some(touch.key.as_slice())) =>
+                    ChangeAction::Erased,
+                AdapterChange::Schema => ChangeAction::Schema,
+                AdapterChange::Erase { .. } | AdapterChange::ErasedSample | AdapterChange::ErasedUnnamed => ChangeAction::ErasedAddress,
             };
+            if matches!(action, ChangeAction::Schema | ChangeAction::ErasedAddress) {
+                let change = RowChange { table: table(), place: Vec::new(), id: Vec::new(), before: Vec::new(), action };
+                changes.push((touch.at, Selected { change, replaced: Replaced::NotStated }));
+                continue;
+            }
             let (place, id) = split_key(&touch.key).unwrap();
             let change = RowChange {
-                table: def.table.clone(), place: place.to_vec(), id: id.to_vec(), action,
+                table: table(), place: place.to_vec(), id: id.to_vec(), action,
                 before: touch.before.iter().map(|(valid, cells)| row(*valid, cells)).collect(),
             };
             let selected = change.select_valid(
-                &selection, ValidSelect::All, touch.visible, times[&touch.at].0, Some(def), touch.origin, |row: Row| row,
+                &selection, ValidSelect::All, touch.visible, times[&touch.at].0, def.as_ref(), touch.origin, |row: Row| row,
             ).unwrap();
-            hosted.extend(selected.map(|selected| (touch.at, selected)));
+            changes.extend(selected.map(|selected| (touch.at, selected)));
         }
-        assert_eq!(hosted, self.embedded.changes(after, &selection, scope));
-        hosted
+        Followed::Page { through, changes }
+    }
+
+    /// Gives the embedded engine the control entries that the hosted log holds through `through`.
+    fn mirror_controls(&mut self, through: u64) {
+        let now = Timestamp(i64::from(self.serial) * 1_000_000);
+        for position in self.embedded.cut().basis.position() + 1..=through {
+            let system_time = now.max(self.embedded.cut().system_time);
+            self.embedded.control(TimedCut { basis: rtdb_value::coord::Cut::new(*ID.as_bytes(), position), system_time });
+        }
+    }
+
+    /// Restores both engines to the commit `cap` and answers the version of the restore.
+    async fn restore(&mut self, cap: u64) -> u64 {
+        let captured = self.hosted.applied_head().await.unwrap().unmasked();
+        let to = crate::ordered_reads::adapter_read_cut(&captured, self.hosted.files(), Some(cap)).await.unwrap().system_time;
+        let now = self.tick();
+        self.writer.restore_to(to).await.unwrap();
+        let at = self.writer.applied_head().await.unwrap().meta.restores().last().unwrap().at;
+        self.mirror_controls(at - 1);
+        self.embedded.restore(cap, now);
+        assert_eq!(self.embedded.cut().basis.position(), at);
+        at
+    }
+
+    /// What a read of `engine` at `at` shows `scope` of the followed place.
+    async fn held_at(&self, engine: Engine, defined: &Definitions, at: u64, scope: &ReaderScope) -> Held {
+        let Some(def) = definition(defined, at) else { return Held::new() };
+        let mut query = scan(100, None, false);
+        if def.instant_series() {
+            query.shape = Shape::InstantSeries { ids: [vec![7]].into(), prefix: None, limit: 100, after: None };
+        }
+        let answer = match engine {
+            Engine::Embedded => self.embedded.read(&query, Some(at), scope, false, None).await.unwrap().answer,
+            Engine::Hosted => {
+                let CommittedReadOutcome::Read(mut read) = self.hosted.adapter_read_columnar_bounded(
+                    vec![query], Some(at), AdapterReadEvidence::None, scope, &CancellationToken::new(), false, None, None, false,
+                ).await.unwrap() else { panic!("unconditional read") };
+                take_answer(&mut read.rows)
+            }
+        };
+        let Answer::Rows { rows, resume: None } = answer else { panic!("one whole page") };
+        rows.iter().map(|(row, _)| shown(row)).collect()
+    }
+
+    /// Takes the pages of the reader's engine up to the head, as the spec tells a follower to.
+    async fn catch_up(&self, defined: &Definitions, reader: &mut Follower) {
+        let head = self.embedded.cut().basis.position();
+        while reader.cursor < head {
+            let before = reader.cursor;
+            let page = match reader.engine {
+                Engine::Hosted => self.hosted_changes(defined, before, &reader.scope).await,
+                Engine::Embedded => self.embedded.changes(before, &followed_place(), &reader.scope),
+            };
+            let again = match page {
+                Followed::Page { through, changes } => {
+                    reader.cursor = through;
+                    let mut unnamed = false;
+                    for (_, selected) in &changes { unnamed |= take_change(&mut reader.held, &selected.change); }
+                    unnamed
+                }
+                Followed::Restored { cap, at } => {
+                    reader.cursor = at;
+                    before > cap
+                }
+                Followed::Ended => {
+                    reader.cursor = head;
+                    true
+                }
+            };
+            assert!(reader.cursor > before, "a page advances its reader: {reader:?}");
+            if again {
+                reader.held = self.held_at(reader.engine, defined, reader.cursor, &reader.scope).await;
+                reader.read_again += 1;
+            }
+        }
+    }
+
+    /// Runs `script` on both engines. A reader of each scope starts at each of its commits on each engine, and one more follows
+    /// from the start and reads after every commit. At the end each must hold what a read of either engine shows him.
+    async fn follow_script(&mut self, scopes: &[ReaderScope], flushed: bool, script: Vec<Step>) -> (Vec<u64>, Vec<Follower>) {
+        let mut defined = Definitions::from([(0, None)]);
+        let mut cuts: Vec<u64> = Vec::new();
+        let mut readers: Vec<Follower> = Vec::new();
+        let born = |since, engine, scope: &ReaderScope, held| Follower {
+            engine, scope: scope.clone(), since, cursor: since, held, read_again: 0,
+        };
+        let mut live: Vec<_> = scopes.iter().flat_map(|scope| Engine::BOTH.map(|engine| born(0, engine, scope, Held::new()))).collect();
+        readers.extend(scopes.iter().flat_map(|scope| Engine::BOTH.map(|engine| born(0, engine, scope, Held::new()))));
+        for step in script {
+            let (at, def) = match step {
+                Step::Write(ops) => {
+                    let def = ops.iter().fold(definition(&defined, u64::MAX), |def, op| match op {
+                        Mutation::Define(next) | Mutation::DefineGoverned { def: next, .. } => Some(next.clone()),
+                        Mutation::DropTable { .. } => None,
+                        _ => def,
+                    });
+                    (self.apply(ops).await, def)
+                }
+                Step::RestoreTo(step) => (self.restore(cuts[step]).await, definition(&defined, cuts[step])),
+            };
+            defined.insert(at, def);
+            cuts.push(at);
+            if flushed { self.writer.flush().await.unwrap(); }
+            let head = self.hosted.applied_head().await.unwrap().unmasked().cut().basis.position();
+            self.mirror_controls(head);
+            for reader in &mut live { self.catch_up(&defined, reader).await; }
+            for scope in scopes {
+                for engine in Engine::BOTH {
+                    let held = self.held_at(engine, &defined, at, scope).await;
+                    readers.push(born(at, engine, scope, held));
+                }
+            }
+        }
+        readers.append(&mut live);
+        let head = self.embedded.cut().basis.position();
+        for reader in &mut readers {
+            self.catch_up(&defined, reader).await;
+            for engine in Engine::BOTH {
+                assert_eq!(reader.held, self.held_at(engine, &defined, head, &reader.scope).await, "read by {engine:?}, flushed {flushed}: {reader:?}");
+            }
+        }
+        (cuts, readers)
+    }
+}
+
+/// One answer of a feed, as its reader acts on it.
+#[derive(Debug)]
+pub enum Followed {
+    /// The changes through a version, each at its position.
+    Page { through: u64, changes: Vec<(u64, Selected)> },
+    /// The state at `at` is the one at `cap`. A reader who stands at the cap keeps what he holds, and any other reads again at `at`.
+    Restored { cap: u64, at: u64 },
+    /// The reader reads again.
+    Ended,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Engine { Hosted, Embedded }
+
+impl Engine {
+    const BOTH: [Self; 2] = [Self::Hosted, Self::Embedded];
+}
+
+enum Step {
+    Write(Vec<Mutation>),
+    /// Restores to the commit of this step.
+    RestoreTo(usize),
+}
+
+/// The definition of the followed table from each version on, `None` where there is no table.
+type Definitions = BTreeMap<u64, Option<TableDef>>;
+
+fn definition(defined: &Definitions, at: u64) -> Option<TableDef> {
+    defined.range(..=at).next_back().and_then(|(_, def)| def.clone())
+}
+
+/// What a reader holds of the followed place: the sequence of each row by its id, or the value of each sample by its instant.
+type Held = BTreeMap<i64, i64>;
+
+#[derive(Debug)]
+struct Follower {
+    engine: Engine,
+    scope: ReaderScope,
+    /// The version of the read that he started from.
+    since: u64,
+    cursor: u64,
+    held: Held,
+    read_again: usize,
+}
+
+fn followed_place() -> Selection {
+    Selection {
+        table: table(), places: [PLACE.to_vec()].into(), families: BTreeSet::new(), filter: None, projection: ChangeProjection::Full,
+    }
+}
+
+fn row_number(id: &[u8]) -> i64 { u32::from_be_bytes(id.try_into().unwrap()).into() }
+
+fn shown(row: &Row) -> (i64, i64) {
+    match (row.columns.get("seq"), row.columns.get("value")) {
+        (Some(Value::Int64(seq)), None) => (row_number(&row.id), *seq),
+        (None, Some(Value::Binary(value))) => (row.valid.from, value[0].into()),
+        _ => panic!("a row or a sample: {row:?}"),
+    }
+}
+
+/// Applies one change to what a reader holds. True if it names no row, so that he reads again.
+fn take_change(held: &mut Held, change: &RowChange) -> bool {
+    use rtdb_typed::instant::Op;
+
+    match &change.action {
+        ChangeAction::Put(row) => { held.extend([shown(row)]); }
+        ChangeAction::Delete | ChangeAction::Erased => { held.remove(&row_number(&change.id)); }
+        ChangeAction::InstantSeries(edit) => match &edit.op {
+            Op::Put(sample) => { held.insert(sample.at_micros, sample.value[0].into()); }
+            op => held.retain(|at, _| !op.covers(*at)),
+        },
+        ChangeAction::Schema | ChangeAction::ErasedAddress => return true,
+        ChangeAction::Touched => panic!("a page of images"),
+    }
+    false
+}
+
+fn take_answer(rows: &mut super::AdapterRows) -> Answer<AdapterRow> {
+    let answer = rows.answers.pop().unwrap();
+    match rows.columnar_answers.remove(&0) {
+        Some(page) => {
+            let rows = decode_wire_batch_to_rows(&answer.def, &page.batch).unwrap();
+            Answer::Rows { rows, resume: page.resume }
+        }
+        None => answer.answer,
     }
 }
 
@@ -897,8 +1134,6 @@ pub fn a_guard_tells_a_reader_of_labels_nothing_of_a_hidden_row<R: Reference>() 
 /// A row that loses the label of its reader ends there as a delete, and one that gains it begins as a put. Neither names the image
 /// that the reader may not see.
 pub fn a_feed_follows_a_row_through_a_change_of_its_label<R: Reference>() {
-    use rtdb_typed::changes::Replaced;
-
     const OTHER: &[u8] = b"two";
     run(R::create(*ID.as_bytes()), async |mut pair| {
         let def = labelled();
@@ -948,6 +1183,133 @@ pub fn a_feed_follows_a_row_through_a_change_of_its_label<R: Reference>() {
             }
         }
     });
+}
+
+/// A reader who follows either feed holds at the end what the table shows him, wherever he started. No row changes in silence as it
+/// moves from one label to another, so he follows without a second read.
+pub fn a_follower_keeps_an_exact_copy_through_changes_of_labels<R: Reference>() {
+    const OTHER: &[u8] = b"two";
+    for flushed in [false, true] {
+        run(R::create(*ID.as_bytes()), async |mut pair| {
+            let write = |op| Step::Write(vec![op]);
+            let delete = |id: u32| Mutation::Delete {
+                table: table(), place: PLACE.to_vec(), id: id.to_be_bytes().to_vec(), units: BTreeSet::new(),
+            };
+            let script = vec![
+                write(governed(labelled(), "label")), write(put_labelled(1, 10, PLACE)), write(put_labelled(2, 20, PLACE)),
+                write(put_labelled(1, 11, OTHER)), write(put_labelled(2, 21, PLACE)), write(put_labelled(1, 12, PLACE)), write(delete(2)),
+                write(put_labelled(2, 22, OTHER)), write(put_labelled(1, 13, OTHER)),
+            ];
+            let scopes = [reader(&[PLACE]), reader(&[OTHER]), reader(&[PLACE, OTHER]), reader(&[b"three"]), ReaderScope::Unrestricted];
+            let (cuts, readers) = pair.follow_script(&scopes, flushed, script).await;
+            for reader in readers.iter().filter(|reader| reader.since >= cuts[0]) { assert_eq!(reader.read_again, 0, "{reader:?}"); }
+        });
+    }
+}
+
+/// An erase by unit takes the newest image of one row and the only one of another.
+pub fn a_follower_keeps_an_exact_copy_through_an_erase<R: Reference>() {
+    use rtdb_typed::submit::EraseUnits;
+
+    const OTHER: &[u8] = b"two";
+    for flushed in [false, true] {
+        run(R::create(*ID.as_bytes()), async |mut pair| {
+            let held = |id, seq, label: &[u8]| {
+                let Mutation::Put { table, mut row } = put_labelled(id, seq, label) else { unreachable!() };
+                row.units = [b"unit/gone".to_vec()].into();
+                Mutation::Put { table, row }
+            };
+            let erase = Mutation::Erase(EraseUnits { units: [b"unit/gone".to_vec()].into(), permit: [8; 32], hold: None, requested_at: None });
+            let script = vec![
+                Step::Write(vec![governed(labelled(), "label")]), Step::Write(vec![put_labelled(1, 10, PLACE), put_labelled(3, 30, OTHER)]),
+                Step::Write(vec![held(1, 11, PLACE), held(2, 20, OTHER)]), Step::Write(vec![put_labelled(4, 40, PLACE)]),
+                Step::Write(vec![erase]), Step::Write(vec![put_labelled(2, 21, PLACE)]),
+            ];
+            let scopes = [reader(&[PLACE]), reader(&[OTHER]), reader(&[PLACE, OTHER]), ReaderScope::Unrestricted];
+            pair.follow_script(&scopes, flushed, script).await;
+        });
+    }
+}
+
+/// A table is dropped and defined again, first by two commits and then by one.
+pub fn a_follower_keeps_an_exact_copy_through_a_drop<R: Reference>() {
+    for flushed in [false, true] {
+        run(R::create(*ID.as_bytes()), async |mut pair| {
+            let drop = || Mutation::DropTable { table: table(), permit: [7; 32] };
+            let script = vec![
+                Step::Write(vec![define(false)]), Step::Write(vec![put(1, 10, None), put(2, 20, None)]), Step::Write(vec![drop()]),
+                Step::Write(vec![define(false)]), Step::Write(vec![put(1, 11, None)]),
+                Step::Write(vec![drop(), define(false), put(3, 30, None)]), Step::Write(vec![put(4, 40, None)]),
+            ];
+            pair.follow_script(&[ReaderScope::Unrestricted], flushed, script).await;
+        });
+    }
+}
+
+/// A reader at the cap of a restore keeps what he holds, unless an erase that the restore keeps took a row of it. A reader of an
+/// undone commit reads again.
+pub fn a_follower_keeps_an_exact_copy_through_a_restore<R: Reference>() {
+    use rtdb_typed::submit::EraseUnits;
+
+    for (flushed, erased) in [(false, false), (false, true), (true, false), (true, true)] {
+        run(R::create(*ID.as_bytes()), async |mut pair| {
+            let Mutation::Put { table: name, mut row } = put(2, 20, None) else { unreachable!() };
+            row.units = [b"unit/gone".to_vec()].into();
+            let undone = if erased {
+                Mutation::Erase(EraseUnits { units: [b"unit/gone".to_vec()].into(), permit: [8; 32], hold: None, requested_at: None })
+            } else {
+                Mutation::Delete { table: table(), place: PLACE.to_vec(), id: 2_u32.to_be_bytes().to_vec(), units: BTreeSet::new() }
+            };
+            let script = vec![
+                Step::Write(vec![define(false)]), Step::Write(vec![put(1, 10, None), Mutation::Put { table: name, row }]),
+                Step::Write(vec![put(3, 30, None)]), Step::Write(vec![put(1, 11, None), put(4, 40, None)]), Step::Write(vec![undone]),
+                Step::RestoreTo(2), Step::Write(vec![put(5, 50, None)]),
+            ];
+            let (cuts, readers) = pair.follow_script(&[ReaderScope::Unrestricted], flushed, script).await;
+            for reader in readers.iter().filter(|reader| reader.since == cuts[2]) {
+                assert_eq!(reader.read_again > 0, erased, "{reader:?}");
+            }
+            for reader in readers.iter().filter(|reader| cuts[2] < reader.since && reader.since < cuts[5]) {
+                assert!(reader.read_again > 0, "{reader:?}");
+            }
+        });
+    }
+}
+
+/// An erase takes a sample that stands and one that an edit had removed before. A restore can undo its commit.
+pub fn a_follower_keeps_an_exact_copy_of_a_series_through_an_erase<R: Reference>() {
+    use rtdb_typed::{instant::{Edit, Op, Sample}, model::ValidMode, submit::EraseUnits};
+
+    for (flushed, restored) in [(false, false), (false, true), (true, false), (true, true)] {
+        run(R::create(*ID.as_bytes()), async |mut pair| {
+            let def = TableDef {
+                table: table(), valid_mode: ValidMode::Instant, indexes: vec![], domain: None, place_by: None, expires: false,
+                columns: ["value", "label"].map(|name| ColumnDef {
+                    name: name.into(), ty: ColumnType::Binary, nullable: false, backfill: None,
+                }).into(),
+            };
+            let edit = |op| Mutation::InstantSeries(Edit {
+                table: table(), place: PLACE.to_vec(), series_id: vec![7], key_payload: vec![7], label: PLACE.to_vec(), op,
+            });
+            let put = |at_micros, value, unit: &[u8]| edit(Op::Put(Sample {
+                at_micros, value: vec![value], label: PLACE.to_vec(), units: [unit.to_vec()].into(),
+                expires_micros: None, expires_after_micros: None, accepted_micros: None,
+            }));
+            let erase = Mutation::Erase(EraseUnits { units: [b"unit/gone".to_vec()].into(), permit: [8; 32], hold: None, requested_at: None });
+            let mut script = vec![
+                Step::Write(vec![Mutation::Define(def)]),
+                Step::Write(vec![put(10, 1, b"unit/kept"), put(20, 2, b"unit/gone"), put(30, 3, b"unit/gone")]),
+                Step::Write(vec![edit(Op::Point(30))]), Step::Write(vec![put(40, 4, b"unit/kept"), put(50, 5, b"unit/kept")]),
+                Step::Write(vec![erase]), Step::Write(vec![put(20, 6, b"unit/kept"), edit(Op::Span { from: 45, to: None })]),
+            ];
+            if restored { script.extend([Step::RestoreTo(3), Step::Write(vec![put(60, 7, b"unit/kept")])]); }
+            let (cuts, readers) = pair.follow_script(&[ReaderScope::Unrestricted], flushed, script).await;
+            // The mark of an erase that a restore undid stays, so a reader of an undone commit reads again.
+            for reader in readers.iter().filter(|reader| !restored && reader.since >= cuts[4]) {
+                assert_eq!(reader.read_again, 0, "{reader:?}");
+            }
+        });
+    }
 }
 
 /// A claim over a tuple that a hidden row may hold is refused whether one holds it or not. A tuple that names a label of the
