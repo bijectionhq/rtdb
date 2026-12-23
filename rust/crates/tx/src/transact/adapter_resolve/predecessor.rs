@@ -18,13 +18,14 @@ pub(in crate::transact) fn read_keys(
         let placement = class(table);
         typed_point(lineage_keys, &placement, table, key)
     };
+    let typed_row = |table: &TableRef, key: &[u8]| typed_row(lineage_keys, &class(table), table, key);
     if let Some(expiry) = submit.index_stage_expiry() {
         keys.insert(point(lineage_keys, &cells::definitions(), &entity_id(&cells::definition_id(&expiry.table))));
         return;
     }
     keys.insert(whole_table(&cells::definitions()));
     for (table, key) in submit.rows() {
-        keys.insert(typed_point(&table.table_ref(), &key));
+        keys.insert(typed_row(&table.table_ref(), &key));
     }
     for unit in submit.put_units() {
         keys.insert(point(lineage_keys, &erased_units::marker_table(), &erased_units::marker_id(&unit)));
@@ -32,9 +33,9 @@ pub(in crate::transact) fn read_keys(
     let binding_table = rtdb_typed::erase::binding::table().table_ref();
     let attachment_table = rtdb_typed::erase::binding::attachment_table().table_ref();
     for binding in submit.binding_points() {
-        keys.insert(typed_point(&binding_table, &binding.key()));
+        keys.insert(typed_row(&binding_table, &binding.key()));
         if binding.intent.descendant().is_some() {
-            keys.insert(typed_point(&attachment_table, &binding.attachment_key()));
+            keys.insert(typed_row(&attachment_table, &binding.attachment_key()));
         }
         let proposed = binding.intent.unit().bytes();
         keys.insert(point(lineage_keys, &erased_units::marker_table(), &erased_units::marker_id(&proposed)));
@@ -54,7 +55,11 @@ pub(in crate::transact) fn read_keys(
             keys.insert(ReadKey::BatchTime { pos: *since });
         }
         match GuardRows::of(request, guard, predicate) {
-            GuardRows::Pinned(pinned) => keys.extend(pinned.iter().map(|key| typed_point(&predicate.table.table_ref(), key))),
+            // An absence asks what the row shows now, and any other guard what changed since its basis.
+            GuardRows::Pinned(pinned) => keys.extend(pinned.iter().map(|key| match guard {
+                adapter::Guard::Absent { .. } => typed_row(&predicate.table.table_ref(), key),
+                _ => typed_point(&predicate.table.table_ref(), key),
+            })),
             GuardRows::Seek(Some(&(through, _))) => {
                 keys.extend(change_keys(predicate, through));
                 keys.insert(ReadKey::BatchTime { pos: through });
@@ -565,7 +570,7 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
             let defined = self.definitions.get(&read.table).ok_or_else(invalid_record)?;
             let table = read.table.table_ref();
             let iid = view.reads.entity_iid(&table, &entity_id(&read.key))?;
-            let history = unmasked(view, &table, view.reads.point(&table, iid)?);
+            let history = unmasked(view, &table, view.reads.believed(&table, iid)?);
             let visible = cells::visible_versions(defined, &read.key, history.iter().map(Cow::as_ref), |_| true)?;
             let current = visible.into_iter().find(|(_, row)| row.valid.contains(read.time.0) && row.live_at(read.time.0))
                 .map(|(event, row)| {

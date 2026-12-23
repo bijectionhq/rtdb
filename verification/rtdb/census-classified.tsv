@@ -2217,7 +2217,6 @@ rust/crates/tx/src/transact/adapter_resolve/receipt_admission.rs	check_slot	shel
 rust/crates/tx/src/transact/adapter_resolve/replay.rs	owner_of	shell	asks client_write::owner about the table
 rust/crates/tx/src/transact/adapter_resolve/witness.rs	erase_position	shell	asks the head for the position of one erase; open callees: erase_on_history (fold-persisted/src/meta/fold_meta.rs)
 rust/crates/tx/src/transact/candidate.rs	authorize_labels	shell	admits the labels, then records them; open callees: admit_labels (this file), affect_labels (this file)
-rust/crates/tx/src/transact/candidate.rs	history	shell	reads the stored versions and passes them to current_generation; open callees: current_generation (tx/src/transact/state.rs), stored (this file)
 rust/crates/tx/src/transact/entry.rs	entry	shell	passes the transaction and the sections to encode_tx_entry; open callees: encode_tx_entry (this file)
 rust/crates/tx/src/transact/receipts.rs	retry_receipt	shell	passes the anchor of the request to retry_receipt_at; open callees: retry_receipt_at (this file)
 rust/crates/tx/src/transaction_api/request.rs	place	shell	asks the lineage keys for the place of its group and locality; open callees: place (tx/src/transact/candidate.rs)

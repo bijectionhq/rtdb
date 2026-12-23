@@ -16,6 +16,9 @@ use crate::persisted::{
 use rtdb_format::{page_ids, page_walk::leaves_out};
 use rtdb_value::coord::Version;
 
+// A version that a restore undid is never offered: the file that holds it is read under the cap of the restore, which hides
+// the version before it is judged, a file written later has the cap applied, and the live versions start again at the cut.
+
 /// The rows of one read: their ids, in order, and what is held of each.
 struct Rows<'i> {
     iids: &'i [Iid],
@@ -148,7 +151,8 @@ impl Reader<'_> {
     }
 
     /// Reads those versions of one source, newest first, that stand beside the ones held, and leaves the rest undecoded.
-    /// A version that an erase redacted still stands in its place, so none below it shows.
+    /// A version that an erase redacted still stands in its place, and one that an erase of the row took away took every
+    /// older one with it, so none below either shows.
     fn take_wanted<R>(
         &self, table: &TableRef, history: &mut BelievedHistory, located: Vec<(EventHeader, R)>,
         mut read: impl FnMut(R) -> Result<Option<StoredEvent>>, charge: &mut ChargeEvent<'_>,
@@ -158,8 +162,12 @@ impl Reader<'_> {
         let wanted = history.wanted(&headers);
         let erased = self.snapshot.lineage_erasures();
         let mut events = Vec::with_capacity(wanted);
-        for (_, row) in located.into_iter().take(wanted) {
-            let Some(event) = read(row)?.and_then(|event| masked_stored_event(erased, table, event)) else { continue };
+        for (header, row) in located.into_iter().take(wanted) {
+            let Some(event) = read(row)? else { continue };
+            let Some(event) = masked_stored_event(erased, table, event) else {
+                history.erase(header);
+                break;
+            };
             charge(&event)?;
             events.push(event);
         }
@@ -171,8 +179,8 @@ impl Reader<'_> {
 #[cfg(test)]
 mod tests {
     use rtdb_blob::key::ObjectKey;
-    use rtdb_catalog::{TableCatalog, TrieCatalog, proto::publication, sealed_under};
-    use rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS;
+    use rtdb_catalog::{ForkCap, TableCatalog, TrieCatalog, proto::publication, sealed_under};
+    use rtdb_fold_core::erasure::{EraseMark, LineageErasures, VALID_TIME_GRAIN_MICROS};
     use rtdb_format::{
         batch::build_event_batch_with_recency, ipc::{pages::ARROW_FILE, write_file}, metadata::MetadataBuilder,
         page_directory::PageDirectory, table_keys::TrieKey, trie::TrieConfig,
@@ -294,6 +302,23 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn an_erased_row_opens_one_file_of_its_history() {
+        let store = Store::new();
+        let mut files = Vec::new();
+        for at in 1..=20 {
+            let valid = Interval::from_micros(at, at + 1).unwrap();
+            files.push(store.file(at as u64, TrieKey::l0(Version(at as u64)).unwrap(), vec![vec![version(at, valid, put(at))]]).await);
+        }
+        let mut erased = LineageErasures::default();
+        erased.erase_through(&store.table, ROW, EraseMark { time: Timestamp(20), version: 20, ordinal: 0 });
+        let snapshot = store.snapshot(files).with_lineage_erasures(Arc::new(erased));
+        let (storage, io) = store.storage.observe_io();
+        let reader = Reader::whole(snapshot, &storage, Arc::clone(&store.memory));
+        assert!(reader.believed_histories(&store.table, &[ROW], &mut |_| Ok(())).await.unwrap().remove(0).is_empty());
+        assert_eq!(io.visited_pages(), 1);
+    }
+
+    #[tokio::test]
     async fn random_histories_in_files_leave_what_the_whole_history_shows() {
         let store = Store::new();
         let mut seed = 0xD1CE_F00D_u64;
@@ -301,7 +326,7 @@ mod tests {
             seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
             (seed >> 33) % below
         };
-        for round in 0..40_u64 {
+        for round in 0..80_u64 {
             let count = 3 + next(12) as i64;
             let mut parts = [Vec::new(), Vec::new(), Vec::new()];
             for at in (1..=count).rev() {
@@ -310,14 +335,21 @@ mod tests {
                 let operation = if next(4) == 0 { StoredOperation::DELETE } else { put(at) };
                 parts[next(3) as usize].push(version(at, valid, operation));
             }
-            let mut files = Vec::new();
+            let (mut files, mut stand) = (Vec::new(), 0);
             for (part, events) in parts.into_iter().enumerate() {
                 let Some(last) = events.first().map(|event| event.system_from.0 as u64) else { continue };
                 let key = if part == 0 { dated(last) } else { TrieKey::l0(Version(last)).unwrap() };
-                files.push(store.file(10 + round * 3 + part as u64, key, vec![events]).await);
+                let mut file = store.file(10 + round * 3 + part as u64, key, vec![events.clone()]).await;
+                // A restore undid what this file holds above the cut.
+                let undid = (round % 2 == 1 && part != 0).then(|| next(count as u64) as i64);
+                if let Some(cut) = undid {
+                    file = file.with_fork_cap(Some(ForkCap { at: last, position: cut as u64, system_time: Timestamp(cut), valid_time: None }));
+                }
+                stand += events.iter().filter(|event| undid.is_none_or(|cut| event.system_from.0 <= cut)).count();
+                files.push(file);
             }
             let whole = store.whole(files.clone()).await;
-            assert_eq!(whole.len(), count as usize);
+            assert_eq!(whole.len(), stand, "an undone version is not read");
             assert_eq!(store.read(files).await.0, visible::believed(&whole));
         }
     }

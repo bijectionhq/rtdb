@@ -20,8 +20,15 @@ pub(super) fn deadline_ranges(
 /// The storage key of `row` as a version no erase covers names it, which the decision reads the row for. `None` for an
 /// erased row, whose deadlines ended with it.
 fn row_key(view: &View<'_>, row: &FoldedRow) -> Result<Option<Vec<u8>>> {
-    let events = unmasked_generation(view, &row.table, 0, view.reads.point(&row.table, row.iid)?);
-    Ok(rtdb_fold_persisted::persisted::stored_row_key(events.iter().map(|event| &**event)))
+    let named = |events: &[StoredEvent]| rtdb_fold_persisted::persisted::stored_row_key(
+        unmasked_generation(view, &row.table, 0, events).iter().map(|event| &**event));
+    let standing = view.reads.believed(&row.table, row.iid)?;
+    if standing.is_empty() { return Ok(None); }
+    // A delete that settles the row hides the put that names its key.
+    match named(standing) {
+        Some(key) => Ok(Some(key)),
+        None => Ok(named(view.reads.point(&row.table, row.iid)?)),
+    }
 }
 
 /// The row deadlines armed at the view's head on the row at `key` of `table`, or with no key on every row of `table`:

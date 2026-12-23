@@ -11,6 +11,11 @@ A decision about a write asks what the row shows over a window of valid time. Th
 `e`, completes the window, and it leaves every file whose last position is older than `e`. `file_may_add` decides that for each
 file, and a file that names no position is opened. So the read costs what the decision needs, and not what the history holds.
 
+Two kinds of version never reach the list of the law. A version that a restore undid lies above the cut of the restore: its file is
+read under the cap, which hides the version before it is judged, and a merge applies the cap (`fork_cap::an_undone_row_is_left_out`).
+So `newer`, `e` and `older` are versions of the line that stands. A version that an erase of the row took away took every older one
+with it, so it counts as the erase itself, which defines every instant and settles the window.
+
 The law holds for any choice that leaves out only versions older than `e`: the stop inside one source, a page left by its
 newest time and a file left by its last position.
 -/

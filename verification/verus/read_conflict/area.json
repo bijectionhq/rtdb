@@ -121,6 +121,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_write_that_reaches_a_range_is_not_recorded": {
+      "defect": "A write that may have changed the rows of a range leaves no mark on the table.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/footprint/reach.rs",
+          "find": "if reach.keys() { self.any.record(position); }",
+          "replace": "if false && reach.keys() { self.any.record(position); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/footprint/reach.rs",
+          "function": "record",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

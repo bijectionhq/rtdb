@@ -49,7 +49,11 @@ use rtdb_typed::model::{ColumnDef, Defined, ID, Row, TableName, Value};
 
 /// Where a write's derivation reads the versions it starts from.
 pub trait RowHistories {
-    /// Every event of the entity `iid` of `table` at the write's basis, newest first.
+    /// The versions of the entity `iid` of `table` that stand at the write's basis, newest first: down to the one that settles
+    /// the row over all of valid time, or to its newest erase. A put or a delete changes the entries of these alone.
+    fn believed(&self, table: &TableRef, iid: Iid) -> Result<&[StoredEvent]>;
+
+    /// Every event of the entity `iid` of `table` at the write's basis, newest first, for an erase of the row.
     fn history(&self, table: &TableRef, iid: Iid) -> Result<&[StoredEvent]>;
 
     /// The newest-first histories under one logical place's storage prefix.
@@ -63,6 +67,8 @@ pub trait RowHistories {
 /// A follower's or a replay's prefetch of the reads a record derives its entries from
 /// ([`crate::transact::TransactState::index_reads`]): a history it does not hold refuses `rtdb/read-set-miss`.
 impl RowHistories for rtdb_fold_persisted::persisted::ReadSet {
+    fn believed(&self, table: &TableRef, iid: Iid) -> Result<&[StoredEvent]> { self.believed(table, iid) }
+
     fn history(&self, table: &TableRef, iid: Iid) -> Result<&[StoredEvent]> { self.point(table, iid) }
 
     fn place_rows(&self, table: &TableRef, place: &[u8]) -> Result<Vec<&[StoredEvent]>> {
@@ -589,7 +595,7 @@ pub(crate) fn derive_write(
             let held = match rows.entry(header.iid) {
                 std::collections::btree_map::Entry::Occupied(entry) => entry.into_mut(),
                 std::collections::btree_map::Entry::Vacant(entry) => {
-                    let history = histories.history(table, header.iid)?;
+                    let history = histories.believed(table, header.iid)?;
                     if epoch_eligible {
                         labels.extend(history.iter().filter_map(|event| statistics_label(event, visibility.as_ref(), snapshot)));
                     }
@@ -754,7 +760,7 @@ pub fn candidate_changes(
             let event = view.borrow_event(row)?;
             let header = event.header();
             if seen.insert(header.iid) {
-                let history = histories.history(table, header.iid)?;
+                let history = histories.believed(table, header.iid)?;
                 for prior in asserted(defined, table, generation, history, erasures)? {
                     change.images.push((at_version, prior.image.row));
                 }
@@ -1604,9 +1610,9 @@ mod tests {
         struct Histories { definition: StoredEvent, previous: Option<StoredEvent> }
 
         impl RowHistories for Histories {
-            fn history(&self, _: &TableRef, _: Iid) -> Result<&[StoredEvent]> {
-                Ok(self.previous.as_slice())
-            }
+            fn believed(&self, _: &TableRef, _: Iid) -> Result<&[StoredEvent]> { Ok(self.previous.as_slice()) }
+
+            fn history(&self, _: &TableRef, _: Iid) -> Result<&[StoredEvent]> { Ok(self.previous.as_slice()) }
 
             fn place_rows(&self, _: &TableRef, _: &[u8]) -> Result<Vec<&[StoredEvent]>> {
                 panic!("an already seeded place has no bootstrap read")
@@ -1698,6 +1704,8 @@ mod tests {
         struct Histories { definition: StoredEvent }
 
         impl RowHistories for Histories {
+            fn believed(&self, _: &TableRef, _: Iid) -> Result<&[StoredEvent]> { Ok(&[]) }
+
             fn history(&self, _: &TableRef, _: Iid) -> Result<&[StoredEvent]> { Ok(&[]) }
 
             fn place_rows(&self, _: &TableRef, _: &[u8]) -> Result<Vec<&[StoredEvent]>> {

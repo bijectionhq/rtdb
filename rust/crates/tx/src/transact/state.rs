@@ -17,7 +17,7 @@ use crate::index_derive::EpochRows;
 use crate::text_place_step::{self, Asked, rows_to_read};
 use super::db_writer::{
     DbHead, HeadState, ReceiptKeys, ReceiptRow, Reads, RecordBody, RecordEndedLabels, RecordRowAddresses, RecordTextWrites, Staged,
-    Version, head_cut, point, stage, whole_table,
+    Version, head_cut, history_read, row_read, stage, whole_table,
 };
 use rtdb_fold_persisted::persisted::{ReadKey, ReadSet, prefetch, replay_admission};
 use super::*;
@@ -1490,8 +1490,8 @@ pub(crate) trait Rows {
     fn meta(&self) -> &DbHead;
     fn reads(&self) -> &Reads<'_>;
     fn head(&self) -> Cut;
-    /// Every version of one entity, newest first, in the table's current generation.
-    fn history(&self, table: &TableRef, id: &EntityId) -> Result<Vec<Version>>;
+    /// The versions of one entity that stand at the head, newest first, in the table's current generation.
+    fn standing(&self, table: &TableRef, id: &EntityId) -> Result<Vec<Version>>;
     /// Every entity of a table, for whole-table predicates.
     fn entities(&self, table: &TableRef) -> Result<Vec<(EntityId, Vec<Version>)>>;
     /// Entities in `range` visible at `at`, counted beyond `range.n` only as far as needed.
@@ -1522,11 +1522,11 @@ impl Rows for View<'_> {
 
     fn row(&self, table: &TableRef, id: &EntityId, at: Timestamp) -> Result<Option<Version>> {
         let generation = self.meta().table(table).map_or(0, |definition| definition.generation);
-        Ok(Version::visible_event(self.reads.events(table, id)?, generation, at))
+        Ok(Version::visible_event(self.reads.standing_events(table, id)?, generation, at))
     }
 
-    fn history(&self, table: &TableRef, id: &EntityId) -> Result<Vec<Version>> {
-        Ok(current_generation(self.meta(), table, self.reads.history(table, id)?))
+    fn standing(&self, table: &TableRef, id: &EntityId) -> Result<Vec<Version>> {
+        Ok(current_generation(self.meta(), table, self.reads.standing(table, id)?))
     }
 
     fn entities(&self, table: &TableRef) -> Result<Vec<(EntityId, Vec<Version>)>> {
@@ -1552,7 +1552,8 @@ impl TransactState {
 
 
     /// The reads applying `record` derives its index entries from (wave 46 I1, `dev/architecture/index.md`): the
-    /// definition registry for typed declarations and writes, and the history of each row written to an indexed table.
+    /// definition registry for typed declarations and writes, and of each row written to an indexed table the versions that
+    /// stand, or its whole history where the record erases it.
     /// A follower and a replay prefetch them at the head and hand them over before the record applies.
     pub fn index_reads(&self, record: &TransactionRecord) -> BTreeSet<ReadKey> {
         let TransactionRecord::Tx(tx) = record;
@@ -1596,7 +1597,8 @@ impl TransactState {
                 | Effect::BindingPremise { .. } | Effect::LineageAttach(_) => None,
             };
             if let Some(iid) = iid {
-                keys.insert(ReadKey::Point { table: table.clone(), iid });
+                let written = matches!(effect, Effect::Put { .. } | Effect::Delete { .. } | Effect::DeletePlaced { .. });
+                keys.insert(if written { row_read(table, iid) } else { history_read(table, iid) });
                 typed_writes |= typed;
                 sql_vector_rows |= sql_indexes().any(|declaration| declaration.kind == rtdb_format::vector_index_spec::VECTOR_KIND);
             }
@@ -1615,10 +1617,18 @@ impl TransactState {
     /// Prefetches at this state's head the reads applying `record` derives its index entries from
     /// ([`Self::index_reads`]) through `buffers` and hands them over ([`Self::with_index_reads`]).
     pub async fn prefetch_index_reads(&mut self, buffers: &Arc<rtdb_unit_store::cache::BufferPool>, record: &TransactionRecord) -> Result<()> {
+        if let Some(reads) = self.derivation_reads(buffers, record).await? { self.with_index_reads(reads); }
+        Ok(())
+    }
+
+    /// What [`Self::prefetch_index_reads`] hands over, or `None` for a record that derives no entry.
+    pub(super) async fn derivation_reads(
+        &self, buffers: &Arc<rtdb_unit_store::cache::BufferPool>, record: &TransactionRecord,
+    ) -> Result<Option<ReadSet>> {
         let TransactionRecord::Tx(tx) = record;
         let keys = self.index_reads(record);
         if keys.is_empty() {
-            return Ok(());
+            return Ok(None);
         }
         let mut admission = replay_admission()?;
         let mut reads = prefetch(self.head(), buffers, &keys, self.head.cut(), &mut admission).await?;
@@ -1629,8 +1639,7 @@ impl TransactState {
         if !bootstrap.is_empty() {
             reads = prefetch(self.head(), buffers, &bootstrap, reads, &mut admission).await?;
         }
-        self.with_index_reads(reads);
-        Ok(())
+        Ok(Some(reads))
     }
 
     /// The names of the typed text indexes at this head, for a control record whose `evidence` corrects numbers that are not
@@ -1671,8 +1680,7 @@ impl TransactState {
             if !asked.insert((table.clone(), place.to_vec())) { return Ok(()); }
             match crate::index_settlement::needs_epoch_rows(&self.head.meta, definition, table, place, time, tx.text_erase(), tx.text_writes())? {
                 EpochRows::Table => { bootstrap.insert(whole_table(table)); }
-                EpochRows::Due(rows) => bootstrap.extend(rows.into_iter().map(|iid| ReadKey::Point { table: table.clone(), iid })
-                    .filter(|key| !keys.contains(key))),
+                EpochRows::Due(rows) => bootstrap.extend(rows.into_iter().map(|iid| row_read(table, iid)).filter(|key| !reads.contains(key))),
             }
             Ok(())
         };
@@ -1680,14 +1688,18 @@ impl TransactState {
             snapshot.contains_table(table) && definition.maintained_sql_indexes(time).any(|declaration| declaration.kind == SEARCH_KIND)
         });
         for key in keys {
-            let ReadKey::Point { table, iid } = key else { continue; };
+            let (table, events) = match key {
+                ReadKey::Point { table, iid } => (table, reads.point(table, *iid)?),
+                ReadKey::Believed { table, iid } => (table, reads.believed(table, *iid)?),
+                _ => continue,
+            };
             let Some(definition) = text(table) else { continue; };
             let class = snapshot.placement(table);
             if class.is_home() {
                 counts(table, definition, b"")?;
                 continue;
             }
-            for event in reads.point(table, *iid)? {
+            for event in events {
                 let StoredOperation::Put(cells) = &event.operation else { continue; };
                 counts(table, definition, &put_place(table, class, cells)?)?;
             }
@@ -2357,7 +2369,7 @@ pub(crate) fn prepare(
 /// Both encode the document of a put from the cells that the record carries. An author's publication intent is the one its
 /// canonical request retains, and a replay derives it from the record. The receipt keys, the text evidence and the row addresses reach the owner
 /// sections and the index, and no row of a table: an author builds them and a replay takes the ones the entry carries.
-enum Route<'a> {
+pub(super) enum Route<'a> {
     Author {
         publication_intent: Option<[u8; 32]>,
         receipt_keys: Option<&'a ReceiptKeys>, author: super::decide::author::Author,
@@ -2366,7 +2378,7 @@ enum Route<'a> {
 }
 
 /// The rows, metadata and owner sections `tx` writes over `base`. A decision and the replay of its record both stage here.
-fn stage_record(
+pub(super) fn stage_record(
     base: &HeadState, tx: &ResolvedTransact, route: Route<'_>, memory: &Arc<MemoryBudget>, histories: &dyn RowHistories,
 ) -> Result<Staged> {
     let appended = tx.appended.as_ref();
@@ -2436,17 +2448,15 @@ pub(super) fn read_keys(
     meta: &DbHead, snapshot: &rtdb_fold_persisted::snapshot::Snapshot, request: &GuardedWrite, authority: Option<WriteAuthority<'_>>,
 ) -> BTreeSet<ReadKey> {
     let lineage_keys = snapshot.lineage_keys();
-    let point = |table: &TableRef, id: &EntityId| point(lineage_keys, table, id);
     let rows = |table: &TableRef| rtdb_value::id::RowIids::new(lineage_keys.table(table), snapshot.placement(table).clone());
-    let written = |table: &TableRef, id: &EntityId, locality: Option<&EntityId>| {
-        rows(table).of(id, locality).map(|iid| ReadKey::Point { table: table.clone(), iid })
-    };
+    let written = |table: &TableRef, id: &EntityId, locality: Option<&EntityId>| rows(table).of(id, locality).map(|iid| row_read(table, iid));
+    let erased = |table: &TableRef, id: &EntityId, locality: Option<&EntityId>| rows(table).of(id, locality).map(|iid| history_read(table, iid));
     let mut keys = BTreeSet::new();
     let namespace = authority.map(|authority| authority.receipt_namespace);
     keys.insert(ReceiptRow::read_key_at(request.anchor, namespace, &request.key));
     for guard in request.requires.iter().chain(&request.guards) {
         match guard {
-            Guard::Version { table, id, .. } => { keys.insert(point(table, id)); }
+            Guard::Version { table, id, .. } => { keys.insert(row_read(table, lineage_keys.table(table).of(id))); }
             Guard::CountAtMost { range, .. } => {
                 if let (Some(at), Some(index)) = (range.valid_at, count_index(meta, range)) {
                     keys.insert(db_writer::count_key(range, index, at));
@@ -2492,12 +2502,20 @@ pub(super) fn read_keys(
                     }));
                     constrained(meta, table, &mut keys);
                 }
-                RowEffect::Delete { table, ids, .. } | RowEffect::Erase { table, ids, .. } => {
+                RowEffect::Delete { table, ids, .. } => {
                     keys.extend(ids.iter().filter_map(|id| written(table, id, None)));
                     constrained(meta, table, &mut keys);
                 }
-                RowEffect::ErasePlaced { table, rows: erased, .. } | RowEffect::DeletePlaced { table, rows: erased, .. } => {
-                    keys.extend(erased.iter().filter_map(|row| written(table, &row.id, Some(&row.locality))));
+                RowEffect::DeletePlaced { table, rows: deleted, .. } => {
+                    keys.extend(deleted.iter().filter_map(|row| written(table, &row.id, Some(&row.locality))));
+                    constrained(meta, table, &mut keys);
+                }
+                RowEffect::Erase { table, ids, .. } => {
+                    keys.extend(ids.iter().filter_map(|id| erased(table, id, None)));
+                    constrained(meta, table, &mut keys);
+                }
+                RowEffect::ErasePlaced { table, rows, .. } => {
+                    keys.extend(rows.iter().filter_map(|row| erased(table, &row.id, Some(&row.locality))));
                     constrained(meta, table, &mut keys);
                 }
             }

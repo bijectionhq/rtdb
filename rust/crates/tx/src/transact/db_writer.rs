@@ -68,9 +68,16 @@ fn oversize_position() -> Anomaly {
 
 pub(crate) use crate::record_effect::{event_after, event_version, whole_table, written_after};
 
-/// The read of one entity of `table`, in the database `lineage_keys` keys.
+/// The read of the row `iid` of `table` for a write that puts or deletes it, or for what it shows. The author and a replay
+/// both take the key from here, so both derive the same entries from the same versions.
+pub(crate) fn row_read(table: &TableRef, iid: Iid) -> ReadKey { ReadKey::Believed { table: table.clone(), iid } }
+
+/// The read of every version of the row `iid` of `table`, which an erase and a check against an older cut need.
+pub(crate) fn history_read(table: &TableRef, iid: Iid) -> ReadKey { ReadKey::Point { table: table.clone(), iid } }
+
+/// The read of every version of one entity of `table`, in the database `lineage_keys` keys.
 pub(crate) fn point(lineage_keys: &LineageKeys, table: &TableRef, id: &EntityId) -> ReadKey {
-    ReadKey::Point { table: table.clone(), iid: lineage_keys.table(table).of(id) }
+    history_read(table, lineage_keys.table(table).of(id))
 }
 
 /// Whether `table` is a typed table, never one of the index tables (`name$index`) that hold its entries.
@@ -83,14 +90,22 @@ fn key_place(table: &TableRef, id: &EntityId) -> Option<EntityId> {
     rtdb_value::place::split_key(key).map(|(place, _)| EntityId::Binary(place.to_vec()))
 }
 
-/// The read of the typed row stored at `key` of `table`, whose placement class is `class`, at the iid it lies under
+/// The iid that the typed row stored at `key` of `table`, whose placement class is `class`, lies under
 /// (SHARD-v2): at the place its key carries where the class places the table by it, and at `Home` otherwise. A key that
 /// names no place in a placed table is read at `Home`, where nothing lies: the decision that keys it refuses it.
+fn typed_iid(lineage_keys: &LineageKeys, class: &rtdb_value::id::PlacementClass, table: &TableRef, key: &[u8]) -> Iid {
+    crate::typed::placer::row_iid(lineage_keys, class, table, key)
+        .unwrap_or_else(|_| lineage_keys.table(table).of(&EntityId::Binary(key.to_vec())))
+}
+
+/// [`history_read`] of the typed row stored at `key`.
 pub(crate) fn typed_point(lineage_keys: &LineageKeys, class: &rtdb_value::id::PlacementClass, table: &TableRef, key: &[u8]) -> ReadKey {
-    match crate::typed::placer::row_iid(lineage_keys, class, table, key) {
-        Ok(iid) => ReadKey::Point { table: table.clone(), iid },
-        Err(_) => point(lineage_keys, table, &EntityId::Binary(key.to_vec())),
-    }
+    history_read(table, typed_iid(lineage_keys, class, table, key))
+}
+
+/// [`row_read`] of the typed row stored at `key`.
+pub(crate) fn typed_row(lineage_keys: &LineageKeys, class: &rtdb_value::id::PlacementClass, table: &TableRef, key: &[u8]) -> ReadKey {
+    row_read(table, typed_iid(lineage_keys, class, table, key))
 }
 
 /// The row stored at `key` of typed table `table`, whose placement class is `class`, as the folded deadline table names it.
@@ -219,6 +234,8 @@ pub(crate) struct Reads<'a> {
 /// A leader's decision derives its write's index entries from the histories it read: a history it did not read is a
 /// miss, and the decision prefetches it and decides again.
 impl RowHistories for Reads<'_> {
+    fn believed(&self, table: &TableRef, iid: Iid) -> Result<&[StoredEvent]> { self.believed(table, iid) }
+
     fn history(&self, table: &TableRef, iid: Iid) -> Result<&[StoredEvent]> { self.point(table, iid) }
 
     fn place_rows(&self, table: &TableRef, place: &[u8]) -> Result<Vec<&[StoredEvent]>> {
@@ -302,9 +319,16 @@ impl<'a> Reads<'a> {
 
     pub(super) fn into_misses(self) -> BTreeSet<ReadKey> { self.misses.into_inner() }
 
+    /// Every event of the row `iid`, newest first ([`history_read`]).
     pub(crate) fn point(&self, table: &TableRef, iid: Iid) -> Result<&[StoredEvent]> {
-        self.held(ReadKey::Point { table: table.clone(), iid })?;
+        self.held(history_read(table, iid))?;
         self.set.point(table, iid)
+    }
+
+    /// The events of the row `iid` that stand at the cut, newest first ([`row_read`]).
+    pub(crate) fn believed(&self, table: &TableRef, iid: Iid) -> Result<&[StoredEvent]> {
+        self.held(row_read(table, iid))?;
+        self.set.believed(table, iid)
     }
 
     pub(crate) fn range(&self, table: &TableRef, lo: &[u8], hi: &[u8]) -> Result<&[(Vec<u8>, Vec<StoredEvent>)]> {
@@ -320,6 +344,20 @@ impl<'a> Reads<'a> {
 
     pub(super) fn events(&self, table: &TableRef, id: &EntityId) -> Result<&[StoredEvent]> {
         self.point(table, self.entity_iid(table, id)?)
+    }
+
+    /// The events of one entity that stand at the cut, newest first.
+    pub(super) fn standing_events(&self, table: &TableRef, id: &EntityId) -> Result<&[StoredEvent]> {
+        self.believed(table, self.entity_iid(table, id)?)
+    }
+
+    /// The versions of one entity that stand at the cut, newest first.
+    pub(crate) fn standing(&self, table: &TableRef, id: &EntityId) -> Result<Vec<Version>> {
+        Ok(versions(self.standing_events(table, id)?))
+    }
+
+    pub(crate) fn standing_iid(&self, table: &TableRef, iid: Iid) -> Result<Vec<Version>> {
+        Ok(versions(self.believed(table, iid)?))
     }
 
     /// Every version of one entity, newest first.
@@ -594,22 +632,26 @@ impl ReceiptKeyDefinition {
         }).collect()
     }
 
+    /// The coordinates of the newest put of the row that counts, also below a delete.
     fn predecessor_coordinates(
         &self, base: &HeadState, histories: &dyn RowHistories, table: &TableRef, key: &[u8], iid: Iid,
     ) -> Result<BTreeMap<String, u32>> {
         let generation = base.meta.table(table).map_or(0, |definition| definition.generation);
         let erasures = base.snapshot().lineage_erasures();
-        let history = histories.history(table, iid)?;
-        for event in history.iter().take_while(|event| !matches!(event.operation, StoredOperation::Erase)) {
-            let StoredOperation::Put(cells) = &event.operation else { continue; };
-            if rtdb_fold_persisted::census::predates_generation(generation, crate::typed::cells::written_position(cells))
-                || erasures.slot(table, iid, event.system_from, event.header().version().transaction_version().0, event.header().ordinal()).is_some()
-            {
-                continue;
-            }
-            return self.coordinates(base.snapshot().lineage_keys(), table, key, event.valid_time, cells);
-        }
-        Ok(BTreeMap::new())
+        let counted = |event: &StoredEvent| matches!(&event.operation, StoredOperation::Put(cells)
+            if !rtdb_fold_persisted::census::predates_generation(generation, crate::typed::cells::written_position(cells))
+                && erasures.slot(table, iid, event.system_from, event.header().version().transaction_version().0, event.header().ordinal()).is_none());
+        let erases = |event: &StoredEvent| matches!(event.operation, StoredOperation::Erase);
+        let standing = histories.believed(table, iid)?;
+        let newest = match standing.iter().take_while(|event| !erases(event)).find(|event| counted(event)) {
+            Some(event) => Some(event),
+            // The version that settles the row hides the put, whose coordinates the change still names.
+            None if standing.last().is_some_and(|event| !erases(event)) =>
+                histories.history(table, iid)?.iter().take_while(|event| !erases(event)).find(|event| counted(event)),
+            None => None,
+        };
+        let Some(StoredEvent { operation: StoredOperation::Put(cells), valid_time, .. }) = newest else { return Ok(BTreeMap::new()); };
+        self.coordinates(base.snapshot().lineage_keys(), table, key, *valid_time, cells)
     }
 }
 

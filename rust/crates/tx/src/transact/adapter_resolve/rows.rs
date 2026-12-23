@@ -39,7 +39,7 @@ fn tombstone(event: &StoredEvent) -> StoredEvent {
 pub(super) fn entity_rows(view: &View<'_>, defined: &Defined, id: &[u8]) -> Result<Vec<typed::Row>> {
     let table = defined.def.table.table_ref();
     let iid = view.reads.entity_iid(&table, &entity_id(id))?;
-    cells::visible_rows(defined, id, unmasked(view, &table, view.reads.point(&table, iid)?).iter().map(Cow::as_ref))
+    cells::visible_rows(defined, id, unmasked(view, &table, view.reads.believed(&table, iid)?).iter().map(Cow::as_ref))
 }
 
 /// The entries of each of `ranges` of `table`, sought through its key index.

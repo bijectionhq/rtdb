@@ -150,7 +150,7 @@
         "rust/crates/tx/src/transact/candidate.rs"
       ],
       "require": {
-        "A published marker or a same-arm closure refuses the unit": "if self.closing.contains\\(&digest\\) \\{\\s*return Ok\\(true\\);\\s*\\}\\s*Ok\\(self.history\\(&erased_units::marker_table\\(\\), &erased_units::marker_id\\(unit\\)\\)\\?\\.iter\\(\\)\\.any\\(\\|version\\| version.cells.is_some\\(\\)\\)\\)"
+        "A published marker or a same-arm closure refuses the unit": "if self.closing.contains\\(&digest\\) \\{\\s*return Ok\\(true\\);\\s*\\}\\s*Ok\\(self.stored\\(&erased_units::marker_table\\(\\), &erased_units::marker_id\\(unit\\)\\)\\?\\.iter\\(\\)\\.any\\(\\|version\\| version.cells.is_some\\(\\)\\)\\)"
       }
     },
     {

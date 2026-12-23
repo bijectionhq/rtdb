@@ -125,7 +125,7 @@ pub(crate) fn derive_write<'a>(
         let targets: Vec<_> = targets.into_values().map(|target| -> IndexTarget<'a> { target }).chain(routed).collect();
         let events = (0..batch.len()).map(|row| batch.view().read_event(row)).collect::<Result<Vec<_>>>()?;
         let iids: BTreeSet<_> = events.iter().map(|event| event.iid).collect();
-        let before = iids.iter().map(|&iid| histories.history(table, iid).map(<[_]>::to_vec)).collect::<Result<Vec<_>>>()?;
+        let before = iids.iter().map(|&iid| histories.believed(table, iid).map(<[_]>::to_vec)).collect::<Result<Vec<_>>>()?;
         let table_delta = sql::write_entries(&targets, &events, &before, class)?;
         let mut text = targets.iter().filter(|target| matches!(target.projection.kind, Kind::SqlText { .. })).peekable();
         if text.peek().is_none() {
@@ -220,7 +220,7 @@ pub(crate) fn derive_write<'a>(
                 .filter(|previous| previous.has_live_source_history())
                 .flat_map(|previous| due_rows(previous, time)).filter(|iid| !iids.contains(iid)).collect();
             // Each one is asked for before the first refusal, so that one more round of reads brings them all.
-            let due_histories: Vec<_> = due_iids.iter().map(|&iid| histories.history(table, iid).map(<[_]>::to_vec)).collect();
+            let due_histories: Vec<_> = due_iids.iter().map(|&iid| histories.believed(table, iid).map(<[_]>::to_vec)).collect();
             let due_histories = due_histories.into_iter().filter(|history| history.as_ref().map_or(true, |events| !events.is_empty()))
                 .collect::<Result<Vec<_>>>()?;
             let counted: BTreeSet<_> = iids.union(&due_iids).copied().collect();

@@ -18,7 +18,7 @@ use rtdb_value::labels::RowAccess;
 use super::candidate::{Candidate, Decided, NotApplied};
 use super::decide::{Decision, TypedArtifacts};
 use rtdb_value::coord::TimedCut as Cut;
-use super::db_writer::{event_after, event_version, point, typed_point, whole_table};
+use super::db_writer::{event_after, event_version, point, typed_point, typed_row, whole_table};
 use crate::record_effect::Effect;
 use rtdb_fold_persisted::persisted::{CountRange, ReadKey};
 use rtdb_fold_core::erasure::{EraseMark, Slot};

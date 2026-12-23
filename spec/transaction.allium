@@ -1410,6 +1410,11 @@ rule FailSessionTransaction {
 -- through the erase ledger.
 -- A leader derives them from the histories its decision read, and a follower or a replay from the same histories read
 -- at its head before it applies the record, so every replica holds the same entries.
+-- For a put, a delete or a bounded add the leader and the replay read the versions of the row that stand, back to the one that settles it, through one key function (RowRead).
+-- The entries, the deadlines and the sections derived from those versions equal the ones derived from the whole history, so a record of an earlier build replays to what that build derived.
+-- An erase of a row, an Unchanged guard and a claim against an older cut still read every version.
+-- A put takes its coordinates from its own cells, so a put over a deleted row reads no history.
+-- An exact erase of a row whose newest version is a delete, a write over a put that an erase by unit redacted, and the key of a deleted row with a folded deadline are read from the whole history, since the newest version hides the put that names them.
 -- An ordered record is never refused for the size of those histories: whatever the writer acknowledged applies at open,
 -- on a follower, at recovery and in a fork.
 -- A table defined anew starts a generation whose sections hold every version put since, so every index is sought;

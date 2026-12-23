@@ -5,6 +5,7 @@ use prost::Message as _;
 
 use super::db_writer::{ReceiptRow, Version, visible};
 use crate::family::request::{ANCHOR_CANONICAL, FENCE_LINEAGE_CANONICAL};
+use crate::typed::derive::RowHistories;
 use crate::valid_time::ValidTimeBound;
 
 use super::*;
@@ -1373,7 +1374,9 @@ fn a_record_declaring_or_writing_a_typed_table_reads_the_registry_and_each_writt
     let id = EntityId::Binary(b"row".to_vec());
     let keys = state.index_reads(&tx(vec![Effect::Delete { table: typed.clone(), id: id.clone(), valid: Interval::ALL, units: Default::default() }]));
     let iid = head.snapshot().row_iid(&typed, &id, None)?;
-    assert_eq!(keys, BTreeSet::from([ReadKey::Point { table: typed.clone(), iid }, registry.clone()]));
+    assert_eq!(keys, BTreeSet::from([ReadKey::Believed { table: typed.clone(), iid }, registry.clone()]));
+    let gone = state.index_reads(&tx(vec![Effect::Erase { table: typed.clone(), id: id.clone() }]));
+    assert!(gone.contains(&ReadKey::Point { table: typed.clone(), iid }), "an erase takes every version");
     let erased = Effect::EraseVersions {
         table: typed, id: EntityId::Binary(rtdb_value::place::row_key(b"home", b"row")),
         iid, versions: Vec::new(), ends_visible: true, kept_counts: Default::default(),
@@ -2192,6 +2195,43 @@ fn assert_same_rows(
     Ok(())
 }
 
+/// The reads of a build that takes every version of each written row.
+struct WholeHistories<'a>(&'a ReadSet);
+
+impl RowHistories for WholeHistories<'_> {
+    fn believed(&self, table: &TableRef, iid: rtdb_value::id::Iid) -> Result<&[rtdb_format::event::StoredEvent]> { self.0.point(table, iid) }
+
+    fn history(&self, table: &TableRef, iid: rtdb_value::id::Iid) -> Result<&[rtdb_format::event::StoredEvent]> { self.0.point(table, iid) }
+
+    fn place_rows(&self, table: &TableRef, place: &[u8]) -> Result<Vec<&[rtdb_format::event::StoredEvent]>> { RowHistories::place_rows(self.0, table, place) }
+
+    fn catalog_rows(&self, table: &TableRef) -> Result<Vec<&[rtdb_format::event::StoredEvent]>> { RowHistories::catalog_rows(self.0, table) }
+}
+
+/// `record` stages the same rows, index entries, deadlines and sections at `state` from the versions that stand as from every
+/// version. So a record that a build with the whole histories ordered replays to what that build derived.
+async fn assert_whole_histories_derive_the_same(
+    state: &TransactState, buffers: &Arc<rtdb_unit_store::cache::BufferPool>, record: &ResolvedTransact,
+) -> Result<()> {
+    use rtdb_fold_persisted::persisted::{prefetch, replay_admission};
+
+    let ordered = TransactionRecord::Tx(record.clone());
+    let Some(standing) = state.derivation_reads(buffers, &ordered).await? else { return Ok(()) };
+    let rows: BTreeSet<ReadKey> = state.index_reads(&ordered).into_iter().filter_map(|key| match key {
+        ReadKey::Believed { table, iid } => Some(ReadKey::Point { table, iid }),
+        _ => None,
+    }).collect();
+    let whole = prefetch(state.head(), buffers, &rows, standing.clone(), &mut replay_admission()?).await?;
+    let new = state::stage_record(state.head(), record, state::Route::Replay, state.memory(), &standing)?;
+    let old = state::stage_record(state.head(), record, state::Route::Replay, state.memory(), &WholeHistories(&whole))?;
+    assert_same_rows(&old.write, &new.write)?;
+    assert_eq!(old.write.index(), new.write.index());
+    assert_eq!(old.write.automatic_expiries(), new.write.automatic_expiries());
+    assert_eq!(old.sections, new.sections);
+    assert_eq!(old.meta.snapshots()?, new.meta.snapshots()?);
+    Ok(())
+}
+
 /// A typed database whose `app.seats` total `charges` bounds `amount` at 5, its define adopted at position 1, and a follower
 /// holding the same head.
 struct BoundedSeats {
@@ -2289,6 +2329,7 @@ impl BoundedSeats {
     async fn adopt_and_replay_prepared(&mut self, append: PreparedAppend, position: u64) -> Result<Receipt> {
         let Some(EntryBatch::Application(record)) = EntryBatch::read(&append.entry()?)?
             else { panic!("expected an application entry at {position}") };
+        assert_whole_histories_derive_the_same(&self.follower, &self.buffers, &record).await?;
         let adopted = self.author.adopt_prepared(&append)?;
         let replayed = self.follower.apply_prefetched_staged(&self.buffers, position, TransactionRecord::Tx(record)).await?;
         assert_eq!(replayed.receipt.as_ref(), Some(&adopted));
@@ -2326,6 +2367,48 @@ impl BoundedSeats {
             }
         }
     }
+}
+
+/// A counter that every commit writes again has one version that stands. Neither the decision of the next add nor its replay
+/// asks for the versions behind it.
+#[tokio::test]
+async fn an_add_to_a_counter_reads_the_version_that_stands_and_not_its_history() -> Result<()> {
+    use rtdb_fold_persisted::persisted::{ReadSet, prefetch, read_admission};
+    use rtdb_typed::submit::{BoundedAdd, Mutation};
+
+    let mut seats = BoundedSeats::new().await?;
+    let unrestricted = DecisionVisibility::unrestricted;
+    let add = |key| BoundedSeats::request(key, vec![Mutation::Add(BoundedAdd {
+        table: BoundedSeats::table(), place: b"home".to_vec(), id: vec![1], column: "note".into(), delta: 1, min: 0, max: i64::MAX,
+        overflow: rtdb_index::total::Overflow::Refuse, expires: None, units_on_create: Default::default(), bindings: Vec::new(),
+        bound_debits: Default::default(),
+    })], unrestricted());
+    seats.adopt_and_replay(&BoundedSeats::request(2, vec![BoundedSeats::put(1, None, 0)], unrestricted()), 2).await?;
+    for key in 3..=60 {
+        assert_eq!(seats.adopt_and_replay(&add(key), u64::from(key)).await?.outcome, Outcome::Then);
+    }
+
+    let table = BoundedSeats::table().table_ref();
+    let iid = seats.author.head().snapshot().row_iid(&table, &EntityId::Binary(rtdb_value::place::row_key(b"home", &[1])), None)?;
+    let whole = ReadKey::Point { table: table.clone(), iid };
+    let request = add(61);
+    let claims = rtdb_unit_store::crypt::tokens::VerifiedClaims::default();
+    let mut budget = read_admission(4 << 20)?;
+    let mut keys = seats.author.read_keys(&request, None);
+    let mut reads = ReadSet::empty(seats.author.cut());
+    let append = loop {
+        assert!(!keys.contains(&whole), "the decision asks for the whole history");
+        reads.merge(prefetch(seats.author.head(), &seats.buffers, &keys, seats.author.cut(), &mut budget).await?)?;
+        match seats.author.resolve(&request, &reads, 61, Timestamp(1_220), &[], &claims)? {
+            Resolved::NeedReads(more) => keys = more,
+            Resolved::Decided(append) => break append,
+            _ => panic!("a new request is decided"),
+        }
+    };
+    assert_eq!(reads.believed(&table, iid)?.len(), 1);
+    let replay = seats.follower.index_reads(append.record());
+    assert!(replay.contains(&ReadKey::Believed { table, iid }) && !replay.contains(&whole));
+    Ok(())
 }
 
 #[tokio::test]

@@ -265,9 +265,9 @@ mod tests {
         }
 
         impl RowHistories for PredecessorHistories {
-            fn history(&self, _: &TableRef, _: Iid) -> Result<&[StoredEvent]> {
-                Ok(&[])
-            }
+            fn believed(&self, _: &TableRef, _: Iid) -> Result<&[StoredEvent]> { Ok(&[]) }
+
+            fn history(&self, _: &TableRef, _: Iid) -> Result<&[StoredEvent]> { Ok(&[]) }
 
             fn place_rows(&self, _: &TableRef, _: &[u8]) -> Result<Vec<&[StoredEvent]>> {
                 Ok(Vec::new())

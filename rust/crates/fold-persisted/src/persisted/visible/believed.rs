@@ -35,11 +35,15 @@ pub(in crate::persisted) struct BelievedHistory {
     /// Newest first.
     events: Vec<StoredEvent>,
     settled: bool,
+    /// The newest version that an erase of the row took away. Every older one went with it.
+    erased: Option<EventHeader>,
 }
 
 impl BelievedHistory {
-    /// The oldest version that stands, once the versions held settle the row.
-    fn settling(&self) -> Option<EventHeader> { self.events.last().filter(|_| self.settled).map(StoredEvent::header) }
+    /// The version below which none stands: the oldest one held, once those held settle the row, or the newest erased one.
+    fn settling(&self) -> Option<EventHeader> {
+        self.events.last().filter(|_| self.settled).map(StoredEvent::header).or(self.erased)
+    }
 
     /// Whether a page whose newest version has the system time `newest` may hold a version that stands.
     pub(in crate::persisted) fn takes_page(&self, newest: Option<Timestamp>) -> bool {
@@ -57,7 +61,8 @@ impl BelievedHistory {
     /// How many of `source`, the versions of one source newest first, stand beside those held.
     pub(in crate::persisted) fn wanted(&self, source: &[EventHeader]) -> usize {
         let mut all: Vec<(EventHeader, bool)> = self.events.iter().map(|event| (event.header(), false))
-            .chain(source.iter().map(|header| (*header, true)))
+            .chain(source.iter().filter(|header| self.erased.is_none_or(|erased| header.precedence() > erased.precedence()))
+                .map(|header| (*header, true)))
             .collect();
         all.sort_by_key(|(header, _)| std::cmp::Reverse(header.precedence()));
         let headers: Vec<EventHeader> = all.iter().map(|(header, _)| *header).collect();
@@ -72,6 +77,11 @@ impl BelievedHistory {
         let (count, settled) = standing(&headers);
         self.events.truncate(count);
         self.settled = settled;
+    }
+
+    /// Notes that an erase of the row took the version at `header` away.
+    pub(in crate::persisted) fn erase(&mut self, header: EventHeader) {
+        if self.erased.is_none_or(|erased| header.precedence() > erased.precedence()) { self.erased = Some(header); }
     }
 
     pub(in crate::persisted) fn into_events(self) -> Vec<StoredEvent> { self.events }
@@ -113,6 +123,19 @@ mod tests {
         let held = gathered(&[vec![masked.clone()], vec![put(20, ALWAYS), put(10, ALWAYS)]]);
         assert!(!held.takes_file(Some(20)));
         assert_eq!(held.into_events(), [masked]);
+    }
+
+    #[test]
+    fn a_version_that_an_erase_of_the_row_took_ends_the_walk() {
+        let mut held = gathered(&[vec![put(40, (0, 5))]]);
+        assert!(held.takes_file(Some(10)));
+        held.erase(put(30, ALWAYS).header());
+        assert!(!held.takes_file(Some(29)) && !held.takes_page(Some(Timestamp(29))));
+        assert!(held.takes_file(Some(35)), "a file with a newer version is read");
+        assert_eq!(held.wanted(&[put(35, (5, 9)).header(), put(30, ALWAYS).header(), put(20, (9, 12)).header()]), 1);
+        held.erase(put(10, ALWAYS).header());
+        assert!(!held.takes_file(Some(29)), "an older erased version opens nothing again");
+        assert_eq!(held.into_events(), [put(40, (0, 5))]);
     }
 
     #[test]

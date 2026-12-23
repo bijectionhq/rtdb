@@ -1382,7 +1382,7 @@ mod tests {
         let (head, _) = pipeline.read_keys_for(&kernel, None)?;
         let (written, staged) = pipeline.staged_since(mark).unwrap();
         let touched = reads.touched(mark.position, &written);
-        assert!(touched.iter().any(|key| matches!(key, ReadKey::Point { .. })));
+        assert!(touched.iter().any(|key| matches!(key, ReadKey::Believed { .. })));
         assert!(reads.bring_forward(touched, &staged, head.cut(), head.snapshot().lineage_erasures(), &mut admission)?.is_empty());
         let reads = reads.rebase(head.cut(), ReadSet::empty(head.cut()))?;
         let SpeculationDecision::Append(candidate) = pipeline.decide_kernel(&kernel, &reads, context, None, u64::MAX)?
@@ -1783,7 +1783,10 @@ mod tests {
         let snapshot = head.decision_snapshot()?;
         let request = Request::Write(Box::new(guarded_insert()));
         let (_, keys) = head.read_keys_for(&request, None)?;
-        let mut points: BTreeSet<_> = keys.into_iter().filter(|key| matches!(key, ReadKey::Point { .. })).collect();
+        let mut points: BTreeSet<_> = keys.into_iter().flat_map(|key| match key {
+            ReadKey::Believed { table, iid } => vec![ReadKey::Point { table: table.clone(), iid }, ReadKey::Believed { table, iid }],
+            _ => Vec::new(),
+        }).collect();
         assert!(!points.is_empty());
         for n in 1..=8 {
             let frame = Frame::at(Version(snapshot.mark.position + n));
@@ -1807,6 +1810,10 @@ mod tests {
                     assert_eq!(history, fresh.point(table, *iid).unwrap());
                     versions += history.len();
                 }
+                if let ReadKey::Believed { table, iid } = key {
+                    assert!(!residual.contains(key));
+                    assert_eq!(reads.believed(table, *iid).unwrap(), fresh.believed(table, *iid).unwrap());
+                }
             }
             assert_eq!(versions, 8);
         }
@@ -1824,7 +1831,7 @@ mod tests {
         let mark = head.decision_snapshot().unwrap().mark;
         let request = Request::Write(Box::new(delete(&[1; 16])));
         let (at_snapshot, keys) = head.read_keys_for(&request, None).unwrap();
-        let points: BTreeSet<ReadKey> = keys.into_iter().filter(|key| matches!(key, ReadKey::Point { .. })).collect();
+        let points: BTreeSet<ReadKey> = keys.into_iter().filter(|key| matches!(key, ReadKey::Believed { .. })).collect();
         assert!(!points.is_empty(), "a delete by id reads its entity");
         let mut reads = prefetch(&at_snapshot, &storage, &points, at_snapshot.cut(), &mut admission).await.unwrap();
 
@@ -1838,8 +1845,8 @@ mod tests {
         assert!(residual.is_empty(), "a touched point is read nowhere but in memory: {residual:?}");
         let fresh = prefetch(&now, &storage, &points, now.cut(), &mut admission).await.unwrap();
         for key in &points {
-            let ReadKey::Point { table, iid } = key else { unreachable!("filtered to points") };
-            assert_eq!(reads.point(table, *iid).unwrap(), fresh.point(table, *iid).unwrap(), "as the head reads it");
+            let ReadKey::Believed { table, iid } = key else { unreachable!("filtered to points") };
+            assert_eq!(reads.believed(table, *iid).unwrap(), fresh.believed(table, *iid).unwrap(), "as the head reads it");
         }
 
         head.acknowledge(mark.position + 1).unwrap();
@@ -1850,8 +1857,8 @@ mod tests {
         let touched = after_ack.touched(mark.position, &written);
         assert!(after_ack.bring_forward(touched, &staged, now.cut(), now.snapshot().lineage_erasures(), &mut admission).unwrap().is_empty());
         for key in &points {
-            let ReadKey::Point { table, iid } = key else { unreachable!("filtered to points") };
-            assert_eq!(after_ack.point(table, *iid).unwrap(), fresh.point(table, *iid).unwrap());
+            let ReadKey::Believed { table, iid } = key else { unreachable!("filtered to points") };
+            assert_eq!(after_ack.believed(table, *iid).unwrap(), fresh.believed(table, *iid).unwrap());
         }
     }
 

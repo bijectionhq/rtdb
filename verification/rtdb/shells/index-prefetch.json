@@ -45,7 +45,7 @@
       ],
       "require": {
         "a decided write applies only after its index reads are prefetched": "self\\.prefetch_index_reads\\(buffers,\\s*&record\\)\\.await\\?;\\s*self\\.apply_staged\\(position,\\s*record\\)",
-        "the reads of an ordered record are admitted whatever their size": "pub async fn prefetch_index_reads\\([^{]*\\{[^}]*?if keys\\.is_empty\\(\\) \\{\\s*return Ok\\(\\(\\)\\);\\s*\\}\\s*let mut admission = replay_admission\\(\\)\\?;[\\s\\S]*?async fn text_index_names\\([\\s\\S]*?let mut admission = replay_admission\\(\\)\\?;"
+        "the reads of an ordered record are admitted whatever their size": "pub async fn prefetch_index_reads\\([^{]*\\{\\s*if let Some\\(reads\\) = self\\.derivation_reads\\(buffers, record\\)\\.await\\?[\\s\\S]*?async fn derivation_reads\\([^{]*\\{[^}]*?if keys\\.is_empty\\(\\) \\{\\s*return Ok\\(None\\);\\s*\\}\\s*let mut admission = replay_admission\\(\\)\\?;[\\s\\S]*?async fn text_index_names\\([\\s\\S]*?let mut admission = replay_admission\\(\\)\\?;"
       }
     },
     {

@@ -61,8 +61,13 @@ pub(super) fn ended_labels(
             if versions.contains(&EraseMark { time: event.system_from, version, ordinal }));
         part(taking, Version { put, left, earlier, named })
     };
+    // A put or a delete takes only what stands, and an erase every version.
+    let held = match ended {
+        Ended::Slice(_) => histories.believed(table, iid)?,
+        Ended::Row | Ended::Versions(_) => histories.history(table, iid)?,
+    };
     // Newest first: nothing below an erase of the row stands.
-    let standing = histories.history(table, iid)?.iter()
+    let standing = held.iter()
         .take_while(|event| !matches!(event.operation, StoredOperation::Erase))
         .map(|event| (event, taken(event)));
     let mut name = |event: &StoredEvent| {

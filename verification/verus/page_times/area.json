@@ -82,6 +82,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_page_that_begins_inside_the_window_is_passed_over": {
+      "defect": "A page whose first valid time lies inside the window that the read asks for is passed over.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_times.rs",
+          "find": "lower.0 < to && from < upper.0",
+          "replace": "lower.0 < from && from < upper.0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_times.rs",
+          "function": "may_meet",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }
