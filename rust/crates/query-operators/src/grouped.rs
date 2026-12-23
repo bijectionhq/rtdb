@@ -17,7 +17,7 @@ use rtdb_value::{
     value::Value,
 };
 
-use crate::{AggregateTypes, ScalarAccumulator, ScalarKey, SumFactory, vector_double, without_nullability};
+use crate::{AggregateTypes, ScalarAccumulator, ScalarKey, SumFactory, without_nullability};
 
 fn invalid(code: rtdb_value::error::Code, message: impl std::fmt::Display) -> Anomaly {
     Anomaly::from_code(code, message.to_string())
@@ -364,11 +364,11 @@ impl ScalarGroups {
 }
 
 #[doc(hidden)]
-/// A page's variance inputs as doubles, NULL as `None`; `ScalarAccumulator::add_square` squares each one exactly.
+/// A page's variance inputs, integers unrounded and NULL as `None`; `ScalarAccumulator::add_square` squares each one exactly.
 pub fn variance_inputs(
     page: Rows<'_>, argument: Option<usize>, input: &LogicalType,
     scope: &rtdb_budget::allocation::AllocationScope, work: &impl BatchWork,
-) -> Result<Vec<Option<f64>>> {
+) -> Result<Vec<Option<crate::NumericCell>>> {
     if !matches!(
         without_nullability(input),
         LogicalType::Scalar(ScalarType::I32 | ScalarType::I64 | ScalarType::U32 | ScalarType::U64 | ScalarType::F64)
@@ -376,19 +376,22 @@ pub fn variance_inputs(
         return Err(rtdb_value::error::Anomaly::from_code(crate::errors::VARIANCE_INPUT, "Reference variance requires an IntVector, LongVector or DoubleVector"));
     }
     scope.reserve(
-        page.len().checked_mul(std::mem::size_of::<Option<f64>>())
+        page.len().checked_mul(size_of::<Option<crate::NumericCell>>())
             .ok_or_else(|| invalid(crate::errors::AGGREGATE_SIZE, "Variance input column capacity overflow"))?,
     )?;
     let mut inputs = Vec::with_capacity(page.len());
     for row in 0..page.len() {
         work.check_cancelled()?;
         let value = if let Some(cell) = page.numeric_cell(row, argument) {
-            cell.signed().as_f64()
+            match cell.signed().integer() {
+                Some(value) => Some(crate::NumericCell::Integer(value as i64)),
+                None => cell.as_f64().map(crate::NumericCell::Float64),
+            }
         } else {
             let cell = page.value(row, argument)?;
             match cell.as_ref() {
                 Value::Null | Value::Undefined => None,
-                value => Some(vector_double(value)?),
+                value => Some(crate::NumericCell::contributor(value)?),
             }
         };
         inputs.push(value);

@@ -99,7 +99,7 @@
 -- A DOUBLE SUM is the exact sum rounded once; a REAL SUM rounds each input to REAL and the exact sum once to DOUBLE and then to REAL.
 -- An exact zero sum is positive zero, a NaN input gives NaN, and opposite infinities give NaN.
 -- A numeric AVG is the exact sum divided by the count of non-null inputs, rounded once to DOUBLE, on every execution path.
--- A variance is computed from the exact sum and the exact sum of squares and rounded once to DOUBLE, so a small spread around a large mean is kept; a standard deviation is the square root of that DOUBLE.
+-- A variance is computed from the exact sum and the exact sum of squares, integers unrounded, and rounded once to DOUBLE, so a small spread around a large mean is kept; a standard deviation is the square root of that DOUBLE.
 -- A SUM or AVG over no non-null input is null, for DECIMAL as for every other number.
 -- EVERY and ANY are the conjunction and disjunction of their non-null inputs, null over none; an argument that may hold a value other than a boolean or null is refused when the statement is bound, and no such value is ever counted.
 

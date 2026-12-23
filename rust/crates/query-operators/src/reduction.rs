@@ -57,6 +57,14 @@ pub enum NumericCell {
 }
 
 impl NumericCell {
+    /// A contributor to a DOUBLE sum or a variance: an integer stays exact until the one rounding.
+    pub(crate) fn contributor(value: &Value) -> Result<Self> {
+        Ok(match value {
+            Value::F32(_) | Value::F64(_) | Value::Decimal(_) => Self::Float64(vector_double(value)?),
+            _ => Self::Integer(signed_integer(value)?),
+        })
+    }
+
     fn decimal_f32(coefficient: [u8; 32], scale: i32) -> Result<Self> {
         use std::io::Write;
 
@@ -195,18 +203,31 @@ fn linear_value(sum: &LinearSum, output: &LogicalType) -> Result<Value> {
 #[derive(Default)]
 pub struct ScalarAccumulator { pub count: i64, pub accumulator: ScalarState, pub squares: ScalarState }
 impl ScalarAccumulator {
-    /// Adds `value * value` to the exact sum of squares: the rounded product and its rounding error
-    /// (`value.mul_add(value, -square)`, exact unless it underflows) both enter the exact sum, so row order, batching
-    /// and grouping cannot change it (spec `sql.allium`, Aggregates). A non-finite square enters alone.
-    pub fn add_square(&mut self, value: f64, memory: &Arc<rtdb_budget::memory::MemoryBudget>) -> Result<()> {
-        let square = value * value;
+    /// Adds `value * value` to the exact sum of squares, so row order, batching and grouping cannot change it (spec
+    /// `sql.allium`, Aggregates). An integer's square enters whole. A double's enters as the rounded product and its
+    /// rounding error (`value.mul_add(value, -square)`, exact unless it underflows); a non-finite square enters alone.
+    pub fn add_square(&mut self, value: NumericCell, memory: &Arc<rtdb_budget::memory::MemoryBudget>) -> Result<()> {
         let (mut sum, reservation) = match std::mem::take(&mut self.squares) {
             ScalarState::Empty => (LinearSum::default(), None),
             ScalarState::Linear(sum, reservation) => (sum, reservation),
             _ => return Err(sum_state()),
         };
-        sum.add_float(square, 1);
-        if square.is_finite() { sum.add_float(value.mul_add(value, -square), 1); }
+        if let NumericCell::Integer(value) = value {
+            let square = u128::from(value.unsigned_abs()) * u128::from(value.unsigned_abs());
+            if let Ok(square) = i64::try_from(square) {
+                sum.add_integer(square, 1);
+            } else {
+                // Each part has 52 bits or fewer, so it is a double exactly.
+                for place in [0, 52, 104] {
+                    sum.add_float((((square >> place) & ((1 << 52) - 1)) << place) as f64, 1);
+                }
+            }
+        } else {
+            let value = value.as_f64();
+            let square = value * value;
+            sum.add_float(square, 1);
+            if square.is_finite() { sum.add_float(value.mul_add(value, -square), 1); }
+        }
         let reservation = charge_fraction(&sum, reservation, memory)?;
         self.squares = ScalarState::Linear(sum, reservation);
         Ok(())
@@ -618,14 +639,7 @@ impl<'a> SumFactory<'a> {
             LogicalType::Scalar(S::F32) => {
                 return state.add_numeric(NumericCell::Float32(vector_float(value)?), self.output, memory);
             }
-            LogicalType::Scalar(S::F64) => {
-                // An integer contributor to a DOUBLE sum stays exact until the one rounding.
-                let cell = match value {
-                    Value::F32(_) | Value::F64(_) | Value::Decimal(_) => NumericCell::Float64(vector_double(value)?),
-                    _ => NumericCell::Integer(signed_integer(value)?),
-                };
-                return state.add_numeric(cell, self.output, memory);
-            }
+            LogicalType::Scalar(S::F64) => return state.add_numeric(NumericCell::contributor(value)?, self.output, memory),
             LogicalType::Scalar(S::Decimal { precision, scale, bit_width }) => {
                 let input = decimal_value(value)?;
                 if *bit_width == 128 && *scale >= 0 && !matches!(state.accumulator, ScalarState::Retained(..))
@@ -723,9 +737,29 @@ mod tests {
         for &value in values {
             state.count += 1;
             state.add_numeric(NumericCell::Float64(value), &LogicalType::Scalar(ScalarType::F64), &memory).unwrap();
-            state.add_square(value, &memory).unwrap();
+            state.add_square(NumericCell::Float64(value), &memory).unwrap();
         }
         state.variance_double(function)
+    }
+
+    #[test]
+    fn a_variance_of_integers_past_the_exact_doubles_is_exact() {
+        use AggregateFunction as A;
+        let memory = rtdb_budget::memory::MemoryBudget::new(1 << 20);
+        let variance = |values: [i64; 3], function: A| {
+            let mut state = ScalarAccumulator::default();
+            for value in values {
+                state.count += 1;
+                state.add_numeric(NumericCell::Integer(value), &LogicalType::Scalar(ScalarType::F64), &memory).unwrap();
+                state.add_square(NumericCell::Integer(value), &memory).unwrap();
+            }
+            state.variance_double(&function)
+        };
+        assert_eq!(variance([(1 << 53) + 3; 3], A::VarianceSample), Some(0.0));
+        for first in [0, 3_037_000_498, 1_700_000_000_000_000_000, -1_700_000_000_000_000_002, i64::MIN, i64::MAX - 2] {
+            assert_eq!(variance([first, first + 1, first + 2], A::VarianceSample), Some(1.0), "{first}");
+            assert_eq!(variance([first + 2, first, first + 1], A::VariancePopulation), Some(2.0 / 3.0), "{first}");
+        }
     }
 
     #[test]

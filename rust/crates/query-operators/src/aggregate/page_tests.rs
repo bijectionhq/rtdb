@@ -1490,6 +1490,10 @@ fn time32_extremum_checks_winning_ticks_at_publication() {
     assert!(error.is(&rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::NumericValueOutOfRange)));
 }
 
+fn doubles(inputs: &[Option<crate::NumericCell>]) -> Vec<Option<f64>> {
+    inputs.iter().map(|input| input.map(crate::NumericCell::as_f64)).collect()
+}
+
 #[test]
 fn variance_and_average_read_nullable_numeric_runs() {
     use arrow_array::{Int16Array, Int64Array, RunArray};
@@ -1504,7 +1508,7 @@ fn variance_and_average_read_nullable_numeric_runs() {
     let rows = Rows::columns(&batch, &[0], BatchShape::Native, &execution.context).unwrap();
     let scope = execution.scope().unwrap();
     assert_eq!(rows.value(2, Some(0)).unwrap().as_ref(), &Value::Null);
-    assert_eq!(variance_inputs(rows, Some(0), &input, &scope, &execution.context).unwrap(), vec![Some(5.0), Some(5.0), None, Some(2.0), Some(2.0)]);
+    assert_eq!(doubles(&variance_inputs(rows, Some(0), &input, &scope, &execution.context).unwrap()), vec![Some(5.0), Some(5.0), None, Some(2.0), Some(2.0)]);
     let mut states = ScalarGroups::new(&execution.context.memory).unwrap();
     states.ensure(1).unwrap();
     let mask = [true, true, true, false, true];
@@ -1541,10 +1545,10 @@ fn variance_and_count_read_active_numeric_union_cells() {
         len, memory.reserve(4096).unwrap()).unwrap();
     let page = Rows::columns(&batch, &[0], BatchShape::Native, &execution.context).unwrap();
     let scope = execution.scope().unwrap();
-    let scratch = len * size_of::<Option<f64>>() + 256;
+    let scratch = len * size_of::<Option<crate::NumericCell>>() + 256;
     let pressure = memory.reserve(memory.available_bytes() - scratch).unwrap();
     let inputs = variance_inputs(page, Some(0), &input, &scope, &execution.context).unwrap();
-    assert_eq!(inputs, [Some(-4.0), Some(-1.0), None, None]);
+    assert_eq!(doubles(&inputs), [Some(-4.0), Some(-1.0), None, None]);
     let present = [true, true, false, false];
     for (row, expected) in present.into_iter().enumerate() {
         assert_eq!(count_is_present(page, row, Some(0)).unwrap(), expected);
@@ -2402,7 +2406,7 @@ async fn variance_preserves_full_column_square_values_and_nullable_group_counts(
             &execution.context.memory,
         ).unwrap();
         let scope = execution.scope().unwrap();
-        assert_eq!(variance_inputs(Rows { batch: &page, shape: BatchShape::Native, memory: &execution.context.memory },Some(0),&ty,&scope,&execution.context).unwrap(),[Some(3.0),None,Some(4.0)]);
+        assert_eq!(doubles(&variance_inputs(Rows { batch: &page, shape: BatchShape::Native, memory: &execution.context.memory },Some(0),&ty,&scope,&execution.context).unwrap()),[Some(3.0),None,Some(4.0)]);
         drop(scope);drop(page);
         assert_eq!(execution.context.memory.used_bytes(),baseline);execution.context.spill_release().await;
     }
