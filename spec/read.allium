@@ -399,6 +399,7 @@ use "./history.allium" as history
 -- Indexed and primary paths share this decision but their later reservations and measured work may differ.
 -- An Arrow candidate allocation charges 256 plus 16 bytes per capacity slot, with one charge across clones until last drop.
 -- CPU allowance gates the start of a measured poll and cannot bound its finishing charge.
+-- The encoding of a batch, and the digest of the rows that a native page passes over, are charged to the same allowance, and a use of it all refuses the next poll.
 -- A page requires separate live delivery authority after the pull and encoding, and does not prove receipt.
 
 enum Readiness {

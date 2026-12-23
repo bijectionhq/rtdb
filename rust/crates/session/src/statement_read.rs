@@ -958,6 +958,11 @@ impl ResultCursor {
         self.0.cancel();
     }
 
+    /// Encodes a batch that this cursor gave, on the query's CPU allowance.
+    pub fn encode<T>(&self, batch: &FundedBatch, encode: impl FnOnce(&FundedBatch) -> T) -> T {
+        self.0.encode(batch, encode)
+    }
+
     pub async fn encode_next_batch<T>(&mut self, encode: impl FnOnce(&FundedBatch) -> T) -> Result<Option<T>> {
         self.0.encode_next_batch(encode).await
     }

@@ -178,7 +178,7 @@ impl NativeService {
                 };
                 let encoded = match first.take() {
                     Some(batch) => {
-                        let encoded = batch.as_ref().map(encode).transpose()?;
+                        let encoded = batch.as_ref().map(|batch| cursor.encode(batch, encode)).transpose()?;
                         drop(cursor.custody_grant().await.map_err(rtdb_wire::grpc::anomaly)?);
                         encoded
                     }
@@ -186,6 +186,8 @@ impl NativeService {
                         .await.map_err(|lost| rtdb_wire::grpc::anomaly(after_delivery(lost)))?.transpose()?,
                 };
                 let Some((data, more)) = encoded else { break; };
+                // A page can pass over many batches before it sends one, and a client that has left is seen only here.
+                if data.is_empty() { rtdb_effects::yield_now().await; }
                 for item in data {
                     if let Some(issuer) = &issuer { issuer.check_readable().await.map_err(rtdb_wire::grpc::anomaly)?; }
                     let grant = cursor.custody_grant().await.map_err(rtdb_wire::grpc::anomaly)?;

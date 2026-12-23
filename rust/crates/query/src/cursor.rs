@@ -846,9 +846,17 @@ impl QueryCursor {
     /// Encodes one batch before returning to the transport. The encoder must
     /// return detached wire data and must not retain the borrowed Arrow buffers.
     pub async fn encode_next_batch<T>(&mut self, encode: impl FnOnce(&FundedBatch) -> T) -> Result<Option<T>> {
-        let answer = self.next_batch().await?.as_ref().map(encode);
+        let answer = self.next_batch().await?.as_ref().map(|batch| self.encode(batch, encode));
         self.delivery_grant().await?;
         Ok(answer)
+    }
+
+    /// Encodes a batch that this cursor gave, on the query's CPU allowance.
+    pub fn encode<T>(&self, batch: &FundedBatch, encode: impl FnOnce(&FundedBatch) -> T) -> T {
+        match &self.context.query_cpu {
+            Some(counter) => counter.count(|| encode(batch)),
+            None => encode(batch),
+        }
     }
 
     /// Rechecks the units behind batches retained by a caller after a pull or encoding.

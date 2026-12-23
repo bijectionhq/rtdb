@@ -91,6 +91,11 @@ impl QueryCpu {
 
     fn measure_poll<T>(&self, work: impl FnOnce() -> T) -> Option<T> {
         if self.exhausted() { return None; }
+        Some(self.count(work))
+    }
+
+    /// Runs work that must finish once it begins, and charges it. An allowance that it uses up refuses the next poll.
+    pub(crate) fn count<T>(&self, work: impl FnOnce() -> T) -> T {
         let started = self.cpu.as_deref().and_then(thread_cpu_nanos);
         let result = work();
         if let Some(elapsed) = started
@@ -99,7 +104,7 @@ impl QueryCpu {
         {
             self.charge(elapsed);
         }
-        Some(result)
+        result
     }
 
     fn exhausted(&self) -> bool {
@@ -184,7 +189,7 @@ mod tests {
         let cpu = Arc::new(TestCpuMeter { nanos: Some(AtomicU64::new(0)) });
         let hot = QueryCpu::limited(10, Arc::clone(&cpu) as Arc<dyn CpuMeter>, Arc::clone(&monotonic) as Arc<dyn Monotonic>).unwrap();
         let healthy = QueryCpu::limited(10, Arc::clone(&cpu) as Arc<dyn CpuMeter>, Arc::clone(&monotonic) as Arc<dyn Monotonic>).unwrap();
-        hot.charge(10_000_000);
+        hot.count(|| cpu.nanos.as_ref().unwrap().fetch_add(10_000_000, Ordering::Relaxed));
         assert!(hot.measure_poll::<()>(|| panic!("exhausted work must not run")).is_none());
         assert_eq!(healthy.measure_poll(|| 7), Some(7));
         assert_eq!(hot.recent_millis(), 10);
@@ -208,6 +213,8 @@ mod tests {
             cpu.nanos.as_ref().unwrap().fetch_add(2_500, Ordering::Relaxed);
         });
         assert_eq!(tracker.observe(), Some(2_500));
+        assert_eq!(tracker.count(|| cpu.nanos.as_ref().unwrap().fetch_add(500, Ordering::Relaxed)), 3_500);
+        assert_eq!(tracker.observe(), Some(3_000));
 
         let inert = QueryCpu::new(None);
         assert_eq!(inert.observe(), None);
