@@ -729,6 +729,7 @@ A variance that no double holds is refused, and was NaN or infinite.
 * The `SUM` and `AVG` of durations are exact, and an overflow is refused.
 They skip nulls, as over numbers; one null failed the statement.
 * `NaN` equals itself and is above every other number, in filters, joins, `IN` and `GROUP BY`.
+* `PERCENTILE_DISC` orders decimals, and decimals beside other numbers, by their exact values. It compared them as `DOUBLE`, so past 16 digits it could take a neighbour of the right row.
 * `EVERY` and `ANY` refuse an argument that is not a boolean.
 
 Dates and times:

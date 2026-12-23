@@ -626,7 +626,7 @@ async fn spilled_percentiles_use_original_positions_across_mixed_runs() {
 }
 
 #[tokio::test]
-async fn typed_percentile_ranks_keep_decimal_peers_and_copy_nullable_winners() {
+async fn typed_percentile_ranks_tell_close_decimals_apart_and_copy_nullable_winners() {
     let execution = execution_with_options(TestOptions::default());
         let baseline = execution.context.memory.used_bytes();
         let int = LogicalType::Scalar(ScalarType::I64);
@@ -651,15 +651,15 @@ async fn typed_percentile_ranks_keep_decimal_peers_and_copy_nullable_winners() {
         let first = decimal(9_007_199_254_740_992);
         let second = decimal(9_007_199_254_740_993);
         let pages = vec![
-            vec![vec![Value::I64(1), first.clone()], vec![Value::I64(2), Value::Null]],
-            vec![vec![Value::I64(1), second], vec![Value::I64(2), Value::Null]],
+            vec![vec![Value::I64(1), first], vec![Value::I64(2), Value::Null]],
+            vec![vec![Value::I64(1), second.clone()], vec![Value::I64(2), Value::Null]],
         ];
         let (mut cursor, _) = cursor(&execution, schema, pages, groups, aggregates, None);
         let result = cursor.next_batch().await.unwrap().unwrap();
         let Column::Arrow { array, field, .. } = &result.columns[1] else { panic!("Expected one nullable decimal array"); };
         assert_eq!(array.data_type(), &DataType::Decimal128(20, 0));
         assert!(field.is_nullable());
-        assert_eq!(batch_row(&result, 0), [Value::I64(1), first, Value::F64(9_007_199_254_740_992.0)]);
+        assert_eq!(batch_row(&result, 0), [Value::I64(1), second, Value::F64(9_007_199_254_740_992.0)]);
         assert_eq!(batch_row(&result, 1), [Value::I64(2), Value::Null, Value::Null]);
         drop((cursor, result));
         assert_eq!(execution.context.memory.used_bytes(), baseline);
@@ -688,16 +688,16 @@ async fn typed_percentile_ranks_validate_only_the_discrete_decimal_winner() {
 }
 
 #[tokio::test]
-async fn mixed_numeric_percentiles_rank_in_double_order_and_return_the_exact_winner() {
+async fn mixed_numeric_percentiles_rank_by_the_exact_value_and_return_the_winner() {
     let execution = execution(8);
     let baseline = execution.context.memory.used_bytes();
     let winner = Value::Decimal(decimal128_value(9_007_199_254_740_993, 20, 0).unwrap());
     let peer = Value::I64(9_007_199_254_740_992);
     let ty = winner.logical_type().join(&peer.logical_type());
     let function = AggregateFunction::Percentile {
-        kind: PercentileKind::Discrete, fraction: PercentileFraction::Literal(0.0), descending: false,
+        kind: PercentileKind::Discrete, fraction: PercentileFraction::Literal(0.0), descending: true,
     };
-    let mut cursor = primitive_cursor(&execution, function, ty.clone(), ty, vec![vec![winner.clone()], vec![peer]], None);
+    let mut cursor = primitive_cursor(&execution, function, ty.clone(), ty, vec![vec![peer], vec![winner.clone()]], None);
     let page = cursor.next_batch().await.unwrap().unwrap();
     drop(cursor);
     assert!(matches!(&page.columns[0], Column::Selected(_)));

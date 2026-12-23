@@ -116,6 +116,7 @@ Plain `EXPLAIN` stops after operator emission.
 PERCENTILE_CONT and PERCENTILE_DISC accept a numeric literal or parameter fraction, one WITHIN GROUP ordering expression, and FILTER.
 Null input is excluded; explicit NULLS FIRST or NULLS LAST produces the pinned `NullOrderingIgnored` warning and does not change the result.
 Continuous results are nullable doubles; discrete results retain the nullable input type.
+Both order the input by its exact values, as `ORDER BY` does.
 Both functions reject fractions outside `[0, 1]` up front with `rtdb.query-operators/percentile-fraction-out-of-range` before reading input rows, matching upstream XTDB.
 `tests/percentiles.rs` maps `test-ordered-set-aggregates`, `test-aggregate-filter`, and pgwire's `error-propagation`, and adds parameter, type, rank, and syntax assertions.
 These are source regressions; none has executed in Phase 1.
@@ -199,7 +200,7 @@ These statements answer, and the answer is another one than in PostgreSQL.
 
 | `ARRAY_LENGTH` and `ARRAY_UPPER` of an empty array | 0 | NULL
 | `ARRAY_LOWER` of an empty array | 1 | NULL
-| `TRIM_ARRAY` with a negative count | a longer array, whose added elements fail when they are read | refused
+| `TRIM_ARRAY` with a negative count | a longer array, whose added elements are NULL | refused
 | `LTRIM(text)`, `RTRIM(text)` and `BTRIM(text)` without characters. `TRIM(text)` strips spaces only, as in PostgreSQL | strips all white space, tabs and line ends too | strips spaces only
 | `ROUND` of a `DOUBLE` that ends in a half | away from zero: 2.5 gives 3 | to the even digit: 2.5 gives 2
 | `ROUND('Infinity'::DOUBLE, NULL)` | infinity | NULL
@@ -556,7 +557,7 @@ Dimension one returns the element count, lower bound one, and element count resp
 Other dimensions return `rtdb.lang/array-dimension-error`.
 `trim_array` accepts a signed integer count and keeps a lazy view of the input list.
 An overtrim returns `rtdb.lang/array-element-error` with the remaining length.
-Negative counts extend the declared view, and reading beyond the input fails.
+A negative count makes the array longer, and the added elements are NULL.
 The view checks the signed 32-bit size limit when its size is observed; `array_lower` does not observe that size.
 Null arguments short-circuit later argument evaluation.
 `tests/arrays.rs` contains regression source; compilation and execution remain pending.

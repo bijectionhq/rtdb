@@ -111,10 +111,10 @@ async fn percentile_comparator_rejects_list_and_struct_inputs_even_without_compa
 }
 
 #[tokio::test]
-async fn ordered_decimal_ties_keep_input_order_across_spills_and_minimum_stays_exact() {
+async fn percentiles_and_orderings_tell_close_decimals_apart() {
     let source = "(VALUES (CAST(9007199254740993 AS DECIMAL(20,0))), (CAST(9007199254740992 AS DECIMAL(20,0)))) t(n)";
-    let expected = Value::Decimal(rtdb_value::decimal_text::DecimalValue::new(9_007_199_254_740_993i128.to_be_bytes().to_vec(), 20, 0, 128).unwrap());
-    for direction in ["ASC", "DESC"] {
+    for (direction, first) in [("ASC", 9_007_199_254_740_992i128), ("DESC", 9_007_199_254_740_993)] {
+        let expected = Value::Decimal(rtdb_value::decimal_text::DecimalValue::new(first.to_be_bytes().to_vec(), 20, 0, 128).unwrap());
         assert_eq!(query(&format!("SELECT PERCENTILE_DISC(0) WITHIN GROUP (ORDER BY n {direction}) FROM {source}"), vec![]).await.unwrap().1, [vec![expected.clone()]]);
         assert_eq!(query(&format!("SELECT n FROM {source} ORDER BY n {direction} LIMIT 1"), vec![]).await.unwrap().1, [vec![expected.clone()]]);
         assert_eq!(query(&format!("SELECT n,ROW_NUMBER() OVER (ORDER BY n {direction}) AS r FROM {source} ORDER BY r LIMIT 1"), vec![]).await.unwrap().1, [vec![expected.clone(), Value::I64(1)]]);

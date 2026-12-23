@@ -984,7 +984,6 @@ fn percentile_page(batches: &[ColumnBatch], page: usize) -> Result<&ColumnBatch>
 /// Percentile-specific comparison keys. The selected row still supplies the exact result.
 #[derive(Clone, Copy)]
 enum PercentileRanking {
-    Decimal,
     Timestamp(TimeUnit),
     MonthDay,
 }
@@ -993,11 +992,6 @@ impl PercentileRanking {
     fn for_input(input: &LogicalType) -> Option<Self> {
         let legs = input.legs();
         let present = || legs.iter().filter(|ty| **ty != LogicalType::Null);
-        if present().any(|ty| matches!(ty, LogicalType::Scalar(ScalarType::Decimal { .. })))
-            && present().all(|ty| matches!(ty, LogicalType::Scalar(scalar) if rtdb_lang::types::is_numeric_scalar(scalar)) )
-        {
-            return Some(Self::Decimal);
-        }
         if present().count() > 0 && present().all(|ty| matches!(ty, LogicalType::Scalar(
             ScalarType::Interval(IntervalUnit::MonthDayNano) | ScalarType::IntervalMonthDayMicro)))
         {
@@ -1014,7 +1008,6 @@ impl PercentileRanking {
 
     fn logical_type(self) -> LogicalType {
         LogicalType::Scalar(match self {
-            Self::Decimal => ScalarType::F64,
             Self::Timestamp(_) => ScalarType::I64,
             Self::MonthDay => ScalarType::Interval(IntervalUnit::MonthDayNano),
         })
@@ -1022,7 +1015,6 @@ impl PercentileRanking {
 
     fn key(self, value: &Value) -> Result<Value> {
         match (self, value) {
-            (Self::Decimal, value) => number(value).map(Value::F64),
             (Self::Timestamp(target), Value::Timestamp { value, unit, .. }) => {
                 return unit.rescale_ticks(*value, target).map(Value::I64);
             }
