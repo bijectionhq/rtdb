@@ -59,7 +59,7 @@
         "a covering row path orders no answer itself: only the ordered merge and its slice order do (SHARD-v2 typed reads, R34)": "^async fn eval_(?:index_only|late_materialize)_rows\\((?:(?!^\\})[\\s\\S])*?(?:BinaryHeap|\\.sort_by|\\.sort\\(|\\.sort_unstable_by|\\.cmp\\(|\\.peekable\\()"
       },
       "require": {
-        "a covering row path takes every candidate and slice order from the ordered merge (SHARD-v2 typed reads, R34)": "^async fn eval_index_only_rows\\((?:(?!^\\})[\\s\\S])*?OrderedMerge::new\\(page_plan\\.reverse, runs\\)\\?;(?:(?!^\\})[\\s\\S])*?ordered\\.next_candidate\\(\\)\\?(?:(?!^\\})[\\s\\S])*?order_slices\\(&mut decoded_rows, \\|\\(_, row\\)\\| row\\.valid\\.from\\)[\\s\\S]*?^async fn eval_late_materialize_rows\\((?:(?!^\\})[\\s\\S])*?OrderedMerge::new\\(page_plan\\.reverse, runs\\)\\?;(?:(?!^\\})[\\s\\S])*?ordered\\.next_candidate\\(\\)\\?(?:(?!^\\})[\\s\\S])*?order_slices\\(&mut decoded_rows\\[start\\.\\.\\],"
+        "a covering row path takes every candidate and slice order from the ordered merge (SHARD-v2 typed reads, R34)": "^async fn eval_index_only_rows\\((?:(?!^\\})[\\s\\S])*?OrderedMerge::new\\(page_plan\\.reverse, runs\\)\\?;(?:(?!^\\})[\\s\\S])*?ordered\\.next_candidate\\(\\)\\?(?:(?!^\\})[\\s\\S])*?order_slices\\(&mut decoded_rows, \\|\\(_, row\\)\\| row\\.valid\\.from\\)[\\s\\S]*?^async fn eval_late_materialize_rows\\((?:(?!^\\})[\\s\\S])*?OrderedMerge::new\\(page_plan\\.reverse, runs\\)\\?;(?:(?!^\\})[\\s\\S])*?ordered\\.next_candidate\\(\\)\\?(?:(?!^\\})[\\s\\S])*?order_slices\\(&mut resolved,"
       }
     },
     {

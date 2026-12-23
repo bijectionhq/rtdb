@@ -163,7 +163,7 @@ impl<A: LocalAttachment> LocalCatalog<A> {
     pub fn detach(&self, name: &str) -> Result<()> {
         let mut value = self.value.write();
         if !value.contains_key(name) { return Err(no_database(name)); }
-        let database = Arc::make_mut(&mut value).remove(name).expect("the attachment remains present under the write lock");
+        let database = Arc::make_mut(&mut value).remove(name).ok_or_else(|| no_database(name))?;
         drop(value);
         database.cancel();
         Ok(())

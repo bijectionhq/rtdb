@@ -55,7 +55,7 @@ pub(crate) async fn read_strict_scan_at(
         let run = remaining;
         let captured = OrderedRanges::open(head, storage, at_owner(head, cut), &tables).await?;
         let page = captured.seek_iid_window(
-            &table, super::shown_from(&defined, rtdb_typed::filter::ValidSelect::All, cut), run, NonZeroUsize::new(limit).expect("positive scan limit"), &mut budget,
+            &table, super::shown_from(&defined, rtdb_typed::filter::ValidSelect::All, cut), run, NonZeroUsize::new(limit).ok_or_else(|| crate::errors::broken_read("A scan page has no room for a row"))?, &mut budget,
             typed_put(&defined, visibility, RowAccess::All), put_bytes,
         ).await?;
         end = page.next.or(run.end);

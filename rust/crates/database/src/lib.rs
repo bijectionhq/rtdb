@@ -3,6 +3,8 @@
 
 #![recursion_limit = "256"]
 
+#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
+
 pub mod attached;
 pub mod confirmed_head;
 pub mod errors;

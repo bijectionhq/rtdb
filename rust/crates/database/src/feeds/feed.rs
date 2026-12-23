@@ -149,7 +149,8 @@ impl<'a> BatchOrder<'a> {
     pub fn after<'s>(&'s self, write: &'s BatchWrite) -> &'s [&'s StoredEvent] {
         let Some(events) = self.0.get(&(&write.table, write.event.iid)) else { return &[] };
         let written = write.event.header().precedence();
-        &events[events.partition_point(|event| event.header().precedence() <= written)..]
+        let (_, later) = events.split_at(events.partition_point(|event| event.header().precedence() <= written));
+        later
     }
 }
 

@@ -221,7 +221,7 @@ impl HostedDatabase {
                                 };
                                 let tables = [binding::table(), binding::attachment_table()];
                                 let mut readable = [false; 2];
-                                for (index, name) in tables.iter().enumerate() {
+                                for ((index, name), readable) in tables.iter().enumerate().zip(&mut readable) {
                                     let table = name.table_ref();
                                     let exists = |basis: Cut| {
                                         head.fold().meta.definition_at_version(&table, basis.version())
@@ -236,7 +236,7 @@ impl HostedDatabase {
                                         }
                                         require_subject_routes(&scope, label, &routes.places, &routes.families)?;
                                     }
-                                    readable[index] = exists(cut.basis);
+                                    *readable = exists(cut.basis);
                                 }
                                 let evidence = head.owner_read_evidence();
                                 let custody_edep = evidence.edep_at(cut.basis.version())?;
@@ -244,15 +244,15 @@ impl HostedDatabase {
                                 let MemberSubjectWork::Scan { position, rows, .. } = work else { return Ok(result) };
                                 let start = position.table as usize;
                                 if start >= tables.len() { return Err(incomplete()); }
-                                for index in start..tables.len() {
-                                    if !readable[index] { continue; }
+                                for (index, (name, exists)) in tables.iter().zip(readable).enumerate().skip(start) {
+                                    if !exists { continue; }
                                     let (part, after) = if index == start {
                                         (position.part, position.after.clone())
                                     } else {
                                         (0, None)
                                     };
                                     let scan = SubjectScan::for_table(
-                                        tables[index].clone(),
+                                        name.clone(),
                                         routes.places.clone(),
                                         routes.families.clone(),
                                         subject,

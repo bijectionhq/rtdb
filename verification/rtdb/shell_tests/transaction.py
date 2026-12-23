@@ -3459,7 +3459,7 @@ class TransactionShellTests(ShellCase):
             ("a covering row path takes every candidate and slice order from the ordered merge (SHARD-v2 typed reads, R34)",
              "if defined.def.valid_time() { order_slices(&mut decoded_rows, |(_, row)| row.valid.from); }", ("",)),
             ("a covering row path takes every candidate and slice order from the ordered merge (SHARD-v2 typed reads, R34)",
-             "order_slices(&mut decoded_rows[start..], |(_, entry)| entry.as_ref().expect(\"present\").0.valid.from);", ("",)),
+             "order_slices(&mut resolved, |(_, (row, _))| row.valid.from);", ("",)),
             ("the general ordered page takes every candidate and slice order from the ordered merge (SHARD-v2 typed reads, R34)",
              "OrderedMerge::new(plan.reverse, runs)?;", ("OrderedMerge::new(false, runs)?;",)),
             ("the general ordered page takes every candidate and slice order from the ordered merge (SHARD-v2 typed reads, R34)",

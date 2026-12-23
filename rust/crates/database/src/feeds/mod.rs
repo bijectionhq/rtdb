@@ -1,3 +1,4 @@
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod batch_order;
 mod feed;
 mod adapter_read;

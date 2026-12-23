@@ -64,7 +64,9 @@ impl<'a> OrderedRanges<'a> {
         let seek = self.storage.seek_row_window(&self.head, table, self.cut, range, reverse, wanted, allowance, &mut budget.0).await?;
         tracing::trace!(target: "rtdb::operator::typed_seek", pages_decoded = seek.work.pages, versions_decoded = seek.work.versions);
         let exhausted = seek.exhausted;
-        Ok(RowKeyWindow { entries: seek.entries.into_iter().next().expect("one storage-key range"), exhausted })
+        let entries = seek.entries.into_iter().next()
+            .ok_or_else(|| crate::errors::broken_read("A seek of one storage-key range answered none"))?;
+        Ok(RowKeyWindow { entries, exhausted })
     }
 
     pub(crate) async fn seek_projected<T: Send>(

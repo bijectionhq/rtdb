@@ -120,6 +120,7 @@ pub struct InflightBasis {
 pub enum WatchChange { Register, Withdraw }
 
 impl WatchChange {
+    #[allow(clippy::expect_used, reason = "A count that lost a registration would leave a live feed asleep with no error.")]
     fn count(self, count: &mut usize) {
         *count = match self {
             Self::Register => count.checked_add(1).expect("feed registration count fits in memory"),

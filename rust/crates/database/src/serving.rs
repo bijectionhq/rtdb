@@ -297,11 +297,13 @@ pub enum CommittedReadOutcome {
 }
 
 impl CommittedReadOutcome {
-    fn into_read(self) -> CommittedRead {
+    /// The answer of a read that carried no epoch expectation.
+    fn into_read(self) -> Result<CommittedRead> {
         match self {
-            Self::Read(read) => read,
-            Self::EpochMismatch { .. } | Self::EpochRefused { .. } => {
-                unreachable!("an unconstrained typed read never refuses an epoch expectation")
+            Self::Read(read) => Ok(read),
+            Self::EpochRefused { refusal, .. } => Err(refusal),
+            Self::EpochMismatch { .. } => {
+                Err(crate::errors::broken_read("A read without an epoch expectation answered a mismatch"))
             }
         }
     }
@@ -759,7 +761,7 @@ impl HostedDatabase {
     ) -> Result<CommittedRead> {
         self.adapter_read_columnar_bounded(queries, at, evidence, authority, cancellation, work, None, None, true)
             .await
-            .map(CommittedReadOutcome::into_read)
+            .and_then(CommittedReadOutcome::into_read)
     }
 
     /// Columnar typed read honoring an optional caller `max_page_bytes` output ceiling, pre-scan epoch expectation,
@@ -946,7 +948,7 @@ impl HostedDatabase {
         // A projection of the register, never presented back: a non-transactional read that holds no witness.
         self.typed_read_with_epochs(Vec::new(), records, at, crate::feeds::AdapterReadEvidence::Exact, authority, cancellation, Default::default(), false, None, None, false)
             .await
-            .map(CommittedReadOutcome::into_read)
+            .and_then(CommittedReadOutcome::into_read)
             .map(|read| crate::delivery::cleared::Answer::captured(read.rows, read.delivery))
     }
 
@@ -1016,7 +1018,7 @@ impl HostedDatabase {
     ) -> Result<CommittedRead> {
         self.adapter_read_replica_mode(queries, read, until, evidence, authority.into(), cancellation, work.into(), true, None, None, true)
             .await
-            .map(CommittedReadOutcome::into_read)
+            .and_then(CommittedReadOutcome::into_read)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1119,7 +1121,7 @@ impl HostedDatabase {
     ) -> Result<CommittedRead> {
         self.typed_read_with_epochs(queries, globals, at, evidence, authority, cancellation, work, prefer_columnar, max_page_bytes, None, true)
             .await
-            .map(CommittedReadOutcome::into_read)
+            .and_then(CommittedReadOutcome::into_read)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1222,8 +1224,11 @@ impl HostedDatabase {
                         .with_context("cut", position.into());
                     let rows = if strict_scan {
                         if position == 0 { return Err(required()); }
+                        let [query] = queries.as_slice() else {
+                            return Err(crate::errors::broken_read("A strict scan is the only query of its Read"));
+                        };
                         crate::feeds::read_strict_scan_at(
-                            &head, &storage, &queries[0], cut, register, authority.scope, work,
+                            &head, &storage, query, cut, register, authority.scope, work,
                         ).await
                     } else {
                         let options = crate::feeds::TypedReadOptions {
@@ -1436,12 +1441,11 @@ impl HostedDatabase {
                 let Some(dir_audit) = directory.audit() else {
                     continue;
                 };
-                for page in 0..dir_audit.pages.len() {
-                    let unmatched: Vec<usize> = pending
+                for (page, page_audit) in dir_audit.pages.iter().enumerate() {
+                    let unmatched: Vec<_> = pending
                         .iter()
                         .enumerate()
                         .filter(|(idx, row)| row.table == table && !persisted_proofs.contains_key(idx))
-                        .map(|(idx, _)| idx)
                         .collect();
                     if unmatched.is_empty() {
                         break;
@@ -1450,11 +1454,11 @@ impl HostedDatabase {
                         continue;
                     };
                     let Ok(events) = EventBatch::new(batch) else { continue; };
-                    let page_salt = dir_audit.pages[page].page_salt;
+                    let page_salt = page_audit.page_salt;
                     let Ok(leaves) = event_batch_audit_leaves(&events, &page_salt) else { continue; };
                     let Ok(page_index) = u32::try_from(page) else { continue; };
-                    for pending_idx in unmatched {
-                        let canonical = &pending[pending_idx].canonical_bytes;
+                    for (pending_idx, row) in unmatched {
+                        let canonical = &row.canonical_bytes;
                         for (row_idx, &leaf) in leaves.iter().enumerate() {
                             let Ok(row_index) = u32::try_from(row_idx) else { continue; };
                             if audit_row_leaf(&page_salt, row_index, canonical) == leaf
@@ -1485,10 +1489,10 @@ impl HostedDatabase {
         }
 
         // Remaining rows are proved via their authenticated `_origin` SealedFrame + salted row Merkle proof.
-        let mut live_groups: BTreeMap<u64, Vec<usize>> = BTreeMap::new();
+        let mut live_groups: BTreeMap<u64, Vec<(usize, &PendingRow)>> = BTreeMap::new();
         for (idx, row) in pending.iter().enumerate() {
             if !persisted_proofs.contains_key(&idx) {
-                live_groups.entry(row.origin_version).or_default().push(idx);
+                live_groups.entry(row.origin_version).or_default().push((idx, row));
             }
         }
         let mut live_proofs: BTreeMap<usize, LiveRowProof> = BTreeMap::new();
@@ -1526,14 +1530,14 @@ impl HostedDatabase {
             let row_salt: [u8; 32] = salt_hasher.finalize().into();
 
             let mut leaves = Vec::with_capacity(indices.len());
-            for (local_idx, &pending_idx) in indices.iter().enumerate() {
+            for (local_idx, (_, row)) in indices.iter().enumerate() {
                 let row_index = u32::try_from(local_idx).map_err(|_| {
                     Anomaly::from_code(rtdb_history::errors::CERTIFICATE_INVALID, "Live audit row index exceeds u32")
                 })?;
-                leaves.push(audit_row_leaf(&row_salt, row_index, &pending[pending_idx].canonical_bytes));
+                leaves.push(audit_row_leaf(&row_salt, row_index, &row.canonical_bytes));
             }
             let row_root = TreeRoot::of(&leaves);
-            for (local_idx, &pending_idx) in indices.iter().enumerate() {
+            for (local_idx, &(pending_idx, _)) in indices.iter().enumerate() {
                 let row_index = u32::try_from(local_idx).map_err(|_| {
                     Anomaly::from_code(rtdb_history::errors::CERTIFICATE_INVALID, "Live audit row index exceeds u32")
                 })?;

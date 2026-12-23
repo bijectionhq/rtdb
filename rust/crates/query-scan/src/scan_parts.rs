@@ -44,7 +44,9 @@ impl<W: ScanEvaluator> Fragment<W> {
                 Self::Failed => return Err(invalid(crate::errors::FRAGMENT_STATE, "A failed fragment has no further rows")),
                 Self::Dispatched { .. } => {
                     // Cancellation while awaiting either future leaves no authority to restart.
-                    let Self::Dispatched { dispatch, fallback } = std::mem::replace(self, Self::Failed) else { unreachable!() };
+                    let Self::Dispatched { dispatch, fallback } = std::mem::replace(self, Self::Failed) else {
+                        return Err(invalid(crate::errors::FRAGMENT_STATE, "A fragment changed state before its reply was read"));
+                    };
                     *self = match Self::answered(dispatch, memory, observation).await? {
                         Some(batches) => Self::Remote(batches),
                         None => Self::Local(fallback),

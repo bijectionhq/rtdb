@@ -67,6 +67,11 @@ pub const UNAVAILABLE: Code = Code::new(
     Kind::Unavailable(UnavailableKind::Unavailable),
 );
 
+/// The parts of a read do not fit together, so it has no answer.
+pub(crate) fn broken_read(message: &'static str) -> Anomaly {
+    Anomaly::from_code(rtdb_value::errors::QUERY_EXECUTION_FAILED, message)
+}
+
 /// A family read could not obtain the current cut of a member.
 pub fn incomplete_family_member(message: &'static str) -> Anomaly {
     Anomaly::from_code(rtdb_writer::errors::INCOMPLETE, message)

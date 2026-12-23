@@ -10,6 +10,7 @@ use std::{collections::{BTreeMap, BTreeSet}, num::{NonZeroU32, NonZeroUsize}, sy
 use async_trait::async_trait;
 use crate::{
     delivery::{AnswerRead, DeliveryGrant},
+    errors::broken_read,
     ordered_reads::{IndexSections, OrderedRanges, OrderedSeek, text_statistics},
     read::ReadAdmission,
     read_capture::CapturedHead,
@@ -398,7 +399,7 @@ async fn read_typed_at_mode_inner(
         let mut fallback_queries = Vec::new();
         let mut recorded_plans: Vec<Option<rtdb_index::coverage::IndexCoveragePlan>> = vec![None; queries.len()];
         let fast_loop: Result<()> = async {
-        for (index, query) in queries.iter().enumerate() {
+        for ((index, query), recorded_plan) in queries.iter().enumerate().zip(&mut recorded_plans) {
             let mut handled = false;
             if max_page_bytes.is_none()
                 && let Some(defined) = definitions.get(&query.predicate.table)
@@ -434,10 +435,10 @@ async fn read_typed_at_mode_inner(
                         let rtdb_typed::query::SectionPosition::Rows { suffix, place } = &after.position else {
                             return Err(Anomaly::from_code(rtdb_typed::errors::INVALID_PREDICATE, "Expected a row section cursor"));
                         };
-                        planned.ordered_page.as_mut().expect("only ordered rows resume here")
+                        planned.ordered_page.as_mut().ok_or_else(|| broken_read("Only ordered rows resume at a row cursor"))?
                             .after_candidate(suffix.clone(), place.clone());
                     }
-                    recorded_plans[index] = Some(planned.plan.clone());
+                    *recorded_plan = Some(planned.plan.clone());
                     let started = clock.map(|now| now());
                     match &planned.plan {
                         rtdb_index::coverage::IndexCoveragePlan::IndexOnlyCount => {
@@ -677,7 +678,7 @@ async fn read_typed_at_mode_inner(
                     merged_work.push(qwork);
                 }
             } else {
-                answers.push(fb_answers.next().expect("fallback answer"));
+                answers.push(fb_answers.next().ok_or_else(|| broken_read("The typed engine left a query without an answer"))?);
                 if let Some(qwork) = fb_work.next() {
                     merged_work.push(qwork);
                 }
@@ -690,8 +691,8 @@ async fn read_typed_at_mode_inner(
     };
 
     if let Some(([query], observation, request)) = &redemption {
-        let defined = &definitions[&query.predicate.table];
-        let answer = &mut result.answers[0];
+        let defined = definitions.get(&query.predicate.table).ok_or_else(AnswerReadToken::invalid)?;
+        let answer = result.answers.first_mut().ok_or_else(|| broken_read("The typed engine left a query without an answer"))?;
         answer.count_contributors = Some(count_contributors::page(
             &source, defined, &mut admission, scope, query, cut, answer, observation, request,
         ).await?);
@@ -1282,7 +1283,7 @@ impl SectionSource for DurableSections<'_> {
         &self, table: &TableName, range: &KeyRange, wanted: NonZeroUsize, budget: &mut ReadBudget,
     ) -> Result<read::ExpiryWindow> {
         let table = rtdb_typed::seek::Index::Expires.of(table);
-        let captured = self.units.as_ref().expect("the typed reader opens the expiry indexes it seeks");
+        let captured = self.units.as_ref().ok_or_else(|| broken_read("The typed reader opens the expiry indexes it seeks"))?;
         let mut allowance = RowWindowAllowance::new(wanted);
         let found = captured.seek_row_window(&table, &byte_range(range.clone())?, false, wanted, &mut allowance, budget).await?;
         let examined = found.entries.len();
@@ -1314,7 +1315,7 @@ impl SectionSource for DurableSections<'_> {
                 place_range = OrderedRanges::open(self.head, self.storage, self.cut, &BTreeSet::from([table.clone()])).await?;
                 &place_range
             }
-            KeyIndex::Units => self.units.as_ref().expect("the typed reader opens the unit indexes it seeks"),
+            KeyIndex::Units => self.units.as_ref().ok_or_else(|| broken_read("The typed reader opens the unit indexes it seeks"))?,
         };
         let found = seek_limited_ranges(captured, &table, ranges, wanted, budget).await?;
         for range in &found { complete_places(range.len())?; }
@@ -2092,6 +2093,12 @@ struct ColumnarPut {
 }
 
 impl ColumnarPut {
+    /// The stored cell of the definition's column `column`, or none where the row has none or the read needs none.
+    #[allow(clippy::indexing_slicing, reason = "`columnar_put` holds one entry for each column of the definition.")]
+    fn cell(&self, column: usize) -> Option<&(arrow_schema::FieldRef, arrow_array::ArrayRef, usize)> {
+        self.cells[column].as_ref()
+    }
+
     fn live_at(&self, now: i64) -> bool {
         self.expires.is_none_or(|expires| expires > now)
     }
@@ -2182,8 +2189,8 @@ fn columnar_put<'a>(
         let mut cells_vec = Vec::with_capacity(defined.def.columns.len());
         let mut charged = key.len() + keyed_place.len() + id.len() + 64
             + units.iter().map(|u| u.len() + 24).sum::<usize>();
-        for (col_idx, column) in defined.def.columns.iter().enumerate() {
-            if !needed_cols[col_idx] {
+        for (column, needed) in defined.def.columns.iter().zip(needed_cols) {
+            if !needed {
                 cells_vec.push(None);
                 continue;
             }
@@ -2313,10 +2320,11 @@ fn append_typed_value_to_array(ty: &rtdb_typed::model::ColumnType, values: &[&rt
             Arc::new(StructArray::try_new(fields, cols, Some(NullBuffer::from(valid))).map_err(|_| mismatch())?)
         }
         ColumnType::List(element) => {
-            let mut offsets = vec![0usize];
+            let mut lengths = Vec::with_capacity(values.len());
             let mut items = Vec::new();
             let mut valid = Vec::with_capacity(values.len());
             for v in values {
+                let before = items.len();
                 match v {
                     TV::List(list) => {
                         items.extend(list.iter());
@@ -2325,13 +2333,13 @@ fn append_typed_value_to_array(ty: &rtdb_typed::model::ColumnType, values: &[&rt
                     TV::Null => valid.push(false),
                     _ => return Err(mismatch()),
                 }
-                offsets.push(items.len());
+                lengths.push(items.len() - before);
             }
             let child = append_typed_value_to_array(element, &items)?;
             Arc::new(
                 ListArray::try_new(
                     Arc::new(read::arrow_field("item", element, true)),
-                    OffsetBuffer::from_lengths(offsets.windows(2).map(|p| p[1] - p[0])),
+                    OffsetBuffer::from_lengths(lengths),
                     child,
                     Some(NullBuffer::from(valid)),
                 )
@@ -2382,7 +2390,7 @@ fn cell_to_typed_value(ty: &rtdb_typed::model::ColumnType, cell: rtdb_columnar::
         ColumnType::Float64 => TV::Float64(F64(columnar_float64(cell).ok_or_else(mismatch)?)),
         ColumnType::Decimal { .. } => {
             let (params, bytes) = cell.decimal_coefficient()?.filter(|(p, _)| p.bit_width == 128).ok_or_else(mismatch)?;
-            let unscaled = i128::from_be_bytes(*bytes.last_chunk::<16>().expect("32-byte coefficient"));
+            let unscaled = i128::from_be_bytes(*bytes.last_chunk::<16>().ok_or_else(mismatch)?);
             let scale = u8::try_from(params.scale).map_err(|_| mismatch())?;
             let value = TV::Decimal { scale, unscaled };
             if !ty.admits(&value) {
@@ -2467,17 +2475,17 @@ fn build_column_from_slices(
                 | ColumnType::Id
                 | ColumnType::Timestamp
         )
-        && slices.iter().all(|s| match &s.put.cells[col_idx] {
+        && slices.iter().all(|s| match s.put.cell(col_idx) {
             None => true,
             Some((field, arr, _)) => {
                 !field.metadata().contains_key(rtdb_columnar::EXTENSION_NAME_KEY) && arr.data_type() == &target_ty
             }
         });
     if direct_compatible {
-        if let Some((_, source, start)) = &slices[0].put.cells[col_idx]
-            && slices.iter().all(|s| s.put.cells[col_idx].as_ref().is_some_and(|(_, array, _)| Arc::ptr_eq(source, array)))
+        if let Some((_, source, start)) = slices.first().and_then(|s| s.put.cell(col_idx))
+            && slices.iter().all(|s| s.put.cell(col_idx).is_some_and(|(_, array, _)| Arc::ptr_eq(source, array)))
         {
-            let offsets = slices.iter().map(|s| s.put.cells[col_idx].as_ref().unwrap().2);
+            let offsets = slices.iter().filter_map(|s| s.put.cell(col_idx).map(|(_, _, offset)| *offset));
             if offsets.clone().eq(*start..*start + slices.len()) {
                 return Ok(source.slice(*start, slices.len()));
             }
@@ -2491,7 +2499,7 @@ fn build_column_from_slices(
         let mut sources: Vec<&dyn Array> = Vec::new();
         let mut indices = Vec::with_capacity(slices.len());
         for slice in slices {
-            let (array, row) = match &slice.put.cells[col_idx] {
+            let (array, row) = match slice.put.cell(col_idx) {
                 Some((_, arr, offset)) => (arr.as_ref(), *offset),
                 None => (single_null.as_ref(), 0),
             };
@@ -2517,7 +2525,7 @@ fn build_column_from_slices(
                         None | Some(TV::Null) => None,
                         _ => return Err(mismatch()),
                     });
-                } else if let Some((field, arr, offset)) = &s.put.cells[col_idx] {
+                } else if let Some((field, arr, offset)) = s.put.cell(col_idx) {
                     let cell = rtdb_columnar::ArrowCell { field, array: arr.as_ref(), row: *offset }.physical()?;
                     if cell.is_null()? {
                         out.push(None);
@@ -2541,7 +2549,7 @@ fn build_column_from_slices(
                         None | Some(TV::Null) => None,
                         _ => return Err(mismatch()),
                     });
-                } else if let Some((field, arr, offset)) = &s.put.cells[col_idx] {
+                } else if let Some((field, arr, offset)) = s.put.cell(col_idx) {
                     let cell = rtdb_columnar::ArrowCell { field, array: arr.as_ref(), row: *offset }.physical()?;
                     if cell.is_null()? {
                         out.push(None);
@@ -2563,7 +2571,7 @@ fn build_column_from_slices(
                         None | Some(TV::Null) => None,
                         _ => return Err(mismatch()),
                     });
-                } else if let Some((field, arr, offset)) = &s.put.cells[col_idx] {
+                } else if let Some((field, arr, offset)) = s.put.cell(col_idx) {
                     let cell = rtdb_columnar::ArrowCell { field, array: arr.as_ref(), row: *offset }.physical()?;
                     if cell.is_null()? {
                         out.push(None);
@@ -2585,13 +2593,13 @@ fn build_column_from_slices(
                         None | Some(TV::Null) => None,
                         _ => return Err(mismatch()),
                     });
-                } else if let Some((field, arr, offset)) = &s.put.cells[col_idx] {
+                } else if let Some((field, arr, offset)) = s.put.cell(col_idx) {
                     let cell = rtdb_columnar::ArrowCell { field, array: arr.as_ref(), row: *offset }.physical()?;
                     if cell.is_null()? {
                         out.push(None);
                     } else {
                         let (params, bytes) = cell.decimal_coefficient()?.filter(|(p, _)| p.bit_width == 128).ok_or_else(mismatch)?;
-                        let unscaled = i128::from_be_bytes(*bytes.last_chunk::<16>().expect("32-byte coefficient"));
+                        let unscaled = i128::from_be_bytes(*bytes.last_chunk::<16>().ok_or_else(mismatch)?);
                         let cell_scale = u8::try_from(params.scale).map_err(|_| mismatch())?;
                         let v = TV::Decimal { scale: cell_scale, unscaled };
                         if !column.ty.admits(&v) {
@@ -2617,7 +2625,7 @@ fn build_column_from_slices(
                         None | Some(TV::Null) => builder.append_null(),
                         _ => return Err(mismatch()),
                     }
-                } else if let Some((field, arr, offset)) = &s.put.cells[col_idx] {
+                } else if let Some((field, arr, offset)) = s.put.cell(col_idx) {
                     let cell = rtdb_columnar::ArrowCell { field, array: arr.as_ref(), row: *offset }.physical()?;
                     if cell.is_null()? {
                         builder.append_null();
@@ -2639,7 +2647,7 @@ fn build_column_from_slices(
                         None | Some(TV::Null) => builder.append_null(),
                         _ => return Err(mismatch()),
                     }
-                } else if let Some((field, arr, offset)) = &s.put.cells[col_idx] {
+                } else if let Some((field, arr, offset)) = s.put.cell(col_idx) {
                     let cell = rtdb_columnar::ArrowCell { field, array: arr.as_ref(), row: *offset }.physical()?;
                     if cell.is_null()? {
                         builder.append_null();
@@ -2661,7 +2669,7 @@ fn build_column_from_slices(
                         None | Some(TV::Null) => None,
                         _ => return Err(mismatch()),
                     });
-                } else if let Some((field, arr, offset)) = &s.put.cells[col_idx] {
+                } else if let Some((field, arr, offset)) = s.put.cell(col_idx) {
                     let cell = rtdb_columnar::ArrowCell { field, array: arr.as_ref(), row: *offset }.physical()?;
                     if cell.is_null()? {
                         out.push(None);
@@ -2679,7 +2687,7 @@ fn build_column_from_slices(
             for s in slices {
                 let v = if has_backfill && defined.predates(&column.name, written_pos(s)) {
                     column.backfill.clone().unwrap_or(TV::Null)
-                } else if let Some((field, arr, offset)) = &s.put.cells[col_idx] {
+                } else if let Some((field, arr, offset)) = s.put.cell(col_idx) {
                     cell_to_typed_value(&column.ty, rtdb_columnar::ArrowCell { field, array: arr.as_ref(), row: *offset })?
                 } else {
                     TV::Null
@@ -2735,8 +2743,8 @@ fn build_wire_batch_from_slices(
     columns.push(Arc::new(
         TimestampMicrosecondArray::from_iter(slices.iter().map(|s| s.put.expires)).with_timezone("UTC"),
     ));
-    for (col_idx, column) in defined.def.columns.iter().enumerate() {
-        columns.push(build_column_from_slices(defined, col_idx, column, slices, needed_cols[col_idx])?);
+    for ((col_idx, column), needed) in defined.def.columns.iter().enumerate().zip(needed_cols) {
+        columns.push(build_column_from_slices(defined, col_idx, column, slices, *needed)?);
     }
     let origins: UInt64Array = slices
         .iter()
@@ -2776,9 +2784,10 @@ fn mask_unprojected_columns(
     let schema = batch.schema();
     let num_rows = batch.num_rows();
     let mut columns = batch.columns().to_vec();
-    for (idx, col) in def.columns.iter().enumerate() {
+    // The declared columns follow the six that every row has.
+    for (col, column) in def.columns.iter().zip(columns.iter_mut().skip(6)) {
         if !project.keeps(&col.name) {
-            columns[6 + idx] = arrow_array::new_null_array(&read::arrow_data_type(&col.ty), num_rows);
+            *column = arrow_array::new_null_array(&read::arrow_data_type(&col.ty), num_rows);
         }
     }
     arrow_array::RecordBatch::try_new(schema, columns)
@@ -2831,7 +2840,7 @@ async fn eval_primary_columnar(
     let defined = plan.defined();
     let predicate = plan.predicate();
     let table = defined.def.table.table_ref();
-    let limit = NonZeroUsize::new(plan.limit()).expect("a row page has a positive limit");
+    let limit = NonZeroUsize::new(plan.limit()).ok_or_else(|| broken_read("A row page has no room for a row"))?;
     let mut walk = plan.walk()?;
     let allowance_slices = plan.limit().saturating_add(1024);
 
@@ -2916,7 +2925,7 @@ async fn eval_primary_columnar(
     let examined = examined_end as u64;
     let mut erasure = rtdb_typed::recorded_answer::AnswerErasure::default();
     if track_erasure {
-        for slice in &slices[..examined_end] {
+        for slice in slices.iter().take(examined_end) {
             read::PrimaryColumnarPlan::record_erasure(&mut erasure, &table, slice.version, &slice.put.units, budget)?;
         }
     }
@@ -3146,9 +3155,9 @@ fn projected_typed_put<'a>(
         .def
         .columns
         .iter()
-        .enumerate()
-        .filter(|(idx, _)| needed_cols[*idx])
-        .map(|(_, col)| (col, defined.added.contains_key(&col.name)))
+        .zip(needed_cols)
+        .filter(|(_, needed)| **needed)
+        .map(|(col, _)| (col, defined.added.contains_key(&col.name)))
         .collect();
     move |event| {
         if !access.admits(visibility.and_then(|held| cells::event_visibility_label(event, &held.column))) {
@@ -3698,7 +3707,7 @@ async fn eval_index_only_count(
         summary_witness::SummaryWitness,
     };
 
-    let window = planned.window.as_ref().expect("IndexOnlyCount requires OrderedWindow");
+    let window = planned.window.as_ref().ok_or_else(|| broken_read("An index-only count has no key window"))?;
     let mut ranges = Vec::new();
     for range in query.predicate.places.iter().flat_map(|place| window.ranges(place)) {
         budget.charge((range.0.capacity() + range.1.capacity() + std::mem::size_of::<KeyRange>()) as u64)?;
@@ -3857,8 +3866,8 @@ fn late_materialize_put_columns(
     if let Some(vis) = visibility {
         cols.insert(vis.column.clone());
     }
-    for (col_idx, col) in defined.def.columns.iter().enumerate() {
-        if needed_cols[col_idx] {
+    for (col, needed) in defined.def.columns.iter().zip(needed_cols) {
+        if *needed {
             cols.insert(col.name.clone());
         }
     }
@@ -3894,7 +3903,7 @@ async fn eval_late_materialize_count(
         summary_witness::SummaryWitness,
     };
 
-    let window = planned.window.as_ref().expect("LateMaterialize count requires OrderedWindow");
+    let window = planned.window.as_ref().ok_or_else(|| broken_read("A materialized count has no key window"))?;
     let table = defined.def.table.table_ref();
     let mut ranges = Vec::new();
     for range in query.predicate.places.iter().flat_map(|place| window.ranges(place)) {
@@ -4030,7 +4039,8 @@ async fn eval_late_materialize_count(
 
             for (&iid, range) in chunk.iter().zip(iid_ranges) {
                 let mut matched_valid = Vec::new();
-                for (row, _) in &decoded_rows[range] {
+                let history = decoded_rows.get(range).ok_or_else(|| broken_read("A fetched history has no rows"))?;
+                for (row, _) in history {
                     if !query.predicate.valid.admits(&row.valid) {
                         continue;
                     }
@@ -4178,9 +4188,9 @@ async fn eval_index_only_rows(
     };
 
     let Shape::Rows { project, order, limit, after } = &query.shape else {
-        unreachable!("eval_index_only_rows requires Shape::Rows");
+        return Err(broken_read("An index-only page answers a row query"));
     };
-    let page_plan = planned.ordered_page.as_ref().expect("IndexOnly rows require ordered_page");
+    let page_plan = planned.ordered_page.as_ref().ok_or_else(|| broken_read("An index-only page has no order"))?;
     let table = defined.def.table.table_ref();
     let limit = effective_limit(*limit);
 
@@ -4248,8 +4258,9 @@ async fn eval_index_only_rows(
     };
     let mut held = Vec::with_capacity(windows.len());
     for window in &windows {
-        let lo = window.iter().map(|b| &b.range.0).min().expect("nonempty window");
-        let hi = window.iter().map(|b| &b.range.1).max().expect("nonempty window");
+        let (Some(lo), Some(hi)) = (window.iter().map(|b| &b.range.0).min(), window.iter().map(|b| &b.range.1).max()) else {
+            return Err(broken_read("An index window has no range"));
+        };
         held.push(source.sections(&planned.section_key, &(lo.clone(), hi.clone()), &[], budget).await?);
     }
 
@@ -4499,9 +4510,9 @@ async fn eval_late_materialize_rows(
     };
 
     let Shape::Rows { project, order, limit, after } = &query.shape else {
-        unreachable!("eval_late_materialize_rows requires Shape::Rows");
+        return Err(broken_read("A materialized page answers a row query"));
     };
-    let page_plan = planned.ordered_page.as_ref().expect("LateMaterialize requires ordered_page");
+    let page_plan = planned.ordered_page.as_ref().ok_or_else(|| broken_read("A materialized page has no order"))?;
     let table = defined.def.table.table_ref();
     let limit = effective_limit(*limit);
 
@@ -4588,8 +4599,9 @@ async fn eval_late_materialize_rows(
     };
     let mut held = Vec::with_capacity(windows.len());
     for window in &windows {
-        let lo = window.iter().map(|b| &b.range.0).min().expect("nonempty window");
-        let hi = window.iter().map(|b| &b.range.1).max().expect("nonempty window");
+        let (Some(lo), Some(hi)) = (window.iter().map(|b| &b.range.0).min(), window.iter().map(|b| &b.range.1).max()) else {
+            return Err(broken_read("An index window has no range"));
+        };
         held.push(source.sections(&planned.section_key, &(lo.clone(), hi.clone()), &[], budget).await?);
     }
 
@@ -4617,8 +4629,8 @@ async fn eval_late_materialize_rows(
         .def
         .columns
         .iter()
-        .enumerate()
-        .all(|(i, col)| !needed_cols[i] || project.keeps(&col.name));
+        .zip(&needed_cols)
+        .all(|(col, needed)| !needed || project.keeps(&col.name));
 
     let zone_maps: Vec<Vec<rtdb_index::zone_map::SectionZoneMap>> = held
         .iter()
@@ -4750,7 +4762,9 @@ async fn eval_late_materialize_rows(
 
         page_plan.require_histories(batch_iids.len(), found_histories.len())?;
         let mut decoded_rows: Vec<(VersionId, Option<AdapterRow>)> = Vec::with_capacity(batch_iids.len());
-        let mut iid_ranges = Vec::with_capacity(batch_iids.len());
+        let mut resolved: Vec<(VersionId, AdapterRow)> = Vec::new();
+        // The rows of each batch IID, with the count of candidates that still read them. The last one moves them.
+        let mut fetched = Vec::with_capacity(batch_iids.len());
         for (iid, events) in batch_iids.iter().zip(found_histories) {
             let start = decoded_rows.len();
             visit_row_versions(
@@ -4764,36 +4778,32 @@ async fn eval_late_materialize_rows(
                     if Iid(version.iid) != *iid {
                         return Err(Anomaly::from_code(rtdb_index::errors::CORRUPT_SECTION, "An ordered history resolved to another IID"));
                     }
-                    decoded_rows.push((version, Some((row, origin))));
+                    resolved.push((version, (row, origin)));
                     Ok(())
                 },
             )
             .await?;
             if defined.def.valid_time() {
-                order_slices(&mut decoded_rows[start..], |(_, entry)| entry.as_ref().expect("present").0.valid.from);
+                order_slices(&mut resolved, |(_, (row, _))| row.valid.from);
             }
-            iid_ranges.push(start..decoded_rows.len());
+            decoded_rows.extend(resolved.drain(..).map(|(version, row)| (version, Some(row))));
+            fetched.push((0u32, start..decoded_rows.len()));
         }
         let batch_fetched_rows = decoded_rows.len() as u64;
 
-        // Track remaining references per batch IID so single-use rows move without deep cloning.
-        let mut iid_remaining_uses = vec![0u32; batch_iids.len()];
+        let unfetched = || broken_read("A candidate's row was not fetched");
         for (_, iid) in &batch {
-            if let Ok(idx) = batch_iids.binary_search(iid) {
-                iid_remaining_uses[idx] = iid_remaining_uses[idx].saturating_add(1);
-            }
+            let (uses, _) = batch_iids.binary_search(iid).ok().and_then(|idx| fetched.get_mut(idx)).ok_or_else(unfetched)?;
+            *uses = uses.saturating_add(1);
         }
 
         for (candidate, iid) in batch {
-            let idx = batch_iids
-                .binary_search(&iid)
-                .expect("every batch IID was fetched");
-            iid_remaining_uses[idx] = iid_remaining_uses[idx].saturating_sub(1);
-            let can_move = iid_remaining_uses[idx] == 0;
-            for pos in iid_ranges[idx].clone() {
-                let version = decoded_rows[pos].0;
+            let (uses, range) = batch_iids.binary_search(&iid).ok().and_then(|idx| fetched.get_mut(idx)).ok_or_else(unfetched)?;
+            *uses = uses.saturating_sub(1);
+            let can_move = *uses == 0;
+            for (version, held) in decoded_rows.get_mut(range.clone()).ok_or_else(unfetched)? {
+                let (row, _) = held.as_ref().ok_or_else(unfetched)?;
                 let (matches_key, valid_admitted, matches_pred) = {
-                    let (row, _) = decoded_rows[pos].1.as_ref().expect("row live while referenced");
                     let matches_key = candidate.keys().any(|key| page_plan.matches_entry(key, row));
                     if !matches_key {
                         (false, false, false)
@@ -4809,12 +4819,11 @@ async fn eval_late_materialize_rows(
                 if valid_admitted {
                     rows_examined += 1;
                     if can_record {
-                        let (row, _) = decoded_rows[pos].1.as_ref().expect("row live");
                         let units: Vec<Vec<u8>> = row.units.iter().cloned().collect();
                         read::PrimaryColumnarPlan::record_erasure(
                             &mut erasure,
                             &table,
-                            version,
+                            *version,
                             &units,
                             budget,
                         )?;
@@ -4825,13 +4834,13 @@ async fn eval_late_materialize_rows(
                         hit_lookahead = Some((candidate.suffix, candidate.place));
                         break;
                     }
-                    let (row, origin) = if can_move {
-                        decoded_rows[pos].1.take().expect("single-use row available")
+                    let answered = if can_move {
+                        held.take()
                     } else {
-                        let shared = decoded_rows[pos].1.as_ref().expect("shared row available");
-                        budget.charge(shared.0.held_bytes() as u64)?;
-                        shared.clone()
+                        budget.charge(row.held_bytes() as u64)?;
+                        held.clone()
                     };
+                    let (row, origin) = answered.ok_or_else(unfetched)?;
                     if rows.len() + 1 == limit {
                         last_keyset = Some(if planned.use_primary_resume {
                             read::primary_keyset(&row, defined.def.valid_time())

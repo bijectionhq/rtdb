@@ -205,15 +205,16 @@ pub async fn read_keyed_lane_owner_page<Fut: Future<Output = Result<Timestamp>> 
     let maximum = rtdb_typed::changes::ChangeLimits::default().event_limit();
     let limit = rtdb_typed::changes::examined(request.scan_events.unwrap_or(maximum).min(maximum), request.after_event.is_some());
     let mut receipt_memory = budget.projection()?;
-    let mut receipts = Vec::new();
+    let mut receipts: Vec<KeyedOwnerReceipt> = Vec::new();
     let mut through = certified;
     for (at, row) in candidates {
         if !request.retains_event(at.0, row.writer_receipt) { continue; }
         // A retired source never returns on its lane's feed (L6).
         if lane.is_retired(WriterChangeCursor::event(at, row.writer_receipt)) { continue; }
         let Some(access) = route(at, row)? else { continue; };
-        if receipts.len() == limit {
-            let last: &KeyedOwnerReceipt = receipts.last().expect("a positive limit selected a receipt");
+        if receipts.len() == limit
+            && let Some(last) = receipts.last()
+        {
             through = WriterChangeCursor::event(last.position.at, last.position.key);
             window.frontier = Some(last.position);
             break;
@@ -730,7 +731,8 @@ impl Nomination {
         {
             return Ok(None);
         }
-        let every_key = rtdb_domain::cell::KeyHashRange::new(0, rtdb_domain::cell::PLACE_CELLS).expect("the whole key hash domain");
+        let every_key = rtdb_domain::cell::KeyHashRange::new(0, rtdb_domain::cell::PLACE_CELLS)
+            .ok_or_else(|| crate::errors::broken_read("The key hash domain is empty"))?;
         let start = Bound::Included((Version(first), request.after_event.unwrap_or_default()));
         // One receipt past the frontier proves that the frontier leaves work behind.
         let wanted = request.scan_events.map(|events| events.max(1).saturating_add(2));
@@ -807,7 +809,7 @@ fn local_slot_frontier(
         let slots = commit.local_writer_slots().unwrap_or_default();
         let start = request.after_event.filter(|_| at.0 == request.after)
             .map_or(0, |key| slots.partition_point(|slot| slot.writer_receipt < key));
-        slots[start..].iter().filter(move |slot| slot.table == request.table)
+        slots.iter().skip(start).filter(move |slot| slot.table == request.table)
             .map(move |slot| EventPosition { at, key: slot.writer_receipt })
     });
     let last = positions.nth(requested.max(1))?;
@@ -873,7 +875,7 @@ fn collect_address_markers<'a>(
             if cells.is_none() && admits_local_marker(head, commit, request) {
                 let start = request.after_event.filter(|_| at.0 == request.after)
                     .map_or(0, |key| slots.partition_point(|slot| slot.writer_receipt < key));
-                for slot in &slots[start..] {
+                for slot in slots.iter().skip(start) {
                     let position = EventPosition { at, key: slot.writer_receipt };
                     if frontier.is_some_and(|end| position > end) { break; }
                     if slot.table != request.table || !request.retains_event(at.0, slot.writer_receipt)
@@ -1212,7 +1214,7 @@ async fn project_row_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
         let mut visible = match &change {
             AdapterChange::Put { .. } => readable(head, table, event, scope),
             AdapterChange::ErasedImage | AdapterChange::ErasedDelete => admits_marker(),
-            AdapterChange::InstantSeries(_) => unreachable!("ordinary row history"),
+            AdapterChange::InstantSeries(_) => return Err(crate::errors::broken_read("A row history holds a series edit")),
             AdapterChange::ErasedRemoval => true,
             AdapterChange::Delete => readable_address(head, table, key, event.system_from, recorded_position(event), scope),
             AdapterChange::Erase { .. } => {
@@ -1231,7 +1233,7 @@ async fn project_row_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
         let mut masked_before = false;
         if matches!(change, AdapterChange::Put { .. } | AdapterChange::Delete) && !source_redacted {
             let deleting = matches!(change, AdapterChange::Delete);
-            let edits = events[index + 1..].iter().map(|previous| {
+            let edits = events.iter().skip(index + 1).map(|previous| {
                 let image = match &previous.operation {
                     StoredOperation::Redacted => disclose_redaction.then_some(PriorImage::Masked),
                     StoredOperation::Put(_) | StoredOperation::Delete(_)
@@ -1266,7 +1268,7 @@ async fn project_row_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
             && erasures.slot(event) == Some(Slot::Tombstone)
         {
             // Only a reader of an image the delete ended needs to learn that it ended.
-            let ended = prior_images(events[index + 1..].iter().map(|previous| {
+            let ended = prior_images(events.iter().skip(index + 1).map(|previous| {
                 let held = matches!(previous.operation, StoredOperation::Put(_))
                     && !erasures.hides(previous) && !erased_from.covers(previous) && readable(head, table, previous, scope);
                 (valid_slice(previous.valid_time), held.then_some(()))
@@ -1300,9 +1302,10 @@ async fn project_row_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
 /// Reject unknown ordering, another edit in the commit and any loss before selection.
 fn clear_history(events: &[StoredEvent], index: usize, local: Basis, readable: usize) -> bool {
     let at = local.position();
-    let event = &events[index];
+    let Some(event) = events.get(index) else { return false; };
+    let newer = index.checked_sub(1).and_then(|newer| events.get(newer));
     if event.valid_time != Interval::ALL || recorded_position(event) != Some(at)
-        || (index > 0 && recorded_position(&events[index - 1]).is_none_or(|newer| newer <= at))
+        || newer.is_some_and(|newer| recorded_position(newer).is_none_or(|newer| newer <= at))
     {
         return false;
     }

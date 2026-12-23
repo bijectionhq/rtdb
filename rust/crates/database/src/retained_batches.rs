@@ -177,10 +177,10 @@ pub async fn read_applied_batches(
         by_batch.entry(position).or_default().push(BatchWrite { table, id, event });
     }
     let cuts = batch_cuts(head.fold(), storage, by_batch.keys().copied(), &mut admission).await?;
-    Ok(by_batch.into_iter().map(|(position, writes)| {
-        let (cut, previous) = cuts[&position];
-        AppliedBatch { cut, previous, writes }
-    }).collect())
+    by_batch.into_iter().map(|(position, writes)| {
+        let &(cut, previous) = cuts.get(&position).ok_or_else(|| crate::errors::broken_read("A retained batch has no cut"))?;
+        Ok(AppliedBatch { cut, previous, writes })
+    }).collect()
 }
 
 /// Each position's cut and the cut before it, from one read of `rtdb$batches`.
