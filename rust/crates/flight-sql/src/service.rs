@@ -224,7 +224,6 @@ impl Service {
         let keyring = FlightSessionKeyring::new(Arc::clone(sessions.keyring()));
         let memory = Arc::clone(node.memory());
         let clock: Arc<dyn Fn() -> rtdb_value::timestamp::Timestamp + Send + Sync> = Arc::new(move || rtdb_value::timestamp::Timestamp(clock.now().as_micros()));
-        let monotonic = node.monotonic();
         let FlightPorts { forwarded_peer, chains, analytical_router } = ports;
         let analytical_router = analytical_router.unwrap_or_else(|| {
             Arc::new(StaticAnalyticalRouter::new(transport.analytical_endpoints.clone()))
@@ -233,7 +232,7 @@ impl Service {
         let call_shares = actor_shares(transport.maximum_concurrent_calls, &auth, chains.is_some());
         let lease_shares = actor_shares(transport.maximum_leases, &auth, chains.is_some());
         Ok(Self(Arc::new(Inner {
-            sessions: Registry::new(clock.clone(), memory.clone(), Arc::clone(&monotonic)), transactions: Registry::new(clock.clone(), memory.clone(), Arc::clone(&monotonic)), prepared: Registry::new(clock, memory, monotonic), auth: Authentication::new(auth, keyring), permits: Arc::new(Semaphore::new(transport.maximum_concurrent_calls)), logins: login::LoginPlaces::new(transport.maximum_concurrent_calls), shares: call_shares, leases: Arc::new(Semaphore::new(transport.maximum_leases)), lease_shares, analytical_memory, analytical_router, node, transport, forwarded_peer, chains, cancellation, calls: Calls::new(status) })))
+            sessions: Registry::new(clock.clone(), memory.clone()), transactions: Registry::new(clock.clone(), memory.clone()), prepared: Registry::new(clock, memory), auth: Authentication::new(auth, keyring), permits: Arc::new(Semaphore::new(transport.maximum_concurrent_calls)), logins: login::LoginPlaces::new(transport.maximum_concurrent_calls), shares: call_shares, leases: Arc::new(Semaphore::new(transport.maximum_leases)), lease_shares, analytical_memory, analytical_router, node, transport, forwarded_peer, chains, cancellation, calls: Calls::new(status) })))
     }
     pub(crate) fn check_attachment(&self, call: &Call, database: &Arc<rtdb_session::node_runtime::Database>) -> Result<(), Status> {
         rtdb_session::check_attachment(&call.session.caller.principal, database, &self.0.node, &call.cancellation)
@@ -367,12 +366,7 @@ impl Service {
                 return Err(login::unauthenticated("Forwarded peer proof is for a new session"));
             }
             let id = id.to_owned();
-            let found = if route.session_close {
-                sessions.lookup_for_close(&id)
-            } else {
-                sessions.lookup(&id, true)
-            };
-            let session = match found {
+            let session = match sessions.lookup(&id, true) {
                 Lookup::Found(session) => session,
                 Lookup::Expired(after) => {
                     let message = format!("session expired after {} idle", lease_duration(after));
