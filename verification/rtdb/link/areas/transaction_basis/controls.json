@@ -9,22 +9,22 @@
   {
     "name": "an_unconfirmed_basis_goes_on",
     "file": "rust/crates/session/src/txn/basis.rs",
-    "find": "open spec fn confirms(stands: Stands) -> Confirm {\n    match stands {\n        Stands::Unopened => Confirm::Open,\n        Stands::Staged { confirmed: false } => Confirm::Reopen,",
-    "replace": "open spec fn confirms(stands: Stands) -> Confirm {\n    match stands {\n        Stands::Unopened => Confirm::Open,\n        Stands::Staged { confirmed: false } => Confirm::Stands,",
+    "find": "open spec fn confirms(stands: Stands) -> Confirm {\n    match stands {\n        Stands::Unopened { .. } => Confirm::Open,\n        Stands::Staged { confirmed: false } => Confirm::Reopen,",
+    "replace": "open spec fn confirms(stands: Stands) -> Confirm {\n    match stands {\n        Stands::Unopened { .. } => Confirm::Open,\n        Stands::Staged { confirmed: false } => Confirm::Stands,",
     "theorem": "link_confirms"
   },
   {
     "name": "a_pinned_read_takes_a_write",
     "file": "rust/crates/session/src/txn/basis.rs",
-    "find": "open spec fn stages(stands: Stands) -> Stage {\n    match stands {\n        Stands::Idle | Stands::Undeclared => Stage::Begins,\n        Stands::Unopened | Stands::Staged { .. } => Stage::Continues,\n        Stands::Declared | Stands::Pinned | Stands::Failed => Stage::ReadOnly,",
-    "replace": "open spec fn stages(stands: Stands) -> Stage {\n    match stands {\n        Stands::Idle | Stands::Undeclared => Stage::Begins,\n        Stands::Unopened | Stands::Staged { .. } => Stage::Continues,\n        Stands::Declared | Stands::Pinned | Stands::Failed => Stage::Begins,",
+    "find": "open spec fn stages(stands: Stands) -> Stage {\n    match stands {\n        Stands::Idle | Stands::Undeclared => Stage::Begins,\n        Stands::Unopened { .. } | Stands::Staged { .. } => Stage::Continues,\n        Stands::Declared | Stands::Pinned | Stands::Failed => Stage::ReadOnly,",
+    "replace": "open spec fn stages(stands: Stands) -> Stage {\n    match stands {\n        Stands::Idle | Stands::Undeclared => Stage::Begins,\n        Stands::Unopened { .. } | Stands::Staged { .. } => Stage::Continues,\n        Stands::Declared | Stands::Pinned | Stands::Failed => Stage::Begins,",
     "theorem": "link_stages"
   },
   {
     "name": "a_transaction_that_read_takes_a_change",
     "file": "rust/crates/session/src/txn/basis.rs",
-    "find": "spec fn shapes(stands: Stands, keyed: bool, auto_commit: bool, to: Declares) -> Shape {\n    match stands {\n        Stands::Pinned | Stands::Staged { .. } | Stands::Failed => match to {\n            Declares::ReadWrite { keyed: true } => Shape::LateKey,\n            _ => Shape::Fixed,",
-    "replace": "spec fn shapes(stands: Stands, keyed: bool, auto_commit: bool, to: Declares) -> Shape {\n    match stands {\n        Stands::Pinned | Stands::Staged { .. } | Stands::Failed => match to {\n            Declares::ReadWrite { keyed: true } => Shape::LateKey,\n            _ => Shape::Takes,",
+    "find": "spec fn shapes(stands: Stands, auto_commit: bool, to: Declares) -> Shape {\n    match stands {\n        Stands::Pinned | Stands::Staged { .. } | Stands::Failed => match to {\n            Declares::ReadWrite { keyed: true } => Shape::LateKey,\n            _ => Shape::Fixed,",
+    "replace": "spec fn shapes(stands: Stands, auto_commit: bool, to: Declares) -> Shape {\n    match stands {\n        Stands::Pinned | Stands::Staged { .. } | Stands::Failed => match to {\n            Declares::ReadWrite { keyed: true } => Shape::LateKey,\n            _ => Shape::Takes,",
     "theorem": "link_shapes"
   }
 ]

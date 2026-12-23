@@ -207,7 +207,7 @@ inductive Stands where
   | undeclared
   | declared
   | pinned
-  | unopened
+  | unopened (keyed : Bool)
   | staged (confirmed : Bool)
   | failed
 
@@ -242,12 +242,13 @@ inductive Shape where
   | dropsKey
   | takes
 
-def standing : Phase Basis Op → Bool → Stands
+/-- `keyed` says whether a writing transaction was declared with a retry key. No other phase has one. -/
+def standing (keyed : Bool) : Phase Basis Op → Bool → Stands
   | _, true => .failed
   | .pending false, false => .undeclared
   | .pending true, false => .declared
   | .reading _, false => .pinned
-  | .writing _ .unopened, false => .unopened
+  | .writing _ .unopened, false => .unopened keyed
   | .writing _ (.optimistic _), false => .staged false
   | .writing _ (.confirmed _ _), false => .staged true
 
@@ -255,7 +256,7 @@ def standing : Phase Basis Op → Bool → Stands
 def readsAt : Stands → Bool → ReadAt
   | .failed, _ => .refused
   | .pinned, _ => .kept
-  | .unopened, _ => .staged
+  | .unopened _, _ => .staged
   | .staged _, _ => .staged
   | .undeclared, _ => .fixed
   | .declared, _ => .fixed
@@ -263,7 +264,7 @@ def readsAt : Stands → Bool → ReadAt
 
 /-- What a writing transaction does before a client sees a row of it. -/
 def confirms : Stands → Confirm
-  | .unopened => .openFresh
+  | .unopened _ => .openFresh
   | .staged false => .reopen
   | .staged true => .goesOn
   | .idle => .goesOn
@@ -276,7 +277,7 @@ def confirms : Stands → Confirm
 def stages : Stands → Stage
   | .idle => .begins
   | .undeclared => .begins
-  | .unopened => .continues
+  | .unopened _ => .continues
   | .staged _ => .continues
   | .declared => .readOnly
   | .pinned => .readOnly
@@ -297,14 +298,14 @@ def revises : Bool → Declares → Shape
   | _, .zone => .takes
 
 /-- Whether a transaction takes a change of its characteristics. -/
-def shapes : Stands → Bool → Bool → Declares → Shape
-  | .idle, _, autoCommit, _ => if autoCommit then .outside else .takes
-  | .undeclared, keyed, _, to => revises keyed to
-  | .declared, keyed, _, to => revises keyed to
-  | .unopened, keyed, _, to => revises keyed to
-  | .pinned, _, _, to => fixes to
-  | .staged _, _, _, to => fixes to
-  | .failed, _, _, to => fixes to
+def shapes : Stands → Bool → Declares → Shape
+  | .idle, autoCommit, _ => if autoCommit then .outside else .takes
+  | .undeclared, _, _ => .takes
+  | .declared, _, _ => .takes
+  | .unopened keyed, _, to => revises keyed to
+  | .pinned, _, to => fixes to
+  | .staged _, _, to => fixes to
+  | .failed, _, to => fixes to
 
 /-- The basis that a phase holds, or `fresh` where it holds none. -/
 def held : Phase Basis Op → Basis → Basis
@@ -315,46 +316,46 @@ def held : Phase Basis Op → Basis → Basis
   | .writing _ (.confirmed basis _), _ => basis
 
 /-- The answer to a query, by the decisions of production. -/
-def answered (phase : Phase Basis Op) (failed autoCommit : Bool) (fresh : Basis) : Outcome Basis Op :=
-  match readsAt (standing phase failed) autoCommit with
+def answered (phase : Phase Basis Op) (keyed failed autoCommit : Bool) (fresh : Basis) : Outcome Basis Op :=
+  match readsAt (standing keyed phase failed) autoCommit with
   | .refused => .refused
   | .kept => .read (held phase fresh)
   | .fixed => .read fresh
   | .once => .read fresh
   | .staged =>
-    match confirms (standing phase failed) with
+    match confirms (standing keyed phase failed) with
     | .openFresh => .read fresh
     | .reopen => .read fresh
     | .goesOn => .read (held phase fresh)
 
-theorem a_query_is_answered_as_production_decides (phase : Phase Basis Op) (failed autoCommit : Bool) (fresh : Basis) :
-    (step (.active phase failed) (.query fresh)).2 = answered phase failed autoCommit fresh := by
+theorem a_query_is_answered_as_production_decides (phase : Phase Basis Op) (keyed failed autoCommit : Bool) (fresh : Basis) :
+    (step (.active phase failed) (.query fresh)).2 = answered phase keyed failed autoCommit fresh := by
   rcases phase with ⟨_ | _⟩ | _ | ⟨_, _ | _ | _⟩ <;> cases failed <;> rfl
 
 /-- The answer to a write, by the decision of production. -/
-def written (phase : Phase Basis Op) (failed : Bool) : Outcome Basis Op :=
-  match stages (standing phase failed) with
+def written (phase : Phase Basis Op) (keyed failed : Bool) : Outcome Basis Op :=
+  match stages (standing keyed phase failed) with
   | .begins => .done
   | .continues => .done
   | .readOnly => .refused
 
-theorem a_write_is_taken_as_production_decides (phase : Phase Basis Op) (failed : Bool) (op : Op) (basis : Basis)
+theorem a_write_is_taken_as_production_decides (phase : Phase Basis Op) (keyed failed : Bool) (op : Op) (basis : Basis)
     (confirmed : Bool) :
-    (step (.active phase failed) (.dml op basis confirmed)).2 = written phase failed := by
+    (step (.active phase failed) (.dml op basis confirmed)).2 = written phase keyed failed := by
   rcases phase with ⟨_ | _⟩ | _ | ⟨_, _ | _ | _⟩ <;> cases failed <;> rfl
 
 /-- After a query the transaction stays open, and it takes no change of its characteristics. -/
 theorem a_query_fixes_the_characteristics (phase : Phase Basis Op) (failed : Bool) (fresh : Basis) :
     ∃ after stopped, (step (.active phase failed) (.query fresh)).1 = .active after stopped ∧
-      ∀ keyed autoCommit to, shapes (standing after stopped) keyed autoCommit to ≠ .takes := by
+      ∀ keyed autoCommit to, shapes (standing keyed after stopped) autoCommit to ≠ .takes := by
   rcases phase with ⟨_ | _⟩ | _ | ⟨_, _ | _ | _⟩ <;> cases failed <;>
     refine ⟨_, _, rfl, ?_⟩ <;> intro keyed autoCommit to <;>
     rcases to with _ | _ | ⟨_ | _⟩ <;> simp [shapes, fixes, standing]
 
 /-- An open transaction that has a retry key never becomes read-only, which would lose the key. -/
-theorem a_declared_key_is_not_dropped (phase : Phase Basis Op) (failed autoCommit : Bool) :
-    shapes (standing phase failed) true autoCommit .readOnly ≠ .takes := by
-  rcases phase with ⟨_ | _⟩ | _ | ⟨_, _ | _ | _⟩ <;> cases failed <;> simp [shapes, fixes, revises, standing]
+theorem a_declared_key_is_not_dropped (operations : List Op) (hold : Hold Basis) (failed autoCommit : Bool) :
+    shapes (standing true (.writing operations hold) failed) autoCommit .readOnly ≠ .takes := by
+  rcases hold with _ | _ | _ <;> cases failed <;> simp [shapes, fixes, revises, standing]
 
 #print axioms first_query_resolves_pending_and_returns_the_captured_basis
 #print axioms first_dml_resolves_only_an_unspecified_pending_transaction

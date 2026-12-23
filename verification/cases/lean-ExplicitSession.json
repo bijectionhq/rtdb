@@ -154,8 +154,8 @@
       "mutations": [
         {
           "file": "verification/rtdb/RTDB/Query/ExplicitSession.lean",
-          "find": "  | .pinned, _, _, to => fixes to\n",
-          "replace": "  | .pinned, keyed, _, to => revises keyed to\n"
+          "find": "  | .pinned, _, to => fixes to\n",
+          "replace": "  | .pinned, _, _ => .takes\n"
         }
       ]
     },

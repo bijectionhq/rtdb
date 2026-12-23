@@ -201,12 +201,11 @@ impl TxnState {
             Self::Reading(ReadTxn { pin: ReadPin::Undeclared, .. }) => Stands::Undeclared,
             Self::Reading(ReadTxn { pin: ReadPin::Declared(_), .. }) => Stands::Declared,
             Self::Reading(ReadTxn { pin: ReadPin::Pinned { .. }, .. }) => Stands::Pinned,
-            Self::Writing(WriteTxn { open: None, .. }) => Stands::Unopened,
+            Self::Writing(WriteTxn { open: None, key, .. }) => Stands::Unopened { keyed: key.is_some() },
             Self::Writing(WriteTxn { open: Some(open), .. }) => Stands::Staged { confirmed: open.is_confirmed() },
             Self::Failed(_) => Stands::Failed,
         }
     }
-    fn has_key(&self) -> bool { matches!(self, Self::Writing(WriteTxn { key: Some(_), .. })) }
     /// Staged writes were resolved in the transaction's time zone, so it stays.
     fn require_movable_timezone(&self) -> Result<()> {
         match self.stands() {
@@ -508,7 +507,7 @@ impl SessionState {
             Some(AccessSettings::ReadOnly(_)) => Declares::ReadOnly,
             Some(AccessSettings::ReadWrite(settings)) => Declares::ReadWrite { keyed: settings.key.is_some() },
         };
-        let refused = match shape(self.txn.stands(), self.txn.has_key(), self.auto_commit, to) {
+        let refused = match shape(self.txn.stands(), self.auto_commit, to) {
             Shape::Takes => None,
             Shape::Outside => Some((crate::errors::SET_TRANSACTION_OUTSIDE_TX, "SET TRANSACTION can only be used in a transaction")),
             Shape::Fixed => Some((CHARACTERISTICS_FIXED, "SET TRANSACTION must be called before any query or write")),

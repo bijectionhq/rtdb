@@ -13,7 +13,7 @@ def standsOf : ExplicitSession.Stands → Stands
   | .undeclared => .Undeclared
   | .declared => .Declared
   | .pinned => .Pinned
-  | .unopened => .Unopened
+  | .unopened keyed => .Unopened keyed
   | .staged confirmed => .Staged confirmed
   | .failed => .Failed
 
@@ -59,10 +59,10 @@ theorem link_stages (stands : ExplicitSession.Stands) :
     stages (standsOf stands) = stageOf (ExplicitSession.stages stands) := by
   cases stands <;> simp [stages, standsOf, stageOf, ExplicitSession.stages]
 
-theorem link_shapes (stands : ExplicitSession.Stands) (keyed autoCommit : Bool) (to : ExplicitSession.Declares) :
-    shapes (standsOf stands) keyed autoCommit (declaresOf to) =
-      shapeOf (ExplicitSession.shapes stands keyed autoCommit to) := by
-  cases stands <;> cases keyed <;> cases autoCommit <;> rcases to with _ | _ | ⟨_ | _⟩ <;>
+theorem link_shapes (stands : ExplicitSession.Stands) (autoCommit : Bool) (to : ExplicitSession.Declares) :
+    shapes (standsOf stands) autoCommit (declaresOf to) =
+      shapeOf (ExplicitSession.shapes stands autoCommit to) := by
+  rcases stands with _ | _ | _ | _ | ⟨_ | _⟩ | _ | _ <;> cases autoCommit <;> rcases to with _ | _ | ⟨_ | _⟩ <;>
     simp [shapes, standsOf, declaresOf, shapeOf, ExplicitSession.shapes, ExplicitSession.fixes, ExplicitSession.revises]
 
 #print axioms link_reads_at

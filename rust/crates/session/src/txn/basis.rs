@@ -21,8 +21,8 @@ pub(crate) enum Stands {
     Declared,
     /// Reading at the basis of its first read.
     Pinned,
-    /// Read-write, before its first statement.
-    Unopened,
+    /// Read-write, before its first statement. A retry key is named here, or never.
+    Unopened { keyed: bool },
     /// Read-write, with its writes staged over a basis. An unconfirmed basis may miss a commit of another writer.
     Staged { confirmed: bool },
     Failed,
@@ -126,7 +126,7 @@ pub(crate) open spec fn reads_at(stands: Stands, auto_commit: bool) -> ReadAt {
     match stands {
         Stands::Failed => ReadAt::Refused,
         Stands::Pinned => ReadAt::Kept,
-        Stands::Unopened | Stands::Staged { .. } => ReadAt::Staged,
+        Stands::Unopened { .. } | Stands::Staged { .. } => ReadAt::Staged,
         Stands::Undeclared | Stands::Declared => ReadAt::Fixed,
         Stands::Idle => if auto_commit { ReadAt::Once } else { ReadAt::Fixed },
     }
@@ -135,7 +135,7 @@ pub(crate) open spec fn reads_at(stands: Stands, auto_commit: bool) -> ReadAt {
 // lean-link: transaction_basis = RTDB.Query.ExplicitSession.confirms
 pub(crate) open spec fn confirms(stands: Stands) -> Confirm {
     match stands {
-        Stands::Unopened => Confirm::Open,
+        Stands::Unopened { .. } => Confirm::Open,
         Stands::Staged { confirmed: false } => Confirm::Reopen,
         _ => Confirm::Stands,
     }
@@ -145,23 +145,24 @@ pub(crate) open spec fn confirms(stands: Stands) -> Confirm {
 pub(crate) open spec fn stages(stands: Stands) -> Stage {
     match stands {
         Stands::Idle | Stands::Undeclared => Stage::Begins,
-        Stands::Unopened | Stands::Staged { .. } => Stage::Continues,
+        Stands::Unopened { .. } | Stands::Staged { .. } => Stage::Continues,
         Stands::Declared | Stands::Pinned | Stands::Failed => Stage::ReadOnly,
     }
 }
 
-// `keyed` says whether the transaction has a retry key.
 // lean-link: transaction_basis = RTDB.Query.ExplicitSession.shapes
-pub(crate) open spec fn shapes(stands: Stands, keyed: bool, auto_commit: bool, to: Declares) -> Shape {
+pub(crate) open spec fn shapes(stands: Stands, auto_commit: bool, to: Declares) -> Shape {
     match stands {
         Stands::Pinned | Stands::Staged { .. } | Stands::Failed => match to {
             Declares::ReadWrite { keyed: true } => Shape::LateKey,
             _ => Shape::Fixed,
         },
-        Stands::Undeclared | Stands::Declared | Stands::Unopened => match to {
-            Declares::ReadOnly => if keyed { Shape::DropsKey } else { Shape::Takes },
+        Stands::Unopened { keyed: true } => match to {
+            Declares::ReadOnly => Shape::DropsKey,
             _ => Shape::Takes,
         },
+        Stands::Unopened { keyed: false } => Shape::Takes,
+        Stands::Undeclared | Stands::Declared => Shape::Takes,
         Stands::Idle => if auto_commit { Shape::Outside } else { Shape::Takes },
     }
 }
@@ -178,7 +179,7 @@ pub(crate) fn read_at(stands: Stands, auto_commit: bool) -> ReadAt {
     match stands {
         Stands::Failed => ReadAt::Refused,
         Stands::Pinned => ReadAt::Kept,
-        Stands::Unopened | Stands::Staged { .. } => ReadAt::Staged,
+        Stands::Unopened { .. } | Stands::Staged { .. } => ReadAt::Staged,
         Stands::Undeclared | Stands::Declared => ReadAt::Fixed,
         Stands::Idle => if auto_commit { ReadAt::Once } else { ReadAt::Fixed },
     }
@@ -188,7 +189,7 @@ pub(crate) fn read_at(stands: Stands, auto_commit: bool) -> ReadAt {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == confirms(stands)))]
 pub(crate) fn confirm(stands: Stands) -> Confirm {
     match stands {
-        Stands::Unopened => Confirm::Open,
+        Stands::Unopened { .. } => Confirm::Open,
         Stands::Staged { confirmed: false } => Confirm::Reopen,
         _ => Confirm::Stands,
     }
@@ -199,7 +200,7 @@ pub(crate) fn confirm(stands: Stands) -> Confirm {
 pub(crate) fn stage(stands: Stands) -> Stage {
     match stands {
         Stands::Idle | Stands::Undeclared => Stage::Begins,
-        Stands::Unopened | Stands::Staged { .. } => Stage::Continues,
+        Stands::Unopened { .. } | Stands::Staged { .. } => Stage::Continues,
         Stands::Declared | Stands::Pinned | Stands::Failed => Stage::ReadOnly,
     }
 }
@@ -224,11 +225,12 @@ pub(crate) fn resolves_again(shown: bool) -> bool { !shown }
 
 /// Whether a transaction takes a change of its characteristics: only before its first statement, and never one that drops
 /// its retry key.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == shapes(stands, keyed, auto_commit, to)))]
-pub(crate) fn shape(stands: Stands, keyed: bool, auto_commit: bool, to: Declares) -> Shape {
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == shapes(stands, auto_commit, to)))]
+pub(crate) fn shape(stands: Stands, auto_commit: bool, to: Declares) -> Shape {
     match stands {
         Stands::Idle => if auto_commit { Shape::Outside } else { Shape::Takes },
-        Stands::Undeclared | Stands::Declared | Stands::Unopened => match (to, keyed) {
+        Stands::Undeclared | Stands::Declared => Shape::Takes,
+        Stands::Unopened { keyed } => match (to, keyed) {
             (Declares::ReadOnly, true) => Shape::DropsKey,
             _ => Shape::Takes,
         },
@@ -256,12 +258,13 @@ fn a_basis_that_a_client_saw_is_never_replaced() {
 fn the_first_statement_fixes_the_characteristics() {
     let key = Declares::ReadWrite { keyed: true };
     for stands in [Stands::Pinned, Stands::Staged { confirmed: false }, Stands::Staged { confirmed: true }, Stands::Failed] {
-        assert_eq!(shape(stands, true, false, key), Shape::LateKey);
-        assert_eq!(shape(stands, true, false, Declares::ReadOnly), Shape::Fixed);
-        assert_eq!(shape(stands, true, false, Declares::Zone), Shape::Fixed);
+        assert_eq!(shape(stands, false, key), Shape::LateKey);
+        assert_eq!(shape(stands, false, Declares::ReadOnly), Shape::Fixed);
+        assert_eq!(shape(stands, false, Declares::Zone), Shape::Fixed);
     }
-    assert_eq!(shape(Stands::Unopened, true, false, Declares::ReadOnly), Shape::DropsKey);
-    assert_eq!(shape(Stands::Unopened, true, false, key), Shape::Takes);
-    assert_eq!(shape(Stands::Idle, false, true, key), Shape::Outside);
-    assert_eq!(shape(Stands::Idle, false, false, key), Shape::Takes);
+    assert_eq!(shape(Stands::Unopened { keyed: true }, false, Declares::ReadOnly), Shape::DropsKey);
+    assert_eq!(shape(Stands::Unopened { keyed: false }, false, Declares::ReadOnly), Shape::Takes);
+    assert_eq!(shape(Stands::Unopened { keyed: true }, false, key), Shape::Takes);
+    assert_eq!(shape(Stands::Idle, true, key), Shape::Outside);
+    assert_eq!(shape(Stands::Idle, false, key), Shape::Takes);
 }

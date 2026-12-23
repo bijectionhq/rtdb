@@ -56,7 +56,7 @@ pub(crate) struct Write {
 
 pub(crate) open spec fn write(txn: Txn, w: Write) -> Txn {
     let begun = match stages(txn.stands) {
-        Stage::Begins => Txn { stands: Stands::Unopened, at: 0, shown: false },
+        Stage::Begins => Txn { stands: Stands::Unopened { keyed: false }, at: 0, shown: false },
         _ => txn,
     };
     if stages(txn.stands) is ReadOnly {
@@ -154,8 +154,8 @@ proof fn an_answered_read_in_a_transaction_shows_its_basis(txn: Txn, auto_commit
 }
 
 /// A transaction takes new characteristics only while no client saw a row of it, so they never replace a basis that was shown.
-proof fn new_characteristics_replace_no_shown_basis(txn: Txn, keyed: bool, auto_commit: bool, to: Declares)
-    requires holds(txn), shapes(txn.stands, keyed, auto_commit, to) is Takes,
+proof fn new_characteristics_replace_no_shown_basis(txn: Txn, auto_commit: bool, to: Declares)
+    requires holds(txn), shapes(txn.stands, auto_commit, to) is Takes,
     ensures !txn.shown,
 {
 }
@@ -169,12 +169,12 @@ pub(crate) open spec fn key_after(key: Option<int>, to: Declares, named: int) ->
     }
 }
 
-/// A transaction that was declared with a retry key has one until it ends.
+/// A transaction that was declared with a retry key has one until it ends. Only a read-write transaction has a key.
 proof fn a_declared_key_is_not_lost(stands: Stands, key: Option<int>, auto_commit: bool, to: Declares, named: int)
     requires
         key is Some,
-        !(stands is Idle),
-        shapes(stands, true, auto_commit, to) is Takes,
+        stands == (Stands::Unopened { keyed: true }) || stands is Staged || stands is Failed,
+        shapes(stands, auto_commit, to) is Takes,
     ensures key_after(key, to, named) is Some,
 {
 }

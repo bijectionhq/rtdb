@@ -33,8 +33,8 @@
       "mutate": [
         {
           "file": "rust/crates/session/src/txn/basis.rs",
-          "find": "        Stands::Pinned => ReadAt::Kept,\n        Stands::Unopened | Stands::Staged { .. } => ReadAt::Staged,\n        Stands::Undeclared | Stands::Declared => ReadAt::Fixed,\n        Stands::Idle => if auto_commit { ReadAt::Once } else { ReadAt::Fixed },\n    }\n}\n\n/// What",
-          "replace": "        Stands::Pinned => ReadAt::Fixed,\n        Stands::Unopened | Stands::Staged { .. } => ReadAt::Staged,\n        Stands::Undeclared | Stands::Declared => ReadAt::Fixed,\n        Stands::Idle => if auto_commit { ReadAt::Once } else { ReadAt::Fixed },\n    }\n}\n\n/// What"
+          "find": "        Stands::Pinned => ReadAt::Kept,\n        Stands::Unopened { .. } | Stands::Staged { .. } => ReadAt::Staged,\n        Stands::Undeclared | Stands::Declared => ReadAt::Fixed,\n        Stands::Idle => if auto_commit { ReadAt::Once } else { ReadAt::Fixed },\n    }\n}\n\n/// What",
+          "replace": "        Stands::Pinned => ReadAt::Fixed,\n        Stands::Unopened { .. } | Stands::Staged { .. } => ReadAt::Staged,\n        Stands::Undeclared | Stands::Declared => ReadAt::Fixed,\n        Stands::Idle => if auto_commit { ReadAt::Once } else { ReadAt::Fixed },\n    }\n}\n\n/// What"
         }
       ],
       "expect": [
