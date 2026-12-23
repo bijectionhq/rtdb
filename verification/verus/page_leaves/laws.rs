@@ -1,6 +1,6 @@
 // What a reader that reaches the pages through their leaves relies on: each page has one leaf.
 
-use crate::page_leaves::PageLeaves;
+use crate::{page_leaves::PageLeaves, prefix};
 use vstd::prelude::*;
 
 verus! {
@@ -60,6 +60,19 @@ fn accepts(pages: usize, leaves: &Vec<usize>) -> (out: bool)
             }
             true
         }
+    }
+}
+
+/// The writer pads what it wrote, the header first, and `rest` bytes follow. A reader takes the prefix, and the first block
+/// begins right behind it.
+fn a_padded_prefix_is_read(written: usize, rest: u32, rows: u32)
+    requires written >= 20, rest > 0,
+{
+    if let Some(length) = prefix::padded(written) {
+        let read = prefix::fits(length, length as u64 + rest as u64);
+        assert(read);
+        let end = prefix::block_end(length as u64, rows);
+        assert(end matches Some(end) && end == length + 16 * rows);
     }
 }
 

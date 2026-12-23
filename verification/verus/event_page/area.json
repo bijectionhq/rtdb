@@ -126,6 +126,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "the_first_put_reads_the_second_document": {
+      "defect": "A new page counts one put already, so the first put reads the document of the second.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch/legs.rs",
+          "find": "deletes: 0, erases: 0, puts: 0, redacted: 0,",
+          "replace": "deletes: 0, erases: 0, puts: 1, redacted: 0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/batch/legs.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_deletes_are_counted_as_erases": {
+      "defect": "The page declares as many deletes as it has erases, and the other way round.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch/legs.rs",
+          "find": "(self.tags, self.offsets, self.deletes, self.erases, self.redacted)",
+          "replace": "(self.tags, self.offsets, self.erases, self.deletes, self.redacted)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/batch/legs.rs",
+          "function": "columns",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

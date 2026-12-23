@@ -1,5 +1,5 @@
 {
-  "summary": "The registers of a HyperLogLog sketch: a hash falls in one of the registers and gives a rank that the reader takes (place), a register only rises (raise), and the union of two sketches is the sketch of the values of both.",
+  "summary": "The registers of a HyperLogLog sketch: a hash falls in one of the registers and gives a rank that the reader takes (place), a register only rises (raise), and the union of two sketches is the sketch of the values of both. A sketch has a register for each value of 1 to 20 index bits, and a stored one of another size is refused (index_bits).",
   "caller_sources": [
     "rust/crates/format/src/hll.rs",
     "rust/crates/format/src/catalog/entry.rs"
@@ -13,7 +13,8 @@
     "proof::register_step::place": "rust/crates/format/src/hll/register_step.rs",
     "proof::register_step::raise": "rust/crates/format/src/hll/register_step.rs",
     "proof::register_step::is_register": "rust/crates/format/src/hll/register_step.rs",
-    "proof::laws::a_written_register_is_read": "verification/verus/sketch_registers/laws.rs"
+    "proof::laws::a_written_register_is_read": "verification/verus/sketch_registers/laws.rs",
+    "proof::register_step::index_bits": "rust/crates/format/src/hll/register_step.rs"
   },
   "controls": {
     "an_index_bit_counts_as_a_zero": {
@@ -80,6 +81,23 @@
         {
           "file": "rust/crates/format/src/hll/register_step.rs",
           "function": "is_register",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_sketch_of_one_register_is_read": {
+      "defect": "A sketch without an index bit is taken, whose place function has no answer.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/hll/register_step.rs",
+          "find": "let mut bits = 1u32;",
+          "replace": "if count == 1 { return Some(0); }\n    let mut bits = 1u32;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/hll/register_step.rs",
+          "function": "index_bits",
           "category": "postcondition not satisfied"
         }
       ]

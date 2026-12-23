@@ -18,12 +18,12 @@ use one_parent::OneParent;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 pub(crate) mod page_leaves;
 use page_leaves::PageLeaves;
+mod prefix;
 
 const LEGACY: &[u8; 8] = b"RTDBIDX1";
 const MAGIC: &[u8; 8] = b"RTDBIDX2";
 
-const HEADER_LENGTH: usize = 20;
-const ALIGNMENT: usize = 8;
+const HEADER_LENGTH: usize = prefix::HEADER as usize;
 const ABSENT_CHILD: u32 = u32::MAX;
 
 pub(crate) fn has_magic(bytes: &[u8]) -> bool { bytes.starts_with(MAGIC) || bytes.starts_with(LEGACY) }
@@ -46,11 +46,7 @@ impl RunIndexRef {
     }
 
     pub fn validate_length(&self, length: u64) -> Result<()> {
-        if (self.prefix_length as usize) < HEADER_LENGTH || !(self.prefix_length as usize).is_multiple_of(ALIGNMENT)
-            || u64::from(self.prefix_length) >= length
-        {
-            return Err(damaged("Run index prefix is outside its published length"));
-        }
+        if !prefix::fits(self.prefix_length, length) { return Err(damaged("Run index prefix is outside its published length")); }
         Ok(())
     }
 
@@ -251,8 +247,8 @@ impl PointDirectory {
         }
         if leaves.missing().is_some() { return Err(invalid("Run index omits a data page")); }
         if parents.orphan().is_some() { return Err(invalid("Run index has a node that its root does not reach")); }
-        bytes.resize(bytes.len().checked_next_multiple_of(ALIGNMENT).ok_or_else(|| invalid("Run prefix too large"))?, 0);
-        let length = u32::try_from(bytes.len()).map_err(invalid)?;
+        let length = prefix::padded(bytes.len()).ok_or_else(|| invalid("Run prefix too large"))?;
+        bytes.resize(length as usize, 0);
         bytes.get_mut(8..12).ok_or_else(|| invalid("Run prefix has no header"))?.copy_from_slice(&length.to_le_bytes());
         Ok((bytes, blocks))
     }
@@ -315,21 +311,21 @@ impl PointDirectory {
                 }
                 3 => {
                     let page = take_u32(&mut topology)? as usize;
-                    let rows = take_u32(&mut topology)? as usize;
+                    let rows = take_u32(&mut topology)?;
                     if !leaves.take(page) { return Err(damaged(NOT_ONE_LEAF)); }
                     if let Some(blocks) = &mut blocks {
                         let start = statistics;
-                        statistics = start.checked_add((rows as u64) * 16)
+                        statistics = prefix::block_end(start, rows)
                             .ok_or_else(|| damaged("Physical IID extent overflow"))?;
                         blocks.push((page, IidBlock { range: start..statistics, digest: take(&mut topology)? }));
                     }
-                    PointNode::Leaf { page, rows }
+                    PointNode::Leaf { page, rows: rows as usize }
                 }
                 _ => return Err(damaged("Unknown run index node")),
             };
             nodes.push(node);
         }
-        if topology.len() >= ALIGNMENT || topology.iter().any(|byte| *byte != 0) || leaves.missing().is_some()
+        if topology.len() >= prefix::ALIGNMENT as usize || topology.iter().any(|byte| *byte != 0) || leaves.missing().is_some()
             || parents.orphan().is_some()
         {
             return Err(damaged("Run index does not cover its topology and pages"));
@@ -344,9 +340,9 @@ impl PointDirectory {
 
 pub(crate) fn prefix_length(header: &[u8]) -> Result<usize> {
     let mut after_magic = header.get(MAGIC.len()..).unwrap_or_default();
-    let length = field::u32_le(&mut after_magic).ok_or_else(|| damaged("Run index header is truncated"))? as usize;
-    if length < HEADER_LENGTH || !length.is_multiple_of(ALIGNMENT) { return Err(damaged("Run index prefix has an invalid length")); }
-    Ok(length)
+    let length = field::u32_le(&mut after_magic).ok_or_else(|| damaged("Run index header is truncated"))?;
+    if !prefix::is_formed(length) { return Err(damaged("Run index prefix has an invalid length")); }
+    Ok(length as usize)
 }
 
 pub(crate) struct StatisticsReader<R> {

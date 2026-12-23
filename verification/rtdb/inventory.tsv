@@ -4576,6 +4576,7 @@ verification/verus/block_entry/laws.rs	block_entry	verus	keep	r-w1-core	What the
 verification/verus/block_entry/proof.rs	-	verus	keep	r-w1-core	What the entry of a series block says of its rows, and when a read passes over the block by it	design	active
 verification/verus/block_entry/proof.rs	block_entry	verus	keep	r-w1-core	What the entry of a series block says of its rows, and when a read passes over the block by it	design	active
 rust/crates/format/src/run_index/page_leaves.rs	page_leaves	verus	keep	r-w1-core	Each data page of a file has one leaf, by one rule for the run index and for plain metadata	design	active
+rust/crates/format/src/run_index/prefix.rs	page_leaves	verus	keep	r-w1-core	A reader takes every prefix that the writer of a run index pads, and each block begins where the one before it ends	design	active
 verification/verus/page_leaves/area.json	-	verus	keep	r-w1-core	Each data page of a file has one leaf, by one rule for the run index and for plain metadata	design	active
 verification/verus/page_leaves/area.json	page_leaves	verus	keep	r-w1-core	Each data page of a file has one leaf, by one rule for the run index and for plain metadata	design	active
 verification/verus/page_leaves/laws.rs	-	verus	keep	r-w1-core	Each data page of a file has one leaf, by one rule for the run index and for plain metadata	design	active

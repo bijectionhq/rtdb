@@ -19,18 +19,17 @@ pub struct Hll { bytes: Vec<u8> }
 
 impl Hll {
     pub fn new(register_count: usize) -> Result<Self> {
-        if !register_count.is_power_of_two() || !(2..=(1 << 20)).contains(&register_count) {
+        if register_step::index_bits(register_count).is_none() {
             return Err(invalid("HLL register count must be a power of two between 2 and 1048576"));
         }
         Ok(Self { bytes: vec![0; register_count * 4] })
     }
 
     pub fn from_bytes(bytes: Vec<u8>) -> Result<Self> {
-        let count = bytes.len() / 4;
-        if bytes.len() % 4 != 0 || !count.is_power_of_two() || !(2..=(1 << 20)).contains(&count) {
+        let whole = bytes.len() % 4 == 0;
+        let Some(bits) = register_step::index_bits(bytes.len() / 4).filter(|_| whole) else {
             return Err(damaged("HLL must contain a power-of-two array of big-endian i32 registers"));
-        }
-        let bits = count.trailing_zeros();
+        };
         for register in bytes.chunks_exact(4) {
             let value = i32::from_be_bytes(register.try_into().map_err(damaged)?);
             if !register_step::is_register(value, bits) { return Err(damaged("HLL register is outside its hash-width range")); }
