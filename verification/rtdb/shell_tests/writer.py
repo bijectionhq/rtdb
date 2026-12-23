@@ -3503,8 +3503,22 @@ class WriterShellTests(ShellCase):
             self.check_rejected_replacements("suspension", law, original, (replacement,))
         self.check_rejected_replacements(
             "suspension", "the scan classifies resolved writes history windows and restores",
-            "Some(EntryBatch::Application(tx)) if tx_commits_beyond_erasure(&tx) => return Ok(true),",
-            ("&& false\n    {\n        return Ok(true);",),
+            "Some(EntryBatch::Application(tx)) => tx_commits_beyond_erasure(&tx),",
+            ("Some(EntryBatch::Application(_)) => false,",),
+        )
+        for original, replacement in (
+            # The scan would call a staged part or a client's turn clean.
+            ("is_some_and(|edit| !edit.only_expires_releases())", "is_some_and(|_| false)"),
+            ("Record::Reservation(turn) => turn_commits_beyond_erasure(&turn.event),", "Record::Reservation(_) => false,"),
+            # The defect: a suspended database could not record a lapse, so it never finished an erasure purge.
+            ("Record::Reservation(turn) => turn_commits_beyond_erasure(&turn.event),", "Record::Reservation(_) => true,"),
+            ("if batch_beyond || record_beyond || structural {", "if batch_beyond || structural {"),
+        ):
+            self.check_rejected_replacements(
+                "suspension", "the scan classifies resolved writes history windows and restores", original, (replacement,))
+        self.check_rejected_replacements(
+            "suspension", "of the turn events only a lapse is recorded under a suspension",
+            "ReservationEvent::Lapsed => false,", ("ReservationEvent::Lapsed | ReservationEvent::Ended => false,",),
         )
 
     def test_a_suspended_database_held_for_erase_answers_suspended_never_not_here(self):

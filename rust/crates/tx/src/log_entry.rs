@@ -2,14 +2,14 @@
 //! The log band frames the bytes (`SegmentLog::frame`); what a record means is the writer's.
 
 use rtdb_value::coord::{Cut as Basis, HOME_OWNER};
-use rtdb_format::log_record::{AlignedRecordFacts, Record as Operation, RecordFacts, RecordProjection, ContinuingRecord as Record, record_projection, reservation::ReservationRecord};
+use rtdb_format::log_record::{AlignedRecordFacts, Record as Operation, RecordFacts, RecordProjection, ContinuingRecord as Record, record_projection, reservation::{ReservationEvent, ReservationRecord}};
 use {rtdb_value::coord::WriterEpoch, rtdb_log::segment_log::{SegmentLog, Entry, CapturedFrame, PreparedFrame, commitment::StoredFrame}};
 use logkeeper_contract::Lsn;
 use rtdb_history::frame_header::{ContinuingTime, FrameCoordinates, FrameHeader, FrameStream, HeaderInput, commitment::names_decision};
 use rtdb_value::schema::Schema;
 use rtdb_history::{Entry as HistoryEntry, SectionFamily, lineage::{Birth, ForkCatalog, ForkFilterOpening, ForkGenesis}};
 use crate::{record_effect::{Effect, written_units}, transact::{EntryBatch, TransactionRecord}};
-use rtdb_fold_persisted::history::held_copies_step::HeldCopiesStep;
+use rtdb_fold_persisted::history::{StagingRootEdit, held_copies_step::HeldCopiesStep};
 use rtdb_value::{coord::Version, error::{Anomaly, Result}, timestamp::Timestamp};
 
 use rtdb_lineage::{lineage::hold_fence::FrameClass, lineage::hold_fence::GatedFrame, lineage::hold_fence::HoldWrites};
@@ -607,7 +607,6 @@ pub fn decode_continuing_body(bytes: &[u8]) -> Result<ContinuingBody> {
 
 fn require_reservation_sections(edit: &ReservationRecord, sections: &HistoryEntry) -> Result<()> {
     use rtdb_fold_persisted::sections::TxBatch;
-    use rtdb_format::log_record::reservation::ReservationEvent;
     if sections.is_empty() { return Ok(()); }
     if matches!(edit.event, ReservationEvent::Ended)
         && sections.section(TxBatch::NAME).is_some()
@@ -760,19 +759,37 @@ pub fn committed_transactions(
     }).collect()
 }
 
-/// Whether the entry commits more than an erase: a transaction with any other effect, a history window or a restore.
+/// Whether an event of the turn book commits more than an erase. A turn that lapsed serves nothing, and an erase waits for
+/// a root without it, so a suspended database records its lapse. Every other event belongs to a client's attempt.
+fn turn_commits_beyond_erasure(event: &ReservationEvent) -> bool {
+    match event {
+        ReservationEvent::Lapsed => false,
+        ReservationEvent::Reserved { .. } | ReservationEvent::Redeemed { .. } | ReservationEvent::Ended => true,
+    }
+}
+
+/// Whether the entry commits more than an erase: a transaction with any other effect, a history window, a restore, a turn
+/// event other than a lapse, or an edit of the staged parts that does more than expire releases.
 pub fn commits_beyond_erasure(record: &Record, sections: &HistoryEntry, facts: &dyn RecordFacts) -> Result<bool> {
     let projection = record_projection(record, facts)?;
     if sections.any_in(SectionFamily::commits_beyond_erasure) {
         return Ok(true);
     }
-    match EntryBatch::read(sections)? {
-        Some(EntryBatch::Application(tx)) if tx_commits_beyond_erasure(&tx) => return Ok(true),
-        Some(EntryBatch::Trust(_)) | None if sections.section(<rtdb_fold_persisted::history::StagingRootEdit as Schema>::NAME).is_some() =>
-            return Ok(true),
-        _ => {}
-    }
-    if matches!(record, Record::Reservation(_)) || matches!(projection, RecordProjection::Structural { .. }) {
+    let batch_beyond = match EntryBatch::read(sections)? {
+        Some(EntryBatch::Application(tx)) => tx_commits_beyond_erasure(&tx),
+        Some(EntryBatch::Trust(_)) | None =>
+            sections.decode_section::<StagingRootEdit>()?.is_some_and(|edit| !edit.only_expires_releases()),
+    };
+    let record_beyond = match record {
+        Record::Reservation(turn) => turn_commits_beyond_erasure(&turn.event),
+        // The projection says what an extension commits.
+        Record::Beacon | Record::Extension(_) => false,
+    };
+    let structural = match &projection {
+        RecordProjection::Structural { .. } => true,
+        RecordProjection::None | RecordProjection::Commit { .. } | RecordProjection::Copy(_) => false,
+    };
+    if batch_beyond || record_beyond || structural {
         return Ok(true);
     }
     let mut beyond = false;
@@ -1136,6 +1153,41 @@ mod tests {
         assert!(sections_masking(&lineage_mask.sections).unwrap(), "a lineage mask is masking");
         assert!(!commits_beyond_erasure(&lineage_mask.record, &lineage_mask.sections, &AlignedRecordFacts).unwrap(),
             "a lineage mask is admitted on a suspended child as an erase effect");
+    }
+
+    #[test]
+    fn a_lapse_and_an_expiry_of_releases_commit_nothing_beyond_erasure_and_every_other_turn_or_staging_edit_does() {
+        use rtdb_fold_persisted::history::StagingRoot;
+        let beyond = |entry: &Entry<Record>| commits_beyond_erasure(&entry.record, &entry.sections, &AlignedRecordFacts).unwrap();
+        let turn = |event| entry_of(Record::Reservation(ReservationRecord { sequence: 1, event }));
+        assert!(!beyond(&turn(ReservationEvent::Lapsed)));
+        assert!(beyond(&turn(ReservationEvent::Ended)));
+        assert!(beyond(&turn(ReservationEvent::Reserved { principal: [1; 32], lapse: 5, footprint: vec![1] })));
+        assert!(beyond(&turn(ReservationEvent::Redeemed {
+            principal: [1; 32], lapse: 5, footprint: vec![1], predecessor: 1, attempt: [2; 32], lease_micros: 5,
+        })));
+
+        let page = |sequence| rtdb_format::cow_page::RootRef {
+            address: rtdb_value::object::PhysicalObjectName { database_id: uuid::Uuid::from_u128(0x00000000000040008000000000000002), sequence },
+            digest: rtdb_format::cow_page::PageDigest([4; 32]), length: 4096, height: 0, summary: vec![],
+        };
+        let root = |directory: Option<u64>, charged, ledger: Option<u64>| {
+            StagingRoot::new(directory.map(page), charged, ledger.map(page), None).unwrap()
+        };
+        let edit = |from, to| StagingRootEdit::new(from, to);
+        let held = || root(Some(3), 2048, Some(4));
+        assert!(!beyond(&section_entry(&edit(held(), root(Some(3), 2048, Some(5))))), "some releases expired");
+        assert!(!beyond(&section_entry(&edit(held(), root(Some(3), 2048, None)))), "every release expired");
+        for (other, why) in [
+            (edit(held(), root(Some(6), 2048, Some(5))), "a staged part changed"),
+            (edit(held(), root(Some(3), 1024, Some(5))), "its charge changed"),
+            (edit(held(), root(None, 0, Some(5))), "an abandon ends a part and records its release"),
+            (edit(root(Some(3), 2048, None), held()), "a first release"),
+            (edit(held(), held()), "no release left"),
+            (edit(held(), root(Some(3), 2048, Some(5))).at_stage_decision(Timestamp(1), None).unwrap(), "a decision took a time"),
+        ] {
+            assert!(beyond(&section_entry(&other)), "{why}");
+        }
     }
 
     fn entry_of(record: Record) -> Entry<Record> {

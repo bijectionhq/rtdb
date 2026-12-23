@@ -2741,6 +2741,38 @@ async fn an_erase_waits_for_a_root_without_a_turn_from_before_it_on_a_quiet_data
     assert_eq!(collector().review_images(&log, DATABASE, position).await.unwrap(), ImageStanding::Settled);
 }
 
+/// An erase waits for a root without the turns from before it. A suspended database cuts that root too, and its seat parks.
+#[tokio::test]
+async fn a_suspended_database_records_a_lapsed_turn_and_cuts_a_root_without_it() {
+    use crate::{ScopeRef, SeatGrant, WriterAdmission};
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut writer, epoch) = writer_with_history(&cell).await;
+    writer.options.reservation_policy = short_turns();
+    let conflict = conflict_over(&writer, b"other");
+    let deadline = Timestamp(writer.head().cut().system_time.0 + 500);
+    let grant = writer.redeem_local_conflict(epoch, conflict, deadline).await.unwrap();
+    writer.forks().retained_root(None).await.unwrap();
+    assert_eq!(writer.head().meta.reservation_register().reservations().count(), 1);
+    let fence = writer.head().cut().basis.position();
+    drop(writer);
+
+    cell.reach(grant.lapse.0);
+    let mut suspended = cell.writer_with_grant(DATABASE, 2, SeatGrant::from_admission(WriterAdmission::Suspended {
+        scope: ScopeRef { database_id: rtdb_store::register::Db(DATABASE), writer_epoch: epoch },
+        fence: Some(rtdb_value::coord::TerminalCut { position: fence, time_micros: None }),
+        retired_through: 0,
+    })).await;
+    suspended.flush_writer().flush().await.unwrap().expect("a root replaces the one that holds the lapsed turn");
+    assert_eq!(suspended.head().meta.reservation_register().reservations().count(), 0);
+    assert!(!suspended.root_holds_lapsed_turn().unwrap());
+    let head = suspended.require_prefix().unwrap().head;
+    assert_eq!(suspended.write_view().non_erase_through(head).await.unwrap(), None, "the scan finds the lapse clean");
+    let parked = suspended.seat_lifecycle().park_cold().await.unwrap();
+    suspended.seat_lifecycle().seal_parked(parked).await.unwrap();
+}
+
 /// A live history pin from before an erase holds no erase: the member parks, collection runs, and the review settles while
 /// the pin still stands. So no alert may send an operator to release one.
 #[tokio::test]

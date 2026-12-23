@@ -209,6 +209,7 @@ An erase does not wait for that room, because ordinary writes could otherwise fi
 At the limit a batch that commits only erasure, or that erases a stored version beside its other writes, draws on a reserve of 2^24 records (`ERASURE_RESERVE_RECORDS`), counted by `spent_past_limit`.
 Only such batches spend it, so an erase waits behind other erases and never behind writes that erase nothing, whatever evidence they left.
 `rtdb_tx::log_entry::commits_beyond_erasure` recognises a batch that is only erasure, the same rule that admits an erase to a suspended database: erases by unit, family resolutions and router retirements pass.
+The lapse of a turn passes too, as does a staging edit that only expires releases, because a flush records both before it cuts a root.
 A submit is atomic, so one that commits more draws on the reserve whole when `erases_stored_versions` finds that its resolved effects erase a stored version (`takes_reserve`).
 The writer decides this after it judges the submit, so an erase that selects nothing opens the reserve for no other write.
 A suspension is stricter and still refuses such a submit.

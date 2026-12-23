@@ -248,12 +248,12 @@ async fn a_record_that_a_suspension_refuses_gives_its_position_back() {
     let cell = Cell::new();
     let (mut writer, fence) = suspended_writer(&cell).await;
     let epoch = writer.authority().unwrap();
-    let lapsed = |sequence| ContinuingRecord::Reservation(ReservationRecord { sequence, event: ReservationEvent::Lapsed });
+    let ended = |sequence| ContinuingRecord::Reservation(ReservationRecord { sequence, event: ReservationEvent::Ended });
 
-    let refused = writer.writes().append_control(epoch, lapsed(1)).await.unwrap_err();
+    let refused = writer.writes().append_control(epoch, ended(1)).await.unwrap_err();
     assert_eq!(refused.code.name, SUSPENDED);
     assert!(writer.settled_prefix().is_ok(), "one record");
-    let refused = writer.writes().append_group(epoch, vec![ContinuingRecord::Beacon, lapsed(2)]).await.unwrap_err();
+    let refused = writer.writes().append_group(epoch, vec![ContinuingRecord::Beacon, ended(2)]).await.unwrap_err();
     assert_eq!(refused.code.name, SUSPENDED);
     assert!(writer.settled_prefix().is_ok(), "a group");
     assert_eq!(writer.head().cut().basis.position(), fence);

@@ -328,6 +328,13 @@ impl StagingRootEdit {
 
     pub fn decision_time(&self) -> Option<Timestamp> { self.time.map(|time| time.at) }
 
+    /// Whether the edit only takes releases out of the ledger: it decides nothing, and every staged part, its charge and
+    /// its custody stay as they are. Recording a release ends a staged part, so an edit that adds one is not of this form.
+    pub fn only_expires_releases(&self) -> bool {
+        self.time.is_none() && self.next.open == self.predecessor.open
+            && self.predecessor.release_ledger.is_some() && self.next.release_ledger != self.predecessor.release_ledger
+    }
+
     pub fn apply(self, held: &StagingRoot) -> Result<StagingRoot> {
         if &self.predecessor != held || (self.next == self.predecessor && self.time.is_none()) {
             return Err(invalid());

@@ -197,14 +197,39 @@ inductive Effect where
   | erase | tally | other
   deriving DecidableEq
 
+/-- The events of a database's turn book. -/
+inductive TurnEvent where
+  | reserved | redeemed | ended | lapsed
+  deriving DecidableEq
+
+/-- A staging root: `stock` names the staged parts with their charge and custody, and `releases` the ledger of releases. -/
+structure Staging where
+  stock : Option Nat
+  releases : Option Nat
+  deriving DecidableEq
+
+structure StagingEdit where
+  before : Staging
+  after : Staging
+  decided : Bool
+
+/-- `StagingRootEdit::only_expires_releases`. -/
+def StagingEdit.onlyExpires (edit : StagingEdit) : Prop :=
+  edit.after.stock = edit.before.stock ∧ edit.decided = false ∧
+    edit.before.releases ≠ none ∧ edit.after.releases ≠ edit.before.releases
+
 inductive Entry where
   | transaction (effects : List Effect)
   | historyWindow | restored | control
+  | turn (event : TurnEvent)
+  | staging (edit : StagingEdit)
 
 def Entry.commitsBeyondErasure : Entry → Prop
   | .transaction effects => Effect.other ∈ effects
   | .historyWindow | .restored => True
   | .control => False
+  | .turn event => event ≠ .lapsed
+  | .staging edit => ¬edit.onlyExpires
 
 def appendAdmitted (record : Record) (entry : Entry) : Prop :=
   record.blocksCommits = true → ¬entry.commitsBeyondErasure
@@ -221,6 +246,22 @@ theorem erasures_and_their_tallies_survive_the_append_check (record : Record) :
 theorem maintenance_records_survive_the_append_check (record : Record) :
     appendAdmitted record .control := by
   simp [appendAdmitted, Entry.commitsBeyondErasure]
+
+/-- An erase waits for a root without a turn from before it, so a suspended database has to record that the turn lapsed. -/
+theorem only_the_lapse_of_a_turn_is_admitted (record : Record) (event : TurnEvent)
+    (suspended : record.blocksCommits = true) :
+    appendAdmitted record (.turn event) ↔ event = .lapsed := by
+  cases event <;> simp [appendAdmitted, Entry.commitsBeyondErasure, suspended]
+
+theorem a_staging_edit_is_admitted_only_as_an_expiry_of_releases (record : Record) (edit : StagingEdit)
+    (suspended : record.blocksCommits = true) :
+    appendAdmitted record (.staging edit) ↔ edit.onlyExpires :=
+  ⟨fun admitted => Classical.not_not.mp (admitted suspended), fun expires _ beyond => beyond expires⟩
+
+/-- A Stage, an Abandon and a settlement each change the stock, so a suspended database refuses them outside an erase. -/
+theorem an_edit_of_the_staged_stock_is_no_expiry (edit : StagingEdit)
+    (changed : edit.after.stock ≠ edit.before.stock) : ¬edit.onlyExpires :=
+  fun expires => changed expires.1
 
 theorem verification_extends_only_a_clean_prefix (entries : Nat → Entry) (fence verified through : Nat)
     (prior : ∀ pos, fence < pos → pos ≤ verified → ¬(entries pos).commitsBeyondErasure)
