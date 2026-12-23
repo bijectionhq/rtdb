@@ -977,6 +977,13 @@ rust/crates/net/src/tls/mod.rs	terminate	shell	one server handshake through toki
 rust/crates/net/src/tls/validation.rs	supported_verify_schemes	shell	passes the call to rustls
 rust/crates/net/src/tls/validation.rs	verify_tls12_signature	shell	passes the call to rustls
 rust/crates/net/src/tls/validation.rs	verify_tls13_signature	shell	passes the call to rustls
+rust/crates/outbound/src/aws.rs	call	shell	passes the request to exchange; open callees: exchange (this file)
+rust/crates/outbound/src/connector.rs	connect_tcp	shell	check_destination decides the name and admit_socket_addr each address; open callees: check_destination (outbound/src/egress.rs), dial_resolved (this file), admit_socket_addr (outbound/src/egress.rs)
+rust/crates/outbound/src/connector.rs	upgrade_tls	shell	passes the call to secure; open callees: secure (this file)
+rust/crates/outbound/src/egress.rs	admit_url	shell	Destination::parse_http and check_destination decide; open callees: parse_http (this file), check_destination (this file)
+rust/crates/outbound/src/http_client.rs	admit_origin	shell	admit_url decides; open callees: admit_url (outbound/src/infrastructure.rs)
+rust/crates/outbound/src/http_stream.rs	charge	shell	the budget decides; a refusal ends the stream through fail
+rust/crates/outbound/src/http_stream.rs	chunk	shell	reads one chunk and passes it to charge; open callees: read_data (this file), charge (this file)
 rust/crates/reclaim-ledger/src/collection.rs	claim_log_tail	shell	passes the call to claim_log_tail_with_ring without a ring
 rust/crates/reclaim-ledger/src/collection.rs	claims	shell	takes the value of claims_listing; open callees: claims_listing (this file)
 rust/crates/reclaim-ledger/src/collection.rs	delete_final_retirement	shell	one delete of the record; open callees: delete_missing_ok (unit-store/src/passthrough.rs)
