@@ -340,18 +340,20 @@ impl SubmitTransaction {
     pub fn retry_key(&self) -> &rtdb_value::retry_identity::RetryIdentity { &self.retry_key }
 
     pub fn required_rights(&self) -> RightSet {
+        use tx::Mutation::{Delta, Erase, Observe, RequireUnique};
+
         let mut rights = if tx::erases_only(&self.ops, self.alternative.as_ref()) {
             RightSet::only(Right::Erase)
         } else {
             RightSet::only(Right::Write)
         };
         if self.ops.iter().chain(self.alternative.iter().flat_map(|branch| &branch.on_false))
-            .any(|op| matches!(op, tx::Mutation::Erase(_)))
+            .any(|op| matches!(op, Erase(_)))
         {
             rights = rights.with(Right::Erase);
         }
         if !self.guards.is_empty() || self.alternative.is_some()
-            || self.ops.iter().any(|op| matches!(op, tx::Mutation::Delta(_)))
+            || self.ops.iter().any(|op| matches!(op, Delta(_) | Observe(_) | RequireUnique(_)))
         {
             rights = rights.with(Right::Read);
         }
@@ -1000,6 +1002,19 @@ mod tests {
         let decoded = DecodedSubmit::decode(&wire, wire.encoded_len()).unwrap();
         assert_eq!(decoded.required_rights(), RightSet::only(Right::Write).with(Right::Read));
         assert_eq!(decoded.order.unwrap().transaction.unwrap().bind(db_log), single);
+        let probe = tx::UniqueCondition {
+            table: table.clone(), index: "by_data".into(), place: b"home".to_vec(), values: vec![Value::Int64(42)],
+        };
+        for (op, reads) in [
+            (tx::Mutation::Observe(guard.clone()), true),
+            (tx::Mutation::RequireUnique(probe), true),
+            (tx::Mutation::Add(bounded.clone()), false),
+        ] {
+            let wire = typed_wire::submit_to_wire(&tx::Submit { ops: vec![op], ..single.clone() }, database, "named", Some(4), None).unwrap();
+            let rights = DecodedSubmit::decode(&wire, wire.encoded_len()).unwrap().required_rights();
+            assert!(rights.contains(Right::Write));
+            assert_eq!(rights.contains(Right::Read), reads, "a condition named beside the writes reads as one that guards them");
+        }
         let add_condition = tx::Condition::Adds(tx::BoundedAddGroup::new(vec![bounded.clone()]).unwrap());
         let guard_condition = tx::Condition::Guards(tx::AssertionGroup::new(vec![guard.clone()]).unwrap());
         let unique_condition = tx::Condition::RequireUnique(tx::UniqueCondition {

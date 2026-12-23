@@ -371,7 +371,7 @@ impl Admitted<'_> {
             let permit = authorize_principal(ports.principal, ports.database, Right::Write, ports.node.now())?;
             provenance = write_provenance(ports.principal, ports.database.name(), permit)?;
         }
-        if request.uses_guards() {
+        if request.reads_rows() {
             authorize_principal(ports.principal, ports.database, Right::Read, ports.node.now())?;
         }
         let request = request.admitted_by(provenance)?;

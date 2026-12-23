@@ -22,7 +22,7 @@ impl NativeWrite {
 
     pub(crate) fn uses_erasure(&self) -> bool { self.0.uses_erasure() }
 
-    pub(crate) fn uses_guards(&self) -> bool { self.0.uses_guards() }
+    pub(crate) fn reads_rows(&self) -> bool { self.0.reads_rows() }
 
     pub(crate) fn uses_other_writes(&self) -> bool { self.0.uses_other_writes() }
 

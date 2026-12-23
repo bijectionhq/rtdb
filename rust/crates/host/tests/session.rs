@@ -107,6 +107,47 @@ async fn catalog_admission_discloses_only_readable_database_names() {
 }
 
 #[tokio::test]
+async fn a_native_put_of_an_absent_row_needs_read_and_a_plain_put_only_write() {
+    use rtdb_auth::{PolicyGrant, Right, RightSet};
+    use rtdb_session::{NativeWrite, ServiceAdmission, connection::{Caller, CallerOwner}};
+    use rtdb_tx::transaction_api::{NativeOutcome, request::{Branch, ClientWrite, Row, RowWrite, Window}};
+    use rtdb_value::{id::{EntityId, TableRef}, ordered::StructFields};
+    use tokio_util::sync::CancellationToken;
+
+    let placed = Placed::start(local()).await;
+    let memory = placed.node.memory();
+    let database = placed.node.catalog().database("rtdb").unwrap();
+    let admission = ServiceAdmission::new(placed.node.clone());
+    let cancellation = CancellationToken::new();
+    let put = |key: u8, if_absent| {
+        let mut then = Branch::default();
+        then.write(RowWrite::Put {
+            table: TableRef::new("public", "docs"), if_absent,
+            rows: vec![Row { id: EntityId::Integer(1), valid: None, cells: StructFields::default() }],
+        });
+        let request = ClientWrite {
+            key: rtdb_value::retry_identity::RetryIdentity::perpetual([key; 16]).unwrap(), require: vec![],
+            window: Window::default(), requires: vec![], guards: vec![], then, otherwise: Branch::default(),
+            anchor: None, client_admission_tag: None,
+        };
+        NativeWrite::from_request(request, memory.reserve(1024).unwrap()).unwrap()
+    };
+    let caller = |principal| Caller { owner: CallerOwner::Anonymous, principal, mac: None };
+    let write = RightSet::only(Right::Write);
+    let blind = caller(authz::configured_principal("blind", [("rtdb".into(), PolicyGrant::rights(write))].into(), memory).await);
+    let blind = admission.admit_database(&blind, &database, Right::Write, &cancellation).unwrap();
+    assert!(matches!(blind.transact(put(1, false)).await.unwrap().outcome, NativeOutcome::Then));
+    let refused = blind.transact(put(2, true)).await.err().unwrap();
+    assert_eq!(refused.code, rtdb_auth::errors::DATABASE_NOT_GRANTED, "whether the row is there is not told");
+
+    let seeing = write.with(Right::Read);
+    let seeing = caller(authz::configured_principal("seeing", [("rtdb".into(), PolicyGrant::rights(seeing))].into(), memory).await);
+    let seeing = admission.admit_database(&seeing, &database, Right::Write, &cancellation).unwrap();
+    assert!(matches!(seeing.transact(put(3, true)).await.unwrap().outcome, NativeOutcome::Refused(_)));
+    placed.stop().await;
+}
+
+#[tokio::test]
 async fn sql_execution_opens_under_its_bound_clock_without_changing_the_session_clock() {
     let (placed, mut session) = opened().await;
     let value = Value::Timestamp {

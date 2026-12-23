@@ -76,7 +76,9 @@ impl OrderedTransaction {
 
     pub fn uses_erasure(&self) -> bool { self.request.uses_erasure() }
 
-    pub fn uses_guards(&self) -> bool { !self.request.guards.is_empty() || !self.request.requires.is_empty() }
+    /// Whether its decision depends on stored rows that the request does not give: a guard, or a put only of an absent
+    /// row. Its answer then tells the caller about them.
+    pub fn reads_rows(&self) -> bool { self.request.reads_for_decision() }
 
     pub fn uses_other_writes(&self) -> bool {
         [&self.request.then, &self.request.otherwise].into_iter().any(|branch| {

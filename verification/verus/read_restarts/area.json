@@ -1,5 +1,5 @@
 {
-  "summary": "What a read does after an attempt lost a file: it restarts on the newest root, refuses once its restarts are spent, or fails with the attempt's error. The native and the Postgres query paths both count through it. Premise: the kind of an error says what was lost.",
+  "summary": "What a read does after an attempt lost a file: it restarts on the newest root, refuses once its restarts are spent, or fails with the attempt's error. The native, the Postgres and the Flight query paths count through it. Premise: the kind of an error says what was lost.",
   "caller_sources": [
     "rust/crates/session/src/restart.rs"
   ],
