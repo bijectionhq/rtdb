@@ -1451,6 +1451,9 @@ entity TypedFeedPage {
     -- A historical event with an admitted address retains its receipt when an erase replaces its images with an address-only event.
     -- After the interest's place and visibility checks, an erased address contains only the table and writer receipt.
     -- Its place, row identifier and before-image references are empty.
+    -- A put whose new image an interest does not select still ends the selected image that it replaced.
+    -- If that image expired before the put and no sweep had removed it, the interest gets a delete without a before-image.
+    -- If an erase masks that image, a reader with table-wide row authority gets an address-only event, unless the filter excludes the row by its identifier.
     -- R113. A hosted delete carries the selected predecessor image from the last version of each valid-time slice it removes.
     -- A denied or deleted version still covers its slice and cannot expose an older image in its place.
     -- When the erased family mask covers a replaced image, a reader with table-wide row authority gets an address-only delete under R61 marker admission, on both whole-commit and event pages.

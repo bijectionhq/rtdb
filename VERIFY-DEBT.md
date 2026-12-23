@@ -5340,3 +5340,8 @@ It may name a row as stale because `glue.py` certifies the function; delete such
 - `refactor(writer)` decides in `pipeline/flush/drop_scope.rs` which log segments a writer lets go (Verus area `drop_scope`, 4 functions, 4 laws, 4 controls).
   One law joins it to `settles_before_barrier` of the drop journal. The behaviour is the same, and the rules in `suspension` and `retained-trust-predecessor` follow the text.
   Owes a build, `cargo test --locked -p rtdb-writer drop`, the area with its controls, the shell tests of those rules, clippy and the census. The index tables are owed.
+- `fix(typed)` tells an interest of a put that takes a row out of its selection where the feed cannot show the replaced image.
+  An image that expired unswept ends as a delete, and an image that an erase hides ends as an address-only event for a reader of every row.
+  Both were left out without a word, in the hosted and the embedded feed.
+  `RTDB.Read.FeedTold` proves for rows without valid time that each selected commit of a page has a group (`fed`), and that the images count the rows where nothing expired or was masked (`sizes`).
+  Nothing was run. Owed: `cargo test --locked -p rtdb-typed a_put_that_leaves_the_selection`, the change tests of `rtdb-typed-memory` and `rtdb-adapter-server`, a Lean build of the module, and the rendered index tables.

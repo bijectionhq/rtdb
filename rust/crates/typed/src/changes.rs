@@ -394,8 +394,12 @@ impl<Image> RowChange<Image> {
     }
 
     /// Match only the admitted, masked images. Projection follows both predicate evaluations.
+    ///
+    /// A put that no longer matches still ends what it replaced (`RTDB.Read.FeedTold`). A row that expired unswept before
+    /// `at` ends as a delete that shows no image of it. `masked_before` says that an erase hides a replaced image from a
+    /// reader of every row: the image may have matched, so the event is told by its receipt alone.
     fn matching(
-        mut self, selection: &Selection, valid: ValidSelect, visible: bool, at: i64,
+        mut self, selection: &Selection, valid: ValidSelect, visible: bool, at: i64, masked_before: bool,
         row: impl Fn(&Image) -> &Row,
     ) -> Option<Self> {
         if selection.table != self.table
@@ -414,20 +418,27 @@ impl<Image> RowChange<Image> {
         {
             return None;
         }
-        let matches = |image: &Image| {
+        let selects = |image: &Image| {
             let row = row(image);
-            valid.admits(&row.valid) && row.live_at(at) && selection.matches(row)
+            valid.admits(&row.valid) && selection.matches(row)
         };
-        self.before.retain(matches);
+        self.before.retain(selects);
+        let ended = !self.before.is_empty();
+        self.before.retain(|image| row(image).live_at(at));
         if let ChangeAction::Put(after) = &self.action {
-            if visible && matches(after) {
+            if visible && selects(after) && row(after).live_at(at) {
                 if selection.projection == ChangeProjection::Ids { self.action = ChangeAction::Touched; }
-            } else if !self.before.is_empty() {
+            } else if ended {
                 self.action = ChangeAction::Delete;
+            } else if masked_before && selection.filter.as_ref().is_none_or(|filter| filter.may_match_id(&self.id)) {
+                self.action = ChangeAction::ErasedAddress;
+                self.place.clear();
+                self.id.clear();
+                return Some(self);
             } else {
                 return None;
             }
-        } else if self.before.is_empty()
+        } else if !ended
             && (!visible || (valid != ValidSelect::All && matches!(self.action, ChangeAction::Delete)))
         {
             return None;
@@ -484,7 +495,7 @@ impl<Image: Borrow<Row>> RowChange<Image> {
         {
             return Err(incomplete());
         }
-        let Some(change) = self.matching(selection, valid, visible, at, |image| image.borrow()) else { return Ok(None) };
+        let Some(change) = self.matching(selection, valid, visible, at, masked_before, |image| image.borrow()) else { return Ok(None) };
         let mut project = |image: Image| {
             let row: &Row = image.borrow();
             let key = (&selection.projection, std::ptr::from_ref(row));
@@ -815,16 +826,48 @@ mod tests {
             table: table.clone(), place: b"shop".to_vec(), id: id.to_vec(),
             before: Vec::new(), action: ChangeAction::Delete,
         };
-        assert!(delete(b"a").matching(&selection, ValidSelect::All, true, 0, |row| row).is_none());
-        assert!(delete(b"m").matching(&selection, ValidSelect::All, true, 0, |row| row).is_some());
-        assert!(delete(b"m").matching(&selection, ValidSelect::All, false, 0, |row| row).is_none());
+        assert!(delete(b"a").matching(&selection, ValidSelect::All, true, 0, false, |row| row).is_none());
+        assert!(delete(b"m").matching(&selection, ValidSelect::All, true, 0, false, |row| row).is_some());
+        assert!(delete(b"m").matching(&selection, ValidSelect::All, false, 0, false, |row| row).is_none());
         let erased = RowChange { action: ChangeAction::ErasedAddress, ..delete(b"a") };
-        assert!(erased.matching(&selection, ValidSelect::All, true, 0, |row| row).unwrap().id.is_empty());
+        assert!(erased.matching(&selection, ValidSelect::All, true, 0, false, |row| row).unwrap().id.is_empty());
         selection.filter = Some(Filter::Or(vec![lower, field]));
-        assert!(delete(b"a").matching(&selection, ValidSelect::All, true, 0, |row| row).is_some());
+        assert!(delete(b"a").matching(&selection, ValidSelect::All, true, 0, false, |row| row).is_some());
         selection.filter = Some(Filter::Compare { column: Column::Id, op: Compare::Eq, value: Value::Id(b"m".to_vec()) });
-        assert!(delete(b"a").matching(&selection, ValidSelect::All, true, 0, |row| row).is_none());
-        assert!(delete(b"m").matching(&selection, ValidSelect::All, true, 0, |row| row).is_some());
+        assert!(delete(b"a").matching(&selection, ValidSelect::All, true, 0, false, |row| row).is_none());
+        assert!(delete(b"m").matching(&selection, ValidSelect::All, true, 0, false, |row| row).is_some());
+    }
+
+    #[test]
+    fn a_put_that_leaves_the_selection_ends_an_expired_or_masked_predecessor() {
+        let table = TableName::new("app", "offers").unwrap();
+        let row = |title: &str, expires| Row {
+            id: b"m".to_vec(), place: b"shop".to_vec(), valid: ValidTime::ALWAYS, expires,
+            units: BTreeSet::new(), columns: [("title".into(), Value::Utf8(title.into()))].into(),
+        };
+        let put = |before: Vec<Row>| RowChange {
+            table: table.clone(), place: b"shop".to_vec(), id: b"m".to_vec(), before, action: ChangeAction::Put(row("new", None)),
+        };
+        let selection = |projection, column, value| Selection {
+            table: table.clone(), places: BTreeSet::new(), families: BTreeSet::new(), projection,
+            filter: Some(Filter::Compare { column, op: Compare::Eq, value }),
+        };
+        for projection in [ChangeProjection::Full, ChangeProjection::Ids] {
+            let left = selection(projection.clone(), Column::Field("title".into()), Value::Utf8("old".into()));
+            let select = |change: RowChange, masked| change.matching(&left, ValidSelect::All, true, 10, masked, |row| row);
+
+            let expired = select(put(vec![row("old", Some(5))]), false).unwrap();
+            assert_eq!((expired.action, expired.id, expired.before), (ChangeAction::Delete, b"m".to_vec(), Vec::new()));
+            assert!(select(put(vec![row("other", Some(5))]), false).is_none());
+
+            let masked = select(put(Vec::new()), true).unwrap();
+            assert_eq!(masked.action, ChangeAction::ErasedAddress);
+            assert!(masked.place.is_empty() && masked.id.is_empty() && masked.before.is_empty());
+            assert!(select(put(Vec::new()), false).is_none());
+
+            let elsewhere = selection(projection, Column::Id, Value::Id(b"a".to_vec()));
+            assert!(put(Vec::new()).matching(&elsewhere, ValidSelect::All, true, 10, true, |row| row).is_none());
+        }
     }
 
     #[test]
