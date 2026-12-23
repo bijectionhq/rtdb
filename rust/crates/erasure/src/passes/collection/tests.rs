@@ -2386,7 +2386,7 @@ async fn collect_orphans_samples_witness_before_listing_claims_so_concurrent_pub
     let armed = Arc::new(AtomicBool::new(false));
     let fired = Arc::new(AtomicBool::new(false));
     let store_slot = Arc::new(OnceLock::new());
-    let claims_prefix = CollectionRecords::claims_prefix(CHILD);
+    let claims_prefix = CollectionRecords::claims_prefix(CHILD).unwrap().to_string();
 
     let blob = MemoryBlobStore::new("ns-collection-race");
     let (opened, retirement) = blob.open_decorated(&StorageRoot::root(), {

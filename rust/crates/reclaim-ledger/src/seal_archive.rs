@@ -1,6 +1,6 @@
 //! Immutable evidence packs and their per-database manifest.
 
-use rtdb_unit_store::unit_store::UnitStore;
+use rtdb_unit_store::{scoped_path::ScopedObjectPath, unit_store::UnitStore};
 use std::collections::BTreeSet;
 
 use bytes::Bytes;
@@ -133,16 +133,14 @@ impl<'a> Archive<'a> {
         Self { store, domain, database, replication }
     }
 
-    fn prefix(&self) -> String {
-        format!("{}/packs/", receipt_seals::directory(self.domain, self.database))
-    }
+    fn directory(&self) -> Result<ScopedObjectPath> { receipt_seals::prefix(self.domain, self.database) }
 
     fn key(&self, range: SegmentRange) -> Result<ObjectKey> {
-        Ok(ObjectKey::new(format!("{}{}", self.prefix(), range.name()))?)
+        Ok(self.directory()?.object(format!("packs/{}", range.name()))?)
     }
 
     fn manifest_key(&self) -> Result<ObjectKey> {
-        Ok(ObjectKey::new(format!("{}/manifest", receipt_seals::directory(self.domain, self.database)))?)
+        Ok(self.directory()?.object("manifest")?)
     }
 
     /// The manifest's retired physical prefix and each published pack's inclusive LSN range above it.
@@ -314,8 +312,10 @@ impl<'a> Archive<'a> {
     }
 
     pub fn expired_upload(&self, key: &ObjectKey, floor: Lsn) -> bool {
-        floor > Lsn(0) && key.as_str().strip_prefix(&self.prefix()).and_then(SegmentRange::parse)
-            .is_some_and(|range| range.last < floor)
+        floor > Lsn(0) && self.directory().is_ok_and(|owned| {
+            owned.name(key.as_str()).and_then(|name| name.strip_prefix("packs/")).and_then(SegmentRange::parse)
+                .is_some_and(|range| range.last < floor)
+        })
     }
 
     pub async fn forget_deleted(&self, deleted: &BTreeSet<&ObjectKey>) -> Result<()> {

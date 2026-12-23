@@ -287,15 +287,18 @@ struct PageSubjects {
 }
 
 /// The directory of `issuer`'s entries in `domain`.
-fn entries(domain: &str, issuer: Uuid) -> String {
-    format!("data/{domain}/erase-ledger/{}", issuer.simple())
+fn entries(domain: &str, issuer: Uuid) -> Result<ScopedObjectPath> {
+    Ok(ScopedObjectPath::new(format!("data/{domain}/erase-ledger"), issuer)?)
+}
+
+/// The directory of the pages of `issuer`'s entries in `domain`.
+fn pages(domain: &str, issuer: Uuid) -> Result<ScopedObjectPath> {
+    Ok(ScopedObjectPath::new(format!("data/{domain}/erase-ledger/pages"), issuer)?)
 }
 
 /// Every prefix `issuer`'s ledger lives under in `domain`: its entries, their pages, and its puncture records.
 pub fn prefixes(domain: &str, issuer: Uuid) -> Result<[ScopedObjectPath; 3]> {
-    let directory = |path: String| ScopedObjectPath::directory(issuer, path);
-    Ok([directory(entries(domain, issuer))?, directory(format!("data/{domain}/erase-ledger/pages/{}", issuer.simple()))?,
-        directory(punctured_prefix(domain, issuer))?])
+    Ok([entries(domain, issuer)?, pages(domain, issuer)?, punctured_prefix(domain, issuer)?])
 }
 
 /// How a refresh reads an ancestor's masking mark.
@@ -565,13 +568,13 @@ fn parse_hex_position(segment: &str, key: &ObjectKey) -> Result<u64> {
 
 /// Where the erase job records, for each of `issuer`'s erases, that its keyring swap punctured, and under it each
 /// database whose log has carried a `Punctured` for it.
-fn punctured_prefix(domain: &str, issuer: Uuid) -> String {
-    format!("data/{domain}/erase-ledger/punctured/{}", issuer.simple())
+fn punctured_prefix(domain: &str, issuer: Uuid) -> Result<ScopedObjectPath> {
+    Ok(ScopedObjectPath::new(format!("data/{domain}/erase-ledger/punctured"), issuer)?)
 }
 
 /// Records that the erase job's swap for `issuer`'s erase at `position` punctured; create-only.
 pub async fn record_punctured(store: &UnitStore, domain: &str, issuer: Uuid, position: u64) -> Result<()> {
-    put_once(store, &ObjectKey::new(format!("{}/{position:016x}", punctured_prefix(domain, issuer)))?).await
+    put_once(store, &punctured_prefix(domain, issuer)?.object(format!("{position:016x}"))?).await
 }
 
 /// The database whose log carries, or owes, a `Punctured`. The record's name also holds the erase's issuer, a database too,
@@ -581,7 +584,7 @@ pub struct LoggingDatabase(pub Uuid);
 
 /// Records that `database`'s log carries a `Punctured` for `issuer`'s erase at `position`; create-only.
 pub async fn record_logged_puncture(store: &UnitStore, domain: &str, issuer: Uuid, position: u64, database: LoggingDatabase) -> Result<()> {
-    put_once(store, &ObjectKey::new(format!("{}/{position:016x}/{}", punctured_prefix(domain, issuer), database.0.simple()))?).await
+    put_once(store, &punctured_prefix(domain, issuer)?.object(format!("{position:016x}/{}", database.0.simple()))?).await
 }
 
 pub use super::finished::PunctureLeft;
@@ -600,10 +603,10 @@ pub async fn puncture_left(
             Err(error) => Err(error.into()),
         }
     }
-    let base = format!("{}/{position:016x}", punctured_prefix(domain, issuer));
-    let marked = present(store, ObjectKey::new(base.clone())?).await?;
+    let punctured = punctured_prefix(domain, issuer)?;
+    let marked = present(store, punctured.object(format!("{position:016x}"))?).await?;
     if !finished::may_have_punctured(marked, swept, unfinished) { return Ok(PunctureLeft::Nothing); }
-    let carried = present(store, ObjectKey::new(format!("{base}/{}", database.0.simple()))?).await?;
+    let carried = present(store, punctured.object(format!("{position:016x}/{}", database.0.simple()))?).await?;
     Ok(finished::puncture_left(marked, swept, unfinished, carried))
 }
 
@@ -635,8 +638,8 @@ enum PunctureKey {
 }
 
 impl PunctureKey {
-    fn parse(prefix: &str, key: &ObjectKey) -> Result<Self> {
-        let Some(tail) = key.as_str().strip_prefix(prefix).and_then(|rest| rest.strip_prefix('/')) else {
+    fn parse(directory: &ScopedObjectPath, key: &ObjectKey) -> Result<Self> {
+        let Some(tail) = directory.name(key.as_str()) else {
             return Err(corrupt(format!("Unexpected punctured key {}", key.as_str())));
         };
         let mut parts = tail.split('/');
@@ -655,10 +658,10 @@ impl PunctureKey {
 /// malformed or extra-segment key), opens every base unit and every sibling unit naming `database` through the store's
 /// opening read, passes over other databases' siblings unopened, and fails closed on any decode or opening error.
 pub async fn unlogged_punctures(store: &UnitStore, domain: &str, issuer: Uuid, database: LoggingDatabase) -> Result<UnloggedPunctures> {
-    let prefix = punctured_prefix(domain, issuer);
+    let directory = punctured_prefix(domain, issuer)?;
     let (mut punctured, mut logged) = (BTreeSet::new(), BTreeSet::new());
-    for object in store.list(Some(&ObjectKey::new(prefix.clone())?)).await? {
-        match PunctureKey::parse(&prefix, &object.key)? {
+    for object in store.list(Some(directory.key())).await? {
+        match PunctureKey::parse(&directory, &object.key)? {
             PunctureKey::Base { position } => match store.read_object(&object.key, ObjectRead::Whole).await {
                 Ok(bytes) => {
                     if !bytes.is_empty() {
@@ -700,7 +703,7 @@ pub async fn put_unit(sealing: &UnitStore, key: ObjectKey, bytes: Bytes) -> rtdb
 }
 
 pub(super) fn entry_key(domain: &str, issuer: Uuid, position: u64) -> Result<ObjectKey> {
-    Ok(ObjectKey::new(format!("{}/{position:016x}", entries(domain, issuer)))?)
+    Ok(entries(domain, issuer)?.object(format!("{position:016x}"))?)
 }
 
 /// Pages live outside the entry directory, so that a listing of it names only entries. All sets of an entry's position lie
@@ -711,7 +714,7 @@ pub fn page_key(domain: &str, issuer: Uuid, position: u64, set: u32, table: usiz
 }
 
 pub(super) fn page_prefix(domain: &str, issuer: Uuid, position: u64) -> Result<ObjectKey> {
-    Ok(ObjectKey::new(format!("data/{domain}/erase-ledger/pages/{}/{position:016x}", issuer.simple()))?)
+    Ok(pages(domain, issuer)?.object(format!("{position:016x}"))?)
 }
 
 pub(super) fn corrupt(error: impl std::fmt::Display) -> Anomaly {
@@ -724,11 +727,11 @@ pub async fn stored_positions(store: &UnitStore, domain: &str, issuer: Uuid) -> 
 }
 
 async fn stored_listing(store: &UnitStore, domain: &str, issuer: Uuid) -> Result<rtdb_blob::Listing<Vec<u64>>> {
-    let prefix = entries(domain, issuer);
+    let directory = entries(domain, issuer)?;
     let mut listed = Vec::new();
-    let listing = store.listing(&ObjectKey::new(prefix.clone())?).await?;
+    let listing = store.listing(directory.key()).await?;
     for object in listing.iter() {
-        let Some(tail) = object.key.as_str().strip_prefix(&prefix).and_then(|rest| rest.strip_prefix('/')) else {
+        let Some(tail) = directory.name(object.key.as_str()) else {
             return Err(corrupt(format!("Unexpected erase-ledger key {}", object.key.as_str())));
         };
         if tail.contains('/') {
@@ -2574,7 +2577,7 @@ mod tests {
         record_punctured(sealing.as_ref(), "test", issuer, 7).await.unwrap();
         keys.publish().await.unwrap();
 
-        let sibling = ObjectKey::new(format!("{}/{:016x}/{}", punctured_prefix("test", issuer), 7u64, asking.simple())).unwrap();
+        let sibling = ObjectKey::new(format!("{}/{:016x}/{}", punctured_prefix("test", issuer).unwrap(), 7u64, asking.simple())).unwrap();
         raw.plant(&sibling, Bytes::new()).await;
 
         let err = unlogged_punctures(units.as_ref(), "test", issuer, LoggingDatabase(asking)).await.unwrap_err();
@@ -2590,8 +2593,8 @@ mod tests {
         record_logged_puncture(sealing.as_ref(), "test", issuer, 9, LoggingDatabase(other)).await.unwrap();
         keys.publish().await.unwrap();
 
-        let src = ObjectKey::new(format!("{}/{:016x}/{}", punctured_prefix("test", issuer), 9u64, other.simple())).unwrap();
-        let dst = ObjectKey::new(format!("{}/{:016x}/{}", punctured_prefix("test", issuer), 9u64, asking.simple())).unwrap();
+        let src = ObjectKey::new(format!("{}/{:016x}/{}", punctured_prefix("test", issuer).unwrap(), 9u64, other.simple())).unwrap();
+        let dst = ObjectKey::new(format!("{}/{:016x}/{}", punctured_prefix("test", issuer).unwrap(), 9u64, asking.simple())).unwrap();
         let ciphertext = raw.read(&src).await;
         raw.plant(&dst, ciphertext).await;
 
@@ -2607,7 +2610,7 @@ mod tests {
         record_punctured(sealing.as_ref(), "test", issuer, 12).await.unwrap();
         keys.publish().await.unwrap();
 
-        let other_sibling = ObjectKey::new(format!("{}/{:016x}/{}", punctured_prefix("test", issuer), 12u64, other.simple())).unwrap();
+        let other_sibling = ObjectKey::new(format!("{}/{:016x}/{}", punctured_prefix("test", issuer).unwrap(), 12u64, other.simple())).unwrap();
         raw.plant(&other_sibling, Bytes::from_static(b"unopenable plant for another db")).await;
 
         let unlogged = unlogged_punctures(units.as_ref(), "test", issuer, LoggingDatabase(asking)).await.unwrap();
@@ -2622,7 +2625,7 @@ mod tests {
         record_punctured(sealing.as_ref(), "test", issuer, 15).await.unwrap();
         keys.publish().await.unwrap();
 
-        let base = ObjectKey::new(format!("{}/{:016x}", punctured_prefix("test", issuer), 15u64)).unwrap();
+        let base = ObjectKey::new(format!("{}/{:016x}", punctured_prefix("test", issuer).unwrap(), 15u64)).unwrap();
         let left = async |database, swept, unfinished| {
             puncture_left(&units, "test", issuer, 15, LoggingDatabase(database), swept, unfinished).await.unwrap()
         };
@@ -2645,7 +2648,7 @@ mod tests {
     async fn unlogged_punctures_aborts_on_malformed_or_extra_segment_keys() {
         let (raw, units) = sealed_store().await;
         let (issuer, asking) = (Uuid::from_u128(50), Uuid::from_u128(51));
-        let extra = ObjectKey::new(format!("{}/{:016x}/{}/extra", punctured_prefix("test", issuer), 1u64, asking.simple())).unwrap();
+        let extra = ObjectKey::new(format!("{}/{:016x}/{}/extra", punctured_prefix("test", issuer).unwrap(), 1u64, asking.simple())).unwrap();
         raw.plant(&extra, Bytes::new()).await;
 
         let err = unlogged_punctures(units.as_ref(), "test", issuer, LoggingDatabase(asking)).await.unwrap_err();

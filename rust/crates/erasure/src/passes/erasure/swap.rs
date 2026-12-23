@@ -950,10 +950,10 @@ async fn repair_link(
 }
 
 fn repair_successor(link: &Successor, target: &PatchPage, issuer: Uuid, domain: &str) -> Result<Successor> {
-    let prefix = format!("{}/", super::patch_prefix(domain, issuer));
+    let patches = super::patch_prefix(domain, issuer)?;
     if link.scope != issuer.into_bytes() || link.page != 0 || link.segment == 0
         || ![link.patch.as_str(), target.patch.as_str()].into_iter().all(|key| {
-            key.starts_with(&prefix) && super::condemned_by(key) == Some((issuer, link.segment))
+            patches.name(key).is_some() && super::condemned_by(key) == Some((issuer, link.segment))
         })
         || super::patch::PatchKind::of(target.patch.as_str())? != super::patch::PatchKind::Pages
     {
@@ -1141,7 +1141,7 @@ fn swap_needs_a_strict_remaining_upload_margin() {
 #[test]
 fn overlay_repair_preserves_the_original_erase_and_refuses_foreign_custody() {
     let issuer = Uuid::from_u128(1);
-    let prefix = super::patch_prefix("test", issuer);
+    let prefix = super::patch_prefix("test", issuer).unwrap();
     let link = Successor { patch: format!("{prefix}/0000000000000007-a.meta"), page: 0, scope: issuer.into_bytes(), segment: 7 };
     let target = PatchPage { patch: ObjectKey::new(format!("{prefix}/0000000000000007-b.pages")).unwrap(), page: 3 };
     let repaired = repair_successor(&link, &target, issuer, "test").unwrap();

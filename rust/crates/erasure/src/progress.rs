@@ -530,24 +530,24 @@ impl<'a> EraseProgressRecords<'a> {
     }
 
     /// The whole-issuer prefix swept by the disposer before key destruction.
-    pub fn issuer_prefix(domain: &str, issuer: Uuid) -> String {
-        format!("data/{domain}/erase-progress/{}", issuer.simple())
+    pub fn issuer_prefix(domain: &str, issuer: Uuid) -> Result<ScopedObjectPath> {
+        Ok(ScopedObjectPath::new(format!("data/{domain}/erase-progress"), issuer)?)
     }
 
     /// Every prefix `issuer`'s erase ledger and erase progress live under in `domain`, swept by disposal once no
     /// descendant reads it.
     pub(crate) fn disposal_prefixes(domain: &str, issuer: Uuid) -> Result<Vec<ScopedObjectPath>> {
         let mut prefixes = Vec::from(erase_ledger::prefixes(domain, issuer)?);
-        prefixes.push(ScopedObjectPath::directory(issuer, Self::issuer_prefix(domain, issuer))?);
+        prefixes.push(Self::issuer_prefix(domain, issuer)?);
         Ok(prefixes)
     }
 
-    fn position_prefix(&self, issuer: Uuid, position: u64) -> String {
-        format!("{}/{position:016x}", Self::issuer_prefix(self.domain, issuer))
+    fn position_prefix(&self, issuer: Uuid, position: u64) -> Result<ObjectKey> {
+        Ok(Self::issuer_prefix(self.domain, issuer)?.object(format!("{position:016x}"))?)
     }
 
     fn record_key(&self, issuer: Uuid, position: u64, digest: &[u8; 32]) -> Result<ObjectKey> {
-        Ok(ObjectKey::new(format!("{}/{}", self.position_prefix(issuer, position), hex_bytes(digest)))?)
+        Ok(self.position_prefix(issuer, position)?.join(&ObjectKey::new(hex_bytes(digest))?)?)
     }
 
     /// Writes `value` create-only under its canonical SHA-256 value-digest name.
@@ -567,10 +567,10 @@ impl<'a> EraseProgressRecords<'a> {
     }
 
     async fn open_records(&self, issuer: Uuid, position: u64) -> Result<BTreeMap<[u8; 32], EraseProgress>> {
-        let prefix = self.position_prefix(issuer, position);
+        let prefix = self.position_prefix(issuer, position)?;
         let mut records = BTreeMap::new();
-        for object in self.store.list(Some(&ObjectKey::new(prefix.clone())?)).await? {
-            let digest = parse_progress_digest(&prefix, &object.key)?;
+        for object in self.store.list(Some(&prefix)).await? {
+            let digest = parse_progress_digest(prefix.as_str(), &object.key)?;
             let bytes = self.store.read_object(&object.key, ObjectRead::Whole).await?;
             let record = verify_and_decode(&object.key, digest, &bytes)?;
             if records.insert(digest, record).is_some() {
@@ -582,10 +582,10 @@ impl<'a> EraseProgressRecords<'a> {
 
     /// Disposal also covers positions whose ledger entry has already been retired.
     pub(crate) async fn close_issuer_swaps(&self, issuer: Uuid) -> Result<bool> {
-        let prefix = format!("{}/", Self::issuer_prefix(self.domain, issuer));
+        let directory = Self::issuer_prefix(self.domain, issuer)?;
         let mut positions = BTreeSet::new();
-        for object in self.store.list(Some(&ObjectKey::new(Self::issuer_prefix(self.domain, issuer))?)).await? {
-            let at = object.key.as_str().strip_prefix(&prefix).and_then(|path| path.split_once('/'))
+        for object in self.store.list(Some(directory.key())).await? {
+            let at = directory.name(object.key.as_str()).and_then(|path| path.split_once('/'))
                 .and_then(|(at, _)| parse_u64_hex16(at)).ok_or_else(|| fault("Malformed erase progress position"))?;
             positions.insert(at);
         }
@@ -920,7 +920,7 @@ mod tests {
     fn disposal_sweeps_the_erase_ledger_and_erase_progress_prefixes_only() {
         let issuer = Uuid::from_u128(1);
         let mut expected = Vec::from(erase_ledger::prefixes("test", issuer).unwrap().map(|prefix| prefix.to_string()));
-        expected.push(EraseProgressRecords::issuer_prefix("test", issuer));
+        expected.push(EraseProgressRecords::issuer_prefix("test", issuer).unwrap().to_string());
         let swept: Vec<_> = EraseProgressRecords::disposal_prefixes("test", issuer).unwrap().iter().map(ToString::to_string).collect();
         assert_eq!(swept, expected);
     }
@@ -1400,7 +1400,7 @@ mod tests {
         let (bytes, _) = canonical_bytes(&value).unwrap();
         let wrong_digest_key = records.record_key(issuer, 6, &[0xbb; 32]).unwrap();
         erase_ledger::put_unit(sealing.as_ref(), wrong_digest_key, Bytes::from(bytes)).await.unwrap();
-        let extra = ObjectKey::new(format!("{}/{:016x}/not-a-digest/extra", EraseProgressRecords::issuer_prefix("test", issuer), 8u64)).unwrap();
+        let extra = ObjectKey::new(format!("{}/{:016x}/not-a-digest/extra", EraseProgressRecords::issuer_prefix("test", issuer).unwrap(), 8u64)).unwrap();
         erase_ledger::put_unit(sealing.as_ref(), extra, Bytes::from_static(b"x")).await.unwrap();
         keys.publish().await.unwrap();
 

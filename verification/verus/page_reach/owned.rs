@@ -23,4 +23,18 @@ fn one_owner(mine: &ObjectKey, theirs: &ObjectKey, key: &ObjectKey) -> (both: bo
     }
     own && other
 }
+
+/// The key that one database's directory gives to a name lies in that directory, and in no other database's. So a name, which
+/// says nothing of its database, reaches only the objects of the database whose directory is asked.
+fn a_name_stays_with_its_owner(mine: &ObjectKey, theirs: &ObjectKey, name: &ObjectKey) -> (out: (bool, bool))
+    requires mine.raw().len() == theirs.raw().len(), mine.raw() != theirs.raw(),
+    ensures out.0, !out.1,
+{
+    let Some(key) = mine.joined(name) else { return (true, false) };
+    proof! {
+        assert(key.raw().take(mine.raw().len() as int) =~= mine.raw());
+        assert(key.raw()[mine.raw().len() as int] == 47);
+    }
+    (key.is_under(mine), one_owner(mine, theirs, &key))
+}
 }

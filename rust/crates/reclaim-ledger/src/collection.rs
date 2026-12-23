@@ -1063,23 +1063,21 @@ impl<'a> CollectionRecords<'a> {
     /// Staged payload custody needs key puncture before removal.
     /// Segment journals are kept until the prepared completion receipt supplies their final extent and deadline.
     pub fn sweep_prefixes(database: Uuid) -> Result<[ScopedObjectPath; 4]> {
-        let id = database.simple();
-        let directory = |path: String| ScopedObjectPath::directory(database, path);
         Ok([
-            directory(format!("collection/roots/{id}"))?,
-            directory(Self::retired_prefix(database))?,
-            directory(format!("collection/final-retirement/{id}"))?,
+            ScopedObjectPath::new("collection/roots", database)?,
+            Self::retired_prefix(database)?,
+            ScopedObjectPath::new("collection/final-retirement", database)?,
             // The terminal fence survives disposal. Absence would reopen generation zero.
-            directory(Self::claims_prefix(database))?,
+            Self::claims_prefix(database)?,
         ])
     }
 
-    pub fn retired_prefix(database: Uuid) -> String {
-        format!("{RETIRED_PREFIX}/{}", database.simple())
+    pub fn retired_prefix(database: Uuid) -> Result<ScopedObjectPath> {
+        Ok(ScopedObjectPath::new(RETIRED_PREFIX, database)?)
     }
 
-    pub fn claims_prefix(database: Uuid) -> String {
-        format!("collection/claims/{}", database.simple())
+    pub fn claims_prefix(database: Uuid) -> Result<ScopedObjectPath> {
+        Ok(ScopedObjectPath::new("collection/claims", database)?)
     }
 
     pub fn tombstone_prefix(database: Uuid) -> String {
@@ -1324,7 +1322,7 @@ impl<'a> CollectionRecords<'a> {
 
     /// Reads one pending retirement record at a time in root order.
     pub async fn retirement_records(&self, database: Uuid) -> Result<impl futures::Stream<Item = Result<(ObjectKey, Retirement)>> + Send + '_> {
-        let prefix = ObjectKey::new(Self::retired_prefix(database))?;
+        let prefix = Self::retired_prefix(database)?.into_key();
         let mut keys: Vec<ObjectKey> = self.store.list(Some(&prefix)).await?.into_iter().map(|object| object.key).collect();
         keys.sort_by(|a, b| a.as_str().cmp(b.as_str()));
         let store = self.store;
@@ -2264,7 +2262,7 @@ impl<'a> CollectionRecords<'a> {
 
     /// Every claim of `database`, as a deletion takes them: an object that it does not name had no claim.
     pub async fn claims_listing(&self, database: Uuid) -> Result<rtdb_blob::Listing<BTreeMap<ObjectKey, Vec<Claim>>>> {
-        let prefix = ObjectKey::new(Self::claims_prefix(database))?;
+        let prefix = Self::claims_prefix(database)?.into_key();
         let mut by_object: BTreeMap<ObjectKey, Vec<Claim>> = BTreeMap::new();
         let listing = self.store.listing(&prefix).await?;
         for listed in listing.iter() {
@@ -2353,7 +2351,7 @@ impl<'a> CollectionRecords<'a> {
     /// deleted. Refuses all of them, and deletes none, where one is a claim of another database: what one database reads
     /// says nothing about the upload that another protects.
     pub async fn release_claims(&self, database: Uuid, claims: &[Claim]) -> Result<()> {
-        let owned = ScopedObjectPath::directory(database, Self::claims_prefix(database))?;
+        let owned = Self::claims_prefix(database)?;
         let keys = claims.iter().map(|claim| owned.admit(claim.key.clone())).collect::<std::result::Result<Vec<_>, _>>()?;
         for key in &keys {
             delete_missing_ok(self.store, key).await?;

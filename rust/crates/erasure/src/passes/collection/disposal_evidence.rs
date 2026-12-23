@@ -4,7 +4,6 @@ use super::{Reclamation, coverage::StoredGenerations, lineage};
 use crate::passes::collector::{RuledDrop, RuledDrops};
 use rtdb_blob::key::ObjectKey;
 use rtdb_erase_ledger::masking_mark::ClosedMark;
-use rtdb_fold_persisted::catalog::{database_id, page_directory};
 use rtdb_lineage::{lineage::{hold_fence::HoldFence, owed_erase::OwedErase, unread::{DisposedUnread, StatedStore, UnreadableProof, UnreadableRange}}, lineage_secrets};
 use rtdb_log::{DatabaseLog, ended::{EndKind, LogEnded}, lost_end::LostEnd, unread::{Accounting, Asked, DestroyedStores, UncoveredHistory, UndecidedOn, UndecidedSegment, UnreadableEvidence}};
 use rtdb_reclaim::{
@@ -555,15 +554,15 @@ impl DisposalInventory {
 /// handed no other database's object.
 pub(super) async fn inventory(store: &UnitStore, domain: &str, database: Uuid) -> Result<DisposalInventory> {
     let mut objects = vec![
-        ScopedObjectPath::directory(database, page_directory(database_id(database))?.as_str())?,
-        ScopedObjectPath::directory(database, format!("~rtdb-v1/{}", database.simple()))?,
-        ScopedObjectPath::directory(database, format!("db/{database}"))?,
+        ScopedObjectPath::catalog("catalog", database)?,
+        ScopedObjectPath::new("~rtdb-v1", database)?,
+        ScopedObjectPath::hyphenated("db", database)?,
         rtdb_reclaim_ledger::receipt_seals::prefix(domain, database)?,
         rtdb_reclaim_ledger::held_answers::HeldAnswers::prefix(database)?,
     ];
     objects.extend(CollectionRecords::sweep_prefixes(database)?);
     let progress = crate::progress::EraseProgressRecords::disposal_prefixes(domain, database)?;
-    let ledger = [ScopedObjectPath::directory(database, crate::passes::erasure::patch_prefix(domain, database))?];
+    let ledger = [crate::passes::erasure::patch_prefix(domain, database)?];
     Ok(DisposalInventory {
         objects_and_claims: list(store, objects).await?,
         progress: list(store, progress).await?,
@@ -601,6 +600,13 @@ mod tests {
         assert!(names.is_empty());
     }
 
+    #[test]
+    fn a_disposal_sweeps_the_directory_that_holds_the_catalog_pages() {
+        use rtdb_fold_persisted::catalog::{database_id, page_directory};
+        let db = Uuid::from_u128(9);
+        assert_eq!(ScopedObjectPath::catalog("catalog", db).unwrap().into_key(), page_directory(database_id(db)).unwrap());
+    }
+
     #[tokio::test]
     async fn absent_root_still_owes_its_registered_name() {
         let store = rtdb_unit_store::memory::units();
@@ -611,7 +617,7 @@ mod tests {
         store.admit_object(&root).await.unwrap();
         store.admit_object(&sibling).await.unwrap();
         assert!(!inventory(&store, "domain", db).await.unwrap().is_empty());
-        let [own, other] = [db, Uuid::nil()].map(|db| ScopedObjectPath::directory(db, format!("db/{db}")).unwrap());
+        let [own, other] = [db, Uuid::nil()].map(|db| ScopedObjectPath::hyphenated("db", db).unwrap());
         assert!(store.list(Some(own.key())).await.unwrap().is_empty());
         assert_eq!(list(&store, [own]).await.unwrap(), [root, sibling]);
         assert!(list(&store, [other]).await.unwrap().is_empty());

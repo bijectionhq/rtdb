@@ -61,7 +61,7 @@ impl HeldAnswers {
     }
 
     pub fn prefix(database: Uuid) -> Result<ScopedObjectPath> {
-        Ok(ScopedObjectPath::directory(database, format!("held-answers/{}", database.simple()))?)
+        Ok(AnswerHome::directory(database)?)
     }
 
     fn directory(&self) -> Result<ObjectKey> {

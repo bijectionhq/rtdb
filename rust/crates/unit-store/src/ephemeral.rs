@@ -38,6 +38,7 @@ use bytes::Bytes;
 use rtdb_blob::{CreateOutcome, FamilySpace, ReplaceOutcome, ListContinuation, ListPage, ReadContextSource, error::Error, error::Result, key::ObjectKey};
 use rtdb_store::{ObjectRead, StoredObject};
 
+use crate::scoped_path::ScopedObjectPath;
 use crate::unit_name::{Custody, KeyFamily};
 use crate::unit_store::ProviderBackend;
 use rtdb_value::codec::{image, read_image};
@@ -167,15 +168,18 @@ impl AnswerHome {
 
     pub fn database(&self) -> Uuid { self.database }
 
+    /// Every answer held for `database`.
+    pub fn directory(database: Uuid) -> Result<ScopedObjectPath> { ScopedObjectPath::new("held-answers", database) }
+
     /// The object that holds the answer of `handle`. Its cut stays readable, because a floor retires by cut. No body without a
     /// key stands under such a name.
     pub fn key(&self, handle: AnswerHandle) -> Result<ObjectKey> {
-        let mut name = format!("held-answers/{}/{:016x}/", self.database.simple(), handle.position);
+        let mut name = format!("{:016x}/", handle.position);
         let address = Sha256::new_with_prefix(b"rtdb/held-answer/sealed-name/v1\0").chain_update(handle.digest).finalize().into();
         for byte in self.names.name(&address) {
             write!(&mut name, "{byte:02x}").map_err(|error| Error::Task(error.to_string()))?;
         }
-        ObjectKey::new(name)
+        Self::directory(self.database)?.object(name)
     }
 
     fn body_key(&self) -> KeyMaterial<HeldAnswerKey> {

@@ -16,20 +16,16 @@ const RESTORE_VERSION: &[u8] = format_tag::named(b"rtdb/restore-version/v1\0");
 
 /// Everything `database` keeps here, which its disposal sweeps.
 pub fn prefix(domain: &str, database: Uuid) -> Result<ScopedObjectPath> {
-    Ok(ScopedObjectPath::directory(database, directory(domain, database))?)
-}
-
-pub(crate) fn directory(domain: &str, database: Uuid) -> String {
-    format!("data/{domain}/adapter-seals/{}", database.simple())
+    Ok(ScopedObjectPath::new(format!("data/{domain}/adapter-seals"), database)?)
 }
 
 /// Whether the database keeps this object's evidence independently of its current root.
 pub fn owns(domain: &str, database: Uuid, key: &ObjectKey) -> bool {
-    key.as_str().strip_prefix(&directory(domain, database)).is_some_and(|tail| tail.starts_with('/'))
+    prefix(domain, database).is_ok_and(|owned| owned.name(key.as_str()).is_some())
 }
 
 fn restore_key(domain: &str, database: Uuid, retry: &[u8; 32]) -> Result<ObjectKey> {
-    Ok(ObjectKey::new(format!("{}/restores/{}", directory(domain, database), crate::collection::hex(retry)))?)
+    Ok(prefix(domain, database)?.object(format!("restores/{}", crate::collection::hex(retry)))?)
 }
 
 pub async fn restore(store: &UnitStore, domain: &str, database: Uuid, retry: &[u8; 32]) -> Result<Option<Bytes>> {
@@ -41,11 +37,11 @@ pub async fn record_restore(store: &UnitStore, domain: &str, database: Uuid, ret
 }
 
 fn restore_opening_key(domain: &str, database: Uuid, at: Lsn) -> Result<ObjectKey> {
-    Ok(ObjectKey::new(format!("{}/restore-openings/{:020}", directory(domain, database), at.0))?)
+    Ok(prefix(domain, database)?.object(format!("restore-openings/{:020}", at.0))?)
 }
 
 fn restore_version_key(domain: &str, database: Uuid, version: Version) -> Result<ObjectKey> {
-    Ok(ObjectKey::new(format!("{}/restore-versions/{:020}", directory(domain, database), version.0))?)
+    Ok(prefix(domain, database)?.object(format!("restore-versions/{:020}", version.0))?)
 }
 
 /// Resolves a version through the retained restore index and checks the signed opening at the resulting LSN.

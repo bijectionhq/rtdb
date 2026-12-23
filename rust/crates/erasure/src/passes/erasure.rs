@@ -43,7 +43,7 @@ use rtdb_value::ordered_hex::{parse_simple_uuid, parse_u64_hex16};
 use rtdb_catalog::CatalogTrie;
 use rtdb_catalog::{FollowedFile, PatchedBy, Successors};
 use rtdb_blob::{Walked, key::ObjectKey};
-use rtdb_unit_store::{recovery_point::{Reached, Recorded}, unit_store::UnitStore};
+use rtdb_unit_store::{recovery_point::{Reached, Recorded}, scoped_path::ScopedObjectPath, unit_store::UnitStore};
 use rtdb_unit_store::page_view::{PageView, PatchPage};
 use rtdb_unit_store::keyrings::{KeyringRead, PublicationKeys, Successor};
 use rtdb_reclaim_ledger::collection::{Claim, CollectionRecords};
@@ -97,8 +97,8 @@ fn patching_erase(patch: &str) -> Result<([u8; 16], Version)> {
 }
 
 /// Every prefix `issuer`'s patches live under in `domain`.
-pub(crate) fn patch_prefix(domain: &str, issuer: Uuid) -> String {
-    format!("data/{domain}/patches/{}", issuer.simple())
+pub(crate) fn patch_prefix(domain: &str, issuer: Uuid) -> Result<ScopedObjectPath> {
+    Ok(ScopedObjectPath::new(format!("data/{domain}/patches"), issuer)?)
 }
 
 /// `object` as its key and seal, where it is sealed.

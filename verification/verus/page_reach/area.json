@@ -211,9 +211,44 @@
     "proof::gathering::gathered": "verification/verus/page_reach/gathering.rs",
     "proof::gathering::partial_is_refused": "verification/verus/page_reach/gathering.rs",
     "proof::gathering::follows": "verification/verus/page_reach/gathering.rs",
-    "proof::owned::one_owner": "verification/verus/page_reach/owned.rs"
+    "proof::owned::one_owner": "verification/verus/page_reach/owned.rs",
+    "proof::owned::a_name_stays_with_its_owner": "verification/verus/page_reach/owned.rs"
   },
   "controls": {
+    "a_directory_holds_another": {
+      "defect": "One directory may lie in the other, as that of a whole family does.",
+      "mutate": [
+        {
+          "file": "verification/verus/page_reach/owned.rs",
+          "find": "-> (both: bool)\n    requires mine.raw().len() == theirs.raw().len(), mine.raw() != theirs.raw(),",
+          "replace": "-> (both: bool)\n    requires mine.raw() != theirs.raw(),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/page_reach/owned.rs",
+          "function": "one_owner",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_name_is_asked_of_another": {
+      "defect": "A name is joined to the directory of the other database.",
+      "mutate": [
+        {
+          "file": "verification/verus/page_reach/owned.rs",
+          "find": "mine.joined(name)",
+          "replace": "theirs.joined(name)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/page_reach/owned.rs",
+          "function": "a_name_stays_with_its_owner",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "a_capital_digit_spells_a_digest": {
       "defect": "One digest has two names, so a name does not say which object it is.",
       "mutate": [
