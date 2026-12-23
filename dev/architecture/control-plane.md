@@ -245,6 +245,7 @@ RTDB first tries to recover the boundary from the keepers of that segment, so a 
 Only a recovery that got nothing from the keepers leads further (`decide::keepers_gave_nothing`). An error of the object store, a register, a key or a permission is returned as it is: nothing is declared and the operator repeats the call.
 The newest checkpoint must cover everything below that segment. Otherwise an older segment holds acknowledged records that nobody asked about, and the loss is refused (`rtdb.multi/loss-uncovered`).
 That happens after two takeovers in a row that wrote nothing: the empty segment between is gone, and the records lie whole in the segment below it.
+Open: when the older segment is lost as well, the operator cannot say so, and the database waits. That needs a statement about the keepers of the older segment too.
 Then every member of that segment is asked once in the birth of the successor and once more before the seal (`Seats::give_up_replaced`, `DatabaseLog::account_replaced`). The head, the key home and the listing of stored roots must answer first.
 A root object at or below the end of that segment that does not open refuses the loss with its own error, even when nobody published it: put back from an older version of the object, it can hold the records.
 A signed absence settles a member. Silence settles only a member that `replaced` names by its own id, under the confirmed statement that its instance is terminated and its store gone (premise X-4). A silent member that nobody named refuses the loss (`rtdb.multi/loss-evidence`), and any other answer outranks the statement and refuses it (`rtdb.multi/loss-refuted`). Both name the member.
@@ -575,6 +576,32 @@ The table says who finds the mark when the process dies between the two.
 | A Drop that was judged and did not end the head | The `Dispose` due item, armed before the Drop is judged. It tells an operator (`rtdb_drop_unfinished_total`), who looks at the legal holds again and repeats the Drop or resumes the database. | After 30 minutes, and again about every minute | The database stays stopped, as [below](#receipts-of-a-suspension). |
 | A fence rebuild that is not published | An operator, by the same rebuild identity. Every control process reports the identity as an incident (`report_open_rebuilds`). | After 30 minutes, which one call can take, and again after each 30 minutes | The fences of that one lineage are refused. |
 | A member of a rebuild census whose disposal began | An operator, who reads it in the census | No bound | A frozen member is stopped. |
+
+### What stands still while Control or a pool is away
+
+The marks above are found, but some only by a process that can be away itself.
+Every mark lies in a register or a log, so none is lost: the work goes on when the process is back.
+
+Without any control replica, reads, sessions and commits without a retry key go on, and so do wakes, parks, failovers, moves between the nodes of one pool, erases and the timers of every pool.
+These stand still:
+
+| What | What users see |
+| --- | --- |
+| A commit under a client's retry key, and the question how such a commit ended (`BindReceiptBirth`, `ReadReceiptBirth`) | The request is refused as unavailable, with `prior use unknown`. Nothing is written. The caller repeats it under the same key. |
+| The start of a node (`RegisterReceiptPolicy`) | A new or restarted node ends with an error before it serves, and is started again until Control answers. The pool runs on the nodes that it has. When all of them restart, the pool is down until Control is back. |
+| A new database and the attach of a fork (`CreatePlaced`, `ClaimRoute`, `AttachPlaced`) | The call is refused or its outcome stays unknown. The caller repeats it. |
+| A move to another pool, and the balance between the pools of a class | A database that is under way stays stopped, with `rtdb.multi/move-in-flight`. |
+| The route of the successor of a declared loss (`SucceedRoute`) | The declaration does not finish. The caller repeats it. |
+| The operator's own calls | No connection. |
+| The last registers of a dropped database, and expired key births | Nothing. `RtdbDueOverdue` (`dispose`) and `RtdbKeyBirthsLate` tell an operator after an hour. |
+| The reports of an unfinished rebuild, attach or balance | Nobody is told. |
+
+`RtdbPoolSilent` tells an operator when no control replica sends metrics, so an hour without Control does not pass unseen.
+
+A pool without a live node serves nothing, and the due items of its databases wait: erases, drops, restores and births under way.
+Nobody else takes them, and no due item of that pool reports itself, so the only alert is `RtdbPoolSilent`, which ends an hour after the last sample.
+A move or a fork attach that needs that pool waits as well. Control reports the attach after an hour.
+The legal deadline of an erase runs on meanwhile.
 
 ### How long a process may take to stop
 
