@@ -326,7 +326,7 @@ class WriterShellTests(ShellCase):
              ('self.sent_through.store(last.0, Ordering::Release);',)),
             # recovery re-sends outside the gate
             ('hold-lease-unknown-tail', 'U3 every send, a re-send included, is gate-checked afresh before it is handed to the keeper (\u00a72.10-H.19 U3)',
-             'match gate.check(&gated, |index, ancestor| batch.frames[index].write.family_mask_read.newest(ancestor.into_bytes()), batch.cut.through).await {',
+             'match gate.check(&gated, |index, ancestor| batch.frames.get(index)?.write.family_mask_read.newest(ancestor.into_bytes()), batch.cut.through).await {',
              ('match Ok::<GateCheck, Anomaly>(GateCheck::Exempt) {',)),
             ('hold-lease-unknown-tail', 'U3 a recovered not-landed batch is re-sent as a new gated send: it re-enters the send path, whose every batch is gate-checked (\u00a72.10-H.19 U3)',
              "unclaimed.push_front(batch);",

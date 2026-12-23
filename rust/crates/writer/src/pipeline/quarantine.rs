@@ -35,6 +35,7 @@ impl WriterCore {
         self.writes().withdraw_writer();
         let held = held.filter(|_| bound::bounds(acknowledged, sent.previous_last.0));
         self.clear_exact_mirror();
+        #[allow(clippy::expect_used, reason = "Only an append on a seat answers with an equivocation. Without its segment the incident has no report, so the withdrawn writer must end here.")]
         let seat = self.db_log.seat().expect("an equivocated append has a seat").clone();
         if !self.seat.admission.quarantined {
             let bytes = |seal: BatchSeal| {

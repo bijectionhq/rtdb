@@ -57,7 +57,7 @@ impl WriterHandle {
                 () = self.monotonic.sleep(std::time::Duration::from_millis(50)) => return Ok(None),
             }
         };
-        let prefix = snapshot.committed.as_ref().expect("checked committed prefix");
+        let Some(prefix) = snapshot.committed.as_ref() else { return Ok(None) };
         let descent = prefix.head.meta.descent();
         let chain = rtdb_maintenance::jobs::lineage_chain(
             snapshot.domain_objects.as_ref(), Uuid::from_bytes(self.database_id), descent,

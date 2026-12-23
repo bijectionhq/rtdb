@@ -451,7 +451,10 @@ impl Authority {
             }
             if erasure { LogAppend::Erasure { records: frames.len() as u64 } } else { LogAppend::Client }
         } else {
-            let sections = &frames[0].write.entry.sections;
+            let Some(first) = frames.first() else {
+                return Err(AttemptError::BeforeAppend(order_error("An append group holds no write")));
+            };
+            let sections = &first.write.entry.sections;
             if rtdb_fold_persisted::sections::releases_log(sections) {
                 LogAppend::Flush
             } else if sections.section(<rtdb_fold_persisted::sections::HistoryPinReleased as rtdb_value::schema::Schema>::NAME).is_some()
@@ -531,7 +534,9 @@ impl Authority {
         mut write: Append,
         expected: Lsn,
     ) -> std::result::Result<Box<Sealed>, AttemptError> {
-        let genesis = write.genesis.as_ref().expect("checked genesis");
+        let Some(genesis) = write.genesis.as_ref() else {
+            return Err(AttemptError::Local(order_error("A genesis frame carries its genesis")));
+        };
         let frame = db_log.encode_genesis(write.at, stream, &mut write.entry, genesis).await.map_err(AttemptError::Local)?;
         Ok(Box::new(Sealed::new(write, frame, expected)))
     }
@@ -546,7 +551,7 @@ impl Authority {
                 Ok(gated) => gated,
                 Err(error) => return Sending::Refused(AttemptError::BeforeAppend(error), batch),
             };
-            match gate.check(&gated, |index, ancestor| batch.frames[index].write.family_mask_read.newest(ancestor.into_bytes()), batch.cut.through).await {
+            match gate.check(&gated, |index, ancestor| batch.frames.get(index)?.write.family_mask_read.newest(ancestor.into_bytes()), batch.cut.through).await {
                 Ok(GateCheck::Exempt) => None,
                 Ok(GateCheck::Admitted(ticket)) => Some(ticket),
                 Err(error) => return Sending::Refused(AttemptError::BeforeAppend(error), batch),
@@ -568,6 +573,7 @@ impl Authority {
                 return Sending::Refused(AttemptError::BeforeAppend(no_writer()), batch);
             };
             let landed = async move {
+                #[allow(clippy::expect_used, reason = "This branch is taken only for a batch with deadlines, and nothing of the batch is sent yet.")]
                 let deadlines = batch.row_deadlines.as_ref().expect("checked deadline group");
                 match writer.append(deadlines, &batch.records, kind, batch.witness_ceiling).await {
                     Ok(packets) => {
@@ -691,12 +697,13 @@ pub(in crate::pipeline) struct Prepared {
 }
 
 impl Prepared {
-    pub(super) fn first_version(&self) -> Version { self.frames[0].write.version }
+    pub(super) fn first_version(&self) -> Option<Version> { self.frames.first().map(|frame| frame.write.version) }
 
     /// The bytes the group was admitted for. `LogBudget::admit` summed them without overflow before the group existed.
     pub(super) fn charge(&self) -> u64 { self.frames.iter().map(|frame| frame.charge).sum() }
 
     #[cfg(feature = "test-support")]
+    #[allow(clippy::indexing_slicing, reason = "Only a test asks, for a member that it counted.")]
     pub(super) fn member_charge(&self, index: usize) -> u64 { self.frames[index].charge }
 
     #[cfg(test)]

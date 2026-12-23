@@ -942,7 +942,7 @@ fn selected_execute_list(
             DataType::Null => Arc::new(NullArray::new(len)),
             DataType::Float32 => float_child!(Float32Type),
             DataType::Float64 => float_child!(Float64Type),
-            _ => unreachable!(),
+            _ => return Err(invalid("An EXECUTE float list has elements of another type")),
         };
         wrap_execute_list(item, width, child)
     })?;

@@ -846,7 +846,9 @@ impl WriterHandle {
             capture(core).map(|custody| Box::new(custody) as Box<dyn std::any::Any + Send>)
         });
         let custody = self.call_control(|reply| WriterControl::AnswerCustody { capture, reply }).await?;
-        Ok(*custody.downcast::<T>().expect("the custody capture and its reply use the same type"))
+        #[allow(clippy::expect_used, reason = "The capture above is the only one this request carries, and it boxes a `T`.")]
+        let custody = custody.downcast::<T>().expect("the custody capture and its reply use the same type");
+        Ok(*custody)
     }
 
     /// The whole applied head, for tests. A served row is read from a head a fresh admission masks.

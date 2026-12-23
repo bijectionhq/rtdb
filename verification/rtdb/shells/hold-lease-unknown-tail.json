@@ -30,7 +30,7 @@
         "rust/crates/writer/src/pipeline/writer/append.rs"
       ],
       "require": {
-        "U3 every send, a re-send included, is gate-checked afresh before it is handed to the keeper (\u00a72.10-H.19 U3)": "let gated = match HoldGate::classify\\(batch\\.frames\\.iter\\(\\)\\.map\\(\\|Frame \\{ write, \\.\\. \\}\\| \\{[\\s\\S]*?\\}\\)\\) \\{[\\s\\S]*?\\};\\s*match gate\\.check\\(&gated, \\|index, ancestor\\| batch\\.frames\\[index\\]\\.write\\.family_mask_read\\.newest\\(ancestor\\.into_bytes\\(\\)\\), batch\\.cut\\.through\\)\\.await \\{"
+        "U3 every send, a re-send included, is gate-checked afresh before it is handed to the keeper (\u00a72.10-H.19 U3)": "let gated = match HoldGate::classify\\(batch\\.frames\\.iter\\(\\)\\.map\\(\\|Frame \\{ write, \\.\\. \\}\\| \\{[\\s\\S]*?\\}\\)\\) \\{[\\s\\S]*?\\};\\s*match gate\\.check\\(&gated, \\|index, ancestor\\| batch\\.frames\\.get\\(index\\)\\?\\.write\\.family_mask_read\\.newest\\(ancestor\\.into_bytes\\(\\)\\), batch\\.cut\\.through\\)\\.await \\{"
       }
     },
     {

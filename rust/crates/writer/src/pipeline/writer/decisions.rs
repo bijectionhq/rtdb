@@ -666,7 +666,7 @@ impl Writes<'_> {
                     continue;
                 }
             }
-            let input = remaining.next().expect("nonempty decision suffix");
+            let Some(input) = remaining.next() else { break };
             if input.preparation != Preparation::Pinned
                 && let Some(writer) = self.database.seat.phase.serving()
                 && self.database.require_locally_clear().is_ok()
@@ -793,7 +793,7 @@ impl Writes<'_> {
     ) -> usize {
         // A prepared stamp can predate the other arrivals. Only an ordered round
         // acquired for the closed group or an append bound can cover a wave.
-        let append_witness = requests[0].append_witness;
+        let Some(append_witness) = requests.first().map(|first| first.append_witness) else { return 0; };
         let eligible = |input: &DecisionInput<'_>| {
             input.append_witness == append_witness
                 && input.prefetched.as_ref().is_some_and(|prepared| {
@@ -811,13 +811,14 @@ impl Writes<'_> {
         let durable_cut = durable.cut();
         let generation = writer.pipeline.generation();
 
+        let Some(first) = requests.first_mut() else { return 0; };
         let Ok(member_clock) = clock.acquire_for_member(
             self.database,
-            requests[0].request,
+            first.request,
             writer_epoch.epoch,
             stream,
-            requests[0].append_witness,
-            requests[0].prefetched.as_mut(),
+            append_witness,
+            first.prefetched.as_mut(),
         ).await else { return 0; };
         let now = member_clock.now;
         let census_moment = member_clock.census_moment;
@@ -936,10 +937,11 @@ impl Writes<'_> {
         // Staging below traverses a second copy of this same cursor.
         let mut jobs = Vec::with_capacity(candidates.len());
         for (cand, (grant, key)) in candidates.iter().zip(grants) {
-            let resolved = requests[cand.index].prefetched.as_mut()
-                .expect("validated prefetched")
-                .resolved.take()
-                .expect("validated resolved");
+            // Nothing is staged yet, so without this input the ordinary path decides every member.
+            let Some(resolved) = requests.get_mut(cand.index)
+                .and_then(|input| input.prefetched.as_mut())
+                .and_then(|prepared| prepared.resolved.take())
+            else { return 0; };
             jobs.push(ParallelJob {
                 append: resolved.into_append(),
                 frame: grant.frame().with_witnessed_lower(now).with_census_moment(census_moment),
@@ -979,7 +981,8 @@ impl Writes<'_> {
             let Some(writer) = self.database.seat.phase.writer_mut() else { break; };
             let frame = grant.frame().with_witnessed_lower(now).with_census_moment(census_moment);
             let Ok((ceiling, decided_wall_us)) = member_clock.append_ceiling(&grant) else { break; };
-            let candidate = match writer.pipeline.finalize_parallel_rebound(cand.identity, frame, payload, requests[cand.index].request) {
+            let Some(input) = requests.get_mut(cand.index) else { break; };
+            let candidate = match writer.pipeline.finalize_parallel_rebound(cand.identity, frame, payload, input.request) {
                 Ok(candidate) => candidate,
                 Err(_) => break,
             };
@@ -995,11 +998,11 @@ impl Writes<'_> {
                 Ok(planned) => planned,
                 Err(_) => break,
             };
-            if let Some(prepared) = requests[cand.index].prefetched.take() {
+            if let Some(prepared) = input.prefetched.take() {
                 deferred_drops.push(prepared);
             }
             let planned = planned
-                .mark_plain_put_without_deadlines(requests[cand.index].request)
+                .mark_plain_put_without_deadlines(input.request)
                 .with_ceiling(ceiling, decided_wall_us)
                 .holding(admission);
             decisions.push(GroupDecision::Decided(Ok(planned)));

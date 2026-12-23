@@ -91,7 +91,12 @@ impl Forks<'_> {
             return Err(basis_retired());
         }
         let (started, window, append_before) = match existing {
-            Some(pin) => (pin.cursor_started.expect("a cursor pin has a start"), CursorPinWindow::from_expiry(pin.expires), pin.expires),
+            Some(pin) => {
+                let started = pin.cursor_started.ok_or_else(|| {
+                    Anomaly::from_code(rtdb_fold_persisted::errors::CUT_RETIRED, "The cursor pin has lapsed")
+                })?;
+                (started, CursorPinWindow::from_expiry(pin.expires), pin.expires)
+            }
             None => {
                 // `head.meta.witnessed_lo()` is already widened once before folding (zero double margin).
                 let started = head.meta.witnessed_lo().map_or(witnessed.lower(), |lo| lo.max(witnessed.lower()));

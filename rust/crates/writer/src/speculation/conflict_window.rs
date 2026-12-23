@@ -110,6 +110,7 @@ impl ConflictWindow {
 
     /// Ends every snapshot taken so far and clears the sliding footprint window.
     pub(crate) fn next_generation(&mut self) {
+        #[allow(clippy::expect_used, reason = "A number used twice would let a snapshot of an ended generation pass as live, so the writer must stop.")]
         self.generation.generation = self.generation.generation.checked_add(1).expect("speculative generation exhausted");
         self.live = Arc::new(());
         self.written.clear();
@@ -123,8 +124,9 @@ impl ConflictWindow {
         self.footprint_index.record(&footprint, &write);
         self.written_bytes = self.written_bytes.saturating_add(bytes);
         self.written.push_back(WrittenDecision { footprint, write, bytes });
-        while !self.written.is_empty() && (self.written.len() > self.max_decisions || self.written_bytes > self.max_bytes) {
-            let removed = self.written.pop_front().expect("checked non-empty");
+        while (self.written.len() > self.max_decisions || self.written_bytes > self.max_bytes)
+            && let Some(removed) = self.written.pop_front()
+        {
             self.written_bytes = self.written_bytes.saturating_sub(removed.bytes);
         }
         if let Some(oldest) = self.written.front() {

@@ -54,7 +54,7 @@ impl EvidenceArchiver {
     /// How the running job ended. A job that stopped without an answer archived nothing that anyone may rely on, so it is a
     /// failure too: the archive's index still lacks its packs, and the next full pack or the roll asks for them again.
     async fn ready(&mut self) -> Result<()> {
-        let task = self.active.as_mut().expect("guarded by is_active");
+        let Some(task) = self.active.as_mut() else { return std::future::pending().await };
         let outcome = task.await.unwrap_or_else(|stopped| {
             Err(order_error(&format!("The task that archives seal packs stopped before it answered: {}", rtdb_effects::task_stopped(&stopped))))
         });
@@ -161,6 +161,7 @@ impl<A, P, W, E> BurstStage<A, P, W, E> {
         }
     }
 
+    #[allow(clippy::unreachable, reason = "The caller holds the authority of a ready stage. Without it nothing says what may be sent, so the writer must stop.")]
     fn start_preparing(&mut self, build: impl FnOnce(A) -> P) {
         let Self::Ready { authority, gate } = std::mem::replace(self, Self::Idle) else {
             unreachable!("start_preparing requires Ready stage");
@@ -177,13 +178,12 @@ impl<A, P, W, E> BurstStage<A, P, W, E> {
     }
 
     fn take_preparing(&mut self) -> Option<(P, SendGate)> {
-        if matches!(self, Self::Preparing { .. }) {
-            let Self::Preparing { preparing, gate } = std::mem::replace(self, Self::Idle) else {
-                unreachable!("checked Preparing");
-            };
-            Some((preparing, gate))
-        } else {
-            None
+        match std::mem::replace(self, Self::Idle) {
+            Self::Preparing { preparing, gate } => Some((preparing, gate)),
+            other => {
+                *self = other;
+                None
+            }
         }
     }
 
@@ -206,6 +206,7 @@ impl<A, P, W, E> BurstStage<A, P, W, E> {
         }
     }
 
+    #[allow(clippy::unreachable, reason = "Only a ready stage sends. In any other the order of the refused batch is not known, so the writer must stop.")]
     fn on_send_busy<B>(&mut self, waiters: Vec<W>, batch: B, flight_non_empty: bool, unclaimed: &mut VecDeque<(Vec<W>, B)>) {
         let Self::Ready { gate, .. } = self else {
             unreachable!("on_send_busy requires Ready stage");
@@ -216,6 +217,7 @@ impl<A, P, W, E> BurstStage<A, P, W, E> {
         unclaimed.push_front((waiters, batch));
     }
 
+    #[allow(clippy::unreachable, reason = "Only a ready stage sends. In any other the order of the refused batch is not known, so the writer must stop.")]
     fn on_send_refused<B>(
         &mut self,
         waiters: Vec<W>,
@@ -257,13 +259,12 @@ impl<A, P, W, E> BurstStage<A, P, W, E> {
     }
 
     fn take_stopped(&mut self) -> Option<(Vec<W>, E)> {
-        if matches!(self, Self::Stopped { .. }) {
-            let Self::Stopped { waiters, error } = std::mem::replace(self, Self::Idle) else {
-                unreachable!("checked Stopped");
-            };
-            Some((waiters, error))
-        } else {
-            None
+        match std::mem::replace(self, Self::Idle) {
+            Self::Stopped { waiters, error } => Some((waiters, error)),
+            other => {
+                *self = other;
+                None
+            }
         }
     }
 
@@ -528,7 +529,10 @@ async fn drive(
                         });
                         break;
                     }
-                    let auth = stage.authority_mut().expect("Ready stage holds authority");
+                    let Some(auth) = stage.authority_mut() else {
+                        stage.stop(waiters, AttemptError::Local(order_error("The burst holds no append authority")));
+                        break;
+                    };
                     let prepared = auth.prepare(writes).await;
                     tracing::debug!(target: "rtdb::writer::burst", database = %database.options.database,
                         through = through.0, group_size = waiters.len(), batches_in_flight = flight.len(), pipeline_depth,
@@ -555,6 +559,7 @@ async fn drive(
                     in_flight_byte_budget, pending_groups = flight.len() as u64);
             }
             #[cfg(feature = "test-support")]
+            #[allow(clippy::indexing_slicing, reason = "The condition counts two members in both lists.")]
             if let Some(observe) = database.write_state.observe_pair.take()
                 && waiters.len() == 2 && batch.records.len() == 2
             {
@@ -566,10 +571,12 @@ async fn drive(
                 }));
             }
             let submitting = clock.now();
-            let (writer_epoch, sending) = {
-                let authority = stage.authority().expect("Ready stage holds authority");
-                (authority.writer_epoch, authority.send(batch, AppendKind::Submits).await)
+            let Some(authority) = stage.authority() else {
+                stage.stop(waiters, AttemptError::Local(order_error("The burst holds no append authority")));
+                break;
             };
+            let writer_epoch = authority.writer_epoch;
+            let sending = authority.send(batch, AppendKind::Submits).await;
             match sending {
                 Sending::Sent(sent) => {
                     let group_size = waiters.len();
@@ -638,9 +645,13 @@ async fn drive(
                 }
             } => BurstWake::Landed(landed),
             prepared = async {
-                (&mut stage.preparing_mut().expect("guarded by stage.is_preparing()").task).await
+                match stage.preparing_mut() {
+                    Some(preparing) => (&mut preparing.task).await,
+                    None => std::future::pending().await,
+                }
             }, if stage.is_preparing() => {
                 time.quorum += clock.now() - waiting;
+                #[allow(clippy::expect_used, reason = "The task that just ended is the one this stage holds. Without it the prepared writes have no callers, so the writer must stop.")]
                 let (Preparing { waiters, through, started, .. }, gate) = stage.take_preparing().expect("checked preparing");
                 let group_size = waiters.len();
                 let outcome = match prepared {
@@ -706,6 +717,7 @@ async fn drive(
         let landed_at = clock.now();
         // Preserve the claimed extent even when this is the last batch or a failure drains the FIFO.
         let claimed = submitted(&flight);
+        #[allow(clippy::expect_used, reason = "The wait above polled the front batch, and nothing took it since. A landing of no batch leaves the log ahead of the writer, so it must stop.")]
         let InFlight { waiters, writer_epoch, sent_at, through, .. } = flight.pop_front().expect("the batch that landed");
         time.quorum += landed_at - waiting;
         time.settled(sent_at, landed_at);
@@ -927,6 +939,7 @@ fn handle_append_failure<'a>(
             return true;
         }
         let mut failures = failures.into_iter();
+        #[allow(clippy::expect_used, reason = "The list starts with the batch that this call was given. Its failure decides the recovery, so it must not be lost.")]
         let (waiters, failed) = failures.next().expect("the batch that failed first");
         status.snapshot.send_replace(None);
         for (later, failed) in failures {
@@ -965,7 +978,7 @@ async fn retry_wall_ahead(
     status.snapshot.send_replace(None);
     // The writes they were judged on are decided again, so they never held.
     joined.withdraw_held();
-    let first = again[0].1.first_version();
+    let first = again.first().and_then(|(_, batch)| batch.first_version());
     let decided_wall_us = again.iter().filter_map(|(_, batch)| batch.decided_wall_us).min();
 
     // Drop every seal and admission before reserving room again, in original order.
@@ -981,7 +994,11 @@ async fn retry_wall_ahead(
         }).collect();
     tracing::debug!(target: "rtdb::writer::burst", one_rtt_wall_ahead_retries = 1u64);
     let rewinding = clock.now();
-    if let Err(error) = database.writes().rewind_wall_ahead(first, decided_wall_us, wall_us).await {
+    let rewound = match first {
+        Some(first) => database.writes().rewind_wall_ahead(first, decided_wall_us, wall_us).await,
+        None => Err(order_error("A refused batch holds no write")),
+    };
+    if let Err(error) = rewound {
         side.withdraw().await;
         fail(database, status, staged, joined, retry, AttemptError::BeforeAppend(error)).await;
         return false;
@@ -1302,8 +1319,9 @@ impl SideRefresh {
         let wall = Arc::clone(&database.options.wall);
         let features = database.write_view().write_features();
         let seat = database.db_log.seat().cloned();
-        let remaining = deferred.len();
-        let cohort = RefreshCohort::new(seat, remaining);
+        let Some(members) = std::num::NonZeroUsize::new(deferred.len()) else { return };
+        let remaining = members.get();
+        let cohort = RefreshCohort::new(seat, members);
         let (send, batches) = mpsc::channel(remaining);
         let task = AbortOnDropHandle::new(tokio::spawn(async move {
             use futures::StreamExt;
@@ -1328,7 +1346,8 @@ impl SideRefresh {
     }
 
     fn release(&mut self, work: Work, queued: &mut Vec<Work>) {
-        let retries = self.blocked_keys.remove(&work.key()).expect("refresh owns its key");
+        // Waiting retries live only in this map, so a key without an entry has none.
+        let retries = self.blocked_keys.remove(&work.key()).unwrap_or_default();
         queued.push(work);
         queued.extend(retries);
     }
@@ -1410,6 +1429,7 @@ async fn stage_distinct_batch(
     let decisions = database.writes().decide_group(requests).await;
     let mut works = queued.into_iter();
     for decision in decisions {
+        #[allow(clippy::expect_used, reason = "`decide_group` answers each request at most once. A decision with no request may be staged with no caller, so the writer must stop.")]
         let work = works.next().expect("each decision belongs to one request");
         match decision {
             decisions::GroupDecision::Decided(result) => {
@@ -1659,8 +1679,11 @@ impl JoinedRetries {
     /// Answers the refusals whose judged version the writer has acknowledged. Decisions follow one another, so their
     /// versions never fall and the front is the lowest.
     async fn release(&mut self, database: &WriterCore) {
-        while self.held.front().is_some_and(|held| !held.unsent.awaits(database)) {
-            let held = self.held.pop_front().expect("checked front");
+        while let Some(held) = self.held.pop_front() {
+            if held.unsent.awaits(database) {
+                self.held.push_front(held);
+                return;
+            }
             self.answer_unsent(database, held).await;
         }
     }
@@ -2296,7 +2319,7 @@ mod tests {
         let cell = Cell::new();
         cell.create(DATABASE).await;
         let writer = cell.writer(DATABASE, 1).await;
-        let cohort = RefreshCohort::new(writer.db_log.seat().cloned(), 2);
+        let cohort = RefreshCohort::new(writer.db_log.seat().cloned(), std::num::NonZeroUsize::new(2).unwrap());
         let clock = &writer.seat.phase.serving().unwrap().keeper_time;
         cell.at(10_000);
         let first = cohort.witness().await.unwrap();

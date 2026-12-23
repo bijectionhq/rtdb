@@ -3,6 +3,7 @@
 //! SQL session state and the ports that open a node’s reads and writes.
 
 #![cfg_attr(not(test), deny(clippy::disallowed_methods, clippy::disallowed_types))]
+#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
 
 pub mod admission;
 pub use admission::{Admitted, ReplicaAdmission, ServiceAdmission, catalog_not_admitted, check_attachment};
@@ -42,6 +43,7 @@ pub use scan_dispatch::ScanDispatch;
 mod inputs;
 pub use inputs::{BoundSqlArguments, IngestDocuments, PutDocuments, ReadableSqlArgumentSchema, UploadedSqlArguments};
 
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod shared_plan_entries;
 mod shared_plans;
 mod statement;

@@ -274,9 +274,9 @@ impl<T: Serialize + DeserializeOwned> Sealed<T> {
             return Err(invalid_state("Unsupported sealed portable record version"));
         }
         let (id_bytes, body) = rest
-            .split_at_checked(4)
+            .split_first_chunk::<4>()
             .ok_or_else(|| invalid_state("Truncated sealed portable record key id"))?;
-        let key_id = u32::from_be_bytes(id_bytes.try_into().expect("4-byte key id"));
+        let key_id = u32::from_be_bytes(*id_bytes);
         let key = keyring
             .key_for(key_id)
             .ok_or_else(|| invalid_state("Unknown session state key id"))?;

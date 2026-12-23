@@ -17,6 +17,7 @@ use uuid::Uuid;
 use rtdb_fold_persisted::durable_roots::{ColdImage, RootNamed, StoredRoots, newest_replay_base, object_at, publication::PublishedCheckpoint};
 
 mod step;
+#[allow(clippy::expect_used, reason = "Verus proves that nothing here panics.")]
 mod tail;
 use step::{Link, Step};
 use tail::FencedTail;

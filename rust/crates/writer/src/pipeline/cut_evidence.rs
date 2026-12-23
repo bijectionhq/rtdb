@@ -15,6 +15,7 @@ use rtdb_value::coord::{Cut, Version, WriterEpoch};
 use std::sync::Arc;
 
 mod home_archive;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod packs;
 pub use home_archive::{HOME_OWNER,
     CertifiedHomePage, HomeArchive, as_certificate_frame, certificate_log_end, home_certificate_extent,
@@ -309,28 +310,28 @@ impl WriteView<'_> {
         let segment = SegmentRef::new(genesis.clone());
         let kept = log.kept_votes(&segment).await?;
         let between = if kept.last == seal.last { 0 } else { links.iter().position(|link| link.last == kept.last)? + 1 };
-        kept.votes.check(&segment, seal, &links[..between], log.verifier.as_ref())?;
+        kept.votes.check(&segment, seal, links.get(..between)?, log.verifier.as_ref())?;
         Some((between, kept.votes))
     }
 
     /// The seals of the batches after `after`, in order, from the keepers of the segment that holds the next record or
     /// from the archive once that segment is gone.
     async fn seals_past(&self, after: Lsn, max: usize) -> Result<Vec<WriterSeal>> {
-        let held = match self.cut_segment(next(after)?).await? {
+        let refused = match self.cut_segment(next(after)?).await? {
             Some((log, segment, _)) => match log.segments.seals_after(&segment, after, max).await {
-                Ok(seals) => Some(Ok(seals.into_iter()
-                    .map(|seal| WriterSeal { genesis: segment.genesis.clone(), seal: Some(seal) }).collect::<Vec<_>>())),
-                Err(refusal) => Some(Err(log_error(refusal))),
+                Ok(seals) if !seals.is_empty() => return Ok(seals.into_iter()
+                    .map(|seal| WriterSeal { genesis: segment.genesis.clone(), seal: Some(seal) }).collect()),
+                Ok(_) => None,
+                Err(refusal) => Some(log_error(refusal)),
             },
             None => None,
         };
-        if let Some(Ok(seals)) = &held && !seals.is_empty() { return held.unwrap(); }
         let options = &self.database.options;
         let archive = Archive::new(self.database.store.as_ref(), &options.domain, options.database, self.database.db_log.replication());
         let kept = archive.seals_after(after, self.database.require_prefix()?.head, max).await?;
-        match held {
+        match refused {
             // A drop can publish the pack while the keepers' read is in flight. Any other refusal is the reader's to retry.
-            Some(Err(error)) if kept.is_empty() => Err(error),
+            Some(error) if kept.is_empty() => Err(error),
             _ => Ok(kept.iter().map(|batch| batch.witness().clone()).collect()),
         }
     }

@@ -17,6 +17,7 @@ impl BoundSqlArguments {
         SqlArguments::from_canonical_arrow_row(batch, memory).map(Self)
     }
 
+    #[allow(clippy::expect_used, reason = "`from_canonical_row` alone makes this type, and it binds one Arrow page.")]
     pub fn page(&self) -> &FundedBatch {
         self.0.single_arrow_page().expect("a bound portal owns one argument page")
     }

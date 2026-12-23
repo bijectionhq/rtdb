@@ -82,10 +82,16 @@ impl SyntaxLru {
         self.index.contains_key(source)
     }
 
+    #[allow(clippy::indexing_slicing, clippy::expect_used, reason = "The index, the links and both ends name only filled slots, and an eviction takes a slot out of all of them.")]
+    fn slot(&mut self, at: usize) -> &mut SyntaxSlot { self.slots[at].as_mut().expect("a linked slot is filled") }
+
+    #[allow(clippy::indexing_slicing, clippy::expect_used, reason = "The index, the links and both ends name only filled slots, and an eviction takes a slot out of all of them.")]
+    fn vacate(&mut self, at: usize) -> SyntaxSlot { self.slots[at].take().expect("a linked slot is filled") }
+
     fn get(&mut self, source: &str) -> Option<Arc<CachedReadSyntax>> {
         let &slot = self.index.get(source)?;
         self.move_to_tail(slot);
-        Some(Arc::clone(&self.slots[slot].as_ref().expect("indexed slot").value))
+        Some(Arc::clone(&self.slot(slot).value))
     }
 
     fn push(&mut self, value: Arc<CachedReadSyntax>, capacity: usize) {
@@ -94,19 +100,14 @@ impl SyntaxLru {
             self.pop_oldest();
         }
         let key: Arc<str> = Arc::from(value.source());
-        let slot = match self.free.pop() {
-            Some(idx) => {
-                self.slots[idx] = Some(SyntaxSlot { key: Arc::clone(&key), value, prev: self.tail, next: None });
-                idx
-            }
-            None => {
-                let idx = self.slots.len();
-                self.slots.push(Some(SyntaxSlot { key: Arc::clone(&key), value, prev: self.tail, next: None }));
-                idx
-            }
-        };
+        let entry = Some(SyntaxSlot { key: Arc::clone(&key), value, prev: self.tail, next: None });
+        let slot = self.free.pop().unwrap_or(self.slots.len());
+        match self.slots.get_mut(slot) {
+            Some(free) => *free = entry,
+            None => self.slots.push(entry),
+        }
         if let Some(prev_tail) = self.tail {
-            self.slots[prev_tail].as_mut().expect("tail slot").next = Some(slot);
+            self.slot(prev_tail).next = Some(slot);
         } else {
             self.head = Some(slot);
         }
@@ -116,10 +117,10 @@ impl SyntaxLru {
 
     fn pop_oldest(&mut self) -> Option<Arc<CachedReadSyntax>> {
         let oldest = self.head?;
-        let removed = self.slots[oldest].take().expect("head slot");
+        let removed = self.vacate(oldest);
         self.head = removed.next;
         if let Some(new_head) = self.head {
-            self.slots[new_head].as_mut().expect("new head slot").prev = None;
+            self.slot(new_head).prev = None;
         } else {
             self.tail = None;
         }
@@ -139,23 +140,23 @@ impl SyntaxLru {
     fn move_to_tail(&mut self, slot: usize) {
         if self.tail == Some(slot) { return; }
         let (prev, next) = {
-            let node = self.slots[slot].as_ref().expect("slot");
+            let node = self.slot(slot);
             (node.prev, node.next)
         };
         match prev {
-            Some(p) => self.slots[p].as_mut().expect("prev").next = next,
+            Some(p) => self.slot(p).next = next,
             None => self.head = next,
         }
         if let Some(n) = next {
-            self.slots[n].as_mut().expect("next").prev = prev;
+            self.slot(n).prev = prev;
         }
         let old_tail = self.tail;
         if let Some(t) = old_tail {
-            self.slots[t].as_mut().expect("tail").next = Some(slot);
+            self.slot(t).next = Some(slot);
         } else {
             self.head = Some(slot);
         }
-        let node = self.slots[slot].as_mut().expect("slot");
+        let node = self.slot(slot);
         node.prev = old_tail;
         node.next = None;
         self.tail = Some(slot);
@@ -268,11 +269,11 @@ impl SharedPlans {
     pub(crate) fn get(&self, key: &SharedPlanKey, catalog: &CatalogSnapshot) -> Result<Option<Arc<SharedPlan>>> {
         let plan = {
             let entries = self.entries.lock();
-            let Some(index) = find(&entries, key) else {
+            let Some((_, plan)) = find(&entries, key).and_then(|index| entries.get(index)) else {
                 self.plan_misses.fetch_add(1, Ordering::Relaxed);
                 return Ok(None);
             };
-            Arc::clone(&entries[index].1)
+            Arc::clone(plan)
         };
         if !plan.lookups.replay(catalog)? || !plan.query.join_statistics_match(catalog)?
             || rtdb_effects::buggify!("session::shared_plan_miss")
@@ -281,7 +282,7 @@ impl SharedPlans {
             return Ok(None);
         }
         let mut entries = self.entries.lock();
-        if let Some(index) = find(&entries, key) && Arc::ptr_eq(&entries[index].1, &plan) {
+        if let Some(index) = find(&entries, key) && entries.get(index).is_some_and(|(_, kept)| Arc::ptr_eq(kept, &plan)) {
             touch(&mut entries, index);
         }
         Ok(Some(plan))

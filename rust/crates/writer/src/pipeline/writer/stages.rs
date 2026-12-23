@@ -4,8 +4,11 @@
 pub(super) mod answer;
 pub(super) mod binding;
 pub(super) mod publish_order;
+#[allow(clippy::indexing_slicing, clippy::unwrap_used, reason = "Verus proves that nothing here panics.")]
 pub(super) mod queue;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 pub(super) mod reply;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 pub(super) mod sparse;
 
 use super::*;

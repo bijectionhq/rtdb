@@ -125,10 +125,12 @@ pub async fn flush_cut(
     }
     let group = decide(database, times, &extents, through.0).group;
     let batch_rows = group.times.then(|| batch_time_rows(frozen, memory)).transpose()?;
+    let grouped = group.tables.iter().map(|&index| tables.get(index).copied()).collect::<Option<Vec<_>>>()
+        .ok_or_else(|| invalid("The flush group names a table outside the frozen data"))?;
     let tables = batch_rows
         .iter()
         .map(|rows| (&batch_table, rows))
-        .chain(group.tables.iter().map(|&index| tables[index]));
+        .chain(grouped);
     // Keep at most two files in preparation. Ordered collection preserves the batch-time
     // prefix and catalog order even when a later object store finishes first.
     let mut producers = BTreeSet::new();
@@ -144,8 +146,10 @@ pub async fn flush_cut(
         }
         let reserved = names.reserve_file()?;
         // Reserve the next file before polling the first, even on the serial fault path.
-        if !pending.is_empty() && rtdb_effects::buggify!("writer.flush.serial_table_upload", 250_000) {
-            publications.push(pending.next().await.expect("pending table")?);
+        if !pending.is_empty() && rtdb_effects::buggify!("writer.flush.serial_table_upload", 250_000)
+            && let Some(record) = pending.next().await
+        {
+            publications.push(record?);
         }
         pending.push_back(async move {
             let mut objects = InStore::default();
@@ -163,8 +167,8 @@ pub async fn flush_cut(
             let record = PublishRecord::flush(kept, table_oid, rtdb_value::coord::Lsn(through.0), file)?;
             Ok::<_, Anomaly>((record, objects))
         });
-        if pending.len() == 2 {
-            publications.push(pending.next().await.expect("pending table")?);
+        if pending.len() == 2 && let Some(record) = pending.next().await {
+            publications.push(record?);
         }
     }
     while let Some(record) = pending.next().await {
@@ -371,14 +375,15 @@ fn write_file_page(
     memory: &Arc<MemoryBudget>,
     page: &arrow_array::RecordBatch,
 ) -> Result<()> {
-    if writer.is_none() {
-        *writer = Some(ArrowFileWriter::new_reserved_sink(
+    let writer = match writer {
+        Some(writer) => writer,
+        None => writer.insert(ArrowFileWriter::new_reserved_sink(
             scratch.create().map_err(io_error)?,
             page.schema_ref().as_ref(),
             memory,
-        )?);
-    }
-    writer.as_mut().expect("Opened page writer").write(page)
+        )?),
+    };
+    writer.write(page)
 }
 
 pub(crate) fn metadata_serialization_bound(

@@ -368,11 +368,8 @@ struct RefreshCohort {
 }
 
 impl RefreshCohort {
-    fn new(seat: Option<rtdb_log::segment_log::SeatedLog>, members: usize) -> Self {
-        Self {
-            seat, members: std::num::NonZeroUsize::new(members).expect("a refresh has at least one member"),
-            round: tokio::sync::OnceCell::new(),
-        }
+    fn new(seat: Option<rtdb_log::segment_log::SeatedLog>, members: std::num::NonZeroUsize) -> Self {
+        Self { seat, members, round: tokio::sync::OnceCell::new() }
     }
 
     async fn witness(&self) -> Option<rtdb_log::time::PreparedWitness> {
@@ -553,6 +550,8 @@ impl WriterActor {
         let cancel = CancellationToken::new();
         let thread_cancel = cancel.clone();
         let dispatch = tracing::dispatcher::get_default(Clone::clone);
+        // The thread takes the writer only once it runs, so a refused thread leaves the writer here.
+        let (hand_over, taken) = std::sync::mpsc::sync_channel::<(tokio::runtime::Runtime, Writer)>(1);
         let name = format!(
             "rtdb-writer-{:02x}{:02x}{:02x}{:02x}",
             database_id[0], database_id[1], database_id[2], database_id[3],
@@ -560,6 +559,7 @@ impl WriterActor {
         let thread = std::thread::Builder::new()
             .name(name)
             .spawn(move || {
+                let Ok((runtime, writer)) = taken.recv() else { return };
                 tracing::dispatcher::with_default(&dispatch, || {
                     runtime.block_on(async move {
                         tokio::select! {
@@ -570,9 +570,19 @@ impl WriterActor {
                     });
                     runtime.shutdown_background();
                 });
-            })
-            .expect("spawn isolated writer actor thread");
-        Self::Isolated { cancel, thread: Some(thread) }
+            });
+        let (thread, refused) = match thread {
+            Ok(thread) => (Some(thread), hand_over.send((runtime, writer)).err().map(|unsent| unsent.0)),
+            Err(error) => {
+                tracing::warn!(%error, "No thread for the writer; it runs on its caller's runtime");
+                (None, Some((runtime, writer)))
+            }
+        };
+        if let Some((runtime, writer)) = refused {
+            runtime.shutdown_background();
+            return Self::Shared(AbortOnDropHandle::new(tokio::spawn(writer.run())));
+        }
+        Self::Isolated { cancel, thread }
     }
 }
 
@@ -1170,7 +1180,7 @@ impl WriterHandle {
     /// Every read a decision of `work` makes, fetched at the writer's last published [`DecisionSnapshot`] under a
     /// read admission. The ordered write decides at the current head even if this speculative read failed.
     async fn prepare_work(&self, mut work: Box<Work>) -> Result<Box<Work>> {
-        let permit = Arc::clone(&self.prepare_slots).acquire_owned().await.expect("prepare slots stay open");
+        let permit = Arc::clone(&self.prepare_slots).acquire_owned().await.map_err(|_| pipeline_closed())?;
         let Some(snapshot) = self.snapshot.borrow().clone() else { return Ok(work) };
         let wall = Arc::clone(&self.wall);
         let features = self.write_features;
@@ -1549,6 +1559,7 @@ fn send_boxed_work(slot: mpsc::Permit<'_, Submission>, work: Box<Work>) {
 }
 
 mod append;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod submitted;
 #[cfg(test)]
 mod future_size_tests;
@@ -1681,7 +1692,7 @@ impl RecoveryShipSchedule {
             .collect();
         let candidate_ids: Vec<SegmentId> = pairs.iter().map(|(segment, ..)| segment.id).collect();
         let (index, due) = self.next_due_index(&candidate_ids, now)?;
-        let (segment, successor, end) = pairs[index];
+        let &(segment, successor, end) = pairs.get(index)?;
         Some(OwedShipment {
             due,
             shipper: shipper.clone(),
@@ -2125,6 +2136,7 @@ impl WriterDesk {
         let Some(submission) = submission.admit_maintenance(database) else { return };
         // The Home writer dispatches each submission from its ordered queue.
         match submission {
+            #[allow(clippy::unreachable, reason = "The match above returns for each revocation poll, and nothing since makes one.")]
             Submission::RevocationPoll(..) => unreachable!("readiness handled before dispatch"),
             Submission::Write(work) if work.batchable() => {
                 Box::pin(burst(database, status, input, barrier, controls, pending,
@@ -2367,7 +2379,8 @@ impl WriterDesk {
     }
 
     fn ship(&mut self) {
-        let OwedShipment { shipper, segment, successor, end, verifier, .. } = self.dues.ship.take().expect("a due shipment is planned");
+        // Each turn plans the dues again, so a shipment that is not here is not owed now.
+        let Some(OwedShipment { shipper, segment, successor, end, verifier, .. }) = self.dues.ship.take() else { return };
         let store = Arc::clone(&self.database.store);
         self.recovery_ship = Some(Box::pin(async move {
             let id = segment.id;
@@ -2385,7 +2398,7 @@ impl WriterDesk {
     }
 
     async fn end_idle_hold(&mut self) {
-        let (gate, _) = self.dues.hold.take().expect("a due hold lease is planned");
+        let Some((gate, _)) = self.dues.hold.take() else { return };
         self.hold_retry = match gate.end_idle().await {
             Ok(()) => None,
             Err(error) => {
@@ -2479,11 +2492,13 @@ impl Desk<Turns, WriterNews> for WriterDesk {
         match act {
             WriterAct::Plan => self.plan().await,
             WriterAct::Dispatch => {
+                #[allow(clippy::expect_used, reason = "The turn asks for a dispatch only after it filed the submission. A lost one is a write nobody answers, so the writer must stop.")]
                 let submission = self.submission.take().expect("a dispatched submission is filed");
                 self.dispatch(submission).await;
                 if self.ended.is_some() { WriterEvent::WriterEnded } else { WriterEvent::Done }
             }
             WriterAct::Keep => {
+                #[allow(clippy::expect_used, reason = "The turn asks for upkeep only after it filed it. A lost one can be the end of a cut, so the writer must stop.")]
                 let upkeep = self.upkeep.take().expect("due upkeep is filed");
                 self.keep(upkeep).await;
                 WriterEvent::Done
@@ -3262,7 +3277,7 @@ impl Writes<'_> {
         let (key, scope_table) = match &kernel {
             Request::Router(request) => (request.retry()?, request.scope().table.clone()),
             Request::RouterCalibration(request) => (request.retry()?, request.id.scope.table.clone()),
-            _ => unreachable!("router submission only carries router requests"),
+            _ => return Err(order_error("A router submission carries another request")),
         };
         let family_mask_read = self.database.family_hold_mask_read();
         self.database.require_admitted(kernel.kind())?;

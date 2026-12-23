@@ -93,8 +93,8 @@ impl KeyedObservations {
         entries: impl Iterator<Item = &'a AdmittedInterest>, at: Version, tx: &ResolvedTransact, keys: &LineageKeys,
     ) -> Option<Self> {
         let addresses = tx.row_addresses()?;
-        let selected = entries.filter(|entry| entry.enrolled_at <= at && entry.interest.keyed().is_some())
-            .collect::<Vec<_>>();
+        let selected = entries.filter(|entry| entry.enrolled_at <= at)
+            .filter_map(|entry| Some((entry, entry.interest.keyed()?))).collect::<Vec<_>>();
         if selected.is_empty() { return None; }
         let mut places = BTreeMap::new();
         for (table, key) in tx.effects().iter().filter_map(Effect::changed_row) {
@@ -105,8 +105,7 @@ impl KeyedObservations {
         let mut observations = BTreeMap::<_, KeyedPlace>::new();
         for (table, route) in addresses.keyed_rows() {
             let Some(&place) = places.get(table).and_then(|places| places.get(&route.place_digest)) else { continue; };
-            for entry in selected.iter().filter(|entry| entry.interest.table.table_ref() == *table) {
-                let keyed = entry.interest.keyed().expect("selected keyed enrollments");
+            for (entry, keyed) in selected.iter().filter(|(entry, _)| entry.interest.table.table_ref() == *table) {
                 if entry.interest.members.as_ref().is_some_and(|members| !members.admits(place)) { continue; }
                 let Some(hash) = route.coordinate(keyed.key()) else { continue; };
                 let Some(address) = ReactionAddress::new(table.clone(), place, entry.interest.id) else { continue; };

@@ -332,7 +332,8 @@ impl SeatPhase {
     pub(super) fn install(&mut self, prefix: Committed) {
         match self {
             Self::Writing { prefix: held, .. } => *held = prefix,
-            phase => *phase.health_mut().expect("every writer-less phase holds a health") = Health::Ready(prefix),
+            Self::Unseated { prefix: held } | Self::Vacant { prefix: held, .. } | Self::Parked { prefix: held, .. }
+            | Self::HandedOff { prefix: held } => *held = Health::Ready(prefix),
         }
     }
 
@@ -363,6 +364,7 @@ impl SeatPhase {
     /// Withdraws any writer and records `health` as the prefix the seat keeps.
     pub(super) fn fail(&mut self, health: impl FnOnce(Option<Committed>) -> Health) {
         self.withdraw();
+        #[allow(clippy::expect_used, reason = "`withdraw` leaves no phase with a writer. A seat that kept its prefix after a fault would serve it, so it must stop.")]
         let held = self.health_mut().expect("a withdrawn seat holds a health");
         let prefix = held.take_ready();
         *held = health(prefix);
@@ -416,6 +418,7 @@ impl SeatPhase {
         self.withdraw();
         let prefix = match self.take() {
             Self::Unseated { prefix } | Self::Vacant { prefix, .. } | Self::Parked { prefix, .. } | Self::HandedOff { prefix } => prefix,
+            #[allow(clippy::unreachable, reason = "`withdraw` leaves no phase with a writer, and a writer still here would have lost its seat unwithdrawn.")]
             Self::Writing { .. } => unreachable!("withdrawn above"),
         };
         *self = left(prefix);
@@ -447,8 +450,10 @@ impl SeatPhase {
         match self {
             Self::Writing { occupant, .. } => occupant.admits = Admits::Batches,
             Self::Vacant { .. } if fenced => {
-                let Self::Vacant { prefix, opened } = self.take() else { unreachable!("matched a vacant seat") };
-                *self = Self::Parked { prefix, opened };
+                *self = match self.take() {
+                    Self::Vacant { prefix, opened } => Self::Parked { prefix, opened },
+                    other => other,
+                };
             }
             _ => {}
         }

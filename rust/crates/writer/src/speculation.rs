@@ -37,12 +37,16 @@ use rtdb_value::{
 
 use crate::pipeline::writer::Append;
 
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod adoption;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod applied;
 mod candidate;
 mod conflict_window;
 pub(crate) mod durable;
+#[allow(clippy::indexing_slicing, clippy::unwrap_used, reason = "Verus proves that nothing here panics.")]
 mod order;
+#[allow(clippy::indexing_slicing, clippy::unwrap_used, reason = "Verus proves that nothing here panics.")]
 mod promotion;
 
 pub(crate) use self::candidate::{HeadDecision, UnpublishedDecision};
@@ -662,14 +666,6 @@ impl SpeculativeHead {
         context.write.adapter_receipt_retention = self.durable.adapter_receipt_retention();
         context.write.legal_erasure_bound = self.durable.legal_erasure_bound();
 
-        if let Request::Publication(_) = request {
-            let head = self.durable_read()?;
-            return match dispatch_request(&head, self.durable.memory(), reads, request, context)? {
-                Dispatched::Publication(decision) => Ok(SpeculationDecision::Publication(decision)),
-                _ => Err(order_error("Publication dispatch produced a transaction")),
-            };
-        }
-
         let identity = match request {
             Request::Write(write) => {
                 let namespace = context.write.authority.map(|authority| authority.receipt_namespace);
@@ -678,7 +674,13 @@ impl SpeculativeHead {
             Request::Resolve(resolution) => resolution.retry().0,
             Request::Router(router) => router.retry()?,
             Request::RouterCalibration(router) => router.retry()?,
-            Request::Publication(_) => unreachable!("handled above"),
+            Request::Publication(_) => {
+                let head = self.durable_read()?;
+                return match dispatch_request(&head, self.durable.memory(), reads, request, context)? {
+                    Dispatched::Publication(decision) => Ok(SpeculationDecision::Publication(decision)),
+                    _ => Err(order_error("Publication dispatch produced a transaction")),
+                };
+            }
         };
         if self.is_deciding(&identity) {
             return Err(pending_error());
@@ -777,7 +779,7 @@ impl SpeculativeHead {
         &mut self, position: u64, decision: HeadDecision, edit: rtdb_fold_persisted::history::StagingRootEdit,
     ) -> Result<HeadDecision> {
         let n = self.in_flight();
-        if n == 0 || self.in_flight.entries()[n - 1].position() != position {
+        if self.in_flight.entries().back().is_none_or(|pending| pending.position() != position) {
             return Err(order_error("The staging release has no pending transaction"));
         }
         let (batch, pending_meta) = self.in_flight.edit(n - 1);

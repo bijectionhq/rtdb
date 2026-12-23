@@ -126,7 +126,9 @@ async fn adoption_birth(
         let mark = match path.get(&issuer) {
             Some(&mark) => Some(mark),
             None => {
-                let source = source_path(store, issuer, Version(u64::MAX), None).await?.expect("a path without a required ancestor");
+                let source = source_path(store, issuer, Version(u64::MAX), None).await?.ok_or_else(|| {
+                    Anomaly::from_code(crate::errors::FORK_PARENT, "The lineage of a binding's issuer has no path")
+                })?;
                 source.iter().filter_map(|(ancestor, cut)| path.get(ancestor).map(|bound| (*cut).min(*bound))).max()
             }
         };

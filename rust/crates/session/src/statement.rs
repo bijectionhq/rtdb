@@ -364,7 +364,7 @@ impl PreparedSql {
                     let prepared = parsed.bind(context.catalog, &options)?;
                     notices = prepared.notices;
                     for (index, ty) in prepared.parameter_types {
-                        if index < count && !options.parameter_types.contains_key(&index) { parameters[index] = ty; }
+                        if !options.parameter_types.contains_key(&index) && let Some(parameter) = parameters.get_mut(index) { *parameter = ty; }
                     }
                     match prepared.statement {
                         Statement::Dml(dml) => dml.returning().map(|output| output.schema.clone()),
@@ -396,7 +396,10 @@ impl PreparedSql {
                     }
                 };
                 for (index, ty) in &inferred {
-                    if !options.parameter_types.contains_key(index) { parameters[*index] = ty.clone(); }
+                    if options.parameter_types.contains_key(index) { continue; }
+                    let parameter = parameters.get_mut(*index)
+                        .ok_or_else(|| parameter_error("Inferred parameter lies outside the statement"))?;
+                    *parameter = ty.clone();
                 }
                 let schema = if resolve_result_schema {
                     query.result_schema(context)?.schema().clone()
@@ -628,6 +631,7 @@ impl PreparedSql {
             Settle { array: ArrayRef, grant: Arc<MemoryReservation>, shared: bool },
         }
 
+        let missing = || parameter_error("Argument count differs from the prepared statement");
         let batch = arguments.as_record_batch();
         let mut replacement = None;
         for (&index, declared) in &self.data.options.parameter_types {
@@ -636,7 +640,7 @@ impl PreparedSql {
             if rtdb_columnar::execution_type(source).maybe() == target.clone().maybe() { continue; }
             let array = batch.column(index);
             let field = batch.schema_ref().field(index);
-            let backing = arguments.columns()[index].sole_adopted_reservation().filter(|lease| lease.backing().is_empty());
+            let backing = arguments.columns().get(index).ok_or_else(missing)?.sole_adopted_reservation().filter(|lease| lease.backing().is_empty());
             let cell = ArrowCell { field, array: array.as_ref(), row: 0 };
             if cell.is_null()? { continue; }
             let (fields, pending, setup) = match &mut replacement {
@@ -659,15 +663,16 @@ impl PreparedSql {
                     })?;
                     allocation.reserve(field.name().len().checked_add(1024).ok_or_else(size_error)?)?;
                     let field = rtdb_columnar::to_field(field.name(), &LogicalType::list(element))?;
+                    #[allow(clippy::unreachable, reason = "`to_field` gives a list type the Arrow type `List`.")]
                     let DataType::List(item) = field.data_type() else { unreachable!("float list binding") };
                     let array = ListArray::try_new(Arc::clone(item), OffsetBuffer::new(vec![0, length].into()), child, None)
                         .map_err(rtdb_columnar::arrow_error)?;
-                    let grant = allocation.into_reservation()?.expect("Argument cast has a construction grant");
+                    let grant = allocation.into_reservation()?.ok_or_else(grant_escaped)?;
                     (field, CastColumn::Settle { array: Arc::new(array), grant, shared })
                 }
                 None => if let Some((field, array)) = cast_arrow_integer(cell, source, &target, &allocation)?
                     .map_or_else(|| cast_arrow_timestamp(cell, source, &target, binding.timezone, &allocation), |cast| Ok(Some(cast)))? {
-                    let grant = allocation.into_reservation()?.expect("Argument cast has a construction grant");
+                    let grant = allocation.into_reservation()?.ok_or_else(grant_escaped)?;
                     (field, CastColumn::Settle { array, grant, shared: false })
                 } else {
                     allocation.reserve(rtdb_columnar::estimate_read_cell_bytes(field, array.as_ref(), 0)?)?;
@@ -679,7 +684,7 @@ impl PreparedSql {
                     (rtdb_columnar::to_field(field.name(), &logical)?, CastColumn::Funded(column))
                 },
             };
-            fields[index] = Arc::new(field);
+            *fields.get_mut(index).ok_or_else(missing)? = Arc::new(field);
             pending.push((index, cast));
         }
         let Some((fields, pending, _setup)) = replacement else { return Ok(arguments); };
@@ -697,25 +702,26 @@ impl PreparedSql {
                 .and_then(|size| bytes.checked_add(size)).ok_or_else(size_error)
         })?;
         let mut reservation = binding.memory.reserve(page_bytes)?;
-        let page = Arc::get_mut(&mut reservation).expect("Argument batch owns its descriptor charge");
+        let page = Arc::get_mut(&mut reservation).ok_or_else(grant_escaped)?;
         let mut columns = arguments.columns().to_vec();
         for (index, cast) in pending {
-            columns[index] = match cast {
+            let column = match cast {
                 CastColumn::Funded(column) => column,
                 CastColumn::Settle { array, grant, shared } => {
                     // A shared cast keeps the source column's owners for the buffers it passes through.
-                    let source = &arguments.columns()[index];
+                    let source = arguments.columns().get(index).ok_or_else(missing)?;
                     let (column, residual) = if shared {
                         FundedColumn::admit_relayout(array, grant, Some(source.array()), source.owners(), source.sole_adopted_reservation(), false)?
                     } else {
                         FundedColumn::admit_relayout(array, grant, None, &[], None, false)?
                     };
                     if let Some(mut residual) = residual {
-                        page.absorb(Arc::get_mut(&mut residual).expect("A settled cast residual has a single owner"))?;
+                        page.absorb(Arc::get_mut(&mut residual).ok_or_else(grant_escaped)?)?;
                     }
                     column
                 }
             };
+            *columns.get_mut(index).ok_or_else(missing)? = column;
         }
         let batch = FundedBatch::from_columns(Arc::new(arrow_schema::Schema::new(fields)), columns, batch.num_rows())?;
         let retained = binding.memory.reserve_with_backing(0, [reservation, schema_charge].into_iter())?;
@@ -748,7 +754,9 @@ impl PreparedSql {
         for (index, declared) in &self.data.options.parameter_types {
             let argument = types.get(*index).unwrap_or(declared);
             let target = rtdb_columnar::execution_type(self.binding_parameter_type(declared, argument));
-            arguments[*index] = rtdb_lang::cast(&arguments[*index], &target, binding.timezone)?;
+            let value = arguments.get_mut(*index)
+                .ok_or_else(|| parameter_error("Argument count differs from the prepared statement"))?;
+            *value = rtdb_lang::cast(value, &target, binding.timezone)?;
         }
         let query = deep(self.source(), || self.rebind(binding, types, true))?;
         let settings = crate::statement_settings::execution_settings(
@@ -1070,7 +1078,7 @@ fn arrow_execution_settings(
     let mut values = vec![Value::Null; width];
     for &index in &param_indices {
         if index < batch.num_columns() {
-            values[index] = rtdb_columnar::read_execution_value(
+            *values.get_mut(index).ok_or_else(size_error)? = rtdb_columnar::read_execution_value(
                 batch.schema_ref().field(index),
                 batch.column(index).as_ref(),
                 0,
@@ -1184,6 +1192,9 @@ fn cast_arrow_timestamp(
 
 fn parameter_error(message: &str) -> Anomaly { Anomaly::from_code(crate::errors::PARAMETER_COUNT_MISMATCH, message) }
 fn kind_error() -> Anomaly { Anomaly::from_code(crate::errors::STATEMENT_KIND, "Prepared statement has the wrong execution kind") }
+fn grant_escaped() -> Anomaly {
+    Anomaly::from_code(rtdb_columnar::errors::SHARED_ALLOCATION_RESERVATION, "Argument cast construction grant escaped")
+}
 fn size_error() -> Anomaly { Anomaly::from_code(crate::errors::PREPARATION_SIZE, "Prepared statement retained size exceeds usize") }
 fn retained_bytes(source: &String, options: &PrepareOptions, parameters: &Vec<LogicalType>, notices: &Vec<SqlNotice>, result: &PreparedResult) -> Result<usize> {
     let mut bytes = 1024usize.checked_add(source.capacity()).and_then(|bytes| bytes.checked_add(options.default_timezone.capacity())).ok_or_else(size_error)?;

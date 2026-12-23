@@ -10,6 +10,7 @@ use rtdb_log::restorable_floor::RestorableFloor;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{coord::Version, error::Result, timestamp::Timestamp};
 
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 pub(crate) mod floor_step;
 use floor_step::{kept_floor, past_opening};
 

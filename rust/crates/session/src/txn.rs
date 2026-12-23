@@ -105,6 +105,7 @@ impl ClientKey {
 
     /// The one form in which a client's key leaves the call that carries it: a digest under the same horizon. No name,
     /// row, listing or log then holds the clear text. The digest is plain, so it does not protect against guessing.
+    #[allow(clippy::expect_used, reason = "A ledger key refuses only an all-zero digest, and no input of SHA-256 that gives one is known.")]
     fn ledger_key(&self, kind: KeyKind) -> RetryIdentity {
         let mut hash = Sha256::new();
         hash.update(b"rtdb.session/retry-key/v5\0");
@@ -196,6 +197,7 @@ impl SubmissionKey {
                     .min(rtdb_tx::ledger::DEFAULT_MAX_RETRY_WINDOW);
                 let end = budget::start(now, Timestamp::MAX, window.as_nanos()).end();
                 let not_after = end.max(Timestamp(0));
+                #[allow(clippy::expect_used, reason = "A nonce is refused only when it is all zero, and a version 4 UUID always has its version bits set.")]
                 let identity = BoundedIdentity::minted(not_after, rtdb_effects::entropy::random_uuid_bytes())
                     .expect("UUIDv4 nonce is non-zero");
                 Self::Session(ClientKey { identity })

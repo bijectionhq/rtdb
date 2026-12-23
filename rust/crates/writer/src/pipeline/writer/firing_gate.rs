@@ -127,10 +127,10 @@ pub async fn gate<C: Clone + Send + Sync>(
         }),
         _ => None,
     }).collect::<Vec<_>>();
+    let differs = || Anomaly::from_code(crate::errors::ROW_DEADLINE_EDIT, "The firing authority decided a different set of sources");
     let (observation, classes) = match authority.decide(target, &recorded).await? {
         Observed::Decided { observation, classes } if classes.len() == recorded.len() => (observation, classes),
-        Observed::Decided { .. } => return Err(Anomaly::from_code(crate::errors::ROW_DEADLINE_EDIT,
-            "The firing authority decided a different set of sources")),
+        Observed::Decided { .. } => return Err(differs()),
         Observed::Withhold => return Ok(GateVerdict::Withhold(authority.withheld())),
         Observed::Drift(refusal) => return Ok(GateVerdict::Drift(refusal)),
     };
@@ -142,7 +142,7 @@ pub async fn gate<C: Clone + Send + Sync>(
         let class = match &source.evidence {
             SourceEvidence::Masked | SourceEvidence::Absent => SourceClass::Retire,
             SourceEvidence::Owner(_) => SourceClass::Live,
-            SourceEvidence::Recorded { .. } => decided.next().expect("one class per recorded source"),
+            SourceEvidence::Recorded { .. } => decided.next().ok_or_else(differs)?,
             SourceEvidence::CustodyBusy => SourceClass::Withhold,
         };
         match class {

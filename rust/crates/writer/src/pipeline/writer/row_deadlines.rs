@@ -604,10 +604,14 @@ impl DeadlineWriter {
         let mut landed = SettlementPrefix::default();
         let mut cancel_guard = super::append::CancelUnknownGuard { stand: None };
         for group in groups {
-            let frame_edits = &edits.0[group.clone()];
-            let frames = records.group(group);
             let after_prefix = !landed.is_empty();
-            if let Err(error) = self.append_group(frame_edits, frames, kind, max_wall_us, &mut landed, &mut cancel_guard).await {
+            let appended = match edits.0.get(group.clone()) {
+                Some(frame_edits) => {
+                    self.append_group(frame_edits, records.group(group), kind, max_wall_us, &mut landed, &mut cancel_guard).await
+                }
+                None => Err(DeadlineAppendFailure::Unsent(AttemptError::BeforeAppend(invalid_frame()))),
+            };
+            if let Err(error) = appended {
                 cancel_guard.settle();
                 return Err(if after_prefix { error.after_prefix() } else { error });
             }

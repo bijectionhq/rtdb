@@ -290,7 +290,12 @@ impl SeatRecoveryMachine {
                 self.phase = SeatRecoveryPhase::Done;
                 SeatRecoveryStep::Withdraw
             }
-            (phase, outcome) => unreachable!("invalid seat recovery transition: {phase:?} with {outcome:?}"),
+            // No step asks for this outcome. What the log holds is not known here, so the writer does not go on.
+            (phase, outcome) => {
+                tracing::error!(?phase, ?outcome, "The writer recovery got an outcome that it did not ask for");
+                self.phase = SeatRecoveryPhase::Done;
+                SeatRecoveryStep::Withdraw
+            }
         }
     }
 }
@@ -458,8 +463,8 @@ impl Writes<'_> {
         let head = loop {
             match step {
                 SeatRecoveryStep::RecoverAppend => {
-                    let seat = seat.as_ref().expect("RecoverAppend requires a seat");
-                    let from = from.expect("RecoverAppend requires a segment id");
+                    let seat = seat.as_ref().ok_or_else(no_writer)?;
+                    let from = from.ok_or_else(no_writer)?;
                     match seat.writer.recover_append(&seat.log, from, writer_epoch.epoch.0).await {
                         Ok(Some(rtdb_log::seat::Recovered::Rolled { end })) => {
                             if seat.stand().rolled_end(from) != Some(Lsn(end.end())) {
@@ -496,7 +501,7 @@ impl Writes<'_> {
                     }
                 }
                 SeatRecoveryStep::CheckUnfenced => {
-                    let seat = seat.as_ref().expect("CheckUnfenced requires a seat");
+                    let seat = seat.as_ref().ok_or_else(no_writer)?;
                     self.database.require_locally_clear()?;
                     if seat.log.quarantined().await.map_err(rtdb_log::log_error)? {
                         self.withdraw_writer();
@@ -507,8 +512,8 @@ impl Writes<'_> {
                     step = machine.advance(StepOutcome::Unfenced { unfenced, fence_seen });
                 }
                 SeatRecoveryStep::RollSegment => {
-                    let seat = seat.as_ref().expect("RollSegment requires a seat");
-                    let from = from.expect("RollSegment requires a segment id");
+                    let seat = seat.as_ref().ok_or_else(no_writer)?;
+                    let from = from.ok_or_else(no_writer)?;
                     let published = rtdb_fold_persisted::durable_roots::publication::PublishedCheckpoint::newest_in(
                         self.database.store.as_ref(), self.database.options.database, from,
                     ).await?;
@@ -547,8 +552,7 @@ impl Writes<'_> {
                     return Err(rtdb_log::log_error(logkeeper_contract::Refusal::Unreachable));
                 }
                 SeatRecoveryStep::FailRollError => {
-                    let error = pending_roll_error.expect("FailRollError follows OtherError");
-                    return Err(rtdb_log::write_error(error));
+                    return Err(pending_roll_error.map_or_else(no_writer, rtdb_log::write_error));
                 }
             }
         };

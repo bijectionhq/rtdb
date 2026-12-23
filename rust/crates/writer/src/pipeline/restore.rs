@@ -1256,7 +1256,7 @@ impl Forks<'_> {
                     .map_err(rtdb_log::segment_log::segment_log_error)?.ok_or_else(invalid_restore)?;
                 let opening = db_log.open_restore_opening(page, at, segment).await
                     .map_err(rtdb_log::segment_log::segment_log_error)?.ok_or_else(invalid_restore)?;
-                (page.records[0].1.masking, None, accepted, opening)
+                (page.records.first().ok_or_else(invalid_restore)?.1.masking, None, accepted, opening)
             },
             None => {
                 let history = self.database.fork_history();
@@ -1515,7 +1515,7 @@ impl Forks<'_> {
             let accepted = self.database.db_log.open_frame(page, at, segment).await
                 .map_err(rtdb_log::segment_log::segment_log_error)?.ok_or_else(invalid_restore)?;
             self.drop_parked_restore_segment(log, base).await?;
-            (page.records[0].1.masking, None, accepted)
+            (page.records.first().ok_or_else(invalid_restore)?.1.masking, None, accepted)
         } else {
             let mut entry = Entry {
                 epoch: WriterEpoch(scope.successor_epoch), record: Record::Beacon, sections,
@@ -2491,6 +2491,7 @@ async fn rewind_ticket(
     use rtdb_lineage::{lineage::hold_fence::GateCheck, lineage::hold_fence::HoldGate};
     match gate.check(&HoldGate::classify([Rewind])?, |_, _| None, at).await? {
         GateCheck::Admitted(ticket) => Ok(ticket),
-        GateCheck::Exempt => unreachable!("a rewind is a gated restore record"),
+        // A rewind is a gated restore record, so without a ticket it is not sent.
+        GateCheck::Exempt => Err(invalid_restore()),
     }
 }

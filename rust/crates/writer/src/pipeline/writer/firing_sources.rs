@@ -239,12 +239,12 @@ impl WriterCore {
                     by_edit.entry(source.edit).or_default().insert(source.cursor, hash);
                 }
                 let mut retirements = by_edit.into_iter().map(|(edit, sources)| {
-                    let edit = &keyed[&edit];
-                    KeyedRetirement {
+                    let edit = keyed.get(&edit).ok_or_else(unbound)?;
+                    Ok(KeyedRetirement {
                         address: edit.address.clone(),
                         retirement: LaneRetirement { lane: edit.lane, firing: edit.firing, sources },
-                    }
-                }).collect::<Vec<_>>();
+                    })
+                }).collect::<Result<Vec<_>>>()?;
                 retirements.sort_by(|left, right| left.address.cmp(&right.address));
                 Ok(Gated::Refuse(FiringRefusal {
                     retirements: (!retirements.is_empty()).then_some(ReactionRetirements { retirements, observation }),
@@ -334,13 +334,16 @@ impl WriterCore {
     }
 }
 
+#[allow(clippy::expect_used, reason = "`KeyHashRange::new` admits each range that is not empty and ends at `PLACE_CELLS` or before.")]
+fn every_key() -> KeyHashRange { KeyHashRange::new(0, PLACE_CELLS).expect("the whole key hash domain") }
+
 /// The commits in `(after, through]` that signed a change of `place` in `range`, in order, at most `limit` of them. Each
 /// takes one seek into the postings of the place, so neither the versions between them nor the rows of one commit cost
 /// anything.
 fn changed_commits(
     receipts: &IndexHead, table: &TableRef, place: Iid, range: Option<KeyHashRange>, after: Version, through: Version, limit: usize,
 ) -> Result<Vec<Version>> {
-    let range = range.unwrap_or_else(|| KeyHashRange::new(0, PLACE_CELLS).expect("the whole key hash domain"));
+    let range = range.unwrap_or_else(every_key);
     let mut commits = Vec::new();
     let mut last = after;
     while let Some((version, _)) = receipts.keyed_row_addresses(

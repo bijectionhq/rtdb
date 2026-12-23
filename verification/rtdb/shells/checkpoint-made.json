@@ -142,7 +142,7 @@
         "rust/crates/writer/src/pipeline/writer/recovery.rs"
       ],
       "require": {
-        "a recovery roll hands over the newest root published in the segment it leaves": "let\\s+from\\s+=\\s+from\\.expect\\(\"RollSegment\\s+requires\\s+a\\s+segment\\s+id\"\\);\\s+let\\s+published\\s+=\\s+rtdb_fold_persisted::durable_roots::publication::PublishedCheckpoint::newest_in\\(\\s+self\\.database\\.store\\.as_ref\\(\\),\\s+self\\.database\\.options\\.database,\\s+from,\\s+\\)\\.await\\?;\\s+let\\s+outcome\\s+=\\s+match\\s+seat\\.writer\\.roll\\(from,\\s+published\\.map\\(\\|published\\|\\s+published\\.into_checkpoint\\(\\)\\)\\)\\.await\\s+\\{"
+        "a recovery roll hands over the newest root published in the segment it leaves": "let\\s+from\\s+=\\s+from\\.ok_or_else\\(no_writer\\)\\?;\\s+let\\s+published\\s+=\\s+rtdb_fold_persisted::durable_roots::publication::PublishedCheckpoint::newest_in\\(\\s+self\\.database\\.store\\.as_ref\\(\\),\\s+self\\.database\\.options\\.database,\\s+from,\\s+\\)\\.await\\?;\\s+let\\s+outcome\\s+=\\s+match\\s+seat\\.writer\\.roll\\(from,\\s+published\\.map\\(\\|published\\|\\s+published\\.into_checkpoint\\(\\)\\)\\)\\.await\\s+\\{"
       }
     },
     {

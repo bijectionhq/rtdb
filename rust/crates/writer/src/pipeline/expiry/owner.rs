@@ -13,6 +13,7 @@ use rtdb_value::{coord::TimedCut, error::Result};
 use super::{CLOCK_RETRY_MICROS, WriterCore, expiry_indexes, expiry_keys, sweep_error};
 use crate::pipeline::Role;
 
+#[allow(clippy::unwrap_used, reason = "The compiler evaluates it, so a zero page does not build.")]
 const PAGE: NonZeroUsize = NonZeroUsize::new(SWEEP_PAGE_SIZE).unwrap();
 
 /// Passive timer state owned by the unsharded writer.

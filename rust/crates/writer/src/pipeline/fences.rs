@@ -84,14 +84,17 @@ impl FenceEnrollmentPoll {
         if self.read.as_ref().map(|(basis, _)| basis) != basis.as_ref() {
             self.read = None;
         }
-        if self.read.is_none() {
-            let Some(basis) = basis else { return pending().await };
-            clock.sleep_until(self.due).await;
-            self.read = Some((basis.clone(), database.observe_fence_enrollment(basis)));
-        }
-        let (_, read) = self.read.as_mut().expect("fence enrollment read armed");
+        let (basis, read) = match &mut self.read {
+            Some(armed) => armed,
+            None => {
+                let Some(basis) = basis else { return pending().await };
+                clock.sleep_until(self.due).await;
+                self.read.insert((basis.clone(), database.observe_fence_enrollment(basis)))
+            }
+        };
         let record = read.await;
-        let (basis, _) = self.read.take().expect("completed fence enrollment read");
+        let basis = basis.clone();
+        self.read = None;
         self.due = clock.now() + Duration::from_secs(1);
         EnrollmentObservation { basis, record }
     }
@@ -132,15 +135,14 @@ impl super::WriterCore {
     }
 
     pub(super) async fn resume_fence_lineage(&mut self, namespace: FenceNamespace, rebuild: Uuid) -> Result<()> {
-        let Some(drain) = self.seat.fence_drains.get(&namespace) else { return Ok(()) };
+        let Some(drain) = self.seat.fence_drains.get_mut(&namespace) else { return Ok(()) };
         if drain.completed == Some(rebuild) {
             return Ok(());
         }
         if drain.rebuild != Some(rebuild) {
             return Err(register_rebuilt());
         }
-        self.seat.fence_drains.get_mut(&namespace).expect("an active drain").rebuild = None;
-        let drain = self.seat.fence_drains.get_mut(&namespace).expect("resume retains its drain");
+        drain.rebuild = None;
         drain.completed = Some(rebuild);
         Ok(())
     }

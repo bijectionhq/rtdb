@@ -68,6 +68,7 @@ impl NodeRun {
     }
 
     /// Cancelled exactly when `token` is.
+    #[allow(clippy::indexing_slicing, reason = "A remainder is below the length, and `new` makes `QUERY_OWNER_SHARDS` owners.")]
     fn query_owner(&self) -> &CancellationToken {
         thread_local! { static SHARD: usize = NEXT_QUERY_OWNER.fetch_add(1, std::sync::atomic::Ordering::Relaxed); }
         &self.owners[SHARD.with(|shard| *shard) % self.owners.len()]

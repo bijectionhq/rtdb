@@ -37,11 +37,14 @@ impl RevocationPoll {
         let Some(epoch) = self.epoch else { return pending().await };
         let clock = database.monotonic();
         loop {
-            if self.read.is_none() {
-                clock.sleep_until(self.due).await;
-                self.read = Some(database.observe_principal_revocations());
-            }
-            let result = self.read.as_mut().expect("revocation read armed").await;
+            let read = match &mut self.read {
+                Some(read) => read,
+                None => {
+                    clock.sleep_until(self.due).await;
+                    self.read.insert(database.observe_principal_revocations())
+                }
+            };
+            let result = read.await;
             self.read = None;
             self.due = clock.now() + POLL_INTERVAL;
             if let Ok(ref observed) = result
