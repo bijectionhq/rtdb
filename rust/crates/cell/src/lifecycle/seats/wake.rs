@@ -315,8 +315,14 @@ impl Seats {
     /// returns under the same grant and in the same tenure: the register keeps the writer epoch across a self-seal, and
     /// the fresh seat takes it from the head. A lost roll releases the writer and never tries again in place. `reopening` is
     /// called once the roll will tear the writer down, and what it returns goes to the caller with the fresh writer, which
-    /// holds it until that writer serves.
+    /// holds it until that writer serves. A refusal that leaves `db` without its writer is told as a refused open.
     pub async fn roll(&self, db: Db, reopening: Reopening) -> Result<Rolled> {
+        let rolled = self.roll_held(db, reopening).await;
+        self.report_rolled(db, &rolled);
+        rolled
+    }
+
+    async fn roll_held(&self, db: Db, reopening: Reopening) -> Result<Rolled> {
         let Some(tenancy) = self.residency.get(db) else { return Ok(Rolled::Kept) };
         let Some(Seated { tenure: prior, grant, seat: serving, kind, .. }) = tenancy.held() else { return Ok(Rolled::Kept) };
         let prior_epoch = prior.epoch();

@@ -131,6 +131,19 @@ impl RefusedOpens {
         refusals.tell(db, refused, lasted, now)
     }
 
+    /// The incident of a roll that was refused after it took the writer down, as of a refused open. A writer that is still
+    /// `held` serves on, and a fresh one ends the trouble.
+    fn rolling(&self, db: Db, rolled: &Result<Rolled>, held: bool, now: Tick) -> Option<Incident> {
+        match rolled {
+            Ok(Rolled::Reseated(_)) => {
+                self.opened(db);
+                None
+            }
+            Err(refused) if !held => self.opening(db, refused, now),
+            Ok(_) | Err(_) => None,
+        }
+    }
+
     /// The incident of a declared loss that was `refused`. Most of its refusals answer the operator who ordered it, so only
     /// those of [`METRICS`] that last are told.
     fn declaring(&self, db: Db, refused: &Anomaly, now: Tick) -> Option<Incident> {
@@ -174,6 +187,11 @@ impl Seats {
         self.tell(self.refused_opens.opening(db, refused, self.own.monotonic().now()));
     }
 
+    /// Tells an operator of a roll that left `db` without a writer.
+    pub(super) fn report_rolled(&self, db: Db, rolled: &Result<Rolled>) {
+        self.tell(self.refused_opens.rolling(db, rolled, self.held(db).is_some(), self.own.monotonic().now()));
+    }
+
     /// Tells an operator when a gap or another build refuses to declare `db` lost.
     pub(in crate::lifecycle) fn report_refused_loss(&self, db: Db, refused: &Anomaly) {
         self.tell(self.refused_opens.declaring(db, refused, self.own.monotonic().now()));
@@ -197,6 +215,19 @@ mod tests {
     fn refused(code: Code) -> Anomaly { Anomaly::from_code(code, "refused") }
 
     fn start() -> (RefusedOpens, Tick) { (RefusedOpens::default(), Tick::from_std(std::time::Instant::now())) }
+
+    #[test]
+    fn a_roll_that_leaves_no_writer_is_told_at_once_and_one_that_kept_its_writer_is_not() {
+        let (opens, now) = start();
+        let refused = || Err(refused(rtdb_writer::errors::GENESIS_MISSING));
+        assert!(opens.rolling(DB, &refused(), true, now).is_none(), "the writer serves on");
+        assert!(opens.rolling(DB, &Ok(Rolled::Released), false, now).is_none(), "another writer took over");
+        let told = opens.rolling(DB, &refused(), false, now).expect("nobody has to wake the database first");
+        assert_eq!((told.kind, told.database), (OPEN_REFUSED_TOTAL, Some(DB.0.to_string())));
+        assert!(opens.rolling(DB, &refused(), false, now).is_none(), "told once");
+        assert!(opens.rolling(DB, &Ok(Rolled::Reseated(no_reopening()())), true, now).is_none());
+        assert!(opens.rolling(DB, &refused(), false, now).is_some(), "a fresh writer ended the first trouble");
+    }
 
     #[test]
     fn a_gap_is_told_once_and_again_while_it_lasts() {

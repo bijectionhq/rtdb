@@ -270,6 +270,7 @@
 -- It releases the admission only after the new lineage register exists.
 -- The operator supplies a rebuild identity on the authenticated operator listener, and a retry observes or resumes the same rebuild and answers the same census.
 -- Every refused open is an incident that names the database, the reason and, where a record was refused, the position of that record: when it begins, and again after each 30 minutes in which it is tried. An open that succeeds ends it.
+--- A roll that is refused after it took the writer down is a refused open too, and needs no later wake to be told.
 --- A reason that the build does not list is told with its own code.
 --- A refusal that passes by itself, because a head moves, something is busy or something does not answer, is told once the node has opened no writer for five minutes since the first refusal.
 --- The refusals of one database on one node are one series over all wakes and reasons, until this node writes it or nobody tries for two hours.
