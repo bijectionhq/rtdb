@@ -1,0 +1,142 @@
+#!/usr/bin/env python3
+"""Holds `dev/architecture/stored-growth.md` against the code: every kind of stored object, collection record, control
+register and recovery witness row has one row in its tables, and the row says of deletion what the declaration allows.
+
+A name comes from its one declaration:
+  `KeyFamily::X`       the enum in unit-store/src/unit_name/family.rs, which refuses every other object name
+  `collection/<name>`  `collection_kinds!` in unit-store/src/collection_kind.rs, and `object-admission`
+  `register/<name>`    each `RegisterFamily::new` and `create_only` outside tests
+  `witness/<name>`     each `WitnessKey` in keys/src/family_head/recovery/witness.rs
+The second column of the table is `deleted`, `overwritten`, `stays` or `unused`. A register without a delete in its write
+discipline cannot be `deleted`, and one that is only ever created is no `overwritten` one. A collection kind that a disposal
+keeps cannot be `deleted`, and one that a disposal removes is `deleted`.
+"""
+import argparse
+import re
+import sys
+from pathlib import Path
+
+PAGE = "dev/architecture/stored-growth.md"
+FAMILY = "rust/crates/unit-store/src/unit_name/family.rs"
+KINDS = "rust/crates/unit-store/src/collection_kind.rs"
+WITNESS = "rust/crates/keys/src/family_head/recovery/witness.rs"
+STATES = {"deleted", "overwritten", "stays", "unused"}
+ALLOWED = {
+    "Cas": {"overwritten", "unused"},
+    "CreateOnly": {"stays", "unused"},
+    "CasThenDelete": STATES,
+    "CreateThenDelete": {"deleted", "stays", "unused"},
+}
+ROW = re.compile(r"^\| `((?:KeyFamily::|collection/|register/|witness/)[^`]+)` \| ([^|]*) \|", re.M)
+TEST_MODULE = re.compile(r"\n\s*#\[cfg\(test\)\]\n\s*(?:pub(?:\([^)]*\))? )?mod \w+ \{")
+
+
+def call(text, start):
+    """The arguments of the call whose opening parenthesis is at `start`."""
+    depth = 0
+    for i in range(start, len(text)):
+        depth += {"(": 1, ")": -1}.get(text[i], 0)
+        if depth == 0:
+            return text[start + 1:i]
+    return text[start + 1:]
+
+
+def production(path):
+    return TEST_MODULE.split(path.read_text(encoding="utf-8"))[0]
+
+
+def registers(root, problems):
+    out = {}
+    for path in sorted((root / "rust/crates").glob("*/src/**/*.rs")):
+        relative = path.relative_to(root).as_posix()
+        if re.search(r"/tests?/|/tests?\.rs$|_tests\.rs$", relative):
+            continue
+        text = path.read_text(encoding="utf-8")
+        if "RegisterFamily::new(" not in text:
+            continue
+        text = TEST_MODULE.split(text)[0]
+        for m in re.finditer(r"(?:RegisterFamily::new|Self::create_only)\(", text):
+            args = call(text, m.end() - 1)
+            args = re.sub(r"(?:\w+::)*register_owner!\([^)]*\)", "OWNER", args)
+            discipline = re.search(r"WriteDiscipline::(\w+)", args)
+            if not discipline:
+                continue  # the constructor that forwards its caller's discipline
+            names = re.findall(r'"([^"]+)"', args)
+            if not names and re.search(r"\bfamily\b", args):
+                names = re.findall(r'=> "([^"]+)"', text[max(0, m.start() - 400):m.start()])
+            if not names:
+                problems.append(f"{relative}: the name of this register family cannot be read: {' '.join(args.split())}")
+            for name in names:
+                out[f"register/{name}"] = ALLOWED[discipline[1]]
+    return out
+
+
+def declared(root, problems):
+    out = {}
+    family = (root / FAMILY).read_text(encoding="utf-8")
+    body = re.search(r"pub enum KeyFamily \{(.*?)\n\}", family, re.S)
+    for name in re.findall(r"^    (\w+),$", body[1] if body else "", re.M):
+        out[f"KeyFamily::{name}"] = STATES
+    for name, disposal in re.findall(r'^    \w+ = "([^"]+)" => (Swept|Settled|Kept)', production(root / KINDS), re.M):
+        out[f"collection/{name}"] = {"overwritten", "stays"} if disposal == "Kept" else {"deleted"}
+    out["collection/object-admission"] = STATES
+    for name in re.findall(r'(?:Self|WitnessKey)::new\(\s*"([^"]+)"', production(root / WITNESS)):
+        out[f"witness/{name}"] = STATES
+    out.update(registers(root, problems))
+    for prefix, least in (("KeyFamily::", 5), ("collection/", 5), ("register/", 20), ("witness/", 5)):
+        if sum(name.startswith(prefix) for name in out) < least:
+            problems.append(f"fewer than {least} names of `{prefix}` were found: a declaration has moved, so repair this check")
+    return out
+
+
+def compare(code, page, problems):
+    rows = {}
+    for name, state in ROW.findall(page):
+        if name in rows:
+            problems.append(f"{PAGE}: `{name}` has two rows")
+        rows[name] = state.strip()
+    for name in sorted(code.keys() - rows.keys()):
+        problems.append(f"{PAGE}: `{name}` has no row: say what is written, per what, who deletes it and what bounds it")
+    for name in sorted(rows.keys() - code.keys()):
+        problems.append(f"{PAGE}: the code declares no `{name}`")
+    for name in sorted(rows.keys() & code.keys()):
+        if rows[name] not in code[name]:
+            problems.append(f"{PAGE}: `{name}` is \"{rows[name]}\", but its declaration allows {', '.join(sorted(code[name]))}")
+    return problems
+
+
+def selftest():
+    code = {"register/a": ALLOWED["CreateOnly"], "register/b": ALLOWED["Cas"]}
+    good = "| `register/a` | stays | x |\n| `register/b` | overwritten | y |\n"
+    assert not compare(code, good, [])
+    for bad in (good.replace("stays", "deleted"), good.replace("`register/b`", "`register/c`"), good + good,
+                "| `register/a` | stays | x |\n"):
+        assert compare(code, bad, []), bad
+    assert call("f(a, (b), c) d", 1) == "a, (b), c"
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parent.parent)
+    parser.add_argument("--page", type=Path)
+    parser.add_argument("--list", action="store_true")
+    parser.add_argument("--selftest", action="store_true")
+    options = parser.parse_args()
+    if options.selftest:
+        selftest()
+        return 0
+    problems = []
+    code = declared(options.root, problems)
+    if options.list:
+        for name, states in sorted(code.items()):
+            print(name, "/".join(sorted(states)), sep="\t")
+    page = (options.page or options.root / PAGE).read_text(encoding="utf-8") if not options.list else ""
+    if not options.list:
+        compare(code, page, problems)
+    for problem in problems:
+        print(problem, file=sys.stderr)
+    return 1 if problems else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
