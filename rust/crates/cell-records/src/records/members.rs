@@ -405,8 +405,8 @@ pub const MEMBERSHIP_VIEW_BUCKETS: u16 = 16;
 
 /// The checkpoint shard a member's advertisement belongs to.
 pub fn membership_view_bucket(node: &NodeId) -> u16 {
-    let digest = Sha256::digest(node.as_str().as_bytes());
-    u16::from(digest[0]) % MEMBERSHIP_VIEW_BUCKETS
+    let [first, ..]: [u8; 32] = Sha256::digest(node.as_str().as_bytes()).into();
+    u16::from(first) % MEMBERSHIP_VIEW_BUCKETS
 }
 
 /// One shard of a pool's advertised membership at log version `version` (`ControlFamily::MembershipHistory(MembershipHistory::Checkpoint)`).

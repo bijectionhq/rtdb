@@ -17,6 +17,7 @@ use super::{
     WriteSettlement,
 };
 
+#[allow(clippy::unwrap_used, reason = "The compiler evaluates it, so a zero page does not build.")]
 const PAGE_LIMIT: NonZeroUsize = NonZeroUsize::new(1_000).unwrap();
 
 /// Passive observations held by one register assembly, separately for each cell.

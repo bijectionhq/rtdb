@@ -1,6 +1,8 @@
 //! Durable cell records, register protocols and head evidence.
 #![forbid(unsafe_code)]
 
+#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
+
 #[cfg(test)]
 mod cyclic_inventory;
 mod departure;

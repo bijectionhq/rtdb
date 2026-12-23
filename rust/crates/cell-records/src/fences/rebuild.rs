@@ -76,18 +76,20 @@ impl FenceLineages {
         let key = self.rebuilds.key(self.cell.as_str(), &[&hex_bytes(&namespace.0)])?;
         loop {
             let held = self.rebuilds.read(&key).await.map_err(register_error)?;
-            match held.as_ref().map(|held| &held.value) {
-                Some(RebuildStatus::Draining { rebuild: active }) if *active != rebuild => {
-                    return Err(registers_unavailable());
-                }
-                Some(RebuildStatus::Draining { .. }) => return Ok(held.expect("held draining")),
-                Some(RebuildStatus::Published { rebuild: prior, .. }) if *prior == rebuild =>
-                    return Ok(held.expect("held publication")),
-                _ => {}
-            }
+            let prior = match held {
+                None => None,
+                Some(held) => match &held.value {
+                    RebuildStatus::Draining { rebuild: active } if *active != rebuild => {
+                        return Err(registers_unavailable());
+                    }
+                    RebuildStatus::Draining { .. } => return Ok(held),
+                    RebuildStatus::Published { rebuild: prior, .. } if *prior == rebuild => return Ok(held),
+                    _ => Some(held.tag),
+                },
+            };
             let value = RebuildStatus::Draining { rebuild };
             if let CasOutcome::Applied(tag) = self.rebuilds.cas(
-                &key, held.as_ref().map(|held| &held.tag), &value,
+                &key, prior.as_ref(), &value,
             ).await.map_err(register_error)? {
                 return Ok(Tagged { tag, value });
             }

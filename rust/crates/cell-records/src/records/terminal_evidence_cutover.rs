@@ -12,7 +12,7 @@ impl ControlRecords {
         let mut continuation = None;
         loop {
             let (page, next) = evidence.scan_page(&prefix, continuation.as_ref(), PAGE_SIZE).await?;
-            if let Some(key) = page.iter().find(|key| !key.as_str()[prefix.as_str().len()..].contains('/')) {
+            if let Some(key) = page.iter().find(|key| key.as_str().strip_prefix(prefix.as_str()).is_none_or(|rest| !rest.contains('/'))) {
                 return Err(Anomaly::from_code(FORMAT_UNSUPPORTED,
                     format!("Legacy terminal evidence at {}; complete the offline terminal evidence cutover", key.as_str())));
             }
@@ -35,15 +35,15 @@ impl ControlRecords {
         loop {
             let (page, next) = receipts.scan_page(&prefix, continuation.as_ref(), PAGE_SIZE).await?;
             for key in page {
-                let issued = key.as_str()[prefix.as_str().len()..].split_once('/')
+                let issued = key.as_str().strip_prefix(prefix.as_str()).and_then(|rest| rest.split_once('/'))
                     .and_then(|(issued, _)| issued.parse::<i64>().ok())
                     .ok_or_else(|| Anomaly::from_code(FORMAT_UNSUPPORTED, format!("Unreadable receipt key {key:?}")))?;
                 if issued <= expired_through { continue; }
                 let Some(receipt) = receipts.read(&key).await? else { continue };
-                let outcome = &receipt.value["outcome"];
+                let outcome = receipt.value.get("outcome");
                 if ["TerminalSealed", "TerminalSplit"].into_iter().any(|kind| {
-                    outcome.get(kind).is_some_and(|terminal| {
-                        terminal["end_version"].as_u64().is_none_or(|version| version <= 1)
+                    outcome.and_then(|outcome| outcome.get(kind)).is_some_and(|terminal| {
+                        terminal.get("end_version").and_then(serde_json::Value::as_u64).is_none_or(|version| version <= 1)
                     })
                 }) {
                     return Err(Anomaly::from_code(FORMAT_UNSUPPORTED,

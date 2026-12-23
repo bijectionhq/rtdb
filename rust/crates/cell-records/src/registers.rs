@@ -19,7 +19,7 @@ use sha2::{Digest, Sha256};
 /// position of their rank id, a database at the position of its id, a timer prefix at its own.
 pub fn ring_position(key: &str) -> String {
     let digest = Sha256::digest(key.as_bytes());
-    digest[..8].iter().map(|byte| format!("{byte:02x}")).collect()
+    digest.iter().take(8).map(|byte| format!("{byte:02x}")).collect()
 }
 
 /// The cell's typed register ports over its register objects.

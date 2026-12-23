@@ -1017,12 +1017,12 @@ class ControlPlaneShellTests(ShellCase):
              "next.decisions.retain(|decision| decision.key.issued_at_millis > watermark);",
              ("next.decisions.clear();", "next.decisions.retain(|decision| decision.key.issued_at_millis >= watermark);")),
             ("One tagged founder replacement commits the verified edit and original decision and collects only expired receipts",
-             "next.decisions.push(FounderDecision { key: receipt.clone(), request, decided_at: current.entry_revision(), outcome });", ("",)),
+             "next.decisions.push(installed.clone());", ("",)),
             ("One tagged founder replacement commits the verified edit and original decision and collects only expired receipts",
-             'return next.decisions.last().expect("the installed decision").open(cell, db, &trust);',
+             "return installed.open(cell, db, &trust);",
              ('let watermark = self.founder_receipt_watermark(&next.receipt_pool).await?;\n'
               '                receipt.check_admission(now_millis, max_future_skew_millis, watermark)?;\n'
-              '                return next.decisions.last().expect("the installed decision").open(cell, db, &trust);',
+              '                return installed.open(cell, db, &trust);',
               "return Ok(current);")),
             ("Birth opens the committed founder entry for the exact database and pool",
              "let founder = self.records.open_founder_birth(&self.cell, db, &self.pool).await?;",

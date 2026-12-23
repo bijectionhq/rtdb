@@ -108,7 +108,7 @@ impl FounderTrust {
         let mut predecessor = None;
         for (index, revision) in self.revisions.iter().enumerate() {
             if revision.revision.get() != index as u64 + 1 || revision.predecessor != predecessor
-                || revision.roots.is_empty() || !revision.roots.windows(2).all(|roots| roots[0] < roots[1])
+                || revision.roots.is_empty() || !revision.roots.is_sorted_by(|left, right| left < right)
             {
                 return Err(integrity("The founder trust history is not a continuous canonical chain"));
             }
@@ -544,10 +544,11 @@ impl ControlRecords {
                 FounderOutcome::RevisionConflict
             };
             next.decisions.retain(|decision| decision.key.issued_at_millis > watermark);
-            next.decisions.push(FounderDecision { key: receipt.clone(), request, decided_at: current.entry_revision(), outcome });
+            let installed = FounderDecision { key: receipt.clone(), request, decided_at: current.entry_revision(), outcome };
+            next.decisions.push(installed.clone());
             if let CasOutcome::Applied(_) = register.cas(&key, Some(&record.tag), &next).await? {
                 self.settle_founder(cell, db, control).await?;
-                return next.decisions.last().expect("the installed decision").open(cell, db, &trust);
+                return installed.open(cell, db, &trust);
             }
             observed = Some((current, next.receipt_pool));
         }

@@ -63,7 +63,7 @@ enum RouteNameBinding {
 
 fn first_name_generation() -> NonZeroU64 { NonZeroU64::MIN }
 
-fn first_replacement_generation() -> NonZeroU64 { NonZeroU64::MIN.checked_add(1).expect("two is nonzero") }
+fn first_replacement_generation() -> NonZeroU64 { NonZeroU64::MIN.saturating_add(1) }
 
 fn next_name_generation(prior: NonZeroU64) -> Result<NonZeroU64> {
     prior.checked_add(1).ok_or_else(|| Anomaly::from_code(crate::errors::NAME_TRANSITION, "The name's generation line is exhausted"))
@@ -209,7 +209,8 @@ impl ControlRecords {
     }
 
     pub fn route_name_key(&self, cell: &Cell, name: &str) -> Result<RegisterKey> {
-        let hash = format!("{:02x}", Sha256::digest(name.as_bytes())[0]);
+        let [first, ..]: [u8; 32] = Sha256::digest(name.as_bytes()).into();
+        let hash = format!("{first:02x}");
         ControlFamily::RouteName.key(cell.as_str(), &[&hash, name])
     }
 
@@ -346,16 +347,16 @@ impl ControlRecords {
                     self.route_names().cas(&key, current.as_ref().map(|current| &current.tag), &record).await?;
                 }
                 Some(RouteNameBinding::Claiming { database, pool: reserved, generation }) if *database == db && reserved == pool => {
-                    let current = current.as_ref().expect("a claiming binding has a tag");
+                    let tag = current.as_ref().map(|current| &current.tag);
                     let route = match self.claim_database_route(cell, pool, db).await {
                         Err(error) if error.code == crate::errors::POOL_CLOSED || error.code == crate::errors::MOVE_CONFLICT => {
-                            self.route_names().cas(&key, Some(&current.tag), &RouteNameBinding::Vacant { generation: *generation }).await?;
+                            self.route_names().cas(&key, tag, &RouteNameBinding::Vacant { generation: *generation }).await?;
                             return Err(error);
                         }
                         result => result?,
                     };
                     let bound = RouteNameBinding::Bound { database: db, generation: *generation };
-                    if self.route_names().cas(&key, Some(&current.tag), &bound).await?.applied().is_some() {
+                    if self.route_names().cas(&key, tag, &bound).await?.applied().is_some() {
                         return Ok(route);
                     }
                 }

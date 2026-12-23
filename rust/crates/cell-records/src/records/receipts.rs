@@ -145,15 +145,15 @@ pub struct ForkRetryKey {
 
 impl ForkRetryKey {
     pub fn from_wire(bytes: &[u8]) -> Result<Self> {
-        let wire: &[u8; 32] = bytes.try_into().map_err(|_| {
-            Anomaly::from_code(crate::errors::FORK_RETRY_TIME, "A fork retry key is 32 bytes")
-        })?;
-        let (issued, nonce) = wire.split_first_chunk::<8>().expect("a 32-byte key has an 8-byte prefix");
+        let parts = bytes.split_first_chunk::<8>().and_then(|(issued, nonce)| Some((issued, <[u8; 24]>::try_from(nonce).ok()?)));
+        let Some((issued, nonce)) = parts else {
+            return Err(Anomaly::from_code(crate::errors::FORK_RETRY_TIME, "A fork retry key is 32 bytes"));
+        };
         let issued_at_millis = i64::from_be_bytes(*issued);
         if issued_at_millis < 0 {
             return Err(Anomaly::from_code(crate::errors::FORK_RETRY_TIME, "A fork retry key uses a nonnegative Unix millisecond timestamp"));
         }
-        Ok(Self { issued_at_millis, nonce: nonce.try_into().expect("a 24-byte fork nonce") })
+        Ok(Self { issued_at_millis, nonce })
     }
 
     pub fn wire_bytes(self) -> [u8; 32] {
@@ -278,7 +278,10 @@ impl RetryId {
     fn id(&self) -> String { format!("{}.{}", self.principal, self.key) }
 
     /// The hashed prefix the record and its timer share.
-    pub fn prefix(&self) -> u8 { Sha256::digest(self.id().as_bytes())[0] }
+    pub fn prefix(&self) -> u8 {
+        let [first, ..]: [u8; 32] = Sha256::digest(self.id().as_bytes()).into();
+        first
+    }
 
     pub fn record_key(&self, pool: &Pool) -> Result<String> {
         Ok(self.register_key(pool)?.into_string())

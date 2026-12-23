@@ -46,6 +46,7 @@ mod population;
 pub use population::{AdvertisedMember, AdvertisedRole, AdvertisedStanding, PoolPopulation};
 pub mod renew_step;
 mod rounds;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 pub mod snapshot_step;
 pub use gossip::{MembershipClient, serve_gossip};
 
@@ -293,6 +294,7 @@ struct Adverts {
     shards: Vec<Arc<BTreeMap<NodeId, MemberAdvert>>>,
 }
 
+#[allow(clippy::indexing_slicing, reason = "A bucket is a remainder of `MEMBERSHIP_VIEW_BUCKETS`, the number of shards every constructor makes.")]
 impl Adverts {
     fn empty() -> Self {
         Self { shards: (0..MEMBERSHIP_VIEW_BUCKETS).map(|_| Arc::default()).collect() }
@@ -371,7 +373,7 @@ impl RetainedLog {
     /// The entries after log version `after`, or `None` when this log no longer retains them.
     fn since(&self, after: u64) -> Option<Vec<MembershipDelta>> {
         if after < self.floor || after > self.through() { return None; }
-        Some(self.entries[(after - self.floor) as usize..].iter().map(|entry| MembershipDelta::clone(entry)).collect())
+        Some(self.entries.get((after - self.floor) as usize..)?.iter().map(|entry| MembershipDelta::clone(entry)).collect())
     }
 }
 
@@ -412,6 +414,7 @@ struct RingExpiry {
     latest: Vec<Millis>,
 }
 
+#[allow(clippy::indexing_slicing, reason = "`latest` holds twice `leaves` entries, a power of two that is not below the number of nodes, and only an inner entry has its children read.")]
 impl RingExpiry {
     fn new(nodes: &[Candidate]) -> Self {
         let leaves = nodes.len().next_power_of_two();
@@ -619,8 +622,11 @@ impl PoolView {
     }
 
     fn clockwise(&self, key: &str) -> impl Iterator<Item = &Candidate> {
-        let start = self.ring_start(key);
-        self.nodes[start..].iter().chain(&self.nodes[..start])
+        self.clockwise_from(self.ring_start(key))
+    }
+
+    fn clockwise_from(&self, start: usize) -> impl Iterator<Item = &Candidate> {
+        self.nodes.iter().skip(start).chain(self.nodes.iter().take(start))
     }
 
     fn refreshers(&self, pool: &Pool, now: Millis) -> impl Iterator<Item = &Candidate> {
@@ -637,8 +643,8 @@ impl PoolView {
             let mut targets = Vec::new();
             while slot >= REFRESHERS {
                 slot = (slot - REFRESHERS) / GOSSIP_FANOUT;
-                let parent = &self.nodes[(start + slot) % len];
-                if parent.record.is_candidate(now, None) { targets.push(parent.clone()); }
+                let parent = self.nodes.get((start + slot) % len);
+                targets.extend(parent.filter(|parent| parent.record.is_candidate(now, None)).cloned());
             }
             if !targets.is_empty() { return targets; }
         }
@@ -669,10 +675,10 @@ impl PoolView {
     ) -> bool {
         if !self.is_fresh(now) { return false; }
         let Some(&mine) = self.node_positions.get(node) else { return false; };
-        if self.nodes[mine].record.expires_at_millis <= now { return false; }
+        if self.nodes.get(mine).is_none_or(|member| member.record.expires_at_millis <= now) { return false; }
         let len = self.nodes.len();
         let start = (mine + len - K.min(len)) % len;
-        let neighbours = self.nodes[start..].iter().chain(&self.nodes[..start]).take((2 * K).min(len));
+        let neighbours = self.clockwise_from(start).take((2 * K).min(len));
         let unexpired = neighbours
             .filter(|member| member.record.expires_at_millis > now)
             .filter_map(|member| member.record.schemas())
@@ -701,11 +707,10 @@ impl PoolView {
     pub(crate) fn background_owner(&self, key: &str, now: Millis) -> Option<Candidate> {
         if !self.is_fresh(now) { return None; }
         let start = self.ring_start(key);
-        let mut clockwise = self.nodes[start..].iter().chain(&self.nodes[..start]);
-        let ranked = order(key, clockwise.by_ref().take(K).cloned().collect(), now, None);
+        let ranked = order(key, self.clockwise_from(start).take(K).cloned().collect(), now, None);
         ranked.into_iter().next().or_else(|| {
             self.repair_expiry.first_live_from(start, now).or_else(|| self.repair_expiry.first_live_from(0, now))
-                .map(|index| self.nodes[index].clone())
+                .and_then(|index| self.nodes.get(index).cloned())
         })
     }
 }

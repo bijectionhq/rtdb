@@ -143,7 +143,7 @@ impl RouteAppender {
             }
             while active.len() < ACTIVE_POOLS {
                 let Some(pool) = ready.pop_front() else { break };
-                let queue = queued.get_mut(&pool).expect("a ready pool has a queue");
+                let Some(queue) = queued.get_mut(&pool) else { continue };
                 let count = queue.len().min(ROUTE_PAGE_ENTRIES);
                 let commands: Vec<_> = queue.drain(..count).collect();
                 if queue.is_empty() {

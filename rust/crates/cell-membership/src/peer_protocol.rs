@@ -29,14 +29,14 @@ impl<'a> PreparedFrame<'a> {
             .map_err(|e| Anomaly::from_code(rtdb_cell_records::errors::PEER_CODEC, e.to_string()))?;
         let total = 2 + protocol.len() + body.len();
         if total > MAX_PEER_FRAME_BYTES {
-            return Err(Anomaly::from_code(rtdb_cell_records::errors::FRAME_SIZE, "Peer frame exceeds maximum size"));
+            return Err(frame_size());
         }
-        let length = u32::try_from(total).expect("checked frame length");
+        let length = u32::try_from(total).map_err(|_| frame_size())?;
         Ok(Self { protocol, body, length })
     }
 
     pub async fn write(self, stream: &mut (impl AsyncWrite + Unpin)) -> Result<()> {
-        let proto_len = u16::try_from(self.protocol.len()).expect("bounded protocol id");
+        let proto_len = u16::try_from(self.protocol.len()).map_err(|_| frame_size())?;
         stream.write_all(&self.length.to_be_bytes()).await.map_err(io_error)?;
         stream.write_all(&proto_len.to_be_bytes()).await.map_err(io_error)?;
         stream.write_all(self.protocol.as_bytes()).await.map_err(io_error)?;
@@ -60,17 +60,22 @@ pub async fn read_frame<T: DeserializeOwned>(
     }
     let mut buf = vec![0u8; total];
     stream.read_exact(&mut buf).await.map_err(io_error)?;
-    let proto_len = u16::from_be_bytes([buf[0], buf[1]]) as usize;
-    if 2 + proto_len > buf.len() {
+    let Some((protocol, body)) = buf.split_first_chunk::<2>()
+        .and_then(|(proto_len, rest)| rest.split_at_checked(usize::from(u16::from_be_bytes(*proto_len))))
+    else {
         return Err(Anomaly::from_code(rtdb_cell_records::errors::PEER_MALFORMED_FRAME, "Truncated protocol header"));
-    }
-    let protocol = std::str::from_utf8(&buf[2..2 + proto_len])
+    };
+    let protocol = std::str::from_utf8(protocol)
         .map_err(|_| Anomaly::from_code(rtdb_cell_records::errors::PEER_MALFORMED_FRAME, "Non-UTF8 protocol header"))?;
     if protocol != expected_protocol {
         return Err(Anomaly::from_code(rtdb_cell_records::errors::PROTOCOL_MISMATCH, format!("Expected peer protocol {expected_protocol}, received {protocol}")));
     }
-    serde_json::from_slice(&buf[2 + proto_len..])
+    serde_json::from_slice(body)
         .map_err(|e| Anomaly::from_code(rtdb_cell_records::errors::PEER_MALFORMED_FRAME, e.to_string()))
+}
+
+fn frame_size() -> Anomaly {
+    Anomaly::from_code(rtdb_cell_records::errors::FRAME_SIZE, "Peer frame exceeds maximum size")
 }
 
 fn io_error(error: std::io::Error) -> Anomaly {

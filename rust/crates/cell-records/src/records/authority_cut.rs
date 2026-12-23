@@ -132,9 +132,9 @@ impl CutPlan {
         let address = |item: &InventoryItem| (item.family, item.owner, item.resource);
         if self.cell.as_str() != cell.as_str() || self.successor.is_nil()
             || !Family::ALL.iter().all(|family| self.complete_scans.get(family).is_some_and(nonzero))
-            || !self.legacy.windows(2).all(|pair| address(&pair[0]) < address(&pair[1]))
+            || !self.legacy.is_sorted_by(|left, right| address(left) < address(right))
             || self.legacy.iter().any(|item| !nonzero(&item.owner) || !nonzero(&item.resource) || !nonzero(&item.predecessor))
-            || self.successor_owners.is_empty() || !self.successor_owners.windows(2).all(|pair| pair[0] < pair[1])
+            || self.successor_owners.is_empty() || !self.successor_owners.is_sorted_by(|left, right| left < right)
             || !self.successor_owners.iter().all(nonzero)
         {
             return Err(unavailable());
@@ -319,7 +319,7 @@ impl ControlRecords {
                     found.extend(pool_keys.iter().filter(|key| {
                         key.strip_prefix(head.as_str())
                             .and_then(|scoped| scoped.split_once('/'))
-                            .and_then(|(_, rest)| rest.strip_prefix(&tail[1..]))
+                            .and_then(|(_, rest)| rest.strip_prefix(tail.trim_start_matches('/')))
                             .is_some_and(|rest| rest.starts_with('/'))
                     }).cloned());
                 }

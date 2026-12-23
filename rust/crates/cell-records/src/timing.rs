@@ -208,6 +208,7 @@ impl ForkTimeWitness {
     }
 
     /// Already-widened [`WitnessedLower`] (`<= t_end`).
+    #[allow(clippy::expect_used, reason = "Every constructor of the witness takes validated bounds. A lower bound that is not widened could forget a receipt too early.")]
     pub const fn safe_lower(self) -> WitnessedLower {
         WitnessedLower::from_safe_lower(
             SafeLowerBound::from_widened(self.lo_micros, self.effective_bounds.into_inner())

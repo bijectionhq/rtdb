@@ -67,6 +67,7 @@ mod quarantine;
 mod rebuildable;
 pub use rebuildable::Rebuildable;
 mod restore;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 pub(crate) mod restore_step;
 pub use restore_step::{AdmittedRestore, SuspensionOrder};
 mod reservation_limits;
@@ -104,6 +105,7 @@ pub const MEMBER_READS: usize = 32;
 pub const MEMBER_READ_WITHIN: Duration = Duration::from_secs(5);
 
 /// An initial Create inspects at most this many member keys before waiting for a published view.
+#[allow(clippy::unwrap_used, reason = "The compiler evaluates it, so a zero page does not build.")]
 const MEMBER_PAGE_LIMIT: NonZeroUsize = NonZeroUsize::new(128).unwrap();
 
 /// Scope for control-plane register families whose grant class is structurally create-only for
@@ -1107,7 +1109,8 @@ impl ControlRecords {
     }
 
     pub fn name_key(&self, pool: &Pool, name: &str) -> Result<RegisterKey> {
-        let hash = format!("{:02x}", Sha256::digest(name.as_bytes())[0]);
+        let [first, ..]: [u8; 32] = Sha256::digest(name.as_bytes()).into();
+        let hash = format!("{first:02x}");
         ControlFamily::Name.key(pool.as_str(), &[&hash, name])
     }
 
@@ -1280,6 +1283,7 @@ impl ControlRecords {
 
     /// Writes checkpoint `version` as its shards, concurrently. A shard already present was written by another
     /// refresher from the same log, so it holds the same members.
+    #[allow(clippy::indexing_slicing, reason = "A bucket is a remainder of `MEMBERSHIP_VIEW_BUCKETS`, the number of shards made here.")]
     pub async fn write_membership_view(&self, pool: &Pool, version: u64, members: impl IntoIterator<Item = MemberAdvert>) -> Result<()> {
         let mut shards: Vec<MembershipViewBucket> = (0..MEMBERSHIP_VIEW_BUCKETS)
             .map(|shard| MembershipViewBucket { version, shard, members: Vec::new() })
@@ -1678,8 +1682,8 @@ impl ControlRecords {
     }
 
     pub fn receipt_key(&self, pool: &Pool, key: &ReceiptKey) -> Result<RegisterKey> {
-        let parts = key.suffix();
-        ControlFamily::Receipt.key(pool.as_str(), &[&parts[0], &parts[1], &parts[2]])
+        let [issued, principal, retry] = key.suffix();
+        ControlFamily::Receipt.key(pool.as_str(), &[&issued, &principal, &retry])
     }
 
     pub fn receipt_watermark_key(&self, pool: &Pool) -> Result<RegisterKey> {

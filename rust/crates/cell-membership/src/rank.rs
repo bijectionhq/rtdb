@@ -50,11 +50,17 @@ pub(crate) fn follower_order(key: &str, followers: &[Candidate], now: Millis, sc
     by_headroom(key, followers.iter().filter(|candidate| candidate.record.is_follower(now, schemas)).cloned().collect())
 }
 
+/// The first eight bytes of a score, big-endian.
+pub(crate) fn leading_bits(score: &[u8; 32]) -> u64 {
+    let [a, b, c, d, e, f, g, h, ..] = *score;
+    u64::from_be_bytes([a, b, c, d, e, f, g, h])
+}
+
 fn by_headroom(key: &str, eligible: Vec<Candidate>) -> Vec<Candidate> {
     let mut ranked: Vec<_> = eligible.into_iter()
         .map(|candidate| {
             let score = rtdb_domain::rendezvous::score(RANK_DOMAIN, key, candidate.record.rank_id());
-            let sample = u64::from_be_bytes(score[..8].try_into().expect("eight score bytes")) >> 12;
+            let sample = leading_bits(&score) >> 12;
             let uniform = (sample + 1) as f64 / ((1_u64 << 52) + 1) as f64;
             let headroom = 1.0 - candidate.record.utilization().clamp(0.0, 1.0);
             // Exponential races choose a candidate with probability proportional to its headroom.

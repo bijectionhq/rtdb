@@ -53,7 +53,7 @@ pub fn placement_pool(database: Db, pools: Vec<(Pool, f64)>) -> Option<Pool> {
     pools.into_iter().min_by(|(a, aw), (b, bw)| {
         let rank = |pool: &Pool, weight: f64| {
             let hash = rtdb_domain::rendezvous::score(b"rtdb.cell.pool-placement.v1\0", &id, pool.as_str());
-            let bits = u64::from_be_bytes(hash[..8].try_into().expect("eight digest bytes")) >> 11;
+            let bits = crate::rank::leading_bits(&hash) >> 11;
             let unit = (bits + 1) as f64 / ((1u64 << 53) as f64);
             -unit.ln() / weight
         };

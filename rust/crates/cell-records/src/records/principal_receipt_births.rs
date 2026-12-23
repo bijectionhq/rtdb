@@ -916,13 +916,11 @@ fn is_per_row_decode_error(error: &Anomaly) -> bool {
 }
 
 fn decode_hex_bytes(hex: &str) -> Option<Vec<u8>> {
-    if hex.len() % 2 != 0 {
-        return None;
-    }
-    let mut out = Vec::with_capacity(hex.len() / 2);
-    for chunk in hex.as_bytes().chunks_exact(2) {
-        let hi = (chunk[0] as char).to_digit(16)?;
-        let lo = (chunk[1] as char).to_digit(16)?;
+    let (pairs, []) = hex.as_bytes().as_chunks::<2>() else { return None };
+    let mut out = Vec::with_capacity(pairs.len());
+    for [hi, lo] in pairs {
+        let hi = char::from(*hi).to_digit(16)?;
+        let lo = char::from(*lo).to_digit(16)?;
         out.push(((hi << 4) | lo) as u8);
     }
     Some(out)
