@@ -600,7 +600,7 @@ pub async fn read_adapter_owner_changes(
     if after < min_floor {
         return expired_floor(&history, floor().await?, &time).await;
     }
-    let restore = history.restore(after, upper.max(after));
+    let restore = history.restore(after);
     let finishes_cap = request.after_event.is_some() && restore.is_some_and(|mark| mark.position == after);
     if let Some(mark) = restore.filter(|_| !finishes_cap) {
         let Some(past) = past_restore(owner, home.fold(), storage, after, mark, Follows::Rows(request), cells).await? else {
@@ -1466,7 +1466,7 @@ async fn change_window(
     if after < min_floor {
         return expired_floor(&history, floor().await?, &time).await.map(ChangeWindow::Stopped);
     }
-    let restore = history.restore(after, upper.max(after));
+    let restore = history.restore(after);
     let finishes_cap = include_after && restore.is_some_and(|mark| mark.position == after);
     if let Some(mark) = restore.filter(|_| !finishes_cap) {
         let Some(past) = past_restore(head, head.fold(), storage, after, mark, follows, None).await? else {

@@ -22,6 +22,10 @@ pub enum Asked {
     Undone(u64),
     /// Those whose marker is at or below this version.
     MarkedBy(u64),
+    /// Those whose marker lies above this version.
+    MarkedAfter(u64),
+    /// Those whose cap is this version, below their marker.
+    RestoredTo(u64),
     /// Those whose cap a history cut at this version reaches.
     ReachedBy(u64),
     /// Those that can have undone a version between the two.
@@ -42,6 +46,8 @@ impl Asked {
         match self {
             Asked::Undone(version) => covers(span, version),
             Asked::MarkedBy(version) => span.marker <= version,
+            Asked::MarkedAfter(version) => version < span.marker,
+            Asked::RestoredTo(version) => span.cap == version && version < span.marker,
             Asked::ReachedBy(cut) => span.cap <= cut,
             Asked::Within { first, through } => span.cap < through && first < span.marker,
         }
@@ -137,6 +143,8 @@ impl Asked {
         match self {
             Asked::Undone(version) => span.contains(version),
             Asked::MarkedBy(version) => span.marker <= version,
+            Asked::MarkedAfter(version) => version < span.marker,
+            Asked::RestoredTo(version) => span.cap == version && version < span.marker,
             Asked::ReachedBy(cut) => span.reaches(cut),
             Asked::Within { first, through } => span.cap < through && first < span.marker,
         }
@@ -263,6 +271,8 @@ mod tests {
         }
         assert_eq!((found(Asked::ReachedBy(0)), found(Asked::ReachedBy(1)), found(Asked::ReachedBy(7))), (None, Some(7), Some(9)));
         assert_eq!(found(Asked::ANY), Some(12));
+        assert_eq!((found(Asked::MarkedAfter(11)), found(Asked::MarkedAfter(12))), (Some(12), None));
+        assert_eq!((found(Asked::RestoredTo(7)), found(Asked::RestoredTo(2)), found(Asked::RestoredTo(3))), (Some(9), Some(5), None));
         assert_eq!(found(Asked::Within { first: 12, through: 20 }), None);
         assert_eq!(found(Asked::Within { first: 3, through: 7 }), Some(7));
     }

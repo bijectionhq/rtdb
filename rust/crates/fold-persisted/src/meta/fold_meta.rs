@@ -17,7 +17,7 @@ use rtdb_history::lineage::fork_pins::PinnedRoot;
 
 use crate::side_index_stage::SideIndexStage;
 use crate::history::{
-    Absence, Addresses, DbHead, Definitions, Erasure, FeedRestore, Head, HostRegisters, IndexHead, Lineage, Restore,
+    Absence, Addresses, DbHead, Definitions, Erasure, Head, HostRegisters, IndexHead, Lineage, Restore,
     RestoreCoverage, Retention, TableSchema, keeps_group_counts,
 };
 use crate::census::LiveRows;
@@ -640,7 +640,7 @@ impl DbHead {
         self.index.lineage.feed_bound(after, upper)
     }
 
-    pub fn feed_restore(&self, after: u64, upper: u64) -> FeedRestore { self.index.lineage.feed_restore(after, upper) }
+    pub fn feed_restore(&self, after: u64) -> Option<rtdb_history::lineage::RestoreMark> { self.index.lineage.feed_restore(after) }
 
     pub fn fork_caps(&self) -> &[ForkCap] { self.index.lineage.fork_caps() }
 

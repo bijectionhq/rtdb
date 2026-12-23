@@ -1246,6 +1246,7 @@ rust/crates/value/src/timestamp.rs	restore_spans	verus	keep	r-w1-core	Restore me
 verification/verus/restore_spans/admission.rs	-	verus	keep	r-w1-core	Exact observational equivalence for arbitrary restore admissions [N-T, A9]	design	active
 verification/verus/restore_spans/admission.rs	restore_spans	verus	keep	r-w1-core	Exact observational equivalence for arbitrary restore admissions [N-T, A9]	design	active
 rust/crates/fold-persisted/src/history/restore/lookup.rs	restore_spans	verus	keep	r-w1-core	Restore masks from evicted and live records [N-T, A9]	design	active
+rust/crates/fold-persisted/src/history/restore/feed_page.rs	restore_spans	verus	keep	r-w2-fold	A page of a change feed reads no version that a restore undid [N-T, A9]	design	active
 verification/verus/restore_spans/pages.rs	-	verus	keep	r-w1-core	Reverse pages agree with forward admission and physical order at every split [N-T, A9]	design	active
 verification/verus/restore_spans/pages.rs	restore_spans	verus	keep	r-w1-core	Reverse pages agree with forward admission and physical order at every split [N-T, A9]	design	active
 verification/verus/restore_spans/width.rs	-	verus	keep	r-w1-core	Variable-length byte capacity bounds for every distinguishable family [N-T, A9]	design	active

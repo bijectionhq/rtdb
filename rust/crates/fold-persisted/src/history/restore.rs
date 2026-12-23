@@ -28,6 +28,7 @@ use super::{Definitions, Head, HostRegisters, IndexHead, Lineage};
 
 mod chain;
 pub use chain::MAX_RESTORES;
+mod feed_page;
 mod lookup;
 pub(super) use lookup::Asked;
 
@@ -81,18 +82,6 @@ pub struct FeedBound {
     pub restored: Option<RestoreMark>,
     pub through: u64,
     pub stop: Option<RestoreMark>,
-}
-
-/// What a change feed resuming after a cursor reads next: a restore's marker, or a page through a position.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum FeedRestore {
-    /// The cursor sits at or inside a restore's undone interval `[position, at)`. A cursor at `position` resumes past
-    /// `at` with no rebuild, unless an erase of the interval removed a row its reader may hold (`PastRestore`); one above it
-    /// rebuilds from `position`. Either way no page is read until it is reported.
-    Marker(RestoreMark),
-    /// No restore lies under the cursor: a page reads through this position, which stops at the next restore's
-    /// `position` so that its marker comes before any batch past its record.
-    Through(u64),
 }
 
 impl<K> Restore<K> {
@@ -348,40 +337,33 @@ impl Lineage {
         }
     }
 
-    /// What a change feed resuming after `after` reads next, below `upper`: a cursor inside a restore's undone
-    /// interval gets the newest such restore's marker, which outranks a cursor sitting at an older restore's position.
+    /// The restore that a change feed resuming after `after` reports before any page: the newest that undid the cursor, else
+    /// the newest that the cursor is the cap of. A cursor at the cap resumes past the marker with no rebuild, unless an erase
+    /// of the interval removed a row its reader may hold (`PastRestore`). One above it rebuilds from the cap.
     /// Kept and evicted restores are judged alike.
-    pub fn feed_restore(&self, after: u64, upper: u64) -> FeedRestore {
-        use rtdb_typed::changes::{FeedWindow, feed_window};
-
-        match feed_window(after, upper, self.restore_links().map(RestoreLink::mark), |mark| (mark.position, mark.at)) {
-            FeedWindow::Restored(mark) => FeedRestore::Marker(mark),
-            FeedWindow::Through(through) => FeedRestore::Through(through),
+    pub fn feed_restore(&self, after: u64) -> Option<RestoreMark> {
+        match self.undone_restore(after) {
+            Some(mark) => Some(mark),
+            None => self.newest(Asked::RestoredTo(after)).map(RestoreLink::mark),
         }
     }
 
-    /// The page a change feed resuming after `after` reads below `upper`.
+    /// The page a change feed resuming after `after` reads below `upper` ([`feed_page::page`]).
     /// Refuses `rtdb/feed-restored` for a cursor inside a restore's undone interval. A cursor at a restore's position
     /// gets its marker whether or not any batch past the record is selected; when `upper` stops short of the record,
     /// the page reads nothing and stays at the cursor rather than land inside the undone interval.
     pub fn feed_bound(&self, after: u64, upper: u64) -> Result<FeedBound> {
         self.check_feed_resume(after)?;
-        let restored = match self.feed_restore(after, upper) {
-            FeedRestore::Marker(mark) => Some(mark),
-            FeedRestore::Through(_) => None,
-        };
-        if let Some(mark) = restored && upper < mark.at {
-            return Ok(FeedBound { restored, through: after, stop: None });
-        }
-        let next = self.restore_links().map(RestoreLink::mark)
-            .filter(|mark| match restored {
-                Some(restored) => mark.position >= restored.at,
-                None => mark.position > after,
-            })
-            .filter(|mark| mark.position < upper)
-            .min_by_key(|mark| mark.position);
-        Ok(FeedBound { restored, through: next.map_or(upper, |mark| mark.position), stop: next })
+        let page = feed_page::page(
+            &self.evicted_restore, &self.restores, EvictedRestore::named, Restore::named, after, upper,
+        );
+        Ok(FeedBound {
+            restored: page.restored.map(RestoreLink::mark), through: page.through, stop: page.stop.map(RestoreLink::mark),
+        })
     }
+
+    /// Whether a restore of this database has its marker above `position`.
+    pub fn restored_after(&self, position: u64) -> bool { self.newest(Asked::MarkedAfter(position)).is_some() }
 }
 
 
@@ -396,6 +378,9 @@ impl DbHead {
     pub fn last_restore_marker(&self) -> Option<rtdb_value::coord::Version> {
         self.index.lineage.last_restore_marker().map(rtdb_value::coord::Version)
     }
+
+    /// Whether a restore that this head folded, kept or evicted, has its marker above `position`.
+    pub fn restored_after(&self, position: u64) -> bool { self.index.lineage.restored_after(position) }
 
     pub fn check_not_undone(&self, position: u64) -> Result<()> {
         if let Some(mark) = self.index.lineage.undone_restore(position) {
@@ -467,9 +452,9 @@ mod tests {
         let restored = at(9, 900).restored(restore(300))?;
         let mark = restored.lineage().restores()[0].mark();
         for after in 4..10 {
-            assert_eq!(restored.lineage().feed_restore(after, 12), FeedRestore::Marker(mark), "a cursor at {after} rebuilds from the cap");
+            assert_eq!(restored.lineage().feed_restore(after), Some(mark), "a cursor at {after} rebuilds from the cap");
         }
-        assert_eq!(restored.lineage().feed_restore(10, 12), FeedRestore::Through(12), "a cursor at the record has crossed it");
+        assert_eq!(restored.lineage().feed_restore(10), None, "a cursor at the record has crossed it");
         Ok(())
     }
 
@@ -493,8 +478,8 @@ mod tests {
     #[test]
     fn a_feed_cursor_at_or_below_the_cap_reaches_the_marker_before_any_page_past_the_record() -> Result<()> {
         let restored = at(9, 900).restored(restore(300))?;
-        assert_eq!(restored.lineage().feed_restore(1, 12), FeedRestore::Through(3), "a cursor below the cap pages through the cap");
-        assert_eq!(restored.lineage().feed_restore(3, 12), FeedRestore::Marker(restored.lineage().restores()[0].mark()),
+        assert_eq!(restored.lineage().feed_restore(1), None, "a cursor below the cap pages through the cap");
+        assert_eq!(restored.lineage().feed_restore(3), Some(restored.lineage().restores()[0].mark()),
             "a cursor at the cap gets the marker, and resumes after the record without rebuilding");
         Ok(())
     }
@@ -577,7 +562,7 @@ mod tests {
         let first = RestoreMark { position: 3, cap: Timestamp(300), at: 10 };
         assert_eq!(meta.lineage().check_feed_resume(5).unwrap_err().code, crate::errors::FEED_RESTORED,
             "a consumer that applied undone batches rebuilds however many restores followed");
-        assert_eq!(meta.lineage().feed_restore(3, u64::MAX), FeedRestore::Marker(first), "a cursor at the evicted cap gets its marker");
+        assert_eq!(meta.lineage().feed_restore(3), Some(first), "a cursor at the evicted cap gets its marker");
         let bound = meta.lineage().feed_bound(3, u64::MAX)?;
         assert_eq!((bound.restored, bound.stop.map(|mark| mark.position)), (Some(first), Some(13)));
         assert_eq!(meta.lineage().feed_bound(1, 9)?.through, 3, "a page below the evicted cap stops at it");

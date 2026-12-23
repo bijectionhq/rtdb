@@ -49,11 +49,8 @@ impl<'a> FeedHistory<'a> {
         self.0.fold().meta.feed_bound(after, upper)
     }
 
-    pub fn restore(&self, after: u64, upper: u64) -> Option<rtdb_history::lineage::RestoreMark> {
-        match self.0.fold().meta.feed_restore(after, upper) {
-            rtdb_fold_persisted::history::FeedRestore::Marker(mark) => Some(mark),
-            rtdb_fold_persisted::history::FeedRestore::Through(_) => None,
-        }
+    pub fn restore(&self, after: u64) -> Option<rtdb_history::lineage::RestoreMark> {
+        self.0.fold().meta.feed_restore(after)
     }
 
     pub fn coverage(&self, floor: u64) -> Option<rtdb_history::lineage::RestoreMark> {

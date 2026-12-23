@@ -100,7 +100,7 @@ pub use scoped_hold::scoped_publication_version;
 pub use group_counts::{CountedGroup, GROUP_COUNT_COLUMNS, GroupCount, MAX_GROUP_COUNT_STEPS, group_counts_table, keeps_group_counts};
 pub use missing_key::{Absence, UNIT_UNREADABLE, explain_missing_key, unit_unreadable};
 pub use reservation::{LiveReservation, RedemptionState, ReservationRedemption, ReservationRegister, ReservationSnapshot};
-pub use restore::{FeedRestore, KeptFork, MAX_RESTORES, Restore, RestoreCoverage, RestoreRecord};
+pub use restore::{KeptFork, MAX_RESTORES, Restore, RestoreCoverage, RestoreRecord};
 pub use schema::{DeclaredSchema, TEMPORAL_COLUMNS, TableSchema};
 pub use snapshots::{CatalogHead, HeadCut, logical_fields, logical_fields_of};
 pub use witness::{HeadWitness, inherited_bound};
@@ -633,7 +633,7 @@ impl IndexHead {
 
     pub fn feed_bound(&self, after: u64, upper: u64) -> Result<restore::FeedBound> { self.lineage.feed_bound(after, upper) }
 
-    pub fn feed_restore(&self, after: u64, upper: u64) -> FeedRestore { self.lineage.feed_restore(after, upper) }
+    pub fn feed_restore(&self, after: u64) -> Option<rtdb_history::lineage::RestoreMark> { self.lineage.feed_restore(after) }
 
     pub fn fork_pin(&self, child: &[u8; 16]) -> Option<PinnedRoot> { self.lineage.fork_pins.fork_pin(child) }
 
@@ -1903,7 +1903,7 @@ mod tests {
         assert_eq!(index.kept_name(&[2; 16]), installed.kept_name(&[2; 16]));
         assert_eq!(index.fork_pin(&[2; 16]), installed.fork_pin(&[2; 16]));
         assert_eq!(index.restore_coverage(0), installed.restore_coverage(0));
-        assert_eq!(index.feed_restore(2, 10), installed.feed_restore(2, 10));
+        assert_eq!(index.feed_restore(3), installed.feed_restore(3));
         assert_eq!(index.check_feed_resume(5).map_err(|refusal| refusal.code), installed.check_feed_resume(5).map_err(|refusal| refusal.code));
         assert_eq!(index.lineage_id(), installed.lineage_id());
         assert_eq!(index.inherited_cap(rtdb_value::coord::Version(4)), installed.inherited_cap(rtdb_value::coord::Version(4)));

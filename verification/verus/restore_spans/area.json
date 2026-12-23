@@ -156,6 +156,12 @@
     "proof::lookup::scan": "rust/crates/fold-persisted/src/history/restore/lookup.rs",
     "proof::lookup::newest": "rust/crates/fold-persisted/src/history/restore/lookup.rs",
     "proof::lookup::done": "rust/crates/fold-persisted/src/history/restore/lookup.rs",
+    "proof::feed_page::one_more": "rust/crates/fold-persisted/src/history/restore/feed_page.rs",
+    "proof::feed_page::last_picked": "rust/crates/fold-persisted/src/history/restore/feed_page.rs",
+    "proof::feed_page::in_order": "rust/crates/fold-persisted/src/history/restore/feed_page.rs",
+    "proof::feed_page::reads_nothing_undone": "rust/crates/fold-persisted/src/history/restore/feed_page.rs",
+    "proof::feed_page::lowest": "rust/crates/fold-persisted/src/history/restore/feed_page.rs",
+    "proof::feed_page::page": "rust/crates/fold-persisted/src/history/restore/feed_page.rs",
     "proof::interval::UndoneSpan::valid": "rust/crates/history/src/basis/interval.rs",
     "proof::chain::extension": "rust/crates/fold-persisted/src/history/restore/chain.rs",
     "proof::restore_debt::restore_debt": "rust/crates/log/src/scoped_head/restore_debt.rs",
@@ -2015,6 +2021,74 @@
         {
           "file": "rust/crates/log/src/scoped_head/marks.rs",
           "function": "shown",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_page_passes_a_nearer_cap": {
+      "defect": "A page ends at the cap of the oldest restore, past the cap of a nearer one, so it holds versions that a restore undid.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/restore/feed_page.rs",
+          "find": "if from <= link.cap.0 && link.cap.0 < end {",
+          "replace": "if from <= link.cap.0 && link.cap.0 < below {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/restore/feed_page.rs",
+          "function": "lowest",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_page_misses_an_evicted_cap": {
+      "defect": "A page passes the cap of a restore that the fold evicted.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/restore/feed_page.rs",
+          "find": "    let stop = lowest(\n        compact, older, from, upper, best,\n        #[cfg(verus_keep_ghost)] first,\n        #[cfg(verus_keep_ghost)] rows,\n        #[cfg(verus_keep_ghost)] verus_exec_expr!(Ghost(0int)),\n    );\n",
+          "replace": "    let stop = best;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/restore/feed_page.rs",
+          "function": "page",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_page_ends_inside_a_restore": {
+      "defect": "A page from the cap of a restore ends below its marker.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/restore/feed_page.rs",
+          "find": "if upper < link.marker.0 { return Page { restored, through: after, stop: None }; }",
+          "replace": "if upper < link.marker.0 { return Page { restored, through: upper, stop: None }; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/restore/feed_page.rs",
+          "function": "page",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_page_begins_at_the_cursor_again": {
+      "defect": "A page that ends at the cap of a restore ends there again when it resumes from it.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/restore/feed_page.rs",
+          "find": "None => if after < upper { after + 1 } else { upper },\n    };\n    let best",
+          "replace": "None => if after < upper { after } else { upper },\n    };\n    let best"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/restore/feed_page.rs",
+          "function": "page",
           "category": "postcondition not satisfied"
         }
       ]

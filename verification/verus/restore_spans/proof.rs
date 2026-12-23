@@ -70,6 +70,9 @@ mod chain;
 #[path = "../../../rust/crates/fold-persisted/src/history/restore/lookup.rs"]
 mod lookup;
 
+#[path = "../../../rust/crates/fold-persisted/src/history/restore/feed_page.rs"]
+mod feed_page;
+
 mod admission;
 mod pages;
 mod reclaim;

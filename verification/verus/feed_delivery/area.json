@@ -5,7 +5,6 @@
     "rust/crates/adapter-server/src/protocol/pages.rs",
     "rust/crates/adapter-server/src/protocol/fields.rs",
     "rust/crates/database/src/feeds/adapter_changes.rs",
-    "rust/crates/fold-persisted/src/history/restore.rs",
     "rust/crates/database/src/feeds/feed.rs",
     "rust/crates/database/src/retained_batches.rs",
     "rust/crates/session/src/visibility.rs",
