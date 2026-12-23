@@ -175,6 +175,8 @@
 -- An ordering between two kinds of value follows the order of kinds, so a page holding another kind stays eligible.
 -- SQL and XTQL show the backfill of a typed column in every version written before the definition that added the column, and the stored cell, null included, in every later one.
 -- The definitions are those at the cut of the statement, so a definition later than the cut fills nothing.
+-- A typed table has the columns, types and nullability of its definition at the cut, whether or not a version stores them, so the columns of an answer at one cut stay the same.
+-- A name that an earlier table of the same name stored with another type has both types, and a table without a definition at the cut has the columns of every write that the node has applied.
 -- Filters, joins, aggregates and INSERT ... SELECT read the same value, and a backfilled column that no version stores yet is a column of its table.
 -- A backfilled column that its definition requires has a type without null.
 -- A test of a backfilled column skips no page, and EXPLAIN names such columns.

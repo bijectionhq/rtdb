@@ -992,7 +992,8 @@ Any unresolved lookup keeps prior use unknown.
 The same principal can redeem its parallel partition tickets across any stateless analytical reader node sharing the pool keyring, while cross-principal replay, key mismatch, ciphertext tampering, tag downgrade, non-exact cuts, and out-of-bounds slices fail closed with `rtdb.flight-sql/invalid-ticket`.
 An explicit exact-cut read requires the requested cut and a principal-, scope- and erasure-bound partition ticket even with one endpoint.
 Each of several tickets also carries a digest of the names and types of the answer's columns.
-An exact cut fixes the rows, and not the columns: a table shows the columns and types of every write that the node has applied.
+An exact cut fixes the rows, and for a typed table the columns of its definition at that cut.
+Every other table shows the columns and types of every write that the node has applied.
 So a later write can add a column to `SELECT *` or widen a type, and the slices redeemed after it would answer under another schema.
 Such a slice refuses with `rtdb.flight-sql/columns-changed` (Busy), and the client asks for the query again, at the same cut if it named one.
 Lifetimes are judged at the cut, and a flush or a compaction moves rows between files without changing which slice reads them.

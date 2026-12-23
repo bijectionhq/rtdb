@@ -419,7 +419,10 @@ Later COPY options are still parsed, including after an unrecognized first forma
 Generic tokenizer literal admission and query-literal decoding still require the broader lexical compatibility work.
 Quoted identifiers preserve doubled interior quote or backtick delimiters in query and control names, matching the pinned identifier visitors.
 
-== Backfills of typed columns
+== Columns and backfills of typed tables
+
+A table of `app` or `sys` has the columns, types and nullability of its definition at the statement's cut.
+A column that no row stores yet is there, and one that a later define added is not.
 
 A column that a typed define added with a backfill shows the backfill in each row version written before that define, and its stored cell in every later one.
 This holds in every clause, and `INSERT ... SELECT` copies the value.

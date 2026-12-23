@@ -26,7 +26,7 @@ mod section_names;
 pub mod sections;
 pub mod side_index_stage;
 pub mod sketch;
-pub mod typed_backfill;
+pub mod typed_columns;
 pub mod typed_cell;
 pub mod typed_definition;
 

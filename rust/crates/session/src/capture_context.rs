@@ -29,7 +29,7 @@ where
             let overlaid = &transaction.capture;
             overlaid.read().snapshot().check_system_time_cap(overlaid.cap())?;
             let guard = delivery(InflightBasis::of(overlaid.read()));
-            return build(DatabaseSnapshot::from_capture(overlaid.clone(), rtdb_query::open_source).with_backfills().await?, None, guard);
+            return build(DatabaseSnapshot::from_capture(overlaid.clone(), rtdb_query::open_source).with_definitions().await?, None, guard);
         }
         None => {
             fresh = open().await?;

@@ -281,7 +281,7 @@
       "require": {
         "only a pending catalog replay retains the minimum requested cap": "if let ReadStage::Catalog \\{ reopen_cap, \\.\\. \\} = &mut self\\.stage \\{\\s*\\*reopen_cap = Some\\(reopen_cap\\.map_or\\(cap, \\|held\\| held\\.min\\(cap\\)\\)\\);",
         "the catalog takes its basis from the admission and only an opened snapshot carries a separate basis": "(?s)enum ReadStage \\{\\s*///[^\\n]*\\s*Catalog \\{ admitted: AdmittedCut, reopen_cap: Option<Timestamp> \\},\\s*Opened\\(Option<TemporalBasis>\\),\\s*\\}.*?ReadStage::Catalog \\{ admitted, \\.\\. \\} => Some\\(admitted\\.basis\\(\\)\\),\\s*ReadStage::Opened\\(basis\\) => \\*basis,",
-        "the statement gives its typed read to Query": "async fn opened\\(&self, tables: &\\[TableRef\\]\\) -> Result<Option<Self>> \\{\\s*let ReadStage::Catalog \\{ admitted, reopen_cap \\} = &self\\.stage else \\{ return Ok\\(None\\) \\};\\s*let capture = admitted\\.open\\(tables, Arc::clone\\(&self\\.storage\\)\\)\\.await\\?;\\s*let mut opened = Self::from_capture\\(capture, self\\.scan_factory\\);\\s*opened\\.cap_partitions\\(\\*reopen_cap\\)\\?;\\s*opened\\.backfills = self\\.backfills\\.clone\\(\\);\\s*Ok\\(Some\\(opened\\)\\)"
+        "the statement gives its typed read to Query": "async fn opened\\(&self, tables: &\\[TableRef\\]\\) -> Result<Option<Self>> \\{\\s*let ReadStage::Catalog \\{ admitted, reopen_cap \\} = &self\\.stage else \\{ return Ok\\(None\\) \\};\\s*let capture = admitted\\.open\\(tables, Arc::clone\\(&self\\.storage\\)\\)\\.await\\?;\\s*let mut opened = Self::from_capture\\(capture, self\\.scan_factory\\);\\s*opened\\.cap_partitions\\(\\*reopen_cap\\)\\?;\\s*opened\\.definitions = self\\.definitions\\.clone\\(\\);\\s*Ok\\(Some\\(opened\\)\\)"
       }
     },
     {

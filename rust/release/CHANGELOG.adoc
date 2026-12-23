@@ -570,6 +570,9 @@ A required column of this kind is declared without null in the Arrow schema and 
 A read at a cut before the define shows no backfill.
 The `rtdb.v1` feed still gives the stored cell: a client that copies by SQL and follows that feed must apply the backfill itself, or follow the typed feed.
 Compute again: copies and totals that a statement took from such a column.
+* A typed table has the columns and types of its definition at the cut of the statement, and had those that the rows of the node's head stored.
+So `SELECT *` at one cut always has the same columns, a column that a later define added is unknown there, and a column that no row stores yet is there.
+A nullable column is declared nullable also while every row has a value.
 * A row whose `_expires` has passed is absent, also before it is swept, and so is a row of a dropped table.
 * A filtered scan could show a row as it was before its last update, or a deleted row, and `UPDATE`, `DELETE` and `INSERT ... SELECT` could write from it.
 * A scan could leave out matching rows where a column holds infinite values, values of several types, or dates and local timestamps in a session outside UTC.

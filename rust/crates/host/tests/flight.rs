@@ -303,6 +303,11 @@ async fn sql_and_xtql_show_the_backfill_of_a_typed_column_from_its_definition_on
     submit(1, vec![define(vec![column("n", false, None)])]).await;
     submit(2, vec![put(b"a", &[("n", Value::Int64(1))]), put(b"b", &[("n", Value::Int64(2))])]).await;
     let before = seat.maintenance().applied_head().await.unwrap().cut();
+    let every = "SELECT * FROM app.notes ORDER BY n";
+    let (old, old_columns) = {
+        let info = client.info(every, None).await;
+        (client.redeem(&info).await, info.try_decode_schema().unwrap())
+    };
     submit(3, vec![define(vec![
         column("n", false, None), column("late", false, Some(Value::Int64(7))), column("soft", true, Some(Value::Int64(9))),
     ])]).await;
@@ -351,8 +356,12 @@ async fn sql_and_xtql_show_the_backfill_of_a_typed_column_from_its_definition_on
 
     let database: String = before.database_id().iter().map(|byte| format!("{byte:02x}")).collect();
     client.headers.insert(rtdb_flight_sql::CUT_HEADER, format!("{database}:{}", before.version().0).parse().unwrap());
-    let earlier = client.query("SELECT n FROM app.notes WHERE late = 7 OR soft = 9").await;
-    assert_eq!(rows(&earlier), Vec::<Vec<Option<i64>>>::new(), "a definition later than the cut fills nothing at it");
+    let info = client.info(every, None).await;
+    assert_eq!(info.clone().try_decode_schema().unwrap(), old_columns, "a definition later than the cut adds no column at it");
+    assert_eq!(client.redeem(&info).await, old);
+    let descriptor = FlightDescriptor::new_cmd(CommandStatementQuery { query: "SELECT late FROM app.notes".into(), transaction_id: None }.as_any().encode_to_vec());
+    let request = client.request(descriptor);
+    assert!(client.client.get_flight_info(request).await.is_err());
     running.stop().await;
 }
 

@@ -61,7 +61,7 @@ impl ResolveContext {
     /// [`Self::query_context`] of the overlaid read `capture`, its scans consulting `side_indexes`: across shards
     /// (SHARD-v1 §4), every shard's part.
     async fn query_context_over(&self, capture: &OverlaidCapture, time: Timestamp, timezone: &str, parent: Option<rtdb_observe::SpanContext>, side_indexes: Arc<rtdb_query::SideIndexes>, visibility: &DecisionVisibility) -> Result<Arc<QueryContext>> {
-        let catalog = CatalogSnapshot::overlaid(capture, rtdb_query::open_source).with_backfills().await?;
+        let catalog = CatalogSnapshot::overlaid(capture, rtdb_query::open_source).with_definitions().await?;
         let host = QueryHost { side_indexes, ..QueryHost::detached() };
         let observation = rtdb_query::Observation { tracer: self.tracer.clone(), parent, ..rtdb_query::Observation::unobserved() };
         QueryContext::hosted(catalog, host, observation, rtdb_query::ReadSettings::at(time, timezone, visibility.clone(), rtdb_query::DeliveryGuard::Unguarded(rtdb_query::Unguarded::Internal)), Arc::clone(&self.memory), self.query_options.clone(), &self.cancellation, &self.cancellation)

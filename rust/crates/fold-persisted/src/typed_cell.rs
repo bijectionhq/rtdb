@@ -1,8 +1,10 @@
-//! The stored cell of a typed value, shared by the writer and by the reads that show a definition's backfill.
+//! The stored cell of a typed value and its type, shared by the writer and by the reads that take a table's columns from its
+//! definition.
 
-use rtdb_typed::model::{MAX_DECIMAL_PRECISION, Value};
+use rtdb_typed::model::{ColumnType, MAX_DECIMAL_PRECISION, Value};
 use rtdb_value::{
-    decimal_text::DecimalValue, error::Result, list_value::ListValue, logical::TimeUnit, ordered::StructFields, value::Value as Stored,
+    decimal_text::DecimalValue, error::Result, list_value::ListValue,
+    logical::{ListKind, LogicalType, ScalarType, TimeUnit}, ordered::StructFields, value::Value as Stored,
 };
 
 pub const LONGITUDE: &str = "lon";
@@ -30,4 +32,62 @@ pub fn stored(value: &Value) -> Result<Stored> {
         Value::Struct(fields) => Stored::Struct(fields.iter().filter(|(_, value)| !value.is_null())
             .map(|(name, value)| Ok((name.clone(), stored(value)?))).collect::<Result<_>>()?),
     })
+}
+
+/// The type of every cell that [`stored`] gives for a value of the declared type `ty`.
+pub fn stored_type(ty: &ColumnType) -> LogicalType {
+    let list = |element| LogicalType::List { kind: ListKind::List, element: Box::new(element) };
+    LogicalType::Scalar(match ty {
+        ColumnType::Bool => ScalarType::Bool,
+        ColumnType::Int64 => ScalarType::I64,
+        ColumnType::Float64 => ScalarType::F64,
+        ColumnType::Utf8 => ScalarType::Utf8,
+        ColumnType::Binary | ColumnType::Id | ColumnType::Geometry => ScalarType::Binary,
+        ColumnType::Timestamp => ScalarType::Timestamp { unit: TimeUnit::Microsecond, timezone: Some(UTC.into()) },
+        ColumnType::Decimal { scale, .. } => ScalarType::Decimal {
+            precision: i32::from(MAX_DECIMAL_PRECISION), scale: i32::from(*scale), bit_width: 128,
+        },
+        ColumnType::Vector { .. } => return list(LogicalType::Scalar(ScalarType::F32)),
+        ColumnType::List(item) => return list(stored_type(item)),
+        ColumnType::Point => return LogicalType::Struct(
+            [LONGITUDE, LATITUDE].into_iter().map(|name| (name.to_owned(), LogicalType::Scalar(ScalarType::F64))).collect(),
+        ),
+        ColumnType::Struct(fields) => return LogicalType::Struct(fields.iter().map(|field| {
+            let ty = stored_type(&field.ty);
+            (field.name.clone(), if field.nullable { ty.maybe() } else { ty })
+        }).collect()),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use rtdb_typed::model::{F32, F64, FieldType};
+
+    use super::*;
+
+    #[test]
+    fn a_stored_type_holds_the_type_of_each_cell_of_its_values() {
+        let field = |name: &str, nullable| FieldType { name: name.into(), ty: ColumnType::Int64, nullable };
+        let list = || ColumnType::List(Box::new(ColumnType::Utf8));
+        for (ty, value, whole) in [
+            (ColumnType::Bool, Value::Bool(true), true),
+            (ColumnType::Int64, Value::Int64(1), true),
+            (ColumnType::Float64, Value::Float64(F64(1.5)), true),
+            (ColumnType::Utf8, Value::Utf8("a".into()), true),
+            (ColumnType::Binary, Value::Binary(vec![1]), true),
+            (ColumnType::Id, Value::Id(vec![1]), true),
+            (ColumnType::Timestamp, Value::Timestamp(1), true),
+            (ColumnType::Decimal { precision: 5, scale: 2 }, Value::Decimal { scale: 2, unscaled: 125 }, true),
+            (ColumnType::Vector { dims: 1 }, Value::Vector(vec![F32(1.0)]), true),
+            (ColumnType::Point, Value::Point { lon: F64(1.0), lat: F64(2.0) }, true),
+            (list(), Value::List(vec![Value::Utf8("a".into())]), true),
+            (list(), Value::List(vec![]), false),
+            (ColumnType::Struct(vec![field("a", false), field("b", false)]), Value::Struct([("a".into(), Value::Int64(1)), ("b".into(), Value::Int64(2))].into()), true),
+            (ColumnType::Struct(vec![field("a", false), field("b", true)]), Value::Struct([("a".into(), Value::Int64(1))].into()), false),
+        ] {
+            let (declared, cell) = (stored_type(&ty), stored(&value).unwrap().logical_type());
+            assert_eq!(declared.join(&cell), declared, "{ty:?}");
+            assert_eq!(declared == cell, whole, "{ty:?}");
+        }
+    }
 }

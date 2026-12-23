@@ -2,7 +2,7 @@ use super::{Arc, BTreeMap, BTreeSet, BufferPool, MemoryBudget, MemoryReservation
 use rtdb_fold_core::temporal::basis::Basis as TemporalBasis;
 use rtdb_fold_persisted::read::{AdmittedCut, DatabaseCapture as PersistedDatabaseCapture, Partition, Read, basis_for_window, partition_share::PartitionShare, temporal_basis_for_read};
 use rtdb_fold_persisted::snapshot::Snapshot;
-use rtdb_fold_persisted::typed_backfill::{ReadBackfills, TableBackfills, may_define};
+use rtdb_fold_persisted::typed_columns::{DefinedColumns, ReadDefinitions, may_define};
 use rtdb_plan::{Catalog, QualifiedTable, TableBinding, SystemCatalog, SystemRelationFamily, SystemRelationId};
 use rtdb_value::{error::Anomaly, id::TableRef, logical::LogicalType, ordered::StructFields};
 
@@ -24,8 +24,8 @@ pub struct DatabaseSnapshot {
     pub storage: Arc<BufferPool>,
     scan_factory: fn(&Arc<BufferPool>) -> Arc<dyn rtdb_query_scan::ScanSource>,
     scan_source: Arc<dyn rtdb_query_scan::ScanSource>,
-    /// What the typed definitions at each read's cut fill. Absent until [`Self::with_backfills`] reads it.
-    backfills: Option<Arc<[ReadBackfills]>>,
+    /// The typed definitions at each read's cut. Absent until [`Self::with_definitions`] reads them.
+    definitions: Option<Arc<[ReadDefinitions]>>,
 }
 
 impl DatabaseSnapshot {
@@ -42,7 +42,7 @@ impl DatabaseSnapshot {
     ) -> Self {
         let scan_source = scan_factory(&storage);
         let basis = partitions.first().and_then(|part| temporal_basis_for_read(part.read()).ok());
-        Self { partitions, stage: ReadStage::Opened(basis), storage, scan_factory, scan_source, backfills: None }
+        Self { partitions, stage: ReadStage::Opened(basis), storage, scan_factory, scan_source, definitions: None }
     }
 
     pub fn from_capture(
@@ -53,7 +53,7 @@ impl DatabaseSnapshot {
         let scan_source = scan_factory(&storage);
         let basis = Some(capture.basis());
         let partitions = vec![Partition::whole(capture.into_read())];
-        Self { partitions, stage: ReadStage::Opened(basis), storage, scan_factory, scan_source, backfills: None }
+        Self { partitions, stage: ReadStage::Opened(basis), storage, scan_factory, scan_source, definitions: None }
     }
 
     /// A database the cell admitted and no statement has opened yet: its catalog at the cut, with no table resident,
@@ -66,31 +66,31 @@ impl DatabaseSnapshot {
         Ok(Self { stage: ReadStage::Catalog { reopen_cap: admitted.cap(), admitted }, ..Self::from_capture(unloaded, scan_factory) })
     }
 
-    /// Reads the backfills of the typed tables at each read's cut. A database that may hold a typed table binds none
+    /// Reads the definitions of the typed tables at each read's cut. A database that may hold a typed table binds none
     /// without them.
-    pub async fn with_backfills(mut self) -> Result<Self> {
+    pub async fn with_definitions(mut self) -> Result<Self> {
         let read = match &self.stage {
-            ReadStage::Catalog { admitted, .. } => vec![Box::pin(admitted.backfills(&self.storage)).await?],
+            ReadStage::Catalog { admitted, .. } => vec![Box::pin(admitted.typed_definitions(&self.storage)).await?],
             ReadStage::Opened(_) => {
                 let mut read = Vec::with_capacity(self.partitions.len());
-                for partition in &self.partitions { read.push(Box::pin(partition.read().backfills(&self.storage)).await?); }
+                for partition in &self.partitions { read.push(Box::pin(partition.read().typed_definitions(&self.storage)).await?); }
                 read
             }
         };
-        self.backfills = Some(read.into());
+        self.definitions = Some(read.into());
         Ok(self)
     }
 
-    /// The backfills of `table` at this database's cut, lowered to the time that the statement reads at.
-    fn table_backfills(&self, table: &TableRef) -> Result<Arc<TableBackfills>> {
+    /// The columns of the typed table `table` at this database's cut, lowered to the time that the statement reads at.
+    fn defined_columns(&self, table: &TableRef) -> Result<Arc<DefinedColumns>> {
         if !self.snapshots().any(|snapshot| may_define(snapshot, table)) { return Ok(Arc::default()); }
-        let read = self.backfills.as_ref().ok_or_else(|| {
-            Anomaly::from_code(crate::errors::BACKFILLS_UNREAD, "A typed table was bound before its definitions were read")
+        let read = self.definitions.as_ref().ok_or_else(|| {
+            Anomaly::from_code(crate::errors::DEFINITIONS_UNREAD, "A typed table was bound before its definitions were read")
         })?;
         let cap = self.snapshots().filter_map(Snapshot::system_time_cap).min();
         for read in read.iter() {
-            let backfills = read.of(table, cap)?;
-            if !backfills.is_empty() { return Ok(backfills); }
+            let columns = read.of(table, cap)?;
+            if !columns.types.is_empty() { return Ok(columns); }
         }
         Ok(Arc::default())
     }
@@ -140,7 +140,7 @@ impl DatabaseSnapshot {
     pub fn narrowed_to(&self, partition: &Partition) -> Option<Self> {
         let partition = self.partitions.iter().find(|held| std::ptr::eq(*held, partition))?;
         Some(Self { partitions: vec![partition.clone()],
-            stage: ReadStage::Opened(self.basis()), storage: Arc::clone(&self.storage), scan_factory: self.scan_factory, scan_source: Arc::clone(&self.scan_source), backfills: self.backfills.clone() })
+            stage: ReadStage::Opened(self.basis()), storage: Arc::clone(&self.storage), scan_factory: self.scan_factory, scan_source: Arc::clone(&self.scan_source), definitions: self.definitions.clone() })
     }
 
     /// A database with no partition, which holds no table.
@@ -178,7 +178,7 @@ impl DatabaseSnapshot {
         let capture = admitted.open(tables, Arc::clone(&self.storage)).await?;
         let mut opened = Self::from_capture(capture, self.scan_factory);
         opened.cap_partitions(*reopen_cap)?;
-        opened.backfills = self.backfills.clone();
+        opened.definitions = self.definitions.clone();
         Ok(Some(opened))
     }
 
@@ -270,11 +270,11 @@ impl CatalogSnapshot {
         Self::holding(capture.database().to_owned(), BTreeMap::from([(capture.database().to_owned(), database)]), true)
     }
 
-    /// Reads the backfills of every database held.
-    pub async fn with_backfills(mut self) -> Result<Self> {
+    /// Reads the typed definitions of every database held.
+    pub async fn with_definitions(mut self) -> Result<Self> {
         let mut databases = BTreeMap::new();
         for (name, database) in self.databases.iter() {
-            databases.insert(name.clone(), database.clone().with_backfills().await?);
+            databases.insert(name.clone(), database.clone().with_definitions().await?);
         }
         self.databases = Arc::new(databases);
         Ok(self)
@@ -396,7 +396,12 @@ impl CatalogSnapshot {
                     bytes.checked_add(schema).ok_or_else(overflow)
                 }).and_then(|bytes| {
                     if declarations_only { return Ok(bytes); }
-                    snapshot.table_backfills(table)?.iter().try_fold(bytes, |bytes, (name, backfill)| {
+                    let defined = snapshot.defined_columns(table)?;
+                    let bytes = defined.types.iter().try_fold(bytes, |bytes, (name, ty)| {
+                        bytes.checked_add(1024).and_then(|bytes| bytes.checked_add(name.len().checked_mul(4)?))
+                            .and_then(|bytes| bytes.checked_add(ty.retained_bytes().ok()?.checked_mul(8)?)).ok_or_else(overflow)
+                    })?;
+                    defined.backfills.iter().try_fold(bytes, |bytes, (name, backfill)| {
                         bytes.checked_add(4096).and_then(|bytes| bytes.checked_add(name.len().checked_mul(4)?))
                             .and_then(|bytes| bytes.checked_add(backfill.value.retained_bytes().ok()?.checked_mul(4)?)).ok_or_else(overflow)
                     })
@@ -476,7 +481,9 @@ impl CatalogSnapshot {
         binding.columns = columns;
         // A reader who may see only the declarations sees none of the table's values.
         if declarations_only { return Ok(Some(binding)); }
-        Ok(Some(binding.with_backfills(&*self.database(database)?.table_backfills(table)?)))
+        let defined = self.database(database)?.defined_columns(table)?;
+        binding.columns = columns_at(binding.columns, &defined.types);
+        Ok(Some(binding.with_backfills(&defined.backfills)))
     }
 }
 
@@ -491,6 +498,37 @@ impl Catalog for CatalogSnapshot {
         }).collect()
     }
     fn transaction_scoped(&self) -> bool { self.transaction_scoped }
+}
+
+/// The columns of a table whose definition at the read's cut gives the types `defined`, where the head has stored `stored`.
+/// A column that only a later definition has is left out, so the answer at a cut stays the same. A name that an earlier
+/// table stored with another type keeps both types. A table without a definition has the columns that were stored.
+fn columns_at(mut stored: StructFields<LogicalType>, defined: &StructFields<LogicalType>) -> StructFields<LogicalType> {
+    if defined.is_empty() { return stored; }
+    stored.retain(|name, _| defined.contains_key(name) || rtdb_format::SystemColumn::from_name(name).is_some());
+    for (name, ty) in defined {
+        let ty = stored.get(name).map_or_else(|| ty.clone(), |held| ty.join(held));
+        stored.insert(name.clone(), ty);
+    }
+    stored.sort_unstable_keys();
+    stored
+}
+
+#[test]
+fn a_definition_leaves_out_later_columns_and_fixes_the_types_of_its_own() {
+    use rtdb_value::logical::ScalarType;
+    let (int, text) = (LogicalType::Scalar(ScalarType::I64), LogicalType::Scalar(ScalarType::Utf8));
+    let named = |columns: &[(&str, &LogicalType)]| -> StructFields<LogicalType> {
+        columns.iter().map(|(name, ty)| ((*name).to_owned(), (*ty).clone())).collect()
+    };
+    let maybe = int.clone().maybe();
+    let defined = named(&[("n", &int), ("soft", &maybe), ("unwritten", &maybe)]);
+    let stored = named(&[("_rtdb_written_basis", &text), ("later", &text), ("n", &int), ("soft", &int)]);
+    let shown = columns_at(stored.clone(), &defined);
+    assert_eq!(shown, named(&[("_rtdb_written_basis", &text), ("n", &int), ("soft", &maybe), ("unwritten", &maybe)]));
+    assert_eq!(shown.keys().collect::<Vec<_>>(), ["_rtdb_written_basis", "n", "soft", "unwritten"]);
+    assert_eq!(columns_at(stored.clone(), &StructFields::new()), stored);
+    assert_eq!(columns_at(named(&[("n", &text)]), &named(&[("n", &int)]))["n"], int.join(&text));
 }
 
 fn permits_stored_relation(table: &TableRef) -> bool {

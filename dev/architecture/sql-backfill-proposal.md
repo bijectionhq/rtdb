@@ -1,4 +1,4 @@
-# SQL reads the backfill of a typed column
+# SQL takes the columns and backfills of a typed table from its definition
 
 SQL and XTQL show what a typed read shows: the backfill in each version written before the define that added the column, and the stored cell in every later version, null included.
 The coordinator of the lanes decided this on 2026-12-23, and the owner can veto it.
@@ -6,12 +6,18 @@ The coordinator of the lanes decided this on 2026-12-23, and the owner can veto 
 ## Where the definitions come from
 
 - A typed definition is a row of the registry table `sys._tables`, not a part of the fold's metadata.
-- `fold-persisted/src/typed_backfill.rs` reads that table with its history and takes the newest version at the read's cut.
+- `fold-persisted/src/typed_columns.rs` reads that table with its history and takes the newest version at the read's cut.
   A definition later than the cut fills nothing there, and a dropped table has no backfill.
 - The decoded history stays with the head's definition lines.
   A define or a restore starts an empty one, so statements between two defines read the registry once.
-- `DatabaseSnapshot::with_backfills` loads it before a statement binds.
-  Binding a table that may be typed without it is a fault (`rtdb.query/backfills-unread`), so no caller can forget it and answer null.
+- `DatabaseSnapshot::with_definitions` loads it before a statement binds.
+  Binding a table that may be typed without it is a fault (`rtdb.query/definitions-unread`), so no caller can forget it and answer null.
+
+## Which columns a table has
+
+The definition at the cut gives the columns, their types and whether they can be null (`columns_at` in `query/src/context/snapshot.rs`).
+So `SELECT *` at one cut has the same columns for ever, a column that a later define added is unknown there, and a nullable column is declared nullable also while every row has a value.
+A name that a dropped table stored with another type keeps both types, because the files of both are still read.
 
 ## How a plan shows it
 
@@ -33,4 +39,5 @@ Other columns keep their page tests.
 
 - The `rtdb.v1` feed gives the stored cells.
   A client that copies a table by SQL and follows it by that feed must apply the backfill itself to an image without the cell, or follow the typed feed.
-- The other columns and types of a table come from the head, so an older cut can show a later column, with null.
+- A table outside `app` and `sys` has no definition, and its column types are kept only as the join of all writes.
+  An older cut there can show a later column, with null. [Row 27](format-changes-before-first-data.md) says what a repair would store.
