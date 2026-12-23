@@ -83,6 +83,10 @@ pub open spec fn may_hold(reads: bool, may_read: bool, starts_empty: bool) -> bo
     (reads || may_read) && !starts_empty
 }
 
+/// An erase that closed its units before it named its rows can have taken a row of the table.
+// lean-link: erase_notice = RTDB.Read.EraseNotice.mayReach
+pub open spec fn may_reach(resolved: bool, names: bool) -> bool { !resolved || names }
+
 }
 
 /// Whether the reader reads an erased row, and whether it may have read it.
@@ -100,6 +104,11 @@ pub fn read_erased(reader: Reader, remains: Remains) -> (bool, bool) {
         },
     }
 }
+
+/// Whether an erase can have taken a row of a table, where it closed its units at its own record and left its rows to later
+/// ones. `resolved`: they have named all of them. `names`: one of them names a row of the table.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == may_reach(resolved, names)))]
+pub fn reaches_table(resolved: bool, names: bool) -> bool { !resolved || names }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures

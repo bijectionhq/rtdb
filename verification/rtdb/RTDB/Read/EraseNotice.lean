@@ -24,7 +24,10 @@ The same cover makes one projected position name one snapshot
 name a label it reads. If a batch named only the labels it wrote, a delete would
 take a row away without a new position (`a_delete_that_names_no_label_splits_a_position`).
 
-`shows` and `mayHold` are those of `rtdb_typed::changes::erase_notice`, linked by
+`mayReach` is for an erase that hides rows before a record names them. The feed tells the table alone at the version that
+hides them, and passes a table only where no row of it can be among them (`a_passed_table_lost_no_row`).
+
+`shows`, `mayHold` and `mayReach` are those of `rtdb_typed::changes::erase_notice`, linked by
 the area `erase_notice`; the Rust contract states `notice` over them.
 -/
 
@@ -45,12 +48,27 @@ def shows (reads named : Bool) : Bool := reads && named
 /-- The reader may hold a slice that the erase removed. -/
 def mayHold (reads mayRead startsEmpty : Bool) : Bool := (reads || mayRead) && !startsEmpty
 
+/-- An erase that left its rows to later records can have taken a row of the table: they have not `resolved` it, or one of them
+`names` a row of the table. -/
+def mayReach (resolved names : Bool) : Bool := !resolved || names
+
 def notice (reads mayRead startsEmpty named : Bool) : Notice :=
   if shows reads named then .shown
   else if mayHold reads mayRead startsEmpty then .ended
   else .passed
 
 variable {L V Row : Type}
+
+/-- **A table that is not told of such an erase lost no row to it**, where a resolved erase has named each row that it took. -/
+theorem a_passed_table_lost_no_row {resolved names : Bool} {took : Prop} (whole : resolved = true → took → names = true)
+    (passed : mayReach resolved names = false) : ¬ took := by
+  intro lost
+  cases resolved with
+  | false => exact absurd passed (by simp [mayReach])
+  | true =>
+    have named := whole rfl lost
+    rw [named] at passed
+    exact absurd passed (by decide)
 
 /-- **First half.** A reader of the label of a removed slice is shown the erase or
 ended. `covers` is what the batch owes, and `answer` what a store owes when it
@@ -133,6 +151,7 @@ theorem a_delete_that_names_no_label_splits_a_position :
     seen (fun _ : Unit => true) (some ((), 0)) ≠ seen (fun _ : Unit => true) (none : Option (Unit × Nat)) := by
   decide
 
+#print axioms a_passed_table_lost_no_row
 #print axioms a_holder_is_told
 #print axioms a_stranger_learns_nothing
 #print axioms one_position_one_snapshot

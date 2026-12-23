@@ -19,5 +19,12 @@
     "find": "-> bool { reads && named }",
     "replace": "-> bool { reads }",
     "theorem": "link_shows"
+  },
+  {
+    "name": "unnamed_rows_reach_no_table",
+    "file": "rust/crates/typed/src/changes/erase_notice.rs",
+    "find": "pub open spec fn may_reach(resolved: bool, names: bool) -> bool { !resolved || names }",
+    "replace": "pub open spec fn may_reach(resolved: bool, names: bool) -> bool { names }",
+    "theorem": "link_may_reach"
   }
 ]

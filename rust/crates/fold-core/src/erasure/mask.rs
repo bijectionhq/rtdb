@@ -198,6 +198,8 @@ pub struct LineageErasures {
     resolved: BTreeMap<([u8; 16], u64), Version>,
     /// The erases by unit whose own entry left rows to later ones, by issuer and position.
     rows_owed: BTreeSet<([u8; 16], u64)>,
+    /// The same erases, and those whose rows are all named since: at its own version none of them named every row that it hid.
+    closings: BTreeSet<([u8; 16], u64)>,
     /// How far each resolution in parts came, by the erase's issuer and position.
     parts: BTreeMap<([u8; 16], u64), ResolutionParts>,
     /// The units the chain's erases by unit closed, each by its domain-separated digest
@@ -701,7 +703,16 @@ impl LineageErasures {
 
     /// Records that the entry of the erase by unit `issuer` issued at `position` closed its units and left rows to later entries. Every
     /// row under them is hidden, and `issuer` itself owes the erase a resolution.
-    pub fn owe_rows(&mut self, issuer: [u8; 16], position: u64) { self.rows_owed.insert((issuer, position)); }
+    pub fn owe_rows(&mut self, issuer: [u8; 16], position: u64) {
+        self.rows_owed.insert((issuer, position));
+        self.closings.insert((issuer, position));
+    }
+
+    /// Each erase that closed its units before a record named its rows, by issuer and position, with the version at which the
+    /// reading database's own ledger named the last of them.
+    pub fn closings(&self) -> impl Iterator<Item = ([u8; 16], u64, Option<Version>)> + '_ {
+        self.closings.iter().map(|&(issuer, position)| (issuer, position, self.first_resolution(issuer, position)))
+    }
 
     /// Records an entry due by `erase_by` that names some of the rows the erase at `position` of `issuer` ended.
     pub fn record_part(&mut self, issuer: [u8; 16], position: u64, erase_by: Timestamp) {
@@ -875,6 +886,7 @@ impl LineageErasures {
         self.projected = None;
         self.projected_entries = None;
         self.dependents = Dependents::default();
+        self.closings.extend(&other.closings);
     }
 
     /// Adds every erase `other`, another database's ledger, holds, as erases this database's own log never folds.
@@ -1419,12 +1431,14 @@ mod tests {
         issuer.extend(&part);
         assert_eq!(issuer.resolution_parts(root, 5), Some(ResolutionParts { entries: 2, erase_by: Timestamp(900) }));
         assert!(issuer.has_unresolved(), "a part resolves nothing");
+        assert_eq!(issuer.closings().collect::<Vec<_>>(), [(root, 5, None)]);
 
         let mut last = LineageErasures::default();
         last.resolve(root, 5, Version(7));
         issuer.extend(&last);
         assert!(!issuer.has_unresolved() && !issuer.has_inherited_unit_masks());
         assert!(issuer.closes(&gone));
+        assert_eq!(issuer.closings().collect::<Vec<_>>(), [(root, 5, Some(Version(7)))], "a feed still tells of the closing");
 
         // A member owes its own resolution whatever the issuer's ledger says of the issuer's rows.
         let mut fork = LineageErasures::default();

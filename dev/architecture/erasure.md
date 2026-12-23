@@ -381,6 +381,12 @@ A batch with an erase by unit that would take more than about 4 MiB before compr
 2. Each later record names some of the rows (`Effect::FamilyErase` with `more`). Its entry has `part_of`, and to its own ledger it is an erase of exact versions like any other.
 3. The last record names the rest, and its entry resolves the erase (`Entry.resolves`).
 
+A reader of a feed can pass the version of the first record before a later one names his row.
+So a typed feed gives one event there that names the table alone (`AdapterChange::ErasedUnnamed`, an `erased_address` on the wire), and the reader reads the table again.
+Until the last part every table is told, since no record says yet which tables have a row of the unit; after it, only those with a named row.
+A reader of labels is ended there, as at any erase that cannot name its row to him.
+The later records still give their markers.
+
 The units close first because the other order has two holes: the rows that no record names yet would stay readable, and new rows could still arrive.
 
 The writer goes on by itself after the answer (`resolve_family_erase`), and the database takes no write until the last part.

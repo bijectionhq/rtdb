@@ -40,6 +40,9 @@ pub enum AdapterChange {
     InstantSeries(rtdb_typed::instant::Edit),
     /// An edit of a series that an erase leaves without a sample to show. It tells a reader the table alone, on every page.
     ErasedSample,
+    /// An erase by unit hid rows at its own version and left their names to later records. It tells a reader the table alone:
+    /// what he holds of it can be erased.
+    ErasedUnnamed,
     /// A put of the row version stored with these cells over `valid`.
     Put { cells: StructFields<Value>, valid: Interval },
     Delete,
@@ -512,10 +515,14 @@ pub(crate) async fn read_adapter_keyed_changes(
             .map(|definition| Access { governed: definition.visibility.is_some() }))
     };
     let page = async {
-        let page = read_keyed_lane_owner_page(head, storage, request, &mut budget, window, digest, key, lane, route, &time, order).await?;
+        let mut page = read_keyed_lane_owner_page(head, storage, request, &mut budget, window, digest, key, lane, route, &time, order).await?;
         if index.address_coverage(stands.first_version()) != AddressCoverage::Whole {
             check_unsigned_erases(head, storage, request, place, stands, page.through, budget.projection()?, &time, order).await?;
         }
+        // A row that no record names yet has no key, so every lane of the table is told.
+        let owed = |event| event > stands && !lane.is_retired(event);
+        let starts_empty = stands == WriterChangeCursor::commit(Version(0));
+        add_closing_touches(head, request, order, page.through, owed, starts_empty, &mut budget, &mut page.touches)?;
         Ok::<_, Anomaly>(page)
     }.await;
     let mut page = match page {
@@ -1062,17 +1069,18 @@ async fn collect_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
     }
     let mut pending = PendingTouches::new(budget, &request.scope);
     let budget = &mut *pending.budget;
+    let mut touches = Vec::new();
     let mut scratch = budget.projection()?;
     let set = match &nomination.rows {
         Some(rows) => storage.feed_signed_histories(head, table, rows, ranges, request.columns.as_ref(), scope, &mut scratch).await?,
         None => storage.feed_range_histories(head, table, ranges, cells, request.columns.as_ref(), scope, &mut scratch).await?,
     };
+    add_closing_touches(head, request, &order.meta, page_end(through, nomination.frontier), |_| true, request.start().is_empty(), budget, &mut touches)?;
     let all = set.rows();
     scratch.charge(all.len().saturating_mul(256) as u64)?;
     let named = all.iter().filter_map(|(_, events)| events.first().map(|event| event.iid)).collect::<BTreeSet<_>>();
     let mut positions = BTreeMap::<Timestamp, u64>::new();
     let mut erase_times = BTreeMap::new();
-    let mut touches = Vec::new();
     let mut latest_erasures = BTreeMap::<&[u8], Option<u64>>::new();
     let erasures = RangeErasures::new(head, &order.meta, table);
     let row_iids = head.fold().snapshot().row_iids(table)?;
@@ -1164,6 +1172,39 @@ async fn collect_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
 /// Include capacity growth and sorting space before allocating the touch or its address.
 pub(super) fn charge_touch(budget: &mut ReadBudget, key: &[u8], end: usize) -> Result<()> {
     budget.charge(key.len().saturating_add(end).saturating_add(4 * size_of::<AdapterTouch>()) as u64)
+}
+
+/// Adds one event for each erase by unit through `through` that hid rows at its own version and left their names to later
+/// records. A page passes that version before it can name the rows, so a reader of the table is told there, once, that what he
+/// holds can be erased. A reader of labels is not told whose rows they are: his feed ends. `owed` leaves out what the caller's
+/// lane has consumed.
+#[allow(clippy::too_many_arguments)]
+fn add_closing_touches(
+    head: &CapturedHead, request: &AdapterChangesRequest, order: &rtdb_fold_persisted::history::DbHead, through: WriterChangeCursor,
+    owed: impl Fn(WriterChangeCursor) -> bool, starts_empty: bool, budget: &mut ReadBudget, touches: &mut Vec<AdapterTouch>,
+) -> Result<()> {
+    let table = &request.table;
+    let receipt = change_event_key(table, ChangeEventOrder::Ledger, &[b"unnamed"]);
+    let erasures = RangeErasures::new(head, order, table);
+    let closings = erasures.closings(|at| {
+        let event = WriterChangeCursor::event(Version(at), receipt);
+        request.retains_event(at, receipt) && event <= through && owed(event)
+    });
+    for at in closings {
+        let visibility = visibility_at_change(head, table, Timestamp::MIN, Some(at));
+        let (reads, may_read) = rtdb_typed::changes::reads_erased_sample(&request.scope, visibility);
+        match erase_notice(ErasedRow { reads, may_read, starts_empty, named: true }) {
+            EraseNotice::Show => {}
+            EraseNotice::Pass => continue,
+            EraseNotice::End => return Err(cursor_expired()),
+        }
+        charge_touch(budget, &[], 0)?;
+        touches.push(AdapterTouch {
+            at, event_key: receipt, key: Vec::new(), change: AdapterChange::ErasedUnnamed, admission: None, before: Vec::new(),
+            origin: PutOrigin::Unstated, transition_cut: None, visible: true, withheld: false, latest_erasure: None,
+        });
+    }
+    Ok(())
 }
 
 /// Apply the same erasure, authorization, valid-time and before-image rules to one stored row history.
@@ -1309,7 +1350,7 @@ async fn project_row_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
         let mut visible = match &change {
             AdapterChange::Put { .. } => readable_at(head, table, event, event.system_from, Some(at), scope),
             AdapterChange::ErasedImage | AdapterChange::ErasedRemoval => admits_marker(),
-            AdapterChange::InstantSeries(_) | AdapterChange::ErasedSample | AdapterChange::Schema => return Err(crate::errors::broken_read("A row history holds an edit of no row")),
+            AdapterChange::InstantSeries(_) | AdapterChange::ErasedSample | AdapterChange::ErasedUnnamed | AdapterChange::Schema => return Err(crate::errors::broken_read("A row history holds an edit of no row")),
             AdapterChange::Delete => readable_address(head, table, key, event.system_from, Some(at), scope),
             AdapterChange::Erase { .. } => {
                 readable_address(head, table, key, event.system_from, Some(at), scope)
@@ -1509,7 +1550,9 @@ async fn interval_erases(
             // The masks name every table with an applied erase, and the catalog each one with an erase they lack yet.
             let pending = head.fold().catalog().tables()
                 .filter(|table| head.fold().catalog().last_erase(table).is_some_and(|erase| erase.0 > cap));
-            selected = masks.erased_tables().chain(pending).chain(order.meta.instant_series().erased.keys())
+            // An erase that has not named its rows can have taken one of any table.
+            let unnamed = masks.closings().next().map(|_| head.fold().snapshot().tables()).unwrap_or_default();
+            selected = masks.erased_tables().chain(pending).chain(&unnamed).chain(order.meta.instant_series().erased.keys())
                 .filter(|table| table.schema != rtdb_fold_core::temporal::time_map::SCHEMA).cloned().collect::<BTreeSet<_>>();
             selected.iter().flat_map(|table| scopes.iter().map(move |scope| (table, Default::default(), *scope))).collect()
         }
@@ -1529,6 +1572,10 @@ async fn interval_erases(
             continue;
         }
         let boundaries = RangeErasures::new(head, &order.meta, table);
+        for at in boundaries.closings(|at| (cap + 1..=mark.at).contains(&at)) {
+            let (reads, may_read) = rtdb_typed::changes::reads_erased_sample(scope, visibility_at_change(head, table, Timestamp::MIN, Some(at)));
+            erases.push(IntervalErase { at, reads, may_read });
+        }
         let row_iids = head.row_iids(table);
         let whole = [(Vec::new(), None)];
         let ranges = if ranges.is_empty() { &whole[..] } else { ranges };
@@ -2144,6 +2191,95 @@ mod tests {
             held.sort_by_key(|(from, ..)| *from);
             assert_eq!(held, [(0, 40, Some(Value::I64(1))), (60, 100, Some(Value::I64(1))), (100, 200, Some(Value::I64(2)))]);
             assert_eq!(touches.iter().map(|touch| touch.event_key).collect::<BTreeSet<_>>().len(), receipts);
+        }
+    }
+
+    /// An erase by unit closes at version 2, a part names the lamp at 3, and the last part resolves it at 4. (Unrun.)
+    #[tokio::test]
+    async fn an_erase_that_names_its_rows_later_tells_a_reader_once_at_its_own_version() {
+        use rtdb_fold_core::erasure::{EraseMark, ErasedSubjects, LineageErasures};
+        use rtdb_fold_persisted::{PartitionState, live::TransactionBuffer, meta::BranchTable};
+        use rtdb_value::{labels::{LabelScope, Visibility}, position::{TransactionKey, TxId}};
+
+        let database = [1; 16];
+        let base = CapturedHead::empty_in_memory(database);
+        let rows = PartitionState::empty(Default::default(), rtdb_keys::memory::lineage_keys()).unwrap();
+        let storage = DatabaseFiles::from(Arc::new(rtdb_unit_store::cache::BufferPool::in_memory(
+            4 << 20, rtdb_effects::system::monotonic(),
+        )));
+        let (products, orders) = (TableRef::new("app", "products"), TableRef::new("app", "orders"));
+        let tx = TransactionKey { tx_id: TxId(1), system_time: Timestamp(20) };
+        let mut batch = TransactionBuffer::new(rows.snapshot(), tx, rtdb_budget::memory::MemoryBudget::new(1 << 20)).unwrap();
+        batch.put_byte_key(products.clone(), StructFields::from([("_id".into(), Value::Binary(row_key(b"a", b"lamp")))]),
+            Interval::from_micros(0, 100).unwrap()).unwrap();
+        let put = batch.last_buffered_event(&products).unwrap();
+        rows.apply(&batch.stage().unwrap()).unwrap();
+
+        let mut opened = LineageErasures::default();
+        opened.issue_family(database, 2, Timestamp(900), [[7; 32]]);
+        opened.owe_rows(database, 2);
+        let mut naming = opened.clone();
+        naming.record_boundaries(database, &ErasedSubjects {
+            version: 3, t_e: Timestamp(30), tables: BTreeMap::new(),
+            versions: BTreeMap::from([(products.clone(), BTreeMap::from([
+                (put.iid, BTreeSet::from([EraseMark { time: put.system_from, version: 1, ordinal: put.ordinal() }])),
+            ]))]),
+        });
+        let mut done = naming.clone();
+        done.resolve(database, 2, Version(4));
+        let head = |at, masks: &LineageErasures, visibility: Option<Visibility>| {
+            let cut = |at| rtdb_value::coord::TimedCut { basis: Basis::new(database, at), system_time: Timestamp(30) };
+            let meta = base.state().meta.advance(cut(1)).unwrap()
+                .define(products.clone(), BranchTable { visibility, ..BranchTable::default() }, Timestamp::MIN).unwrap();
+            CapturedHead::from(base.state().clone().with_snapshot(rows.snapshot())
+                .with_meta(Arc::new(meta.advance(cut(at)).unwrap())).with_lineage_erasures(Arc::new(masks.clone())))
+        };
+        let request = |table: &TableRef, after, through, scope| AdapterChangesRequest {
+            columns: None, table: table.clone(), ranges: vec![(Vec::new(), None)],
+            after, after_event: None, pinned_rows: Default::default(), scan_events: None, through: Some(through), scope,
+        };
+        let told = async |head: &CapturedHead, table: &TableRef, after: u64, through: u64, scope: ReaderScope| {
+            let request = request(table, after, through, scope);
+            collect_touches(head, &storage, &request, &mut storage.read_budget().unwrap(),
+                after, Timestamp(20), through, Timestamp(30), &Nomination::default(), &|_| async { Ok(Timestamp(30)) }, head.fold(), None,
+            ).await.map(|touches| touches.into_iter().map(|touch| (touch.at, touch.change)).collect::<Vec<_>>())
+        };
+        let every = ReaderScope::Unrestricted;
+        let unnamed = [(2, AdapterChange::ErasedUnnamed)];
+
+        // A page that ends at the closing, served at each stage. Once all rows are named, only their tables are told.
+        for (at, masks, elsewhere) in [(2, &opened, true), (3, &naming, true), (4, &done, false)] {
+            let head = head(at, masks, None);
+            assert_eq!(told(&head, &products, 1, 2, every.clone()).await.unwrap(), unnamed, "head {at}");
+            assert_eq!(told(&head, &orders, 1, 2, every.clone()).await.unwrap(), if elsewhere { &unnamed[..] } else { &[] }, "head {at}");
+        }
+
+        // The later record still names the row, for a page over all of it and for a cursor between the parts.
+        for (at, masks) in [(3, &naming), (4, &done)] {
+            let head = head(at, masks, None);
+            let whole = told(&head, &products, 1, at, every.clone()).await.unwrap();
+            assert_eq!(whole.iter().filter(|(_, change)| *change == AdapterChange::ErasedUnnamed).count(), 1, "one erase tells a table once");
+            assert_eq!(whole[0], unnamed[0]);
+            let later = told(&head, &products, 2, at, every.clone()).await.unwrap();
+            assert_eq!(later, whole[1..]);
+            assert!(later.iter().any(|(at, change)| *at == 3 && matches!(change, AdapterChange::Erase { .. })));
+        }
+
+        // A reader of labels is ended, unless he starts from nothing. Where the table has no labels he reads no row of it.
+        let labels = ReaderScope::scoped(LabelScope { read: BTreeSet::from([vec![1]]), ..LabelScope::default() });
+        let governed = head(2, &opened, Some(Visibility { column: "owner".into() }));
+        assert_eq!(told(&governed, &products, 1, 2, labels.clone()).await.unwrap_err().code, crate::errors::CURSOR_EXPIRED);
+        let first = told(&governed, &products, 0, 2, labels.clone()).await.unwrap();
+        assert!(first.iter().all(|(_, change)| *change != AdapterChange::ErasedUnnamed));
+        assert!(told(&head(2, &opened, None), &products, 1, 2, labels).await.unwrap().is_empty());
+
+        // A restore undid the closing, and no page after its marker tells of it. So a reader at the cap gets no marker.
+        let mark = rtdb_history::lineage::RestoreMark { position: 1, cap: Timestamp(20), at: 3 };
+        for (masks, passes) in [(&LineageErasures::default(), true), (&opened, false)] {
+            let head = head(4, masks, None);
+            let request = request(&orders, 1, 4, every.clone());
+            let past = past_restore(&head, head.fold(), &storage, 1, mark, Follows::Rows(&request), None).await.unwrap();
+            assert_eq!(past.is_some(), passes);
         }
     }
 

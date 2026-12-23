@@ -1303,9 +1303,23 @@ entity SealedSnapshotRead {
 -- A reader who applies every page from the start holds at each key the selected row of the table at the last version that it read (`RTDB.Read.FeedCopy`).
 -- An erase makes one exception: a page can hide an erased image without naming its key, and the marker of the erase, which names the key or its range, comes at the version of the erase.
 -- An erase that names a row leaves its marker at the version of the ledger entry that hides the row, whatever path it came by: by row, by exact version, by range or table, or while the database is suspended (`RTDB.Read.ErasedCopy`).
--- An erase by unit whose rows are owed hides them at once, and their markers come with the later entries that name them.
+-- An erase by unit that leaves its rows to later entries hides them at once, at its own version, and the markers of the rows come with those entries.
+-- So a typed feed tells of the closing itself, at the version of the erase, by one event that names the table alone, and its reader reads the table again.
+-- Until the last entry has named the rows, every table is told, because any table can hold a row of the unit; after it, only a table with a row that these entries name.
+-- The event has one receipt for a table and an erase, so a reader is told once and not for each entry, whatever page or cell gives it.
+-- A page that ends at the version of the erase gives it, whichever head serves the page, and a page from a cursor past that version gives the later markers.
+-- It carries no place, no key, no label and no unit, and every interest on the table gets it, whatever its places.
+-- The feed of a label-restricted reader of a table with labels ends there as at any erase whose rows it cannot name, and one of a table without labels passes it.
+-- A restore that undid the closing undid no erase, so a reader at its cap who may hold a row of the table gets no marker of the restore and starts over.
+-- The embedded engine names every row at the version of the erase, so it owes no such event.
 -- An erase of an ancestor hides at once too, and its markers come with the record that reflects it: at the next maintenance pass of an awake fork, and for a quiet or parked one at the visit that the erase itself arms.
+-- A reader who polls pages of a fork can still hold a row that an ancestor erased until that record: every read of the fork hides the row at once, so he reads the table again or asks a witness, and a live feed ends at once.
 -- An expiry is no erase: the sweep writes a delete, which is an event of the feed.
+-- That delete stands at the version of the sweep, which is later than the expiry, and a filtered interest that held the row gets it, also after it was away (`RTDB.Read.FeedAdmits.a_feed_gives_the_sweep_of_an_admitted_row`).
+-- No event stands at the instant of the expiry, although each read hides the row from then on, so a follower who must drop the row at the instant keeps the expiry that a full image carries and drops the row himself.
+-- An event of keys alone carries no expiry, and a suspended database sweeps after its resume.
+-- Where one slice of valid time of a row has expired and another slice lives, a follower gets no event for the expired slice, and he drops it by the expiry of its own image.
+-- The embedded engine sweeps when its host asks for it, so there the host decides how late the delete comes.
 -- Until the reader passes that version it can still hold the erased row. The marker is after the erased image, but it can be before the put or the delete that ended the image.
 -- An erase and a drop of the table do take events away, a restore takes those of the versions that it undoes, and a filtered fork those of the rows that its filter leaves out.
 -- Every put of a typed feed says what became of the images that it replaced, for an ordinary, a positioned, a keyed and a sealed page, hosted or embedded.

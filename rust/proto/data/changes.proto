@@ -345,6 +345,9 @@ message RowEvent {
     // event of which only the signed address is left, and for an edit of an
     // instant series over an erased sample. A reader of a series then compares
     // its copy of the table with a read.
+    // It also stands, once, for an erase by unit that hides rows before a
+    // record names them. It then reaches every interest on the table, since any
+    // of its rows can be erased: the reader reads what it follows again.
     Empty erased_address = 14;
     // All-time full interests receive every ordered point, span or put, including vacant spans.
     // An edit that would name the series of an erased sample is an erased_address.

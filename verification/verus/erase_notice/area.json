@@ -29,7 +29,8 @@
     "proof::laws::a_reader_at_the_cap_is_never_inside": "verification/verus/erase_notice/laws.rs",
     "proof::erase_notice::read_erased": "rust/crates/typed/src/changes/erase_notice.rs",
     "proof::laws::who_read_the_row_is_told": "verification/verus/erase_notice/laws.rs",
-    "proof::laws::who_reads_no_erased_label_learns_nothing": "verification/verus/erase_notice/laws.rs"
+    "proof::laws::who_reads_no_erased_label_learns_nothing": "verification/verus/erase_notice/laws.rs",
+    "proof::erase_notice::reaches_table": "rust/crates/typed/src/changes/erase_notice.rs"
   },
   "controls": {
     "unproven_erase_passed": {
@@ -233,6 +234,23 @@
         {
           "file": "rust/crates/typed/src/changes/erase_notice.rs",
           "function": "read_erased",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unnamed_erase_reaches_no_table": {
+      "defect": "A table whose rows an erase has hidden and not named yet is not told of it, so its reader keeps an erased row.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/erase_notice.rs",
+          "find": "pub fn reaches_table(resolved: bool, names: bool) -> bool { !resolved || names }",
+          "replace": "pub fn reaches_table(resolved: bool, names: bool) -> bool { names }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/erase_notice.rs",
+          "function": "reaches_table",
           "category": "postcondition not satisfied"
         }
       ]

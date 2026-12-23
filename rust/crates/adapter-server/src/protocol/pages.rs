@@ -251,8 +251,8 @@ async fn project_change_window<A>(
             }
             let touch = &touch;
             // The lower bound of a whole table is the empty key, below every stored one. The least key a place can have names it.
-            // An erased edit of a series that lost its place has the empty key as well.
-            let any_place = touch.key.is_empty() && matches!(touch.change, AdapterChange::Erase { end: None } | AdapterChange::ErasedSample);
+            // An erased edit of a series that lost its place has the empty key as well, and so has an erase before it names its rows.
+            let any_place = touch.key.is_empty() && matches!(touch.change, AdapterChange::Erase { end: None } | AdapterChange::ErasedSample | AdapterChange::ErasedUnnamed);
             let (place, id) = if any_place || matches!(touch.change, AdapterChange::Schema) { (&[][..], &[][..]) } else {
                 rtdb_value::place::split_key(&touch.key).ok_or_else(incomplete)?
             };
@@ -286,7 +286,7 @@ async fn project_change_window<A>(
                     continue;
                 }
                 AdapterChange::ErasedImage if read.event_pages.is_some() => HostedChange::ErasedAddress { table: name.clone() },
-                AdapterChange::ErasedSample => HostedChange::ErasedAddress { table: name.clone() },
+                AdapterChange::ErasedSample | AdapterChange::ErasedUnnamed => HostedChange::ErasedAddress { table: name.clone() },
                 AdapterChange::InstantSeries(edit) => row_change(ChangeAction::InstantSeries(edit.clone()), &mut defaults)?,
                 AdapterChange::Erase { end } if !end.as_deref().is_some_and(|end| end.strip_suffix(&[0]) == Some(touch.key.as_slice())) => {
                     HostedChange::ErasedRange { table: name.clone(), place: place.to_vec(), id: id.to_vec(), end: end.clone() }
@@ -1539,6 +1539,16 @@ mod tests {
         let original = first.groups[0].events[0].writer_receipt.as_ref().unwrap();
         let admission = original.write_admission.as_ref().expect("the readable event carries its admission");
         assert_eq!(rtdb_wire::admission::open_write_admission(admission, &realm).unwrap(), recorded);
+
+        let mut unnamed = touch(1, AdapterChange::ErasedUnnamed, true);
+        unnamed.key.clear();
+        let every = Recording(Mutex::default(), vec![unnamed], Vec::new());
+        let read = TypedChangesRead { interests: &interests, after: 0, through: None, limit_groups: 0, after_event: None, event_pages: None };
+        let RowChangeResponse::Page(page) = project_typed_changes(&every, database, read).await.unwrap()
+            else { panic!("expected the page of an erase before it names its rows") };
+        let told = page.groups.iter().flat_map(|group| &group.events).collect::<Vec<_>>();
+        assert_eq!(told.iter().map(|event| event.interest).collect::<std::collections::BTreeSet<_>>(), [1, 2, 3].into(), "whatever place it follows");
+        assert!(told.len() == 3 && told.iter().all(|event| event.event == Some(proto::row_event::Event::ErasedAddress(proto::Empty {}))));
 
         let sample = Recording(Mutex::default(), vec![touch(1, AdapterChange::ErasedSample, true)], Vec::new());
         for event_pages in [None, Some(limits)] {

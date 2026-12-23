@@ -17,7 +17,7 @@ mod after_erase;
 mod window_step;
 pub use window_step::{EdgeSide, WindowEdge};
 mod erase_notice;
-pub use erase_notice::{EraseNotice, ErasedRow, Reader, Remains, erase_notice, read_erased};
+pub use erase_notice::{EraseNotice, ErasedRow, Reader, Remains, erase_notice, reaches_table, read_erased};
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod past_restore;
 pub use past_restore::{IntervalErase, IntervalErases, PastRestore};
