@@ -30,7 +30,7 @@ Usage: rtdb --build-info\n\
        rtdb iam-policy cell|pool\n\n\
 `run` runs the process its configuration document names: a node, worker, read follower, ingress (the edge) or control\n\
 process, on the deployment the same document names, cloud or local. The document is YAML:\n\
-  deployment: {cloud: {trust, identity: {issued: {url, caCertificate}} | {certificate: {certificate, privateKey}}, registers: {bucket,\n\
+  deployment: {cloud: {trust, retiredTrust: [{caPem, retiredAt}], identity: {issued: {url, caCertificate}} | {certificate: {certificate, privateKey}}, registers: {bucket,\n\
     prefix}, keepers: {zones, quietMs}, domain, objects: {s3: {bucket, prefix}}, keys: {primaryBucket, replicaBucket,\n\
     kmsKeyArn, replicaKmsKeyArn}, recoveryHistoryBucket, recoveryWitness: {table, clockErrorBoundMs}, metrics: {namespace}}}\n\
     or {local: {directory, trust, identity: {certificate, privateKey}, keepers, domain, keys: {directory}}}\n\

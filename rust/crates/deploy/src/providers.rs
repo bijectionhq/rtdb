@@ -24,6 +24,7 @@ use crate::config::{FollowerProcess, LocalProcess, Process};
 use crate::deployment::{CertificateFiles, CloudObjects, Deployment, IdentitySource};
 use crate::secret::Environment;
 
+mod evidence;
 mod key_home;
 mod object_token;
 mod keepers;
@@ -134,7 +135,7 @@ async fn node_providers(
         renewal.on_renew(Arc::new(move |renewed: &NodeIdentity| transport.renew(renewed)));
     }
     let domain = domain_media(bound, &key_home, &identity.scope()).await?;
-    let keeper_verifier = log.verifier(keepers::ca_verifier(identity.trust()));
+    let keeper_verifier = log.verifier(keepers::ca_verifier(identity.trust(), deployment.retired_trust(), effects.wall().as_ref())?);
     let network: Arc<dyn Network> = Arc::new(MemberNetwork::new(Arc::clone(effects.monotonic())));
     let cloudwatch = bound.cloudwatch()?;
     let region_recovery = recovery::node_ports(
@@ -196,7 +197,7 @@ async fn follower_providers(bound: &Bound<'_>, follower: &FollowerProcess) -> Re
     }
     let scope = identity.scope();
     let storage = worker_storage_media(bound, &key_home, &scope).await?;
-    let keeper_verifier = log.verifier(keepers::ca_verifier(identity.trust()));
+    let keeper_verifier = log.verifier(keepers::ca_verifier(identity.trust(), deployment.retired_trust(), effects.wall().as_ref())?);
     let network: Arc<dyn Network> = Arc::new(MemberNetwork::new(Arc::clone(effects.monotonic())));
     let cloudwatch = bound.cloudwatch()?;
     Ok(Providers::Follower(FollowerProviders {

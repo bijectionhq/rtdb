@@ -49,4 +49,4 @@ pub use node::{MemberCertificate, NodeIdentity, PeerPolicy};
 pub use port::IdentityPort;
 pub use renewal::{InstallHook, Policy, Renewal, Standing};
 pub use subject::{CONTROL_POOL, INGRESS_POOL, KEEPERS_POOL, CertificatePlacement, Certified, ClientDomain, NodePool, NodeSubject, PoolAddress, SubjectCodec, UrnSubjectCodec};
-pub use trust::{Trust, Usage};
+pub use trust::{Trust, Usage, stated_issuer};

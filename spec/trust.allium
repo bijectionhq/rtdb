@@ -816,6 +816,20 @@ rule NodeIdentityRenewsBeforeTheCaLimit {
         identity.first_attempt_at < identity.not_before + 5 * T_cert / 12
 }
 
+rule RetainedEvidenceOutlivesItsCa {
+    -- The deployment's trust anchors decide who may connect, and they certify evidence of any time.
+    -- A retired CA certifies the signer of retained evidence whose stated time is no later than the retirement, and no connection of a peer, a keeper, an operator or a client.
+    -- No CA is retired unless the deployment names it with the time of its retirement.
+    -- A process refuses to start when a retired CA shares its key with a trust anchor, or when a retirement is in the future.
+    -- The stated time is the signer's own, so a holder of a leaked CA key can still forge evidence of an earlier time.
+    -- Evidence that no configured CA certifies is refused, and the process log names its CA once.
+    when: EvidenceJudged(evidence, deployment)
+    requires: evidence.signature.verifies
+
+    ensures:
+        evidence.accepted implies evidence.ca in deployment.trust or exists retired in deployment.retired_trust where retired.ca == evidence.ca and evidence.signed_at <= retired.retired_at
+}
+
 ---- Invariants
 
 invariant AdmittedCapabilityPrincipalHasAChain {

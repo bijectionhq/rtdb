@@ -82,6 +82,28 @@ fn a_cloud_document_names_its_media_and_its_node() {
 }
 
 #[test]
+fn a_retired_ca_names_its_anchors_and_the_instant_of_its_retirement() {
+    // A self-signed CA certificate, spelled for a double-quoted YAML string.
+    const FORMER: &str = "-----BEGIN CERTIFICATE-----\\nMIIBbTCCARKgAwIBAgIUMBmi36DuFEhx+T+LTQsLmjhQ86MwCgYIKoZIzj0EAwIw\\nGzEZMBcGA1UEAwwQcnRkYiBmb3JtZXIgY2VsbDAgFw0yNjEyMjMwNDM4MjlaGA8y\\nMTI2MTEyOTA0MzgyOVowGzEZMBcGA1UEAwwQcnRkYiBmb3JtZXIgY2VsbDBZMBMG\\nByqGSM49AgEGCCqGSM49AwEHA0IABHViIKcJFWfcWoMVMyApeDSuiPZjMrDVaJ6J\\nZb8F9aoyeqycCnOzYndAnCFwSlocBbZ9SLcagouP9bizWB626HWjMjAwMB0GA1Ud\\nDgQWBBSTtasLVPR9zhRV+InXopKL4H7KJzAPBgNVHRMBAf8EBTADAQH/MAoGCCqG\\nSM49BAMCA0kAMEYCIQDo6TPiniYH2HcpAZ9pHh6ltwe/shN6i76HXzPKs76mBwIh\\nALdxxOwufdzZLRz3Z7Yc2nwe1KyauFM7txI6ekJwK/uR\\n-----END CERTIFICATE-----";
+    let retired = |entry: &str| CLOUD.replace("    trust: trust.pem\n", &format!("    trust: trust.pem\n    retiredTrust: [{entry}]\n"));
+    let retired_trust = |document: &str| {
+        let Deployment::Cloud(cloud) = Config::decode(document).unwrap().deployment else { panic!("a cloud deployment") };
+        cloud.retired_trust
+    };
+    assert!(retired_trust(CLOUD).is_empty(), "no CA is retired unless the cell says so");
+    let decoded = retired_trust(&retired(&format!("{{caPem: \"{FORMER}\", retiredAt: '1970-01-01T01:00:01+01:00'}}")));
+    assert_eq!(decoded.iter().map(|ca| ca.retired_at.epoch_ms()).collect::<Vec<_>>(), [1_000]);
+    for refused in [
+        format!("{{caPem: \"{FORMER}\"}}"),
+        format!("{{caPem: \"{FORMER}\", retiredAt: '2026-03-01'}}"),
+        format!("{{caPem: \"{FORMER}\", retiredAt: '2026-03-01T12:00:00'}}"),
+        "{caPem: '', retiredAt: '2026-03-01T12:00:00Z'}".to_owned(),
+    ] {
+        assert!(Config::decode(&retired(&refused)).is_err(), "{refused}");
+    }
+}
+
+#[test]
 fn every_process_of_a_shipping_cell_names_its_designated_pool() {
     const WITNESS: &str = "    recoveryWitness: {table: rtdb-cell-witness, clockErrorBoundMs: 5}\n";
     let shipping = |fields: &str| CLOUD.replace(WITNESS, &format!("{WITNESS}    recoveryShipping: {{{fields}}}\n"));

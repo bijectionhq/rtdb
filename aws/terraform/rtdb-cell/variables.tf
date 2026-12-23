@@ -59,7 +59,9 @@ variable "recovery_region" {
 variable "identity" {
   description = <<-EOT
     Optional. An existing issuance function's URL and ARN, in this account, and the cell's AWS Private CA, whose
-    certificate and chain become every process's trust anchors. When null (the default), identity.tf creates the cell's
+    certificate and chain become every process's trust anchors. `ca_trust_pem` replaces those anchors: during a CA
+    rotation it holds the old and the new CA, and afterwards the new one alone. Every CA in it may connect; a former CA
+    whose evidence the cell retains goes to `retired_ca_pem` instead. When null (the default), identity.tf creates the cell's
     CA (`ca`) and issuance function (`issuer`). A supplied CA must have an EC key that signs with SHA256WITHECDSA.
     A supplied issuer must authenticate the cell's keeper instance role, confirm the signed AZ ID against EC2 placement,
     and issue the stable instance node, cell, keeper pool and AZ ID SANs over the CSR's key.
@@ -79,6 +81,27 @@ variable "identity" {
       false
     )
     error_message = "When supplying identity, give the issuance function URL and ARN and the cell's private CA ARN."
+  }
+}
+
+variable "retired_ca_pem" {
+  description = <<-EOT
+    The former CAs of the cell: the PEM anchors of each and the time it was retired, in RFC 3339 form. RTDB still
+    accepts the roots, geneses and fork boundaries that were signed under one of them by then, and accepts none of their
+    certificates for a connection. A database that rests on evidence of a CA that is neither here nor among the trust
+    anchors does not open. Remove an entry only when no retained evidence rests on it (README, "Rotate the cell's CA").
+  EOT
+  type = list(object({
+    pem        = string
+    retired_at = string
+  }))
+  default  = []
+  nullable = false
+  validation {
+    condition = alltrue([
+      for ca in var.retired_ca_pem : strcontains(ca.pem, "-----BEGIN CERTIFICATE-----") && can(formatdate("YYYY", ca.retired_at))
+    ])
+    error_message = "Give each retired CA its PEM certificate and the time of its retirement, such as 2026-03-01T12:00:00Z."
   }
 }
 

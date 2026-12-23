@@ -5,13 +5,16 @@ use std::io;
 use std::sync::Arc;
 
 use logkeeper::{Objects, KeeperPort, TransportPort};
-use logkeeper_contract::{CellId, IdentityVerifier, Replication};
-use logkeeper_net::{CaIdentityVerifier, Transport};
+use logkeeper_contract::{CellId, IdentityVerifier, Replication, effects::WallClock};
+use logkeeper_net::Transport;
 use rtdb_identity::{NodeIdentity, Trust};
 use rtdb_log::keeper::{KeeperBoundary, KeeperDirectory, Placement, Scale, Zones};
 use rtdb_value::error::{Anomaly, Result};
 use rtdb_domain::names::AvailabilityZoneId;
 use rtdb_keys::StorageDomain;
+
+use crate::deployment::RetiredCa;
+use super::evidence::EvidenceVerifier;
 
 /// The regional AZ IDs a node reads keeper hints in.
 pub fn keeper_zones(zones: impl IntoIterator<Item = String>) -> Result<Zones> {
@@ -58,16 +61,18 @@ pub(super) fn open(
     })
 }
 
-/// The verifier of keepers' fence replies over the cell's trust anchors, the anchors the node's own identity and its
-/// peer TLS chain to. A reply verifies only under a certificate those anchors issued in the `keepers` pool, naming the
-/// replying keeper and certifying its zone, valid when the keeper signed it.
-pub(super) fn ca_verifier(trust: &Trust) -> Arc<dyn IdentityVerifier> {
-    Arc::new(CaIdentityVerifier::new(trust.root_store()))
+/// The verifier of keepers' replies and of retained evidence over the cell's trust anchors, the anchors the node's own
+/// identity and its peer TLS chain to, and over the `retired` CAs, which certify older evidence and no connection.
+pub(super) fn ca_verifier(trust: &Trust, retired: &[RetiredCa], wall: &dyn WallClock) -> Result<Arc<dyn IdentityVerifier>> {
+    let now = wall.now().to_system_time().ok_or_else(|| {
+        Anomaly::from_code(rtdb_identity::errors::INVALID_CERTIFICATE, "The deployment clock is outside its supported range")
+    })?;
+    EvidenceVerifier::open(trust, crate::deployment::retired_anchors(retired)?, now)
 }
 
 /// The keepers' transport identity for a node identity: its chain and key as they stand now, and the cell's trust
 /// anchors.
-fn transport_identity(identity: &NodeIdentity) -> io::Result<logkeeper_net::NodeIdentity> {
+pub(super) fn transport_identity(identity: &NodeIdentity) -> io::Result<logkeeper_net::NodeIdentity> {
     logkeeper_net::NodeIdentity::new(identity.chain(), identity.private_key(), identity.trust().root_store())
 }
 
@@ -119,7 +124,8 @@ mod tests {
             Replication::LocalSingleKeeper,
         ).unwrap();
         assert!(local_transport.is_none());
-        let local_verifier = local.verifier(ca_verifier(identity.trust()));
+        let evidence = || ca_verifier(identity.trust(), &[], rtdb_effects::system::wall().as_ref()).unwrap();
+        let local_verifier = local.verifier(evidence());
         assert_eq!(local_verifier.replication(), Replication::LocalSingleKeeper);
         let (boundary, transport) = open(&identity, &domain, hints, Scale::default(), zones, Replication::Standard).unwrap();
         assert!(matches!(boundary, KeeperBoundary::Standard { placement: Placement::Hints(_), .. }));
@@ -128,7 +134,7 @@ mod tests {
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as u64;
         let kind = logkeeper_contract::SignKind::WriterBinding;
         let signature = transport.0.sign(kind, b"binding").unwrap();
-        let verifier = boundary.verifier(ca_verifier(identity.trust()));
+        let verifier = boundary.verifier(evidence());
         assert_eq!(verifier.replication(), Replication::Standard);
         let caller = verifier.verify_caller(now, kind, b"binding", &signature).unwrap();
         assert_eq!(caller, *transport_identity(&identity).unwrap().caller());

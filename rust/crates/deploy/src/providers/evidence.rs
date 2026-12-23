@@ -1,0 +1,181 @@
+//! Who may have signed the evidence that RTDB retains: segment geneses, checkpoints, fences and fork boundaries.
+//!
+//! The deployment's `trust` decides who may connect, and its CAs certify evidence of any time. A CA of `retiredTrust`
+//! certifies evidence that was signed no later than its retirement, and no connection: it never enters a [`Trust`] that
+//! a TLS configuration, an identity or an operator check reads.
+
+use std::collections::BTreeSet;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use logkeeper_contract::{Caller, CellId, IdentitySignature, IdentityVerifier, KeeperId, SignKind, Zone};
+use logkeeper_net::CaIdentityVerifier;
+use rtdb_identity::{Trust, Usage};
+use rtdb_value::error::Result;
+
+use crate::deployment::{RetiredAt, invalid};
+
+/// How many issuers a process names in its log. A signature states its issuer itself, so the names need a bound.
+const NAMED_ISSUERS: usize = 16;
+
+struct Anchors {
+    trust: Trust,
+    verifier: CaIdentityVerifier,
+}
+
+impl Anchors {
+    fn new(trust: Trust) -> Self {
+        let verifier = CaIdentityVerifier::new(trust.root_store());
+        Self { trust, verifier }
+    }
+}
+
+struct Retired {
+    anchors: Anchors,
+    /// The last millisecond at which a signature under this CA counts.
+    through_ms: u64,
+}
+
+pub(super) struct EvidenceVerifier {
+    live: Anchors,
+    retired: Vec<Retired>,
+    /// The issuers of refused evidence that the process log has named.
+    named: Mutex<BTreeSet<String>>,
+}
+
+impl EvidenceVerifier {
+    /// The verifier of keepers' replies and of retained evidence. A signature counts only under a certificate that
+    /// `trust` issued, or that a CA of `retired` issued if the signature is no later than that CA's retirement.
+    ///
+    /// It refuses a retired CA whose key `trust` also holds, because its certificates still connect, and a retirement
+    /// after `now`.
+    pub(super) fn open(trust: &Trust, retired: Vec<(Trust, RetiredAt)>, now: SystemTime) -> Result<Arc<dyn IdentityVerifier>> {
+        let retired = retired.into_iter().map(|(former, retired_at)| {
+            if former.shares_a_key_with(trust) {
+                return Err(invalid("A CA of retiredTrust is also in the trust bundle, so its certificates still connect. Remove it from one of the two"));
+            }
+            let through_ms = retired_at.epoch_ms();
+            if UNIX_EPOCH + Duration::from_millis(through_ms) > now {
+                return Err(invalid("A retiredAt of retiredTrust is in the future"));
+            }
+            Ok(Retired { anchors: Anchors::new(former), through_ms })
+        }).collect::<Result<Vec<_>>>()?;
+        Ok(Arc::new(Self { live: Anchors::new(trust.clone()), retired, named: Mutex::new(BTreeSet::new()) }))
+    }
+
+    /// What the first CA that certifies the signature says of its signer.
+    fn judged<T>(
+        &self, at_ms: u64, usage: Usage, signature: &IdentitySignature, check: impl Fn(&CaIdentityVerifier) -> Option<T>,
+    ) -> Option<T> {
+        let judged = check(&self.live.verifier).or_else(|| {
+            self.retired.iter().filter(|ca| at_ms <= ca.through_ms).find_map(|ca| check(&ca.anchors.verifier))
+        });
+        if judged.is_none() { self.name_missing_ca(at_ms, usage, signature); }
+        judged
+    }
+
+    /// Names the CA of a refused signature in the process log, once, if no configured CA certifies its signer. A false
+    /// signature under a configured CA is another fault, and nothing is said of it here.
+    fn name_missing_ca(&self, at_ms: u64, usage: Usage, signature: &IdentitySignature) {
+        let at = UNIX_EPOCH + Duration::from_millis(at_ms);
+        let certified = self.live.trust.certifies(signature.chain(), at, usage)
+            || self.retired.iter().any(|ca| at_ms <= ca.through_ms && ca.anchors.trust.certifies(signature.chain(), at, usage));
+        if certified { return; }
+        let Some(issuer) = rtdb_identity::stated_issuer(signature.chain()) else { return };
+        let mut named = self.named.lock().unwrap_or_else(PoisonError::into_inner);
+        if named.len() >= NAMED_ISSUERS || !named.insert(issuer.clone()) { return; }
+        drop(named);
+        tracing::error!(
+            %issuer, signed_at_ms = at_ms,
+            "No configured CA certifies the signer of this evidence at its time, so what rests on it does not open. \
+             If the cell's CA was changed, add the former CA to deployment.cloud.retiredTrust with the time it was retired",
+        );
+    }
+}
+
+impl IdentityVerifier for EvidenceVerifier {
+    fn verify_identity(
+        &self, keeper: KeeperId, at_ms: u64, kind: SignKind, bytes: &[u8], signature: &IdentitySignature,
+    ) -> Option<Zone> {
+        self.judged(at_ms, Usage::Server, signature, |ca| ca.verify_identity(keeper, at_ms, kind, bytes, signature))
+    }
+
+    fn verify_keeper_node(
+        &self, keeper: KeeperId, cell: &CellId, at_ms: u64, kind: SignKind, bytes: &[u8], signature: &IdentitySignature,
+    ) -> bool {
+        self.judged(at_ms, Usage::Server, signature, |ca| {
+            ca.verify_keeper_node(keeper, cell, at_ms, kind, bytes, signature).then_some(())
+        }).is_some()
+    }
+
+    fn verify_caller(
+        &self, at_ms: u64, kind: SignKind, bytes: &[u8], signature: &IdentitySignature,
+    ) -> Option<Caller> {
+        self.judged(at_ms, Usage::Client, signature, |ca| ca.verify_caller(at_ms, kind, bytes, signature))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use logkeeper_contract::IdentitySigner;
+    use rtdb_domain::names::DomainName;
+    use rtdb_identity::{NodeIdentity, NodeSubject, PoolAddress, UrnSubjectCodec, local::LocalAuthority};
+
+    use super::*;
+
+    const KIND: SignKind = SignKind::WriterBinding;
+
+    fn authority() -> Arc<LocalAuthority> {
+        LocalAuthority::new(rtdb_effects::system::wall(), Duration::from_secs(3600), UrnSubjectCodec::logkeeper()).unwrap()
+    }
+
+    fn retired(authority: &LocalAuthority, at_ms: u64) -> Vec<(Trust, RetiredAt)> {
+        vec![(authority.trust(), RetiredAt::from_epoch_ms(at_ms))]
+    }
+
+    async fn signed(authority: &Arc<LocalAuthority>, bytes: &[u8]) -> IdentitySignature {
+        let subject = NodeSubject::follower(
+            rtdb_domain::names::NodeId::new(uuid::Uuid::new_v4()).unwrap(), PoolAddress::new("cell", "pool").unwrap(),
+        ).unwrap().with_domain(DomainName::try_from("bound".to_owned()).unwrap()).unwrap();
+        let identity = NodeIdentity::obtain(&authority.caller(subject), authority.trust(), SystemTime::now()).await.unwrap();
+        super::super::keepers::transport_identity(&identity).unwrap().sign(KIND, bytes).unwrap()
+    }
+
+    fn now_ms() -> u64 {
+        SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_millis() as u64
+    }
+
+    #[tokio::test]
+    async fn a_retired_ca_certifies_what_was_signed_before_its_retirement_and_nothing_after() {
+        let (former, current) = (authority(), authority());
+        let signature = signed(&former, b"genesis").await;
+        let signed_at = now_ms();
+        let retirement = signed_at + 1_000;
+        let later = UNIX_EPOCH + Duration::from_millis(signed_at + 60_000);
+        let verifier = EvidenceVerifier::open(&current.trust(), retired(&former, retirement), later).unwrap();
+        assert!(verifier.verify_caller(signed_at, KIND, b"genesis", &signature).is_some());
+        assert!(verifier.verify_caller(retirement, KIND, b"genesis", &signature).is_some());
+        assert!(verifier.verify_caller(retirement + 1, KIND, b"genesis", &signature).is_none());
+        assert!(verifier.verify_caller(signed_at, KIND, b"another genesis", &signature).is_none());
+
+        let without = EvidenceVerifier::open(&current.trust(), Vec::new(), later).unwrap();
+        assert!(without.verify_caller(signed_at, KIND, b"genesis", &signature).is_none());
+        let live = signed(&current, b"genesis").await;
+        assert!(without.verify_caller(now_ms(), KIND, b"genesis", &live).is_some());
+    }
+
+    #[test]
+    fn a_ca_is_not_both_trusted_and_retired_nor_retired_in_the_future() {
+        let (former, current) = (authority(), authority());
+        let now = SystemTime::now();
+        let past = now_ms() - 60_000;
+        for (trust, ca) in [
+            (former.trust(), retired(&former, past)),
+            (current.trust(), retired(&former, now_ms() + 60_000)),
+        ] {
+            let refused = EvidenceVerifier::open(&trust, ca, now).err().unwrap();
+            assert_eq!(refused.code, crate::errors::INVALID_DEPLOYMENT);
+        }
+        assert!(EvidenceVerifier::open(&current.trust(), retired(&former, past), now).is_ok());
+    }
+}

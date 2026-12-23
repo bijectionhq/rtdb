@@ -10,7 +10,7 @@ use rustls::{
     pki_types::{CertificateDer, UnixTime, pem::PemObject},
 };
 
-use crate::{PeerPolicy, Certified, SubjectCodec, certificate::{leaf, parse_leaf, valid_from, valid_until}, subject::invalid};
+use crate::{PeerPolicy, Certified, SubjectCodec, certificate::{leaf, parse_certificate, parse_leaf, valid_from, valid_until}, subject::invalid};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Usage {
@@ -84,6 +84,19 @@ impl Trust {
         Ok(cutoff)
     }
 
+    /// Whether `chain` reaches one of these anchors at `at` for `usage`, whomever it names.
+    pub fn certifies(&self, chain: &[Vec<u8>], at: SystemTime, usage: Usage) -> bool {
+        let chain: Vec<_> = chain.iter().map(|certificate| CertificateDer::from(certificate.as_slice())).collect();
+        self.validate(&chain, at, usage).is_ok()
+    }
+
+    /// Whether an anchor of `other` has the key of an anchor of this trust, under whatever name.
+    pub fn shares_a_key_with(&self, other: &Self) -> bool {
+        let other = other.verifier.root_store();
+        self.verifier.root_store().roots.iter()
+            .any(|anchor| other.roots.iter().any(|held| held.subject_public_key_info == anchor.subject_public_key_info))
+    }
+
     /// Authenticates the signer of an already committed record.
     /// The caller must establish the record's authority independently of the certificate.
     pub fn historical_client(&self, chain: &[CertificateDer<'_>]) -> Result<Certified> {
@@ -101,6 +114,13 @@ impl Trust {
     pub(crate) fn server_verifier(&self, admit: PeerPolicy) -> Arc<dyn rustls::client::danger::ServerCertVerifier> {
         self.verifier.server_verifier(peer_admission(admit, Arc::clone(&self.codec)))
     }
+}
+
+/// The name of the CA that a chain ends under, as its last certificate states it. Nothing is verified.
+pub fn stated_issuer(chain: &[Vec<u8>]) -> Option<String> {
+    let last = CertificateDer::from(chain.last()?.as_slice());
+    let issuer = parse_certificate(&last).ok()?.issuer().to_string();
+    Some(issuer)
 }
 
 fn certified(leaf: &CertificateDer<'_>, codec: &dyn SubjectCodec) -> Result<Certified> {

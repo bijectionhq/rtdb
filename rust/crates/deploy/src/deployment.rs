@@ -5,9 +5,10 @@
 //! A local deployment keeps its keys on disk.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use logkeeper_contract::Replication;
-use rtdb_identity::issuer_records::{MediaNames, StorageBinding};
+use rtdb_identity::{Trust, UrnSubjectCodec, issuer_records::{MediaNames, StorageBinding}};
 use rtdb_log::keeper::Zones;
 use rtdb_value::error::{Anomaly, Result};
 use serde::Deserialize;
@@ -25,8 +26,12 @@ pub enum Deployment {
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Cloud {
-    /// The cell CA's anchors, PEM.
+    /// The cell CA's anchors, PEM. They decide who may connect, and they certify evidence of any time.
     pub trust: PathBuf,
+    /// The CAs that the cell no longer trusts to connect, whose evidence it still retains. Without one of them, a
+    /// database whose root, genesis or fork boundary was signed under it does not open.
+    #[serde(default)]
+    pub retired_trust: Vec<RetiredCa>,
     #[serde(with = "serde_yaml::with::singleton_map")]
     pub identity: IdentitySource,
     pub registers: RegistersBucket,
@@ -49,6 +54,48 @@ pub struct Cloud {
     /// The process's AWS settings, read from the root's environment snapshot when the document is decoded.
     #[serde(skip)]
     pub(crate) aws: rtdb_identity_aws::network::AwsSettings,
+}
+
+/// A former CA of a cell. It certifies evidence that was signed no later than its retirement, and no connection.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct RetiredCa {
+    /// The former CA's anchors, PEM.
+    pub ca_pem: String,
+    /// When the last process of the cell gave up its certificate of this CA.
+    pub retired_at: RetiredAt,
+}
+
+/// The instant at which a CA was retired, written with a time and an offset, such as `2026-03-01T12:00:00Z`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(try_from = "String")]
+pub struct RetiredAt(u64);
+
+impl TryFrom<String> for RetiredAt {
+    type Error = String;
+
+    fn try_from(text: String) -> std::result::Result<Self, String> {
+        rtdb_value::instant_text::Instant::parse_iso(&text).and_then(|at| at.as_micros()).ok()
+            .and_then(|at| u64::try_from(at.0).ok())
+            .map(|micros| Self(micros / 1_000))
+            .ok_or_else(|| format!("{text:?} is not a time after 1970 with an offset, such as 2026-03-01T12:00:00Z"))
+    }
+}
+
+impl RetiredAt {
+    pub(crate) fn epoch_ms(self) -> u64 { self.0 }
+
+    #[cfg(test)]
+    pub(crate) fn from_epoch_ms(epoch_ms: u64) -> Self { Self(epoch_ms) }
+}
+
+/// The anchors of each retired CA, with its retirement.
+pub(crate) fn retired_anchors(retired: &[RetiredCa]) -> Result<Vec<(Trust, RetiredAt)>> {
+    retired.iter().map(|ca| {
+        let anchors = Trust::from_pem(ca.ca_pem.as_bytes(), Arc::new(UrnSubjectCodec::logkeeper()))
+            .map_err(|refusal| invalid(format!("caPem of a retired CA: {}", refusal.message.unwrap_or_default())))?;
+        Ok((anchors, ca.retired_at))
+    }).collect()
 }
 
 /// The Cell's recovery witness: a DynamoDB global table in multi-Region strong consistency across the serving region,
@@ -122,6 +169,9 @@ pub struct RecoveryPartner {
     pub reader_role_arn: String,
     /// The source Cell's CA anchors, PEM, which its keepers' writer tenure evidence chains to.
     pub source_trust_pem: String,
+    /// The CAs that the source Cell has retired, whose tenure evidence its witness may still hold.
+    #[serde(default)]
+    pub source_retired_trust: Vec<RetiredCa>,
 }
 
 impl RecoveryPartner {
@@ -142,6 +192,7 @@ impl RecoveryPartner {
         if self.source_domain == cloud.domain || self.source_witness.table == cloud.recovery_witness.table {
             return Err(invalid("recoveryPartner names another Cell's domain and witness"));
         }
+        retired_anchors(&self.source_retired_trust)?;
         self.source_witness.validate()
     }
 }
@@ -404,6 +455,7 @@ impl Deployment {
                 {
                     return Err(invalid("Recovery history needs its own bucket"));
                 }
+                retired_anchors(&cloud.retired_trust)?;
                 cloud.recovery_witness.validate()?;
                 if let Some(shipping) = &cloud.recovery_shipping {
                     shipping.validate(cloud, objects)?;
@@ -486,6 +538,14 @@ impl Deployment {
         match self {
             Self::Cloud(cloud) => &cloud.trust,
             Self::Local(local) => &local.trust,
+        }
+    }
+
+    /// The CAs whose retained evidence still counts, and whose certificates do not connect. A local cell has none.
+    pub fn retired_trust(&self) -> &[RetiredCa] {
+        match self {
+            Self::Cloud(cloud) => &cloud.retired_trust,
+            Self::Local(_) => &[],
         }
     }
 

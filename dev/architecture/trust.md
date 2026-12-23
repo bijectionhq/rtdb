@@ -178,6 +178,13 @@ The cell HTTP/2 ingress also verifies the client certificate's issuer and scope 
 The certificate's URI SANs name the cell and each authorized pool.
 The selected pool still admits each protected RPC's capability chain against the TLS client key.
 Keepers verify node certificates by chain and URN, and RTDB verifies keepers' fence replies the same way (`CaIdentityVerifier` over the cell's anchors), so neither side caches the other's key and either may renew or rotate.
+Two sets of anchors decide two questions.
+`deployment.trust` decides who may connect, and `deployment.cloud.retiredTrust` adds former CAs for retained evidence alone.
+`EvidenceVerifier` in `rtdb-deploy` holds both and is the only reader of the second set, which never enters an identity, a TLS configuration or an operator check.
+It accepts a signature under a retired CA only if its stated time is no later than the retirement, so a live signature under a retired CA is refused.
+The stated time is the signer's own, so the bound does not hold against a holder of the retired key who writes an earlier time.
+When no configured CA certifies the signer of refused evidence, the process log names the CA once.
+Keepers judge predecessor evidence under their one bundle, which has no retired set.
 
 ### Store network admission
 

@@ -215,6 +215,9 @@ For operators running outside the module launcher, set `RTDB_AWS_HTTPS_CA_PEM` t
 Select the credential source explicitly with `RTDB_AWS_CREDENTIALS`: `supplied`, `ecs`, `ec2-ipv4`, `ec2-ipv6`, `web-identity` or `profile` (see `rust/crates/host/README.adoc`).
 There is no default credential chain, and an executable `credential_process` profile is refused before it can run.
 The deployment's separate `trust` bundle verifies the issued node certificates.
+Every CA in it can let a process, a keeper or an operator connect.
+When the cell's CA changes, a former CA goes to `deployment.cloud.retiredTrust`, a list of `{caPem, retiredAt}`: RTDB then still opens databases whose roots, geneses and fork boundaries were signed under it by `retiredAt`, and accepts none of its certificates.
+Without it such a database does not open. link:../../aws/terraform/rtdb-cell/README.adoc[The cell module's README] has the order of a rotation, under "Rotate the cell's CA".
 Operator commands use `--trust FILE` and either `--certificate FILE --private-key FILE` or `--identity-url URL --identity-ca FILE`.
 The certificate names `{node, cell, pool}`; the control process's certificate names the cell's reserved pool `control`.
 Renewal installs a new chain over the same key, so writers never release because of it.

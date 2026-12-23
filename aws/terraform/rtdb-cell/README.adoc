@@ -30,6 +30,7 @@ The cell passes `aws.replica` and nothing else for the recovery region: the modu
 | `trusted_prefix_lists` | Object with one `ipv6` ID, naming the Cell-managed list of trusted gateway aggregates and Home ranges with a capacity of 64 entries.
 | `member_transit` | Required with `cell_accounts`. Its Cell-owned gateway set has a route table and trusted IPv6 `peer_cidrs` per gateway, an accepted attachment per peering, and the home gateway key and attachment.
 | `identity` | Optional: an existing issuance function, in this account, and the cell's CA.
+| `retired_ca_pem` | The cell's former CAs, each with its PEM (`pem`) and the time it was retired (`retired_at`). RTDB accepts retained evidence signed under one of them by then, and none of their certificates for a connection (<<_rotate_the_cells_ca>>). Empty by default.
 | `ca`, `issuer`, `issuer_log_retention_days` | The module's own CA and the issuance function's zip, when `identity` is null.
 | `issuer_https_ca_pem` | The pinned HTTPS trust anchors for the issuance function URL.
 | `aws_https_ca_pem` | The pinned HTTPS trust anchors for S3, KMS, CloudWatch and the issuance function's ACM PCA connection.
@@ -245,6 +246,60 @@ In a new cell, stop there: nothing serves yet.
 In a cell that runs, put the previous `issuer.filename` back at once and apply. The running processes renew every 8 hours and need the issuer again before their certificates end.
 Report the error text. Do not remove the call: a core dump of this process would hold the role's credentials.
 
+[#_rotate_the_cells_ca]
+=== Rotate the cell's CA
+
+Roots, segment geneses and fork boundaries are signed under the CA of their time, and RTDB checks those signatures each time it opens a database.
+A database whose evidence was signed under a CA that the deployment no longer names does not open.
+So a CA has two uses with two inputs:
+
+* The trust anchors (`identity.ca_trust_pem`, or the CA's own certificate and chain) decide who may connect. A CA among them also certifies evidence of any time.
+* `retired_ca_pem` names the CAs that certify only evidence signed no later than their `retired_at`. Their certificates open no connection.
+
+[WARNING]
+====
+The keepers have only the trust anchors.
+A keeper checks the evidence of the predecessor before it creates a log segment, and refuses it if the predecessor was signed under a CA that is not among them.
+So once the old CA has left the trust anchors, a database whose last segment was signed under it cannot open its next segment and takes no write, even with `retired_ca_pem`.
+Until Logkeeper takes the same input, take the old CA out of the trust anchors only after every database has opened a new segment under the new CA, parked databases included.
+RTDB has no command that lists the databases that have not.
+====
+
+A CA that the module created itself (`identity` is null) cannot be rotated in place: the module holds one CA and its certificate alone, so a replacement has no time at which both are trusted.
+Move such a cell to a supplied `identity` instead. While that change rolls out, processes with the old bundle refuse the certificates of the new CA, so plan an interruption.
+
+To rotate the CA of a supplied `identity`:
+
+. Create the new CA, and an issuance function that signs with it.
+. Set `identity.ca_trust_pem` to the old and the new CA together, and apply. Make sure that every RTDB process and every keeper has restarted with the new bundle before you go on: an RTDB process reads it only when it starts. Give the same bundle to clients, operators (`--trust`) and each partner cell (`recovery_source.trust_pem`).
+. Run the `rotate_founder_trust` operation of Control with the old and the new roots in `roots_der`. Do this while Control still has a certificate of the old CA: only a Control that the recorded roots certify can replace them.
+. Set `identity.url`, `identity.function_arn` and `identity.ca_arn` to the new issuer, and apply.
+. Wait until no process has a certificate of the old CA. A certificate lives 24 hours. RTDB processes renew after about 8 hours and keepers after about 16.
+. Read the warning above, and start every stopped keeper once, so that its own entry is signed under the new CA. Then remove the old CA from `identity.ca_trust_pem` and add it to `retired_ca_pem` in the same apply. Set `retired_at` to a time after the last process gave up its old certificate: evidence signed later than `retired_at` is refused. Restart every process again, and give partner cells the same list (`recovery_source.retired_ca_pem`).
+. Run `rotate_founder_trust` with the new roots alone.
+
+RTDB refuses to start with a CA in both places, or with a `retired_at` in the future.
+
+If the CA is subordinate to a regional root that stays among the anchors, every certificate below that root still connects, those of the old subordinate included.
+Its certificate in `retired_ca_pem` does not change that.
+To shut the old subordinate out, create the new CA under another root, or self-signed, and take the old root out of the trust anchors.
+The root cannot simply be left out: the keepers' launcher verifies a certificate up to a self-signed CA, so a bundle with the subordinate alone does not work.
+
+*How long to keep an entry of `retired_ca_pem`.* Keep it until no retained root, genesis or fork boundary was signed under that CA.
+A database keeps its signed birth, and a fork its parent's boundary, for as long as it exists, so in practice an entry stays until every database that was born or forked before the rotation has ended and its retained history has passed.
+A partner cell keeps it as long as the source's recovery history.
+
+*How to find out that none remains.* No command proves it.
+Removing an entry to see what fails is no test, because a database shows the fault only when it opens.
+A process that meets evidence without a CA writes an error to its log once for each CA, `No configured CA certifies the signer of this evidence at its time`, with the name of the CA (`issuer`) and the time of the signature (`signed_at_ms`).
+Put the entry back and restart the process, and the database opens again. Nothing is lost meanwhile.
+
+*If the key of a CA leaked.* Whoever holds the key can make certificates of any process and state any earlier time in a signature.
+
+* Take the CA out of the trust anchors at once, on the keepers too. Until then its holder can connect as a node, a keeper or an operator. Databases without a new segment then take no write, as the warning says.
+* `retired_at` keeps out only what states a later time. It does not tell old evidence from forged evidence with an old date. Retained evidence under that CA is therefore as good as the access control of the register, object and key buckets, which a forger must also write to.
+* Check those buckets' access logs from the time of the leak. If somebody else wrote there, treat the evidence under that CA as unproved.
+
 == Keepers
 
 The cell composes its issuer-backed `keeper-fleet` module in `keepers.tf`.
@@ -356,7 +411,7 @@ It asks again each second, and its log names the entry.
 The entry then has another format, or its certificate comes from an authority that the keeper no longer trusts.
 Give the keeper that authority again.
 Delete the entry only if this is certainly the disk that the keeper last ran on; otherwise give it an empty data directory.
-Before you take an authority out of the keepers' trust, start every stopped keeper once.
+Before you take an authority out of the keepers' trust, start every stopped keeper once (<<_rotate_the_cells_ca>>).
 The keeper groups require private IPv6-enabled subnets in `serving_network.vpc_id`, in the home VPC at bootstrap or the shared member VPC after transit is configured.
 Each keeper listens on IPv6 TCP port 5448 and publishes its IPv6 endpoint in its `hints.advertise` list.
 The fleet consumes the Cell's trusted IPv6 prefix list and owns the rule on the keeper security group.
