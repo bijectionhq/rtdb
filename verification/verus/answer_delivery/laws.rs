@@ -1,6 +1,6 @@
 // What a reader and a revoker may rely on when an answer leaves.
 use crate::authority::DatabaseAdmission;
-use crate::carried::ReaderScope;
+use crate::carried::{Authorized, DatabaseTarget, ReaderScope};
 use crate::delivery_step::{may_leave, Withheld};
 use vstd::prelude::*;
 
@@ -32,6 +32,16 @@ pub(crate) fn a_configured_read_sees_its_own_labels(granted: ReaderScope) {
     let admission = DatabaseAdmission::Configured(granted);
     let seen = admission.reader_scope();
     assert(*seen == labels);
+}
+
+/// A chain that is refused in the middle of an answer ends it. It is never carried on as a configured account.
+pub(crate) fn a_refused_chain_admits_nothing_more(permit: Authorized<DatabaseTarget>, why: u64) {
+    let admission = DatabaseAdmission::Capability(permit);
+    let refuse = |_admitted: &Authorized<DatabaseTarget>| -> (out: Result<Authorized<DatabaseTarget>, u64>)
+        ensures out == Err::<Authorized<DatabaseTarget>, u64>(why)
+    { Err(why) };
+    let out = admission.advanced_by(refuse);
+    assert(out == Err::<DatabaseAdmission, u64>(why));
 }
 
 }

@@ -246,12 +246,15 @@ impl Admitted<'_> {
     }
 
     pub fn check_still_attached(&self) -> Result<()> {
+        self.current_authority()?;
+        Ok(())
+    }
+
+    /// This admission as it stands now, on an attachment that is still the current one.
+    fn current_authority(&self) -> Result<DatabaseAdmission> {
         let ports = &self.ports;
         check_attachment(ports.principal, ports.database, ports.node, ports.cancellation)?;
-        if let DatabaseAdmission::Capability(permit) = &self.authority {
-            self.advanced(permit)?;
-        }
-        Ok(())
+        self.authority.advanced_by(|permit| self.advanced(permit))
     }
 
     /// `permit`, advanced to the principal's current capability on this exact attachment.
@@ -266,12 +269,7 @@ impl Admitted<'_> {
     /// Consumes this admission, still attached and advanced now, into the release of one query or change page.
     pub fn into_answer_release(self) -> Result<AnswerRelease> {
         let ports = &self.ports;
-        check_attachment(ports.principal, ports.database, ports.node, ports.cancellation)?;
-        let authority = match &self.authority {
-            DatabaseAdmission::Capability(permit) => DatabaseAdmission::Capability(self.advanced(permit)?),
-            DatabaseAdmission::Configured(scope) => DatabaseAdmission::Configured(scope.clone()),
-        };
-        authority.release_page(ports.principal, ports.database, ports.node)
+        self.current_authority()?.release_page(ports.principal, ports.database, ports.node)
     }
 
     /// The read `at` admits for statements: at the database's own cut, routed across shards by their bound scans; label

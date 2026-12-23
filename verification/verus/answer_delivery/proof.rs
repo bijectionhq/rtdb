@@ -9,6 +9,9 @@ mod carried {
 
     verus! {
     pub struct ReaderScope(pub u64);
+    impl Clone for ReaderScope {
+        fn clone(&self) -> (out: Self) ensures out == *self { ReaderScope(self.0) }
+    }
     pub struct DatabaseTarget(pub ReaderScope);
     pub struct Authorized<Target> { pub target: Target }
 

@@ -28,4 +28,28 @@ impl DatabaseAdmission {
             Self::Capability(permit) => permit.reader_scope(),
         }
     }
+
+    /// This admission as it stands now. A configured scope is asked again where a page is released; the permit of a chain
+    /// stands only as `advance` gives it again, and a chain that is refused is not read as an account.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires *self matches Self::Capability(permit) ==> call_requires(advance, (&permit,)),
+        ensures
+            *self matches Self::Configured(scope) ==> out == Ok::<Self, E>(Self::Configured(scope)),
+            *self matches Self::Capability(permit) ==> match out {
+                Ok(Self::Capability(next)) =>
+                    call_ensures(advance, (&permit,), Ok::<Authorized<DatabaseTarget>, E>(next)),
+                Ok(Self::Configured(_)) => false,
+                Err(error) => call_ensures(advance, (&permit,), Err::<Authorized<DatabaseTarget>, E>(error)),
+            },
+    ))]
+    pub(crate) fn advanced_by<E, F>(&self, advance: F) -> Result<Self, E>
+    where F: FnOnce(&Authorized<DatabaseTarget>) -> Result<Authorized<DatabaseTarget>, E> {
+        match self {
+            Self::Configured(scope) => Ok(Self::Configured(scope.clone())),
+            Self::Capability(permit) => match advance(permit) {
+                Ok(next) => Ok(Self::Capability(next)),
+                Err(error) => Err(error),
+            },
+        }
+    }
 }
