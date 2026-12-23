@@ -134,6 +134,33 @@ def single (on : Left → Right → Truth) (row : Left) (right : List Right) : O
   | [matched] => some (some matched)
   | _ => none
 
+/-- Whether a row with `held` matches that gets `more` has two or more in a join that gives each row at most one. Rust
+`join_sides::refuses_match`. -/
+def refusesMatch (one : Bool) (held more : Nat) : Bool := one && decide (1 < held + more)
+
+/-- The refusal is that of the count of matches. -/
+theorem single_refuses (on : Left → Right → Truth) (row : Left) (right : List Right) :
+    single on row right = none ↔ refusesMatch true 0 (right.filter fun item => accepts (on row item)).length = true := by
+  unfold single refusesMatch
+  generalize (right.filter fun item => accepts (on row item)) = found
+  match found with
+  | [] => simp
+  | [_] => simp
+  | _ :: _ :: rest =>
+    refine ⟨fun _ => Bool.and_eq_true_iff.mpr ⟨rfl, decide_eq_true ?_⟩, fun _ => rfl⟩
+    simp only [List.length_cons]
+    omega
+
+/-- A page whose matches are too many beside those of the rows before it decides the refusal. No later page is needed. -/
+theorem a_page_refuses (on : Left → Right → Truth) (row : Left) (before page rest : List Right)
+    (refused : refusesMatch true (before.filter fun item => accepts (on row item)).length
+      (page.filter fun item => accepts (on row item)).length = true) :
+    single on row (before ++ page ++ rest) = none := by
+  rw [single_refuses, List.filter_append, List.filter_append, List.length_append, List.length_append]
+  unfold refusesMatch at refused ⊢
+  have many := of_decide_eq_true (Bool.and_eq_true_iff.mp refused).2
+  exact Bool.and_eq_true_iff.mpr ⟨rfl, decide_eq_true (by omega)⟩
+
 theorem excluding_keeps_the_refusal (on : Left → Right → Truth) (row : Left) (right : List Right) (keep : Right → Bool)
     (kept : ∀ item ∈ right, accepts (on row item) = true → keep item = true) :
     single on row (right.filter keep) = single on row right := by

@@ -40,5 +40,12 @@
     "find": "            Some(found) => if found { Some(true) } else if null { None } else { Some(false) },",
     "replace": "            Some(found) => if found { Some(true) } else { Some(false) },",
     "theorem": "link_marked"
+  },
+  {
+    "name": "a_second_match_stands",
+    "file": "rust/crates/query-operators/src/join_sides.rs",
+    "find": "    single && 1 < held + more\n",
+    "replace": "    single && 2 < held + more\n",
+    "theorem": "link_second_match"
   }
 ]

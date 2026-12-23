@@ -49,6 +49,7 @@ rust/crates/value/src/key_order.rs	key_order	verus	keep	r-w4-query	RTDB.Query.Re
 rust/crates/value/src/order.rs	key_order	verus	keep	r-w4-query	RTDB.Query.Relational byRank/byAbsence/directed, ranked/sorted refl and swap (link key_order)	design	active
 rust/crates/query-operators/src/join_sides.rs	join_sides	verus	keep	r-w4-query	RTDB.Query.OuterJoin keepsProbe/tracksBuild/extendsProbe, probe_output_is_match, left_probe_is_left_join, inFamily (reader_family discharges equal_keys_share_buckets' ranks) (link join_sides)	design	active
 rust/crates/query-operators/src/batch_join.rs	join_sides	verus	keep	r-w4-query	RTDB.Query.OuterJoin keepsProbe/tracksBuild/extendsProbe, probe_output_is_match, left_probe_is_left_join (link join_sides)	design	active
+rust/crates/query-operators/src/lib.rs	join_sides	verus	keep	r-w4-query	RTDB.Query.Decorrelate refusesMatch, single_refuses, a_page_refuses (link join_sides)	design	active
 rust/crates/query-operators/src/mark.rs	join_sides	verus	keep	r-w4-query	RTDB.Query.OuterJoin keepsMember, RTDB.Query.Semantics intersectAll_step/exceptAll_step (link join_sides)	design	active
 rust/crates/query-operators/src/batches.rs	join_sides	verus	keep	r-w4-query	RTDB.Query.OuterJoin keepsMember, RTDB.Query.Semantics intersectAll_step/exceptAll_step (link join_sides)	design	active
 rust/crates/value/src/index_key/cut.rs	range_cut	verus	keep	r-w4-query	RTDB.Query.Relational Comparison.lowerCut/upperCut, cuts_answer; RTDB.Query.IndexBounds window_exact (link range_cut)	design	active

@@ -958,10 +958,10 @@ impl Spec {
         let mut unmatched = table.unmatched.take();
         for row in 0..probe.len {
             context.check_cancelled_at(row)?;
-            let mut matched_once = false;
+            let mut matches = 0;
             let mut accept = |ordinal: usize, position| {
-                if matched_once && self.kind == JoinKind::Single { return Err(crate::cardinality_violation()); }
-                matched_once = true;
+                crate::admit_matches(self.kind == JoinKind::Single, matches, 1)?;
+                matches += 1;
                 if let Some((unmatched, _)) = &mut unmatched {
                     *unmatched.get_mut(ordinal).ok_or_else(unflagged)?.get_mut() = 0;
                 }
@@ -1125,7 +1125,7 @@ impl Spec {
                 work.check_cancelled_at(row)?;
                 let found = find(row);
                 if let Some(found) = found {
-                    if single && found.count() > 1 { return Err(crate::cardinality_violation()); }
+                    crate::admit_matches(single, 0, found.count())?;
                     for (ordinal, position) in found.rows() {
                         // Morsels share the flags, so one that is already clear is not written again.
                         if let Some(flags) = unmatched {

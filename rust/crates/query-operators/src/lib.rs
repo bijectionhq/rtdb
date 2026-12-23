@@ -84,6 +84,11 @@ pub fn cardinality_violation() -> rtdb_value::error::Anomaly {
     rtdb_value::error::Anomaly::from_code(crate::errors::CARDINALITY_VIOLATION, "cardinality violation")
 }
 
+/// Refuses the second match of a row that may have one, when the row has `held` matches and gets `more`.
+fn admit_matches(single: bool, held: usize, more: usize) -> rtdb_value::error::Result<()> {
+    if join_sides::refuses_match(single, held, more) { Err(cardinality_violation()) } else { Ok(()) }
+}
+
 pub mod grouped;
 mod reduction;
 pub(crate) mod vectorized_agg;

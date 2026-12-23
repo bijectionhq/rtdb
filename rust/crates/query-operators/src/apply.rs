@@ -426,7 +426,7 @@ impl BatchApplyPlan {
                 while let Some(page) = poll_nested_batch(input.as_mut()).await? {
                     if page.len == 0 { continue; }
                     page.validate_readable(context)?;
-                    if !many && (pages.len() != before || page.len > 1) { return Err(crate::cardinality_violation()); }
+                    crate::admit_matches(!many, pages.len() - before, page.len)?;
                     pages.end_after(page.len)?;
                     let doc = document_batch(&page, &positions, &schema, memory)?;
                     pages.push(row, Some(doc))?;
@@ -476,7 +476,7 @@ impl BatchApplyPlan {
             while let Some(output) = poll_nested_batch(cursor.as_mut()).await? {
                 if output.len == 0 { continue; }
                 output.validate_readable(context)?;
-                if single && (output.len > 1 || pages.len() != before) { return Err(crate::cardinality_violation()); }
+                crate::admit_matches(single, pages.len() - before, output.len)?;
                 pages.push(source_row, Some(output))?;
             }
             if pages.len() == before && (self.kind == ApplyKind::Left || single) { pages.push(source_row, None)?; }

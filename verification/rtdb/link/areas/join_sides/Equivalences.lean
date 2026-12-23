@@ -1,4 +1,5 @@
 import RTDB.Link.Generated
+import RTDB.Query.Decorrelate
 import RTDB.Query.OuterJoin
 
 namespace RTDB.Link.join_sides
@@ -39,8 +40,14 @@ theorem link_marked (equal : Option Bool) (empty null : Bool) :
   rcases equal with _ | _ | _ <;> cases empty <;> cases null <;>
     simp [RTDB.Link.join_sides.marked, RTDB.Query.OuterJoin.marked]
 
+/-- `join_sides::second_match`, the contract of `refuses_match`, is `Decorrelate.refusesMatch`. -/
+theorem link_second_match (one : Bool) (held more : Nat) :
+    second_match one held more ↔ RTDB.Query.Decorrelate.refusesMatch one held more = true := by
+  cases one <;> simp [second_match, RTDB.Query.Decorrelate.refusesMatch] <;> omega
+
 #print axioms link_marked
 #print axioms link_shares_buckets
+#print axioms link_second_match
 #print axioms link_keeps_probe
 #print axioms link_keeps_member
 #print axioms link_tracks_build

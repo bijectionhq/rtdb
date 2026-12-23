@@ -6,7 +6,8 @@
 //! which side was built (`keeps_probe`). A semi or anti join keeps a probe row by whether anything matched it
 //! (`keeps_member`), and an anti join probes the build table's hash buckets only for key families that share them
 //! (`shares_buckets`), each column's family being the one its reader's keys lie in (`reader_family`). A marked join gives
-//! each probe row the truth of `IN` over the build rows (`BuildKeys::membership`).
+//! each probe row the truth of `IN` over the build rows (`BuildKeys::membership`). A single-row join or subquery refuses a
+//! row's second match (`refuses_match`).
 //!
 //! Lean `RTDB.Query.OuterJoin` states these (`keepsProbe`, `tracksBuild`, `extendsProbe`) and proves that one probe
 //! row's output is `matchFor` (`probe_output_is_match`), so a left join probed from the left is `leftJoin`
@@ -141,6 +142,12 @@ pub open spec fn marked(equal: Option<bool>, empty: bool, null: bool) -> Option<
     }
 }
 
+/// Whether a row with `held` matches that gets `more` has two or more in a join that gives each row at most one.
+// lean-link: join_sides = RTDB.Query.Decorrelate.refusesMatch
+pub open spec fn second_match(single: bool, held: nat, more: nat) -> bool {
+    single && 1 < held + more
+}
+
 impl BuildKeys {
     pub closed spec fn has_none(self) -> bool { self.empty }
 
@@ -196,6 +203,15 @@ pub fn tracks_build(kept: Kept, build_left: bool) -> bool {
 // lean-link: join_sides = RTDB.Query.OuterJoin.extendsProbe
 pub fn extends_probe(keeps: bool, matched: bool) -> bool {
     keeps && !matched
+}
+
+/// Whether a row with `held` matches may not get `more`: a single-row join gives each outer row at most one. Lean
+/// `Decorrelate.single_refuses` and `a_page_refuses`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == second_match(single, held as nat, more as nat),
+))]
+pub fn refuses_match(single: bool, held: usize, more: usize) -> bool {
+    single && (held > 1 || more > 1 - held)
 }
 
 /// Whether a semi (`semi`) or anti join emits a probe row, given whether some build row matched it with a true ON: a
@@ -351,6 +367,9 @@ mod tests {
         ] {
             let keys = nulls.iter().fold(BuildKeys::none(), |keys, &null| keys.with(null));
             assert_eq!(keys.membership(equal), truth);
+        }
+        for (held, more, refused) in [(0, 0, false), (0, 1, false), (1, 0, false), (1, 1, true), (0, 2, true), (2, 0, true), (1, usize::MAX, true)] {
+            assert_eq!((refuses_match(true, held, more), refuses_match(false, held, more)), (refused, false), "{held} and {more}");
         }
         use KeyFamily::{Bool, Bytes, Float, Null, Signed};
         assert!(shares_buckets(Signed, Float) && shares_buckets(Float, Signed) && shares_buckets(Null, Bytes));
