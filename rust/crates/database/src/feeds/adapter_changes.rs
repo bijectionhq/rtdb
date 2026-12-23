@@ -120,7 +120,7 @@ impl AdapterChangesRequest {
         rtdb_typed::changes::owed(at, self.after, self.after_event.map(|after| receipt >= after))
     }
 
-    fn start(&self) -> PageStart { PageStart { after: self.after, inside: self.after_event.is_some() } }
+    fn start(&self) -> PageStart { PageStart::of(self.after, self.after_event) }
 
     /// Where the request itself stands, beside any lane.
     fn stands_at(&self) -> WriterChangeCursor {

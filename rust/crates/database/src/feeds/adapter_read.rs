@@ -1909,7 +1909,7 @@ impl ColumnarPut {
     }
 
     fn live_at(&self, now: i64) -> bool {
-        self.expires.is_none_or(|expires| expires > now)
+        rtdb_typed::model::expiry_live_at(self.expires, now)
     }
 }
 

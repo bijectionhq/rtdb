@@ -1,0 +1,35 @@
+#![feature(proc_macro_hygiene)]
+
+extern crate self as rtdb_value;
+
+#[path = "../../../rust/crates/value/src/timestamp.rs"]
+pub mod timestamp;
+#[path = "../../../rust/crates/value/src/coord/line.rs"]
+mod line;
+#[path = "../../../rust/crates/value/src/coord/cut.rs"]
+mod cut;
+pub mod coord {
+    pub use crate::{cut::{Cut, DatabaseId, TimedCut}, line::Version};
+}
+
+/// What a source of heads carries and no checked function inspects.
+mod carried {
+    use vstd::prelude::*;
+
+    verus! {
+    pub struct Followed(pub Vec<u8>);
+    pub struct UnopenedHead(pub Vec<u8>);
+    }
+}
+use carried::{Followed, UnopenedHead};
+
+#[path = "../../../rust/crates/database/src/read_selector.rs"]
+mod read_selector;
+#[path = "../../../rust/crates/database/src/head_source.rs"]
+mod head_source;
+#[path = "../../../rust/crates/database/src/attached/open_limit.rs"]
+mod open_limit;
+
+mod laws;
+
+fn main() {}

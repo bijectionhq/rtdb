@@ -69,6 +69,7 @@
     "proof::laws::a_repeated_put_is_not_new": "verification/verus/feed_delivery/laws.rs",
     "proof::laws::a_page_keeps_the_least": "verification/verus/feed_delivery/laws.rs",
     "proof::laws::a_full_page_leaves_nothing_before_its_end": "verification/verus/feed_delivery/laws.rs",
+    "proof::page_start::PageStart::of": "rust/crates/database/src/feeds/page_start.rs",
     "proof::page_start::PageStart::first": "rust/crates/database/src/feeds/page_start.rs",
     "proof::page_start::PageStart::is_empty": "rust/crates/database/src/feeds/page_start.rs",
     "proof::page_start::PageStart::finishes": "rust/crates/database/src/feeds/page_start.rs",

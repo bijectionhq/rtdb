@@ -21,6 +21,11 @@ use rtdb_query::HeldJudgement;
 use crate::{QueryCapture, capture::{HeldTransactionRead, HeldWatch}, node_runtime::Database, connection::{CommitKey, OpenWrite, SessionPlacement, WriteReadMode}, session::{AccessSettings, AutonomousTxOptions, CommitMode, CommitResult, OptionUpdate, TransactionSettings, TransactionStatus}};
 use tokio_util::sync::CancellationToken;
 
+mod phase;
+
+use phase::ReadPin;
+pub use phase::{FailedTxn, ReadTxn, TxnState, WriteTxn};
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct QueryBasis<C> {
     pub snapshot: TimeBasis,
@@ -109,6 +114,7 @@ const IMAGE_REQUIRES_IDLE: rtdb_value::error::Code = rtdb_value::error::Code::ne
 );
 struct BufferedOperation<O> { operation: O, _reservation: Arc<MemoryReservation> }
 struct DmlBuffer<O> { operations: Vec<BufferedOperation<O>> }
+type WriteBuffer = DmlBuffer<SessionWrites<TxOp>>;
 impl<O> Default for DmlBuffer<O> {
     fn default() -> Self { Self { operations: Vec::new() } }
 }
@@ -138,37 +144,9 @@ struct Scope {
     timezone: Option<RetainedText>,
 }
 
-/// How a read transaction reads: its access not yet declared (its first statement fixes it: a read pins it, a write
-/// makes it a [`WriteTxn`]), declared read-only with its options, or pinned at the basis its first read took.
-enum ReadPin {
-    Undeclared,
-    Declared(ReadOptions),
-    Pinned { basis: RetainedBasis, await_floor: Option<Arc<HeldReadFloor>> },
-}
-
-/// An open transaction that has not written.
-pub struct ReadTxn { pin: ReadPin, scope: Scope }
-
-/// An open read-write transaction: its client retry key, fixed before its first statement (Pass N §3.1), its buffered
-/// writes, and, once its first statement ran where the service resolves statements as they run, its open resolution.
-pub struct WriteTxn { key: Option<ClientKey>, buffer: DmlBuffer<SessionWrites<TxOp>>, options: WriteOptions, open: Option<OpenWrite>, scope: Scope }
 impl WriteTxn {
     /// The client retry key the transaction was declared with.
     pub fn key(&self) -> Option<&ClientKey> { self.key.as_ref() }
-}
-
-/// A transaction a statement failed in: it refuses work until it is rolled back, and holds no reads or writes.
-pub struct FailedTxn { scope: Scope }
-
-/// A session's transaction, swapped whole (Pass N §3.1): exactly one phase, `Failed` a phase of its own, and no closed
-/// state (a closed session's token is cancelled).
-#[derive(Default)]
-pub enum TxnState {
-    #[default]
-    Idle,
-    Reading(ReadTxn),
-    Writing(WriteTxn),
-    Failed(FailedTxn),
 }
 
 impl TxnState {
@@ -176,13 +154,6 @@ impl TxnState {
         Self::Writing(WriteTxn { key: None, buffer: DmlBuffer::default(), options: WriteOptions::default(), open: None, scope })
     }
     fn reading(pin: ReadPin, scope: Scope) -> Self { Self::Reading(ReadTxn { pin, scope }) }
-    pub fn is_open(&self) -> bool { !matches!(self, Self::Idle) }
-    fn scope(&self) -> Option<&Scope> {
-        match self {
-            Self::Idle => None,
-            Self::Reading(ReadTxn { scope, .. }) | Self::Writing(WriteTxn { scope, .. }) | Self::Failed(FailedTxn { scope }) => Some(scope),
-        }
-    }
     fn scope_mut(&mut self) -> Option<&mut Scope> {
         match self {
             Self::Idle => None,
@@ -194,18 +165,6 @@ impl TxnState {
             Self::Reading(ReadTxn { pin: ReadPin::Declared(options), .. }) => options.await_floor.as_deref(),
             Self::Reading(ReadTxn { pin: ReadPin::Pinned { await_floor, .. }, .. }) => await_floor.as_deref(),
             _ => None,
-        }
-    }
-    /// How far the transaction has fixed the basis of its statements.
-    fn stands(&self) -> Stands {
-        match self {
-            Self::Idle => Stands::Idle,
-            Self::Reading(ReadTxn { pin: ReadPin::Undeclared, .. }) => Stands::Undeclared,
-            Self::Reading(ReadTxn { pin: ReadPin::Declared(_), .. }) => Stands::Declared,
-            Self::Reading(ReadTxn { pin: ReadPin::Pinned { .. }, .. }) => Stands::Pinned,
-            Self::Writing(WriteTxn { open: None, key, .. }) => Stands::Unopened { keyed: key.is_some() },
-            Self::Writing(WriteTxn { open: Some(open), .. }) => Stands::Staged { confirmed: open.is_confirmed() },
-            Self::Failed(_) => Stands::Failed,
         }
     }
     /// Puts an open transaction in the zone of its session.
@@ -406,17 +365,9 @@ impl SessionState {
         self.renew_work();
         StatementTime::start(self.settings().statement_timeout(), self.service.monotonic(), self.work.clone())
     }
-    pub fn status(&self) -> TransactionStatus {
-        match &self.txn {
-            TxnState::Idle => TransactionStatus::Idle,
-            TxnState::Failed(_) => TransactionStatus::Failed,
-            TxnState::Reading(ReadTxn { pin: ReadPin::Pinned { .. }, .. }) => TransactionStatus::Reading,
-            TxnState::Reading(_) => TransactionStatus::Pending,
-            TxnState::Writing(_) => TransactionStatus::Writing,
-        }
-    }
-    pub fn is_read_only(&self) -> bool { matches!(&self.txn, TxnState::Reading(ReadTxn { pin: ReadPin::Declared(_) | ReadPin::Pinned { .. }, .. })) }
-    pub fn is_read_write(&self) -> bool { matches!(&self.txn, TxnState::Writing(_)) }
+    pub fn status(&self) -> TransactionStatus { self.txn.status() }
+    pub fn is_read_only(&self) -> bool { self.txn.is_read_only() }
+    pub fn is_read_write(&self) -> bool { self.txn.is_read_write() }
     pub fn set_await_token(&mut self, token: Option<String>) -> Result<()> {
         self.service.require_progress_authority()?;
         let floor = token.as_deref().map(|token| self.service.decode_await_token(token)).transpose()?;
@@ -777,7 +728,7 @@ impl SessionState {
         self.pin_mode(&options, true).await
     }
     pub async fn unchecked_read_basis(&mut self) -> Result<QueryBasis<QueryCapture<Database>>> {
-        if matches!(&self.txn, TxnState::Reading(ReadTxn { pin: ReadPin::Declared(_) | ReadPin::Pinned { .. }, .. })) {
+        if self.txn.is_read_only() {
             self.read_basis().await
         } else {
             self.revalidate().await?;

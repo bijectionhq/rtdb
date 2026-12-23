@@ -1,0 +1,138 @@
+{
+  "summary": "The small values that a session decides by: whose key a write commits under, what a transaction is declared as, the clock of its queries, what a statement does to an option, and the phase of its transaction with what each phase shows of itself. The payloads that no function inspects are opaque carriers. That each phase is entered at the right statement is the matter of `transaction_basis` and of the shell.",
+  "caller_sources": [
+    "rust/crates/session/src/txn.rs",
+    "rust/crates/session/src/settings.rs",
+    "rust/crates/session/src/session.rs",
+    "rust/crates/session/src/session/state.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::submission_key::SubmissionKey::identity": "rust/crates/session/src/txn/submission_key.rs",
+    "proof::submission_key::SubmissionKey::resumable": "rust/crates/session/src/txn/submission_key.rs",
+    "proof::characteristics::TxnCharacteristics::read_only": "rust/crates/session/src/txn/characteristics.rs",
+    "proof::characteristics::TxnCharacteristics::read_write": "rust/crates/session/src/txn/characteristics.rs",
+    "proof::characteristics::TxnCharacteristics::key": "rust/crates/session/src/txn/characteristics.rs",
+    "proof::characteristics::TxnCharacteristics::is_read_only": "rust/crates/session/src/txn/characteristics.rs",
+    "proof::clock::SessionClock::from_option": "rust/crates/session/src/settings/clock.rs",
+    "proof::clock::SessionClock::fixed": "rust/crates/session/src/settings/clock.rs",
+    "proof::clock::SessionClock::is_fixed": "rust/crates/session/src/settings/clock.rs",
+    "proof::option_update::OptionUpdate::apply": "rust/crates/session/src/session/option_update.rs",
+    "proof::option_update::OptionUpdate::is_unchanged": "rust/crates/session/src/session/option_update.rs",
+    "proof::phase::TxnState::is_open": "rust/crates/session/src/session/state/phase.rs",
+    "proof::phase::TxnState::scope": "rust/crates/session/src/session/state/phase.rs",
+    "proof::phase::TxnState::stands": "rust/crates/session/src/session/state/phase.rs",
+    "proof::phase::TxnState::status": "rust/crates/session/src/session/state/phase.rs",
+    "proof::phase::TxnState::is_read_only": "rust/crates/session/src/session/state/phase.rs",
+    "proof::phase::TxnState::is_read_write": "rust/crates/session/src/session/state/phase.rs",
+    "proof::laws::a_clock_keeps_its_instant": "verification/verus/session_values/laws.rs",
+    "proof::laws::a_read_only_transaction_has_no_key": "verification/verus/session_values/laws.rs",
+    "proof::laws::a_client_hears_the_phase_that_stands": "verification/verus/session_values/laws.rs"
+  },
+  "controls": {
+    "a_minted_key_outlives_its_call": {
+      "defect": "A key that the session minted for one commit call is held for one that an earlier call may have used.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/txn/submission_key.rs",
+          "find": "matches!(self, Self::Client(_))",
+          "replace": "matches!(self, Self::Client(_) | Self::Session(_))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/txn/submission_key.rs",
+          "function": "resumable",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_read_write_transaction_loses_its_key": {
+      "defect": "A read-write transaction tells no retry key, so a retry of its commit can write twice.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/txn/characteristics.rs",
+          "find": "Self::ReadWrite { key } => key.as_ref(),",
+          "replace": "Self::ReadWrite { .. } => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/txn/characteristics.rs",
+          "function": "key",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_fixed_clock_runs": {
+      "defect": "A clock that was fixed at an instant is live.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/settings/clock.rs",
+          "find": "Some(at) => Self::Fixed(at),",
+          "replace": "Some(_) => Self::Live,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/settings/clock.rs",
+          "function": "from_option",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_cleared_option_stays": {
+      "defect": "An option that a statement clears keeps its old value.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/session/option_update.rs",
+          "find": "Self::Clear => None,",
+          "replace": "Self::Clear => old.clone(),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/session/option_update.rs",
+          "function": "apply",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_declared_read_can_still_write": {
+      "defect": "A transaction that is declared read-only is not told as one.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/session/state/phase.rs",
+          "find": "!matches!(&txn.pin, ReadPin::Undeclared)",
+          "replace": "matches!(&txn.pin, ReadPin::Pinned { .. })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/session/state/phase.rs",
+          "function": "is_read_only",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_failed_transaction_is_told_as_open": {
+      "defect": "The client is told that a failed transaction still takes work.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/session/state/phase.rs",
+          "find": "Self::Failed(_) => TransactionStatus::Failed,",
+          "replace": "Self::Failed(_) => TransactionStatus::Pending,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/session/state/phase.rs",
+          "function": "status",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

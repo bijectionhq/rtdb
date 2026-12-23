@@ -1,7 +1,9 @@
 //! One client session, owned by one frontend task (Pass N §3.1, §4): its settings and transaction ([`SessionState`]) and
 //! the placement of its database that serves them, with the vocabulary of its transaction settings and outcomes.
 
+mod option_update;
 mod state;
+pub use option_update::OptionUpdate;
 pub use state::{FailedTxn, QueryBasis, ReadTxn, SessionState, TxnState, WriteTxn};
 
 use std::sync::Arc;
@@ -114,15 +116,6 @@ impl Session {
         }
         query.execute_column_rows(context, arguments).await
     }
-}
-
-#[derive(Clone, Debug, Default)]
-pub enum OptionUpdate<T> { #[default] Unchanged, Clear, Set(T) }
-impl<T: Clone> OptionUpdate<T> {
-    pub fn apply(&self, old: &Option<T>) -> Option<T> {
-        match self { Self::Unchanged => old.clone(), Self::Clear => None, Self::Set(value) => Some(value.clone()) }
-    }
-    pub fn is_unchanged(&self) -> bool { matches!(self, Self::Unchanged) }
 }
 
 #[derive(Clone, Debug, Default)]

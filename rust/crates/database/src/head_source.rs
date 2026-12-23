@@ -1,0 +1,41 @@
+//! Where a handle's reads take their head from. Verus area `read_selection`.
+
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+use crate::{Followed, UnopenedHead};
+
+/// Where a [`crate::DatabaseHandle`]'s reads take their head from. Each admits through the same floor in force and family
+/// masks ([`crate::read::ReadAdmission`], `CutView` CV1 and CV5); they differ only in whether, and how, the head advances.
+pub(crate) enum Source {
+    /// The handle's own seat: the writer's confirmed head, or a read-only seat's replayed head.
+    Seat,
+    /// A replica task folds the database's log as it grows, for a pool member's repeated bounded reads.
+    Followed(Followed),
+    /// A cut view: the head a read-only seat captured once at the head-register version it was opened at. It never
+    /// advances and no task follows the log for it (`CutView` CV2).
+    Viewed(UnopenedHead),
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Source {
+    /// Whether the handle reads its own seat: neither a followed replica nor a cut view, whose heads may lag the writer's.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (*self is Seat)))]
+    pub(crate) fn is_seat(&self) -> bool { matches!(self, Self::Seat) }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (*self is Followed)))]
+    pub(crate) fn follows(&self) -> bool { matches!(self, Self::Followed(_)) }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match *self {
+        Source::Followed(followed) => out == Some(&followed),
+        Source::Seat | Source::Viewed(_) => out is None,
+    }))]
+    pub(crate) fn followed(&self) -> Option<&Followed> {
+        match self {
+            Self::Followed(followed) => Some(followed),
+            Self::Seat | Self::Viewed(_) => None,
+        }
+    }
+}

@@ -27,6 +27,7 @@ pub mod transaction;
 pub mod visibility;
 
 mod adapter;
+mod head_source;
 mod read;
 pub use read::{MinCut, ReadAdmission, ReadConsistency, ReplicaCut, ReplicaRead};
 #[cfg(test)]
@@ -47,6 +48,7 @@ use uuid::Uuid;
 
 use self::{
     confirmed_head::ConfirmedHead,
+    head_source::Source,
     read_capture::UnopenedHead,
     read_progress::{AppliedProgress, MirrorEvidence},
     read_selector::{ReadPoint, ReadSelector},
@@ -91,18 +93,6 @@ pub struct DatabaseHandle {
     reader: Option<Arc<dyn ReaderScope>>,
     /// Where this handle's reads take their head from.
     source: Source,
-}
-
-/// Where a [`DatabaseHandle`]'s reads take their head from. Each admits through the same floor in force and family
-/// masks ([`ReadAdmission`], `CutView` CV1 and CV5); they differ only in whether, and how, the head advances.
-enum Source {
-    /// The handle's own seat: the writer's confirmed head, or a read-only seat's replayed head.
-    Seat,
-    /// A replica task folds the database's log as it grows, for a pool member's repeated bounded reads.
-    Followed(Followed),
-    /// A cut view: the head a read-only seat captured once at the head-register version it was opened at. It never
-    /// advances and no task follows the log for it (`CutView` CV2).
-    Viewed(UnopenedHead),
 }
 
 #[derive(Default)]
@@ -178,10 +168,7 @@ impl DatabaseHandle {
 
     /// The replica this handle reads from, when it follows its database.
     pub(crate) fn followed(&self) -> Option<&Followed> {
-        match &self.source {
-            Source::Followed(followed) => Some(followed),
-            Source::Seat | Source::Viewed(_) => None,
-        }
+        self.source.followed()
     }
 
     /// Resolves once the followed database's replica follows no further, or its last handle is gone. It holds no handle.
@@ -219,7 +206,7 @@ impl DatabaseHandle {
             Uuid::from_bytes(database_id), writes.token_keys(), buffers.object_store().ephemeral_custody(),
             Arc::clone(buffers.object_store().keys().entropy()), lineage_keys.object_names().clone(),
         );
-        let tokens = if matches!(source, Source::Seat) { tokens.with_writer(&writes) } else { tokens };
+        let tokens = if source.is_seat() { tokens.with_writer(&writes) } else { tokens };
         let exact_mirror = writes.exact_mirror();
         Self {
             writes, database_id, lineage_keys, tokens, features, buffers, monotonic, wall, exact_mirror, reader, source,
@@ -357,7 +344,7 @@ impl DatabaseHandle {
     /// Watches the restorable floor position the writer raises the head to; a followed database or a cut view, whose
     /// floor its writer raises elsewhere, has none to watch here.
     pub fn watch_restorable_floor(&self) -> Option<tokio::sync::watch::Receiver<u64>> {
-        matches!(self.source, Source::Seat).then(|| self.writes.watch_restorable_floor())
+        self.source.is_seat().then(|| self.writes.watch_restorable_floor())
     }
 
     pub fn retained_log_bytes(&self) -> u64 {

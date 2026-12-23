@@ -196,13 +196,13 @@ impl DatabaseHandle {
 
     /// Whether this handle follows its database through a replica rather than writing it.
     pub fn follows(&self) -> bool {
-        self.followed().is_some()
+        self.source.follows()
     }
 
     /// Whether this handle reads its own seat: neither a followed replica nor a cut view, whose heads may lag the
     /// writer's.
     pub fn is_seat(&self) -> bool {
-        matches!(self.source, super::Source::Seat)
+        self.source.is_seat()
     }
 
     /// Refuses `rtdb/follower-unavailable` unless this handle follows its database.

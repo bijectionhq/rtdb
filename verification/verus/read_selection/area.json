@@ -1,0 +1,77 @@
+{
+  "summary": "Which cut a statement asks for and the basis that its head has to cover, where the reads of a handle take their head from, and how many databases a budget lets open at once. That the head covers the required basis is checked where the selector is resolved.",
+  "caller_sources": [
+    "rust/crates/database/src/lib.rs",
+    "rust/crates/database/src/read.rs",
+    "rust/crates/database/src/read_capture.rs",
+    "rust/crates/database/src/attached.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::read_selector::ReadSelector::with_floor": "rust/crates/database/src/read_selector.rs",
+    "proof::read_selector::ReadSelector::is_linearizable": "rust/crates/database/src/read_selector.rs",
+    "proof::read_selector::ReadSelector::exact_basis": "rust/crates/database/src/read_selector.rs",
+    "proof::read_selector::ReadSelector::required_basis": "rust/crates/database/src/read_selector.rs",
+    "proof::head_source::Source::is_seat": "rust/crates/database/src/head_source.rs",
+    "proof::head_source::Source::follows": "rust/crates/database/src/head_source.rs",
+    "proof::head_source::Source::followed": "rust/crates/database/src/head_source.rs",
+    "proof::open_limit::placed_opens_for": "rust/crates/database/src/attached/open_limit.rs",
+    "proof::laws::a_required_basis_covers_the_floor_and_the_cut": "verification/verus/read_selection/laws.rs",
+    "proof::laws::a_seat_follows_nobody": "verification/verus/read_selection/laws.rs"
+  },
+  "controls": {
+    "a_reader_goes_back_below_its_floor": {
+      "defect": "A statement at an older exact cut asks for less than the floor of its reader.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/read_selector.rs",
+          "find": "Some(if exact.position() >= floor.position() { exact } else { floor })",
+          "replace": "Some(exact)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/read_selector.rs",
+          "function": "required_basis",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_view_reads_as_a_seat": {
+      "defect": "A cut view, which never advances, is taken for the seat of the writer.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/head_source.rs",
+          "find": "matches!(self, Self::Seat)",
+          "replace": "matches!(self, Self::Seat | Self::Viewed(_))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/head_source.rs",
+          "function": "is_seat",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_small_budget_opens_nothing": {
+      "defect": "A budget below the footprint of one open lets no database open.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/attached/open_limit.rs",
+          "find": "if opens == 0 {\n        1\n",
+          "replace": "if opens == 0 {\n        0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/attached/open_limit.rs",
+          "function": "placed_opens_for",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

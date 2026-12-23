@@ -7,15 +7,21 @@
 //! - `AsOf` resolves through the retained batch and restore indexes;
 //! - `Exact` refuses undone versions, and `AsOf` refuses times strictly between the cap and marker commit instants.
 
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
 use rtdb_value::{coord::Cut as Basis, timestamp::Timestamp};
 #[cfg(test)]
 use rtdb_value::coord::Version;
 
 /// The point a statement's [`ReadSelector`] asks the cell to resolve against its held head.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, Default, PartialEq, Eq))]
 pub enum ReadPoint {
     /// The node's current held head (`Latest` when `floor` is `None`, `AtLeast(p)` when `floor` is `Some(p)`).
-    #[default]
+    #[cfg_attr(not(verus_keep_ghost), default)]
     Head,
     /// A confirmed linearizable head from the writer.
     Linearizable,
@@ -27,13 +33,15 @@ pub enum ReadPoint {
 }
 
 /// Which cut a statement asks for.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, Default, PartialEq, Eq))]
 pub struct ReadSelector {
     pub floor: Option<Basis>,
     pub point: ReadPoint,
     pub cap: Option<Timestamp>,
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl ReadSelector {
     pub const fn latest() -> Self {
         Self { floor: None, point: ReadPoint::Head, cap: None }
@@ -55,15 +63,18 @@ impl ReadSelector {
         Self { floor: None, point: ReadPoint::AsOf(time), cap: None }
     }
 
-    pub const fn with_floor(mut self, floor: Option<Basis>) -> Self {
-        self.floor = floor;
-        self
-    }
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (ReadSelector { floor, ..self })))]
+    pub const fn with_floor(self, floor: Option<Basis>) -> Self { Self { floor, point: self.point, cap: self.cap } }
 
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self.point is Linearizable)))]
     pub const fn is_linearizable(self) -> bool {
         matches!(self.point, ReadPoint::Linearizable)
     }
 
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match self.point {
+        ReadPoint::Exact(basis) => out == Some(basis),
+        _ => out is None,
+    }))]
     pub const fn exact_basis(self) -> Option<Basis> {
         match self.point {
             ReadPoint::Exact(basis) => Some(basis),
@@ -72,6 +83,12 @@ impl ReadSelector {
     }
 
     /// The highest explicit basis required to be covered by the resolved head (either `Exact(b)` or `floor`).
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out is None <==> self.floor is None && !(self.point is Exact),
+        out matches Some(basis) ==> (self.floor == Some(basis) || self.point == ReadPoint::Exact(basis)),
+        self.floor matches Some(floor) ==> (out matches Some(basis) && floor.version.0 <= basis.version.0),
+        self.point matches ReadPoint::Exact(exact) ==> (out matches Some(basis) && exact.version.0 <= basis.version.0),
+    ))]
     pub fn required_basis(self) -> Option<Basis> {
         match (self.floor, self.point) {
             (Some(floor), ReadPoint::Exact(exact)) => Some(if exact.position() >= floor.position() { exact } else { floor }),

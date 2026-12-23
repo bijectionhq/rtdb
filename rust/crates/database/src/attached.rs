@@ -1,7 +1,10 @@
 //! The node-local attached database set and its placement identities.
 
 mod driver;
+mod open_limit;
+
 pub use driver::{LocalCatalogDriver, AttachmentPort, AttachmentOpenPermit};
+pub use open_limit::placed_opens_for;
 
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
@@ -285,12 +288,7 @@ mod placement_tests {
 /// A read-only attachment allocates its queue and writer task only on its first ordered write.
 pub const AWAKE_IDLE_FOOTPRINT: u64 = 8 << 20;
 
-// Replay also needs space for decoding and applying a log record.
-const PLACED_OPEN_FOOTPRINT: u64 = 8 * AWAKE_IDLE_FOOTPRINT;
-
-pub fn placed_opens_for(memory_bytes: u64) -> usize {
-    usize::try_from(memory_bytes / PLACED_OPEN_FOOTPRINT).unwrap_or(usize::MAX).max(1)
-}
+const _: () = assert!(open_limit::PLACED_OPEN_FOOTPRINT == 8 * AWAKE_IDLE_FOOTPRINT);
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "state", rename_all = "snake_case", deny_unknown_fields)]
