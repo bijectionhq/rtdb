@@ -3,7 +3,7 @@
 use rtdb_index::derive::row_changes::Left;
 use rtdb_typed::judge::{judge_step, row_history::{self, Kind, Masks, Sought, Stored, changed_slices}};
 
-use super::*;
+use super::{whole_change::whole_change, *};
 
 /// The events of one entity of `table`, newest first, as the lineage's erase ledgers leave them: without the versions
 /// an erase of their entity hides or that were written before the table's current generation, and with each version an
@@ -403,13 +403,6 @@ fn place_changes_after(
     if def.expires {
         changes.expiring = rows_that_can_expire(view, defined, predicate, after)?;
     }
-    let restored = view.meta().restores().iter()
-        .filter(|restore| restore.at > since.0)
-        .map(|restore| Version(restore.at))
-        .min();
-    let regenerated = view.meta().table(&table)
-        .filter(|definition| definition.generation > since.0)
-        .map(|definition| Version(definition.generation));
     // An evolving definition keeps the table's generation, so its registry row says when the schema last changed.
     let registry = cells::definitions();
     let iid = view.reads.entity_iid(&registry, &entity_id(&cells::definition_id(&def.table)))?;
@@ -420,6 +413,9 @@ fn place_changes_after(
             Err(error) => return Ok(Err(error)),
         }
     }
-    changes.wholesale = restored.into_iter().chain(regenerated).chain(redefined).min();
+    changes.wholesale = whole_change(
+        view.meta().restores(), |restore| restore.at, view.meta().table(&table).map(|definition| definition.generation),
+        redefined.map(|at| at.0), since.0,
+    ).map(Version);
     Ok(Ok(changes))
 }

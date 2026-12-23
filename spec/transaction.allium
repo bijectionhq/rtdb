@@ -1299,6 +1299,8 @@ value TypedPredicate {
     -- Indexed PlaceSet and PlaceSetUnion guards resolve the distinct member destinations from the guarded reader's scoped, masked registries.
     -- Absent selects at the ordered predecessor and evaluates the data residual at the assigned commit time.
     -- Unchanged selects at its retained basis and requires both the registry intervals and the selected data predicate to stay unchanged.
+    -- A definition or a drop is a change of the whole of the table that it names and of no other table.
+    -- A restore in place is a change of the whole of every table.
     -- The absence of admitted destinations produces an empty data dependency.
     table: String
     places: Set<String>

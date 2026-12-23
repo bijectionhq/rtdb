@@ -158,6 +158,22 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_definition_or_a_drop_reshapes_only_the_table_that_it_names() {
+        let (docs, other) = (TableRef::new("public", "docs"), TableRef::new("public", "other"));
+        let mut definitions = Definitions::default();
+        let mut define = |table: &TableRef, at: u64, dropped: bool| {
+            let cut = Cut { basis: Basis::new([1; 16], at), system_time: Timestamp(at as i64 * 10) };
+            let definition = BranchTable { generation: at, dropped, ..BranchTable::default() };
+            definitions.define(table.clone(), definition, cut, Timestamp::MIN, 16).unwrap();
+            definitions.tables.get(&other).cloned()
+        };
+        let before = define(&other, 2, false);
+        assert!(before.is_some());
+        assert_eq!(define(&docs, 3, false), before);
+        assert_eq!(define(&docs, 4, true), before);
+    }
+
+    #[test]
     fn a_drop_hides_older_rows_once_no_read_resolves_to_a_definition_before_it() {
         let table = TableRef::new("public", "docs");
         let mut definitions = Definitions::default();

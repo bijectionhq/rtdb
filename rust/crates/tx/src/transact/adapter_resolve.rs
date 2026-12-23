@@ -83,6 +83,8 @@ mod expiry;
 mod receipt_admission;
 pub(super) use receipt_admission::retry_adapter;
 mod rows;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod whole_change;
 mod staged;
 
 pub(super) use deadlines::cancelled_deadlines;

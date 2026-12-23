@@ -1,0 +1,9 @@
+[
+  {
+    "name": "a_change_at_the_basis_counts",
+    "file": "rust/crates/tx/src/transact/adapter_resolve/whole_change.rs",
+    "find": "-> bool { since < at }",
+    "replace": "-> bool { since <= at }",
+    "theorem": "link_counts"
+  }
+]

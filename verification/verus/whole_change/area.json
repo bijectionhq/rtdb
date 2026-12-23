@@ -1,0 +1,51 @@
+{
+  "summary": "The first change of a whole table after the basis of an unchanged guard: a restore in place, whatever the table, and the table's own generation and definition record. There is one exactly where one of these lies after the basis. Link area whole_change proves the test equal to Lean RTDB.Transaction.WholeChange.counts.",
+  "caller_sources": [
+    "rust/crates/tx/src/transact/adapter_resolve/rows.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::whole_change::earliest": "rust/crates/tx/src/transact/adapter_resolve/whole_change.rs",
+    "proof::whole_change::whole_change": "rust/crates/tx/src/transact/adapter_resolve/whole_change.rs",
+    "proof::laws::a_restore_after_the_basis_counts": "verification/verus/whole_change/laws.rs",
+    "proof::laws::a_seen_definition_does_not_count": "verification/verus/whole_change/laws.rs"
+  },
+  "controls": {
+    "a_restore_is_not_counted": {
+      "defect": "A restore after the basis is no change of the table.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/whole_change.rs",
+          "find": "        first = earliest(first, at, since);\n        next += 1;",
+          "replace": "        next += 1;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/whole_change.rs",
+          "function": "whole_change",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_change_at_the_basis_counts": {
+      "defect": "A change that the basis has seen conflicts.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/whole_change.rs",
+          "find": "    if at <= since { return first; }",
+          "replace": "    if at < since { return first; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/whole_change.rs",
+          "function": "earliest",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
