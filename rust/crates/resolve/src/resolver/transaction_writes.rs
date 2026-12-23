@@ -2,6 +2,7 @@ use rtdb_columnar::EntityIdRef;
 use rtdb_format::event::StoredEvent;
 use rtdb_fold_persisted::snapshot::Snapshot;
 use rtdb_fold_persisted::live::TransactionBuffer;
+use rtdb_tx::transact::RecordRoom;
 use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Iid, TableRef}, position::TransactionKey, value::Value};
 use rtdb_value::id::RowIids;
 
@@ -9,12 +10,14 @@ use super::{ResolveContext, check_table, check_writer_table};
 
 pub(super) struct TransactionWrites<'a> {
     pub(super) buffer: TransactionBuffer<Snapshot>,
+    /// What the record of the transaction may still take.
+    pub(super) room: RecordRoom,
     context: &'a ResolveContext,
 }
 
 impl<'a> TransactionWrites<'a> {
-    pub(super) fn new(buffer: TransactionBuffer<Snapshot>, context: &'a ResolveContext) -> Self {
-        Self { buffer, context }
+    pub(super) fn new(buffer: TransactionBuffer<Snapshot>, room: RecordRoom, context: &'a ResolveContext) -> Self {
+        Self { buffer, room, context }
     }
 
     pub(super) fn tx_key(&self) -> TransactionKey { self.buffer.tx_key() }

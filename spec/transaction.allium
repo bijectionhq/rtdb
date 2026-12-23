@@ -1605,6 +1605,7 @@ rule RefuseRecordNoAppendCarries {
     -- One decision is one log record, and one keeper append carries at most 4 MiB as stored and 64 MiB before compression.
     -- A record holds the request and what the decision derived from it, so a submit within its envelope can still be too large: a batch of rows that do not compress, or an erase under a hold with the copies it makes.
     -- The writer measures the record before it stages the decision, and refuses LimitExceeded with LIMIT_KIND_RECORD_SIZE.
+    -- A SQL write that puts rows is refused with the same code while its rows are still read, as soon as their table names and texts alone pass the bound before compression.
     -- The refused submit takes no position. It withdraws no other write of its burst and costs the writer no recovery.
     -- The answer is NOT_APPLIED where the writer has the evidence that the key was not recorded before. Without it the reason stays and the effect is MAY_HAVE_APPLIED: this attempt appended nothing, and an earlier one under the key may have.
     -- No receipt is recorded, so the same request is decided again. It is refused again while it derives as much.

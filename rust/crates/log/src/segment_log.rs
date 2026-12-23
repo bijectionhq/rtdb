@@ -679,6 +679,19 @@ pub fn require_record_fits(record: &[u8]) -> Result<()> {
     Ok(())
 }
 
+/// What one record may still take before compression. A caller that knows a part of a record charges it here, so that a
+/// record that cannot fit is refused before the rest of it is made. [`require_record_fits`] measures the whole.
+pub struct RecordRoom(rtdb_value::budget::ByteBudget);
+
+impl RecordRoom {
+    pub fn whole() -> Self { Self(rtdb_value::budget::ByteBudget::new(MAX_DECODED_RECORD_BYTES as u64)) }
+
+    pub fn take(&mut self, bytes: usize) -> Result<()> {
+        if self.0.spend(bytes as u64) { return Ok(()); }
+        Err(segment_log_error(SegmentLogError::TooLarge { max: MAX_DECODED_RECORD_BYTES }))
+    }
+}
+
 /// Framed plaintext and the witnesses that the accepted record must retain.
 pub struct PreparedPlain {
     bytes: Vec<u8>,
@@ -4050,6 +4063,14 @@ mod tests {
             let stored = PreparedPlain::new(WriterEpoch(7), record, Vec::new()).unwrap().bytes().len();
             assert!(stored + 32 * 1024 <= APPEND_BYTES);
         }
+    }
+
+    #[test]
+    fn a_record_whose_parts_pass_the_decoded_bound_is_refused_as_the_whole_is() {
+        let mut room = RecordRoom::whole();
+        room.take(MAX_DECODED_RECORD_BYTES - 1).unwrap();
+        room.take(1).unwrap();
+        assert_eq!(room.take(1).unwrap_err().code, crate::errors::RECORD_TOO_LARGE);
     }
 
     #[test]

@@ -115,13 +115,13 @@ impl<'a> OpenTransaction<'a> {
     #[cfg(test)]
     fn new(base: Read, key: TransactionKey, options: &'a SubmitOptions, context: &'a ResolveContext) -> Result<Self> {
         let buffer = TransactionBuffer::new(base.snapshot().clone(), key, Arc::clone(&context.memory))?;
-        Ok(Self::with_buffer(base, buffer, options, context, DecisionVisibility::unrestricted()))
+        Ok(Self::with_buffer(base, buffer, rtdb_tx::transact::RecordRoom::whole(), options, context, DecisionVisibility::unrestricted()))
     }
 
-    fn with_buffer(base: Read, buffer: TransactionBuffer<Snapshot>, options: &'a SubmitOptions, context: &'a ResolveContext, visibility: DecisionVisibility) -> Self {
+    fn with_buffer(base: Read, buffer: TransactionBuffer<Snapshot>, room: rtdb_tx::transact::RecordRoom, options: &'a SubmitOptions, context: &'a ResolveContext, visibility: DecisionVisibility) -> Self {
         Self {
             reads: TransactionReads::new(base, options, context, visibility),
-            writes: TransactionWrites::new(buffer, context),
+            writes: TransactionWrites::new(buffer, room, context),
             plans: None,
         }
     }

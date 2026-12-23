@@ -5,7 +5,7 @@
         "rust/crates/resolve/src/resolver/writer_batch.rs"
       ],
       "require": {
-        "the live batch supplies private writes and finishes against its durable claim": "(?s)fn read\\(&self\\) -> Result<Read> \\{\\s*rtdb_fold_persisted::read::with_own_writes\\(&self\\.base, self\\.buffer\\.as_ref\\(\\)\\.ok_or_else\\(failed\\)\\?\\).*?let base = self\\.base;\\s*let reads = self\\.reads;.*?basis: base\\.cut\\(\\)\\.basis,\\s*footprint: reads\\.footprint\\(\\),"
+        "the live batch supplies private writes and finishes against its durable claim": "(?s)fn read\\(&self\\) -> Result<Read> \\{\\s*rtdb_fold_persisted::read::with_own_writes\\(&self\\.base, &self\\.staged\\.as_ref\\(\\)\\.ok_or_else\\(failed\\)\\?\\.buffer\\).*?let base = self\\.base;\\s*let reads = self\\.reads;.*?basis: base\\.cut\\(\\)\\.basis,\\s*footprint: reads\\.footprint\\(\\),"
       }
     },
     {

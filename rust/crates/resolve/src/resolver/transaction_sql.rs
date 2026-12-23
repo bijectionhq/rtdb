@@ -153,6 +153,7 @@ impl<'t, 'a> TransactionSql<'t, 'a> {
             let mutation = projected.as_ref().unwrap_or(&batch);
             match tombstone {
                 None => {
+                    self.writes.room.take(rtdb_tx::transact::least_put_bytes(&table.table, mutation.as_record_batch()))?;
                     let rows = self.writes.row_iids(&table.table);
                     mutation_encoding::stage_put(&mut self.writes.buffer, &table.table, &rows, mutation, read_at, memory)?;
                 }

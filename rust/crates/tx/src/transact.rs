@@ -90,6 +90,9 @@ pub use receipts::{Lookup, ReceiptMatch, RetryVerdict, optional_receipt, read_un
 pub use adapter_resolve::probe_single_log_descendant_bindings;
 mod checked;
 mod held;
+mod record_floor;
+pub use record_floor::least_put_bytes;
+pub use rtdb_log::segment_log::RecordRoom;
 mod row_step;
 pub(crate) mod judged;
 pub(crate) mod state;
