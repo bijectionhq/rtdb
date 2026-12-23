@@ -47,7 +47,9 @@
     "proof::fold::a_sum_folds": "rust/crates/value/src/algebra/fold.rs",
     "proof::fold::sums_join": "rust/crates/value/src/algebra/fold.rs",
     "proof::fold::sum_from_the_front": "rust/crates/value/src/algebra/fold.rs",
-    "proof::fold::a_part_of_a_sum_fits": "rust/crates/value/src/algebra/fold.rs"
+    "proof::fold::a_part_of_a_sum_fits": "rust/crates/value/src/algebra/fold.rs",
+    "proof::cut::the_last_is_seen": "rust/crates/value/src/algebra/cut.rs",
+    "proof::cut::superseded": "rust/crates/value/src/algebra/cut.rs"
   },
   "controls": {
     "the_search_takes_the_wrong_half": {
@@ -287,9 +289,28 @@
           "category": "assertion failed"
         }
       ]
+    },
+    "a_fold_takes_the_last_item_too": {
+      "defect": "A fold below a floor drops the last item below it, so a read at the floor finds none.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/algebra/cut.rs",
+          "find": "    if at == 0 { 0 } else { at - 1 }\n",
+          "replace": "    at\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/algebra/cut.rs",
+          "function": "superseded",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   },
   "caller_sources": [
-    "rust/crates/query-operators/src/sort/batches.rs"
+    "rust/crates/query-operators/src/sort/batches.rs",
+    "rust/crates/fold-persisted/src/history/erasure.rs",
+    "rust/crates/fold-persisted/src/history/expiry_carries.rs"
   ]
 }

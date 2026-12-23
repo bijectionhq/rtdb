@@ -307,7 +307,7 @@
       ],
       "require": {
         "a newly reflected issuer prefix holds its receiving version and lookup selects the first prefix covering the issuer position": "(?s)if Some\\(through\\) > self\\.applied_erase_mask\\(issuer\\).*?self\\.applied_lineage_erases\\.insert\\(\\(issuer, through\\), at\\);.*?\\.range\\(\\(issuer, position\\)\\.\\.=\\(issuer, u64::MAX\\)\\)\\.next\\(\\)",
-        "reflection compaction keeps each issuer's last earlier prefix and every prefix on the retained line": "(?s)let baseline: .*?\\.filter\\(\\|\\(_, at\\)\\| \\*\\*at < floor\\).*?\\.filter\\(\\|\\(\\(issuer, through\\), at\\)\\| \\*\\*at >= floor \\|\\| baseline\\.get\\(issuer\\) == Some\\(through\\)\\)"
+        "reflection compaction keeps each issuer's last earlier prefix and every prefix on the retained line": "(?s)fn compact_reflections\\(&mut self, floor: Version\\) \\{.*?issuers\\.entry\\(key\\.0\\).*?take\\(cut::superseded\\(prefixes, \\|\\(_, at\\)\\| \\*at < floor\\)\\) \\{\\s*self\\.applied_lineage_erases\\.remove\\(key\\);"
       }
     },
     {

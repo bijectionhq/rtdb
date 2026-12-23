@@ -8,6 +8,7 @@ use rtdb_index::{
     section::{SectionKey, WideSummary},
 };
 use rtdb_value::{
+    algebra::cut,
     coord::{TimedCut, Version},
     error::{Anomaly, Result},
     id::TableRef,
@@ -76,15 +77,16 @@ impl GroupedExpiryCarries {
         for (key, _) in self.0.iter().filter(|((_, _, at, live_erase, _), _)| !live_erase && at.0 < floor) {
             runs.entry((key.0.clone(), key.1.clone(), key.4)).or_default().push(key.clone());
         }
-        for (_, mut keys) in runs {
+        for keys in runs.values() {
+            let (older, rest) = keys.split_at(cut::superseded(keys, |key| key.2.0 < floor));
+            let Some(newest) = rest.first() else { continue; };
             // A run that is not folded keeps its separate admissions, which read the same.
-            let Some(held) = keys.iter().map(|key| self.0.get(key)).collect::<Option<Vec<_>>>() else { continue; };
+            let Some(held) = older.iter().chain([newest]).map(|key| self.0.get(key)).collect::<Option<Vec<_>>>() else { continue; };
             let [first, rest @ ..] = held.as_slice() else { continue; };
             if rest.is_empty() { continue; }
             let Ok(summary) = rest.iter().try_fold(WideSummary::clone(first), |total, summary| total.add_expiry(summary)) else { continue; };
-            let Some(newest) = keys.pop() else { continue; };
-            for key in keys { self.0.remove(&key); }
-            self.0.insert(newest, summary);
+            for key in older { self.0.remove(key); }
+            self.0.insert(newest.clone(), summary);
         }
     }
 

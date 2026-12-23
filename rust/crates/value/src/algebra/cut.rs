@@ -86,6 +86,16 @@ pub proof fn cuts_rise<T>(items: Seq<T>, narrow: Test<T>, wide: Test<T>, from: i
     if b < a { assert(narrow(items[b])); }
 }
 
+/// The last item of a narrow cut lies inside every wider one. So a read that sees any item before it sees that item too.
+pub proof fn the_last_is_seen<T>(items: Seq<T>, narrow: Test<T>, wide: Test<T>, a: int, b: int)
+    requires
+        cut(items, narrow, 0, a, items.len() as int), cut(items, wide, 0, b, items.len() as int),
+        forall|item: T| #[trigger] narrow(item) ==> wide(item),
+    ensures 0 < a ==> a - 1 < b,
+{
+    cuts_rise(items, narrow, wide, 0, a, b, items.len() as int);
+}
+
 /// A page that stops at a cut and the page that starts there hold every item once.
 pub proof fn pages_join<T>(items: Seq<T>, passes: Test<T>, at: int)
     requires cut(items, passes, 0, at, items.len() as int),
@@ -169,6 +179,34 @@ pub fn partition_point<T, P: Fn(&T) -> bool>(items: &[T], test: P) -> usize {
     proof_with! { Ghost(passes) }
     let at = partition_within(items, 0, items.len(), test);
     at
+}
+
+/// How many leading items the item after them can stand for: every item that passes but the last. A history that is folded
+/// below a floor folds these into the next one, and no read at the floor or above it can tell (`the_last_is_seen`).
+#[inline]
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    with Ghost(passes): Ghost<Test<T>>
+    requires
+        forall|item: &T| #[trigger] call_requires(test, (item,)),
+        forall|item: &T, held: bool| #[trigger] call_ensures(test, (item,), held) ==> held == passes(*item),
+    ensures
+        out <= items@.len(),
+        descends(items@, passes, 0, items@.len() as int) ==> exists|at: int| {
+            &&& #[trigger] cut(items@, passes, 0, at, items@.len() as int)
+            &&& out as int == if at == 0 { 0 } else { at - 1 }
+        },
+))]
+pub fn superseded<T, P: Fn(&T) -> bool>(items: &[T], test: P) -> usize {
+    #[cfg(verus_keep_ghost)]
+    proof_with! { Ghost(passes) }
+    let at = partition_point(items, test);
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        if descends(items@, passes, 0, items@.len() as int) {
+            assert(cut(items@, passes, 0, at as int, items@.len() as int));
+        }
+    }
+    if at == 0 { 0 } else { at - 1 }
 }
 
 /// [`partition_point`] of a test that reads its item from somewhere that can fail. The first failure ends the search.
@@ -314,6 +352,13 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn the_last_item_below_a_floor_stands_for_the_ones_before_it() {
+        let below = |floor: u64| superseded(&[10, 20, 20, 30], |at| *at < floor);
+        assert_eq!([10, 11, 20, 21, 30, 31].map(below), [0, 0, 0, 2, 2, 3]);
+        assert_eq!(superseded(&[], |_: &u64| true), 0);
     }
 
     #[test]

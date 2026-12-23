@@ -8,7 +8,7 @@ use open::{Observation, OpenErases};
 use rtdb_value::coord::HOME_OWNER;
 use {rtdb_value::{error::Result, timestamp::Timestamp}, rtdb_value::coord::EraseBy};
 use rtdb_index::{projection::Projection, section::SectionKey};
-use rtdb_value::{error::Anomaly, id::TableRef};
+use rtdb_value::{algebra::cut, error::Anomaly, id::TableRef};
 
 use rtdb_value::coord::{TimedCut as Cut, Version};
 
@@ -385,18 +385,13 @@ fn compact_folded_place(
 ) {
     let start = (section.clone(), place.to_vec(), (Timestamp::MIN, 0));
     let end = (section.clone(), place.to_vec(), (floor, 0));
-    let mut keys = Vec::new();
-    let mut total = 0u64;
-    for (key, &rows) in kept.range(start..end) {
-        // Keep separate contributions if their full count exceeds the supported result domain.
-        let Some(sum) = total.checked_add(rows) else { return; };
-        total = sum;
-        keys.push(key.clone());
-    }
-    if keys.len() < 2 { return; }
-    let Some(newest) = keys.pop() else { return; };
-    for key in keys { kept.remove(&key); }
-    kept.insert(newest, total);
+    let run: Vec<_> = kept.range(start..end).map(|(key, &rows)| (key.clone(), rows)).collect();
+    let (older, rest) = run.split_at(cut::superseded(&run, |((_, _, at), _)| at.0 < floor));
+    let ([_, ..], [(newest, rows), ..]) = (older, rest) else { return; };
+    // Keep separate contributions if their full count exceeds the supported result domain.
+    let Some(total) = older.iter().try_fold(*rows, |total, (_, rows)| total.checked_add(*rows)) else { return; };
+    for (key, _) in older { kept.remove(key); }
+    kept.insert(newest.clone(), total);
 }
 
 fn kept_count_overflow() -> Anomaly {
@@ -415,14 +410,13 @@ impl Erasure {
 
     /// Keep a baseline below the retired version and every reflection a surviving read can still cross.
     pub(crate) fn compact_reflections(&mut self, floor: Version) {
-        let baseline: std::collections::BTreeMap<_, _> = self.applied_lineage_erases.iter()
-            .filter(|(_, at)| **at < floor)
-            .map(|((issuer, through), _)| (*issuer, *through))
-            .collect();
-        self.applied_lineage_erases = self.applied_lineage_erases.iter()
-            .filter(|((issuer, through), at)| **at >= floor || baseline.get(issuer) == Some(through))
-            .map(|(key, at)| (*key, *at))
-            .collect();
+        let mut issuers = std::collections::BTreeMap::<[u8; 16], Vec<_>>::new();
+        for (key, at) in &self.applied_lineage_erases { issuers.entry(key.0).or_default().push((*key, *at)); }
+        for prefixes in issuers.values() {
+            for (key, _) in prefixes.iter().take(cut::superseded(prefixes, |(_, at)| *at < floor)) {
+                self.applied_lineage_erases.remove(key);
+            }
+        }
     }
 
     fn record(&mut self, head: Cut, erase_by: Timestamp) {
