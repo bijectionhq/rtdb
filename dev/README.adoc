@@ -32,6 +32,26 @@ Run it directly with `dev/check-static.sh`.
 The RTDB workflow runs the full static suite through `dev/lint-vocabulary.sh`.
 It also checks transitive dependency boundaries using Cargo's resolved graph.
 
+== Moving the Logkeeper pin
+
+`Cargo.toml` decides which Logkeeper commit RTDB uses, and every other pin site must name the same commit.
+The tool that moves them together is `verification/gate/pin_sync.py` in the Bijection repository.
+It runs only Git, so it builds and proves nothing.
+Run these commands from a Bijection checkout:
+
+. Preview what changes for RTDB with `python3 verification/gate/pin_sync.py --diff-boundary --logkeeper <sha>`.
+It lists the public Rust items and Lean statements that differ, and the files that name them.
+. Create a private RTDB worktree from a freshly fetched `origin/main`.
+. Move the pins there with `python3 verification/gate/pin_sync.py --apply --logkeeper <sha> --rtdb-repo <worktree>`.
+Add `--dry-run` to see the edits without writing them.
+. Run the Cargo and Lake commands that it prints, or record them in `VERIFY-DEBT.md` as not run.
+. Settle its review list: keeper fleet module changes to carry over, dependency areas to read again, and texts that name the old commit.
+. Commit the move as a whole and push it to `main`.
+. Move Bijection last, with `--apply --logkeeper <sha> --rtdb <sha>`, where the RTDB commit is the one now on `main`.
+
+`dev/check-logkeeper-pin.py` refuses a pin site that was left behind and prints the command that repairs it.
+`--status` shows every pin of both repositories and how far each is behind.
+
 == Building and testing
 
 The host requires `RTDB_PASSWORD` or explicit `authn` when client listeners are enabled.

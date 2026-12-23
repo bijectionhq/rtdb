@@ -63,7 +63,7 @@ class StaticChecks(unittest.TestCase):
         )
         cls.write("verification/rtdb/lake-manifest.json", json.dumps({"packages": [{
             "url": LOGKEEPER, "type": "git", "subDir": "verification/lean", "rev": PIN, "name": "logkeeper",
-            "inputRev": PIN,
+            "inputRev": PIN, "inherited": False,
         }]}))
         cls.write("tools/crate-graph/logkeeper-persisted.json", json.dumps({"revision": PIN, "names": {}}))
         for name in MAP:
@@ -161,6 +161,7 @@ class StaticChecks(unittest.TestCase):
                 output = result.stdout + result.stderr
                 self.assertEqual(result.returncode, 1, output)
                 self.assertIn(f"{diagnostic}: logkeeper-pin:", output)
+                self.assertIn(f"pin_sync.py --apply --logkeeper {PIN} --rtdb-repo ", output)
 
     def test_a_split_manifest_pin_fails(self):
         self.edit("Cargo.toml", lambda source: source.replace(PIN, OTHER, 1))
@@ -168,6 +169,7 @@ class StaticChecks(unittest.TestCase):
         output = result.stdout + result.stderr
         self.assertEqual(result.returncode, 1, output)
         self.assertIn("Cargo.toml: every Logkeeper workspace dependency must name one rev", output)
+        self.assertNotIn("pin_sync.py", output)
 
 
 if __name__ == "__main__":
