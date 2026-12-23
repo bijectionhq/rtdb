@@ -4277,6 +4277,7 @@ verification/verus/row_slice/area.json	row_slice	verus	keep	r-w4-query	RTDB.Quer
 verification/verus/row_slice/proof.rs	-	verus	keep	r-w4-query	RTDB.Query.Semantics slice, slice_append: the parts that LIMIT takes of the pages are the slice of all rows.	design	active
 verification/verus/row_slice/proof.rs	row_slice	verus	keep	r-w4-query	RTDB.Query.Semantics slice, slice_append: the parts that LIMIT takes of the pages are the slice of all rows.	design	active
 rust/crates/tx/src/transact/adapter_resolve/licence.rs	write_licence	verus	keep	r-w1-core	RTDB.Env replay of a typed batch: which row changes its frame may hold [spec/transaction.allium; rtdb-tx]	design	active
+rust/crates/typed/src/judge/own_write.rs	write_licence	verus	keep	r-w1-core	RTDB.Env replay of a typed batch: which row changes its frame may hold [spec/transaction.allium; rtdb-tx]	design	active
 verification/verus/write_licence/area.json	-	verus	keep	r-w1-core	RTDB.Env replay of a typed batch: which row changes its frame may hold [spec/transaction.allium; rtdb-tx]	design	active
 verification/verus/write_licence/area.json	write_licence	verus	keep	r-w1-core	RTDB.Env replay of a typed batch: which row changes its frame may hold [spec/transaction.allium; rtdb-tx]	design	active
 verification/verus/write_licence/laws.rs	-	verus	keep	r-w1-core	RTDB.Env replay of a typed batch: which row changes its frame may hold [spec/transaction.allium; rtdb-tx]	design	active

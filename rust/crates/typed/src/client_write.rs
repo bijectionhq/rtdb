@@ -157,6 +157,16 @@ mod tests {
     }
 
     #[test]
+    fn a_table_that_the_judge_writes_on_its_own_account_has_the_owner_that_the_check_reads() {
+        use crate::{bound, erase::binding, judge::own_write::OwnTable};
+        let bounds = bound::ledger_tables().map(|def| (def.table, Owner::Bounds));
+        for (table, expected) in bounds.into_iter().chain([binding::table(), binding::attachment_table()].map(|table| (table, Owner::Bindings))) {
+            assert_eq!(OwnTable::named(&table).map(OwnTable::owner), Some(expected), "{table}");
+            assert_eq!(owner(&table.schema, &table.name), expected, "{table}");
+        }
+    }
+
+    #[test]
     fn units_are_posted_for_the_rows_of_declared_typed_tables_alone() {
         for (schema, name, posted) in [
             ("app", "docs", true), ("sys", "held", true), ("sys", "bounds", true), ("sys", "unit_bindings", true),

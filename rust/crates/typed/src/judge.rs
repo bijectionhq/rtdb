@@ -23,8 +23,10 @@ mod unique;
 pub mod write_gate;
 pub use fence::judge_fence_claims;
 mod bounds;
+pub mod own_write;
 pub use bounds::{StoredRows, settle_erased};
 
+use own_write::{Ended, OwnTable, Span};
 use write_gate::Written;
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
@@ -1085,6 +1087,48 @@ fn unique_schema_ops(submit: &Submit) -> Result<(), Refusal> {
     Ok(())
 }
 
+impl OwnTable {
+    /// The own table that `table` names, if any.
+    pub(crate) fn named(table: &TableName) -> Option<Self> {
+        if table.schema != "sys" { return None; }
+        match table.name.as_str() {
+            crate::bound::PARENTS => Some(Self::Parents),
+            crate::bound::BLOCKS => Some(Self::Blocks),
+            crate::bound::TIMES => Some(Self::Times),
+            crate::bound::ENDS => Some(Self::Ends),
+            crate::bound::SEEDS => Some(Self::Seeds),
+            crate::erase::binding::LIVE => Some(Self::LiveBindings),
+            crate::erase::binding::ATTACHMENTS => Some(Self::Attachments),
+            _ => None,
+        }
+    }
+
+    fn table(self) -> TableName {
+        match self {
+            Self::Parents => crate::bound::bounds_table().table,
+            Self::Blocks => crate::bound::bound_blocks_table().table,
+            Self::Times => crate::bound::bound_times_table().table,
+            Self::Ends => crate::bound::bound_ends_table().table,
+            Self::Seeds => crate::bound::bound_seeds_table().table,
+            Self::LiveBindings => crate::erase::binding::table(),
+            Self::Attachments => crate::erase::binding::attachment_table(),
+        }
+    }
+
+    fn put(self, row: Row) -> Write { Write::Put { table: self.table(), row } }
+}
+
+impl Ended {
+    /// The end of the row at `key`. It names no unit, because no removal by a client asks for it.
+    fn write(self, table: TableName, key: Vec<u8>) -> Write {
+        let valid = match self.span() {
+            Span::Always => DeleteValidTime::All,
+            Span::FromCommit => DeleteValidTime::FromCommit,
+        };
+        Write::Delete { table, key, valid, units: BTreeSet::new() }
+    }
+}
+
 /// Records `write` in the overlay and appends it. The index entries it derives are the staged write's, derived where it
 /// is staged ([`crate::index_projection`]), never written.
 fn append<V: Predecessor>(overlay: &mut Overlay<'_, V>, writes: &mut Vec<Write>, write: Write) -> Result<(), Refusal> {
@@ -1439,7 +1483,7 @@ fn bind_carrier(
             BindingIntent::Attach { descendant, .. } => {
                 if attachment.is_none() {
                     let issued = i64::try_from(position.0).map_err(|_| invalid())?;
-                    emitted.push(Write::Put { table: attachments.clone(), row: binding.attachment_row(descendant, issued) });
+                    emitted.push(OwnTable::Attachments.put(binding.attachment_row(descendant, issued)));
                 }
                 CarrierBindingVerdict::LineageAttach(LineageAttach { unit, descendant, witness: witness.ok_or_else(invalid)? })
             }
@@ -1450,9 +1494,9 @@ fn bind_carrier(
                     }
                     let issued_at = i64::try_from(position.0).map_err(|_| invalid())?;
                     issued.insert(key, unit);
-                    emitted.push(Write::Put { table: table.clone(), row: binding.live_row(unit, issued_at) });
+                    emitted.push(OwnTable::LiveBindings.put(binding.live_row(unit, issued_at)));
                     if let Some(key) = attachment {
-                        emitted.push(Write::Delete { table: attachments.clone(), key, valid: DeleteValidTime::All, units: BTreeSet::new() });
+                        emitted.push(Ended::Attachment.write(attachments.clone(), key));
                     }
                 }
                 CarrierBindingVerdict::Binding { decision, adopted_from: descendant }
@@ -2249,7 +2293,7 @@ fn sweep_expired<V: Predecessor>(view: &AtCommit<'_, V>, entries: &[ExpiryEntry]
         let mut visible: Vec<Option<i64>> = versions.iter().map(|row| row.expires).collect();
         let removes = crate::seek::swept(&visible, view.time);
         if removes {
-            writes.push(Write::Delete { table: table.clone(), key: key.clone(), valid: DeleteValidTime::All, units: BTreeSet::new() });
+            writes.push(Ended::Swept.write(table.clone(), key.clone()));
             visible.clear();
         }
         let expiries: BTreeSet<_> = group.iter().map(|entry| entry.expires)

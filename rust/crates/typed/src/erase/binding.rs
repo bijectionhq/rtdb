@@ -7,7 +7,9 @@ use rtdb_value::{coord::{DatabaseId, Version}, hash::Digest, labels::{ProtectedR
 use sha2::{Digest as _, Sha256};
 
 use crate::{
+    client_write::gate::Owner,
     filter::{Column, Compare, Filter, Keyset, OrderKey, Predicate, ValidSelect},
+    judge::own_write::OwnTable,
     model::{ColumnDef, ColumnType, IndexDef, IndexKind, PlaceBy, Row, TableDef, TableName, ValidTime, Value},
     query::{Projection, Query, Shape},
 };
@@ -80,18 +82,21 @@ pub fn stored_unit(rows: &[Row], time: i64, point: Option<BindingPoint>) -> Resu
 #[derive(Debug)]
 pub struct BindingRowError;
 
+pub(crate) const LIVE: &str = "unit_bindings";
+pub(crate) const ATTACHMENTS: &str = "unit_lineage_attachments";
+
 #[allow(clippy::expect_used, reason = "The name is a constant that the rules of table names admit.")]
 pub fn table() -> TableName {
-    TableName::new("sys", "unit_bindings").expect("the binding table has a fixed name")
+    TableName::new("sys", LIVE).expect("the binding table has a fixed name")
 }
 
 #[allow(clippy::expect_used, reason = "The name is a constant that the rules of table names admit.")]
 pub fn attachment_table() -> TableName {
-    TableName::new("sys", "unit_lineage_attachments").expect("the lineage attachment table has a fixed name")
+    TableName::new("sys", ATTACHMENTS).expect("the lineage attachment table has a fixed name")
 }
 
 pub fn is_system_table(name: &TableName) -> bool {
-    *name == table() || *name == attachment_table()
+    OwnTable::named(name).is_some_and(|own| own.owner() == Owner::Bindings)
 }
 
 /// Whether `row` is a live binding or lineage attachment creation in `table`

@@ -44,6 +44,8 @@ use rtdb_value::place::row_key;
 use sha2::{Digest as _, Sha256};
 
 use crate::{
+    client_write::gate::Owner,
+    judge::own_write::OwnTable,
     model::{ColumnDef, ColumnType, IndexDef, IndexKind, PLACE, PlaceBy, Row, StagedIndex, TableDef, TableName, TotalBound, ValidTime, Value},
     submit::{BoundGroup, Mutation, Predecessor, Refusal, Submit, SubmitSite},
 };
@@ -51,11 +53,11 @@ use crate::{
 /// The logical place both tables key their rows at.
 pub const BOUND_PLACE: &[u8] = b"bound";
 
-const PARENTS: &str = "bounds";
-const BLOCKS: &str = "bound_blocks";
-const TIMES: &str = "bound_times";
-const ENDS: &str = "bound_ends";
-const SEEDS: &str = "bound_seeds";
+pub(crate) const PARENTS: &str = "bounds";
+pub(crate) const BLOCKS: &str = "bound_blocks";
+pub(crate) const TIMES: &str = "bound_times";
+pub(crate) const ENDS: &str = "bound_ends";
+pub(crate) const SEEDS: &str = "bound_seeds";
 
 fn table(name: &str) -> TableName { TableName { schema: "sys".to_owned(), name: name.to_owned() } }
 
@@ -133,7 +135,7 @@ pub fn ledger_tables() -> [TableDef; 5] {
 
 /// Whether `table` holds bounds, which only the commit judge writes.
 pub fn is_bound_table(table: &TableName) -> bool {
-    table.schema == "sys" && matches!(table.name.as_str(), PARENTS | BLOCKS | TIMES | ENDS | SEEDS)
+    OwnTable::named(table).is_some_and(|own| own.owner() == Owner::Bounds)
 }
 
 /// How many leading bytes of a bound's identity name its table ([`table_prefix`]).

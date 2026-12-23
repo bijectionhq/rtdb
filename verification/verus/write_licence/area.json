@@ -1,7 +1,9 @@
 {
-  "summary": "Which row changes the frame of a typed record may hold: a change to a row that a client may write needs an operation that names it, the judge's own changes stay in the ledgers of the bounds and in the unit bindings, a page of the writer puts nothing but the refunds of a sweep into those ledgers, each change that admission clears is explained, and a record that the log holds replays wherever an earlier build replayed it.",
+  "summary": "Which row changes the frame of a typed record may hold: a change to a row that a client may write needs an operation that names it, the judge's own changes stay in the ledgers of the bounds and in the unit bindings, a page of the writer puts nothing but the refunds of a sweep into those ledgers, each change that admission clears is explained, and a record that the log holds replays wherever an earlier build replayed it. Each put and each end that the judge makes on its own account is one of a closed set, and the check admits every one before an append.",
   "caller_sources": [
-    "rust/crates/tx/src/transact/adapter_resolve/replay.rs"
+    "rust/crates/tx/src/transact/adapter_resolve/replay.rs",
+    "rust/crates/typed/src/judge.rs",
+    "rust/crates/typed/src/judge/bounds.rs"
   ],
   "flags": [
     "--no-external-by-default"
@@ -15,7 +17,11 @@
     "proof::laws::a_page_puts_only_refunds": "verification/verus/write_licence/laws.rs",
     "proof::licence::ruling": "rust/crates/tx/src/transact/adapter_resolve/licence.rs",
     "proof::laws::a_recorded_change_replays_as_before": "verification/verus/write_licence/laws.rs",
-    "proof::laws::an_append_is_never_reported_later": "verification/verus/write_licence/laws.rs"
+    "proof::laws::an_append_is_never_reported_later": "verification/verus/write_licence/laws.rs",
+    "proof::own_write::OwnTable::owner": "rust/crates/typed/src/judge/own_write.rs",
+    "proof::own_write::Ended::span": "rust/crates/typed/src/judge/own_write.rs",
+    "proof::laws::a_put_of_the_judge_is_appended": "verification/verus/write_licence/laws.rs",
+    "proof::laws::an_end_of_the_judge_is_appended": "verification/verus/write_licence/laws.rs"
   },
   "controls": {
     "a_page_puts_a_row": {
@@ -133,6 +139,23 @@
         {
           "file": "rust/crates/tx/src/transact/adapter_resolve/licence.rs",
           "function": "ruling",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_reclaimed_row_ends_from_the_commit": {
+      "defect": "A page of the reclamation ends a ledger row from its commit on, which the check of the page refuses.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/own_write.rs",
+          "find": "Self::Block | Self::Time => Span::FromCommit,\n            Self::Attachment | Self::Swept | Self::Reclaimed => Span::Always,",
+          "replace": "Self::Block | Self::Time | Self::Reclaimed => Span::FromCommit,\n            Self::Attachment | Self::Swept => Span::Always,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/own_write.rs",
+          "function": "span",
           "category": "postcondition not satisfied"
         }
       ]

@@ -5,8 +5,8 @@
         "rust/crates/typed/src/judge.rs"
       ],
       "require": {
-        "LW the exact descendant witness precedes ordered closure and attachment": "\\.witness\\(binding, binding\\.intent\\.unit\\(\\), descendant\\)[\\s\\S]*?let witness = adoption_witness\\(overlay\\.view\\.view, binding, mutation, binding_ref_index\\)\\?;[\\s\\S]*?let evidence = overlay\\.view\\.view\\.unit_binding\\(binding, &carrier_key\\)\\?;[\\s\\S]*?if closing\\.contains\\(&bytes\\) \\{ return Err\\(closed\\(\\)\\); \\}[\\s\\S]*?BindingIntent::Attach \\{ descendant, \\.\\. \\} => \\{\\s*if attachment\\.is_none\\(\\)[\\s\\S]*?row: binding\\.attachment_row\\(descendant, issued\\)",
-        "LW adoption removes the corresponding subject record only when it creates a binding": "if append_binding \\{\\s*if !binding_time\\.admits_create\\(unit\\)[\\s\\S]*?binding\\.live_row\\(unit, issued_at\\)[\\s\\S]*?if let Some\\(key\\) = attachment \\{\\s*emitted\\.push\\(Write::Delete \\{ table: attachments\\.clone\\(\\), key, valid: DeleteValidTime::All, units: BTreeSet::new\\(\\) \\}\\);"
+        "LW the exact descendant witness precedes ordered closure and attachment": "\\.witness\\(binding, binding\\.intent\\.unit\\(\\), descendant\\)[\\s\\S]*?let witness = adoption_witness\\(overlay\\.view\\.view, binding, mutation, binding_ref_index\\)\\?;[\\s\\S]*?let evidence = overlay\\.view\\.view\\.unit_binding\\(binding, &carrier_key\\)\\?;[\\s\\S]*?if closing\\.contains\\(&bytes\\) \\{ return Err\\(closed\\(\\)\\); \\}[\\s\\S]*?BindingIntent::Attach \\{ descendant, \\.\\. \\} => \\{\\s*if attachment\\.is_none\\(\\)[\\s\\S]*?OwnTable::Attachments\\.put\\(binding\\.attachment_row\\(descendant, issued\\)\\)",
+        "LW adoption removes the corresponding subject record only when it creates a binding": "if append_binding \\{\\s*if !binding_time\\.admits_create\\(unit\\)[\\s\\S]*?binding\\.live_row\\(unit, issued_at\\)[\\s\\S]*?if let Some\\(key\\) = attachment \\{\\s*emitted\\.push\\(Ended::Attachment\\.write\\(attachments\\.clone\\(\\), key\\)\\);"
       }
     },
     {

@@ -1478,7 +1478,7 @@ class TransactionShellTests(ShellCase):
             ("LW the exact descendant witness precedes ordered closure and attachment",
              "if attachment.is_none() {", "if true {"),
             ("LW adoption removes the corresponding subject record only when it creates a binding",
-             "emitted.push(Write::Delete { table: attachments.clone(), key, valid: DeleteValidTime::All, units: BTreeSet::new() });",
+             "emitted.push(Ended::Attachment.write(attachments.clone(), key));",
              "let _ = key;"),
             ("LW replay requires the exact recorded anchor-owner verdict",
              "if recorded != expected { return Err(invalid_record()); }", "if false { return Err(invalid_record()); }"),
@@ -3834,7 +3834,7 @@ class TransactionShellTests(ShellCase):
         self.check_rejected_replacements(
             shell,
             "an ended bound leaves one row naming its generation, and none of its ledger rows is read or deleted (SHARD-v2 R59)",
-            "ends.push(Write::Put { table: bound::bound_ends_table().table, row });",
+            "ends.push(OwnTable::Ends.put(row));",
             ("let _ = row;",),
             occurrences=2,
         )

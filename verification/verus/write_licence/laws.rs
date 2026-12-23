@@ -2,6 +2,7 @@
 // admission judges the operations of a client, and `licensed` the one by which that check judges the writes of a record.
 use crate::gate::{may_touch, Act, Caller, Owner};
 use crate::licence::{licensed, ruling, By, Change, Occasion};
+use crate::own_write::{Ended, OwnTable, Span};
 use vstd::prelude::*;
 
 verus! {
@@ -49,6 +50,44 @@ fn a_page_puts_only_refunds(sweeps: bool, owner: Owner, bare: bool) {
     assert(put is Given ==> sweeps && owner is Bounds && bare);
     assert(!(put is Given) ==> put is Refused);
     assert(erase is Refused && drop is Refused);
+}
+
+/// Each put that the judge makes on its own account is appended in a batch, and in a sweep where it goes to the ledger of a
+/// bound. No operation has to name it. A row of these tables depends on no unit.
+fn a_put_of_the_judge_is_appended(own: OwnTable) {
+    let owner = own.owner();
+    let batch = ruling(Occasion::BeforeAppend, licensed(By::Batch, owner, Change::Put, false, true));
+    let sweep = ruling(Occasion::BeforeAppend, licensed(By::Sweep, owner, Change::Put, false, true));
+    assert(batch is Pass);
+    assert(owner is Bounds ==> sweep is Pass);
+}
+
+/// Each end that the judge makes on its own account is appended in every decision that makes it. `owner` is whose row a sweep
+/// ends, which can be any. A new reason to end a row has no answer here until one is written.
+fn an_end_of_the_judge_is_appended(ended: Ended, owner: Owner) {
+    let change = match ended.span() { Span::Always => Change::RemoveAlways, Span::FromCommit => Change::RemoveFromCommit };
+    let before = Occasion::BeforeAppend;
+    match ended {
+        Ended::Block | Ended::Time => {
+            let batch = ruling(before, licensed(By::Batch, Owner::Bounds, change, false, true));
+            let sweep = ruling(before, licensed(By::Sweep, Owner::Bounds, change, false, true));
+            assert(batch is Pass && sweep is Pass);
+        }
+        // The check matches it with the binding that takes its place, so it is named.
+        Ended::Attachment => {
+            let batch = ruling(before, licensed(By::Batch, OwnTable::Attachments.owner(), change, true, true));
+            assert(batch is Pass);
+        }
+        Ended::Swept => {
+            let row = ruling(before, licensed(By::Sweep, owner, change, false, true));
+            let postings = ruling(before, licensed(By::Sweep, owner, Change::EndExpiries, false, true));
+            assert(row is Pass && postings is Pass);
+        }
+        Ended::Reclaimed => {
+            let page = ruling(before, licensed(By::Reclaim, Owner::Bounds, change, false, true));
+            assert(page is Pass);
+        }
+    }
 }
 
 /// What the build before this table replayed of a batch, by the arms it had: a removal over all time or over an interval

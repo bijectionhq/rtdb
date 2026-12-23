@@ -57,13 +57,13 @@ use verdict::{Netted, earliest, gathered, netted};
 use crate::bound::ledger::{self, BlockRow, BoundRow, Judged, Mode, OnFull};
 use rtdb_value::{coord::{HOME_OWNER, Version}, labels::BoundAuthority, tighter_limit::tighter_limit};
 
-use super::{AtCommit, Overlay};
+use super::{AtCommit, Overlay, own_write::{Ended, OwnTable}};
 use crate::{
     bound::{self, exposure::{self, Listed}, timeline::{At, Fault, Timeline, span}, BoundKey, LedgerKey, SeedRow},
     model::{Defined, IndexKind, Row, StagedIndex, TableDef, TableName, TotalBound},
     submit::{
         AdmittedBoundFit, BoundContributors, BoundCrossing, BoundDebits, BoundDisposition, BoundGroup, BoundSeedPage, BoundedAdd,
-        Branch, Capacity, DeleteValidTime, Head, LedgerRow, Lineage, Mutation, Predecessor, Refusal, SubmitSite, Write,
+        Branch, Capacity, Head, LedgerRow, Lineage, Mutation, Predecessor, Refusal, SubmitSite, Write,
     },
 };
 
@@ -363,8 +363,8 @@ impl GroupPlan {
             for (&at, &change) in &step.changes { timeline.shift(at, change).map_err(fault)?; }
         }
         Ok(Ok(timeline.moved().map(|(place, node)| match node {
-            Some(node) => Write::Put { table: table.clone(), row: bound::time_row(&self.ledger, place, node) },
-            None => delete(table.clone(), self.ledger.time_key(place)),
+            Some(node) => OwnTable::Times.put(bound::time_row(&self.ledger, place, node)),
+            None => Ended::Time.write(table.clone(), self.ledger.time_key(place)),
         }).collect()))
     }
 }
@@ -943,8 +943,6 @@ fn ledger_write_key(write: &Write) -> Result<(TableName, Vec<u8>), Refusal> {
     }
 }
 
-fn delete(table: TableName, key: Vec<u8>) -> Write { Write::Delete { table, key, valid: DeleteValidTime::FromCommit, units: BTreeSet::new() } }
-
 /// The ends of the bound generations the batch's definitions end (SHARD-v2 R59), and the seeds its stages begin. For each table it
 /// drops or defines anew, every bound of its committed definition ends, and for each table it redefines, every bound the new
 /// definition no longer declares ([`bound::ending`]). A seeded generation ends once it is neither staged nor declared. An end is one
@@ -963,7 +961,7 @@ pub(super) fn ended<V: Predecessor>(view: &AtCommit<'_, V>, overlay: &Overlay<'_
         for index in bound::ending(&committed.def, next.as_ref()) {
             let generation = *committed.bounds.get(index).ok_or(Refusal::EvidenceUnavailable)?;
             let row = bound::end_row(table, index, generation).ok_or(Refusal::EvidenceUnavailable)?;
-            ends.push(Write::Put { table: bound::bound_ends_table().table, row });
+            ends.push(OwnTable::Ends.put(row));
         }
         let evolved: Evolved = writes.iter().rev().find_map(|write| match write {
             Write::Define { def, lineage: Lineage::Evolves { staged, bounds, .. }, .. } if def.table == *table => Some((staged.clone(), bounds.clone())),
@@ -971,13 +969,13 @@ pub(super) fn ended<V: Predecessor>(view: &AtCommit<'_, V>, overlay: &Overlay<'_
         }).unwrap_or_default();
         for (index, generation) in abandoned(&committed.staged, &evolved) {
             let row = bound::end_row(table, index, generation).ok_or(Refusal::EvidenceUnavailable)?;
-            ends.push(Write::Put { table: bound::bound_ends_table().table, row });
+            ends.push(OwnTable::Ends.put(row));
         }
         // A seed begun here has counted no row.
         for (index, generation) in evolved.0.iter().filter_map(|stage| Some((&stage.index.name, stage.seed?))) {
             if committed.staged.iter().any(|stage| stage.index.name == *index && stage.seed == Some(generation)) { continue; }
             let seed = SeedRow { table: table.clone(), index: index.clone(), generation, reached: None, whole: false };
-            ends.push(Write::Put { table: bound::bound_seeds_table().table, row: seed.row().ok_or(Refusal::EvidenceUnavailable)? });
+            ends.push(OwnTable::Seeds.put(seed.row().ok_or(Refusal::EvidenceUnavailable)?));
         }
     }
     Ok(ends)
@@ -1001,7 +999,7 @@ pub(super) fn seed<V: Predecessor>(view: &AtCommit<'_, V>, head: Head, page: &Bo
     let held = seed_row(view, &page.table, &page.index, page.generation)?;
     if held.whole || held.reached != page.after { return Ok(Vec::new()); }
     let next = SeedRow { whole: page.through.is_none(), reached: page.through.clone().or(held.reached.clone()), ..held };
-    Ok(vec![Write::Put { table: bound::bound_seeds_table().table, row: next.row().ok_or(Refusal::EvidenceUnavailable)? }])
+    Ok(vec![OwnTable::Seeds.put(next.row().ok_or(Refusal::EvidenceUnavailable)?)])
 }
 
 /// The deletes of a reclamation page (SHARD-v2 R59): each nominated row that is stored and whose generation has ended. No judge reads
@@ -1012,7 +1010,7 @@ pub(super) fn reclaim<V: Predecessor>(view: &AtCommit<'_, V>, rows: &[LedgerRow]
     for LedgerRow { table, key } in rows {
         let end = bound::end_key(table, key).ok_or(Refusal::EvidenceUnavailable)?;
         if view.view.versions(&ends, &end)?.is_empty() || view.view.versions(table, key)?.is_empty() { continue; }
-        writes.push(Write::Delete { table: table.clone(), key: key.clone(), valid: DeleteValidTime::All, units: BTreeSet::new() });
+        writes.push(Ended::Reclaimed.write(table.clone(), key.clone()));
     }
     Ok(writes)
 }
@@ -1089,12 +1087,13 @@ fn refusal(unread: Unread) -> Refusal {
 }
 
 fn parent_write(key: &LedgerKey, parent: &BoundRow) -> Result<Write, Refusal> {
-    Ok(Write::Put { table: bound::bounds_table().table, row: bound::parent_row(key, parent).ok_or(Refusal::EvidenceUnavailable)? })
+    Ok(OwnTable::Parents.put(bound::parent_row(key, parent).ok_or(Refusal::EvidenceUnavailable)?))
 }
 
 /// The write of a block that moved. An emptied block is deleted, so a parent lists every block row there is.
 fn block_write(key: &LedgerKey, parent: &BoundRow, owner: u64, block: &BlockRow) -> Result<Write, Refusal> {
-    let table = bound::bound_blocks_table().table;
-    if !parent.stores(owner, block).ok_or(Refusal::EvidenceUnavailable)? { return Ok(delete(table, key.block_key(owner))); }
-    Ok(Write::Put { table, row: bound::block_row(key, owner, block).ok_or(Refusal::EvidenceUnavailable)? })
+    if !parent.stores(owner, block).ok_or(Refusal::EvidenceUnavailable)? {
+        return Ok(Ended::Block.write(OwnTable::Blocks.table(), key.block_key(owner)));
+    }
+    Ok(OwnTable::Blocks.put(bound::block_row(key, owner, block).ok_or(Refusal::EvidenceUnavailable)?))
 }

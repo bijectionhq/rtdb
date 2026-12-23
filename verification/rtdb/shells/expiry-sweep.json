@@ -6,7 +6,7 @@
       ],
       "require": {
         "the page waits for its assigned commit time": "entries\\.iter\\(\\)\\.any\\(\\|entry\\| entry\\.expires > view\\.time\\)",
-        "every visible version must be expired for the ordinary delete over all valid time": "let mut visible: Vec<Option<i64>> = versions\\.iter\\(\\)\\.map\\(\\|row\\| row\\.expires\\)\\.collect\\(\\);\\s*let removes = crate::seek::swept\\(&visible, view\\.time\\);\\s*if removes \\{\\s*writes\\.push\\(Write::Delete \\{ table: table\\.clone\\(\\), key: key\\.clone\\(\\), valid: DeleteValidTime::All, units: BTreeSet::new\\(\\) \\}\\);",
+        "every visible version must be expired for the ordinary delete over all valid time": "let mut visible: Vec<Option<i64>> = versions\\.iter\\(\\)\\.map\\(\\|row\\| row\\.expires\\)\\.collect\\(\\);\\s*let removes = crate::seek::swept\\(&visible, view\\.time\\);\\s*if removes \\{\\s*writes\\.push\\(Ended::Swept\\.write\\(table\\.clone\\(\\), key\\.clone\\(\\)\\)\\);",
         "entries still carried by a version of a kept row remain": "visible\\.clear\\(\\);\\s*\\}[\\s\\S]*?filter\\(\\|expires\\| crate::seek::unneeded\\(\\*expires, &visible\\)\\)"
       }
     },
