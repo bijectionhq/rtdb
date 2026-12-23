@@ -35,7 +35,8 @@
     "proof::laws::the_value_at_the_floor_stays": "verification/verus/value_line/laws.rs",
     "proof::laws::an_undone_value_is_gone": "verification/verus/value_line/laws.rs",
     "proof::laws::a_higher_value_enters": "verification/verus/value_line/laws.rs",
-    "proof::value_line::ValueLine::last": "rust/crates/fold-persisted/src/history/value_line.rs"
+    "proof::value_line::ValueLine::last": "rust/crates/fold-persisted/src/history/value_line.rs",
+    "proof::value_line::ValueLine::enter_or_keep": "rust/crates/fold-persisted/src/history/value_line.rs"
   },
   "controls": {
     "a_cut_reads_the_first_entry": {
@@ -119,6 +120,23 @@
         {
           "file": "rust/crates/fold-persisted/src/history/value_line.rs",
           "function": "rise",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_older_entry_is_passed_over": {
+      "defect": "An entry below the last one is dropped without a refusal.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/value_line.rs",
+          "find": "if at.0 < last.0 { return Err(PastCut); }",
+          "replace": "if at.0 < last.0 { return Ok(()); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/value_line.rs",
+          "function": "enter_or_keep",
           "category": "postcondition not satisfied"
         }
       ]

@@ -5,9 +5,9 @@ use std::collections::BTreeMap;
 use prost::Message;
 use rtdb_history::admission::{AdmittedSchemas, SchemaAdmitted, SchemaInventory};
 use rtdb_typed::submit::GlobalRef;
-use rtdb_value::{coord::Version, error::Result, hash::Digest, id::TableRef, schema::{Schema, SchemaId}};
+use rtdb_value::{coord::Version, error::{Anomaly, Result}, hash::Digest, id::TableRef, schema::{Schema, SchemaId}};
 
-use super::{snapshots::{invalid, malformed}, value_line::ValueLine};
+use super::{snapshots::{invalid, malformed}, value_line::{PastCut, ValueLine}};
 use crate::{proto, schemas::{GLOBAL_GENERATIONS_ID, GLOBAL_GENERATIONS_NAME, SET_GLOBALS_ID, SET_GLOBALS_NAME}};
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -60,6 +60,10 @@ impl Schema for SetGlobals {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct GlobalGenerations(BTreeMap<Vec<u8>, ValueLine<()>>);
 
+fn out_of_order(_: PastCut) -> Anomaly {
+    Anomaly::from_code(crate::errors::INVALID_FOLD, "A named global edit lies below a generation that its key already has")
+}
+
 fn ordered_key<V>(map: &BTreeMap<Vec<u8>, V>, key: &[u8]) -> bool {
     !key.is_empty() && key.len() <= rtdb_typed::model::MAX_KEY_BYTES
         && map.last_key_value().is_none_or(|(last, _)| last.as_slice() < key)
@@ -68,11 +72,13 @@ fn ordered_key<V>(map: &BTreeMap<Vec<u8>, V>, key: &[u8]) -> bool {
 impl GlobalGenerations {
     pub(super) fn is_empty(&self) -> bool { self.0.is_empty() }
 
-    pub(super) fn fold(&mut self, record: &SetGlobals, version: Version) {
+    /// A key that `version` already set stays as it is. A key set above `version` refuses the record. The entries that a
+    /// head folds rise, but a checkpoint is not checked for a generation above its cut, so this is where one shows.
+    pub(super) fn fold(&mut self, record: &SetGlobals, version: Version) -> Result<()> {
         for key in record.0.keys() {
-            // A key that this version already set is on the line.
-            self.0.entry(key.clone()).or_default().enter(version, ());
+            self.0.entry(key.clone()).or_default().enter_or_keep(version, ()).map_err(out_of_order)?;
         }
+        Ok(())
     }
 
     pub(super) fn rewind(&mut self, cap: Version) {
@@ -162,7 +168,7 @@ impl super::DbHead {
         let version = next.head().basis.version();
         let index = next.index_mut();
         index.admitted = record.admit(&index.admitted, &crate::catalog::roots::base_inventory())?;
-        index.global_generations.fold(record, version);
+        index.global_generations.fold(record, version)?;
         Ok(next)
     }
 }
@@ -174,6 +180,17 @@ mod tests {
     use super::*;
     use rtdb_catalog::publish::ForkEdge;
     use crate::{catalog::roots::base_inventory, history::{DbHead, restore::Restore}, meta::HeadLimits};
+
+    #[test]
+    fn an_edit_below_a_held_generation_is_refused() {
+        let edit = SetGlobals(BTreeMap::from([(b"key".to_vec(), [7; 32])]));
+        let mut generations = GlobalGenerations::default();
+        generations.fold(&edit, Version(4)).unwrap();
+        generations.fold(&edit, Version(4)).unwrap();
+        let held = generations.clone();
+        assert_eq!(generations.fold(&edit, Version(3)).unwrap_err().code.name, crate::errors::INVALID_FOLD.name);
+        assert_eq!(generations, held);
+    }
 
     #[test]
     fn global_generations_checkpoint_and_restore_at_the_selected_version() {

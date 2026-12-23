@@ -39,7 +39,7 @@ pub enum Rise {
     Late,
 }
 
-/// A line has an entry above the cut that it should end by.
+/// A line has an entry above the cut that it should end by, or above the version that a new entry names.
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
 pub struct PastCut;
 
@@ -367,6 +367,33 @@ impl<T> ValueLine<T> {
         }
     }
 
+    /// Enters `value` from `at` on, or keeps the entry that already stands at `at`. Refuses a version below the last one.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires old(self).wf(),
+        ensures
+            final(self).wf(),
+            out is Err <==> old(self).view().len() > 0 && at.0 < old(self).view().last().0.0,
+            out is Ok ==> final(self).view().len() > 0 && final(self).view().last().0.0 == at.0,
+            out is Ok && !(old(self).view().len() > 0 && at.0 == old(self).view().last().0.0)
+                ==> final(self).view() == old(self).view().push((at, value)),
+            out is Err || (old(self).view().len() > 0 && at.0 == old(self).view().last().0.0)
+                ==> final(self).view() == old(self).view(),
+    ))]
+    pub fn enter_or_keep(&mut self, at: Version, value: T) -> Result<(), PastCut> {
+        match self.last_version() {
+            Some(last) => {
+                if at.0 < last.0 { return Err(PastCut); }
+                if at.0 == last.0 { return Ok(()); }
+            }
+            None => {}
+        }
+        let entered = self.enter(at, value);
+        #[cfg(verus_keep_ghost)]
+        proof! { assert(entered); }
+        let _ = entered;
+        Ok(())
+    }
+
     /// Gives the last entry another value from its own version on.
     #[cfg_attr(verus_keep_ghost, verus_spec(
         requires old(self).wf(),
@@ -503,6 +530,16 @@ mod tests {
         assert_eq!(line.last_version(), Some(Version(5)));
         line.restate_last(7);
         assert_eq!(line.entries(), [(Version(2), 20), (Version(5), 7)]);
+    }
+
+    #[test]
+    fn an_entry_below_the_last_one_is_refused_and_one_beside_it_is_kept() {
+        let mut held = line(&[2, 5]);
+        assert_eq!(held.enter_or_keep(Version(4), 1), Err(PastCut));
+        assert_eq!(held.enter_or_keep(Version(5), 1), Ok(()));
+        assert_eq!(held, line(&[2, 5]));
+        assert_eq!(held.enter_or_keep(Version(6), 60), Ok(()));
+        assert_eq!(held, line(&[2, 5, 6]));
     }
 
     #[test]

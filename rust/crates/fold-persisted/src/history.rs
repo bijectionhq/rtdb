@@ -736,7 +736,7 @@ impl IndexHead {
             // An owner's log of a K11 completion (R60 RE5(a)): each unit it names is purged through the version it landed at.
             IndexFamily::SetGlobals(change) => {
                 self.admitted = change.admit(&self.admitted, inventory)?;
-                self.global_generations.fold(&change, self.cut.basis.version());
+                self.global_generations.fold(&change, self.cut.basis.version())?;
             }
             IndexFamily::OwnerCounterEdit(edit) => {
                 self.admitted = edit.admit(&self.admitted, inventory)?;
