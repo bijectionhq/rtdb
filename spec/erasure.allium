@@ -1903,6 +1903,8 @@ rule FamilyEraseCompletesInTwoPhases {
 
 ---- Target retirement (E1/E2/E4 FamilyHead, gated)
 
+-- This section is a target. No writer records dated mint evidence and no retirement reads it yet, so no guarantee rests on it.
+-- The retirement that runs rests on the mint time inside each unit, on binding liveness and on the producers that its policy declares.
 -- E1 requires an authenticated dated admission for every fresh use of erasable work covered by the retirement rule.
 -- First mint evidence binds the exact written unit digest, founder, ordered origin and fixed class expiry to the committed transaction's R127 system time.
 -- Opening a committed transaction verifies the recorded origin and unit and preserves the original expiry.

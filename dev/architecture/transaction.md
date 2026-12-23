@@ -180,7 +180,9 @@ The SQL metrics relations return database-labelled timers, gauges and counters o
 A client can bind an erasure dependency stamp to an ordered decision.
 The canonical request and retry fingerprint commit to the stamp.
 The owner transaction writes a `CustodyEdep` section alongside its row effects, and replay checks it against the request and the effects.
-The ordered writer carries dated unit mint evidence in the same integrity-covered application batch as the resulting effect.
+The application batch has a field for dated unit mint evidence, for the gated retirement of `spec/erasure.allium`.
+No writer fills it and no decision reads it yet.
+Opening a batch that carries it checks it as follows.
 Sealing and authenticated opening compare the receipt basis with the frame's database and aligned version.
 The frame's R127 `system_time` binds the mint stamp, and reopening preserves the recorded expiry.
 
