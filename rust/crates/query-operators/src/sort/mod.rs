@@ -11,6 +11,7 @@ mod batches;
 mod bound_cutoff;
 mod flat_order;
 mod top_k;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod top_rows;
 mod work;
 
@@ -49,12 +50,13 @@ fn merge_sort(
         return Ok(());
     }
     let mid = len / 2;
-    merge_sort(&mut values[..mid], &mut scratch[..mid], compare)?;
-    merge_sort(&mut values[mid..], &mut scratch[mid..], compare)?;
-    let (left, right) = values.split_at(mid);
+    let (left, right) = values.split_at_mut(mid);
+    let (left_scratch, right_scratch) = scratch.split_at_mut(mid);
+    merge_sort(left, left_scratch, compare)?;
+    merge_sort(right, right_scratch, compare)?;
     let mut output = scratch.iter_mut();
     merge_ordinals(left.iter().copied().map(Ok), right.iter().copied().map(Ok), compare, |ordinal| {
-        *output.next().expect("Each input ordinal is written once") = ordinal;
+        *output.next().ok_or_else(|| crate::broken("A merge writes more ordinals than it read"))? = ordinal;
         Ok(())
     })?;
     values.copy_from_slice(scratch);

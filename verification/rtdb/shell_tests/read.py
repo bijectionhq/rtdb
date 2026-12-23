@@ -955,7 +955,7 @@ class ReadShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "sort-cutoff", "the full heap uses its worst surviving occurrence",
-            "let cutoff = self.heap[0];", ("let cutoff = self.heap[1];",),
+            "let cutoff = self.heap.first()?;", ("let cutoff = self.heap.last()?;",),
         )
 
         self.check_rejected_replacements(

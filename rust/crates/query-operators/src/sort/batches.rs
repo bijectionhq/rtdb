@@ -147,7 +147,7 @@ impl BatchSort {
                             && heap.cutoff_precedes(&self.plan, self.shape, &bound)?
                         {
                             key_types.validate()?;
-                            let heap = top_k.take().expect("active TopK heap");
+                            let heap = top_k.take().ok_or_else(|| crate::broken("The Top-K heap is gone"))?;
                             let offset = usize::try_from(std::mem::take(&mut self.offset)).unwrap_or(usize::MAX);
                             return Ok(Sorted::Memory(heap.finish(offset, &self.plan)?));
                         }
@@ -155,7 +155,7 @@ impl BatchSort {
                         continue;
                     }
                     Some(fallback_batch) => {
-                        let heap = top_k.take().expect("active TopK heap");
+                        let heap = top_k.take().ok_or_else(|| crate::broken("The Top-K heap is gone"))?;
                         if let Some(surviving) = heap.into_fallback_batch(&self.plan)? {
                             let row_bytes = sort_input_bytes(&surviving, &self.key_columns, context)?;
                             block.append(
@@ -274,14 +274,15 @@ impl BatchSort {
             while files.len() > 0 {
                 context.check_cancelled()?;
                 let count = files.len().min(MERGE_FAN_IN);
-                if count == 1 {
-                    merged.push(files.next().expect("the last run remains"))?;
+                if count == 1 && let Some(file) = files.next() {
+                    merged.push(file)?;
                 } else {
+                    let inputs = files.as_slice().get(..count).ok_or_else(|| crate::broken("A merge has no input runs"))?;
                     let file = Self::merge(
                         &self.plan,
                         &self.projection,
                         &self.key_columns,
-                        &files.as_slice()[..count],
+                        inputs,
                     )
                     .await?;
                     for _ in 0..count {
@@ -340,27 +341,26 @@ impl BatchSort {
                 .batch_rows
                 .min(usize::try_from(remaining).unwrap_or(usize::MAX));
             let mut positions = Vec::with_capacity(size);
-            let mut lanes: Vec<usize> = (0..runs.len()).filter(|&lane| runs[lane].key().is_some()).collect();
-            heap::arrange(&mut lanes, |lane| (runs[lane].key(), lane), |left, right| Run::precedes(left, right, plan));
+            let mut lanes: Vec<usize> = runs.iter().enumerate().filter(|(_, run)| run.key().is_some()).map(|(lane, _)| lane).collect();
+            heap::arrange(&mut lanes, |lane| (runs.get(lane).and_then(Run::key), lane), |left, right| Run::precedes(left, right, plan));
             while positions.len() < size {
                 context.check_cancelled()?;
                 let Some(&lane) = lanes.first() else { break };
-                let (row, reached_end) = runs[lane].advance(plan, key_columns)?;
+                let (row, reached_end) = runs.get_mut(lane).ok_or_else(|| crate::broken("The winning run is absent"))?
+                    .advance(plan, key_columns)?;
                 positions.push((lane, row));
                 // Keep every source batch alive until this output page has been gathered.
                 if reached_end {
                     break;
                 }
-                heap::sift(&mut lanes, 0, |lane| (runs[lane].key(), lane), |left, right| Run::precedes(left, right, plan));
+                heap::sift(&mut lanes, 0, |lane| (runs.get(lane).and_then(Run::key), lane), |left, right| Run::precedes(left, right, plan));
             }
             if positions.is_empty() {
                 break;
             }
-            let batch = gather(positions.iter().copied(), projection, context.memory(), |lane| {
-                runs[lane]
-                    .batch()
-                    .expect("a selected lane owns its batch")
-            })?;
+            #[allow(clippy::indexing_slicing, clippy::expect_used, reason = "`positions` names runs that gave a row to this page, and a run keeps its batch until the page is gathered.")]
+            let source = |lane: usize| runs[lane].batch().expect("a selected lane owns its batch");
+            let batch = gather(positions.iter().copied(), projection, context.memory(), source)?;
             for run in &mut runs {
                 run.release_if_drained();
             }
@@ -478,7 +478,7 @@ impl Block {
             .checked_mul(size_of::<(usize, usize)>() + size_of::<usize>())
             .and_then(|size| size.checked_add(256))
             .ok_or_else(sort_size_error)?;
-        let scratch = Arc::get_mut(&mut self.scratch).expect("sort block owns its reservation");
+        let scratch = crate::sole(&mut self.scratch)?;
         scratch.grow_to(scratch.bytes().checked_add(base).ok_or_else(sort_size_error)?)?;
         observe_scalar_keys(&batch, columns, shape, types, plan)?;
         self.positions.reserve_exact(batch.len);
@@ -492,12 +492,10 @@ impl Block {
     fn order(self, plan: &SortPlan, key_columns: &[usize], shape: BatchShape) -> Result<MemoryRun> {
         let context = plan.work.as_ref();
         let len = self.positions.len();
-        let row_at = |index: usize| {
-            let (source, row) = self.positions[index];
-            (
-                &self.batches[source].as_ref().expect("block holds every input page").batch,
-                row,
-            )
+        let row_at = |index: usize| -> Result<(&ColumnBatch, usize)> {
+            let &(source, row) = self.positions.get(index).ok_or_else(absent_row)?;
+            let source = self.batches.get(source).and_then(Option::as_ref).ok_or_else(absent_row)?;
+            Ok((&source.batch, row))
         };
         let limit = usize::try_from(plan.limit).unwrap_or(usize::MAX);
         let bytes = sort_scratch_bytes(len)?;
@@ -508,7 +506,7 @@ impl Block {
             context.check_cancelled_at(comparisons)?;
             comparisons += 1;
             keys.compare(left_index, right_index, plan, &|index| {
-                let (batch, row) = row_at(index);
+                let (batch, row) = row_at(index)?;
                 comparison_key(batch, row, plan, key_columns, shape)
             })
         };
@@ -522,8 +520,8 @@ impl Block {
                 source.remaining = 0;
             }
             for &index in &order {
-                let (source, _) = positions[index];
-                batches[source].as_mut().expect("selected page still exists").remaining += 1;
+                let &(source, _) = positions.get(index).ok_or_else(absent_row)?;
+                batches.get_mut(source).and_then(Option::as_mut).ok_or_else(absent_row)?.remaining += 1;
             }
             for source in &mut batches {
                 if source.as_ref().is_some_and(|source| source.remaining == 0) {
@@ -537,7 +535,7 @@ impl Block {
             .saturating_add(order.capacity().saturating_mul(size_of::<usize>()))
             .saturating_add(batches.capacity().saturating_mul(size_of::<Option<Source>>()))
             .saturating_add(256);
-        let scratch_size = Arc::get_mut(&mut scratch).expect("sort block owns its reservation");
+        let scratch_size = crate::sole(&mut scratch)?;
         if bytes > scratch_size.bytes() {
             scratch_size.grow_to(bytes)?;
         } else {
@@ -564,7 +562,8 @@ fn observe_scalar_keys(
         && columns
             .iter()
             .zip(&types.values)
-            .all(|(&column, known)| covered_arrow_key(&batch.columns[column], batch.len, known, context.memory()))
+            .all(|(&column, known)| batch.columns.get(column)
+                .is_some_and(|column| covered_arrow_key(column, batch.len, known, context.memory())))
     {
         return context.check_cancelled();
     }
@@ -575,7 +574,7 @@ fn observe_scalar_keys(
             .reserve(key_bound(batch, columns, row, size_of::<KeyObservation>())?)?;
         let values = columns
             .iter()
-            .map(|&column| observe_key(&batch.columns[column], row, shape))
+            .map(|&column| observe_key(crate::column_at(batch, column)?, row, shape))
             .collect::<Result<Vec<_>>>()?;
         types.observe(&values, plan)?;
     }
@@ -714,13 +713,13 @@ pub(super) fn cutoff_precedes<'a>(
     limit: usize,
     ordered: usize,
     bound: &OrderBound,
-    at: impl FnOnce(usize) -> (&'a ColumnBatch, usize),
+    at: impl FnOnce(usize) -> Option<(&'a ColumnBatch, usize)>,
 ) -> Result<bool> {
-    let [key, tail @ ..] = plan.order.as_slice() else {
+    let ([key, tail @ ..], [column, tie_columns @ ..]) = (plan.order.as_slice(), columns) else {
         return Ok(false);
     };
     let direction = Direction::new(key.descending, key.nulls_first);
-    let key_type = &plan.schema.fields()[columns[0]].data_type;
+    let key_type = &crate::field_at(&plan.schema, *column)?.data_type;
     if !bound_cutoff::consults(
         direction == bound.direction(),
         is_bound_comparable_type(key_type),
@@ -729,7 +728,7 @@ pub(super) fn cutoff_precedes<'a>(
     ) {
         return Ok(false);
     }
-    let (batch, row) = at(limit - 1);
+    let Some((batch, row)) = at(limit - 1) else { return Ok(false); };
     if matches!(bound.key(), OrderKey::Float(value) if !value.get().is_finite()) {
         return Ok(false);
     }
@@ -737,7 +736,7 @@ pub(super) fn cutoff_precedes<'a>(
         .work
         .memory()
         .reserve(key_bound(batch, columns, row, size_of::<Value>())?)?;
-    let value = batch.columns[columns[0]].execution_value(row, shape.admits_dates())?;
+    let value = crate::column_at(batch, *column)?.execution_value(row, shape.admits_dates())?;
     let zone = ZoneId::parse(plan.work.timezone())?;
     let key = OrderKey::from_value(&value, zone)?;
     if matches!(&key, OrderKey::Float(value) if !value.get().is_finite()) {
@@ -748,14 +747,14 @@ pub(super) fn cutoff_precedes<'a>(
         (rtdb_value::truth::Order::Less | rtdb_value::truth::Order::Greater, _) => None,
         (_, []) => None,
         (_, [tie]) => {
-            let iid_column = columns[1];
-            let field = &plan.schema.fields()[iid_column];
+            let Some(&iid_column) = tie_columns.first() else { return Ok(false); };
+            let field = crate::field_at(&plan.schema, iid_column)?;
             let is_iid = field.name == rtdb_format::system_column::SystemColumn::Iid.name()
                 && field.data_type == LogicalType::Scalar(ScalarType::FixedSizeBinary(16));
             if !bound_cutoff::iid_tie(direction.descending, tie.descending, is_iid) {
                 return Ok(false);
             }
-            let Value::FixedSizeBinary(iid) = batch.columns[iid_column].execution_value(row, shape.admits_dates())? else {
+            let Value::FixedSizeBinary(iid) = crate::column_at(batch, iid_column)?.execution_value(row, shape.admits_dates())? else {
                 return Ok(false);
             };
             Some(u128::from_be_bytes(*Iid::from_slice(&iid)?.as_bytes()))
@@ -776,8 +775,8 @@ impl MemoryRun {
         bound: &OrderBound,
     ) -> Result<bool> {
         cutoff_precedes(plan, columns, shape, limit, self.order.len(), bound, |index| {
-            let (source, row) = self.positions[self.order.as_slice()[index]];
-            (&self.batches[source].as_ref().expect("selected page still exists").batch, row)
+            let &(source, row) = self.positions.get(*self.order.as_slice().get(index)?)?;
+            Some((&self.batches.get(source)?.as_ref()?.batch, row))
         })
     }
 
@@ -793,16 +792,15 @@ impl MemoryRun {
         let context = plan.work.as_ref();
         let count = self.order.len().min(maximum);
         let _scratch = context.memory().reserve(256 + count.saturating_mul(std::mem::size_of::<(usize, usize)>()))?;
-        let positions = self.order.as_slice()[..count]
-            .iter()
-            .map(|&index| self.positions[index]);
-        let batch = gather(positions, columns, context.memory(), |source| {
-            &self.batches[source].as_ref().expect("selected page still exists").batch
-        })?;
+        #[allow(clippy::indexing_slicing, reason = "`order` holds places in `positions`.")]
+        let positions = self.order.as_slice().iter().take(count).map(|&index| self.positions[index]);
+        #[allow(clippy::indexing_slicing, clippy::expect_used, reason = "A page stays until the last of its rows in `order` is out.")]
+        let page = |source: usize| &self.batches[source].as_ref().expect("selected page still exists").batch;
+        let batch = gather(positions, columns, context.memory(), page)?;
         for index in self.order.by_ref().take(count) {
-            let (source, _) = self.positions[index];
-            let slot = &mut self.batches[source];
-            let page = slot.as_mut().expect("selected page still exists");
+            let &(source, _) = self.positions.get(index).ok_or_else(absent_row)?;
+            let slot = self.batches.get_mut(source).ok_or_else(absent_row)?;
+            let page = slot.as_mut().ok_or_else(absent_row)?;
             page.remaining -= 1;
             if page.remaining == 0 {
                 *slot = None;
@@ -853,7 +851,7 @@ fn key_bound(batch: &ColumnBatch, columns: &[usize], row: usize, slot: usize) ->
         .ok_or_else(sort_size_error)?;
     columns.iter().try_fold(base, |bytes, &column| {
         bytes
-            .checked_add(batch.columns[column].bound(row)?)
+            .checked_add(crate::column_at(batch, column)?.bound(row)?)
             .ok_or_else(sort_size_error)
     })
 }
@@ -881,9 +879,7 @@ impl Runs {
                 .checked_mul(256)
                 .and_then(|bytes| bytes.checked_add(256))
                 .ok_or_else(sort_size_error)?;
-            Arc::get_mut(&mut self.reservation)
-                .expect("run list owns its reservation")
-                .grow_to(bytes)?;
+            crate::sole(&mut self.reservation)?.grow_to(bytes)?;
             self.files.reserve_exact(capacity - self.files.len());
         }
         self.files.push(file);
@@ -906,6 +902,8 @@ impl Key {
     }
 }
 
+fn absent_row() -> rtdb_value::error::Anomaly { crate::broken("A sorted row has no key or page") }
+
 struct BlockKeys {
     keys: Vec<Option<Key>>,
     _reservation: Arc<MemoryReservation>,
@@ -920,9 +918,8 @@ impl BlockKeys {
     }
 
     fn load(&mut self, index: usize, read: &impl Fn(usize) -> Result<Key>) -> Result<()> {
-        if self.keys[index].is_none() {
-            self.keys[index] = Some(read(index)?);
-        }
+        let slot = self.keys.get_mut(index).ok_or_else(absent_row)?;
+        if slot.is_none() { *slot = Some(read(index)?); }
         Ok(())
     }
 
@@ -935,8 +932,10 @@ impl BlockKeys {
     ) -> Result<Ordering> {
         self.load(left, read)?;
         self.load(right, read)?;
-        let [left, right] = [left, right].map(|index| self.keys[index].as_ref().expect("loaded sort key"));
-        Ok(left.compare(right, plan))
+        match (self.keys.get(left), self.keys.get(right)) {
+            (Some(Some(left)), Some(Some(right))) => Ok(left.compare(right, plan)),
+            _ => Err(absent_row()),
+        }
     }
 }
 
@@ -992,6 +991,7 @@ impl Run {
     }
 
     /// Whether the left run gives the next row. Among equal keys the earlier run does, which keeps the sort stable.
+    #[allow(clippy::unreachable, reason = "The heap holds only runs with a next row: a run that ends its batch ends the page.")]
     fn precedes(left: (Option<&Key>, usize), right: (Option<&Key>, usize), plan: &SortPlan) -> bool {
         let ((Some(left_key), left), (Some(right_key), right)) = (left, right) else {
             unreachable!("a merge compares runs that hold a row")
@@ -1045,7 +1045,7 @@ fn comparison_key(
     let cells = columns
         .iter()
         .map(|&column| {
-            let value = batch.columns[column].execution_value(row, shape.admits_dates())?;
+            let value = crate::column_at(batch, column)?.execution_value(row, shape.admits_dates())?;
             Ok(OrderKey::from_value(&value, zone)?.into_owned())
         })
         .collect::<Result<Vec<_>>>()?;
@@ -1085,9 +1085,7 @@ async fn read_semantic_page(
             .checked_mul(256)
             .and_then(|bytes| bytes.checked_add(256))
             .ok_or_else(sort_size_error)?;
-        Arc::get_mut(&mut reservation)
-            .expect("The sort owns its spill page inventory")
-            .grow_to(bytes)?;
+        crate::sole(&mut reservation)?.grow_to(bytes)?;
         sources.push(batch);
         spans.push(offset..offset + count);
         rows += count;

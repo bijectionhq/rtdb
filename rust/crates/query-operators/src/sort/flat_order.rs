@@ -113,6 +113,7 @@ impl<'a> SortColumn<'a> {
 
     /// The ordering word of a cell, or `None` for NULL.
     #[inline]
+    #[allow(clippy::indexing_slicing, reason = "`bind` admits a column only with a value for each row of its page.")]
     pub(super) fn word(self, row: usize) -> Option<u64> {
         const SIGN: u64 = 1 << 63;
         let present = |nulls: Option<&NullBuffer>| nulls.is_none_or(|nulls| nulls.is_valid(row));
@@ -132,6 +133,7 @@ impl<'a> SortColumn<'a> {
 
     /// The bytes of a text or binary cell, or `None` for NULL.
     #[inline]
+    #[allow(clippy::unreachable, reason = "`SortKey::cells` reads bytes only of a kind that is not a word.")]
     fn bytes(self, row: usize) -> Option<&'a [u8]> {
         match self {
             Self::Key(column) => match column.cell(row) {
@@ -148,9 +150,9 @@ impl<'a> SortColumn<'a> {
 /// The first eight bytes, filled up with zeros. Two texts whose words differ order as the words do.
 #[inline]
 fn first_word(bytes: &[u8]) -> u64 {
+    if let Some(word) = bytes.first_chunk() { return u64::from_be_bytes(*word); }
     let mut word = [0u8; 8];
-    let len = bytes.len().min(8);
-    word[..len].copy_from_slice(&bytes[..len]);
+    for (slot, byte) in word.iter_mut().zip(bytes) { *slot = *byte; }
     u64::from_be_bytes(word)
 }
 
