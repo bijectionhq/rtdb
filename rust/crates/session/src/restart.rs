@@ -25,7 +25,7 @@ const ROOT_COLLECTED: Code = Code::new(
 fn loss(error: &Anomaly) -> Loss {
     match error.kind {
         Kind::NotFound(NotFoundKind::MissingObject) => Loss::Missing,
-        Kind::Fault(FaultKind::CorruptObject) => Loss::Unreadable,
+        Kind::Fault(FaultKind::KeyLost | FaultKind::CorruptObject) => Loss::Unreadable,
         _ => Loss::Other,
     }
 }
@@ -78,7 +78,8 @@ mod tests {
 
     fn failed(name: &'static str, kind: Kind) -> Anomaly { Anomaly::from_code(Code::new(name, kind), "lost") }
     fn missing() -> Anomaly { failed("rtdb.storage/missing-object", Kind::NotFound(NotFoundKind::MissingObject)) }
-    fn punctured() -> Anomaly { failed("rtdb.unit-store/unit-unreadable", Kind::Fault(FaultKind::CorruptObject)) }
+    fn punctured() -> Anomaly { failed("rtdb/unit-unreadable", Kind::Fault(FaultKind::KeyLost)) }
+    fn damaged() -> Anomaly { failed("rtdb.storage/corrupt-unit", Kind::Fault(FaultKind::CorruptObject)) }
 
     #[test]
     fn a_read_that_keeps_losing_files_refuses_after_the_bound() {
@@ -94,7 +95,8 @@ mod tests {
         let mut restarts = ReadRestarts::default();
         restarts.retry(punctured()).unwrap();
         restarts.retry(missing()).unwrap();
-        assert_eq!(restarts.retry(punctured()).unwrap_err().kind, Kind::Fault(FaultKind::CorruptObject));
+        assert_eq!(restarts.retry(damaged()).unwrap_err().kind, Kind::Fault(FaultKind::CorruptObject));
+        assert_eq!(restarts.retry(punctured()).unwrap_err().kind, Kind::Fault(FaultKind::KeyLost));
     }
 
     #[test]
@@ -106,6 +108,6 @@ mod tests {
     #[test]
     fn a_file_lost_after_delivery_is_told_as_a_collected_root() {
         assert_eq!(after_delivery(missing()).code, ROOT_COLLECTED);
-        assert_eq!(after_delivery(punctured()).kind, Kind::Fault(FaultKind::CorruptObject));
+        assert_eq!(after_delivery(punctured()).kind, Kind::Fault(FaultKind::KeyLost));
     }
 }

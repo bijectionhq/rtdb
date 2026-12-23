@@ -483,6 +483,7 @@ entity SegmentRetirement {
 -- Readers under concurrent retirement (C10-2): a reader's claim is one of the above, so retirement never removes an object a live claim names.
 -- A reader whose claim has ended may race a retirement; object keys name their content, so its next read finds the object missing and refuses, never another object's bytes.
 -- A collector re-reads the protections just before deleting and restarts on the newest root when a read root has gone.
+-- A read that finds a file gone starts again on the newest root at most three times, and one that finds a file whose key an erase destroyed, or a damaged one, once, as long as none of its answer was delivered.
 -- Progress (C10-3): a leased claim whose holder died ends only when a keeper witness passes its deadline, so ReclamationProgress needs keeper witnesses to keep advancing (WitnessedInstant.EventuallyAdvances, rtdb.allium Premise ledger X-20).
 -- An unleased claim (a registered root, a born child's birth reference) ends only by its owner's durable end record: a born child's reference waits for its root or its disposal, which no timer forces.
 -- A birth-attempt fork edge carries a unique attempt token and keeper-witnessed expiry; its attempt-scoped due item closes only that attempt after keeper-witnessed expiry, and parent collection or disposal prunes expired BirthAttempt edges under the same keeper lapse law (rtdb_value::lapse::lapsed) so a delayed open or lost timer never strands an edge.
