@@ -1699,7 +1699,7 @@ struct Writer {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum RecoveryShipment {
     Settled,
-    RetryAt(Tick),
+    Failed { due: Tick, pause: std::time::Duration },
 }
 
 /// A sealed segment that recovery history does not hold yet, and when to send it.
@@ -1720,7 +1720,8 @@ struct RecoveryShipSchedule {
 }
 
 impl RecoveryShipSchedule {
-    const RETRY_DELAY: std::time::Duration = std::time::Duration::from_secs(2);
+    const FIRST_PAUSE: std::time::Duration = std::time::Duration::from_secs(2);
+    const LONGEST_PAUSE: std::time::Duration = std::time::Duration::from_secs(300);
 
     fn sync_tail(&mut self, retained: &BTreeSet<SegmentId>) {
         self.shipments.retain(|id, _| retained.contains(id));
@@ -1743,7 +1744,7 @@ impl RecoveryShipSchedule {
                 let due = match self.shipments.get(id) {
                     None => None,
                     Some(RecoveryShipment::Settled) => return None,
-                    Some(RecoveryShipment::RetryAt(due)) => Some(*due),
+                    Some(RecoveryShipment::Failed { due, .. }) => Some(*due),
                 };
                 Some((due, index))
             })
@@ -1791,20 +1792,33 @@ impl RecoveryShipSchedule {
         let shipment = if ok {
             RecoveryShipment::Settled
         } else {
-            RecoveryShipment::RetryAt(now + Self::RETRY_DELAY)
+            let pause = rtdb_value::pause::next_pause(self.pause(id), Self::FIRST_PAUSE, Self::LONGEST_PAUSE);
+            RecoveryShipment::Failed { due: now.saturating_add(pause), pause }
         };
         self.shipments.insert(id, shipment);
     }
 
-    fn record_outcome(&mut self, id: SegmentId, result: &Result<()>, now: Tick) {
-        if let Err(error) = result {
-            tracing::warn!(segment = ?id, code = %error.code, "The sealed log segment could not ship to recovery history");
+    /// The pause that the last failure of this segment set, if its last shipment failed.
+    fn pause(&self, id: SegmentId) -> Option<std::time::Duration> {
+        match self.shipments.get(&id)? {
+            RecoveryShipment::Settled => None,
+            RecoveryShipment::Failed { pause, .. } => Some(*pause),
         }
+    }
+
+    /// Whether the segment failed so often that its pause no longer grows.
+    fn stalled(&self, id: SegmentId) -> bool { self.pause(id) == Some(Self::LONGEST_PAUSE) }
+
+    fn record_outcome(&mut self, id: SegmentId, result: &Result<()>, now: Tick) {
         let retained = self
             .stand
             .as_ref()
             .is_some_and(|stand| stand.tail.iter().any(|segment| segment.id == id));
         self.record_outcome_if_retained(id, retained, result.is_ok(), now);
+        if let Err(error) = result {
+            tracing::warn!(segment = ?id, code = %error.code, retry_after = ?self.pause(id),
+                "The sealed log segment could not ship to recovery history");
+        }
     }
 }
 
@@ -2385,7 +2399,7 @@ impl WriterDesk {
             }
             Upkeep::Cut(uploaded) => return self.cut_ended(uploaded).await,
             Upkeep::Ship => return self.ship(),
-            Upkeep::Shipped(id, result) => return self.recovery_schedule.record_outcome(id, &result, monotonic.now()),
+            Upkeep::Shipped(id, result) => return self.shipped(id, &result, monotonic.now()),
             Upkeep::Recovery => {
                 Box::pin(self.database.writes().recover_after_failure()).await;
                 self.writer_recovery_schedule.record_attempt(self.database.seat.phase.recovering(), monotonic.now());
@@ -2476,6 +2490,17 @@ impl WriterDesk {
             }.await;
             (id, outcome)
         }));
+    }
+
+    fn shipped(&mut self, id: SegmentId, result: &Result<()>, now: Tick) {
+        self.recovery_schedule.record_outcome(id, result, now);
+        if let Err(error) = result && self.recovery_schedule.stalled(id) {
+            let database = self.database.options.database.to_string();
+            self.database.options.incidents.record(rtdb_observe::Incident::new(
+                crate::incidents::RECOVERY_SHIP_STALLED_TOTAL, crate::errors::RECOVERY_SHIP_STALLED.name,
+                format!("The sealed log segment {id:?} could not ship to recovery history: {error}"),
+            ).with_database(database));
+        }
     }
 
     async fn end_idle_hold(&mut self) {
@@ -4373,14 +4398,14 @@ mod run_state_tests {
         schedule.record_outcome_if_retained(s3, true, false, later);
         assert_eq!(
             schedule.next_due_index(&candidates, later),
-            Some((0, now + RecoveryShipSchedule::RETRY_DELAY))
+            Some((0, now + RecoveryShipSchedule::FIRST_PAUSE))
         );
 
         // Settle s1 -> s3 is next due.
         schedule.record_outcome_if_retained(s1, true, true, later);
         assert_eq!(
             schedule.next_due_index(&candidates, later),
-            Some((2, later + RecoveryShipSchedule::RETRY_DELAY))
+            Some((2, later + RecoveryShipSchedule::FIRST_PAUSE))
         );
 
         // Settle s3 -> nothing left to ship.
@@ -4395,6 +4420,29 @@ mod run_state_tests {
         assert!(schedule.shipments.contains_key(&s2));
         assert!(!schedule.shipments.contains_key(&s1));
         assert!(!schedule.shipments.contains_key(&s3));
+    }
+
+    #[test]
+    fn a_segment_that_always_fails_to_ship_waits_longer_up_to_a_bound_and_holds_up_no_other() {
+        let mut schedule = RecoveryShipSchedule::default();
+        let (failing, other) = (SegmentId(1), SegmentId(2));
+        let mut now = Tick::from_std((tokio::time::Instant::now()).into_std());
+        let mut pauses = Vec::new();
+        for _ in 0..10 {
+            assert!(!schedule.stalled(failing));
+            schedule.record_outcome_if_retained(failing, true, false, now);
+            let (_, due) = schedule.next_due_index(&[failing], now).unwrap();
+            pauses.push((due - now).as_secs());
+            assert_eq!(schedule.next_due_index(&[failing, other], now), Some((1, now)));
+            now = due;
+            if schedule.stalled(failing) { break; }
+        }
+        assert_eq!(pauses, [2, 4, 8, 16, 32, 64, 128, 256, 300]);
+        schedule.record_outcome_if_retained(failing, true, false, now);
+        assert_eq!(schedule.next_due_index(&[failing], now), Some((0, now + RecoveryShipSchedule::LONGEST_PAUSE)));
+        assert!(schedule.stalled(failing), "each later failure is counted too");
+        schedule.record_outcome_if_retained(failing, true, true, now);
+        assert!(!schedule.stalled(failing));
     }
 
     #[test]

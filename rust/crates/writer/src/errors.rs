@@ -49,6 +49,8 @@ pub const FLUSH: Code = Code::new("rtdb/flush", Kind::Fault(FaultKind::Internal)
 /// A claim's boundary root did not publish, which keeps the sealed segments below it and their keys: it pages through
 /// `crate::incidents::BOUNDARY_ROOT_PENDING_TOTAL` until a later flush publishes it.
 pub const BOUNDARY_ROOT_PENDING: Code = Code::new("rtdb/boundary-root-pending", Kind::Unavailable(UnavailableKind::LogUnavailable));
+/// A sealed segment keeps failing to ship to recovery history. Its writer goes on trying.
+pub const RECOVERY_SHIP_STALLED: Code = Code::new("rtdb.writer/recovery-ship-stalled", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const FLOOR_UNREAD: Code = Code::new("rtdb/floor-unread", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const FLUSH_CHAIN: Code = Code::new("rtdb/flush-chain", Kind::Fault(FaultKind::Internal));
 pub const FLUSH_IO: Code = Code::new("rtdb.replication/flush-io", Kind::Fault(FaultKind::Internal));

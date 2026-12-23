@@ -246,6 +246,7 @@ Deletion of a shipped immutable object waits for its recovery name to be replace
 The tombstone holds the name for good, so an in-flight create cannot reintroduce the sealed bytes.
 A seated writer ships the ciphertext of fenced predecessor segments through its authenticated keeper port.
 It checks the complete ciphertext chain against the installed successor’s quorum fence, copies the chunks under their original keys and publishes the manifest after the last chunk settles.
+A shipment that fails is tried again after 2 s, and then after twice the last pause, up to 5 min. At that pause each failure counts `rtdb_recovery_ship_stalled_total`. The pauses are in memory, so a new writer starts again at once.
 The admitted drop journal settles the replica manifest and chunks before recording a completed drop.
 Collection copies the catalog and its reachable immutable objects before it ships the registered checkpoint.
 Each copied unit retains its original sealed bytes.
