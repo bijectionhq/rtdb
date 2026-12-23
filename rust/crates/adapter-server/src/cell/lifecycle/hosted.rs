@@ -11,7 +11,6 @@ use rtdb_cell::lifecycle::desk::{
     CallerScope, DeskReads, DropScope, ForkEntry, ForkState, ForksView, LifecycleDesk, LifecycleRead, LifecycleReadAnswer, LifecycleReadRequest,
     LifecycleRequest, OutsiderStep, OwnOrder, TerminalReplay,
 };
-use rtdb_cell::lifecycle::fork_list_step::ForkGrowth;
 use rtdb_cell_records::gone_answer::HeadSeen;
 use rtdb_cell_records::name::DatabaseName;
 use rtdb_cell_records::standing::ReceiptKey;
@@ -32,6 +31,7 @@ use rtdb_value::error::{Anomaly, ForbiddenKind, Kind, Result};
 use sha2::{Digest, Sha256};
 
 use super::{Done, ForkedChild, Request, custody_seal, reads::LifecycleReads};
+use super::suspension_step::{MoreForks, ScopeAnswer, Stands, more_forks, scope_answer};
 use crate::protocol::proto::refusal::{GoneCause, Reason, Unsupported};
 use crate::protocol::proto::{self, Empty};
 use crate::protocol::{Outcome as Reply, SuspensionRead, lifecycle::{refusal, unavailable}};
@@ -831,38 +831,34 @@ pub(super) fn told_end(db: Db, end: &DatabaseEnd) -> Reason {
 /// `current` epoch, so that nobody takes the database for an ended one. A suspension of another epoch is refused with its own
 /// scope.
 pub(super) fn render_standing_read(asked: ScopeRef, current: u64, standing: &Standing, pool: &Pool, cell: &Cell) -> Result<Reply<SuspensionRead>> {
-    if let Standing::Live { service, .. } = standing
-        && asked.writer_epoch <= service.retired_through()
-        && service.suspension_identity().is_none_or(|identity| identity.writer_epoch != asked.writer_epoch)
-    {
-        return Ok(Err(Reason::Gone(proto::refusal::Gone {
+    let service = match standing {
+        Standing::Live { service, .. } => service,
+        Standing::Ended(decision) => return Ok(Err(told_end(asked.database_id, &DatabaseEnd::decided(decision, None)))),
+    };
+    let (stands, held) = match service {
+        Service::Serving { .. } => (Stands::Serving, None),
+        // No sealed head carries it (`Standing::read_live` refuses one), so there is no receipt to answer yet.
+        Service::Suspending { identity, .. } => (Stands::Suspending { epoch: identity.writer_epoch }, None),
+        Service::Suspended { identity, fence, fence_sealed, .. } =>
+            (Stands::Held { epoch: identity.writer_epoch }, Some((identity, fence, fence_sealed.as_deref(), pool))),
+        Service::Resuming { identity, selected, .. } => (
+            Stands::Held { epoch: identity.writer_epoch },
+            Some((identity, &selected.fence, selected.fence_sealed.as_deref(), &selected.pool)),
+        ),
+    };
+    Ok(match (scope_answer(asked.writer_epoch, service.retired_through(), stands), held) {
+        (ScopeAnswer::Retired, _) => Err(Reason::Gone(proto::refusal::Gone {
             cause: GoneCause::Unspecified.into(), rescope: None,
             current_scope: Some(placed_scope(ScopeRef { writer_epoch: current, ..asked }, pool, cell)),
-        })));
-    }
-    Ok(match standing {
-        Standing::Live { service: Service::Suspended { identity, fence: cut, .. }, .. } if identity.writer_epoch != asked.writer_epoch => {
-            Err(refusal(&Anomaly::suspended(
-                *identity.database_id.as_bytes(), identity.writer_epoch, Some((cut.head_position, cut.time_micros)),
-            ).with_context("pool", pool.as_str().into()).with_context("cell", cell.as_str().into())))
+        })),
+        (ScopeAnswer::AnotherSuspension, Some((identity, fence, ..))) => Err(refusal(&Anomaly::suspended(
+            *identity.database_id.as_bytes(), identity.writer_epoch, Some((fence.head_position, fence.time_micros)),
+        ).with_context("pool", pool.as_str().into()).with_context("cell", cell.as_str().into()))),
+        (ScopeAnswer::Receipt, Some((identity, fence, sealed, pool))) => {
+            Ok(SuspensionRead::Suspended(render_suspension_receipt(identity, fence, sealed, pool, cell)?))
         }
-        Standing::Live {
-            service: Service::Suspended { identity, fence, fence_sealed, .. },
-            ..
-        } => Ok(SuspensionRead::Suspended(
-            render_suspension_receipt(identity, fence, fence_sealed.as_deref(), pool, cell)?,
-        )),
-        // No sealed head carries it (`Standing::read_live` refuses one), so there is no receipt to answer yet.
-        Standing::Live { service: Service::Suspending { .. }, .. } => Err(unavailable()),
-        Standing::Live { service: Service::Resuming { identity, selected, .. }, .. } => {
-            Ok(SuspensionRead::Suspended(render_suspension_receipt(
-                identity, &selected.fence, selected.fence_sealed.as_deref(), &selected.pool, cell,
-            )?))
-        }
-        Standing::Live { service: Service::Serving { .. }, .. } => {
-            Ok(SuspensionRead::Running(placed_scope(asked, pool, cell)))
-        }
-        Standing::Ended(decision) => Err(told_end(asked.database_id, &DatabaseEnd::decided(decision, None))),
+        (ScopeAnswer::Running, _) => Ok(SuspensionRead::Running(placed_scope(asked, pool, cell))),
+        (ScopeAnswer::NotYet, _) | (ScopeAnswer::AnotherSuspension | ScopeAnswer::Receipt, None) => Err(unavailable()),
     })
 }
 
@@ -878,10 +874,10 @@ pub(super) fn render_growth(asked: ScopeRef, view: &ForksView, pool: &Pool, cell
             Err(reason) => return Ok(Err(reason)),
         }
     };
-    Ok(Ok(match (view.growth, receipt) {
-        (ForkGrowth::Never, _) => More::Never(Empty {}),
-        (ForkGrowth::Paused, Some(receipt)) => More::Suspended(receipt),
-        (ForkGrowth::Paused | ForkGrowth::Open, _) => More::Open(Empty {}),
+    Ok(Ok(match (more_forks(view.growth, receipt.is_some()), receipt) {
+        (MoreForks::Never, _) => More::Never(Empty {}),
+        (MoreForks::WhileSuspended, Some(receipt)) => More::Suspended(receipt),
+        (MoreForks::WhileSuspended, None) | (MoreForks::Open, _) => More::Open(Empty {}),
     }))
 }
 
@@ -1075,6 +1071,28 @@ mod tests {
 
         let other = render_standing_read(ScopeRef { database_id: db, writer_epoch: 3 }, 4, &suspended, &pool, &cell).unwrap();
         assert!(matches!(other, Err(Reason::Suspended(_))), "a scope that is not the suspended one gets no receipt");
+
+        let Standing::Live { service: Service::Suspended { identity, fence, cut, fence_sealed, .. }, .. } = suspended.clone() else {
+            panic!("expected a suspension");
+        };
+        let resuming = Standing::Live {
+            service: Service::Resuming {
+                identity, retired_through: 4,
+                selected: Box::new(rtdb_cell_records::standing::ResumeSelection {
+                    order: rtdb_cell_records::standing::ResumeOrder {
+                        key: ReceiptKey { issued_at_millis: 1, principal: "owner".into(), key: "resume".into() }, fingerprint: [0; 32], retry_key: vec![7; 16],
+                    },
+                    pool: pool.clone(), fence, cut, verified_through: 7, successor_epoch: 8, fence_sealed, sealed: None,
+                    due: Default::default(),
+                }),
+            },
+            quarantine: None,
+            retired_move: None,
+        };
+        let read = |epoch| render_standing_read(ScopeRef { database_id: db, writer_epoch: epoch }, 4, &resuming, &pool, &cell).unwrap();
+        assert!(matches!(read(4), Ok(SuspensionRead::Suspended(_))), "the suspension is answered until its resume is done");
+        assert!(matches!(read(3), Err(Reason::Gone(_))));
+        assert!(matches!(read(5), Err(Reason::Suspended(_))), "the receipt of one scope is no answer for another");
 
         let resumed = suspended.after_restore(4).unwrap().expect("a restore ends the suspension");
         let ended = render_standing_read(ScopeRef { database_id: db, writer_epoch: 4 }, 5, &resumed, &pool, &cell).unwrap();

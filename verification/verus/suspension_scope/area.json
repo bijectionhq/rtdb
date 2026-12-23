@@ -1,0 +1,87 @@
+{
+  "summary": "What a caller that names a writer epoch is told of a suspension. At most one epoch gets the receipt, a held database never answers that it runs, a retired epoch is told so, and a fork page names a suspension only with its receipt.",
+  "caller_sources": [
+    "rust/crates/adapter-server/src/cell/lifecycle/hosted.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::suspension_step::scope_answer": "rust/crates/adapter-server/src/cell/lifecycle/suspension_step.rs",
+    "proof::suspension_step::more_forks": "rust/crates/adapter-server/src/cell/lifecycle/suspension_step.rs",
+    "proof::laws::two_epochs_never_get_one_receipt": "verification/verus/suspension_scope/laws.rs",
+    "proof::laws::a_held_database_never_runs": "verification/verus/suspension_scope/laws.rs",
+    "proof::laws::the_suspended_epoch_reads_its_receipt": "verification/verus/suspension_scope/laws.rs",
+    "proof::laws::a_page_without_a_receipt_never_claims_a_suspension": "verification/verus/suspension_scope/laws.rs"
+  },
+  "controls": {
+    "another_epoch_gets_the_receipt": {
+      "defect": "A caller gets the receipt of a suspension of another epoch.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/lifecycle/suspension_step.rs",
+          "find": "            if epoch == asked {\n",
+          "replace": "            if epoch == asked || !retired {\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/lifecycle/suspension_step.rs",
+          "function": "scope_answer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_retired_epoch_runs": {
+      "defect": "A caller whose epoch a resume retired is told that its scope runs.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/lifecycle/suspension_step.rs",
+          "find": "if retired { ScopeAnswer::Retired } else { ScopeAnswer::Running }",
+          "replace": "ScopeAnswer::Running"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/lifecycle/suspension_step.rs",
+          "function": "scope_answer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_suspended_epoch_is_gone": {
+      "defect": "The epoch whose suspension stands is told that it is retired.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/lifecycle/suspension_step.rs",
+          "find": "            if epoch == asked {\n                ScopeAnswer::Receipt\n            } else if retired {\n                ScopeAnswer::Retired",
+          "replace": "            if retired {\n                ScopeAnswer::Retired\n            } else if epoch == asked {\n                ScopeAnswer::Receipt"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/lifecycle/suspension_step.rs",
+          "function": "scope_answer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_paused_page_without_a_receipt": {
+      "defect": "A fork page says that a suspension keeps it complete and names none.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/lifecycle/suspension_step.rs",
+          "find": "if receipt { MoreForks::WhileSuspended } else { MoreForks::Open }",
+          "replace": "MoreForks::WhileSuspended"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/lifecycle/suspension_step.rs",
+          "function": "more_forks",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
