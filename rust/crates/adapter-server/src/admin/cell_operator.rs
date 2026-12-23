@@ -11,6 +11,7 @@ use rtdb_domain::cell_account::{AccountEdit, AccountId, CellAccount, CellAccount
 use rtdb_value::{error::Anomaly, outcome::Fate, timestamp::Timestamp};
 use tonic::Status;
 
+use super::account_state_step::{Ordered, ordered};
 use super::operator_reads::OperatorReads;
 use crate::protocol::{RefusalEffect, status::{status_from_anomaly, unsupported_status}};
 
@@ -27,10 +28,10 @@ impl CellOperatorService {
     pub(super) async fn set(&self, body: proto::SetCellAccountRequest) -> Result<proto::SetCellAccountReply, Status> {
         let home = managing(self.home.as_ref(), "SetCellAccount")?;
         let account = AccountId::parse(&body.account_id).map_err(not_applied)?;
-        let state = match proto::CellAccountState::try_from(body.state) {
-            Ok(proto::CellAccountState::Open) => CellAccountState::Open,
-            Ok(proto::CellAccountState::Closed) => CellAccountState::Closed,
-            Ok(proto::CellAccountState::Unspecified) | Err(_) => {
+        let state = match ordered(body.state) {
+            Some(Ordered::Open) => CellAccountState::Open,
+            Some(Ordered::Closed) => CellAccountState::Closed,
+            None => {
                 return Err(crate::protocol::status::status_from_refusal(
                     data::Refusal::new(data::refusal::Reason::InvalidRequest(data::Empty {}), RefusalEffect::NotApplied),
                     "The cell account state must be open or closed",
@@ -195,6 +196,13 @@ mod tests {
         assert!(resolve_fence_actor(&cell, named("cell", vec![7; 31])).is_err(), "a key digest is 32 bytes");
         assert_eq!(resolve_fence_actor(&cell, proto::ResolveFenceActorRequest::default()).unwrap_err().code(),
             tonic::Code::InvalidArgument);
+    }
+
+    #[test]
+    fn an_account_opens_only_by_the_number_that_says_open() {
+        assert_eq!(ordered(proto::CellAccountState::Open.into()), Some(Ordered::Open));
+        assert_eq!(ordered(proto::CellAccountState::Closed.into()), Some(Ordered::Closed));
+        for unsaid in [proto::CellAccountState::Unspecified.into(), -1, 3] { assert_eq!(ordered(unsaid), None); }
     }
 
     #[test]

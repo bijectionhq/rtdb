@@ -1,0 +1,33 @@
+{
+  "summary": "An operator opens or closes a member account only by the number that says so.",
+  "caller_sources": [
+    "rust/crates/adapter-server/src/admin/cell_operator.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::account_state_step::ordered": "rust/crates/adapter-server/src/admin/account_state_step.rs",
+    "proof::laws::an_unsaid_state_orders_nothing": "verification/verus/account_state/laws.rs",
+    "proof::laws::one_number_orders_one_state": "verification/verus/account_state/laws.rs"
+  },
+  "controls": {
+    "an_unsaid_state_opens": {
+      "defect": "A request without a state opens the account.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/admin/account_state_step.rs",
+          "find": "        _ => None,",
+          "replace": "        _ => Some(Ordered::Open),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/admin/account_state_step.rs",
+          "function": "ordered",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

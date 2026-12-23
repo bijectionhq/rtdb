@@ -1777,8 +1777,7 @@ class ProtocolsShellTests(ShellCase):
             ("typed Submit consumes the exact capability projection for the effects that can be selected",
              "None if client_tag.is_some() => Err(Reason::Unavailable(proto::Empty {})),\n", ""),
             ("typed Submit consumes the exact capability projection for the effects that can be selected",
-             "capability.authorize_database(pool, attachment.database_id(), birth_key, attachment.explicit_ceilings(), rights, self.wall.now())",
-             "capability.authorize_database(pool, attachment.database_id(), birth_key, attachment.explicit_ceilings(), RightSet::only(Right::Write), self.wall.now())"),
+             "        self.authorize(rights)\n", "        self.authorize(RightSet::only(Right::Write))\n"),
         ):
             self.check_rejected_replacements("submit-reader-scope", law, original, (mutant,))
 

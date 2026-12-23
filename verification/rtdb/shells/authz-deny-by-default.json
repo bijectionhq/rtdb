@@ -352,7 +352,7 @@
         "rust/crates/adapter-server/src/data/adapter.rs"
       ],
       "require": {
-        "Data binding takes the capability target from the exact attachment": "fn bind<D: Serves>[\\s\\S]+?let attachment = database\\.serving\\(\\);\\s*let \\(pool, birth_key\\) = attachment\\.capability_scope\\(\\)[\\s\\S]+?Some\\(capability\\.authorize_database\\(pool, attachment\\.database_id\\(\\), birth_key, attachment\\.explicit_ceilings\\(\\),\\s*RightSet::only\\(needed\\), wall\\.now\\(\\)\\)\\?\\)"
+        "Data binding takes the capability target from the exact attachment": "fn bind<D: Serves>[\\s\\S]+?let capability_scope = capability_permit\\(&principal, database\\.serving\\(\\), RightSet::only\\(needed\\), wall\\.now\\(\\)\\)\\?;[\\s\\S]+?fn capability_permit\\([\\s\\S]+?let \\(pool, birth_key\\) = attachment\\.capability_scope\\(\\)[\\s\\S]*?capability\\.authorize_database\\(pool, attachment\\.database_id\\(\\), birth_key, attachment\\.explicit_ceilings\\(\\), rights, now\\)\\.map\\(Some\\)"
       }
     },
     {

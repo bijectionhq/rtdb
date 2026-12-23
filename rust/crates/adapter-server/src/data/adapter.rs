@@ -314,16 +314,7 @@ impl Call<()> {
             #[cfg(test)]
             captured,
         } = self;
-        let capability_scope = if let Some(capability) = principal.capability() {
-            let attachment = database.serving();
-            let (pool, birth_key) = attachment.capability_scope().ok_or_else(|| {
-                Anomaly::from_code(rtdb_auth::errors::CAPABILITY_TARGET, "The database birth and pool are unavailable")
-            })?;
-            Some(capability.authorize_database(pool, attachment.database_id(), birth_key, attachment.explicit_ceilings(),
-                RightSet::only(needed), wall.now())?)
-        } else {
-            None
-        };
+        let capability_scope = capability_permit(&principal, database.serving(), RightSet::only(needed), wall.now())?;
         Ok(Call {
             monotonic, wall, database, capability_scope, principal, cancellation, writer_epoch, descendant_reader, changes,
             #[cfg(test)]
@@ -340,6 +331,18 @@ fn held(principal: &Principal, name: &str) -> Held {
     }
 }
 
+/// What the capability of `principal` permits on the exact birth that `attachment` serves, in its pool. `None` for a configured
+/// account, which has no capability. This is the one place where a data call compares a capability with its database.
+fn capability_permit(
+    principal: &Principal, attachment: &HostedDatabase, rights: RightSet, now: WallTime,
+) -> rtdb_value::error::Result<Option<Authorized<DatabaseTarget>>> {
+    let Some(capability) = principal.capability() else { return Ok(None) };
+    let (pool, birth_key) = attachment.capability_scope().ok_or_else(|| {
+        Anomaly::from_code(rtdb_auth::errors::CAPABILITY_TARGET, "The database birth and pool are unavailable")
+    })?;
+    capability.authorize_database(pool, attachment.database_id(), birth_key, attachment.explicit_ceilings(), rights, now).map(Some)
+}
+
 impl<D: Serves> Call<D> {
     /// Each interest uses its own bound authority. The delivery scope check confirms any named writer epoch.
     fn admit_every_place(&self, every: bool) -> Outcome<()> {
@@ -347,6 +350,16 @@ impl<D: Serves> Call<D> {
             return Err(Reason::Unauthorized(Default::default()));
         }
         Ok(())
+    }
+
+    /// Admits every one of `rights` on the database of the call, now, under the capability or the configured grant of the caller.
+    /// A capability answers with its permit.
+    fn authorize(&self, rights: RightSet) -> Outcome<Option<Authorized<DatabaseTarget>>> {
+        let permit = capability_permit(&self.principal, self.attachment(), rights, self.wall.now()).map_err(|error| refusal_of(&error))?;
+        if permit.is_none() {
+            self.principal.authorize_scoped(self.database.database_name(), rights).map_err(|error| refusal_of(&error))?;
+        }
+        Ok(permit)
     }
 
     pub(crate) fn database_id(&self) -> DatabaseId { DatabaseId(self.attachment().database_id()) }
@@ -624,18 +637,7 @@ impl ReadCall {
     }
 
     fn admit_census_footprint(&self) -> Outcome<()> {
-        if let Some(capability) = self.principal.capability() {
-            let denied = || Reason::Unauthorized(Default::default());
-            let attachment = self.attachment();
-            let (pool, birth_key) = attachment.capability_scope().ok_or_else(denied)?;
-            capability.authorize_database(pool, attachment.database_id(), birth_key, attachment.explicit_ceilings(),
-                RightSet::only(Right::Read).with(Right::ReadFootprint), self.wall.now())
-                .map_err(|error| refusal_of(&error))?;
-        } else {
-            self.principal.authorize_scoped(self.database.name(), Right::ReadFootprint)
-                .map_err(|error| refusal_of(&error))?;
-        }
-        Ok(())
+        self.authorize(RightSet::only(Right::Read).with(Right::ReadFootprint)).map(drop)
     }
 
     /// Every query answered over its selected places at one admitted cut, with the plaintext view of the read as its
@@ -1670,18 +1672,10 @@ impl WriteCall {
     }
 
     fn authorize_submit(&self, rights: RightSet) -> Outcome<Option<Authorized<DatabaseTarget>>> {
-        let name = self.database.name();
         if rights.contains(Right::Erase) {
-            self.principal.require_erasure(name).map_err(|error| refusal_of(&error))?;
+            self.principal.require_erasure(self.database.name()).map_err(|error| refusal_of(&error))?;
         }
-        if let Some(capability) = self.principal.capability() {
-            let attachment = self.attachment();
-            let (pool, birth_key) = attachment.capability_scope().ok_or_else(|| Reason::Unauthorized(Default::default()))?;
-            return capability.authorize_database(pool, attachment.database_id(), birth_key, attachment.explicit_ceilings(), rights, self.wall.now())
-                .map(Some).map_err(|error| refusal_of(&error));
-        }
-        self.principal.authorize_scoped(name, rights).map_err(|error| refusal_of(&error))?;
-        Ok(None)
+        self.authorize(rights)
     }
 
     /// The decision's row scope and the evidence the writer commits with its events. A capability Permit records

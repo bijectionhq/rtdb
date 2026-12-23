@@ -71,8 +71,7 @@ class ReadShellTests(ShellCase):
             ("a place census checks both rights on its authenticated target before opening occupancy",
              "RightSet::only(Right::Read).with(Right::ReadFootprint)", "RightSet::only(Right::ReadFootprint)"),
             ("a place census checks both rights on its authenticated target before opening occupancy",
-             "capability.authorize_database(pool, attachment.database_id(), birth_key, attachment.explicit_ceilings(),\n                RightSet::only(Right::Read).with(Right::ReadFootprint)",
-             "capability.authorize_database(pool, attachment.database_id(), &[], attachment.explicit_ceilings(),\n                RightSet::only(Right::Read).with(Right::ReadFootprint)"),
+             "self.admit_census_footprint()?;", ""),
         ):
             self.check_rejected_replacements("place-census", law, original, (replacement,))
 

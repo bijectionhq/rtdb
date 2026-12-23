@@ -10,6 +10,7 @@ use crate::dispatch::unary_route;
 pub mod root_admin;
 mod operator;
 mod operator_reads;
+mod account_state_step;
 mod cell_operator;
 pub mod maintenance;
 

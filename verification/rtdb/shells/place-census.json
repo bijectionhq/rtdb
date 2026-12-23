@@ -13,7 +13,7 @@
         "rust/crates/adapter-server/src/data/adapter.rs"
       ],
       "require": {
-        "a place census checks both rights on its authenticated target before opening occupancy": "self\\.admit_census_footprint\\(\\)\\?;\\s*self\\.admit_every_place\\(true\\)\\?;\\s*self\\.bound_scope\\(\\)\\.await\\?;[\\s\\S]*?self\\.attachment\\(\\)\\.place_census\\(request, &scope,[\\s\\S]*?fn admit_census_footprint\\([\\s\\S]*?attachment\\.capability_scope\\(\\)\\.ok_or_else\\(denied\\)\\?;\\s*capability\\.authorize_database\\(pool, attachment\\.database_id\\(\\), birth_key, attachment\\.explicit_ceilings\\(\\),\\s*RightSet::only\\(Right::Read\\)\\.with\\(Right::ReadFootprint\\), self\\.wall\\.now\\(\\)\\)[\\s\\S]*?self\\.principal\\.authorize_scoped\\(self\\.database\\.name\\(\\), Right::ReadFootprint\\)"
+        "a place census checks both rights on its authenticated target before opening occupancy": "self\\.admit_census_footprint\\(\\)\\?;\\s*self\\.admit_every_place\\(true\\)\\?;\\s*self\\.bound_scope\\(\\)\\.await\\?;[\\s\\S]*?self\\.attachment\\(\\)\\.place_census\\(request, &scope,[\\s\\S]*?fn admit_census_footprint\\([\\s\\S]*?self\\.authorize\\(RightSet::only\\(Right::Read\\)\\.with\\(Right::ReadFootprint\\)\\)\\.map\\(drop\\)"
       }
     },
     {
