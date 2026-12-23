@@ -239,12 +239,6 @@ impl std::fmt::Debug for NodeConfiguration {
 }
 
 impl NodeConfiguration {
-    /// Mounts the host's installation authority on the ordinary Flight listener.
-    pub fn with_installation_admin(mut self, authority: std::sync::Arc<dyn rtdb_adapter_server::admin::installation::InstallationAdminAuthority>) -> Self {
-        self.installation_admin = Some(authority);
-        self
-    }
-
     /// Mounts the pool's lifecycle route on the ordinary Flight listener.
     pub fn with_adapter_lifecycle(mut self, route: std::sync::Arc<rtdb_adapter_server::cell::lifecycle::PoolLifecycle>) -> Self {
         self.adapter_lifecycle = Some(route);

@@ -2007,29 +2007,11 @@ impl HostedDatabase {
         self.serve(async { self.handle.adapter_handoff(from_epoch).await }).await
     }
 
-    /// Reads the original committing frame of an anchored adapter receipt.
-    pub async fn recover_adapter_receipt_at(
-        &self, key: &rtdb_value::retry_identity::RetryIdentity, anchor: rtdb_value::id::Place, fingerprint: [u8; 32], cancellation: &CancellationToken,
-    ) -> Result<Receipt> {
-        self.serve(async {
-            cancellation.run_until_cancelled(self.handle.recover_adapter_receipt_at(key, anchor, fingerprint))
-                .await.ok_or_else(|| interrupted().with_prior_use_unknown())?
-        }).await
-    }
-
     pub async fn recorded_adapter_answer(
         &self, principal: &[u8; 32], retry_key: &rtdb_value::retry_identity::RetryIdentity, cancellation: &CancellationToken,
     ) -> Result<(rtdb_typed::submit::AdapterReceipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
         self.serve(async {
             cancellation.run_until_cancelled(self.handle.recorded_adapter_answer(principal, retry_key)).await.ok_or_else(interrupted)?
-        }).await
-    }
-
-    pub async fn reopen_adapter_frame(
-        &self, receipt: Receipt, cancellation: &CancellationToken,
-    ) -> Result<Option<rtdb_log::sealed_frame::SealedFrame>> {
-        self.serve(async {
-            cancellation.run_until_cancelled(self.handle.reopen_adapter_frame(receipt)).await.ok_or_else(interrupted)?
         }).await
     }
 

@@ -3608,13 +3608,10 @@ class TransactionShellTests(ShellCase):
              ("|time| super::adapter_resolve::expired_deadline(time, retention, None),",)),
             ("expiry retains the deadline of the original or redacted row",
              "key.expired_horizon(meta.effective_retry_floor())", ("key.expired_horizon(None)", "key.horizon()")),
-            ("the read-only database port carries the exact request fingerprint to anchored status",
-             "self.writes.anchored_receipt(key, None, anchor, rtdb_tx::transact::ReceiptMatch::AdapterFingerprint(fingerprint))",
-             ("self.writes.anchored_receipt(key, None, anchor, rtdb_tx::transact::ReceiptMatch::Key)",)),
-            ("anchored status carries the recorded coordinator opening into and out of the database port",
-             "self.writes.reopen_adapter_frame(receipt).await",
-             ("self.writes.reopen_adapter_frame(Receipt { admission: None, ..receipt }).await",
-              "self.writes.reopen_adapter_frame(Receipt { reservation_guard: None, ..receipt }).await")),
+            ("a recorded answer carries the frame of its whole receipt",
+             "self.writes.reopen_adapter_frame(receipt.clone()).await?",
+             ("self.writes.reopen_adapter_frame(Receipt { admission: None, ..receipt.clone() }).await?",
+              "self.writes.reopen_adapter_frame(Receipt { reservation_guard: None, ..receipt.clone() }).await?")),
         ):
             self.check_rejected_replacements("anchored-receipts", law, original, mutants)
 
@@ -3629,7 +3626,7 @@ class TransactionShellTests(ShellCase):
     def test_bound_denials_bind_ordered_attribution_and_replay(self):
         for law, original, mutants in (
             ('submitted ordinals precede skips and exclude maintenance',
-             'writes: &writes[..arm_end]', ('writes: &writes',)),
+             'writes: writes.get(..arm_end).ok_or(Refusal::EvidenceUnavailable)?', ('writes: &writes',)),
             ('condition and chosen edits partition the materialized writes',
              'self.mutation_starts.get(i + 1)', ('self.mutation_starts.get(i)',)),
             ('condition and chosen edits partition the materialized writes',

@@ -2,11 +2,6 @@
 
 use rtdb_value::error::{BusyKind, Code, ConflictKind, FaultKind, ForbiddenKind, IncorrectKind, InterruptedKind, Kind, LimitKind, NotFoundKind, RouteRefusal, UnavailableKind, UnsupportedKind};
 
-/// The log moved backwards: its head is below what this process applied,
-/// or a position it applied holds a different record. A log never
-/// rewinds, so nothing here repairs it: the caller withdraws its writer and
-/// refuses until an operator investigates.
-pub const CELL_LIMITS_UNSET: Code = Code::new("rtdb/cell-limits-unset", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const CHAIN_MISMATCH: Code = Code::new("rtdb/chain-mismatch", Kind::Fault(FaultKind::Internal));
 pub const CURSOR_EXPIRED: Code = Code::new("rtdb/cursor-expired", Kind::NotFound(NotFoundKind::NotRetained));
 pub const CUT_EVIDENCE: Code = Code::new("rtdb.adapter/cut-evidence", Kind::Fault(FaultKind::Internal));
@@ -52,6 +47,10 @@ pub const LOG_FORMAT: Code = Code::new("rtdb/log-format", Kind::Fault(FaultKind:
 pub const LOG_FULL: Code = Code::new("rtdb/log-full", Kind::Busy(BusyKind::LogFull));
 pub const LOG_MALFORMED_REQUEST: Code = Code::new("rtdb/log-malformed-request", Kind::Fault(FaultKind::Internal));
 pub const LOG_RECORD_COMPRESSION: Code = Code::new("rtdb/log-record-compression", Kind::Fault(FaultKind::Internal));
+/// The log moved backwards: its head is below what this process applied,
+/// or a position it applied holds a different record. A log never
+/// rewinds, so nothing here repairs it: the caller withdraws its writer and
+/// refuses until an operator investigates.
 pub const LOG_REGRESSED: Code = Code::new("rtdb/log-regressed", Kind::Fault(FaultKind::Regressed));
 pub const LOG_SCOPE: Code = Code::new("rtdb/log-scope", Kind::Forbidden(ForbiddenKind::PermissionDenied));
 pub const LOG_UNAVAILABLE: Code = Code::new("rtdb/log-unavailable", Kind::Unavailable(UnavailableKind::LogUnavailable));

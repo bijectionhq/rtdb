@@ -471,11 +471,6 @@ impl PreWarmedTargetHost {
         }
     }
 
-    /// Takes the staged Phase-1 read-only seat for Phase-2 activation after Node A's segment is fenced.
-    pub fn take_staged(&self, db_id: DatabaseId) -> Option<PreWarmedSeat> {
-        self.staged.lock().remove(&db_id)
-    }
-
     /// Takes the staged Phase-1 read-only seat ONLY if it still matches `ready`'s exact
     /// `(db_id, head_version, predecessor_epoch, segment)` origin, preventing stale callbacks
     /// from stealing a newer staged seat.
@@ -486,11 +481,6 @@ impl PreWarmedTargetHost {
         } else {
             None
         }
-    }
-
-    /// Discards any staged read-only seat for `db_id` cleanly.
-    pub fn discard(&self, db_id: DatabaseId) {
-        self.staged.lock().remove(&db_id);
     }
 
     /// Discards the staged read-only seat ONLY if it still matches `ready`'s exact origin,
@@ -775,7 +765,7 @@ mod tests {
                     assert!(ready.through.0 >= 6);
 
                     // Strict safety: staged seat on Node B is strictly read-only and refuses writes before fencing!
-                    let staged = target_b.take_staged(db_id).expect("Phase 1 staged the warm seat");
+                    let staged = target_b.take_staged_for(&ready).expect("Phase 1 staged the warm seat");
                     assert!(!staged.is_writer());
                     assert!(staged.handle().transact(put_row(99)).await.is_err());
 

@@ -117,19 +117,6 @@ impl DatabaseHandle {
         self.writes.abandon_publication(admission, id, manifest).await
     }
 
-    /// Compares the canonical adapter body at the receipt's committed anchor.
-    pub async fn recover_adapter_receipt_at(
-        &self, key: &rtdb_value::retry_identity::RetryIdentity, anchor: rtdb_value::id::Place, fingerprint: Digest,
-    ) -> Result<Receipt> {
-        self.writes.anchored_receipt(key, None, anchor, rtdb_tx::transact::ReceiptMatch::AdapterFingerprint(fingerprint))
-            .await.map(Receipt::into_answer)
-    }
-
-    /// Opens the committing frame for a receipt already read from its anchor.
-    pub async fn reopen_adapter_frame(&self, receipt: Receipt) -> Result<Option<SealedFrame>> {
-        self.writes.reopen_adapter_frame(receipt).await
-    }
-
     /// The recorded answer of the submit `principal` sent under `retry_key`, with its frame. It states what was decided and
     /// not that an erase in it was acknowledged in time.
     pub async fn recorded_adapter_answer(

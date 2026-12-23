@@ -823,22 +823,9 @@ impl SegmentLog {
         self.seat_limits().map_or(0, |limits| limits.quiet_micros)
     }
 
-    /// The largest record the log names for envelopes to fit under.
-    pub fn max_record_bytes(&self) -> Option<usize> {
-        self.seat_limits().map(|limits| limits.max_record_bytes)
-    }
-
     /// The retained bytes the log lets one database hold.
     pub fn quota_bytes(&self) -> Option<u64> {
         self.seat_limits().map(|limits| limits.quota_bytes)
-    }
-
-    /// The cell's limits a write or key rotation is decided under. Requires a seated log with positive limits.
-    pub fn cell_limits(&self) -> Result<crate::CellLimits> {
-        match self.seat_limits() {
-            Some(limits) if limits.quiet_micros > 0 && limits.max_record_bytes > 0 && limits.quota_bytes > 0 => Ok(limits),
-            _ => Err(cell_limits_unset()),
-        }
     }
 
     /// The head by the one reader rule, or `Fenced` once a successor holds the log.
@@ -2572,10 +2559,6 @@ pub fn next(lsn: Lsn) -> Result<Lsn> {
 
 pub fn log_exhausted() -> Anomaly {
     Anomaly::from_code(crate::errors::LOG_EXHAUSTED, "The log has no next position or head version")
-}
-
-pub fn cell_limits_unset() -> Anomaly {
-    Anomaly::from_code(crate::errors::CELL_LIMITS_UNSET, "The log names no positive cell limits (record cap, quota and writer silence)")
 }
 
 pub fn log_regressed(detail: impl std::fmt::Display) -> Anomaly {

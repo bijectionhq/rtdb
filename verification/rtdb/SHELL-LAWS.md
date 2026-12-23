@@ -6648,3 +6648,11 @@ Every rebound law keeps its key, except the two unborn retirement laws, whose re
 | The canonical envelope refuses changed parts under a pinned digest. | Rebound to `logkeeper/seal-envelope/v4`. | The digest also binds the optional held recovery seal. |
 
 These anchors were located by source inspection at `f8a2d88a`, and `shell_gate.py --logkeeper-root` was not run.
+
+## Anchored receipt ports without a caller
+
+| Prior law | Disposition | Binding and mutation controls |
+| --- | --- | --- |
+| `anchored-receipts` · the read-only database port carries the exact request fingerprint to anchored status | RETIRED. The port has no caller and is deleted. | A recovered submit reads its answer through `recorded_adapter_answer`, and the parked head compares the fingerprint in `rtdb-cell` `seats/physical.rs`. |
+| `anchored-receipts` · anchored status carries the recorded coordinator opening into and out of the database port | REBOUND to `a recorded answer carries the frame of its whole receipt`. | The two mutants drop the admission and the reservation guard from the receipt before its frame is opened. |
+| `suspension` · both commit paths enforce the append backstop | SPLIT, because `admit_group` and `land` stand in two files. | One mutant removes the check of each write, the other passes no write to it. |

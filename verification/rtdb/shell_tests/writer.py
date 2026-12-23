@@ -2429,8 +2429,8 @@ class WriterShellTests(ShellCase):
             ("a live attachment checks the catalog and database before reusing its Home bundle",
              "if current.database() != base.opening.database() {", ("if false {",)),
             ("a database without a recovered prefix refuses its head and is never answered as an empty one",
-             "Ok(self.erasure().masked(self.durable_transactions()?.head()))",
-             ("Ok(self.erasure().masked(self.seat.phase.prefix().map_or(&TransactState::default(), |state| &state.transactions).head()))",)),
+             "Ok(self.read_head(self.durable_transactions()?.head()))",
+             ("Ok(self.read_head(self.seat.phase.prefix().map_or(&TransactState::default(), |state| &state.transactions).head()))",)),
             ("opening evidence comes from the authenticated replay prefix",
              "db.applied_head().map(|head| Arc::clone(&head.meta))", ("Ok(Arc::default())",)),
             ("a seat orders authenticated openings through its one runtime slot",
@@ -3098,7 +3098,12 @@ class WriterShellTests(ShellCase):
         )
         append = "for write in writes { self.require_append_admitted(&write.entry.record, write.sections())?; }"
         self.check_rejected_replacements(
-            "suspension", "both commit paths enforce the append backstop", append, ("",),
+            "suspension", "the append admission judges each write of a group", append, ("",),
+        )
+        self.check_rejected_replacements(
+            "suspension", "both commit paths enforce the append backstop",
+            "self.database.write_view().admit_group(writer_epoch, &writes) {",
+            ("self.database.write_view().admit_group(writer_epoch, &[]) {",),
         )
         filter_record = ("WriterAdmission::Suspended { .. } if commits_beyond_erasure("
                          "record, sections, self.database.db_log.record_facts())? => self.database.require_unsuspended(),")

@@ -540,17 +540,6 @@ impl StatelessAnalyticalReader {
         Ok(())
     }
 
-    /// Refuses `rtdb/erased-since-basis` if a live head's erasure mask has advanced past this reader's mask.
-    pub fn require_live_erasure(&self, live_head: &CapturedHead) -> Result<()> {
-        if live_head.erasure_fingerprint() != self.erase_mask_digest {
-            return Err(Anomaly::from_code(
-                rtdb_fold_core::errors::ERASED_SINCE_BASIS,
-                "An erasure committed while streaming analytical results; re-open the query",
-            ));
-        }
-        Ok(())
-    }
-
     /// Allocates a read budget charged exclusively to this analytical reader's isolated memory budget.
     pub fn read_budget(&self) -> Result<super::read_files::ReadBudget> {
         self.storage.analytical_budget(&self.memory)
@@ -712,11 +701,9 @@ mod tests {
         assert_eq!(reader.erase_mask_digest(), head_after_erase.erasure_fingerprint());
         assert!(reader.require_erasure_digest(head_after_erase.erasure_fingerprint()).is_ok());
 
-        // Erasure-mask mismatch and live erasure advancement refuse with ERASED_SINCE_BASIS.
+        // An erasure-mask mismatch refuses with ERASED_SINCE_BASIS.
         let mismatch = reader.require_erasure_digest(head_before_erase.erasure_fingerprint()).unwrap_err();
         assert_eq!(mismatch.code, rtdb_fold_core::errors::ERASED_SINCE_BASIS);
-        let advanced = reader.require_live_erasure(&head_before_erase).unwrap_err();
-        assert_eq!(advanced.code, rtdb_fold_core::errors::ERASED_SINCE_BASIS);
 
         // IFC ReaderScope + live erasure mask hide the closed unit as a delete for scoped readers.
         let histories = reader.point_histories([(table.clone(), iid)]).await?;
