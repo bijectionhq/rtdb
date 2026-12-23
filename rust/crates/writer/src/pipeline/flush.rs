@@ -171,11 +171,10 @@ impl RootImage {
         Self::written(written, through, publication).await
     }
 
-    /// The image of a cut whose root is already published, under the salt of the published page.
-    async fn rewrite(catalog: &BoundedCatalog, since: &BoundedCatalog, through: Lsn, publication: &Publication) -> Result<Self> {
-        let through = rtdb_value::coord::Lsn(through.0);
-        let written = rewrite_root(catalog, since, through, &publication.store).await?;
-        Self::written(written, through, publication).await
+    /// The image of a cut whose root is already `published`.
+    async fn rewrite(catalog: &BoundedCatalog, since: &BoundedCatalog, published: &RootPublish, publication: &Publication) -> Result<Self> {
+        let written = rewrite_root(catalog, since, published, &publication.store).await?.ok_or_else(changed_cut)?;
+        Self::written(written, published.through, publication).await
     }
 
     async fn written(
@@ -220,6 +219,10 @@ pub(super) fn require_told_root(told: ToldThrough, database: rtdb_value::coord::
     Ok(())
 }
 
+fn changed_cut() -> Anomaly {
+    Anomaly::from_code(crate::errors::ROOT_OVERTAKEN, "An existing cut changed during publication")
+}
+
 /// The chain digest a root covering `through` names.
 pub(super) fn root_chain(chain: &FrameChain, through: Lsn) -> Result<Digest> {
     chain.covering(through.0).ok_or_else(|| Anomaly::from_code(crate::errors::FLUSH_CHAIN, "The frame chain stands at another position than its root"))
@@ -251,7 +254,7 @@ impl RootBasis {
         if existing.root != image.root.digest || existing.fold != image.fold || existing.chain != root_chain(chain, self.through)?
             || existing.t_through != self.meta.head().system_time || existing.frontier != self.frontier()
         {
-            return Err(Anomaly::from_code(crate::errors::ROOT_OVERTAKEN, "An existing cut changed during publication"));
+            return Err(changed_cut());
         }
         Ok(existing.clone())
     }
@@ -568,7 +571,7 @@ impl Checkpoint {
         ));
         let chain = self.scan.read().await?;
         let image = match &basis.existing {
-            Some(_) => RootImage::rewrite(&catalog, &since, basis.through, &self.publication).await?,
+            Some(published) => RootImage::rewrite(&catalog, &since, published, &self.publication).await?,
             None => RootImage::write(&catalog, &since, basis.through, &self.publication).await?,
         };
         #[cfg(test)]

@@ -126,6 +126,12 @@ Between `rtdb-log` and `rtdb-reclaim-ledger` the edge does not separate modules:
 | `the history floor moves only by the verified step` | `CatalogFloor` in `catalog/pages/floor_step.rs` has private fields. Its two changes are `raise` and `record`, and Verus `compaction_step` proves that neither lowers the floor. |
 | `no other code assigns the history floor`, for the two fields | The same. The rule still refuses a floor that is replaced whole. |
 
+### The salt of a top page
+
+| Prior law of `top-page-salt` | What enforces it now |
+| --- | --- |
+| `only a cut whose root is published keeps a salt` and `nothing else writes a root under a kept salt` | `rewrite_root` takes the `RootPublish` of the root. It stores nothing where the catalog makes a root of another digest, whoever calls it. `write_salted`, which takes a catalog with its salt, is private to `catalog/roots.rs`. |
+
 ## Receipt rows after removal of placed handoff
 
 The former `retaining_places` filter was the only source of a missing receipt row or excluded deadline edits.

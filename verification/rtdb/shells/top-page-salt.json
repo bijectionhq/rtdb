@@ -14,7 +14,7 @@
         "rust/crates/fold-persisted/src/catalog/roots.rs"
       ],
       "require": {
-        "every written root draws the salt of its top page from the source of the record salts": "pub async fn write_root\\([\\s\\S]*?\\{\\s*rewrite_root\\(&catalog\\.with_drawn_salt\\(store\\.keys\\(\\)\\.entropy\\(\\)\\.as_ref\\(\\)\\)\\?, since, through, store\\)\\.await\\s*\\}"
+        "every written root draws the salt of its top page from the source of the record salts": "pub async fn write_root\\([\\s\\S]*?\\{\\s*write_salted\\(&catalog\\.with_drawn_salt\\(store\\.keys\\(\\)\\.entropy\\(\\)\\.as_ref\\(\\)\\)\\?, since, through, store\\)\\.await\\s*\\}"
       }
     },
     {
@@ -32,28 +32,6 @@
       ],
       "require": {
         "an adopted root takes the salt of its page": "self\\.store\\.read_top\\(PageRef::from\\(root\\)\\)\\.await \\{[\\s\\S]*?crate::errors::ROOT_COLLECTED,[\\s\\S]*?next\\.root\\.salt = top\\.salt;"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/writer/src/pipeline/flush.rs"
-      ],
-      "require": {
-        "only a cut whose root is published keeps a salt": "let image = match &basis\\.existing \\{\\s*Some\\(_\\) => RootImage::rewrite\\([^;]*?\\.await\\?,\\s*None => RootImage::write\\("
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/*/src/**/*.rs"
-      ],
-      "exclude": [
-        "rust/crates/*/src/**/tests.rs",
-        "rust/crates/*/src/**/tests/**/*.rs",
-        "rust/crates/fold-persisted/src/catalog/roots.rs",
-        "rust/crates/writer/src/pipeline/flush.rs"
-      ],
-      "forbid": {
-        "nothing else writes a root under a kept salt": "\\brewrite_root\\("
       }
     }
   ]

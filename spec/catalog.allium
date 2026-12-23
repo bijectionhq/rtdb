@@ -203,6 +203,7 @@
 -- Refuse an oversized cut on publication and recovery even if its truncated address and digest match an earlier page.
 -- Before installing a published catalog, invert the object sequence to its physical cut and match the object digest.
 -- Every written root draws a random salt for its top page, so two pages of one state have two digests.
+-- The pages of a published root are stored again only where they reproduce the digest that the publication names.
 -- Take the salt from the page that the publication names, reconstruct the top page once and check both its digest and the fold digest computed from it.
 -- A replay that meets the record of a root whose page was collected opens on the newest root instead.
 -- The installed metadata may precede the publication frontier and must have the publication's exact system time.

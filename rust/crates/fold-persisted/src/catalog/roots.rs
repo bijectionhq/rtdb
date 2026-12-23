@@ -486,25 +486,34 @@ pub async fn write_root(
     through: rtdb_value::coord::Lsn,
     store: &Arc<UnitStore>,
 ) -> Result<(ObjectRef, BoundedCatalog)> {
-    rewrite_root(&catalog.with_drawn_salt(store.keys().entropy().as_ref())?, since, through, store).await
+    write_salted(&catalog.with_drawn_salt(store.keys().entropy().as_ref())?, since, through, store).await
 }
 
-/// Writes the root that `catalog` was written as or read from again, under the salt it has. Only a cut whose root is
-/// already published does this: its page must keep the digest that the log names.
+/// Stores again the pages of the root that `published` names, from the catalog that it was written as or read from. Such a
+/// catalog keeps the salt of its page. `None` says that the catalog makes another root than the published one, or that the
+/// published one was retired since. No page of another root is stored then.
 pub async fn rewrite_root(
-    catalog: &BoundedCatalog,
-    since: &BoundedCatalog,
-    through: rtdb_value::coord::Lsn,
-    store: &Arc<UnitStore>,
+    catalog: &BoundedCatalog, since: &BoundedCatalog, published: &RootPublish, store: &Arc<UnitStore>,
+) -> Result<Option<(ObjectRef, BoundedCatalog)>> {
+    catalog.require_delta(since, published.through)?;
+    catalog.require_openable()?;
+    match write_candidate(catalog, since, published.through, store, Some(published.root)).await {
+        Err(error) if error.code == rtdb_unit_store::retirement::ADMISSION_CLOSED => Ok(None),
+        written => written,
+    }
+}
+
+async fn write_salted(
+    catalog: &BoundedCatalog, since: &BoundedCatalog, through: Lsn, store: &Arc<UnitStore>,
 ) -> Result<(ObjectRef, BoundedCatalog)> {
     catalog.require_delta(since, through)?;
     catalog.require_openable()?;
     let mut candidate = catalog.clone();
     let mut inventory = None;
     loop {
-        let refusal = match write_candidate(&candidate, since, through, store).await {
+        let refusal = match write_candidate(&candidate, since, through, store, None).await {
             Err(error) if error.code == rtdb_unit_store::retirement::ADMISSION_CLOSED => error,
-            result => return result,
+            written => return written?.ok_or_else(rootless),
         };
         // One scan, only after a permanent refusal. Include the whole previous
         // preparation, even names that have not yet reached the provider.
@@ -522,19 +531,21 @@ pub async fn rewrite_root(
     }
 }
 
+/// `None`, with nothing of the delta stored, where `published` is given and the delta ends in another root.
 async fn write_candidate(
-    catalog: &BoundedCatalog, since: &BoundedCatalog, through: Lsn, store: &UnitStore,
-) -> Result<(ObjectRef, BoundedCatalog)> {
+    catalog: &BoundedCatalog, since: &BoundedCatalog, through: Lsn, store: &UnitStore, published: Option<rtdb_value::hash::Digest>,
+) -> Result<Option<(ObjectRef, BoundedCatalog)>> {
     let sealed = catalog.with_sealed_sketches(store).await?;
     let delta = sealed.write_delta(since, through)?;
+    let root = delta.root().ok_or_else(rootless)?;
+    if published.is_some_and(|published| published != root.digest) { return Ok(None); }
     for (key, bytes) in delta.objects()? {
         store.put_unit(&UnitName::new(key)?, &FIXED, bytes).await?;
     }
-    let root = delta.root().ok_or_else(|| Anomaly::from_code(
-        crate::errors::INVALID_FLUSH, "A catalog delta always ends with its top page",
-    ))?;
-    Ok((root, sealed))
+    Ok(Some((root, sealed)))
 }
+
+fn rootless() -> Anomaly { Anomaly::from_code(crate::errors::INVALID_FLUSH, "A catalog delta always ends with its top page") }
 
 #[cfg(test)]
 mod tests {
@@ -1073,6 +1084,26 @@ mod tests {
         write_root(&image, &before, Lsn(7), &open.store).await.unwrap();
     }
 
+    /// The salt of a stored page makes no second root: only the root that the log names is written again.
+    #[tokio::test]
+    async fn a_published_root_is_written_again_only_as_itself() {
+        let catalogs = Catalogs { store: rtdb_unit_store::memory::writer_for(PARENT), ..catalogs() };
+        let before = BoundedCatalog::empty(
+            database_id(PARENT), Default::default(), Arc::clone(&catalogs.store),
+            catalogs.lineage_keys.object_names().clone(), Arc::clone(&catalogs.cache),
+        );
+        let image = catalogs.checkpoint(&before, &parent_meta()).unwrap();
+        let (root, sealed) = write_root(&image, &before, Lsn(7), &catalogs.store).await.unwrap();
+        let publish = RootPublish {
+            frontier: Version(7), through: Lsn(7), root: root.digest, chain: [2; 32], fold: sealed.fold_digest(Lsn(7)).unwrap(),
+            t_through: Timestamp(7), reader_lease_floor: Timestamp(0), writer_history_floor: 0,
+        };
+        let (again, _) = rewrite_root(&sealed, &before, &publish, &catalogs.store).await.unwrap().unwrap();
+        assert_eq!(again, root);
+        let other = RootPublish { root: [9; 32], ..publish };
+        assert!(rewrite_root(&sealed, &before, &other, &catalogs.store).await.unwrap().is_none());
+    }
+
     #[tokio::test]
     async fn a_top_only_publication_can_pass_every_observed_closed_top() {
         use rtdb_unit_store::retirement::RetirementProbe;
@@ -1092,7 +1123,7 @@ mod tests {
             assert!(probe.close(&catalogs.store).await.unwrap());
         }
         // Only a root written under the same salt can meet a closed top: any other has another digest, so another name.
-        let (root, moved) = rewrite_root(&sealed, &sealed, Lsn(8), &catalogs.store).await.unwrap();
+        let (root, moved) = write_salted(&sealed, &sealed, Lsn(8), &catalogs.store).await.unwrap();
         assert_eq!(moved.next_page(), sealed.next_page() + 11);
         assert_eq!(moved.top_digest(Lsn(8)).unwrap(), root.digest);
     }
