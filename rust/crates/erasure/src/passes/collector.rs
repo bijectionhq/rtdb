@@ -269,7 +269,8 @@ impl Collector {
     /// Closes the masking mark of the ended database and removes the fence instances it issued, which nobody else will. The
     /// erase that the log may still owe is published before that, or its relatives are flagged ([`Self::admit_close`]).
     /// Refused in a process that opened the storage without masking marks, because it could judge nothing. A dropped database
-    /// was born, so without its birth record it stays: nobody could name the family whose instances, leases and key end with it.
+    /// was born, and so was a fork whose register names its parent, because the birth record is written before either. Without
+    /// that record the database stays: nobody could name the family whose instances, leases and key end with it.
     /// Its own erase is settled before that. A disposal that was admitted goes on, because its sweep may have taken the record.
     /// `None` where the
     /// ledger shows that the mark was lost, or for an ending that never wrote: then an instance, if any, keeps the database, and so does an uncertified range.
@@ -295,7 +296,8 @@ impl Collector {
             }
         };
         if !lineage_secrets::has_birth(store, ended.db()).await? {
-            if ended.kind() == EndKind::Dropped && !records.disposal_admitted(ended.db()).await? {
+            let born = ended.kind() == EndKind::Dropped || lineage::lineage(store, ended.db()).await?.birth_admitted();
+            if born && !records.disposal_admitted(ended.db()).await? {
                 return Err(self.keeps_open(ended.db(), UnreadWait::Birth));
             }
         } else if let Some(mark) = &mark {

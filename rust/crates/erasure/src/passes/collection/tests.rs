@@ -2111,6 +2111,28 @@ async fn a_dropped_database_without_its_birth_record_is_kept_unless_its_disposal
     assert!(!names_birth().await);
 }
 
+/// A fork that ended at its cut never wrote. Its register still tells whether it was born, and a birth has a record.
+#[tokio::test]
+async fn a_fork_that_ended_unwritten_is_kept_without_its_birth_record_only_if_it_was_born() {
+    use logkeeper_contract::{Lsn, RootBasis};
+    use rtdb_log::ended::LogEnded;
+
+    for born in [true, false] {
+        let (cell, store) = fixture();
+        if born {
+            lineage::record_child(store.as_ref(), DATABASE, CHILD, lineage::Birth::Fork { at: 7, as_of: None }, None).await.unwrap();
+        }
+        let head = Head::End {
+            end: Lsn(7), root: None, chain: [0; 32], basis: RootBasis::Empty,
+            cause: EndCause::Terminal { last: None, held: None, memo: Bytes::new() }, last_masking: Lsn(0),
+        };
+        let ended = LogEnded::unsealed_fork(CHILD, &head, Lsn(7)).unwrap();
+        let judged = collector(&cell).dispose(&cell.key_retirement, &cell.observer(CHILD), ended).await;
+        let names_birth = judged.is_err_and(|error| error.message.as_deref().is_some_and(|message| message.contains("no birth record")));
+        assert_eq!(names_birth, born);
+    }
+}
+
 /// The rewrite of a condemned file stays owed while its reader has no root and no recorded end.
 #[tokio::test]
 async fn a_reader_without_a_root_owes_its_rewrite_until_its_end_is_recorded() {

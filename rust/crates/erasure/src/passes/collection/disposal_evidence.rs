@@ -85,7 +85,12 @@ impl std::fmt::Display for UnreadWait {
                         A repeated order does not change the first one. {certified}"),
             Self::MaskingMark => write!(f, "The database has no masking mark that could be closed, so an erase can still be under way. {certified} {never}"),
             Self::StoredPastEnd => write!(f, "The stored generations reach past the end of the log. {certified}"),
-            Self::Birth => write!(f, "The database has no birth record, so its fork family and lineage key are unknown. {never}"),
+            Self::Birth => write!(f, "The database has no birth record, so its fork family and lineage key are unknown. \
+                        RTDB writes the record before the first root and deletes it only after an admitted disposal, so it was lost or removed. \
+                        A person must look in the storage bucket for the object whose name ends in `family/` and the database id without hyphens, \
+                        and find out what deleted it and what else is missing. If a bucket version or a backup still has that object, put back \
+                        exactly those bytes under the same name, and the next pass goes on. No other order ends this wait: do not write the \
+                        record by hand, and do not repeat the drop."),
             Self::Family => write!(f, "The members of the fork family are not all known. It continues once the family's register can be read and \
                         lists the database. {certified}"),
             Self::ForkStaging => write!(f, "A fork of the database is still being staged. It continues once the staging ends."),

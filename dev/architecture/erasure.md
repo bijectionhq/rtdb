@@ -487,6 +487,25 @@ Three limits stay:
 - **A second arm.** A batch with an alternative carries its copies in its own record and is refused as `rtdb/log-record-too-large` where they do not fit.
 - **A guard on `sys.held`.** Copies ahead of the erase would change what such a guard read. So this batch carries its copies in its own record too, and is refused as `rtdb/log-record-too-large` where they do not fit.
 
+## Two ways to misuse a hold
+
+Both are easy to write and give no error.
+
+- **One batch closes a unit and erases under a hold, and the unit is on the versions to be copied.**
+  The usual case is a key generation. The erase under the hold leaves only that unit out of the copy and still writes the copy, with its content wrapped under the old key.
+  Once the key is destroyed, the hold keeps a copy that nobody can read.
+  Close the generation in a later batch, after the copies are wrapped again. While a hold stands anywhere in the family, close no old generation at all: an erase that comes later no longer sees the versions that the closed unit hides, so it makes no copy of them and counts no loss.
+- **A guard asks whether a unit is absent from `sys.held`.**
+  In that table a filter on `_units` sees only the unit of the hold (`row_units`), not the units that the copy brought with it.
+  So `Absent` with a filter for any other unit always holds, although copies carry that unit.
+  To look for copies, read the table and compare their images.
+
+**A possible design, not planned: a floor for copies.**
+A mutation would raise the lowest key generation that a copy may carry, for each protection.
+An erase under a hold would make no copy of an older version, count it as a loss and go on, and a put to `sys.held` below the floor would be refused.
+It costs one stored form in the head, one mutation, probably one more kind of loss, and additive fields on the wire.
+It treats the symptom: an old version is unreadable because its key is gone, whether or not it is copied.
+
 ## When a fork has resolved an erase
 
 A fork ends the rows it wrote itself with a resolution, and only the ledger entry of that resolution names them.
@@ -857,6 +876,24 @@ It names the lost range, the last erase the dropped database published (`erased_
 The content of a lost erase is lost with the range.
 In the record, `uncertified` does not mean lost.
 Only `unreadable` is proven lost, and nobody tried to read `not_asked`.
+
+### A dropped database without its birth record
+
+`family/<database>` in the storage bucket names the fork family of a database.
+It is written before the first root and before the log head, and it is deleted only after a disposal is admitted or a birth is refused.
+A database without it cannot derive its lineage secret, so no writer ever opened one.
+By reading, a crash or an older build therefore leaves no born database without the record; it was lost, or somebody deleted it.
+One order of events could still do it: the same id is used at the same time for a new database and for a fork. Ids must never be reused.
+
+The disposal keeps such a database (`UnreadWait::Birth`) and says so on each pass.
+The person who gets the alert looks for the object, for what deleted it, and for other missing objects.
+Putting back the same bytes from a bucket version or a backup ends the wait. RTDB has no order that does.
+
+**Proposed, not built:** an order `rtdb restore-birth-record --database <id> --founder <id> --statement <text>`.
+RTDB checks the stated founder before it believes it: the newest stored root of the database must open under the lineage key of that founder, and where the database's register names a parent, that parent must belong to the same family.
+Then it writes the ordinary birth record, stores the signed statement beside it, and the disposal goes on unchanged.
+Without a root that opens, nothing confirms the statement. A second flag would then release the disposal without the record: the incident names what stays behind, the lineage key and the fence instances of an unknown family.
+The birth record keeps its form. The stored statement is a new one, so the owner decides.
 
 ## A masking mark that was lost
 

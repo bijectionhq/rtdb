@@ -232,7 +232,7 @@ The alert ends within 15 minutes of the last failure. Do not delete a due: the w
 
 |`dispose`
 |A dropped database is not destroyed, or its drop never ended its log.
-|Its data stays past the drop. Look for `rtdb_erasure_disposal_waits_total` and `rtdb_erasure_drop_unreadable_late_total`. If the error says that the head is not sealed, `RtdbDropUnfinished` says what to do. Without that alert the database is quarantined, or no drop was judged: then repeat nothing.
+|Its data stays past the drop. Look for `rtdb_erasure_disposal_waits_total` and `rtdb_erasure_drop_unreadable_late_total`. If the error says that the head is not sealed, `RtdbDropUnfinished` says what to do. Without that alert the database is quarantined, or no drop was judged: then repeat nothing. If the log says that the database has no birth record, look for the object `family/<id>` in the storage bucket and put back the same bytes from a bucket version or a backup. Do not write it by hand.
 
 |`collect`
 |Files that nothing needs any more are not removed.
