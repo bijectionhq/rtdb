@@ -11,7 +11,8 @@
   3. every function it calls, found through modules, imports and types, is verified,
      linked or itself glue, or is a listed decision-free library operation.
 
-A callee is never found by its name alone. When the source does not determine a
+A callee is never found by its name alone: an impl on the type itself must show it, and an
+impl on a type the source does not give is one more function that must be covered. When the source does not determine a
 receiver's type, or a path does not resolve, the function stays open and `reason` on its
 row says so. A call through a trait counts only when every production implementation does.
 Glue is the least fixpoint: recursion certifies nothing.
@@ -79,6 +80,7 @@ RESULT, OPTION, FUTURE = ("std", "result", "Result"), ("std", "option", "Option"
 UNIT = ("tuple", ())
 # These pass a value on. On a constant their answer is one as well, which `closed` does not see.
 STEPS = {"map", "and_then", "map_err", "ok_or", "ok_or_else", "transpose", "collect", "to_string", "copied", "cloned"}
+BORROWS = ("value", "ref", "mut")  # the order in which Rust tries a method's receiver
 ITER = ("std", "iter", "Iter")  # any iterator of the library that gives each element it was made from
 
 
@@ -558,13 +560,14 @@ class Index:
         head = self.head(ty)
         own = self.running(fn for _, fn in self.inherent.get((head, name), ()))
         if own:
-            return own
+            # Rust tries `self`, `&self`, then `&mut self`, and an inherent function is first only
+            # within one of them: a trait's function that asks less of the receiver runs instead.
+            return own + [fn for fn in self.trait_methods(head, name) if self.sooner(fn, own)]
         out, derived = [], ty[0] == "repo" and {"clone": "Clone", "default": "Default"}.get(name) in ty[1].derives
+        shown = name != "from" or argument is None
         for im in self.of_type.get(head, []) + self.blanket:
-            trait, fns = self.implements[id(im)], im.fns.get(name)
-            if not fns and isinstance(trait, Trait):
-                fns = trait.fns.get(name)
-            if not fns:
+            fns = self.implementing(im, name)
+            if not fns or not self.may_cover(im, ty):
                 continue
             if name == "from" and argument is not None and im.trait[1][-1][1]:
                 scope = self.impl_scope(im)
@@ -572,11 +575,59 @@ class Index:
                 if source not in (None, "param") and source != self.head(argument) and \
                         self.head(argument) not in ("param", "dyn"):
                     continue
+                shown |= source is not None
+            else:
+                shown = True
             out += self.running(fns)
         if derived and not out:
             return "derived"  # coherence: no other impl of the trait covers this type
-        # An impl whose type the source does not determine may be this one.
-        return out + self.running(self.unknown_impls.get(name, ())) or None
+        if out and not shown:
+            raise Decides(f"converts {show(argument)} into {show(ty)} by an impl the source does not show")
+        return out or None
+
+    def implementing(self, im: Impl, name: str):
+        """The functions `im` gives for `name`, its trait's default when it writes none."""
+        trait, fns = self.implements[id(im)], im.fns.get(name)
+        return fns or (trait.fns.get(name) if isinstance(trait, Trait) else None)
+
+    def trait_methods(self, head, name: str, trait=None) -> list[Fn]:
+        """What the impls on a type give for `name`: those of `trait`, or of every trait."""
+        return self.running(fn for im in self.of_type.get(head, []) + self.blanket
+                            if trait is None or self.implements[id(im)] == trait
+                            for fn in self.implementing(im, name) or ())
+
+    def may_cover(self, im: Impl, ty) -> bool:
+        """Whether an impl can hold for `ty`: no parameter of its type stands for one that lacks
+        a trait of ours the parameter is bound by."""
+        self_ty = self.impl_scope(im).self_ty
+        pairs = [(self_ty, ty)]
+        if self_ty[0] in ("repo", "lib") and self_ty[0] == ty[0] and len(self_ty[2]) == len(ty[2]):
+            pairs = zip(self_ty[2], ty[2])
+        return all(self.may_have(im, trait, held) for param, held in pairs
+                   if param and held and param[0] == "param" and held[0] in ("repo", "lib")
+                   for trait in self.supertraits(param[-1]))
+
+    def may_have(self, im: Impl, trait, ty) -> bool:
+        """Whether an impl other than `im` may give `trait` to `ty`."""
+        return not isinstance(trait, Trait) or trait.name in self.unseen_traits or any(
+            other is not im and self.head(self.impl_scope(other).self_ty) in (None, "param", self.head(ty))
+            for other in self.by_trait.get(trait.key, []) + self.by_trait.get(None, []))
+
+    @staticmethod
+    def sooner(fn: Fn, own) -> bool:
+        """Whether Rust tries a trait's method `fn` before the inherent functions `own`."""
+        least = min(BORROWS.index(f.receiver) if f.receiver in BORROWS else len(BORROWS) for f in own)
+        return bool(fn.receiver) and (fn.receiver == "typed" or BORROWS.index(fn.receiver) < least)
+
+    def undetermined(self, name: str, ty=None) -> list[Fn]:
+        """The functions of this name on types the source does not give. One of them may be what
+        a call on `ty` runs, so each must count. None shows what the call runs: that takes an
+        impl on the type itself. Beside an inherent function of `ty` only a trait's can run:
+        a second inherent one of the name does not compile."""
+        fns = self.running(self.unknown_impls.get(name, ()))
+        own = ty and ty[0] in ("repo", "lib") and self.running(
+            fn for _, fn in self.inherent.get((self.head(ty), name), ()))
+        return [fn for fn in fns if fn.impl.trait is not None and self.sooner(fn, own)] if own else fns
 
 
 class Judge:
@@ -742,6 +793,7 @@ class Judge:
             return ty[2][0]
         if ty[0] == "repo" and (fns := self.x.methods(ty, "deref")):
             self.require(fns)
+            self.require(self.x.undetermined("deref"))
             return None
         return ty
 
@@ -942,6 +994,8 @@ class Judge:
         if kind == "member":
             ty, fns = found
             fns = self.x.methods(ty, name)
+            if not self.x.inherent.get((self.x.head(ty), name)):
+                self.require(self.x.undetermined(name))
             if isinstance(fns, list):
                 self.require(fns)
                 return ("value", fns[0], self.x.result(fns[0], ty))
@@ -1044,6 +1098,7 @@ class Judge:
             self.formatted(part)
         if ty[0] == "repo":
             fns = self.x.methods(ty, "fmt")
+            self.require(self.x.undetermined("fmt"))
             if isinstance(fns, list):
                 self.require(fns)
             elif not ty[1].derives & {"Debug", "Error", "Display"}:
@@ -1090,6 +1145,8 @@ class Judge:
                 return  # the reflexive `From<T> for T`
         into = x.methods(source, "into") if source and source[0] in ("repo", "lib") else None
         fns = x.methods(target, "from", source)
+        self.require(x.undetermined("from"))
+        self.require(x.undetermined("into"))
         if source is None or source[0] in ("param", "dyn"):
             into = x.of_trait(("std", "convert", "Into"), "into")
         for found in (fns, into):
@@ -1130,6 +1187,8 @@ class Judge:
         name = segments[-1][0]
         if qself is not None:
             ty = self.x.type(qself[0], self.scope)
+            if qself[1] is not None:
+                self.of_named_trait(qself[1], ty, name)
             return self.member(ty, name, args, want)
         if len(segments) == 1 and name in self.locals:
             raise Decides(f"calls through the local value {name}")
@@ -1152,10 +1211,22 @@ class Judge:
     def through(self, trait: Trait, name, args):
         types = self.arguments(args)
         ty = types[0] if types else None
-        fns = self.x.methods(ty, name) if ty and ty[0] != "value" else None
-        fns = fns if isinstance(fns, list) else self.x.of_trait(trait, name)
+        fns = self.x.trait_methods(self.x.head(ty), name, trait) if ty and ty[0] in ("repo", "lib") else None
+        fns = fns or self.x.of_trait(trait, name)
+        self.require(self.x.undetermined(name))
         self.require(fns)
         return self.x.result(fns[0], ty)
+
+    def of_named_trait(self, ast, ty, name):
+        """Account for the trait that `<Type as Trait>::name` names, whatever else has the name."""
+        refs = self.x.traits((ast,), self.scope)
+        trait = refs[0] if refs else None
+        if not isinstance(trait, Trait) and trait is not None:
+            return  # a library trait: `member` finds the impl of the type
+        fns = trait and self.x.trait_methods(self.x.head(ty), name, trait)
+        if trait is None or not (fns or name in trait.fns):
+            raise Decides(f"calls {name} of a trait the source does not give")
+        self.require(fns or self.x.of_trait(trait, name))
 
     def member(self, ty, name, args, want):
         """`Type::name(args)`."""
@@ -1170,6 +1241,8 @@ class Judge:
         if fns == "derived":
             self.arguments(args)
             return ty
+        if not self.x.inherent.get((self.x.head(ty), name)):
+            self.require(self.x.undetermined(name))
         if fns:
             return self.run(fns, args, ty)
         if ty[0] == "lib":
@@ -1244,6 +1317,7 @@ class Judge:
 
     def method_on(self, ty, name, args, want):
         x = self.x
+        outer = ty
         if ty and ty[0] == "poison" and (name, len(args)) in (("unwrap", 0), ("expect", 1)):
             self.arguments(args)
             return ty[1]
@@ -1253,6 +1327,9 @@ class Judge:
             if ty is None or ty[0] in ("value", "poison"):
                 raise Decides(f"calls .{name}() on a receiver whose type the source does not give")
             fns = x.methods(ty, name)
+            self.require(x.undetermined(name, ty))
+            if ty is not outer:  # a trait's method on what held it runs before any of the target's
+                self.require(fn for fn in x.undetermined(name) if fn.impl.trait is not None)
             if isinstance(fns, list):
                 return self.run(fns, args, ty, skip_self=True)
             if fns == "derived":
@@ -1358,6 +1435,7 @@ class Judge:
         """The type a listed library method answers; copying runs the held values' `clone`."""
         if name in ("clone", "to_vec", "to_owned", "cloned") and kind not in ("std:Arc", "std:Rc"):
             pending = [t for t in ty[2] if t]
+            self.require(self.x.undetermined("clone"))
             while pending:
                 part = pending.pop()
                 if part[0] == "repo":

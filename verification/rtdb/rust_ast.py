@@ -749,7 +749,8 @@ class ItemReader:
                 args.i += 1
             if args.peek() == "self" and args.peek(1) in ("", ",", ":"):
                 args.i += 1
-                receiver = True
+                held = [t[1] for t in args.t[k:args.i - 1]]
+                receiver = "typed" if args.peek() == ":" else "value" if "&" not in held else "mut" if "mut" in held else "ref"
                 params.append(("self", parse_type(args) if args.take(":") else None))
                 args.take(",")
                 continue

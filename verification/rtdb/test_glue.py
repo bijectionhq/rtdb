@@ -64,7 +64,7 @@ def certified(source: str, files: dict[str, str] | None = None) -> dict[str, dic
             (root / path).parent.mkdir(parents=True, exist_ok=True)
             (root / path).write_text(text)
             for item in census.scan(text)["items"]:
-                covered = item["name"] in COVERED
+                covered = item["name"] in COVERED and "/* open */" not in text.splitlines()[item["line"] - 1]
                 rows.append({"path": path, "line": item["line"], "kind": item["kind"], "name": item["name"],
                              "tier": "kernel", "status": "verified" if covered else "open", "basis": "-",
                              "item": item})
@@ -203,6 +203,28 @@ class Rejected(unittest.TestCase):
         # Nothing runs an iterator that is dropped.
         self.reject("fn f(&self, n: u64) -> u64 { self.names.iter().map(|x| checked(*x)); checked(n) }", "discards")
         self.reject("fn f(&self, n: u64) -> u64 { let _ = self.names.iter().map(|x| checked(*x)); checked(n) }", "discards")
+
+    def test_a_name_that_may_be_another_function(self):
+        """A covered function of the same name covers no call whose callee the source leaves open."""
+        call = "fn f(&self, c: Cut, n: u64) -> u64 { c.checked(n) }"
+        go = "pub struct Cut;\npub trait Go { fn checked(&self, n: u64) -> u64; }\n"
+        far = go + "impl Go for Unseen { fn checked(&self, n: u64) -> u64 { n } }\n"
+        for function in (call, call.replace("c: Cut", "c: Arc<Cut>"), call.replace("c: Cut", "c: Vec<u64>"),
+                         call.replace("c.checked(n)", "Cut::checked(&c, n)")):
+            self.reject(function, "", extra=far)
+        self.reject(call, "does not show", extra=go + "pub trait Lim {}\nimpl<T: Lim> Go for T { fn checked(&self, n: u64) -> u64 { n } }\n")
+        self.reject(call.replace("c: Cut", "c: Arc<Cut>"), "does not show", extra=go +
+                    "impl<T: Go> Go for Arc<T> { fn checked(&self, n: u64) -> u64 { n } }\n")
+        own = "impl Cut { pub fn checked(&self, n: u64) -> u64 { n } }\n"
+        for trait in (go, go.replace("&self", "self")):
+            both = trait + own + f"impl Go for Cut {{ fn checked({'&self' if '&self' in trait else 'self'}, n: u64) -> u64 {{ /* open */ if n > 1 {{ 0 }} else {{ n }} }} }}\n"
+            for body in ("Go::checked(&c, n)", "<Cut as Go>::checked(&c, n)") if trait is go else ("c.checked(n)",):
+                self.reject(call.replace("c.checked(n)", body), "calls checked", extra=both)
+        goal = "pub struct Goal(u64);\n"
+        self.reject("fn f(&self, x: Failure) -> Goal { x.into() }", "does not show",
+                    extra=goal + "impl From<Unseen> for Goal { fn from(x: Unseen) -> Goal { Goal(x.0) } }\n")
+        self.reject("fn f(&self, x: Failure) -> Goal { x.into() }", "does not show",
+                    extra=goal + "impl From<Failure> for Unseen { fn from(x: Failure) -> Unseen { Unseen(x) } }\n")
 
     def test_a_step_on_a_constant(self):
         extra = 'pub const NAMES: [u64; 2] = [1, 2];\npub const NAME: &str = "x";\n'
@@ -414,9 +436,20 @@ class Rejected(unittest.TestCase):
 
 
 class Accepted(unittest.TestCase):
-    def accept(self, function: str):
-        row = certified(PRELUDE + "\nimpl Shell {\n" + function + "\n}\n")["f"]
+    def accept(self, function: str, extra=""):
+        row = certified(PRELUDE + extra + "\nimpl Shell {\n" + function + "\n}\n")["f"]
         self.assertEqual(row["status"], "glue", f"{function}: {row.get('reason')}")
+
+    def test_the_inherent_function_runs_before_a_trait_of_the_name(self):
+        extra = ("pub struct Cut;\npub trait Go { fn checked(&self, n: u64) -> u64; }\n"
+                 "impl Cut { pub fn checked(&self, n: u64) -> u64 { n } }\n"
+                 "impl Go for Cut { fn checked(&self, n: u64) -> u64 { /* open */ if n > 1 { 0 } else { n } } }\n")
+        self.accept("fn f(&self, c: Cut, n: u64) -> u64 { c.checked(n) }", extra=extra)
+        self.accept("fn f(&self, c: Cut, n: u64) -> u64 { Cut::checked(&c, n) }", extra=extra)
+        self.accept("fn f(&self, c: Arc<Cut>, n: u64) -> u64 { c.checked(n) }",
+                    extra="pub struct Cut;\nimpl Cut { pub fn checked(&self, n: u64) -> u64 { n } }\n"
+                          "pub trait Go { fn checked(&self, n: u64) -> u64; }\n"
+                          "impl<T: Go> Go for Arc<T> { fn checked(&self, n: u64) -> u64 { /* open */ if n > 1 { 0 } else { n } } }\n")
 
     def test_projection_and_construction(self):
         self.accept("fn f(&self) -> u64 { self.inner.count }")
