@@ -18,7 +18,7 @@ use rtdb_cell_records::floor_evidence::{FloorEvidence, restorable_floor};
 use rtdb_cell_records::fences::census::MemberEnd;
 use rtdb_cell_records::gone_answer::{GoneAnswer, HeadSeen, gone_answer};
 use rtdb_cell_records::seal_history::SealHistory;
-use rtdb_cell_records::told_end::{EndKind, EndRead, LossRead, NameRead, ToldEnd, read_end, told_end};
+use rtdb_head_look::{end_of, read_cause, told_end::{EndRead, LossRead, NameRead, ToldEnd, told_end}};
 
 /// Evidence attached to an observed parked head.
 pub enum ParkedEvidence {
@@ -138,21 +138,6 @@ fn told(db: Db, end: EndRead, loss: Option<&LossRecord>, kept: bool, state: Opti
 
 /// What is told of `db`, whose head was read and has no End, or was not read, by the name that it was asked for.
 pub(crate) fn told_by_name(db: Db, state: Option<&NameRecord>) -> NameGone { told(db, EndRead::Silent, None, false, state) }
-
-pub(crate) fn end_of(head: &Head) -> EndRead {
-    match head {
-        Head::End { cause, .. } => read_cause(cause),
-        Head::Hot { .. } | Head::Cold(..) => EndRead::Silent,
-    }
-}
-
-pub(crate) fn read_cause(cause: &EndCause) -> EndRead {
-    read_end(match cause {
-        EndCause::Terminal { memo, .. } => EndKind::Terminal { named: !memo.is_empty() },
-        EndCause::Split { .. } => EndKind::Split,
-        EndCause::Lost { successor } => EndKind::Lost { succeeded: successor.is_some() },
-    })
-}
 
 /// How the pool feed tells the end of `head`. `None` for a head without an End. A terminal seal whose memo cannot be read is
 /// refused: nothing then says that another database carries the data on, and it is no drop either.

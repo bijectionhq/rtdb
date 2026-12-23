@@ -58,6 +58,7 @@ tracing.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+rtdb-head-look.workspace = true
 rtdb-index = { workspace = true, features = ["token-sealing"] }
 rtdb-auth = { workspace = true, features = ["test-support"] }
 logkeeper-testkit.workspace = true

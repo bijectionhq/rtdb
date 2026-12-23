@@ -3,13 +3,36 @@
 //! A signed end says what a pool states. Whoever deletes on it also reads the End on the head with credentials of its own, and
 //! this is that look: one read of one object, decoded and checked as the servers of RTDB do it.
 
+#![forbid(unsafe_code)]
+
+#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
+
+pub mod errors;
+pub mod told_end;
+
 use logkeeper::{Objects, RegisterError, locator::head_key};
 use logkeeper_contract::{CellId, DbId, DbRef, DomainId, EndCause, Head, PoolId, PoolName, UnbornFenceReceipt, Versioned};
-use rtdb_cell_records::told_end::{EndPlace, EndRead, HeadLook, NamedPlace, OwnLook, exit_code, own_look};
 use rtdb_value::{coord::DatabaseId, error::{Anomaly, Result}};
 use uuid::Uuid;
 
-use crate::head_evidence::end_of;
+use told_end::{EndKind, EndPlace, EndRead, HeadLook, NamedPlace, OwnLook, exit_code, own_look, read_end};
+
+/// How the database of `head` ended, as the End on it says.
+pub fn end_of(head: &Head) -> EndRead {
+    match head {
+        Head::End { cause, .. } => read_cause(cause),
+        Head::Hot { .. } | Head::Cold(..) => EndRead::Silent,
+    }
+}
+
+/// How a database ended, as the cause of its End says.
+pub fn read_cause(cause: &EndCause) -> EndRead {
+    read_end(match cause {
+        EndCause::Terminal { memo, .. } => EndKind::Terminal { named: !memo.is_empty() },
+        EndCause::Split { .. } => EndKind::Split,
+        EndCause::Lost { successor } => EndKind::Lost { succeeded: successor.is_some() },
+    })
+}
 
 /// The database whose head is looked at.
 #[derive(Clone, Debug)]
@@ -18,7 +41,7 @@ pub struct AskedHead(DbRef);
 impl AskedHead {
     /// `domain` is the storage domain of the pool of the database. A move stays in it.
     pub fn new(cell: &str, domain: &str, database: DatabaseId) -> Result<Self> {
-        let invalid = |what: &str, name: &str| Anomaly::from_code(rtdb_cell_records::errors::DATABASE_ID, format!("{name} is not the name of a {what}"));
+        let invalid = |what: &str, name: &str| Anomaly::from_code(errors::DATABASE_ID, format!("{name} is not the name of a {what}"));
         Ok(Self(DbRef {
             cell: CellId::new(cell).ok_or_else(|| invalid("cell", cell))?,
             // The key and the check of a head name no pool, because the head says which one holds it.

@@ -23,7 +23,7 @@ use crate::lifecycle::pool_heads::RetireOutcome;
 use crate::seat::SeatKind;
 use crate::residency::Tenancy;
 use rtdb_cell_records::standing::{Standing, StandingEvent, TerminalDecision};
-use rtdb_cell_records::told_end::{EndKind, read_end};
+use rtdb_head_look::told_end::{EndKind, read_end};
 use super::verbs::{ended, quarantined_during};
 
 pub(super) fn birth_conflict(db: Db) -> Anomaly {

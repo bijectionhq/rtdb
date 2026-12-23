@@ -71,7 +71,7 @@ impl InstallationCreate {
     /// account is the node's word, because it proved itself to the node alone.
     pub async fn admit(self, desk: &LifecycleDesk, pool: Pool, node: NodeId, order: &ReceiptKey, now: i64) -> Result<LifecycleOutcome> {
         if self.database.0.is_nil() {
-            return Err(Anomaly::from_code(rtdb_cell_records::errors::DATABASE_ID, "An installation needs a nonzero database ID"));
+            return Err(Anomaly::from_code(rtdb_head_look::errors::DATABASE_ID, "An installation needs a nonzero database ID"));
         }
         let principal = rtdb_trust::actor::installation_principal(&self.actor);
         if matches!(self.actor, TenantSelector::CapabilityKey { .. }) || order.principal != principal {

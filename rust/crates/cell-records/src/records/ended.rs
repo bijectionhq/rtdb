@@ -6,7 +6,7 @@ use rtdb_domain::{audience_step::{Admission, admits}, names::CellName, tenant::{
 
 use super::*;
 use crate::standing::TerminalDecision;
-use crate::told_end::AudienceRead;
+use rtdb_head_look::told_end::AudienceRead;
 
 /// How a database ended.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

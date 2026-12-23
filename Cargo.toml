@@ -111,6 +111,7 @@ rtdb-cell = { path = "rust/crates/cell" }
 rtdb-cell-due = { path = "rust/crates/cell-due" }
 rtdb-cell-membership = { path = "rust/crates/cell-membership" }
 rtdb-cell-records = { path = "rust/crates/cell-records" }
+rtdb-head-look = { path = "rust/crates/head-look" }
 rtdb-pool-feed = { path = "rust/crates/pool-feed" }
 rtdb-database = { path = "rust/crates/database" }
 rtdb-typed-memory = { path = "rust/crates/typed-memory" }

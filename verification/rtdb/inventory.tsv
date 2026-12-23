@@ -4890,7 +4890,7 @@ verification/verus/repeat_ask/laws.rs	-	verus	keep	r-w1-core	Whether Control ask
 verification/verus/repeat_ask/laws.rs	repeat_ask	verus	keep	r-w1-core	Whether Control asks the next node of a pool	design	active
 verification/verus/repeat_ask/proof.rs	-	verus	keep	r-w1-core	Whether Control asks the next node of a pool	design	active
 verification/verus/repeat_ask/proof.rs	repeat_ask	verus	keep	r-w1-core	Whether Control asks the next node of a pool	design	active
-rust/crates/cell-records/src/told_end.rs	told_end	verus	keep	r-w1-core	Which end of a database its readers are told	design	active
+rust/crates/head-look/src/told_end.rs	told_end	verus	keep	r-w1-core	Which end of a database its readers are told	design	active
 verification/verus/told_end/area.json	-	verus	keep	r-w1-core	Which end of a database its readers are told	design	active
 verification/verus/told_end/area.json	told_end	verus	keep	r-w1-core	Which end of a database its readers are told	design	active
 verification/verus/told_end/laws.rs	-	verus	keep	r-w1-core	Which end of a database its readers are told	design	active
@@ -6976,7 +6976,7 @@ rust/crates/cell-records/src/records/names.rs	gone_answer	verus	keep	r-w1-core	W
 rust/crates/cell-records/src/records/restore.rs	restore_step	verus	keep	r-w10-system	An order restores only under the exact suspension its hold decision names, and an operator only over a serving database with no commit it did not see, and a hosted caller resumes only the suspension its own order began, restores only under a hosted one, and ends none that a Drop or a rebuild relies on (RTDB.Cell.HostedSuspension.a_resume_is_the_beginners, a_restore_is_under_a_hosted_freeze, a_freeze_that_matters_stands) [spec/control-plane.allium]	inferred	active
 rust/crates/cell-records/src/standing/mod.rs	parked_step	verus	keep	r-w1-core	RTDB.Cell.Standing.liveStep on a suspended database: an erase extends the verified prefix only while nothing did more than erase, and a resume starts from it above every retired epoch [spec/control-plane.allium; rtdb-cell-records]	inferred	active
 rust/crates/cell-records/src/standing/mod.rs	writer_continuation	verus	keep	r-w10-system	A later writer continues an earlier one only while no resume retired its epoch and no other restore opened the live incarnation [spec/control-plane.allium]	inferred	active
-rust/crates/cell-records/src/told_end.rs	ended_name	verus	keep	r-w1-core	Shared input of ended_name: which end of a database its readers are told	inferred	active
+rust/crates/head-look/src/told_end.rs	ended_name	verus	keep	r-w1-core	Shared input of ended_name: which end of a database its readers are told	inferred	active
 rust/crates/cell/src/agent.rs	actor_passes	verus	keep	math-core-rtdb-coverage	Actor passes: at most one pass at a time over work that falls due, one more for what was reported during it and none after a stop, through every run of the shared actor loop; TLC checks that a report is taken up over the exported transitions (verification/tla/Passes)	inferred	active
 rust/crates/cell/src/agent/admission.rs	admission_step	verus	keep	r-w1-core	Node admission: room, the wake share, the paces and the bounded queue, and the slot of a wake [rtdb-cell]	inferred	active
 rust/crates/cell/src/agent/residency.rs	held_seat	verus	keep	r-w1-core	What a node does about a request for a database whose writer it holds [rtdb-cell]	inferred	active
@@ -6995,7 +6995,7 @@ rust/crates/cell/src/head_access/ended.rs	told_end	verus	keep	r-w1-core	Which en
 rust/crates/cell/src/head_access/fork_attachable.rs	fork_step	verus	keep	r-w0-infra	a reserved fork's binding is written once, no fork is both attached and discarded, and an ended attach never goes on (RTDB.Cell.FixedAudience, Step.attach)	inferred	active
 rust/crates/cell/src/head_evidence.rs	gone_answer	verus	keep	r-w1-core	What a caller is told of a database that does not serve where it was asked for	inferred	active
 rust/crates/cell/src/head_evidence.rs	told_end	verus	keep	r-w1-core	Which end of a database its readers are told	inferred	active
-rust/crates/cell/src/head_look.rs	told_end	verus	keep	r-w1-core	Which end of a database its readers are told	inferred	active
+rust/crates/head-look/src/lib.rs	told_end	verus	keep	r-w1-core	Which end of a database its readers are told	inferred	active
 rust/crates/cell/src/lifecycle/acts.rs	rebuildable	verus	keep	r-w10-system	No database is forked from a ledger or succeeds one, and no ledger is restored or rewound; Bijection custodyStore [spec/control-plane.allium]	inferred	active
 rust/crates/cell/src/lifecycle/acts.rs	restore_step	verus	keep	r-w10-system	An order restores only under the exact suspension its hold decision names, and an operator only over a serving database with no commit it did not see, and a hosted caller resumes only the suspension its own order began, restores only under a hosted one, and ends none that a Drop or a rebuild relies on (RTDB.Cell.HostedSuspension.a_resume_is_the_beginners, a_restore_is_under_a_hosted_freeze, a_freeze_that_matters_stands) [spec/control-plane.allium]	inferred	active
 rust/crates/cell/src/lifecycle/acts/birth.rs	ended_name	verus	keep	r-w1-core	What becomes of the name of a database that ended	inferred	active

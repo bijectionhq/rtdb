@@ -25,6 +25,7 @@ rtdb-domain.workspace = true
 rtdb-effects.workspace = true
 rtdb-erasure.workspace = true
 rtdb-fold-persisted.workspace = true
+rtdb-head-look.workspace = true
 rtdb-history.workspace = true
 rtdb-identity.workspace = true
 rtdb-lineage.workspace = true

@@ -475,7 +475,7 @@ rust/crates/cell/src/head_access/row_deadlines.rs	pending_row_dues	shell	opens t
 rust/crates/cell/src/head_evidence.rs	binding_for	shell	admitted_birth decides and its refusal is passed on; routed_binding decides the rest; open callees: control_records (cell-records/src/registers.rs), admitted_birth (this file), routed_binding (this file)
 rust/crates/cell/src/head_evidence.rs	observe	shell	observes the head once; check_head decides
 rust/crates/cell/src/head_evidence.rs	told_by_name	shell	told maps the records for told_end
-rust/crates/cell/src/head_look.rs	key	shell	asks head_key about the database
+rust/crates/head-look/src/lib.rs	key	shell	asks head_key about the database
 rust/crates/cell/src/keeper_releases.rs	run	shell	runs the rounds as a job until they are stopped
 rust/crates/cell/src/lib.rs	fresh_uuid	shell	draws one id
 rust/crates/cell/src/lifecycle/acts.rs	execute_seal_plan	shell	takes the turn of the database and passes the plan on; open callees: tenancy (cell/src/residency.rs), execute_seal_plan_locked (this file)
@@ -580,7 +580,7 @@ rust/crates/cell/src/lifecycle/seats.rs	durable	shell	reads the durable point of
 rust/crates/cell/src/lifecycle/seats.rs	edit_census_register	shell	writer_for decides the seat; its writer edits the register; open callees: writer_for (this file)
 rust/crates/cell/src/lifecycle/seats.rs	held	shell	gives back the seat that the tenancy of the database holds; open callees: held (cell/src/residency.rs)
 rust/crates/cell/src/lifecycle/seats.rs	look_unopened	shell	passes the store of the opener, the log and the head to Way::unopened
-rust/crates/cell/src/lifecycle/seats.rs	report_due	shell	makes a reporter over its own registers, Cell, pool and node and passes the report to it; open callees: report (cell/src/head_look.rs)
+rust/crates/cell/src/lifecycle/seats.rs	report_due	shell	makes a reporter over its own registers, Cell, pool and node and passes the report to it; open callees: report (head-look/src/lib.rs)
 rust/crates/cell/src/lifecycle/seats.rs	standing_now	shell	reads the live standing and passes it to standing_decision; open callees: read_live (cell-records/src/standing/mod.rs)
 rust/crates/cell/src/lifecycle/seats/fork.rs	fold_fork_birth	shell	folds the birth through the reader state of the child
 rust/crates/cell/src/lifecycle/seats/fork.rs	lineage_spent	shell	reads the lineage register of the database and asks it whether a birth is refused

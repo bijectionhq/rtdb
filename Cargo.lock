@@ -3539,6 +3539,7 @@ dependencies = [
  "rtdb-fold-persisted",
  "rtdb-format",
  "rtdb-grpc",
+ "rtdb-head-look",
  "rtdb-history",
  "rtdb-identity",
  "rtdb-index",
@@ -3732,6 +3733,7 @@ dependencies = [
  "rtdb-fold-core",
  "rtdb-fold-persisted",
  "rtdb-format",
+ "rtdb-head-look",
  "rtdb-history",
  "rtdb-identity",
  "rtdb-index",
@@ -3850,6 +3852,7 @@ dependencies = [
  "rtdb-effects",
  "rtdb-erasure",
  "rtdb-fold-persisted",
+ "rtdb-head-look",
  "rtdb-history",
  "rtdb-identity",
  "rtdb-lineage",
@@ -3884,6 +3887,7 @@ dependencies = [
  "rtdb-cell-records",
  "rtdb-deploy",
  "rtdb-effects",
+ "rtdb-head-look",
  "rtdb-host",
  "rtdb-identity",
  "rtdb-net",
@@ -4069,6 +4073,7 @@ dependencies = [
  "rtdb-domain",
  "rtdb-effects",
  "rtdb-gcs",
+ "rtdb-head-look",
  "rtdb-host",
  "rtdb-identity",
  "rtdb-identity-aws",
@@ -4454,6 +4459,20 @@ dependencies = [
  "tonic-prost",
  "tower",
  "zeroize",
+]
+
+[[package]]
+name = "rtdb-head-look"
+version = "0.1.0"
+dependencies = [
+ "bytes",
+ "logkeeper",
+ "logkeeper-contract",
+ "rtdb-log",
+ "rtdb-value",
+ "serde",
+ "serde_json",
+ "uuid",
 ]
 
 [[package]]

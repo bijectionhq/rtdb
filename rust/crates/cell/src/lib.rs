@@ -46,7 +46,6 @@ pub use disposal::destroyed_store_answers;
 pub mod erasure_bridge;
 pub(crate) mod fresh;
 pub mod head_access;
-pub mod head_look;
 pub mod keeper_releases;
 pub mod head_evidence;
 pub mod handoff;

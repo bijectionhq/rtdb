@@ -68,7 +68,7 @@ use rtdb_value::coord::DatabaseId;
 /// Parses a catalog name back into a database id.
 pub fn parse_db_id(text: &str) -> Result<DatabaseId> {
     uuid::Uuid::try_parse(text).map(DatabaseId::from)
-        .map_err(|_| Anomaly::from_code(rtdb_cell_records::errors::DATABASE_ID, format!("{text} is not a database id")))
+        .map_err(|_| Anomaly::from_code(rtdb_head_look::errors::DATABASE_ID, format!("{text} is not a database id")))
 }
 
 /// The pool this process's certificate names, which is the only pool it acts for. No database lives in the control

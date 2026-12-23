@@ -22,7 +22,7 @@ BANDS = {
     'Query engine': 'eval lang plan query '
                     'query-operators query-scan resolve sql sql-indexes xtql',
     'Database serving': 'database typed-memory',
-    'Control plane': 'cell-records cell-membership cell-due cell pool-feed',
+    'Control plane': 'cell-records cell-membership cell-due cell pool-feed head-look',
     'Data plane': 'auth session',
     'Protocols': 'adapter-api adapter-server flight-sql grpc native-api pgwire xtdb-wire',
     'Roots': 'acceptance conformance deploy ffi host identity-issuer sim cli',
@@ -83,14 +83,14 @@ USES = {
     'query-operators': 'eval keys lang scratch plan',
     'query-scan': 'blob unit-store plan',
     'resolve': 'sql tx',
-    'cell-records': 'database',  # Birth records use the shared attachment access contract.
+    'cell-records': 'database head-look',  # Birth records use the shared attachment access contract.
     'cell-membership': 'cell-records',
     'cell-due': 'cell-records cell-membership database',  # Reaction conversion reads the attached database head.
-    'cell': 'cell-records cell-membership cell-due database pool-feed',
+    'cell': 'cell-records cell-membership cell-due database pool-feed head-look',
     'auth': 'net outbound trust',
     'session': 'auth database keys log tx',
     'adapter-api': 'keys trust',  # Recovery receipts use the shared passive key-home verifier.
-    'adapter-server': 'cell cell-records cell-membership cell-due grpc identity keys log net pool-feed trust tx',  # Peer relays carry NetStream; the cell ingress admits client certificates.
+    'adapter-server': 'cell cell-records cell-membership cell-due grpc head-look identity keys log net pool-feed trust tx',  # Peer relays carry NetStream; the cell ingress admits client certificates.
     'flight-sql': 'grpc lang outbound trust',
     'pgwire': 'net scratch',  # NetStream carries PostgreSQL and performs SSLRequest TLS upgrades. COPY input spools sealed.
     'grpc': 'net tx',  # The HTTP/2 listener serves NetStream connections.

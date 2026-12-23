@@ -1619,10 +1619,10 @@ async fn a_signed_drop_carries_the_facts_of_its_order_and_a_record_that_contradi
     };
     assert_eq!(told(Coverage::Cell).await, expected);
     // The asker's own look finds the End where the statement puts it, and asks no node.
-    let head = rtdb_cell::head_look::AskedHead::new("cell", pool_id().domain.as_str(), DatabaseId::from(db.0)).unwrap();
+    let head = rtdb_head_look::AskedHead::new("cell", pool_id().domain.as_str(), DatabaseId::from(db.0)).unwrap();
     let look = async |head_version: u64| {
-        let named = rtdb_cell_records::told_end::NamedPlace { head_version: Some(head_version), position: Some(expected.position) };
-        rtdb_cell::head_look::look(fixture.changing.as_ref(), &head, named).await.exit_code
+        let named = rtdb_head_look::told_end::NamedPlace { head_version: Some(head_version), position: Some(expected.position) };
+        rtdb_head_look::look(fixture.changing.as_ref(), &head, named).await.exit_code
     };
     assert_eq!((look(expected.head_version).await, look(expected.head_version + 1).await), (0, 12));
     assert_eq!(told(own(db.0.as_bytes())).await, expected);

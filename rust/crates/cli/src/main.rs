@@ -72,8 +72,8 @@ async fn execute(arguments: Vec<String>) -> Result<std::process::ExitCode> {
 /// `head-look`: reads the head of one database with the caller's own AWS credentials, and asks no pool and no node.
 async fn head_look(arguments: &Arguments, effects: &rtdb_effects::Effects) -> Result<std::process::ExitCode> {
     let number = |name: &str| if arguments.present(name) { arguments.required_number::<u64>(name).map(Some) } else { Ok(None) };
-    let named = rtdb_cell_records::told_end::NamedPlace { head_version: number("head-version")?, position: number("position")? };
-    let asked = rtdb_cell::head_look::AskedHead::new(
+    let named = rtdb_head_look::told_end::NamedPlace { head_version: number("head-version")?, position: number("position")? };
+    let asked = rtdb_head_look::AskedHead::new(
         arguments.required("cell")?, arguments.required("domain")?, parse_db_id(arguments.required("db-id")?)?,
     )?;
     let looked = providers::look_at_head(

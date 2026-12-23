@@ -15,6 +15,7 @@ rtdb-domain.workspace = true
 rtdb-cell-due.workspace = true
 rtdb-cell-membership.workspace = true
 rtdb-cell-records.workspace = true
+rtdb-head-look.workspace = true
 rtdb-reclaim-ledger.workspace = true
 rtdb-lineage.workspace = true
 rtdb-index.workspace = true

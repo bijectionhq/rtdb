@@ -63,7 +63,7 @@ A field that is not known is said as absent. The drop of a fork that was discard
 - The birth key is compared as well. Nearly every database is born without one, and then the key is the 16 bytes of the id, which is no secret.
 - A record from before `EndedAccess` gives no statement at all, because it does not say whose the database was. Its owner has the look at the head alone.
 - RTDB never signs "unknown", "not found" or "not yet". A caller that gets no statement knows nothing, and deletes nothing.
-- Only a cause that `rtdb_cell_records::told_end` gives is signed, so a name or a missing record is never signed as a drop.
+- Only a cause that `rtdb_head_look::told_end` gives is signed, so a name or a missing record is never signed as a drop.
 - A request without a challenge is refused. The caller judges challenge and age as it does for a signed head (`Asked::judge`).
 - A caller that keeps a statement keeps the key and version of its signer with it, and checks it again with `verify_kept_end_statement`. That judges neither challenge nor age, and its result says so.
 - An End is final, so an old statement stays true. The challenge shows that this signer answered this caller now, which matters when a key has leaked.
@@ -83,7 +83,7 @@ What it stops: a false statement under a leaked pool key, a node that reads or d
 What it does not stop: whoever may write the registers bucket and is a node of the pool can write a false End. Such a person can also destroy the database itself.
 
 - RTDB is to ship the reader, because a second reader of the format would drift, and a wrong reading deletes for good. Its answers are "ended", "living", "never born" and "unreadable", and nothing unreadable is ever told as ended.
-- `rtdb head-look` makes this look, and `rtdb_cell::head_look::look` is the same function for a program that has a client of its own. It reads the one key once with the caller's own credentials, needs no right to list, and decodes and checks the object as a node does. It takes the version and the position of the statement. Exit code 0 means that the database ended exactly there, and every other code means: delete nothing. A missing object, a refused read, a format that it does not know and a restore under way are "unreadable" and never an end.
+- `rtdb head-look` makes this look, and `rtdb_head_look::look` is the same function for a program that has a client of its own. It reads the one key once with the caller's own credentials, needs no right to list, and decodes and checks the object as a node does. It takes the version and the position of the statement. Exit code 0 means that the database ended exactly there, and every other code means: delete nothing. A missing object, a refused read, a format that it does not know and a restore under way are "unreadable" and never an end.
 - The tool runs the same code as a node, so it does not protect against a mistake in that code. It protects against a leaked key, a node with another state or build, and a wrong record.
 - A head tells the kind of its End. It does not tell when a drop was admitted or whether it was ordered.
 - Head slots are never deleted today, so the look is possible at any later time. If RTDB ever deletes them, this half ends with them, and the kept record is the only source left.
