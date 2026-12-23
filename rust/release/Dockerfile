@@ -30,7 +30,7 @@ ENV SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH}
 
 FROM build-environment AS multi-build
 RUN test -n "$RTDB_FEATURES" \
-    && test "$(rustc --version | cut -d ' ' -f 2)" = 1.94.1 \
+    && test "$(rustc --version | cut -d ' ' -f 2)" = 1.100.0 \
     && cargo build --release --locked --offline -p rtdb-cli --features "$RTDB_FEATURES"
 
 # The metrics agent that runs beside each pool process (aws/terraform/rtdb-pool). It ships in this image, so a task

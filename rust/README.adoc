@@ -10,7 +10,7 @@ Workspace editor settings disable automatic Rust checks, build scripts, and proc
 
 == Building
 
-Install Rust 1.94.1 or later, a C/C++ toolchain, CMake, pkg-config, Perl, and the platform's SASL development libraries.
+Install Rust 1.100.0 or later, a C/C++ toolchain, CMake, pkg-config, Perl, and the platform's SASL development libraries.
 Run the commands below from the repository root.
 
 [source,shell]

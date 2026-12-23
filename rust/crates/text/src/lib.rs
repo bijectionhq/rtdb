@@ -379,10 +379,10 @@ mod tests {
         let mut expected = Vec::new();
         for word in input.split(|character: char| !letters::is_alphanumeric(character)).filter(|word| !word.is_empty()) {
             let mut token = String::new();
-            for ch in word.to_lowercase().chars() {
+            letters::lowercase_word(word, |ch| {
                 if token.len() + ch.len_utf8() > MAX_TOKEN_BYTES { expected.push(std::mem::take(&mut token)); }
                 token.push(ch);
-            }
+            });
             expected.push(token);
         }
         assert_eq!(tokens(&input), expected);

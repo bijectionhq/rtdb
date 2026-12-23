@@ -3,7 +3,7 @@ name = "rtdb-filesystem-observer"
 version = "0.1.0"
 edition = "2024"
 license = "MPL-2.0"
-rust-version = "1.94.1"
+rust-version = "1.100.0"
 publish = false
 
 [dependencies]

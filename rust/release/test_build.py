@@ -172,7 +172,7 @@ class ReleaseSelectionTests(unittest.TestCase):
     def test_base_images_require_content_digests(self):
         pinned = "registry.example/runtime:bookworm@sha256:" + "a" * 64
         self.assertEqual(immutable_image(pinned), pinned)
-        for value in ["rust:1.94.1-bookworm", "sha256:" + "a" * 64, "runtime@sha256:short", "runtime @sha256:" + "a" * 64]:
+        for value in ["rust:1.100.0-bookworm", "sha256:" + "a" * 64, "runtime@sha256:short", "runtime @sha256:" + "a" * 64]:
             with self.assertRaises(ValueError):
                 immutable_image(value)
 
@@ -322,28 +322,31 @@ class ReleaseSelectionTests(unittest.TestCase):
 
 
 
-# The Unicode version of the standard library of each Rust version that builds RTDB (`char::UNICODE_VERSION`).
-UNICODE_TABLES = {"1.94.1": (17, 0, 0), "1.100.0": (18, 0, 0)}
-
-
 class ToolchainTests(unittest.TestCase):
-    def test_the_identity_of_a_text_index_tells_the_image_from_the_toolchain(self):
-        def one(path, pattern):
+    def test_one_rust_version_builds_the_image_the_tests_and_a_local_checkout(self):
+        versions = {}
+        for path, pattern in {
+            "rust-toolchain.toml": r'(?m)^channel = "([0-9.]+)"$',
+            "Cargo.toml": r'(?m)^rust-version = "([0-9.]+)"$',
+            "bench/filesystem-observer/Cargo.toml": r'(?m)^rust-version = "([0-9.]+)"$',
+            "rust/release/Dockerfile": r'rustc --version \| cut -d \' \' -f 2\)" = ([0-9.]+)',
+            "rust/release/README.adoc": r"official Rust ([0-9.]+) Bookworm image",
+            "rust/README.adoc": r"Install Rust ([0-9.]+) or later",
+        }.items():
             found = re.findall(pattern, (release.REPOSITORY / path).read_text())
             self.assertEqual(len(found), 1, path)
-            return found[0]
+            versions[path] = found[0]
+        for path in sorted((release.REPOSITORY / ".github/workflows").glob("*.yml")):
+            for version in re.findall(r"(?:toolchain install |cargo \+|RUSTUP_TOOLCHAIN: ')([0-9.]+)", path.read_text()):
+                versions[f"{path.name} {len(versions)}"] = version
+        self.assertEqual(len(set(versions.values())), 1, versions)
 
-        image = one("rust/release/Dockerfile", r'rustc --version \| cut -d \' \' -f 2\)" = ([0-9.]+)')
-        toolchain = one("rust-toolchain.toml", r'(?m)^channel = "([0-9.]+)"$')
-        self.assertEqual(one("rust/release/README.adoc", r"official Rust ([0-9.]+) Bookworm image"), image)
-        for version in (image, toolchain):
-            self.assertIn(version, UNICODE_TABLES, "name the Unicode version of this Rust version")
-        released = one("rust/crates/text/src/lib.rs", r"(?m)^const RELEASED_TABLES: \(u8, u8, u8\) = \((\d+), (\d+), (\d+)\);$")
-        self.assertEqual(tuple(map(int, released)), UNICODE_TABLES[image])
-        if UNICODE_TABLES[toolchain] != UNICODE_TABLES[image]:
-            projection = (release.REPOSITORY / "rust/crates/index/src/projection.rs").read_text()
-            self.assertIn("char::UNICODE_VERSION", projection)
-            self.assertIn("rtdb_text::other_tables(standard)", projection)
+    def test_the_text_analyzers_ask_no_table_of_the_standard_library(self):
+        crate = release.REPOSITORY / "rust/crates/text/src"
+        asks = re.compile(r"[.:](?:to_lowercase|to_uppercase|is_alphanumeric|is_alphabetic|is_numeric|is_lowercase|is_uppercase)\b")
+        for path in sorted(crate.rglob("*.rs")):
+            for line in path.read_text().splitlines():
+                self.assertNotRegex(line.replace("letters::", ""), asks, path)
 
 
 class NativeImageTests(unittest.TestCase):
