@@ -2,6 +2,7 @@ use crate::lex;
 use crate::field::{Key, row_code};
 use crate::keys::suffixes_are_one_or_apart;
 use crate::bound::within;
+use crate::observed::{OrderedRun, fixed, held, observed};
 use crate::page::{after, entry, resumes, row_follows, stops_at_allowance, stops_short, through};
 use crate::production::{Head, Position, Rank, advance, least, no_later, ordered_from, ordered_position, page_order, page_order_is_lawful, position_before,
     position_order, rank, rank_before, rank_no_later, rank_order, succeeded};
@@ -584,6 +585,33 @@ pub fn an_equal_successor_is_admitted<'a>(reverse: bool, heads: &mut Vec<Head<'a
     proof { position_order(reverse, rank(head).0, rank(head).0); }
     let emitted = advance(reverse, heads, Some(head.0));
     assert(emitted.is_some());
+}
+
+// LAW READ-PAGE-11-FOOTPRINT. A stored row of a planned range that the footprint of a page does not hold comes after the end
+// of that page. So a commit of such a row changes nothing that the page answered.
+pub fn a_row_outside_the_footprint_comes_after_the_page(
+    runs: &[OrderedRun<'_>], reverse: bool, end: (&[u8], &[u8]),
+    Ghost(i): Ghost<int>, Ghost(row): Ghost<(Seq<Key>, Seq<u8>)>, Ghost(stop): Ghost<(Seq<Key>, Seq<u8>)>, Ghost(tail): Ghost<Seq<u8>>,
+)
+    requires
+        0 <= i < runs@.len(), row.0.len() == stop.0.len(), end.0@ == row_code(stop.0, stop.1),
+        within(runs@[i].range, entry(fixed(runs@[i]), row_code(row.0, row.1), tail)),
+{
+    let ghost suffix = row_code(row.0, row.1);
+    proof { suffixes_are_one_or_apart(row.0, row.1, stop.0, stop.1); }
+    let ranges = observed(runs, reverse, Some(end));
+    assert(held(ranges@, entry(fixed(runs@[i]), suffix, tail))
+        || position_before(reverse, (end.0@, end.1@), (suffix, runs@[i].place@)));
+}
+
+// LAW READ-PAGE-12-WHOLE. The footprint of a page that read its ranges to their ends, or paused, holds each row of them.
+pub fn a_page_without_an_end_depends_on_its_whole_ranges(
+    runs: &[OrderedRun<'_>], reverse: bool, Ghost(i): Ghost<int>, Ghost(suffix): Ghost<Seq<u8>>, Ghost(tail): Ghost<Seq<u8>>,
+)
+    requires 0 <= i < runs@.len(), within(runs@[i].range, entry(fixed(runs@[i]), suffix, tail)),
+{
+    let ranges = observed(runs, reverse, None);
+    assert(held(ranges@, entry(fixed(runs@[i]), suffix, tail)));
 }
 
 }

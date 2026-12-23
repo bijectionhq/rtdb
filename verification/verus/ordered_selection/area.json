@@ -1,5 +1,5 @@
 {
-  "summary": "The ordered page's one comparator and heap step, and its continuation: suffixes in the page direction, places ascending, ties to the range number, and any chain of pages equal to one unbounded read at the cut. The encoders of indexed values and ids are injective, prefix-free and order preserving, so a stored suffix is its row's position. Two indexed values compare as their encodings sort. A position carries exactly the ties that its read can meet, and the page after any row of a sorted answer neither skips nor repeats a row, for any directions of the keys.",
+  "summary": "The ordered page's one comparator and heap step, and its continuation: suffixes in the page direction, places ascending, ties to the range number, and any chain of pages equal to one unbounded read at the cut. The encoders of indexed values and ids are injective, prefix-free and order preserving, so a stored suffix is its row's position. Two indexed values compare as their encodings sort. A position carries exactly the ties that its read can meet, and the page after any row of a sorted answer neither skips nor repeats a row, for any directions of the keys. The footprint of a page holds every stored row of its ranges that does not come after the end of the page.",
   "caller_sources": [
     "rust/crates/query-operators/src/vectorized_agg.rs",
     "rust/crates/value/src/index_key.rs",
@@ -124,7 +124,11 @@
     "proof::position::Ties::kept": "rust/crates/typed/src/ordered_merge/position.rs",
     "proof::position::Ties::same": "rust/crates/typed/src/ordered_merge/position.rs",
     "proof::field::split_instant": "rust/crates/value/src/index_key/field.rs",
-    "proof::keys::a_number_is_read_back": "verification/verus/ordered_selection/keys.rs"
+    "proof::keys::a_number_is_read_back": "verification/verus/ordered_selection/keys.rs",
+    "proof::observed::part": "rust/crates/typed/src/ordered_merge/observed.rs",
+    "proof::observed::observed": "rust/crates/typed/src/ordered_merge/observed.rs",
+    "proof::laws::a_row_outside_the_footprint_comes_after_the_page": "verification/verus/ordered_selection/laws.rs",
+    "proof::laws::a_page_without_an_end_depends_on_its_whole_ranges": "verification/verus/ordered_selection/laws.rs"
   },
   "controls": {
     "compare_numbers_backwards": {
@@ -673,6 +677,57 @@
           "file": "rust/crates/value/src/index_key/field.rs",
           "function": "split_instant",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "footprint_ends_on_the_wrong_side": {
+      "defect": "The footprint of a page keeps the keys after its end and drops those that it answered.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/ordered_merge/observed.rs",
+          "find": "through(whole, &prefix, run.place, reverse, last)",
+          "replace": "through(whole, &prefix, run.place, !reverse, last)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/ordered_merge/observed.rs",
+          "function": "part",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "footprint_drops_a_range": {
+      "defect": "A range of the page that still holds keys is left out of its footprint.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/ordered_merge/observed.rs",
+          "find": "Ordering::Less => true,",
+          "replace": "Ordering::Less => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/ordered_merge/observed.rs",
+          "function": "observed",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "footprint_clips_a_run_without_its_prefix": {
+      "defect": "A range that does not hold its own prefix is clipped at a key that means nothing there.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/ordered_merge/observed.rs",
+          "find": "    if run.suffix_start > run.range.0.len() { return whole; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/ordered_merge/observed.rs",
+          "function": "part",
+          "category": "assertion failed"
         }
       ]
     }

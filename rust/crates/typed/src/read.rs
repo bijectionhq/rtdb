@@ -2901,9 +2901,11 @@ async fn ordered_answer<S: SectionSource>(
     if let Some(after) = &query.section_after && !matches!(&after.position, SectionPosition::Rows { .. }) {
         return Err(invalid_predicate("The section cursor names an aggregate page"));
     }
+    let observed = |end: Option<&Candidate<'_, ()>>| ReadFootprint {
+        derived: Some(plan.footprint(section.clone(), &bounds, end.map(|end| (end.suffix, end.place)))), ..(&query.predicate).into()
+    };
     if bounds.is_empty() {
-        let footprint = range_footprint(&query.predicate, section, Vec::new());
-        return Ok((Answer::Rows { rows, resume: None }, footprint));
+        return Ok((Answer::Rows { rows, resume: None }, observed(None)));
     }
     // An enclosing range across permitted places could charge sections from a place the reader cannot see.
     let reach = if access == RowAccess::All { Reach::Enclosing } else { Reach::Places };
@@ -2929,8 +2931,7 @@ async fn ordered_answer<S: SectionSource>(
             let stop = last_examined.ok_or_else(|| invalid_predicate("An ordered page stopped before its first candidate"))?;
             // A continuation also observes that at least one candidate remains after the work cap.
             let context = context.unwrap_or_else(|| SectionCursor::context(query, &section, at.scope, at.erasures, at.incarnation));
-            let ranges = bounds.iter().map(|bound| bound.range.clone()).collect();
-            let footprint = range_footprint(&query.predicate, section, ranges);
+            let footprint = observed(None);
             let resume = SectionCursor {
                 cut: cut.basis, context,
                 position: SectionPosition::Rows { suffix: stop.suffix.to_vec(), place: stop.place.to_vec() },
@@ -2962,8 +2963,7 @@ async fn ordered_answer<S: SectionSource>(
                     if let Some(work) = &mut work { work.examined(1, true); }
                     if plan.matches_candidate(&query.predicate, order, after.as_ref(), &row) {
                         if rows.len() == limit {
-                            let ranges = bounds.iter().filter_map(|bound| bound.through(candidate.suffix, candidate.place, plan.reverse)).collect();
-                            let footprint = range_footprint(&query.predicate, section, ranges);
+                            let footprint = observed(Some(&candidate));
                             if let Some(work) = &mut work { work.section(work.index_entries > 0); }
                             return Ok((Answer::Rows { rows, resume: last }, footprint));
                         }
@@ -2984,8 +2984,7 @@ async fn ordered_answer<S: SectionSource>(
                                 if rows.is_empty() {
                                     return Err(crate::errors::read_page_bytes_exceeded(cap));
                                 }
-                                let ranges = bounds.iter().filter_map(|bound| bound.through(candidate.suffix, candidate.place, plan.reverse)).collect();
-                                let footprint = range_footprint(&query.predicate, section, ranges);
+                                let footprint = observed(Some(&candidate));
                                 if let Some(work) = &mut work { work.section(work.index_entries > 0); }
                                 return Ok((Answer::Rows { rows, resume: last }, footprint));
                             }
@@ -2999,7 +2998,7 @@ async fn ordered_answer<S: SectionSource>(
             last_examined = Some(candidate);
         }
     }
-    let footprint = range_footprint(&query.predicate, section, bounds.iter().map(|bound| bound.range.clone()).collect());
+    let footprint = observed(None);
     if let Some(work) = work { work.section(work.index_entries > 0); }
     Ok((Answer::Rows { rows, resume: None }, footprint))
 }

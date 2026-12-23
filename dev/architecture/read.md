@@ -724,7 +724,8 @@ Place selectors and registry intervals are represented once in held evidence.
 Ordered redemption authenticates the handle and recipe and checks the held cut before accepting the guard.
 For an exhausted ordered run, `ordered_answer` retains every bound from `OrderedPage::ranges`.
 An empty read of [10, 12) and one of [11, 12) therefore disagree on an insertion at 10.
-A row-limit page uses `OrderedRun::through` at the first extra match, including its IID tie position.
+A row-limit page clips each range at the first extra match, including its IID tie position (`OrderedPage::footprint`).
+The Verus area `ordered_selection` proves that a stored row outside that footprint comes after the page.
 `RecordedAnswer::capture` preserves these ranges and binds the projection and cursor through the recipe.
 The memory predecessor's `answer_conflict` and the single-log adapter's `answer_changed` can replay after a signed change or expiry.
 A removed transient match can leave the answer equal even though the signed witness changed.

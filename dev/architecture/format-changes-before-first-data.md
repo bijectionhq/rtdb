@@ -76,8 +76,10 @@ Everything else on this page depends on it.
 | 17 | Spatial recipe v3 | a cell that is missed, and the box of a short arc | the fix is written on a held branch | spatial sections | three steps and two recipes at once ([recipe](spatial-recipe-proposal.md)) | **in**: with no archive its only cost is this reset |
 | 18 | A suspension names the drop or rebuild that relies on it (`Service::Suspended.relied_on`) | an operator cannot read which order ended a database | small | head annex | a new annex form | **in** |
 | 19 | What a rebuild of fences keeps: the replaced lineage and the operator's statement | a declared loss that no stamp can close | medium | control records | a new record | **out** until the owner takes the open decision in [control plane](control-plane.md) |
+| 20 | The record of a lost erase mark names the repaired descendants, each with the version of its erase | a descendant cannot refuse by itself after a ledger was lost ([control plane](control-plane.md)) | medium | lineage records, the published erase call | a new record format | **in, if the owner accepts that proposal** |
+| 21 | Time bounds of a page leaf in whole microseconds and not in floating-point seconds | the reader widens each bound to be safe | small | `rtdb-format`, page reader, scans, merge | both forms are read for ever | **in**, though today's rounding is safe |
 
-Rows 2, 6, 7, 18 and 19, and the annex, are not families with a schema id.
+Rows 2, 3, 6, 7, 16 and 18 to 21 are not families with a schema id.
 They have a format number or refuse unknown fields, so row 1 does not make them free later.
 
 **The same date settles one constant.** `LAPSES_COUNT_AS_ERASURE_EVERYWHERE` is `false` only because an older server may still be in the pool.
@@ -87,16 +89,27 @@ A suspended database then settles its lapsed turns, and a later erase does not w
 ### Row 4: what is a leftover and what is not
 
 A table with `_place` in its key is in use. `placed_by_key_place`, `DeletePlaced` and `ErasePlaced` belong to it and stay.
-Leftover are the names of retired families that a decoder still refuses by hand (`rtdb.fold.PlacedHeadSnapshot` and the retired restore cause), and the numbers and names that the message files reserve for deleted fields.
-With new databases no old record can meet either, so both can go, and the refusal is then the general one for an unknown family.
-A reserved number that is free again is safe only because the ids change in the same break.
+These are leftovers. A decoder reads each of them today only to refuse it:
+
+| Where | What goes |
+|---|---|
+| `outcome.proto`, `Effect` | `anchor` (12), `marker` (13), `closure` (14) |
+| `outcome.proto`, the record | `text_erase` (10), `row_addresses` (11) |
+| `rtdb-tx` | the receipt namespaces of anchors and hold copies, and the section name `rtdb.fold.AnchorAttempts` |
+| `rtdb-fold-persisted`, `catalog/placed.rs` | the retired admission names and `DbHead::placed`, together |
+| the top page of the catalog | the two retired formats, the two retired slots after the frontier, the anchor table reference, `extension_refs`, and the second field of the version line, which must equal the database id |
+| `registers.proto`, the kept count | `origin_shard` (8), `origin_version` |
+| the log | `FrameHeader::Extension` and `Record::Extension`, if the lanes of these crates agree |
+
+With new databases no old record can meet a decoder, so the refusal by hand can go, and an unknown family or field is refused in the general way.
+Two are not settled and stay until they are: the anchor place in a request, and the owner corrections in `text_epochs.proto`.
 
 ## The order
 
 1. The owner answers the questions above.
 2. Row 1, with the generations of today's families all at 1.
 3. The removals: rows 2 to 5.
-4. The repairs: rows 6 to 8, 17 and 18, and row 9 if it is wanted.
+4. The repairs: rows 6 to 8, 17, 18 and 21, and rows 9 and 20 if they are wanted.
 5. Rows 10 and 11, if they are ready. The break does not wait for them.
 6. The pinned digests, `tools/crate-graph/persisted-names.json` and the golden bytes are made again once, at the end.
 7. One entry in the release notes, one build, one reset.
@@ -146,4 +159,4 @@ SQL gives such a reader scoped numbers instead: the count of the batches that co
 
 - No lane named a change of the log frame, of epochs or of lineage that is wanted and not built.
 - No lane named a change of the section cursors or read tokens.
-- The list of the leftovers in row 4 comes from reading the message files and not from the lane that owns them.
+- Every row comes from reading. The lanes that own the formats named them, and nobody has tried a build without the leftovers.

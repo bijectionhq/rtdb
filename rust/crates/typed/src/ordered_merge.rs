@@ -1,9 +1,12 @@
 //! The ordered page's one merge. The secondary-index row paths take their candidates from here:
 //! the general evaluator, the index-only projection and the late materialization.
 //!
-//! [`selection`] owns the comparator and the step, and [`page`] where a page stops and what its continuation keeps.
+//! [`selection`] owns the comparator and the step, [`page`] where a page stops and what its continuation keeps, and
+//! [`observed`] what the answer of a page depends on.
 //! This shell only pulls the next entry of the range the step emitted.
 
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+pub(crate) mod observed;
 pub(crate) mod page;
 pub(crate) mod position;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
@@ -13,9 +16,9 @@ use rtdb_index::errors::CORRUPT_SECTION;
 use rtdb_value::error::{Anomaly, Result};
 
 pub use selection::ordered_position;
+use observed::OrderedRun;
 use selection::Head;
 
-use crate::seek::OrderedRun;
 
 /// The entries of one candidate row: every entry at its suffix and place, from every range that holds one.
 pub struct Candidate<'a, T> {

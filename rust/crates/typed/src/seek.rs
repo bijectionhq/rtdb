@@ -33,6 +33,8 @@
 
 use std::collections::BTreeSet;
 
+use rtdb_index::section::SectionKey;
+use rtdb_index_witness::witness::DerivedFootprint;
 use rtdb_value::index_key::{
     KeyRange, KeySpan, Scalar, ordered_bytes, ordered_field, ordered_place, skip_ordered_place, split_instant,
     split_ordered_place, successor,
@@ -42,7 +44,9 @@ use rtdb_value::id::TableRef;
 
 use rtdb_value::unit_digest::UnitDigest;
 
-use super::ordered_merge::page;
+pub use super::ordered_merge::observed::OrderedRun;
+use super::ordered_merge::{observed::observed, page};
+use super::summary_witness::SummaryWitness;
 use super::{
     filter::{Column, Compare, Filter, Keyset, OrderKey, Predicate},
     model::{ColumnType, IndexKind, Row, TableDef, TableName, Value},
@@ -640,23 +644,12 @@ struct OrderedCursor {
     within_row: bool,
 }
 
-pub struct OrderedRun<'a> {
-    pub range: KeyRange,
-    pub suffix_start: usize,
-    pub place: &'a [u8],
-}
-
-impl OrderedRun<'_> {
-    /// The part of this run that precedes or ties the page's lookahead in the global order.
-    #[allow(clippy::indexing_slicing, reason = "`ranges` makes every run, and its lower end keeps the first `suffix_start` bytes: a cursor only extends them.")]
-    pub fn through(&self, suffix: &[u8], place: &[u8], reverse: bool) -> Option<KeyRange> {
-        let prefix = &self.range.0[..self.suffix_start];
-        let (lo, hi) = page::through(self.range.clone(), prefix, self.place, reverse, (suffix, place));
-        (lo < hi).then_some((lo, hi))
-    }
-}
-
 impl OrderedPage {
+    /// What an answer read from `runs` depends on. `end` is the suffix and the place of the first match that the page left out.
+    pub fn footprint(&self, section: SectionKey, runs: &[OrderedRun<'_>], end: Option<(&[u8], &[u8])>) -> DerivedFootprint<SummaryWitness> {
+        DerivedFootprint::ranges(section, observed(runs, self.reverse, end))
+    }
+
     /// Covers the row filter only. Visibility, valid time and continuation still apply.
     pub fn predicate_in_ranges(&self) -> bool { self.predicate_in_ranges }
 

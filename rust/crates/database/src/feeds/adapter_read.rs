@@ -3726,7 +3726,6 @@ async fn eval_index_only_rows(
         encoding::decode_ordered_entry,
         zone_map::section_label_mask,
     };
-    use rtdb_index_witness::witness::DerivedFootprint;
     use rtdb_typed::{
         filter::Keyset,
         index_projection::ordered_slices,
@@ -3746,11 +3745,11 @@ async fn eval_index_only_rows(
         bounds.push(bound);
     }
 
+    let observed = |end: Option<(&[u8], &[u8])>| ReadFootprint {
+        derived: Some(page_plan.footprint(planned.section_key.clone(), &bounds, end)), ..(&query.predicate).into()
+    };
     if bounds.is_empty() {
-        let footprint = ReadFootprint {
-            derived: Some(DerivedFootprint::ranges(planned.section_key.clone(), Vec::new())),
-            ..(&query.predicate).into()
-        };
+        let footprint = observed(None);
         let col = prefer_columnar.then(|| read::ColumnarRows {
             batch: read::empty_columnar_batch(&defined.def),
             resume: None,
@@ -3943,21 +3942,10 @@ async fn eval_index_only_rows(
     };
 
     let (answer, footprint) = if let Some((suffix, place)) = hit_lookahead {
-        let ranges = bounds
-            .iter()
-            .filter_map(|bound| bound.through(suffix, place, page_plan.reverse))
-            .collect();
-        let footprint = ReadFootprint {
-            derived: Some(DerivedFootprint::ranges(planned.section_key.clone(), ranges)),
-            ..(&query.predicate).into()
-        };
+        let footprint = observed(Some((suffix, place)));
         (Answer::Rows { rows, resume: last_keyset }, footprint)
     } else if hit_work_cap && let Some((suffix, place)) = last_suffix_place {
-        let ranges = bounds.iter().map(|b| b.range.clone()).collect();
-        let footprint = ReadFootprint {
-            derived: Some(DerivedFootprint::ranges(planned.section_key.clone(), ranges)),
-            ..(&query.predicate).into()
-        };
+        let footprint = observed(None);
         let context = SectionCursor::context(query, &planned.section_key, scope.read_fingerprint(), erasures, incarnation);
         let cursor = SectionCursor {
             cut: source.cut.basis,
@@ -3966,11 +3954,7 @@ async fn eval_index_only_rows(
         };
         (Answer::SectionRows { rows, resume: cursor }, footprint)
     } else {
-        let ranges = bounds.iter().map(|b| b.range.clone()).collect();
-        let footprint = ReadFootprint {
-            derived: Some(DerivedFootprint::ranges(planned.section_key.clone(), ranges)),
-            ..(&query.predicate).into()
-        };
+        let footprint = observed(None);
         (Answer::Rows { rows, resume: None }, footprint)
     };
     let qwork = started.map(|started| QueryWork {
@@ -4046,7 +4030,6 @@ async fn eval_late_materialize_rows(
         encoding::decode_ordered_entry,
         zone_map::section_label_mask,
     };
-    use rtdb_index_witness::witness::DerivedFootprint;
     use rtdb_typed::{
         filter::Keyset,
         index_projection::ordered_slices,
@@ -4067,11 +4050,11 @@ async fn eval_late_materialize_rows(
         bounds.push(bound);
     }
 
+    let observed = |end: Option<(&[u8], &[u8])>| ReadFootprint {
+        derived: Some(page_plan.footprint(planned.section_key.clone(), &bounds, end)), ..(&query.predicate).into()
+    };
     if bounds.is_empty() {
-        let footprint = ReadFootprint {
-            derived: Some(DerivedFootprint::ranges(planned.section_key.clone(), Vec::new())),
-            ..(&query.predicate).into()
-        };
+        let footprint = observed(None);
         let col = prefer_columnar.then(|| read::ColumnarRows {
             batch: read::empty_columnar_batch(&defined.def),
             resume: None,
@@ -4422,21 +4405,10 @@ async fn eval_late_materialize_rows(
     };
 
     let (answer, footprint) = if let Some((suffix, place)) = hit_lookahead {
-        let ranges = bounds
-            .iter()
-            .filter_map(|bound| bound.through(suffix, place, page_plan.reverse))
-            .collect();
-        let footprint = ReadFootprint {
-            derived: Some(DerivedFootprint::ranges(planned.section_key.clone(), ranges)),
-            ..(&query.predicate).into()
-        };
+        let footprint = observed(Some((suffix, place)));
         (Answer::Rows { rows, resume: last_keyset }, footprint)
     } else if hit_work_cap && let Some((suffix, place)) = last_suffix_place {
-        let ranges = bounds.iter().map(|b| b.range.clone()).collect();
-        let footprint = ReadFootprint {
-            derived: Some(DerivedFootprint::ranges(planned.section_key.clone(), ranges)),
-            ..(&query.predicate).into()
-        };
+        let footprint = observed(None);
         let context = SectionCursor::context(query, &planned.section_key, scope.read_fingerprint(), erasures, incarnation);
         let cursor = SectionCursor {
             cut: source.cut.basis,
@@ -4445,11 +4417,7 @@ async fn eval_late_materialize_rows(
         };
         (Answer::SectionRows { rows, resume: cursor }, footprint)
     } else {
-        let ranges = bounds.iter().map(|b| b.range.clone()).collect();
-        let footprint = ReadFootprint {
-            derived: Some(DerivedFootprint::ranges(planned.section_key.clone(), ranges)),
-            ..(&query.predicate).into()
-        };
+        let footprint = observed(None);
         (Answer::Rows { rows, resume: None }, footprint)
     };
     let qwork = started.map(|started| QueryWork {
