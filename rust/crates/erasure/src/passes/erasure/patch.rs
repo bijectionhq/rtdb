@@ -239,7 +239,7 @@ impl<'a> Patcher<'a> {
     /// loses the entries of the subjects and of the versions that `retracted` found in the view. `leaves` takes
     /// each page leaf this writes.
     pub(super) async fn patch_file(
-        &self, site: &FileView<'_>, subjects: &ErasedSubjects, source: super::plan::SourceCut, retracted: &ViewVersions,
+        &self, site: &FileView<'_>, subjects: &ErasedSubjects, source: super::plan::SourceCut, retracted: &ViewVersions<'_>,
         routers: &BTreeSet<[u8; 32]>,
         sealing: &UnitStore, (issuer, position): (Uuid, u64),
         leaves: &mut BTreeMap<(ObjectKey, u32), (super::plan::SourceCut, Vec<Value>, [u8; 32], PatchPage)>,
@@ -381,6 +381,7 @@ impl<'a> Patcher<'a> {
         // the file's whole section set and the punctures take the sections it replaces with the data.
         let mut sections = Vec::with_capacity(site.descriptor.sections.len());
         let mut replaced_sections = Vec::new();
+        let retracted = retracted.on(source)?;
         for held in &site.descriptor.sections {
             let object = held.object.as_ref().ok_or_else(|| corrupt("a patched file has no index section object"))?;
             let (key, seal, _) = sealed_object(Some(object))?.ok_or_else(|| corrupt("a patched file's index section is unsealed"))?;
@@ -395,7 +396,7 @@ impl<'a> Patcher<'a> {
             let section = rtdb_index::section::Section::decode(&bytes)?;
             let kept = section.retaining(|entry| {
                 subjects.slot(site.table, rtdb_value::id::Iid(entry.version.iid), Timestamp(entry.version.system_from), entry.version.version, entry.version.ordinal).is_none()
-                    && !retracted.names(source, &entry.version)
+                    && !retracted.names(&entry.version)
             });
             if kept.entries().len() == section.entries().len() {
                 sections.push(held.clone());

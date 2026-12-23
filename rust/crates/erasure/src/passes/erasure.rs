@@ -23,6 +23,8 @@ pub(crate) mod holders;
 pub(crate) mod images;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 pub(crate) mod joins;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod line_step;
 pub(crate) mod patch;
 pub(crate) mod plan;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]

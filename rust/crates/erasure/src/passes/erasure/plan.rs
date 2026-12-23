@@ -27,7 +27,7 @@ use {
 use rtdb_value::timestamp::Timestamp;
 use uuid::Uuid;
 
-use super::{ErasureIncident, PrimarySuccessors, content::FileContent, data_key, retractions::ViewVersions};
+use super::{ErasureIncident, PrimarySuccessors, content::FileContent, data_key, line_step, retractions::ViewVersions};
 use crate::{ErasureStorage, progress::EraseEvidence};
 use super::super::collection;
 
@@ -100,6 +100,8 @@ pub(super) struct SourceCuts {
     through: BTreeMap<SpaceId, u64>,
     /// Every line each database reads, with the last version it reads of it.
     paths: BTreeMap<Uuid, BTreeMap<Uuid, u64>>,
+    /// The database of each of these lines.
+    lines: BTreeMap<SpaceId, Uuid>,
     /// Where one erase orders on each line ([`Self::ordering`]).
     below: BTreeMap<SpaceId, u64>,
 }
@@ -174,7 +176,8 @@ impl SourceCuts {
             }).max();
             if let Some(shared) = shared { through.insert(database_id(source), shared); }
         }
-        Ok(Self { through, paths, below: BTreeMap::new() })
+        let lines = paths.keys().map(|&source| (database_id(source), source)).collect();
+        Ok(Self { through, paths, lines, below: BTreeMap::new() })
     }
 
     /// Orders the erase at `position` on every line, from the reflection each member's own head records.
@@ -216,6 +219,15 @@ impl SourceCuts {
             self.below.insert(database_id(*line), below);
         }
         self
+    }
+
+    /// The last version that the lines of `one` and `other` share, `None` where they share none.
+    pub(super) fn shared(&self, one: SourceCut, other: SourceCut) -> Result<Option<u64>> {
+        let path = |cut: SourceCut| self.lines.get(&cut.line).and_then(|database| self.paths.get(database))
+            .ok_or_else(|| super::corrupt("A retained source version line has no recorded path"));
+        let (one, other) = (path(one)?, path(other)?);
+        let cuts: Vec<_> = one.iter().filter_map(|(ancestor, cut)| Some((*cut, *other.get(ancestor)?))).collect();
+        Ok(line_step::shared_through(&cuts))
     }
 
     pub(super) fn bind(&self, line: SpaceId) -> Result<SourceCut> {
@@ -491,18 +503,18 @@ impl<'a> SegmentPages<'a> {
     /// The versions that an index section of this view of `table` must not name although no ledger entry says so: those that
     /// a closed unit finds in its files, and those that an earlier attempt or erase left there without an image, which no
     /// unit finds again.
-    pub(super) async fn view_versions(
-        &self, table: &TableRef, slug: &rtdb_format::table_keys::TableSlug, tries: &TableTries, sources: &SourceCuts,
+    pub(super) async fn view_versions<'cuts>(
+        &self, table: &TableRef, slug: &rtdb_format::table_keys::TableSlug, tries: &TableTries, sources: &'cuts SourceCuts,
         unnamed: &BTreeMap<ObjectName, u64>,
-    ) -> Result<ViewVersions> {
-        let mut view = ViewVersions::default();
+    ) -> Result<ViewVersions<'cuts>> {
+        let mut view = ViewVersions::over(sources);
         if self.closed_units.is_empty() || tries.files().iter().all(|file| file.descriptor.sections.is_empty()) { return Ok(view); }
         for file in tries.files() {
             if data_key(&file.descriptor)?.is_none() { continue; }
             let (source, trie) = (sources.bind(file.source_catalog)?, CatalogTrie::published(&file.descriptor)?);
             let unnamed = unnamed.get(&file.meta.object.name).copied();
             if let Some(held) = self.held_versions(table, slug, &file.descriptor, &trie, source, unnamed).await? {
-                view.add(source, file.capped_at, held);
+                view.add(source, held);
             }
             if !may_hold_emptied(&file.descriptor, self.closed_units)? { continue; }
             let key = (source, table.clone(), trie.metadata_key());
@@ -516,7 +528,7 @@ impl<'a> SegmentPages<'a> {
                     emptied
                 }
             };
-            view.add(source, file.capped_at, emptied);
+            view.add(source, emptied);
         }
         Ok(view)
     }
@@ -1080,6 +1092,8 @@ mod tests {
         assert_ne!(name, source.audit_name(&TableRef::new("other", "docs"), &physical));
         assert_ne!(name, SourceCut { below: 4, ..source }.audit_name(&table, &physical));
         assert!(sources.bind(database_id(Uuid::from_u128(99))).is_err());
+        assert_eq!(sources.shared(own, own).unwrap(), Some(u64::MAX));
+        assert_eq!(sources.shared(source, own).unwrap(), Some(5), "past the fork the ancestor numbers other commits");
     }
 
     /// C09-2 (lane 09, unrun): each line orders an inherited erase where that line reflected it. The fork leaves the issuer

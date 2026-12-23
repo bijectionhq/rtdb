@@ -275,7 +275,7 @@ impl<'a> ContentAudit<'a> {
             sections.update(rtdb_store::sha256(key.as_str().as_bytes()));
         }
         let sections = rtdb_value::ordered_hex::hex_bytes(&sections.finalize());
-        let mut emptied = ViewVersions::default();
+        let mut emptied = ViewVersions::over(sources);
         let mut read = Vec::new();
         for file in tries.files() {
             if data_key(&file.descriptor)?.is_none() || !super::plan::may_hold_emptied(&file.descriptor, self.closed_units)? { continue; }
@@ -285,7 +285,7 @@ impl<'a> ContentAudit<'a> {
             if !self.admit() { break; }
             let found = FileContent::new(&self.buffers, &self.memory, slug, &trie, table).emptied_versions().await?;
             self.remaining = self.remaining.saturating_sub(found.pages.max(1));
-            emptied.add(source, file.capped_at, Arc::new(found));
+            emptied.add(source, Arc::new(found));
             read.push(name);
         }
         let mut naming = BTreeSet::new();

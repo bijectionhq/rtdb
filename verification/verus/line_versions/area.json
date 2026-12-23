@@ -1,0 +1,69 @@
+{
+  "summary": "Whether a version number means one commit on two version lines. An erase finds a version in a file of one line and takes its key from the sections of another only where both read that number from one ancestor.",
+  "caller_sources": [
+    "rust/crates/erasure/src/passes/erasure/plan.rs",
+    "rust/crates/erasure/src/passes/erasure/retractions.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::production::shared_through": "rust/crates/erasure/src/passes/erasure/line_step.rs",
+    "proof::production::means_one_commit": "rust/crates/erasure/src/passes/erasure/line_step.rs",
+    "proof::laws::a_number_means_one_commit_exactly_where_the_lines_share_it": "verification/verus/line_versions/laws.rs",
+    "proof::laws::a_line_shares_all_of_itself": "verification/verus/line_versions/laws.rs"
+  },
+  "controls": {
+    "a_number_counts_on_every_line": {
+      "defect": "The key of a row that stands goes, because another line gave its number to an erased version.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/line_step.rs",
+          "find": "pub(super) fn means_one_commit(shared: Option<u64>, version: u64) -> bool {\n    match shared { Some(through) => version <= through, None => false }",
+          "replace": "pub(super) fn means_one_commit(shared: Option<u64>, version: u64) -> bool {\n    match shared { Some(_) => true, None => false }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/line_step.rs",
+          "function": "means_one_commit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_first_ancestor_decides": {
+      "defect": "Two lines share only what they read of the first common ancestor, so the key of an erased version stays.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/line_step.rs",
+          "find": "Some(held) => if held < through { Some(through) } else { Some(held) },",
+          "replace": "Some(held) => Some(held),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/line_step.rs",
+          "function": "shared_through",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_longer_cut_counts": {
+      "defect": "A number past the shorter of two cuts counts as shared.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/line_step.rs",
+          "find": "let through = if one <= other { one } else { other };",
+          "replace": "let through = if one <= other { other } else { one };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/line_step.rs",
+          "function": "shared_through",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
