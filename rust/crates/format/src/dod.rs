@@ -8,8 +8,13 @@ use crate::{
 use rtdb_value::error::Result;
 use std::ops::Range;
 
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod directory;
+use directory::{Entry, holds, rows_at};
+
 const MAGIC: &[u8; 4] = b"DOD1";
 const HEADER: usize = 33;
+const _: () = assert!(directory::ROWS == ROWS);
 
 pub struct DodBlock;
 
@@ -66,18 +71,14 @@ pub(crate) fn scan(
     let mut initial = 0;
     let (from, to) = bounds.unwrap_or((i64::MIN, i64::MAX));
     for (i, mut h) in directory.chunks_exact(HEADER).enumerate() {
-        let n = (count - i * ROWS).min(ROWS);
+        let n = rows_at(count, i);
         let first = i64::from_le_bytes(read(&mut h)?);
         let max = i64::from_le_bytes(read(&mut h)?);
         let offset = u64::from_le_bytes(read(&mut h)?);
         let delta = i64::from_le_bytes(read(&mut h)?);
         let [width] = read::<1>(&mut h)?;
-        if first > max
-            || offset != (length - input.len()) as u64
-            || (order == 1 && last.is_some_and(|v| v > first))
-            || (n == 1 && (delta != 0 || first != max))
-            || (n <= 2 && width != 0)
-        {
+        let entry = Entry { first, max, offset, delta, width };
+        if !entry.stands(n, (length - input.len()) as u64, order == 1, last) {
             return Err(invalid("Inconsistent timestamp directory"));
         }
         if i == 0 {
@@ -101,7 +102,7 @@ pub(crate) fn scan(
         packed.unpack(&mut codes);
         let page = rows_of(first, delta, &codes, n);
         let page = page.get(..n).ok_or_else(|| invalid("Timestamp extent or bounds mismatch"))?;
-        if page.iter().max() != Some(&max) || (order == 1 && !page.is_sorted()) {
+        if !holds(page, max, order == 1) {
             return Err(invalid("Timestamp page disagrees with directory"));
         }
         let rows = if bounds.is_some() { rows_within(page, from, to) } else { 0..n };

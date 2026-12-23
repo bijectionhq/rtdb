@@ -1,0 +1,85 @@
+{
+  "summary": "Whether the directory of a timestamp stream says what its pages hold. An accepted stream has every row of its count, and the timestamps of an ordered one ascend through all pages.",
+  "caller_sources": [
+    "rust/crates/format/src/dod.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::directory::rows_at": "rust/crates/format/src/dod/directory.rs",
+    "proof::directory::Entry::stands": "rust/crates/format/src/dod/directory.rs",
+    "proof::directory::holds": "rust/crates/format/src/dod/directory.rs",
+    "proof::laws::an_accepted_stream_has_every_row_in_order": "verification/verus/dod_directory/laws.rs"
+  },
+  "controls": {
+    "a_page_may_start_before_the_end_of_the_one_before": {
+      "defect": "Two pages overlap in time, so a search by time misses rows.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/dod/directory.rs",
+          "find": "(!ordered || follows)",
+          "replace": "(!ordered || follows || true)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/dod/directory.rs",
+          "function": "Entry::stands",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "codes_of_another_page_are_read": {
+      "defect": "An entry names codes that belong to another page.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/dod/directory.rs",
+          "find": " && self.offset == at",
+          "replace": " "
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/dod/directory.rs",
+          "function": "Entry::stands",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_greatest_timestamp_need_not_occur": {
+      "defect": "The directory states a later end than the page has.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/dod/directory.rs",
+          "find": "    let mut reached = false;",
+          "replace": "    let mut reached = page.len() > 0;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/dod/directory.rs",
+          "function": "holds",
+          "category": "invariant not satisfied before loop"
+        }
+      ]
+    },
+    "the_last_page_reads_full": {
+      "defect": "The last page of a stream reads rows that were never written.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/dod/directory.rs",
+          "find": "if left < ROWS { left } else { ROWS }",
+          "replace": "ROWS"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/dod/directory.rs",
+          "function": "rows_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
