@@ -1,32 +1,39 @@
-# Proposal: a signed statement of how a database ended
+# A signed statement of how a database ended
 
-**This is a proposal. The statement and the read are not built. RTDB records what they would say.**
+## The form
 
-## Recommendation
+One pool signs what it read of the end, and the system that deletes on it also looks at the End on the head by a way of its own.
+Both halves are required, and neither replaces the other.
+The owner approved this form.
+"Disposal settled", further down, is not part of it and is not built.
 
-Build the basic form, and let the deleting system require form A: it also sees the End on the head before it deletes.
-The two false `DROPPED` answers that were found were wrong decisions in RTDB, and every pool runs the same decision, so a second pool would have signed both. Only a look at the head, past that decision, would have stopped them.
-The head look also works in a cell with one pool, and it can begin before RTDB signs anything; its price is a read grant on the heads and a reader of their format.
-No caller label is told in any form, neither as text nor as a digest.
+**The statement says what pool P states. It is no permission to delete.**
+The asker's own look at the head is needed besides it, for three reasons:
+
+- the key of a pool can leak, and its holder can then sign anything, but it cannot write an End to a head without the rights of a node;
+- a node can read wrongly, and it signs what it read;
+- the decision in RTDB can be wrong. Both false `DROPPED` answers that were found were of this kind, and every pool runs the same decision.
+
 The birth key guards against mistaking one incarnation of an id for another. It is never the authority to ask, for the signed end, for the drop record or for "disposal settled".
+No caller label is told in any form, neither as text nor as a digest.
 
 What Bijection asks for agrees with this: the look at the head, its own recorded order, and the kind of the end.
 It withdrew its wish for the signature of a second pool.
-For an erase it also needs the second statement below, "disposal settled", because "ended" does not say that anything is destroyed.
+For an erase it also needs "disposal settled", because "ended" does not say that anything is destroyed.
 
 ## The problem
 
 Another system keeps data because a database of RTDB lives, and deletes that data when RTDB says that the database was dropped.
-Today it learns that from an unsigned answer: `Gone` with `GONE_CAUSE_DROPPED` over a certified connection.
-The caller can check who answered. It cannot show the answer to anybody later, and it cannot tell a fresh answer from a kept one.
+An unsigned answer, `Gone` with `GONE_CAUSE_DROPPED` over a certified connection, shows who answered.
+It cannot be shown to anybody later, and a fresh one looks like a kept one.
 A false `DROPPED` destroys data that nobody can bring back, so this one answer deserves more proof than the others.
 
-## The basic form
+## The signed statement
 
 Any node of a living pool of the cell answers, and it signs with the signer of its own pool.
 The client finds the key of that pool through the cell's grant roots, as for every other answer of the pool.
 No signer speaks for a whole cell, and the pool of the ended database may itself be retired.
-The statement therefore names the answering pool, and it claims only what the registers of the cell say.
+The statement therefore names the answering pool, and it claims only what the head and the registers of the cell say.
 
 The signature has its own domain, `rtdb.cell.v1/database-end/v1`, so no other statement of RTDB can be read as an end.
 
@@ -34,57 +41,147 @@ The signature has its own domain, `rtdb.cell.v1/database-end/v1`, so no other st
 |---|---|
 | cell, answering pool, signer version | who says it |
 | database id | whose end it is |
-| birth key digest | which birth: the digest that `EndedDatabase` keeps, never the key. It proves nothing about who asks |
+| birth key digest | which birth: a digest under the id, never the key. It proves nothing about who asks |
 | cause | `DROPPED`, `ENDED` or `LOST` |
-| head version and position | which End, and the last position; absent in a record from before `EndedAt` |
-| `unreadable_by` | for `DROPPED`: by when the data is unreadable; absent where the drop carried none |
-| `recorded_at` | when the control process recorded the end, by its own clock; absent while the head is the source |
+| head version and position | which End, and the last position |
+| `unreadable_by` | for `DROPPED`: by when the data is unreadable |
+| time of the drop | for `DROPPED`: a lower bound, the drop was admitted at this time or later |
+| ordered | for `DROPPED`: whether somebody ordered it, or RTDB ended a database that no name served |
+| `recorded_at` | when the control process recorded the end, by its own clock; absent until disposal |
 | successor and shared cut | for `LOST` |
 | challenge | the caller's 32 fresh random bytes |
-| `observed_at` | the signer's clock, read before it read the registers |
+| `observed_at` | the signer's clock, read before it read anything of the database |
 
-These rules hold in every form:
+A field that is not known is said as absent. The drop of a fork that was discarded has no drop record, and a drop from before the time was kept has no time.
 
-- It is told to exactly the callers that `HeadAccess::told_end` answers. Every other caller gets the plain `Unauthorized`, which is also the answer for an unknown id.
-- Who may ask follows from the grant and from the audience of the birth: the caller is a member of it, and its grant covers the cell, the pool and the database with the right to read. After disposal `EndedAccess` keeps the pool and the audience for that.
-- The birth key is compared as well, so that an answer about one incarnation is not taken for another. It admits nobody. Nearly every database is born without one, and then the key is the 16 bytes of the id, which is no secret.
-- A record from before `EndedAccess` gives no statement at all, because it does not say whose the database was. Its owner needs form A below.
+- Every cause is signed, not only a drop. A caller that did not delete must be able to show why.
+- The signer reads the head too. It costs one read, and it finds a wrong kept record. It is an addition and does not replace the asker's look.
+- The kept record (`EndedDatabase`) is a source beside the head: it says who may hear the end of a disposed database, in which pool the head stands, and when the end was recorded.
+- If the head and the record disagree, nothing is signed, and the node raises an incident.
+- If the head cannot be read, nothing is signed and the caller asks again.
+- It is told to exactly those whom the birth admitted and whose grant covers the pool and the database with the right to read. After disposal `EndedAccess` keeps the pool and the audience for that. Everybody else gets the plain `Unauthorized`, which is also the answer for an unknown id.
+- The birth key is compared as well. Nearly every database is born without one, and then the key is the 16 bytes of the id, which is no secret.
+- A record from before `EndedAccess` gives no statement at all, because it does not say whose the database was. Its owner has the look at the head alone.
 - RTDB never signs "unknown", "not found" or "not yet". A caller that gets no statement knows nothing, and deletes nothing.
 - Only a cause that `rtdb_cell_records::told_end` gives is signed, so a name or a missing record is never signed as a drop.
-- A request without a challenge is refused. The caller judges challenge and age as it does for a signed head (`Asked::judge`). The message is a separate one.
+- A request without a challenge is refused. The caller judges challenge and age as it does for a signed head (`Asked::judge`).
 - An End is final, so an old statement stays true. The challenge shows that this signer answered this caller now, which matters when a key has leaked.
-- RTDB can answer for as long as the cell exists, because the recorded end, the birth and loss records of a lost database, and the head slot are never deleted.
 
-The basic form stops these faults: a changed answer, an answer about another database or another birth of the id, an old answer that is sent again, and a dispute about what RTDB said.
-
+The statement stops a changed answer, an answer about another database or another birth of the id, an old answer that is sent again, and a dispute about what RTDB said.
 It does not stop a false statement by whoever holds the key of one pool, or by one node that reads wrongly.
 Every pool can speak about every database of its cell, so the weakest pool decides how strong the statement is.
-Both stricter forms close that gap, in different ways.
+The asker's look closes that gap.
 
-## Stricter form A: the operator also sees the End on the head
+## The asker's own look at the head
 
 The deleting system does not act on the statement alone.
-Its operator, or a process with its own read access to the registers bucket, reads the head of the database and finds the same End at the version and position that the statement names.
+With credentials of its own it reads the head of the database from the registers bucket, and it asks no pool and no node.
+It acts only if the head holds an End at the version and position that the statement names.
 
-What it stops:
-
-- a false statement under a leaked or misused pool key, because the holder of that key cannot write an End to the head of another pool's database without the rights of a node;
-- a node that reads or decides wrongly, because the second look goes past the code of the node;
-- a wrong or damaged `EndedDatabase` record, because the head is a different source.
-
+What it stops: a false statement under a leaked pool key, a node that reads or decides wrongly, and a wrong or damaged kept record.
 What it does not stop: whoever may write the registers bucket and is a node of the pool can write a false End. Such a person can also destroy the database itself.
+
+- RTDB is to ship the reader, because a second reader of the format would drift, and a wrong reading deletes for good. Its answers are "ended", "living", "never born" and "unreadable", and nothing unreadable is ever told as ended.
+- A head tells the kind of its End. It does not tell when a drop was admitted or whether it was ordered.
+- Head slots are never deleted today, so the look is possible at any later time. If RTDB ever deletes them, this half ends with them, and the kept record is the only source left.
+
+### Who may hold the right to read heads
+
+| | Grant |
+|---|---|
+| normal form | `s3:GetObject` on the exact keys of the databases that the identity may ask about |
+| only for a service of the whole installation | `s3:GetObject` on `head/<domain>/*` |
+| never | anything under `head-annex/`, where the control records are, with database names, the drop order and its caller label, principals and retry keys |
+
+It needs no `s3:ListBucket`. Without it S3 answers 403 for a missing object as well, so 403 never says that a head is absent.
+The registers bucket is encrypted with SSE-S3, so no right to a KMS key is needed.
+
+**The right to the whole prefix is not harmless between tenants.**
+What one object under `head/` carries:
+
+| Part of the head | What it says | What another tenant learns |
+|---|---|---|
+| cell, pool, id, version, nonce | where the database is, and how often its head changed | that it exists, and how active it is |
+| feed key | up to 64 bytes that the creator chose, **in clear text** | whatever the creator put there |
+| root of a parked or ended database | positions, times, floors, digests of files, and the ids of its parent, lost predecessor or imported source | how databases descend from one another |
+| audience digest and creator's statement, in the birth evidence and in birth roots | an unsalted digest over the members and ceilings, and 32 bytes of the creator | which databases have the same audience, and whether a guessed audience is right |
+| erases that a root still owes | unsalted digests of the unit ids, with the times of the erase | whether a guessed unit is being erased |
+| selection of a filtered fork | ciphertext and a digest | nothing |
+| annex | floors, deadline roots, the version ceiling, and digests of a control record or of fence lineages | activity |
+| standing in the annex, in the form from before control digests | the principal and the retry key of a suspension, in clear text | who suspended it, if such a head still exists |
+| memo of an End | empty for a drop, otherwise the successor and a digest of the caller | the successor |
+| genesis of the last segment | keepers, zones, and the certificate of the writer's node | the layout of the installation |
+
+In the current form nothing there is a database name, a caller label, a principal or the content of a row.
+A creator must not put the number or the name of a customer in the feed key.
+
+### Proposal: the two unsalted digests
+
+This is a proposal and nothing of it is built. It is not urgent while only nodes read heads.
+
+A keyed digest does not work for either.
+
+- The audience digest is part of the signed birth. A client and a partner region calculate it themselves and compare it, and a caller sends one with a fork. With a secret of the nodes they could not.
+- The digest of an erased unit is compared with marker rows, with the erase ledger and with a certified image from another region. A key would have to be the same in all of them, for ever, and in both regions.
+
+**Encrypt the two places instead, and keep the digests as they are.** A node opens the part and then compares as today, as it already does with the selection of a filtered fork.
+
+| Place | Stored format that changes |
+|---|---|
+| audience digest in a birth root, and the erases that a root owes | the format of the root (`durable_roots`), with one new version |
+| audience digest in the birth and restore evidence before the head record | the frame of the head (`rtdb/head-current/v3`), with one new version |
 
 What it costs:
 
-- the deleting system needs `s3:GetObject` on the head prefix, across accounts, and the bucket policy has to admit it. Heads of all databases in the storage domain lie under one prefix, so the grant shows more than one database;
-- it needs a reader of Logkeeper's head format, or a command of RTDB that runs under its own rights, and that reader changes with the format;
-- a statement without head version and position, from an old record, can only be compared by its cause;
-- one more read for each deletion, and an operator who does it by hand decides how fast deletions go.
+- one more key that every reader of a root needs, also a reader in another pool of the domain, so it is a key of the storage domain and not of one database;
+- one opening for each head that is read, and a head that nobody can open while the key home is away;
+- a root is named by the digest of its bytes, so a repeat must write the same ciphertext, with a nonce that follows from the content or with the bytes of the first attempt;
+- both builds of an upgrade must read the new form before one writes it, and heads of the old form stay readable until their next write. An ended head is never written again, so it keeps the old form for ever.
 
-It needs no change of the statement, and the deleting system can begin with it before RTDB signs anything.
-Head slots are never deleted today, so the look is possible at any later time. If RTDB ever deletes them, this form ends with them, and the kept record is the only source left.
+## Where the fields of a drop come from
 
-## Stricter form B: a second pool's signer agrees
+The case comes from Bijection: somebody else's order dropped a database before Bijection froze its writer.
+Bijection's own order is then refused as gone, so it never gets a receipt of its own.
+Two persons would accept the record of the drop in place of the receipt, so they must be able to read it and show it later.
+
+These fields are part of the signed end and under the same signature. Two statements could be combined from two databases or two moments.
+
+| Field | Where it stands while the drop record exists | Where it stands afterwards |
+|---|---|---|
+| time of the drop | `DropRecord::admitted_at_micros` | `EndedAt::dropped_at_micros` |
+| `unreadable_by_micros` | the drop record | `EndedAt`, unless the record is older than that field |
+| end position | the End of the head | `EndedAt`, and the head slot |
+| ordered, or ended by RTDB itself | `DropRecord::holds` | `EndedAt::ordered` |
+
+- The time of the drop is recorded since the two fields exist. A drop from before them can never tell it: the deadline is that time plus the legal bound that was configured then, and the bound is not recorded. Nobody may subtract today's bound from the deadline.
+- `recorded_at_millis` is not the time of the drop. The control process writes it at disposal, about a day after the deadline.
+- The witnessed time is the lower bound that the deadline was computed from. The answer must call it that: the drop was admitted at this time or later.
+
+### The caller label
+
+`lifecycle.proto` returns the label only to the principal and the retry key that admitted the drop.
+The label can name a tenant, and the asker here is by definition somebody else. So the label itself is never told.
+Two choices were left, and the first is taken.
+
+| | No label | A digest to compare |
+|---|---|---|
+| What the asker learns | that the database was dropped, and when | also whether one of the labels that it knows was on the order |
+| What it cannot learn | whose order it was | whose order it was, if it knows no matching label |
+| What leaks | nothing | a tenant name to everybody who can guess it, because labels are short and few |
+| Promise of `lifecycle.proto` | kept | weakened, and the text must change |
+| What must be kept | nothing | the digest in `EndedDatabase`, which outlives every erase and holds no label today |
+
+A plain digest is no protection, and the database id as salt does not help, because the asker knows the id.
+A digest under the birth key hides nothing where the key is the id, which is nearly always. Elsewhere it hides the label from a reader without the key, and not from the asker, who can try names without limit.
+Only a comparison by RTDB could count the tries: the asker sends one label and hears yes or no. That is a second read, with a limit to choose and to keep.
+
+A matching label also proves little. Whoever orders a drop chooses the label freely, so it is no evidence of who ordered it.
+In Bijection's case the expected answer is "none of ours", which it already knows from having no receipt.
+
+No label is told. The statement says that a drop was ordered, when, and by when the data is unreadable. Who ordered it is a question for the logs of the cell's operator.
+The digest is worth its cost only if one asker holds several identities and must tell its own lost order from a stranger's.
+
+## Not chosen: a second pool's signer agrees
 
 The caller asks nodes of two different pools with two challenges, and it acts only when both statements name the same database, birth, cause, version and position.
 The signers must be of different pools. Two nodes of one pool hold one key and count once.
@@ -110,9 +207,9 @@ What it costs:
 
 It needs no access to the bucket and no reader of the head format.
 
-## The two forms side by side
+### Side by side
 
-| Fault | Basic | A: head | B: second pool |
+| Fault | Statement alone | With the asker's look | With a second pool |
 |---|---|---|---|
 | Answer changed, replayed or about another birth | stops | stops | stops |
 | One pool key leaked | no | stops | stops |
@@ -124,54 +221,11 @@ It needs no access to the bucket and no reader of the head format.
 | Works without access to the bucket | yes | no | yes |
 | Works for a record without version and position | yes | by the cause only | by the cause only |
 
-A caller can use both. Neither replaces a waiting time before the deletion, which gives people the time to notice a fault of any kind.
+Nothing here replaces a waiting time before the deletion, which gives people the time to notice a fault of any kind.
 
-## The drop record as a read
+## Not built: "disposal settled"
 
-The signed end says that a database was dropped. It does not say when, and its caller may need that.
-The case comes from Bijection: somebody else's order dropped a database before Bijection froze its writer.
-Bijection's own order is then refused as gone, so it never gets a receipt of its own.
-Two persons would accept the record of the drop in place of the receipt, so they must be able to read it and show it later.
-
-The read takes the database id and the birth key. The key only says which incarnation is meant. The answer goes to exactly the callers that `HeadAccess::told_end` answers, by their grant and the audience of the birth, and every other caller gets the plain `Unauthorized`.
-Its answer is part of the signed end and under the same signature. Two statements could be combined from two databases or two moments.
-
-| Field | Where it stands while the drop record exists | Where it stands afterwards |
-|---|---|---|
-| time of the drop | `DropRecord::admitted_at_micros` | `EndedAt::dropped_at_micros` |
-| `unreadable_by_micros` | the drop record | `EndedAt`, unless the record is older than that field |
-| end position | the End of the head | `EndedAt`, and the head slot |
-| ordered, or ended by RTDB itself | `DropRecord::holds` | `EndedAt::ordered` |
-
-- The time of the drop is recorded since the two fields exist. A drop from before them can never tell it: the deadline is that time plus the legal bound that was configured then, and the bound is not recorded. Nobody may subtract today's bound from the deadline.
-- `recorded_at_millis` is not the time of the drop. The control process writes it at disposal, about a day after the deadline.
-- The witnessed time is the lower bound that the deadline was computed from. The answer must call it that: the drop was admitted at this time or later.
-
-### The caller label
-
-`lifecycle.proto` returns the label only to the principal and the retry key that admitted the drop.
-The label can name a tenant, and the asker here is by definition somebody else. So the label itself is never told.
-Two choices remain.
-
-| | No label | A digest to compare |
-|---|---|---|
-| What the asker learns | that the database was dropped, and when | also whether one of the labels that it knows was on the order |
-| What it cannot learn | whose order it was | whose order it was, if it knows no matching label |
-| What leaks | nothing | a tenant name to everybody who can guess it, because labels are short and few |
-| Promise of `lifecycle.proto` | kept | weakened, and the text must change |
-| What must be kept | nothing | the digest in `EndedDatabase`, which outlives every erase and holds no label today |
-
-A plain digest is no protection, and the database id as salt does not help, because the asker knows the id.
-A digest under the birth key hides nothing where the key is the id, which is nearly always. Elsewhere it hides the label from a reader without the key, and not from the asker, who can try names without limit.
-Only a comparison by RTDB could count the tries: the asker sends one label and hears yes or no. That is a second read, with a limit to choose and to keep.
-
-A matching label also proves little. Whoever orders a drop chooses the label freely, so it is no evidence of who ordered it.
-In Bijection's case the expected answer is "none of ours", which it already knows from having no receipt.
-
-The recommendation is no label. The statement says that a drop was ordered, when, and by when the data is unreadable. Who ordered it is a question for the logs of the cell's operator.
-The digest is worth its cost only if one asker holds several identities and must tell its own lost order from a stranger's.
-
-## A second statement: disposal settled
+**The owner has not approved this statement, and nothing of it is built.** Its form is ready for a decision: form a below, once the gap that it names is closed.
 
 "Ended" says that no writer comes any more. It does not say that the stored bytes or their keys are gone.
 Bijection ends an erase only on a signed settlement, and one case has none.
@@ -229,16 +283,14 @@ So this form must use the first walk, as the scope of an erase does today, and t
 - It answers only through an erase. A caller whose last erase has already published its receipt still gets nothing.
 - The content of the receipt changes for every caller, also for those that do not need it.
 
-### Which one
+### The form to decide on
 
 Form a. It answers the one open question where it arises, also for an erase that has finished, and it changes no receipt.
 Form b fits only if a caller must hold one document for the whole family.
 
-## What would have to be decided
+## What is still to be decided
 
-1. Which of the three the deleting system requires. The statement is the same in all of them.
-2. For A: who gives the read access, and whether RTDB ships the command that reads the head.
-3. For B: whether the statement must say how many pools the cell has, so that a caller can tell "one pool" from "the other pool did not answer".
-4. How the verification keys of a retired pool are kept, for a statement that is checked years later.
-5. For "disposal settled": whether form a is enough for a caller that has one open erase and many members, one question for each.
-6. Whether two persons may accept a drop without knowing who ordered it. If not, the label question is open again.
+1. "Disposal settled": whether to build form a, and whether it is enough for a caller that has one open erase and many members, one question for each.
+2. How the verification keys of a retired pool are kept, for a statement that is checked years later.
+3. Whether two persons may accept a drop without knowing who ordered it. If not, the label question is open again.
+4. Whether to encrypt the two digests in heads.

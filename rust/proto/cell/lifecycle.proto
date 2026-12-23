@@ -66,6 +66,7 @@ message CreateRequest {
   reserved 7;
   reserved "grants";
   // Immutable byte key for interval subscriptions. Empty selects the database id.
+  // Every reader of the head sees it in clear text, so it must hold no name or number of a customer.
   bytes feed_key = 8;
   // The initial census declaration. Absent selects version 1 with all keys ungrouped.
   CensusRegister census_register = 9;
@@ -292,6 +293,7 @@ message ForkRequest {
   rtdb.data.v1.SealEvidence parent_seal = 7;
   bytes child_database_id = 8;
   // Immutable byte key of the child. Empty selects the child database id.
+  // Every reader of the head sees it in clear text, so it must hold no name or number of a customer.
   bytes feed_key = 11;
   // Selects the inherited rows at parent_cut: a row is inherited when some
   // entry names its table, its selector admits the row's place, and its id
