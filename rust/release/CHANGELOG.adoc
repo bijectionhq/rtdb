@@ -1514,6 +1514,9 @@ A client that applies `erased` needs no change. Require `typed.delete-names-eras
 A put that leaves the selection over an erased image is told in the same way, under `typed.put-names-erased-row`.
 `erased_address` is still sent for an erased put on a page with event positions, and for an event of which only the signed address is left, so a client keeps handling it.
 
+An erase of more rows than one record names is told at its own version with an `erased_address` for each table that it may reach, before later events name the rows.
+That event now has `rows_named_later`, and no other one has it. It is no write. An older server leaves the field unset.
+
 The feed of an instant series gave the put of an erased sample as a removal with its place, its series and its instant.
 It is now an `erased_address` without a key, also for data that is already stored.
 The `event_key` of an edit of a series no longer depends on the place or the series, so it stays the same over an erase.

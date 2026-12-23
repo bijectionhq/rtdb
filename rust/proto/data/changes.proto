@@ -331,6 +331,12 @@ message RowEvent {
   // What a put says of the images that it replaces. Set on a put alone, for
   // every kind of interest. An empty before does not say that the row is new.
   Replaced replaced = 17;
+  // Set on an erased_address alone, where it stands for an erase by unit that
+  // hid rows before a record named them. Such an event is no write. Each row of
+  // the table that the erase took has an event of its own, at this version or a
+  // later one, and the erase may have taken none.
+  // Unset states nothing, as from an older server.
+  bool rows_named_later = 18;
   oneof event {
     // The row's index across this page's streams for its table.
     uint32 put = 5;
@@ -351,6 +357,7 @@ message RowEvent {
     // It also stands, once, for an erase by unit that hides rows before a
     // record names them. It then reaches every interest on the table, since any
     // of its rows can be erased: the reader reads what it follows again.
+    // rows_named_later is set on that one alone.
     Empty erased_address = 14;
     // All-time full interests receive every ordered point, span or put, including vacant spans.
     // An edit that would name the series of an erased sample is an erased_address.

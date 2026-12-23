@@ -430,7 +430,8 @@ A batch with an erase by unit that would take more than about 4 MiB before compr
 3. The last record names the rest, and its entry resolves the erase (`Entry.resolves`).
 
 A reader of a feed can pass the version of the first record before a later one names his row.
-So a typed feed gives one event there that names the table alone (`AdapterChange::ErasedUnnamed`, an `erased_address` on the wire), and the reader reads the table again.
+So a typed feed gives one event there that names the table alone (`AdapterChange::ErasedUnnamed`, an `erased_address` with `rows_named_later` on the wire), and the reader reads the table again.
+The event is no write, so whoever counts writes passes it by.
 Until the last part every table is told, since no record says yet which tables have a row of the unit; after it, only those with a named row.
 A reader of labels is ended there, as at any erase that cannot name its row to him.
 The later records still give their markers.

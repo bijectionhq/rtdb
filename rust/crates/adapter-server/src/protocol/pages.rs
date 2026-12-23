@@ -286,7 +286,8 @@ async fn project_change_window<A>(
                     continue;
                 }
                 AdapterChange::ErasedImage if read.event_pages.is_some() => HostedChange::ErasedAddress { table: name.clone() },
-                AdapterChange::ErasedSample | AdapterChange::ErasedUnnamed => HostedChange::ErasedAddress { table: name.clone() },
+                AdapterChange::ErasedSample => HostedChange::ErasedAddress { table: name.clone() },
+                AdapterChange::ErasedUnnamed => HostedChange::ErasedUnnamed { table: name.clone() },
                 AdapterChange::InstantSeries(edit) => row_change(ChangeAction::InstantSeries(edit.clone()), &mut defaults)?,
                 AdapterChange::Erase { end } if !end.as_deref().is_some_and(|end| end.strip_suffix(&[0]) == Some(touch.key.as_slice())) => {
                     HostedChange::ErasedRange { table: name.clone(), place: place.to_vec(), id: id.to_vec(), end: end.clone() }
@@ -327,7 +328,7 @@ async fn project_change_window<A>(
                         select(selection, read.interests.valid(interest)).map_err(|_| incomplete())?
                             .map(|selected| (HostedChange::Row(selected.change), selected.replaced))
                     }
-                    HostedChange::ErasedRange { .. } | HostedChange::ErasedAddress { .. } =>
+                    HostedChange::ErasedRange { .. } | HostedChange::ErasedAddress { .. } | HostedChange::ErasedUnnamed { .. } =>
                         touch.visible.then(|| (change.clone(), Replaced::NotStated)),
                 };
                 if let Some((selected, replaced)) = selected {
@@ -1558,7 +1559,8 @@ mod tests {
             else { panic!("expected the page of an erase before it names its rows") };
         let told = page.groups.iter().flat_map(|group| &group.events).collect::<Vec<_>>();
         assert_eq!(told.iter().map(|event| event.interest).collect::<std::collections::BTreeSet<_>>(), [1, 2, 3].into(), "whatever place it follows");
-        assert!(told.len() == 3 && told.iter().all(|event| event.event == Some(proto::row_event::Event::ErasedAddress(proto::Empty {}))));
+        assert!(told.len() == 3 && told.iter().all(|event| event.rows_named_later
+            && event.event == Some(proto::row_event::Event::ErasedAddress(proto::Empty {}))));
 
         let sample = Recording(Mutex::default(), vec![touch(1, AdapterChange::ErasedSample, true)], Vec::new());
         for event_pages in [None, Some(limits)] {
@@ -1568,7 +1570,7 @@ mod tests {
             let events = page.groups.iter().flat_map(|group| &group.events).collect::<Vec<_>>();
             assert!(!events.is_empty());
             assert!(events.iter().all(|event| event.event == Some(proto::row_event::Event::ErasedAddress(proto::Empty {}))
-                && event.place.is_empty() && event.id.is_empty()));
+                && !event.rows_named_later && event.place.is_empty() && event.id.is_empty()));
         }
 
         let erased = Recording(Mutex::default(), vec![
@@ -1627,7 +1629,7 @@ mod tests {
                 else { panic!("the page of signed addresses") };
             let [event] = page.groups[0].events.as_slice() else { panic!("only the whole-table interest") };
             assert_eq!((event.interest, &event.event), (3, &Some(proto::row_event::Event::ErasedAddress(proto::Empty {}))));
-            assert!(event.id.is_empty() && event.place.is_empty() && event.before.is_empty());
+            assert!(event.id.is_empty() && event.place.is_empty() && event.before.is_empty() && !event.rows_named_later);
             assert_eq!(event.writer_receipt, receipt);
         }
     }

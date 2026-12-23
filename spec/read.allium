@@ -1356,6 +1356,7 @@ entity SealedSnapshotRead {
 -- The event has one receipt for a table and an erase, so a reader is told once and not for each entry, whatever page or cell gives it.
 -- A page that ends at the version of the erase gives it, whichever head serves the page, and a page from a cursor past that version gives the later markers.
 -- It carries no place, no key, no label and no unit, and every interest on the table gets it, whatever its places.
+-- On the wire it is an erased address with a mark that no other event carries, so a reader tells it from an event whose write was erased.
 -- The feed of a label-restricted reader of a table with labels ends there as at any erase whose rows it cannot name, and one of a table without labels passes it.
 -- A restore that undid the closing undid no erase, so a reader at its cap who may hold a row of the table gets no marker of the restore and starts over.
 -- The embedded engine names every row at the version of the erase, so it owes no such event.
