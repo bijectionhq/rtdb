@@ -1,40 +1,11 @@
-
-//!
 //! Hosted Submit redeems a deciding guard conflict at the writer.
 //! The durable grant supplies the ticket that travels with the next ordered Submit.
 //! The ordering authority judges on its own clock, floored at its keeper witness.
 //! The caller's deadline can only shorten the attempt lease.
-//! The in-process authority supplies a book for local callers.
 
-use std::sync::{Arc, Mutex};
-
-use async_trait::async_trait;
-use rtdb_fold_persisted::history::RestoreCoverage;
-use rtdb_typed::reservation::{AfterConflict, Book, Check, Grant, Limits, Refusal, Succession, Ticket, Turn};
-use rtdb_value::{error::Result, hash::Digest, timestamp::Timestamp};
-
-/// The instant a turn is judged at: the effects port's time, floored at the keepers' witnessed lower bound.
-pub type TurnClock = Arc<dyn Fn() -> Timestamp + Send + Sync>;
-
-/// Tenure-bound access to the writer's reservation book.
-#[async_trait]
-pub trait TurnAuthority: Send + Sync {
-    /// Reserves the next attempt of the caller whose last attempt conflicted (`conflict`):
-    /// its footprint holds a turn in the database's one sequence, lapsing at the earlier of `deadline` and the attempt lease.
-    /// `deadline` only shortens the turn; the instant the book judges is the authority's own.
-    async fn reserve(&self, conflict: AfterConflict, deadline: Timestamp) -> Result<Grant>;
-
-    /// What the book answers one decision of `principal` that carries `turn` (`CheckTurn`): the attempt it holds, admitted (a
-    /// lapsed one is refused `Expired`, a ticket the book holds no live turn for `InvalidTicket`), and every earlier live turn
-    /// with their footprints.
-    fn check_turn(&self, principal: Digest, turn: &Turn) -> Result<Check>;
-
-    /// Ends the turn `ticket` names once its attempt settled (`EndTurn`). A turn the book does not hold changes nothing.
-    fn end_turn(&self, ticket: &Ticket);
-
-    /// Sets how many turns may be live and how long an attempt's lease is. Until set, a reservation is refused `Disabled`.
-    fn set_limits(&self, limits: Limits);
-}
+use rtdb_fold_persisted::history::{DbHead, RestoreCoverage};
+use rtdb_typed::reservation::{AfterConflict, Check, Grant, Refusal, Succession, Turn};
+use rtdb_value::{error::Result, timestamp::Timestamp};
 
 /// The deployment's live reservation policy for one database (SHARD-v2 R40): the holder and tier stocks and the attempt lease,
 /// fixed by the opener or read from the cell's Control record before each fresh grant. An already issued grant keeps its
@@ -65,75 +36,6 @@ impl ReservationLimitsSource {
     }
 }
 
-/// The in-process authority and configured limits of the single-log writer.
-#[derive(Default)]
-pub(crate) struct LocalTurns {
-    state: Mutex<LocalBook>,
-}
-
-#[derive(Default)]
-struct LocalBook {
-    book: Book,
-    limits: Option<Limits>,
-}
-
-impl LocalTurns {
-    pub(super) fn with_limits(limits: Option<Limits>) -> Self {
-        Self { state: Mutex::new(LocalBook { limits, ..LocalBook::default() }) }
-    }
-
-    fn lock(&self) -> std::sync::MutexGuard<'_, LocalBook> { self.state.lock().unwrap_or_else(|error| error.into_inner()) }
-
-    /// Marks this writer's database as the successor of `succession` (SHARD-v2 R60 §3): from now on a ticket or deciding conflict
-    /// of the predecessor is refused `rtdb/reservation-succeeded`, naming this database and the cut. The opener of a fork child or
-    /// a home-loss successor sets it.
-    pub(crate) fn succeed(&self, succession: Succession) { self.lock().book.succeed(succession); }
-
-    /// The succession this writer's database holds, if any.
-    fn succession(&self) -> Option<Succession> { self.lock().book.succession() }
-
-    /// The authority over this book for the database `database` at `incarnation`, judging on `clock`.
-    pub(crate) fn authority(self: &Arc<Self>, database: [u8; 16], incarnation: u64, clock: TurnClock) -> Arc<dyn TurnAuthority> {
-        Arc::new(LocalAuthority { turns: Arc::clone(self), database, incarnation, clock })
-    }
-}
-
-/// The book of one writer as a [`TurnAuthority`] (N = 1).
-struct LocalAuthority {
-    turns: Arc<LocalTurns>,
-    database: [u8; 16],
-    incarnation: u64,
-    clock: TurnClock,
-}
-
-#[async_trait]
-impl TurnAuthority for LocalAuthority {
-    async fn reserve(&self, conflict: AfterConflict, deadline: Timestamp) -> Result<Grant> {
-        let now = (self.clock)();
-        let mut state = self.turns.lock();
-        let Some(limits) = state.limits else { return Err(rtdb_tx::transact::reservation_refused(Refusal::Disabled)) };
-        state.book.lapse(now);
-        state.book.reserve(self.database, self.incarnation, conflict, now, deadline, limits)
-            .map_err(rtdb_tx::transact::reservation_refused)
-    }
-
-    fn check_turn(&self, principal: Digest, turn: &Turn) -> Result<Check> {
-        let now = (self.clock)();
-        let mut state = self.turns.lock();
-        state.book.lapse(now);
-        let own = state.book.admit(self.database, principal, turn.attempt.as_ref(), now).map_err(rtdb_tx::transact::reservation_refused)?;
-        Ok(state.book.check(own))
-    }
-
-    fn end_turn(&self, ticket: &Ticket) {
-        if ticket.database() == self.database {
-            self.turns.lock().book.finish(Some(ticket.sequence()));
-        }
-    }
-
-    fn set_limits(&self, limits: Limits) { self.turns.lock().limits = Some(limits); }
-}
-
 impl super::WriterCore {
     pub(super) fn require_dedicated_turn(&self) -> Result<()> {
         if matches!(self.options.reservation_policy, crate::ReservationPolicy::Fixed(Some(_))) {
@@ -160,7 +62,7 @@ impl super::WriterCore {
         let basis = head.cut().basis;
         let incarnation = head.incarnation();
         if conflict.database() != basis.database_id()
-            && let Some(succession) = self.turns.succession().filter(|succession| succession.predecessor == conflict.database())
+            && let Some(succession) = succession(&head.meta, conflict.database())
         {
             return Err(rtdb_tx::transact::reservation_succeeded(succession));
         }
@@ -277,7 +179,7 @@ impl super::WriterCore {
         let basis = head.cut().basis;
         let incarnation = head.incarnation();
         let mut book = head.meta.reservation_register().reopen_local_book(now, incarnation)?;
-        if let Some(succession) = self.turns.succession() {
+        if let Some(succession) = turn.attempt.as_ref().and_then(|ticket| succession(&head.meta, ticket.database())) {
             book.succeed(succession);
         }
         let own = book.admit(basis.database_id(), *principal, turn.attempt.as_ref(), now)
@@ -306,9 +208,9 @@ impl super::WriterCore {
         let head = self.applied_head()?;
         let basis = head.cut().basis;
         if ticket.database() != basis.database_id() {
-            return match self.turns.succession() {
-                Some(succession) if succession.predecessor == ticket.database() => Err(rtdb_tx::transact::reservation_succeeded(succession)),
-                _ => Ok(()),
+            return match succession(&head.meta, ticket.database()) {
+                Some(succession) => Err(rtdb_tx::transact::reservation_succeeded(succession)),
+                None => Ok(()),
             };
         }
         if let RestoreCoverage::Last(mark) = head.meta.restore_coverage(head.ordering_position()) && ticket.sequence() <= mark.at {
@@ -317,105 +219,23 @@ impl super::WriterCore {
         Ok(())
     }
 
-    /// Marks this writer's database as the successor of `succession`, a fork child or a home-loss successor (SHARD-v2 R60 §3):
-    /// from now on its book and [`Self::require_current_turn`] refuse a ticket or deciding conflict of the predecessor
-    /// `rtdb/reservation-succeeded`, naming this database and the cut. Not persisted: the opener of the successor sets it each time
-    /// it opens the writer.
-    pub fn succeed_reservations(&self, succession: Succession) { self.turns.succeed(succession); }
-
     pub(super) fn reservation_now(&self) -> Timestamp {
         let lower = self.db_log.seat()
             .and_then(|seat| seat.witnessed.latest_safe_lower())
             .map_or(Timestamp::MIN, |witness| Timestamp(witness.as_micros()));
         Timestamp(self.options.wall.now().as_micros()).max(lower)
     }
+}
 
-    /// The writer's book judges on its wall clock after applying the latest witnessed keeper lower bound.
-    pub fn local_turns(&self) -> Result<Arc<dyn TurnAuthority>> {
-        let head = self.applied_head()?;
-        let cut = head.cut();
-        let incarnation = head.incarnation();
-        let wall = Arc::clone(&self.options.wall);
-        let witnessed = self.db_log.seat().map(|seat| Arc::clone(&seat.witnessed));
-        let clock: TurnClock = Arc::new(move || {
-            let lower = witnessed.as_ref()
-                .and_then(|witnessed| witnessed.latest_safe_lower())
-                .map_or(Timestamp::MIN, |witness| Timestamp(witness.as_micros()));
-            Timestamp(wall.now().as_micros()).max(lower)
-        });
-        Ok(self.turns.authority(cut.basis.database_id(), incarnation, clock))
-    }
+/// What a ticket or deciding conflict of `other` is refused with: this database goes on with the history of `other`, a fork parent
+/// or a lost database, up to the cut named.
+fn succession(meta: &DbHead, other: [u8; 16]) -> Option<Succession> {
+    let cut = meta.shared_ancestor_through(other)?;
+    Some(Succession { predecessor: other, successor: meta.head().basis.database_id(), cut, cut_time: None })
 }
 
 fn lapsed(sequence: u64) -> rtdb_format::log_record::ContinuingRecord {
     use rtdb_format::log_record::{ContinuingRecord as Record, reservation::{ReservationEvent, ReservationRecord}};
 
     Record::Reservation(ReservationRecord { sequence, event: ReservationEvent::Lapsed })
-}
-
-#[cfg(test)]
-mod tests {
-    use std::num::{NonZeroU32, NonZeroU64};
-
-    use rtdb_typed::{
-        filter::{Predicate, ValidSelect},
-        model::TableName,
-        reservation::Footprint,
-    };
-
-    use super::*;
-
-
-    const DATABASE: [u8; 16] = [1; 16];
-
-    fn authority(now: i64) -> (Arc<LocalTurns>, Arc<std::sync::atomic::AtomicI64>, Arc<dyn TurnAuthority>) {
-        let turns = Arc::new(LocalTurns::default());
-        let clock = Arc::new(std::sync::atomic::AtomicI64::new(now));
-        let read = Arc::clone(&clock);
-        let authority = turns.authority(DATABASE, 0, Arc::new(move || Timestamp(read.load(std::sync::atomic::Ordering::SeqCst))));
-        (turns, clock, authority)
-    }
-
-    fn conflict(principal: u8) -> AfterConflict {
-        let predicate = Predicate {
-            table: TableName::new("app", "items").unwrap(), places: [b"a".to_vec()].into(), families: Default::default(),
-            valid: ValidSelect::All, filter: None,
-        };
-        AfterConflict::new(DATABASE, [principal; 32], 0, Ok(vec![Footprint::Predicate(predicate)]))
-    }
-
-    fn limits() -> Limits { Limits { outstanding: NonZeroU32::new(4).unwrap(), attempt_lease_micros: NonZeroU64::new(1_000).unwrap() } }
-
-    /// SHARD-v2 R40 at N = 1: the same authority answers reserve, check and end as home's book does. A reservation is refused
-    /// until limits are set, a requester's deadline only shortens its turn, the book judges its own clock (a lapsed attempt
-    /// ends `Expired`), and an ended turn is refused as unknown. Unrun.
-    #[tokio::test]
-    async fn a_database_of_one_shard_reserves_checks_and_ends_a_turn_through_the_same_authority() {
-        let (_, clock, authority) = authority(10);
-        let refused = authority.reserve(conflict(1), Timestamp(500)).await.unwrap_err();
-        assert_eq!(refused.code, rtdb_tx::errors::RESERVATION_DISABLED, "no limits, no reservation");
-        authority.set_limits(limits());
-
-        let first = authority.reserve(conflict(1), Timestamp(5_000)).await.unwrap();
-        assert_eq!(first.lapse, Timestamp(1_010), "the attempt lease bounds a turn a far deadline asks for");
-        let second = authority.reserve(conflict(2), Timestamp(100)).await.unwrap();
-        assert_eq!(second.lapse, Timestamp(100), "the requester's deadline shortens its own turn");
-        assert!(first.ticket.sequence() < second.ticket.sequence());
-
-        let turn = Turn { attempt: Some(second.ticket.clone()) };
-        let check = authority.check_turn([2; 32], &turn).unwrap();
-        assert_eq!(check.turn, Some(second.ticket.sequence()));
-        assert_eq!(check.rivals.iter().map(|rival| rival.sequence).collect::<Vec<_>>(), vec![first.ticket.sequence()],
-            "the later attempt yields to the earlier live turn of the class it names");
-        assert!(authority.check_turn([1; 32], &turn).is_err(), "another principal's ticket is refused");
-
-        authority.end_turn(&first.ticket);
-        assert!(authority.check_turn([2; 32], &turn).unwrap().rivals.is_empty(), "an ended turn yields to no one");
-        assert!(authority.check_turn([1; 32], &Turn { attempt: Some(first.ticket.clone()) }).is_err(),
-            "an ended turn is unknown");
-
-        clock.store(200, std::sync::atomic::Ordering::SeqCst);
-        let lapsed = authority.check_turn([2; 32], &turn).unwrap_err();
-        assert_eq!(lapsed.code, rtdb_tx::errors::RESERVATION_EXPIRED, "the authority's own clock lapses the turn, not a request's");
-    }
 }

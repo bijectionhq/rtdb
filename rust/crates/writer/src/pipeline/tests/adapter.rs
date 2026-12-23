@@ -4332,30 +4332,42 @@ async fn publish_replays_a_retained_ticketed_decision_after_restore_and_grant_ex
     assert_eq!(head.meta.named_generation(register, restored.basis.version()), Some(original.basis.version()));
 }
 
-#[tokio::test]
-async fn a_missing_receipt_with_a_predecessor_ticket_leaves_prior_use_unknown() {
-    use rtdb_typed::reservation::{Succession, Ticket, Turn};
+#[tokio::test(start_paused = true)]
+async fn a_fork_refuses_the_ticket_and_the_conflict_of_its_parent_by_name() {
+    use rtdb_fold_persisted::persisted::history::ForkFrom;
+    use rtdb_typed::reservation::{AfterConflict, DecidingConflict, Ticket, Turn};
     use rtdb_value::error::OutcomeEffect;
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
-    let (mut writer, _) = writer_with_history(&cell).await;
+    let (mut root, _) = writer_with_history(&cell).await;
+    let (mut writer, epoch) = forked_writer(&cell, &mut root, CHILD, ForkFrom::Head).await;
     let stock = rtdb_typed::reservation::StockLimit {
         count: std::num::NonZeroU32::MIN, lease_micros: std::num::NonZeroU64::MIN,
     };
     writer.options.reservation_policy = crate::ReservationPolicy::Fixed(Some(rtdb_typed::reservation::ChargingLimits {
         attempt_lease_micros: stock.lease_micros, stock,
     }));
-    let before = writer.head().cut();
-    let predecessor = [7; 16];
-    writer.succeed_reservations(Succession { predecessor, successor: before.basis.database_id(), cut: 3, cut_time: None });
+    let (parent, before) = (*DATABASE.as_bytes(), writer.head().cut());
+    let cut = writer.head().meta.shared_ancestor_through(parent).expect("the fork names its parent");
+    let order = |ticket: Ticket, write| GuardedWrite::adapter(PRINCIPAL, write).with_turn(Turn { attempt: Some(ticket) });
+
     let write = submission(&cell, &writer, 1, vec![], vec![put_value(b"k", b"vacant")]);
-    let request = GuardedWrite::adapter(PRINCIPAL, write)
-        .with_turn(Turn { attempt: Some(Ticket::new(predecessor, 2, Timestamp(i64::MAX))) });
-    let refused = writer.apply_transaction(&request).await.unwrap_err();
+    let refused = writer.apply_transaction(&order(Ticket::new(parent, 2, Timestamp(i64::MAX)), write)).await.unwrap_err();
     assert_eq!(refused.code, rtdb_tx::errors::RESERVATION_SUCCEEDED);
     assert_eq!(refused.effect(), OutcomeEffect::MayHaveApplied);
-    assert_eq!(refused.context.get("cap-position").and_then(|cut| cut.as_u64()), Some(3));
+    assert_eq!(refused.context.get("cap-position").and_then(|cut| cut.as_u64()), Some(cut));
+
+    let write = submission(&cell, &writer, 2, vec![], vec![put_value(b"k", b"vacant")]);
+    let refused = writer.apply_transaction(&order(Ticket::new([7; 16], 2, Timestamp(i64::MAX)), write)).await.unwrap_err();
+    assert_eq!(refused.code, rtdb_tx::errors::RESERVATION_INVALID, "a database outside its history is no predecessor");
+
+    let deciding = DecidingConflict {
+        database: parent, principal: PRINCIPAL, scope: [3; 32], incarnation: 0, position: 1, attempt: [6; 32], guard: 0,
+    };
+    let conflict = AfterConflict::admitted(deciding, Vec::new());
+    let refused = writer.redeem_local_conflict(epoch, conflict, Timestamp(i64::MAX)).await.unwrap_err();
+    assert_eq!(refused.code, rtdb_tx::errors::RESERVATION_SUCCEEDED);
     assert_eq!(writer.head().cut(), before);
 }
 

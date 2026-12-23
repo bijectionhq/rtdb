@@ -368,8 +368,6 @@ pub struct WriterCore {
     on_progress: Arc<std::sync::Mutex<Option<Arc<dyn Fn() + Send + Sync>>>>,
     /// Reads pinned on this database's retention.
     read_pins: Arc<read_pins::ReadPins>,
-    /// The Home reservation book.
-    turns: Arc<turns::LocalTurns>,
 }
 
 /// A census snapshot the writer stored before the log record that names it.
@@ -435,11 +433,6 @@ impl WriterCore {
         let unpublished = UnpublishedBudget::behind(options.limits, options.reclaim.erasure_behind(options.database))?;
         let write_state = writer::WriteState::new(unpublished, &options.memory);
         let seat = seat::WriterState::unseated();
-        let limits = match &options.reservation_policy {
-            crate::ReservationPolicy::Fixed(limits) => limits.map(|limits| limits.turn_limits()),
-            crate::ReservationPolicy::Controlled(_) => None,
-        };
-        let turns = Arc::new(turns::LocalTurns::with_limits(limits));
         let base_protection = Arc::new(protection);
         Ok(Self {
             db_log: db_log.with_record_protection(base_protection.clone()),
@@ -469,7 +462,6 @@ impl WriterCore {
             restorable_floor: tokio::sync::watch::channel(0).0,
             on_progress: Arc::new(std::sync::Mutex::new(None)),
             read_pins: Arc::default(),
-            turns,
         })
     }
 

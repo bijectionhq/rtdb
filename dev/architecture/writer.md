@@ -356,7 +356,8 @@ Each new single-log ticket has a sequence above the current head, so the restore
 The writer compares a retained receipt before admitting a ticket.
 On a fresh request an earlier ticket returns `rtdb/reservation-restored` (of the `CutUndone` kind, naming the restore marker).
 An earlier deciding conflict receives the same refusal before replaying a grant, and earlier turns contribute neither ordering constraints nor stock.
-A successor database (a fork child or a home-loss successor) refuses a ticket of the database it succeeded with `rtdb/reservation-succeeded`, naming itself and the cut.
+A database refuses a ticket or conflict of a fork ancestor or a lost database that it goes on from with `rtdb/reservation-succeeded`, naming itself and the last shared position.
+The lineage of the applied head names those databases.
 On a single log the writer checks the admitted turn and the candidate's signed changes before consuming the position.
 It stores the end of an appending attempt in the same frame as the transaction and its receipt.
 A deferred Submit waits for progress or lapse outside the writer task, then re-enters ordering.

@@ -77,14 +77,6 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/runtime.rs"
-      ],
-      "require": {
-        "the aligned bundle invokes aligned turn admission directly": "async fn turns\\(&self\\) -> Result<Arc<dyn TurnAuthority>> \\{ self\\.0\\.base_turns\\(\\)\\.await \\}"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/writer/src/runtime/*.rs"
       ],
       "forbid": {

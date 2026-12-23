@@ -1533,7 +1533,6 @@ async fn a_database_without_a_recovered_prefix_answers_no_head_instead_of_an_emp
     let refused = |error: Option<Anomaly>| assert_eq!(error.expect("a refusal").code.name, "rtdb/no-writer");
     refused(database.applied_head().err());
     refused(database.pin_read(rtdb_value::coord::Version(0)).err());
-    refused(database.local_turns().err());
     refused(database.history_floor().err());
     refused(database.history_window().err());
     refused(database.durable_transactions().err());

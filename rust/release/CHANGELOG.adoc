@@ -475,6 +475,13 @@ It says `NOT_APPLIED` once the original database has been dropped or replaced an
 Send the same request again with the same key until it gives a receipt, and do not write under a new key meanwhile.
 The code of each error stays the same, except for a commit that is cancelled or times out before its lookup: it ends as completion unknown.
 
+=== A fork refuses the reservation ticket of its parent by name
+
+A database with reservations refuses a ticket or a conflict of a fork ancestor, or of a lost database that it goes on from, with `rtdb/reservation-succeeded`.
+The refusal names the database and the last position that both share.
+It says `MAY_HAVE_APPLIED`, because the request may have been applied before that position.
+Before, the answer was `rtdb/reservation-invalid`, which said none of this.
+
 === A snapshot before the session's own commit is not retryable
 
 A session that asks for a snapshot time or a snapshot token before a transaction that it must see is refused with `rtdb/snapshot-before-floor`.

@@ -44,12 +44,6 @@
       }
     },
     {
-      "paths": ["rust/crates/writer/src/runtime.rs"],
-      "require": {
-        "the base writer projects both receipt paths identically": "(?s)rtdb_tx::transact::optional_receipt\\(self\\.0\\.tx_status\\(key\\)\\.await\\)\\s*\\}\\s*async fn anchored_receipt\\(.*?\\{\\s*rtdb_tx::transact::optional_receipt\\(self\\.0\\.base_anchored_receipt\\(query\\)\\.await\\)\\s*\\}"
-      }
-    },
-    {
       "paths": ["rust/crates/session/src/connection/write_retry.rs"],
       "require": {
         "resumable requests stop on an uncertain status before resolution": "let status = writer\\.tx_status_at\\(&key, \\*namespace, anchor, cancellation\\)\\.await;\\s*match rtdb_tx::transact::optional_receipt\\(status\\) \\{\\s*Ok\\(Some\\(receipt\\)\\) if receipt\\.key != key => return Err\\(wrong_receipt\\(\\)\\),\\s*Ok\\(Some\\(_\\)\\) => \\{ submitting\\.unasked\\(\\); \\}\\s*Ok\\(None\\) => submitting\\.missed\\(before\\),\\s*Err\\(error\\) => return Err\\(error\\.with_prior_use_unknown\\(\\)\\),\\s*\\}"

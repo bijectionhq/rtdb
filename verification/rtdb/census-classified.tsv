@@ -2463,9 +2463,6 @@ rust/crates/writer/src/pipeline/suspension.rs	page_kept_records	shell	passes the
 rust/crates/writer/src/pipeline/turns.rs	require_keyed_turn	shell	require_current_turn decides; open callees: require_current_turn (this file)
 rust/crates/writer/src/pipeline/turns.rs	reservation_limits	shell	passes the call on with its own arguments
 rust/crates/writer/src/pipeline/turns.rs	reservation_limits_source	shell	builds the value from its own arguments
-rust/crates/writer/src/pipeline/turns.rs	succeed	shell	passes the call on with its own arguments
-rust/crates/writer/src/pipeline/turns.rs	succeed_reservations	shell	passes the call on with its own arguments
-rust/crates/writer/src/pipeline/turns.rs	succession	shell	passes the call on with its own arguments
 rust/crates/writer/src/pipeline/writer.rs	anchored_receipt	shell	passes the call on with its own arguments; open callees: base_anchored_receipt (this file)
 rust/crates/writer/src/pipeline/writer.rs	append_lineage_mask	shell	appends one beacon with the mask given; open callees: plain (writer/src/pipeline/writer/record_sections.rs), reserve_control (this file), commit_one (writer/src/pipeline/writer/append.rs)
 rust/crates/writer/src/pipeline/writer.rs	append_restore	shell	lands one beacon with the rewind given; open callees: plain (writer/src/pipeline/writer/record_sections.rs), reserve_control (this file), land (writer/src/pipeline/restore.rs or writer/src/pipeline/writer/append.rs)
@@ -2520,8 +2517,6 @@ rust/crates/writer/src/pipeline/writer/ports.rs	applied_head	shell	sends one req
 rust/crates/writer/src/pipeline/writer/ports.rs	apply_lineage_masks	shell	sends one request to the writer and waits for its answer
 rust/crates/writer/src/pipeline/writer/ports.rs	assign_follower	shell	sends one request to the writer and waits for its answer
 rust/crates/writer/src/pipeline/writer/ports.rs	authenticated_head_meta	shell	sends one request to the writer and waits for its answer
-rust/crates/writer/src/pipeline/writer/ports.rs	base_anchored_receipt	shell	passes the call on with its own arguments
-rust/crates/writer/src/pipeline/writer/ports.rs	base_turns	shell	sends one request to the writer and waits for its answer
 rust/crates/writer/src/pipeline/writer/ports.rs	call_after_cut	shell	passes the control to request; open callees: request (writer/src/pipeline/writer.rs)
 rust/crates/writer/src/pipeline/writer/ports.rs	call_control	shell	passes the control to request; open callees: request (writer/src/pipeline/writer.rs)
 rust/crates/writer/src/pipeline/writer/ports.rs	cold_fork_point	shell	sends one request to the writer and waits for its answer
@@ -2624,17 +2619,13 @@ rust/crates/writer/src/record_protection.rs	log_record_keys	shell	builds the val
 rust/crates/writer/src/record_protection.rs	open	shell	passes the call on with its own arguments; open callees: open_payload (this file)
 rust/crates/writer/src/record_protection.rs	protection	shell	builds the value from its own arguments
 rust/crates/writer/src/retention.rs	recorded_time	shell	passes the call on with its own arguments; open callees: surviving_data_time (fold-persisted/src/persisted/open_basis.rs)
-rust/crates/writer/src/runtime.rs	anchored_receipt	shell	passes the call on with its own arguments; open callees: optional_receipt (tx/src/transact/receipts.rs), base_anchored_receipt (writer/src/pipeline/writer.rs)
 rust/crates/writer/src/runtime.rs	applied_frontier	shell	passes the call on with its own arguments
 rust/crates/writer/src/runtime.rs	floor_frame	shell	passes the call on with its own arguments; open callees: search_floor_frame (this file)
 rust/crates/writer/src/runtime.rs	flush	shell	passes the call to the handle; open callees: flush (writer/src/pipeline/flush.rs)
 rust/crates/writer/src/runtime.rs	from_head	shell	puts each value in the field that names it; open callees: placed (writer/src/opener.rs)
 rust/crates/writer/src/runtime.rs	park	shell	passes the call to the handle; open callees: park (writer/src/pipeline/flush/cut_root.rs)
-rust/crates/writer/src/runtime.rs	progress	shell	passes the call on with its own arguments
 rust/crates/writer/src/runtime.rs	raise_floor	shell	passes the call on with its own arguments; open callees: raise_floor (writer/src/pipeline/floor_raise.rs)
-rust/crates/writer/src/runtime.rs	receipt	shell	passes the call on with its own arguments; open callees: optional_receipt (tx/src/transact/receipts.rs)
 rust/crates/writer/src/runtime.rs	restore	shell	passes the call on with its own arguments
-rust/crates/writer/src/runtime.rs	turns	shell	passes the call on with its own arguments
 rust/crates/writer/src/speculation.rs	admission_bytes	shell	passes the call on with its own arguments
 rust/crates/writer/src/speculation.rs	advance_receipts	shell	passes the call on with its own arguments; open callees: advance_receipts_through (writer/src/speculation/conflict_window.rs)
 rust/crates/writer/src/speculation.rs	end_generation_and_withdraw_from	shell	passes the call on with its own arguments

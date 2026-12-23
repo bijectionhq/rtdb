@@ -37,16 +37,12 @@ pub(super) enum WriterControl {
     JobRoot(Reply<Option<JobRoot>>),
     PublicationBasis(Reply<PublicationBasis>),
         RetirementOwners(Reply<Vec<rtdb_maintenance::jobs::RetirementOwner>>),
-    BaseTurns(Reply<Arc<dyn super::super::turns::TurnAuthority>>),
     ConfirmRead { cut: rtdb_log::FreshCut, reply: Reply<Lsn> },
     CertifyReadIndex { cut: rtdb_log::FreshCut, scope: Option<rtdb_typed::read::ReadIndexScope>, reply: Reply<super::super::ReadIndex> },
     PlannedHead { cut: rtdb_log::FreshCut, reply: Reply<(HeadState, rtdb_fold_core::erasure::LedgerMark)> },
     Leased(LeasedRead),
     TxStatus { key: rtdb_value::retry_identity::RetryIdentity, reply: Reply<Receipt> },
     TxStatusAt {
-        key: rtdb_value::retry_identity::RetryIdentity, namespace: Option<[u8; 32]>, anchor: rtdb_value::id::Place, wanted: rtdb_tx::transact::ReceiptMatch, reply: Reply<Receipt>,
-    },
-    BaseReceiptAt {
         key: rtdb_value::retry_identity::RetryIdentity, namespace: Option<[u8; 32]>, anchor: rtdb_value::id::Place, wanted: rtdb_tx::transact::ReceiptMatch, reply: Reply<Receipt>,
     },
         TxStatusScoped { key: rtdb_value::retry_identity::RetryIdentity, labels: LabelScope, receipt_namespace: [u8; 32], reply: Reply<Receipt> },
@@ -259,7 +255,6 @@ impl WriterControl {
                 let result = db.flush_read().retirement_owners_leased().await;
                 finish(db, status, reply, result);
             }
-            Self::BaseTurns(reply) => finish(db, status, reply, db.local_turns()),
             Self::ConfirmRead { cut, reply } => {
                 let result = db.seat_lifecycle().confirm_cut(cut).await.map(|read| Lsn(read.through()));
                 finish(db, status, reply, result);
@@ -288,11 +283,6 @@ impl WriterControl {
             }
             Self::TxStatusAt { key, namespace, anchor, wanted, reply } => {
                 let result = db.writes().anchored_receipt(&key, namespace, anchor, wanted).await;
-                finish(db, status, reply, result);
-            }
-            Self::BaseReceiptAt { key, namespace, anchor, wanted, reply } => {
-                let query = super::AnchoredReceipt { key: &key, namespace, anchor, wanted };
-                let result = db.writes().base_anchored_receipt(query).await;
                 finish(db, status, reply, result);
             }
             Self::TxStatusScoped { key, labels, receipt_namespace, reply } => {
@@ -810,11 +800,6 @@ impl WriterHandle {
         }).await
     }
 
-    pub(crate) async fn base_turns(&self) -> Result<Arc<dyn super::super::turns::TurnAuthority>> {
-        self.call_control(WriterControl::BaseTurns).await
-    }
-
-
     async fn call_control<T>(&self, control: impl FnOnce(Reply<T>) -> WriterControl) -> Result<T> {
         self.request(|reply| Submission::Control(Box::new(control(reply)))).await
     }
@@ -836,13 +821,6 @@ impl WriterHandle {
         let key = key.clone();
         self.call_control(|reply| WriterControl::TxStatusAt { key, namespace, anchor, wanted, reply }).await
     }
-
-    pub(crate) async fn base_anchored_receipt(&self, query: super::AnchoredReceipt<'_>) -> Result<Receipt> {
-        let super::AnchoredReceipt { key, namespace, anchor, wanted } = query;
-        let key = key.clone();
-        self.call_control(|reply| WriterControl::BaseReceiptAt { key, namespace, anchor, wanted, reply }).await
-    }
-
 
     pub async fn tx_status_scoped(&self, key: &rtdb_value::retry_identity::RetryIdentity, labels: &LabelScope, receipt_namespace: [u8; 32]) -> Result<Receipt> {
         let (key, labels) = (key.clone(), labels.clone());

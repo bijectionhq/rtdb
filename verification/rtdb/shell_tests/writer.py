@@ -2161,31 +2161,17 @@ class WriterShellTests(ShellCase):
              ("turns: self.reservations.iter().take(0).map(|(&sequence, turn)| proto::ReservationEntry {",)),
             ("a snapshot restores the live turns into the reservation journal (SHARD-v2 R40)",
              "through_sequence, fence, turns, receipts, |a, b|", ("through_sequence, fence, Vec::new(), receipts, |a, b|",)),
-            ("the reservation authority's verbs name no instant but the requester's own deadline: the book judges its own time (SHARD-v2 R40)",
-             "async fn reserve(&self, conflict: AfterConflict, deadline: Timestamp) -> Result<Grant>;",
-             ("async fn reserve(&self, conflict: AfterConflict, now: Timestamp, deadline: Timestamp) -> Result<Grant>;",)),
-            ("the reservation authority's verbs name no instant but the requester's own deadline: the book judges its own time (SHARD-v2 R40)",
-             "fn check_turn(&self, principal: Digest, turn: &Turn) -> Result<Check>;",
-             ("fn check_turn(&self, principal: Digest, turn: &Turn, now: Timestamp) -> Result<Check>;",)),
             ("an N = 1 reservation is judged on the authority's own clock, never a request's (SHARD-v2 R40)",
-             "let now = (self.clock)();\n        let mut state = self.turns.lock();\n        let Some(limits) = state.limits else",
-             ("let now = deadline;\n        let mut state = self.turns.lock();\n        let Some(limits) = state.limits else",)),
+             "let now = self.reservation_now();\n        let mut book = reservations", ("let now = deadline;\n        let mut book = reservations",)),
             ("an N = 1 check judges the attempt on the authority's own clock after ending the lapsed turns (SHARD-v2 R40)",
-             "let now = (self.clock)();\n        let mut state = self.turns.lock();\n        state.book.lapse(now);",
-             ("let now = Timestamp::MIN;\n        let mut state = self.turns.lock();\n        state.book.lapse(now);",
-              "let now = (self.clock)();\n        let mut state = self.turns.lock();\n        state.book.lapse(Timestamp::MIN);")),
-            ("an N = 1 turn is judged on the effects port's wall clock floored at the keepers' witnessed lower bound (SHARD-v2 R40)",
-             "Timestamp(wall.now().as_micros()).max(lower)",
-             ("Timestamp(wall.now().as_micros())", "Timestamp(wall.now().as_micros()).min(lower)")),
+             "let mut book = head.meta.reservation_register().reopen_local_book(now, incarnation)?;",
+             ("let mut book = head.meta.reservation_register().reopen_local_book(Timestamp::MIN, incarnation)?;",)),
             ("a requester's deadline is the book's, which only shortens the turn (SHARD-v2 R40)",
-             "state.book.reserve(self.database, self.incarnation, conflict, now, deadline, limits)",
-             ("state.book.reserve(self.database, self.incarnation, conflict, deadline, deadline, limits)",)),
+             "book.reserve(basis.database_id(), incarnation, conflict, now, deadline, limits.turn_limits())",
+             ("book.reserve(basis.database_id(), incarnation, conflict, deadline, deadline, limits.turn_limits())",)),
             ("a requester's deadline only shortens its own turn: the lapse is the earlier of the deadline and the attempt lease from the book's now (SHARD-v2 R40)",
              "let lapse = deadline.min(Timestamp(now.0.saturating_add(lease)));",
              ("let lapse = deadline.max(Timestamp(now.0.saturating_add(lease)));", "let lapse = deadline;")),
-            ("the base binding supplies the writer's own reservation book (SHARD-v2 R40 and §9)",
-             "Self::BaseTurns(reply) => finish(db, status, reply, db.local_turns()),",
-             ("Self::BaseTurns(reply) => finish(db, status, reply, Err(no_writer())),",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
         self.check_forbidden_replacements(
@@ -2511,13 +2497,6 @@ class WriterShellTests(ShellCase):
             "read.as_ref(), &from_log, &old, Some(&history), Version(floor.position),",
             ("&VerifiedFloorFrames, &from_log, &old, Some(&history), Version(floor.position),",),
         )
-
-    def test_runtime_keeps_aligned_effects_and_dispatches_fork_images(self):
-        for law, original, mutants in (
-            ("the aligned bundle invokes aligned turn admission directly",
-             "self.0.base_turns().await", ("self.0.turns().await",)),
-        ):
-            self.check_rejected_replacements("database-runtime", law, original, mutants)
 
     def test_followed_runtime_services_do_not_expose_type_erasure(self):
         self.check_forbidden_replacements(
@@ -3798,12 +3777,9 @@ class WriterShellTests(ShellCase):
              "&& turn.lapse > now.0).map(move |(_, turn)| LiveCharge", (").map(move |(_, turn)| LiveCharge",)),
             ("a redeemed conflict keeps its first grant even after the turn ends and the checkpoint reopens",
              "for entry in snapshot.redemptions", ("for entry in Vec::<proto::DedicatedTurnRedemption>::new()",)),
-            ("the reservation authority's verbs name no instant but the requester's own deadline: the book judges its own time (SHARD-v2 R40)",
-             "async fn reserve(&self, conflict: AfterConflict, deadline: Timestamp) -> Result<Grant>;",
-             ("async fn reserve(&self, conflict: AfterConflict, now: Timestamp, deadline: Timestamp) -> Result<Grant>;",)),
             ("a requester's deadline is the book's, which only shortens the turn (SHARD-v2 R40)",
-             "state.book.reserve(self.database, self.incarnation, conflict, now, deadline, limits)",
-             ("state.book.reserve(self.database, self.incarnation, conflict, deadline, deadline, limits)",)),
+             "book.reserve(basis.database_id(), incarnation, conflict, now, deadline, limits.turn_limits())",
+             ("book.reserve(basis.database_id(), incarnation, conflict, deadline, deadline, limits.turn_limits())",)),
         ):
             self.check_rejected_replacements("reservation-order", law, original, mutants)
 
@@ -3965,8 +3941,9 @@ class WriterShellTests(ShellCase):
              "rtdb_tx::transact::reservation_restored(basis.database_id(), mark.at, mark.position, Some(mark.cap.0)));",
              ("rtdb_value::error::Anomaly::cut_undone(basis.database_id(), mark.at, mark.position, Some(mark.cap.0)));",)),
             ("a ticket of the database this one succeeded is refused reservation-succeeded naming the successor and the cut (SHARD-v2 R60 §3)",
-             "Some(succession) if succession.predecessor == ticket.database() => Err(rtdb_tx::transact::reservation_succeeded(succession)),",
-             ("Some(_) => Ok(()),",)),
+             "Some(succession) => Err(rtdb_tx::transact::reservation_succeeded(succession)),", ("Some(_) => Ok(()),",)),
+            ("a ticket of the database this one succeeded is refused reservation-succeeded naming the successor and the cut (SHARD-v2 R60 §3)",
+             "let cut = meta.shared_ancestor_through(other)?;", ("let cut = 0;",)),
             ("a ticket at or below the restore fence is refused Restored before its lapse is judged, and a predecessor's names the succession (SHARD-v2 R60 §3)",
              "self.require_current(database, ticket)?;", ("",)),
             ("a ticket at or below the restore fence is refused Restored before its lapse is judged, and a predecessor's names the succession (SHARD-v2 R60 §3)",

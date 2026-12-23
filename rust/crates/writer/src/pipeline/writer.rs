@@ -121,11 +121,11 @@ pub(super) const SCOPED_FEATURES: &[&str] = &[LINEARIZABLE, TIMED_TRANSACT, TRAN
 pub type Reply<T> = oneshot::Sender<Result<T>>;
 
 #[derive(Clone, Copy)]
-pub struct AnchoredReceipt<'a> {
-    pub key: &'a rtdb_value::retry_identity::RetryIdentity,
-    pub namespace: Option<[u8; 32]>,
-    pub anchor: rtdb_value::id::Place,
-    pub wanted: rtdb_tx::transact::ReceiptMatch,
+struct AnchoredReceipt<'a> {
+    key: &'a rtdb_value::retry_identity::RetryIdentity,
+    namespace: Option<[u8; 32]>,
+    anchor: rtdb_value::id::Place,
+    wanted: rtdb_tx::transact::ReceiptMatch,
 }
 
 /// Simulation observations of the FIFO head and the first prepared group

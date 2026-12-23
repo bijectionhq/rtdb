@@ -2962,3 +2962,16 @@ No writer changes an anchor and no head holds one. `effect_of` in `rtdb-tx` refu
 | Prior law of `bounds-parents-placed-iid` | What enforces it now |
 | --- | --- |
 | `a checkpoint rejects a row whose IID is legacy (R87 §2.7.2)`, `a retained put refuses to replay without the authored placed IID (R87 §2.7.2)`, `opening checks the checkpoint before replaying its rows (R87 §2.7.2)` | RETIRED with the checks. Every root names the fold encoder, and `opened_base` refuses a root of another one. The parents were placed before encoder 8, so no root that opens holds an unplaced parent row. |
+
+## The local turn authority of the writer
+
+`TurnAuthority`, its in-process book and the pipeline trait `WritePipeline` had no caller but tests. A hosted order goes through `WriterCore::check_local_turn` and `redeem_local_conflict`, which open the book of the applied head.
+
+| Prior law | What enforces it now |
+| --- | --- |
+| `reservation-order`: the reservation is judged on the authority's own clock, the check ends the lapsed turns first, the deadline only shortens the turn | The same three laws, over `redeem_local_conflict` and `check_local_turn`. |
+| `reservation-order`: a turn is judged on the wall clock floored at the keepers' bound | `The reservation clock applies the keeper lower bound`, over `reservation_now`. |
+| `reservation-order`: the authority's verbs name no instant, and the base binding supplies the writer's own book | Retired with the trait and its port. |
+| `reservation-order`: a ticket of the succeeded database names the successor and the cut | The same law. The lineage of the head names the predecessor, so no opener has to. |
+| `database-runtime`: the aligned bundle invokes aligned turn admission directly | Retired with `WritePipeline::turns`. |
+| `multi-replay`: the base writer projects both receipt paths identically | Retired with `WritePipeline::{receipt, anchored_receipt}`. `resumable requests stop on an uncertain status before resolution` and the law on the simulated status hold the projection where it is called. |

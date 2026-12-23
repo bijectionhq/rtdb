@@ -12,28 +12,19 @@ use rtdb_fold_persisted::{
 use rtdb_history::{
     fork_filter::ForkFilter, frame_header::FrameCoordinates,
 };
-use rtdb_log::{AppliedWatch, DatabaseLog, log_error, scoped_head::HeadObservation, sealed_frame::{SealedFrame, SignedHomeBoundary}};
+use rtdb_log::{DatabaseLog, log_error, scoped_head::HeadObservation, sealed_frame::SignedHomeBoundary};
 use rtdb_store::fork_upload::staging::WritingForkStaging;
 use rtdb_unit_store::unit_store::UnitStore;
-use rtdb_tx::{floor::FloorRaise, transact::{FencePremises, GuardedWrite, Receipt}};
-use rtdb_typed::{
-    erase::binding::DescendantBindingReader,
-    reservation::Turn,
-    submit::{Submit, SubmitGrant, SubmitWork},
-};
+use rtdb_tx::floor::FloorRaise;
 use rtdb_reclaim_ledger::seal_archive::Archive;
 use rtdb_value::{
     coord::Version,
     error::{Anomaly, Result},
-    labels::{DecisionVisibility, LabelScope},
     timestamp::Timestamp,
 };
 use uuid::Uuid;
 
-use crate::{Parked, Restored, WriterHandle, turns::TurnAuthority};
-use rtdb_tx::adapter::AdapterSubmitOptions;
-
-pub use crate::pipeline::writer::AnchoredReceipt;
+use crate::{Parked, Restored, WriterHandle};
 
 mod followed;
 pub use followed::FollowedServices;
@@ -72,7 +63,7 @@ impl AuthenticatedOpening {
     }
 }
 
-/// Identity of one installation. Captures retain it while they use any of the three pipelines.
+/// Identity of one installation. Captures retain it while they use either pipeline.
 #[derive(Clone, Default)]
 pub struct InstallationGeneration(Arc<()>);
 
@@ -84,7 +75,6 @@ impl Eq for InstallationGeneration {}
 
 #[derive(Clone)]
 pub struct RuntimeBundle {
-    pub write: Arc<dyn WritePipeline>,
     pub lifecycle: Arc<dyn LifecyclePipeline>,
     pub read: Arc<dyn ReadPipeline>,
     pub generation: InstallationGeneration,
@@ -143,48 +133,11 @@ impl BaseCapabilities {
     fn into_bundle(self) -> RuntimeBundle {
         let pipeline = Arc::new(BasePipeline(self.stream));
         RuntimeBundle {
-            write: pipeline.clone(),
             lifecycle: pipeline.clone(),
             read: self.reader.unwrap_or(pipeline),
             generation: InstallationGeneration::default(),
         }
     }
-}
-
-pub enum AdmittedWrite {
-    Local(GuardedWrite),
-    Principal { write: GuardedWrite, visibility: DecisionVisibility, namespace: Option<[u8; 32]> },
-    Scoped { write: GuardedWrite, labels: LabelScope, namespace: [u8; 32], visibility: DecisionVisibility },
-    Granted { write: GuardedWrite, epoch: u64, expiry: Timestamp },
-    Adapter(Box<AdmittedAdapterWrite>),
-}
-
-pub struct AdmittedAdapterWrite {
-    pub epoch: u64,
-    pub principal: [u8; 32],
-    pub submit: Submit,
-    pub grant: Option<SubmitGrant>,
-    pub visibility: DecisionVisibility,
-    pub turn: Turn,
-    pub work: Option<SubmitWork>,
-    pub options: AdapterSubmitOptions,
-    pub fences: FencePremises,
-    pub custody_edep: Option<u64>,
-    pub descendant_reader: Option<Arc<dyn DescendantBindingReader>>,
-}
-
-pub struct AppliedWrite {
-    pub receipt: Receipt,
-    pub frame: Option<SealedFrame>,
-}
-
-#[async_trait]
-pub trait WritePipeline: Send + Sync {
-    async fn submit(&self, write: AdmittedWrite) -> Result<AppliedWrite>;
-    async fn receipt(&self, key: &rtdb_value::retry_identity::RetryIdentity) -> Result<Option<Receipt>>;
-    async fn anchored_receipt(&self, query: AnchoredReceipt<'_>) -> Result<Option<Receipt>>;
-    fn progress(&self) -> AppliedWatch;
-    async fn turns(&self) -> Result<Arc<dyn TurnAuthority>>;
 }
 
 pub enum ForkRequest<'a> {
@@ -255,46 +208,6 @@ pub trait ReadPipeline: FloorFrameRead {
 }
 
 struct BasePipeline(Arc<WriterHandle>);
-
-#[async_trait]
-impl WritePipeline for BasePipeline {
-    async fn submit(&self, write: AdmittedWrite) -> Result<AppliedWrite> {
-        let receipt = match write {
-            AdmittedWrite::Local(write) => self.0.transact(write).await?,
-            AdmittedWrite::Principal { write, visibility, namespace } => {
-                self.0.transact_admitted(write, visibility, namespace).await?
-            }
-            AdmittedWrite::Scoped { write, labels, namespace, visibility } => {
-                self.0.transact_scoped(write, labels, namespace, visibility).await?
-            }
-            AdmittedWrite::Granted { write, epoch, expiry } => self.0.transact_at_epoch(write, epoch, expiry).await?,
-            AdmittedWrite::Adapter(write) => {
-                let AdmittedAdapterWrite {
-                    epoch, principal, submit, grant, visibility, turn, work, options, fences, custody_edep,
-                    descendant_reader,
-                } = *write;
-                let (receipt, frame) = self.0.adapter_submit_with_fences(
-                    epoch, principal, submit, grant, visibility, turn, work, options, fences, custody_edep,
-                    None, descendant_reader,
-                ).await?;
-                return Ok(AppliedWrite { receipt, frame });
-            }
-        };
-        Ok(AppliedWrite { receipt, frame: None })
-    }
-
-    async fn receipt(&self, key: &rtdb_value::retry_identity::RetryIdentity) -> Result<Option<Receipt>> {
-        rtdb_tx::transact::optional_receipt(self.0.tx_status(key).await)
-    }
-
-    async fn anchored_receipt(&self, query: AnchoredReceipt<'_>) -> Result<Option<Receipt>> {
-        rtdb_tx::transact::optional_receipt(self.0.base_anchored_receipt(query).await)
-    }
-
-    fn progress(&self) -> AppliedWatch { self.0.watch_applied() }
-
-    async fn turns(&self) -> Result<Arc<dyn TurnAuthority>> { self.0.base_turns().await }
-}
 
 #[async_trait]
 impl LifecyclePipeline for BasePipeline {

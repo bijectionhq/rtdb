@@ -384,7 +384,7 @@ pub struct RestoreFence {
 
 /// A new database, a fork child or a home-loss successor `successor`, born from `predecessor`'s state at the cut `cut` (time
 /// `cut_time`) (SHARD-v2 R60 §3): a ticket or deciding conflict of `predecessor` presented to `successor`'s book is refused
-/// [`Refusal::Succeeded`]. The owner that opens the successor sets it ([`Book::succeed`]).
+/// [`Refusal::Succeeded`]. The writer reads it from the lineage of its head ([`Book::succeed`]).
 #[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Succession {
     pub predecessor: [u8; 16],
