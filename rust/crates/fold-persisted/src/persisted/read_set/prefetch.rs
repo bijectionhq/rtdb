@@ -138,7 +138,8 @@ pub async fn prefetch_from(
                 }
                 let ranges = bounds.iter().map(|(lo, hi)| byte_range(lo, hi)).collect::<Result<Vec<_>>>()?;
                 let seeks: Vec<_> = ranges.iter().map(|range| KeySeek { range, reverse: false, wanted: None }).collect();
-                let sought = reader.seek(table, &seeks, &|_: &[StoredEvent]| true, SeekVersions::Retained, None, &mut |event| charge.event(event)).await?;
+                let versions = SeekVersions::decided_on(table, at.system_time);
+                let sought = reader.seek(table, &seeks, &|_: &[StoredEvent]| true, versions, None, &mut |event| charge.event(event)).await?;
                 for ((lo, hi), entries) in bounds.into_iter().zip(sought.entries) {
                     let entries = entries.into_iter().map(|(id, events)| (id_bytes(id), events)).collect();
                     set.seeks.insert((table.clone(), lo.to_vec(), hi.to_vec()), entries);

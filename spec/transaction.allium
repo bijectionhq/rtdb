@@ -1436,6 +1436,9 @@ rule FailSessionTransaction {
 -- A row whose versions leave some of valid time open is still read whole, as the rows of a table with valid time often do.
 -- An erase by unit after the basis that names only versions older than those is a change of nothing the guard selects.
 -- A guard on a recorded answer or a typed witness, and a live witness, read each changed row in the same way: the versions since the cut of the answer and those that stood there.
+-- A guard on a selection of rows reads of each row that its places, units or expiries name only the versions that stand at the head, and of each index entry only the newest one.
+-- A total whose window moves with time takes the keys of its places, also those of rows deleted since, and reads each row since the cut of the answer.
+-- So the work of a guard grows with the rows of its selection and with what changed since its cut, and not with how often a row was written before.
 -- A native claim and an indexed place set against an older cut still read every version.
 -- A put takes its coordinates from its own cells, so a put over a deleted row reads no history.
 -- An exact erase of a row whose newest version is a delete, a delete of a put that an erase by unit redacted, and the key of a deleted row with a folded deadline are read from the whole history, since the newest version hides the put that names them.

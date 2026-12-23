@@ -708,10 +708,11 @@ fn witness_part_at(
             let rows = if moving {
                 let mut rows = Vec::new();
                 let places: BTreeSet<_> = witness.footprint().summary_places().filter(|place| owned(place)).collect();
-                let ranges = places.iter().map(|place| index::place_rows(place));
-                for (id, events) in seeks(view, &table, ranges)?.into_iter().flatten() {
+                // The rows as the witness saw them, and not as they stand now.
+                let stood = places.iter().map(|place| rows_since(view, &table, &index::place_rows(place), at.basis.version()));
+                for (id, events) in all_read(stood)?.into_iter().flatten() {
                     let history = unmasked_generation(view, &table, generation, events);
-                    rows.extend(cells::visible_versions(defined, id, history.iter().map(Cow::as_ref).filter(|event| !event_after(event, at)), |_| true)?
+                    rows.extend(cells::visible_versions(defined, &id, history.iter().map(Cow::as_ref).filter(|event| !event_after(event, at)), |_| true)?
                         .into_iter().map(|(event, row)| (rtdb_fold_persisted::index::derive::version_of(event), row)));
                 }
                 rows

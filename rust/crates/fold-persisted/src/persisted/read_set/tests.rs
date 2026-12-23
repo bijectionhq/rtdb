@@ -380,17 +380,37 @@ fn retained_range_and_seek_histories_accept_new_keys_only_with_their_base_point(
     let budget = MemoryBudget::new(1 << 20);
     let mut admission = Admission::read(&budget).unwrap();
     let mut charge = Charge { admission: &mut admission, bytes: 0 };
-    let row = put(1, 5, (0, i64::MAX), StructFields::from([("_id".into(), Value::Binary(b"b".to_vec()))]));
-    let tombstone = StoredEvent { operation: StoredOperation::DELETE, ..put(1, 4, (0, i64::MAX), StructFields::new()) };
+    let row = put(1, 5, (i64::MIN, i64::MAX), StructFields::from([("_id".into(), Value::Binary(b"b".to_vec()))]));
+    let tombstone = StoredEvent { operation: StoredOperation::DELETE, ..put(1, 4, (i64::MIN, i64::MAX), StructFields::new()) };
     let points = BTreeMap::from([((table.clone(), row.iid), vec![row.clone(), tombstone])]);
     let mut range = Vec::new();
-    assert!(!bring_forward_range(&mut range, std::slice::from_ref(&row), &BTreeMap::new(), &table, b"a", b"c", false, &mut charge).unwrap());
+    assert!(!bring_forward_range(&mut range, std::slice::from_ref(&row), &BTreeMap::new(), &table, b"a", b"c", None, &mut charge).unwrap());
     assert!(range.is_empty());
     for is_seek in [false, true] {
         let mut range = Vec::new();
-        assert!(bring_forward_range(&mut range, std::slice::from_ref(&row), &points, &table, b"a", b"c", is_seek, &mut charge).unwrap());
-        assert_eq!(range, [(b"b".to_vec(), points[&(table.clone(), row.iid)].clone())]);
+        assert!(bring_forward_range(&mut range, std::slice::from_ref(&row), &points, &table, b"a", b"c", is_seek.then_some(SeekVersions::Visible), &mut charge).unwrap());
+        // The put covers the delete under it, so a seek at the cut holds the put alone.
+        let mut held = points[&(table.clone(), row.iid)].clone();
+        if is_seek { held.truncate(1); }
+        assert_eq!(range, [(b"b".to_vec(), held)]);
+
+        // A later write of a row that is held already.
+        let written = StoredEvent { operation: StoredOperation::DELETE, ..put(1, 6, (i64::MIN, i64::MAX), StructFields::new()) };
+        let mut whole = points[&(table.clone(), row.iid)].clone();
+        whole.insert(0, written.clone());
+        assert!(bring_forward_range(&mut range, std::slice::from_ref(&written), &points, &table, b"a", b"c", is_seek.then_some(SeekVersions::Visible), &mut charge).unwrap());
+        let held = if is_seek { visible::seen(whole, SeekVersions::Visible.window()) } else { whole };
+        assert_eq!(held.len(), if is_seek { 1 } else { 3 });
+        assert_eq!(range, [(b"b".to_vec(), held)]);
     }
+
+    // An entry of an index holds from its commit on, and only the newest one is kept.
+    let entries = TableRef::new("app", "rows$places");
+    let entry = |at| put(1, at, (at, i64::MAX), StructFields::from([("_id".into(), Value::Binary(b"b".to_vec()))]));
+    let mut held = vec![(b"b".to_vec(), vec![entry(5)])];
+    let seek = Some(SeekVersions::decided_on(&entries, Timestamp(6)));
+    assert!(bring_forward_range(&mut held, &[entry(6)], &BTreeMap::new(), &entries, b"a", b"c", seek, &mut charge).unwrap());
+    assert_eq!(held, [(b"b".to_vec(), vec![entry(6)])]);
 }
 
 #[test]

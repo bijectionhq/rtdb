@@ -1337,3 +1337,103 @@ async fn staged_present_keeps_guard_answers_and_receipt_coverage_in_both_orders(
     }
     Ok(())
 }
+
+/// A read at an older cut takes the keys of a range and each row since that cut, and a seek at the head takes what stands there.
+/// Both show what the whole histories show, over puts at many valid times, deletes and erases.
+#[tokio::test]
+async fn rows_since_a_cut_and_a_seek_at_the_head_show_what_their_whole_histories_show() -> Result<()> {
+    use adapter::{EraseUnits, Instant, Mutation, PutRow};
+    use rtdb_fold_core::erasure::LineageErasures;
+    use rtdb_fold_persisted::persisted::read_admission;
+    use rtdb_unit_store::cache::BufferPool;
+    use rtdb_value::coord::{DatabaseId, SpaceId};
+
+    const DATABASE: DatabaseId = DatabaseId(*uuid::Uuid::from_u128(0x0000000000004000800000000000000a).as_bytes());
+    const LAST: u64 = 60;
+
+    let store = rtdb_unit_store::memory::writer();
+    let memory = rtdb_budget::memory::MemoryBudget::new(16 << 20);
+    let buffers = Arc::new(BufferPool::new(Arc::clone(&store), 4 << 20, rtdb_effects::system::monotonic()));
+    let head = HeadState::empty(SpaceId([3; 32]), DbHead::genesis(DATABASE.0), &store,
+        rtdb_fold_persisted::catalog::PageCache::new(Arc::clone(&memory)), Default::default(), rtdb_keys::memory::lineage_keys());
+    let mut state = TransactState::new(head, Arc::clone(&memory));
+    let mut seed = 7_u64;
+    let mut any = |below: u64| {
+        seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+        (seed >> 33) % below
+    };
+    let unit = |at: u64| format!("unit/{at}").into_bytes();
+    let delete = |id: u8| Mutation::Delete { table: table(), place: b"here".to_vec(), id: vec![id], units: Default::default() };
+    let mut carried = Vec::new();
+    let (mut masks, mut cuts) = (LineageErasures::default(), Vec::new());
+    for at in 1..=LAST {
+        let id = any(4) as u8;
+        let op = match any(8) {
+            _ if at == 1 => Mutation::Define(TableDef {
+                table: table(), columns: vec![], indexes: vec![], valid_mode: true.into(), expires: false, place_by: None, domain: None,
+            }),
+            _ if at == LAST => delete(9),
+            0 if at < LAST - 1 => delete(id),
+            1 if at < LAST - 1 && !carried.is_empty() => {
+                let erased = carried.swap_remove(any(carried.len() as u64) as usize);
+                Mutation::Erase(EraseUnits { units: [unit(erased)].into(), permit: [7; 32], hold: None, requested_at: None })
+            }
+            kind => {
+                // The last put lies after every commit, so the delete ends all of it.
+                let last = at == LAST - 1;
+                let (id, from) = if last { (9, 1 << 40) } else { (id, any(50) as i64) };
+                carried.push(at);
+                Mutation::Put { table: table(), row: PutRow {
+                    id: vec![id], place: b"here".to_vec(), units: [unit(at)].into(), columns: Default::default(),
+                    valid_from: (last || kind != 2).then_some(Instant::At(from)),
+                    valid_to: (kind > 4).then_some(Instant::At(from + 1 + any(50) as i64)),
+                    expires: None, bound_debits: Default::default(),
+                } }
+            }
+        };
+        let request = GuardedWrite::adapter_admitted([8; 32], adapter::Submit {
+            database_id: LogId::of(DATABASE).bytes(), retry_key: RetryIdentity::perpetual([at as u8; 16]).unwrap(),
+            guards: vec![], ops: vec![op], alternative: None, fence_lineage: None, blinding: None, within: None,
+        }, DecisionVisibility::unrestricted());
+        let append = crate::transact::tests::prepare_typed(&state, &buffers, &request, at, None).await?;
+        let TransactionRecord::Tx(tx) = append.record();
+        for effect in tx.effects() {
+            let Effect::EraseVersions { table, iid, versions, .. } = effect else { continue };
+            for version in versions { masks.erase_version(table, *iid, *version, (tx.receipt.system_time, at)); }
+        }
+        assert_eq!(state.adopt_prepared(&append)?.outcome, Outcome::Then);
+        cuts.push(state.head().cut());
+    }
+
+    let head = state.head().with_lineage_erasures(Arc::new(masks));
+    let stored = table().table_ref();
+    let range = index::place_rows(b"here");
+    read_until(&head, &buffers, &mut read_admission(16 << 20)?, BTreeSet::new(), |reads| {
+        receipts::lookup_view(reads, &head, |view| {
+            let defined = definitions(view)?.remove(&table()).expect("the table is defined");
+            let shown = |rows: Vec<(&[u8], &[StoredEvent])>, cut: Cut| -> Result<BTreeMap<Vec<u8>, Vec<typed::Row>>> {
+                let mut shown = BTreeMap::new();
+                for (id, events) in rows {
+                    let events = rows::unmasked(view, &stored, events);
+                    let rows = cells::visible_rows(&defined, id, events.iter().map(Cow::as_ref).filter(|event| !event_after(event, cut)))?;
+                    if !rows.is_empty() { shown.insert(id.to_vec(), rows); }
+                }
+                Ok(shown)
+            };
+            let (lo, hi) = &range;
+            let whole = view.reads.range(&stored, lo, hi)?;
+            let whole = |cut| shown(whole.iter().map(|(id, events)| (id.as_slice(), events.as_slice())).collect(), cut);
+            for (cut, since) in cuts.iter().zip(all_read(cuts.iter().map(|cut| rows::rows_since(view, &stored, &range, cut.basis.version())))?) {
+                assert_eq!(shown(since.iter().map(|(id, events)| (id.as_slice(), *events)).collect(), *cut)?, whole(*cut)?, "{cut:?}");
+            }
+            let sought = view.reads.seek(&stored, lo, hi)?;
+            let standing = shown(sought.iter().map(|(id, events)| (id.as_slice(), events.as_slice())).collect(), view.cut)?;
+            assert_eq!(standing, whole(view.cut)?);
+            let before = cuts.iter().rev().nth(1).copied().expect("a cut before the last");
+            let ended = rtdb_value::place::row_key(b"here", &[9]);
+            assert!(whole(before)?.contains_key(&ended) && !standing.contains_key(&ended));
+            Ok(())
+        })
+    }).await?;
+    Ok(())
+}

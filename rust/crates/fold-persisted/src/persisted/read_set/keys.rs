@@ -17,13 +17,17 @@ pub enum ReadKey {
     /// What the versions of one entity ever showed in some columns, which an erase of the whole row asks ([`ReadSet::shown`]).
     Shown(ShownRead),
     /// The keys that a [`Self::Seek`] of the same bounds finds, without a version of them ([`ReadSet::keys`]). An index whose
-    /// entries are written again with their row is read so where only their keys count.
+    /// entries are written again with their row is read so where only their keys count. A deleted entity is found too, so a caller
+    /// at an older cut misses none that stood there.
     Keys { table: TableRef, lo: Vec<u8>, hi: Vec<u8> },
     /// Every version of the entities whose `_id` key lies in `lo..hi`; an empty `hi` leaves the range unbounded above.
     Range { table: TableRef, lo: Vec<u8>, hi: Vec<u8> },
     /// The visible versions of the entities whose binary `_id` key lies in `lo..hi`, walked through the ordered key
     /// index, so that only the pages the bounds meet are read; an empty `hi` leaves the seek unbounded above.
-    /// Erased versions are not read, and an entity with no visible put is not found.
+    /// Erased versions are not read. An entity is found by any put that no erase hides, so also after a delete: then its newest
+    /// version is the delete. Of an entry of an index only the newest version is held. A version that newer ones cover is not
+    /// held, so a caller that judges an older cut takes the keys ([`Self::Keys`]) and reads each entity since that cut
+    /// ([`Self::Since`]).
     Seek { table: TableRef, lo: Vec<u8>, hi: Vec<u8> },
     /// How many visible rows a count constraint sees: an aggregate, not rows.
     Count { table: TableRef, range: CountRange },

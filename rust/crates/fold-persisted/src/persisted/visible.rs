@@ -147,6 +147,15 @@ impl<E: HistoryEvent> VisibleHistory<E> {
     }
 }
 
+/// The versions of `events`, one key's admitted versions, that a read over `window` at the cut sees, newest first.
+pub(super) fn seen(events: Vec<StoredEvent>, window: rtdb_typed::changes::HistoryWindow) -> Vec<StoredEvent> {
+    let mut history = VisibleHistory::within(window);
+    for event in events {
+        if history.wants(&event.header()) { history.insert(event); }
+    }
+    history.into_events()
+}
+
 fn offer_of<E: HistoryEvent>(event: &E) -> gather::Offer { offered(event.header()) }
 
 /// A version as [`gather`] orders it.

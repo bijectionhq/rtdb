@@ -1463,6 +1463,20 @@ class WriterShellTests(ShellCase):
         ):
             self.check_rejected_replacements("group-commit", law, original, (replacement,))
 
+    def test_a_sought_key_holds_the_versions_that_a_decision_judges(self):
+        for law, original, replacement in (
+            ("a seek that is brought forward keeps the versions that a fresh one keeps",
+             "if let Some(versions) = seek { *history = visible::seen(std::mem::take(history), versions.window()); }",
+             ""),
+            ("a seek that is brought forward keeps the versions that a fresh one keeps",
+             "Some(versions) => visible::seen(history.clone(), versions.window()),",
+             "Some(_) => history.clone(),"),
+            ("a decision reads of each sought key the versions that it judges",
+             "let versions = SeekVersions::decided_on(table, at.system_time);",
+             "let versions = SeekVersions::VisibleWithin(rtdb_typed::filter::ValidSelect::At(at.system_time.0));"),
+        ):
+            self.check_rejected_replacements("group-commit", law, original, (replacement,))
+
     def test_a_second_opening_of_a_birth_makes_the_checks_of_the_first(self):
         for law, original, mutant in (
             ("the first record of a continuing segment is its boundary cut or a fork's genesis",

@@ -7718,3 +7718,5 @@ It may name a row as stale because `glue.py` certifies the function; delete such
   4. In a commit of its own, `require_read_owner` returns the value and the readers of index sections take it.
   `change_basis_time` stays outside. It asks for the time of a basis that may be undone, because the guard then answers a conflict through `whole_change`, and a `ReadableCut` would turn that into a refusal.
   Steps 1 to 3 wait until `held/addresses-moved` has landed or was put off, since it rewrites the same readers.
+- fix(tx,fold-persisted), 2026-12-23: a decision's seek (`ReadKey::Seek`) holds of each row the versions that stand at the head, and of each index entry the newest one; a moving total reads the rows of its places since the witness's cut (`rows_since`). Not run:
+  build, `cargo test --locked -p rtdb-fold-persisted --lib read_set`, `-p rtdb-tx --lib adapter_resolve`, `-p rtdb-writer --lib a_seek_at_the_head`, `-p rtdb-writer --lib speculation`, the shell checks of `answer-guard.json` and `group-commit.json`.

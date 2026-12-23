@@ -557,7 +557,8 @@ impl ReadSet {
                         residual.insert(key);
                         continue;
                     };
-                    if !bring_forward_range(entries, written, &self.points, table, lo, hi, is_seek, &mut charge)? {
+                    let seek = is_seek.then(|| SeekVersions::decided_on(table, at.system_time));
+                    if !bring_forward_range(entries, written, &self.points, table, lo, hi, seek, &mut charge)? {
                         residual.insert(key);
                     }
                 }
@@ -631,13 +632,14 @@ impl ReadSet {
 }
 
 /// Adds retained events to existing nominations, plus newly nominated entities whose base point history was prefetched.
+/// A range holds every version of an entity, and a seek those that `seek` asks for at the new cut.
 pub(super) fn bring_forward_range(
     entries: &mut RangeEntries, written: &[StoredEvent], points: &BTreeMap<(TableRef, Iid), Vec<StoredEvent>>,
-    table: &TableRef, lo: &[u8], hi: &[u8], is_seek: bool, charge: &mut Charge<'_>,
+    table: &TableRef, lo: &[u8], hi: &[u8], seek: Option<SeekVersions>, charge: &mut Charge<'_>,
 ) -> Result<bool> {
     let held: BTreeSet<_> = entries.iter().filter_map(|(_, history)| history.first().map(|event| event.iid)).collect();
     let mut enters = BTreeMap::new();
-    let range = is_seek.then(|| byte_range(lo, hi)).transpose()?;
+    let range = seek.map(|_| byte_range(lo, hi)).transpose()?;
     for event in written {
         if held.contains(&event.iid) || enters.contains_key(&event.iid) { continue; }
         let StoredOperation::Put(cells) = &event.operation else { continue; };
@@ -665,12 +667,17 @@ pub(super) fn bring_forward_range(
             history.push(event.clone());
         }
         newest_first(history);
+        if let Some(versions) = seek { *history = visible::seen(std::mem::take(history), versions.window()); }
     }
     for (_, (key, history)) in enters {
-        for event in history {
+        let history = match seek {
+            Some(versions) => visible::seen(history.clone(), versions.window()),
+            None => history.clone(),
+        };
+        for event in &history {
             charge.event(event)?;
         }
-        entries.push((key, history.clone()));
+        entries.push((key, history));
     }
     entries.sort_by(|left, right| left.0.cmp(&right.0));
     Ok(true)

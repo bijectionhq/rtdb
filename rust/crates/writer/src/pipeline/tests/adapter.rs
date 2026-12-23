@@ -7013,10 +7013,12 @@ async fn a_seek_at_the_head_holds_the_visible_versions_and_answers_as_the_retain
     let head = writer.head().make_resident(std::slice::from_ref(&table)).await.unwrap();
     let budget = UnpublishedBudget::new(Limits { unpublished_bytes: 16 << 20, l0_files_per_table: 64 }).unwrap();
     let mut admission = budget.admit(0, 0).unwrap();
-    let seek = ReadKey::Seek { table: table.clone(), lo: Vec::new(), hi: Vec::new() };
-    let retained = rtdb_fold_persisted::persisted::prefetch(&head, &writer.buffers, &BTreeSet::from([seek]), head.cut(), &mut admission)
-        .await.unwrap();
-    let retained = retained.seek(&table, &[], &[]).unwrap().to_vec();
+    let keys = BTreeSet::from([
+        ReadKey::Range { table: table.clone(), lo: Vec::new(), hi: Vec::new() },
+        ReadKey::Seek { table: table.clone(), lo: Vec::new(), hi: Vec::new() },
+    ]);
+    let reads = rtdb_fold_persisted::persisted::prefetch(&head, &writer.buffers, &keys, head.cut(), &mut admission).await.unwrap();
+    let retained = reads.range(&table, &[], &[]).unwrap().to_vec();
     let whole = TypedRange::between(&EntityId::Binary(Vec::new()), None).unwrap();
     let mut admission = budget.admit(0, 0).unwrap();
     let visible = seek_ranges(
@@ -7030,11 +7032,16 @@ async fn a_seek_at_the_head_holds_the_visible_versions_and_answers_as_the_retain
 
     let defined = Defined::fresh(adapter_definition());
     let answer = |key: &[u8], events: &[rtdb_format::event::StoredEvent]| cells::visible_rows(&defined, key, events.iter()).unwrap();
-    assert_eq!(visible.iter().map(|(key, _)| key).collect::<Vec<_>>(), retained.iter().map(|(key, _)| key).collect::<Vec<_>>());
-    for ((key, held), (_, history)) in visible.iter().zip(&retained) {
+    // The read set of a decision holds the same versions of each row as a page.
+    let decided: Vec<_> = reads.seek(&table, &[], &[]).unwrap().iter()
+        .filter(|(key, _)| visible.iter().any(|(shown, _)| shown == key)).cloned().collect();
+    assert_eq!(decided, visible);
+    for (key, history) in &retained {
+        let held = visible.iter().find(|(shown, _)| shown == key).map_or(&[][..], |(_, events)| events.as_slice());
         assert_eq!(answer(key, held), answer(key, history), "{key:?}");
         assert!(held.len() <= history.len() && held.iter().zip(history).all(|(held, kept)| held == kept), "{key:?}: a newest-first prefix");
     }
+    assert!(visible.iter().all(|(key, _)| retained.iter().any(|(kept, _)| kept == key)));
     let held = |id: &[u8]| visible.iter().find(|(key, _)| *key == adapter_key(id)).map(|(_, events)| events.len());
     let history = |id: &[u8]| retained.iter().find(|(key, _)| *key == adapter_key(id)).map(|(_, events)| events.len());
     assert_eq!(held(b"hot"), Some(1), "a counter holds its newest version alone");

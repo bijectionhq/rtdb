@@ -66,6 +66,15 @@ pub(super) fn changed_points<'v>(
     }))
 }
 
+/// The events of each row of `table` with its storage key in `[lo, hi)` after `since`, and those that stood there, newest first. A
+/// row that was deleted since is among them.
+pub(super) fn rows_since<'v>(
+    view: &'v View<'_>, table: &TableRef, (lo, hi): &KeyRange, since: Version,
+) -> Result<Vec<(Vec<u8>, &'v [StoredEvent])>> {
+    let keys = view.reads.keys(table, lo, hi)?.iter().cloned().collect();
+    changed_points(view, table, keys, since)
+}
+
 /// The events that stand at the head of the row at each storage key of `keys` of `table`, newest first.
 pub(super) fn standing<'v>(view: &'v View<'_>, table: &TableRef, keys: BTreeSet<Vec<u8>>) -> Result<Vec<(Vec<u8>, &'v [StoredEvent])>> {
     all_read(keys.into_iter().map(|key| {

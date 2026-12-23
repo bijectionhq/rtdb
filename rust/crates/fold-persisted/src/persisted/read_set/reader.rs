@@ -1833,6 +1833,24 @@ pub(super) enum SeekVersions {
 }
 
 impl SeekVersions {
+    /// The versions that a decision at `at` reads of each key it seeks in `table`. An entry of an index of a typed table or of the
+    /// row deadlines is written again with its row, from the commit on, and its newest version tells all that a decision asks.
+    pub(super) fn decided_on(table: &TableRef, at: Timestamp) -> Self {
+        if rtdb_typed::seek::Index::named(table).is_some() || *table == row_deadlines_table() {
+            Self::VisibleWithin(rtdb_typed::filter::ValidSelect::At(at.0))
+        } else {
+            Self::Visible
+        }
+    }
+
+    /// The valid time that must be settled.
+    pub(super) fn window(self) -> rtdb_typed::changes::HistoryWindow {
+        match self {
+            Self::VisibleWithin(valid) => rtdb_typed::changes::HistoryWindow::of(valid),
+            Self::Retained | Self::Visible => rtdb_typed::changes::HistoryWindow::always(),
+        }
+    }
+
     /// Whether a key's history stops at the version that settles it.
     pub(super) fn visible(self) -> bool { !matches!(self, Self::Retained) }
 }
