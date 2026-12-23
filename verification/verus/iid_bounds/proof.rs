@@ -27,6 +27,9 @@ mod trie {
 #[path = "../../../rust/crates/format/src/iid_bounds.rs"]
 pub mod iid_bounds;
 
+#[path = "../../../rust/crates/format/src/page_walk.rs"]
+pub mod page_walk;
+
 mod laws;
 
 #[path = "../../../rust/crates/value/src/algebra/cut.rs"]

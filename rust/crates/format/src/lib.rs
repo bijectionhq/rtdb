@@ -60,6 +60,7 @@ mod iid_block;
 mod iid_bounds;
 mod iid_native;
 mod iid_prefix;
+pub mod page_walk;
 
 pub mod generated {
     include!(concat!(env!("OUT_DIR"), "/protos.rs"));

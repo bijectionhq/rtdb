@@ -28,7 +28,7 @@ use rtdb_unit_store::cache::{BufferPool, CacheLease};
 use rtdb_value::{error::{Anomaly, FaultKind, Kind, Result}, time::EventOp, id::Iid, timestamp::Timestamp};
 
 use rtdb_catalog::CatalogTrie;
-use rtdb_format::metadata::iid_path::path_range;
+use rtdb_format::{metadata::iid_path::path_too_long, page_walk::{self, Kind as NodeKind, Nodes, Selection, Walker}};
 use crate::byte_sum::ByteSum;
 use crate::live::IndexBatch;
 
@@ -1236,6 +1236,70 @@ impl<'a> From<&'a MetadataNode> for PointRoute<'a> {
     }
 }
 
+/// The page index of one trie, from its compact directory or from its whole metadata.
+enum Topology<'a> {
+    Compact(&'a [PointNode]),
+    Full(&'a [MetadataNode]),
+}
+
+impl<'a> Topology<'a> {
+    /// The root is the last node.
+    fn root(&self) -> Option<usize> {
+        match self {
+            Self::Compact(nodes) => nodes.len(),
+            Self::Full(nodes) => nodes.len(),
+        }.checked_sub(1)
+    }
+
+    fn route(&self, node: usize) -> PointRoute<'a> {
+        match self {
+            Self::Compact(nodes) => PointRoute::from(&nodes[node]),
+            Self::Full(nodes) => PointRoute::from(&nodes[node]),
+        }
+    }
+}
+
+impl Nodes for Topology<'_> {
+    fn kind(&self, node: usize) -> NodeKind {
+        match self.route(node) {
+            PointRoute::Nil => NodeKind::Nil,
+            PointRoute::Leaf { .. } => NodeKind::Leaf,
+            PointRoute::IidBranch(_) => NodeKind::Digits,
+            PointRoute::RecencyBranch(_) => NodeKind::Dates,
+        }
+    }
+
+    fn fan(&self, node: usize) -> usize {
+        match self.route(node) {
+            PointRoute::Nil | PointRoute::Leaf { .. } => 0,
+            PointRoute::IidBranch(children) => children.len(),
+            PointRoute::RecencyBranch(children) => children.len(),
+        }
+    }
+
+    fn child(&self, node: usize, slot: usize) -> Option<usize> {
+        match self.route(node) {
+            PointRoute::Nil | PointRoute::Leaf { .. } => None,
+            PointRoute::IidBranch(children) => children[slot],
+            PointRoute::RecencyBranch(children) => Some(children[slot].1),
+        }
+    }
+}
+
+struct RouteRead<C, A> {
+    check: C,
+    admits: A,
+}
+
+impl<C, A: Fn(Iid, Iid) -> bool> Selection for RouteRead<C, A> {
+    fn may_want(&self, lower: &Iid, upper: &Iid) -> bool { (self.admits)(*lower, *upper) }
+}
+
+impl<C: Fn() -> Result<()>, A: Fn(Iid, Iid) -> bool> Walker<Anomaly> for RouteRead<C, A> {
+    fn check(&self) -> Result<()> { (self.check)() }
+    fn no_path(&self) -> Anomaly { path_too_long() }
+}
+
 /// Only the routed leaf's sorted keys are opened. The topology and the block are
 /// authenticated under the same metadata object, including on a successor view.
 struct MembershipReader {
@@ -1432,31 +1496,19 @@ pub async fn route_pages(
         }
     };
     let point = compact.as_ref().map(|(point, _)| point).or_else(|| full.as_ref().and_then(|full| full.point.as_ref()).map(|point| &point.directory));
-    let root = match point {
-        Some(point) => point.root_index(),
-        None => full.as_ref().and_then(|full| full.file.root_index()),
+    let topology = match (point, &full) {
+        (Some(point), _) => Topology::Compact(point.nodes()),
+        (None, Some(full)) => Topology::Full(full.file.nodes()),
+        (None, None) => Topology::Full(&[]),
     };
+    let root = topology.root();
     let mut pages = BTreeMap::new();
     let mut branch_depth = 0;
-    let mut pending = root.map(|root| vec![(root, Vec::<u8>::new())]).unwrap_or_default();
-    while let Some((node, path)) = pending.pop() {
-        check_cancelled()?;
-        let (lower, upper) = path_range(&path)?;
-        if !admits(lower, upper) { continue; }
-        let node = match point {
-            Some(point) => PointRoute::from(&point.nodes()[node]),
-            None => PointRoute::from(&full.as_ref().expect("legacy metadata is open").file.nodes()[node]),
-        };
-        match node {
-            PointRoute::Nil => {}
-            PointRoute::Leaf { page, rows } => { pages.entry(page).or_insert(((lower, upper), rows)); }
-            PointRoute::IidBranch(children) => {
-                branch_depth = branch_depth.max(path.len() + 1);
-                for (bucket, child) in children.iter().enumerate() {
-                    if let Some(child) = child { pending.push((*child, [path.as_slice(), &[bucket as u8]].concat())); }
-                }
-            },
-            PointRoute::RecencyBranch(children) => for (_, child) in children { pending.push((*child, path.clone())); },
+    if let Some(root) = root {
+        let reached = page_walk::walk(&topology, root, &RouteRead { check: check_cancelled, admits })?;
+        branch_depth = reached.depth;
+        for (leaf, bounds) in reached.leaves {
+            if let PointRoute::Leaf { page, rows } = topology.route(leaf) { pages.entry(page).or_insert((bounds, rows)); }
         }
     }
     let membership = point.and_then(|point| {
