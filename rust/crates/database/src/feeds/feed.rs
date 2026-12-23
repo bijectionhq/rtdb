@@ -7,13 +7,13 @@ use crate::read_progress::AppliedProgress;
 use crate::read_capture::CapturedHead;
 use crate::read_files::DatabaseFiles;
 use crate::ordered_reads::{EraseLine, RangeErasures};
-use super::adapter_changes::{generation_at, of_generation, recorded_position, visibility_at_change};
+use super::adapter_changes::{generation_at, of_generation, visibility_at_change};
 use super::batch_order::{Span, superseded};
 use super::page_end::{PageEnd, first_stop, page_end};
 use rtdb_fold_core::temporal::time_map;
 use rtdb_fold_persisted::{history::require_database, typed_columns::{ReadDefinitions, may_define}};
 use rtdb_typed::changes::{Coverage, EraseNotice, ErasedRow, Reach, Reader, Remains, erase_notice, erase_reader, read_erased, reads_erased_sample, within};
-use crate::retained_batches::{AppliedBatch, BatchWrite, FeedHistory, read_applied_batches};
+use crate::retained_batches::{AppliedBatch, BatchWrite, FeedHistory, read_applied_batches, recorded_position};
 use {
     rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Iid, TableRef}, time::Interval, ordered::StructFields, timestamp::Timestamp, value::Value, coord::{Cut as Basis, Version}},
     rtdb_budget::memory::MemoryBudget,

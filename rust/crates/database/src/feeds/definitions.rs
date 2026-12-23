@@ -11,7 +11,7 @@ use rtdb_tx::typed::cells;
 use rtdb_typed::{changes::{PutOrigin, WriterChangeCursor}, model::{Defined, TableName, legal_hold_definition}, read::unknown_table};
 use rtdb_value::{coord::Version, error::Result, id::EntityId, labels::ReaderScope};
 
-use super::{adapter_changes::{AdapterChange, AdapterChangesRequest, AdapterTouch, charge_touch, recorded_position}, page_start::PageStart};
+use super::{adapter_changes::{AdapterChange, AdapterChangesRequest, AdapterTouch, charge_touch}, page_start::PageStart};
 use crate::{read_capture::CapturedHead, read_files::{DatabaseFiles, ReadBudget}};
 
 /// What a page that starts after a cursor reads the rows of one table under.

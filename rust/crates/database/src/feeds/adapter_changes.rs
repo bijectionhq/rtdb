@@ -23,7 +23,7 @@ use super::{clear_history::{Entry, Leaves, is_clear}, cursor_expired, definition
 use rtdb_value::coord::Version;
 use rtdb_typed::{changes::{CHANGE_WINDOW, Keep, KeySelector, PriorImage, PutOrigin, WriterChangeCursor, EraseNotice, ErasedRow, IntervalErase, IntervalErases, PastRestore, change_before_images, erase_notice, erase_reader, read_erased, Reader, Remains, RemovalSeen, names_series, keep, lanes::Lane, prior_images}, interest::{IndexedChangeWindow, IndexedSelection, RegistryHistory, RegistrySnapshot, indexed_change_window}, model::ValidTime};
 use crate::read_capture::CapturedHead;
-use crate::retained_batches::FeedHistory;
+use crate::retained_batches::{FeedHistory, recorded_position};
 use crate::ordered_reads::{EraseLine, RangeErasures, SeenRangeErase};
 use rtdb_fold_core::erasure::Slot;
 use rtdb_fold_persisted::persisted::timeseries_store::Displaced;
@@ -1825,13 +1825,6 @@ fn readable_before(head: &CapturedHead, table: &TableRef, events: &[StoredEvent]
 
 fn written(cells: &rtdb_value::ordered::StructFields<Value>) -> Option<u64> {
     super::adapter_read::written(cells).map(Basis::position)
-}
-
-/// The position of the batch that wrote `event`, where it records one. Versions that tie a system time (SHARD-v2 V11)
-/// are told apart by it alone, so a window over positions never drops or repeats a version at a tie.
-pub(super) fn recorded_position(event: &StoredEvent) -> Option<u64> {
-    rtdb_format::event::written_basis(event).map(Basis::position)
-        .or_else(|| event.position.and_then(|position| u64::try_from(position.transaction.0).ok()))
 }
 
 fn point_of(event: &StoredEvent) -> LinePoint { LinePoint { version: recorded_position(event), time: event.system_from.0 } }

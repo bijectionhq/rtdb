@@ -245,7 +245,9 @@ struct Window {
     through: Timestamp,
 }
 
-fn recorded_position(event: &StoredEvent) -> Option<u64> {
+/// The position of the batch that wrote `event`, where it records one. Versions that tie a system time (SHARD-v2 V11)
+/// are told apart by it alone, so a window over positions never drops or repeats a version at a tie.
+pub(crate) fn recorded_position(event: &StoredEvent) -> Option<u64> {
     written_basis(event).map(Basis::position)
         .or_else(|| event.position.and_then(|position| u64::try_from(position.transaction.0).ok()))
 }
