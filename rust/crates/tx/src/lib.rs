@@ -14,6 +14,7 @@ pub mod ledger;
 pub mod scheduled_operation;
 pub mod resolution;
 pub mod transact;
+mod ended_label_step;
 mod text_erase;
 mod text_name_step;
 mod text_place_step;

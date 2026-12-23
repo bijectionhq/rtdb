@@ -14,6 +14,7 @@ use rtdb_typed::{changes::prior_images, model::ValidTime};
 use rtdb_value::{error::Result, id::{Iid, TableRef}, labels::Visibility, time::Interval, timestamp::Timestamp};
 
 use super::db_writer::{DbHead, HeadState};
+use crate::ended_label_step::{Declared, Left, Part, Taking, Version, part, takes_unnamed};
 use crate::typed::derive::RowHistories;
 
 /// The part of a stored row that an effect takes from its readers.
@@ -36,44 +37,45 @@ pub(super) fn ended_labels(
     let columns: BTreeSet<&str> = base.meta.visibility_columns(table)
         .chain(after.visibility(table).map(|visibility| visibility.column.as_str())).collect();
     if columns.is_empty() { return Ok(()); }
-    // An erase also removes versions of an earlier generation, which a reader at an older instant still holds.
-    let generation = match ended {
-        Ended::Row | Ended::Versions(_) => 0,
-        Ended::Slice(_) => base.meta.table(table).map_or(0, |definition| definition.generation),
+    let generation = base.meta.table(table).map_or(0, |definition| definition.generation);
+    let taking = match ended {
+        Ended::Slice(_) => Taking::Slice,
+        Ended::Row => Taking::Row,
+        Ended::Versions(_) => Taking::Named,
     };
     let erasures = base.snapshot().lineage_erasures();
-    let slot = |event: &StoredEvent| {
-        let version = event.header().version();
-        erasures.slot(table, iid, event.system_from, version.transaction_version().0, event.header().ordinal())
+    let taken = |event: &StoredEvent| {
+        let header = event.header();
+        let (version, ordinal) = (header.version().transaction_version().0, header.ordinal());
+        let (put, earlier) = match &event.operation {
+            StoredOperation::Put(cells) =>
+                (true, rtdb_fold_persisted::census::predates_generation(generation, crate::typed::cells::written_position(cells))),
+            _ => (false, false),
+        };
+        let left = match erasures.slot(table, iid, event.system_from, version, ordinal) {
+            None => Left::Whole,
+            Some(Slot::Tombstone) => Left::Cover,
+            Some(Slot::Erased) => Left::Nothing,
+        };
+        let named = matches!(ended, Ended::Versions(versions)
+            if versions.contains(&EraseMark { time: event.system_from, version, ordinal }));
+        part(taking, Version { put, left, earlier, named })
     };
-    // Newest first: what an erase already removed left no reader anything, and nothing below an erase of the row stands.
+    // Newest first: nothing below an erase of the row stands.
     let standing = histories.history(table, iid)?.iter()
         .take_while(|event| !matches!(event.operation, StoredOperation::Erase))
-        .filter(|event| slot(event) != Some(Slot::Erased))
-        .filter(|event| match &event.operation {
-            StoredOperation::Put(cells) =>
-                !rtdb_fold_persisted::census::predates_generation(generation, crate::typed::cells::written_position(cells)),
-            _ => true,
-        });
+        .map(|event| (event, taken(event)));
     let mut name = |event: &StoredEvent| {
         let StoredOperation::Put(cells) = &event.operation else { return };
         labels.extend(columns.iter().filter_map(|column| Visibility::label_in(column, cells)).map(<[u8]>::to_vec));
     };
     match ended {
         Ended::Slice(valid) => {
-            let edits = standing.map(|event| {
-                let shown = matches!(event.operation, StoredOperation::Put(_)) && slot(event).is_none();
-                (slice(event.valid_time), shown.then_some(event))
-            });
+            let edits = standing.filter(|(_, part)| *part != Part::Out)
+                .map(|(event, part)| (slice(event.valid_time), (part == Part::Labels).then_some(event)));
             for (_, event) in prior_images(edits, slice(valid)) { name(event); }
         }
-        Ended::Row => standing.filter(|event| slot(event).is_none()).for_each(name),
-        Ended::Versions(versions) => standing.filter(|event| slot(event).is_none()).filter(|event| {
-            let header = event.header();
-            versions.contains(&EraseMark {
-                time: event.system_from, version: header.version().transaction_version().0, ordinal: header.ordinal(),
-            })
-        }).for_each(name),
+        Ended::Row | Ended::Versions(_) => standing.filter(|(_, part)| *part == Part::Labels).for_each(|(event, _)| name(event)),
     }
     Ok(())
 }
@@ -91,9 +93,9 @@ pub(super) fn ends_unknown_labels(base: &HeadState, metadata: &super::Metadata, 
     let resolves = effects.iter().any(|effect| effect.kind().ends_unnamed_rows())
         && base.meta.has_visibility_history();
     resolves || metadata.defines().iter().any(|(table, definition)| {
-        base.meta.table(table).is_some_and(|before| {
-            before.visibility.is_some() && (definition.visibility != before.visibility || !before.dropped && definition.generation != before.generation)
-        })
+        base.meta.table(table).filter(|before| before.visibility.is_some()).is_some_and(|before| takes_unnamed(Declared {
+            same_label: definition.visibility == before.visibility, same_generation: definition.generation == before.generation,
+        }))
     })
 }
 

@@ -1,0 +1,69 @@
+{
+  "summary": "Which stored versions give their label to a batch that takes them from readers. An erase of a row names the most, an erased version names nothing, and the rows of an earlier table, which a put leaves out, went with the unknown label.",
+  "caller_sources": [
+    "rust/crates/tx/src/transact/ended_labels.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::production::part": "rust/crates/tx/src/ended_label_step.rs",
+    "proof::production::takes_unnamed": "rust/crates/tx/src/ended_label_step.rs",
+    "proof::laws::an_erase_of_the_row_names_the_most": "verification/verus/ended_label_step/laws.rs",
+    "proof::laws::an_erased_version_has_no_label": "verification/verus/ended_label_step/laws.rs",
+    "proof::laws::an_earlier_table_ended_under_the_unknown_label": "verification/verus/ended_label_step/laws.rs"
+  },
+  "controls": {
+    "an_erase_leaves_out_an_earlier_table": {
+      "defect": "A reader at an older instant holds a row of an earlier table and is not told of its erase.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/ended_label_step.rs",
+          "find": "        Taking::Row => if shows {",
+          "replace": "        Taking::Row => if shows && !at.earlier {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/ended_label_step.rs",
+          "function": "part",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_cover_without_content_is_lost": {
+      "defect": "A put names the label of an older version that a delete had already ended.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/ended_label_step.rs",
+          "find": "if shows { Part::Labels } else { Part::Covers }",
+          "replace": "if shows { Part::Labels } else { Part::Out }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/ended_label_step.rs",
+          "function": "part",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_dropped_table_is_forgotten": {
+      "defect": "A drop and a definition in one commit take rows from readers, and no batch says so.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/ended_label_step.rs",
+          "find": "-> bool { !at.same_label || !at.same_generation }",
+          "replace": "-> bool { !at.same_label }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/ended_label_step.rs",
+          "function": "takes_unnamed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

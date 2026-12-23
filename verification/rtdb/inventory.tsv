@@ -4033,6 +4033,13 @@ verification/verus/log_relief/laws.rs	-	verus	keep	r-w1-core	RTDB.Writer.LogReli
 verification/verus/log_relief/laws.rs	log_relief	verus	keep	r-w1-core	RTDB.Writer.LogRelief relief/settles/releases: the next step that releases retained log from ten facts of the load (log_relief)	design	active
 verification/verus/log_relief/proof.rs	-	verus	keep	r-w1-core	RTDB.Writer.LogRelief relief/settles/releases: the next step that releases retained log from ten facts of the load (log_relief)	design	active
 verification/verus/log_relief/proof.rs	log_relief	verus	keep	r-w1-core	RTDB.Writer.LogRelief relief/settles/releases: the next step that releases retained log from ten facts of the load (log_relief)	design	active
+rust/crates/tx/src/ended_label_step.rs	ended_label_step	verus	keep	r-w4-query	spec/transaction.allium ended labels: which stored versions give their label to the batch that takes them	design	active
+verification/verus/ended_label_step/area.json	-	verus	keep	r-w4-query	spec/transaction.allium ended labels: which stored versions give their label to the batch that takes them	design	active
+verification/verus/ended_label_step/area.json	ended_label_step	verus	keep	r-w4-query	spec/transaction.allium ended labels: which stored versions give their label to the batch that takes them	design	active
+verification/verus/ended_label_step/laws.rs	-	verus	keep	r-w4-query	spec/transaction.allium ended labels: which stored versions give their label to the batch that takes them	design	active
+verification/verus/ended_label_step/laws.rs	ended_label_step	verus	keep	r-w4-query	spec/transaction.allium ended labels: which stored versions give their label to the batch that takes them	design	active
+verification/verus/ended_label_step/proof.rs	-	verus	keep	r-w4-query	spec/transaction.allium ended labels: which stored versions give their label to the batch that takes them	design	active
+verification/verus/ended_label_step/proof.rs	ended_label_step	verus	keep	r-w4-query	spec/transaction.allium ended labels: which stored versions give their label to the batch that takes them	design	active
 rust/crates/tx/src/text_name_step.rs	text_name_step	verus	keep	r-w4-query	spec/index.allium text checkpoints: one step decides what a record does to the counts of an index under the names of several builds	design	active
 verification/verus/text_name_step/area.json	-	verus	keep	r-w4-query	spec/index.allium text checkpoints: one step decides what a record does to the counts of an index under the names of several builds	design	active
 verification/verus/text_name_step/area.json	text_name_step	verus	keep	r-w4-query	spec/index.allium text checkpoints: one step decides what a record does to the counts of an index under the names of several builds	design	active
