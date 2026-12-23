@@ -77,31 +77,6 @@ proof fn beside(value: Key, held: Key, tail: Seq<u8>)
     assert(none + code(held) + tail =~= code(held) + tail);
 }
 
-/// What precedes two keys in both does not change their order.
-proof fn shifted(prefix: Seq<u8>, a: Seq<u8>, b: Seq<u8>)
-    ensures lex::before(prefix + a, prefix + b) == lex::before(a, b),
-{
-    let (x, y) = (prefix + a, prefix + b);
-    let n = prefix.len() as int;
-    if lex::before(a, b) {
-        let i = choose|i: int| #[trigger] lex::shared(a, b, i) && lex::smaller(a, b, i);
-        assert forall|j: int| 0 <= j < n + i implies x[j] == y[j] by {
-            if j >= n { assert(x[j] == a[j - n] && y[j] == b[j - n]); }
-        }
-        assert(lex::shared(x, y, n + i));
-        assert(lex::smaller(x, y, n + i));
-    }
-    if lex::before(x, y) {
-        let i = choose|i: int| #[trigger] lex::shared(x, y, i) && lex::smaller(x, y, i);
-        if i < n { assert(x[i] == prefix[i] && y[i] == prefix[i]); }
-        assert forall|j: int| 0 <= j < i - n implies a[j] == b[j] by {
-            assert(x[n + j] == y[n + j]);
-        }
-        assert(lex::shared(a, b, i - n));
-        assert(lex::smaller(a, b, i - n));
-    }
-}
-
 }
 
 /// The key at which a cut beside `value` lies, or none where the comparison does not limit this end.
@@ -221,8 +196,8 @@ pub(super) fn under(prefix: &[u8], range: &KeyRange) -> KeyRange {
     #[cfg(verus_keep_ghost)]
     proof! {
         assert forall|rest: Seq<u8>| #[trigger] spans(bytes((lo, hi)), prefix@ + rest) == spans(bytes(*range), rest) by {
-            shifted(prefix@, rest, range.0@);
-            shifted(prefix@, rest, range.1@);
+            lex::shifted(prefix@, rest, range.0@);
+            lex::shifted(prefix@, rest, range.1@);
             assert(extends(prefix@ + rest, prefix@));
             below_successor(prefix@ + rest, prefix@);
         }

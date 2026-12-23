@@ -1,6 +1,10 @@
 #![allow(unexpected_cfgs)]
 
 //! Lexicographic byte order used for primary keys and retry slots.
+//!
+//! Every proof over [`before`] takes its order facts from here: `order` for two keys, `transitive`, `chained`, `leads` and
+//! `trails` for three, and `shifted` for keys behind one prefix. None of these has a quantifier in its statement, so a
+//! proof names the lemma where it needs it and nothing is instantiated behind its back.
 
 use std::cmp::Ordering;
 
@@ -55,6 +59,60 @@ pub proof fn transitive(a: Seq<u8>, b: Seq<u8>, c: Seq<u8>)
     if i < j { assert(b[i] == c[i]); }
     if j < i { assert(a[j] == b[j]); }
     assert(smaller(a, c, k));
+}
+
+/// `a <= b <= c`.
+pub proof fn chained(a: Seq<u8>, b: Seq<u8>, c: Seq<u8>)
+    requires !before(b, a), !before(c, b),
+    ensures !before(c, a),
+{
+    order(a, b);
+    if a != b && before(c, a) { transitive(c, a, b); }
+}
+
+/// `a < b <= c`.
+pub proof fn leads(a: Seq<u8>, b: Seq<u8>, c: Seq<u8>)
+    requires before(a, b), !before(c, b),
+    ensures before(a, c), a != c,
+{
+    order(b, c);
+    if b != c { transitive(a, b, c); }
+    order(a, c);
+}
+
+/// `a <= b < c`.
+pub proof fn trails(a: Seq<u8>, b: Seq<u8>, c: Seq<u8>)
+    requires !before(b, a), before(b, c),
+    ensures before(a, c), a != c,
+{
+    order(a, b);
+    if a != b { transitive(a, b, c); }
+    order(a, c);
+}
+
+/// What precedes two keys in both does not change their order.
+pub proof fn shifted(prefix: Seq<u8>, a: Seq<u8>, b: Seq<u8>)
+    ensures before(prefix + a, prefix + b) == before(a, b),
+{
+    let (x, y) = (prefix + a, prefix + b);
+    let n = prefix.len() as int;
+    if before(a, b) {
+        let i = choose|i: int| #[trigger] shared(a, b, i) && smaller(a, b, i);
+        assert forall|j: int| 0 <= j < n + i implies x[j] == y[j] by {
+            if j >= n { assert(x[j] == a[j - n] && y[j] == b[j - n]); }
+        }
+        assert(shared(x, y, n + i));
+        assert(smaller(x, y, n + i));
+    }
+    if before(x, y) {
+        let i = choose|i: int| #[trigger] shared(x, y, i) && smaller(x, y, i);
+        if i < n { assert(x[i] == prefix[i] && y[i] == prefix[i]); }
+        assert forall|j: int| 0 <= j < i - n implies a[j] == b[j] by {
+            assert(x[n + j] == y[n + j]);
+        }
+        assert(shared(a, b, i - n));
+        assert(smaller(a, b, i - n));
+    }
 }
 
 /// The order of all bytes but the last decides.

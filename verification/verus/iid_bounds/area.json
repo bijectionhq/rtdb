@@ -28,7 +28,7 @@
     "proof::iid_bounds::IidPrefixRange::of": "rust/crates/format/src/iid_bounds.rs",
     "proof::iid_bounds::a_branch_encloses": "rust/crates/format/src/iid_bounds.rs",
     "proof::iid_bounds::a_path_encloses": "rust/crates/format/src/iid_bounds.rs",
-    "proof::iid_bounds::chained": "rust/crates/format/src/iid_bounds.rs",
+    "proof::lex::chained": "rust/crates/value/src/lex.rs",
     "proof::iid_bounds::digits_make": "rust/crates/format/src/iid_bounds.rs",
     "proof::iid_bounds::digits_order": "rust/crates/format/src/iid_bounds.rs",
     "proof::iid_bounds::in_lane": "rust/crates/format/src/iid_bounds.rs",

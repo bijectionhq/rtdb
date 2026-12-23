@@ -32,24 +32,6 @@ pub open spec fn within(key: Seq<u8>, start: Seq<u8>, end: Seq<u8>) -> bool {
     !lex::before(key, start) && lex::before(key, end)
 }
 
-/// `a < b <= c`.
-pub proof fn leads(a: Seq<u8>, b: Seq<u8>, c: Seq<u8>)
-    requires lex::before(a, b), !lex::before(c, b),
-    ensures lex::before(a, c),
-{
-    lex::order(b, c);
-    if b != c { lex::transitive(a, b, c); }
-}
-
-/// `a <= b < c`.
-pub proof fn trails(a: Seq<u8>, b: Seq<u8>, c: Seq<u8>)
-    requires !lex::before(b, a), lex::before(b, c),
-    ensures lex::before(a, c),
-{
-    lex::order(a, b);
-    if a != b { lex::transitive(a, b, c); }
-}
-
 }
 
 #[inline]
@@ -99,7 +81,7 @@ pub(super) fn in_order<'a, F: Fn(usize) -> (&'a [u8], &'a [u8])>(count: usize, f
             assert forall|i: int, j: int| 0 <= i < j < row + 1
                 implies lex::before((#[trigger] rows[i]).1, (#[trigger] rows[j]).0) by {
                 if j == row && i < row - 1 {
-                    leads(rows[i].1, rows[row - 1].0, rows[row - 1].1);
+                    lex::leads(rows[i].1, rows[row - 1].0, rows[row - 1].1);
                     lex::transitive(rows[i].1, rows[row - 1].1, rows[row as int].0);
                 }
             }

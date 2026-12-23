@@ -1,4 +1,4 @@
-use crate::iid_block::{chained, contains, holds, in_order, intersects, is_fenced, intervals_meet, meets, of_page, rows_of, selection_meets};
+use crate::iid_block::{contains, holds, in_order, intersects, is_fenced, intervals_meet, meets, of_page, rows_of, selection_meets};
 use crate::id::Iid;
 use crate::lex;
 use vstd::prelude::*;
@@ -114,8 +114,8 @@ fn intervals_skip_no_file(rows: Ghost<Seq<[u8; 16]>>, spans: &[(Iid, Iid)], firs
                     || lex::before(spans@[j].1.0@, rows@[r]@) by {
                 let row = rows@[r]@;
                 if !lex::before(row, spans@[j].0.0@) && !lex::before(spans@[j].1.0@, row) {
-                    chained(first.0@, row, spans@[j].1.0@);
-                    chained(spans@[j].0.0@, row, last.0@);
+                    lex::chained(first.0@, row, spans@[j].1.0@);
+                    lex::chained(spans@[j].0.0@, row, last.0@);
                     assert(false);
                 }
             }

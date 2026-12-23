@@ -59,15 +59,6 @@ pub proof fn nowhere_above(low: Seq<u8>, high: Seq<u8>)
     }
 }
 
-/// `a <= b <= c`.
-pub proof fn chained(a: Seq<u8>, b: Seq<u8>, c: Seq<u8>)
-    requires !lex::before(b, a), !lex::before(c, b),
-    ensures !lex::before(c, a),
-{
-    lex::order(a, b);
-    if a != b && lex::before(c, a) { lex::transitive(c, a, b); }
-}
-
 /// Four digits make a byte.
 proof fn digits_make(byte: int)
     requires 0 <= byte < 256,
@@ -348,8 +339,8 @@ pub(crate) fn page_placed(part: &[u8], path: &[u8], ids: &[[u8; 16]]) -> bool {
             implies between(low, (#[trigger] ids@[j])@, high) by {
             assert(path@ =~= path@.take(path@.len() as int));
             a_branch_encloses(path@, path@, (low, high), (lower@, upper@));
-            chained(low, lower@, ids@[j]@);
-            chained(ids@[j]@, upper@, high);
+            lex::chained(low, lower@, ids@[j]@);
+            lex::chained(ids@[j]@, upper@, high);
         }
     }
     true
@@ -435,15 +426,15 @@ impl IidPrefixRange {
         proof! {
             assert forall|id: Seq<u8>| between(a.0@, id, b.0@) || between(b.0@, id, a.0@) implies #[trigger] out.encloses(id) by {
                 lex::order(a.0@, b.0@);
-                if between(a.0@, id, b.0@) { chained(a.0@, id, b.0@); } else { chained(b.0@, id, a.0@); }
+                if between(a.0@, id, b.0@) { lex::chained(a.0@, id, b.0@); } else { lex::chained(b.0@, id, a.0@); }
                 assert(between(lowest@, id, highest@));
                 assert forall|lower: Seq<u8>, upper: Seq<u8>|
                     #[trigger] out.ends(lower, upper)
                     implies between(lower, id, upper) by {
                     nowhere_above(lower, lowest@);
                     nowhere_above(highest@, upper);
-                    chained(lower, lowest@, id);
-                    chained(id, highest@, upper);
+                    lex::chained(lower, lowest@, id);
+                    lex::chained(id, highest@, upper);
                 }
             }
         }
@@ -482,11 +473,11 @@ impl IidPrefixRange {
                 lex::order(id@, held.1);
                 assert forall|j: int| 0 <= j < i + 1 implies between(lowest@, (#[trigger] ids@[j])@, highest@) by {
                     if j < i {
-                        chained(lowest@, held.0, ids@[j]@);
-                        chained(ids@[j]@, held.1, highest@);
+                        lex::chained(lowest@, held.0, ids@[j]@);
+                        lex::chained(ids@[j]@, held.1, highest@);
                     } else {
                         assert(between(held.0, ids@[0]@, held.1));
-                        chained(held.0, ids@[0]@, held.1);
+                        lex::chained(held.0, ids@[0]@, held.1);
                     }
                 }
             }
@@ -541,8 +532,8 @@ impl IidPrefixRange {
                     if last@ == self.last@ { one_padding(upper, here.1.0@, self.last@, 255); }
                     assert(!lex::before(here.0.0@, lower) && !lex::before(there.0.0@, lower));
                     assert(!lex::before(upper, here.1.0@) && !lex::before(upper, there.1.0@));
-                    chained(lower, held.0, id);
-                    chained(id, held.1, upper);
+                    lex::chained(lower, held.0, id);
+                    lex::chained(id, held.1, upper);
                 }
             }
         }

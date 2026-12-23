@@ -1,7 +1,7 @@
 // What a range read of a page tree relies on: no row and no child that it needs is left out.
 
 use crate::lex;
-use crate::page_range::{ascending, in_order, leads, ordered, reaches, rows_in, trails, within, Fences};
+use crate::page_range::{ascending, in_order, ordered, reaches, rows_in, within, Fences};
 use vstd::prelude::*;
 
 verus! {
@@ -45,8 +45,8 @@ fn a_child_passed_over_holds_no_key(first: &[u8], last: &[u8], start: &[u8], end
     ensures read,
 {
     proof {
-        if lex::before(last@, start@) { trails(key@, last@, start@); }
-        trails(first@, key@, end@);
+        if lex::before(last@, start@) { lex::trails(key@, last@, start@); }
+        lex::trails(first@, key@, end@);
     }
     reaches(first, last, start, end)
 }
@@ -58,7 +58,7 @@ proof fn a_key_has_one_child(rows: Fences, i: int, j: int, key: Seq<u8>)
         !lex::before(rows[i].1, key), !lex::before(key, rows[j].0),
     ensures false,
 {
-    leads(rows[i].1, rows[j].0, key);
+    lex::leads(rows[i].1, rows[j].0, key);
 }
 
 }

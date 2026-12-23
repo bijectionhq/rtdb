@@ -10,35 +10,17 @@ verus! {
 
 pub type Range = (Seq<u8>, Seq<u8>);
 
-/// `low < mid <= high`.
-proof fn past(low: Seq<u8>, mid: Seq<u8>, high: Seq<u8>)
-    requires lex::before(low, mid), !lex::before(high, mid),
-    ensures lex::before(low, high),
-{
-    lex::order(high, mid);
-    if high != mid { lex::transitive(low, mid, high); }
-}
-
-/// `low <= mid < high`.
-proof fn under(low: Seq<u8>, mid: Seq<u8>, high: Seq<u8>)
-    requires !lex::before(mid, low), lex::before(mid, high),
-    ensures lex::before(low, high),
-{
-    lex::order(low, mid);
-    if low != mid { lex::transitive(low, mid, high); }
-}
-
 // LAW PRIMARY-WALK-1. The walk meets every key of a range before any key of a range apart from it.
 pub proof fn ranges_apart_order_their_keys(reverse: bool, first: Range, second: Range, a: Seq<u8>, b: Seq<u8>)
     requires apart(reverse, first, second), holds(first, a), holds(second, b),
     ensures leads(reverse, a, b),
 {
     if reverse {
-        past(b, second.1, first.0);
-        past(b, first.0, a);
+        lex::leads(b, second.1, first.0);
+        lex::leads(b, first.0, a);
     } else {
-        past(a, first.1, second.0);
-        past(a, second.0, b);
+        lex::leads(a, first.1, second.0);
+        lex::leads(a, second.0, b);
     }
 }
 
@@ -62,8 +44,8 @@ pub proof fn neighbours_apart_are_all_apart(reverse: bool, ranges: Seq<Range>, i
         assert(nonempty(middle));
         let (low, high) = if reverse { (ranges[j].1, ranges[i].0) } else { (ranges[i].1, ranges[j].0) };
         assert(lex::before(middle.0, middle.1));
-        under(low, middle.0, middle.1);
-        past(low, middle.1, high);
+        lex::trails(low, middle.0, middle.1);
+        lex::leads(low, middle.1, high);
         lex::order(low, high);
     }
 }
@@ -128,14 +110,14 @@ pub proof fn a_settled_key_precedes_both_layers(
         let first = pages[0]->Some_0;
         let page = pages[i]->Some_0;
         if reverse {
-            under(page.1, first.1, cut(key));
+            lex::trails(page.1, first.1, cut(key));
         } else {
-            past(cut(key), first.0, page.0);
+            lex::leads(cut(key), first.0, page.0);
         }
         trailing_page_holds_later_keys(reverse, key, page, held);
     }
     assert forall|i: int| 0 <= i < live.len() implies leads(reverse, key, #[trigger] live[i]) by {
-        if reverse { under(live[i], live[0], key); } else { past(key, live[0], live[i]); }
+        if reverse { lex::trails(live[i], live[0], key); } else { lex::leads(key, live[0], live[i]); }
     }
 }
 
@@ -483,32 +465,11 @@ pub proof fn a_comparison_is_its_key_range(key: Seq<u8>, held: Seq<u8>)
     lex::order(held, key);
 }
 
-proof fn a_shared_front_keeps_order(front: Seq<u8>, a: Seq<u8>, b: Seq<u8>)
-    requires lex::before(a, b),
-    ensures lex::before(front + a, front + b),
-{
-    let i = choose|i: int| #[trigger] lex::shared(a, b, i) && lex::smaller(a, b, i);
-    let (p, q) = (front + a, front + b);
-    let n = front.len() + i;
-    assert forall|k: int| 0 <= k < n implies p[k] == q[k] by {
-        if k >= front.len() { assert(a[k - front.len()] == b[k - front.len()]); }
-    }
-    assert(lex::shared(p, q, n));
-    if i < a.len() { assert(p[n] == a[i] && q[n] == b[i]); }
-    assert(lex::smaller(p, q, n));
-}
-
 // LAW PRIMARY-WALK-15. The storage keys of one place order as its ids do. `front` is the place's part of the key.
 pub proof fn keys_of_a_place_order_as_its_ids(front: Seq<u8>, a: Seq<u8>, b: Seq<u8>)
     ensures lex::before(front + a, front + b) == lex::before(a, b),
 {
-    lex::order(a, b);
-    lex::order(front + a, front + b);
-    if lex::before(a, b) {
-        a_shared_front_keeps_order(front, a, b);
-    } else if a != b {
-        a_shared_front_keeps_order(front, b, a);
-    }
+    lex::shifted(front, a, b);
 }
 
 // LAW PRIMARY-WALK-19. A condition on the id is the same condition on the storage key, for every row of the place. So the
@@ -614,7 +575,7 @@ proof fn last_entries_ascend(
         assert(reports_window(range, stored, cursor_of(start, windows, n), windows[n]));
         assert(windows[n].seen.contains(high));
         assert(lex::before(mid, high));
-        under(low, mid, high);
+        lex::trails(low, mid, high);
         lex::order(high, low);
     }
 }
@@ -631,7 +592,7 @@ pub proof fn no_two_windows_report_an_entry(
     assert(reports_window(range, stored, cursor_of(start, windows, m), windows[m]));
     assert(reports_window(range, stored, cursor_of(start, windows, n), windows[n]));
     last_entries_ascend(range, stored, start, windows, m, n - 1);
-    under(windows[m].last->Some_0, windows[n - 1].last->Some_0, key);
+    lex::trails(windows[m].last->Some_0, windows[n - 1].last->Some_0, key);
 }
 
 // LAW PRIMARY-WALK-22. An entry of the unit is in the unit's range and names its own row, and no entry is of two units.
