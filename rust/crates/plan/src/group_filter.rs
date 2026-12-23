@@ -3,8 +3,8 @@
 //! A group holds values that SQL equality puts together, and they can still differ: 0.0 and -0.0, one instant in two time
 //! zones, one integer in two widths. Equality and a null test see no difference. An order sees one where text, keywords,
 //! binary values and UUIDs mix: `é` as text lies after `a` as text, and `é` as a keyword lies before it, because values
-//! of one kind compare as unsigned bytes and values of two kinds as signed bytes. Verus area `group_filter` proves that
-//! the answer is right, and that each refusal has a filter that splits a group.
+//! of one kind compare as unsigned bytes and, in the order that a plain `<` reads, values of two kinds as signed bytes.
+//! Verus area `group_filter` proves that the answer is right, and that each refusal has a filter that splits a group.
 
 #![allow(unexpected_cfgs)]
 

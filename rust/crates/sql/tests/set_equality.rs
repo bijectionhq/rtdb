@@ -63,10 +63,36 @@ async fn emitted_byte_buffers_keep_their_types_through_hash_join_and_membership(
 #[tokio::test]
 async fn byte_buffer_predicates_and_vector_ordering_follow_their_respective_type_rules() {
     assert_eq!(query("SELECT KEYWORD 'é' < 'z', 'é' < KEYWORD 'z', KEYWORD 'é' < KEYWORD 'z', 'é' < 'z'", vec![]).await.unwrap(),
-        [vec![V::Bool(true), V::Bool(true), V::Bool(false), V::Bool(false)]]);
+        [vec![V::Bool(false); 4]]);
     assert_eq!(query("SELECT COUNT(DISTINCT id) FROM (VALUES (KEYWORD 'abc'), ('abc')) a(id)", vec![]).await.unwrap(), [vec![V::I64(1)]]);
     assert_eq!(query("SELECT id FROM (VALUES (KEYWORD 'a'), ('b')) a(id) ORDER BY id", vec![]).await.unwrap_err().code.name,
         "rtdb.lang/function-type-mismatch");
+}
+
+#[tokio::test]
+async fn ordered_predicates_over_two_byte_kinds_agree_with_equality_in_every_form() {
+    let keyword = |name| V::Keyword(rtdb_value::id::Keyword::from_name(name));
+    for source in [
+        "SELECT KEYWORD 'é' > 'z' AND KEYWORD 'é' >= 'z' AND NOT KEYWORD 'é' <= 'z'",
+        "SELECT KEYWORD 'a' <= 'a' AND KEYWORD 'a' >= 'a' AND KEYWORD 'a' = 'a' AND NOT KEYWORD 'a' < 'a' AND NOT KEYWORD 'a' > 'a'",
+        "SELECT CAST('c3a9' AS VARBINARY) > KEYWORD 'z' AND UUID 'ffffffff-ffff-ffff-ffff-ffffffffffff' > 'z'",
+        "SELECT KEYWORD 'é' BETWEEN 'a' AND 'ü' AND KEYWORD 'é' BETWEEN SYMMETRIC 'ü' AND 'a' AND KEYWORD 'é' NOT BETWEEN 'a' AND 'z'",
+        "SELECT COALESCE(KEYWORD 'é', KEYWORD 'a') BETWEEN 'a' AND 'ü' AND COALESCE('é', 'a') BETWEEN SYMMETRIC KEYWORD 'ü' AND 'a'",
+        "SELECT KEYWORD 'é' > ALL (VALUES ('a'), ('z')) AND KEYWORD 'é' > ANY (ARRAY['z']) AND 'é' > ALL (ARRAY[KEYWORD 'a', KEYWORD 'z'])",
+        "SELECT COUNT(*) = 2 FROM (VALUES (KEYWORD 'é'), ('z'), ('ü')) a(id) WHERE id > KEYWORD 'z'",
+    ] {
+        assert_eq!(query(source, vec![]).await.unwrap(), [vec![V::Bool(true)]], "{source}");
+    }
+    assert_eq!(query("SELECT $1 < $2, $1 > $2, $1 BETWEEN $2 AND $1, $1 < NULL", vec![keyword("é"), V::Utf8("z".into())]).await.unwrap(),
+        [vec![V::Bool(false), V::Bool(true), V::Bool(true), V::Null]]);
+    for (source, arguments) in [
+        ("SELECT GREATEST(KEYWORD 'é', 'z')", vec![]),
+        ("SELECT LEAST($1, $2)", vec![keyword("é"), V::Utf8("z".into())]),
+        ("SELECT MAX(id) FROM (VALUES (KEYWORD 'é'), ('z')) a(id)", vec![]),
+        ("SELECT ROW_NUMBER() OVER (ORDER BY id) FROM (VALUES (KEYWORD 'é'), ('z')) a(id)", vec![]),
+    ] {
+        assert!(query(source, arguments).await.is_err(), "{source}");
+    }
 }
 
 #[tokio::test]

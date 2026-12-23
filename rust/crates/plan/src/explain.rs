@@ -3,7 +3,7 @@ use rtdb_value::byte_sum::ByteSum;
 use std::{alloc::Layout, cell::RefCell, collections::{BTreeMap, BTreeSet}, mem::size_of, sync::Arc};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use crate::{AggregateFunction, BinaryOp, ColumnId, Expr, Field, JoinKind, PhysicalNode, PhysicalOperator as Op, Scan, ScanPath, Schema, TableSource, UnaryOp};
-use rtdb_value::{id::Keyword, list_value::ListView, logical::{ListKind, LogicalType, ScalarType}, error::Result, ordered::StructFieldsIter, value::Value};
+use rtdb_value::{id::Keyword, list_value::ListView, logical::{ListKind, LogicalType, ScalarType}, error::Result, order::PredicateOrder, ordered::StructFieldsIter, value::Value};
 
 use serde::{Deserialize, Serialize};
 use rtdb_value::logical::TimeUnit;
@@ -763,7 +763,12 @@ fn form<'work>(expr: &Expr, columns: &Columns<'work>, work: &'work ExplainWork) 
             for arg in args { values.push(child(arg)?)?; }
             call(work, "coalesce", &values)
         }
-        Expr::Between { operand, low, high, symmetric } => call_array(work, if *symmetric { "between-symmetric" } else { "between" }, [child(operand)?, child(low)?, child(high)?]),
+        Expr::Between { operand, low, high, symmetric, order } => call_array(work, match (order, *symmetric) {
+            (PredicateOrder::Shared, false) => "between",
+            (PredicateOrder::Shared, true) => "between-symmetric",
+            (PredicateOrder::Sql, false) => "_sql_between",
+            (PredicateOrder::Sql, true) => "_sql_between-symmetric",
+        }, [child(operand)?, child(low)?, child(high)?]),
         Expr::SimpleCase { operand, branches, otherwise } => {
             let mut args = ScratchVec::new(work);
             args.push(child(operand)?)?;

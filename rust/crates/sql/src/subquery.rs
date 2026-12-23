@@ -283,7 +283,7 @@ impl ExpressionBinder<'_, '_> {
             while let ast::ExprKind::Nested(inner) = &item.kind { item = inner; }
             if matches!(item.kind, ast::ExprKind::Subquery(_)) {
                 let candidate = self.expr_bound(value, input, &Replacements::new())?;
-                return Ok(crate::expression::comparison(BinaryOp::Eq, needle, candidate));
+                return crate::expression::comparison(BinaryOp::Eq, needle, candidate);
             }
         }
         for value in values {
@@ -316,8 +316,8 @@ impl ExpressionBinder<'_, '_> {
             return values
                 .into_iter()
                 .map(|value| crate::expression::comparison(BinaryOp::Eq, needle.clone(), value))
-                .reduce(|left, right| Expr::binary(BinaryOp::Or, left, right))
-                .ok_or_else(|| error("IN requires at least one candidate"));
+                .reduce(|left, right| Ok(Expr::binary(BinaryOp::Or, left?, right?)))
+                .ok_or_else(|| error("IN requires at least one candidate"))?;
         }
         let needle = self.materialize(needle, input)?;
         self.state.columns.push_correlated(input.relational_schema()?.clone(), input.group_source().cloned());
@@ -388,7 +388,7 @@ impl ExpressionBinder<'_, '_> {
                     dependent.schema().len()
                 )));
             };
-            let comparison = Expr::binary(op, needle.expression(), candidate.expression());
+            let comparison = crate::expression::compared(op, needle.expression(), candidate.expression())?;
             let output = self.hidden_field(LogicalType::Scalar(ScalarType::Bool).maybe())?;
             let result = output.expression();
             input.attach(ExpressionAttachment::Mark { dependent, arguments, comparison, output })?;
@@ -475,7 +475,7 @@ impl ExpressionBinder<'_, '_> {
                 dependent.schema().len()
             )));
         };
-        let comparison = Expr::binary(op, needle, candidate.expression());
+        let comparison = crate::expression::compared(op, needle, candidate.expression())?;
         let comparison_field = self.hidden_field(comparison.data_type())?;
         let dependent = Arc::new(dependent.project(vec![NamedExpr { field: comparison_field.clone(), expr: comparison }])?);
         let true_count = self.hidden_field(LogicalType::Scalar(ScalarType::I64))?;

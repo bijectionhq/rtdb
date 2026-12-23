@@ -50,7 +50,7 @@ pub enum ScalarId {
     Greatest, Least, Double, MetaDouble, RealAsDouble,
     // Comparison & predicates
     Eq, NotEq, Lt, LtEq, Gt, GtEq, StrictEq, NullEq, DistinctFrom,
-    Compare, CompareNullsFirst, CompareNullsLast, IdEqAny,
+    Compare, CompareNullsFirst, CompareNullsLast, SqlCompare, IdEqAny,
     IsNull, IsTrue, IsFalse, Not,
     Boolean, BooleanPred, NilPred, NumberPred, IntegerPred, FloatPred, KeywordPred, ListPred, MapPred, FalsePred,
     TruePred, StringPred, UuidPred, SetPred,
@@ -103,7 +103,7 @@ impl ScalarId {
     /// another session.
     pub fn compares_in_session_zone(self) -> bool {
         matches!(self, Self::NullEq | Self::DistinctFrom | Self::Compare | Self::CompareNullsFirst | Self::CompareNullsLast
-            | Self::IdEqAny | Self::Greatest | Self::Least | Self::Nullif)
+            | Self::SqlCompare | Self::IdEqAny | Self::Greatest | Self::Least | Self::Nullif)
     }
 
     pub fn is_bitwise(self) -> bool {
@@ -125,7 +125,7 @@ impl ScalarId {
             S::Eq => "==", S::NotEq => "<>", S::Lt => "<", S::LtEq => "<=", S::Gt => ">", S::GtEq => ">=",
             S::StrictEq => "===", S::NullEq => "null_eq", S::DistinctFrom => "distinct_from",
             S::Compare => "compare", S::CompareNullsFirst => "compare_nulls_first", S::CompareNullsLast => "compare_nulls_last",
-            S::IdEqAny => "_id_eq_any",
+            S::SqlCompare => "_sql_compare", S::IdEqAny => "_id_eq_any",
             S::IsNull => "is_null", S::IsTrue => "is_true", S::IsFalse => "is_false", S::Not => "not",
             S::Boolean => "boolean", S::BooleanPred => "boolean?", S::NilPred => "nil?", S::NumberPred => "number?",
             S::IntegerPred => "integer?", S::FloatPred => "float?", S::KeywordPred => "keyword?",

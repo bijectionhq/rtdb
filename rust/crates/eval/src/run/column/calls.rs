@@ -63,7 +63,7 @@ impl ProgramRun<'_> {
                 let left = self.eval_vector(left, batch, mask, ctx)?;
                 let demand = left.present(len);
                 let compared =
-                    self.compare_candidate(BinaryOp::Eq, &left, right, batch, mask, &demand, ctx)?;
+                    self.compare_candidate(selection::Candidate::Equal, &left, right, batch, mask, &demand, ctx)?;
                 let keep =
                     selection::lift_bits(&demand, compared.iter().map(|value| !truth::tested(value, Definite::IsTrue)))?;
                 let picked = left.pick(&keep.set_indices().collect::<Vec<_>>(), ctx)?;

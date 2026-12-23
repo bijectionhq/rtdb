@@ -41,6 +41,7 @@ fn between(field: &Field, low: Expr, high: Expr) -> Expr {
         low: Box::new(low),
         high: Box::new(high),
         symmetric: false,
+        order: rtdb_value::order::PredicateOrder::Shared,
     }
 }
 

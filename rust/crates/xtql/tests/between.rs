@@ -40,3 +40,17 @@ fn xtql_between_macros_retain_once_binding_and_symmetry() {
 fn compile(source: &str, catalog: &dyn rtdb_plan::Catalog, options: &rtdb_xtql::CompileOptions) -> rtdb_value::error::Result<rtdb_plan::PreparedStatement> {
     rtdb_xtql::compile_in(source, catalog, options, &rtdb_budget::memory::MemoryBudget::new(1 << 24))
 }
+
+#[test]
+fn xtql_compares_two_byte_kinds_by_signed_bytes() {
+    let det = rtdb_effects::deterministic::DeterministicEffects::new(
+        rtdb_effects::deterministic::Seed(1),
+        rtdb_effects::deterministic::FaultPlan::empty(),
+    ).unwrap();
+    let effects = det.effects();
+    det.block_on(async move {
+        for (expression, expected) in [("(< :é \"z\")", true), ("(> :é \"a\")", false), ("(between :é \"a\" \"ü\")", false)] {
+            assert_eq!(project(expression, &effects).await.unwrap().1, Value::Bool(expected), "{expression}");
+        }
+    });
+}

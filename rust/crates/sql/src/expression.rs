@@ -8,6 +8,7 @@ use rtdb_sql_syntax::{Span, ast};
 use rtdb_value::{
     error::Result,
     logical::{LogicalType, ScalarType},
+    order::PredicateOrder,
     value::Value,
 };
 
@@ -403,7 +404,7 @@ impl ExpressionBinder<'_, '_> {
                             reject_array_concat(&left.data_type(), &right.data_type())?;
                         }
                         if matches!(op, BinaryOp::Eq | BinaryOp::NotEq | BinaryOp::Lt | BinaryOp::LtEq | BinaryOp::Gt | BinaryOp::GtEq) {
-                            comparison(op, left, right)
+                            comparison(op, left, right)?
                         } else if matches!(op, BinaryOp::Add | BinaryOp::Subtract | BinaryOp::Multiply | BinaryOp::Divide | BinaryOp::Modulo) {
                             let (left, right) = arithmetic_operands(left, right)?;
                             Expr::binary(op, left, right)
@@ -436,7 +437,7 @@ impl ExpressionBinder<'_, '_> {
                 let high = self.expr_bound(high, input, replacements)?;
                 let target = temporal_literal_target(&expr);
                 let bound_target = temporal_literal_target(&low).or_else(|| temporal_literal_target(&high));
-                let predicate = Expr::between(
+                let predicate = between(
                     cast_comparison_literal(expr, bound_target.as_ref()),
                     cast_comparison_literal(low, target.as_ref()),
                     cast_comparison_literal(high, target.as_ref()),
@@ -1568,10 +1569,50 @@ fn cast_comparison_literal(expr: Expr, target: Option<&CastTarget>) -> Expr {
     }
 }
 
-pub(crate) fn comparison(op: BinaryOp, left: Expr, right: Expr) -> Expr {
+/// Whether a value of `left` and one of `right` can be byte buffers of two kinds: text, keyword, UUID or binary.
+/// SQL orders such a pair by its own rule ([`PredicateOrder::Sql`]). A value of unknown type can be of any kind.
+fn mixes_byte_kinds(left: &LogicalType, right: &LogicalType) -> bool {
+    let kinds = |ty: &LogicalType| ty.legs().iter().filter_map(|leg| match leg {
+        LogicalType::Scalar(ScalarType::Utf8) => Some(0),
+        LogicalType::Scalar(ScalarType::Keyword) => Some(1),
+        LogicalType::Scalar(ScalarType::Uuid) => Some(2),
+        LogicalType::Scalar(ScalarType::Binary | ScalarType::FixedSizeBinary(_)) => Some(3),
+        _ => None,
+    }).collect::<Vec<u8>>();
+    let (left_kinds, right_kinds) = (kinds(left), kinds(right));
+    match (*left == LogicalType::Nothing, *right == LogicalType::Nothing) {
+        (true, true) => true,
+        (true, false) => !right_kinds.is_empty(),
+        (false, true) => !left_kinds.is_empty(),
+        (false, false) => left_kinds.iter().any(|left| right_kinds.iter().any(|right| left != right)),
+    }
+}
+
+/// `left op right` for a comparison operator, in SQL's own order. Operands that share one kind keep the plain operator,
+/// which scans and indexes read.
+pub(crate) fn compared(op: BinaryOp, left: Expr, right: Expr) -> Result<Expr> {
+    if matches!(op, BinaryOp::Lt | BinaryOp::LtEq | BinaryOp::Gt | BinaryOp::GtEq)
+        && mixes_byte_kinds(&left.data_type(), &right.data_type())
+    {
+        return Ok(Expr::binary(op, call(B::SqlCompare, vec![left, right])?, Expr::Literal(Value::I32(0))));
+    }
+    Ok(Expr::binary(op, left, right))
+}
+
+fn between(operand: Expr, low: Expr, high: Expr, symmetric: bool) -> Expr {
+    let subject = operand.data_type();
+    if [&low, &high].into_iter().any(|bound| mixes_byte_kinds(&subject, &bound.data_type())) {
+        return Expr::Between {
+            operand: Box::new(operand), low: Box::new(low), high: Box::new(high), symmetric, order: PredicateOrder::Sql,
+        };
+    }
+    Expr::between(operand, low, high, symmetric)
+}
+
+pub(crate) fn comparison(op: BinaryOp, left: Expr, right: Expr) -> Result<Expr> {
     let left_target = temporal_literal_target(&left);
     let right_target = temporal_literal_target(&right);
-    Expr::binary(op,
+    compared(op,
         cast_comparison_literal(left, right_target.as_ref()),
         cast_comparison_literal(right, left_target.as_ref()))
 }

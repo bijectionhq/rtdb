@@ -525,6 +525,11 @@ Rows:
 * An `EXISTS` over a query with a `LIMIT` tests only the rows that the limit keeps.
 * A correlated subquery that groups by a column of mixed texts, keywords, binary values or UUIDs and compares that column with `<`, `<=`, `>` or `>=` keeps each row by its own comparison.
 It could keep or drop a whole group by the comparison of one of its rows.
+* `<`, `<=`, `>`, `>=` and `BETWEEN` between two of text, `KEYWORD`, `UUID` and `BINARY` compare unsigned bytes, and compared signed ones. This changes in SQL alone.
+`KEYWORD 'é' < 'z'` was true and is false. The two orders differ only where one of the values holds a byte above 127, so ASCII text and keywords compare as before.
+`<` was not transitive over such values: `KEYWORD 'é' < 'z'` and `'z' < 'é'` both held, although `KEYWORD 'é' = 'é'`.
+Two values of one kind compare as before, and so does `=`. `ORDER BY`, `MIN`, `MAX`, `GREATEST` and `LEAST` refuse such a pair, as before.
+Compute again: rows that a statement chose, or a value that it stored, by such a comparison.
 * A scalar subquery in a join is refused whenever it gives a second row.
 * A correlated subquery computes nothing over rows that its `WHERE` leaves out, so `10 / v` beside `v <> 0` no longer fails.
 * URIs sort by their normal form, and `MIN`, `MAX`, `<` and `>` take them.

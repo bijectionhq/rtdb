@@ -450,7 +450,7 @@ Uncorrelated candidates are built once before the needle input and stop comparis
 Uncorrelated scalar candidates use the reference vector-hash selection, while nested candidates compare every row to retain inner-null equality semantics.
 Candidate expressions admit no subqueries, aggregates or window functions at either list length; row constructors require one column.
 `tests/in_lists.rs` covers the list-size boundary, nullable marks, correlated values, row arity, candidate demand, comparison ordering and cancellation/spill cleanup as source-only regression cases.
-GREATEST and LEAST accept empty argument lists, choose the right operand on a tie, and stop evaluation after a null operand.
+GREATEST and LEAST accept empty argument lists, skip null operands, and keep the earlier operand on a tie.
 `tests/temporal_comparison.rs` covers these SQL paths and session-zone comparisons; execution remains pending.
 
 Timestamp years use the pinned lenient one-to-nine-digit parsing before SMART calendar resolution; DATE literals retain strict ISO sign and width rules.
@@ -605,7 +605,10 @@ FETCH without a count retains its one-row default, and LIMIT ALL is rejected.
 `tests/row_limits.rs` records grammar and execution-path regression source; execution remains pending.
 
 Equality, inequality and `IS DISTINCT FROM` reject unsupported Set/Set pairs after prepared argument types are known.
-Ordered predicates compare the signed bytes of mixed text, keyword, UUID and binary operands, while sort keys require compatible types.
+`<`, `<=`, `>`, `>=` and BETWEEN compare text, keywords, UUIDs and binary values of two kinds by their unsigned bytes, as `=` compares their bytes, so exactly one of `<`, `=` and `>` holds for two such values.
+They lower to `_sql_compare` or to a BETWEEN in SQL's own order (`PredicateOrder::Sql`), which no page bound and no index reads; operands of one kind keep the plain operators.
+XTQL and typed reads compare two such kinds by signed bytes.
+A sort key, a window order, MIN, MAX, GREATEST and LEAST refuse two such kinds in one place.
 Text casts to `VARBINARY` and `BYTEA` decode hexadecimal digits and locate invalid digits by their UTF-16 index.
 DISTINCT, grouping, DISTINCT aggregates, set membership and window partitions apply the same key admission when a row reaches the comparator.
 Empty inputs and aggregate rows excluded by a filter do not construct that implicit comparator.

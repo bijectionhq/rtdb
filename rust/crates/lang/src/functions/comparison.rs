@@ -15,7 +15,7 @@ use rtdb_value::{
     logical::{LogicalType, ScalarType},
     numeric::{integer, number},
     byte_difference, key_order,
-    order::{OrderKey, compare_predicate_values, compare_values},
+    order::{OrderKey, compare_predicate_values, compare_sql_values, compare_values},
     truth::{self, Definite, Relation},
     value::Value,
 };
@@ -220,6 +220,17 @@ fn eval_compare(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
         return Ok(Value::Null);
     }
     scalar_comparison(a, b, ctx).map(Value::I32)
+}
+
+/// The place of the left operand against the right one in SQL's own order, and null beside a null.
+fn eval_sql_compare(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
+    let [a, b] = args else {
+        return Err(Anomaly::from_code(crate::errors::ARITY, "Comparison expects 2 arguments"));
+    };
+    if is_null(a) || is_null(b) {
+        return Ok(Value::Null);
+    }
+    compare_sql_values(a, b, ctx.timezone).map(|order| Value::I32(signum(order)))
 }
 
 /// `-1`, `0` or `1` as the left operand lies below, at or above the right one.
@@ -464,6 +475,10 @@ pub fn defs() -> Vec<FunctionDef> {
                 volatility: Volatility::Immutable,
             }]),
         },
+        binary_pred_def(ScalarId::SqlCompare, Nameable::SyntaxOnly, ResultRule::Derived(|args| {
+            crate::validate_predicate_comparison_types(super::operand(args, 0)?, super::operand(args, 1)?)?;
+            ResultRule::FixedNullable(LogicalType::Scalar(ScalarType::I32)).derive(args)
+        }), Kernel::Elementwise(eval_sql_compare)),
         unary_pred_def(ScalarId::IsNull, Nameable::SyntaxOnly, bool_nonnull(), Kernel::Elementwise(eval_is_null)),
         unary_pred_def(ScalarId::IsTrue, Nameable::SyntaxOnly, bool_nonnull(), Kernel::column(is_true_column, eval_is_true)),
         unary_pred_def(ScalarId::IsFalse, Nameable::SyntaxOnly, bool_nonnull(), Kernel::column(is_false_column, eval_is_false)),

@@ -1,5 +1,5 @@
 use rtdb_lang::{ComputeDispatch, FunctionCatalog, Resolved, ScalarId, Selected, TemporalArithOp};
-use rtdb_value::{error::{Anomaly, Result}, errors::OVERFLOW_ERROR, ordered::OrderedSet, logical::{ListKind, LogicalType, ScalarType, TimeUnit}, value::Value};
+use rtdb_value::{error::{Anomaly, Result}, errors::OVERFLOW_ERROR, order::PredicateOrder, ordered::OrderedSet, logical::{ListKind, LogicalType, ScalarType, TimeUnit}, value::Value};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
@@ -38,7 +38,7 @@ pub enum Expr {
     /// Evaluates the operand once before testing ordered equality alternatives, including a null operand.
     SimpleCase { operand: Box<Expr>, branches: Vec<(Expr, Expr)>, otherwise: Box<Expr> },
     /// Binds a complex operand once before short-circuiting the ordered bound checks.
-    Between { operand: Box<Expr>,low: Box<Expr>,high: Box<Expr>,symmetric: bool },
+    Between { operand: Box<Expr>,low: Box<Expr>,high: Box<Expr>,symmetric: bool, order: PredicateOrder },
     Coalesce(Vec<Expr>),
     Field { expr: Box<Expr>, name: String, data_type: LogicalType },
     Subscript { expr: Box<Expr>, index: Box<Expr>, base: SubscriptBase },
@@ -226,11 +226,12 @@ impl Expr {
 
     /// Lowers BETWEEN, retaining inline comparisons for literal and input references used by pruning.
     /// Complex operands are evaluated once, and complex bounds stay behind the null check.
+    /// It compares in the shared order; SQL names its own where two kinds of byte buffers can meet.
     pub fn between(operand: Self,low: Self,high: Self,symmetric: bool) -> Self {
         let inline = |expr: &Self| matches!(expr, Self::Literal(_) | Self::Column { .. }
             | Self::Parameter { .. } | Self::Correlated { .. });
         if ![&operand, &low, &high].into_iter().all(inline) {
-            return Self::Between { operand: Box::new(operand),low: Box::new(low),high: Box::new(high),symmetric };
+            return Self::Between { operand: Box::new(operand),low: Box::new(low),high: Box::new(high),symmetric,order: PredicateOrder::Shared };
         }
         let forward = Self::binary(BinaryOp::And,Self::binary(BinaryOp::GtEq,operand.clone(),low.clone()),Self::binary(BinaryOp::LtEq,operand.clone(),high.clone()));
         if symmetric { Self::binary(BinaryOp::Or,forward,Self::binary(BinaryOp::And,Self::binary(BinaryOp::GtEq,operand.clone(),high),Self::binary(BinaryOp::LtEq,operand,low))) }

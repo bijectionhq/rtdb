@@ -169,7 +169,7 @@ impl PageTest {
         };
         if let Some(order) = order {
             if let Some(bytes) = ordered_bytes(&value) {
-                // Two kinds of bytes compare as signed bytes, which no stored bound orders.
+                // Two kinds of bytes compare as signed bytes in the shared order, which no stored bound orders.
                 return Ok(if compared.data_type.any_scalar_leg(|leg| is_byte_backed(leg) && !same_byte_kind(leg, &value)) {
                     Self::Always
                 } else {

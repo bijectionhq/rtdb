@@ -23,7 +23,7 @@ use rtdb_value::{
     list_value::ListValue,
     logical::{LogicalType, ScalarType},
     numeric::integer,
-    order::{OrderKey, compare_predicate_values},
+    order::{OrderKey, PredicateOrder},
     ordered::StructFields,
     truth::{self, Definite, Relation},
     value::Value,
@@ -954,14 +954,14 @@ impl<'a> ProgramRun<'a> {
                     if and { sql_and(lhs, rhs) } else { sql_or(lhs, rhs) }
                 }
             }
-            SelectionNode::Between { operand, low, high, symmetric, .. } => {
+            SelectionNode::Between { operand, low, high, symmetric, order, .. } => {
                 let operand = value(operand)?;
                 let mut compare = |lower, upper| -> Result<Value> {
-                    let lower = sql_cmp(&operand, &value(lower)?, Relation::GtEq, ctx)?;
+                    let lower = ordered(*order, &operand, &value(lower)?, Relation::GtEq, ctx)?;
                     if truth::absorbs(true, truth_of(&lower)) {
                         return Ok(lower);
                     }
-                    let upper = sql_cmp(&operand, &value(upper)?, Relation::LtEq, ctx)?;
+                    let upper = ordered(*order, &operand, &value(upper)?, Relation::LtEq, ctx)?;
                     Ok(sql_and(lower, upper))
                 };
                 if is_null(&operand) {
@@ -1223,12 +1223,12 @@ fn sql_eq_true(a: &Value, b: &Value, ctx: &EvalContext<'_>) -> Result<bool> {
     Ok(truth::tested(membership_comparison(a, b, ctx)?, Definite::IsTrue))
 }
 
-/// An ordered comparison of two values: unknown when either is absent, else decided by their predicate order.
-fn sql_cmp(a: &Value, b: &Value, relation: Relation, ctx: &EvalContext<'_>) -> Result<Value> {
+/// An ordered comparison of two values: unknown when either is absent, else decided by their place in `order`.
+fn ordered(order: PredicateOrder, a: &Value, b: &Value, relation: Relation, ctx: &EvalContext<'_>) -> Result<Value> {
     let order = if is_null(a) || is_null(b) {
         None
     } else {
-        Some(compare_predicate_values(a, b, ctx.timezone)?.into())
+        Some(order.compare(a, b, ctx.timezone)?.into())
     };
     Ok(truth_value(truth::compared(relation, order)))
 }

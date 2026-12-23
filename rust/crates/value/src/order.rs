@@ -392,6 +392,16 @@ impl<'a> OrderKey<'a> {
         }
     }
 
+    /// The order of SQL's `<`, `<=`, `>`, `>=` and BETWEEN: byte buffers of any kinds by their unsigned bytes, and any
+    /// other pair in the total order. Over byte buffers it is a total order whose ties are exactly those of
+    /// [`Self::sql_eq`] (`lex::order`, `lex::transitive`).
+    pub fn sql_cmp(&self, other: &Self) -> Ordering {
+        match (self.byte_buffer(), other.byte_buffer()) {
+            (Some(left), Some(right)) => crate::lex_native::compare(left, right),
+            _ => self.cmp(other),
+        }
+    }
+
     /// SQL three-valued equality over two order keys: the equality of the order a predicate compares by
     /// ([`compare_predicate_values`]: the total order, with byte buffers of different families compared by their bytes).
     /// So `=` holds exactly when `<=` and `>=` do, for every family (Lean `Relational.compared_eq_le_ge`,
@@ -1062,8 +1072,17 @@ impl<'a> OrderKey<'a> {
 // Value and Arrow conversions (feature = "arrow")
 // ---------------------------------------------------------------------------
 
+/// Which order the ordered comparisons of a predicate read. The two differ only where byte buffers of two kinds meet.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum PredicateOrder {
+    /// Two kinds of byte buffers compare by their signed bytes ([`compare_predicate_values`]).
+    Shared,
+    /// SQL's own order ([`compare_sql_values`]).
+    Sql,
+}
+
 #[cfg(feature = "arrow")]
-pub use arrow_support::{compare_predicate_values, compare_values};
+pub use arrow_support::{compare_predicate_values, compare_sql_values, compare_values};
 
 #[cfg(feature = "arrow")]
 mod arrow_support {
@@ -1101,6 +1120,22 @@ mod arrow_support {
             }
         }
         Ok(Direction::ASC_NULLS_LAST.compare_key(&left, &right))
+    }
+
+    /// Compares the present operands of SQL's `<`, `<=`, `>`, `>=` or BETWEEN ([`OrderKey::sql_cmp`]).
+    pub fn compare_sql_values(left: &Value, right: &Value, zone: ZoneId) -> Result<Ordering> {
+        check_interval_comparability(left, right)?;
+        Ok(OrderKey::from_value(left, zone)?.sql_cmp(&OrderKey::from_value(right, zone)?))
+    }
+
+    impl PredicateOrder {
+        /// Compares two present operands in this order.
+        pub fn compare(self, left: &Value, right: &Value, zone: ZoneId) -> Result<Ordering> {
+            match self {
+                Self::Shared => compare_predicate_values(left, right, zone),
+                Self::Sql => compare_sql_values(left, right, zone),
+            }
+        }
     }
 
     fn interval_unit_name(value: &Value) -> Option<&'static str> {
@@ -1643,6 +1678,30 @@ mod tests {
             unscaled: DecimalCoeff::I128(unscaled),
             scale,
         }
+    }
+
+    #[test]
+    fn sql_orders_bytes_of_every_kind_totally_and_ties_them_exactly_where_it_finds_them_equal() {
+        let mut keys: Vec<OwnedOrderKey> = vec![OrderKey::Uuid(*b"abcdefghijklmnop"), OrderKey::Uuid([0xff; 16])];
+        for text in ["", "a", "z", "zz", "\u{e9}", "abcdefghijklmnop"] {
+            keys.push(OrderKey::Text(text.to_owned().into()));
+            keys.push(OrderKey::Keyword(text.to_owned().into()));
+            keys.push(OrderKey::Binary(text.as_bytes().to_vec().into()));
+        }
+        for a in &keys {
+            for b in &keys {
+                let order = a.sql_cmp(b);
+                assert_eq!(order, b.sql_cmp(a).reverse(), "{a:?} {b:?}");
+                assert_eq!(a.sql_eq(b), Some(order.is_eq()), "{a:?} {b:?}");
+                for c in &keys {
+                    if order.is_le() && b.sql_cmp(c).is_le() {
+                        assert_eq!(a.sql_cmp(c), order.then(b.sql_cmp(c)), "{a:?} {b:?} {c:?}");
+                    }
+                }
+            }
+        }
+        let nan = OrderKey::Float(TotalF64::new(f64::NAN));
+        assert!(nan.sql_cmp(&nan).is_eq() && nan.sql_cmp(&OrderKey::Float(TotalF64::new(f64::INFINITY))).is_gt());
     }
 
     #[test]

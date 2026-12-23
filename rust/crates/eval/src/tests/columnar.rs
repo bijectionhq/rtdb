@@ -369,6 +369,7 @@ fn selection_masks_keep_nulls_and_skip_already_decided_rows() {
                 low: Box::new(Expr::Literal(Value::I64(10))),
                 high: Box::new(division),
                 symmetric: false,
+                order: rtdb_value::order::PredicateOrder::Shared,
             },
             vec![Value::Bool(false), Value::Null, Value::Bool(false)],
         ),

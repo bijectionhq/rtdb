@@ -846,7 +846,7 @@ impl<'a> ProgramBinder<'a> {
                 Ok(self.wrap_run_const(node, facts))
             }
 
-            Expr::Between { operand, low, high, symmetric } => {
+            Expr::Between { operand, low, high, symmetric, order } => {
                 let (op, of) = self.bind_node(operand)?;
                 let (lo, lf) = self.bind_node(low)?;
                 let (hi, hf) = self.bind_node(high)?;
@@ -856,6 +856,7 @@ impl<'a> ProgramBinder<'a> {
                     low: Box::new(lo),
                     high: Box::new(hi),
                     symmetric: *symmetric,
+                    order: *order,
                     data_type: expr.data_type(),
                 }));
                 Ok(self.wrap_run_const(node, facts))

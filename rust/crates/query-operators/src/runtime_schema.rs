@@ -381,11 +381,11 @@ fn expression_type_at(expr: &Expr, input: &Schema, emitter: &Emitter<'_>) -> Res
                 scalar_result_type(id, &types)?
             }
         }
-        Expr::Between { operand,low,high,symmetric } => {
+        Expr::Between { operand,low,high,symmetric,order } => {
             let (operand,low,high) = (child(operand)?,child(low)?,child(high)?);
             rtdb_plan::validate_predicate_comparison_types(&operand,&low)?;
             rtdb_plan::validate_predicate_comparison_types(&operand,&high)?;
-            Expr::Between { operand: Box::new(typed(operand)),low: Box::new(typed(low)),high: Box::new(typed(high)),symmetric: *symmetric }.data_type()
+            Expr::Between { operand: Box::new(typed(operand)),low: Box::new(typed(low)),high: Box::new(typed(high)),symmetric: *symmetric,order: *order }.data_type()
         },
         Expr::SimpleCase { operand, branches, otherwise } => {
             let operand = child(operand)?;

@@ -5,7 +5,7 @@
 //! evaluated.
 
 use rtdb_lang::Volatility;
-use rtdb_value::logical::LogicalType;
+use rtdb_value::{logical::LogicalType, order::PredicateOrder};
 
 use crate::program::ProgramNode;
 
@@ -78,6 +78,7 @@ pub enum SelectionNode {
         low: Box<ProgramNode>,
         high: Box<ProgramNode>,
         symmetric: bool,
+        order: PredicateOrder,
         data_type: LogicalType,
     },
     Coalesce {

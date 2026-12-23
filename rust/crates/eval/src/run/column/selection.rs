@@ -18,6 +18,27 @@ impl std::ops::Deref for ActiveRows<'_> {
     }
 }
 
+/// What a candidate is tested for against the operand of a selection.
+#[derive(Clone, Copy)]
+pub(super) enum Candidate {
+    /// The operand equals it.
+    Equal,
+    /// The operand lies at or above it.
+    AtLeast(PredicateOrder),
+    /// The operand lies at or below it.
+    AtMost(PredicateOrder),
+}
+
+impl Candidate {
+    fn operator(self) -> BinaryOp {
+        match self {
+            Self::Equal => BinaryOp::Eq,
+            Self::AtLeast(_) => BinaryOp::GtEq,
+            Self::AtMost(_) => BinaryOp::LtEq,
+        }
+    }
+}
+
 pub(super) fn filtered_mask<'a>(
     mask: &'a RowMask,
     bits: &BooleanBuffer,
@@ -256,7 +277,7 @@ impl ProgramRun<'_> {
                         break;
                     }
                     let compared = self.compare_candidate(
-                        BinaryOp::Eq,
+                        Candidate::Equal,
                         &lhs,
                         candidate,
                         batch,
@@ -276,16 +297,17 @@ impl ProgramRun<'_> {
                 low,
                 high,
                 symmetric,
+                order,
                 ..
             } => {
                 let operand = self.eval_vector(operand, batch, mask, ctx)?;
                 let active = operand.present(len);
                 let forward =
-                    self.compare_bounds(&operand, low, high, batch, mask, &active, ctx)?;
+                    self.compare_bounds(*order, &operand, low, high, batch, mask, &active, ctx)?;
                 let result = if *symmetric {
                     let reverse = &active & &!&tested_bits(&forward, Definite::IsTrue);
                     let backward =
-                        self.compare_bounds(&operand, high, low, batch, mask, &reverse, ctx)?;
+                        self.compare_bounds(*order, &operand, high, low, batch, mask, &reverse, ctx)?;
                     kleene(&forward, &backward, false)
                 } else {
                     forward
@@ -319,7 +341,7 @@ impl ProgramRun<'_> {
             }
             let active = filtered_mask(mask, &remaining, ctx)?;
             let decisions = if let Some(operand) = operand {
-                self.compare_candidate(BinaryOp::Eq, operand, test, batch, mask, &remaining, ctx)?
+                self.compare_candidate(Candidate::Equal, operand, test, batch, mask, &remaining, ctx)?
             } else {
                 let test = self.eval_vector(test, batch, &active, ctx)?;
                 case_truth(&test, active.len(), ctx)?
@@ -344,7 +366,7 @@ impl ProgramRun<'_> {
     #[allow(clippy::too_many_arguments)]
     pub(super) fn compare_candidate(
         &mut self,
-        op: BinaryOp,
+        test: Candidate,
         lhs: &BatchValue,
         rhs: &ProgramNode,
         batch: &ColumnBatch,
@@ -358,7 +380,7 @@ impl ProgramRun<'_> {
         }
         let rhs = self.eval_vector(rhs, batch, &active, ctx)?;
         let left = lhs.pick(&demand.set_indices().collect::<Vec<_>>(), ctx)?;
-        if let Some(result) = compare_arrow(op, &left, &rhs, active.len(), ctx)? {
+        if let Some(result) = compare_arrow(test.operator(), &left, &rhs, active.len(), ctx)? {
             return result.boolean(
                 active.len(),
                 ctx,
@@ -373,15 +395,12 @@ impl ProgramRun<'_> {
             let (left, right) = (left.read(pos)?, rhs.read(pos)?);
             let result = if is_null(&left) || is_null(&right) {
                 None
-            } else if op == BinaryOp::Eq {
-                membership_comparison(&left, &right, ctx)?
             } else {
-                let order = compare_predicate_values(&left, &right, ctx.timezone)?;
-                Some(if op == BinaryOp::GtEq {
-                    order != Ordering::Less
-                } else {
-                    order != Ordering::Greater
-                })
+                match test {
+                    Candidate::Equal => membership_comparison(&left, &right, ctx)?,
+                    Candidate::AtLeast(order) => Some(order.compare(&left, &right, ctx.timezone)? != Ordering::Less),
+                    Candidate::AtMost(order) => Some(order.compare(&left, &right, ctx.timezone)? != Ordering::Greater),
+                }
             };
             builder.append_option(result);
         }
@@ -391,6 +410,7 @@ impl ProgramRun<'_> {
     #[allow(clippy::too_many_arguments)]
     fn compare_bounds(
         &mut self,
+        order: PredicateOrder,
         lhs: &BatchValue,
         low: &ProgramNode,
         high: &ProgramNode,
@@ -399,10 +419,10 @@ impl ProgramRun<'_> {
         demand: &BooleanBuffer,
         ctx: &EvalContext<'_>,
     ) -> Result<BooleanArray> {
-        let lower = self.compare_candidate(BinaryOp::GtEq, lhs, low, batch, mask, demand, ctx)?;
+        let lower = self.compare_candidate(Candidate::AtLeast(order), lhs, low, batch, mask, demand, ctx)?;
         let upper_rows = lift_bits(demand, lower.iter().map(|value| !truth::absorbs(true, value)))?;
         let upper =
-            self.compare_candidate(BinaryOp::LtEq, lhs, high, batch, mask, &upper_rows, ctx)?;
+            self.compare_candidate(Candidate::AtMost(order), lhs, high, batch, mask, &upper_rows, ctx)?;
         Ok(kleene(
             &expand_boolean(demand, &lower)?,
             &expand_boolean(&upper_rows, &upper)?,

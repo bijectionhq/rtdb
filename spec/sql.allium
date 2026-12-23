@@ -178,7 +178,10 @@
 -- A list and a fixed-size list are equal when their elements are, in filters, joins, membership tests and set operations alike; a set never equals a list.
 -- A sort of a column that mixes them puts a local time that the zone skipped just before the transition that skipped it, so that local times stay in order.
 -- One instant recorded in two units may round to two bounds, and that difference excludes nothing.
--- Text, keywords, binary values and UUIDs compare with each other as signed bytes, for which no page bound exists.
+-- In SQL, text, keywords, binary values and UUIDs compare with each other as unsigned bytes, under `<`, `<=`, `>`, `>=` and BETWEEN as under `=`: exactly one of `<`, `=` and `>` holds for two of them, and `<` is transitive.
+-- A sort, a window order, MIN, MAX, GREATEST and LEAST refuse two such kinds in one place, so none of them can disagree with `<`.
+-- XTQL and typed reads compare two such kinds as signed bytes.
+-- No page bound is read for a comparison of two such kinds under either rule.
 -- A URI equals its other spellings, so its bytes exclude nothing.
 -- An infinite value is recorded as a bound, and a column has no numeric bound on a page only if it has no such value there.
 -- The key filter of a join covers byte values only and excludes no page holding another kind.
@@ -202,7 +205,7 @@
 -- An EXISTS whose query selects over a limit tests the rows that the limit keeps, so the limit stays beneath the selection.
 -- A correlated selection moves above a grouping on its columns only when it answers alike for the values that a group puts together.
 -- Equality and a null test do, and so does an order on numbers or on a column of one scalar type.
--- An order on a column that mixes text, keywords, binary values or UUIDs does not, because two values of one kind compare as unsigned bytes and two of different kinds as signed bytes.
+-- An order on a column that mixes text, keywords, binary values or UUIDs does not, because the shared order compares two values of one kind as unsigned bytes and two of different kinds as signed bytes.
 -- An outer slice may fuse with an unfetched sort through a chain of positional projections and renames when at most one offset is present.
 -- Each output copies an input column in the requested position, including repeated columns and zero-width rows.
 -- A computed expression can observe a skipped row or fail on it, so it blocks this rewrite even when immutable.
