@@ -55,7 +55,7 @@
       ],
       "require": {
         "a typed guard predicate is cleared before its rows are read": "\\.map_err\\(\\|_\\| match predicate\\.mistyped_operand\\(def\\) \\{[^;]*?None => Refusal::InvalidMutation \\{ mutation: index \\},\\s*\\}\\)\\?;\\s*view\\.clear\\(predicate, written\\)\\?;\\s*\\}",
-        "a typed guard discloses only readable places or authorized written keys": "&& predicate\\.pinned_keys\\(\\)\\.is_some_and\\(\\|keys\\| written\\.covers\\(&predicate\\.table, &keys\\)\\);\\s*let support = match \\(basis\\(writes, column == Some\\(crate::model::PLACE\\), closed\\.is_some\\(\\)\\), closed\\) \\{\\s*\\(Basis::Written, _\\) => DecisionSupport::Written,\\s*\\(Basis::Labels, Some\\(places\\)\\) => DecisionSupport::Labels\\(places\\),\\s*\\(Basis::Labels \\| Basis::Open, _\\) => DecisionSupport::Open,\\s*\\};\\s*self\\.visibility\\.clear\\(column\\.is_some\\(\\), support\\)"
+        "a typed guard discloses only readable places or authorized written keys": "&& closed\\.zip\\(predicate\\.pinned_ids\\(\\)\\)\\.is_some_and\\(\\|\\(places, ids\\)\\| written\\.covers\\(&predicate\\.table, places, &ids\\)\\);\\s*let support = match \\(basis\\(writes, column == Some\\(crate::model::PLACE\\), closed\\.is_some\\(\\)\\), closed\\) \\{\\s*\\(Basis::Written, _\\) => DecisionSupport::Written,\\s*\\(Basis::Labels, Some\\(places\\)\\) => DecisionSupport::Labels\\(places\\),\\s*\\(Basis::Labels \\| Basis::Open, _\\) => DecisionSupport::Open,\\s*\\};\\s*self\\.visibility\\.clear\\(column\\.is_some\\(\\), support\\)"
       }
     },
     {

@@ -28,11 +28,14 @@ mod mask;
 mod meaning;
 mod operand;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+pub(crate) mod places;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod unmet;
 mod valid;
 
 pub(crate) use {kernels::Page, mask::masked};
 use meaning::{Address, may_hold};
+use places::Stands;
 pub use valid::ValidSelect;
 
 /// A column a predicate or an order names. `_place` is not one: places are selected by [`Predicate::places`] alone.
@@ -637,24 +640,29 @@ impl Predicate {
     }
 
     /// Whether the predicate selects every place of its table.
-    pub fn every_place(&self) -> bool { self.places.is_empty() && self.families.is_empty() && !self.has_membership() }
+    pub fn every_place(&self) -> bool { places::takes(self.naming(), Stands { listed: false, in_family: false, member: false }) }
+
+    fn naming(&self) -> places::Places {
+        places::naming(!self.places.is_empty(), !self.families.is_empty(), self.has_membership())
+    }
 
     pub fn spans_places(&self) -> bool { self.places.len() != 1 || !self.families.is_empty() }
 
     /// Whether `place` is one of the predicate's places or a member of one of its families, or the predicate selects
     /// every place.
     pub fn admits_place(&self, place: &[u8]) -> bool {
-        if self.has_membership() {
-            return self.exact_destinations().any(|destination| destination.as_slice() == place)
-                || self.memberships().any(|(family, _)| family == family_of(place));
-        }
-        self.every_place() || self.places.contains(place) || self.families.contains(family_of(place))
+        places::takes(self.naming(), Stands {
+            listed: self.places.contains(place),
+            in_family: !self.families.is_empty() && self.families.contains(family_of(place)),
+            member: self.has_membership() && (self.exact_destinations().any(|destination| destination.as_slice() == place)
+                || self.memberships().any(|(family, _)| family == family_of(place))),
+        })
     }
 
     /// The explicit places, when they are the whole of the predicate's place selection. A family, a membership and the
     /// selection of every place name no closed set of places.
     pub fn closed_places(&self) -> Option<&BTreeSet<Vec<u8>>> {
-        (!self.has_membership() && self.families.is_empty() && !self.every_place()).then_some(&self.places)
+        places::is_closed(self.naming()).then_some(&self.places)
     }
 
     /// The rows a predicate pins by id, as storage keys: each pinned id at each of its [closed places](Self::closed_places).

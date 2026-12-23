@@ -13,7 +13,7 @@ use rtdb_index::{lifecycle::{Preparation, SectionCoverage, StageLease, stage_liv
 use crate::submit::{ExpiredEvent, ScopedHolder, ScopedHolderRead, ScopedUnique, SubmitWork, UniqueCondition, UniqueRead};
 use crate::held_losses::{LossKind, LossTally};
 use crate::query::tuple_expr::compare_values;
-use crate::{erase::{HELD_IMAGE, HOLD_ID, held_attachments, held_image, hold_unit, valid_held_attachments}, filter::{Predicate, ValidSelect}, model::{expiry_live_at, legal_hold_definition, ColumnType, Defined, Row, StagedIndex, TableDef, TableName, ValidTime, Value}};
+use crate::{erase::{HELD_IMAGE, HOLD_ID, held_attachments, held_image, hold_unit, valid_held_attachments}, filter::{Predicate, ValidSelect, places::each_pair}, model::{expiry_live_at, legal_hold_definition, ColumnType, Defined, Row, StagedIndex, TableDef, TableName, ValidTime, Value}};
 use rtdb_value::{place::{row_key, split_key, with_row_key}, unit_digest::{GenerationUnit, is_held_preparation, is_held_unit}};
 use sha2::{Digest as _, Sha256};
 
@@ -286,7 +286,7 @@ impl<'v, V: Predecessor> AtCommit<'v, V> {
         let column = self.view.label_column(&predicate.table);
         let closed = predicate.closed_places();
         let writes = self.visibility.restricts_table(column.is_some())
-            && predicate.pinned_keys().is_some_and(|keys| written.covers(&predicate.table, &keys));
+            && closed.zip(predicate.pinned_ids()).is_some_and(|(places, ids)| written.covers(&predicate.table, places, &ids));
         let support = match (basis(writes, column == Some(crate::model::PLACE), closed.is_some()), closed) {
             (Basis::Written, _) => DecisionSupport::Written,
             (Basis::Labels, Some(places)) => DecisionSupport::Labels(places),
@@ -348,8 +348,12 @@ impl WrittenKeys {
         keys
     }
 
-    fn covers(&self, table: &TableName, keys: &BTreeSet<Vec<u8>>) -> bool {
-        self.0.get(table).is_some_and(|written| keys.is_subset(written))
+    /// Whether the submission writes the key of every id of `ids` at every place of `places`.
+    fn covers(&self, table: &TableName, places: &BTreeSet<Vec<u8>>, ids: &BTreeSet<Vec<u8>>) -> bool {
+        self.0.get(table).is_some_and(|written| {
+            let (places, ids): (Vec<_>, Vec<_>) = (places.iter().collect(), ids.iter().collect());
+            each_pair(&places, &ids, |place, id| written.contains(&row_key(place, id)))
+        })
     }
 }
 

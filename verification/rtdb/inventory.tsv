@@ -4155,6 +4155,7 @@ verification/verus/unmet_condition/laws.rs	-	verus	keep	r-w1-core	Whether any ro
 verification/verus/unmet_condition/laws.rs	unmet_condition	verus	keep	r-w1-core	Whether any row can meet a condition	design	active
 verification/verus/unmet_condition/proof.rs	-	verus	keep	r-w1-core	Whether any row can meet a condition	design	active
 verification/verus/unmet_condition/proof.rs	unmet_condition	verus	keep	r-w1-core	Whether any row can meet a condition	design	active
+rust/crates/typed/src/filter/places.rs	decision_clearance	verus	keep	r-w1-core	What a decision may rest on over a table that its caller does not read whole	design	active
 rust/crates/value/src/labels/clearance.rs	decision_clearance	verus	keep	r-w1-core	What a decision may rest on over a table that its caller does not read whole	design	active
 verification/verus/decision_clearance/area.json	-	verus	keep	r-w1-core	What a decision may rest on over a table that its caller does not read whole	design	active
 verification/verus/decision_clearance/area.json	decision_clearance	verus	keep	r-w1-core	What a decision may rest on over a table that its caller does not read whole	design	active

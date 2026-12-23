@@ -1,6 +1,8 @@
 {
-  "summary": "What a decision may rest on over a table that its caller does not read whole. AtCommit::clear asks basis for the support of a guard, and DecisionVisibility::clear asks cleared before any row is read. A cleared decision matches only rows that its caller reads and rows at keys that its request writes.",
+  "summary": "What a decision may rest on over a table that its caller does not read whole. A predicate takes a place by naming, AtCommit::clear asks basis for the support of a guard, and DecisionVisibility::clear asks cleared before any row is read. What the request says holds of every row that the predicate selects, so a cleared decision matches only rows that its caller reads and rows at keys that its request writes.",
   "caller_sources": [
+    "rust/crates/typed/src/filter.rs",
+    "rust/crates/typed/src/interest.rs",
     "rust/crates/typed/src/judge.rs",
     "rust/crates/value/src/labels.rs"
   ],
@@ -11,7 +13,12 @@
     "proof::clearance::basis": "rust/crates/value/src/labels/clearance.rs",
     "proof::clearance::cleared": "rust/crates/value/src/labels/clearance.rs",
     "proof::laws::a_cleared_decision_tells_of_no_other_row": "verification/verus/decision_clearance/laws.rs",
-    "proof::laws::a_reader_of_its_places_is_cleared": "verification/verus/decision_clearance/laws.rs"
+    "proof::laws::a_reader_of_its_places_is_cleared": "verification/verus/decision_clearance/laws.rs",
+    "proof::places::naming": "rust/crates/typed/src/filter/places.rs",
+    "proof::places::takes": "rust/crates/typed/src/filter/places.rs",
+    "proof::places::is_closed": "rust/crates/typed/src/filter/places.rs",
+    "proof::places::each_pair": "rust/crates/typed/src/filter/places.rs",
+    "proof::laws::a_request_says_truly": "verification/verus/decision_clearance/laws.rs"
   },
   "controls": {
     "an_open_observation_is_cleared": {
@@ -78,6 +85,57 @@
         {
           "file": "rust/crates/value/src/labels/clearance.rs",
           "function": "basis",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_family_counts_as_a_closed_list": {
+      "defect": "A selection with families says that its list holds every place, and a guard is cleared over places that the caller may not read.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/filter/places.rs",
+          "find": "        Places::Every | Places::Families | Places::Members => false,",
+          "replace": "        Places::Families => true,\n        Places::Every | Places::Members => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/filter/places.rs",
+          "function": "is_closed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_list_hides_the_registry": {
+      "defect": "A selection whose registry names the places takes the places of its own list.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/filter/places.rs",
+          "find": "    if members {\n        Places::Members\n    } else if families {\n        Places::Families",
+          "replace": "    if members && !lists {\n        Places::Members\n    } else if families {\n        Places::Families"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/filter/places.rs",
+          "function": "naming",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "one_written_key_covers_the_rest": {
+      "defect": "A request that writes one key of its guard is cleared for the others, and learns of a hidden row at them.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/filter/places.rs",
+          "find": "            if !holds(&places[p], &ids[i]) { return false; }",
+          "replace": "            if holds(&places[p], &ids[i]) { return true; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/filter/places.rs",
+          "function": "each_pair",
           "category": "postcondition not satisfied"
         }
       ]
