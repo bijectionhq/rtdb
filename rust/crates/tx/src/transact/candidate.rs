@@ -1362,15 +1362,15 @@ mod registration_tests {
         let view = View { head: &head, cut: head.cut(), reads: &reads };
         let scope = LabelScope { read: BTreeSet::new(), write: [b"low".to_vec(), Vec::new()].into() };
         let labels = |labels: &[Option<&[u8]>]| labels.iter().map(|label| label.map(<[u8]>::to_vec)).collect::<BTreeSet<_>>();
-        let admitted = |scope: Option<&LabelScope>, labels: BTreeSet<Option<Vec<u8>>>| {
-            Candidate::new(&view, head.cut(), scope).unwrap().authorize_labels(&BranchTable::default(), labels).is_ok()
+        let admitted = |scoped: bool, labels: BTreeSet<Option<Vec<u8>>>| {
+            Candidate::new(&view, head.cut(), scoped.then_some(&scope)).unwrap().authorize_labels(&BranchTable::default(), labels).is_ok()
         };
-        assert!(admitted(Some(&scope), labels(&[Some(b"low")])));
+        assert!(admitted(true, labels(&[Some(b"low")])));
         let beyond: [&[Option<&[u8]>]; 6] =
             [&[], &[None], &[Some(b"")], &[Some(b"high")], &[Some(b"low"), None], &[Some(b"high"), Some(b"low")]];
         for refused in beyond {
-            assert!(!admitted(Some(&scope), labels(refused)), "{refused:?}");
-            assert!(admitted(None, labels(refused)), "{refused:?}");
+            assert!(!admitted(true, labels(refused)), "{refused:?}");
+            assert!(admitted(false, labels(refused)), "{refused:?}");
         }
     }
 
