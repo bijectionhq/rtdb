@@ -262,7 +262,8 @@ async fn a_receipt_names_the_unit_of_the_version_at_the_basis_and_of_no_older_on
 #[tokio::test]
 async fn a_sql_claim_from_before_an_erase_by_unit_fails_and_one_since_it_holds() -> Result<()> {
     use rtdb_fold_core::erasure::{ErasedSubjects, LineageErasures};
-    use rtdb_value::claim::{ClaimEvidence, ClaimFootprint, ClaimRegion};
+    use rtdb_keys::claims::ClaimEvidence;
+    use rtdb_value::claim::{ClaimFootprint, ClaimRegion};
 
     let mut seats = named_row(5).await?;
     let erase = Mutation::Erase(EraseUnits { units: [unit(5)].into(), permit: [7; 32], hold: None, requested_at: None });

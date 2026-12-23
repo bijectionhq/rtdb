@@ -448,6 +448,7 @@ rule AttachClaimGuard {
     -- A row whose valid time or lifetime begins or ends between the instant the statement judged it at and the commit invalidates the claim, whichever of the two instants is later.
     -- A row claim of a SQL statement that reads only what stands at its cut is judged on what changed in the row since the cut and on what stood there.
     -- A row claim of a statement that may ask for ended versions is judged on every version of the row.
+    -- After a restore a claim from a cut that the restore kept is judged on the restored rows: a kept commit after the cut invalidates it, and a commit that the restore undid does not.
     -- An erase of a claimed row after the cut invalidates the claim, also an erase by unit, which writes no version of the row.
     -- An erase after the cut that has yet to name its rows, or whose ledger entry is retired, invalidates a claim over any table it may have reached.
     -- A claim over a row whose stored expiry cannot be read is refused with the error of that row, whatever else changed.

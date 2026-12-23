@@ -1658,6 +1658,53 @@ async fn a_restore_hides_the_writes_after_its_time_at_once_and_later_writes_read
 }
 
 #[tokio::test]
+async fn a_claim_after_a_restore_fails_on_a_kept_write_and_holds_over_an_undone_one() {
+    use rtdb_keys::claims::{Claim, ClaimEvidence, ClaimVerifier};
+    use rtdb_tx::{transact::Guard, transaction_api::settlement::Outcome};
+    use rtdb_value::{claim::{ClaimFootprint, ClaimRegion}, coord::Basis};
+
+    struct Read(Basis, ClaimRegion);
+    impl ClaimVerifier for Read {
+        fn verify(&self, _: &Claim) -> rtdb_value::error::Result<ClaimEvidence> {
+            Ok(ClaimEvidence {
+                basis: self.0, footprint: ClaimFootprint::from_regions([self.1.clone()]),
+                binding: Default::default(), live_at: None, valid_at: None,
+            })
+        }
+    }
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let first = writer.apply_transaction(&put(1, 1, "first")).await.unwrap();
+    let kept = writer.apply_transaction(&put(2, 1, "kept")).await.unwrap();
+    writer.flush_writer().flush().await.unwrap();
+    writer.apply_transaction(&put(3, 1, "undone")).await.unwrap();
+    writer.forks().restore_to(kept.system_time).await.unwrap();
+    let iid = writer.head().snapshot().row_iid(&table(), &EntityId::Integer(1), None).unwrap();
+
+    for (key, standing, basis, holds) in [
+        (4, false, first.basis, false), (5, true, first.basis, false), (6, false, kept.basis, true), (7, true, kept.basis, true),
+    ] {
+        let mut write = put(key, 2, "guarded");
+        write.guards.push(Guard::Unchanged(Claim::from_bytes(vec![1])));
+        let read = Read(basis, ClaimRegion::Row { table: table(), iid, standing });
+        let planned = writer.writes()
+            .decide_one(&write, writer::TransactionOrder::Local, &read, None, rtdb_tx::adapter::FreshPremises::NONE).await.unwrap();
+        let receipt = match planned {
+            writer::Planned::Append(mut append) => {
+                append.materialize_entry().unwrap();
+                let epoch = writer.authority().unwrap();
+                writer.writes().commit_group(epoch, vec![append]).await.unwrap().receipts().remove(0)
+            }
+            writer::Planned::Answer(unsent) => unsent.receipt(),
+            writer::Planned::Rehearsed(_) => panic!("no erase was rehearsed"),
+        };
+        assert_eq!(matches!(receipt.outcome, Outcome::Then), holds, "standing {standing}: {receipt:?}");
+    }
+}
+
+#[tokio::test]
 async fn an_erase_between_the_restore_time_and_the_restore_stays_applied() {
     let cell = Cell::new();
     cell.create(DATABASE).await;
