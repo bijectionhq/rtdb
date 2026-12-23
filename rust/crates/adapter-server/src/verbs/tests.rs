@@ -3680,7 +3680,7 @@ async fn one_watch_session_routes_database_and_pool_feed_subscriptions() {
     assert!(poll!(output.next()).is_pending());
 
     let page = proto::PoolWatchPage { position: selection.position, ..Default::default() };
-    page_sender.unbounded_send(Ok((page.clone(), AnswerRelease::for_configured_read()))).unwrap();
+    page_sender.unbounded_send(Ok((Cleared::fixture(page.clone()), AnswerRelease::for_configured_read()))).unwrap();
     let reply = output.next().await.unwrap().unwrap();
     assert_eq!(reply.subscription_id, 3);
     assert_eq!(reply.outcome, Some(Reply::PoolFeed(pool_watch_reply(Ok(page)))));
@@ -3703,7 +3703,7 @@ fn pool_feed_selection(count: usize) -> proto::PoolWatchRequest {
     }).collect();
     proto::PoolWatchRequest {
         owner_counters: false,
-        pool: "p".into(), databases: Vec::new(), writer_epoch: None,
+        pool: "p".into(), databases: Vec::new(), writer_epoch: None, follow: Vec::new(),
         position: Some(proto::PoolWatchPosition {
             cell: "c".into(), pool: "p".into(), intervals: intervals.clone(),
             feed_position: rtdb_pool_feed::FeedPosition::default().encode().unwrap().into(),

@@ -2100,7 +2100,7 @@ impl KeyedPage {
 /// For each node of the metadata, the instant from which no version below it is current: the least bound of the date
 /// branches above it.
 fn current_until(metadata: &MetadataFile) -> Vec<Option<Timestamp>> {
-    let mut until = vec![None; metadata.nodes().len()];
+    let mut until: Vec<Option<Timestamp>> = vec![None; metadata.nodes().len()];
     // Every child stands before its parent, so a parent's own bound is known when its children take it.
     for (node, held) in metadata.nodes().iter().enumerate().rev() {
         let above = until.get(node).copied().flatten();

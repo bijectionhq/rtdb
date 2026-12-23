@@ -2853,7 +2853,7 @@ mod tests {
             let cause = decide(2, put("chosen")).await.basis.position();
             let head = decide(3, put("other")).await.basis.position();
             assert!(head > cause);
-            let invalidated = async |interests: &InterestIndex, after: u64, through: Option<u64>, head: u64| {
+            let invalidated = async |interests: &InterestIndex<crate::data::adapter::ReadCall>, after: u64, through: Option<u64>, head: u64| {
                 let open = crate::protocol::decode::data::DecodedChangesOpen::try_from(&proto::ChangesOpen {
                     database_id: to_wire(TENANT), through, ..Default::default()
                 }).unwrap();
@@ -3078,11 +3078,11 @@ mod tests {
             let cancellation = CancellationToken::new();
             let above = writer.handle().applied_head().await.unwrap().cut().basis.position() + 1;
             let status = || writer.adapter_lifecycle();
-            assert_eq!(status().erase_status(above, 0, &cancellation).await.unwrap_err().code, rtdb_database::errors::UNKNOWN_ERASURE);
+            assert_eq!(status().erase_status(above, 0, &cancellation).await.err().unwrap().code, rtdb_database::errors::UNKNOWN_ERASURE);
 
             let successor = Seat::new(cell.logs().writer(DATABASE, 2).await.unwrap());
             successor.maintenance().set_history_window(Duration::from_secs(60)).await.unwrap();
-            assert_eq!(status().erase_status(above, 0, &cancellation).await.unwrap_err().code, rtdb_database::errors::DATABASE_NOT_HELD);
+            assert_eq!(status().erase_status(above, 0, &cancellation).await.err().unwrap().code, rtdb_database::errors::DATABASE_NOT_HELD);
         }
 
         /// What a deposed writer replayed answers for its own cut. It says nothing about the present.
