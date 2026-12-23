@@ -78,10 +78,11 @@ UPDATE and DELETE resolve period names through physical document fields, normall
 Mutation output excludes scope-only period columns from documents.
 The stateless SQL dialect delegates sqlparser 0.63.0's generic syntax flags and parses period predicates using the original token locations.
 PERIOD and TSTZRANGE constructors, LOWER, UPPER, LOWER_INF, UPPER_INF, period intersection, variadic OVERLAPS, and infix period predicates use the existing passive expression and projection operators.
-An open upper endpoint is stored as MAX, UPPER returns NULL for it, and LOWER preserves the MIN lower sentinel.
+An open upper endpoint is stored as MAX, UPPER returns NULL for it, and LOWER returns NULL for an open lower one, which is stored as MIN.
+A period predicate compares an open endpoint as MIN or MAX, and answers NULL for a period that is NULL.
 System tables advertise the ordinary temporal endpoint types but emit NULL vectors for their absent endpoints.
 Their period projections construct the unbounded range; the execution retains separate advertised and runtime schemas.
-The SQL LEADS predicates retain the endpoint comparisons in `sql.clj`; quoted scalar period predicates are absent from the SQL function registry and fail binding.
+The SQL LEADS predicates retain the endpoint comparisons in `sql.clj` over these bounds; quoted scalar period predicates are absent from the SQL function registry and fail binding.
 `tests/periods.rs` maps `test-valid-time-correlated-subquery`, `cte-exporting-valid-time-4054`, `test-lower-upper-period-fns-3660`, `test-derived-columns-with-periods`, the period-intersection assertions in `sql/temporal_test.clj`, and the DML period-reference golden plan.
 Exact diagnostic wording remains outstanding; these source assertions have not been executed.
 

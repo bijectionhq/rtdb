@@ -313,6 +313,13 @@ Repeated statements of one transaction with one text were planned under the type
 With a date in one and a text in another, `$1 = '2020-01-01'` did not cast the literal for the date, so a statement could select other rows than it selects alone.
 Now each execution is planned under the types of its own arguments.
 
+=== Period predicates over an open start or a missing period
+
+`PRECEDES`, `SUCCEEDS`, `LEADS`, `LAGS`, `STRICTLY CONTAINS`, `STRICTLY OVERLAPS` and their `STRICTLY` and `IMMEDIATELY` forms took a period without a start for one with an unknown start.
+Such a predicate was NULL, so a filter left out rows that satisfy it.
+They took a period that is NULL for one without an end, so `NOT (p PRECEDES q)` was true for a row without `p`.
+Now an open start lies before every instant, and the predicate is NULL where a period is NULL, as `CONTAINS`, `OVERLAPS` and `EQUALS` already were.
+
 === `PRIMARY KEY` on a column other than `_id`
 
 `CREATE TABLE` refuses `PRIMARY KEY` on a column other than `_id`.
