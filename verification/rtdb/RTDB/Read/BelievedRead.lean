@@ -118,4 +118,68 @@ theorem a_wrong_position_hides_the_newest :
       (show_ [new, old] 5).map Version.value = some 8 :=
   ⟨rfl, rfl⟩
 
+/-- The versions of a history at or below a position, which is what stood there. -/
+def upTo (basis : Nat) (h : List (Version V)) : List (Version V) := h.filter (fun v => decide (v.at_ ≤ basis))
+
+theorem upTo_filter (basis : Nat) (keep : Version V → Bool) (h : List (Version V)) :
+    upTo basis (h.filter keep) = (upTo basis h).filter keep := by
+  simp only [upTo, List.filter_filter]
+  exact congrArg (fun judge => h.filter judge) (funext fun _ => Bool.and_comm _ _)
+
+/-- Where some versions of a history show something, the whole history does. -/
+theorem shown_beside (t : Int) (keep : Version V → Bool) :
+    ∀ h : List (Version V), (show_ (h.filter keep) t).isSome → (show_ h t).isSome
+  | [], shown => shown
+  | e :: rest, shown => by
+    by_cases d : e.defines t
+    · simp [show_, d]
+    · have below : (show_ (rest.filter keep) t).isSome := by
+        cases kept : keep e with
+        | true =>
+          rw [List.filter_cons_of_pos kept] at shown
+          simpa [show_, d] using shown
+        | false =>
+          rw [List.filter_cons_of_neg (by simp [kept])] at shown
+          exact shown
+      simpa [show_, d] using shown_beside t keep rest below
+
+/-- A read since a basis goes on until versions at or below the basis settle the window, the last of them `e`, and leaves out
+only versions older than `e`. It shows what the whole history shows at the head, and what it showed at the basis. -/
+theorem a_read_since_a_basis_shows_both_ends (basis : Nat) (lo hi : Int) (newer older : List (Version V)) (e : Version V)
+    (keep : Version V → Bool) (stood : Covers lo hi (upTo basis (newer ++ [e]))) (below : e.at_ ≤ basis)
+    (order : ∀ v ∈ newer, e.at_ ≤ v.at_) (left : ∀ v, keep v = false → v.at_ < e.at_) :
+    within lo hi (show_ (((newer ++ [e]) ++ older).filter keep)) = within lo hi (show_ ((newer ++ [e]) ++ older)) ∧
+      within lo hi (show_ (upTo basis (((newer ++ [e]) ++ older).filter keep))) =
+        within lo hi (show_ (upTo basis ((newer ++ [e]) ++ older))) := by
+  have last : upTo basis (newer ++ [e]) = upTo basis newer ++ [e] := by
+    simp [upTo, List.filter_append, below]
+  constructor
+  · refine a_read_may_leave_older_versions lo hi newer older e keep ?_ order left
+    intro t from_ to_
+    exact shown_beside t (fun v => decide (v.at_ ≤ basis)) (newer ++ [e]) (stood t from_ to_)
+  · have split : upTo basis ((newer ++ [e]) ++ older) = (upTo basis newer ++ [e]) ++ upTo basis older := by
+      rw [← last]
+      simp only [upTo, List.filter_append]
+    rw [upTo_filter, split]
+    refine a_read_may_leave_older_versions lo hi (upTo basis newer) (upTo basis older) e keep ?_ ?_ left
+    · rw [← last]
+      exact stood
+    · intro v among
+      exact order v (List.mem_of_mem_filter among)
+
+/-- Such a read holds every version written after the basis, so it finds a change if there is one. -/
+theorem a_change_since_the_basis_is_read (basis : Nat) (e v : Version V) (keep : Version V → Bool) (below : e.at_ ≤ basis)
+    (left : ∀ v, keep v = false → v.at_ < e.at_) (after : basis < v.at_) : keep v = true := by
+  cases kept : keep v with
+  | true => rfl
+  | false => exact absurd (left v kept) (Nat.not_lt.mpr (Nat.le_of_lt (Nat.lt_of_le_of_lt below after)))
+
+/-- A version after the basis must not end the read: what stood at the basis lies below it. -/
+theorem a_newer_version_does_not_settle_the_basis :
+    let old : Version Nat := ⟨0, 10, false, 1, 7⟩
+    let new : Version Nat := ⟨0, 10, false, 3, 8⟩
+    (show_ (upTo 2 ([new, old].filter (fun v => opens 3 (some v.at_)))) 5).map Version.value = none ∧
+      (show_ (upTo 2 [new, old]) 5).map Version.value = some 7 :=
+  ⟨rfl, rfl⟩
+
 end RTDB.Read.BelievedRead

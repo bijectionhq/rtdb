@@ -8,6 +8,10 @@ pub enum ReadKey {
     /// The versions of one entity that stand at the cut over the valid time from `from` on: the newest ones, down to those that
     /// settle it, or to its newest erase. A write of the row at or after `from` is decided on these ([`ReadSet::believed`]).
     Believed { table: TableRef, iid: Iid, from: Timestamp },
+    /// The versions of one entity written after the position `since`, and those that stood there: the newest ones, down to those
+    /// at or below `since` that settle the row. A check that the row is unchanged since then is decided on these
+    /// ([`ReadSet::since`]).
+    Since { table: TableRef, iid: Iid, since: u64 },
     /// The versions of one entity that carry an erased unit, as many as one part of an erase can name ([`ReadSet::carriers`]).
     Carriers(CarrierRead),
     /// What the versions of one entity ever showed in some columns, which an erase of the whole row asks ([`ReadSet::shown`]).
@@ -38,7 +42,7 @@ impl ReadKey {
     /// The table whose files the key reads.
     pub fn table(&self) -> TableRef {
         match self {
-            Self::Point { table, .. } | Self::Believed { table, .. } | Self::Range { table, .. } | Self::Seek { table, .. } | Self::Count { table, .. } | Self::Coverage { table, .. } => table.clone(),
+            Self::Point { table, .. } | Self::Believed { table, .. } | Self::Since { table, .. } | Self::Range { table, .. } | Self::Seek { table, .. } | Self::Count { table, .. } | Self::Coverage { table, .. } => table.clone(),
             Self::Keys { table, .. } => table.clone(),
             Self::Carriers(read) => read.table.clone(),
             Self::Shown(read) => read.table.clone(),

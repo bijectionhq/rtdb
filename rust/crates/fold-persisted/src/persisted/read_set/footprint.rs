@@ -244,6 +244,7 @@ impl FootprintIndex {
             || reads.counts.keys().any(|(table, range)| range.valid_at().is_none() || self.table_touched_after(table, snapshot))
             || reads.coverages.keys().any(|(table, _, _)| self.table_touched_after(table, snapshot))
             || reads.points.keys().chain(reads.believed.keys()).any(|(table, iid)| self.row_touched_after(table, *iid, snapshot))
+            || reads.since.keys().any(|(table, iid, _)| self.row_touched_after(table, *iid, snapshot))
             || reads.carriers.keys().any(|read| self.row_touched_after(&read.table, read.iid, snapshot))
             || reads.shown.keys().any(|read| self.row_touched_after(&read.table, read.iid, snapshot))
             || reads.keys.keys().any(|(table, _, _)| self.table_touched_after(table, snapshot))
@@ -276,6 +277,16 @@ enum ForwardEvents {
     Shared(Vec<StoredEvent>),
 }
 
+impl ForwardEvents {
+    /// The versions of one entity. They stay, since the set may hold several reads of the entity.
+    fn of(&self, iid: Iid) -> Vec<StoredEvent> {
+        match self {
+            Self::Points(points) => points.get(&iid).cloned().unwrap_or_default(),
+            Self::Shared(all) => all.iter().filter(|event| event.iid == iid).cloned().collect(),
+        }
+    }
+}
+
 impl EventSelection {
     fn contains(&self, iid: Iid) -> bool {
         match self {
@@ -290,7 +301,7 @@ impl ReadSet {
         let mut selected = BTreeMap::new();
         for key in touched {
             let (table, iid) = match key {
-                ReadKey::Point { table, iid } | ReadKey::Believed { table, iid, .. } => (table.clone(), *iid),
+                ReadKey::Point { table, iid } | ReadKey::Believed { table, iid, .. } | ReadKey::Since { table, iid, .. } => (table.clone(), *iid),
                 ReadKey::Range { table, .. } | ReadKey::Seek { table, .. } => {
                     selected.insert(table.clone(), EventSelection::Table);
                     continue;
@@ -356,7 +367,7 @@ impl ReadSet {
 impl ReadSet {
     /// The keys of this set, fetched at the speculative head of `snapshot` (the position its cut ends at), that a write
     /// staged above it may have changed: `written` is the footprint of every write staged in `(snapshot, head]`, in
-    /// position order. A point, whole or believed, and the carriers of an entity are changed by a write of it, a range or seek (every retained version of the
+    /// position order. A point, whole, believed or since a basis, and the carriers of an entity are changed by a write of it, a range or seek (every retained version of the
     /// entities in its bounds) by a put whose `_id` key lies in its bounds or a write of an entity it holds, a count by
     /// any row of its table, and a batch or cut time above `snapshot` by any write at all. A receipt, and a count taken
     /// at the cut's own time, are read at that time, which every later write advances, so any write changes them.
@@ -373,6 +384,11 @@ impl ReadSet {
         for ((table, iid), held) in &self.believed {
             if written.iter().any(|write| write.meets_row(table, *iid)) {
                 touched.insert(ReadKey::Believed { table: table.clone(), iid: *iid, from: held.from });
+            }
+        }
+        for (table, iid, since) in self.since.keys() {
+            if written.iter().any(|write| write.meets_row(table, *iid)) {
+                touched.insert(ReadKey::Since { table: table.clone(), iid: *iid, since: *since });
             }
         }
         for read in self.carriers.keys() {
@@ -509,10 +525,7 @@ impl ReadSet {
                         held.events = standing.to_vec();
                         continue;
                     }
-                    let rows = match written {
-                        ForwardEvents::Points(points) => points.remove(iid).unwrap_or_default(),
-                        ForwardEvents::Shared(all) => all.iter().filter(|event| event.iid == *iid).cloned().collect(),
-                    };
+                    let rows = written.of(*iid);
                     for event in &rows { charge.event(event)?; }
                     let mut whole = std::mem::take(&mut held.events);
                     let was_whole = visible::is_whole(&whole, held.from);
@@ -524,6 +537,18 @@ impl ReadSet {
                         for event in &whole { charge.event(event)?; }
                         self.points.insert(row, whole);
                     }
+                }
+                ReadKey::Since { table, iid, since } => {
+                    let (Some(Some(written)), Some(held)) = (events.get(table), self.since.get_mut(&(table.clone(), *iid, *since))) else {
+                        residual.insert(key);
+                        continue;
+                    };
+                    let mut rows = written.of(*iid);
+                    for event in &rows { charge.event(event)?; }
+                    held.append(&mut rows);
+                    newest_first(held);
+                    let count = visible::changed_since(held, *since).len();
+                    held.truncate(count);
                 }
                 ReadKey::Range { table, lo, hi } | ReadKey::Seek { table, lo, hi } => {
                     let is_seek = matches!(&key, ReadKey::Seek { .. });

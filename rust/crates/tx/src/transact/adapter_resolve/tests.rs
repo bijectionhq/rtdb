@@ -535,10 +535,14 @@ fn a_decision_reads_a_placed_typed_row_at_the_iid_of_the_place_its_key_carries()
     let keys = rtdb_keys::lineage::LineageKeys::derive(&[0x5a; 32]).unwrap();
     let class = rtdb_value::id::PlacementClass::PlaceBy { column: rtdb_value::id::KEY_PLACE_COLUMN.into() };
     let key = rtdb_value::place::row_key(b"tenant", b"a");
-    let ReadKey::Point { iid, .. } = typed_point(&keys, &class, &placed_table().table_ref(), &key) else { panic!("a point read") };
+    let read = |class: &rtdb_value::id::PlacementClass| match typed_row(&keys, class, &placed_table().table_ref(), &key, Timestamp::MIN) {
+        ReadKey::Believed { iid, .. } => iid,
+        other => panic!("a decision asks for what the row shows, not {other:?}"),
+    };
+    let iid = read(&class);
     assert_eq!(iid.0[..4], keys.place("", &locality(b"tenant")), "the prefetch reads where the row was written");
-    let unplaced = typed_point(&keys, &rtdb_value::id::PlacementClass::Home, &placed_table().table_ref(), &key);
-    assert_eq!(unplaced, point(&keys, &placed_table().table_ref(), &EntityId::Binary(key)), "a table not placed is read at Home as before");
+    let home = keys.table(&placed_table().table_ref()).of(&EntityId::Binary(key.clone()));
+    assert_eq!(read(&rtdb_value::id::PlacementClass::Home), home, "a table not placed is read at Home as before");
 }
 
 #[test]

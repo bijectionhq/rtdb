@@ -1418,7 +1418,11 @@ rule FailSessionTransaction {
 -- A row of a typed table other than a bound is read over all of valid time, because its lifetime or a reaction key may compare slices that the write leaves alone.
 -- Such a row whose table keeps valid time is read whole at each write, unless one version settles it over all of valid time.
 -- The entries, the deadlines and the sections derived from those versions equal the ones derived from the whole history, so a record of an earlier build replays to what that build derived.
--- An erase of a row, an Unchanged guard and a claim against an older cut still read every version.
+-- A typed Unchanged guard reads of each row that the change index names the versions after its basis and those that stood there, and of a pinned row only what stands.
+-- So a batch that reads a row and writes it back on the condition that it is unchanged costs the versions since its read, not the history of the row.
+-- A row whose versions leave some of valid time open is still read whole, as the rows of a table with valid time often do.
+-- An erase by unit after the basis that names only versions older than those is a change of nothing the guard selects.
+-- A typed witness, a native claim and an indexed place set against an older cut still read every version.
 -- A put takes its coordinates from its own cells, so a put over a deleted row reads no history.
 -- An exact erase of a row whose newest version is a delete, a delete of a put that an erase by unit redacted, and the key of a deleted row with a folded deadline are read from the whole history, since the newest version hides the put that names them.
 -- An ordered record is never refused for the size of those histories: whatever the writer acknowledged applies at open,

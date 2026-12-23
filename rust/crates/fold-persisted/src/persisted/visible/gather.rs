@@ -136,6 +136,19 @@ pub(crate) fn file_may_add(settled: Option<u64>, last: Option<u64>) -> bool {
     }
 }
 
+/// Whether a version at `position` tells what stood at the basis `since`. A read without a basis takes every version for
+/// that. A version that records no position may be newer than the basis, so it never does.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (since matches Some(basis) ==> position matches Some(at) && at <= basis),
+))]
+pub(super) fn stood_at(since: Option<u64>, position: Option<u64>) -> bool {
+    match (since, position) {
+        (None, _) => true,
+        (Some(basis), Some(at)) => at <= basis,
+        (Some(_), None) => false,
+    }
+}
+
 /// Where `offer` goes among the versions held, newest first: after each that is not older.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     with Ghost(view): Ghost<View<E>>

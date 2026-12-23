@@ -14,10 +14,6 @@ pub(in crate::transact) fn read_keys(
     meta: &rtdb_fold_persisted::history::DbHead, keys: &mut BTreeSet<ReadKey>,
 ) {
     let submit = &request.submit;
-    let typed_point = |table: &TableRef, key: &[u8]| {
-        let placement = class(table);
-        typed_point(lineage_keys, &placement, table, key)
-    };
     let typed_row = |table: &TableRef, key: &[u8]| typed_row(lineage_keys, &class(table), table, key, meta.head().system_time);
     if let Some(expiry) = submit.index_stage_expiry() {
         keys.insert(point(lineage_keys, &cells::definitions(), &entity_id(&cells::definition_id(&expiry.table))));
@@ -55,11 +51,8 @@ pub(in crate::transact) fn read_keys(
             keys.insert(ReadKey::BatchTime { pos: *since });
         }
         match GuardRows::of(request, guard, predicate) {
-            // An absence asks what the row shows now, and any other guard what changed since its basis.
-            GuardRows::Pinned(pinned) => keys.extend(pinned.iter().map(|key| match guard {
-                adapter::Guard::Absent { .. } => typed_row(&predicate.table.table_ref(), key),
-                _ => typed_point(&predicate.table.table_ref(), key),
-            })),
+            // What the row shows now. The next round reads what changed in it since a basis, if the change index names it.
+            GuardRows::Pinned(pinned) => keys.extend(pinned.iter().map(|key| typed_row(&predicate.table.table_ref(), key))),
             GuardRows::Seek(Some(&(through, _))) => {
                 keys.extend(change_keys(predicate, through));
                 keys.insert(ReadKey::BatchTime { pos: through });

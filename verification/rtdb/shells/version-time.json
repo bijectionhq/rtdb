@@ -155,8 +155,8 @@
         "rust/crates/tx/src/transact/adapter_resolve/rows.rs"
       ],
       "require": {
-        "a typed unchanged guard separates later writes and basis images by version": "let\\s*basis\\s*=\\s*Cut\\s*\\{\\s*basis:\\s*Basis::new\\(head\\.basis\\.database_id\\(\\),\\s*since\\.0\\),\\s*system_time:\\s*after\\s*\\};[\\s\\S]*?let\\s*at\\s*=\\s*match\\s*change_position\\(event,\\s*basis,\\s*latest\\)\\s*\\{\\s*Ok\\(position\\)\\s*=>\\s*position,\\s*(?://[^\\n]*\\n\\s*)*Err\\(_\\) if masks\\.hidden_at_both_ends\\(\\) => None,\\s*Err\\(error\\)\\s*=>\\s*return\\s*Ok\\(Err\\(error\\)\\),\\s*\\};[\\s\\S]*?stored\\.push\\(Stored \\{ lo: from, hi: upper, kind, masks, at: at\\.map\\(\\|at\\| at\\.0\\), written: event \\}\\);[\\s\\S]*?row_images\\(&mut changes, defined, id, since, after, &stored, superseded\\)\\?",
-        "a typed unchanged guard checks definition writes after its version": "(?s)for\\s*event\\s*in view\\.reads\\.point\\(&registry, iid\\)\\?\\s*\\{\\s*match\\s*change_position\\(event,\\s*basis,\\s*latest\\)"
+        "a typed unchanged guard separates later writes and basis images by version": "let\\s*basis\\s*=\\s*Cut\\s*\\{\\s*basis:\\s*Basis::new\\(head\\.basis\\.database_id\\(\\),\\s*since\\.0\\),\\s*system_time:\\s*after\\s*\\};[\\s\\S]*?let\\s*at\\s*=\\s*match\\s*change_position\\(event,\\s*basis,\\s*latest\\)\\s*\\{\\s*Ok\\(position\\)\\s*=>\\s*position,\\s*(?://[^\\n]*\\n\\s*)*Err\\(_\\) if masks\\.hidden_at_both_ends\\(\\) => None,\\s*Err\\(error\\)\\s*=>\\s*return\\s*Ok\\(Err\\(error\\)\\),\\s*\\};[\\s\\S]*?stored\\.push\\(Stored \\{ lo: from, hi: upper, kind, masks, at: at\\.map\\(\\|at\\| at\\.0\\), written: event \\}\\);[\\s\\S]*?row_images\\(&mut changes, defined, id, since, after, &stored, superseded \\|\\| older\\)\\?",
+        "a typed unchanged guard checks definition writes after its version": "(?s)for\\s*event\\s*in view\\.reads\\.since\\(&registry, iid, since\\.0\\)\\?\\s*\\{\\s*match\\s*change_position\\(event,\\s*basis,\\s*latest\\)"
       }
     },
     {

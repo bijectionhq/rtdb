@@ -1,5 +1,6 @@
 //! Visible, selected and changed typed rows at retained cuts.
 
+use rtdb_fold_core::erasure::{LedgerBoundary, LedgerTarget};
 use rtdb_index::derive::row_changes::Left;
 use rtdb_typed::judge::{judge_step, row_history::{self, Kind, Masks, Sought, Stored, changed_slices}};
 
@@ -52,6 +53,16 @@ pub(super) fn points<'v>(view: &'v View<'_>, table: &TableRef, keys: BTreeSet<Ve
     all_read(keys.into_iter().map(|key| {
         let iid = view.reads.entity_iid(table, &entity_id(&key))?;
         Ok((key, view.reads.point(table, iid)?))
+    }))
+}
+
+/// The events of the row at each storage key of `keys` of `table` after `since`, and those that stood there, newest first.
+fn changed_points<'v>(
+    view: &'v View<'_>, table: &TableRef, keys: BTreeSet<Vec<u8>>, since: Version,
+) -> Result<Vec<(Vec<u8>, &'v [StoredEvent])>> {
+    all_read(keys.into_iter().map(|key| {
+        let iid = view.reads.entity_iid(table, &entity_id(&key))?;
+        Ok((key, view.reads.since(table, iid, since.0)?))
     }))
 }
 
@@ -285,6 +296,24 @@ fn left(slot: Option<Slot>) -> Left {
 /// What a slot leaves of a version.
 fn slot_left(slot: Slot) -> Left { left(Some(slot)) }
 
+fn mark_of(event: &StoredEvent) -> EraseMark {
+    let header = event.header();
+    EraseMark { time: event.system_from, version: header.version().transaction_version().0, ordinal: header.ordinal() }
+}
+
+/// Whether an erase after the basis names a version older than `oldest`, the oldest one that the read since the basis holds.
+/// Such a version shows at neither end, and the erase is why the change index names the row.
+fn erased_behind(
+    meta: &rtdb_fold_persisted::history::DbHead, boundaries: &[LedgerBoundary], oldest: EraseMark, since: Version, latest: Version,
+) -> bool {
+    boundaries.iter().any(|boundary| match &boundary.target {
+        LedgerTarget::Whole { .. } => false,
+        LedgerTarget::Exact(named) => meta.erase_on_history(boundary.issuer, boundary.version.0)
+            .and_then(|at| judge_step::image_in_window(since.0, latest.0, at.0)) == Some(true)
+            && named.iter().any(|version| *version < oldest && meta.ledger_erase_slot(boundary, *version).is_some()),
+    })
+}
+
 /// Adds the images of one row to `changes`: each slice that is shown at only one of the basis and the predecessor, at the
 /// position of the edit that changed it, or of the first erase after the basis. `false` where the history cannot tell them.
 fn row_images(
@@ -355,16 +384,13 @@ fn place_changes_after(
     let meta = view.meta();
     let mut changes = TableChanges::default();
     let erased_addresses = predicate.erased_addresses();
-    for (key, events) in points(view, &table, changed_rows(view, &def.table, predicate, changed_after)?)? {
+    for (key, events) in changed_points(view, &table, changed_rows(view, &def.table, predicate, changed_after)?, since)? {
         let id = &key;
         // An erase after the basis changes only the rows it hides: their versions stay in the images, so the guard
         // conflicts at their own places and nowhere else in the table. A version an erase by unit named at or before the
         // basis reads as the tombstone it is from then on.
         let masks = |event: &StoredEvent| {
-            let header = event.header();
-            let source = EraseMark {
-                time: event.system_from, version: header.version().transaction_version().0, ordinal: header.ordinal(),
-            };
+            let source = mark_of(event);
             let mut masks = Masks::read(left(erasures.slot(&table, event.iid, source.time, source.version, source.ordinal)));
             if let Some(boundaries) = boundaries.and_then(|rows| rows.get(&event.iid)) {
                 for boundary in boundaries {
@@ -414,8 +440,10 @@ fn place_changes_after(
             }
             stored.push(Stored { lo: from, hi: upper, kind, masks, at: at.map(|at| at.0), written: event });
         }
+        let older = events.last().is_some_and(|oldest| boundaries.and_then(|rows| rows.get(&oldest.iid))
+            .is_some_and(|named| erased_behind(meta, named, mark_of(oldest), since, latest)));
         // The rows of a table without valid time hold at every instant, so each edit there meets the whole slice.
-        if !row_images(&mut changes, defined, id, since, after, &stored, superseded)? { return Ok(Err(untold)); }
+        if !row_images(&mut changes, defined, id, since, after, &stored, superseded || older)? { return Ok(Err(untold)); }
     }
     if def.expires {
         changes.expiring = rows_that_expired(view, defined, predicate, after, commit)?;
@@ -424,7 +452,7 @@ fn place_changes_after(
     let registry = cells::definitions();
     let iid = view.reads.entity_iid(&registry, &entity_id(&cells::definition_id(&def.table)))?;
     let mut redefined = None;
-    for event in view.reads.point(&registry, iid)? {
+    for event in view.reads.since(&registry, iid, since.0)? {
         match change_position(event, basis, latest) {
             Ok(at) => redefined = redefined.into_iter().chain(at).min(),
             Err(error) => return Ok(Err(error)),

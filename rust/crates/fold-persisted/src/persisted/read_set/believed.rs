@@ -1,4 +1,5 @@
-//! The read of a row that a write of it depends on ([`ReadKey::Believed`]).
+//! The read of a row that a write of it depends on ([`ReadKey::Believed`]), and the read of a row since a basis
+//! ([`ReadKey::Since`]).
 //!
 //! A row that every commit writes again has one version that stands, and all its history behind it. The read takes the live
 //! versions first and then the files, the one written last first, and leaves each file whose last position is below the
@@ -11,7 +12,7 @@ use crate::persisted::{
     cold_manifests::matching_cold_tries,
     page_reader::{point_cancelled, route_pages},
     point_routes::Files,
-    visible::BelievedHistory,
+    visible::{BelievedHistory, Window},
 };
 use rtdb_format::{page_ids, page_walk::leaves_out};
 use rtdb_value::coord::Version;
@@ -52,10 +53,26 @@ impl Reader<'_> {
     pub(super) async fn believed_histories(
         &self, table: &TableRef, asked: &[(Iid, Timestamp)], charge: &mut ChargeEvent<'_>,
     ) -> Result<Vec<Vec<StoredEvent>>> {
+        let asked: Vec<_> = asked.iter().map(|(iid, from)| (*iid, Window::standing(*from))).collect();
+        self.windowed_histories(table, &asked, charge).await
+    }
+
+    /// The versions of each row of `asked` written after the position of its basis, or without a position, and those that stood
+    /// at that basis, newest first and without the masks of an erase. The caller supplies distinct ids in increasing order.
+    pub(super) async fn histories_since(
+        &self, table: &TableRef, asked: &[(Iid, u64)], charge: &mut ChargeEvent<'_>,
+    ) -> Result<Vec<Vec<StoredEvent>>> {
+        let asked: Vec<_> = asked.iter().map(|(iid, basis)| (*iid, Window::since(*basis))).collect();
+        self.windowed_histories(table, &asked, charge).await
+    }
+
+    async fn windowed_histories(
+        &self, table: &TableRef, asked: &[(Iid, Window)], charge: &mut ChargeEvent<'_>,
+    ) -> Result<Vec<Vec<StoredEvent>>> {
         let _scratch = self.memory.reserve(asked.len().saturating_mul(2 * size_of::<Iid>() + size_of::<BelievedHistory>()))?;
-        let ids: Vec<Iid> = asked.iter().map(|(iid, _)| *iid).collect();
+        let (ids, histories): (Vec<Iid>, Vec<_>) = asked.iter().map(|(iid, window)| (*iid, BelievedHistory::over(*window))).unzip();
         let iids = ids.as_slice();
-        let mut rows = Rows { iids, histories: asked.iter().map(|(_, from)| BelievedHistory::over(*from)).collect() };
+        let mut rows = Rows { iids, histories };
         for segment in self.snapshot.iter_segments(table) {
             for (&iid, history) in iids.iter().zip(&mut rows.histories) {
                 let mut located = Vec::new();
@@ -166,7 +183,8 @@ impl Reader<'_> {
         let mut events = Vec::with_capacity(wanted);
         for (header, row) in located.into_iter().take(wanted) {
             let Some(event) = read(row)? else { continue };
-            let Some(event) = masked_stored_event(erased, table, event) else {
+            let event = if history.is_raw() { Some(event) } else { masked_stored_event(erased, table, event) };
+            let Some(event) = event else {
                 history.erase(header);
                 break;
             };
@@ -269,6 +287,14 @@ pub(super) mod tests {
             (histories.remove(0), io.visited_pages())
         }
 
+        /// The system times of the versions that a read since `basis` holds, and the pages that it visited.
+        async fn times_since(&self, files: Vec<CatalogTrie>, basis: u64) -> (Vec<i64>, u64) {
+            let (storage, io) = self.storage.observe_io();
+            let reader = Reader::whole(self.snapshot(files), &storage, Arc::clone(&self.memory));
+            let events = reader.histories_since(&self.table, &[(ROW, basis)], &mut |_| Ok(())).await.unwrap().remove(0);
+            (events.iter().map(|event| event.system_from.0).collect(), io.visited_pages())
+        }
+
         async fn believed_times(&self, files: Vec<CatalogTrie>) -> (Vec<i64>, u64) {
             let (events, visited) = self.read(files, Timestamp::MIN).await;
             (events.iter().map(|event| event.system_from.0).collect(), visited)
@@ -317,6 +343,19 @@ pub(super) mod tests {
         }
         let (events, visited) = store.read(files.clone(), Timestamp(99_998)).await;
         assert_eq!((times(events), visited), (vec![100_000, 99_999, 99_998], 1), "a write into the past reads the versions that it ends");
+    }
+
+    #[tokio::test]
+    async fn a_check_since_a_basis_reads_the_changes_after_it_of_a_row_with_a_hundred_thousand_versions() {
+        let store = Store::new();
+        let pages = (0..100).map(|page| {
+            (1..=1_000).rev().map(|at| version(page * 1_000 + at, Interval::ALL, put(at))).collect()
+        }).collect();
+        let files = vec![store.file(1, dated(100_000), pages).await];
+        assert_eq!(store.times_since(files.clone(), 100_000).await, (vec![100_000], 1), "an unchanged row");
+        assert_eq!(store.times_since(files.clone(), 99_998).await, (vec![100_000, 99_999, 99_998], 1));
+        let (times, visited) = store.times_since(files, 99_000).await;
+        assert_eq!((times.len(), times.last(), visited), (1_001, Some(&99_000), 2), "the version of the basis lies on the next page");
     }
 
     #[tokio::test]
@@ -420,6 +459,10 @@ pub(super) mod tests {
                 assert_eq!(store.read(files.clone(), from).await.0, visible::believed(&whole, from));
             }
             let mut reader = Reader::whole(store.snapshot(files), &store.storage, Arc::clone(&store.memory));
+            for basis in 0..=count as u64 {
+                let since = reader.histories_since(&store.table, &[(ROW, basis)], &mut |_| Ok(())).await.unwrap().remove(0);
+                assert_eq!(since, visible::changed_since(&whole, basis));
+            }
             reader.cut.system_time = Timestamp(1 + next(count as u64) as i64);
             let older = reader.point_histories(&store.table, &[ROW], &mut |_| Ok(())).await.unwrap().remove(0);
             let standing = reader.believed_histories(&store.table, &[(ROW, Timestamp::MIN)], &mut |_| Ok(())).await.unwrap().remove(0);

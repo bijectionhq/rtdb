@@ -3,15 +3,45 @@
 //! They are the newest versions down to those that settle that time, or down to its newest erase. A write derives its
 //! entries and its bounds from what stands, so an older version changes nothing (`RTDB.Read.BelievedRead`). Each source is
 //! judged by its headers first, so only a version that is kept is decoded.
+//!
+//! A read since a basis keeps every version written after the basis too, and goes on until the versions at or below the
+//! basis settle that time. So it holds each change since the basis, and what stood there.
 
 use rtdb_format::event::StoredEvent;
 use rtdb_value::{time::EventHeader, timestamp::Timestamp};
 
 use super::{gather, offered};
 
-/// How many of the versions, newest first, stand at the cut from `from` on, and whether they settle that time.
-fn standing(headers: &[EventHeader], from: Timestamp) -> (usize, bool) {
-    match gather::settles(headers, from.0, i64::MAX, |header| offered(*header)) {
+/// What a read of one row asks for.
+#[derive(Clone, Copy, Debug)]
+pub(in crate::persisted) struct Window {
+    /// The least valid time.
+    from: Timestamp,
+    /// The position of the basis. Only the versions at or below it settle the row.
+    since: Option<u64>,
+}
+
+impl Window {
+    /// The versions that stand at the cut from `from` on.
+    pub(in crate::persisted) fn standing(from: Timestamp) -> Self { Self { from, since: None } }
+
+    /// Every version after the position `basis`, and those that stood there. The basis has a position and no system time,
+    /// since the commits on both sides of it may share one.
+    pub(in crate::persisted) fn since(basis: u64) -> Self { Self { from: Timestamp::MIN, since: Some(basis) } }
+
+    /// A version for the count of those that settle the row: one that may be newer than the basis defines no instant.
+    fn judged(self, header: EventHeader) -> gather::Offer {
+        let offer = offered(header);
+        if gather::stood_at(self.since, position(header)) { return offer; }
+        gather::Offer { lo: 0, hi: 0, erases: false, ..offer }
+    }
+}
+
+fn position(header: EventHeader) -> Option<u64> { header.position.and_then(|position| u64::try_from(position.transaction.0).ok()) }
+
+/// How many of the versions, newest first, `window` asks for, and whether they settle it.
+fn standing(headers: &[EventHeader], window: Window) -> (usize, bool) {
+    match gather::settles(headers, window.from.0, i64::MAX, |header| window.judged(*header)) {
         Some(count) => (count, true),
         None => (headers.len(), false),
     }
@@ -19,21 +49,29 @@ fn standing(headers: &[EventHeader], from: Timestamp) -> (usize, bool) {
 
 /// The versions of `events`, a whole history newest first, that stand at its cut from `from` on.
 pub(in crate::persisted) fn believed(events: &[StoredEvent], from: Timestamp) -> &[StoredEvent] {
+    asked_of(events, Window::standing(from))
+}
+
+/// The versions of `events`, a whole history newest first or a read since an earlier basis, that a read since `basis` holds.
+pub(in crate::persisted) fn changed_since(events: &[StoredEvent], basis: u64) -> &[StoredEvent] {
+    asked_of(events, Window::since(basis))
+}
+
+fn asked_of(events: &[StoredEvent], window: Window) -> &[StoredEvent] {
     let headers: Vec<EventHeader> = events.iter().map(StoredEvent::header).collect();
-    events.split_at(standing(&headers, from).0).0
+    events.split_at(standing(&headers, window).0).0
 }
 
 /// Whether `events`, the versions of a row that stand from `from` on, are its whole history: they do not settle that time.
 pub(in crate::persisted) fn is_whole(events: &[StoredEvent], from: Timestamp) -> bool {
     let headers: Vec<EventHeader> = events.iter().map(StoredEvent::header).collect();
-    !standing(&headers, from).1
+    !standing(&headers, Window::standing(from)).1
 }
 
 /// One row's versions as its sources give them.
 #[derive(Debug)]
 pub(in crate::persisted) struct BelievedHistory {
-    /// The least valid time that the read asks for.
-    from: Timestamp,
+    window: Window,
     /// Newest first.
     events: Vec<StoredEvent>,
     settled: bool,
@@ -42,7 +80,11 @@ pub(in crate::persisted) struct BelievedHistory {
 }
 
 impl BelievedHistory {
-    pub(in crate::persisted) fn over(from: Timestamp) -> Self { Self { from, events: Vec::new(), settled: false, erased: None } }
+    pub(in crate::persisted) fn over(window: Window) -> Self { Self { window, events: Vec::new(), settled: false, erased: None } }
+
+    /// Whether the versions come as they are stored. A caller that compares two cuts judges by itself what an erase left of a
+    /// version at each of them.
+    pub(in crate::persisted) fn is_raw(&self) -> bool { self.window.since.is_some() }
 
     /// The version below which none stands: the oldest one held, once those held settle the row, or the newest erased one.
     fn settling(&self) -> Option<EventHeader> {
@@ -56,7 +98,7 @@ impl BelievedHistory {
 
     /// The position of the version that settles the row, where it records one.
     pub(in crate::persisted) fn settled_at(&self) -> Option<u64> {
-        self.settling().and_then(|header| header.position).and_then(|position| u64::try_from(position.transaction.0).ok())
+        self.settling().and_then(position)
     }
 
     /// Whether a file whose last position is `last` may hold a version that stands.
@@ -70,7 +112,7 @@ impl BelievedHistory {
             .collect();
         all.sort_by_key(|(header, _)| std::cmp::Reverse(header.precedence()));
         let headers: Vec<EventHeader> = all.iter().map(|(header, _)| *header).collect();
-        all.iter().take(standing(&headers, self.from).0).filter(|(_, new)| *new).count()
+        all.iter().take(standing(&headers, self.window).0).filter(|(_, new)| *new).count()
     }
 
     /// Adds versions that [`Self::wanted`] chose, as the masks leave them, and drops those that no longer stand.
@@ -78,7 +120,7 @@ impl BelievedHistory {
         self.events.extend(read);
         self.events.sort_by_key(|event| std::cmp::Reverse(event.header().precedence()));
         let headers: Vec<EventHeader> = self.events.iter().map(StoredEvent::header).collect();
-        let (count, settled) = standing(&headers, self.from);
+        let (count, settled) = standing(&headers, self.window);
         self.events.truncate(count);
         self.settled = settled;
     }
@@ -113,8 +155,10 @@ mod tests {
     /// Reads the sources in turn as a read of the store does.
     fn gathered(sources: &[Vec<StoredEvent>]) -> BelievedHistory { gathered_from(Timestamp::MIN, sources) }
 
-    fn gathered_from(from: Timestamp, sources: &[Vec<StoredEvent>]) -> BelievedHistory {
-        let mut held = BelievedHistory::over(from);
+    fn gathered_from(from: Timestamp, sources: &[Vec<StoredEvent>]) -> BelievedHistory { gathered_over(Window::standing(from), sources) }
+
+    fn gathered_over(window: Window, sources: &[Vec<StoredEvent>]) -> BelievedHistory {
+        let mut held = BelievedHistory::over(window);
         for source in sources {
             let headers: Vec<EventHeader> = source.iter().map(StoredEvent::header).collect();
             let wanted = held.wanted(&headers);
@@ -153,6 +197,74 @@ mod tests {
         let unplaced = gathered(&[vec![StoredEvent { position: None, ..put(30, ALWAYS) }]]);
         assert!(unplaced.takes_file(Some(1)), "a version without a position rules no file out");
         assert!(gathered(&[vec![put(30, (0, 5))]]).takes_file(Some(1)), "an open row takes every file");
+    }
+
+    #[test]
+    fn at_one_system_time_the_position_tells_what_stood_at_the_basis() {
+        let at_ten = |position: i64| StoredEvent { system_from: Timestamp(10), ..put(position, ALWAYS) };
+        let whole = [at_ten(5), at_ten(4), at_ten(3)];
+        for (basis, held) in [(5, 1), (4, 2), (3, 3), (2, 3)] {
+            assert_eq!(changed_since(&whole, basis), &whole[..held], "since {basis}");
+            assert_eq!(gathered_over(Window::since(basis), &[whole.to_vec()]).into_events(), &whole[..held]);
+        }
+    }
+
+    #[test]
+    fn a_version_without_a_position_is_kept_as_a_change_and_settles_nothing() {
+        let unplaced = StoredEvent { position: None, ..put(30, ALWAYS) };
+        let whole = [unplaced, put(20, ALWAYS), put(10, ALWAYS)];
+        assert_eq!(changed_since(&whole, 25), &whole[..2]);
+    }
+
+    #[test]
+    fn a_read_since_a_basis_opens_no_file_below_what_stood_there() {
+        let held = gathered_over(Window::since(30), &[vec![put(40, ALWAYS), put(30, ALWAYS)]]);
+        assert!(!held.takes_file(Some(29)) && !held.takes_page(Some(Timestamp(29))));
+        let open = gathered_over(Window::since(35), &[vec![put(40, ALWAYS)]]);
+        assert!(open.takes_file(Some(29)), "the version that stood at the basis is not read yet");
+    }
+
+    #[test]
+    fn a_read_since_any_basis_holds_each_change_after_it_and_shows_what_stood_there() {
+        let mut seed = 0xD1B5_4A32_D192_ED03_u64;
+        let mut next = |below: u64| {
+            seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+            (seed >> 33) % below
+        };
+        for _ in 0..300 {
+            let count = 1 + next(12) as i64;
+            let mut whole: Vec<StoredEvent> = (1..=count).map(|at| {
+                let from = next(20) as i64;
+                let valid = if next(3) == 0 { ALWAYS } else { (from, from + 1 + next(10) as i64) };
+                let operation = match next(8) {
+                    0 => StoredOperation::DELETE,
+                    1 => StoredOperation::Erase,
+                    2 => StoredOperation::Redacted,
+                    _ => StoredOperation::Put(Default::default()),
+                };
+                // Two commits share each system time.
+                StoredEvent { system_from: Timestamp(at / 2), ..version(at, valid, operation) }
+            }).collect();
+            whole.sort_by_key(|event| std::cmp::Reverse(event.header().precedence()));
+            let mut sources = vec![Vec::new(); 3];
+            for event in &whole { sources[next(3) as usize].push(event.clone()); }
+            for basis in 0..=count as u64 + 1 {
+                let read = gathered_over(Window::since(basis), &sources).into_events();
+                assert_eq!(read, changed_since(&whole, basis));
+                sources.reverse();
+                assert_eq!(gathered_over(Window::since(basis), &sources).into_events(), read);
+                assert_eq!(changed_since(changed_since(&whole, basis), basis + 1), changed_since(&whole, basis + 1));
+                let parted = |events: &[StoredEvent]| -> (Vec<StoredEvent>, Vec<StoredEvent>) {
+                    events.iter().cloned().partition(|event| position(event.header()).is_none_or(|at| at > basis))
+                };
+                let ((changes, stood), (every_change, whole_basis)) = (parted(&read), parted(&whole));
+                assert_eq!(changes, every_change, "since {basis}");
+                for at in 0..32 {
+                    let shown = |events: &[StoredEvent]| super::super::selected_event(events, Timestamp(at), None).cloned();
+                    assert_eq!(shown(&stood), shown(&whole_basis), "at {at} of the basis {basis}");
+                }
+            }
+        }
     }
 
     #[test]

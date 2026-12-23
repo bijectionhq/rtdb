@@ -1831,8 +1831,18 @@ mod tests {
         let mark = head.decision_snapshot().unwrap().mark;
         let request = Request::Write(Box::new(delete(&[1; 16])));
         let (at_snapshot, keys) = head.read_keys_for(&request, None).unwrap();
-        let points: BTreeSet<ReadKey> = keys.into_iter().filter(|key| matches!(key, ReadKey::Believed { .. })).collect();
+        // A guard of the same batch asks what changed in the entity since its basis.
+        let points: BTreeSet<ReadKey> = keys.into_iter().flat_map(|key| match key {
+            ReadKey::Believed { table, iid, from } =>
+                vec![ReadKey::Since { table: table.clone(), iid, since: mark.position }, ReadKey::Believed { table, iid, from }],
+            _ => Vec::new(),
+        }).collect();
         assert!(!points.is_empty(), "a delete by id reads its entity");
+        let history = |reads: &ReadSet, key: &ReadKey| match key {
+            ReadKey::Believed { table, iid, from } => reads.believed(table, *iid, *from).unwrap().to_vec(),
+            ReadKey::Since { table, iid, since } => reads.since(table, *iid, *since).unwrap().to_vec(),
+            _ => unreachable!("filtered to points"),
+        };
         let mut reads = prefetch(&at_snapshot, &storage, &points, at_snapshot.cut(), &mut admission).await.unwrap();
 
         decide_at(&mut head, &store, Frame::at(Version(mark.position + 1)), &delete(&[1; 16])).await.unwrap();
@@ -1845,8 +1855,8 @@ mod tests {
         assert!(residual.is_empty(), "a touched point is read nowhere but in memory: {residual:?}");
         let fresh = prefetch(&now, &storage, &points, now.cut(), &mut admission).await.unwrap();
         for key in &points {
-            let ReadKey::Believed { table, iid, from } = key else { unreachable!("filtered to points") };
-            assert_eq!(reads.believed(table, *iid, *from).unwrap(), fresh.believed(table, *iid, *from).unwrap(), "as the head reads it");
+            assert_eq!(history(&reads, key), history(&fresh, key), "as the head reads it");
+            assert_eq!(history(&reads, key).len(), 1, "the delete");
         }
 
         head.acknowledge(mark.position + 1).unwrap();
@@ -1857,8 +1867,7 @@ mod tests {
         let touched = after_ack.touched(mark.position, &written);
         assert!(after_ack.bring_forward(touched, &staged, now.cut(), now.snapshot().lineage_erasures(), &mut admission).unwrap().is_empty());
         for key in &points {
-            let ReadKey::Believed { table, iid, from } = key else { unreachable!("filtered to points") };
-            assert_eq!(after_ack.believed(table, *iid, *from).unwrap(), fresh.believed(table, *iid, *from).unwrap());
+            assert_eq!(history(&after_ack, key), history(&fresh, key));
         }
     }
 

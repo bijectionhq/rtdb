@@ -22,7 +22,7 @@ mod start;
 
 pub use receipt::ReceiptVersion;
 pub(super) use receipt::selected_receipt;
-pub(super) use believed::{BelievedHistory, believed, is_whole};
+pub(super) use believed::{BelievedHistory, Window, believed, changed_since, is_whole};
 pub(super) use gather::page_may_add;
 
 /// Select the newest event covering the requested valid time before

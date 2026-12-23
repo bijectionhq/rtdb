@@ -4,7 +4,7 @@ use super::*;
 /// cut. Charge the receipt slots and every retained event to `admission`.
 /// A read set the admission cannot grow to hold refuses before any effect: `Overloaded{UnpublishedBytes}` under a batch's admission, and as its budget does under a read's.
 /// Without an explicit valid-time bound, `Point`, `Range` and `Seek` keys read complete history (including aged
-/// historical runs), as do `Carriers`, `Shown` and `Keys` without holding it, a `Believed` key reads back to the version that settles its row, while `Count` and `Receipt` keys use their own valid time; use [`prefetch_from`] when the caller
+/// historical runs), as do `Carriers`, `Shown` and `Keys` without holding it, a `Believed` or `Since` key reads back to the version that settles its row, while `Count` and `Receipt` keys use their own valid time; use [`prefetch_from`] when the caller
 /// knows a tighter valid-time lower bound that soundly excludes aged runs.
 /// A table the keys name whose files `head`'s view does not read yet is made resident for this read alone, so a head
 /// installed from a root reads only the tables its reads name.
@@ -12,7 +12,7 @@ pub async fn prefetch(
     head: &impl ReadBasis, storage: &Arc<BufferPool>, keys: &BTreeSet<ReadKey>, basis: impl Into<ReadSet>, admission: &mut Admission,
 ) -> Result<ReadSet> {
     let set: ReadSet = basis.into();
-    let valid_from = if keys.iter().any(|key| matches!(key, ReadKey::Point { .. } | ReadKey::Believed { .. } | ReadKey::Carriers(_)
+    let valid_from = if keys.iter().any(|key| matches!(key, ReadKey::Point { .. } | ReadKey::Believed { .. } | ReadKey::Since { .. } | ReadKey::Carriers(_)
         | ReadKey::Shown(_) | ReadKey::Keys { .. } | ReadKey::Range { .. } | ReadKey::Seek { .. })) {
         Timestamp::MIN
     } else {
@@ -75,6 +75,26 @@ pub async fn prefetch_from(
                 let histories = reader.believed_histories(table, &rows, &mut |event| charge.event(event)).await?;
                 for ((iid, from), events) in rows.into_iter().zip(histories) {
                     set.hold_standing((table.clone(), iid), Standing { from, events });
+                }
+            }
+            ReadKey::Since { table, iid, since } => {
+                // The keys of one row lie together, and what the first of them reads holds what the later ones ask for.
+                let mut rows = vec![(*iid, *since)];
+                let mut later = Vec::new();
+                while let Some(ReadKey::Since { table: next, iid, since }) = keys.peek().copied() {
+                    if next != table { break; }
+                    if rows.last().is_none_or(|(last, _)| last != iid) { rows.push((*iid, *since)); } else { later.push((rows.len() - 1, *since)); }
+                    keys.next();
+                }
+                let histories = reader.histories_since(table, &rows, &mut |event| charge.event(event)).await?;
+                for (row, since) in later {
+                    let ((iid, _), events) = (numbered(&rows, row, miss)?, numbered(&histories, row, miss)?);
+                    let events = visible::changed_since(events, since);
+                    for event in events { charge.event(event)?; }
+                    set.since.insert((table.clone(), *iid, since), events.to_vec());
+                }
+                for ((iid, since), events) in rows.into_iter().zip(histories) {
+                    set.since.insert((table.clone(), iid, since), events);
                 }
             }
             ReadKey::Carriers(read) => {

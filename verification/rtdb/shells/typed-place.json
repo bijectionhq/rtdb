@@ -21,7 +21,7 @@
         "an index entry of a placed table carries the place cell its locality is read from (SHARD-v2 typed place_by)": "if\\s+placed\\s+\\{\\s+cells\\.insert\\(typed::PLACE\\.to_owned\\(\\),\\s+Value::Binary\\(place\\)\\);\\s+\\}",
         "an erase of an index entry of a placed table names its row's place (SHARD-v2 typed place_by)": "let erase = \\|index, key: Vec<u8>, place: Vec<u8>\\| if placed \\{\\s+LoweredOp::Row\\(RowEffect::ErasePlaced \\{ table: index, rows: vec!\\[located\\(&key, &place\\)\\], permit_digest: permit \\}\\)[\\s\\S]{1,950}?entry\\.lower\\(put_entry, erase, end\\)",
         "a record declares only the placements its frame's defines declare (SHARD-v2 typed place_by)": "\\|\\|\\s+tx\\.declared_placements\\(\\)\\.iter\\(\\)\\.any\\(\\|\\(table,\\s+class\\)\\|\\s+declared\\.get\\(table\\)\\s+!=\\s+Some\\(class\\)\\)",
-        "a decision prefetches a typed row at the iid of the place its key carries (SHARD-v2 typed place_by)": "let\\s+typed_point\\s+=\\s+\\|table:\\s+\\&TableRef,\\s+key:\\s+\\&\\[u8\\]\\|\\s+\\{\\s+let\\s+placement\\s+=\\s+class\\(table\\);\\s+typed_point\\(lineage_keys,\\s+\\&placement,\\s+table,\\s+key\\)\\s+\\};"
+        "a decision prefetches a typed row at the iid of the place its key carries (SHARD-v2 typed place_by)": "let\\s+typed_row\\s+=\\s+\\|table:\\s+&TableRef,\\s+key:\\s+&\\[u8\\]\\|\\s+typed_row\\(lineage_keys,\\s+&class\\(table\\),\\s+table,\\s+key,\\s+meta\\.head\\(\\)\\.system_time\\);"
       }
     },
     {

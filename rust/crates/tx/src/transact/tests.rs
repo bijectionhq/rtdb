@@ -10,6 +10,7 @@ use crate::valid_time::ValidTimeBound;
 
 use super::*;
 
+mod basis_reads;
 mod pairs;
 mod text_definitions;
 

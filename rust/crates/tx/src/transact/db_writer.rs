@@ -84,7 +84,11 @@ pub(crate) fn least_read(table: &TableRef, from: Timestamp) -> Timestamp {
     if typed_data_table(table) && !bound { Timestamp::MIN } else { from }
 }
 
-/// The read of every version of the row `iid` of `table`, which an erase and a check against an older cut need.
+/// The read of the row `iid` of `table` that tells what changed in it after the position `since`, and what stood there. A row
+/// that every commit writes again costs it the versions since then, not all of them.
+pub(crate) fn changes_read(table: &TableRef, iid: Iid, since: u64) -> ReadKey { ReadKey::Since { table: table.clone(), iid, since } }
+
+/// The read of every version of the row `iid` of `table`, which an erase and a witness against an older cut need.
 pub(crate) fn history_read(table: &TableRef, iid: Iid) -> ReadKey { ReadKey::Point { table: table.clone(), iid } }
 
 /// The read of what an erase of the whole row `iid` of `table` asks of its older versions: their labels, under every rule that
@@ -115,11 +119,6 @@ fn key_place(table: &TableRef, id: &EntityId) -> Option<EntityId> {
 fn typed_iid(lineage_keys: &LineageKeys, class: &rtdb_value::id::PlacementClass, table: &TableRef, key: &[u8]) -> Iid {
     crate::typed::placer::row_iid(lineage_keys, class, table, key)
         .unwrap_or_else(|_| lineage_keys.table(table).of(&EntityId::Binary(key.to_vec())))
-}
-
-/// [`history_read`] of the typed row stored at `key`.
-pub(crate) fn typed_point(lineage_keys: &LineageKeys, class: &rtdb_value::id::PlacementClass, table: &TableRef, key: &[u8]) -> ReadKey {
-    history_read(table, typed_iid(lineage_keys, class, table, key))
 }
 
 /// [`row_read`] of the typed row stored at `key`.
@@ -352,6 +351,13 @@ impl<'a> Reads<'a> {
     pub(crate) fn believed(&self, table: &TableRef, iid: Iid, from: Timestamp) -> Result<&[StoredEvent]> {
         self.held(row_read(table, iid, from))?;
         self.set.believed(table, iid, least_read(table, from))
+    }
+
+    /// The events of the row `iid` after the position `since`, and those that stood there, newest first and as they are stored
+    /// ([`changes_read`]).
+    pub(crate) fn since(&self, table: &TableRef, iid: Iid, since: u64) -> Result<&[StoredEvent]> {
+        self.held(changes_read(table, iid, since))?;
+        self.set.since(table, iid, since)
     }
 
     /// What the versions of a row ever showed in the columns of `read`.

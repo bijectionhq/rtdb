@@ -61,6 +61,7 @@ pub struct ReadSet {
     cut: Cut,
     points: BTreeMap<(TableRef, Iid), Vec<StoredEvent>>,
     believed: BTreeMap<(TableRef, Iid), Standing>,
+    since: BTreeMap<(TableRef, Iid, u64), Vec<StoredEvent>>,
     carriers: BTreeMap<CarrierRead, Carriers>,
     shown: BTreeMap<ShownRead, Shown>,
     ranges: BTreeMap<(TableRef, Vec<u8>, Vec<u8>), Vec<(Vec<u8>, Vec<StoredEvent>)>>,
@@ -91,7 +92,7 @@ impl From<Cut> for ReadSet {
 
 impl ReadSet {
     fn new(cut: Cut) -> Self {
-        Self { cut, points: BTreeMap::new(), believed: BTreeMap::new(), carriers: BTreeMap::new(), shown: BTreeMap::new(), ranges: BTreeMap::new(), keys: BTreeMap::new(), seeks: BTreeMap::new(), counts: BTreeMap::new(), counted: BTreeMap::new(), receipts: BTreeMap::new(),
+        Self { cut, points: BTreeMap::new(), believed: BTreeMap::new(), since: BTreeMap::new(), carriers: BTreeMap::new(), shown: BTreeMap::new(), ranges: BTreeMap::new(), keys: BTreeMap::new(), seeks: BTreeMap::new(), counts: BTreeMap::new(), counted: BTreeMap::new(), receipts: BTreeMap::new(),
             batch_times: BTreeMap::new(), coverages: BTreeMap::new(), settled_deadlines: BTreeMap::new(), reaction_keys: None, reaction_layouts: BTreeMap::new(), account: Account::EMPTY }
     }
 
@@ -125,6 +126,7 @@ impl ReadSet {
         let batches = batches_table();
         let named = |table: &TableRef| *table != receipts && *table != definitions && *table != batches && !folds.contains(table);
         for (table, iid) in self.points.keys().chain(self.believed.keys()).filter(|(table, _)| named(table)) { read.row(table, *iid); }
+        for (table, iid, _) in self.since.keys().filter(|(table, ..)| named(table)) { read.row(table, *iid); }
         for (carried, found) in &self.carriers {
             read.row(&carried.table, carried.iid);
             read.units(found.versions.values().flatten().chain(&found.later).cloned());
@@ -135,6 +137,7 @@ impl ReadSet {
         }
         let believed = self.believed.iter().map(|(row, held)| (row, &held.events));
         let histories = self.points.iter().chain(believed).map(|((table, _), events)| (table, events.as_slice()))
+            .chain(self.since.iter().map(|((table, ..), events)| (table, events.as_slice())))
             .chain(self.ranges.iter().chain(&self.seeks)
                 .flat_map(|((table, _, _), rows)| rows.iter().map(move |(_, events)| (table, events.as_slice()))));
         for (table, events) in histories.filter(|(table, _)| **table != receipts) {
@@ -166,6 +169,8 @@ impl ReadSet {
                 let row = (table.clone(), *iid);
                 self.believed.get(&row).is_some_and(|held| held.from <= *from) || self.points.contains_key(&row)
             }
+            ReadKey::Since { table, iid, since } =>
+                self.since.contains_key(&(table.clone(), *iid, *since)) || self.points.contains_key(&(table.clone(), *iid)),
             ReadKey::Carriers(read) => self.carriers.contains_key(read),
             ReadKey::Shown(read) => self.shown.contains_key(read),
             ReadKey::Range { table, lo, hi } => self.ranges.contains_key(&(table.clone(), lo.clone(), hi.clone())),
@@ -185,6 +190,7 @@ impl ReadSet {
         }
         self.points.extend(other.points);
         for (row, read) in other.believed { self.hold_standing(row, read); }
+        self.since.extend(other.since);
         self.carriers.extend(other.carriers);
         self.shown.extend(other.shown);
         self.ranges.extend(other.ranges);
@@ -240,6 +246,13 @@ impl ReadSet {
         let row = (table.clone(), iid);
         if let Some(held) = self.believed.get(&row).filter(|held| held.from <= from) { return Ok(&held.events); }
         self.points.get(&row).map(|history| visible::believed(history, from)).ok_or_else(miss)
+    }
+
+    /// The versions of the entity `iid` in `table` written after the position `since`, and those that stood there, newest first
+    /// and as they are stored ([`ReadKey::Since`]). A set that holds the whole history answers from it.
+    pub fn since(&self, table: &TableRef, iid: Iid, since: u64) -> Result<&[StoredEvent]> {
+        if let Some(held) = self.since.get(&(table.clone(), iid, since)) { return Ok(held); }
+        self.points.get(&(table.clone(), iid)).map(|history| visible::changed_since(history, since)).ok_or_else(miss)
     }
 
     /// The answer to `read`.
