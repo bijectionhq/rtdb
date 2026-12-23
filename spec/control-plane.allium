@@ -292,6 +292,8 @@
 -- With recovery activation closed, Control returns typed unavailability for those routes.
 -- A process of a deployment that configures region recovery still starts while activation is closed, and reports at error level that no recovery runs.
 -- The fence first records Control's admitted loss decision and its partner reader expiry against exactly the expected generation; another reader expiry for the same loss is fenced.
+-- A loss is admitted only if it names the newest certified cut of the source Cell, and the source Cell publishes no further cut once a loss is admitted.
+-- What an import brings back is therefore the newest complete cut, and the signed birth of each replacement names it.
 -- An independent authority compares the admitted loss and generation and permanently retires the source Cell's writer authority for all databases.
 -- A matching fence retry returns the committed receipt only at the exact successor generation, and an operation with changed coordinates cannot reuse it.
 -- An attempted admission or retirement without confirmed settlement retains uncertainty.

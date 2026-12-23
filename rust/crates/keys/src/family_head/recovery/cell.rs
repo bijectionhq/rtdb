@@ -201,7 +201,7 @@ pub trait CoverageJournal: Send + Sync {
     async fn barrier(&self, cell: &str, barrier: NonZeroU64) -> Result<CellBarrier>;
 
     /// Compare the manifest against the frozen census and dependency-closed positions at its barrier.
-    /// Commit only when the complete vector agrees and the new coverage advances the current publication.
+    /// Commit only when the complete vector agrees, the new coverage advances the current publication and no loss is admitted.
     /// Return the original committed link on exact retry.
     async fn publish(&self, manifest: &CellManifest, digest: [u8; 32]) -> Result<IssuerMark>;
 }
@@ -483,7 +483,7 @@ pub trait WriterJournal: Send + Sync {
     async fn read_generation(&self, source_cell: &str) -> Result<WriterGeneration>;
 
     /// Record Control's admitted loss decision and its still-live reader grant against exactly the generation the
-    /// loss expects. While the writer still serves, the same loss may renew its grant to a strictly later live expiry.
+    /// loss expects, and only if the loss names the newest certified cut. While the writer still serves, the same loss may renew its grant to a strictly later live expiry.
     /// A retry no later than the recorded grant, or than the grant of a fence already settled for this loss, is
     /// applied; a renewal after the fence settles, and any other decision, is fenced.
     async fn admit_loss(&self, admitted: &AdmittedLoss) -> Result<()>;

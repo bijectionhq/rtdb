@@ -421,7 +421,7 @@ Not built, and each blocks the activation of regional recovery:
 ### Where the way back can stop
 
 The way is: the barrier, an image of each database in both regions, the manifest, the declared loss with its fence, the import, and the first write of the replacement.
-What comes back is the newest published manifest and never a mixture of two.
+What comes back is the newest published manifest and never a mixture of two (`RTDB.System.RegionReturn`).
 
 | Where | What stops it | What ends it, and who sees it |
 | --- | --- | --- |
@@ -444,8 +444,9 @@ It receives history, never keys (RG-673(2)): whatever Control restores into it a
 `ReadCellRecovery` obtains the latest certificate and its live key-home view on the surviving Control operator connection.
 The view carries the Cell writer generation from the same observation: the serving generation, which a declared loss must name as its expected generation, with any loss already admitted against it and that loss's current reader expiry, or the settled fence.
 Control reads the expected generation there; no operator supplies it.
-`FenceRegionLoss` carries Control's admitted loss decision with the expiry of its partner-region reader grant; the writer authority records that decision in the writer journal against exactly the generation the loss expects (`WriterJournal::admit_loss`), then compares the admitted loss and the enrolled Cell-wide writer generation.
+`FenceRegionLoss` carries Control's admitted loss decision with the expiry of its partner-region reader grant; the writer authority records that decision in the writer journal against exactly the generation the loss expects (`WriterJournal::admit_loss`), and only if the loss names the newest certified cut, then compares the admitted loss and the enrolled Cell-wide writer generation.
 While the writer still serves, the same admitted loss may renew its reader grant: a `FenceRegionLoss` naming a strictly later, still-live expiry records the renewal (`CellChange::RenewReader`) and fences with it, so a grant that expired before the compare no longer strands the loss.
+An import reads only the newest cut, and only if the loss names it. So a loss that names an older one is refused with a conflict, and the caller reads the certificate again. Once a loss is admitted, the source Cell publishes no further cut, even while it still runs. Lean `RTDB.System.RegionReturn` proves from the two that a fenced Cell always brings back its newest complete cut.
 Renewal is monotone and retry-stable: a retry naming the recorded expiry is applied, an earlier expiry never lowers it and fences only under the recorded one, and once the fence settles a later expiry is fenced, as is any other loss.
 The committed receipt permanently retires the lost Cell's writer generation and binds the exact manifest and expiring partner reader.
 Enrolled writers read the same authority before sending and before returning an acknowledgement.

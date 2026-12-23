@@ -1,21 +1,23 @@
 //! Which change of a recovery witness record moves it forward.
 //!
-//! The witness admits one loss of a serving writer generation and lets that loss renew its reader grant, always to a later
-//! expiry that has not passed (`grant_step`). A database's newest certificate publication gives way only to one of the
-//! same bucket class that covers more and expires no earlier (`publication_advances`), so an expired newest publication
-//! rules out every older one. A put whose reply was lost counts as applied only when the item reads back at the version that
+//! The witness admits one loss of a serving writer generation, and only one that names the newest certified cut of the Cell. It
+//! lets that loss renew its reader grant, always to a later expiry that has not passed (`grant_step`). A database's newest
+//! certificate publication gives way only to one of the same bucket class that covers more and expires no earlier
+//! (`publication_advances`), so an expired newest publication rules out every older one. A put whose reply was lost counts as applied only when the item reads back at the version that
 //! put would have given it, holding its exact bytes (`next_version`, `put_landed`).
 //!
 //! The admitted loss retires the writer generation that it expected, while its reader grant runs (`retires`). A family revision
-//! is written only after its committed predecessor (`revision_follows`), a Cell publication only over an older barrier
-//! (`barrier_advances`), and a restore exposure moves only to a later family revision (`exposure_step`).
+//! is written only after its committed predecessor (`revision_follows`), a Cell publication only over an older barrier and never
+//! once a loss is admitted (`publication_step`), so the newest cut stays the one that the loss names. A restore exposure moves only
+//! to a later family revision (`exposure_step`).
 //!
 //! A page of recovery buckets takes a bucket once, only while its epoch is free and nothing that expires by its expiry was
 //! destroyed there (`bucket_registration`). A bucket leaves the page once (`bucket_closure`), and its floor only rises
 //! (`bucket_floor`).
 //!
 //! `verification/verus/witness_record` mounts this file. The link area of the same name binds the family journal and the
-//! exposure to Lean `RTDB.Erase.FamilyHead`; the other rules have no Lean counterpart.
+//! exposure to Lean `RTDB.Erase.FamilyHead`, and the publication and the admission of a loss to `RTDB.System.RegionReturn`. The other
+//! rules have no Lean counterpart.
 
 #![allow(unexpected_cfgs)]
 
@@ -30,7 +32,21 @@ pub enum GrantStep {
     Admit,
     /// The recorded loss extends its grant.
     Renew,
+    /// The loss names a cut that is not the newest one.
+    Outdated,
     Refuse,
+}
+
+/// What the witness does with a certified cut of a whole Cell.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+// lean-link: witness_record
+pub enum PublicationStep {
+    Publish,
+    /// The Cell has a cut of this barrier or of a later one.
+    Stale,
+    /// A loss of the Cell is admitted or settled.
+    Lost,
 }
 
 /// What the witness does with a restore exposure when one is registered for the same loss, source, cut and replacement.
@@ -68,6 +84,25 @@ pub open spec fn follows(last: Option<nat>, revision: nat) -> bool {
     match last { Some(last) => revision == last + 1, None => revision == 1 }
 }
 
+/// `unheld` says that the record holds no loss yet, `newest` that the loss names the newest certified cut of the Cell.
+// lean-link: witness_record = RTDB.System.RegionReturn.declares
+pub open spec fn declares(unheld: bool, newest: bool) -> bool {
+    unheld && newest
+}
+
+/// `lost` says that a loss is admitted or settled, `latest` and `next` are barriers.
+// lean-link: witness_record = RTDB.System.RegionReturn.published
+pub open spec fn published(lost: bool, latest: Option<nat>, next: nat) -> PublicationStep {
+    if lost {
+        PublicationStep::Lost
+    } else {
+        match latest {
+            Some(latest) => if latest < next { PublicationStep::Publish } else { PublicationStep::Stale },
+            None => PublicationStep::Publish,
+        }
+    }
+}
+
 /// `same` says that both exposures observed one family identity, `held` and `observed` are the revisions that they observed.
 // lean-link: witness_record = RTDB.Erase.FamilyHead.registerExposure
 pub open spec fn exposed(same: bool, held: nat, observed: nat) -> ExposureStep {
@@ -77,18 +112,22 @@ pub open spec fn exposed(same: bool, held: nat, observed: nat) -> ExposureStep {
 } // verus!
 
 /// The step for a loss that expects the writer generation `expected` and asks for a grant until `until`, at the witness
-/// time `now`. `held` is the loss the record already holds: whether it is this one, and until when its grant runs.
+/// time `now`. `held` is the loss the record already holds: whether it is this one, and until when its grant runs. `newest` says that
+/// the loss names the newest certified cut of the Cell. A fence over another cut would bring back no database.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out is Admit <==> serving == expected && now < until && held is None,
+        out is Admit <==> serving == expected && now < until && declares(held is None, newest),
+        out is Outdated <==> serving == expected && now < until && held is None && !newest,
         out is Renew <==> serving == expected && now < until && held matches Some(held) && held.0 && held.1 < until,
 ))]
-pub fn grant_step(serving: u64, expected: u64, held: Option<(bool, i64)>, until: i64, now: i64) -> GrantStep {
+pub fn grant_step(
+    serving: u64, expected: u64, held: Option<(bool, i64)>, newest: bool, until: i64, now: i64,
+) -> GrantStep {
     if serving != expected || now >= until {
         return GrantStep::Refuse;
     }
     match held {
-        None => GrantStep::Admit,
+        None => if newest { GrantStep::Admit } else { GrantStep::Outdated },
         Some((same_loss, held_until)) => {
             if same_loss && held_until < until { GrantStep::Renew } else { GrantStep::Refuse }
         }
@@ -143,14 +182,15 @@ pub fn retires(serving: u64, expected: u64, same_grant: bool, until: i64, now: i
     serving == expected && same_grant && now < until
 }
 
-/// Whether a Cell publication at the barrier `next` replaces the latest one, at the barrier `latest`.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (match latest { Some(latest) => latest < next, None => true }),
-))]
-pub fn barrier_advances(latest: Option<u64>, next: u64) -> bool {
+/// The step for a Cell publication at the barrier `next` over the latest one, at the barrier `latest`, as `published` says.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == published(lost, natural(latest), next as nat)))]
+pub fn publication_step(lost: bool, latest: Option<u64>, next: u64) -> PublicationStep {
+    if lost {
+        return PublicationStep::Lost;
+    }
     match latest {
-        Some(latest) => latest < next,
-        None => true,
+        Some(latest) => if latest < next { PublicationStep::Publish } else { PublicationStep::Stale },
+        None => PublicationStep::Publish,
     }
 }
 

@@ -46,7 +46,7 @@ use super::{
         WriterGeneration, WriterJournal,
     },
 };
-use record_step::{ExposureStep, GrantStep, PageStep, next_version, put_landed};
+use record_step::{ExposureStep, GrantStep, PageStep, PublicationStep, next_version, put_landed};
 use crate::{
     errors::KEY_HOME,
     family_head::{FamilyAddress, FamilyWitness, FamilyWitnessRead, HeadIdentity, retired_floor::{expired, raised}},
@@ -924,6 +924,8 @@ impl WriterJournal for RecoveryWitness {
     /// Record Control's admitted loss decision against the serving generation, with its still-live reader grant.
     /// While the writer still serves, the same loss may renew its grant to a strictly later expiry; a grant no later
     /// than the recorded one is already covered. Once the fence settles, no renewal applies.
+    /// The loss names the newest certified cut, and no later one is published over an admitted loss: an import reads only the newest
+    /// cut, so a fence that names an older one would bring back nothing.
     async fn admit_loss(&self, admitted: &AdmittedLoss) -> Result<()> {
         let AdmittedLoss { loss, reader_expires_at } = admitted;
         let reader_expires_at = *reader_expires_at;
@@ -931,11 +933,16 @@ impl WriterJournal for RecoveryWitness {
         self.change_cell(&loss.source_cell, |record, now| {
             let WriterRecord::Serving { generation, admitted: held } = &record.writer else { return Err(writer_fenced()) };
             let held = held.as_ref().map(|current| (current.loss == *loss, current.reader_expires_at.0));
+            let newest = record.latest.as_ref().is_some_and(|latest| latest.digest == loss.manifest_digest);
             let change = match record_step::grant_step(
-                generation.get(), loss.expected_writer_generation.get(), held, reader_expires_at.0, now.0,
+                generation.get(), loss.expected_writer_generation.get(), held, newest, reader_expires_at.0, now.0,
             ) {
                 GrantStep::Admit => CellChange::AdmitLoss(&admitted),
                 GrantStep::Renew => CellChange::RenewReader(&admitted),
+                GrantStep::Outdated => return Err(Anomaly::from_code(
+                    Kind::Conflict(ConflictKind::Conflict).code(),
+                    "The declared loss does not name the newest certified cut of the Cell. Read the cut again",
+                )),
                 GrantStep::Refuse => return Err(writer_fenced()),
             };
             record.writer = WriterRecord::Serving { generation: loss.expected_writer_generation, admitted: Some(admitted.clone()) };
@@ -1003,11 +1010,12 @@ impl CoverageJournal for RecoveryWitness {
         let live = self.live_buckets_of(&manifest.cell, covered_databases(manifest)).await?;
         let live = super::cell::buckets_by_database(&live);
         self.change_cell(&manifest.cell, |record, now| {
-            if !record_step::barrier_advances(record.latest.as_ref().map(|latest| latest.barrier.get()), manifest.barrier.get()) {
-                return Err(fault("The Cell manifest does not advance the current publication"));
-            }
-            if !matches!(record.writer, WriterRecord::Serving { .. }) {
-                return Err(writer_fenced());
+            let lost = !matches!(record.writer, WriterRecord::Serving { admitted: None, .. });
+            let latest = record.latest.as_ref().map(|latest| latest.barrier.get());
+            match record_step::publication_step(lost, latest, manifest.barrier.get()) {
+                PublicationStep::Publish => {}
+                PublicationStep::Stale => return Err(fault("The Cell manifest does not advance the current publication")),
+                PublicationStep::Lost => return Err(writer_fenced()),
             }
             for cut in &manifest.databases {
                 let live = live.get(&cut.bucket.database).into_iter().flatten().find(|live| live.bucket == cut.bucket)

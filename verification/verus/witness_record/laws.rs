@@ -1,5 +1,5 @@
 // What a run of changes leaves in a recovery witness record (`rtdb_keys` `RecoveryWitness`).
-use crate::record_step::{ExposureStep, GrantStep, PageStep, bucket_closure, bucket_floor, bucket_registration, exposure_step, grant_step, next_version, publication_advances, put_landed, retires, revision_follows};
+use crate::record_step::{ExposureStep, GrantStep, PageStep, PublicationStep, bucket_closure, bucket_floor, bucket_registration, exposure_step, grant_step, next_version, publication_advances, publication_step, put_landed, retires, revision_follows};
 use vstd::prelude::*;
 
 verus! {
@@ -15,7 +15,7 @@ pub fn no_renewal_shortens_a_grant(generation: u64, first: i64, requests: &[(i64
         decreases requests@.len() - at,
     {
         let (asked, now) = requests[at];
-        match grant_step(generation, generation, Some((true, until)), asked, now) {
+        match grant_step(generation, generation, Some((true, until)), true, asked, now) {
             GrantStep::Renew => { until = asked; }
             _ => {}
         }
@@ -25,9 +25,31 @@ pub fn no_renewal_shortens_a_grant(generation: u64, first: i64, requests: &[(i64
 }
 
 /// A second loss never takes over the generation that another loss holds.
-pub fn another_loss_is_refused(serving: u64, expected: u64, held_until: i64, until: i64, now: i64) {
-    let step = grant_step(serving, expected, Some((false, held_until)), until, now);
+pub fn another_loss_is_refused(serving: u64, expected: u64, held_until: i64, newest: bool, until: i64, now: i64) {
+    let step = grant_step(serving, expected, Some((false, held_until)), newest, until, now);
     assert(step is Refuse);
+}
+
+/// `latest` is the barrier of the newest cut when a loss that names the cut of the barrier `named` asks to be admitted. Over any
+/// run of later publications, the newest cut stays the one that an admitted loss names.
+pub fn an_admitted_loss_keeps_naming_the_newest_cut(
+    generation: u64, latest: u64, named: u64, until: i64, now: i64, later: &[u64],
+) -> (out: (bool, u64))
+    ensures out.0 ==> out.1 == named,
+{
+    let lost = matches!(grant_step(generation, generation, None, latest == named, until, now), GrantStep::Admit);
+    let mut newest = latest;
+    let mut at = 0usize;
+    while at < later.len()
+        invariant at <= later@.len(), lost ==> newest == named,
+        decreases later@.len() - at,
+    {
+        if matches!(publication_step(lost, Some(newest), later[at]), PublicationStep::Publish) {
+            newest = later[at];
+        }
+        at = at + 1;
+    }
+    (lost, newest)
 }
 
 /// The newest publication, each `(expiry, covered position)`, expires no earlier and covers no less than any that it
@@ -53,7 +75,7 @@ pub fn an_expired_newest_rules_out_the_older(first: (i64, u64), later: &[(bool, 
 /// A loss that asked once more after its grant could still retire the writer finds its grant recorded, and another loss
 /// retires nothing.
 pub fn only_the_recorded_loss_retires(generation: u64, held: (bool, i64), until: i64, now: i64) {
-    let renewed = grant_step(generation, generation, Some(held), until, now);
+    let renewed = grant_step(generation, generation, Some(held), true, until, now);
     let retired = retires(generation, generation, held.0, held.1, now);
     assert(!held.0 ==> renewed is Refuse && !retired);
     assert(retired ==> now < held.1);
