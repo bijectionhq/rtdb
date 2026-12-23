@@ -9,7 +9,7 @@ use std::{collections::BTreeMap, path::PathBuf, sync::Arc};
 
 use arrow_schema::DataType;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_catalog::{PublishRecord, io::read_event_page};
+use rtdb_catalog::{PublishRecord, RecordedUnits, io::read_event_page};
 use rtdb_columnar::FundedBatch;
 use rtdb_fold_persisted::{PartitionValue, index::Maintained, persisted::{data_told, metadata_told}, snapshot::Snapshot};
 use rtdb_format::{batch::EventBatch, event::{EncodedEvent, EventPositionLayout, PageEvent}, ipc::ArrowFileWriter};
@@ -24,7 +24,7 @@ use rtdb_catalog::account::{Accounted, Grants, Tally};
 use crate::compact::{key::same_time_key, row_fate::{Fate, Found, judge}, step::{MergeStep, needs_same_time_resolution, resolve_same_time}};
 pub use crate::compact::route::{RecencyPartition, recency_partition};
 pub(crate) use input_io::{PrimaryData, RETAINED_INPUT_METADATA_BYTES, open_metadata, primary_data_budget};
-use input_io::{InputMetadata, InputSegment, decoded_bound};
+use input_io::{HeldUnits, InputMetadata, InputSegment, decoded_bound};
 use schema::{OutputSchema, merged_put_schema};
 
 #[derive(Clone, Debug)]
@@ -315,9 +315,10 @@ impl SegmentCompactor {
             let mut data = run_offloaded(self.monotonic.as_ref(), move || data.read(&memory, &token, Ok)).await.map_err(of_data)?;
             data.hold_to(&opened, &self.memory).map_err(of_data)?;
             metadata.push(opened);
+            let units = HeldUnits::of(RecordedUnits::read(&job.table, input.trie(), &self.store, &self.memory).await?);
             inputs.push(InputSegment {
                 name: input.name(), data_key, key, data, cap: input.cap(), owned: input.trie().owned.clone(), data_digest: input.data_digest(),
-                rows: input.recorded_rows(),
+                rows: input.recorded_rows(), units,
             });
         }
         let include_admissions = inputs.iter().any(|input| input.data.reader.schema().index_of(rtdb_format::event::WRITE_ADMISSION_FIELD).is_ok());
@@ -416,6 +417,14 @@ impl SegmentCompactor {
                 page, rows: passed_over,
             });
         }
+        // An erase searches the files whose filter and set name its unit. The output gets both from its own rows, so the rewrite
+        // repairs them too, and the mask below judges each row by its own units.
+        if input.units.is_recorded() {
+            for event in &events {
+                let units = rtdb_catalog::erasure_units_of(&job.table, event, &self.memory)?;
+                input.units.hold_to(units, |unit| job.mask.as_deref().is_some_and(|mask| mask.closes(&unit.0)));
+            }
+        }
         // Whether a row stays by what was found of it, counted by the one decision of its fate.
         let mut stays = |found: Found| {
             let (counted, fate) = judge(*tally, &found);
@@ -490,6 +499,7 @@ impl SegmentCompactor {
         let mut tallies = vec![Tally::default(); inputs.len()];
         let mut marker = false;
         let read_job = Arc::new(job.clone());
+        for input in inputs.iter_mut() { input.units.restart(); }
         for task in &plan.tasks {
             if cancellation.is_cancelled() { return Err(crate::closed()); }
             let mut rows = Vec::new();
@@ -621,6 +631,9 @@ impl SegmentCompactor {
                 }
             }
             self.monotonic.yield_now().await;
+        }
+        for input in inputs.iter() {
+            if let Some(missed) = input.units.missed(self.database.uuid(), &job.table, &input.data_key) { self.observer.units_missed(&missed); }
         }
         // Every input is judged, so that one refusal names each file the next plan must leave out.
         let (mut accounted, mut refused, mut found) = (Accounted::none(self.database), Vec::new(), Vec::new());

@@ -19,6 +19,9 @@ pub const UNACCOUNTED: Code = Code::new("rtdb.maintenance/unaccounted-row", Kind
 /// A rewrite read rows outside the time bounds that their file records. Reads may have left them out. The rewrite goes on and
 /// writes bounds that hold them.
 pub const OUTSIDE_BOUNDS: Code = Code::new("rtdb.maintenance/rows-outside-bounds", Kind::Fault(FaultKind::Internal));
+/// A rewrite read rows with a unit that their file's unit filter or unit set leaves out, so an erase of the unit may have passed
+/// the file over. The rewrite goes on and writes evidence that names every unit of its rows.
+pub const UNITS_MISSED: Code = Code::new("rtdb.maintenance/units-missed", Kind::Fault(FaultKind::Internal));
 /// A worker's reply that is no publication of the job it was asked for: its record does not decode, or its counts do not
 /// close, or it publishes something else. The same build gives it again.
 pub const UNUSABLE_REPLY: Code = Code::new("rtdb.jobs/unusable-reply", Kind::Fault(FaultKind::Internal));

@@ -1,9 +1,9 @@
-use std::io::Write;
+use std::{collections::BTreeSet, io::Write};
 use rtdb_catalog::PublishRecord;
 use rtdb_fold_persisted::catalog::BoundedCatalog;
 use rtdb_format::table_keys::TrieKey;
 use rtdb_blob::key::ObjectKey;
-use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::TableRef, object::{ObjectName, PhysicalObjectName, published_object_key}};
+use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::TableRef, object::{ObjectName, PhysicalObjectName, published_object_key}, unit_digest::UnitDigest};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
@@ -280,6 +280,49 @@ impl std::fmt::Display for OutsideBounds {
     }
 }
 
+/// Reports of a file whose unit filter or unit set leaves out a unit of one of its rows, one for each time a rewrite reads such
+/// a file. The merge that finds one writes a file with right evidence, so a file is reported until its merge is published.
+pub const UNITS_MISSED_TOTAL: &str = "rtdb_units_missed_total";
+
+/// Units that a file's rows carry and its unit evidence leaves out. An erase of such a unit may have passed the file over.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MissedUnits {
+    pub database: uuid::Uuid,
+    pub table: TableRef,
+    /// The store key of the file's data object.
+    pub file: String,
+    /// The rows that carry such a unit.
+    pub rows: u64,
+    /// Every such unit that an erase on record closes. The rewrite leaves its content out.
+    pub closed: BTreeSet<UnitDigest>,
+    /// The others, at most [`Self::MOST_OPEN`] of them.
+    pub open: BTreeSet<UnitDigest>,
+}
+
+impl MissedUnits {
+    pub const MOST_OPEN: usize = 64;
+}
+
+/// What an operator reads: the units by digest, which receipts may be false and what the rewrite does.
+impl std::fmt::Display for MissedUnits {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let named = |units: &BTreeSet<UnitDigest>| {
+            units.iter().map(|unit| rtdb_value::ordered_hex::hex_bytes(&unit.0)).collect::<Vec<_>>().join(", ")
+        };
+        write!(formatter, "The unit filter or the unit set of {} of table {} leaves out units of {} rows. An erase of such a unit may \
+            have passed the file over, and a purge receipt for it may have been false. ",
+            self.file, self.table.schema_and_table(), self.rows)?;
+        if !self.closed.is_empty() {
+            write!(formatter, "Erases on record close these units, and this rewrite leaves out their content: {}. ", named(&self.closed))?;
+        }
+        if !self.open.is_empty() {
+            write!(formatter, "No erase on record closes these, at most {} of them named, and their content stays. A retired erase is not \
+                on record, so erase again each one that has a receipt: {}. ", Self::MOST_OPEN, named(&self.open))?;
+        }
+        write!(formatter, "This rewrite writes a right filter and set")
+    }
+}
+
 /// How far the physical removal of a database's closed units is behind its legal deadlines.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RemovalState {
@@ -333,6 +376,9 @@ pub trait CompactionObserver: Send + Sync {
 
     /// Called by the node or worker that rewrites a file, for each page with rows outside its recorded time bounds.
     fn outside_bounds(&self, found: &OutsideBounds);
+
+    /// Called by the node or worker that rewrites a file, once for each file whose unit evidence leaves out a unit of its rows.
+    fn units_missed(&self, missed: &MissedUnits);
 }
 
 /// Logs each failure as one ERROR event whose fields are the failure's own.
@@ -358,6 +404,11 @@ impl CompactionObserver for LoggingCompactionObserver {
     fn outside_bounds(&self, found: &OutsideBounds) {
         tracing::error!(database = %found.database, table = %found.table.schema_and_table(), file = %found.file, page = found.page,
             rows = found.rows, code = crate::errors::OUTSIDE_BOUNDS.name, "{found}");
+    }
+
+    fn units_missed(&self, missed: &MissedUnits) {
+        tracing::error!(database = %missed.database, table = %missed.table.schema_and_table(), file = %missed.file, rows = missed.rows,
+            code = crate::errors::UNITS_MISSED.name, "{missed}");
     }
 
     fn refused(&self, refused: &Refused) {

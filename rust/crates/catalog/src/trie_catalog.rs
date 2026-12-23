@@ -326,6 +326,8 @@ impl CatalogTrie {
     /// A removal pass treats a file it cannot read a set of as holding any unit its filter hits.
     pub fn unit_set(&self) -> Option<&crate::PublishedUnitSet> { self.unit_set.as_ref() }
 
+    pub(crate) fn unit_filter(&self) -> Option<&[u8]> { self.unit_filter.as_deref() }
+
     pub fn may_contain_units(&self, table: &TableRef, units: impl IntoIterator<Item = rtdb_value::unit_digest::UnitDigest>) -> Result<bool> {
         let filter = self.unit_filter.as_deref();
         super::unit_filter::require_held_unit_evidence(table, filter)?;

@@ -48,7 +48,7 @@ pub use registry::{
 };
 pub use successors::{NoSuccessors, Successors};
 pub use unit_filter::{
-    SegmentUnits, UnitEvidence, erasure_units_of, event_units, held_copy_source, posting_unit_of, require_hold_selected, unit_anchor_keys_of,
+    RecordedUnits, SegmentUnits, UnitEvidence, erasure_units_of, event_units, held_copy_source, posting_unit_of, require_hold_selected, unit_anchor_keys_of,
 };
 pub use unit_filter::attachment_digests;
 pub(crate) use unit_filter::encoded_unit_digests;

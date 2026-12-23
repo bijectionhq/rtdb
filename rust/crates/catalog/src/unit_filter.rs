@@ -6,8 +6,9 @@ use rtdb_columnar::ColumnReader;
 use rtdb_format::{batch::EventBatch, bloom::{BLOOM_K, BloomFilter}, event::{EncodedEvent, PageEvent, PutColumn, encoded_units}};
 use rtdb_typed::{erase::{HELD_POSTING_UNITS, HOLD_ID, hold_unit, unit_columns}, seek::{is_held_units, is_units}, model::{ID, TableName, UNITS}};
 use rtdb_value::{error::{Anomaly, Result}, id::TableRef, time::EventOp, unit_digest::UnitDigest, value::Value};
+use rtdb_unit_store::unit_store::UnitStore;
 
-use super::{proto::publication, unit_set::{UnitSet, fingerprint}};
+use super::{CatalogTrie, proto::publication, unit_set::{UnitSet, fingerprint, read_unit_set}};
 
 /// What a segment's writer records of the units its rows are attached to (SHARD-v2 §5.1 K11): the Bloom filter the descriptor
 /// carries, which answers a removal pass for most files without a read, and the exact set a Bloom hit is checked against.
@@ -208,6 +209,39 @@ pub fn attachment_digests(columns: &[&str], first: Option<&Value>) -> Result<Vec
 fn digest_hashes(digest: UnitDigest) -> (i32, i32) {
     let [a, b, c, d, e, f, g, h, ..] = digest.0;
     (i32::from_le_bytes([a, b, c, d]), i32::from_le_bytes([e, f, g, h]) | 1)
+}
+
+/// What a file records of the units its rows are attached to, as a search for a unit reads it: the filter, and the exact set
+/// where it can be read. A file without current evidence records nothing, because every search opens or refuses it.
+#[derive(Default)]
+pub struct RecordedUnits {
+    filter: Option<BloomFilter>,
+    set: Option<UnitSet>,
+    _charge: Option<Arc<MemoryReservation>>,
+}
+
+impl RecordedUnits {
+    /// The evidence of `trie`, a file of `table`, held in `memory`.
+    pub async fn read(table: &TableRef, trie: &CatalogTrie, store: &UnitStore, memory: &Arc<MemoryBudget>) -> Result<Self> {
+        let stored = trie.unit_filter();
+        if require_held_unit_evidence(table, stored).is_err() { return Ok(Self::default()); }
+        let filter = stored.and_then(|filter| BloomFilter::from_bytes(filter.strip_prefix(HELD_EVIDENCE).unwrap_or(filter)).ok());
+        let set = match trie.unit_set() {
+            Some(set) => read_unit_set(store, set, memory).await?,
+            None => None,
+        };
+        let bytes = stored.map_or(0, <[u8]>::len).saturating_add(set.as_ref().map_or(0, UnitSet::len).saturating_mul(size_of::<u64>()));
+        Ok(Self { filter, set, _charge: Some(memory.reserve(bytes)?) })
+    }
+
+    pub fn is_empty(&self) -> bool { self.filter.is_none() && self.set.is_none() }
+
+    /// Whether a search for `unit` passes the file over. For a unit of one of the file's rows this is a false negative.
+    pub fn misses(&self, unit: UnitDigest) -> bool {
+        let (first, step) = digest_hashes(unit);
+        self.filter.as_ref().is_some_and(|filter| !filter.contains_hashes(first, step))
+            || self.set.as_ref().is_some_and(|set| !set.contains(fingerprint(&unit.0)))
+    }
 }
 
 impl publication::File {

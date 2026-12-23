@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use rtdb_maintenance::{CompactionFailure, CompactionObserver, LoggingCompactionObserver, OutsideBounds, ROWS_OUTSIDE_BOUNDS_TOTAL, Refused, RemovalBehind, RemovalState};
+use rtdb_maintenance::{CompactionFailure, CompactionObserver, LoggingCompactionObserver, MissedUnits, OutsideBounds, ROWS_OUTSIDE_BOUNDS_TOTAL, UNITS_MISSED_TOTAL, Refused, RemovalBehind, RemovalState};
 use rtdb_observe::{Incident, IncidentSink};
 use rtdb_value::error::Code;
 
@@ -79,13 +79,14 @@ pub const RECOVERY_SHIP_STALLED_TOTAL: &str = "rtdb_recovery_ship_stalled_total"
 pub const KEPT_COUNT_LOST_TOTAL: &str = "rtdb_kept_count_lost_total";
 
 /// Metric name and anomaly code for each series a host registers at startup.
-pub const METRICS: [(&str, Code); 20] = [
+pub const METRICS: [(&str, Code); 21] = [
     (WRITER_EQUIVOCATED_TOTAL, crate::errors::WRITER_EQUIVOCATED),
     (SUSPENSION_NON_ERASE_RECORD_TOTAL, crate::errors::SUSPENSION_NON_ERASE_RECORD),
     (SUSPENSION_LAPSE_LEFT_TOTAL, crate::errors::SUSPENDED),
     (BOUNDARY_ROOT_PENDING_TOTAL, crate::errors::BOUNDARY_ROOT_PENDING),
     (REWRITE_UNACCOUNTED_TOTAL, rtdb_maintenance::errors::UNACCOUNTED),
     (ROWS_OUTSIDE_BOUNDS_TOTAL, rtdb_maintenance::errors::OUTSIDE_BOUNDS),
+    (UNITS_MISSED_TOTAL, rtdb_maintenance::errors::UNITS_MISSED),
     (JOB_UNUSABLE_REPLY_TOTAL, rtdb_maintenance::errors::UNUSABLE_REPLY),
     (COLD_RUN_REFUSED_TOTAL, rtdb_maintenance::errors::STAYS_WARM),
     (ERASURE_BEHIND_TOTAL, rtdb_catalog::errors::ERASURE_BEHIND),
@@ -136,5 +137,10 @@ impl CompactionObserver for CompactionIncidents {
     fn outside_bounds(&self, found: &OutsideBounds) {
         self.0.record(Incident::new(ROWS_OUTSIDE_BOUNDS_TOTAL, rtdb_maintenance::errors::OUTSIDE_BOUNDS.name, found.to_string())
             .with_database(found.database.to_string()));
+    }
+
+    fn units_missed(&self, missed: &MissedUnits) {
+        self.0.record(Incident::new(UNITS_MISSED_TOTAL, rtdb_maintenance::errors::UNITS_MISSED.name, missed.to_string())
+            .with_database(missed.database.to_string()));
     }
 }

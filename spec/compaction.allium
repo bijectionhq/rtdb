@@ -160,6 +160,12 @@ rule PlanAvailableJob {
     -- A refused rewrite of an inherited file does not stop the rewrites of the others that an erase waits for.
     -- A merge holds each row that it reads to the time bounds that the row's leaf records, because reads skip pages by them and a file of an earlier build was written unchecked.
     -- A row outside them does not stop the merge: it raises rtdb_rows_outside_bounds_total with the database, the table, the file, the page and the number of rows, and its output records bounds that hold them.
+    -- A merge also holds each row that it reads to the unit filter and the exact unit set of its file, because a search for a unit skips the files whose filter or set leaves the unit out.
+    -- A unit that one of them leaves out does not stop the merge, since the data file was held to its own digests and its rows are whole. It raises rtdb_units_missed_total once for the file with the database, the table, the file, the number of rows and the digests of the units, and the output gets a filter and a set from its own rows.
+    -- The mask of the merge judges each row by the units that the row carries, and it holds every erase whose ledger entry stands, settled or not. So the content of a unit that such an erase closed is left out, also where the wrong filter hid it from that erase.
+    -- An erase whose ledger entry has retired is in no mask. Its content stays in the output, and the report names the unit, so an operator can erase it again.
+    -- A filter that does not decode and a set that cannot be read are held to nothing here: a search refuses the one and does without the other.
+    -- A file that no merge reads is not checked. That has no bound in time for a quiet file at its last level, nor for an archived run, which was last checked when a merge read its source.
     -- An offload moves files and reads no row, so its record carries no count.
     -- The refusal names each input at fault with the rows it records and the rows read, or every input when only the outputs disagree.
     -- The node that plans the database raises rtdb_rewrite_unaccounted_total with the database, the table, the file and both counts.
