@@ -1034,29 +1034,12 @@
       ]
     },
     "record_no_local_predecessor": {
-      "defect": "Local replay ignores a wrong predecessor time.",
+      "defect": "Replay ignores a wrong predecessor time.",
       "mutate": [
         {
           "file": "rust/crates/tx/src/model/granted.rs",
-          "find": "if !local { return true; }",
-          "replace": "if true { return true; }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/model/granted.rs",
-          "function": "accepts",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "record_no_coordinator": {
-      "defect": "A routed record is forced to share the local predecessor time.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/model/granted.rs",
-          "find": "if !local { return true; }",
-          "replace": "if false { return true; }"
+          "find": "(Some(a), Some(b)) => a.0 == b.0,",
+          "replace": "(Some(_), Some(_)) => true,"
         }
       ],
       "expect": [

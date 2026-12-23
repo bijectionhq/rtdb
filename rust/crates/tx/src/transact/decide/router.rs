@@ -200,7 +200,7 @@ fn append_router<'v>(
         receipt_units: Default::default(), ended_labels: Default::default(), held_losses: Default::default(), dated_units: Vec::new(),
         fingerprint, receipt, metadata: Metadata::default(), effects, receipt_namespace: Some(router_namespace()),
         admitted_at: now, census_moment, request: Some(RecordedRequest::order([ADMISSION_DOMAIN, &canonical].concat(), None)),
-        adapter_frame: None, write_admission: None, reaction_retirements: None, kept_owner: None, opened: Default::default(), appended: None,
+        adapter_frame: None, write_admission: None, reaction_retirements: None, opened: Default::default(), appended: None,
     };
     Ok(Decision::Append { tx, typed: None, author: super::author::Engine::writes(), vacant })
 }

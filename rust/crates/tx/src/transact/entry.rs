@@ -25,7 +25,7 @@ use rtdb_fold_persisted::{
 use rtdb_history::{Entry, Section};
 use rtdb_format::event::{DecisionBinding, EventAdmission};
 use rtdb_typed::generation_floor::GenerationFloors;
-use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp};
+use rtdb_value::{coord::{HOME_OWNER, Version}, error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp};
 
 use super::{BranchTable, ResolvedTransact, TransactionRecord, stated};
 use crate::record_effect::Effect;
@@ -174,7 +174,7 @@ impl Metadata {
 
     /// Folds it into `head` at the head's cut: its definitions above the history floor `floor`, then its hold, keyed
     /// over `addresses`, the catalog of the write that carries it.
-    pub(crate) fn fold(&self, head: &DbHead, floor: Timestamp, addresses: &Addresses<'_>, owner: u32) -> Result<DbHead> {
+    pub(crate) fn fold(&self, head: &DbHead, floor: Timestamp, addresses: &Addresses<'_>) -> Result<DbHead> {
         let mut head = head.with_table_definitions(&self.defines, floor)?;
         if let Some(HoldStep { command, observed_at, floor }) = &self.hold {
             head = head.hold(command.clone(), *observed_at, *floor, Some(addresses))?;
@@ -194,7 +194,7 @@ impl Metadata {
             head = head.with_set_globals(changes)?;
         }
         if let Some(edit) = &self.owner_counter_edit {
-            if edit.tenure.owner != owner { return Err(invalid_record()); }
+            if edit.tenure.owner != HOME_OWNER { return Err(invalid_record()); }
             head = head.with_owner_counter_edit(edit)?;
         }
         if let Some(stamp) = &self.custody_edep {

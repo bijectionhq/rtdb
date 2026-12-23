@@ -12,7 +12,7 @@ use std::{collections::BTreeSet, sync::Arc};
 use rtdb_fold_persisted::history::DbHead;
 use rtdb_value::error::Result;
 
-use super::{HeadState, Outcome, ResolvedTransact, held::Records, state::ReceiptReplay};
+use super::{HeadState, Outcome, ResolvedTransact, held::Records};
 use crate::{errors::invalid_record, record_effect::Effect};
 
 /// One record that passed every check a holder without its read set can make, over one head.
@@ -24,9 +24,7 @@ pub(super) struct Checked<'a> {
 impl<'a> Checked<'a> {
     /// The checks a record must pass at `position`, right after `before`. A follower holds no read set, so a check that
     /// needs prior rows or receipts is the leader's, made when it resolved.
-    pub(super) fn after(
-        before: &HeadState, position: u64, tx: &'a ResolvedTransact, runtime: &dyn ReceiptReplay,
-    ) -> Result<Self> {
+    pub(super) fn after(before: &HeadState, position: u64, tx: &'a ResolvedTransact) -> Result<Self> {
         tx.check_custody_edep()?;
         tx.check_owner_sections()?;
         let receipt = &tx.receipt;
@@ -85,7 +83,7 @@ impl<'a> Checked<'a> {
         }
         // A typed refusal can carry R95 reclamation. The frame check verifies its exact effects.
         let records = Records::of(&order);
-        super::adapter_resolve::check_record(tx, before, order, runtime)?;
+        super::adapter_resolve::check_record(tx, before, order)?;
         Ok(Self { tx, records })
     }
 

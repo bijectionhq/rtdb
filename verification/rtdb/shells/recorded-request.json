@@ -34,12 +34,6 @@
       }
     },
     {
-      "paths": ["rust/crates/tx/src/transact/adapter_resolve/replay.rs"],
-      "require": {
-        "replay routes by the binding points of the whole request, the withheld arm included": "route\\.coordinator\\.filter\\(\\|_\\|\\s+global_share\\s+\\|\\|\\s+adapter\\.names_binding\\);"
-      }
-    },
-    {
       "paths": ["rust/crates/tx/src/family/request/recorded.rs"],
       "require": {
         "a record says whether the whole request names a binding point, and a kept arm cannot contradict it": "\\|\\|\\s+\\(kept_names_binding\\s+&&\\s+!submission\\.names_binding\\)[\\s\\S]*?\\|\\|\\s+\\(primary\\s+&&\\s+submission\\.alternative\\.is_none\\(\\)\\s+&&\\s+submission\\.names_binding\\s+!=\\s+kept_names_binding\\)[\\s\\S]*?names_binding:\\s+submit\\.binding_points\\(\\)\\.next\\(\\)\\.is_some\\(\\),",

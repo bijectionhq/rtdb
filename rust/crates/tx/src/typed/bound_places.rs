@@ -1,19 +1,12 @@
-//! Where an escrowed bound's rows lie (SHARD-v2 R59, R87 §2.7.1): the parent row (`sys.bounds`) at the owner of its key's cell,
-//! and each block row (`sys.bound_blocks`) at the shard its key's place names, shard-local and routed by no placement.
-//!
-//! A decision that moves a row lying at a shard other than the one deciding it is an `Xact` with that shard: a borrow or a refill
-//! writes the parent, a reclaim writes every other owner's block. A spend within its owner's headroom writes only its own block,
-//! so it stays the owner's single-shard write. At N = 1 every row lies at `Home` and none of this reaches another shard.
-//! The timeline of a `Period` bound and the ends of bounds are unplaced rows of `Home`.
+//! An escrowed bound's parent row (`sys.bounds`) keeps the IID its key's place derives. Opening and replay refuse a row
+//! whose IID was authored before its table was placed.
 
-use rtdb_value::coord::HOME_OWNER;
-use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
+use std::{collections::BTreeSet, sync::Arc};
 
 use rtdb_fold_persisted::head::HeadState;
 use rtdb_format::event::{StoredEvent, StoredOperation};
-use rtdb_typed::{bound::{BOUND_PLACE, block_owner_of_key, bound_blocks_table, bounds_table, read_parent, read_parent_key}, model::{Defined, ID, Row, TableDef}};
-use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Place, TableRef}, value::Value as Stored};
-use rtdb_value::cell::{Cell};
+use rtdb_typed::{bound::{BOUND_PLACE, bounds_table}, model::ID};
+use rtdb_value::{error::{Anomaly, Result}, id::{Place, TableRef}, value::Value as Stored};
 
 use crate::record_effect::Effect;
 
@@ -76,55 +69,4 @@ pub fn check_replay_bounds(head: &HeadState, tx: &impl BoundReplayRecord) -> Res
         }
     }
     Ok(())
-}
-
-/// The shard the block row `effect` writes lies at, `None` for any other effect.
-pub fn block_shard(effect: &Effect) -> Option<u32> {
-    let (table, id) = match effect {
-        Effect::Put { table, cells, .. } => (table, cells.get("_id")?.owned_entity_id().ok()?),
-        Effect::Delete { table, id, .. } | Effect::Erase { table, id } => (table, id.clone()),
-        _ => return None,
-    };
-    if *table != bound_blocks_table().table.table_ref() {
-        return None;
-    }
-    let EntityId::Binary(key) = id else { return None };
-    Some(u32::try_from(block_owner_of_key(&key)?).ok()?)
-}
-
-/// Whether `effect` writes a bound's parent row.
-pub fn writes_parent(effect: &Effect) -> bool {
-    match effect {
-        Effect::Put { table, .. } | Effect::Delete { table, .. } | Effect::DeletePlaced { table, .. } => rtdb_typed::bound::is_parent_table(table),
-        _ => false,
-    }
-}
-
-fn parent_cell(head: &HeadState, effect: &Effect) -> Option<Cell> {
-    if !writes_parent(effect) { return None; }
-    let (table, key) = match effect {
-        Effect::Put { table, cells, .. } => match cells.get(ID)? {
-            Stored::Binary(key) => (table, key.as_slice()),
-            _ => return None,
-        },
-        Effect::Delete { table, id: EntityId::Binary(key), .. }
-        | Effect::DeletePlaced { table, id: EntityId::Binary(key), .. } => (table, key.as_slice()),
-        _ => return None,
-    };
-    Some(super::placer::declared_cell(head, table, key))
-}
-
-pub(crate) fn effect_owner(head: &HeadState, effect: &Effect) -> Option<u32> {
-    match block_shard(effect) {
-        Some(_) => Some(rtdb_value::coord::HOME_OWNER),
-        None => parent_cell(head, effect).map(|_| rtdb_value::coord::HOME_OWNER),
-    }
-}
-
-/// A definition's single global record carries the ledger deletes of its batch; each owner applies only its own.
-pub(crate) fn definition_delete(head: &HeadState, effect: &Effect) -> Option<u32> {
-    match effect {
-        Effect::Delete { .. } | Effect::DeletePlaced { .. } => effect_owner(head, effect),
-        _ => None,
-    }
 }

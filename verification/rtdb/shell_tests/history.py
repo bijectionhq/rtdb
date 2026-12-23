@@ -1539,11 +1539,9 @@ class HistoryShellTests(ShellCase):
              "if event.database != cut.basis.database_id() || event.ended_at != cut.basis.position() {",
              ("if event.database != cut.basis.database_id() {",)),
             ("a kept event names the owner authenticated for the ending record",
-             "if event.owner != owner {", ("if false {",)),
+             "if event.owner != HOME_OWNER {", ("if false {",)),
             ("the expiry evidence admits only a row unexpired at the ending cut",
              "if !event.unexpired_at(cut.system_time.0) {", ("if !event.unexpired_at(i64::MIN) {",)),
-            ("only the owner of the erased row's cell settles the event, into its own partial",
-             "if event.owner == kept_owner {", ("if true {",)),
             ("a carried event identity that is not the digest of the event it names is refused",
              "if event.id != decoded.id() {", ("if false {",)),
             ("an owner's corrections settle once per (decision version, owner) (SHARD-v2 R51)",
@@ -1703,8 +1701,8 @@ class HistoryShellTests(ShellCase):
         shell = "version-time"
         for law, original, replacement in (
             ("a record is checked against the head it is applied to",
-             "let checked = Checked::after(&self.head, position, tx, self.receipt_replay)?;\n            self.install_record(checked)",
-             "let checked = Checked::after(&self.head, tx.receipt.basis.position(), tx, self.receipt_replay)?;\n            self.install_record(checked)"),
+             "let checked = Checked::after(&self.head, position, tx)?;\n            self.install_record(checked)",
+             "let checked = Checked::after(&self.head, tx.receipt.basis.position(), tx)?;\n            self.install_record(checked)"),
             ("the receipt clock is checked once, against the cut and census floor of the same head, and its cut reaches adapter replay",
              "before.meta.census_fold().moment_time()", "Timestamp::MIN"),
             ("the next record of a group is checked under the metadata and placements this one leaves",
@@ -1714,11 +1712,11 @@ class HistoryShellTests(ShellCase):
             ("the receipt clock is checked once, against the cut and census floor of the same head, and its cut reaches adapter replay",
              "receipt.timed_cut(), receipt.is_request_local(),", "receipt.timed_cut(), false,"),
             ("the receipt clock is checked once, against the cut and census floor of the same head, and its cut reaches adapter replay",
-             "super::adapter_resolve::check_record(tx, before, order, runtime)?;", ""),
-            ("the decoded frame checks the coordinator's predecessor rule against the supplied receipt cut",
-             "if !frame.matches_order(&order, local_predecessor)", "if !frame.matches_order(&order, false)"),
+             "super::adapter_resolve::check_record(tx, before, order)?;", ""),
+            ("replay checks the decoded frame against the checked order",
+             "if !frame.matches_order(&order)", "if false"),
             ("a decoded frame uses the checked database and order",
-             "self.log == LogId::of(order.head().basis.database) && order.accepts(self.order, local)", "true"),
+             "self.log == LogId::of(order.head().basis.database) && order.accepts(self.order)", "true"),
             ("a typed submit uses the decision time before trailing controls",
              "time: view.cut.predecessor_time(),", "time: Some(view.cut.system_time),"),
             ("a typed submit uses the decision time before trailing controls",
@@ -2967,9 +2965,9 @@ class HistoryShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "fold-meta", order,
-            "if edit.tenure.owner != owner { return Err(invalid_record()); }\n            head = head.with_owner_counter_edit(edit)?;",
+            "if edit.tenure.owner != HOME_OWNER { return Err(invalid_record()); }\n            head = head.with_owner_counter_edit(edit)?;",
             ("head = head.with_owner_counter_edit(edit)?;",
-             "if edit.tenure.owner != owner { return Err(invalid_record()); }"),
+             "if edit.tenure.owner != HOME_OWNER { return Err(invalid_record()); }"),
         )
 
     def test_fold_meta_an_effect_cannot_step_an_extra_subfold(self):

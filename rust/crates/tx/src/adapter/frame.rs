@@ -319,8 +319,8 @@ impl SubmitFrame {
         Ok(opened)
     }
 
-    pub(crate) fn matches_order(&self, order: &crate::model::RecordOrder, local: bool) -> bool {
-        self.log == LogId::of(order.head().basis.database) && order.accepts(self.order, local)
+    pub(crate) fn matches_order(&self, order: &crate::model::RecordOrder) -> bool {
+        self.log == LogId::of(order.head().basis.database) && order.accepts(self.order)
     }
 
     pub fn predecessor(&self) -> Head {
@@ -582,18 +582,17 @@ mod tests {
         };
         let earlier = cut(db, 3, 100);
         let local = checked(earlier, 6, receipt, false).unwrap();
-        assert!(frame.matches_order(&local, true));
-        let routed = checked(cut(db, 3, 99), 6, receipt, false).unwrap();
-        assert!(!frame.matches_order(&routed, true));
-        assert!(frame.matches_order(&routed, false));
-        let tied = checked(cut(db, 3, 101), 6, receipt, false).unwrap();
-        assert!(frame.matches_order(&tied, false));
+        assert!(frame.matches_order(&local));
+        for time in [99, 101] {
+            let other = checked(cut(db, 3, time), 6, receipt, false).unwrap();
+            assert!(!frame.matches_order(&other), "the frame names another predecessor time");
+        }
         assert!(checked(cut(db, 3, 102), 6, receipt, false).is_none());
         assert!(checked(cut([8; 16], 3, 100), 6, receipt, false).is_none());
         assert!(checked(earlier, 5, receipt, false).is_none());
         assert!(checked(earlier, 6, receipt, true).is_none());
         let later = checked(earlier, 7, cut(db, 7, 101), false).unwrap();
-        assert!(!frame.matches_order(&later, false));
+        assert!(!frame.matches_order(&later));
     }
 
     #[test]

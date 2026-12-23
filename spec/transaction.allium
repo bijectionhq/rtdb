@@ -842,7 +842,6 @@ entity TypedRecord {
     -- Clip each put at the inherited table TTL and emit a deletion for the remaining interval, even when the entire interval expired.
     -- Lower the frame at the applied version and clock against the predecessor placement.
     applied_frame: Boolean
-    routed_share: Boolean
     lowered_definitions: List<Bytes>
     recorded_definitions: List<Bytes>
     lowered_rows: List<Bytes>
@@ -852,7 +851,7 @@ entity TypedRecord {
 
 invariant WholeReplayPreservesPutAndDeleteOrderAndMultiplicity {
     for record in TypedRecord:
-        record.adopted and record.applied_frame and not record.routed_share implies
+        record.adopted and record.applied_frame implies
             record.recorded_rows == record.lowered_rows and record.recorded_definitions == record.lowered_definitions
 }
 

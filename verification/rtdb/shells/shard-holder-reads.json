@@ -33,7 +33,7 @@
         "rust/crates/tx/src/transact/db_writer.rs"
       ],
       "require": {
-        "A kept count checks its source receipt and settles once on Home": "(?s)authenticate_kept_event\\(base, &meta, cut, &erased, count, event\\)\\?;\\s*if event\\.owner == kept_owner \\{.*?meta\\.settle_kept_event\\(event, floor\\)\\?"
+        "A kept count checks its source receipt and settles once on Home": "(?s)authenticate_kept_event\\(base, &meta, cut, &erased, count, event\\)\\?;\\s*meta = match &count\\.group \\{.*?meta\\.settle_kept_event\\(event, floor\\)\\?"
       }
     },
     {

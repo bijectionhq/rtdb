@@ -21,7 +21,7 @@
         "rust/crates/tx/src/transact/state.rs"
       ],
       "require": {
-        "a record is checked against the head it is applied to": "super::publication::publish\\(record, \\|TransactionRecord::Tx\\(tx\\)\\| \\{\\s*let checked = Checked::after\\(&self\\.head, position, tx, self\\.receipt_replay\\)\\?;"
+        "a record is checked against the head it is applied to": "super::publication::publish\\(record, \\|TransactionRecord::Tx\\(tx\\)\\| \\{\\s*let checked = Checked::after\\(&self\\.head, position, tx\\)\\?;"
       }
     },
     {
@@ -29,7 +29,7 @@
         "rust/crates/tx/src/transact/checked.rs"
       ],
       "require": {
-        "the receipt clock is checked once, against the cut and census floor of the same head, and its cut reaches adapter replay": "let order = crate::model::RecordOrder::check\\(\\s*before\\.cut\\(\\), position, receipt\\.timed_cut\\(\\), receipt\\.is_request_local\\(\\),\\s*before\\.meta\\.census_fold\\(\\)\\.moment_time\\(\\), tx\\.census_moment,\\s*\\)\\.ok_or_else\\(invalid_record\\)\\?;[\\s\\S]*?super::adapter_resolve::check_record\\(tx, before, order, runtime\\)\\?;",
+        "the receipt clock is checked once, against the cut and census floor of the same head, and its cut reaches adapter replay": "let order = crate::model::RecordOrder::check\\(\\s*before\\.cut\\(\\), position, receipt\\.timed_cut\\(\\), receipt\\.is_request_local\\(\\),\\s*before\\.meta\\.census_fold\\(\\)\\.moment_time\\(\\), tx\\.census_moment,\\s*\\)\\.ok_or_else\\(invalid_record\\)\\?;[\\s\\S]*?super::adapter_resolve::check_record\\(tx, before, order\\)\\?;",
         "the next record of a group is checked under the metadata and placements this one leaves": "let placements = self\\.tx\\.declared_placements\\(\\);\\s*let snapshot = before\\.snapshot\\(\\)\\.with_declared_placements\\(&placements\\)\\?;\\s*Ok\\(HeadState::new\\(snapshot, Arc::clone\\(before\\.catalog\\(\\)\\), Arc::clone\\(meta\\)\\)\\)"
       }
     },
@@ -38,7 +38,7 @@
         "rust/crates/tx/src/transact/adapter_resolve/replay.rs"
       ],
       "require": {
-        "the decoded frame checks the coordinator's predecessor rule against the supplied receipt cut": "tx\\.submit_frame\\(\\)\\?, &tx\\.adapter_frame\\) else \\{[\\s\\S]*?let local_predecessor = routed\\.is_none_or\\(\\|coordinator\\| tx\\.kept_owner == Some\\(coordinator\\)\\);\\s*if !frame\\.matches_order\\(&order, local_predecessor\\)"
+        "replay checks the decoded frame against the checked order": "tx\\.submit_frame\\(\\)\\?, &tx\\.adapter_frame\\) else \\{[\\s\\S]*?if !frame\\.matches_order\\(&order\\)"
       }
     },
     {
@@ -73,7 +73,7 @@
         "the codec takes and emits all nine order fields": "pub\\(crate\\) fn take\\(frame: &mut proto::SubmitFrame\\) -> Self \\{\\s*Self \\{\\s*predecessor_position: frame\\.predecessor_position\\.take\\(\\),\\s*predecessor_time: frame\\.predecessor_time\\.take\\(\\),\\s*position: frame\\.position\\.take\\(\\),\\s*time: frame\\.time\\.take\\(\\),\\s*observed: frame\\.observed\\.take\\(\\),\\s*effective_observed: frame\\.effective_observed\\.take\\(\\),\\s*system_time_hint: frame\\.system_time_hint\\.take\\(\\),\\s*system_time_lead: frame\\.system_time_lead\\.take\\(\\),\\s*ordering_predecessor_time: frame\\.ordering_predecessor_time\\.take\\(\\),\\s*\\}\\s*\\}\\s*pub\\(crate\\) fn write_head\\(&self, frame: &mut proto::SubmitFrame\\) \\{\\s*frame\\.predecessor_position = self\\.predecessor_position;\\s*frame\\.predecessor_time = self\\.predecessor_time;\\s*frame\\.position = self\\.position;\\s*frame\\.time = self\\.time;\\s*frame\\.observed = self\\.observed;\\s*\\}\\s*pub\\(crate\\) fn write_tail\\(&self, frame: &mut proto::SubmitFrame\\) \\{\\s*frame\\.effective_observed = self\\.effective_observed;\\s*frame\\.system_time_hint = self\\.system_time_hint;\\s*frame\\.system_time_lead = self\\.system_time_lead;\\s*frame\\.ordering_predecessor_time = self\\.ordering_predecessor_time;\\s*\\}\\s*\\}",
         "a submit encodes the complete frame order": "let fields = self\\.order\\.fields\\(\\);\\s*fields\\.write_head\\(&mut frame\\);\\s*fields\\.write_tail\\(&mut frame\\);\\s*Ok\\(frame\\.encode_to_vec\\(\\)\\)",
         "only a time refusal requires a fallback observed assignment": "let timed_refusal = matches!\\(&frame\\.outcome, Some\\(Outcome::Refused\\(_\\)\\)\\);\\s*let order = OrderFields::take\\(&mut frame\\)\\.open\\(timed_refusal\\)\\.ok_or_else\\(invalid_frame\\)\\?;",
-        "a decoded frame uses the checked database and order": "self\\.log == LogId::of\\(order\\.head\\(\\)\\.basis\\.database\\) && order\\.accepts\\(self\\.order, local\\)"
+        "a decoded frame uses the checked database and order": "self\\.log == LogId::of\\(order\\.head\\(\\)\\.basis\\.database\\) && order\\.accepts\\(self\\.order\\)"
       }
     },
     {

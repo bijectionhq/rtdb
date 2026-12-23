@@ -2,7 +2,7 @@ use super::*;
 
 fn table() -> TableName { TableName::new("app", "accounts").unwrap() }
 #[test]
-fn bound_put_checks_its_exact_payload_on_the_owner_and_in_a_carried_subset() -> Result<()> {
+fn bound_put_checks_its_exact_payload_and_that_it_is_carried_once() -> Result<()> {
     use rtdb_typed::bound;
 
     let table = bound::bounds_table().table;
@@ -18,12 +18,11 @@ fn bound_put_checks_its_exact_payload_on_the_owner_and_in_a_carried_subset() -> 
     let valid = rtdb_value::time::Interval::new(cut.system_time, Timestamp::MAX)?;
     let put = |cells| Effect::Put { table: table.table_ref(), valid, cells };
     let exact = put(stored.clone());
-    assert!(check_bound_put(&table, &row, cells.clone(), std::slice::from_ref(&exact), cut, true).is_ok());
-    assert!(check_bound_put(&table, &row, cells.clone(), &[], cut, true).is_err());
-    assert!(check_bound_put(&table, &row, cells.clone(), &[], cut, false).is_ok());
+    assert!(check_bound_put(&table, &row, cells.clone(), std::slice::from_ref(&exact), cut).is_ok());
+    assert!(check_bound_put(&table, &row, cells.clone(), &[], cut).is_err());
     stored.insert("free".to_owned(), Value::I64(3));
-    assert!(check_bound_put(&table, &row, cells.clone(), &[put(stored)], cut, false).is_err());
-    assert!(check_bound_put(&table, &row, cells, &[exact.clone(), exact], cut, true).is_err());
+    assert!(check_bound_put(&table, &row, cells.clone(), &[put(stored)], cut).is_err());
+    assert!(check_bound_put(&table, &row, cells, &[exact.clone(), exact], cut).is_err());
     Ok(())
 }
 
@@ -798,19 +797,6 @@ fn a_definition_with_an_ordered_index_declares_no_table_for_it_and_writes_no_ent
         }
     }
     assert!(written(&fresh).iter().all(|(table, _, _)| *table == cells::definitions()), "a definition writes its registry row alone");
-}
-
-#[test]
-fn a_binding_copy_checks_create_only_vacancy_at_its_predecessor() {
-    use rtdb_typed::erase::binding::{BindingIntent, BindingRef, BoundUnit};
-
-    let incumbent = BoundUnit::new_dated(1, 0, [7; 10]).unwrap();
-    let binding = BindingRef { place: b"label".to_vec(), subject: [8; 32], intent: BindingIntent::Propose(incumbent) };
-    let rows = [binding.live_row(incumbent, 1)];
-    assert!(check_binding_copy_vacancy(&[], Timestamp(10), |_| false).is_ok());
-    let refused = check_binding_copy_vacancy(&rows, Timestamp(10), |_| false).unwrap_err();
-    assert_eq!(refused.code, crate::errors::BINDING_PREMISE);
-    assert!(check_binding_copy_vacancy(&rows, Timestamp(10), |digest| *digest == incumbent.anchor().digest().0).is_ok());
 }
 
 #[test]

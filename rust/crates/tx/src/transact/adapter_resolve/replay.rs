@@ -11,11 +11,10 @@ use crate::transact::erasure_ids as erasures;
 /// A record without a frame carries no adapter receipt.
 pub(in crate::transact) fn check_record(
     tx: &ResolvedTransact, view: &rtdb_fold_persisted::head::HeadState, order: crate::model::RecordOrder,
-    runtime: &dyn super::super::ReceiptReplay,
 ) -> Result<()> {
     let head = order.head();
     let meta = &view.meta;
-    let route = runtime.route(view, &tx.receipt, tx.anchor())?;
+    if meta.placed() { return Err(rtdb_format::log_record::extension_unsupported()); }
     let (Some(frame), Some(frame_bytes)) = (tx.submit_frame()?, &tx.adapter_frame) else {
         if tx.receipt.sources_retired() {
             let request = tx.decoded_request()?;
@@ -48,12 +47,8 @@ pub(in crate::transact) fn check_record(
     let receipt = &tx.receipt;
     crate::transact::outcome::check_adapter_receipt(receipt)?;
     let applied = frame.head();
-    let global_share = tx.carries_r114_global() && request.anchor().is_home();
-    let routed = route.coordinator.filter(|_| global_share || adapter.names_binding);
-    let partial = routed.is_some();
-    let local_predecessor = routed.is_none_or(|coordinator| tx.kept_owner == Some(coordinator));
 
-    if !frame.matches_order(&order, local_predecessor)
+    if !frame.matches_order(&order)
         || frame.publication_manifest() != manifest
         || tx.staging_settlement().is_some_and(|edit| {
             edit.decision_time().is_some() || edit.next.charged_bytes() >= edit.predecessor.charged_bytes()
@@ -109,10 +104,7 @@ pub(in crate::transact) fn check_record(
             } else if !fit_denials.is_empty() {
                 return Err(invalid_record());
             }
-            // One owner's share of a publication settled across the owners of a database of shards settles that owner's edit,
-            // or none where the owner holds no part (SHARD-v2 R37); a record a log holds whole always settles one.
-            let share_settles_none = manifest.is_some() && tx.kept_owner.is_some();
-            if manifest.is_some() && tx.staging_settlement().is_none() && !share_settles_none {
+            if manifest.is_some() && tx.staging_settlement().is_none() {
                 return Err(invalid_record());
             }
             let page = adapter.sole().and_then(adapter::Submit::sweep_entries);
@@ -120,8 +112,7 @@ pub(in crate::transact) fn check_record(
             if let Some(rows) = adapter.sole().and_then(adapter::Submit::bound_reclaim) { check_bound_reclaim(rows, writes)?; }
             let ops = adapter.applied_ops(*branch).ok_or_else(invalid_record)?;
             frame.check_empty_order(adapter)?;
-            check_binding_writes(ops, writes, &tx.effects, receipt.basis.version(), view, runtime, partial,
-                tx.kept_owner.filter(|_| partial))?;
+            check_binding_writes(ops, writes, &tx.effects, receipt.basis.version(), view)?;
             let operations = super::super::fences::selected_fence_operations(ops);
             let namespace = adapter.fence_namespace();
             match (tx.metadata.fence_edits(), frame.fences()) {
@@ -230,12 +221,10 @@ pub(in crate::transact) fn check_record(
                 return Err(invalid_record());
             }
             use rtdb_fold_persisted::history::CounterDecision;
-            let owner = submit.owner_counter_settlement().filter(|_| !adapter.has_alternative()).map_or_else(
-                || route.coordinator.unwrap_or(route.anchor_owner),
-                |settlement| settlement.serving_owner,
-            );
+            let owner = submit.owner_counter_settlement().filter(|_| !adapter.has_alternative())
+                .map_or(HOME_OWNER, |settlement| settlement.serving_owner);
             let edit = tx.metadata.owner_counter_edit();
-            if tx.kept_owner() == owner {
+            if owner == HOME_OWNER {
                 let lo = edit.and_then(|edit| match &edit.decision {
                     CounterDecision::Settle { witnessed_lo, .. } => Some(*witnessed_lo),
                     CounterDecision::Add(_) => None,
@@ -288,9 +277,7 @@ pub(in crate::transact) fn check_record(
                 return Err(invalid_record());
             }
             for write in writes {
-                if let adapter::Write::Define { def, uncovered_fields, .. } = write
-                    && (!global_share || !partial || tx.kept_owner == Some(HOME_OWNER))
-                {
+                if let adapter::Write::Define { def, uncovered_fields, .. } = write {
                     let id = cells::definition_id(&def.table);
                     let ground = tx.effects.iter().find_map(|effect| match effect {
                         Effect::Put { table, cells, .. } if *table == crate::typed::cells::definitions()
@@ -310,37 +297,14 @@ pub(in crate::transact) fn check_record(
             // Match deletes over their exact valid-time interval as well as their keys.
             let from_commit = rtdb_value::time::Interval::new(receipt.system_time, Timestamp::MAX)?;
             let closed = closed_units(ops);
-            let bound_blocks = (global_share && partial)
-                .then(|| rtdb_typed::bound::bound_blocks_table().table.table_ref());
-            let share_placements = tx.declared_placements();
-            let owns = |table: &TableRef, id: &EntityId, cells: Option<&StructFields<Value>>| -> Result<bool> {
-                let Some(owner) = tx.kept_owner.filter(|_| partial) else { return Ok(true); };
-                let snapshot = view.snapshot();
-                let class = share_placements.get(table).unwrap_or_else(|| snapshot.placement(table));
-                if bound_blocks.as_ref() == Some(table) {
-                    let EntityId::Binary(key) = id else { return Err(invalid_record()); };
-                    let holder = rtdb_typed::bound::block_owner_of_key(key).and_then(|owner| u32::try_from(owner).ok())
-                        .ok_or_else(invalid_record)?;
-                    return Ok(runtime.block_holder(view, holder) == owner);
-                }
-                let cell = super::super::row_cell(snapshot.lineage_keys(), table, class, id, cells)?;
-                Ok(runtime.owner(view, cell) == owner)
-            };
             if tx.metadata.fence_edits().is_some() {
                 for write in writes {
                     let adapter::Write::Put { table, row } = write else { continue; };
                     if !rtdb_typed::bound::is_bound_table(table) { continue; }
-                    let cells = cells::cells(row)?;
-                    let id = entity_id(&row.key());
-                    let required = owns(&table.table_ref(), &id, Some(&cells))?;
-                    check_bound_put(table, row, cells, &tx.effects, cut, required)?;
+                    check_bound_put(table, row, cells::cells(row)?, &tx.effects, cut)?;
                 }
             }
-            let placed = |table: &TableRef| {
-                let prior = view.snapshot().placement(table);
-                let class = if partial { share_placements.get(table).unwrap_or(prior) } else { prior };
-                class.placed_by_key_place()
-            };
+            let placed = |table: &TableRef| view.snapshot().placement(table).placed_by_key_place();
             let lowered = lower(writes, &closed, applied.cut.through.0, receipt.system_time, &placed)?;
             // Candidate::write may split a lowered put at the inherited table TTL.
             let ordered_row = |effect: &Effect| matches!(effect,
@@ -355,36 +319,31 @@ pub(in crate::transact) fn check_record(
                 }
                 Ok(())
             };
-            let mut written = BTreeSet::new();
-            // The units each deleted row and span carries, which its effect must repeat.
-            let mut removals = BTreeSet::new();
             let mut declared = BTreeMap::<TableRef, PlacementClass>::new();
             let mut definitions = tx.metadata.defines().iter();
             let mut storage = BTreeMap::<TableRef, BranchTable>::new();
             for op in lowered {
                 let current = |table: &TableRef| storage.get(table).or_else(|| meta.definition(table, cut.basis));
-                if !partial {
-                    let edit = match &op {
-                        LoweredOp::TypedStorage { table, columns, domain } => Some((table,
-                            super::super::candidate::typed_storage(current(table).cloned().unwrap_or_default(), columns, domain.clone())
-                                .map_err(|_| invalid_record())?)),
-                        LoweredOp::Catalog(CatalogEffect::Declare { table, change: Declaration::Drop }) => Some((table,
-                            super::super::candidate::dropped_storage(current(table).cloned().unwrap_or_default(), cut.basis.position()))),
-                        LoweredOp::Catalog(CatalogEffect::Declare { table, change: Declaration::Visibility(label) })
-                            if Visibility::builtin(table).is_none() => {
-                            let mut definition = current(table).cloned().ok_or_else(invalid_record)?;
-                            definition.visibility = Some(label.clone());
-                            Some((table, definition))
-                        }
-                        _ => None,
-                    };
-                    if let Some((table, definition)) = edit {
-                        if !definitions.next().is_some_and(|(name, actual)| name == table && actual == &definition) {
-                            return Err(invalid_record());
-                        }
-                        storage.insert(table.clone(), definition);
-                        continue;
+                let edit = match &op {
+                    LoweredOp::TypedStorage { table, columns, domain } => Some((table,
+                        super::super::candidate::typed_storage(current(table).cloned().unwrap_or_default(), columns, domain.clone())
+                            .map_err(|_| invalid_record())?)),
+                    LoweredOp::Catalog(CatalogEffect::Declare { table, change: Declaration::Drop }) => Some((table,
+                        super::super::candidate::dropped_storage(current(table).cloned().unwrap_or_default(), cut.basis.position()))),
+                    LoweredOp::Catalog(CatalogEffect::Declare { table, change: Declaration::Visibility(label) })
+                        if Visibility::builtin(table).is_none() => {
+                        let mut definition = current(table).cloned().ok_or_else(invalid_record)?;
+                        definition.visibility = Some(label.clone());
+                        Some((table, definition))
                     }
+                    _ => None,
+                };
+                if let Some((table, definition)) = edit {
+                    if !definitions.next().is_some_and(|(name, actual)| name == table && actual == &definition) {
+                        return Err(invalid_record());
+                    }
+                    storage.insert(table.clone(), definition);
+                    continue;
                 }
                 let snapshot = view.snapshot();
                 let delete_iid = |table: &TableRef, id: &EntityId, cells: Option<&StructFields<Value>>| -> Result<Option<Iid>> {
@@ -396,104 +355,72 @@ pub(in crate::transact) fn check_record(
                 match op {
                     LoweredOp::Catalog(CatalogEffect::Declare { table, change: Declaration::Place(class) }) => {
                         let prior = declared.get(&table).unwrap_or_else(|| snapshot.placement(&table));
-                        if !partial && prior != &class {
-                            if !prior.is_home() || class.is_home()
-                                || rows.next() != Some(&Effect::Place { table: table.clone(), placement: class.clone() })
-                            {
-                                return Err(invalid_record());
-                            }
+                        if prior != &class
+                            && (!prior.is_home() || class.is_home()
+                                || rows.next() != Some(&Effect::Place { table: table.clone(), placement: class.clone() }))
+                        {
+                            return Err(invalid_record());
                         }
                         if !class.is_home() { declared.insert(table, class); }
                     }
                     LoweredOp::Put { table, id, cells, valid } => {
-                        if !partial {
-                            // A drop followed by a fresh declaration resets even an inherited TTL.
-                            let expires = current(&table).and_then(|def| def.ttl_micros)
-                                .map(|ttl| super::super::candidate::expiry(cut.system_time, ttl)).transpose()
-                                .map_err(|_| invalid_record())?;
-                            let interval = replay_interval(valid, from_commit)?;
-                            if interval.is_empty() { return Err(invalid_record()); }
-                            let (live, expired) = super::super::candidate::put_intervals(interval, expires)?;
-                            let tail = expired.map(|span| delete_iid(&table, &id, Some(&cells)).map(|iid| (span, iid))).transpose()?;
-                            if let Some(span) = live { next_put(rows.next(), &table, &id, span, cells)?; }
-                            if let Some((span, iid)) = tail {
-                                check_delete(rows.next(), &table, &id, iid, span, &BTreeSet::new())?;
-                            }
-                        } else if owns(&table, &id, Some(&cells))? {
-                            written.insert((table, id, 0u8, None));
+                        // A drop followed by a fresh declaration resets even an inherited TTL.
+                        let expires = current(&table).and_then(|def| def.ttl_micros)
+                            .map(|ttl| super::super::candidate::expiry(cut.system_time, ttl)).transpose()
+                            .map_err(|_| invalid_record())?;
+                        let interval = replay_interval(valid, from_commit)?;
+                        if interval.is_empty() { return Err(invalid_record()); }
+                        let (live, expired) = super::super::candidate::put_intervals(interval, expires)?;
+                        let tail = expired.map(|span| delete_iid(&table, &id, Some(&cells)).map(|iid| (span, iid))).transpose()?;
+                        if let Some(span) = live { next_put(rows.next(), &table, &id, span, cells)?; }
+                        if let Some((span, iid)) = tail {
+                            check_delete(rows.next(), &table, &id, iid, span, &BTreeSet::new())?;
                         }
                     }
-                    LoweredOp::CloseUnits(units) if !partial => {
+                    LoweredOp::CloseUnits(units) => {
                         for unit in units {
                             next_put(rows.next(), &erased_units::marker_table(), &erased_units::marker_id(&unit),
                                 rtdb_value::time::Interval::ALL, StructFields::default())?;
                         }
                     }
-                    LoweredOp::CloseUnits(units) => {
-                        written.extend(units.iter().map(|unit| (erased_units::marker_table(), erased_units::marker_id(unit), 0, None)));
-                    }
                     LoweredOp::Delete { table, id, locality, valid, units } => {
                         let interval = replay_interval(valid, from_commit)?;
-                        let span = (interval.lower(), interval.upper());
                         let cells = locality.map(|locality| StructFields::from([(typed::PLACE.to_owned(), locality.as_value())]));
-                        if !partial {
-                            let iid = delete_iid(&table, &id, cells.as_ref())?;
-                            check_delete(rows.next(), &table, &id, iid, interval, &units)?;
-                        } else if owns(&table, &id, cells.as_ref())? {
-                            written.insert((table.clone(), id.clone(), 1, Some(span)));
-                            if !units.is_empty() { removals.insert((table, id, span, units)); }
-                        }
+                        let iid = delete_iid(&table, &id, cells.as_ref())?;
+                        check_delete(rows.next(), &table, &id, iid, interval, &units)?;
                     }
                     LoweredOp::Row(RowEffect::Delete { table, ids, valid }) => {
                         let interval = replay_interval(valid, from_commit)?;
-                        let span = (interval.lower(), interval.upper());
                         for id in ids {
-                            if !partial {
-                                let iid = delete_iid(&table, &id, None)?;
-                                check_delete(rows.next(), &table, &id, iid, interval, &BTreeSet::new())?;
-                            } else if owns(&table, &id, None)? {
-                                written.insert((table.clone(), id, 1, Some(span)));
-                            }
+                            let iid = delete_iid(&table, &id, None)?;
+                            check_delete(rows.next(), &table, &id, iid, interval, &BTreeSet::new())?;
                         }
                     }
                     LoweredOp::Row(RowEffect::DeletePlaced { table, rows: placed_rows, valid }) => {
                         let interval = replay_interval(valid, from_commit)?;
-                        let span = (interval.lower(), interval.upper());
                         for row in placed_rows {
                             let cells = StructFields::from([(typed::PLACE.to_owned(), row.locality.as_value())]);
-                            if !partial {
-                                let iid = delete_iid(&table, &row.id, Some(&cells))?;
-                                check_delete(rows.next(), &table, &row.id, iid, interval, &BTreeSet::new())?;
-                            } else if owns(&table, &row.id, Some(&cells))? {
-                                written.insert((table.clone(), row.id, 1, Some(span)));
-                            }
+                            let iid = delete_iid(&table, &row.id, Some(&cells))?;
+                            check_delete(rows.next(), &table, &row.id, iid, interval, &BTreeSet::new())?;
                         }
                     }
                     LoweredOp::Row(RowEffect::Erase { table, ids, .. }) => {
                         for id in ids {
-                            if !partial {
-                                if rows.next() != Some(&Effect::Erase { table: table.clone(), id }) {
-                                    return Err(invalid_record());
-                                }
-                            } else if owns(&table, &id, None)? {
-                                written.insert((table.clone(), id, 2, None));
+                            if rows.next() != Some(&Effect::Erase { table: table.clone(), id }) {
+                                return Err(invalid_record());
                             }
                         }
                     }
                     LoweredOp::Row(RowEffect::ErasePlaced { table, rows: placed_rows, .. }) => {
                         for row in placed_rows {
                             let cells = StructFields::from([(typed::PLACE.to_owned(), row.locality.as_value())]);
-                            if !partial {
-                                let iid = delete_iid(&table, &row.id, Some(&cells))?.ok_or_else(invalid_record)?;
-                                if rows.next() != Some(&Effect::EraseIid { table: table.clone(), id: row.id, iid }) {
-                                    return Err(invalid_record());
-                                }
-                            } else if owns(&table, &row.id, Some(&cells))? {
-                                written.insert((table.clone(), row.id, 2, None));
+                            let iid = delete_iid(&table, &row.id, Some(&cells))?.ok_or_else(invalid_record)?;
+                            if rows.next() != Some(&Effect::EraseIid { table: table.clone(), id: row.id, iid }) {
+                                return Err(invalid_record());
                             }
                         }
                     }
-                    LoweredOp::EraseVersions { table, id, versions, ends_visible, .. } if !partial => {
+                    LoweredOp::EraseVersions { table, id, versions, ends_visible, .. } => {
                         let EntityId::Binary(key) = &id else { return Err(invalid_record()); };
                         let class = declared.get(&table).unwrap_or_else(|| snapshot.placement(&table));
                         let iid = crate::typed::placer::row_iid(snapshot.lineage_keys(), class, &table, key)
@@ -504,40 +431,22 @@ pub(in crate::transact) fn check_record(
                             return Err(invalid_record());
                         }
                     }
-                    LoweredOp::EraseVersions { table, id, .. } if owns(&table, &id, None)? => {
-                        written.insert((table, id, 2, None));
-                    }
                     _ => {}
                 }
             }
-            if !partial && (rows.next().is_some() || definitions.next().is_some()) { return Err(invalid_record()); }
+            if rows.next().is_some() || definitions.next().is_some() { return Err(invalid_record()); }
             // An erase that leaves rows to later records names only those that the batch changes in another way too.
             if tx.effects.iter().any(|effect| matches!(effect, Effect::RowsOwed { .. }))
-                && (partial || closed.is_empty() || !rtdb_typed::erase::parts::names_only_changed(writes))
+                && (closed.is_empty() || !rtdb_typed::erase::parts::names_only_changed(writes))
             {
                 return Err(invalid_record());
             }
-            let effected = tx.effects.iter().filter(|effect| (partial || !ordered_row(effect))
-                && !effect.is_tally() && !matches!(effect,
-                Effect::Place { .. } | Effect::BindingPremise { .. } | Effect::LineageAttach(_) | Effect::RowsOwed { .. }
-            )).map(|effect| match effect {
-                Effect::Put { table, cells, .. } => match cells.get("_id") {
-                    Some(Value::Binary(key)) => Ok((table.clone(), entity_id(key), 0, None)),
-                    _ => Err(invalid_record()),
-                },
-                Effect::Delete { table, id, valid, .. } | Effect::DeletePlaced { table, id, valid, .. } => {
-                    Ok((table.clone(), id.clone(), 1, Some((valid.lower(), valid.upper()))))
-                }
-                Effect::Erase { table, id } | Effect::EraseIid { table, id, .. } | Effect::EraseVersions { table, id, .. } => {
-                    Ok((table.clone(), id.clone(), 2, None))
-                }
-                _ => Err(invalid_record()),
-            }).collect::<Result<BTreeSet<_>>>()?;
-            let removed = tx.effects.iter().filter(|_| partial).filter_map(|effect| match effect {
-                Effect::Delete { table, id, valid, units } | Effect::DeletePlaced { table, id, valid, units, .. } if !units.is_empty() =>
-                    Some((table.clone(), id.clone(), (valid.lower(), valid.upper()), units.clone())),
-                _ => None,
-            }).collect::<BTreeSet<_>>();
+            // Every row effect was matched above, and an expiry fold is matched below. A record carries no other effect.
+            if tx.effects.iter().any(|effect| !ordered_row(effect) && !effect.is_tally()
+                && !matches!(effect, Effect::BindingPremise { .. } | Effect::LineageAttach(_) | Effect::RowsOwed { .. }))
+            {
+                return Err(invalid_record());
+            }
             let folded = writes.iter().filter_map(|write| {
                 let adapter::Write::FoldExpired { table, place, projection, events } = write else { return None; };
                 let events = events.clone();
@@ -547,23 +456,14 @@ pub(in crate::transact) fn check_record(
                 Effect::FoldExpired { table, place, projection, events } => Some((table, place, projection, events.clone())),
                 _ => None,
             }).collect::<Vec<_>>();
-            let effects_match = if partial && tx.kept_owner.is_none() {
-                // A handoff can retain a subset of a previously authenticated owner share.
-                effected.is_subset(&written) && removed.is_subset(&removals)
-            } else {
-                written == effected && removed == removals
-            };
-            if !effects_match || folded != applied_folds
+            if folded != applied_folds
                 || tx.declared_placements().iter().any(|(table, class)| declared.get(table) != Some(class))
             {
                 return Err(invalid_record());
             }
         }
         BatchOutcome::Refused(cause) => {
-            let mut effects = reclaim_effects(frame.reclaimed_bounds(), receipt.timed_cut())?;
-            if let Some(shard) = tx.kept_owner {
-                effects.retain(|effect| crate::typed::bound_places::effect_owner(view, effect) == Some(shard));
-            }
+            let effects = reclaim_effects(frame.reclaimed_bounds(), receipt.timed_cut())?;
             if tx.effects != effects || !tx.metadata.is_empty() || !tx.held_losses.is_empty()
             {
                 return Err(invalid_record());
@@ -827,8 +727,7 @@ fn replay_interval(valid: Option<ValidTime>, from_commit: rtdb_value::time::Inte
 
 fn check_binding_writes(
     ops: &[adapter::Mutation], writes: &[adapter::Write], effects: &[Effect], position: Version,
-    head: &rtdb_fold_persisted::head::HeadState, runtime: &dyn super::super::ReceiptReplay, partial: bool,
-    owner: Option<u32>,
+    head: &rtdb_fold_persisted::head::HeadState,
 ) -> Result<()> {
     use rtdb_typed::erase::binding::{self, BindingDecision, BoundUnit};
     let table = binding::table();
@@ -861,10 +760,7 @@ fn check_binding_writes(
                 && matches!(cells.get("_id"), Some(Value::Binary(id)) if *id == key) => Some(cells),
             _ => None,
         });
-        let Some(stored) = stored else {
-            if partial { continue; }
-            return Err(invalid_record());
-        };
+        let Some(stored) = stored else { return Err(invalid_record()); };
         if !matches!(stored.get(binding::UNIT), Some(Value::Binary(value)) if *value == unit.bytes())
             || !matches!(stored.get(binding::SUBJECT), Some(Value::Binary(value)) if value.as_slice() == named.subject.as_slice())
             || !matches!(stored.get(binding::ISSUED), Some(Value::I64(value)) if *value == position)
@@ -892,9 +788,7 @@ fn check_binding_writes(
                         && matches!(cells.get("_id"), Some(Value::Binary(id)) if *id == key) => Some(cells),
                     _ => None,
                 });
-                if put.is_none_or(|cells| physical.iter().any(|(name, value)| cells.get(name) != Some(value)))
-                    && (!partial || put.is_some())
-                {
+                if put.is_none_or(|cells| physical.iter().any(|(name, value)| cells.get(name) != Some(value))) {
                     return Err(invalid_record());
                 }
             }
@@ -911,9 +805,7 @@ fn check_binding_writes(
         }
     }
     let expected: BTreeSet<_> = refs().filter_map(|binding| match binding.intent {
-        binding::BindingIntent::Attach { unit, descendant } if owner.is_none_or(|owner| {
-            runtime.owner(head, unit.anchor().cell()) == owner
-        }) => Some((unit, descendant)),
+        binding::BindingIntent::Attach { unit, descendant } => Some((unit, descendant)),
         _ => None,
     }).collect();
     let mut recorded = BTreeSet::new();
@@ -939,7 +831,7 @@ fn check_binding_writes(
                     Some(units) => applied.units == units.iter().cloned().chain(bound).collect::<BTreeSet<_>>(),
                     None => bound.is_subset(&applied.units),
                 };
-                let effect_has_units = effect_units.map_or(partial, |units| units.into_iter().eq(applied.units.iter().cloned()));
+                let effect_has_units = effect_units.is_some_and(|units| units.into_iter().eq(applied.units.iter().cloned()));
                 effect_has_units && !bindings.is_empty() && carried
             }
             _ => false,
@@ -982,9 +874,9 @@ fn check_binding_writes(
     Ok(())
 }
 
-/// Checks the payload of a frame put where its owner keeps it, including a subset carried by adoption.
+/// Checks the payload of a frame put, which its record carries once.
 pub(super) fn check_bound_put(
-    table: &TableName, row: &typed::Row, mut expected: StructFields<Value>, effects: &[Effect], cut: Cut, required: bool,
+    table: &TableName, row: &typed::Row, mut expected: StructFields<Value>, effects: &[Effect], cut: Cut,
 ) -> Result<()> {
     let id = entity_id(&row.key()).as_value();
     expected.insert("_id".to_owned(), id.clone());
@@ -993,7 +885,6 @@ pub(super) fn check_bound_put(
     let mut puts = effects.iter().filter(|effect| matches!(effect, Effect::Put { table: target, cells, .. }
         if *target == table && cells.get("_id") == Some(&id)));
     match (puts.next(), puts.next()) {
-        (None, None) if !required => Ok(()),
         (Some(Effect::Put { valid, cells, .. }), None)
             if valid.lower() == cut.system_time && valid.upper() == Timestamp::MAX && *cells == expected => Ok(()),
         _ => Err(invalid_record()),

@@ -2473,7 +2473,6 @@ verification/rtdb/shells/attemptless-freeze-never-matches.json	-	shell	keep	r-w2
 verification/rtdb/shells/automatic-expiry.json	-	shell	keep	r-w2-fold	the expiry page seeks only the owner time index through the witnessed deadline (R69) [rtdb-fold-persisted, rtdb-writer]	design	active
 verification/rtdb/shells/aws-credential-composition.json	-	shell	keep	r-w0-infra	Every AWS use composes one bound credential source, with no ambient configuration loader [rtdb-identity-aws]	design	active
 verification/rtdb/shells/aws-sdk-https.json	-	shell	keep	r-w0-infra	AWS SDK clients use the RTDB-owned HTTPS connector [RTDB Cargo manifests]	design	active
-verification/rtdb/shells/binding-copy-vacancy.json	-	shell	keep	r-shard-xact	UB5 the owner faults before applying a create with an occupied predecessor [rtdb-tx]	design	active
 verification/rtdb/shells/binding-cross-owner.json	-	shell	keep	r-shard-xact	UB1 the predecessor evidence agrees with the granted cut and tenure [rtdb-tx, rtdb-typed]	design	active
 verification/rtdb/shells/birth-compose.json	-	shell	keep	r-w2-fold	a birth derives its cap from every active table of the stationary image, retaining per-listing mask laws [rtdb-fold-persisted]	design	active
 verification/rtdb/shells/birth-deadlines.json	-	shell	keep	r-w2-fold	a child that continues its parent arms every deadline live at the cut under its own event, and a branch arms none [rtdb-row-deadlines, rtdb-cell]	design	active
@@ -2571,7 +2570,6 @@ verification/rtdb/shells/erasure-removal.json	-	shell	keep	r-shard-xact	exact ad
 verification/rtdb/shells/escrow-bounds.json	-	shell	keep	r-shard-xact	a bound's rows conserve: the blocks' spent plus headroom, plus the parent's free amount, equal the maximum plus the debt of an unreclaimed lowering, at every cut (SHARD-v2 R59 conservation) [rtdb-budget]	design	active
 verification/rtdb/shells/escrow-fold-merge-after-adopted.json	-	shell	retire	r-shard-xact	retired distributed adoption and escrow fold (e0e7935039); former binding: the merge cannot fold until durable adoption is composed (R87 §2.7.3) [rtdb-tx, rtdb-fold-persisted]	design	retired
 verification/rtdb/shells/escrow-merge-completion.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
-verification/rtdb/shells/escrow-parent-placed.json	-	shell	keep	r-shard-xact	a parent's owner is the owner of its key cell (R87 §2.7.1) [rtdb-tx]	design	active
 verification/rtdb/shells/escrow-reservation-placement.json	-	shell	retire	r-shard-xact	retired fence-owned escrow (22f48e67d6); former binding: a linked redemption predicts the exact installation parent cell before the grant [rtdb-tx]	design	retired
 verification/rtdb/shells/every-place-authority.json	-	shell	keep	r-w11-adapter	the live every-place read requires the current writer epoch or unrestricted Read over the database (R79 §3.6) [rtdb-adapter-server]	design	active
 verification/rtdb/shells/exact-before-fence.json	-	shell	keep	r-shard-xact	R127 keeps the latest Keeper lower bound and raises the upper bound over it [rtdb-writer, rtdb-tx, rtdb-log]	design	active

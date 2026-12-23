@@ -197,7 +197,7 @@ For another placement column, replay derives the physical row id from lineage ke
 An exact erase consumes its version marks, routed iid and visible-end flag in order.
 A remaining declaration, placement, put, delete or erase invalidates the record even when its key already appeared.
 A sweep may skip stale nominations, but a row deletion requires exactly the corresponding group of expiry ends.
-An owner share or handoff can omit effects and cannot establish the complete stream.
+The one writer applies every record whole, so replay has no partial form.
 This comparison checks the judge's output against the record without rerunning the judge on prior rows.
 `rtdb_typed::fence::FenceRegister` is a passive fold value keyed by namespace, ledger lineage and slot.
 It shares unchanged ledgers with retained heads, joins durable values and receipt floors, and compacts entries covered by half-open seals.

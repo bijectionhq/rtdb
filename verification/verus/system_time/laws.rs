@@ -215,7 +215,7 @@ pub fn rebound_order(g: GrantedTime, cut: TimedCut, position: u64, now: Timestam
 // A successful replay derives the predecessor comparison and address
 // from the two actual openings, including intervening control records.
 pub fn record_replay<G>(head: TimedCut, at: u64, receipt: TimedCut, replayed: bool, guard: &Option<G>, transient: bool, floor: Timestamp,
-    census: Timestamp, wire: OrderFields, timed_refusal: bool, local: bool,
+    census: Timestamp, wire: OrderFields, timed_refusal: bool,
 ) {
     let request_only = crate::settlement::request_only(replayed, guard, transient);
     let checked = RecordOrder::check(head, at, receipt, request_only, floor, census);
@@ -228,12 +228,12 @@ pub fn record_replay<G>(head: TimedCut, at: u64, receipt: TimedCut, replayed: bo
     let prior = order.head();
     assert(prior == head);
     let Some(frame) = wire.open(timed_refusal) else { return };
-    let matches = order.accepts(frame, local);
+    let matches = order.accepts(frame);
     let ghost last = if head.basis.version.0 == 0 { None } else { Some(head.system_time) };
     assert(matches == (
         head.basis.version.0 <= frame.predecessor_position.0
         && frame.predecessor_position.0 + 1 == receipt.basis.version.0
-        && (!local || frame.predecessor_time == last)
+        && frame.predecessor_time == last
         && (frame.predecessor_time matches Some(t) ==> t.0 <= receipt.system_time.0)
         && frame.position == receipt.basis.version && frame.time == receipt.system_time));
 }
@@ -319,7 +319,7 @@ proof fn notice_prefix(ops: Seq<bool>, ids: Seq<[u8; 16]>, position: Version, n:
 
 // A winner can be installed by a different publisher. The archive can be
 // proposed independently again. Only the original checked bits may survive.
-pub fn replay_erasures(order: &RecordOrder, wire: OrderFields, timed_refusal: bool, local: bool,
+pub fn replay_erasures(order: &RecordOrder, wire: OrderFields, timed_refusal: bool,
     ops: &[bool], ids: &[[u8; 16]], q: u32,
     sealed_at: Timestamp, standing: &std::collections::BTreeSet<u32>,
     archived_at: Timestamp, archived: &std::collections::BTreeSet<u32>,
@@ -329,7 +329,7 @@ pub fn replay_erasures(order: &RecordOrder, wire: OrderFields, timed_refusal: bo
         vstd::std_specs::btree::btree_set_inv(archived),
 {
     let Some(frame) = wire.open(timed_refusal) else { return };
-    if !order.accepts(frame, local) { return; }
+    if !order.accepts(frame) { return; }
     let ghost issued = order.pair().1.basis.version;
     assert(issued.0 > 0 && frame.position == issued);
     let ok = consume_ids(ops, ids, frame.position);
@@ -436,7 +436,7 @@ pub fn mapped_batch(db: [u8; 16], last: u64, next: u64, offset: i64, previous: O
         assert(readback.predecessor_position == prev && readback.predecessor_time == Some(prior.system_time));
         let receipt = TimedCut { basis: Cut::new(db, grant.version.0), system_time: key.system_time };
         let checked = RecordOrder::check(head, grant.version.0, receipt, false, prior.system_time, time).unwrap();
-        let same_record = checked.accepts(readback, true);
+        let same_record = checked.accepts(readback);
         assert(same_record);
         let ordered = crate::boundary::stage(Some(prior), key);
         let installed = crate::boundary::opened(Some(prior));
@@ -600,7 +600,7 @@ pub fn resumed_batch(head: u64, cut: TimedCut, offset: i64, witness: Option<Time
         let recorded = RecordOrder::check(cut, grant.version.0, receipt, false, census_floor, census);
         assert((recorded is Some) == (census_floor.0 <= census.0 < i64::MAX));
         if let Some(record) = recorded {
-            let accepts = record.accepts(recovered, true);
+            let accepts = record.accepts(recovered);
             assert(accepts);
         }
         let reuse = grant.time.rebound(cut, grant.version, observed, snapshot, before);

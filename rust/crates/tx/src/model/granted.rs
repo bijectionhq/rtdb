@@ -376,13 +376,12 @@ impl RecordOrder {
     }
 
     /// The decoded frame already establishes adjacency and time order.
-    /// A remote coordinator can supply a different predecessor time.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures out == {
             let (prior, applied) = self.pair();
             let last = if prior.basis.version.0 == 0 { None } else { Some(prior.system_time) };
             frame.position == applied.basis.version && frame.time == applied.system_time
-                && (!local || frame.predecessor_time == last)
+                && frame.predecessor_time == last
         },
         forall|timed_refusal: bool| #[trigger] frame.valid(timed_refusal) && out ==> {
             let (prior, applied) = self.pair();
@@ -392,13 +391,12 @@ impl RecordOrder {
             &&& frame.predecessor_time matches Some(t) ==> t.0 <= applied.system_time.0
         },
     ))]
-    pub(crate) fn accepts(&self, frame: FrameOrder, local: bool) -> bool {
+    pub(crate) fn accepts(&self, frame: FrameOrder) -> bool {
         #[cfg(verus_keep_ghost)]
         proof! { use_type_invariant(self); }
         if frame.position.0 != self.receipt.basis.position() || frame.time.0 != self.receipt.system_time.0 {
             return false;
         }
-        if !local { return true; }
         match (frame.predecessor_time, self.head.predecessor_time()) {
             (Some(a), Some(b)) => a.0 == b.0,
             (None, None) => true,

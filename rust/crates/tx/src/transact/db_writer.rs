@@ -15,7 +15,7 @@ pub(crate) use rtdb_fold_persisted::history::DbHead;
 use rtdb_fold_persisted::meta::{CountRange, IndexDefinition};
 use rtdb_fold_persisted::history::{GROUP_COUNT_COLUMNS, group_counts_table};
 pub use rtdb_fold_persisted::head::HeadState;
-use rtdb_value::coord::TimedCut as Cut;
+use rtdb_value::coord::{HOME_OWNER, TimedCut as Cut};
 use rtdb_fold_persisted::live::{TransactionBase, TransactionBuffer};
 use rtdb_fold_persisted::live::StagedWrite;
 use rtdb_catalog::TableCatalog;
@@ -470,14 +470,13 @@ pub(crate) fn kept_event_forged(message: &'static str) -> Anomaly {
 
 /// Authenticates `event`, carried by `count` of the erase of `erased` that a record staged at `cut` holds, against that
 /// sealed record and the applying head (SHARD-v2 R44): it names the record's database and version, the erased row, its place,
-/// one of the versions the erase ends, the count's projection, the table's generation at the cut and the shard owning the row's
-/// cell there, and its expiry evidence shows the row unexpired at the cut. Anything else is a forged identity, refused before
+/// one of the versions the erase ends, the count's projection, the table's generation at the cut and Home as its
+/// owner, and its expiry evidence shows the row unexpired at the cut. Anything else is a forged identity, refused before
 /// anything is settled.
 pub(crate) fn authenticate_kept_event(
     base: &HeadState, meta: &DbHead, cut: Cut, erased: &ErasedRow<'_>, count: &KeptCount, event: &rtdb_index::kept_total::KeptEvent,
 ) -> Result<()> {
     let generation = meta.table(erased.table).map(|definition| definition.generation);
-    let owner = rtdb_value::coord::HOME_OWNER;
     let ended = rtdb_fold_core::erasure::EraseMark { time: Timestamp(event.version.system_from), version: event.version.version, ordinal: event.version.ordinal };
     if event.database != cut.basis.database_id() || event.ended_at != cut.basis.position() {
         return Err(kept_event_forged("A kept event names another ending record"));
@@ -488,7 +487,7 @@ pub(crate) fn authenticate_kept_event(
     if event.projection != count.projection || generation != Some(event.generation) {
         return Err(kept_event_forged("A kept event names another projection section than its count"));
     }
-    if event.owner != owner {
+    if event.owner != HOME_OWNER {
         return Err(kept_event_forged("A kept event names another owner than the row's cell has at its cut"));
     }
     if !event.unexpired_at(cut.system_time.0) {
@@ -550,9 +549,6 @@ pub(crate) struct RecordBody<'a> {
     pub(crate) text_writes: RecordTextWrites<'a>,
     pub(crate) row_addresses: RecordRowAddresses<'a>,
     pub(crate) ended_labels: RecordEndedLabels<'a>,
-    /// The shard this staging applies for (SHARD-v2 R44, R51): it settles the kept events whose row cell it owns, an event
-    /// another shard owns being that owner's, and its own corrections once per decision.
-    pub(crate) kept_owner: u32,
     /// The legal deadline the record's receipt stated (`Receipt::erasure`), which each erase this staging records holds as its
     /// own: the bound in force at the commit, never recomputed from a configuration at replay (SHARD-v2 §5.1 K11). `None` for a
     /// record that erases nothing.
@@ -695,7 +691,7 @@ fn stage_over(
     base: &HeadState, catalog: &TableCatalog, cut: Cut, census_moment: Timestamp, record: RecordBody<'_>, receipt: ReceiptRow,
     floor: Timestamp, memory: &Arc<MemoryBudget>, adapter_frame: Option<&crate::adapter::SubmitFrame>, histories: &dyn RowHistories,
 ) -> Result<Staged> {
-    let RecordBody { metadata, effects, write_admission, text_erase, text_writes, row_addresses: address_source, ended_labels: ended_source, kept_owner, erase_by, settles: _ } = record;
+    let RecordBody { metadata, effects, write_admission, text_erase, text_writes, row_addresses: address_source, ended_labels: ended_source, erase_by, settles: _ } = record;
     let erase_by = || erase_by.ok_or_else(crate::errors::invalid_record);
     let adapter_batch = adapter_frame.is_some();
     let addresses = rtdb_fold_persisted::history::Addresses::new(catalog, base.snapshot().lineage_keys());
@@ -718,7 +714,7 @@ fn stage_over(
         // Scoped SQL binds to declared columns, independent of the rows it can see.
         buffer.record_sql_declaration(table, &columns)?;
     }
-    let mut folded = metadata.fold(&before.advance_at(cut, census_moment)?, floor, &addresses, kept_owner)?;
+    let mut folded = metadata.fold(&before.advance_at(cut, census_moment)?, floor, &addresses)?;
     // A replacement retracts its predecessor before an exact closure can remove the replacement.
     // Family resolutions carry only digests, so a wrapping floor cannot stand in for these effects.
     let closed = crate::record_effect::closed_by(effects);
@@ -747,11 +743,6 @@ fn stage_over(
     let mut reindexed = Vec::new();
     let mut rows = RowStep::at(buffer.staged_events());
     for effect in effects {
-        if !metadata.defines().is_empty()
-            && crate::typed::bound_places::definition_delete(base, effect).is_some_and(|owner| owner != kept_owner)
-        {
-            continue;
-        }
         // A record writes one row of the receipts, its own, which is appended after its effects.
         if effect.written_table().is_some_and(is_receipts_table) { return Err(crate::errors::invalid_record()); }
         // A keyed change read finds a typed row by its signed address, and the erase of a whole row signs none. A typed
@@ -811,12 +802,10 @@ fn stage_over(
                         for count in kept_counts {
                             let event = count.event.as_ref().ok_or_else(|| kept_event_forged("A kept count carries no event beside one that does"))?;
                             authenticate_kept_event(base, &meta, cut, &erased, count, event)?;
-                            if event.owner == kept_owner {
-                                meta = match &count.group {
-                                    Some(group) => meta.settle_erased_contribution(event, &group.contribution(event.projection, false), floor)?,
-                                    None => meta.settle_kept_event(event, floor)?,
-                                };
-                            }
+                            meta = match &count.group {
+                                Some(group) => meta.settle_erased_contribution(event, &group.contribution(event.projection, false), floor)?,
+                                None => meta.settle_kept_event(event, floor)?,
+                            };
                         }
                     }
                 }
@@ -843,18 +832,15 @@ fn stage_over(
                     {
                         return Err(kept_event_forged("An expiry fold names a different place, row, or expiry than its ending permits"));
                     }
-                    let owner = rtdb_value::coord::HOME_OWNER;
-                    if owner == kept_owner {
-                        let identity = rtdb_index::kept_total::KeptEvent {
-                            database: cut.basis.database_id(), ended_at: cut.basis.position(), owner: owner,
-                            table: table.clone(), generation, projection: *projection, place: place.clone(),
-                            version: event.version, deadline: Some(event.deadline),
-                        };
-                        meta = match &event.group {
-                            Some(group) => meta.settle_expiry_contribution(&identity, &group.contribution(*projection, true), cut.system_time, floor)?,
-                            None => meta.settle_kept_event(&identity, floor)?,
-                        };
-                    }
+                    let identity = rtdb_index::kept_total::KeptEvent {
+                        database: cut.basis.database_id(), ended_at: cut.basis.position(), owner: HOME_OWNER,
+                        table: table.clone(), generation, projection: *projection, place: place.clone(),
+                        version: event.version, deadline: Some(event.deadline),
+                    };
+                    meta = match &event.group {
+                        Some(group) => meta.settle_expiry_contribution(&identity, &group.contribution(*projection, true), cut.system_time, floor)?,
+                        None => meta.settle_kept_event(&identity, floor)?,
+                    };
                 }
             }
             Effect::CountGroup { group, count } => {

@@ -1,5 +1,4 @@
 use rtdb_value::admission::ClientAdmissionTag;
-use rtdb_value::coord::HOME_OWNER;
 use rtdb_typed::summary_witness::SummaryWitness;
 use rtdb_typed::filter::WitnessSelection;
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
@@ -88,7 +87,7 @@ mod row_step;
 pub(crate) mod judged;
 pub(crate) mod state;
 pub use state::{
-    AlignedReceiptReplay, Applied, PreparedAppend, RebindableAppend, ReboundAdapterPayload, ReceiptReplay, ReceiptRoute, Resolved, TransactState, read_keys_for_write,
+    Applied, PreparedAppend, RebindableAppend, ReboundAdapterPayload, Resolved, TransactState, read_keys_for_write,
 };
 pub mod system_tables;
 
@@ -345,10 +344,6 @@ pub struct ResolvedTransact {
     request: Option<RecordedRequest>,
     /// The encoded submit frame of an adapter submission, which its record carries beside the transaction.
     adapter_frame: Option<Vec<u8>>,
-    /// The shard applying it, whose partial settles the kept events it carries (SHARD-v2 R44): an event is settled only by
-    /// the shard it names as the owner of its row's cell. `None` is home, or an unplaced database's writer. Set only by
-    /// [`ResolvedTransact::with_kept_owner`] where a shard folds a share or a global; absent from every record a log holds.
-    kept_owner: Option<u32>,
     /// The metadata sections of the entry this record was read from, which staging it again must build alike (Pass B
     /// §3.4): set only by [`EntryBatch::read`]; absent from a record decided here or carried whole by a
     /// cross-shard share.
@@ -382,7 +377,7 @@ impl ResolvedTransact {
             || !receipt.cancelled_deadlines.is_empty()
             || !self.metadata.is_empty() || !self.dated_units.is_empty() || self.reaction_retirements.is_some()
             || self.adapter_frame.is_some()
-            || self.kept_owner.is_some() || self.appended.is_some()
+            || self.appended.is_some()
         {
             return None;
         }
@@ -560,32 +555,12 @@ impl ResolvedTransact {
         db_writer::row_removals(cut, &self.metadata, &self.effects)
     }
 
-
-
-    /// Whether this resolved branch carries an R114 definition, drop or named global edit.
-    pub fn carries_r114_global(&self) -> bool {
-        !self.metadata.defines().is_empty() || self.metadata.sets_globals()
-    }
-
-    /// The placement classes it declares (SHARD-v1 §7): what a shard other than home folds into its table catalog when
-    /// it applies this transaction as home's global record (V6), keying and routing the tables' rows by them from then on.
+    /// The placement classes it declares, which key its tables' rows from then on.
     pub fn declared_placements(&self) -> BTreeMap<TableRef, rtdb_value::id::PlacementClass> {
         self.effects.iter().filter_map(|effect| match effect {
             Effect::Place { table, placement } => Some((table.clone(), placement.clone())),
             _ => None,
         }).collect()
-    }
-
-
-    /// This record applied by shard `owner`, which settles only the kept events whose row's cell it owns (SHARD-v2 R44).
-    pub fn with_kept_owner(mut self, owner: u32) -> Self {
-        self.kept_owner = Some(owner);
-        self
-    }
-
-    /// The shard whose partial the kept events this record carries settle into when it applies them: home where unset.
-    pub(crate) fn kept_owner(&self) -> u32 {
-        self.kept_owner.unwrap_or(HOME_OWNER)
     }
 
     /// The rows its puts and deletes write; a put without an `_id` is refused.

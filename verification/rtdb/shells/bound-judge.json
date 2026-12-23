@@ -168,17 +168,7 @@
         "rust/crates/tx/src/transact/adapter_resolve/replay.rs"
       ],
       "require": {
-        "a fenced record checks exact bound put payloads where the owner keeps them": "(?s)if tx\\.metadata\\.fence_edits\\(\\)\\.is_some\\(\\) \\{\\s*for write in writes .*?if !rtdb_typed::bound::is_bound_table\\(table\\) \\{ continue; \\}.*?let required = owns\\(.*?check_bound_put\\(table, row, cells, &tx\\.effects, cut, required\\)\\?;.*?fn check_bound_put\\(.*?\\(None, None\\) if !required => Ok\\(\\(\\)\\),.*?&& \\*cells == expected"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/tx/src/transact/adapter_resolve.rs",
-        "rust/crates/tx/src/transact/adapter_resolve/judgment.rs",
-        "rust/crates/tx/src/transact/adapter_resolve/replay.rs"
-      ],
-      "require": {
-        "native bound block effects follow their durable block holder": "(?s)if bound_blocks\\.as_ref\\(\\) == Some\\(table\\) \\{.*?block_owner_of_key\\(key\\).*?runtime\\.block_holder\\(view, holder\\) == owner"
+        "a fenced record carries each exact bound put payload once": "(?s)if tx\\.metadata\\.fence_edits\\(\\)\\.is_some\\(\\) \\{\\s*for write in writes .*?if !rtdb_typed::bound::is_bound_table\\(table\\) \\{ continue; \\}.*?check_bound_put\\(table, row, cells::cells\\(row\\)\\?, &tx\\.effects, cut\\)\\?;.*?fn check_bound_put\\(.*?&& \\*cells == expected => Ok\\(\\(\\)\\),\\s*_ => Err\\(invalid_record\\(\\)\\)"
       }
     },
     {

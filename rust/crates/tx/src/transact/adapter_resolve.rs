@@ -61,7 +61,7 @@ mod predecessor;
 mod replay;
 
 pub use binding::probe_single_log_descendant_bindings;
-pub(super) use binding::{check_binding_copy, require_vacant_unit_binding};
+pub(super) use binding::require_vacant_unit_binding;
 pub(super) use judgment::{AdapterResolve, answer, resolve_adapter};
 pub(super) use lowering::{Lowered, LoweredOp, closed_units, lower};
 pub(super) use predecessor::{definitions, definitions_arc, erased_unit, read_keys};
@@ -73,7 +73,7 @@ use lowering::reclaim_effects;
 use predecessor::{GuardSeek, ViewPredecessor, definitions_at};
 
 #[cfg(test)]
-use {binding::check_binding_copy_vacancy, predecessor::change_keys, replay::check_bound_put};
+use {predecessor::change_keys, replay::check_bound_put};
 
 pub(super) mod erasure;
 mod witness;

@@ -28,7 +28,7 @@
         "rust/crates/tx/src/transact/adapter_resolve/replay.rs"
       ],
       "require": {
-        "base replay asks the installed runtime for the receipt route and counter owner": "let route = runtime\\.route\\(view, &tx\\.receipt, tx\\.anchor\\(\\)\\)\\?;[\\s\\S]*?submit\\.owner_counter_settlement\\(\\)\\.filter\\(\\|_\\| !adapter\\.has_alternative\\(\\)\\)\\.map_or_else\\(\\s*\\|\\| route\\.coordinator\\.unwrap_or\\(route\\.anchor_owner\\)"
+        "replay refuses a placed database and settles the counter at Home": "if meta\\.placed\\(\\) \\{ return Err\\(rtdb_format::log_record::extension_unsupported\\(\\)\\); \\}[\\s\\S]*?submit\\.owner_counter_settlement\\(\\)\\.filter\\(\\|_\\| !adapter\\.has_alternative\\(\\)\\)\\s*\\.map_or\\(HOME_OWNER, \\|settlement\\| settlement\\.serving_owner\\);"
       },
       "forbid": {
         "base adapter replay never reads the placed register": "shard_placement\\("

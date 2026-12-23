@@ -154,12 +154,8 @@ class TransactionShellTests(ShellCase):
 
     def test_bound_frame_payload_and_granted_position_mutants(self):
         for law, original, mutants in (
-            ("a fenced record checks exact bound put payloads where the owner keeps them",
-             "(None, None) if !required => Ok(()),", ("(None, None) => Ok(()),",)),
-            ("a fenced record checks exact bound put payloads where the owner keeps them",
-             "&& *cells == expected => Ok(()),", ("=> Ok(()),",)),
-            ("native bound block effects follow their durable block holder",
-             "runtime.block_holder(view, holder) == owner", ("holder == owner",)),
+            ("a fenced record carries each exact bound put payload once",
+             "&& *cells == expected => Ok(()),", ("=> Ok(()),", "&& *cells == expected => Ok(()),\n        (None, None) => Ok(()),")),
             ("commit-position terms use the granted position when it skips the predecessor",
              "let position = granted;",
              ("let _ = granted;",)),
@@ -167,7 +163,7 @@ class TransactionShellTests(ShellCase):
              "Some(Version(position)), adapter.work.as_ref(),",
              ("None, adapter.work.as_ref(),",)),
         ):
-            shell = "bound-judge" if law.startswith(("a fenced record", "native bound block")) else "adapter-judge-step"
+            shell = "bound-judge" if law.startswith("a fenced record") else "adapter-judge-step"
             self.check_rejected_replacements(shell, law, original, mutants)
 
     def test_derived_entries_take_their_base_rows_cell_through_one_placer(self):
@@ -215,16 +211,6 @@ class TransactionShellTests(ShellCase):
              "retained_intent(adapter.publication_intent?, adapter.custody_edep, None)"),
         ):
             self.check_rejected_replacements("authz-client-admission-commitment", law, original, (mutant,))
-
-    def test_binding_copy_vacancy(self):
-        for law, original, mutants in (
-            (
-                "UB5 a binding create copy checks its own predecessor before staging",
-                "super::adapter_resolve::check_binding_copy(&view, effects, receipt.system_time)?;",
-                ("let _ =(&view, effects);",),
-            ),
-        ):
-            self.check_rejected_replacements("binding-copy-vacancy", law, original, mutants)
 
     def test_hold_gate_and_trail_mutants(self):
         for shell, law, original, mutants in (
@@ -2421,9 +2407,6 @@ class TransactionShellTests(ShellCase):
              "            || (kept_names_binding && !submission.names_binding)\n", ("",)),
             ("a record that keeps no arm has no blinding",
              "            || (submission.blinding.is_some() && answered == Answered::Refused)\n", ("",)),
-            # The replay before this field, which asked the kept arm alone.
-            ("replay routes by the binding points of the whole request, the withheld arm included",
-             "global_share || adapter.names_binding", ("global_share || submit.binding_points().next().is_some()",)),
             ("a commitment binds its part, its key and whether and with what it is blinded",
              'None => digest.chain_update(b"plain\\0"),', ("None => digest,",)),
             ("a commitment binds its part, its key and whether and with what it is blinded",
@@ -3925,8 +3908,10 @@ class TransactionShellTests(ShellCase):
              "fn length(&self) -> usize { self.encoded_len() }", "fn length(&self) -> usize { 0 }"),
             ("only the nested payloads delegate their declared size and bytes to the generated encoder",
              "self.encode_raw(out);", "let _ = out;"),
-            ("base replay asks the installed runtime for the receipt route and counter owner",
-             "route.coordinator.unwrap_or(route.anchor_owner)", "route.coordinator.unwrap_or(ShardId::HOME)"),
+            ("replay refuses a placed database and settles the counter at Home",
+             "if meta.placed() { return Err(rtdb_format::log_record::extension_unsupported()); }", ""),
+            ("replay refuses a placed database and settles the counter at Home",
+             "!adapter.has_alternative())\n                .map_or(HOME_OWNER,", "true)\n                .map_or(HOME_OWNER,"),
             ("a record opens at its first byte and states its fingerprint and receipt once",
              "recorded::split_record(bytes)", "recorded::split_record(&bytes[1..])"),
             ("both callers open one receipt at the origin that its bytes state",
@@ -5113,8 +5098,8 @@ class TransactionShellTests(ShellCase):
              "iid: event.iid.0, system_from: event.system_from.0, version: event.header().version().transaction_version().0, ordinal: event.header().ordinal(),",
              "iid: event.iid.0, system_from: event.system_from.0, ordinal: 0,"),
             ("a logged folded count exactly matches its submit frame",
-             "!effects_match || folded != applied_folds",
-             "!effects_match "),
+             "if folded != applied_folds\n                || ",
+             "if "),
             ("a family resolution transfers only its current expired event into the same lowered effects",
              ".filter(|event| versions.contains(&VersionAt { system_from: event.system_from, version: event.header().version().transaction_version().0, ordinal: event.header().ordinal() }))",
              ".filter(|_| true)"),
@@ -5627,8 +5612,6 @@ class TransactionShellTests(ShellCase):
 
     def test_r87_escrow_parent_placement_and_legacy_refusal(self):
         for shell, law, original, mutants in (
-            ("escrow-parent-placed", "home stages only its own bound deletes of a global definition (R87 §2.7.1)",
-             "definition_delete(base, effect).is_some_and(|owner| owner != kept_owner)", ("definition_delete(base, effect).is_some_and(|_| false)",)),
             ("bounds-parents-placed-iid", "the system definition places parent IIDs from creation (R87 §2.7.2)",
              "def.place_by = Some(PlaceBy::place());", ("def.place_by = None;",)),
             ("bounds-parents-placed-iid", "the catalog applies the intrinsic parent placement before reading an ordinary definition (R87 §2.7.2)",

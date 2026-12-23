@@ -1,7 +1,6 @@
 //! `TransactState`: decisions over a [`HeadState`] and a prefetched [`ReadSet`]
 //! (`dev/doc/bounded-writer-cutover.md` §2.7).
 
-use rtdb_value::coord::HOME_OWNER;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_catalog::{CatalogEvent, OwedNotice, Taint};
 use rtdb_fold_persisted::live::StagedWrite;
@@ -427,7 +426,6 @@ impl PreparedAppend {
             || !tx.dated_units.is_empty()
             || tx.reaction_retirements.is_some()
             || tx.receipt_namespace.is_some()
-            || tx.kept_owner.is_some()
             || other_sections != MetadataSections::default()
             || write.registers_tables(head.snapshot().table_catalog())
             || write.renews_tables()
@@ -1412,41 +1410,10 @@ pub struct Applied {
     pub staged: Option<Arc<StagedWrite>>,
 }
 
-/// The receipt route at the database's authenticated predecessor.
-pub struct ReceiptRoute {
-    pub anchor_owner: u32,
-    pub coordinator: Option<u32>,
-}
-
-pub trait ReceiptReplay: Send + Sync {
-    fn route(&self, head: &HeadState, receipt: &Receipt, anchor: Place) -> Result<ReceiptRoute>;
-    /// Whether this receipt carries a copied decision that must recheck the binding predecessor.
-    fn rechecks_binding_predecessor(&self, receipt: &Receipt) -> Result<bool>;
-    fn owner(&self, head: &HeadState, cell: rtdb_value::cell::Cell) -> u32;
-    fn block_holder(&self, head: &HeadState, holder: u32) -> u32;
-}
-
-pub struct AlignedReceiptReplay;
-
-impl ReceiptReplay for AlignedReceiptReplay {
-    fn route(&self, head: &HeadState, _: &Receipt, _: Place) -> Result<ReceiptRoute> {
-        if head.meta.placed() {
-            return Err(rtdb_format::log_record::extension_unsupported());
-        }
-        Ok(ReceiptRoute { anchor_owner: HOME_OWNER, coordinator: None })
-    }
-
-    fn rechecks_binding_predecessor(&self, _: &Receipt) -> Result<bool> { Ok(false) }
-
-    fn owner(&self, _: &HeadState, _: rtdb_value::cell::Cell) -> u32 { HOME_OWNER }
-    fn block_holder(&self, _: &HeadState, _: u32) -> u32 { HOME_OWNER }
-}
-
 /// State folded from a single stream. A caller resolves at its fresh committed prefix.
 #[derive(Clone)]
 pub struct TransactState {
     head: Held<HeadState>,
-    receipt_replay: &'static dyn ReceiptReplay,
     memory: Arc<MemoryBudget>,
     /// The notice the latest erase folded here owes, which its writer writes before acknowledging.
     owed_notice: Option<Arc<OwedNotice>>,
@@ -1595,17 +1562,12 @@ impl TransactState {
     pub fn new(head: HeadState, memory: Arc<MemoryBudget>) -> Self {
         Self {
             head: Held::opened(head), memory, owed_notice: None,
-            receipt_replay: &AlignedReceiptReplay,
             adapter_receipt_retention: super::ADAPTER_RECEIPT_RETENTION,
             legal_erasure_bound: rtdb_history::erasure_time::LEGAL_ERASURE_BOUND,
             index_reads: None,
         }
     }
 
-
-    pub(crate) fn set_receipt_replay(&mut self, replay: &'static dyn ReceiptReplay) {
-        self.receipt_replay = replay;
-    }
 
 
     /// The reads applying `record` derives its index entries from (wave 46 I1, `dev/architecture/index.md`): the
@@ -1961,7 +1923,7 @@ impl TransactState {
     /// head and returned for the writer's live index.
     pub fn apply_staged(&mut self, position: u64, record: TransactionRecord) -> Result<Applied> {
         let (TransactionRecord::Tx(tx), write) = super::publication::publish(record, |TransactionRecord::Tx(tx)| {
-            let checked = Checked::after(&self.head, position, tx, self.receipt_replay)?;
+            let checked = Checked::after(&self.head, position, tx)?;
             self.install_record(checked)
         })?;
         Ok(Applied {
@@ -1985,7 +1947,7 @@ impl TransactState {
 
     fn adopt(&mut self, tx: &ResolvedTransact, write: &StagedWrite, meta: Arc<DbHead>, cut: Cut) -> Result<Receipt> {
         let position = cut.basis.position();
-        let checked = Checked::after(&self.head, position, tx, self.receipt_replay)?;
+        let checked = Checked::after(&self.head, position, tx)?;
         if meta.head() != cut || !db_writer::matches_staged_cut(cut, tx.receipt.timed_cut(), write.tx_key())? {
             return Err(invalid_record());
         }
@@ -2016,7 +1978,7 @@ impl TransactState {
             let cut = tx.receipt.timed_cut();
             let position = cut.basis.position();
             let before = left.as_ref().unwrap_or(&self.head);
-            let checked = Checked::after(before, position, tx, self.receipt_replay)?;
+            let checked = Checked::after(before, position, tx)?;
             left = if at + 1 < frames.len() { Some(checked.left(before, frame.meta)?) } else { None };
             let records = checked.into_records();
             group = Some(match group {
@@ -2053,11 +2015,6 @@ impl TransactState {
         let cut = receipt.timed_cut();
         let head_at = self.head.cut();
         let reads = self.index_reads.take().filter(|reads| reads.cut() == head_at).unwrap_or_else(|| ReadSet::empty(head_at));
-        if self.receipt_replay.rechecks_binding_predecessor(receipt)? {
-            let reads = Reads::new(&reads, &self.head);
-            let view = View { head: &self.head, cut: head_at, reads: &reads };
-            super::adapter_resolve::check_binding_copy(&view, effects, receipt.system_time)?;
-        }
         let (judged, (meta, sections)) = Judged::stage(tx, |tx| {
             let Staged { write, meta, sections, .. } = stage_record(&self.head, tx, Route::Replay, &self.memory, &reads)?;
             Ok::<_, Anomaly>((tx, write, (meta, sections)))
@@ -2428,7 +2385,7 @@ fn stage_record(
     let row = stored.row(tx.receipt_units())?;
     let record = RecordBody {
         metadata: &tx.metadata, effects: &tx.effects, write_admission: tx.write_admission.as_ref(),
-        text_erase, text_writes, row_addresses, ended_labels, kept_owner: tx.kept_owner(), erase_by: tx.receipt.erasure,
+        text_erase, text_writes, row_addresses, ended_labels, erase_by: tx.receipt.erasure,
         settles: &tx.receipt,
     };
     stage(

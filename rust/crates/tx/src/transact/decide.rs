@@ -155,7 +155,7 @@ pub(crate) fn decide_request<'v>(view: &View<'v>, input: Input<'_>, adapter_rece
         receipt_units: Default::default(), ended_labels: Default::default(), held_losses: Default::default(), dated_units: Vec::new(),
         fingerprint, receipt, metadata, effects, receipt_namespace, admitted_at: now, census_moment,
         request: Some(RecordedRequest::of_canonical(request, &canonical_request, Answered::Refused)?),
-        adapter_frame: None, write_admission: None, reaction_retirements: None, kept_owner: None,
+        adapter_frame: None, write_admission: None, reaction_retirements: None,
         opened: super::opened::Opened::requested(&canonical_request), appended: None,
     };
     Ok(Decision::Append { tx, typed: None, author, vacant })

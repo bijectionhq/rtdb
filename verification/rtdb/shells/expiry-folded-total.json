@@ -62,7 +62,7 @@
         "rust/crates/tx/src/transact/db_writer.rs"
       ],
       "require": {
-        "a record publishes the folded event once under its original logical place": "(?s)Effect::FoldExpired \\{ table, place, projection, events \\} => \\{.*?for event in events.*?split_key\\(&event\\.key\\)\\.is_some_and\\(\\|\\(name, _\\)\\| name == place\\).*?if owner == kept_owner.*?place: place\\.clone\\(\\).*?meta = match &event\\.group \\{\\s*Some\\(group\\) => meta\\.settle_expiry_contribution\\(&identity, &group\\.contribution\\(\\*projection, true\\), cut\\.system_time, floor\\)\\?,\\s*None => meta\\.settle_kept_event\\(&identity, floor\\)\\?,"
+        "a record publishes the folded event once under its original logical place": "(?s)Effect::FoldExpired \\{ table, place, projection, events \\} => \\{.*?for event in events.*?split_key\\(&event\\.key\\)\\.is_some_and\\(\\|\\(name, _\\)\\| name == place\\).*?place: place\\.clone\\(\\).*?meta = match &event\\.group \\{\\s*Some\\(group\\) => meta\\.settle_expiry_contribution\\(&identity, &group\\.contribution\\(\\*projection, true\\), cut\\.system_time, floor\\)\\?,\\s*None => meta\\.settle_kept_event\\(&identity, floor\\)\\?,"
       }
     },
     {
@@ -79,7 +79,7 @@
         "rust/crates/tx/src/transact/adapter_resolve/replay.rs"
       ],
       "require": {
-        "a logged folded count exactly matches its submit frame": "(?s)let folded = writes\\.iter\\(\\).*?adapter::Write::FoldExpired.*?let applied_folds = tx\\.effects\\.iter\\(\\).*?Effect::FoldExpired.*?if !effects_match \\|\\| folded != applied_folds"
+        "a logged folded count exactly matches its submit frame": "(?s)let folded = writes\\.iter\\(\\).*?adapter::Write::FoldExpired.*?let applied_folds = tx\\.effects\\.iter\\(\\).*?Effect::FoldExpired.*?if folded != applied_folds"
       }
     },
     {

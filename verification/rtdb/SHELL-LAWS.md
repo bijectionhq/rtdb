@@ -89,6 +89,13 @@ Between `rtdb-log` and `rtdb-reclaim-ledger` the edge does not separate modules:
 | --- | --- |
 | `a raise of the history floor folds only above the floor raised last, at its position and its time` | The Verus contract of `RaisedFloor::above`, whose refusal `Retention::raise_floor` returns by `?` before it stores the floor. |
 
+| Prior law of `binding-copy-vacancy`, `escrow-parent-placed`, `bound-judge` and `recorded-request` | What enforces it now |
+| --- | --- |
+| `Replay checks the local binding point for an unclosed incumbent` and `UB5 a binding create copy checks its own predecessor before staging` | No record is a copy. The decision reads the binding at its own predecessor, and the one writer folds the record right after it. |
+| `home stages only its own bound deletes of a global definition` | One writer holds every bound row, so a staging has no owner to compare with and skips no effect. |
+| `native bound block effects follow their durable block holder` | The same. `check_record` matches every effect of every record and takes no owner. |
+| `replay routes by the binding points of the whole request, the withheld arm included` | Replay has no route. `check_record` has one form, which checks the whole record. |
+
 ## Receipt rows after removal of placed handoff
 
 The former `retaining_places` filter was the only source of a missing receipt row or excluded deadline edits.
