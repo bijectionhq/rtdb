@@ -45,6 +45,9 @@ A drop from before this release never tells when it was admitted.
 The end of a database that was disposed of before this release is told to no capability any more, because nothing says whose the database was.
 An earlier node still tells it to every capability that names the id and the birth key, which is the id itself where the creator named none.
 
+A lost database whose name has passed on to its successor is told to a capability as lost, with the successor.
+An earlier node answers `Unauthorized` for it.
+
 IAM accepts 10,240 characters of inline policy for one role, and by an estimate the node role of earlier modules was above that.
 Its rights to the key home and to the registers are now managed policies.
 On the first apply of a cell the length is known only while it runs, so a refusal comes there and not in the plan.

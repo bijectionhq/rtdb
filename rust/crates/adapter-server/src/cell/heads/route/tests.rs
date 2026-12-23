@@ -1475,6 +1475,21 @@ async fn while_the_birth_record_stands_every_grant_that_could_read_a_database_he
             }
         }
     }
+    // The name of a lost database passes on to its successor, and its route goes. Its head still tells the loss.
+    let cell = Cell::new(fixture.heads.access.cell());
+    let heir = fixture.bind("heir", 90).await;
+    assert_eq!(heir.0, successor);
+    names.record_loss_cut(&cell, lost, rtdb_cell_records::records::LossRecord::decided(heir, None)).await.unwrap();
+    let route = names.read_route(&cell, lost).await.unwrap().unwrap().value;
+    names.forget_route(&cell, &pool, lost, route.stamp()).await.unwrap();
+    assert!(names.read_route(&cell, lost).await.unwrap().is_none());
+    for coverage in [named(lost.0, lost.0.as_bytes()), Coverage::Cell] {
+        assert_eq!(ask(coverage, read, lost.0).await, (Err(lost_to.clone()), Err(lost_to.clone())));
+    }
+    for (coverage, rights) in [(named(lost.0, b"other"), read), (Coverage::Cell, RightSet::only(Right::ReadFootprint))] {
+        assert_eq!(ask(coverage, rights, lost.0).await, (Err(unknown.clone()), Err(unknown.clone())));
+    }
+
     // While its birth record stands, a database that is closed to the caller answers as one that was never born, also to a
     // grant that names it.
     let unborn = Uuid::from_u128(85);
@@ -1497,7 +1512,6 @@ async fn while_the_birth_record_stands_every_grant_that_could_read_a_database_he
     }
 
     // Disposal opens no database: the grant that names the closed one and its birth key still hears nothing.
-    let cell = Cell::new(fixture.heads.access.cell());
     let birth = names.named(&cell, closed).await.unwrap().unwrap().value;
     let access = EndedAccess::of(closed, &pool, &names.ended_audience(&cell, closed).await.unwrap().unwrap());
     names.record_end(&cell, closed, &EndedDatabase::of(closed, &birth, DatabaseEnd::Dropped, EndedAt::default(), access)).await.unwrap();

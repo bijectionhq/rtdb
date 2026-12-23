@@ -3045,7 +3045,7 @@ class ControlPlaneShellTests(ShellCase):
              "Some(access) => covers(&access.pool, birth_key)?,", "Some(_) => true,"),
             ("the kept end holds a digest of the birth key and no name", "Members(BTreeSet<[u8; 32]>)", "Members(BTreeSet<TenantSelector>)"),
             ("an end is read only after the birth admits the caller and its grant covers the kept key",
-             "if !covers(&route.value.pool, &birth_key)? { return Ok(None); }", ""),
+             "if matches!(&through, ReadThrough::Route(pool) if !covers(pool, &birth_key)?) { return Ok(None); }", ""),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
         self.check_rejected_replacements(

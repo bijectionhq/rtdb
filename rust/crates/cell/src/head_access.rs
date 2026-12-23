@@ -23,6 +23,8 @@ use rtdb_cell_records::standing::{Service, Standing, TerminalDecision};
 use rtdb_cell_records::told_end::hears_end;
 use rtdb_cell_records::seal_history::{HistoryError, HistoryStart, SealHistory};
 
+mod ended;
+use ended::{OwnHead, ReadThrough};
 mod remote_idle_beacon;
 pub use remote_idle_beacon::RemoteIdleBeacon;
 mod due_page;
@@ -314,8 +316,9 @@ impl HeadAccess {
         }))
     }
 
-    /// How `database` ended, for the holder of a grant. While its registers stand, the end is read from its own head, for a
-    /// caller whom the birth admits and whose grant `covers` the route's pool and the key it was born with. Disposal keeps
+    /// How `database` ended, for the holder of a grant. While its birth record stands, the end is read from its own head, for
+    /// a caller whom the birth admits and whose grant `covers` its pool and the key it was born with. The pool is that of the
+    /// route, or that of the head where a lost database has no route any more. Disposal keeps
     /// the pool and digests of the audience and of that key, and they are judged in the same way. A digest of the key can
     /// only be compared, so the caller names the key too (`named_key`). It admits nobody by itself: it is the id wherever
     /// the creator named none.
@@ -323,17 +326,17 @@ impl HeadAccess {
     /// end, or its end was recorded before the audience was kept.
     pub async fn told_end(
         &self, database: Uuid, member: Option<rtdb_domain::tenant::TenantMember<'_>>,
-        covers: impl FnOnce(&Pool, &[u8]) -> Result<bool>, named_key: Option<&[u8]>,
+        covers: impl Fn(&Pool, &[u8]) -> Result<bool>, named_key: Option<&[u8]>,
     ) -> Result<Option<NameGone>> {
         let db = Db(database);
         let records = self.registers.control_records();
         let named = records.binding(&self.cell, db).await?;
         if named.as_ref().is_some_and(|named| named.access.is_hidden() || !named.access.admits(member)) { return Ok(None); }
-        let route = match &named {
-            Some(_) => records.read_route(&self.cell, db).await?,
+        let through = match &named {
+            Some(named) => self.read_through(&records, db, &named.birth).await?,
             None => None,
         };
-        let (Some(named), Some(route)) = (named, route) else {
+        let (Some(named), Some(through)) = (named, through) else {
             let Some(birth_key) = named_key else { return Ok(None) };
             let Some(ended) = records.ended(&self.cell, db).await? else { return Ok(None) };
             let realm = rtdb_domain::names::CellName::try_from(self.cell.to_string())?;
@@ -345,15 +348,16 @@ impl HeadAccess {
             return Ok(heard.then(|| NameGone::of_end(db, &ended.end)));
         };
         let birth_key = rtdb_log::feed_key::at_birth(&named.birth.feed_key, database);
-        if !covers(&route.value.pool, &birth_key)? { return Ok(None); }
-        let log = self.logs.of(&route.value.pool).await?.database(database);
-        let head = match log.head().await {
-            Ok(head) => head,
-            Err(Refusal::NotFound) => return Ok(None),
-            Err(error) => return Err(keeper_refusal(error)),
+        if matches!(&through, ReadThrough::Route(pool) if !covers(pool, &birth_key)?) { return Ok(None); }
+        let settled = match self.own_head(db, through.pool()).await {
+            Ok(OwnHead::Settled(settled)) => settled,
+            Ok(OwnHead::Absent | OwnHead::Unborn) => return Ok(None),
+            // Only a caller whose grant covers the database hears that its head could not be read.
+            Err(error) => return if covers(through.pool(), &birth_key)? { Err(error) } else { Ok(None) },
         };
-        log.check_head(&head.value).map_err(keeper_refusal)?;
-        Ok(head_evidence::database_end(&records, &self.cell, db, &head.value).await?.map(|end| NameGone::of_end(db, &end)))
+        if matches!(through, ReadThrough::Domain(_)) && !covers(&settled.pool, &birth_key)? { return Ok(None); }
+        let end = head_evidence::database_end(&records, &self.cell, db, &settled.head.value).await?;
+        Ok(end.map(|end| NameGone::of_end(db, &end)))
     }
 
     /// Where a database lives (round 51 S2): its pool and generation, read from `route/<cell>/<db>` and confirmed
