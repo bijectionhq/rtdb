@@ -56,7 +56,7 @@ theorem link_standing_after (prior : Outcome.Standing) (fate : Outcome.Fate) :
 
 theorem link_withholds_spec (audience : Outcome.Audience) (hidden : Bool) :
     withholds_spec (audienceOf audience) hidden = Outcome.withholds audience hidden := by
-  cases audience <;> rfl
+  cases audience <;> simp [withholds_spec, audienceOf, Outcome.withholds]
 
 #print axioms link_classify_spec
 #print axioms link_turn_spec

@@ -10,7 +10,9 @@ namespace RTDB.Link.ordered_postings
 /-- `seek::window::leaves` is `OrderedPostings.leaves`. -/
 theorem link_leaves (relation : RTDB.Query.Relational.Comparison) (order : Ordering) :
     RTDB.Link.ordered_postings.leaves relation order = RTDB.Read.OrderedPostings.leaves relation order := by
-  cases relation <;> cases order <;> rfl
+  cases relation <;> cases order <;>
+    simp [RTDB.Link.ordered_postings.leaves, RTDB.Link.ordered_postings.holds, RTDB.Read.OrderedPostings.leaves,
+      RTDB.Query.Relational.Comparison.holds]
 
 #print axioms link_leaves
 

@@ -13,7 +13,9 @@ equal to the bound, before it or after it. -/
 theorem link_answers (op : RTDB.Query.Relational.RangeComparison) (sameFamily : Bool) (o : Ordering) :
     RTDB.Link.ordered_selection.answers op sameFamily (o == .eq) (o == .lt) (o == .gt) =
       RTDB.Query.Relational.RangeComparison.answers op sameFamily o := by
-  cases op <;> cases sameFamily <;> cases o <;> rfl
+  cases op <;> cases sameFamily <;> cases o <;>
+    simp [RTDB.Link.ordered_selection.answers, RTDB.Query.Relational.RangeComparison.answers,
+      RTDB.Query.Relational.RangeComparison.toComparison, RTDB.Query.Relational.Comparison.holds]
 
 #print axioms link_mirror_of
 #print axioms link_answers
