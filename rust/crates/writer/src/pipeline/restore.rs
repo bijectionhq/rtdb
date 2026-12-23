@@ -265,10 +265,14 @@ mod attempt {
         }
 
         /// Returns the head to its parked base, unless the segment holds the record: that attempt stands.
-        async fn decline(self) -> Result<RestoreEnd> {
-            let segment = match self.stage {
+        ///
+        /// The writer of a reserved segment lives until the fence is taken. The log proves with it that the fence comes from
+        /// the holder; without it the keepers refuse the fence for the quiet interval. Where the fence is refused, nobody
+        /// knows whether the segment holds the record.
+        async fn decline(&self) -> Result<RestoreEnd> {
+            let segment = match &self.stage {
                 Stage::Unstarted => None,
-                Stage::Resumed(segment) => Some(segment),
+                Stage::Resumed(segment) => Some(segment.clone()),
                 Stage::Reserved { writer, .. } => Some(writer.segment().clone()),
                 Stage::Reserving if self.claim.is_none() => None,
                 // The private log answers only under this claim's turn. A seal still on its way meets the released head and
@@ -279,8 +283,8 @@ mod attempt {
                 if let Some(claim) = self.claim { claim.cancel_unstarted().await.map_err(log_anomaly)?; }
                 return Ok(RestoreEnd::Empty);
             };
-            let fence = self.log.fence_restore(&segment).await?;
-            let end = fence.settled()?;
+            let fence = self.log.fence_restore(&segment).await.map_err(Anomaly::with_prior_use_unknown)?;
+            let end = fence.settled().map_err(Anomaly::with_prior_use_unknown)?;
             if end == RestoreEnd::Empty { fence.cancel_empty().await.map_err(log_anomaly)?; }
             Ok(end)
         }
@@ -337,8 +341,16 @@ mod attempt {
 
         const RETRY: [u8; 32] = [7; 32];
 
+        /// Who ends the attempt.
+        #[derive(Clone, Copy, PartialEq, Eq)]
+        enum EndedBy {
+            Holder,
+            /// A later call of the same retry, right after the writer of the segment is gone.
+            Later,
+        }
+
         /// The attempt ends as `finish` ends one whose append answered `error`, with the record in the segment when `stored`.
-        async fn ended(error: WriteError, stored: bool) -> (Anomaly, bool, bool) {
+        async fn ended(error: WriteError, stored: bool, by: EndedBy) -> (Anomaly, bool, bool) {
             let cell = Cell::new();
             let (log, mut writer, _) = restorable(&cell).await;
             let parked = writer.seat_lifecycle().park_cold().await.unwrap();
@@ -359,7 +371,14 @@ mod attempt {
             let refused = match attempt.land(at, Started { pending, expected, ticket: None }).await {
                 Ok(_) => panic!("the append answered an error"),
                 Err(NotLanded::Unknown(error)) => error,
-                Err(NotLanded::Refused(error)) => attempt.refuse::<()>(Some(error)).await.unwrap_err(),
+                Err(NotLanded::Refused(error)) => {
+                    if by == EndedBy::Later {
+                        drop(attempt);
+                        attempt = RestoreAttempt::new(&private, Some(&claim), private.head().await.unwrap());
+                        assert!(matches!(attempt.stage, Stage::Resumed(_)));
+                    }
+                    attempt.refuse::<()>(Some(error)).await.unwrap_err()
+                }
             };
             let marked = registers.restore_state(&log.db, RETRY, epoch).await.unwrap().is_some();
             let returned = !marked && log.head().await.unwrap() == base;
@@ -368,7 +387,7 @@ mod attempt {
 
         #[tokio::test]
         async fn a_started_append_that_the_log_refuses_for_certain_returns_the_head() {
-            let (error, marked, returned) = ended(WriteError::Definite(Refusal::Unreachable), false).await;
+            let (error, marked, returned) = ended(WriteError::Definite(Refusal::Unreachable), false, EndedBy::Holder).await;
             assert!(returned && !marked, "no retry is needed to release the head");
             assert!(!error.prior_use_unknown(), "nothing was restored");
         }
@@ -376,7 +395,7 @@ mod attempt {
         #[tokio::test]
         async fn a_started_append_with_an_unknown_outcome_keeps_the_mark() {
             for stored in [false, true] {
-                let (error, marked, _) = ended(WriteError::unknown(UnknownCause::Append), stored).await;
+                let (error, marked, _) = ended(WriteError::unknown(UnknownCause::Append), stored, EndedBy::Holder).await;
                 assert!(marked, "stored: {stored}");
                 assert!(error.prior_use_unknown(), "stored: {stored}");
             }
@@ -384,9 +403,11 @@ mod attempt {
 
         #[tokio::test]
         async fn a_refusal_over_a_segment_that_holds_the_record_keeps_the_mark() {
-            let (error, marked, _) = ended(WriteError::Definite(Refusal::Unreachable), true).await;
-            assert!(marked, "the fence decides, not the refusal");
-            assert!(error.prior_use_unknown());
+            for by in [EndedBy::Holder, EndedBy::Later] {
+                let (error, marked, _) = ended(WriteError::Definite(Refusal::Unreachable), true, by).await;
+                assert!(marked, "the fence decides, not the refusal");
+                assert!(error.prior_use_unknown(), "the record is stored, whether or not the keepers took the fence");
+            }
         }
     }
 }

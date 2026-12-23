@@ -1120,6 +1120,17 @@ If the order names the same suspension and the same `expected_head`, its receipt
 Before, it got `rtdb/resuming` while the first order was pending and `NoDecision` afterwards.
 A late order never ends a suspension that was ordered after the Resume.
 
+=== A refused restore of a suspended database releases it at once
+
+A restore of a database that no node writes can be refused after it reserved its place in the log, by a hold for example.
+It then could not give the place back for as long as the keepers wait on a silent writer, and it answered with the refusal of the keepers and not with its own.
+The database was busy until a later act or the due of the restore ended the attempt.
+Such a restore now gives the place back at once and answers why it was refused.
+
+Where the keepers do not take that step, the error says that the restore may have been applied.
+Before, the answer could say that nothing had happened although the restore was recorded.
+Repeat the restore with the same retry key to learn how it ended.
+
 === An erase does not hide a suspension
 
 An erase in a suspended database writes with a writer epoch of its own.
