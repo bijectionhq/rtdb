@@ -12,14 +12,17 @@ import "rtdb.admission.v1.proto";
 
 // The hosted pool listener admits database lifecycle actions under a current
 // TLS-key-bound assignment capability covering the cell or one database.
-// Over the cell, Recover admits Create, Restore, Drop, Suspend, ReadSuspension
-// and Resume. Shape or Recover admits Fork, DiscardFork and Attach. Shape
-// admits the range-split form of SealTerminal.
-// Over one database, compared by its id and birth key and never by a name,
-// Recover admits the same verbs on that database and its children, and its
-// Create under the id and the feed_key that the grant names. Shape admits its
-// range split. Read, Shape and Export without Recover admit a copy
-// of it: Fork, DiscardFork and a fresh Attach.
+// Over the cell, Recover admits Create, and Shape or Recover admits Fork,
+// DiscardFork and Attach.
+// Suspend, ReadSuspension, Resume, Restore, Drop and the range-split form of
+// SealTerminal are acts on one database. Each needs an access bit of its own in
+// a leaf over exactly that database, compared by its id and birth key and never
+// by a name. A leaf for a Resume admits no Drop, and a leaf over the cell
+// admits none of them.
+// Over one database, Recover admits its Create, under the id and the feed_key
+// that the grant names, and Fork, DiscardFork and Attach of its children.
+// Read, Shape and Export without Recover admit a copy of it: Fork, DiscardFork
+// and a fresh Attach.
 // Every verb on an existing database also needs the caller in its audience.
 // Another tenant's database, one outside the grant and an unknown one are
 // refused alike.
@@ -652,8 +655,8 @@ message SealTerminalReply {
 // The scope names the current writer epoch, the parked head's epoch, or an epoch the database ran under before it parked.
 // A newer epoch is refused Fenced, and one that a resume retired is Gone.
 // Whatever epoch is named, the suspension freezes the database as it is now, serving or parked.
-// Suspend, ReadSuspension and Resume need the right of the acts that a
-// suspension serves, Drop and Restore: Recover over the cell or the database.
+// Suspend, ReadSuspension and Resume each need their own access bit over the
+// database.
 
 message SuspendRequest {
   rtdb.data.v1.ScopeRef scope = 1;
@@ -839,8 +842,8 @@ message ResumeReply {
 // ReadLossHolds and DecideLossHolds. What is left of a lost database waits for a decision about legal holds. The first
 // answers how that stands. The second records what the owner of the holds decided about exactly one loss, and what is left
 // can be destroyed at any moment after that. An exact repeat answers the same, any other second decision is refused.
-// Both need a grant for this act alone that covers exactly the lost database, by its id and its birth key, and a caller in
-// that database's audience. Coverage of the whole cell is refused. A database that this cell does not know is refused
+// Each needs an access bit of its own in a grant that covers exactly the lost database, by its id and its birth key, and a
+// caller in that database's audience. The right to read decides nothing. Coverage of the whole cell is refused. A database that this cell does not know is refused
 // Forbidden, as one without the right is.
 
 // One loss. A database is lost at most once.

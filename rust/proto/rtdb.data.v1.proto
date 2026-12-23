@@ -54,10 +54,13 @@ import public "data/types.proto";
 // link carries one signature by its parent's delegate. A link's parent_digest
 // is SHA-256 of the parent's signing domain, a zero byte and its deterministic
 // CBOR content, whatever signatures it carries. A chain under the pool's `assignment`
-// root carries an access field (Read 1, Write 2, Shape 4, Recover 8) on every
-// link, never wider than its parent's: Read admits reads and feeds, Write
-// appends, Shape feeds of its interval, forks and splits, and Recover
-// lifecycle Create, Fork, Restore and Drop. A feed-key interval admits a database
+// root carries an access field (Read 1, Write 2, Shape 4, Recover 8, Erase 16,
+// Export 32, Suspend 64, ReadSuspension 128, Resume 256, Restore 512, Drop 1024,
+// DecideLossHolds 2048, Split 4096, ReadLossHolds 8192) on every link, never
+// wider than its parent's: Read admits reads and feeds, Write appends, Shape feeds of its
+// interval and forks, and Recover lifecycle Create and Fork. Each bit from
+// Suspend on admits its own act alone, over exactly one database. A feed-key
+// interval admits a database
 // request only when the named database's birth feed key lies inside it.
 // Database requests carry the current name, or the id in its hyphenated text
 // form, in their database field and the 16-byte database id. The id form is

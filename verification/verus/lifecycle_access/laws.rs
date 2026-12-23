@@ -1,49 +1,86 @@
 use vstd::prelude::*;
 
-use crate::access_step::{AccessVerb, Reach, admitted, lifecycle_admitted, name_under};
+use crate::access_step::{AccessVerb, Reach, act, held, lifecycle_admitted, name_under, needed, orders};
 
 verus! {
 
-pub open spec fn stops_or_ends(verb: AccessVerb) -> bool {
-    verb is Suspend || verb is ReadSuspension || verb is Resume || verb is Drop || verb is Restore
-}
-
-/// Without Recover no chain stops, wakes, rewinds or ends a database, nor learns that one is stopped, whatever else it holds.
-pub proof fn only_recover_stops_a_database(bits: u8, verb: AccessVerb)
+proof fn disjoint(a: u16, b: u16)
     requires
-        stops_or_ends(verb),
-        bits & 8 == 0,
+        a == 0x40 || a == 0x80 || a == 0x100 || a == 0x200 || a == 0x400 || a == 0x800 || a == 0x1000 || a == 0x2000,
+        b == 1 || b == 2 || b == 4 || b == 8
+            || b == 0x40 || b == 0x80 || b == 0x100 || b == 0x200 || b == 0x400 || b == 0x800 || b == 0x1000 || b == 0x2000,
     ensures
-        !admitted(bits, verb),
+        a != b ==> a & b == 0,
 {
+    assert((a == 0x40 || a == 0x80 || a == 0x100 || a == 0x200 || a == 0x400 || a == 0x800 || a == 0x1000 || a == 0x2000)
+        && (b == 1 || b == 2 || b == 4 || b == 8
+            || b == 0x40 || b == 0x80 || b == 0x100 || b == 0x200 || b == 0x400 || b == 0x800 || b == 0x1000 || b == 0x2000)
+        && a != b ==> a & b == 0) by (bit_vector);
 }
 
-/// A chain that may order a Drop may take the suspension that the Drop needs, read it and give it up again.
-pub proof fn who_may_drop_may_suspend(bits: u8)
+/// Each act has a bit that admits no other verb at any coverage, so a chain signed for a Resume permits no Drop, no Create
+/// and no Fork.
+pub proof fn an_act_bit_admits_its_own_act_alone(reach: Reach, rights: u16, signed: AccessVerb, asked: AccessVerb)
     requires
-        admitted(bits, AccessVerb::Drop),
+        act(signed),
+        lifecycle_admitted(reach, rights, needed(signed).0, asked),
     ensures
-        admitted(bits, AccessVerb::Suspend),
-        admitted(bits, AccessVerb::ReadSuspension),
-        admitted(bits, AccessVerb::Resume),
+        asked == signed,
 {
+    disjoint(needed(signed).0, 8);
+    disjoint(needed(signed).0, needed(asked).0);
+    disjoint(needed(signed).0, needed(asked).1);
 }
 
-/// A chain over one database or over ranges admits no lifecycle verb that the same bits over the cell do not.
-pub proof fn a_narrower_chain_gets_no_more(reach: Reach, bits: u8, verb: AccessVerb)
+/// Read, Write, Shape, Recover, Erase and Export together admit no act.
+pub proof fn no_other_right_admits_an_act(reach: Reach, rights: u16, bits: u16, verb: AccessVerb)
     requires
-        lifecycle_admitted(reach, bits, verb),
+        act(verb),
+        bits & 0x3fc0 == 0,
     ensures
-        lifecycle_admitted(Reach::Cell, bits, verb),
+        !lifecycle_admitted(reach, rights, bits, verb),
+{
+    assert(bits & 0x3fc0 == 0 ==> bits & 0x40 == 0 && bits & 0x80 == 0 && bits & 0x100 == 0 && bits & 0x200 == 0
+        && bits & 0x400 == 0 && bits & 0x800 == 0 && bits & 0x1000 == 0 && bits & 0x2000 == 0) by (bit_vector);
+}
+
+/// Whatever bits it holds, a chain that covers the cell or key ranges orders no act on a database.
+pub proof fn only_a_chain_over_one_database_orders_an_act(reach: Reach, rights: u16, bits: u16, verb: AccessVerb)
+    requires
+        act(verb),
+        lifecycle_admitted(reach, rights, bits, verb),
+    ensures
+        reach is Database,
 {
 }
 
-/// A chain over one database creates only with Recover and splits only with Shape. Neither bit gives what the other does.
-pub proof fn a_chain_over_one_database_creates_with_recover_and_splits_with_shape(bits: u8)
+/// A chain over one database creates and forks it with Recover, and with no other bit. The bit of an act does neither.
+/// The chain needs some right besides the retirement of pools.
+pub proof fn a_chain_over_one_database_creates_and_forks_with_recover_alone(rights: u16, bits: u16)
     ensures
-        lifecycle_admitted(Reach::Database, bits, AccessVerb::Create) == (bits & 8 != 0),
-        lifecycle_admitted(Reach::Database, bits, AccessVerb::Split) == (bits & 4 != 0),
+        lifecycle_admitted(Reach::Database, rights, bits, AccessVerb::Create) == (orders(rights) && bits & 8 != 0),
+        lifecycle_admitted(Reach::Database, rights, bits, AccessVerb::Fork) == (orders(rights) && bits & 8 != 0),
 {
+}
+
+/// A chain whose only right is to retire pools gets no lifecycle verb, whatever it covers and whatever its access holds.
+pub proof fn the_right_to_retire_a_pool_orders_nothing_of_a_database(reach: Reach, bits: u16, verb: AccessVerb)
+    ensures
+        !lifecycle_admitted(reach, 0x40, bits, verb),
+        !held(0x40, bits, verb),
+{
+    assert(0x40u16 & !0x40u16 == 0) by (bit_vector);
+}
+
+/// Any other right takes a chain out of that refusal, also beside the retirement of pools.
+pub proof fn any_other_right_leaves_the_access_to_decide(rights: u16, other: u16)
+    requires
+        rights & other != 0,
+        other & 0x40 == 0,
+    ensures
+        orders(rights),
+{
+    assert(rights & other != 0 && other & 0x40 == 0 ==> rights & !0x40u16 != 0) by (bit_vector);
 }
 
 /// Two chains over different databases never bind one name. Every database id is written with the same number of bytes.

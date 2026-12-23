@@ -1694,7 +1694,7 @@ fn encode_access(
     access: Option<Access>,
 ) -> std::result::Result<(), encode::Error<Infallible>> {
     if let Some(access) = access {
-        encoder.u8(access.bits())?;
+        encoder.u16(access.bits())?;
     }
     Ok(())
 }
@@ -1703,7 +1703,7 @@ fn encode_access(
 fn decode_access(decoder: &mut Decoder<'_>, len: u64) -> Option<Option<Access>> {
     match len {
         9 => Some(None),
-        10 => Access::from_bits(decoder.u8().ok()?).map(Some),
+        10 => Access::from_bits(decoder.u16().ok()?).map(Some),
         _ => None,
     }
 }

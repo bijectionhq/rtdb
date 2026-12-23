@@ -71,9 +71,13 @@ impl TryFrom<String> for AssignmentRoot {
     }
 }
 
-/// Access bits: Read 1, Write 2, Shape 4, Recover 8, Erase 16, Export 32.
+/// Access bits: Read 1, Write 2, Shape 4, Recover 8, Erase 16, Export 32, and one for each act on one database: Suspend 64,
+/// ReadSuspension 128, Resume 256, Restore 512, Drop 1024, DecideLossHolds 2048, Split 4096,
+/// ReadLossHolds 8192.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct Access(u8);
+pub struct Access(u16);
+
+const _: () = assert!(access_step::RETIRE_POOL == RightSet::only(Right::RetirePool).bits());
 
 pub use crate::access_step::AccessVerb;
 pub(crate) use crate::access_step::Reach;
@@ -85,14 +89,22 @@ impl Access {
     pub const RECOVER: Self = Self(access_step::RECOVER);
     pub const ERASE: Self = Self(0x10);
     pub const EXPORT: Self = Self(0x20);
-    const KNOWN_BITS: u8 = 0x3f;
+    pub const SUSPEND: Self = Self(access_step::SUSPEND);
+    pub const READ_SUSPENSION: Self = Self(access_step::READ_SUSPENSION);
+    pub const RESUME: Self = Self(access_step::RESUME);
+    pub const RESTORE: Self = Self(access_step::RESTORE);
+    pub const DROP: Self = Self(access_step::DROP);
+    pub const DECIDE_LOSS_HOLDS: Self = Self(access_step::DECIDE_LOSS_HOLDS);
+    pub const SPLIT: Self = Self(access_step::SPLIT);
+    pub const READ_LOSS_HOLDS: Self = Self(access_step::READ_LOSS_HOLDS);
+    const KNOWN_BITS: u16 = 0x3fff;
 
     /// The access whose bits are `bits`, nonempty and within the known vocabulary.
-    pub const fn from_bits(bits: u8) -> Option<Self> {
+    pub const fn from_bits(bits: u16) -> Option<Self> {
         if bits != 0 && bits & !Self::KNOWN_BITS == 0 { Some(Self(bits)) } else { None }
     }
 
-    pub const fn bits(self) -> u8 {
+    pub const fn bits(self) -> u16 {
         self.0
     }
 
@@ -111,18 +123,23 @@ impl Access {
 
     /// Whether this access admits `verb`.
     /// Read admits reads and feeds; Write admits appends; Shape admits splits, forks and feeds of a range;
-    /// Recover admits lifecycle Create, Fork, Restore and Drop, and the suspension that serves the last two.
+    /// Recover admits lifecycle Create and Fork. Each act on one database has a bit of its own.
     pub const fn admits(self, verb: AccessVerb) -> bool {
         access_step::admits(self.0, verb)
     }
 
-    /// Whether this access admits the lifecycle `verb` for a chain of this `reach`.
-    pub(crate) const fn admits_lifecycle(self, reach: Reach, verb: AccessVerb) -> bool {
-        access_step::lifecycle_admits(reach, self.0, verb)
+    /// Whether this access admits the lifecycle `verb` for a chain of this `reach` with these signed `rights`.
+    pub(crate) const fn admits_lifecycle(self, reach: Reach, rights: RightSet, verb: AccessVerb) -> bool {
+        access_step::lifecycle_admits(reach, rights.bits(), self.0, verb)
     }
 
-    /// A fresh audience uses source Read, and Shape for the history that the copy inherits. It never needs Recover, which
-    /// admits the Drop of the source, so a copy grant does not have to carry it.
+    /// Whether this access holds the lifecycle `verb` for a chain with these signed `rights`, over whatever it covers.
+    pub(crate) const fn holds_lifecycle(self, rights: RightSet, verb: AccessVerb) -> bool {
+        access_step::lifecycle_holds(rights.bits(), self.0, verb)
+    }
+
+    /// A fresh audience uses source Read, and Shape for the history that the copy inherits. It needs neither
+    /// Recover nor the right of any act, so a copy grant ends and stops nothing.
     pub const fn admits_copy_export(self) -> bool {
         self.contains(Self::READ.union(Self::SHAPE).union(Self::EXPORT))
     }
@@ -180,7 +197,8 @@ mod tests {
     #[test]
     fn access_bits_are_closed_nonempty_and_admit_their_verbs() {
         assert_eq!(Access::from_bits(0), None);
-        assert_eq!(Access::from_bits(0x40), None);
+        assert_eq!(Access::from_bits(0x4000), None);
+        assert_eq!(Access::from_bits(0x3fff).map(Access::bits), Some(0x3fff));
         assert_eq!(Access::from_bits(0x20), Some(Access::EXPORT));
         assert_eq!(Access::from_bits(0x10), Some(Access::ERASE));
         assert_eq!(Access::from_bits(15).map(Access::bits), Some(15));
@@ -190,16 +208,58 @@ mod tests {
         assert!(Access::SHAPE.admits(AccessVerb::Fork));
         assert!(Access::RECOVER.admits(AccessVerb::Fork));
         assert!(!Access::SHAPE.admits(AccessVerb::Create));
-        assert!(Access::RECOVER.admits(AccessVerb::Drop));
-        assert!(!Access::SHAPE.admits(AccessVerb::Drop));
-        assert!(!Access::RECOVER.admits(AccessVerb::Split));
-        for verb in [AccessVerb::Suspend, AccessVerb::ReadSuspension, AccessVerb::Resume] {
-            assert!(Access::RECOVER.admits(verb), "{verb:?}");
-            let others = Access::from_bits(Access::KNOWN_BITS & !Access::RECOVER.bits()).unwrap();
-            assert!(!others.admits(verb), "no other access stops or wakes a database: {verb:?}");
+        for (own, verb) in ACTS {
+            assert!(own.admits(verb), "{verb:?}");
+            let others = Access::from_bits(Access::KNOWN_BITS & !own.bits()).unwrap();
+            assert!(!others.admits(verb), "no other access admits the act {verb:?}");
         }
         assert!(Access::READ.is_subset_of(Access::READ.union(Access::WRITE)));
         assert!(!Access::READ.union(Access::WRITE).is_subset_of(Access::READ));
+    }
+
+    const ACTS: [(Access, AccessVerb); 8] = [
+        (Access::SUSPEND, AccessVerb::Suspend), (Access::READ_SUSPENSION, AccessVerb::ReadSuspension),
+        (Access::RESUME, AccessVerb::Resume), (Access::RESTORE, AccessVerb::Restore), (Access::DROP, AccessVerb::Drop),
+        (Access::DECIDE_LOSS_HOLDS, AccessVerb::DecideLossHolds), (Access::READ_LOSS_HOLDS, AccessVerb::ReadLossHolds),
+        (Access::SPLIT, AccessVerb::Split),
+    ];
+
+    const READER: RightSet = RightSet::only(Right::Read);
+
+    #[test]
+    fn a_chain_that_only_retires_pools_orders_nothing_of_a_database() {
+        let retire = RightSet::only(Right::RetirePool);
+        let all = Access(Access::KNOWN_BITS);
+        let verbs = ACTS.map(|(_, verb)| verb).into_iter().chain([AccessVerb::Create, AccessVerb::Fork]);
+        for verb in verbs {
+            for reach in [Reach::Cell, Reach::Database, Reach::Range] {
+                assert!(!all.admits_lifecycle(reach, retire, verb), "{reach:?} {verb:?}");
+            }
+            assert!(!all.holds_lifecycle(retire, verb), "{verb:?}");
+        }
+        for other in Right::ALL.into_iter().filter(|right| *right != Right::RetirePool) {
+            for rights in [RightSet::only(other), retire.with(other)] {
+                assert!(Access::RECOVER.admits_lifecycle(Reach::Cell, rights, AccessVerb::Create), "{rights:?}");
+                assert!(Access::SHAPE.holds_lifecycle(rights, AccessVerb::Fork), "{rights:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn an_act_needs_its_own_bit_and_a_chain_over_one_database() {
+        for (own, verb) in ACTS {
+            assert!(own.admits_lifecycle(Reach::Database, READER, verb), "{verb:?}");
+            for (_, other) in ACTS.into_iter().filter(|(_, other)| *other != verb) {
+                assert!(!own.admits_lifecycle(Reach::Database, READER, other), "a grant for {verb:?} permits no {other:?}");
+            }
+            for reach in [Reach::Cell, Reach::Range] {
+                assert!(!Access(Access::KNOWN_BITS).admits_lifecycle(reach, READER, verb), "{reach:?} names no database for {verb:?}");
+            }
+            for verb in [AccessVerb::Create, AccessVerb::Fork] {
+                assert!(!own.admits_lifecycle(Reach::Cell, READER, verb) && !own.admits_lifecycle(Reach::Database, READER, verb), "{verb:?}");
+            }
+        }
+        assert!(Access(0x3fc0).database_rights(RightSet::ALL).is_empty(), "the right of an act reads nothing");
     }
 
     #[test]
@@ -221,7 +281,7 @@ mod tests {
         let bits = copy.bits();
         assert!(copy.admits_copy_export());
         for verb in [AccessVerb::Drop, AccessVerb::Restore, AccessVerb::Suspend, AccessVerb::Resume] {
-            assert!(!copy.admits_lifecycle(Reach::Database, verb), "a copy grant never needs the right of {verb:?}");
+            assert!(!copy.admits_lifecycle(Reach::Database, RightSet::ALL, verb), "a copy grant never needs the right of {verb:?}");
         }
         for missing in [Access::READ, Access::SHAPE, Access::EXPORT] {
             assert!(!Access::from_bits(bits & !missing.bits()).unwrap().admits_copy_export());

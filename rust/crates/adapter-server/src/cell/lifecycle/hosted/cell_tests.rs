@@ -76,6 +76,7 @@ impl ActDispatcher for RecordingDispatcher {
             LifecycleAct::DiscardFork { child, .. } => Ok(LifecycleOutcome::ForkDiscarded {
                 child, pool: pool.clone(), fence: ForkDiscardFence::Unborn(b"fence".to_vec()),
             }),
+            LifecycleAct::DecideLossHolds { .. } => Ok(LifecycleOutcome::LossHolds(rtdb_cell::lifecycle::desk::LossHoldsAnswer::NotOpen)),
             other => panic!("unexpected act in hosted lifecycle test: {other:?}"),
         }
     }
@@ -97,6 +98,7 @@ impl ActDispatcher for RecordingDispatcher {
                 standing: Standing::default(),
             }))),
             LifecycleRead::Forks { after, .. } => Ok(LifecycleReadAnswer::Forks(self.forks.lock().get(&after).cloned())),
+            LifecycleRead::LossHolds { .. } => Ok(LifecycleReadAnswer::LossHolds(None)),
             LifecycleRead::ForkBirth { .. } => Ok(self.fork.lock().clone().expect("the test sets the answer")),
             LifecycleRead::ReplayRestore { .. } => Ok(LifecycleReadAnswer::Restore(None)),
             LifecycleRead::ReplayTerminal { .. } => Ok(LifecycleReadAnswer::Terminal(TerminalReplay::NoDecision)),
@@ -417,19 +419,29 @@ fn assigned(
     }
 }
 
+/// The hosted caller of the key `seed` under a grant for one database, whose birth key is its id.
+fn one_database(api: &Arc<LifecycleApi>, seed: u8, access: rtdb_trust::access::Access, db: Db) -> super::super::BoundLifecycle {
+    use rtdb_trust::{capability::{Coverage, LabelCoverage}, rights::{Right, RightSet}};
+
+    assigned(api, seed, RightSet::only(Right::Read), access, Coverage::Database {
+        id: db.0.into_bytes(), birth_key: db.0.as_bytes().to_vec(), labels: LabelCoverage::All,
+    })
+}
+
 #[tokio::test]
 async fn a_hosted_caller_drops_and_restores_only_a_database_of_its_own_audience() {
     use rtdb_cell_records::records::{HoldDecision, NamedRecord, RestoreBasis, RestoreStatement};
     use rtdb_database::attached::TenantAccess;
     use rtdb_domain::tenant::TenantSelectors;
-    use rtdb_trust::{access::Access, capability::Coverage, rights::{Right, RightSet}};
+    use rtdb_trust::access::Access;
 
     let (api, dispatcher, records) = api_harness();
-    let recover = |seed| assigned(&api, seed, RightSet::only(Right::Read), Access::RECOVER, Coverage::Cell);
-    let (owner, stranger) = (recover(8), recover(9));
-    assert_ne!(owner.creator, stranger.creator);
+    let granted = |seed, access, db| one_database(&api, seed, access, db);
     let id = |id| Db(Uuid::from_u128(id));
     let (own, foreign, unattached, absent) = (id(1), id(2), id(3), id(4));
+    let (owner, stranger) = (granted(8, Access::DROP, own), granted(9, Access::DROP, own));
+    let restorer = |db| granted(8, Access::RESTORE, db);
+    assert_ne!(owner.creator, stranger.creator);
     for (db, access) in [
         (own, TenantAccess::restricted(TenantSelectors::provision(owner.creator.clone(), None).unwrap(), Default::default())),
         (foreign, TenantAccess::restricted(TenantSelectors::provision(stranger.creator.clone(), None).unwrap(), Default::default())),
@@ -452,32 +464,43 @@ async fn a_hosted_caller_drops_and_restores_only_a_database_of_its_own_audience(
     };
 
     for db in [foreign, unattached, absent] {
-        assert_eq!(owner.drop_database(drop(db, 1)).await, Err(Reason::Forbidden(Empty {})), "{db}");
-        for mode in [proto::LifecycleMode::Order, proto::LifecycleMode::ReplayOnly] {
-            assert_eq!(owner.restore(restore(db, mode)).await, Err(Reason::Forbidden(Empty {})), "{db}");
+        // A grant for another database, and one for exactly this database whose holder is not in its audience.
+        for caller in [&owner, &granted(8, Access::DROP, db)] {
+            assert_eq!(caller.drop_database(drop(db, 1)).await, Err(Reason::Forbidden(Empty {})), "{db}");
         }
+        for mode in [proto::LifecycleMode::Order, proto::LifecycleMode::ReplayOnly] {
+            for caller in [restorer(own), restorer(db)] {
+                assert_eq!(caller.restore(restore(db, mode)).await, Err(Reason::Forbidden(Empty {})), "{db}");
+            }
+        }
+    }
+    // The right of another act, for a member of the audience.
+    for access in [Access::RECOVER, Access::SHAPE, Access::RESUME, Access::SUSPEND] {
+        assert_eq!(granted(8, access, own).drop_database(drop(own, 1)).await, Err(Reason::Forbidden(Empty {})), "{access:?}");
+        assert_eq!(granted(8, access, own).restore(restore(own, proto::LifecycleMode::Order)).await, Err(Reason::Forbidden(Empty {})), "{access:?}");
     }
     assert!(dispatcher.acts.lock().is_empty() && dispatcher.reads.lock().is_empty(), "a refused order reaches no pool");
 
     // The owner's restore reaches the pool, which knows no decision for this order.
-    assert_eq!(owner.restore(restore(own, proto::LifecycleMode::ReplayOnly)).await, Err(Reason::NoDecision(Empty {})));
+    assert_eq!(restorer(own).restore(restore(own, proto::LifecycleMode::ReplayOnly)).await, Err(Reason::NoDecision(Empty {})));
     let dropped = owner.drop_database(drop(own, 1)).await.unwrap();
     records.forget_named(&Cell::new("cell-1"), own).await.unwrap();
     assert_eq!(owner.drop_database(drop(own, 1)).await, Ok(dropped), "the receipt answers after disposal");
     // The receipt speaks for its own order alone, and another caller has none.
     assert_eq!(owner.drop_database(drop(own, 2)).await, Err(Reason::Forbidden(Empty {})));
     assert_eq!(owner.drop_database(drop(foreign, 1)).await, Err(Reason::Forbidden(Empty {})));
+    assert_eq!(granted(8, Access::DROP, foreign).drop_database(drop(foreign, 1)).await, Err(Reason::Forbidden(Empty {})));
     assert_eq!(stranger.drop_database(drop(own, 1)).await, Err(Reason::Forbidden(Empty {})));
     // The receipt of an expired key may be gone, and the Drop may have been done.
     let watermark = records.receipt_watermark_key(&Pool::new("pool-1")).unwrap();
     records.receipt_watermarks().create(&watermark, &1).await.unwrap();
     assert!(matches!(owner.drop_database(drop(own, 2)).await, Err(Reason::KeyExpired(_))));
-    assert!(matches!(owner.restore(restore(own, proto::LifecycleMode::Order)).await, Err(Reason::KeyExpired(_))));
+    assert!(matches!(restorer(own).restore(restore(own, proto::LifecycleMode::Order)).await, Err(Reason::KeyExpired(_))));
     assert_eq!(dispatcher.acts.lock().len(), 1);
 }
 
 #[tokio::test]
-async fn a_hosted_caller_suspends_and_resumes_only_a_database_of_its_own_audience_under_recover() {
+async fn a_hosted_caller_suspends_and_resumes_only_a_database_of_its_own_audience_under_a_grant_for_it() {
     use crate::protocol::decode::cell::{DecodedReadSuspension, DecodedSuspend};
     use rtdb_cell_records::records::NamedRecord;
     use rtdb_cell_records::standing::{ResumeTarget, SuspensionParty};
@@ -487,10 +510,10 @@ async fn a_hosted_caller_suspends_and_resumes_only_a_database_of_its_own_audienc
     use super::super::Verb;
 
     let (api, dispatcher, records) = api_harness();
-    let bound = |seed, access| assigned(&api, seed, RightSet::only(Right::Read), access, Coverage::Cell);
-    let (owner, stranger) = (bound(8, Access::RECOVER), bound(9, Access::RECOVER));
+    let acts = Access::SUSPEND.union(Access::READ_SUSPENSION).union(Access::RESUME);
     let id = |id| Db(Uuid::from_u128(id));
     let (own, foreign, unattached, absent) = (id(1), id(2), id(3), id(4));
+    let (owner, stranger) = (one_database(&api, 8, acts, own), one_database(&api, 9, acts, own));
     for (db, access) in [
         (own, TenantAccess::restricted(TenantSelectors::provision(owner.creator.clone(), None).unwrap(), Default::default())),
         (foreign, TenantAccess::restricted(TenantSelectors::provision(stranger.creator.clone(), None).unwrap(), Default::default())),
@@ -509,19 +532,29 @@ async fn a_hosted_caller_suspends_and_resumes_only_a_database_of_its_own_audienc
     };
     let forbidden = Reason::Forbidden(Empty {});
 
-    // The wrong right, for a member of the audience.
-    let readers = bound(8, Access::READ.union(Access::WRITE).union(Access::SHAPE).union(Access::ERASE).union(Access::EXPORT));
-    assert_eq!(readers.suspend(suspend(own)).await, Err(forbidden.clone()));
-    assert_eq!(readers.read_suspension(DecodedReadSuspension(scope(own))).await, Err(forbidden.clone()));
-    assert_eq!(readers.resume(resume(own)).await, Err(forbidden.clone()));
-    // The wrong audience. Nobody learns whether the database exists.
+    // The wrong right, for a member of the audience: every other access over the database, and the right acts over the cell.
+    let others = Access::READ.union(Access::WRITE).union(Access::SHAPE).union(Access::RECOVER).union(Access::ERASE)
+        .union(Access::EXPORT).union(Access::RESTORE).union(Access::DROP).union(Access::DECIDE_LOSS_HOLDS)
+        .union(Access::READ_LOSS_HOLDS).union(Access::SPLIT);
+    for wrong in [
+        one_database(&api, 8, others, own),
+        assigned(&api, 8, RightSet::only(Right::Read), acts.union(others), Coverage::Cell),
+    ] {
+        assert_eq!(wrong.suspend(suspend(own)).await, Err(forbidden.clone()));
+        assert_eq!(wrong.read_suspension(DecodedReadSuspension(scope(own))).await, Err(forbidden.clone()));
+        assert_eq!(wrong.resume(resume(own)).await, Err(forbidden.clone()));
+    }
+    // Another database than the grant's, and a grant for a database whose audience the caller is not in. Nobody learns whether
+    // the database exists.
     for db in [foreign, unattached, absent] {
-        assert_eq!(owner.suspend(suspend(db)).await, Err(forbidden.clone()), "{db}");
-        assert_eq!(owner.read_suspension(DecodedReadSuspension(scope(db))).await, Err(forbidden.clone()), "{db}");
-        assert_eq!(owner.resume(resume(db)).await, Err(forbidden.clone()), "{db}");
+        for caller in [&owner, &one_database(&api, 8, acts, db)] {
+            assert_eq!(caller.suspend(suspend(db)).await, Err(forbidden.clone()), "{db}");
+            assert_eq!(caller.read_suspension(DecodedReadSuspension(scope(db))).await, Err(forbidden.clone()), "{db}");
+            assert_eq!(caller.resume(resume(db)).await, Err(forbidden.clone()), "{db}");
+        }
     }
     assert!(dispatcher.acts.lock().is_empty() && dispatcher.reads.lock().is_empty(), "a refused call reaches no pool");
-    assert_eq!(owner.admit(Verb::SealTerminal), Err(forbidden.clone()), "Recover ends a database only by a Drop");
+    assert_eq!(owner.admit(Verb::SealTerminal), Err(forbidden.clone()), "no grant ends a database without a decision about its holds");
 
     // The caller's own suspension carries its principal, and a repeat gets the same receipt.
     let suspended = owner.suspend(suspend(own)).await.unwrap();
@@ -541,9 +574,10 @@ async fn a_hosted_caller_suspends_and_resumes_only_a_database_of_its_own_audienc
     let watermark = records.receipt_watermark_key(&Pool::new("pool-1")).unwrap();
     records.receipt_watermarks().create(&watermark, &1).await.unwrap();
     for db in [own, foreign, absent] {
-        let late = owner.suspend(DecodedSuspend { retry_key: issued_key(5), ..suspend(db) }).await;
+        let caller = one_database(&api, 8, acts, db);
+        let late = caller.suspend(DecodedSuspend { retry_key: issued_key(5), ..suspend(db) }).await;
         assert!(matches!(late, Err(Reason::KeyExpired(_))), "{db}: {late:?}");
-        let late = owner.resume(DecodedResume { retry_key: issued_key(5), ..resume(db) }).await;
+        let late = caller.resume(DecodedResume { retry_key: issued_key(5), ..resume(db) }).await;
         assert!(matches!(late, Err(Reason::KeyExpired(_))), "{db}: {late:?}");
     }
     let acts = dispatcher.acts.lock();
@@ -553,6 +587,70 @@ async fn a_hosted_caller_suspends_and_resumes_only_a_database_of_its_own_audienc
     assert_eq!(identity.began_by, SuspensionParty::caller(owner.caller.principal()));
     assert_eq!(order.key.principal, owner.caller.principal());
     assert_eq!(suspension, &ResumeTarget { writer_epoch: 2, retry_key: issued_key(6).to_vec(), by: SuspensionParty::caller(owner.caller.principal()) });
+}
+
+/// The read and the decision about the holds of a lost database are two rights, each over exactly that database.
+#[tokio::test]
+async fn the_holds_of_a_lost_database_are_read_and_decided_under_two_rights_over_it() {
+    use super::super::{LossHoldsOrder, LossHoldsQuestion};
+    use proto::loss_holds_reply::Answer;
+    use rtdb_cell_records::records::NamedRecord;
+    use rtdb_database::attached::TenantAccess;
+    use rtdb_domain::tenant::TenantSelectors;
+    use rtdb_trust::{access::Access, capability::Coverage, rights::{Right, RightSet}};
+
+    let (api, dispatcher, records) = api_harness();
+    let id = |id| Db(Uuid::from_u128(id));
+    let (lost, foreign, absent) = (id(1), id(2), id(3));
+    let (reader, stranger) = (one_database(&api, 8, Access::READ_LOSS_HOLDS, lost), one_database(&api, 9, Access::READ_LOSS_HOLDS, lost));
+    for (db, creator) in [(lost, &reader.creator), (foreign, &stranger.creator)] {
+        records.create_named(&Cell::new("cell-1"), db, &NamedRecord {
+            birth_access: Some(TenantAccess::restricted(TenantSelectors::provision(creator.clone(), None).unwrap(), Default::default())),
+            ..NamedRecord::new(db.to_string(), rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())
+        }).await.unwrap();
+    }
+    let read = |db: Db| LossHoldsQuestion::try_from(&proto::ReadLossHoldsRequest {
+        cell: "cell-1".into(), lost_database_id: db.0.as_bytes().to_vec().into(),
+    }).unwrap();
+    let decide = |db: Db| LossHoldsOrder::try_from(&proto::DecideLossHoldsRequest {
+        loss: Some(proto::LossNamed {
+            cell: "cell-1".into(), lost_database_id: db.0.as_bytes().to_vec().into(),
+            successor_database_id: id(7).0.as_bytes().to_vec().into(), end: Some(4),
+        }),
+        decision: Some(proto::LossHoldDecision {
+            decision: Some(proto::loss_hold_decision::Decision::NoInstallation(Default::default())),
+        }),
+    }).unwrap();
+    let forbidden = Reason::Forbidden(Empty {});
+
+    let all = Access::from_bits(0x3fff).unwrap();
+    let without = |own: Access| Access::from_bits(all.bits() & !own.bits()).unwrap();
+    for caller in [
+        one_database(&api, 8, without(Access::READ_LOSS_HOLDS), lost), stranger, one_database(&api, 8, all, foreign),
+        assigned(&api, 8, RightSet::only(Right::Read), all, Coverage::Cell),
+    ] {
+        assert_eq!(caller.read_loss_holds(read(lost)).await, Err(forbidden.clone()));
+    }
+    for caller in [
+        one_database(&api, 8, without(Access::DECIDE_LOSS_HOLDS), lost), one_database(&api, 9, all, lost),
+        one_database(&api, 8, all, foreign), assigned(&api, 8, RightSet::only(Right::Read), all, Coverage::Cell),
+    ] {
+        assert_eq!(caller.decide_loss_holds(decide(lost)).await, Err(forbidden.clone()));
+    }
+    for db in [foreign, absent] {
+        let caller = one_database(&api, 8, all, db);
+        assert_eq!(caller.read_loss_holds(read(db)).await, Err(forbidden.clone()), "{db}");
+        assert_eq!(caller.decide_loss_holds(decide(db)).await, Err(forbidden.clone()), "{db}");
+    }
+    let operator = super::super::BoundLifecycle { capability: None, ..one_database(&api, 8, all, lost) };
+    assert_eq!(operator.read_loss_holds(read(lost)).await, Err(forbidden.clone()));
+    assert_eq!(operator.decide_loss_holds(decide(lost)).await, Err(forbidden));
+    assert!(dispatcher.acts.lock().is_empty() && dispatcher.reads.lock().is_empty(), "a refused call reaches no pool");
+
+    assert!(matches!(reader.read_loss_holds(read(lost)).await, Ok(Answer::NotOpen(_))));
+    let decider = one_database(&api, 8, Access::DECIDE_LOSS_HOLDS, lost);
+    assert!(matches!(decider.decide_loss_holds(decide(lost)).await, Ok(Answer::NotOpen(_))));
+    assert_eq!((dispatcher.reads.lock().len(), dispatcher.acts.lock().len()), (1, 1));
 }
 
 /// The list names the forks of the caller's audience and the unattached ones. It counts every other fork once, whatever page
@@ -568,9 +666,9 @@ async fn a_fork_list_names_only_what_its_caller_reaches_and_counts_the_rest() {
     use rtdb_trust::{access::Access, capability::Coverage, rights::{Right, RightSet}};
 
     let (api, dispatcher, records) = api_harness();
-    let bound = |seed, access| assigned(&api, seed, RightSet::only(Right::Read), access, Coverage::Cell);
-    let (owner, stranger) = (bound(8, Access::RECOVER), bound(9, Access::RECOVER));
     let id = |id| Db(Uuid::from_u128(id));
+    let bound = |seed, access| one_database(&api, seed, access, id(1));
+    let (owner, stranger) = (bound(8, Access::READ_SUSPENSION), bound(9, Access::READ_SUSPENSION));
     let of = |caller: &super::super::BoundLifecycle|
         TenantAccess::restricted(TenantSelectors::provision(caller.creator.clone(), None).unwrap(), Default::default());
     for (db, access) in [
@@ -626,7 +724,11 @@ async fn a_fork_list_names_only_what_its_caller_reaches_and_counts_the_rest() {
 
     let reads = dispatcher.reads.lock().len();
     assert_eq!(stranger.list_forks(list(None)).await, Err(Reason::Forbidden(Empty {})));
-    assert_eq!(bound(8, Access::SHAPE).list_forks(list(None)).await, Err(Reason::Forbidden(Empty {})));
+    for access in [Access::RECOVER, Access::SHAPE, Access::SUSPEND] {
+        assert_eq!(bound(8, access).list_forks(list(None)).await, Err(Reason::Forbidden(Empty {})), "{access:?}");
+    }
+    let everywhere = assigned(&api, 8, RightSet::only(Right::Read), Access::READ_SUSPENSION, Coverage::Cell);
+    assert_eq!(everywhere.list_forks(list(None)).await, Err(Reason::Forbidden(Empty {})), "a grant over the cell names no database");
     assert_eq!(dispatcher.reads.lock().len(), reads, "a refused call reaches no pool");
 }
 
@@ -643,7 +745,8 @@ async fn a_grant_over_one_database_is_refused_on_every_other_also_under_its_name
     let (api, dispatcher, records) = api_harness();
     let id = |id| Db(Uuid::from_u128(id));
     let (own, sibling, later, absent) = (id(1), id(2), id(3), id(4));
-    let grant = assigned(&api, 8, RightSet::only(Right::Read), Access::RECOVER,
+    let acts = Access::SUSPEND.union(Access::READ_SUSPENSION).union(Access::RESUME).union(Access::DROP);
+    let grant = assigned(&api, 8, RightSet::only(Right::Read), acts.union(Access::RECOVER),
         Coverage::Database { id: own.0.into_bytes(), birth_key: vec![9], labels: LabelCoverage::All });
     let birth = |name: &str, feed_key: u8| NamedRecord {
         feed_key: vec![feed_key],
@@ -663,7 +766,7 @@ async fn a_grant_over_one_database_is_refused_on_every_other_also_under_its_name
         holds: HoldStatement { dropped: db, decision: HoldDecision::NoInstallation },
     };
     let forbidden = Reason::Forbidden(Empty {});
-    assert_eq!(grant.admit(Verb::Split), Err(forbidden.clone()), "Recover does not split a database");
+    assert_eq!(grant.admit(Verb::Split), Err(forbidden.clone()), "a split needs a right of its own");
 
     let refused = |db| {
         let (grant, forbidden) = (&grant, forbidden.clone());
@@ -725,6 +828,30 @@ async fn a_grant_over_one_database_creates_only_the_database_that_it_names() {
 
     assert!(grant.create(create(own, &[9], named(own))).await.is_ok());
     assert_eq!(dispatcher.acts.lock().len(), 1);
+}
+
+/// The end of a pool asks for Recover over the cell, which also creates and forks. The right to retire pools alone brings
+/// neither of them.
+#[tokio::test]
+async fn a_grant_that_only_retires_pools_orders_nothing_of_a_database() {
+    use rtdb_trust::{access::Access, capability::Coverage, rights::{Right, RightSet}};
+    use super::super::Verb;
+
+    let (api, _, _) = api_harness();
+    let retire = RightSet::only(Right::RetirePool);
+    let all = Access::from_bits(0x3fff).unwrap();
+    for access in [Access::RECOVER, Access::SHAPE, all] {
+        let grant = assigned(&api, 8, retire, access, Coverage::Cell);
+        for verb in [Verb::Create, Verb::Fork, Verb::DiscardFork, Verb::Attach, Verb::CopyAttach, Verb::Drop, Verb::ListForks] {
+            assert_eq!(grant.admit(verb), Err(Reason::Forbidden(Empty {})), "{access:?} {verb:?}");
+        }
+    }
+    for rights in [RightSet::only(Right::Read), retire.with(Right::Read)] {
+        let grant = assigned(&api, 8, rights, Access::RECOVER, Coverage::Cell);
+        for verb in [Verb::Create, Verb::Fork, Verb::DiscardFork, Verb::Attach] {
+            assert!(grant.admit(verb).is_ok(), "{verb:?}");
+        }
+    }
 }
 
 /// Without a feed key the database takes its id for one, and the grant names that.
@@ -892,6 +1019,8 @@ async fn a_hosted_caller_forks_attaches_and_splits_only_a_database_that_it_reach
     let cell_wide = assigned(&api, 8, RightSet::only(Right::Read), bits, Coverage::Cell);
     let narrow = assigned(&api, 8, RightSet::only(Right::Read), bits,
         Coverage::Database { id: own.0.into_bytes(), birth_key: vec![9], labels: LabelCoverage::All });
+    let splitter = |db: Db, access| assigned(&api, 8, RightSet::only(Right::Read), access,
+        Coverage::Database { id: db.0.into_bytes(), birth_key: vec![9], labels: LabelCoverage::All });
     let stranger = assigned(&api, 9, RightSet::only(Right::Read), bits, Coverage::Cell);
     let cut = TerminalCut { position: 7, time_micros: None };
     let birth = |of: &super::super::BoundLifecycle, fork_source| NamedRecord {
@@ -948,12 +1077,16 @@ async fn a_hosted_caller_forks_attaches_and_splits_only_a_database_that_it_reach
             }).to_vec(),
         })),
     }).unwrap();
-    for db in [foreign, absent] {
-        for mode in [proto::LifecycleMode::Order, proto::LifecycleMode::ReplayOnly] {
-            for caller in [&cell_wide, &narrow] {
+    for mode in [proto::LifecycleMode::Order, proto::LifecycleMode::ReplayOnly] {
+        for db in [foreign, absent] {
+            for caller in [splitter(own, Access::SPLIT), splitter(db, Access::SPLIT)] {
                 assert_eq!(caller.seal_terminal(split_from(db, None, mode)).await, Err(forbidden.clone()), "{db}");
-                assert_eq!(caller.seal_terminal(split_from(own, Some(db), mode)).await, Err(forbidden.clone()), "forks of {db}");
             }
+            assert_eq!(splitter(own, Access::SPLIT).seal_terminal(split_from(own, Some(db), mode)).await, Err(forbidden.clone()), "forks of {db}");
+        }
+        // A worker that may fork ends no database by naming two forks of it, not even one of its own.
+        for caller in [&cell_wide, &narrow, &splitter(own, Access::DROP)] {
+            assert_eq!(caller.seal_terminal(split_from(own, None, mode)).await, Err(forbidden.clone()));
         }
     }
     assert!(dispatcher.acts.lock().is_empty() && dispatcher.reads.lock().is_empty(), "a refused order reaches no pool");
@@ -962,10 +1095,8 @@ async fn a_hosted_caller_forks_attaches_and_splits_only_a_database_that_it_reach
     let ancestor = id(7);
     records.create_named(&cell, ancestor, &NamedRecord { feed_key: vec![8], ..birth(&cell_wide, None) }).await.unwrap();
     for source in [None, Some(own), Some(ancestor)] {
-        for caller in [&cell_wide, &narrow] {
-            let asked = caller.seal_terminal(split_from(own, source, proto::LifecycleMode::ReplayOnly)).await;
-            assert_eq!(asked, Err(Reason::NoDecision(Empty {})), "{source:?}");
-        }
+        let asked = splitter(own, Access::SPLIT).seal_terminal(split_from(own, source, proto::LifecycleMode::ReplayOnly)).await;
+        assert_eq!(asked, Err(Reason::NoDecision(Empty {})), "{source:?}");
     }
 }
 
@@ -1067,9 +1198,9 @@ async fn confined_copy_checks_the_parent_even_when_both_births_name_the_same_exp
     assert!(bound.admit(Verb::CopyAttach).is_ok());
     assert!(bound.admit(Verb::Attach).is_err());
     assert!(bound.admit(Verb::Drop).is_err());
-    // Recover over the source would end it too, so a grant that only copies must not carry it.
+    // Recover over the source would also attach its forks, so a grant that only copies must not carry it.
     let recover = leaf(Access::READ.union(Access::SHAPE).union(Access::RECOVER).union(Access::EXPORT));
-    assert!(recover.admit(Verb::Drop).is_ok() && recover.admit(Verb::Attach).is_ok());
+    assert!(recover.admit(Verb::Attach).is_ok() && recover.admit(Verb::Drop).is_err());
     api.authorize_copy_parent(&capability, &actor, source).await.unwrap();
     let replay = |parent, child| crate::protocol::decode::cell::DecodedFork {
         custody_edep: None, statement: None, audience: None, purpose: rtdb_history::lineage::ForkPurpose::Branch, child, parent, cut: TerminalCut { position: 7, time_micros: None },

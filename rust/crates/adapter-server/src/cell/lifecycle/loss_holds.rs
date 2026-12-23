@@ -6,6 +6,7 @@ use rtdb_cell::lifecycle::desk::{
     LossHoldState, LossHolds, LossHoldsAnswer, LossNamed, NoneStandsBasis,
 };
 use rtdb_cell_records::records::{Cell, Db};
+use rtdb_trust::access::AccessVerb;
 use rtdb_value::error::Anomaly;
 use tonic::Status;
 use uuid::Uuid;
@@ -136,14 +137,21 @@ impl TryFrom<&proto::DecideLossHoldsRequest> for LossHoldsOrder {
 impl BoundLifecycle {
     /// Who may ask or decide about the holds on a lost database. Both calls take their right here and nowhere else.
     ///
-    /// Nobody may yet. The decision destroys what a legal hold can cover, so it needs an access bit of its own, which only a
-    /// grant over exactly the lost database carries, and the access field of a grant has none. No other bit stands in for it,
-    /// and the configured operator is refused too. Until the bit exists no decision is recorded, and the remains stay.
-    fn admit_loss_holds(&self, _lost: Db) -> Reply<()> { Err(Reason::Forbidden(Empty {})) }
+    /// Each needs an access bit of its own, in a grant over exactly the lost database whose holder is in its audience. The
+    /// decision destroys what a legal hold can cover, so the bit of the read decides nothing, and no other bit stands in for
+    /// either. The configured operator presents no grant and is refused. The birth record of a lost database is never deleted,
+    /// so a repeat is compared like the first call.
+    async fn admit_loss_holds(&self, verb: AccessVerb, lost: Db) -> Reply<()> {
+        let Some(capability) = &self.capability else { return Err(Reason::Forbidden(Empty {})) };
+        if !capability.admits_lifecycle(verb, self.wall.now()).map_err(|error| refusal(&error))? {
+            return Err(Reason::Forbidden(Empty {}));
+        }
+        self.api.require_reach(Some(capability), Some(&self.creator), lost).await
+    }
 
     /// Any node of the pool answers: the record lies in the storage domain, and no writer holds it.
     pub(crate) async fn read_loss_holds(&self, asked: LossHoldsQuestion) -> Reply<Answer> {
-        self.admit_loss_holds(asked.database)?;
+        self.admit_loss_holds(AccessVerb::ReadLossHolds, asked.database).await?;
         let desk = self.api.desk();
         if asked.cell != desk.cell().as_str() { return Ok(other_loss(desk.cell())); }
         let name = self.api.resolve_name_for_db(asked.database).await.map_err(|error| refusal(&error))?;
@@ -158,7 +166,7 @@ impl BoundLifecycle {
     }
 
     pub(crate) async fn decide_loss_holds(&self, order: LossHoldsOrder) -> Reply<Answer> {
-        self.admit_loss_holds(Db(order.loss.database))?;
+        self.admit_loss_holds(AccessVerb::DecideLossHolds, Db(order.loss.database)).await?;
         let desk = self.api.desk();
         if order.cell != desk.cell().as_str() { return Ok(other_loss(desk.cell())); }
         desk.decide_loss_holds(&self.caller, self.api.pool(), order.loss, order.decision).await

@@ -405,7 +405,8 @@ async fn hosted_create_requires_cell_wide_recover_and_the_chain_creator_can_read
         statement: vec![0x5a; 32].into(),
         ..Default::default()
     };
-    for denied in [&shape, &narrowed, &other_root] {
+    let retirement = assignment_chain(&signer, holder, Coverage::Cell, RightSet::only(Right::RetirePool), Access::RECOVER, now);
+    for denied in [&shape, &narrowed, &other_root, &retirement] {
         let mut request = with_chain(create.clone(), denied);
         request.metadata_mut().insert("authorization", "Basic cnRkYjpzZWNyZXQ=".parse().unwrap());
         let reply = client.create(request).await.unwrap().into_inner();

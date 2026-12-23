@@ -106,7 +106,7 @@ impl BoundLifecycle {
         let Some(access) = needed(verb) else { return Err(Reason::Forbidden(Empty {})) };
         let Some(capability) = &self.capability else { return Ok(Gate::Admitted) };
         let covers = capability.admits_lifecycle(access, self.wall.now()).map_err(|error| refusal(&error))?;
-        let holds = capability.access().is_some_and(|held| held.admits(access));
+        let holds = capability.holds_lifecycle(access);
         match gate(verb, covers, holds) {
             Gate::Refused => Err(Reason::Forbidden(Empty {})),
             admitted => Ok(admitted),

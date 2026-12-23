@@ -1,5 +1,5 @@
 {
-  "summary": "Who gets which call of the Cell service. A capability without Read gets only the envelope of its pool, none gets the chain of restores, and only the public root set and its rotation need no credential. A hosted lifecycle verb is served without a further check only under its access and over what the grant covers, and Read with Write orders nothing. The checks take only facts of the caller, so a refusal tells of no database. That each handler asks the table for its own call, and that a copy under Shape alone is checked at its parent, is read from the source.",
+  "summary": "Who gets which call of the Cell service. A capability without Read gets only the envelope of its pool, none gets the chain of restores, and only the public root set and its rotation need no credential. A hosted lifecycle verb is served without a further check only under its access and over what the grant covers, and Read with Write orders nothing. Each act on a database is ordered with its own access bit over that database alone, so the list of forks and the Drop are two rights, and a grant that only retires pools orders nothing. The checks take only facts of the caller, so a refusal tells of no database. That each handler asks the table for its own call, and that a copy under Shape alone is checked at its parent, is read from the source.",
   "caller_sources": [
     "rust/crates/adapter-server/src/cell/service.rs",
     "rust/crates/adapter-server/src/cell/lifecycle.rs"
@@ -21,9 +21,12 @@
     "proof::laws::a_served_verb_has_its_access": "verification/verus/cell_call_access/laws.rs",
     "proof::laws::a_reader_and_writer_orders_nothing": "verification/verus/cell_call_access/laws.rs",
     "proof::laws::only_a_copy_or_an_attach_asks_for_a_fork": "verification/verus/cell_call_access/laws.rs",
-    "proof::laws::who_drops_a_database_lists_its_forks": "verification/verus/cell_call_access/laws.rs",
+    "proof::laws::the_list_of_forks_and_the_drop_are_two_rights": "verification/verus/cell_call_access/laws.rs",
+    "proof::laws::who_drops_a_database_and_lists_its_forks_holds_both_rights": "verification/verus/cell_call_access/laws.rs",
+    "proof::laws::who_only_retires_pools_orders_nothing": "verification/verus/cell_call_access/laws.rs",
     "proof::laws::nobody_seals_a_terminal_without_children": "verification/verus/cell_call_access/laws.rs",
-    "proof::laws::without_recover_only_a_copy_an_attach_or_a_split_is_ordered": "verification/verus/cell_call_access/laws.rs"
+    "proof::laws::a_shaper_orders_only_a_copy_or_an_attach": "verification/verus/cell_call_access/laws.rs",
+    "proof::laws::each_act_is_ordered_with_its_own_bit": "verification/verus/cell_call_access/laws.rs"
   },
   "controls": {
     "a_capability_reads_a_restore_chain": {
@@ -94,7 +97,12 @@
         },
         {
           "file": "verification/verus/cell_call_access/laws.rs",
-          "function": "without_recover_only_a_copy_an_attach_or_a_split_is_ordered",
+          "function": "a_shaper_orders_only_a_copy_or_an_attach",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/cell_call_access/laws.rs",
+          "function": "each_act_is_ordered_with_its_own_bit",
           "category": "assertion failed"
         }
       ]
@@ -116,12 +124,49 @@
         },
         {
           "file": "verification/verus/cell_call_access/laws.rs",
-          "function": "who_drops_a_database_lists_its_forks",
+          "function": "the_list_of_forks_and_the_drop_are_two_rights",
           "category": "assertion failed"
         },
         {
           "file": "verification/verus/cell_call_access/laws.rs",
-          "function": "without_recover_only_a_copy_an_attach_or_a_split_is_ordered",
+          "function": "who_drops_a_database_and_lists_its_forks_holds_both_rights",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/cell_call_access/laws.rs",
+          "function": "a_shaper_orders_only_a_copy_or_an_attach",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/cell_call_access/laws.rs",
+          "function": "each_act_is_ordered_with_its_own_bit",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_drop_brings_the_list": {
+      "defect": "Whoever may drop a database is told which forks of it live.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/lifecycle/verb_step.rs",
+          "find": "        Verb::ReadSuspension | Verb::ListForks => Some(AccessVerb::ReadSuspension),\n        Verb::Resume => Some(AccessVerb::Resume),\n        // A Drop",
+          "replace": "        Verb::ReadSuspension => Some(AccessVerb::ReadSuspension),\n        Verb::ListForks => Some(AccessVerb::Drop),\n        Verb::Resume => Some(AccessVerb::Resume),\n        // A Drop"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/cell_call_access/laws.rs",
+          "function": "the_list_of_forks_and_the_drop_are_two_rights",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/cell_call_access/laws.rs",
+          "function": "who_drops_a_database_and_lists_its_forks_holds_both_rights",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/cell_call_access/laws.rs",
+          "function": "each_act_is_ordered_with_its_own_bit",
           "category": "assertion failed"
         }
       ]
@@ -143,7 +188,12 @@
         },
         {
           "file": "verification/verus/cell_call_access/laws.rs",
-          "function": "without_recover_only_a_copy_an_attach_or_a_split_is_ordered",
+          "function": "a_shaper_orders_only_a_copy_or_an_attach",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/cell_call_access/laws.rs",
+          "function": "each_act_is_ordered_with_its_own_bit",
           "category": "assertion failed"
         }
       ]
@@ -177,12 +227,17 @@
       "expect": [
         {
           "file": "verification/verus/cell_call_access/laws.rs",
-          "function": "who_drops_a_database_lists_its_forks",
+          "function": "the_list_of_forks_and_the_drop_are_two_rights",
           "category": "assertion failed"
         },
         {
           "file": "verification/verus/cell_call_access/laws.rs",
-          "function": "without_recover_only_a_copy_an_attach_or_a_split_is_ordered",
+          "function": "who_drops_a_database_and_lists_its_forks_holds_both_rights",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/cell_call_access/laws.rs",
+          "function": "each_act_is_ordered_with_its_own_bit",
           "category": "assertion failed"
         }
       ]
@@ -204,7 +259,29 @@
         },
         {
           "file": "verification/verus/cell_call_access/laws.rs",
-          "function": "without_recover_only_a_copy_an_attach_or_a_split_is_ordered",
+          "function": "a_shaper_orders_only_a_copy_or_an_attach",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/cell_call_access/laws.rs",
+          "function": "each_act_is_ordered_with_its_own_bit",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_drop_grant_resumes": {
+      "defect": "The end of a suspension asks for the right to drop.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/lifecycle/verb_step.rs",
+          "find": "        Verb::Resume => Some(AccessVerb::Resume),\n        // A Drop",
+          "replace": "        Verb::Resume => Some(AccessVerb::Drop),\n        // A Drop"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/cell_call_access/laws.rs",
+          "function": "each_act_is_ordered_with_its_own_bit",
           "category": "assertion failed"
         }
       ]

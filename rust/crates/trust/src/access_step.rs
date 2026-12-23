@@ -1,9 +1,11 @@
 //! Which access bit of an assigned chain admits which verb.
 //!
-//! A suspension serves the acts that end or rewind a database, so Suspend, ReadSuspension and Resume need Recover, as Drop
-//! and Restore do. The Verus area `lifecycle_access` proves that no other bit admits any of them, and that a chain over one
-//! database gets only the acts on that database: its birth, those that order something of it, and its split. A name that such a chain binds begins with the id
-//! of its database, so two chains over different databases never want one name.
+//! An act stops, wakes, rewinds, ends or splits one database, reads its suspension, or reads or decides how the legal holds
+//! of a lost one stand. Each act has a bit of its own, and only a chain over exactly one database orders one. So a grant signed for a
+//! Resume permits no Drop, and coverage of the whole cell permits no act on anybody's database. A chain whose only right is to
+//! retire pools orders nothing of any database, whatever its access. The Verus area `lifecycle_access` proves all three.
+//! A name that a chain over one database binds begins with the id of that database, so two chains over different databases
+//! never want one name.
 
 #![allow(unexpected_cfgs)]
 
@@ -11,13 +13,32 @@
 use vstd::prelude::*;
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-pub(crate) const READ: u8 = 1;
+pub(crate) const READ: u16 = 1;
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-pub(crate) const WRITE: u8 = 2;
+pub(crate) const WRITE: u16 = 2;
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-pub(crate) const SHAPE: u8 = 4;
+pub(crate) const SHAPE: u16 = 4;
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-pub(crate) const RECOVER: u8 = 8;
+pub(crate) const RECOVER: u16 = 8;
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+pub(crate) const SUSPEND: u16 = 0x40;
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+pub(crate) const READ_SUSPENSION: u16 = 0x80;
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+pub(crate) const RESUME: u16 = 0x100;
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+pub(crate) const RESTORE: u16 = 0x200;
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+pub(crate) const DROP: u16 = 0x400;
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+pub(crate) const DECIDE_LOSS_HOLDS: u16 = 0x800;
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+pub(crate) const SPLIT: u16 = 0x1000;
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+pub(crate) const READ_LOSS_HOLDS: u16 = 0x2000;
+/// The one right `RetirePool` in a set of rights.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+pub(crate) const RETIRE_POOL: u16 = 0x40;
 /// The byte `.`, which ends the owner in a name. No database id holds it.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 pub const DOT: u8 = 0x2e;
@@ -36,11 +57,11 @@ pub enum AccessVerb {
     Create,
     /// Lifecycle Fork of a database of the pool, its discard and its attach.
     Fork,
-    /// Lifecycle Restore of a database of the pool.
+    /// Lifecycle Restore of one database.
     Restore,
-    /// Lifecycle Drop of a database of the pool.
+    /// Lifecycle Drop of one database.
     Drop,
-    /// The terminal seal that splits a database's range.
+    /// The terminal seal that ends one database and leaves its range to its children.
     Split,
     /// The suspension that stops a database's commits, before its Drop, its Restore or its Resume.
     Suspend,
@@ -48,6 +69,10 @@ pub enum AccessVerb {
     ReadSuspension,
     /// The end of a suspension that the caller's own order began.
     Resume,
+    /// The read of how the legal holds of a lost database stand. It decides nothing.
+    ReadLossHolds,
+    /// The decision about the legal holds of a lost database. It lets go what a hold can cover.
+    DecideLossHolds,
 }
 
 /// What the coverage of an assigned chain's leaf reaches.
@@ -66,33 +91,51 @@ pub enum Reach {
 verus! {
 
 /// The bits of which a chain needs one.
-pub open spec fn needed(verb: AccessVerb) -> (u8, u8) {
+pub open spec fn needed(verb: AccessVerb) -> (u16, u16) {
     match verb {
         AccessVerb::Read => (1, 1),
         AccessVerb::Write => (2, 2),
         AccessVerb::Feed => (1, 4),
-        AccessVerb::Split => (4, 4),
         AccessVerb::Fork => (4, 8),
-        AccessVerb::Create | AccessVerb::Restore | AccessVerb::Drop
-        | AccessVerb::Suspend | AccessVerb::ReadSuspension | AccessVerb::Resume => (8, 8),
+        AccessVerb::Create => (8, 8),
+        AccessVerb::Suspend => (0x40, 0x40),
+        AccessVerb::ReadSuspension => (0x80, 0x80),
+        AccessVerb::Resume => (0x100, 0x100),
+        AccessVerb::Restore => (0x200, 0x200),
+        AccessVerb::Drop => (0x400, 0x400),
+        AccessVerb::DecideLossHolds => (0x800, 0x800),
+        AccessVerb::Split => (0x1000, 0x1000),
+        AccessVerb::ReadLossHolds => (0x2000, 0x2000),
     }
 }
 
-pub open spec fn admitted(bits: u8, verb: AccessVerb) -> bool {
+pub open spec fn admitted(bits: u16, verb: AccessVerb) -> bool {
     bits & needed(verb).0 != 0 || bits & needed(verb).1 != 0
 }
 
-/// The lifecycle acts on one database that need Recover. A Create names the id and the birth key that the database will have.
-pub open spec fn recovers_one_database(verb: AccessVerb) -> bool {
-    verb is Create || verb is Fork || verb is Restore || verb is Drop || verb is Suspend || verb is ReadSuspension || verb is Resume
+/// Some right in the set `rights` is another than the retirement of pools, which is 0x40.
+pub open spec fn orders(rights: u16) -> bool {
+    rights & !0x40u16 != 0
 }
 
-/// A chain over one database needs Recover for each of them, and Shape to split that database. Shape alone forks it only
-/// with the Export right, which is another check.
-pub open spec fn lifecycle_admitted(reach: Reach, bits: u8, verb: AccessVerb) -> bool {
-    match reach {
-        Reach::Cell => admitted(bits, verb),
-        Reach::Database => (bits & 8 != 0 && recovers_one_database(verb)) || (bits & 4 != 0 && verb is Split),
+/// The rights order something of a database, and the access field holds `verb`. Neither says over which database.
+pub open spec fn held(rights: u16, bits: u16, verb: AccessVerb) -> bool {
+    orders(rights) && admitted(bits, verb)
+}
+
+/// The verbs that touch one database that exists, and need a chain over exactly that one.
+pub open spec fn act(verb: AccessVerb) -> bool {
+    verb is Suspend || verb is ReadSuspension || verb is Resume || verb is Restore || verb is Drop
+        || verb is ReadLossHolds || verb is DecideLossHolds || verb is Split
+}
+
+/// A chain over the cell creates and forks. One over a single database orders the acts on it, each with its own bit, and
+/// with Recover creates it and forks it. A Create names the id and the birth key that the database will have. Shape alone
+/// forks it only with the Export right, which is another check. A chain that only retires pools gets none of them.
+pub open spec fn lifecycle_admitted(reach: Reach, rights: u16, bits: u16, verb: AccessVerb) -> bool {
+    orders(rights) && match reach {
+        Reach::Cell => !act(verb) && admitted(bits, verb),
+        Reach::Database => (act(verb) && admitted(bits, verb)) || ((verb is Create || verb is Fork) && bits & 8 != 0),
         Reach::Range => false,
     }
 }
@@ -108,30 +151,57 @@ pub open spec fn name_under(owner: Seq<u8>, name: Seq<u8>) -> bool {
 
 /// Whether the access `bits` admit `verb`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == admitted(bits, verb)))]
-pub const fn admits(bits: u8, verb: AccessVerb) -> bool {
+pub const fn admits(bits: u16, verb: AccessVerb) -> bool {
     match verb {
         AccessVerb::Read => bits & READ != 0,
         AccessVerb::Write => bits & WRITE != 0,
         AccessVerb::Feed => bits & READ != 0 || bits & SHAPE != 0,
-        AccessVerb::Split => bits & SHAPE != 0,
         AccessVerb::Fork => bits & SHAPE != 0 || bits & RECOVER != 0,
-        AccessVerb::Create | AccessVerb::Restore | AccessVerb::Drop => bits & RECOVER != 0,
-        AccessVerb::Suspend => bits & RECOVER != 0,
-        AccessVerb::ReadSuspension => bits & RECOVER != 0,
-        AccessVerb::Resume => bits & RECOVER != 0,
+        AccessVerb::Create => bits & RECOVER != 0,
+        AccessVerb::Suspend => bits & SUSPEND != 0,
+        AccessVerb::ReadSuspension => bits & READ_SUSPENSION != 0,
+        AccessVerb::Resume => bits & RESUME != 0,
+        AccessVerb::Restore => bits & RESTORE != 0,
+        AccessVerb::Drop => bits & DROP != 0,
+        AccessVerb::DecideLossHolds => bits & DECIDE_LOSS_HOLDS != 0,
+        AccessVerb::Split => bits & SPLIT != 0,
+        AccessVerb::ReadLossHolds => bits & READ_LOSS_HOLDS != 0,
     }
 }
 
-/// Whether a chain of this `reach` with the access `bits` admits the lifecycle `verb`.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == lifecycle_admitted(reach, bits, verb)))]
-pub const fn lifecycle_admits(reach: Reach, bits: u8, verb: AccessVerb) -> bool {
+/// Whether `verb` touches one database that exists, so that only a chain over exactly that one admits it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == act(verb)))]
+pub const fn is_act(verb: AccessVerb) -> bool {
+    match verb {
+        AccessVerb::Suspend | AccessVerb::ReadSuspension | AccessVerb::Resume | AccessVerb::Restore | AccessVerb::Drop
+        | AccessVerb::ReadLossHolds | AccessVerb::DecideLossHolds | AccessVerb::Split => true,
+        AccessVerb::Read | AccessVerb::Write | AccessVerb::Feed | AccessVerb::Create | AccessVerb::Fork => false,
+    }
+}
+
+/// Whether a chain with these signed `rights` orders anything of a database. One that was signed to retire pools and for
+/// nothing else does not, although the retirement also asks for the access Recover, which creates and forks.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == orders(rights)))]
+pub const fn orders_databases(rights: u16) -> bool {
+    rights & !RETIRE_POOL != 0
+}
+
+/// Whether a chain with these signed `rights` and access `bits` holds the access of the lifecycle `verb`, over whatever it
+/// covers.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == held(rights, bits, verb)))]
+pub const fn lifecycle_holds(rights: u16, bits: u16, verb: AccessVerb) -> bool {
+    orders_databases(rights) && admits(bits, verb)
+}
+
+/// Whether a chain of this `reach` with these signed `rights` and access `bits` admits the lifecycle `verb`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == lifecycle_admitted(reach, rights, bits, verb)))]
+pub const fn lifecycle_admits(reach: Reach, rights: u16, bits: u16, verb: AccessVerb) -> bool {
+    if !orders_databases(rights) { return false; }
     match reach {
-        Reach::Cell => admits(bits, verb),
+        Reach::Cell => !is_act(verb) && admits(bits, verb),
         Reach::Database => match verb {
-            AccessVerb::Create | AccessVerb::Fork | AccessVerb::Restore | AccessVerb::Drop | AccessVerb::Suspend
-            | AccessVerb::ReadSuspension | AccessVerb::Resume => bits & RECOVER != 0,
-            AccessVerb::Split => bits & SHAPE != 0,
-            AccessVerb::Read | AccessVerb::Write | AccessVerb::Feed => false,
+            AccessVerb::Create | AccessVerb::Fork => bits & RECOVER != 0,
+            _ => is_act(verb) && admits(bits, verb),
         },
         Reach::Range => false,
     }

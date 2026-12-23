@@ -5,8 +5,8 @@
         "rust/crates/adapter-server/src/cell/lifecycle/loss_holds.rs"
       ],
       "require": {
-        "nobody may ask or decide about a loss before that act has an access bit of its own": "fn admit_loss_holds\\(&self, _lost: Db\\) -> Reply<\\(\\)> \\{ Err\\(Reason::Forbidden\\(Empty \\{\\}\\)\\) \\}",
-        "both calls about a loss take their right first": "async fn read_loss_holds\\([^)]*\\) -> Reply<Answer> \\{\\s*self\\.admit_loss_holds\\(asked\\.database\\)\\?;[\\s\\S]*?async fn decide_loss_holds\\([^)]*\\) -> Reply<Answer> \\{\\s*self\\.admit_loss_holds\\(Db\\(order\\.loss\\.database\\)\\)\\?;"
+        "a loss is read and decided only under the right for that call over exactly the lost database": "async fn admit_loss_holds\\(&self, verb: AccessVerb, lost: Db\\) -> Reply<\\(\\)> \\{\\s*let Some\\(capability\\) = &self\\.capability else \\{ return Err\\(Reason::Forbidden\\(Empty \\{\\}\\)\\) \\};\\s*if !capability\\.admits_lifecycle\\(verb, self\\.wall\\.now\\(\\)\\)\\.map_err\\(\\|error\\| refusal\\(&error\\)\\)\\? \\{\\s*return Err\\(Reason::Forbidden\\(Empty \\{\\}\\)\\);\\s*\\}\\s*self\\.api\\.require_reach\\(Some\\(capability\\), Some\\(&self\\.creator\\), lost\\)\\.await\\s*\\}",
+        "both calls about a loss take their right first": "async fn read_loss_holds\\([^)]*\\) -> Reply<Answer> \\{\\s*self\\.admit_loss_holds\\(AccessVerb::ReadLossHolds, asked\\.database\\)\\.await\\?;[\\s\\S]*?async fn decide_loss_holds\\([^)]*\\) -> Reply<Answer> \\{\\s*self\\.admit_loss_holds\\(AccessVerb::DecideLossHolds, Db\\(order\\.loss\\.database\\)\\)\\.await\\?;"
       }
     },
     {

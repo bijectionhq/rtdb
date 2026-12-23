@@ -220,7 +220,7 @@ Commits after the surviving point exist nowhere else, and a hold may cover them.
 `Cell/ReadLossHolds` answers how that stands, and `Cell/DecideLossHolds` records the decision: no hold stands, a signed statement released them, or the database belonged to no installation. The decision of the installation's own `Drop` does not count for a database that it lost earlier.
 After a decision the keys are destroyed (`retire_lost_log`). A copy of the bucket or of a keeper's disk made before is ciphertext and cannot be read after that.
 Kept means not destroyed. No RTDB command reads those commits back, so a person who needs them must save them as readable data before the declaration.
-Both calls need a grant for this act alone that covers exactly the lost database, and a caller in its audience. The access field of a grant has no bit for this act yet, so `BoundLifecycle::admit_loss_holds` refuses every caller. Until it has one, no decision can be recorded, and what is left of a lost log stays.
+Each call needs a grant with its own access bit (ReadLossHolds or DecideLossHolds) that covers exactly the lost database, and a caller in its audience (`BoundLifecycle::admit_loss_holds`). The right to read decides nothing. The configured operator is refused both.
 RTDB never deletes the birth record of a lost database, so that comparison stays possible, and it never deletes the record of the loss.
 The segment before the lost one can be lost too, before any checkpoint covers its end.
 RTDB first tries to recover the boundary from the keepers of that segment, so a member that answers with the records keeps them, whatever the operator named.
@@ -587,7 +587,9 @@ Its name begins with that id and a dot, as every name that such a grant binds.
 The node sends the decoded placement request and retry identity to the control lifecycle desk, which chooses an Open pool of the requested class.
 The ingress pool can belong to a different class from the chosen pool.
 The assignment leaf's subject key scopes retries regardless of accompanying account credentials.
-The same capability admission serves Drop, Restore, Suspend, ReadSuspension and Resume with Recover, Fork, DiscardFork and Attach with Shape or Recover, and SealTerminal with Shape for range splits.
+The same capability admission serves Fork, DiscardFork and Attach with Shape or Recover.
+Suspend, ReadSuspension, Resume, Restore, Drop and the range split of SealTerminal are acts on one database, and each needs its own access bit in a grant over exactly that database.
+RTDB does not compare what the children of a split hold with what the parent held. The caller of the split answers for that, and the parent's history stays readable for its retention.
 Attach uses the original fork reservation and publishes the child by database ID, with a name binding when requested.
 An account credential carries no authority for the public cell lifecycle RPCs.
 Control pins the selected pool in the database's birth reservation before dispatch, so a replay uses the same pool.
@@ -751,6 +753,7 @@ An expired Move with no available outcome leaves prior use indeterminate.
 
 `rtdb.operator.v1.Operator/RetirePool` runs on Control for any data pool in the cell.
 Both `RetireIfEmpty` and `BeginDrain` require a TLS-key-bound, cell-wide capability expressly granting `retire-pool`.
+A capability that grants nothing else orders no lifecycle verb of a database.
 An assignment-root chain also requires Recover access.
 The listener refuses a supplied writer epoch in either mode.
 Control verifies the chain under current cell roots against the operator’s TLS key and rechecks the operator permit before dispatch.
@@ -831,22 +834,22 @@ The adapter decodes `Suspend`, `ReadSuspension` and `Resume` into typed scope an
 The hosted lifecycle desk receives those values and the adapter checks receipts against the caller's original scope and cut.
 
 A receipt says that the order applied, and only ReadSuspension says whether the suspension still stands.
-These three verbs serve a Drop, a Restore or the return to service, so a hosted caller needs Recover and a place in the database's audience for each.
-The grant covers the cell or that one database, and a grant over one database is compared by the id and the birth key, never by a name.
+These three verbs serve a Drop, a Restore or the return to service, so a hosted caller needs a grant for exactly this act and a place in the database's audience for each.
+A grant for an act covers exactly one database, which is compared by the id and the birth key, never by a name.
 Both are checked before anything of the database is read, for these verbs and for Drop, Restore, Fork, DiscardFork and a Split.
 
 | Verb | Grant over the cell | Grant over one database |
 | --- | --- | --- |
-| Suspend, ReadSuspension, ListForks, Resume, Restore, Drop | Recover | Recover |
+| Suspend, ReadSuspension, ListForks, Resume, Restore, Drop, ReadLossHolds, DecideLossHolds, Split | never | the access bit of that act, and for ListForks the one of ReadSuspension |
 | Fork, DiscardFork, Attach | Shape or Recover | Recover, and only for a child of that database |
 | Fork and DiscardFork for a copy | Shape or Recover | also Read, Shape and Export, with the Export right at the source |
 | Attach with a fresh audience | Read, Shape and Export, with the Export right at the source | the same |
 | Create | Recover | Recover, and only of the id and the birth key in the grant |
-| Split | Shape | Shape, and only of that database |
 
 The children of a split can be forks of an ancestor of the split database. The caller then also needs a place in the audience of that ancestor.
 
-A grant that only copies must not carry Recover, because Recover over the source also ends it.
+A grant for a Resume permits no Drop. So a worker that wakes databases ends none, and one that forks them neither stops nor ends any.
+A grant that only copies carries neither Recover nor the bit of an act.
 An Attach that inherits its audience needs no Read: the audience stays within the source's one, and the answer names no row.
 
 Names belong to the whole cell.
@@ -856,7 +859,7 @@ An Attach without a name is always allowed, and a grant over the cell binds any 
 
 | Call | Answer |
 | --- | --- |
-| without Recover, or for a database that the grant does not cover | `Forbidden`, which tells of the grant alone and says nothing about an earlier attempt |
+| without the bit of the act, or for a database that the grant does not cover | `Forbidden`, which tells of the grant alone and says nothing about an earlier attempt |
 | outside the audience, or for an unattached, unknown or disposed database | the receipt of the caller's own order; else `KeyExpired` once the pool's watermark has passed the key; else `Forbidden`, and the order did nothing under this key in this pool |
 | an exact repeat of Suspend or Resume, also after a lost answer | the first receipt while the key is kept, also after a later resume or the disposal; then `KeyExpired` |
 | Suspend of a database that another order froze, or another caller under the same key | `Suspended` with the epoch and fence that stand |
@@ -879,6 +882,7 @@ A freeze alone relies on none. The caller reads the legal holds after it, and gi
 A Drop is judged first, against the head, the writer epoch and the fence of its hold decision, and only then marks the suspension (`PoolHeads::rely_for_drop`), before it parks or ends anything.
 So a Drop that is refused leaves the caller able to resume, and one that was judged is not outrun by a Resume.
 Control's own freeze carries the mark from the start, and Control marks a suspension that it finds.
+A freeze that another workload left behind is resumed only by that workload or by the configured operator, who names the epoch and the retry key that `ReadSuspension` answers.
 If the caller of a judged Drop never repeats it, the database stays stopped until any Drop ends it or the operator resumes it.
 `RTDB.Cell.HostedSuspension` states these rules.
 

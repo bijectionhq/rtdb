@@ -416,10 +416,16 @@ impl AdmittedCapability {
     }
 
     /// Whether this capability may order the lifecycle `verb` at all. Only an assigned chain does, over the cell or over one
-    /// database. This does not say which database: the caller compares it with [`Self::covers_database`].
+    /// database, and with another right than the retirement of pools. This does not say which database: the caller compares it
+    /// with [`Self::covers_database`].
     pub fn admits_lifecycle(&self, verb: AccessVerb, now: WallTime) -> Result<bool> {
         self.check(now)?;
-        Ok(self.leaf.access.is_some_and(|access| access.admits_lifecycle(self.leaf.coverage.reach(), verb)))
+        Ok(self.leaf.access.is_some_and(|access| access.admits_lifecycle(self.leaf.coverage.reach(), self.leaf.rights, verb)))
+    }
+
+    /// Whether this capability holds the access of the lifecycle `verb`, over whatever it covers. This admits nothing alone.
+    pub fn holds_lifecycle(&self, verb: AccessVerb) -> bool {
+        self.leaf.access.is_some_and(|access| access.holds_lifecycle(self.leaf.rights, verb))
     }
 
     /// Whether the leaf covers the whole database `id` that was born with `birth_key`. The name of a database is never
@@ -1122,7 +1128,7 @@ mod tests {
         let database = [7; 16];
         let rights = RightSet::DATABASE_ALL.with(Right::Erase).with(Right::Export);
         let access = Access::READ.union(Access::WRITE).union(Access::SHAPE).union(Access::RECOVER)
-            .union(Access::ERASE).union(Access::EXPORT);
+            .union(Access::ERASE).union(Access::EXPORT).union(Access::SUSPEND).union(Access::DROP);
         let leaf = Leaf {
             pool_ceiling: crate::capability::PoolCeiling::CellWide,
             cell: cell(), root: RootRef::Operator(root.clone()), root_version: 1,
@@ -1145,9 +1151,12 @@ mod tests {
         ).unwrap();
         let export_only = declare(key(member), false, true);
         let copy = |id, ceilings| admitted.authorize_copy_export("pool", id, &[9], ceilings, key(member), now);
-        for verb in [AccessVerb::Create, AccessVerb::Fork, AccessVerb::Restore, AccessVerb::Drop, AccessVerb::Split,
-            AccessVerb::Suspend, AccessVerb::ReadSuspension, AccessVerb::Resume] {
+        for verb in [AccessVerb::Create, AccessVerb::Fork, AccessVerb::Drop, AccessVerb::Suspend] {
             assert!(admitted.admits_lifecycle(verb, now).unwrap(), "{verb:?} of the covered database");
+        }
+        for verb in [AccessVerb::ReadSuspension, AccessVerb::Resume, AccessVerb::Restore, AccessVerb::ReadLossHolds,
+            AccessVerb::DecideLossHolds, AccessVerb::Split] {
+            assert!(!admitted.admits_lifecycle(verb, now).unwrap(), "{verb:?} needs its own bit");
         }
         assert!(admitted.covers_database(database, &[9]) && admitted.may_cover_database(database));
         assert!(!admitted.covers_database(database, &[8]), "another birth");
@@ -1218,17 +1227,21 @@ mod tests {
 
         let shell = admit(Coverage::Cell, Access::RECOVER);
         assert!(shell.admits_lifecycle(AccessVerb::Create, now).unwrap());
-        assert!(shell.admits_lifecycle(AccessVerb::Restore, now).unwrap());
-        assert!(shell.admits_lifecycle(AccessVerb::Drop, now).unwrap());
-        assert!(!shell.admits_lifecycle(AccessVerb::Split, now).unwrap());
+        assert!(shell.admits_lifecycle(AccessVerb::Fork, now).unwrap());
         assert!(shell.rights().is_empty());
 
         let interval = Coverage::KeyRanges { ranges: vec![KeyRange::bounded(vec![1], vec![5]).unwrap()] };
         let worker = admit(interval.clone(), Access::SHAPE);
         assert!(!worker.admits_lifecycle(AccessVerb::Fork, now).unwrap());
-        for verb in [AccessVerb::Suspend, AccessVerb::ReadSuspension, AccessVerb::Resume] {
-            assert!(shell.admits_lifecycle(verb, now).unwrap(), "{verb:?}");
-            assert!(!admit(interval.clone(), Access::RECOVER).admits_lifecycle(verb, now).unwrap(), "{verb:?} needs the whole cell");
+        let all = Access::from_bits(0x3fff).unwrap();
+        for verb in [
+            AccessVerb::Suspend, AccessVerb::ReadSuspension, AccessVerb::Resume, AccessVerb::Restore, AccessVerb::Drop,
+            AccessVerb::Split, AccessVerb::ReadLossHolds, AccessVerb::DecideLossHolds,
+        ] {
+            assert!(!shell.admits_lifecycle(verb, now).unwrap(), "Recover admits no act: {verb:?}");
+            for coverage in [Coverage::Cell, interval.clone()] {
+                assert!(!admit(coverage, all).admits_lifecycle(verb, now).unwrap(), "{verb:?} needs a grant over one database");
+            }
         }
         let ranges = [KeyRange::bounded(vec![2], vec![3]).unwrap()];
         assert!(worker.rights_on(AccessTarget::Feed(&ranges), now).unwrap().contains(Right::Read));

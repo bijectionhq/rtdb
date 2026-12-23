@@ -295,7 +295,7 @@ impl LifecycleApi {
     /// Refuses a hosted caller that does not reach `database`, before anything of the database is read or changed. The
     /// refusal is the same for another tenant's database, one outside the grant, an unattached one, an unknown one and one
     /// whose disposal deleted its birth record. The configured operator presents no capability and belongs to no audience.
-    async fn require_reach(
+    pub(super) async fn require_reach(
         &self, capability: Option<&AdmittedCapability>, actor: Option<&TenantSelector>, database: Db,
     ) -> Reply<()> {
         match capability {

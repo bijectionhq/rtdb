@@ -1,7 +1,8 @@
 //! Which access each hosted lifecycle verb needs, and what a grant gets that holds it.
 //!
 //! The Verus area `cell_call_access` proves over the access table of `rtdb-trust` that a verb is served without a further check
-//! only under its access and over its database, and that a grant that only reads and writes orders nothing.
+//! only under its access and over its database, that a grant that only reads and writes orders nothing, and that the list of
+//! forks has a right of its own.
 
 #![allow(unexpected_cfgs)]
 
@@ -71,7 +72,7 @@ pub(super) fn needed(verb: Verb) -> Option<AccessVerb> {
         Verb::Drop => Some(AccessVerb::Drop),
         Verb::Split => Some(AccessVerb::Split),
         Verb::Suspend => Some(AccessVerb::Suspend),
-        // The list serves the Drop of the parent, as the read of its suspension does.
+        // The list serves the Drop of the parent, as the read of its suspension does. The right to drop alone does not bring it.
         Verb::ReadSuspension | Verb::ListForks => Some(AccessVerb::ReadSuspension),
         Verb::Resume => Some(AccessVerb::Resume),
         // A Drop ends a database and carries the decision about its legal holds, and this order carries none.
@@ -79,7 +80,8 @@ pub(super) fn needed(verb: Verb) -> Option<AccessVerb> {
     }
 }
 
-/// `covers` says that the grant admits the access of `verb` over what it covers, and `holds` that its access field alone does.
+/// `covers` says that the grant admits the access of `verb` over what it covers, and `holds` that its rights and its
+/// access field alone do.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out is Admitted == covers,
