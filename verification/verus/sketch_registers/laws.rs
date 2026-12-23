@@ -9,10 +9,10 @@ verus! {
 fn a_written_register_is_read(hash: u32, bits: u32, held: i32, other: i32)
     requires 1 <= bits <= 20,
 {
-    if is_register(held) && is_register(other) {
+    if is_register(held, bits) && is_register(other, bits) {
         let (_, rank) = place(hash, bits);
         let merged = raise(raise(held, rank), other);
-        let read = is_register(merged);
+        let read = is_register(merged, bits);
         assert(read && merged >= held && merged >= other && merged >= rank);
     }
 }

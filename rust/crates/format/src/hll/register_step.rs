@@ -9,7 +9,7 @@
 #[cfg(verus_keep_ghost)]
 use vstd::{prelude::*, std_specs::bits::{axiom_u32_leading_zeros, u32_leading_zeros}};
 
-/// No register is above it: a hash of 32 zero bits, plus one.
+/// The bits of a hash, plus one. A rank leaves out the bits that choose the register.
 pub(crate) const MAX_RANK: i32 = 33;
 
 #[cfg(verus_keep_ghost)]
@@ -92,8 +92,11 @@ pub(crate) fn raise(held: i32, rank: i32) -> i32 {
     if held < rank { rank } else { held }
 }
 
-/// Whether a stored register can be one: every rank that [`place`] gives is, and so is zero.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (0 <= register <= MAX_RANK)))]
-pub(super) fn is_register(register: i32) -> bool {
-    0 <= register && register <= MAX_RANK
+/// Whether a sketch of `2^bits` registers can store `register`: every rank that [`place`] gives is one, and so is zero.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires bits <= 20,
+    ensures out == (0 <= register <= MAX_RANK - bits),
+))]
+pub(super) fn is_register(register: i32, bits: u32) -> bool {
+    0 <= register && register <= MAX_RANK - bits as i32
 }

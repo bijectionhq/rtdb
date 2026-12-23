@@ -55,8 +55,25 @@
       "mutate": [
         {
           "file": "rust/crates/format/src/hll/register_step.rs",
-          "find": "    0 <= register && register <= MAX_RANK\n",
-          "replace": "    register <= MAX_RANK\n"
+          "find": "    0 <= register && register <= MAX_RANK - bits as i32\n",
+          "replace": "    register <= MAX_RANK - bits as i32\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/hll/register_step.rs",
+          "function": "is_register",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_index_bit_counts_in_a_stored_rank": {
+      "defect": "A stored rank that no hash gives in a sketch of this size is accepted.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/hll/register_step.rs",
+          "find": "register <= MAX_RANK - bits as i32",
+          "replace": "register <= MAX_RANK"
         }
       ],
       "expect": [

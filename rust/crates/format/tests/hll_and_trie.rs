@@ -13,8 +13,18 @@ fn an_estimate_stays_near_the_count_past_the_linear_range() {
         let estimate = sketch.estimate();
         assert!((estimate / values as f64 - 1.0).abs() < 0.15, "{estimate} for {values}");
     }
-    let full = Hll::from_bytes(33i32.to_be_bytes().repeat(1024)).unwrap();
+    let full = Hll::from_bytes(23i32.to_be_bytes().repeat(1024)).unwrap();
     assert!(full.estimate().is_finite() && full.estimate() > 4_294_967_296.0);
+}
+
+#[test]
+fn a_register_above_the_rank_of_every_hash_is_damage() {
+    for (registers, highest) in [(2usize, 32i32), (1024, 23), (1 << 20, 13)] {
+        assert!(Hll::from_bytes(highest.to_be_bytes().repeat(registers)).is_ok());
+        for register in [highest + 1, -1] {
+            assert!(Hll::from_bytes(register.to_be_bytes().repeat(registers)).is_err(), "{register} in {registers}");
+        }
+    }
 }
 
 #[test]

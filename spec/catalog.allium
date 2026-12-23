@@ -212,6 +212,8 @@
 -- The ordinary source remains independently readable under its held cut and current erasure obligations.
 -- No candidate, lost copy or absent acknowledgement permits source retirement or distributed retry.
 -- TrieCatalog presents the live published files to scans as descriptors with physical object names.
+-- A trie key has one spelling, and any other spelling is refused as damaged.
+-- Only a date beyond the year 9999 has a second spelling, with a plus sign, because builds before June 2025 wrote it.
 -- Replacing a table's scan view installs exactly the files selected by the bounded catalog.
 -- A retired table contributes its retirement time and no files.
 -- A published file with no matching index runs predates the index only if its recorded last row precedes the index generation.

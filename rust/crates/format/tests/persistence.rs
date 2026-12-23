@@ -119,21 +119,21 @@ fn trie_recency_keys_preserve_the_nonnegative_java_calendar_range() {
 }
 
 #[test]
-fn trie_recency_parser_keeps_lenient_year_width_and_smart_month_ends() {
+fn a_trie_key_has_one_spelling_and_a_far_date_may_carry_its_old_sign() {
     use rtdb_value::calendar::CivilDate;
-    for (encoded, year) in [("0", 0), ("1", 1), ("01", 1), ("001", 1), ("0001", 1), ("00001", 1), ("280000", 280_000), ("999999999", 999_999_999)] {
+    for (encoded, year) in [("10001", 10_001), ("280000", 280_000), ("999999999", 999_999_999)] {
         for sign in ["", "+"] {
             let key: TrieKey = format!("l01-r{sign}{encoded}0101-b00").parse().unwrap();
             assert_eq!(key.recency(), Some(CivilDate::from_ymd(year, 1, 1).unwrap()));
-            assert_eq!(key.to_string(), format!("l01-r{year:04}0101-b00"));
+            assert_eq!(key.to_string(), format!("l01-r{encoded}0101-b00"));
         }
     }
-    for (input, normalized) in [("20200230", "20200229"), ("20210229", "20210228"), ("19000229", "19000228"),
-        ("20000231", "20000229"), ("20200431", "20200430"), ("2800000231", "2800000229")] {
-        let key: TrieKey = format!("l01-r{input}-b00").parse().unwrap();
-        assert_eq!(key.to_string(), format!("l01-r{normalized}-b00"));
+    for key in ["l01-rc-b11A", "l0A-rc-b00", "l01-rc-b00-e0A"] {
+        assert!(key.to_ascii_lowercase().parse::<TrieKey>().is_ok_and(|parsed| parsed.to_string() == key.to_ascii_lowercase()), "{key}");
+        assert!(key.parse::<TrieKey>().is_err(), "{key}");
     }
-    for recency in ["0101", "00000000010101", "20200001", "20201301", "20200100", "20200132", "20200299", "2020+101", "202001+1", "++20200101", "-20200101", "+", " 20200101", "20200101 ", "2020a101"] {
+    for recency in ["00101", "10101", "010101", "0010101", "000010101", "+00010101", "+20200101", "+000010101", "+099990101", "+c",
+        "20200230", "20210229", "19000229", "20000231", "20200431", "2800000231", "+2800000231", "0101", "00000000010101", "20200001", "20201301", "20200100", "20200132", "20200299", "2020+101", "202001+1", "++20200101", "-20200101", "+", " 20200101", "20200101 ", "2020a101"] {
         assert!(format!("l01-r{recency}-b00").parse::<TrieKey>().is_err(), "{recency}");
     }
 }

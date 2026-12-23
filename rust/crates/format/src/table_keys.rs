@@ -349,6 +349,8 @@ impl fmt::Display for TrieKey {
     }
 }
 
+/// A key has the one spelling that [`TrieKey`] displays. Only a date beyond the year 9999 may also carry a plus sign, which
+/// the builds before June 2025 wrote.
 impl FromStr for TrieKey {
     type Err = Anomaly;
 
@@ -373,15 +375,14 @@ impl FromStr for TrieKey {
         let recency = if recency == "c" {
             None
         } else {
-            let recency = recency.strip_prefix('+').unwrap_or(recency);
-            if !(5..=13).contains(&recency.len()) || !recency.bytes().all(|c| c.is_ascii_digit()) { return Err(invalid_storage_key(key)); }
+            let recency = recency.strip_prefix('+').filter(|digits| digits.len() > 8).unwrap_or(recency);
+            if !(8..=13).contains(&recency.len()) || !recency.bytes().all(|c| c.is_ascii_digit()) { return Err(invalid_storage_key(key)); }
             let (year, day) = recency.split_at(recency.len() - 4);
             let (month, day) = day.split_at(2);
             let year = year.parse::<i32>().map_err(|_| invalid_storage_key(key))?;
             let month = month.parse::<u32>().map_err(|_| invalid_storage_key(key))?;
             let day = day.parse::<u32>().map_err(|_| invalid_storage_key(key))?;
-            if !(1..=12).contains(&month) || !(1..=31).contains(&day) { return Err(invalid_storage_key(key)); }
-            Some(CivilDate::from_ymd(year, month, day.min(CivilDate::month_length(year, month))).map_err(|_| invalid_storage_key(key))?)
+            Some(CivilDate::from_ymd(year, month, day).map_err(|_| invalid_storage_key(key))?)
         };
         let part = if let Some(part) = part {
             let digits = part.strip_prefix('p').ok_or_else(|| invalid_storage_key(key))?;
@@ -389,7 +390,9 @@ impl FromStr for TrieKey {
             digits.bytes().map(|c| c - b'0').collect()
         } else { Vec::new() };
         let through = parse_lex_hex(through.strip_prefix('b').ok_or_else(|| invalid_storage_key(key))?)?;
-        Ok(Self { epoch, ..Self::new(level, recency, part, Version(through))? })
+        let parsed = Self { epoch, ..Self::new(level, recency, part, Version(through))? };
+        if parsed.to_string() != key.replacen("-r+", "-r", 1) { return Err(invalid_storage_key(key)); }
+        Ok(parsed)
     }
 }
 
