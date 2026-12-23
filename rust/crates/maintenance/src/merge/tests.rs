@@ -897,6 +897,33 @@ async fn an_input_that_is_downloaded_is_held_to_its_published_digest() -> Result
     Ok(())
 }
 
+#[tokio::test]
+async fn an_input_with_a_page_that_its_metadata_leaves_out_is_a_corrupt_object() -> Result<()> {
+    let pages = [1, 2].map(|id| build_event_batch(&[StoredEvent {
+        admission: None,
+        position: None, origin: None, commit_position: 0, iid: Iid([id; 16]), entity_key: None,
+        system_from: Timestamp(10), valid_time: Interval::ALL, recency: None, operation: StoredOperation::DELETE,
+    }], None, None).unwrap());
+    let mut built = rtdb_format::metadata::MetadataBuilder::new(false, true, rtdb_keys::memory::stats_seed());
+    built.write_leaf(&pages[0])?;
+    let bytes = Bytes::from(built.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS)?.0.write()?);
+    let size = bytes.len() as u64;
+    let (store, key, object) = published_input(bytes).await?;
+    let memory = MemoryBudget::new(8 << 20);
+    let metadata = open_metadata(&store, &key, &object, &spill_region(0), size, &memory, &memory.scope_with_limit(1 << 20),
+        &CancellationToken::new(), None).await?;
+    for (held, whole) in [(&pages[..], false), (&pages[..1], true)] {
+        let bytes: Arc<[u8]> = rtdb_format::parquet::write_parquet_file(pages[0].schema_ref(), held)?.into();
+        let mut data = PrimaryReader {
+            published: true, _opening: memory.reserve(bytes.len())?, reader: EventFile::open_with_format(bytes, DataFormat::Parquet)?,
+        };
+        let refused = data.hold_to(&metadata, &memory).err();
+        assert_eq!(refused.is_none(), whole);
+        assert!(refused.is_none_or(|error| error.is(&Kind::Fault(rtdb_value::error::FaultKind::CorruptObject))));
+    }
+    Ok(())
+}
+
 /// A store of the sealed units of a memory leaf read through `cache`, holding `bytes` published as the unit `key`.
 async fn disk_cached_unit(cache: &Arc<rtdb_read_tiers::DiskCache>, key: &ObjectKey, bytes: Bytes) -> Result<Arc<UnitStore>> {
     let units = rtdb_unit_store::memory::units().with_disk_cache(Arc::clone(cache), ObjectKey::new("db")?);

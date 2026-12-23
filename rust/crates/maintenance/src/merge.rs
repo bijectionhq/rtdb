@@ -292,7 +292,7 @@ impl SegmentCompactor {
             let memory = Arc::clone(&self.memory);
             let token = cancellation.clone();
             let mut data = run_offloaded(self.monotonic.as_ref(), move || data.read(&memory, &token, Ok)).await?;
-            data.hold_to(&opened, &self.memory)?;
+            data.hold_to(&opened, &self.memory).map_err(|error| error.with_context("key", meta_key.to_string().into()))?;
             metadata.push(opened);
             inputs.push(InputSegment {
                 name: input.name(), key, data, cap: input.cap(), owned: input.trie().owned.clone(), data_digest: input.data_digest(),

@@ -350,7 +350,7 @@ async fn stage_owner_history(
     let token = cancellation.clone();
     let work = move || {
         input.read(&mem, &token, |mut input| {
-            input.hold_to(&metadata, &mem)?;
+            input.hold_to(&metadata, &mem).map_err(|error| error.with_context("key", metadata_key.to_string().into()))?;
             let pages = (0..input.reader.page_count()).map(|page| {
                 if token.is_cancelled() { return Err(crate::closed()); }
                 Ok((u32::try_from(page).map_err(crate::invalid)?, read_event_page(&mut input.reader, page, &mem)?))

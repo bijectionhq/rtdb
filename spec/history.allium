@@ -420,6 +420,7 @@
 -- The writer refuses any other file by the reader's own rule, so a flush or a merge never publishes a file that no read opens.
 -- A metadata file without a run index is held to the same tree when it is read, and its leaves name each data page from the first on once.
 -- Where such a file records a page directory, it has as many leaves as the directory has pages.
+-- Where it records none, as beside a cold Parquet file, it has as many leaves as the data file has pages, which a read, an erase and a merge compare when they open the data file.
 -- A stored file that breaks this is refused as a corrupt object that names the file and the node or the page, because a read of it would lose rows or repeat them.
 -- Each zone-map section includes a canonical sorted dictionary of full salted label digests and one 128-bit mask per page, or sorted full digest lists per page when the directory exceeds 128 distinct identities.
 -- For every nonempty page claiming complete label coverage, decoding rejects an empty tag set or a tag union inconsistent with the salted page Bloom summary.

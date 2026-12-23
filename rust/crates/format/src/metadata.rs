@@ -1089,6 +1089,8 @@ impl MetadataFile {
     }
 
     pub fn nodes(&self) -> &[MetadataNode] { &self.nodes }
+    /// The pages of the data file as this file counts them: each of its leaves names one, from the first page on.
+    pub fn leaf_count(&self) -> usize { self.nodes.iter().filter(|node| matches!(node, MetadataNode::Leaf { .. })).count() }
     /// Whether the file's node union has a recency-branch leg, which a file rebuilt from its nodes keeps.
     pub fn recency_branches(&self) -> bool {
         self.schema.field_with_name("nodes").is_ok_and(|field| matches!(field.data_type(),
@@ -1474,6 +1476,13 @@ fn require_one_tree(nodes: &[MetadataNode]) -> Result<()> {
     if let Some(node) = parents.orphan() { return Err(corrupt("No branch names a metadata node", "node", node)); }
     if let Some(page) = pages.missing() { return Err(corrupt("A data page has no metadata leaf", "page", page)); }
     Ok(())
+}
+
+/// Refuses metadata of `leaves` leaves beside a data file of `pages` pages. A walk of its tree would pass over the pages past
+/// the last leaf without an error.
+pub fn require_leaf_per_page(leaves: usize, pages: usize) -> Result<()> {
+    if leaves == pages { return Ok(()); }
+    Err(corrupt("Trie metadata has not one leaf for each page of its data file", "page", leaves.min(pages)))
 }
 
 fn corrupt(error: &'static str, place: &str, at: usize) -> Anomaly {

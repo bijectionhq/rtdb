@@ -8,7 +8,7 @@ use rtdb_format::{
     DataFormat, EventFile, detect_format,
     event::EventPositionLayout,
     ipc::{ArrowFile, PageDecoder, inspect_file_reserved},
-    metadata::{MetadataFile, OpenedPointDirectory},
+    metadata::{MetadataFile, OpenedPointDirectory, require_leaf_per_page},
     page_directory::PageDirectory,
     parquet::ParquetEventFile,
     run_index::RunIndexRef,
@@ -154,7 +154,9 @@ impl PrimaryReader {
     /// What is rewritten from the pages gets digests of its own, so a changed page must stop here.
     ///
     /// A Parquet input has no directory, so it is refused unless its bytes were held to its object's digest.
+    /// Either has one metadata leaf for each page. The merge reads the pages that the leaves name, and the input goes away.
     pub(crate) fn hold_to(&mut self, metadata: &InputMetadata, memory: &Arc<MemoryBudget>) -> Result<()> {
+        require_leaf_per_page(metadata.file.leaf_count(), self.reader.page_count())?;
         let EventFile::Arrow(file) = &mut self.reader else {
             if self.published { return Ok(()); }
             return Err(crate::invalid("A Parquet input's catalog entry records no digest of its bytes"));

@@ -297,6 +297,8 @@ pub struct PageReader {
     known_format: Option<rtdb_format::DataFormat>,
     opened: Option<OpenedLayout>,
     parquet: Option<OpenedParquet>,
+    /// The leaves of the file's metadata where it records no page directory, as that of a Parquet file.
+    leaves: Option<usize>,
 }
 
 struct OpenedParquet {
@@ -433,7 +435,7 @@ impl PageReader {
 
     pub fn new(storage: &Arc<BufferPool>, key: ObjectKey) -> Self {
         let known_format = rtdb_format::DataFormat::from_key(key.as_str());
-        Self { storage: Arc::clone(storage), key, published_size: None, published: None, known_format, opened: None, parquet: None }
+        Self { storage: Arc::clone(storage), key, published_size: None, published: None, known_format, opened: None, parquet: None, leaves: None }
     }
 
     pub fn for_trie(storage: &Arc<BufferPool>, trie: &CatalogTrie) -> Result<Self> {
@@ -528,7 +530,7 @@ impl PageReader {
     /// (Arrow IPC or Apache Parquet) under `memory`.
     ///
     /// The whole object is read here, so it is held to the digest its descriptor records. A Parquet file has no page
-    /// directory, and this is the check its pages rest on.
+    /// directory, and this is the check its pages rest on. Where its metadata was opened, it has a leaf for each page.
     pub async fn open_event_file(
         &self,
         memory: &Arc<MemoryBudget>,
@@ -555,9 +557,15 @@ impl PageReader {
                     Bytes::from_owner(lease),
                     memory,
                 )?;
+                if let Some(leaves) = self.leaves { self.require_leaf_per_page(leaves, file.page_count())?; }
                 Ok((rtdb_format::EventFile::Parquet(file), reservation))
             }
         }
+    }
+
+    fn require_leaf_per_page(&self, leaves: usize, pages: usize) -> Result<()> {
+        rtdb_format::metadata::require_leaf_per_page(leaves, pages)
+            .map_err(|error| error.with_context("key", self.key.to_string().into()))
     }
 
     fn with_page_directory(
@@ -570,15 +578,10 @@ impl PageReader {
             Ok(opening)
         })? else {
             if required { return Err(invalid(crate::errors::PAGE_DIRECTORY, "Published trie lacks its page directory")); }
+            self.leaves = Some(metadata.leaf_count());
             return Ok(self);
         };
-        // Opening the metadata gave each leaf a page of its own, from the first page on.
-        let leaves = metadata.nodes().iter().filter(|node| matches!(node, MetadataNode::Leaf { .. })).count();
-        if leaves != decoder.page_count() {
-            return Err(Anomaly::from_code(crate::errors::CORRUPT_PAGE, "Trie metadata has not one leaf for each page of its directory")
-                .with_context("key", self.key.to_string().into())
-                .with_context("page", leaves.min(decoder.page_count()).into()));
-        }
+        self.require_leaf_per_page(metadata.leaf_count(), decoder.page_count())?;
         let file_size = directory.file_size();
         self.check_directory_length(file_size)?;
         let layout = Arc::new(CachedLayout {
@@ -3326,6 +3329,13 @@ pub(in crate::persisted) mod zone_map_tests {
     }
 
     async fn sealed_parquet_fixture() -> (Arc<BufferPool>, Arc<MemoryBudget>, rtdb_catalog::proto::publication::File) {
+        sealed_parquet_fixture_with_leaves(2).await
+    }
+
+    /// A Parquet file of two pages whose metadata has `leaves` leaves.
+    async fn sealed_parquet_fixture_with_leaves(
+        leaves: usize,
+    ) -> (Arc<BufferPool>, Arc<MemoryBudget>, rtdb_catalog::proto::publication::File) {
         use rtdb_catalog::proto::publication;
         use rtdb_format::{
             batch::build_event_batch,
@@ -3377,8 +3387,8 @@ pub(in crate::persisted) mod zone_map_tests {
 
         let mut meta_builder = MetadataBuilder::new(true, true, StatsSeed::from_subkey(&[1u8; 32]));
         let l0 = meta_builder.write_leaf(&b0).unwrap();
-        let l1 = meta_builder.write_leaf(&b1).unwrap();
-        meta_builder.write_iid_branch([Some(l0), Some(l1), None, None]).unwrap();
+        let l1 = (leaves == 2).then(|| meta_builder.write_leaf(&b1).unwrap());
+        meta_builder.write_iid_branch([Some(l0), l1, None, None]).unwrap();
         let (metadata, _) = meta_builder.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS).unwrap();
         let meta_bytes = metadata.write().unwrap();
 
@@ -3454,6 +3464,20 @@ pub(in crate::persisted) mod zone_map_tests {
         let cancel = tokio_util::sync::CancellationToken::new();
         let visited = visit_full_trie_events(&pool, &memory, &cancel, &slug, &trie, |_| panic!("a page of it was read")).await;
         assert!(visited.is_err());
+    }
+
+    #[tokio::test]
+    async fn a_parquet_file_with_a_page_that_its_metadata_leaves_out_is_a_corrupt_object() {
+        let (pool, memory, descriptor) = sealed_parquet_fixture_with_leaves(1).await;
+        let trie = CatalogTrie::published(&descriptor).unwrap();
+        let slug = TableSlug::recorded("public$cold").unwrap();
+        let mut keyed = KeyedTrie::open(&pool, &memory, &slug, &trie).await.unwrap();
+        let mut routed = route_pages(&pool, &memory, || Ok(()), &slug, &trie, |_, _| true).await.unwrap();
+        for refused in [keyed.ensure_open(&memory).await.unwrap_err(), routed.file.page_rows(0, &memory).await.unwrap_err()] {
+            assert!(refused.is(&Kind::Fault(FaultKind::CorruptObject)));
+            assert_eq!(refused.context.get("page"), Some(&1usize.into()));
+            assert_eq!(refused.context.get("key"), Some(&trie.data_key().to_string().into()));
+        }
     }
 
     #[tokio::test]
