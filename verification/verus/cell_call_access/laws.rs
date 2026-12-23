@@ -1,6 +1,6 @@
 use vstd::prelude::*;
 
-use crate::access_step::{admits, admitted, lifecycle_admits, lifecycle_admitted, AccessVerb, Reach};
+use crate::access_step::{held, lifecycle_admits, lifecycle_admitted, lifecycle_holds, orders, AccessVerb, Reach};
 use crate::call_step::{audience, carriage, to_capability, CellCall};
 use crate::verb_step::{copies, gate, needed, Verb};
 
@@ -34,22 +34,23 @@ pub fn a_lifecycle_order_is_not_judged_as_a_read(call: CellCall, reads: bool)
 
 /// Without a further check, a verb is served only under its access and over what the grant covers. The one further check is
 /// for a copy, under the access of a fork.
-pub fn a_served_verb_has_its_access(verb: Verb, reach: Reach, bits: u8) {
+pub fn a_served_verb_has_its_access(verb: Verb, reach: Reach, rights: u16, bits: u16) {
     if let Some(access) = needed(verb) {
-        let covers = lifecycle_admits(reach, bits, access);
-        let holds = admits(bits, access);
+        let covers = lifecycle_admits(reach, rights, bits, access);
+        let holds = lifecycle_holds(rights, bits, access);
         let out = gate(verb, covers, holds);
-        assert(out is Admitted ==> lifecycle_admitted(reach, bits, access));
-        assert(out is AtParent ==> copies(verb) && access is Fork && admitted(bits, access));
+        assert(out is Admitted ==> lifecycle_admitted(reach, rights, bits, access));
+        assert(out is AtParent ==> copies(verb) && access is Fork && held(rights, bits, access));
     }
 }
 
 /// Read and Write together order nothing of a database.
-pub fn a_reader_and_writer_orders_nothing(verb: Verb, reach: Reach) {
+pub fn a_reader_and_writer_orders_nothing(verb: Verb, reach: Reach, rights: u16) {
     if let Some(access) = needed(verb) {
-        assert(3u8 & 4u8 == 0 && 3u8 & 8u8 == 0) by (bit_vector);
-        let covers = lifecycle_admits(reach, 3, access);
-        let holds = admits(3, access);
+        assert(3u16 & 4u16 == 0 && 3u16 & 8u16 == 0 && 3u16 & 0x40u16 == 0 && 3u16 & 0x80u16 == 0 && 3u16 & 0x100u16 == 0
+            && 3u16 & 0x200u16 == 0 && 3u16 & 0x400u16 == 0 && 3u16 & 0x1000u16 == 0) by (bit_vector);
+        let covers = lifecycle_admits(reach, rights, 3, access);
+        let holds = lifecycle_holds(rights, 3, access);
         let out = gate(verb, covers, holds);
         assert(out is Refused);
     }
@@ -61,12 +62,48 @@ pub fn only_a_copy_or_an_attach_asks_for_a_fork(verb: Verb) {
     assert((out matches Some(access) && access is Fork) ==> copies(verb) || verb is Attach);
 }
 
-/// Who may drop a database may list the forks that outlive it.
-pub fn who_drops_a_database_lists_its_forks(reach: Reach, bits: u8) {
-    if let (Some(list), Some(end)) = (needed(Verb::ListForks), needed(Verb::Drop)) {
-        let lists = lifecycle_admits(reach, bits, list);
-        let ends = lifecycle_admits(reach, bits, end);
-        assert(lists == ends);
+/// The list of the forks of a database has the right of the read of its suspension, and the Drop has another. Each is had
+/// exactly with its own bit over exactly one database.
+pub fn the_list_of_forks_and_the_drop_are_two_rights(reach: Reach, rights: u16, bits: u16) {
+    match (needed(Verb::ListForks), needed(Verb::ReadSuspension), needed(Verb::Drop)) {
+        (Some(list), Some(read), Some(end)) => {
+            let lists = lifecycle_admits(reach, rights, bits, list);
+            let reads = lifecycle_admits(reach, rights, bits, read);
+            let ends = lifecycle_admits(reach, rights, bits, end);
+            assert(lists == reads);
+            assert(lists == (reach is Database && orders(rights) && bits & 0x80 != 0));
+            assert(ends == (reach is Database && orders(rights) && bits & 0x400 != 0));
+        }
+        _ => { assert(false); }
+    }
+}
+
+/// So a grant for the Drop alone lists no forks, one for the list alone drops nothing, and a caller that must see which forks
+/// outlive a database before it drops it needs both. One grant can hold both.
+pub fn who_drops_a_database_and_lists_its_forks_holds_both_rights(reach: Reach, rights: u16) {
+    match (needed(Verb::ListForks), needed(Verb::Drop)) {
+        (Some(list), Some(end)) => {
+            assert(0x400u16 & 0x80u16 == 0 && 0x80u16 & 0x400u16 == 0 && 0x480u16 & 0x80u16 != 0 && 0x480u16 & 0x400u16 != 0)
+                by (bit_vector);
+            let dropper_lists = lifecycle_admits(reach, rights, 0x400, list);
+            let lister_drops = lifecycle_admits(reach, rights, 0x80, end);
+            assert(!dropper_lists && !lister_drops);
+            let lists = lifecycle_admits(reach, rights, 0x480, list);
+            let drops = lifecycle_admits(reach, rights, 0x480, end);
+            assert(reach is Database && orders(rights) ==> lists && drops);
+        }
+        _ => { assert(false); }
+    }
+}
+
+/// A grant that only retires pools is refused every lifecycle verb at the first check, so no copy of it reaches the parent.
+pub fn who_only_retires_pools_orders_nothing(verb: Verb, reach: Reach, bits: u16) {
+    if let Some(access) = needed(verb) {
+        assert(0x40u16 & !0x40u16 == 0) by (bit_vector);
+        let covers = lifecycle_admits(reach, 0x40, bits, access);
+        let holds = lifecycle_holds(0x40, bits, access);
+        let out = gate(verb, covers, holds);
+        assert(out is Refused);
     }
 }
 
@@ -76,15 +113,41 @@ pub fn nobody_seals_a_terminal_without_children() {
     assert(access is None);
 }
 
-/// A grant without Recover orders no act that ends, stops or rewinds a database. What each access needs is the proved table of
-/// `rtdb-trust`.
-pub fn without_recover_only_a_copy_an_attach_or_a_split_is_ordered(verb: Verb, reach: Reach)
-    requires !copies(verb), !(verb is Attach), !(verb is Split),
+/// Read, Write and Shape order nothing but a copy or an attach. What each access needs is the proved table of `rtdb-trust`.
+pub fn a_shaper_orders_only_a_copy_or_an_attach(verb: Verb, reach: Reach, rights: u16)
+    requires !copies(verb), !(verb is Attach),
 {
     if let Some(access) = needed(verb) {
-        assert(7u8 & 8u8 == 0) by (bit_vector);
-        let out = lifecycle_admits(reach, 7, access);
+        assert(7u16 & 8u16 == 0 && 7u16 & 0x40u16 == 0 && 7u16 & 0x80u16 == 0 && 7u16 & 0x100u16 == 0 && 7u16 & 0x200u16 == 0
+            && 7u16 & 0x400u16 == 0 && 7u16 & 0x1000u16 == 0) by (bit_vector);
+        let out = lifecycle_admits(reach, rights, 7, access);
         assert(!out);
+    }
+}
+
+/// The access bit that a grant signs for each act on a database that exists.
+pub open spec fn act_bit(verb: Verb) -> Option<u16> {
+    match verb {
+        Verb::Suspend => Some(0x40u16),
+        Verb::ReadSuspension | Verb::ListForks => Some(0x80u16),
+        Verb::Resume => Some(0x100u16),
+        Verb::Restore => Some(0x200u16),
+        Verb::Drop => Some(0x400u16),
+        Verb::Split => Some(0x1000u16),
+        Verb::Create | Verb::Fork | Verb::DiscardFork | Verb::Attach | Verb::CopyAttach | Verb::SealTerminal => None,
+    }
+}
+
+/// Each act is ordered exactly with its own bit over exactly one database. So a grant for a Resume drops nothing.
+pub fn each_act_is_ordered_with_its_own_bit(verb: Verb, reach: Reach, rights: u16, bits: u16)
+    requires act_bit(verb) is Some,
+{
+    match needed(verb) {
+        Some(access) => {
+            let covers = lifecycle_admits(reach, rights, bits, access);
+            assert(covers == (reach is Database && orders(rights) && bits & act_bit(verb)->0 != 0));
+        }
+        None => { assert(false); }
     }
 }
 

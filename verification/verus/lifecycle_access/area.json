@@ -1,5 +1,5 @@
 {
-  "summary": "Which access bit of an assigned chain admits which lifecycle verb. Suspend, ReadSuspension and Resume need Recover, the right of the Drop and the Restore that a suspension serves. A chain over one database gets only the acts on that database: with Recover its Create and those that order something of it, and with Shape its Split. That the Create names the id and the birth key of the chain is a source obligation of the shell lifecycle-receipts. The names that it binds begin with the id of its database, so two such chains never want one name. A chain over key ranges gets none.",
+  "summary": "Which access bit of an assigned chain admits which lifecycle verb. Suspend, ReadSuspension, Resume, Restore, Drop, ReadLossHolds, DecideLossHolds and Split each need a bit of their own, and a chain over exactly one database. No other right admits any of them, and a chain over the cell admits none. With Recover a chain over one database creates and forks it. That the Create names the id and the birth key of the chain is a source obligation of the shell lifecycle-receipts. The names that it binds begin with the id of its database, so two such chains never want one name. A chain over key ranges gets no lifecycle verb. A chain whose only right is to retire pools gets none either, whatever it covers.",
   "caller_sources": [
     "rust/crates/trust/src/access.rs",
     "rust/crates/trust/src/capability.rs",
@@ -15,10 +15,15 @@
     "proof::access_step::lifecycle_admits": "rust/crates/trust/src/access_step.rs",
     "proof::access_step::is_name_under": "rust/crates/trust/src/access_step.rs",
     "proof::laws::two_owners_want_no_common_name": "verification/verus/lifecycle_access/laws.rs",
-    "proof::laws::only_recover_stops_a_database": "verification/verus/lifecycle_access/laws.rs",
-    "proof::laws::who_may_drop_may_suspend": "verification/verus/lifecycle_access/laws.rs",
-    "proof::laws::a_narrower_chain_gets_no_more": "verification/verus/lifecycle_access/laws.rs",
-    "proof::laws::a_chain_over_one_database_creates_with_recover_and_splits_with_shape": "verification/verus/lifecycle_access/laws.rs"
+    "proof::access_step::is_act": "rust/crates/trust/src/access_step.rs",
+    "proof::laws::an_act_bit_admits_its_own_act_alone": "verification/verus/lifecycle_access/laws.rs",
+    "proof::laws::no_other_right_admits_an_act": "verification/verus/lifecycle_access/laws.rs",
+    "proof::laws::only_a_chain_over_one_database_orders_an_act": "verification/verus/lifecycle_access/laws.rs",
+    "proof::laws::a_chain_over_one_database_creates_and_forks_with_recover_alone": "verification/verus/lifecycle_access/laws.rs",
+    "proof::access_step::orders_databases": "rust/crates/trust/src/access_step.rs",
+    "proof::access_step::lifecycle_holds": "rust/crates/trust/src/access_step.rs",
+    "proof::laws::the_right_to_retire_a_pool_orders_nothing_of_a_database": "verification/verus/lifecycle_access/laws.rs",
+    "proof::laws::any_other_right_leaves_the_access_to_decide": "verification/verus/lifecycle_access/laws.rs"
   },
   "controls": {
     "a_name_that_only_ends_like_the_owner": {
@@ -61,12 +66,12 @@
       ]
     },
     "recover_splits_the_database": {
-      "defect": "A chain over one database splits it with Recover, which gives no Split over the cell.",
+      "defect": "A chain over one database splits it with Recover, which admits only its Create and its Fork.",
       "mutate": [
         {
           "file": "rust/crates/trust/src/access_step.rs",
-          "find": "            AccessVerb::Split => bits & SHAPE != 0,\n            AccessVerb::Read",
-          "replace": "            AccessVerb::Split => bits & SHAPE != 0 || bits & RECOVER != 0,\n            AccessVerb::Read"
+          "find": "            _ => is_act(verb) && admits(bits, verb),",
+          "replace": "            AccessVerb::Split => bits & SPLIT != 0 || bits & RECOVER != 0,\n            _ => is_act(verb) && admits(bits, verb),"
         }
       ],
       "expect": [
@@ -99,8 +104,8 @@
       "mutate": [
         {
           "file": "rust/crates/trust/src/access_step.rs",
-          "find": "            | AccessVerb::ReadSuspension | AccessVerb::Resume => bits & RECOVER != 0,",
-          "replace": "            | AccessVerb::ReadSuspension | AccessVerb::Resume => bits & RECOVER != 0 || bits & SHAPE != 0,"
+          "find": "            AccessVerb::Create | AccessVerb::Fork => bits & RECOVER != 0,",
+          "replace": "            AccessVerb::Create | AccessVerb::Fork => bits & RECOVER != 0 || bits & SHAPE != 0,"
         }
       ],
       "expect": [
@@ -111,13 +116,13 @@
         }
       ]
     },
-    "a_reader_stops_a_database": {
-      "defect": "A chain that may only read stops the commits of a customer's database.",
+    "recover_stops_a_database": {
+      "defect": "The right to create and fork databases stops the commits of one.",
       "mutate": [
         {
           "file": "rust/crates/trust/src/access_step.rs",
-          "find": "        AccessVerb::Suspend => bits & RECOVER != 0,",
-          "replace": "        AccessVerb::Suspend => bits & READ != 0,"
+          "find": "        AccessVerb::Suspend => bits & SUSPEND != 0,",
+          "replace": "        AccessVerb::Suspend => bits & SUSPEND != 0 || bits & RECOVER != 0,"
         }
       ],
       "expect": [
@@ -128,13 +133,13 @@
         }
       ]
     },
-    "a_reader_learns_of_a_suspension": {
-      "defect": "A chain that may only read asks whether a database is stopped.",
+    "the_read_of_the_holds_decides": {
+      "defect": "A grant that was signed to read how the legal holds of a lost database stand also decides about them.",
       "mutate": [
         {
           "file": "rust/crates/trust/src/access_step.rs",
-          "find": "        AccessVerb::ReadSuspension => bits & RECOVER != 0,",
-          "replace": "        AccessVerb::ReadSuspension => bits & READ != 0 || bits & RECOVER != 0,"
+          "find": "        AccessVerb::DecideLossHolds => bits & DECIDE_LOSS_HOLDS != 0,",
+          "replace": "        AccessVerb::DecideLossHolds => bits & DECIDE_LOSS_HOLDS != 0 || bits & READ_LOSS_HOLDS != 0,"
         }
       ],
       "expect": [
@@ -145,19 +150,87 @@
         }
       ]
     },
-    "a_writer_wakes_a_stopped_database": {
-      "defect": "A chain that may only write lifts a suspension.",
+    "a_grant_for_a_resume_drops": {
+      "defect": "A grant that was signed to wake a database ends it.",
       "mutate": [
         {
           "file": "rust/crates/trust/src/access_step.rs",
-          "find": "        AccessVerb::Resume => bits & RECOVER != 0,",
-          "replace": "        AccessVerb::Resume => bits & WRITE != 0,"
+          "find": "        AccessVerb::Drop => bits & DROP != 0,",
+          "replace": "        AccessVerb::Drop => bits & DROP != 0 || bits & RESUME != 0,"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/trust/src/access_step.rs",
           "function": "admits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "shape_ends_a_database_by_a_split": {
+      "defect": "A worker that may fork ends a database by naming two forks of it.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/access_step.rs",
+          "find": "        AccessVerb::Split => bits & SPLIT != 0,",
+          "replace": "        AccessVerb::Split => bits & SPLIT != 0 || bits & SHAPE != 0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/access_step.rs",
+          "function": "admits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_chain_over_the_cell_drops": {
+      "defect": "A chain over the whole cell, which names no database, ends one.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/access_step.rs",
+          "find": "        Reach::Cell => !is_act(verb) && admits(bits, verb),",
+          "replace": "        Reach::Cell => admits(bits, verb),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/access_step.rs",
+          "function": "lifecycle_admits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "who_retires_a_pool_creates_a_database": {
+      "defect": "A chain that was signed to retire pools and for nothing else creates and forks databases with its Recover.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/access_step.rs",
+          "find": "    if !orders_databases(rights) { return false; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/access_step.rs",
+          "function": "lifecycle_admits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "who_retires_a_pool_is_checked_at_the_parent": {
+      "defect": "A chain that only retires pools passes the first check of a copy.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/access_step.rs",
+          "find": "    orders_databases(rights) && admits(bits, verb)\n",
+          "replace": "    admits(bits, verb)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/access_step.rs",
+          "function": "lifecycle_holds",
           "category": "postcondition not satisfied"
         }
       ]
