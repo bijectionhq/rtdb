@@ -498,16 +498,9 @@ impl Agent {
     /// The node's writer-bound head authority: what this node writes, and its pool's logs and records.
     pub fn seats(&self) -> &Arc<Seats> { self.residency.seats() }
     pub async fn admits_control(&self, peer: &rtdb_identity::Certified) -> Result<bool> {
-        use rtdb_cell_membership::membership::ControlQuery;
-        if !peer.scope.is_control() || peer.scope.cell.as_str() != self.seats().cell().as_str()
-            || peer.role != rtdb_identity::PoolRole::Control
-        {
-            return Ok(false);
-        }
-        let id = rtdb_store::register::NodeId::new(peer.node.to_string());
-        let wall = self.presence.wall.as_ref();
-        let members = Membership::resolve_control(&self.presence.registers.control_records(), wall, ControlQuery::Exact(&id)).await?;
-        Ok(members.first().is_some_and(|member| member.live_at(wall.now().as_millis())))
+        Membership::admits_control(
+            &self.presence.registers.control_records(), self.seats().cell(), self.presence.wall.as_ref(), peer,
+        ).await
     }
 
     pub async fn admits_pool_node(&self, peer: &rtdb_identity::Certified) -> Result<bool> {

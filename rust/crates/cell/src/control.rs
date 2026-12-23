@@ -1335,13 +1335,9 @@ impl ControlHandler {
         if !peer.scope.is_control() {
             return Err(refused());
         }
-        let records = self.plane.desk.records();
-        let node = NodeId::new(peer.node.to_string());
         rtdb_cell_records::pool_name::data_pool(pool.as_str())?;
-        let member = Membership::resolve_control(
-            records, self.plane.wall.as_ref(), ControlQuery::Exact(&node),
-        ).await?;
-        if member.is_empty() {
+        let desk = &self.plane.desk;
+        if !Membership::admits_control(desk.records(), desk.cell(), self.plane.wall.as_ref(), &peer).await? {
             return Err(refused());
         }
         self.plane.route_appender.local(pool, request).await

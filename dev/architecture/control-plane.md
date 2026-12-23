@@ -347,6 +347,8 @@ An unresolved exact key keeps its advertisement in the log without a lease and w
 A pool's node and follower relay listeners and Control's authenticated data-peer ingress use the same membership projection.
 It rejects another cell, pool or role before opening the certificate's exact advertisement key.
 The advertised writer key must match, and expiry is compared after the read settles.
+The record of a follower, an analytical reader or a Control process names no key, so these are admitted by node ID, role and lease alone.
+A node ID is the ID of the ECS task, and a process keeps its key for its life, so a replaced task has another ID and a renewed certificate has the same key.
 Membership supplies the positive writer evidence used by a redirect, first from the current local publication and then from a direct observation.
 After a failed dispatch dial, Membership may supply a changed address for the same eligible writer from its exact advertisement.
 Control sends a fence-recovery frame only after the peer certificate matches the selected advertisement's cell, pool, member role, node and writer key.

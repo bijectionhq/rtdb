@@ -10,10 +10,10 @@ use std::time::Duration;
 
 use logkeeper_contract::{Refusal, effects::{Monotonic, Tick, WallClock}};
 use rtdb_cell_due::{asked_dues::{AskedDues, PoolDues}, asked_step::{self, Window}};
-use rtdb_cell_membership::{dispatch::DispatchBudget, membership::{MemberStatus, Membership}};
+use rtdb_cell_membership::{dispatch::DispatchBudget, membership::Membership};
 use rtdb_cell_records::records::ControlRecords;
 use rtdb_log::PoolLog;
-use rtdb_store::register::{Cell, Db, NodeId, Pool};
+use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_value::error::{Anomaly, BusyKind, Kind, Result, UnavailableKind};
 
 use super::{Answer, CANDIDATES, Dialer, Request};
@@ -119,21 +119,6 @@ impl PoolDues for PeerPoolDues {
         self.note(pool, asked, &answer);
         answer
     }
-}
-
-/// Whether `peer`, a certified member of another data pool of `cell`, is live. A node may not read the member records of
-/// another pool, so this reads the view that the pool published. A pool that published none is refused, and its nodes ask
-/// again.
-pub(crate) async fn admits_member(
-    records: &ControlRecords, cell: &Cell, wall: &dyn WallClock, peer: &rtdb_identity::Certified,
-) -> Result<bool> {
-    if peer.scope.cell.as_str() != cell.as_str() || !peer.scope.is_data() || peer.role != rtdb_identity::PoolRole::Member {
-        return Ok(false);
-    }
-    let Some(view) = Membership::published(records, &Pool::new(peer.scope.pool())).await? else { return Ok(false) };
-    let now = rtdb_cell_records::timing::wall_millis(wall);
-    Ok(matches!(view.by_node(&NodeId::new(peer.node.to_string()), now),
-        MemberStatus::Live(member) if member.writer_key() == Some(peer.key)))
 }
 
 /// What each pool asked this node for in its present window ([`asked_step::take`]).

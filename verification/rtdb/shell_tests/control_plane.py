@@ -1183,7 +1183,7 @@ class ControlPlaneShellTests(ShellCase):
             ("the source of a move arms what it holds in the destination, checks the move, and then removes the generation it read",
              "if registers.arm_database_dues(cell, db, None, &dues).await? != *guard.destination() {", ("if false {",)),
             ("a request for dues is judged for a live member of the asking pool, then counted, then decided from the records",
-             "if !peer::pool_dues::admits_member(&self.records, seats.cell(), self.wall.as_ref(), peer).await? {", ("if false {",)),
+             "if !rtdb_cell_membership::membership::Membership::admits_published_peer(&self.records, seats.cell(), self.wall.as_ref(), peer).await? {", ("if false {",)),
             ("a request for dues is judged for a live member of the asking pool, then counted, then decided from the records",
              "self.asked.take(&from, asked.works.len())?;", ("",)),
             ("every refusal before the right is proved is the same one",
@@ -2228,7 +2228,7 @@ class ControlPlaneShellTests(ShellCase):
             ("an advertised IP is checked before publication",
              "rtdb_net::check_member_endpoint(&endpoint)?;", ""),
             ("peer record admission returns address refusal",
-             "let advertisement = records.read_member(pool, &node).await?;", "let advertisement = records.read_member(pool, &node).await.ok().flatten();"),
+             "let advertisement = records.read_member(pool, &NodeId::new(peer.node.to_string())).await?;", "let advertisement = records.read_member(pool, &NodeId::new(peer.node.to_string())).await.ok().flatten();"),
             ("a listed member is checked before routing can use it",
              "            record.role.require_data_advertisement()?;\n            if record.node != *node {",
              "            if record.node != *node {"),
@@ -2242,8 +2242,8 @@ class ControlPlaneShellTests(ShellCase):
             self.check_rejected_replacements(shell, law, original, (mutant,))
         self.check_rejected_replacements(
             "membership", "data peer admission checks the authenticated scope and tests the lease after the exact key read",
-            "let advertisement = records.read_member(pool, &node).await?;\n        let now = rtdb_cell_records::timing::wall_millis(wall);",
-            ("let now = rtdb_cell_records::timing::wall_millis(wall);\n        let advertisement = records.read_member(pool, &node).await?;",),
+            "let advertisement = records.read_member(pool, &NodeId::new(peer.node.to_string())).await?;\n        let now = rtdb_cell_records::timing::wall_millis(wall);",
+            ("let now = rtdb_cell_records::timing::wall_millis(wall);\n        let advertisement = records.read_member(pool, &NodeId::new(peer.node.to_string())).await?;",),
         )
         self.check_rejected_replacements(
             shell, "each deployed role runs on the member network",

@@ -1,0 +1,70 @@
+{
+  "summary": "Which certified peer the member records admit, and as what: the certificate opens a record only of its own cell, pool and role, and the record admits only its own role while its lease runs, and a writer only by the key that it names.",
+  "caller_sources": [
+    "rust/crates/cell-membership/src/membership.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::peer_step::may_look_up": "rust/crates/cell-membership/src/membership/peer_step.rs",
+    "proof::peer_step::admits": "rust/crates/cell-membership/src/membership/peer_step.rs",
+    "proof::laws::a_peer_of_another_cell_is_never_looked_up": "verification/verus/peer_admission/laws.rs",
+    "proof::laws::a_writer_with_another_key_is_refused": "verification/verus/peer_admission/laws.rs",
+    "proof::laws::a_lapsed_record_admits_nobody": "verification/verus/peer_admission/laws.rs",
+    "proof::laws::a_peer_is_admitted_as_one_thing": "verification/verus/peer_admission/laws.rs"
+  },
+  "controls": {
+    "a_writer_with_another_key_is_admitted": {
+      "defect": "A process that took the node id of a live writer is admitted with a key of its own.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-membership/src/membership/peer_step.rs",
+          "find": "=> live && same_key,",
+          "replace": "=> live,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-membership/src/membership/peer_step.rs",
+          "function": "admits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_lapsed_follower_is_admitted": {
+      "defect": "A follower is admitted after its lease ran out.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-membership/src/membership/peer_step.rs",
+          "find": "(AdmitAs::Reader, Certificate::Follower, Recorded::Follower) => live,",
+          "replace": "(AdmitAs::Reader, Certificate::Follower, Recorded::Follower) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-membership/src/membership/peer_step.rs",
+          "function": "admits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_member_is_looked_up_as_a_reader": {
+      "defect": "A member may keep a claim that is for readers.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-membership/src/membership/peer_step.rs",
+          "find": "Certificate::Follower | Certificate::AnalyticalReader) => true",
+          "replace": "_) => true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-membership/src/membership/peer_step.rs",
+          "function": "may_look_up",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

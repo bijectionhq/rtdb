@@ -89,7 +89,7 @@ impl NodeHandler {
     /// pool's share before anything about the database is read.
     async fn arm_asked_dues(&self, peer: &Certified, asked: &rtdb_cell_due::asked_dues::AskedDues) -> Result<()> {
         let seats = self.node.seats();
-        if !peer::pool_dues::admits_member(&self.records, seats.cell(), self.wall.as_ref(), peer).await? {
+        if !rtdb_cell_membership::membership::Membership::admits_published_peer(&self.records, seats.cell(), self.wall.as_ref(), peer).await? {
             return Err(peer::unauthenticated());
         }
         let from = rtdb_store::register::Pool::new(peer.scope.pool());

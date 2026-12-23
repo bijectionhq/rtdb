@@ -42,6 +42,7 @@ pub mod agent;
 mod control;
 pub use control::{ControlMember, ControlQuery, ControlRank};
 mod gossip;
+mod peer_step;
 mod population;
 pub use population::{AdvertisedMember, AdvertisedRole, AdvertisedStanding, PoolPopulation};
 pub mod renew_step;
@@ -51,6 +52,7 @@ pub mod snapshot_step;
 pub use gossip::{MembershipClient, serve_gossip};
 
 use absence_step::{Advertised, ExactNegative};
+use peer_step::{AdmitAs, Certificate, Place, Recorded, admits, may_look_up};
 use rounds::{Round, RoundNews, Rounds};
 use snapshot_step::{LookupStatus, SnapshotMember, SnapshotView, is_snapshot_fresh, lookup_by_node, lookup_by_writer_key, should_install_snapshot};
 
@@ -719,6 +721,41 @@ fn node_uuid(value: &str) -> Option<names::NodeId> {
     names::NodeId::new(uuid::Uuid::try_parse(value).ok()?).ok()
 }
 
+/// Where the certificate of `peer` places it, against `pool` of `cell`.
+fn place(cell: &Cell, pool: &Pool, peer: &rtdb_identity::Certified) -> Place {
+    if peer.scope.cell.as_str() != cell.as_str() {
+        Place::AnotherCell
+    } else if peer.scope.is_control() {
+        Place::ControlPool
+    } else if peer.scope.is_data() && peer.scope.pool() == pool.as_str() {
+        Place::ThisPool
+    } else {
+        Place::AnotherPool
+    }
+}
+
+fn certificate(peer: &rtdb_identity::Certified) -> Certificate {
+    use rtdb_identity::PoolRole;
+    match peer.role {
+        PoolRole::Member => Certificate::Member,
+        PoolRole::Follower => Certificate::Follower,
+        PoolRole::AnalyticalReader => Certificate::AnalyticalReader,
+        PoolRole::Control => Certificate::Control,
+        PoolRole::Ingress | PoolRole::Keeper => Certificate::Other,
+    }
+}
+
+fn recorded(member: &MemberRecord, peer: &rtdb_identity::Certified) -> Recorded {
+    use rtdb_cell_records::records::MemberRole;
+    match &member.role {
+        MemberRole::Node { writer_key, .. } => Recorded::Writer { same_key: *writer_key == peer.key },
+        MemberRole::Worker { .. } => Recorded::Worker,
+        MemberRole::Follower { .. } => Recorded::Follower,
+        MemberRole::AnalyticalReader { .. } => Recorded::AnalyticalReader,
+        MemberRole::Control { .. } => Recorded::Control,
+    }
+}
+
 impl Membership {
     /// Resolve a named destination in the caller's own pool.
     pub async fn resolve_named_writer(
@@ -911,21 +948,11 @@ impl Membership {
         })
     }
 
-    /// Admit a TLS-authenticated data peer against its exact advertisement after the read settles.
+    /// Admits a TLS-authenticated writer of `pool` against its exact advertisement after the read settles.
     pub async fn admits_data_peer(
         records: &ControlRecords, cell: &Cell, pool: &Pool, wall: &dyn WallClock, peer: &rtdb_identity::Certified,
     ) -> Result<bool> {
-        if peer.scope.cell.as_str() != cell.as_str() || peer.scope.pool() != pool.as_str()
-            || !peer.scope.is_data() || peer.role != rtdb_identity::PoolRole::Member
-        {
-            return Ok(false);
-        }
-        let node = NodeId::new(peer.node.to_string());
-        let advertisement = records.read_member(pool, &node).await?;
-        let now = rtdb_cell_records::timing::wall_millis(wall);
-        Ok(advertisement.is_some_and(|member| {
-            member.value.writer_key() == Some(peer.key) && member.value.expires_at_millis > now
-        }))
+        Self::admits_advertised(records, cell, pool, wall, peer, AdmitAs::Writer).await
     }
 
     /// Whether a TLS-authenticated peer is a live reader of this pool that writes nothing: a read follower or an
@@ -933,19 +960,53 @@ impl Membership {
     pub async fn admits_reader(
         records: &ControlRecords, cell: &Cell, pool: &Pool, wall: &dyn WallClock, peer: &rtdb_identity::Certified,
     ) -> Result<bool> {
-        if peer.scope.cell.as_str() != cell.as_str() || peer.scope.pool() != pool.as_str() || !peer.scope.is_data() {
+        Self::admits_advertised(records, cell, pool, wall, peer, AdmitAs::Reader).await
+    }
+
+    async fn admits_advertised(
+        records: &ControlRecords, cell: &Cell, pool: &Pool, wall: &dyn WallClock, peer: &rtdb_identity::Certified, admit: AdmitAs,
+    ) -> Result<bool> {
+        let certificate = certificate(peer);
+        if !may_look_up(admit, place(cell, pool, peer), certificate) {
             return Ok(false);
         }
-        let member = records.read_member(pool, &NodeId::new(peer.node.to_string())).await?;
+        let advertisement = records.read_member(pool, &NodeId::new(peer.node.to_string())).await?;
         let now = rtdb_cell_records::timing::wall_millis(wall);
-        Ok(member.is_some_and(|member| {
-            let named = match &member.value.role {
-                rtdb_cell_records::records::MemberRole::Follower { .. } => peer.role == rtdb_identity::PoolRole::Follower,
-                rtdb_cell_records::records::MemberRole::AnalyticalReader { .. } => peer.role == rtdb_identity::PoolRole::AnalyticalReader,
-                rtdb_cell_records::records::MemberRole::Node { .. } | rtdb_cell_records::records::MemberRole::Worker { .. } | rtdb_cell_records::records::MemberRole::Control { .. } => false,
-            };
-            named && member.value.expires_at_millis > now
+        Ok(advertisement.is_some_and(|member| {
+            admits(admit, certificate, recorded(&member.value, peer), member.value.expires_at_millis > now)
         }))
+    }
+
+    /// Whether `peer` is a live writer of its own data pool of `cell`, which need not be the reader's. A node may not read
+    /// the member records of another pool, so this reads the view that the pool published. A pool that published none is
+    /// refused, and its nodes ask again.
+    pub async fn admits_published_peer(
+        records: &ControlRecords, cell: &Cell, wall: &dyn WallClock, peer: &rtdb_identity::Certified,
+    ) -> Result<bool> {
+        let (pool, certificate) = (Pool::new(peer.scope.pool()), certificate(peer));
+        if !may_look_up(AdmitAs::Writer, place(cell, &pool, peer), certificate) {
+            return Ok(false);
+        }
+        let Some(view) = Self::published(records, &pool).await? else { return Ok(false) };
+        let now = rtdb_cell_records::timing::wall_millis(wall);
+        Ok(match view.by_node(&NodeId::new(peer.node.to_string()), now) {
+            MemberStatus::Live(member) => admits(AdmitAs::Writer, certificate, recorded(&member, peer), true),
+            MemberStatus::Absent | MemberStatus::Unknown => false,
+        })
+    }
+
+    /// Whether `peer` is a Control process of `cell` that the current roster holds as live.
+    pub async fn admits_control(
+        records: &ControlRecords, cell: &Cell, wall: &dyn WallClock, peer: &rtdb_identity::Certified,
+    ) -> Result<bool> {
+        let certificate = certificate(peer);
+        if !may_look_up(AdmitAs::Control, place(cell, &Pool::new(rtdb_identity::CONTROL_POOL), peer), certificate) {
+            return Ok(false);
+        }
+        let node = NodeId::new(peer.node.to_string());
+        let members = Self::resolve_control(records, wall, ControlQuery::Exact(&node)).await?;
+        let now = rtdb_cell_records::timing::wall_millis(wall);
+        Ok(members.first().is_some_and(|member| admits(AdmitAs::Control, certificate, Recorded::Control, member.live_at(now))))
     }
 
     pub fn pool(&self, pool: &Pool) -> Option<Arc<PoolView>> { self.pools.read().get(pool).cloned() }
@@ -1934,6 +1995,43 @@ mod tests {
             micros.store(50_000, Ordering::SeqCst);
             assert!(!opening.await.unwrap());
         });
+    }
+
+    #[tokio::test]
+    async fn a_certificate_opens_only_the_record_of_its_own_role() {
+        use rtdb_cell_records::records::MemberRole;
+        use rtdb_identity::{Certified, PoolAddress, PoolRole};
+
+        let (cell, pool) = (Cell::new("cell"), Pool::new("pool"));
+        let node = names::NodeId::new(uuid::Uuid::from_u128(1)).unwrap();
+        let wall = rtdb_effects::manual::FixedWall::at_micros(49_000);
+        let writer = node_record(&node.to_string(), 50);
+        let key = writer.writer_key().unwrap();
+        let follower = MemberRecord {
+            role: MemberRole::Follower { addr: "[fd00::1]:7000".into(), cache: None, schemas: Default::default(), draining: false },
+            ..writer.clone()
+        };
+        let peer = |scope: PoolAddress, role, key| Certified {
+            placement: None, scope, role, node, key, not_after: std::time::SystemTime::UNIX_EPOCH + Duration::from_secs(60),
+        };
+        let here = || PoolAddress::new("cell", "pool").unwrap();
+        for (record, scope, role, key, as_writer, as_reader) in [
+            (&writer, here(), PoolRole::Member, key, true, false),
+            (&writer, here(), PoolRole::Member, [9; 32], false, false),
+            (&writer, here(), PoolRole::Follower, key, false, false),
+            (&writer, PoolAddress::new("cell", "other").unwrap(), PoolRole::Member, key, false, false),
+            (&writer, PoolAddress::new("elsewhere", "pool").unwrap(), PoolRole::Member, key, false, false),
+            (&follower, here(), PoolRole::Follower, [9; 32], false, true),
+            (&follower, here(), PoolRole::AnalyticalReader, [9; 32], false, false),
+            (&follower, here(), PoolRole::Member, [9; 32], false, false),
+        ] {
+            let records = Registers::in_memory().control_records();
+            advertise(&records, &pool, record).await;
+            let peer = peer(scope, role, key);
+            assert_eq!(Membership::admits_data_peer(&records, &cell, &pool, wall.as_ref(), &peer).await.unwrap(), as_writer, "{peer:?}");
+            assert_eq!(Membership::admits_reader(&records, &cell, &pool, wall.as_ref(), &peer).await.unwrap(), as_reader, "{peer:?}");
+            assert!(!Membership::admits_control(&records, &cell, wall.as_ref(), &peer).await.unwrap());
+        }
     }
 
     async fn publish(membership: &Membership, registers: &Registers, pool: &Pool, wall: &dyn WallClock) {

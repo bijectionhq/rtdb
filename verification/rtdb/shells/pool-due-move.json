@@ -103,7 +103,7 @@
         "rust/crates/cell/src/peer/node.rs"
       ],
       "require": {
-        "a request for dues is judged for a live member of the asking pool, then counted, then decided from the records": "async fn arm_asked_dues\\([\\s\\S]*?if !peer::pool_dues::admits_member\\(&self\\.records, seats\\.cell\\(\\), self\\.wall\\.as_ref\\(\\), peer\\)\\.await\\? \\{\\s*return Err\\(peer::unauthenticated\\(\\)\\);\\s*\\}\\s*let from = rtdb_store::register::Pool::new\\(peer\\.scope\\.pool\\(\\)\\);\\s*self\\.asked\\.take\\(&from, asked\\.works\\.len\\(\\)\\)\\?;\\s*seats\\.arm_asked_dues\\(&from, asked\\)\\.await"
+        "a request for dues is judged for a live member of the asking pool, then counted, then decided from the records": "async fn arm_asked_dues\\([\\s\\S]*?if !rtdb_cell_membership::membership::Membership::admits_published_peer\\(&self\\.records, seats\\.cell\\(\\), self\\.wall\\.as_ref\\(\\), peer\\)\\.await\\? \\{\\s*return Err\\(peer::unauthenticated\\(\\)\\);\\s*\\}\\s*let from = rtdb_store::register::Pool::new\\(peer\\.scope\\.pool\\(\\)\\);\\s*self\\.asked\\.take\\(&from, asked\\.works\\.len\\(\\)\\)\\?;\\s*seats\\.arm_asked_dues\\(&from, asked\\)\\.await"
       }
     },
     {

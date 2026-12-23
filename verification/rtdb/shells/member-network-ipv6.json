@@ -154,7 +154,7 @@
         "rust/crates/cell-membership/src/membership.rs"
       ],
       "require": {
-        "peer record admission returns address refusal": "let advertisement = records\\.read_member\\(pool, &node\\)\\.await\\?;\\s*let now = rtdb_cell_records::timing::wall_millis\\(wall\\);\\s*Ok\\(advertisement\\.is_some_and",
+        "peer record admission returns address refusal": "let advertisement = records\\.read_member\\(pool, &NodeId::new\\(peer\\.node\\.to_string\\(\\)\\)\\)\\.await\\?;\\s*let now = rtdb_cell_records::timing::wall_millis\\(wall\\);\\s*Ok\\(advertisement\\.is_some_and",
         "membership snapshots check addresses on both restore and gossip": "let record = MemberRecord::joined\\(advert, lease\\);\\s+if let Err\\(error\\) = record\\.role\\.require_data_advertisement\\(\\) \\{[\\s\\S]*?continue;\\s*\\}\\s+records\\.push\\(record\\);"
       }
     },
