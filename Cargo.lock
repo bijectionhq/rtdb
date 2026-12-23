@@ -3830,6 +3830,7 @@ dependencies = [
  "async-trait",
  "bytes",
  "futures",
+ "libm",
  "logkeeper-contract",
  "parking_lot",
  "rtdb-blob",

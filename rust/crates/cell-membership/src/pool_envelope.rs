@@ -55,7 +55,7 @@ pub fn placement_pool(database: Db, pools: Vec<(Pool, f64)>) -> Option<Pool> {
             let hash = rtdb_domain::rendezvous::score(b"rtdb.cell.pool-placement.v1\0", &id, pool.as_str());
             let bits = crate::rank::leading_bits(&hash) >> 11;
             let unit = (bits + 1) as f64 / ((1u64 << 53) as f64);
-            -unit.ln() / weight
+            -libm::log(unit) / weight
         };
         rank(a, *aw).total_cmp(&rank(b, *bw)).then_with(|| a.cmp(b))
     }).map(|(pool, _)| pool)

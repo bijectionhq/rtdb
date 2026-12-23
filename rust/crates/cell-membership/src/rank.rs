@@ -64,7 +64,7 @@ fn by_headroom(key: &str, eligible: Vec<Candidate>) -> Vec<Candidate> {
             let uniform = (sample + 1) as f64 / ((1_u64 << 52) + 1) as f64;
             let headroom = 1.0 - candidate.record.utilization().clamp(0.0, 1.0);
             // Exponential races choose a candidate with probability proportional to its headroom.
-            let priority = if headroom > 0.0 { -uniform.ln() / headroom } else { f64::INFINITY };
+            let priority = if headroom > 0.0 { -libm::log(uniform) / headroom } else { f64::INFINITY };
             (priority, score, candidate)
         }).collect();
     ranked.sort_unstable_by(|(priority_a, score_a, a), (priority_b, score_b, b)| {
@@ -103,6 +103,12 @@ mod tests {
             placement_load: None,
             evidence: None,
         })
+    }
+
+    /// Two platforms' logarithms differ in the last bit of ln(3), and every node must rank as its peers do.
+    #[test]
+    fn a_priority_has_the_same_bits_on_every_platform() {
+        assert_eq!(libm::log(3.0).to_bits(), 0x3ff1_93ea_7aad_030b);
     }
 
     #[test]
