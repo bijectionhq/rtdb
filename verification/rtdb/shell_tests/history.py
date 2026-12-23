@@ -2644,9 +2644,9 @@ class HistoryShellTests(ShellCase):
             ("the trail's peaks merge once per trailing set bit of its size (R79 §3.1)",
              "for _ in 0..self.size.trailing_ones() {", ("for _ in 0..self.size.count_ones() {",)),
             ("the variant byte carries PLACED only for continuing placed frames (R79 §3.1)",
-             "[variant] if variant == CONTINUING | PLACED => (true, true, false),",
-             ("[variant] if variant & PLACED != 0 => (variant & !PLACED == CONTINUING, true),",
-              "[variant] if variant == GENESIS | PLACED => (false, true, false),\n            [variant] if variant == CONTINUING | PLACED => (true, true, false),")),
+             "_ if variant == CONTINUING | PLACED => (true, true, false),",
+             ("_ if variant & PLACED != 0 => (variant & !PLACED == CONTINUING, true),",
+              "_ if variant == GENESIS | PLACED => (false, true, false),\n            _ if variant == CONTINUING | PLACED => (true, true, false),")),
         ):
             self.check_rejected_replacements("mark-fold", law, original, mutants)
 

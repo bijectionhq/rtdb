@@ -15,8 +15,10 @@ pub enum BasisSelector {
     Exact(Version),
 }
 
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 pub(crate) mod interval;
 pub mod marker_bytes;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 pub(crate) mod reverse;
 pub use interval::{RestoreLink, UndoneSpan};
 pub use reverse::{RestoreBoundary, RestoreStep};

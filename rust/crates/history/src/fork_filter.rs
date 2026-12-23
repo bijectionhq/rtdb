@@ -131,13 +131,11 @@ impl ForkFilter {
         for entry in &self.entries {
             entry.check()?;
         }
-        for pair in self.entries.windows(2) {
-            if pair[0] >= pair[1] {
-                return Err(Anomaly::from_code(crate::errors::FORK_RANGE, "Fork filter entries must be sorted and distinct"));
-            }
+        if !self.entries.is_sorted_by(|left, right| left < right) {
+            return Err(Anomaly::from_code(crate::errors::FORK_RANGE, "Fork filter entries must be sorted and distinct"));
         }
         for (index, entry) in self.entries.iter().enumerate() {
-            for other in self.entries[index + 1..].iter().take_while(|other| other.table == entry.table) {
+            for other in self.entries.iter().skip(index + 1).take_while(|other| other.table == entry.table) {
                 let disjoint = if other.selector == entry.selector {
                     entry.ids.as_ref().zip(other.ids.as_ref()).is_some_and(|(ids, next)| ids.precedes(next))
                 } else {

@@ -1,8 +1,11 @@
 use rtdb_value::schema::{Framed, Schema, SchemaId};
 use rtdb_value::error::{Anomaly, Result};
 
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod placement;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod validation;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod wire;
 
 pub use placement::Entry;

@@ -485,8 +485,8 @@ impl CursorPinWindow {
     }
 
     pub fn from_expiry(expires: Timestamp) -> Self {
-        let notice = i64::try_from(CURSOR_PIN_NOTICE.as_micros()).expect("pin notice fits");
-        Self { warn_at: Timestamp(expires.0.saturating_sub(notice)), expires }
+        const NOTICE_MICROS: i64 = CURSOR_PIN_NOTICE.as_micros() as i64;
+        Self { warn_at: Timestamp(expires.0.saturating_sub(NOTICE_MICROS)), expires }
     }
 }
 

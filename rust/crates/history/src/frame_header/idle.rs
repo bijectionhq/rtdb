@@ -37,7 +37,7 @@ impl IdleRound {
             && self.through < at && self.stamps.nonce.is_none_or(|nonce| nonce == ZERO_NONCE)
             && self.stamps.stamps.iter().all(|stamp|
                 self.through <= stamp.accepted && stamp.accepted < at && stamp.nonce == ZERO_NONCE && stamp.state == PositionState::Open)
-            && self.stamps.stamps.windows(2).all(|pair| pair[0].accepted != pair[1].accepted || pair[0].chain == pair[1].chain)
+            && self.stamps.stamps.is_sorted_by(|left, right| left.accepted != right.accepted || left.chain == right.chain)
             && self.check_members(segment, verifier)
     }
 }
@@ -206,7 +206,8 @@ fn take_stamp(
 ) -> Result<SignedPosition> {
     let keeper = KeeperId(u128::from_be_bytes(take(bytes)?));
     let store = StoreIncarnation(u128::from_be_bytes(take(bytes)?));
-    let state = PositionState::from_byte(take::<1>(bytes)?[0]).ok_or_else(malformed)?;
+    let [state] = take(bytes)?;
+    let state = PositionState::from_byte(state).ok_or_else(malformed)?;
     let accepted = Lsn(u64::from_be_bytes(take(bytes)?));
     let chain = take(bytes)?;
     let at_us = i64::from_be_bytes(take(bytes)?);

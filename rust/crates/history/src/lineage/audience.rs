@@ -7,6 +7,7 @@
 //! [`layout`] states the bytes that are hashed. Identities are distinct and ordered by kind and then by their fields, each
 //! compared as bytes, and ceilings follow the order of their identities, so one audience has one digest.
 
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod layout;
 
 use rtdb_domain::tenant::{ExplicitCeilings, TenantSelector, TenantSelectors};

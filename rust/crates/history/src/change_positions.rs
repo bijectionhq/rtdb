@@ -115,6 +115,7 @@ impl<I: Iterator<Item = P>, P: Copy + Ord> PostingMerge<I, P> {
 impl<I: Iterator<Item = P>, P: Copy + Ord> Iterator for PostingMerge<I, P> {
     type Item = P;
 
+    #[allow(clippy::indexing_slicing, reason = "Each number in the heap came from numbering these streams, and none is ever removed.")]
     fn next(&mut self) -> Option<P> {
         while let Some(Reverse((position, stream))) = self.next.pop() {
             if let Some(next) = self.streams[stream].next() {

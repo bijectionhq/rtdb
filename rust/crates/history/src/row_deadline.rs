@@ -256,8 +256,8 @@ impl Slots {
             return Self::default();
         };
         let armed = slot.schedule();
-        let digest = Sha256::new_with_prefix(b"rtdb/forked-reaction/v1\0")
-            .chain_update(birth).chain_update(armed.event_id.as_bytes()).finalize();
+        let digest: [u8; 32] = Sha256::new_with_prefix(b"rtdb/forked-reaction/v1\0")
+            .chain_update(birth).chain_update(armed.event_id.as_bytes()).finalize().into();
         let mut bytes = [0; 16];
         bytes.copy_from_slice(&digest[..16]);
         let event_id = uuid::Builder::from_custom_bytes(bytes).into_uuid();
@@ -334,7 +334,8 @@ pub fn restored_deadline_event_id(previous: Uuid, restore_at: u64, cap_position:
     digest.update(restore_at.to_be_bytes());
     digest.update(cap_position.to_be_bytes());
     let bytes: [u8; 32] = digest.finalize().into();
-    let mut id: [u8; 16] = bytes[..16].try_into().expect("a SHA-256 digest has sixteen bytes");
+    let mut id = [0; 16];
+    id.copy_from_slice(&bytes[..16]);
     if id == [0; 16] || id == *previous.as_bytes() {
         id[0] ^= 1;
     }
@@ -344,8 +345,8 @@ pub fn restored_deadline_event_id(previous: Uuid, restore_at: u64, cap_position:
 /// The event a child that continues its parent gives an arming it inherits. The parent's own event may have fired before
 /// the parent was lost, so no consumer may take the child's firing for a repeat of it.
 pub fn continued_deadline_event_id(previous: Uuid, child: Uuid, birth: [u8; 32]) -> Uuid {
-    let digest = Sha256::new_with_prefix(b"rtdb/continued-deadline/v1\0")
-        .chain_update(child.as_bytes()).chain_update(birth).chain_update(previous.as_bytes()).finalize();
+    let digest: [u8; 32] = Sha256::new_with_prefix(b"rtdb/continued-deadline/v1\0")
+        .chain_update(child.as_bytes()).chain_update(birth).chain_update(previous.as_bytes()).finalize().into();
     let mut bytes = [0; 16];
     bytes.copy_from_slice(&digest[..16]);
     uuid::Builder::from_custom_bytes(bytes).into_uuid()
@@ -470,6 +471,7 @@ impl KeyNamespace {
 
     pub fn key(self) -> Vec<u8> { vec![self.byte()] }
 
+    #[allow(clippy::indexing_slicing, reason = "Every key starts with the byte of its namespace, as `table_prefix` writes it.")]
     pub fn retag(self, mut row_key: Vec<u8>) -> Vec<u8> {
         row_key[0] = self.byte();
         row_key
@@ -563,7 +565,8 @@ impl RowRange<'_> {
             // Past every key of the table: its prefix ends `0x00 0x00`, and no key of it reaches `.. 0x00 0x01`.
             None => {
                 let mut bound = prefix;
-                *bound.last_mut().expect("a table prefix ends with its terminator") = 1;
+                bound.pop();
+                bound.push(1);
                 bound
             }
         };

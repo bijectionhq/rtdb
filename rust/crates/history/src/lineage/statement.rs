@@ -154,7 +154,8 @@ impl TryFrom<String> for BirthStatement {
         if digits.len() != 64 { return Err(REFUSED); }
         let mut bytes = [0; 32];
         for (byte, pair) in bytes.iter_mut().zip(digits.chunks_exact(2)) {
-            let (Some(high), Some(low)) = (digit(pair[0]), digit(pair[1])) else { return Err(REFUSED) };
+            let &[high, low] = pair else { return Err(REFUSED) };
+            let (Some(high), Some(low)) = (digit(high), digit(low)) else { return Err(REFUSED) };
             *byte = high << 4 | low;
         }
         Self::new(bytes).ok_or(REFUSED)

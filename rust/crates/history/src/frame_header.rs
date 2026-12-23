@@ -223,6 +223,7 @@ pub struct FrameAddress {
 impl FrameAddress {
     /// Home's frame at `at` on a line whose versions are its log positions, as in a new database and every fork of one. A
     /// child of a line that an import began starts above its log position, so a birth takes its address from its root.
+    #[allow(clippy::expect_used, reason = "The default coordinates name Home at offset zero, which gives every log position its own number as version.")]
     pub fn birth(at: Lsn) -> Self {
         FrameCoordinates::default().address(at).expect("A zero offset fits every log position")
     }
@@ -297,7 +298,10 @@ pub enum FrameHeader {
 
 /// An opaque header with the common v10 prefix checked.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ExtensionBytes(Vec<u8>);
+pub struct ExtensionBytes {
+    segment: SegmentId,
+    encoded: Vec<u8>,
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ContinuingHeader {
@@ -416,7 +420,7 @@ pub fn derive_idle_witness(
     }
     let (fresh, appends) = rounds.split_last()?;
     if !fresh.check(genesis, at, verifier)
-        || !appends.windows(2).all(|pair| pair[0].through < pair[1].through)
+        || !appends.is_sorted_by(|earlier, later| earlier.through < later.through)
     {
         return None;
     }
@@ -471,7 +475,7 @@ impl FrameHeader {
 
     pub fn extension_bytes(&self) -> Option<&[u8]> {
         match self {
-            Self::Extension { bytes, .. } => Some(&bytes.0),
+            Self::Extension { bytes, .. } => Some(&bytes.encoded),
             Self::Genesis { .. } | Self::Continuing(_) => None,
         }
     }
@@ -540,7 +544,7 @@ impl FrameHeader {
         match self {
             Self::Genesis { segment, .. } => *segment,
             Self::Continuing(next) => next.segment,
-            Self::Extension { bytes, .. } => SegmentId(u128::from_be_bytes(bytes.0[2..18].try_into().expect("checked v10 prefix"))),
+            Self::Extension { bytes, .. } => bytes.segment,
         }
     }
 
@@ -612,17 +616,17 @@ impl FrameHeader {
     /// The version, header variant and hiding digest precede the time and coordinate flags.
     /// Present times and coordinates follow the flags, then any birth or control commitment.
     pub fn encode(&self) -> Result<Vec<u8>> {
-        if let Self::Extension { tag, digest, bytes } = self {
-            if bytes.0[1] != *tag || bytes.0[18..50] != digest[..] {
-                return Err(malformed());
-            }
-            return Ok(bytes.0.clone());
-        }
         let mut bytes = vec![HEADER_VERSION];
-        let time = match self {
+        let (time, commitment) = match self {
+            Self::Extension { tag, digest, bytes: ExtensionBytes { encoded, .. } } => {
+                if encoded.get(1) != Some(tag) || encoded.get(18..50) != Some(digest.as_slice()) {
+                    return Err(malformed());
+                }
+                return Ok(encoded.clone());
+            }
             Self::Genesis { .. } => {
                 bytes.push(GENESIS);
-                ContinuingTime::Untimed
+                (ContinuingTime::Untimed, None)
             }
             Self::Continuing(header) => {
                 let variant = match header.time {
@@ -639,9 +643,8 @@ impl FrameHeader {
                     _ => CONTINUING,
                 };
                 bytes.push(variant);
-                header.time
+                (header.time, header.commitment.as_ref())
             }
-            Self::Extension { .. } => unreachable!(),
         };
         bytes.extend(self.segment().0.to_be_bytes());
         bytes.extend(self.digest());
@@ -662,11 +665,6 @@ impl FrameHeader {
             idle::encode(&mut bytes, next.segment, next.idle_floor(), next.idle_tail(), &next.idle_rounds)?;
             return Ok(bytes);
         }
-        let commitment = match self {
-            Self::Genesis { .. } => None,
-            Self::Continuing(header) => header.commitment.as_ref(),
-            Self::Extension { .. } => unreachable!(),
-        };
         match commitment {
             None => {}
             Some(HeaderCommitment::Restore(digest)) => {
@@ -700,25 +698,26 @@ impl FrameHeader {
 
     pub fn decode(encoded: &[u8]) -> Result<Self> {
         let mut bytes = encoded.strip_prefix(&[HEADER_VERSION]).ok_or_else(malformed)?;
-        let (continuing, placed, idle) = match take::<1>(&mut bytes)? {
-            [GENESIS] => (false, false, false),
-            [CONTINUING] => (true, false, false),
-            [variant] if variant == CONTINUING | PLACED => (true, true, false),
-            [variant] if variant == CONTINUING | IDLE_BEACON => (true, false, true),
+        let [variant] = take(&mut bytes)?;
+        let (continuing, placed, idle) = match variant {
+            GENESIS => (false, false, false),
+            CONTINUING => (true, false, false),
+            _ if variant == CONTINUING | PLACED => (true, true, false),
+            _ if variant == CONTINUING | IDLE_BEACON => (true, false, true),
             _ => return Err(malformed()),
         };
         let segment = SegmentId(u128::from_be_bytes(take(&mut bytes)?));
         let digest = take(&mut bytes)?;
         let [tag] = take(&mut bytes)?;
         if placed {
-            return Self::opaque(encoded, digest);
+            return Self::opaque(encoded, variant, segment, digest);
         }
         if tag & !(TIME | CONTROL | OFFSET | SHARD | ORDINAL | NEGATIVE) != 0 {
             return Err(malformed());
         }
         let extension_coordinates = tag & !(1 | OFFSET) != 0;
         if continuing && !idle && extension_coordinates {
-            return Self::opaque(encoded, digest);
+            return Self::opaque(encoded, variant, segment, digest);
         }
         if extension_coordinates {
             return Err(malformed());
@@ -757,17 +756,17 @@ impl FrameHeader {
                 Some(HeaderCommitment::Restore(digest.try_into().map_err(|_| malformed())?)),
             Some((&HEADER_DECISION, digest)) if matches!(time, ContinuingTime::Committed(_)) =>
                 Some(HeaderCommitment::Decision(digest.try_into().map_err(|_| malformed())?)),
-            Some((&CONTROL_MARK, _)) | Some((&CONTROL_XACT, _)) => return Self::opaque(encoded, digest),
+            Some((&CONTROL_MARK, _)) | Some((&CONTROL_XACT, _)) => return Self::opaque(encoded, variant, segment, digest),
             _ => return Err(malformed()),
         };
         Ok(Self::Continuing(ContinuingHeader { segment, idle_rounds: Vec::new(), time, coordinates, digest, commitment }))
     }
 
-    fn opaque(bytes: &[u8], digest: [u8; 32]) -> Result<Self> {
+    fn opaque(bytes: &[u8], variant: u8, segment: SegmentId, digest: [u8; 32]) -> Result<Self> {
         if bytes.len() > CONTINUING_FRAME_HEADER_MAX_BYTES {
             return Err(malformed());
         }
-        Ok(Self::Extension { tag: bytes[1], digest, bytes: ExtensionBytes(bytes.to_vec()) })
+        Ok(Self::Extension { tag: variant, digest, bytes: ExtensionBytes { segment, encoded: bytes.to_vec() } })
     }
 
     pub fn decode_genesis(bytes: &[u8]) -> Result<Self> {

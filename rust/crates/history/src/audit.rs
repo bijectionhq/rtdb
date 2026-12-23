@@ -200,6 +200,7 @@ impl CanonicalRowEncoder {
         self.bytes
     }
 
+    #[allow(clippy::expect_used, reason = "No value RTDB stores holds 4 GiB or 2^32 members, and a wrapped length would let two rows share one digest.")]
     fn write_u32(&mut self, len: usize) {
         let len = u32::try_from(len).expect("canonical row length fits u32");
         self.bytes.extend_from_slice(&len.to_be_bytes());

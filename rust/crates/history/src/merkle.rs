@@ -56,12 +56,12 @@ fn split(n: u64) -> u64 {
 
 /// The RFC 6962 root of `leaves`.
 pub fn root(leaves: &[Hash]) -> Hash {
-    match leaves.len() {
-        0 => empty_root(),
-        1 => leaves[0],
-        n => {
-            let k = split(n as u64) as usize;
-            node_hash(&root(&leaves[..k]), &root(&leaves[k..]))
+    match leaves {
+        [] => empty_root(),
+        [leaf] => *leaf,
+        _ => {
+            let (left, right) = leaves.split_at(split(leaves.len() as u64) as usize);
+            node_hash(&root(left), &root(right))
         }
     }
 }
@@ -140,11 +140,9 @@ impl Node {
         if index == size && size.is_power_of_two() {
             return Self::branch(Arc::clone(node), Self::leaf(hash));
         }
-        if size == 1 {
-            return Self::leaf(hash);
-        }
+        // Only the tree of one leaf is a node without children.
+        let Some((left, right)) = &node.children else { return Self::leaf(hash) };
         let at = split(size);
-        let (left, right) = node.children.as_ref().expect("an interior node has two children");
         if index < at {
             Self::branch(Self::edit(left, at, index, hash), Arc::clone(right))
         } else {
@@ -224,6 +222,7 @@ impl Peaks {
 
     /// Appends one leaf: it merges with every peak whose subtree is as large as what it has merged so far, which is one
     /// merge for each trailing bit set in the old size.
+    #[allow(clippy::expect_used, reason = "`from_parts` and this method keep one peak for each bit set in the size. A root without one of them would commit to other leaves.")]
     pub fn push(&mut self, leaf: Hash) {
         let mut carry = leaf;
         for _ in 0..self.size.trailing_ones() {
@@ -261,7 +260,7 @@ impl RangeProof {
             return None;
         }
         let mut proof = Self { first, left: Vec::new(), right: Vec::new() };
-        collect(leaves, 0, size, first, end, &mut proof);
+        collect(leaves, 0, first, end, &mut proof);
         Some(proof)
     }
 
@@ -283,21 +282,24 @@ impl RangeProof {
     pub fn end(&self, n: usize) -> Option<u64> { self.first.checked_add(n as u64) }
 }
 
-fn collect(leaves: &[Hash], lo: u64, hi: u64, first: u64, end: u64, proof: &mut RangeProof) {
+/// Adds the hashes that a proof of `[first, end)` takes from the subtree of `leaves`, whose first leaf has index `lo`.
+fn collect(leaves: &[Hash], lo: u64, first: u64, end: u64, proof: &mut RangeProof) {
+    let hi = lo + leaves.len() as u64;
     if hi <= first {
-        proof.left.push(root(&leaves[lo as usize..hi as usize]));
+        proof.left.push(root(leaves));
         return;
     }
     if lo >= end {
-        proof.right.push(root(&leaves[lo as usize..hi as usize]));
+        proof.right.push(root(leaves));
         return;
     }
     if hi - lo == 1 {
         return;
     }
-    let mid = lo + split(hi - lo);
-    collect(leaves, lo, mid, first, end, proof);
-    collect(leaves, mid, hi, first, end, proof);
+    let at = split(hi - lo);
+    let (left, right) = leaves.split_at(at as usize);
+    collect(left, lo, first, end, proof);
+    collect(right, lo + at, first, end, proof);
 }
 
 fn rebuild<'a>(

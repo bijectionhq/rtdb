@@ -30,7 +30,9 @@ pub(crate) fn authenticate_frame(
 }
 
 mod check;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod commit;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod path;
 pub use check::{TimedVersion, admit_segment, at_cut, check, open_at_cut};
 pub(crate) use check::{certifies, sealed_at};
