@@ -780,6 +780,9 @@ impl VersionedRetractions {
     }
 
     pub fn encode_into(&self, out: &mut Vec<u8>) -> Result<()> {
+        if !count_admits(0, self.deltas.len(), MAX_RETRACT_DELTAS) {
+            return Err(invalid("VersionedRetractions delta count exceeds limit"));
+        }
         if self.base.is_empty() {
             rtdb_value::varint::append(out, 0);
         } else {
@@ -1553,17 +1556,9 @@ impl TimeSeriesBlock {
             if col.validity.is_some() {
                 col_flags |= COL_FLAG_HAS_VALIDITY;
             }
-            let (payload_bytes, uncompressed_len) = if col.values.value_type() != TimeSeriesValueType::Float64 && raw_payload.len() >= 64 {
-                match zstd::bulk::compress(&raw_payload, 1) {
-                    Ok(compressed) if compressed.len() + 4 < raw_payload.len() => {
-                        col_flags |= COL_FLAG_PAYLOAD_ZSTD;
-                        (compressed, raw_payload.len())
-                    }
-                    _ => (raw_payload, 0),
-                }
-            } else {
-                (raw_payload, 0)
-            };
+            let packed = (col.values.value_type() != TimeSeriesValueType::Float64)
+                .then(|| packed_payload(&raw_payload, MAX_DECOMPRESSED_PAYLOAD_BYTES)).flatten();
+            if packed.is_some() { col_flags |= COL_FLAG_PAYLOAD_ZSTD; }
 
             out.extend_from_slice(&name_len.to_le_bytes());
             out.extend_from_slice(name_bytes);
@@ -1573,11 +1568,12 @@ impl TimeSeriesBlock {
             if let Some(validity) = &col.validity {
                 out.extend_from_slice(&words_as_le_bytes(validity.words()));
             }
-            if (col_flags & COL_FLAG_PAYLOAD_ZSTD) != 0 {
-                let uncomp_u32 = u32::try_from(uncompressed_len)
+            if packed.is_some() {
+                let uncomp_u32 = u32::try_from(raw_payload.len())
                     .map_err(|_| invalid("Uncompressed TimeSeriesBlock payload exceeds u32"))?;
                 out.extend_from_slice(&uncomp_u32.to_le_bytes());
             }
+            let payload_bytes = packed.unwrap_or(raw_payload);
             let payload_len = u32::try_from(payload_bytes.len())
                 .map_err(|_| invalid("TimeSeriesBlock payload exceeds u32"))?;
             out.extend_from_slice(&payload_len.to_le_bytes());
@@ -1931,7 +1927,16 @@ impl<'a> Iterator for TimeSeriesCutRangeIter<'a> {
     }
 }
 
+/// `raw` compressed, where that is smaller and a reader that opens at most `limit` bytes takes it back.
+fn packed_payload(raw: &[u8], limit: usize) -> Option<Vec<u8>> {
+    if raw.len() < 64 || !count_admits(0, raw.len(), limit) { return None; }
+    zstd::bulk::compress(raw, 1).ok().filter(|packed| packed.len() + 4 < raw.len())
+}
+
 fn encode_roaring(bitmap: &RoaringBitmap, out: &mut Vec<u8>) -> Result<()> {
+    if !count_admits(0, bitmap.serialized_size(), MAX_ROARING_BYTES) {
+        return Err(invalid("RoaringBitmap serialized payload exceeds limit"));
+    }
     let mut buf = Vec::with_capacity(bitmap.serialized_size());
     bitmap.serialize_into(&mut buf).map_err(invalid)?;
     rtdb_value::varint::append(out, buf.len() as u64);
@@ -2003,6 +2008,25 @@ mod tests {
             assert!(TimeSeriesColumn::decode_raw(value_type, 65, &[0; 64]).is_err());
             assert_eq!(TimeSeriesColumn::decode_raw(value_type, 64, &[0; 64]).unwrap().len(), 64);
         }
+    }
+
+    #[test]
+    fn a_payload_is_compressed_only_where_a_reader_opens_it_again() {
+        let raw = [7; 256];
+        let packed = packed_payload(&raw, raw.len()).unwrap();
+        assert_eq!(zstd::bulk::decompress(&packed, raw.len()).unwrap(), raw);
+        assert!(packed_payload(&raw, raw.len() - 1).is_none());
+        assert!(packed_payload(&raw[..63], raw.len()).is_none());
+    }
+
+    #[test]
+    fn more_retraction_deltas_than_a_reader_takes_are_not_written() {
+        let one = RoaringBitmap::from_iter([1]);
+        let deltas = (0..=MAX_RETRACT_DELTAS as u64).map(|at| (Version(at), one.clone())).collect();
+        let mut held = VersionedRetractions { base: RoaringBitmap::new(), deltas };
+        assert!(held.encode().is_err());
+        held.deltas.pop();
+        assert!(held.encode().is_ok());
     }
 
     #[test]
