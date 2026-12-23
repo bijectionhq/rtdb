@@ -333,14 +333,24 @@ async fn an_erase_that_only_the_head_names(cell: &Cell) -> (u64, rtdb_blob::key:
 
 #[tokio::test]
 async fn a_ledger_that_lost_its_mark_and_every_entry_is_an_incident_until_its_entry_is_back() {
-    use rtdb_lineage::lineage::lost_mark::{LostMark, Outcome};
+    use rtdb_lineage::lineage::lost_mark::LostMark;
 
     let cell = Cell::new();
     let (only, entry, kept) = an_erase_that_only_the_head_names(&cell).await;
     let writer = cell.writer(DATABASE, 2).await;
     let incident = LostMark::of(cell.store.as_ref(), DATABASE).await.unwrap().expect("the loss is on record");
-    assert_eq!((incident.outcome, incident.newest_entry), (Outcome::Undecided, None));
-    assert_eq!(cell.incidents.count(crate::incidents::MASKING_MARK_LOST_TOTAL), 1);
+    assert_eq!((incident.unsettled_silence(), incident.newest_entry), (Some(only), None));
+    assert_eq!(cell.incidents.count(crate::incidents::ERASE_LEDGER_SILENT_TOTAL), 1);
+    drop(writer);
+
+    // Collection goes on telling it, so its pass is armed even by a writer that has told it already.
+    let mut writer = cell.writer(DATABASE, 2).await;
+    let due = Arc::new(DueItems::default());
+    writer.options.due_reporter = Some(due.clone());
+    let epoch = writer.seat.phase.epoch().expect("it holds the seat");
+    for _ in 0..2 { assert!(!writer.erasure().put_silent_mark_back(epoch).await); }
+    assert!(due.has(DATABASE, &crate::due::DueKey::Collect));
+    assert_eq!(cell.incidents.count(crate::incidents::ERASE_LEDGER_SILENT_TOTAL), 2, "each writer tells it once");
     drop(writer);
 
     cell.store.create(&entry, kept).await.unwrap();
@@ -360,9 +370,70 @@ async fn a_database_whose_old_erase_never_had_an_entry_opens_reads_and_erases() 
     assert!(matches!(entries[..], [next] if next > old), "{entries:?}");
     writer.flush_writer().flush().await.unwrap();
     drop(writer);
-    let reported = cell.incidents.count(crate::incidents::MASKING_MARK_LOST_TOTAL);
+    let reported = cell.incidents.count(crate::incidents::ERASE_LEDGER_SILENT_TOTAL);
     cell.writer(DATABASE, 3).await;
-    assert_eq!(cell.incidents.count(crate::incidents::MASKING_MARK_LOST_TOTAL), reported, "the ledger names an erase again");
+    assert_eq!(cell.incidents.count(crate::incidents::ERASE_LEDGER_SILENT_TOTAL), reported, "the ledger names an erase again");
+}
+
+/// Takes every entry and the mark of the ledger of `database` away.
+pub(super) async fn lose_ledger(cell: &Cell, database: Uuid) {
+    let entries = rtdb_blob::key::ObjectKey::new(format!("data/test/erase-ledger/{}", database.simple())).unwrap();
+    for entry in cell.store.list(Some(&entries)).await.unwrap() { cell.store.delete(&entry.key).await.unwrap(); }
+    let mark = rtdb_erase_ledger::masking_mark::MaskingMarkRegisters::masking_mark_key("test", rtdb_store::register::Db(database)).unwrap();
+    rtdb_log::terminal_register::Registers::new(cell.marks_space()).objects().delete(&mark).await.unwrap();
+}
+
+/// The erase that an incident over a silent ledger of `database` names, if one is stored.
+pub(super) async fn silent_erase_of(cell: &Cell, database: Uuid) -> Option<u64> {
+    rtdb_lineage::lineage::lost_mark::LostMark::of(cell.store.as_ref(), database).await.unwrap().and_then(|lost| lost.unsettled_silence())
+}
+
+/// The catalog of a fork names the erases that it inherited. They stand in the ledger of the parent, and the own ledger of
+/// the fork holds none.
+#[tokio::test]
+async fn a_fork_with_no_erase_of_its_own_is_no_loss_and_one_with_its_own_is() {
+    let cell = Cell::new();
+    cell.at(1_000);
+    cell.create(DATABASE).await;
+    let mut parent = cell.writer(DATABASE, 1).await;
+    for id in 1..=3 { parent.apply_transaction(&put(id, id.into(), "row")).await.unwrap(); }
+    parent.apply_transaction(&erase(4, 1)).await.unwrap();
+    let (at, root) = parent.forks().retained_root(None).await.unwrap();
+    cell.child(DATABASE, at, root).await;
+    let mut child = cell.writer(CHILD, 1).await;
+    cell.at(2_000);
+    child.apply_transaction(&put(5, 5, "of the fork")).await.unwrap();
+    child.forks().retained_root(None).await.unwrap();
+    assert!(child.head().catalog().last_erases().next().is_some(), "the fork inherits what the catalog of its parent names");
+    drop(child);
+    let mut child = cell.writer(CHILD, 2).await;
+    assert_eq!(silent_erase_of(&cell, CHILD).await, None);
+
+    cell.at(3_000);
+    child.apply_transaction(&erase(6, 2)).await.unwrap();
+    child.forks().retained_root(None).await.unwrap();
+    let own = rtdb_erase_ledger::erase_ledger::listed(cell.store.as_ref(), "test", CHILD).await.unwrap();
+    drop(child);
+    lose_ledger(&cell, CHILD).await;
+    cell.writer(CHILD, 3).await;
+    assert_eq!(silent_erase_of(&cell, CHILD).await, own.last().copied());
+    assert_eq!(silent_erase_of(&cell, DATABASE).await, None);
+}
+
+/// A restore to a time before the erase keeps the erase, and the catalog that it goes back to takes its name over.
+#[tokio::test]
+async fn a_restored_database_still_misses_the_ledger_of_an_erase_after_the_restored_time() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut writer, before, _) = written_past(&cell).await;
+    writer.apply_transaction(&erase(3, 1)).await.unwrap();
+    let entries = rtdb_erase_ledger::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap();
+    writer.forks().restore_to(before).await.unwrap();
+    writer.forks().retained_root(None).await.unwrap();
+    drop(writer);
+    lose_ledger(&cell, DATABASE).await;
+    cell.writer(DATABASE, 2).await;
+    assert_eq!(silent_erase_of(&cell, DATABASE).await, entries.last().copied());
 }
 
 /// Its fold names no ancestor, and its birth root is an empty one: its line begins at zero.

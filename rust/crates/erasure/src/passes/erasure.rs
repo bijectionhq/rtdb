@@ -692,6 +692,9 @@ pub enum ErasureIncident {
     /// lost. Each file that an erase job of `issuer` claimed is kept until the ledger is whole. An entry that cannot be read
     /// when `issuer` ends is raised here as well, and the record of its owed erases then gives its position.
     LedgerShort { issuer: Uuid, code: String, refusal: String },
+    /// The head of `issuer` names the erase at `position`, and a writer found no entry and no mark in its ledger. `living`
+    /// descendants, of which `descendants` names the first ones, can show the erased rows. No reader refuses.
+    LedgerSilent { issuer: Uuid, position: u64, descendants: Vec<Uuid>, living: usize },
     /// The audit of a pass found a row of the erase at `position` of `issuer` still reachable. The erase stays owed, and its
     /// job walks and audits every member again.
     AuditFailed { issuer: Uuid, position: u64, audit: EraseAudit },
@@ -833,6 +836,11 @@ impl ErasureIncident {
                 tracing::error!(metric = IncidentKind::LedgerShort.metric(), %issuer, %code, %refusal,
                     "An erase ledger lacks an entry or its masking mark, or holds an entry that cannot be read, so an erase can be owed that nothing names in full. The files that its erase jobs claimed are kept while the database lives");
                 (IncidentKind::LedgerShort, Some(*issuer))
+            }
+            Self::LedgerSilent { issuer, position, descendants, living } => {
+                tracing::error!(metric = IncidentKind::LedgerSilent.metric(), %issuer, position, ?descendants, living,
+                    "An erase ledger reads as one that never erased, although the head names an erase. Suspend each descendant first: it can show the erased rows. The section \"A ledger that reads as empty\" of dev/architecture/erasure.md says how to go on");
+                (IncidentKind::LedgerSilent, Some(*issuer))
             }
             Self::AuditFailed { issuer, position, audit } => {
                 tracing::error!(metric = IncidentKind::AuditFailed.metric(), %issuer, position, ?audit,

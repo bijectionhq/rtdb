@@ -591,21 +591,23 @@ impl ErasureView<'_> {
 
         let observed = seat.log.observe_head().await.map_err(rtdb_log::log_error)?;
         if seat.epoch != epoch.epoch || !seat.matches_observed(&observed) { return Err(rtdb_log::no_writer()); }
+        let silent = remembered.iter().max().copied()
+            .filter(|_| proved.is_none() && lost.newest_entry().is_none() && lost.retired().is_none());
         let new = LostMark {
             database: options.database, writer_epoch: epoch.epoch.0, told_through: told.through(), owed,
-            newest_entry: lost.newest_entry(), retired: lost.retired(),
+            newest_entry: lost.newest_entry(), retired: lost.retired(), silent,
             outcome: proved.map_or(Outcome::Undecided, |proved| Outcome::Restored { erase: proved.owes().or(proved.erase()) }),
         }.record(store).await?;
+        if let Some(erase) = silent {
+            if new { self.tell_silent_ledger(erase).await; }
+            // The passes of collection repeat the incident until it is settled, also once the database is parked.
+            if let Some(reporter) = &options.due_reporter { reporter.arm_erase_collection(options.database).await?; }
+            return Ok(false);
+        }
         if new { options.incidents.record(rtdb_observe::Incident::new(
             crate::incidents::MASKING_MARK_LOST_TOTAL, rtdb_erase_ledger::errors::MASKING_MARK_MISSING.name,
             match proved {
                 Some(_) => "The masking mark was lost, and its writer puts it back".to_owned(),
-                None if lost.newest_entry().is_none() && lost.retired().is_none() => format!(
-                    "The head names an erase at {}, and the erase ledger holds no entry and no masking mark. Either the ledger was lost, \
-                        or an older build never entered that erase. The database is not refused for this, and must not be dropped for it. \
-                        If data/{}/erase-ledger/{}/ had entries, put them and their pages back, and the next writer finishes by itself. \
-                        The section \"A ledger that reads as empty\" of dev/architecture/erasure.md says how to tell",
-                    remembered.iter().max().copied().unwrap_or_default(), options.domain, options.database.simple()),
                 None => {
                     let gone = lost.unaccounted(&remembered).map_or_else(String::new, |at| format!(
                         ". The erase at {at} was told and has no entry: put data/{}/erase-ledger/{}/{at:016x} and its pages back from a \
@@ -633,6 +635,26 @@ impl ErasureView<'_> {
         if let Some(reporter) = &options.due_reporter { reporter.arm_erase(options.database, options.database).await?; }
         self.publish_mask(&ledger, position).await?;
         Ok(true)
+    }
+
+    /// Tells an operator that the ledger of this database reads as empty although the head names the erase at `erase`, with
+    /// the descendants that can show its rows and what to do first.
+    async fn tell_silent_ledger(&self, erase: u64) {
+        let options = &self.database.options;
+        let descendants = match rtdb_reclaim_ledger::collection::CollectionRecords::new(self.database.store.as_ref())
+            .living_descendants(options.database).await
+        {
+            Ok(living) if living.is_empty() => "It has no living descendant".to_owned(),
+            Ok(living) => format!("{} living descendants can show the erased rows: {:?}", living.len(), living.iter().take(32).collect::<Vec<_>>()),
+            Err(error) => format!("Its descendants could not be listed ({error}), and each can show the erased rows"),
+        };
+        options.incidents.record(rtdb_observe::Incident::new(
+            crate::incidents::ERASE_LEDGER_SILENT_TOTAL, rtdb_erase_ledger::errors::MASKING_MARK_MISSING.name,
+            format!("The head names an erase at {erase}, and the erase ledger holds no entry and no masking mark. {descendants}. First suspend \
+                each of them. Then put the objects below data/{}/erase-ledger/{}/ and their pages back from a version of the bucket or from \
+                the recovery copy. The database itself is not refused for this, and must not be dropped for it. The section \"A ledger that \
+                reads as empty\" of dev/architecture/erasure.md says how to go on", options.domain, options.database.simple()),
+        ).with_database(options.database.to_string()));
     }
 
     /// The position of the erase this database's fold still owes a masking mark, if any. Where the mark already covers

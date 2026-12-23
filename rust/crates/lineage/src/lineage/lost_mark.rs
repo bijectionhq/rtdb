@@ -22,6 +22,10 @@ pub struct LostMark {
     pub newest_entry: Option<u64>,
     /// The ledger retired its entries through this position.
     pub retired: Option<u64>,
+    /// The erase that the head names although the ledger held no entry and had retired none. A descendant that opened after
+    /// the loss shows the rows of that erase, and no refusal says so.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub silent: Option<u64>,
     pub outcome: Outcome,
 }
 
@@ -45,6 +49,11 @@ impl LostMark {
         Ok(Some(record))
     }
 
+    /// The erase whose rows a descendant can show, until its entry is back or a person removes this record.
+    pub fn unsettled_silence(&self) -> Option<u64> {
+        match self.outcome { Outcome::Undecided => self.silent, Outcome::Restored { .. } => None }
+    }
+
     /// Stores the incident and answers whether its writer has to report it. A loss that no writer can decide is found again
     /// at every attempt, and each writer reports it once. The next writer reports it again, because a process can stop
     /// between this record and the count that an alert reads, and because nobody records a repair after which the same
@@ -66,7 +75,7 @@ async fn a_lost_mark_is_on_record_with_what_its_writer_made_of_it() {
     let database = Uuid::from_u128(1);
     assert_eq!(LostMark::of(&store, database).await.unwrap(), None);
     let undecided = LostMark {
-        database, writer_epoch: 3, told_through: 7, owed: Some(9), newest_entry: Some(5), retired: None, outcome: Outcome::Undecided,
+        database, writer_epoch: 3, told_through: 7, owed: Some(9), newest_entry: Some(5), retired: None, silent: None, outcome: Outcome::Undecided,
     };
     assert!(undecided.record(&store).await.unwrap());
     assert!(!undecided.record(&store).await.unwrap());
@@ -76,6 +85,11 @@ async fn a_lost_mark_is_on_record_with_what_its_writer_made_of_it() {
     assert_eq!(LostMark::of(&store, database).await.unwrap(), Some(next_writer));
     let shorter = LostMark { newest_entry: None, ..undecided.clone() };
     assert!(shorter.record(&store).await.unwrap(), "one more entry is gone");
+    let silent = LostMark { silent: Some(7), ..shorter };
+    assert!(silent.record(&store).await.unwrap());
+    let read = LostMark::of(&store, database).await.unwrap().unwrap();
+    assert_eq!((read.unsettled_silence(), undecided.unsettled_silence()), (Some(7), None));
+    assert_eq!(LostMark { outcome: Outcome::Restored { erase: Some(7) }, ..silent }.unsettled_silence(), None, "its entry is back");
     let restored = LostMark { newest_entry: Some(7), outcome: Outcome::Restored { erase: Some(7) }, ..undecided };
     assert!(restored.record(&store).await.unwrap());
     assert!(restored.record(&store).await.unwrap(), "the mark was there in between");

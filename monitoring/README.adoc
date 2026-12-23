@@ -283,6 +283,11 @@ A sparse checkout can hide `monitoring/`, so a search of the working tree finds 
 |The writer of a database found that the masking mark of its erase ledger was lost.
 |`RtdbMaskingMarkLost`
 
+|`rtdb_erase_ledger_silent_total`
+|A writer opened a database whose head names an erase while its erase ledger holds nothing. Each living descendant can show the erased rows, and nothing refuses.
+The log line names the database, the erase and the descendants. The link:../dev/architecture/erasure.md[erasure guide] says under "A ledger that reads as empty" what to do first.
+|`RtdbErasedRowsCanShow`
+
 |`rtdb_owed_erase_refused_total`
 |The ledger refused to publish a committed erase, because its stored entry or a page is lost, damaged or differs from the log or from its recovery copy. Counted at each attempt. The section "An owed erase that its ledger refuses" of `dev/architecture/erasure.md` says what to do.
 |`RtdbOwedEraseRefused`
@@ -373,6 +378,10 @@ A name under `roots/` is a superseded root of the index of row deadlines. It nam
 Every pass counts it again, and the files that the erase jobs of that database claimed are kept until it ends.
 The error log names the database as `issuer`. The link:../dev/architecture/erasure.md[erasure guide] says under "An erase ledger that lost an entry" what to do.
 |`RtdbErasureLedgerShort`
+
+|`rtdb_erasure_ledger_silent_total`
+|A collection pass found the same loss still open. It counts again about every ten minutes, also for a parked database, until the entry is back or a person removes the incident.
+|`RtdbErasedRowsCanShow`
 
 |`rtdb_erasure_audit_failed_total`
 |The audit after an erase pass still reached a row of the erase. No purge receipt is published until a later audit passes, and the job walks every database of the family again.

@@ -108,6 +108,10 @@ groups:
         expr: increase(rtdb_masking_mark_lost_total{job="rtdb"}[1d]) > 0
         annotations:
           summary: The masking mark of an erase ledger was lost, and until its writer puts it back the database and every fork of it refuse new readers and new erases. A loss that no writer can decide is counted once by each writer that meets it and stands until a person ends it. The log line says if the ledger only reads as empty, and then nothing is refused
+      - alert: RtdbErasedRowsCanShow
+        expr: increase(rtdb_erase_ledger_silent_total{job="rtdb"}[1h]) > 0 or increase(rtdb_erasure_ledger_silent_total{job="rtdb"}[1h]) > 0
+        annotations:
+          summary: The erase ledger of a database lost its entries and its mark, so each living descendant can show rows that were erased, and nothing refuses. First suspend every descendant that the log line names. The line also names the database and the position of the erase. The alert repeats until the entry is back or a person settles the loss. See "A ledger that reads as empty" in dev/architecture/erasure.md
       - alert: RtdbOwedEraseRefused
         expr: increase(rtdb_owed_erase_refused_total{job="rtdb"}[1h]) > 0
         annotations:

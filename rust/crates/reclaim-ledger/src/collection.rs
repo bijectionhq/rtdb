@@ -2439,6 +2439,15 @@ impl<'a> CollectionRecords<'a> {
         Ok(!self.tombstones(database).await?.is_empty())
     }
 
+    /// The descendants of `database` whose disposal is not recorded.
+    pub async fn living_descendants(&self, database: Uuid) -> Result<Vec<Uuid>> {
+        let mut living = Vec::new();
+        for member in rtdb_lineage::lineage::descendants(self.store, database).await? {
+            if !self.is_disposed(member).await? { living.push(member); }
+        }
+        Ok(living)
+    }
+
     /// Read in handoff order. A loss can wait on lineage with just its final retirement.
     /// The sweep removes that record under a tombstone, and removes the last tombstone
     /// only after publishing permanent readiness. Routing records may already be gone.

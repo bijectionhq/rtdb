@@ -44,6 +44,11 @@ pub const ERASE_ACKNOWLEDGED_LATE_TOTAL: &str = "rtdb_erase_acknowledged_late_to
 /// writer that could not say how far the lost mark had come. The stored incident (`lineage/<database>/lost-mark`) says which.
 pub const MASKING_MARK_LOST_TOTAL: &str = "rtdb_masking_mark_lost_total";
 
+/// Writers that opened a database whose head names an erase while its erase ledger reads as one that never erased. A
+/// descendant can show the erased rows, and nothing refuses. Collection goes on telling it
+/// (`rtdb_erasure_ledger_silent_total`), because one writer can stay for long and a parked database has none.
+pub const ERASE_LEDGER_SILENT_TOTAL: &str = "rtdb_erase_ledger_silent_total";
+
 /// Attempts to publish a committed erase that its own ledger refused: its stored entry or a page of it is lost, damaged or
 /// says something else than the record. No writer opens the database until an operator ends it.
 pub const OWED_ERASE_REFUSED_TOTAL: &str = "rtdb_owed_erase_refused_total";
@@ -69,7 +74,7 @@ pub const ROOT_OBJECT_DAMAGED_TOTAL: &str = "rtdb_root_object_damaged_total";
 pub const RECOVERY_SHIP_STALLED_TOTAL: &str = "rtdb_recovery_ship_stalled_total";
 
 /// Metric name and anomaly code for each series a host registers at startup.
-pub const METRICS: [(&str, Code); 17] = [
+pub const METRICS: [(&str, Code); 18] = [
     (WRITER_EQUIVOCATED_TOTAL, crate::errors::WRITER_EQUIVOCATED),
     (SUSPENSION_NON_ERASE_RECORD_TOTAL, crate::errors::SUSPENSION_NON_ERASE_RECORD),
     (SUSPENSION_LAPSE_LEFT_TOTAL, crate::errors::SUSPENDED),
@@ -81,6 +86,7 @@ pub const METRICS: [(&str, Code); 17] = [
     (ERASURE_THROTTLE_TOTAL, rtdb_catalog::errors::ERASURE_BEHIND),
     (ERASE_ACKNOWLEDGED_LATE_TOTAL, rtdb_fold_core::errors::ERASE_ACKNOWLEDGED_LATE),
     (MASKING_MARK_LOST_TOTAL, rtdb_erase_ledger::errors::MASKING_MARK_MISSING),
+    (ERASE_LEDGER_SILENT_TOTAL, rtdb_erase_ledger::errors::MASKING_MARK_MISSING),
     (OWED_ERASE_REFUSED_TOTAL, rtdb_erase_ledger::errors::ERASE_LEDGER),
     (ERASE_LEDGER_FILLING_TOTAL, rtdb_erase_ledger::errors::ERASE_LEDGER_BUDGET),
     (ERASE_LEDGER_FULL_TOTAL, rtdb_erase_ledger::errors::ERASE_LEDGER_BUDGET),

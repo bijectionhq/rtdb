@@ -184,6 +184,10 @@ fn require_regional_collection(ring: KeyringId, collection: KeyringCollection, r
     }
 }
 
+/// How long after a pass that found a silent erase ledger the next one says so again. No writer is needed for that, and a
+/// parked database is told of too. The alert looks back one hour.
+pub(super) const SILENT_LEDGER_REPEAT: std::time::Duration = std::time::Duration::from_secs(10 * 60);
+
 /// What one collection pass of a database did.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct Collected {
@@ -192,7 +196,7 @@ pub struct Collected {
     pub pending: usize,
     /// When the next evidence pack below the floor stops answering retries, if one still does, or when to look again at a
     /// pack that a segment keeps because its drop is owed. It is not pending work: the pack holds no rows and keeps no
-    /// certification waiting.
+    /// certification waiting. A ledger that reads as empty asks for a pass as well ([`SILENT_LEDGER_REPEAT`]).
     pub revisit: Option<Timestamp>,
 }
 
@@ -1606,6 +1610,10 @@ impl Reclamation<'_> {
         // A quiet database claims nothing, and no reader may open it. So each of its passes looks for a missing entry, also
         // after its end while relatives still read its ledger.
         self.storage.active_erases(log.database()).await?;
+        if self.storage.raise_silent_ledger(log.database()).await? {
+            let again = Timestamp(self.time.witness_scope().await?.upper().0.saturating_add(SILENT_LEDGER_REPEAT.as_micros() as i64));
+            collected.revisit = Some(collected.revisit.map_or(again, |at| at.min(again)));
+        }
         if !matches!(head.value, Head::End { .. }) {
             collected.deleted += rtdb_reclaim_ledger::held_answers::HeldAnswers::new(
                 self.storage.store().ephemeral_custody(), log.database(), self.storage.object_names(log.database()).await?,

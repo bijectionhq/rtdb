@@ -209,6 +209,20 @@ impl ErasureStorage {
         Ok(active)
     }
 
+    /// Raises [`ErasureIncident::LedgerSilent`] while the loss that a writer of `issuer` stored over a ledger that read as
+    /// empty is not settled, and answers whether it did. An erase that is entered later does not settle it: the descendants
+    /// still miss the older one. The writer that finds the entry again does, and so does a person who removes the record.
+    pub(crate) async fn raise_silent_ledger(&self, issuer: Uuid) -> Result<bool> {
+        let lost = lineage::lost_mark::LostMark::of(self.store.as_ref(), issuer).await?;
+        let Some(position) = lost.and_then(|lost| lost.unsettled_silence()) else { return Ok(false) };
+        if self.ledger_sweep_begun(issuer).await? { return Ok(false); }
+        let mut descendants = CollectionRecords::new(self.store.as_ref()).living_descendants(issuer).await?;
+        let living = descendants.len();
+        descendants.truncate(32);
+        ErasureIncident::LedgerSilent { issuer, position, descendants, living }.raise(self.incidents());
+        Ok(true)
+    }
+
     /// Whether a disposal of `issuer` may have deleted entries of its ledger. The sweep follows both a recorded admission and
     /// [`lineage::close_to_children`], and neither is taken back, so a sweep that stopped halfway answers the same. The
     /// closed register alone does not say it: `lineage::close_to_readers` closes it while relatives still read the ledger.

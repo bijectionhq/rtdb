@@ -343,6 +343,7 @@ class HistoryShellTests(ShellCase):
              "found.closes() && !found.opens()", "!found.opens()"),
             ("a ledger with a gap keeps what each erase job above its frontier claimed", "if active.short.is_some() {", "if false {"),
             ("each pass over a database checks its ledger", "self.storage.active_erases(log.database()).await?;", ""),
+            ("each pass over a database checks its ledger", "if self.storage.raise_silent_ledger(log.database()).await? {", "if false {"),
             ("a successor beside a loss keeps a ledger that lost an entry",
              "|| active.short.is_some_and(|refused| refused.code != rtdb_erase_ledger::errors::MASKING_MARK_MISSING))", ")"),
             ("a cold settlement waits on each erase that its ledger names", "return Ok(vec![(through.0, None)]);", "return Ok(Vec::new());"),

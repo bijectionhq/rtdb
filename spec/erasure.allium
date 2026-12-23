@@ -428,6 +428,10 @@ rule ImageDigestHidesItsObject {
     -- An older build let a root cover an erase that never had an entry, so such a head can also belong to a whole database.
     -- So the writer compares them once when it opens. Where the catalog names an own erase below its newest root and the ledger knows of none, it stores the incident as undecided, and the database opens and reads as the ledger says.
     -- With the entry back, the next writer puts the mark back. No failure of this comparison keeps the database closed.
+    -- Until then a descendant that was born below the erase and opened after the loss shows the erased rows, and no read of it refuses.
+    -- So the incident names the erase and the living descendants, and each collection pass raises it again and asks for the next pass, with or without a writer.
+    -- A later erase does not end it. It ends when a writer finds the entry again, when a person removes the incident, or when a disposal sweeps the ledger.
+    -- A dropped table keeps its last erase in the catalog, so a loss is noticed for its erases too.
     -- An own erase lies above the version that the line of the database begins after: the cut or the birth root of a fork, or the certified cut of a regional replacement. Once the birth root of a replacement retired, nothing shows that version, and nothing is compared.
     -- The catalog does not name an erase that closed units and reached no row, and a descendant does not hold the head of its ancestor. Neither notices that loss.
     -- The next entry follows the newest erase that the notice or the ledger as last read shows. An erase that only the catalog names stops no later one.

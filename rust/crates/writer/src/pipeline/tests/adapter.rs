@@ -7724,6 +7724,31 @@ async fn a_visibility_that_the_catalog_refuses_is_a_typed_refusal_and_a_deletion
     }
 }
 
+/// Nothing takes a table out of the catalog, so a loss is noticed also where the only table that the erase reached was dropped
+/// after it, or dropped and defined again.
+#[tokio::test]
+async fn a_dropped_table_still_names_its_erase_when_the_ledger_is_lost() {
+    use super::erasure::{lose_ledger, silent_erase_of};
+
+    for defined_again in [false, true] {
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let (mut root, epoch) = writer_with_history(&cell).await;
+        let mut steps = vec![put_unit(b"row", b"erase", UNIT), erase_unit(UNIT), drop_adapter_table()];
+        if defined_again { steps.push(define()); }
+        for (retry, step) in (1..).zip(steps) {
+            let step = submission(&cell, &root, retry, vec![], vec![step]);
+            assert!(matches!(submit(&mut root, epoch, step).await.adapter, Some(Evidence::Applied { .. })), "{retry}");
+        }
+        root.forks().retained_root(None).await.unwrap();
+        let position = newest_erase(&root, DATABASE).await;
+        drop(root);
+        lose_ledger(&cell, DATABASE).await;
+        cell.writer(DATABASE, 2).await;
+        assert_eq!(silent_erase_of(&cell, DATABASE).await, Some(position), "defined again: {defined_again}");
+    }
+}
+
 /// Unrun. A drop hides the rows of its table and deletes none of them, also where the table is defined again. An erase by
 /// unit names them, and the purge leaves no stored copy, although a pin still holds an instant of the old generation.
 #[tokio::test]

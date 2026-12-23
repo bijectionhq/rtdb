@@ -460,7 +460,7 @@
       ],
       "require": {
         "a ledger with a gap keeps what each erase job above its frontier claimed": "let active = self\\.storage\\.active_erases\\(issuer\\)\\.await\\?;[\\s\\S]*?since = since\\.earliest\\(active\\.listed\\.since\\(\\)\\);[\\s\\S]*?if active\\.short\\.is_some\\(\\) \\{[\\s\\S]*?erase_jobs\\.iter\\(\\)\\.filter\\(\\|\\&\\&\\(of, position\\)\\| of == issuer \\&\\& Some\\(position\\) > active\\.retired\\)",
-        "each pass over a database checks its ledger": "self\\.storage\\.active_erases\\(log\\.database\\(\\)\\)\\.await\\?;\\s*if !matches!\\(head\\.value, Head::End \\{ \\.\\. \\}\\) \\{[\\s\\S]*?collect_retired\\(",
+        "each pass over a database checks its ledger": "self\\.storage\\.active_erases\\(log\\.database\\(\\)\\)\\.await\\?;\\s*if self\\.storage\\.raise_silent_ledger\\(log\\.database\\(\\)\\)\\.await\\? \\{[\\s\\S]*?collected\\.revisit = Some\\([\\s\\S]*?\\}\\s*if !matches!\\(head\\.value, Head::End \\{ \\.\\. \\}\\) \\{[\\s\\S]*?collect_retired\\(",
         "a successor beside a loss keeps a ledger that lost an entry": "async fn owes_beside_loss\\([\\s\\S]*?let active = self\\.storage\\.active_erases\\(successor\\)\\.await\\?;[\\s\\S]*?Ok\\(!active\\.listed\\.is_empty\\(\\)[\\s\\S]*?\\|\\| active\\.short\\.is_some_and\\(\\|refused\\| refused\\.code != rtdb_erase_ledger::errors::MASKING_MARK_MISSING\\)\\)"
       }
     },

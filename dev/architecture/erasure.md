@@ -762,12 +762,42 @@ The catalog of the head can name an erase of a row below the newest root while t
 - The ledger was lost, with its mark. Then a descendant can show the erased row.
 - An older build stopped between the erase and its entry, and its next root covered the erase. Before 2026-12-22 no rule prevented that. Then the entry never existed, and the database is as whole as before.
 
-Nothing in the database tells the two apart, so nothing is refused. Each writer that opens stores the incident as `undecided` and counts it once, and the database opens, reads and erases as the ledger says.
-An operator looks for objects below `data/<domain>/erase-ledger/<database>/` in an older version of the bucket and in the recovery copy.
-If there are any, and the ledger still lists no entry, put them back with their pages. The next writer then finds an entry without a mark, and puts the mark back by itself.
-If a later erase was entered meanwhile, do not put them back: its entry took the first number, the mark counts one entry, and every reader would refuse. RTDB has no command that joins the two.
-If there are none, nothing shows that an entry ever existed. The incident ends with the next erase that is entered. Do not drop the database for it.
-A head states the schemas that its database admitted, and `db9b5d302f` of 2026-12-23 changed one that each opening admits. A database that a writer opened with an older build does not open at all ([schema admission](schema-admission-proposal.md)). By reading, then, no database that opens can have the second explanation, and the ledger was lost. No build has shown this yet, so the incident still names both.
+Nothing in the database tells the two apart, so nothing is refused.
+A head states the schemas that its database admitted, and `db9b5d302f` of 2026-12-23 changed one that each opening admits. A database that a writer opened with an older build does not open at all ([schema admission](schema-admission-proposal.md)).
+By reading, then, no database that opens can have the second explanation, and the ledger was lost. Once a real build has shown that, the writer can refuse such a ledger, and the incident ends.
+
+**What tells an operator.** The alert is `RtdbErasedRowsCanShow`.
+Each writer that opens stores the incident as `undecided` and counts it once (`rtdb_erase_ledger_silent_total`). It also arms a pass of collection.
+Each such pass counts it again (`rtdb_erasure_ledger_silent_total`) and asks for the next one ten minutes later, also when the database is parked or suspended.
+Both log lines name the database, the position of the erase, the number of living descendants and the first 32 of them.
+An erase that is entered later does not end the alert, because the descendants still miss the older one.
+
+**Which reads show the rows.** This is read in the code and not tried.
+
+| Read | Shows the erased rows |
+| --- | --- |
+| The database itself, at any cut, on a state that includes the erase | No. The erase stands in its own files and applies at every cut. |
+| The database itself, on a state from before the erase: a replica that is behind, or an older root | Yes, until it reaches the erase |
+| A descendant that was born at or above the erase | No. It inherits the erase with the files. |
+| A descendant that was born below the erase, in a process that read the ledger before the loss | No. It hides them until its lease on the ledger ends, and then it refuses with `rtdb.erasure/masking-mark-missing`. |
+| Such a descendant in a process that opened it after the loss | **Yes, in every kind of read:** present, as of an earlier time, followed, feed, analytical and export |
+| The same, for a row that the descendant wrote itself and whose erase it had already resolved | No. That stands in its own ledger. |
+| The same, for a file that the erase job had already rewritten | No. The rows are gone. |
+
+A flush or a compaction of such a descendant can copy the rows into files of its own, and its forks inherit them.
+
+**What to do, in this order.**
+
+1. Suspend each named descendant now (`Suspend` of `rtdb.cell.v1`, with the right to recover). That stops its writer and with it writes, present reads through the writer, reads that name a writer epoch, and feeds.
+   **It does not stop every read.** A read with a cut of its own on a replica, an analytical read and a family read open the suspended head and check only for a quarantine. Take the read right from the callers of the descendant as well, until step 2 or 3 is done.
+2. Look below `data/<domain>/erase-ledger/<database>/` in an older version of the bucket and in the recovery copy. If there is an entry, put it back with its pages.
+   From then on the ledger holds an entry without a mark, so every fresh read of a descendant is refused. Then wake the database: its next writer puts the mark back, the reads work and hide the rows, and the alert ends.
+   If a later erase was entered meanwhile, do not put them back: its entry took the first number, the mark counts one entry, and every reader would refuse. RTDB has no command that joins the two.
+3. If there is no copy, repeat the erase in each named descendant that still shows the rows. A suspended database takes an erase. Its forks need the same.
+   Then remove the object `lineage/<database>/lost-mark`, which ends the alert. While the ledger still holds no entry, the next writer stores it again.
+4. Resume the descendants, and give the read rights back.
+
+Do not drop the database for it.
 
 A regional replacement whose birth root retired is not compared, because nothing shows any more which erases are its own.
 

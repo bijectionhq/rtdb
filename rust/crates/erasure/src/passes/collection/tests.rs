@@ -2847,6 +2847,43 @@ mod erase_retirement {
         assert!(ledger_shorts(&cell) > before);
     }
 
+    /// The writer that found the loss may be gone. Each pass names the erase and the living descendants, also after a later
+    /// erase was entered, and asks for the next pass. It ends when a writer found the entry again.
+    #[tokio::test]
+    async fn a_silent_ledger_is_told_in_every_pass_until_its_entry_is_back() {
+        use rtdb_lineage::lineage::lost_mark::{LostMark, Outcome};
+
+        let (cell, ledger, _) = retirement_fixture();
+        cell.create(DATABASE).await;
+        let store = cell.store.as_ref();
+        let [living, disposed] = [111, 112].map(Uuid::from_u128);
+        for child in [living, disposed] {
+            lineage::record_child(store, DATABASE, child, lineage::Birth::fork(9, None, None), None).await.unwrap();
+        }
+        CollectionRecords::new(store).write_tombstone(disposed, None, DisposalEnd::Dropped { end: 9 }).await.unwrap();
+        let told = || cell.incidents.count(crate::incidents::LEDGER_SILENT_TOTAL);
+        let pass = async || cell.reclamation(DATABASE).collect_db(&cell.observer(DATABASE)).await.unwrap();
+        pass().await;
+        assert_eq!(told(), 0);
+
+        let lost = LostMark {
+            database: DATABASE, writer_epoch: 1, told_through: 7, owed: None, newest_entry: None, retired: None, silent: Some(4),
+            outcome: Outcome::Undecided,
+        };
+        lost.record(store).await.unwrap();
+        for seen in 1..=2 {
+            assert!(pass().await.revisit.is_some(), "the next pass is asked for");
+            assert_eq!(told(), seen);
+        }
+        assert_eq!(CollectionRecords::new(store).living_descendants(DATABASE).await.unwrap(), [living]);
+
+        erase_at(&cell, &ledger, DATABASE, 8).await;
+        assert!(cell.erasure.raise_silent_ledger(DATABASE).await.unwrap(), "the descendants still miss the older erase");
+        LostMark { newest_entry: Some(4), outcome: Outcome::Restored { erase: Some(4) }, ..lost }.record(store).await.unwrap();
+        assert!(!cell.erasure.raise_silent_ledger(DATABASE).await.unwrap());
+        assert_eq!(told(), 3);
+    }
+
     /// A missing entry is a loss until a disposal sweep may have deleted it. Neither the closed register nor the admission
     /// says that alone: relatives read the ledger of a database closed to readers, and a loss is admitted while forks live.
     #[tokio::test]

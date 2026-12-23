@@ -5,7 +5,7 @@
         "rust/crates/writer/src/pipeline/erasure.rs"
       ],
       "require": {
-        "a lost mark goes back only from the owner of the head, after its incident and with the owed erase": "(?s)async fn put_own_mark_back\\(.*?let told = self\\.told_by_the_log\\(\\)\\?;.*?lost\\.proved\\(told, owed, &remembered\\);.*?if seat\\.epoch != epoch\\.epoch \\|\\| !seat\\.matches_observed\\(&observed\\) \\{ return Err\\(rtdb_log::no_writer\\(\\)\\); \\}.*?\\.record\\(store\\)\\.await\\?;\\s*if new \\{ options\\.incidents\\.record\\(.*?let Some\\(proved\\) = proved else \\{ return Ok\\(false\\) \\};.*?over_lost_mark\\(lost, proved\\);.*?settle_fenced_family_hold\\(epoch\\)\\.await\\?;.*?record_owed_entry\\(&ledger, epoch, position\\)\\.await\\?;.*?publish_mask\\(&ledger, position\\)\\.await\\?;"
+        "a lost mark goes back only from the owner of the head, after its incident and with the owed erase": "(?s)async fn put_own_mark_back\\(.*?let told = self\\.told_by_the_log\\(\\)\\?;.*?lost\\.proved\\(told, owed, &remembered\\);.*?if seat\\.epoch != epoch\\.epoch \\|\\| !seat\\.matches_observed\\(&observed\\) \\{ return Err\\(rtdb_log::no_writer\\(\\)\\); \\}.*?\\.record\\(store\\)\\.await\\?;\\s*if let Some\\(erase\\) = silent \\{\\s*if new \\{ self\\.tell_silent_ledger\\(erase\\)\\.await; \\}.*?arm_erase_collection\\(options\\.database\\)\\.await\\?; \\}\\s*return Ok\\(false\\);\\s*\\}\\s*if new \\{ options\\.incidents\\.record\\(.*?let Some\\(proved\\) = proved else \\{ return Ok\\(false\\) \\};.*?over_lost_mark\\(lost, proved\\);.*?settle_fenced_family_hold\\(epoch\\)\\.await\\?;.*?record_owed_entry\\(&ledger, epoch, position\\)\\.await\\?;.*?publish_mask\\(&ledger, position\\)\\.await\\?;"
       }
     },
     {
