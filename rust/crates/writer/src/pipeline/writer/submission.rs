@@ -7,6 +7,9 @@ use super::stages::{Published, queue};
 use super::stages::{reply, sparse};
 use super::submission_time::{BurstTime, FrontierEvent};
 
+mod burst_step;
+use burst_step::{Ended, SendGate, holds_none, may_send, sends_again};
+
 pub(super) type Staged = queue::Staged<Work, Append>;
 
 /// One batch of a burst in flight (Logkeeper API-v1 §5.4): the writes it carries, in position order, and its outcome.
@@ -70,24 +73,6 @@ fn submitted(flight: &VecDeque<InFlight>) -> Option<(WriterEpoch, Lsn)> {
     flight.back().map(|batch| (batch.writer_epoch.epoch, batch.through))
 }
 
-/// A full seat can accept another claim after one landing. A refusal may reflect
-/// a failed predecessor, so drain the entire suffix before trying that claim again.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum SendGate {
-    Open,
-    Busy,
-    Drain,
-}
-
-impl SendGate {
-    fn after_landing(self, remaining: usize) -> Self {
-        match self {
-            Self::Drain if remaining > 0 => Self::Drain,
-            Self::Open | Self::Busy | Self::Drain => Self::Open,
-        }
-    }
-}
-
 /// Sealed pipeline state owning `Authority` across open sends, off-actor preparation,
 /// send gating (`Busy` / `Drain`), and terminal pre-claim stop.
 /// Illegal combinations (holding `Authority` while preparing, preparing while stopped,
@@ -105,9 +90,12 @@ enum BurstStage<A, P, W, E> {
 
 impl<A, P, W, E> BurstStage<A, P, W, E> {
     fn can_dispatch(&self, flight_len: usize, pipeline_depth: usize, back_holds: bool) -> bool {
-        matches!(self, Self::Idle | Self::Ready { gate: SendGate::Open, .. })
-            && (pipeline_depth == 0 || flight_len < pipeline_depth)
-            && !back_holds
+        let gate = match self {
+            Self::Idle => None,
+            Self::Ready { gate, .. } => Some(*gate),
+            Self::Preparing { .. } | Self::Stopped { .. } => return false,
+        };
+        may_send(gate, flight_len, pipeline_depth, back_holds)
     }
 
     fn allows_intake(&self) -> bool {
@@ -886,8 +874,8 @@ fn handle_append_failure<'a>(
             time.settled(sent_at, observed);
             failures.push((waiters, failed));
         }
-        let definite = failures.iter().all(|(_, failed)| matches!(failed, AppendFailed::Definite { .. }));
-        if definite {
+        let ends: Vec<Ended> = failures.iter().map(|(_, failed)| ended(failed)).collect();
+        if holds_none(&ends) {
             FrontierEvent::Rewound.report(database, submitted(flight));
         } else {
             FrontierEvent::Unknown.report(database, claimed);
@@ -898,11 +886,7 @@ fn handle_append_failure<'a>(
             } if batch.member_ceiling.is_some() => Some(*wall_us),
             _ => None,
         }).max();
-        // The frames are sealed for a segment that takes no later append, so only a new decision can land on the next one.
-        let refused = failures.iter().any(|(_, failure)| matches!(failure, AppendFailed::Definite {
-            error: AttemptError::SegmentLog(SegmentLogError::Refused), ..
-        }));
-        if definite && !refused && (wall_ahead.is_some() || !*resent && !stage.is_stopped()) {
+        if sends_again(&ends, wall_ahead.is_some(), *resent, stage.is_stopped()) {
             stage.reopen_gate();
             if wall_ahead.is_none() && let Some((prep, gate)) = stage.take_preparing() {
                 let outcome = match prep.task.await {
@@ -1014,6 +998,14 @@ async fn retry_wall_ahead(
     publish_decided(database, status, staged);
     FrontierEvent::Decided.report(database, None);
     true
+}
+
+fn ended(failed: &AppendFailed) -> Ended {
+    match failed {
+        AppendFailed::Definite { error: AttemptError::SegmentLog(SegmentLogError::Refused), .. } => Ended::Spent,
+        AppendFailed::Definite { .. } => Ended::Absent,
+        AppendFailed::Unknown(_) => Ended::MayHold,
+    }
 }
 
 /// The reply to a write whose batch was in flight behind one that failed (Logkeeper API-v1 §5.4): withdrawn when no

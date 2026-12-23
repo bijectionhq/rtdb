@@ -1,0 +1,121 @@
+{
+  "summary": "When a burst of the writer may send a group, and whether a failed group and those behind it are sent again. A refused claim waits until nothing is in flight, and a row of groups goes again only if no member of the log holds any of them.",
+  "caller_sources": [
+    "rust/crates/writer/src/pipeline/writer/submission.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::burst_step::SendGate::after_landing": "rust/crates/writer/src/pipeline/writer/submission/burst_step.rs",
+    "proof::burst_step::may_send": "rust/crates/writer/src/pipeline/writer/submission/burst_step.rs",
+    "proof::burst_step::holds_none": "rust/crates/writer/src/pipeline/writer/submission/burst_step.rs",
+    "proof::burst_step::sends_again": "rust/crates/writer/src/pipeline/writer/submission/burst_step.rs",
+    "proof::laws::a_row_that_goes_again_is_held_nowhere": "verification/verus/burst_step/laws.rs",
+    "proof::laws::one_group_that_may_be_held_ends_the_burst": "verification/verus/burst_step/laws.rs"
+  },
+  "controls": {
+    "a_refused_claim_goes_after_one_landing": {
+      "defect": "A refused claim is tried again while older groups are in flight.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/burst_step.rs",
+          "find": "Self::Drain if remaining > 0 => Self::Drain,",
+          "replace": "Self::Drain if remaining > 1 => Self::Drain,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/burst_step.rs",
+          "function": "after_landing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_send_passes_a_group_that_holds": {
+      "defect": "A group is sent behind one that waits for a roll or a reservation.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/burst_step.rs",
+          "find": "(depth == 0 || in_flight < depth) && !held\n}",
+          "replace": "(depth == 0 || in_flight < depth)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/burst_step.rs",
+          "function": "may_send",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "one_group_too_many_in_flight": {
+      "defect": "A burst sends one group more than the seat takes.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/burst_step.rs",
+          "find": "in_flight < depth) && !held\n}",
+          "replace": "in_flight <= depth) && !held\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/burst_step.rs",
+          "function": "may_send",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_group_that_may_be_held_goes_again": {
+      "defect": "A group that a member may hold is sent again, so its writes can apply twice.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/burst_step.rs",
+          "find": "if !matches!(ends[at], Ended::Absent) {",
+          "replace": "if matches!(ends[at], Ended::Spent) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/burst_step.rs",
+          "function": "sends_again",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_second_failure_goes_again": {
+      "defect": "A burst sends the same frames again without end.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/burst_step.rs",
+          "find": "rewinds || (!resent && !stopped)\n}",
+          "replace": "rewinds || !stopped\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/burst_step.rs",
+          "function": "sends_again",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unknown_row_is_told_as_rewound": {
+      "defect": "A row with a group that may be held is reported as absent.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/burst_step.rs",
+          "find": "if matches!(ends[at], Ended::MayHold) {",
+          "replace": "if false {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/burst_step.rs",
+          "function": "holds_none",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    }
+  }
+}
