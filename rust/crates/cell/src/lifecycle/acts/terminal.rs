@@ -450,7 +450,10 @@ impl LifecycleActs {
             (LossCall::Answer, Some((end_position, born))) => {
                 Ok(Some(loss_outcome(&self.pool, db, successor, end_position, born)))
             }
-            _ => Err(ended(db)),
+            _ => Err(match current {
+                Standing::Ended(decision) => over(db, decision),
+                Standing::Live { .. } => ended(db),
+            }),
         }
     }
 

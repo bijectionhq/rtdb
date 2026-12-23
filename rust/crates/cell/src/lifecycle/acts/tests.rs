@@ -1488,6 +1488,9 @@ async fn an_act_on_a_living_database_writes_no_due_once_the_head_has_ended() {
         refused(acts.clear_quarantine(db, &[2]).await, "the end of a quarantine");
         let time = acts.read(crate::lifecycle::desk::LifecycleRead::RestoreTime { db, as_of_micros: 55 }).await.unwrap_err();
         assert_eq!(time.is_gone(), gone, "the time of a restore after {end:?}: {time}");
+        if gone {
+            refused(acts.act(loss_of(db, Db(Uuid::from_u128(45)), "terminated by the operator")).await, "a declared loss");
+        }
         assert!(trace.derived.lock().is_empty(), "nothing reads the storage of an ended database");
         assert!(trace.events.lock().is_empty() && trace.reports.lock().is_empty());
 

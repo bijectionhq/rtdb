@@ -1984,6 +1984,7 @@ rule DeclareLostWaitsQuietWindowAndCleansUpOnNotLost {
     -- All operators of the Cell share the key's record.
     -- The first call records a plan create-only before any act: the lost database, its pool, one fresh successor id and the version of the lost head. Every call under the key dispatches the recorded plan.
     -- The same key with the same statement answers the first outcome, also after a lost reply, a restart during a wait, a change of the name or two calls at once. The key refuses any other statement.
+    -- Over an End that is no loss, a drop, a seal or a split, the call is refused as ended, because no repeat can succeed.
     -- A finished loss is answered from its record or from its End. Any other repeated call waits the whole quiet window again, because no earlier wait is recorded.
     -- The seal replaces the recorded head version alone. A call that finds another version refuses, and the operator declares again under a new key.
     -- The record lies in the control scope, whose receipts no sweep removes.
