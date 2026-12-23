@@ -37,6 +37,8 @@ use rtdb_blob::{
 use crate::unit_name::{KeyFamily, UnitName, is_unit};
 use crate::page_view::{PageView, UnitSource};
 use crate::digest_step::digest_is;
+use crate::damaged::StoredKind;
+use crate::recovery_point::{Reached, Recorded, Shipment};
 use crate::retirement::mutation_family;
 use crate::{
     SealedPages, StoredUnit,
@@ -196,6 +198,13 @@ struct Leased {
     insertion: Option<(CacheInsertion, [u8; 32])>,
 }
 
+/// Whether `error` says that bytes are not those that a record gives, or can no longer be compared with it.
+fn unlike_record(error: &Error) -> bool {
+    // A damaged header can also name a keyring that does not exist or is another lineage's.
+    matches!(error, Error::CorruptUnit { .. } | Error::InvalidRange { .. } | Error::KeyPunctured { .. }
+        | Error::UnitKeyMissing { .. } | Error::ForeignKeyring { .. })
+}
+
 /// What a cached or peer-served copy opened to.
 enum Opened { Verified(Leased), Mismatched }
 
@@ -331,25 +340,110 @@ impl UnitStore {
         Ok((plaintext, sha256(&sealed)))
     }
 
-    /// Sends the original stored bytes of an immutable object in a checked recovery image.
-    /// A sealed family retains its existing unit header and ciphertext.
-    pub async fn ship_recovery_object(&self, key: &ObjectKey) -> Result<()> {
-        if self.recovery_history.is_none() { return self.require_local_history(key).await; }
-        let family = KeyFamily::of(key)?;
-        if !family.ships_to_recovery() {
+    /// Sends the original stored bytes of an object that a checked recovery image reaches, once they are the bytes that the
+    /// object's name records. Bytes that are not are never sent, and only a whole copy of an earlier shipment then holds
+    /// the object. A sealed family retains its existing unit header and ciphertext.
+    pub async fn ship_recovery_object(&self, reached: &Reached) -> Result<Shipment> {
+        let Reached { key, recorded } = reached;
+        let Some(history) = &self.recovery_history else {
+            return self.require_local_history(key).await.map(|()| Shipment::Held);
+        };
+        if !KeyFamily::of(key)?.ships_to_recovery() {
             return Err(Error::InvalidKey(key.to_string()));
         }
-        let stored = self.inner.read_object(key, ObjectRead::Fresh, &self.read_ctx.current()).await?;
-        if family.space() == FamilySpace::Unit {
-            UnitHeader::parse(key, &stored)?;
+        let stored = match self.inner.read_object(key, ObjectRead::Fresh, &self.read_ctx.current()).await {
+            Err(missing @ Error::MissingObject(_)) => return Ok(Shipment::Missing(missing.into())),
+            stored => stored?,
+        };
+        match self.hold_to_record(key, recorded, &stored).await {
+            Ok(()) => self.send_copy(history.as_ref(), key, stored).await,
+            Err(error) if unlike_record(&error) => {
+                let error = self.damaged.found(key, StoredKind::Object, error.into());
+                Ok(if self.copy_is_recorded(history.as_ref(), key, recorded).await? { Shipment::Held } else { Shipment::Missing(error) })
+            }
+            Err(error) => Err(error),
         }
-        self.ship_copy(key, stored).await
+    }
+
+    /// Whether the recovery history holds the bytes of `key` that its name records, from an earlier shipment.
+    async fn copy_is_recorded(&self, history: &dyn RecoveryCopies, key: &ObjectKey, recorded: &Recorded) -> Result<bool> {
+        if !self.transfer_registered(key, history.bucket_name()).await? { return Ok(false); }
+        let Some(copy) = history.read(key).await? else { return Ok(false) };
+        match self.hold_to_record(key, recorded, &copy).await {
+            Ok(()) => Ok(true),
+            Err(error) if unlike_record(&error) => {
+                self.damaged.found(key, StoredKind::RecoveryCopy, error.into());
+                Ok(false)
+            }
+            Err(error) => Err(error),
+        }
+    }
+
+    /// Holds the stored bytes of `key` to what the object that names it records of them.
+    async fn hold_to_record(&self, key: &ObjectKey, recorded: &Recorded, stored: &[u8]) -> Result<()> {
+        match recorded {
+            Recorded::Stored(digest) if digest_is(digest, &sha256(stored)) => Ok(()),
+            Recorded::Stored(_) => Err(digest_mismatch(key)),
+            Recorded::Opened(digest) => self.opens_to(key, stored, digest).await,
+            Recorded::OpenedUntilErased(digest) => match self.opens_to(key, stored, digest).await {
+                Err(Error::KeyPunctured { .. }) => self.open_what_is_left(key, stored).await,
+                opened => opened,
+            },
+            Recorded::SealAlone => self.open_what_is_left(key, stored).await,
+        }
+    }
+
+    async fn opens_to(&self, key: &ObjectKey, sealed: &[u8], expected: &[u8; 32]) -> Result<()> {
+        match self.opened(key, sealed, expected).await? {
+            Opened::Verified(_) => Ok(()),
+            Opened::Mismatched => Err(digest_mismatch(key)),
+        }
+    }
+
+    /// Opens each chunk of a unit whose page still has its key. A punctured page holds nothing that a reader could take for
+    /// something else.
+    async fn open_what_is_left(&self, key: &ObjectKey, sealed: &[u8]) -> Result<()> {
+        let header = UnitHeader::parse(key, sealed)?;
+        let truncated = || Error::CorruptUnit { key: key.to_string(), reason: "The unit's length differs from its header's".into() };
+        if sealed.len() as u64 != header.sealed_length() { return Err(truncated()); }
+        let (keyring, lease) = match self.range_lease(key, header.seal).await {
+            Err(Error::KeyPunctured { .. }) => return Ok(()),
+            leased => leased?,
+        };
+        for chunk in 0..header.chunk_count() {
+            let chunks = chunk..chunk + 1;
+            let physical = header.physical(&chunks);
+            let bytes = usize::try_from(physical.start).ok().zip(usize::try_from(physical.end).ok())
+                .and_then(|(start, end)| sealed.get(start..end)).ok_or_else(truncated)?;
+            match header.open_chunks(unit::Opening::Cached(&keyring, &lease), key, chunks, bytes) {
+                Ok(_) | Err(Error::KeyPunctured { .. }) => {}
+                Err(error) => return Err(error),
+            }
+        }
+        Ok(())
     }
 
     async fn ship_copy(&self, key: &ObjectKey, bytes: Bytes) -> Result<()> {
         let Some(history) = &self.recovery_history else { return self.require_local_history(key).await };
+        match self.send_copy(history.as_ref(), key, bytes).await? {
+            Shipment::Held => Ok(()),
+            Shipment::Missing(_) => Err(Error::ConflictingObject(key.to_string())),
+        }
+    }
+
+    /// Sends checked bytes. The names of the recovery history are create-only, so other bytes under `key` stay, and the
+    /// comparison of each later shipment tells of them.
+    async fn send_copy(&self, history: &dyn RecoveryCopies, key: &ObjectKey, bytes: Bytes) -> Result<Shipment> {
         self.register_transfer(key, history.bucket_name()).await?;
-        history.ship(key, bytes).await
+        match history.ship(key, bytes).await {
+            Ok(()) => Ok(Shipment::Held),
+            Err(Error::ConflictingObject(_)) => {
+                let differs = rtdb_value::error::Anomaly::from_code(crate::errors::RECOVERY_COPY_DIFFERS,
+                    "The recovery history holds other bytes under the object's name");
+                Ok(Shipment::Missing(self.damaged.found(key, StoredKind::RecoveryCopy, differs)))
+            }
+            Err(error) => Err(error),
+        }
     }
 
     pub(crate) async fn retire_recovery_copy(&self, key: &ObjectKey, bucket: &str) -> Result<()> {
@@ -1815,6 +1909,11 @@ mod tests {
             }
         }
 
+        async fn overwrite(&self, key: &ObjectKey, bytes: Bytes) {
+            self.delete(key).await.unwrap();
+            self.put(key, bytes).await.unwrap();
+        }
+
         /// Every object the leaf holds, named by its domain-relative key.
         async fn list(&self, _: Option<&ObjectKey>) -> Result<Vec<StoredObject>> {
             let entries = rtdb_blob::list_all(&*self.0, None, rtdb_blob::DEFAULT_LIST_PAGE_LIMIT, &ReadContext::foreground()).await?;
@@ -1995,6 +2094,21 @@ mod tests {
         assert!(store.begin_create(&key).await.is_err());
     }
 
+    fn opens_to(key: &ObjectKey, plaintext: &[u8]) -> Reached {
+        Reached { key: key.clone(), recorded: Recorded::Opened(sha256(plaintext)) }
+    }
+
+    fn held(shipment: Shipment) {
+        if let Shipment::Missing(error) = shipment { panic!("the recovery point misses the object: {error}") }
+    }
+
+    fn missing(shipment: Shipment) -> rtdb_value::error::Anomaly {
+        match shipment {
+            Shipment::Missing(error) => error,
+            Shipment::Held => panic!("the recovery point counts the object as held"),
+        }
+    }
+
     #[derive(Clone, Default)]
     struct RecoveryBucket {
         name: Option<&'static str>,
@@ -2094,8 +2208,9 @@ mod tests {
         writer.untagged_publication(LINEAGE).put_unit(
             &name(&key), &rtdb_layout::FIXED, Bytes::from_static(b"shared page"),
         ).await.unwrap();
+        let page = opens_to(&key, b"shared page");
         let stale = RetirementProbe::begin(&local, &key).await.unwrap();
-        assert!(writer.ship_recovery_object(&key).await.is_err());
+        assert!(writer.ship_recovery_object(&page).await.is_err());
         let copy = history.get(&key);
         assert!(!copy.is_empty());
         assert!(!stale.close(&local).await.unwrap());
@@ -2105,10 +2220,10 @@ mod tests {
         let (reopened, _) = UnitStore::open_provider(opened, Arc::clone(local.keys()), PlaintextTier::Off).unwrap();
         let replacement = RecoveryBucket { name: Some("replacement"), ..Default::default() };
         let wrong = reopened.clone().with_recovery_history(replacement.clone());
-        assert!(wrong.ship_recovery_object(&key).await.is_err());
-        assert!(reopened.ship_recovery_object(&key).await.is_err());
+        assert!(wrong.ship_recovery_object(&page).await.is_err());
+        assert!(reopened.ship_recovery_object(&page).await.is_err());
         let original = reopened.clone().with_recovery_history(RecoveryBucket { lose_reply: false, ..history.clone() });
-        original.ship_recovery_object(&key).await.unwrap();
+        held(original.ship_recovery_object(&page).await.unwrap());
         assert!(RetirementProbe::begin(&original, &key).await.unwrap().close(&original).await.unwrap());
         let retirement = ObjectRetirement::new(Arc::new(handle));
         for store in [&reopened, &wrong] {
@@ -2118,7 +2233,7 @@ mod tests {
         }
         assert!(replacement.copies.lock().is_empty());
         assert_eq!(history.get(&key), copy);
-        assert!(original.ship_recovery_object(&key).await.is_err());
+        assert!(original.ship_recovery_object(&page).await.is_err());
         retirement.retire(&original, &key).await.unwrap();
         assert!(history.get(&key).is_empty());
         assert!(matches!(original.head_fresh(&key).await, Err(Error::MissingObject(_))));
@@ -2210,12 +2325,13 @@ mod tests {
         let store = local.clone().with_recovery_history(history.clone());
         let key = ObjectKey::new("db/d/roots/1").unwrap();
         store.put(&key, Bytes::from_static(b"root")).await.unwrap();
-        store.ship_recovery_object(&key).await.unwrap();
+        let root = Reached { key: key.clone(), recorded: Recorded::Stored(sha256(b"root")) };
+        held(store.ship_recovery_object(&root).await.unwrap());
         let retirement = crate::retirement::ObjectRetirement::new(Arc::new(handle));
         assert!(crate::retirement::RetirementProbe::begin(&local, &key).await.unwrap().close(&local).await.unwrap());
         assert!(retirement.retire(&local, &key).await.is_err());
         assert_eq!(&history.get(&key)[..], b"root");
-        assert!(store.ship_recovery_object(&key).await.is_err());
+        assert!(store.ship_recovery_object(&root).await.is_err());
         retirement.retire(&store, &key).await.unwrap();
         assert!(history.get(&key).is_empty());
     }
@@ -2228,11 +2344,84 @@ mod tests {
         let key = ObjectKey::new("catalog/a").unwrap();
         store.untagged_publication(LINEAGE).put_unit(&name(&key), &rtdb_layout::FIXED, Bytes::from_static(b"page")).await.unwrap();
 
-        store.ship_recovery_object(&key).await.unwrap();
+        held(store.ship_recovery_object(&opens_to(&key, b"page")).await.unwrap());
         let recovered = replica.get(&key);
         assert_eq!(recovered, raw.read_object(&key, ObjectRead::Whole).await.unwrap());
         assert_ne!(recovered, Bytes::from_static(b"page"));
-        assert!(matches!(store.ship_recovery_object(&ObjectKey::new("collection/roots/a").unwrap()).await, Err(Error::InvalidKey(_))));
+        assert!(matches!(store.ship_recovery_object(&opens_to(&ObjectKey::new("collection/roots/a").unwrap(), b"")).await, Err(Error::InvalidKey(_))));
+    }
+
+    #[tokio::test]
+    async fn damaged_bytes_are_never_shipped_and_the_point_is_told_what_it_misses() {
+        let (raw, store, _) = store().await;
+        let recorder = Arc::new(rtdb_observe::recording::IncidentRecorder::default());
+        let replica = RecoveryBucket::default();
+        let store = store.with_damage_told_to(recorder.clone()).with_recovery_history(replica.clone());
+        let key = ObjectKey::new("~objects/a/1").unwrap();
+        let stored = store.untagged_publication(LINEAGE).put_unit(&name(&key), &rtdb_layout::FIXED, Bytes::from_static(b"rows")).await.unwrap();
+        let whole = raw.read_object(&key, ObjectRead::Whole).await.unwrap();
+        let mut damaged = whole.to_vec();
+        *damaged.last_mut().unwrap() ^= 1;
+        let object = |recorded| Reached { key: key.clone(), recorded };
+        let records = [Recorded::Stored(stored.sha256), Recorded::Opened(sha256(b"rows")), Recorded::OpenedUntilErased(sha256(b"rows")), Recorded::SealAlone];
+
+        raw.overwrite(&key, damaged.into()).await;
+        for recorded in records {
+            let lost = missing(store.ship_recovery_object(&object(recorded)).await.unwrap());
+            assert_eq!((lost.code, &lost.context["key"]), (rtdb_blob::error::CORRUPT_UNIT, &serde_json::json!(key.to_string())));
+        }
+        assert!(replica.copies.lock().is_empty());
+        assert_eq!(recorder.count(crate::damaged::OBJECT_DAMAGED_TOTAL), 1, "one object is told once");
+
+        raw.overwrite(&key, whole.clone()).await;
+        for recorded in records { held(store.ship_recovery_object(&object(recorded)).await.unwrap()); }
+        assert_eq!(replica.get(&key), whole);
+        let other = missing(store.ship_recovery_object(&object(Recorded::Stored([0; 32]))).await.unwrap());
+        assert_eq!(other.code, rtdb_blob::error::CORRUPT_UNIT, "whole bytes are not those of another record");
+    }
+
+    #[tokio::test]
+    async fn a_whole_copy_holds_a_damaged_object_and_a_damaged_copy_is_told() {
+        let (raw, store, _) = store().await;
+        let recorder = Arc::new(rtdb_observe::recording::IncidentRecorder::default());
+        let replica = RecoveryBucket::default();
+        let store = store.with_damage_told_to(recorder.clone()).with_recovery_history(replica.clone());
+        let key = ObjectKey::new("~objects/a/1").unwrap();
+        let stored = store.untagged_publication(LINEAGE).put_unit(&name(&key), &rtdb_layout::FIXED, Bytes::from_static(b"rows")).await.unwrap();
+        let object = Reached { key: key.clone(), recorded: Recorded::Stored(stored.sha256) };
+        held(store.ship_recovery_object(&object).await.unwrap());
+        let whole = replica.get(&key);
+
+        replica.copies.lock().insert(key.clone(), Bytes::from_static(b"damaged copy"));
+        let differs = missing(store.ship_recovery_object(&object).await.unwrap());
+        assert_eq!((differs.code, &differs.context["key"]), (crate::errors::RECOVERY_COPY_DIFFERS, &serde_json::json!(key.to_string())));
+        assert_eq!(&replica.get(&key)[..], b"damaged copy", "the name takes no other bytes");
+        raw.overwrite(&key, Bytes::from_static(b"damaged")).await;
+        assert_eq!(missing(store.ship_recovery_object(&object).await.unwrap()).code, rtdb_blob::error::CORRUPT_UNIT);
+
+        replica.copies.lock().insert(key.clone(), whole.clone());
+        held(store.ship_recovery_object(&object).await.unwrap());
+        assert_eq!(replica.get(&key), whole);
+        let told: Vec<_> = recorder.take().into_iter().map(|incident| incident.detail).collect();
+        assert_eq!(told.len(), 2, "the copy and the object are told apart, and each once: {told:?}");
+    }
+
+    #[tokio::test]
+    async fn an_erased_page_is_shipped_only_where_its_name_can_outlive_it() {
+        let (raw, store, _) = store().await;
+        let replica = RecoveryBucket::default();
+        let store = store.with_recovery_history(replica.clone());
+        let key = ObjectKey::new("~objects/a/1").unwrap();
+        let stored = store.untagged_publication(LINEAGE).put_unit(&name(&key), &rtdb_layout::FIXED, Bytes::from_static(b"staged")).await.unwrap();
+        puncture(&store, &raw, &key).await;
+        let object = |recorded| Reached { key: key.clone(), recorded };
+
+        assert_eq!(missing(store.ship_recovery_object(&object(Recorded::Opened(sha256(b"staged")))).await.unwrap()).code, rtdb_blob::error::UNIT_UNREADABLE);
+        assert!(replica.copies.lock().is_empty());
+        for recorded in [Recorded::OpenedUntilErased(sha256(b"staged")), Recorded::SealAlone, Recorded::Stored(stored.sha256)] {
+            held(store.ship_recovery_object(&object(recorded)).await.unwrap());
+        }
+        assert_eq!(replica.get(&key), raw.read_object(&key, ObjectRead::Whole).await.unwrap());
     }
 
     #[tokio::test]

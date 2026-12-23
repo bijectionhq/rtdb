@@ -2828,7 +2828,7 @@ class TransactionShellTests(ShellCase):
             ("staging reachability follows the authenticated directory's part references",
              "let part = StagingPartRef::decode(&row.value)?;", ""),
             ("protected staged page inventory needs no payload key",
-             "if !visit(ObjectKey::new(chunk.object_key())?)", "if false"),
+             "if !visit(Reached { key: ObjectKey::new(chunk.object_key())?, recorded })", "if false"),
             ("current roots protect staging while historical birth roots exclude it",
              "if !historical {\n                if !BoundedCatalog::visit_staging_objects",
              "if historical {\n                if !BoundedCatalog::visit_staging_objects"),

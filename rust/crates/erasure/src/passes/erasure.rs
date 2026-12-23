@@ -43,7 +43,7 @@ use rtdb_value::ordered_hex::{parse_simple_uuid, parse_u64_hex16};
 use rtdb_catalog::CatalogTrie;
 use rtdb_catalog::Successors;
 use rtdb_blob::{Walked, key::ObjectKey};
-use rtdb_unit_store::unit_store::UnitStore;
+use rtdb_unit_store::{recovery_point::{Reached, Recorded}, unit_store::UnitStore};
 use rtdb_unit_store::page_view::{PageView, PatchPage};
 use rtdb_unit_store::keyrings::{KeyringRead, PublicationKeys, Successor};
 use rtdb_reclaim_ledger::collection::{Claim, CollectionRecords};
@@ -381,11 +381,16 @@ pub(crate) async fn erase_scope(storage: &ErasureStorage, issuer: Uuid) -> Resul
 /// records them. An object that a whole walk omits is one collection may delete.
 pub(crate) async fn successor_objects(
     store: &UnitStore, units: &UnitStore, file: &publication::File,
-) -> Result<Walked<Vec<ObjectKey>, Anomaly>> {
+) -> Result<Walked<Vec<Reached>, Anomaly>> {
     let objects: Vec<ObjectKey> = [file.data.as_ref(), file.metadata.as_ref()].into_iter()
         .map(sealed_object).filter_map(Result::transpose).map(|object| object.map(|(key, _, _)| key)).collect::<Result<_>>()?;
     let count = objects.len();
-    Ok(follow_successors(store, units, objects, SuccessorWalk::Reach).await?.map(|mut walk| walk.objects.split_off(count)))
+    Ok(follow_successors(store, units, objects, SuccessorWalk::Reach).await?.map(|mut walk| {
+        walk.objects.split_off(count).into_iter().map(|key| {
+            let recorded = walk.recorded.get(&key).copied().unwrap_or(Recorded::SealAlone);
+            Reached { key, recorded }
+        }).collect()
+    }))
 }
 
 /// `keys` and every patch and replacement they lead to, as the key home's primary records them, for a settlement that
@@ -407,6 +412,8 @@ pub(crate) struct Replaced {
     pub(crate) links: Vec<(ObjectKey, ObjectKey)>,
     /// The objects that the walk could not look behind: each is gone or damaged. A walk is gapped exactly when there is one.
     pub(crate) unfollowed: Vec<ObjectKey>,
+    /// What a replacing descriptor records of its objects. The keyring that names a patch records nothing of its bytes.
+    pub(crate) recorded: BTreeMap<ObjectKey, Recorded>,
 }
 
 #[derive(Clone, Copy)]
@@ -452,7 +459,7 @@ async fn follow_successors(
 ) -> Result<Walked<Replaced, Anomaly>> {
     let mut seen: BTreeSet<ObjectKey> = keys.iter().cloned().collect();
     let mut all = keys.clone();
-    let (mut links, mut unfollowed) = (Vec::new(), Vec::new());
+    let (mut links, mut unfollowed, mut recorded) = (Vec::new(), Vec::new(), BTreeMap::new());
     let mut gap: Option<Anomaly> = None;
     let mut pending = keys;
     while let Some(key) = pending.pop() {
@@ -510,8 +517,9 @@ async fn follow_successors(
                         }
                         result => result?,
                     };
-                    for object in replacement.file.physical_keys() {
-                        let object = object?;
+                    for object in replacement.file.recorded_objects() {
+                        let Reached { key: object, recorded: bytes } = object?;
+                        recorded.insert(object.clone(), bytes);
                         links.push((patch.clone(), object.clone()));
                         if seen.insert(object.clone()) {
                             all.push(object.clone());
@@ -529,7 +537,7 @@ async fn follow_successors(
             }
         }
     }
-    Ok(Walked::new(Replaced { objects: all, links, unfollowed }, gap))
+    Ok(Walked::new(Replaced { objects: all, links, unfollowed, recorded }, gap))
 }
 
 /// What an erase job did for one erase.

@@ -21,6 +21,10 @@ pub enum StoredKind {
     DataFile,
     Metadata,
     SeriesBlock,
+    /// An object that a pass handles by its name alone.
+    Object,
+    /// The copy of an object in the recovery history.
+    RecoveryCopy,
 }
 
 impl StoredKind {
@@ -29,6 +33,8 @@ impl StoredKind {
             Self::DataFile => "data file",
             Self::Metadata => "metadata file",
             Self::SeriesBlock => "series block",
+            Self::Object => "object",
+            Self::RecoveryCopy => "recovery copy of",
         }
     }
 }
@@ -38,7 +44,8 @@ impl StoredKind {
 #[derive(Default)]
 pub struct DamagedObjects {
     incidents: Option<Arc<dyn IncidentSink>>,
-    told: Mutex<BTreeSet<ObjectKey>>,
+    /// Each object told, and apart from it its recovery copy.
+    told: Mutex<BTreeSet<(ObjectKey, bool)>>,
 }
 
 impl DamagedObjects {
@@ -50,7 +57,7 @@ impl DamagedObjects {
     /// such read of the object raises an incident. Any other error is unchanged.
     pub fn found(&self, object: &ObjectKey, kind: StoredKind, error: Anomaly) -> Anomaly {
         if !error.is(&Kind::Fault(FaultKind::CorruptObject)) { return error; }
-        if self.first(object) {
+        if self.first(object, kind == StoredKind::RecoveryCopy) {
             let detail = format!("The {} {object} is damaged: {}", kind.name(), error.code.name);
             match &self.incidents {
                 Some(incidents) => incidents.record(Incident::new(OBJECT_DAMAGED_TOTAL, crate::errors::OBJECT_DAMAGED.name, detail)),
@@ -60,11 +67,12 @@ impl DamagedObjects {
         if error.context.contains_key("key") { error } else { error.with_context("key", object.to_string().into()) }
     }
 
-    fn first(&self, object: &ObjectKey) -> bool {
+    fn first(&self, object: &ObjectKey, copy: bool) -> bool {
+        let told_as = (object.clone(), copy);
         let mut told = self.told.lock();
-        if told.contains(object) { return false; }
+        if told.contains(&told_as) { return false; }
         if told.len() >= REMEMBERED { told.clear(); }
-        told.insert(object.clone())
+        told.insert(told_as)
     }
 }
 
@@ -89,6 +97,17 @@ mod tests {
         assert_eq!(told.len(), 2);
         assert_eq!(told[0].detail, "The metadata file ~objects/a is damaged: test/read");
         assert_eq!((told[0].kind, told[0].code), (METRICS[0].0, METRICS[0].1.name));
+    }
+
+    #[test]
+    fn a_damaged_copy_is_told_beside_its_damaged_object() {
+        let recorder = Arc::new(IncidentRecorder::default());
+        let damaged = DamagedObjects::telling(recorder.clone());
+        for kind in [StoredKind::DataFile, StoredKind::RecoveryCopy, StoredKind::Object, StoredKind::RecoveryCopy] {
+            damaged.found(&key("a"), kind, failed(FaultKind::CorruptObject));
+        }
+        let told: Vec<_> = recorder.take().into_iter().map(|incident| incident.detail).collect();
+        assert_eq!(told, ["The data file ~objects/a is damaged: test/read", "The recovery copy of ~objects/a is damaged: test/read"]);
     }
 
     #[test]

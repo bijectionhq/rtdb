@@ -121,6 +121,14 @@ impl ErasureStorage {
         }
     }
 
+    /// The same passes over a store that ships to `copies`, as a node with a recovery region opens it.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn shipping_to(mut self, copies: impl rtdb_unit_store::unit_store::RecoveryCopies + Clone + 'static) -> Self {
+        self.store = Arc::new(self.store.as_ref().clone().with_recovery_history(copies.clone()));
+        self.units = self.units.with_recovery_history(copies);
+        self
+    }
+
     pub fn with_frame_facts(mut self, facts: &'static dyn rtdb_history::frame_facts::FrameFacts) -> Self {
         self.frame_facts = facts;
         self

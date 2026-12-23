@@ -30,6 +30,9 @@ pub const PUBLICATION_DESCRIPTOR: Code =
 pub const RECORD_KEY_LEASE: Code =
     Code::new("rtdb.log/record-key-lease", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const RECORD_PAYLOAD: Code = Code::new("rtdb.log/record-payload", Kind::Fault(FaultKind::Internal));
+/// The recovery history holds other bytes under an object's name than those the object's own record gives.
+pub const RECOVERY_COPY_DIFFERS: Code =
+    Code::new("rtdb.storage/recovery-copy-differs", Kind::Fault(FaultKind::CorruptObject));
 pub const TOKEN_AUTHORITY_METADATA: Code = Code::new("rtdb/token-authority-metadata", Kind::Fault(FaultKind::Internal));
 pub const TOKEN_AUTHORITY_UNAVAILABLE: Code =
     Code::new("rtdb/token-authority-unavailable", Kind::Unavailable(UnavailableKind::Unavailable));

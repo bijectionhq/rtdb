@@ -36,9 +36,8 @@ The copy is taken only if its digest is the recorded one, and only then is it op
 A descriptor that records no digest gives nothing to compare with, and its object is not repaired.
 The tag, the header and the metadata of the copy are its own claims, and none of them is read as evidence.
 
-One gap has to close first.
-`ship_recovery_object` parses only the header of what it ships, so a file that was damaged before its first shipment gets a damaged copy, and the copy is create-only.
-The shipment has to compare the digest of the descriptor before it sends.
+A shipment makes the same comparison before it sends, so bytes that were damaged here before their first shipment get no copy.
+A copy that was shipped before that comparison existed, or that was damaged in the recovery region, is found by the next pass: `ship_recovery_object` compares it, raises the incident for the recovery copy and refuses the point.
 
 ## Who writes it back
 

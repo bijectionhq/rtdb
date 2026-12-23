@@ -526,6 +526,13 @@ entity PublicationReceipt {
 -- Replacing a bucket under its old name or rolling back admission registers violates this premise.
 -- The recovery history bucket uses the cell's recovery region and domain KMS replica.
 -- Ordinary object access belongs to the cell's node roles, subject to the member OU and pool-tag gates.
+-- Before an object goes to the recovery history its bytes are held to what the object that names it records: the digest of the stored bytes in a file's descriptor or a sketch page's reference, the digest of the opened bytes in a catalog page's, a staged page's or a cold manifest's reference.
+-- The keyring that names an erase patch records no digest, so a patch has to open under its seal, page by page, as far as its pages still have keys. A staged payload that an erase punctured is held to the same.
+-- Bytes that differ are never sent. They raise `rtdb_stored_object_damaged_total`, and the pass ships the other objects.
+-- The root object is sent last, and its presence is the claim that the point is complete. A point that misses an object keeps its root back and refuses rtdb.erasure/recovery-point-incomplete, which says how many objects it misses and names the first sixteen. Nothing is collected in that pass, so an earlier point keeps what it names.
+-- A damaged object does not hold the point back while the recovery history holds a copy with the recorded bytes.
+-- The names of the recovery history take one object for good. Each pass compares the copy that is there with the checked bytes, and a copy that differs raises the same incident and is missing from the point. RTDB does not replace it.
+-- An erase ledger object that comes back from its copy has to open under its seal, and the entry then has to say what the committed record of the erase says before its mark advances. A certified image is read against the digests that its certificate signs.
 -- What the loss of the region costs a database is its acknowledged versions above the newest certified cut.
 -- The node that writes a database exports that number and the witness time of the cut, and ServingScope and ConfirmScopes state the covered version, that time and the time of the reading.
 -- A cell that states maxUncoveredCommits refuses a user write rtdb/region-uncovered when its version would exceed the covered version by more than that number. Nothing is written, and a newer image admits it again.

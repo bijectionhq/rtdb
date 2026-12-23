@@ -901,7 +901,7 @@ impl<'a> ErasePlan<'a> {
                 let successors = super::successor_objects(
                     self.storage.store().as_ref(), self.storage.units(), &file.descriptor,
                 ).await?.whole()?;
-                if successors.iter().any(|object| super::condemned_by(object.as_str()) == Some((issuer, position))) {
+                if successors.iter().any(|object| super::condemned_by(object.key.as_str()) == Some((issuer, position))) {
                     return Ok(true);
                 }
             }

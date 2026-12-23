@@ -3536,6 +3536,62 @@ async fn parked_with_two_rows(cell: &Cell, handle: &DatabaseLog, cold: Versioned
     writer.seat_lifecycle().seal_parked(parked).await.unwrap()
 }
 
+/// A recovery bucket in memory that keeps what was shipped, by name.
+#[derive(Clone, Default)]
+struct Shipped(Arc<std::sync::Mutex<std::collections::BTreeMap<rtdb_blob::key::ObjectKey, bytes::Bytes>>>);
+
+impl Shipped {
+    fn take(&self) -> std::collections::BTreeMap<rtdb_blob::key::ObjectKey, bytes::Bytes> { std::mem::take(&mut *self.0.lock().unwrap()) }
+}
+
+#[async_trait::async_trait]
+impl rtdb_unit_store::unit_store::RecoveryCopies for Shipped {
+    fn bucket_name(&self) -> &str { "recovery" }
+
+    async fn ship(&self, key: &rtdb_blob::key::ObjectKey, sealed: bytes::Bytes) -> rtdb_blob::error::Result<()> {
+        if *self.0.lock().unwrap().entry(key.clone()).or_insert_with(|| sealed.clone()) == sealed { return Ok(()); }
+        Err(rtdb_blob::error::Error::ConflictingObject(key.to_string()))
+    }
+
+    async fn read(&self, key: &rtdb_blob::key::ObjectKey) -> rtdb_blob::error::Result<Option<bytes::Bytes>> { Ok(self.0.lock().unwrap().get(key).cloned()) }
+
+    async fn retire(&self, key: &rtdb_blob::key::ObjectKey) -> rtdb_blob::error::Result<()> {
+        self.0.lock().unwrap().remove(key);
+        Ok(())
+    }
+}
+
+#[tokio::test]
+async fn a_recovery_point_that_misses_a_damaged_object_ships_the_others_and_names_it_instead_of_its_root() {
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    parked_with_two_rows(&cell, &handle, cold).await;
+    let shipped = Shipped::default();
+    let passes = cell.passes.clone().shipping_to(shipped.clone());
+    let pass = Reclamation::over(&passes, cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement);
+    pass.collect_db(&handle).await.unwrap();
+    let whole = shipped.take();
+    let root = |key: &rtdb_blob::key::ObjectKey| rtdb_fold_persisted::durable_roots::root_key_identity(DATABASE, key).is_some();
+    assert_eq!(whole.keys().filter(|key| root(key)).count(), 1, "the root object says that the point is complete");
+    let object = whole.keys().find(|key| key.as_str().starts_with("~objects/")).expect("the root reaches a file").clone();
+
+    let mut damaged = whole[&object].to_vec();
+    *damaged.last_mut().unwrap() ^= 1;
+    cell.plant(&object, damaged.into()).await;
+    let refused = pass.collect_db(&handle).await.unwrap_err();
+    assert_eq!(refused.code, rtdb_erasure::errors::RECOVERY_POINT_INCOMPLETE);
+    assert_eq!(refused.context["missing"], serde_json::json!(1));
+    assert_eq!(refused.context["objects"], serde_json::json!({ object.as_str(): "rtdb.storage/corrupt-unit" }));
+    let mut others = whole.clone();
+    others.retain(|key, _| key != &object && !root(key));
+    assert_eq!(shipped.take(), others);
+
+    cell.plant(&object, whole[&object].clone()).await;
+    pass.collect_db(&handle).await.unwrap();
+    assert_eq!(shipped.take(), whole);
+}
+
 /// Forks `CHILD` from `DATABASE`'s sealed head while a collection pass of `DATABASE` runs, collects everything once
 /// the grace has passed, and wakes the child.
 async fn fork_racing_a_pass(cell: &Cell, handle: &DatabaseLog) -> WriterCore {

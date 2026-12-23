@@ -2,6 +2,7 @@ use prost::Message;
 use rtdb_format::{IID_PREFIX_BYTES, IidPrefixRange, trie::{FileClass, FileMeta}};
 use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp, coord::{Lsn, Version}}, rtdb_value::object::{ObjectName, ObjectRef}, rtdb_value::hash::Digest};
 use rtdb_keys::names::{LineageId, UnitSeal};
+use rtdb_unit_store::recovery_point::{Reached, Recorded};
 use sha2::{Digest as _, Sha256};
 
 use crate::account::{self, Grants, KeptRows, Tally};
@@ -86,9 +87,17 @@ impl publication::File {
 
     /// Reach and retirement cannot use a malformed name as negative evidence.
     pub fn physical_keys(&self) -> impl Iterator<Item = Result<rtdb_blob::key::ObjectKey>> + '_ {
+        self.objects().map(physical_key)
+    }
+
+    /// The same objects, each with the digest of its stored bytes, where the descriptor records one.
+    pub fn recorded_objects(&self) -> impl Iterator<Item = Result<Reached>> + '_ {
         self.objects().map(|object| {
-            let name = object.name.clone().ok_or_else(|| missing("physical dependency name"))?;
-            Ok(rtdb_blob::key::ObjectKey::new(rtdb_value::object::published_object_key(name.try_into()?)?)?)
+            let recorded = match &object.sha256 {
+                Some(sha256) => Recorded::Stored(digest(Some(sha256.clone()), "physical dependency digest")?),
+                None => Recorded::SealAlone,
+            };
+            Ok(Reached { key: physical_key(object)?, recorded })
         })
     }
 
@@ -1246,6 +1255,11 @@ impl TryFrom<&proto::Publication> for Publication {
             horizon: wire.horizon.or(wire.pruning_horizon).map(Timestamp),
         })
     }
+}
+
+fn physical_key(object: &publication::PhysicalObject) -> Result<rtdb_blob::key::ObjectKey> {
+    let name = object.name.clone().ok_or_else(|| missing("physical dependency name"))?;
+    Ok(rtdb_blob::key::ObjectKey::new(rtdb_value::object::published_object_key(name.try_into()?)?)?)
 }
 
 fn digest(bytes: Option<Vec<u8>>, field: &str) -> Result<Digest> {

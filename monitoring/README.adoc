@@ -331,8 +331,9 @@ The log line names the database, the erase and the descendants. The link:../dev/
 |`RtdbErasePartsStalled`
 
 |`rtdb_stored_object_damaged_total`
-|A read or an erase found a data file, a metadata file or a series block that is stored and does not decode, or differs from what is recorded of it. Each read that needs the object fails with a corrupt object, and other reads are served. Each node counts an object once, not once for each read, so the end of the alert does not say that the object is whole. The log line names the object, its kind and the error code.
-Restore its bytes from a version that the provider keeps, or from the recovery copy of the same name, which holds the same sealed bytes. RTDB does not do this by itself: `dev/architecture/damaged-object-repair-proposal.md` says how it could.
+|A read, an erase or the shipment to the recovery region found a data file, a metadata file or a series block that is stored and does not decode, or differs from what is recorded of it. Each read that needs the object fails with a corrupt object, and other reads are served. Each node counts an object once, not once for each read, so the end of the alert does not say that the object is whole. The log line names the object, its kind and the error code.
+Restore its bytes from a version that the provider keeps, or from the recovery copy of the same name, which holds the same sealed bytes.
+The kind `recovery copy of` says that the copy is the damaged one. RTDB never replaces it: write the bytes of the serving region over it by hand. Until then, and while a damaged object has no whole copy, each collection pass of the database fails with `rtdb.erasure/recovery-point-incomplete`, whose log line names what is missing. The recovery region keeps the last complete point, and nothing of the database is collected. RTDB does not do this by itself: `dev/architecture/damaged-object-repair-proposal.md` says how it could.
 |`RtdbStoredObjectDamaged`
 
 |`rtdb_root_object_damaged_total`

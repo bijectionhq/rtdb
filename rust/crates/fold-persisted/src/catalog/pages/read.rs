@@ -1,8 +1,9 @@
 #![allow(clippy::disallowed_types, reason = "The page cache is looked up by key. Eviction follows the ordered index beside it, and only dropping a whole turn walks the map.")]
 
-use rtdb_unit_store::unit_store::UnitStore;
+use futures::TryStreamExt as _;
+use rtdb_unit_store::{recovery_point::{Reached, Recorded}, unit_store::UnitStore};
 use rtdb_store::ObjectRead;
-use std::{collections::{BTreeMap, HashMap}, sync::{Arc, Weak}};
+use std::{collections::{BTreeMap, BTreeSet, HashMap}, sync::{Arc, Weak}};
 
 use bytes::Bytes;
 use imbl::OrdMap;
@@ -93,6 +94,14 @@ impl std::fmt::Debug for PageStore {
 pub fn reachable_pages(root: ObjectRef, store: Arc<UnitStore>, names: ObjectNameKey, cache: Arc<PageCache>, codec: &'static dyn HeadExtension)
     -> impl futures::Stream<Item = Result<ObjectKey>> + Send + 'static
 {
+    recorded_pages(root, store, names, cache, codec).map_ok(|page| page.key)
+}
+
+/// The same pages, each with the digest that its parent records: a sketch page's is of its stored bytes, and any other's of
+/// what it opens to.
+pub fn recorded_pages(root: ObjectRef, store: Arc<UnitStore>, names: ObjectNameKey, cache: Arc<PageCache>, codec: &'static dyn HeadExtension)
+    -> impl futures::Stream<Item = Result<Reached>> + Send + 'static
+{
     walk_pages(root, store, names, cache, codec, true)
 }
 
@@ -100,21 +109,23 @@ pub fn reachable_pages(root: ObjectRef, store: Arc<UnitStore>, names: ObjectName
 pub fn reachable_index_pages(root: ObjectRef, store: Arc<UnitStore>, names: ObjectNameKey, cache: Arc<PageCache>, codec: &'static dyn HeadExtension)
     -> impl futures::Stream<Item = Result<ObjectKey>> + Send + 'static
 {
-    walk_pages(root, store, names, cache, codec, false)
+    walk_pages(root, store, names, cache, codec, false).map_ok(|page| page.key)
 }
 
 fn walk_pages(root: ObjectRef, store: Arc<UnitStore>, names: ObjectNameKey, cache: Arc<PageCache>, codec: &'static dyn HeadExtension, sketches: bool)
-    -> impl futures::Stream<Item = Result<ObjectKey>> + Send + 'static
+    -> impl futures::Stream<Item = Result<Reached>> + Send + 'static
 {
     let store = PageStore { objects: store, names, codec };
-    let walk = vec![(Task::Top, PageRef::from(root))];
-    futures::stream::try_unfold(walk, move |mut pending| {
+    let walk = (vec![(Task::Top, PageRef::from(root))], Arc::default());
+    futures::stream::try_unfold(walk, move |(mut pending, mut stored): (Vec<(Task, PageRef)>, Arc<BTreeSet<PageRef>>)| {
         let (store, cache) = (store.clone(), Arc::clone(&cache));
         async move {
             let Some((task, page)) = pending.pop() else { return Ok::<_, super::Anomaly>(None); };
             match task {
                 Task::Top => {
-                    pending = store.checked_top(page).await?.top.dependencies().schedule(sketches);
+                    let edges = store.checked_top(page).await?.top.dependencies();
+                    pending = edges.schedule(sketches);
+                    stored = Arc::new(edges.sketches.into_iter().collect());
                 }
                 Task::Census(_) => {
                     let body: CensusPage = decode(&store.fetch(page).await?)?;
@@ -135,7 +146,8 @@ fn walk_pages(root: ObjectRef, store: Arc<UnitStore>, names: ObjectNameKey, cach
                 },
                 Task::Page => {}
             }
-            Ok(Some((store.key(page)?, pending)))
+            let recorded = if stored.contains(&page) { Recorded::Stored(page.digest) } else { Recorded::Opened(page.digest) };
+            Ok(Some((Reached { key: store.key(page)?, recorded }, (pending, stored))))
         }
     })
 }

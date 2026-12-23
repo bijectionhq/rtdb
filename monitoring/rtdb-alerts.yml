@@ -151,7 +151,7 @@ groups:
       - alert: RtdbStoredObjectDamaged
         expr: increase(rtdb_stored_object_damaged_total{job="rtdb"}[1h]) > 0
         annotations:
-          summary: A data file, a metadata file or a series block of a database is stored and damaged, so each read that needs it fails. The log line names the object, its kind and the error code. A node tells an object once, so the alert ends although the object stays damaged
+          summary: A data file, a metadata file, a series block or a recovery copy is stored and damaged, so each read that needs it fails, and a recovery point that needs it is not published. The log line names the object, its kind and the error code. A node tells an object once, so the alert ends although the object stays damaged
       - alert: RtdbRootObjectDamaged
         expr: increase(rtdb_root_object_damaged_total{job="rtdb"}[1h]) > 0
         annotations:

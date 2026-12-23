@@ -570,9 +570,9 @@ class ReclamationShellTests(ShellCase):
     def test_catalog_membership_keeps_root_pages_files_and_successors_with_staging(self):
         self.check_rejected_replacements(
             "reverse-birth", "catalog membership includes the pages, cold archives, files and successors of the named root",
-            ("while let Some(key) = pages.next().await {\n"
-             "                if !visit(key?).await? { return Ok(false); }"),
-            ("while let Some(key) = pages.next().await {",),
+            ("while let Some(page) = pages.next().await {\n"
+             "                if !visit(page?).await? { return Ok(false); }"),
+            ("while let Some(page) = pages.next().await {",),
         )
 
     def test_a_purge_receipt_settles_from_durable_records_alone_and_attributes_a_rewrite_once_per_covered_erase(self):

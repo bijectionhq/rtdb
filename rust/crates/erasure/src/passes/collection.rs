@@ -36,12 +36,12 @@ use std::{
 use logkeeper_contract::{Head, Lsn, Versioned};
 use futures::StreamExt;
 use rtdb_fold_persisted::durable_roots;
-use rtdb_fold_persisted::catalog::{BoundedCatalog, PageCache, database_id, page_directory, reachable_index_pages, reachable_pages};
+use rtdb_fold_persisted::catalog::{BoundedCatalog, PageCache, database_id, page_directory, reachable_index_pages, reachable_pages, recorded_pages};
 use rtdb_catalog::Successors;
 use rtdb_blob::{Dated, Gathering, Listing, ReadSince, Walked, key::ObjectKey};
 use rtdb_blob::error::Error as StorageError;
 use rtdb_unit_store::keyrings::KeyringRegions;
-use rtdb_unit_store::{retirement::{RetirementProbe, RetirementState, Retired}, unit_store::UnitStore};
+use rtdb_unit_store::{recovery_point::{Reached, Recorded, Shipment}, retirement::{RetirementProbe, RetirementState, Retired}, unit_store::UnitStore};
 use {rtdb_value::{error::{Anomaly, BusyKind, FaultKind, IncorrectKind, Kind, Result}, timestamp::Timestamp}, rtdb_value::object::ObjectRef, rtdb_keys::names::KeyringId, rtdb_keys::names::UnitSeal};
 use rtdb_log::{DatabaseLog, KeeperTime, restorable_floor::RestorableFloor};
 use uuid::Uuid;
@@ -353,7 +353,7 @@ impl ByReachability {
     pub async fn admit_pending(&self, storage: &ErasureStorage, db: Uuid, through: u64, digest: [u8; 32]) -> Result<()> {
         let cache = crate::storage::page_cache(storage.options());
         let store = storage.store().as_ref();
-        visit_catalog_objects(storage, &[db_root(db, through, digest)], false, &cache, |key| async move {
+        visit_catalog_objects(storage, &[db_root(db, through, digest)], false, &cache, |Reached { key, .. }| async move {
             store.admit_object(&key).await?;
             store.head_fresh(&key).await?;
             Ok(true)
@@ -522,13 +522,13 @@ async fn reach_catalogs_with_cache(
     cache: &Arc<PageCache>,
     names_cache: &mut BTreeMap<Uuid, rtdb_keys::lineage::ObjectNameKey>,
 ) -> Result<()> {
-    visit_catalog_objects_with_names(storage, roots, false, cache, names_cache, |key| {
-        reachable.insert(key);
+    visit_catalog_objects_with_names(storage, roots, false, cache, names_cache, |object| {
+        reachable.insert(object.key);
         ready(Ok(true))
     }).await?.whole().map(drop)
 }
 
-/// Whether a page of a birth catalog went, by the error that its read gave. A removal can puncture the page and stop before
+/// Whether a page of a catalog went, by the error that its read gave. A removal can puncture the page and stop before
 /// it deletes the page. The next pass then meets a page without its key, and has to get past it to delete it.
 fn birth_page_went(error: &Anomaly) -> bool {
     error.code == rtdb_blob::error::MISSING_OBJECT || error.code == rtdb_blob::error::UNIT_UNREADABLE
@@ -543,7 +543,7 @@ async fn visit_catalog_objects<F>(
     roots: &[DbRoot],
     historical: bool,
     cache: &Arc<PageCache>,
-    visit: impl FnMut(ObjectKey) -> F + Send,
+    visit: impl FnMut(Reached) -> F + Send,
 ) -> Result<Walked<bool, Anomaly>>
 where F: Future<Output = Result<bool>> + Send,
 {
@@ -557,7 +557,7 @@ async fn visit_catalog_objects_with_names<F>(
     historical: bool,
     cache: &Arc<PageCache>,
     names_cache: &mut BTreeMap<Uuid, rtdb_keys::lineage::ObjectNameKey>,
-    mut visit: impl FnMut(ObjectKey) -> F + Send,
+    mut visit: impl FnMut(Reached) -> F + Send,
 ) -> Result<Walked<bool, Anomaly>>
 where F: Future<Output = Result<bool>> + Send,
 {
@@ -572,10 +572,10 @@ where F: Future<Output = Result<bool>> + Send,
             }
         };
         let walked: Result<bool> = async {
-            let pages = reachable_pages(*root, storage.store().clone(), names.clone(), Arc::clone(cache), storage.head_codec());
+            let pages = recorded_pages(*root, storage.store().clone(), names.clone(), Arc::clone(cache), storage.head_codec());
             futures::pin_mut!(pages);
-            while let Some(key) = pages.next().await {
-                if !visit(key?).await? { return Ok(false); }
+            while let Some(page) = pages.next().await {
+                if !visit(page?).await? { return Ok(false); }
             }
             if !historical {
                 if !BoundedCatalog::visit_staging_objects(*root, storage.store().clone(), names.clone(), cache, storage.head_codec(), &mut visit).await? {
@@ -586,17 +586,18 @@ where F: Future<Output = Result<bool>> + Send,
             if let Some(head) = storage.open_head(&catalog)? {
                 for archive in head.cold_index().tables().values() {
                     for summary in &archive.manifests {
-                        let key = &summary.manifest_key;
-                        if !visit(key.clone()).await? { return Ok(false); }
+                        let recorded = Recorded::Opened(summary.manifest_sha256);
+                        if !visit(Reached { key: summary.manifest_key.clone(), recorded }).await? { return Ok(false); }
                         let manifest = summary.open(storage.units(), &storage.options().memory).await?;
-                        for object in manifest.referenced_objects()? {
-                            if !visit(object).await? { return Ok(false); }
-                        }
                         for entry in manifest.entries {
                             let source = entry.source.ok_or_else(|| Anomaly::from_code(
                                 rtdb_catalog::errors::COLD_MANIFEST, "Missing cold lineage source",
                             ))?;
-                            let successors = super::erasure::successor_objects(storage.store().as_ref(), storage.units(), &source.file()?).await?;
+                            let descriptor = source.file()?;
+                            for object in descriptor.recorded_objects() {
+                                if !visit(object?).await? { return Ok(false); }
+                            }
+                            let successors = super::erasure::successor_objects(storage.store().as_ref(), storage.units(), &descriptor).await?;
                             for object in follow_past_gap(successors, &mut gap) {
                                 if !visit(object).await? { return Ok(false); }
                             }
@@ -608,12 +609,12 @@ where F: Future<Output = Result<bool>> + Send,
             futures::pin_mut!(files);
             while let Some(descriptor) = files.next().await {
                 let descriptor = descriptor?;
-                for key in descriptor.physical_keys() {
-                    if !visit(key?).await? { return Ok(false); }
+                for object in descriptor.recorded_objects() {
+                    if !visit(object?).await? { return Ok(false); }
                 }
                 let successors = super::erasure::successor_objects(storage.store().as_ref(), storage.units(), &descriptor).await?;
-                for key in follow_past_gap(successors, &mut gap) {
-                    if !visit(key).await? { return Ok(false); }
+                for object in follow_past_gap(successors, &mut gap) {
+                    if !visit(object).await? { return Ok(false); }
                 }
             }
             Ok(true)
@@ -646,8 +647,34 @@ fn names_all(db: Uuid, walked: &Walked<super::erasure::Replaced, Anomaly>) -> bo
 /// restored, so a pass sets the object aside and does its other work.
 fn is_damaged(error: &Anomaly) -> bool { error.is(&Kind::Fault(FaultKind::CorruptObject)) }
 
+/// How many of the objects that a recovery point misses its refusal names.
+const NAMED_MISSING: usize = 16;
+
+/// The objects that a recovery point misses, each with the code that says why.
+#[derive(Default)]
+struct MissingObjects(BTreeMap<String, &'static str>);
+
+impl MissingObjects {
+    /// An object that both the shipment and the walk miss counts once.
+    fn add(&mut self, error: &Anomaly) {
+        let key = error.context.get("key").and_then(serde_json::Value::as_str).unwrap_or("an object that the walk could not name");
+        self.0.entry(key.to_owned()).or_insert(error.code.name);
+    }
+
+    /// Whether the point misses none, or how many it misses and the first of them.
+    fn none(self, db: Uuid, through: Lsn) -> Result<()> {
+        if self.0.is_empty() { return Ok(()); }
+        let count = self.0.len();
+        let named = self.0.into_iter().take(NAMED_MISSING).map(|(key, code)| (key, code.into())).collect();
+        Err(Anomaly::from_code(crate::errors::RECOVERY_POINT_INCOMPLETE,
+            format!("The recovery point of {db} at {} misses {count} of its objects, so its root is not shipped", through.0))
+            .with_context("missing", count.into())
+            .with_context("objects", serde_json::Value::Object(named)))
+    }
+}
+
 /// What the walk named, with the first gap kept for the answer of the whole visit.
-fn follow_past_gap(walked: Walked<Vec<ObjectKey>, Anomaly>, first: &mut Option<Anomaly>) -> Vec<ObjectKey> {
+fn follow_past_gap(walked: Walked<Vec<Reached>, Anomaly>, first: &mut Option<Anomaly>) -> Vec<Reached> {
     match walked {
         Walked::Whole(objects) => objects,
         Walked::Gapped(objects, gap) => {
@@ -1064,8 +1091,8 @@ impl<'a> BranchProbes<'a> {
     async fn walk(
         &self, (owner, through, digest): CatalogRoot, historical: bool, mut visit: impl FnMut(ObjectKey) -> bool + Send,
     ) -> Result<Walked<bool>> {
-        let walked = visit_catalog_objects(self.storage, &[db_root(owner, through, digest)], historical, &self.cache, |key| {
-            ready(Ok(visit(key)))
+        let walked = visit_catalog_objects(self.storage, &[db_root(owner, through, digest)], historical, &self.cache, |object| {
+            ready(Ok(visit(object.key)))
         }).await?;
         if historical { return Ok(walked.without_cause()); }
         walked.whole().map(Walked::Whole)
@@ -1637,6 +1664,9 @@ impl Reclamation<'_> {
     /// Publishes a checked registered checkpoint after all the pages and files its catalog reaches. `false` when the object
     /// of the newest published root, or of the birth root of a database that published none, is damaged: nothing may be
     /// collected against a root that does not open.
+    ///
+    /// The root object goes last, and that it is there says that the point is complete. So an object that cannot be shipped
+    /// whole keeps it back, and the pass refuses `rtdb.erasure/recovery-point-incomplete` after it shipped all the others.
     async fn ship_recovery_checkpoint(&self, log: &DatabaseLog) -> Result<bool> {
         let store = self.storage.store();
         let db = log.database();
@@ -1650,7 +1680,8 @@ impl Reclamation<'_> {
             return Err(StorageError::MissingObject(durable_roots::roots_prefix_key(db)?.to_string()).into());
         };
         let (through, digest) = history_floor::root_identity(root);
-        let image = durable_roots::RootObject::stored(db, key, &store.read_object(key, ObjectRead::Fresh).await?)?;
+        let bytes = store.read_object(key, ObjectRead::Fresh).await?;
+        let image = durable_roots::RootObject::stored(db, key, &bytes)?;
         let invalid = || rtdb_log::log_error(logkeeper_contract::Refusal::InvalidBasis);
         let checkpoint = image.basis.checkpoint().ok_or_else(invalid)?;
         if !checkpoint.db.same_database(&log.db) || !checkpoint.names(&image.root)
@@ -1661,15 +1692,32 @@ impl Reclamation<'_> {
         checkpoint.verify_evidence(log.verifier.as_ref()).map_err(|_| invalid())?;
         let cache = crate::storage::page_cache(self.storage.options());
         let mut copied = BTreeSet::new();
-        visit_catalog_objects(self.storage, &[db_root(db, through, digest)], false, &cache, |key| {
-            let first = copied.insert(key.clone());
+        let missing = std::sync::Mutex::new(MissingObjects::default());
+        let misses = |error: Anomaly| missing.lock().unwrap_or_else(PoisonError::into_inner).add(&error);
+        let walked = visit_catalog_objects(self.storage, &[db_root(db, through, digest)], false, &cache, |object| {
+            let first = copied.insert(object.key.clone());
+            let misses = &misses;
             async move {
-                if first { store.ship_recovery_object(&key).await?; }
+                if first && let Shipment::Missing(error) = store.ship_recovery_object(&object).await? { misses(error); }
                 Ok(true)
             }
-        }).await?.whole()?;
+        }).await;
+        match walked {
+            Ok(Walked::Whole(_)) => {}
+            Ok(Walked::Gapped(_, gap)) => misses(gap),
+            // What only a page that does not open names stays unknown, so the page stands for it.
+            Err(error) if is_damaged(&error) || birth_page_went(&error) => misses(error),
+            Err(error) => return Err(error),
+        }
+        missing.into_inner().unwrap_or_else(PoisonError::into_inner).none(db, checkpoint.through)?;
         if records.read_root_register(db).await?.as_ref() == Some(&register) {
-            store.ship_recovery_object(key).await?;
+            // The name of the object covers the bytes that were read and checked above.
+            let object = Reached { key: key.clone(), recorded: Recorded::Stored(rtdb_store::sha256(&bytes)) };
+            if let Shipment::Missing(error) = store.ship_recovery_object(&object).await? {
+                let mut missing = MissingObjects::default();
+                missing.add(&error);
+                missing.none(db, checkpoint.through)?;
+            }
         }
         Ok(true)
     }

@@ -6,7 +6,7 @@ use rtdb_value::unit_digest::UnitDigest;
 use rtdb_blob::key::ObjectKey;
 use rtdb_format::cow_page::RootRef;
 use rtdb_store::ObjectRead;
-use rtdb_unit_store::unit_store::UnitStore;
+use rtdb_unit_store::{recovery_point::{Reached, Recorded}, unit_store::UnitStore};
 use rtdb_value::error::Result;
 
 use rtdb_cow_tree::{PageReader, ReachablePages};
@@ -65,8 +65,8 @@ impl StagingRoot {
     /// Includes every directory page, authenticated part body page and abandonment receipt page.
     pub async fn reachable_objects(&self, pages: &dyn PageReader) -> Result<BTreeSet<ObjectKey>> {
         let mut objects = BTreeSet::new();
-        self.visit_reachable_objects(pages, |key| {
-            objects.insert(key);
+        self.visit_reachable_objects(pages, |page| {
+            objects.insert(page.key);
             std::future::ready(Ok(true))
         }).await?;
         Ok(objects)
@@ -74,14 +74,14 @@ impl StagingRoot {
 
     /// Returns false when the visitor ends the walk at an authenticated object.
     pub(crate) async fn visit_reachable_objects<F>(
-        &self, pages: &dyn PageReader, mut visit: impl FnMut(ObjectKey) -> F + Send,
+        &self, pages: &dyn PageReader, mut visit: impl FnMut(Reached) -> F + Send,
     ) -> Result<bool>
     where F: Future<Output = Result<bool>> + Send,
     {
         if let Some(directory) = self.directory() {
             let mut walk = ReachablePages::new(directory);
             while let Some((page, rows)) = walk.next(pages).await? {
-                if !visit(ObjectKey::new(page.object_key())?).await? { return Ok(false); }
+                if !visit(opened(&page)?).await? { return Ok(false); }
                 if let Some(rows) = rows {
                     for row in rows.into_rows(None) {
                         let part = StagingPartRef::decode(&row.value)?;
@@ -91,7 +91,8 @@ impl StagingRoot {
                             }
                             PartBody::Protected { chunks, .. } => {
                                 for chunk in chunks {
-                                    if !visit(ObjectKey::new(chunk.object_key())?).await? { return Ok(false); }
+                                    let recorded = Recorded::OpenedUntilErased(chunk.digest.0);
+                                    if !visit(Reached { key: ObjectKey::new(chunk.object_key())?, recorded }).await? { return Ok(false); }
                                 }
                             }
                         }
@@ -116,14 +117,19 @@ impl StagingPartRef {
     }
 }
 
+/// A page of a tree, with the digest that its parent records. A page is one whole unit.
+fn opened(page: &RootRef) -> Result<Reached> {
+    Ok(Reached { key: ObjectKey::new(page.object_key())?, recorded: Recorded::Opened(page.digest.0) })
+}
+
 async fn visit_tree_pages<F>(
-    pages: &dyn PageReader, root: &RootRef, visit: &mut (impl FnMut(ObjectKey) -> F + Send),
+    pages: &dyn PageReader, root: &RootRef, visit: &mut (impl FnMut(Reached) -> F + Send),
 ) -> Result<bool>
 where F: Future<Output = Result<bool>> + Send,
 {
     let mut walk = ReachablePages::new(root);
     while let Some((page, _)) = walk.next(pages).await? {
-        if !visit(ObjectKey::new(page.object_key())?).await? { return Ok(false); }
+        if !visit(opened(&page)?).await? { return Ok(false); }
     }
     Ok(true)
 }
@@ -170,7 +176,7 @@ mod tests {
 
         let error = super::super::invalid();
         let result = root.visit_reachable_objects(&pages, |object| {
-            std::future::ready(if object == key { Err(error.clone()) } else { Ok(true) })
+            std::future::ready(if object.key == key { Err(error.clone()) } else { Ok(true) })
         }).await;
         assert_eq!(result.unwrap_err().code.name, error.code.name);
     }
@@ -189,7 +195,7 @@ mod tests {
         let key = ObjectKey::new(directory.object_key()).unwrap();
         let root = StagingRoot::new(Some(directory.clone()), 1, None, None).unwrap();
         let reader = DirectoryOnly { pages: &pages, directory };
-        assert!(!root.visit_reachable_objects(&reader, |page| std::future::ready(Ok(page != key))).await.unwrap());
+        assert!(!root.visit_reachable_objects(&reader, |page| std::future::ready(Ok(page.key != key))).await.unwrap());
         assert!(root.visit_reachable_objects(&reader, |_| std::future::ready(Ok(true))).await.is_err());
         assert!(root.reachable_objects(&pages).await.unwrap().contains(&key));
     }

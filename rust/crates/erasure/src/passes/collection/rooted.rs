@@ -50,7 +50,7 @@ impl Reclamation<'_> {
         let mut rooted = Vec::new();
         for &(at, digest) in family.root_set.published.iter().rev() {
             if candidates.is_empty() { break; }
-            visit_catalog_objects(self.storage, &[db_root(db, at, digest)], false, &family.probes.cache, |key| {
+            visit_catalog_objects(self.storage, &[db_root(db, at, digest)], false, &family.probes.cache, |Reached { key, .. }| {
                 if candidates.remove(&key) { rooted.push(Rooted(key)); }
                 ready(Ok(!candidates.is_empty()))
             }).await?.whole()?;

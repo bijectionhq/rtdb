@@ -2073,6 +2073,23 @@ async fn a_reverse_birth_reference_can_find_files_after_its_sketch_is_collected(
     let current = read::reachable_pages(root, store.clone(), names.clone(), Arc::clone(&cache), &crate::BaseHead)
         .try_collect::<BTreeSet<_>>().await.unwrap();
     assert_eq!(current.difference(&indexing).cloned().collect::<Vec<_>>(), vec![sketch.clone()]);
+    let recorded = read::recorded_pages(root, store.clone(), names.clone(), Arc::clone(&cache), &crate::BaseHead)
+        .try_collect::<Vec<_>>().await.unwrap();
+    assert_eq!(recorded.iter().map(|page| page.key.clone()).collect::<BTreeSet<_>>(), current);
+    for rtdb_unit_store::recovery_point::Reached { key, recorded } in recorded {
+        use rtdb_unit_store::recovery_point::Recorded;
+        let expected;
+        let read = match &recorded {
+            Recorded::Stored(sha256) => {
+                expected = rtdb_store::ExpectedObject { sha256: *sha256, length: None };
+                ObjectRead::Sealed(&expected)
+            }
+            Recorded::Opened(digest) => ObjectRead::Expecting(digest),
+            other => panic!("a catalog page has a digest, not {other:?}"),
+        };
+        assert_eq!(key == sketch, matches!(recorded, Recorded::Stored(_)));
+        store.read_object(&key, read).await.unwrap();
+    }
 
     media.retire(&sketch).await.unwrap();
     let files = BoundedCatalog::reachable_files(root, store, names, cache, &crate::BaseHead).try_collect::<Vec<_>>().await.unwrap();

@@ -1,8 +1,7 @@
-use rtdb_unit_store::unit_store::UnitStore;
+use rtdb_unit_store::{recovery_point::Reached, unit_store::UnitStore};
 use std::{collections::BTreeMap, sync::Arc};
 
 use bytes::Bytes;
-use rtdb_blob::key::ObjectKey;
 use rtdb_fold_core::digest::sigma_cat;
 use rtdb_catalog::proto::publication;
 use rtdb_format::catalog::entry::TableEntry;
@@ -446,7 +445,7 @@ impl BoundedCatalog {
     /// roots, each listed shard head's (SHARD-v2 §2).
     pub async fn visit_staging_objects<F>(
         root: ObjectRef, store: Arc<UnitStore>, names: ObjectNameKey, cache: &PageCache, codec: &'static dyn HeadExtension,
-        mut visit: impl FnMut(ObjectKey) -> F + Send,
+        mut visit: impl FnMut(Reached) -> F + Send,
     ) -> Result<bool>
     where F: Future<Output = Result<bool>> + Send,
     {

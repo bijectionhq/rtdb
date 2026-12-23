@@ -22,6 +22,8 @@ pub const ERASURE_PATCH: Code = Code::new("rtdb.multi/erasure-patch", Kind::Faul
 pub const LOST_ENDING: Code = Code::new("rtdb.reclaim/lost-ending", Kind::Fault(FaultKind::Internal));
 pub const NOT_DISPOSED: Code = Code::new("rtdb/not-disposed", Kind::Incorrect(IncorrectKind::NotDisposed));
 pub const OWNER_REFERENCE: Code = Code::new("rtdb.erasure/owner-reference", Kind::Unsupported(UnsupportedKind::Unsupported));
+/// Some object that a recovery point needs is damaged or gone here, or its copy differs, so the point was not published.
+pub const RECOVERY_POINT_INCOMPLETE: Code = Code::new("rtdb.erasure/recovery-point-incomplete", Kind::Fault(FaultKind::CorruptObject));
 /// The object of a database's newest root does not open. The database's own collection replaces it.
 pub const ROOT_DAMAGED: Code = Code::new("rtdb.erasure/root-damaged", Kind::Busy(BusyKind::Busy));
 pub const SEAL_UNAVAILABLE: Code =
