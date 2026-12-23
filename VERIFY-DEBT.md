@@ -5110,3 +5110,5 @@ It may name a row as stale because `glue.py` certifies the function; delete such
   `held_with_tail` adds the pages of later events to such files, and `served_head` applies it to a catalog and the tail replayed over it.
   Read: that the live index of a head holds the events after the checkpoint.
   Nothing was elaborated. Owed: Lean `RTDB.Read.CatalogHistory` and the rendered index tables.
+- `test(tx)` states that a table of instant series declares no domain, with one test per engine and two sentences in `spec/writer.allium`.
+  Owes `cargo test --locked -p rtdb-tx a_table_of_series_declares_no_domain` and the same filter in `-p rtdb-typed-memory`.

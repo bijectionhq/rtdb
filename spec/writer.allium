@@ -1753,6 +1753,8 @@ entity CensusFencedAppend {
 -- The database names no domain of its own and classifies no table by its name.
 -- A table declares a dependency domain with its typed definition (TableDef.domain), fixed for the table's life: a redefinition that adds, changes or drops it is refused.
 -- A domain is whole, one epoch, or partitioned into 64 buckets; every table declaring one name declares it in one shape, and a database declares at most 64 names, refused rtdb.domain/invalid at the define.
+-- A table of instant series declares no domain, since its edits name samples and no row: both engines refuse the pair at the define as InvalidMutation (TableDef.validate).
+-- No table was ever stored with the pair, so a record or a snapshot that carries it is refused as corrupt when it is read, as any definition that validate refuses is.
 -- A record that defines or drops a table, or fixes a placement class, advances catalog, and every epoch of the domain the defined or dropped table declares.
 -- A record that erases advances erasure, and so does a lineage mask that takes effect on the head, a write of legal hold storage, or a delete, erase or malformed put of the unit binding or lineage attachment tables.
 -- Creating a live unit binding or lineage attachment row does not advance erasure.

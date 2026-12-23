@@ -9897,6 +9897,25 @@ mod structural_epochs {
         assert_eq!(refused(&mut db, over), Err(Refusal::IncompatibleDefinition { mutation: 63, table: table("t63") }));
         assert_eq!(db.cut().basis.position(), 1);
     }
+
+    #[test]
+    fn a_table_of_series_declares_no_domain() {
+        let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+        let samples = |domain| {
+            let Mutation::Define(mut def) = define("samples", domain) else { unreachable!() };
+            def.valid_mode = rtdb_typed::model::ValidMode::Instant;
+            def.columns = ["value", "label"].map(|name| ColumnDef {
+                name: name.into(), ty: ColumnType::Binary, nullable: false, backfill: None,
+            }).into();
+            Mutation::Define(def)
+        };
+        let refused = db.submit(&Submit {
+            fence_lineage: None, blinding: None, database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(1),
+            guards: Vec::new(), alternative: None, within: None, ops: vec![samples(Some(domain("samples", None)))],
+        }, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(1));
+        assert_eq!(refused, Err(Refusal::InvalidMutation { mutation: 0 }));
+        assert!(matches!(apply(&mut db, 2, vec![samples(None)]), Evidence::Applied { .. }));
+    }
 }
 
 /// N-T, C08-1 (lane 08, unrun): a retry whose receipt an in-place restore undid answers exactly as a redacted receipt does,
