@@ -1194,6 +1194,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(feature = "sancov", allow(unsafe_code))]
     fn sancov_hooks_report_compile_status_and_capture_guards_when_enabled() {
         let mut bitmap = EdgeBitmap::new();
         let _ = sancov_snapshot_into(&mut bitmap, false);
