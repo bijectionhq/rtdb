@@ -2,6 +2,8 @@
 //!
 //! A caller takes "nothing more" only from a page that is empty and whose commit evidence ends at or below its cursor. A
 //! page that is cut short stops right before the row it could not release, and the next read begins there.
+//! A page that begins with rows whose keys are gone passes all of them, because a drop that stopped inside a segment leaves
+//! a long run of such rows.
 //!
 //! `verification/verus/page_end` mounts this file.
 
@@ -25,24 +27,26 @@ pub(super) enum Step {
     Take,
     /// The page ends before this row.
     Stop,
-    /// Nothing at or below this row is left to a read that begins here.
-    Trimmed,
+    /// This row and every row before it are gone. The next row may be gone too.
+    Pass,
     Refuse,
 }
 
-/// The step at a row, where `first` says that the page has released no row yet.
+/// The step at a row. `first` says that the page has released no row yet, and `passed` that it began with rows that are gone.
+/// Such a page ends at the first row that is left and releases none, so its reader learns at once how far the log is gone.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires passed ==> first,
     ensures
-        out is Take <==> row is Open,
-        out is Trimmed <==> row is Gone && first,
-        out is Stop <==> !first && (row is Gone || row is Held),
+        out is Take <==> row is Open && !passed,
+        out is Pass <==> row is Gone && first,
+        out is Stop <==> (passed && !(row is Gone)) || (!first && (row is Gone || row is Held)),
 ))]
-pub(super) fn release(first: bool, row: Row) -> Step {
+pub(super) fn release(first: bool, passed: bool, row: Row) -> Step {
     match row {
-        Row::Open => Step::Take,
-        Row::Gone => if first { Step::Trimmed } else { Step::Stop },
-        Row::Held => if first { Step::Refuse } else { Step::Stop },
-        Row::Faulty => Step::Refuse,
+        Row::Gone => if first { Step::Pass } else { Step::Stop },
+        Row::Open => if passed { Step::Stop } else { Step::Take },
+        Row::Held => if passed || !first { Step::Stop } else { Step::Refuse },
+        Row::Faulty => if passed { Step::Stop } else { Step::Refuse },
     }
 }
 
@@ -71,5 +75,18 @@ pub(super) fn after(applied: u64, head: u64, empty: bool) -> After {
         After::Unread
     } else {
         After::Quiet(head)
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_page_passes_every_gone_row_at_its_start_and_releases_none_after_them() {
+        assert!(matches!(release(true, false, Row::Gone), Step::Pass));
+        assert!(matches!(release(true, true, Row::Gone), Step::Pass));
+        for row in [Row::Open, Row::Held, Row::Faulty] { assert!(matches!(release(true, true, row), Step::Stop)); }
+        assert!(matches!(release(false, false, Row::Gone), Step::Stop));
     }
 }

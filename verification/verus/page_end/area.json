@@ -1,5 +1,5 @@
 {
-  "summary": "What a page of the log says where it ends early. It releases a prefix of its rows, stops before the first one that did not open, and tells a first row whose key is gone as trimmed (release, a_short_page_hides_no_row). A caller that waits after a cursor reads \"nothing more\" only from an empty page whose commit evidence ends at or below the cursor (after, a_committed_record_is_never_quiet). That another quorum may show a lower commit is Logkeeper K7: the wait then asks again.",
+  "summary": "What a page of the log says where it ends early. It releases a prefix of its rows, stops before the first one that did not open, and passes the whole run of gone rows at its start, which it tells as trimmed (release, a_short_page_hides_no_row). A caller that waits after a cursor reads \"nothing more\" only from an empty page whose commit evidence ends at or below the cursor (after, a_committed_record_is_never_quiet). That another quorum may show a lower commit is Logkeeper K7: the wait then asks again.",
   "caller_sources": [
     "rust/crates/log/src/segment_log.rs"
   ],
@@ -13,23 +13,6 @@
     "proof::laws::a_committed_record_is_never_quiet": "verification/verus/page_end/laws.rs"
   },
   "controls": {
-    "a_gone_first_row_ends_the_page_quietly": {
-      "defect": "A page whose first row is gone is empty, so the reader never learns that records below its cursor went.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/segment_log/page_step.rs",
-          "find": "Row::Gone => if first { Step::Trimmed } else { Step::Stop }",
-          "replace": "Row::Gone => Step::Stop"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/segment_log/page_step.rs",
-          "function": "release",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "an_unread_commit_is_quiet": {
       "defect": "An empty page reads as \"nothing more\" although its quorum shows a later commit.",
       "mutate": [
@@ -43,6 +26,40 @@
         {
           "file": "rust/crates/log/src/segment_log/page_step.rs",
           "function": "after",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_gone_first_row_ends_the_page_quietly": {
+      "defect": "A page whose first row is gone is empty, so the reader never learns that records below its cursor went.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/page_step.rs",
+          "find": "Row::Gone => if first { Step::Pass } else { Step::Stop }",
+          "replace": "Row::Gone => Step::Stop"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/page_step.rs",
+          "function": "release",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_row_after_gone_ones_is_released": {
+      "defect": "A page releases a row above gone ones, so its reader takes a gap for a whole range.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/page_step.rs",
+          "find": "Row::Open => if passed { Step::Stop } else { Step::Take }",
+          "replace": "Row::Open => Step::Take"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/page_step.rs",
+          "function": "release",
           "category": "postcondition not satisfied"
         }
       ]

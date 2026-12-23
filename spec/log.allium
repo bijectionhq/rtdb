@@ -896,6 +896,7 @@ rule DurablePrefixCuts {
     -- A fresh head answers at the quorum's greatest accepted position only when its evidence covers it (commit >= target), so fresh heads never decrease (Logkeeper T2(iii)).
     -- A round that answered from a segment which this seat has rolled off since is asked again. It shows no other writer.
     -- A segment that the seat's own roll fenced is no fence of the seat. The seat waits for that roll before it reads one.
+    -- A page that begins with rows whose record keys are gone tells the first position after all of them, so a recovery over a drop that stopped inside a segment does not read the log once for each destroyed key.
     -- A wait for records reads "nothing more" only from an empty page whose commit evidence ends at or below the cursor. An empty page that shows a later commit is refused.
     -- The rounds of one head read and its wait for a roll are bounded. A read that reaches a bound answers unavailable and fences nothing.
     -- Commit evidence alone can decrease between reads: another quorum can answer, and a restarted keeper may lose a commit note it published before syncing it (Logkeeper K7).

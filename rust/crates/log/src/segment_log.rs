@@ -974,6 +974,8 @@ impl SegmentLog {
         tail.advance(&page).map_err(log_error)?;
         let mut records = Vec::with_capacity(page.records.len());
         let mut ends = Vec::with_capacity(page.records.len());
+        // The first position after the rows at the start of the page whose keys are gone.
+        let mut left_from = None;
         for &(at, ref record) in &page.records {
             let batch = page.packet(at).ok_or(SegmentLogError::Corrupted)?;
             let opened = self.open_frame_for(at, record, segment, batch, purpose).await;
@@ -983,18 +985,19 @@ impl SegmentLog {
                 Err(SegmentLogError::Extension { .. } | SegmentLogError::Unavailable) => page_step::Row::Held,
                 Err(_) => page_step::Row::Faulty,
             };
-            match (page_step::release(records.is_empty(), row), opened) {
+            match (page_step::release(records.is_empty(), left_from.is_some(), row), opened) {
                 (page_step::Step::Take, Ok(Some(bytes))) => {
                     records.push((at, bytes));
                     ends.push(ConsumedTo::of(&page, batch, at));
                 }
                 (page_step::Step::Stop, _) => break,
-                (page_step::Step::Trimmed, _) => return Err(SegmentLogError::Trimmed { base: Lsn(at.0.saturating_add(1)) }),
+                (page_step::Step::Pass, _) => left_from = Some(Lsn(at.0.saturating_add(1))),
                 (page_step::Step::Take | page_step::Step::Refuse, opened) => {
                     return Err(opened.err().unwrap_or(SegmentLogError::Corrupted));
                 }
             }
         }
+        if let Some(base) = left_from { return Err(SegmentLogError::Trimmed { base }); }
         let tail = (records.len() == page.records.len()).then_some(tail);
         Ok(Page { floor, head: page.committed, active, records, ends, tail })
     }
