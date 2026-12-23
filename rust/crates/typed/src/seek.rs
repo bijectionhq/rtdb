@@ -441,12 +441,12 @@ pub fn aggregate_index<'a>(
             })
     }).filter_map(|(name, columns)| {
         let labels = label_constraint.as_ref().map(|(name, values)| (*name, values));
-        let (sets, next) = ordered_constraints(def, columns, filter, labels);
+        let (sets, next) = ordered_constraints_with(columns, filter, labels);
         let pinned = sets.len();
         // Every sought range must hold only admitted labels, including ranges visited by a sparse page.
         if let Some((label, _)) = labels && !columns.iter().take(pinned).any(|column| column == label) { return None; }
         let bounded = !next.0.is_empty() || !next.1.is_empty();
-        let predicate_in_ranges = ranges_enforce(def, columns, pinned, &next, filter);
+        let predicate_in_ranges = ranges_enforce(columns, pinned, &next, filter);
         if let Shape::LiveMin { index, column } = &query.shape
             && (name != index || !predicate_in_ranges || columns.get(pinned) != Some(column))
         {
@@ -594,31 +594,29 @@ fn indexed(value: &Value) -> Option<Value> {
 }
 
 /// The window that the comparisons of one column leave ([`window::of`]).
-fn next_range(def: &TableDef, filter: &Filter, column: &str) -> KeyRange {
+fn next_range(filter: &Filter, column: &str) -> KeyRange {
     let terms: Vec<_> = conjuncts(filter).filter_map(|term| match term {
         Filter::Compare { column: Column::Field(name), op, value } if name == column =>
-            window_value(def, column, value).map(|value| (op.relation(), value)),
+            window_value(value).map(|value| (op.relation(), value)),
         _ => None,
     }).collect();
     window::of(&terms)
 }
 
-/// What a window compares by, where `value` can cut the keys of `column`. A null compares as nothing. A value of another type
-/// than the column's lies outside all of its keys, while the row test still orders the two by their types, so it cuts nothing
-/// and the comparison stays a residual.
-fn window_value<'a>(def: &TableDef, column: &str, value: &'a Value) -> Option<Scalar<'a>> {
-    if def.readable_type(column).is_some_and(|ty| ty.admits(value)) { value.ordered_scalar() } else { None }
+/// What a window compares by, where `value` can cut the keys of a column: a null compares as nothing.
+fn window_value(value: &Value) -> Option<Scalar<'_>> {
+    if value.is_null() { None } else { value.ordered_scalar() }
 }
 
 /// Only the constraints actually consumed by this window can discharge a term.
 /// In particular a prefix stopped by the product cap leaves later memberships residual.
-fn ranges_enforce(def: &TableDef, columns: &[String], pinned: usize, next: &KeyRange, filter: Option<&Filter>) -> bool {
+fn ranges_enforce(columns: &[String], pinned: usize, next: &KeyRange, filter: Option<&Filter>) -> bool {
     filter.is_none_or(|filter| conjuncts(filter).all(|term| match term {
         Filter::Compare { column: Column::Field(name), op: Compare::Eq, .. }
         | Filter::In { column: Column::Field(name), .. } => columns.iter().take(pinned).any(|column| column == name),
         Filter::Compare { column: Column::Field(name), op: Compare::Gt | Compare::Ge | Compare::Lt | Compare::Le, value } =>
             columns.get(pinned) == Some(name) && (!next.0.is_empty() || !next.1.is_empty())
-                && window_value(def, name, value).is_some(),
+                && window_value(value).is_some(),
         _ => false,
     }))
 }
@@ -781,14 +779,14 @@ pub fn ordered_page(def: &TableDef, predicate: &Predicate, order: &[OrderKey], a
         {
             continue;
         }
-        let (sets, next) = ordered_constraints(def, columns, filter, None);
+        let (sets, next) = ordered_constraints(columns, filter);
         if sets.len() < leading { continue; }
         if let Some(prefix) = previous
             && pinned.iter().zip(&sets).any(|(field, values)| !prefix.contains(field) && values.len() > 1)
         {
             continue;
         }
-        let predicate_in_ranges = ranges_enforce(def, columns, sets.len(), &next, filter);
+        let predicate_in_ranges = ranges_enforce(columns, sets.len(), &next, filter);
         let window = OrderedWindow { prefixes: pinned_prefixes(sets), next };
         best = Some(OrderedPage { index: name.to_owned(), columns: columns.to_vec(), reverse, window, predicate_in_ranges, omitted: leading, cursor: None });
     }
@@ -808,7 +806,7 @@ pub fn read_seek(def: &TableDef, filter: Option<&Filter>) -> ReadSeek {
 pub fn read_seeks(def: &TableDef, filter: Option<&Filter>) -> Vec<ReadSeek> {
     let Some(filter) = filter else { return Vec::new() };
     let mut candidates: Vec<_> = ordered_indexes(def).filter_map(|(name, columns)| {
-        let (sets, next) = ordered_constraints(def, columns, Some(filter), None);
+        let (sets, next) = ordered_constraints(columns, Some(filter));
         let score = (sets.len(), !next.0.is_empty() || !next.1.is_empty());
         (score > (0, false)).then(|| (score, ReadSeek::Ordered {
             index: name.to_owned(), arity: columns.len(), window: OrderedWindow { prefixes: pinned_prefixes(sets), next },
@@ -818,16 +816,13 @@ pub fn read_seeks(def: &TableDef, filter: Option<&Filter>) -> Vec<ReadSeek> {
     candidates.into_iter().map(|(_, seek)| seek).collect()
 }
 
-/// The values that the leading columns are pinned to, and the window on the first column that is not.
-fn ordered_constraints(
-    def: &TableDef, columns: &[String], filter: Option<&Filter>, labels: Option<(&str, &BTreeSet<Value>)>,
-) -> (Vec<BTreeSet<Value>>, KeyRange) {
-    let sets = pinned_sets(columns, filter, labels);
-    let next = filter.zip(columns.get(sets.len())).map_or_else(KeyRange::default, |(filter, column)| next_range(def, filter, column));
-    (sets, next)
+fn ordered_constraints(columns: &[String], filter: Option<&Filter>) -> (Vec<BTreeSet<Value>>, KeyRange) {
+    ordered_constraints_with(columns, filter, None)
 }
 
-fn pinned_sets(columns: &[String], filter: Option<&Filter>, labels: Option<(&str, &BTreeSet<Value>)>) -> Vec<BTreeSet<Value>> {
+fn ordered_constraints_with(
+    columns: &[String], filter: Option<&Filter>, labels: Option<(&str, &BTreeSet<Value>)>,
+) -> (Vec<BTreeSet<Value>>, KeyRange) {
     let mut sets = Vec::new();
     let mut product = 1usize;
     for column in columns {
@@ -841,7 +836,8 @@ fn pinned_sets(columns: &[String], filter: Option<&Filter>, labels: Option<(&str
         product = next;
         sets.push(values);
     }
-    sets
+    let next = filter.zip(columns.get(sets.len())).map_or_else(KeyRange::default, |(filter, column)| next_range(filter, column));
+    (sets, next)
 }
 
 fn pinned_prefixes(sets: Vec<BTreeSet<Value>>) -> Vec<Vec<Value>> {
@@ -858,7 +854,7 @@ fn pinned_prefixes(sets: Vec<BTreeSet<Value>>) -> Vec<Vec<Value>> {
 
 /// A spatial read fixes the whole declared partition tuple by equality or membership.
 pub(super) fn spatial_prefixes(columns: &[String], filter: Option<&Filter>) -> Option<Vec<Vec<Value>>> {
-    let sets = pinned_sets(columns, filter, None);
+    let (sets, _) = ordered_constraints(columns, filter);
     (sets.len() == columns.len()).then(|| pinned_prefixes(sets))
 }
 
@@ -941,42 +937,6 @@ mod tests {
                 assert!(sought || !matched, "{filter:?} loses {n}");
                 if !matches!(filter, Filter::And(_)) { assert_eq!(sought, matched, "{filter:?} at {n}"); }
             }
-        }
-    }
-
-    #[test]
-    fn a_bound_of_another_type_leaves_the_rows_that_the_filter_selects() {
-        let def = parts_table();
-        let columns = ["part".to_owned(), "rank".to_owned()];
-        let row = |rank: Option<i64>| Row {
-            id: b"a".to_vec(), place: b"p".to_vec(), valid: Default::default(), expires: None, units: BTreeSet::new(),
-            columns: std::iter::once(("part".to_owned(), Value::Binary(b"x".to_vec())))
-                .chain(rank.map(|rank| ("rank".to_owned(), Value::Int64(rank)))).collect(),
-        };
-        let part = Filter::Compare { column: Column::Field("part".into()), op: Compare::Eq, value: Value::Binary(b"x".to_vec()) };
-        let rank = |op, value| Filter::Compare { column: Column::Field("rank".into()), op, value };
-        let aggregate = |filter: &Filter| {
-            let query = Query {
-                predicate: every_place(Some(filter.clone())), shape: Shape::Count, staged: Default::default(), section_after: None,
-            };
-            let index = aggregate_index(&def, &query, None).unwrap();
-            assert!(!index.predicate_in_ranges, "{filter:?} is tested on each entry");
-            index.window
-        };
-        let float = Value::Float64(super::super::model::F64(5.0));
-        assert!(rank(Compare::Lt, float.clone()).matches(&row(Some(6))), "the row test orders values of two types by their types");
-        for value in [Value::Null, Value::Bool(true), float.clone(), Value::Timestamp(5), Value::Utf8("5".into())] {
-            for op in [Compare::Lt, Compare::Le, Compare::Gt, Compare::Ge] {
-                let filter = Filter::And(vec![part.clone(), rank(op, value.clone())]);
-                let window = aggregate(&filter);
-                for rank in [None, Some(4), Some(6)] { assert!(window.admits_row(&columns, &row(rank)), "{filter:?} reads {rank:?}"); }
-                assert_eq!(read_seek(&def, Some(&filter)), read_seek(&def, Some(&part)), "{filter:?} bounds no window");
-            }
-        }
-        let beside = Filter::And(vec![part, rank(Compare::Lt, float), rank(Compare::Gt, Value::Int64(4))]);
-        let window = aggregate(&beside);
-        for rank in [None, Some(4), Some(6)] {
-            assert_eq!(window.admits_row(&columns, &row(rank)), beside.matches(&row(rank)), "a fitting bound still cuts at {rank:?}");
         }
     }
 
@@ -1448,6 +1408,31 @@ mod tests {
                     let (key, _) = ordered_prefix(place, std::slice::from_ref(value)).unwrap();
                     assert_eq!(window.ranges(place).any(|range| within(&range, &key)), matches, "{value:?} {op:?} {bound:?}");
                     assert_eq!(aggregate.window.ranges(place).any(|range| within(&range, &key)), matches);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_bound_of_another_type_cuts_the_keys_where_the_row_test_does() {
+        let mut def = parts_table();
+        def.indexes = vec![super::super::model::IndexDef {
+            name: "by_rank".into(), kind: IndexKind::Ordered { columns: vec!["rank".into()] },
+        }];
+        let values = [
+            Value::Bool(true), Value::Int64(5), Value::Float64(super::super::model::F64(5.0)), Value::Utf8("5".into()),
+            Value::Binary(vec![5]), Value::Timestamp(5), Value::Id(vec![5]),
+        ];
+        for bound in &values {
+            for op in [Compare::Eq, Compare::Lt, Compare::Le, Compare::Gt, Compare::Ge] {
+                let filter = Filter::Compare { column: Column::Field("rank".into()), op, value: bound.clone() };
+                let ReadSeek::Ordered { window, .. } = read_seek(&def, Some(&filter)) else { panic!("{filter:?} seeks") };
+                for value in values.iter().chain([&Value::Null]) {
+                    let (key, _) = ordered_prefix(b"home", std::slice::from_ref(value)).unwrap();
+                    assert_eq!(
+                        window.ranges(b"home").any(|range| within(&range, &key)), filter.matches_columns(&|_| value.clone()),
+                        "{value:?} {op:?} {bound:?}",
+                    );
                 }
             }
         }
