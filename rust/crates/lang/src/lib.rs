@@ -8,7 +8,7 @@
 //!   synchronous kernels from suspending effect overloads (`sleep`, `pg_sleep`, `pg_sleep_for`).
 //! - Single type-promotion, temporal-unification, and comparison/equality rules in [`types`].
 //! - Single [`CastPlan`] service in [`cast`].
-//! - Single [`AggregateDef`] + layout-generic [`Reducer`] in [`aggregate`].
+//! - Single [`AggregateDef`] in [`aggregate`].
 //! - Single [`Kernel`], [`Operand`], and generic lifts returning `ChargedColumn` in [`kernel`] and
 //!   [`lift`].
 //! - Non-optional [`EvalContext`] and [`StatementInstant`] in [`context`].
@@ -33,7 +33,7 @@ pub mod value_ops;
 pub mod volatility;
 pub mod errors;
 
-pub use aggregate::{AggregateDef, Reducer};
+pub use aggregate::AggregateDef;
 pub use cast::CastPlan;
 pub use catalog::{
     AggregateId, Body, BuiltinEffect, ComputeDispatch, ComputeHandle, ComputeOverload,

@@ -234,7 +234,7 @@ impl AggregateFunction {
     pub fn retained_bytes(&self) -> Result<usize> {
         Ok(std::mem::size_of::<Self>())
     }
-    /// Returns the catalog identity whose `AggregateDef` owns this aggregate's typing and reduction.
+    /// Returns the catalog identity whose `AggregateDef` owns this aggregate's typing.
     pub fn id(&self) -> rtdb_lang::AggregateId {
         use rtdb_lang::AggregateId as I;
         match self {

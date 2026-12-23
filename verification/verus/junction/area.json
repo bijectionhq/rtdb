@@ -1,8 +1,7 @@
 {
   "summary": "The EVERY/ANY step: an accumulator takes its first boolean, then EVERY keeps the conjunction and ANY the disjunction (joins against the spec junction, linked to Lean Aggregates.junction).",
   "caller_sources": [
-    "rust/crates/query-operators/src/reduction.rs",
-    "rust/crates/lang/src/aggregate.rs"
+    "rust/crates/query-operators/src/reduction.rs"
   ],
   "flags": [
     "--no-external-by-default",
