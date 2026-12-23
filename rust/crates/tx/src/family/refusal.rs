@@ -98,7 +98,7 @@ pub(crate) fn adapter_refusal(refusal: &Refusal) -> Result<proto::AdapterRefusal
                 exact_bound: disclosure.exact_bound,
             }),
         ),
-        Refusal::HistoryRegressed { .. } | Refusal::StoredContradiction { .. } | Refusal::ProtectedRowUnreadable | Refusal::InvalidReadWitness | Refusal::ErasedAggregateField
+        Refusal::HistoryRegressed { .. } | Refusal::StoredContradiction { .. } | Refusal::ProtectedRowUnreadable | Refusal::InvalidReadWitness { .. } | Refusal::ErasedAggregateField
         | Refusal::InvalidPredicate { .. }
         | Refusal::BoundUnread { .. } | Refusal::UniqueUnread(_) | Refusal::ScopedHoldersUnread(_) | Refusal::ScopedEvidenceMoved | Refusal::ArmObservationsUnread(_) | Refusal::HoldDestinationsUnread(_)
         | Refusal::ConstraintAboveWriter | Refusal::Reaction(_) | Refusal::IncarnationChanged | Refusal::GlobalChanged | Refusal::GlobalChangedAt { .. }

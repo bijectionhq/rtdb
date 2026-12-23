@@ -303,7 +303,9 @@ fn non_busy_anomaly_refusal(error: &Anomaly) -> Option<Reason> {
         Kind::NotFound(missing) if absent_database(missing) => Reason::Gone(Gone::default()),
         Kind::Incorrect(IncorrectKind::UnitIdTooShort) => Reason::UnitIdTooShort(Empty {}),
         Kind::Incorrect(IncorrectKind::InvalidPredicate) => Reason::InvalidPredicate(proto::refusal::InvalidPredicateDetail::from_anomaly(error)),
-        Kind::Incorrect(IncorrectKind::InvalidReadWitness) => Reason::InvalidReadWitness(Empty {}),
+        Kind::Incorrect(IncorrectKind::InvalidReadWitness) => Reason::InvalidReadWitness(proto::refusal::InvalidReadWitness {
+            guard_index: None, answer_floor: error.answer_floor(),
+        }),
         Kind::Incorrect(IncorrectKind::ErasedAggregateField) => Reason::ErasedAggregateField(Empty {}),
         Kind::Unavailable(UnavailableKind::KeyMissing) => Reason::KeyMissing(Empty {}),
         Kind::Unavailable(UnavailableKind::VectorUncalibrated) => Reason::VectorUncalibrated(VectorUncalibrated {
@@ -880,7 +882,7 @@ mod tests {
             (Kind::Incorrect(IncorrectKind::InvalidPredicate), Reason::InvalidPredicate(proto::refusal::InvalidPredicateDetail { code: "rtdb.test/any-text".into(), detail: String::new() })),
             (Kind::Incorrect(IncorrectKind::MemberIpv4), Reason::MemberIpv4(Empty {})),
             (Kind::Incorrect(IncorrectKind::UnitIdTooShort), Reason::UnitIdTooShort(Empty {})),
-            (Kind::Incorrect(IncorrectKind::InvalidReadWitness), Reason::InvalidReadWitness(Empty {})),
+            (Kind::Incorrect(IncorrectKind::InvalidReadWitness), Reason::InvalidReadWitness(Default::default())),
             (Kind::Incorrect(IncorrectKind::ErasedAggregateField), Reason::ErasedAggregateField(Empty {})),
             (Kind::Forbidden(ForbiddenKind::LedgerClass), Reason::LedgerClass(Empty {})),
             (Kind::Forbidden(ForbiddenKind::ProtectedRowUnreadable), Reason::ProtectedRowUnreadable(Empty {})),

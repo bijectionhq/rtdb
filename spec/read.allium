@@ -935,6 +935,7 @@ entity TypedRead {
     -- Row images match the witnessed valid-time selection and, for recipe-backed answers, the authenticated residual.
     -- The positioned row cursor drains the invalidating observation before the interest ends.
     -- A lapsed or erased held answer refuses registration as InvalidReadWitness.
+    -- Each registration has its own answer, so a refused handle ends neither the feed nor another interest.
     -- In the embedded engine an answer holds only digests of the units in its admitted dependency and purges the hold when one of those units is erased.
     -- For each owner part, the data places and each registry place are admitted under their respective table routes at the common judging cut.
     -- If the registry place spans several owners, each part attributes a changed member row to the owner of its cell.
@@ -2928,6 +2929,8 @@ entity ReadWithEpoch {
 -- A transactional read holds its answer as a read witness in ephemeral custody, without a durability barrier.
 -- The witness is a Lease fenced just past its cut: the held-answer floor ends it once it passes the cut, and so does its loss (a crash that drops or tears its unsynced body, or a purge that retired it).
 -- An ended witness is never usable, so its redemption is refused `InvalidReadWitness` and the transaction is retried from a fresh read.
+-- The refusal of a guard names the guard. Where a genuine handle is older than each answer that can still be held, the refusal also names the lowest position whose answers can be held.
+-- It names that position only after the seal of the handle was opened, so a forged handle learns nothing from it.
 -- That refusal is unrecorded and says that this request applied nothing. A repeat of a recorded request never comes to it: its receipt is looked up first, holds no answer and needs none, and answers what was applied.
 -- An answer lives as long as the history window reads its cut, and no longer. A Guard::Answer below that floor was already refused before its body was read.
 -- Before opening the read masks, a recording read captures the database and provider scoped purge generation.

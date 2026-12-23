@@ -181,6 +181,16 @@ The reason and the status code stay the same.
 * A release of a pin and a raise of the floor that are recorded no longer fail on the clean-up that follows, because later work of the writer repeats it. A raise still answers an error if the floor is not in force yet; send it again to finish it.
 * `REPEAT_AS_IT_IS` says that the same request can be sent again. It does not say that the first attempt did nothing. Only the effect says that.
 
+=== An ended read witness names its guard and the position from which to read again
+
+`invalid_read_witness` has two optional fields now. It was an empty message, so older clients read it as before.
+
+* `guard_index` names the guard of a Submit that presented the witness or the held answer.
+* `answer_floor` is set where a genuine held answer is too old. It is the lowest position whose answers can still be held, so read at it or later. If it is absent, the refusal does not say that age is the cause.
+
+The refusal is final for this handle, and it never leaves an outcome open.
+On `Changes` it refuses the one interest that presented the handle (`InterestRefused` with its id); the feed and the other interests go on.
+
 === A refusal that can be cured is told apart from a malformed request
 
 Some refusals of a well-formed request were sent as a bare `invalid_request`.

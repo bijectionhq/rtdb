@@ -68,7 +68,9 @@ fn submit_refusal(database: DatabaseId, refusal: &tx::Refusal) -> proto::refusal
         tx::Refusal::RowAbsent { mutation } => Reason::RowAbsent(refusal::RowAbsent { mutation_index: index(mutation) }),
         tx::Refusal::ProtectedRowUnreadable => Reason::ProtectedRowUnreadable(proto::Empty {}),
         tx::Refusal::StoredContradiction { .. } => Reason::UnrecordableDecision(Empty {}),
-        tx::Refusal::InvalidReadWitness => Reason::InvalidReadWitness(proto::Empty {}),
+        tx::Refusal::InvalidReadWitness { guard, answer_floor } => Reason::InvalidReadWitness(refusal::InvalidReadWitness {
+            guard_index: index(guard), answer_floor: answer_floor.map(|floor| floor.0),
+        }),
         tx::Refusal::ErasedAggregateField => Reason::ErasedAggregateField(proto::Empty {}),
         tx::Refusal::InvalidPredicate { ref detail } => Reason::InvalidPredicate(refusal::InvalidPredicateDetail {
             code: rtdb_typed::errors::INVALID_PREDICATE.name.into(), detail: detail.clone(),
@@ -297,6 +299,26 @@ mod tests {
             submit_refusal(DatabaseId([1; 16]), &tx::Refusal::GlobalChangedAt { guard: 1 }),
             proto::refusal::Reason::GlobalChanged(proto::refusal::GlobalChanged { guard_ordinal: Some(1) }),
         );
+    }
+
+    #[test]
+    fn an_ended_answer_names_its_guard_and_the_position_from_which_answers_are_held() {
+        for answer_floor in [None, Some(rtdb_value::coord::Version(40))] {
+            assert_eq!(
+                submit_refusal(DatabaseId([1; 16]), &tx::Refusal::InvalidReadWitness { guard: 2, answer_floor }),
+                proto::refusal::Reason::InvalidReadWitness(proto::refusal::InvalidReadWitness {
+                    guard_index: Some(2), answer_floor: answer_floor.map(|floor| floor.0),
+                }),
+            );
+        }
+        let old = rtdb_value::error::Anomaly::from_code(
+            rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::InvalidReadWitness).code(), "old",
+        );
+        for (error, answer_floor) in [(old.clone(), None), (old.with_answer_floor(40), Some(40))] {
+            assert_eq!(crate::status::reason_for_anomaly(&error), proto::refusal::Reason::InvalidReadWitness(
+                proto::refusal::InvalidReadWitness { guard_index: None, answer_floor },
+            ));
+        }
     }
 
     #[test]

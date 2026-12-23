@@ -1,7 +1,7 @@
 //! Read selection and the typed predecessor supplied to the judge.
 
 use super::*;
-use rtdb_typed::submit::{ScopedHolder, ScopedHolderRead};
+use rtdb_typed::submit::{ScopedHolder, ScopedHolderRead, WitnessError};
 
 /// The reads a first resolve round of a typed submission makes beyond its receipt: the definition registry, each row
 /// it writes or adds to, the rows each `absent` guard that pins no `_id` seeks at its places, the change index entries
@@ -341,6 +341,7 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
                     )?,
                     (Some(_), Some(Err(error))) if !error.is(&rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::InvalidReadWitness)) =>
                         return Err(error.clone()),
+                    (_, Some(Err(error))) => WitnessCheck::unopened(error),
                     _ => WitnessCheck::Invalid,
                 };
                 self.answers.insert(key, result);
@@ -366,7 +367,8 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
                     Some(Ok(OpenedWitness::Derived(witness))) => witnessed_changes(view, &self.definitions, witness, request.visibility.read_scope(), None)?,
                     Some(Err(error)) if !error.is(&rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::InvalidReadWitness)) =>
                         return Err(error.clone()),
-                    _ => WitnessCheck::Invalid,
+                    Some(Err(error)) => WitnessCheck::unopened(error),
+                    None => WitnessCheck::Invalid,
                 };
                 self.witnesses.insert(sealed.clone(), result);
                 continue;
@@ -752,18 +754,20 @@ impl Predecessor for ViewPredecessor<'_, '_> {
             .as_ref().map_err(|error| *error)
     }
 
-    fn witness_conflict(&self, sealed: &[u8], time: Timestamp) -> std::result::Result<Option<Version>, Refusal> {
-        match self.witnesses.get(sealed).ok_or(Refusal::InvalidReadWitness)? {
-            WitnessCheck::Invalid => Err(Refusal::InvalidReadWitness),
+    fn witness_conflict(&self, sealed: &[u8], time: Timestamp) -> std::result::Result<Option<Version>, WitnessError> {
+        match self.witnesses.get(sealed).ok_or(WitnessError::Invalid)? {
+            WitnessCheck::Invalid => Err(WitnessError::Invalid),
+            WitnessCheck::TooOld { answer_floor } => Err(WitnessError::TooOld { answer_floor: *answer_floor }),
             WitnessCheck::Checked { first, expiry } =>
                 Ok(first.or_else(|| expiry.filter(|expiry| *expiry <= time).map(|_| self.head.cut.through))),
         }
     }
 
-    fn answer_conflict(&self, sealed: &[u8], recipe: &[u8], _: Timestamp) -> std::result::Result<Option<Version>, Refusal> {
+    fn answer_conflict(&self, sealed: &[u8], recipe: &[u8], _: Timestamp) -> std::result::Result<Option<Version>, WitnessError> {
         match self.answers.get(&(sealed.to_vec(), rtdb_typed::recorded_answer::recipe_digest(recipe))) {
             Some(WitnessCheck::Checked { first, .. }) => Ok(*first),
-            Some(WitnessCheck::Invalid) | None => Err(Refusal::InvalidReadWitness),
+            Some(WitnessCheck::TooOld { answer_floor }) => Err(WitnessError::TooOld { answer_floor: *answer_floor }),
+            Some(WitnessCheck::Invalid) | None => Err(WitnessError::Invalid),
         }
     }
 

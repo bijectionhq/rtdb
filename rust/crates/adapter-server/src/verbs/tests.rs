@@ -1320,7 +1320,7 @@ impl change_feed::ChangeFeedPort for FeedBackend {
         use rtdb_value::{coord::{Cut, TimedCut}, timestamp::Timestamp};
 
         if self.witness_invalidated_at.is_none() {
-            return Err(proto::refusal::Reason::InvalidReadWitness(proto::Empty {}));
+            return Err(proto::refusal::Reason::InvalidReadWitness(Default::default()));
         }
         let selection = WitnessSelection {
             table: TableName::new("app", "items").unwrap(),
@@ -1349,14 +1349,14 @@ impl change_feed::ChangeFeedPort for FeedBackend {
     async fn admit_held_witness(
         &self, _: &Admission<Vec<u8>>, _: &[u8], _: Option<&[u8]>, _: bool, _: &mut rtdb_budget::memory::MemoryReservation, _: &ReadReport,
     ) -> Outcome<WatchedWitness> {
-        Err(proto::refusal::Reason::InvalidReadWitness(proto::Empty {}))
+        Err(proto::refusal::Reason::InvalidReadWitness(Default::default()))
     }
 
     async fn admit_indexed_selection(
         &self, _: &Admission<Vec<u8>>, _: rtdb_typed::interest::IndexedSelection, _: u64, _: bool,
         _: &mut rtdb_budget::memory::MemoryReservation, _: &ReadReport,
     ) -> Outcome<WatchedWitness> {
-        Err(proto::refusal::Reason::InvalidReadWitness(proto::Empty {}))
+        Err(proto::refusal::Reason::InvalidReadWitness(Default::default()))
     }
 
     async fn page(&self, read: change_feed::FeedRead<'_, Vec<u8>>) -> Outcome<change_feed::FeedPage> {
@@ -1787,6 +1787,37 @@ async fn a_held_answer_interest_gets_a_typed_refusal_for_an_unredeemable_handle(
     };
     assert!(matches!(refusal_of(refusal), Reason::InvalidReadWitness(_)));
     assert!(backend.reads().is_empty());
+}
+
+#[tokio::test]
+async fn an_ended_handle_refuses_its_interest_and_the_feed_admits_the_others() {
+    use proto::{changes_command::Command, changes_reply::Outcome, interest::Target, refusal::Reason};
+
+    let backend = FeedBackend::at(0);
+    let (commands, mut replies) = open_feed(&backend, feed_open(0), 1 << 20);
+    for (id, target) in [
+        (1, Target::Selection(at_home())), (2, Target::HeldAnswer(Bytes::from_static(b"ended"))), (3, Target::Selection(at_home())),
+    ] {
+        commands.unbounded_send(Ok(proto::ChangesCommand {
+            command: Some(Command::RegisterInterest(proto::RegisterInterest {
+                interest: Some(proto::Interest { id, target: Some(target) }), authority_handle: Some(0),
+            })),
+        })).unwrap();
+    }
+    let mut admitted = Vec::new();
+    let mut refused = Vec::new();
+    while admitted.len() + refused.len() < 3 {
+        match next_outcome(&mut replies).await {
+            Outcome::Registered(registered) => admitted.push(registered.id),
+            Outcome::InterestRefused(proto::InterestRefused { id, refusal }) => {
+                assert!(matches!(refusal_of(refusal), Reason::InvalidReadWitness(_)));
+                refused.push(id);
+            }
+            Outcome::Refusal(refusal) => panic!("the feed ended: {refusal:?}"),
+            _ => {}
+        }
+    }
+    assert_eq!((admitted, refused), (vec![1, 3], vec![2]));
 }
 
 #[tokio::test]

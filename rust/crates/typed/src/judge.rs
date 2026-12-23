@@ -10,7 +10,7 @@ use crate::submit::{erasure_id, AddResult, Alternative, BoundedAdd, Branch, Chan
 use crate::client_write::{self, Admitted};
 use crate::generation_floor::{GenerationFloors, LiveGenerations};
 use rtdb_index::{lifecycle::{Preparation, SectionCoverage, StageLease, stage_live_at}, total::Overflow};
-use crate::submit::{ExpiredEvent, ScopedHolder, ScopedHolderRead, ScopedUnique, SubmitWork, UniqueCondition, UniqueRead};
+use crate::submit::{ExpiredEvent, ScopedHolder, ScopedHolderRead, ScopedUnique, SubmitWork, UniqueCondition, UniqueRead, WitnessError};
 use crate::held_losses::{LossKind, LossTally};
 use crate::query::tuple_expr::compare_values;
 use crate::{erase::{HELD_IMAGE, HOLD_ID, held_attachments, held_image, hold_unit, valid_held_attachments}, filter::{Predicate, ValidSelect, places::each_pair}, model::{expiry_live_at, legal_hold_definition, ColumnType, Defined, Row, StagedIndex, TableDef, TableName, ValidTime, Value}};
@@ -148,6 +148,14 @@ fn retired(index: usize) -> impl Fn(ChangeError) -> Refusal {
     move |error| match error {
         ChangeError::Retired { floor } => Refusal::BasisRetired { guard: index, floor },
         ChangeError::Unavailable => Refusal::EvidenceUnavailable,
+    }
+}
+
+fn unjudged(guard: usize) -> impl Fn(WitnessError) -> Refusal {
+    move |error| match error {
+        WitnessError::Invalid => Refusal::InvalidReadWitness { guard, answer_floor: None },
+        WitnessError::TooOld { answer_floor } => Refusal::InvalidReadWitness { guard, answer_floor: Some(answer_floor) },
+        WitnessError::EvidenceUnavailable => Refusal::EvidenceUnavailable,
     }
 }
 
@@ -465,8 +473,8 @@ fn guard_conflict<V: Predecessor>(
             }
             Ok(None)
         }
-        Guard::Witnessed { sealed } => view.view.witness_conflict(sealed, Timestamp(view.time)),
-        Guard::Answer { sealed, recipe } => view.view.answer_conflict(sealed, recipe, Timestamp(view.time)),
+        Guard::Witnessed { sealed } => view.view.witness_conflict(sealed, Timestamp(view.time)).map_err(unjudged(index)),
+        Guard::Answer { sealed, recipe } => view.view.answer_conflict(sealed, recipe, Timestamp(view.time)).map_err(unjudged(index)),
     }
 }
 

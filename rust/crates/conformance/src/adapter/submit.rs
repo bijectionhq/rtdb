@@ -364,7 +364,9 @@ fn cause(reason: Reason) -> Result<Refusal> {
             }
         }
         Reason::ProtectedRowUnreadable(_) => Refusal::ProtectedRowUnreadable,
-        Reason::InvalidReadWitness(_) => Refusal::InvalidReadWitness,
+        Reason::InvalidReadWitness(reason) => Refusal::InvalidReadWitness {
+            guard: ordinal(reason.guard_index)?, answer_floor: reason.answer_floor.map(Version),
+        },
         Reason::ErasedAggregateField(_) => Refusal::ErasedAggregateField,
         Reason::InvalidPredicate(reason) => Refusal::InvalidPredicate { detail: reason.detail },
         Reason::Duplicate(reason) => Refusal::Duplicate {

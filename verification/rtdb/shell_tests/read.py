@@ -1071,9 +1071,9 @@ class ReadShellTests(ShellCase):
     def test_embedded_submit_dispatches_authenticated_census_premises(self):
         law = "the embedded Submit judge recognizes the authenticated place census premise (R77)"
         for original in (
-            "witness.check_context(self.db.id, self.db.state.incarnation, self.scope).map_err(|_| Refusal::InvalidReadWitness)?;",
-            "return self.judge_place_census(&witness, premise).map_err(|_| Refusal::InvalidReadWitness);",
-            "return self.judge_place_census_range(&witness, premise).map_err(|_| Refusal::InvalidReadWitness);",
+            "witness.check_context(self.db.id, self.db.state.incarnation, self.scope).map_err(|_| WitnessError::Invalid)?;",
+            "return self.judge_place_census(&witness, premise).map_err(|_| WitnessError::Invalid);",
+            "return self.judge_place_census_range(&witness, premise).map_err(|_| WitnessError::Invalid);",
         ):
             self.check_rejected_replacements("place-census", law, original, ("return Ok(None);",))
 

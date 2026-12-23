@@ -674,7 +674,7 @@ impl ReadCall {
             if redeems_count && (error.is(&Kind::NotFound(NotFoundKind::CutRetired))
                 || error.is(&Kind::Conflict(rtdb_value::error::ConflictKind::CutUndone)))
             {
-                Reason::InvalidReadWitness(proto::Empty {})
+                Reason::InvalidReadWitness(Default::default())
             } else {
                 read_cut_refusal(database, at.exact(), &error)
             }
@@ -834,7 +834,7 @@ impl ReadCall {
                         && (counted || aggregate)
                         && selection.as_ref().is_some_and(|(selection, _)| !selection.every_place());
                     if complete && !(read.local_sections || indexed_members || selection.as_ref().is_some_and(|(_, exact)| *exact) || placed_summary) {
-                        return Err(Reason::InvalidReadWitness(proto::Empty {}));
+                        return Err(Reason::InvalidReadWitness(Default::default()));
                     }
                     let witness = match (selection, answer.read_footprint().and_then(|footprint| footprint.derived.clone())) {
                         (Some((selection, exact_destinations)), Some(footprint))
@@ -849,10 +849,10 @@ impl ReadCall {
                     // A footprint above the inline token's cap is held, never dropped: the placed answer's held handle retains it
                     // across the owners, and a requested summary witness requires one of those two forms.
                     if (indexed_members || placed_summary || complete) && witness.is_none() && !recordable {
-                        return Err(Reason::InvalidReadWitness(proto::Empty {}));
+                        return Err(Reason::InvalidReadWitness(Default::default()));
                     }
                     if matches!(answer.answer, rtdb_typed::query::Answer::EmptyRange { first_occupied: None }) && witness.is_none() {
-                        return Err(Reason::InvalidReadWitness(proto::Empty {}));
+                        return Err(Reason::InvalidReadWitness(Default::default()));
                     }
                     witnesses.push(witness);
                 }
@@ -874,7 +874,7 @@ impl ReadCall {
                 let mut fuse_records = std::mem::take(&mut read.fuse_records);
                 let records = std::mem::take(&mut read.recorded_answers);
                 if !records.is_empty() && records.len() != page.answers.len() {
-                    return Err(Reason::InvalidReadWitness(proto::Empty {}));
+                    return Err(Reason::InvalidReadWitness(Default::default()));
                 }
                 for (index, wire) in page.answers.iter_mut().enumerate() {
                     let Some(queries) = fuse_queries.get(&index) else { continue };
@@ -885,11 +885,11 @@ impl ReadCall {
                     // It already binds every rank input and the combined membership.
                     let shared = records.get(index).is_some_and(Option::is_some);
                     if fused.components.len() != queries.len() {
-                        return Err(Reason::InvalidReadWitness(proto::Empty {}));
+                        return Err(Reason::InvalidReadWitness(Default::default()));
                     }
                     if let Some(records) = fuse_records.remove(&index) {
                         if shared || records.len() != queries.len() {
-                            return Err(Reason::InvalidReadWitness(proto::Empty {}));
+                            return Err(Reason::InvalidReadWitness(Default::default()));
                         }
                         for ((component, record), query) in fused.components.iter_mut().zip(&records).zip(queries) {
                             if let Some(record) = record {
@@ -897,14 +897,14 @@ impl ReadCall {
                                 component.recorded_answer = observation.sealed.into();
                                 component.answer_recipe = observation.recipe.into();
                             } else if query.predicate.has_membership() {
-                                return Err(Reason::InvalidReadWitness(proto::Empty {}));
+                                return Err(Reason::InvalidReadWitness(Default::default()));
                             }
                         }
                     } else if !shared && queries.iter().any(|query| query.predicate.has_membership()) {
-                        return Err(Reason::InvalidReadWitness(proto::Empty {}));
+                        return Err(Reason::InvalidReadWitness(Default::default()));
                     }
                 }
-                if !fuse_records.is_empty() { return Err(Reason::InvalidReadWitness(proto::Empty {})); }
+                if !fuse_records.is_empty() { return Err(Reason::InvalidReadWitness(Default::default())); }
                 for (recorded, wire) in records.iter().zip(&mut page.answers) {
                     if let Some(recorded) = recorded {
                         let observation = read.hold_answer(&tokens, recorded).await.map_err(|error| refusal_of(&error))?;
@@ -918,7 +918,7 @@ impl ReadCall {
                         && answer.read_footprint().and_then(|footprint| footprint.derived.as_ref())
                             .is_some_and(|footprint| footprint.memberships().next().is_some())
                     {
-                        return Err(Reason::InvalidReadWitness(proto::Empty {}));
+                        return Err(Reason::InvalidReadWitness(Default::default()));
                     }
                 }
             }
@@ -2623,7 +2623,7 @@ mod tests {
             let (inside, _) = send(8, vec![erase(1)], Vec::new()).await.unwrap();
             assert!(matches!(inside.adapter, Some(typed::Evidence::Applied { .. })));
             let (lapsed, _) = send(9, Vec::new(), vec![guard()]).await.unwrap();
-            assert!(matches!(lapsed.adapter, Some(typed::Evidence::Unrecorded(typed::Refusal::InvalidReadWitness))));
+            assert!(matches!(lapsed.adapter, Some(typed::Evidence::Unrecorded(typed::Refusal::InvalidReadWitness { guard: 0, .. }))));
             assert!(matches!(port.admit_held_witness(
                 interests.admission(1).unwrap(), current_handle, Some(current_recipe), true, Arc::get_mut(&mut memory).unwrap(), &Default::default(),
             ).await, Err(Reason::InvalidReadWitness(_))));
@@ -2739,7 +2739,7 @@ mod tests {
             *tampered.last_mut().unwrap() ^= 1;
             assert!(matches!(port.admit_witness(interests.admission(1).unwrap(), &tampered, true, &Default::default()).await, Err(Reason::InvalidReadWitness(_))));
             let invalid = decide(6, None, Some(typed::Guard::Witnessed { sealed: tampered })).await;
-            assert_eq!(invalid.adapter, Some(typed::Evidence::Unrecorded(typed::Refusal::InvalidReadWitness)));
+            assert_eq!(invalid.adapter, Some(typed::Evidence::Unrecorded(typed::Refusal::InvalidReadWitness { guard: 0, answer_floor: None })));
             let family_guard = || Some(typed::Guard::Witnessed { sealed: family_seal.to_vec() });
             let untouched = decide(7, None, family_guard()).await;
             assert!(matches!(untouched.adapter, Some(typed::Evidence::Validated { .. })));

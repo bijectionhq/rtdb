@@ -269,7 +269,7 @@ fn all_reasons() -> Vec<Reason> {
         Reason::GrantRootRotationStale(Default::default()),
         Reason::GrantRootRotationNotAuthorized(Empty {}),
         Reason::ProtectedRowUnreadable(Empty {}),
-        Reason::InvalidReadWitness(Empty {}),
+        Reason::InvalidReadWitness(Default::default()),
         Reason::ErasedAggregateField(Empty {}),
         Reason::ClientAdmissionTagInvalid(Empty {}),
         Reason::ClientAdmissionTagTooLarge(Empty {}),

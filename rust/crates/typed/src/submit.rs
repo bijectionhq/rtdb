@@ -321,6 +321,15 @@ pub enum IndexedGuardError {
     History(ChangeError),
 }
 
+/// Why the witness or the held answer of a guard has no judgment.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum WitnessError {
+    Invalid,
+    /// The answer is older than each that can still be held.
+    TooOld { answer_floor: Version },
+    EvidenceUnavailable,
+}
+
 /// A declared column's value in a put: a literal, or a commit term the judge fills at ordering.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 pub enum Term {
@@ -1575,8 +1584,10 @@ pub enum Refusal {
     StoredContradiction { table: TableName },
     #[serde(skip)]
     ProtectedRowUnreadable,
+    /// The witness or the held answer of `guard` can't be judged. `answer_floor` is the lowest position whose answers can
+    /// still be held, where the answer is older than that.
     #[serde(skip)]
-    InvalidReadWitness,
+    InvalidReadWitness { guard: usize, answer_floor: Option<Version> },
     #[serde(skip)]
     ErasedAggregateField,
     /// The predicate of a guard compares a column with an operand of another kind. The detail names the guard, the column
@@ -1910,8 +1921,8 @@ pub trait Predecessor: crate::erase::ErasedUnits {
     /// What changed at the predicate's places after `after`, read from its table's change index.
     fn changes(&self, predicate: &Predicate, after: Version) -> Result<&TableChanges, ChangeError>;
     /// First conflicting commit or expiry for this authenticated derived read.
-    fn witness_conflict(&self, sealed: &[u8], time: Timestamp) -> Result<Option<Version>, Refusal>;
-    fn answer_conflict(&self, sealed: &[u8], recipe: &[u8], time: Timestamp) -> Result<Option<Version>, Refusal>;
+    fn witness_conflict(&self, sealed: &[u8], time: Timestamp) -> Result<Option<Version>, WitnessError>;
+    fn answer_conflict(&self, sealed: &[u8], recipe: &[u8], time: Timestamp) -> Result<Option<Version>, WitnessError>;
     /// Every stored version, in every typed table, that carries one of the submission's erased units, sought through
     /// each table's unit index.
     fn unit_versions(&self) -> Result<&[UnitVersion], Refusal>;

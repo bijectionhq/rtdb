@@ -5,7 +5,7 @@ use std::borrow::Cow;
 use rtdb_typed::{
     changes::DeclaredReactionKey,
     erase::binding::{AdoptionEvidence, BindingTime, check_probe_batch},
-    submit::reaction::{DeclaredReactionKeys, LayoutToken, LayoutWitness},
+    submit::{WitnessError, reaction::{DeclaredReactionKeys, LayoutToken, LayoutWitness}},
 };
 
 /// Merge nearby requests through one tree iterator. Bound the work across sparse gaps.
@@ -122,7 +122,7 @@ impl<'a> PredecessorView<'a> {
 
     fn compare_ranked_answer(
         &self, answer: &RecordedAnswer, defined: &Defined, places: BTreeSet<Vec<u8>>, time: Timestamp, access: RowAccess<'_>,
-    ) -> Result<bool, Refusal> {
+    ) -> Result<bool, WitnessError> {
         use std::{future::Future, pin::pin, task::{Context, Poll, Waker}};
 
         let cut = TimedCut { system_time: time, ..self.db.cut() };
@@ -132,9 +132,9 @@ impl<'a> PredecessorView<'a> {
         let mut budget = source::Budget::new(usize::MAX);
         let mut replay = pin!(read::replay_ranked(&ranked, cut, defined, answer.query(), &places, &mut budget, access));
         match replay.as_mut().poll(&mut Context::from_waker(Waker::noop())) {
-            Poll::Ready(Ok(current)) => answer.agrees_signed_answer(&current).map_err(|_| Refusal::InvalidReadWitness),
-            Poll::Ready(Err(_)) => Err(Refusal::InvalidReadWitness),
-            Poll::Pending => Err(Refusal::EvidenceUnavailable),
+            Poll::Ready(Ok(current)) => answer.agrees_signed_answer(&current).map_err(|_| WitnessError::Invalid),
+            Poll::Ready(Err(_)) => Err(WitnessError::Invalid),
+            Poll::Pending => Err(WitnessError::EvidenceUnavailable),
         }
     }
 
@@ -559,34 +559,34 @@ impl Predecessor for PredecessorView<'_> {
         self.changes.get(&after).and_then(|changes| changes.get(predicate)).ok_or(ChangeError::Unavailable)?
             .as_ref().map_err(|error| *error)
     }
-    fn witness_conflict(&self, sealed: &[u8], time: Timestamp) -> Result<Option<Version>, Refusal> {
+    fn witness_conflict(&self, sealed: &[u8], time: Timestamp) -> Result<Option<Version>, WitnessError> {
         let codec = TokenSealer::new(self.db.id);
         if codec.generation::<LayoutToken>(sealed).is_ok() {
-            let invalid = |_| Refusal::InvalidReadWitness;
+            let invalid = |_| WitnessError::Invalid;
             let bytes = codec.open::<LayoutToken>(0, &self.db.key, sealed).map_err(invalid)?;
             let witness = LayoutWitness::decode(&bytes).map_err(invalid)?;
             let at = Version(self.db.head);
             if witness.principal != self.principal || self.scope != &ReaderScope::Unrestricted || witness.observed > at {
-                return Err(Refusal::InvalidReadWitness);
+                return Err(WitnessError::Invalid);
             }
             let unchanged = self.db.state.incarnation == witness.incarnation
                 && self.db.reaction_layout(witness.id) == Some((witness.principal, witness.layout));
             return Ok((!unchanged).then_some(at));
         }
-        let witness = self.db.open_witness(sealed).map_err(|_| Refusal::InvalidReadWitness)?;
-        witness.check_context(self.db.id, self.db.state.incarnation, self.scope).map_err(|_| Refusal::InvalidReadWitness)?;
+        let witness = self.db.open_witness(sealed).map_err(|_| WitnessError::Invalid)?;
+        witness.check_context(self.db.id, self.db.state.incarnation, self.scope).map_err(|_| WitnessError::Invalid)?;
         if let Some(premise) = witness.footprint().place_census_premise() {
             self.note_fold(&witness.selection().table);
-            return self.judge_place_census(&witness, premise).map_err(|_| Refusal::InvalidReadWitness);
+            return self.judge_place_census(&witness, premise).map_err(|_| WitnessError::Invalid);
         }
         if let Some(premise) = witness.footprint().place_census_range_premise() {
             self.note_fold(&witness.selection().table);
-            return self.judge_place_census_range(&witness, premise).map_err(|_| Refusal::InvalidReadWitness);
+            return self.judge_place_census_range(&witness, premise).map_err(|_| WitnessError::Invalid);
         }
-        self.db.match_witness(&witness, Use::Unchanged, self.scope, time, false, self.erased).map_err(|_| Refusal::InvalidReadWitness)
+        self.db.match_witness(&witness, Use::Unchanged, self.scope, time, false, self.erased).map_err(|_| WitnessError::Invalid)
     }
-    fn answer_conflict(&self, sealed: &[u8], recipe: &[u8], time: Timestamp) -> Result<Option<Version>, Refusal> {
-        let invalid = |_| Refusal::InvalidReadWitness;
+    fn answer_conflict(&self, sealed: &[u8], recipe: &[u8], time: Timestamp) -> Result<Option<Version>, WitnessError> {
+        let invalid = |_| WitnessError::Invalid;
         let answer = self.db.open_recorded_answer(sealed, recipe, self.erased).map_err(invalid)?;
         let witness = answer.witness();
         witness.check_context(self.db.id, self.db.state.incarnation, self.scope).map_err(invalid)?;
@@ -600,7 +600,7 @@ impl Predecessor for PredecessorView<'_> {
         let label = table.visibility.as_ref().map(|visibility| visibility.column.as_str());
         let access = self.scope.for_table(label.is_some());
         if matches!(query.shape, Shape::InstantSeries { .. }) {
-            if !answer.admits_series_replay(self.db.head) { return Err(Refusal::InvalidReadWitness); }
+            if !answer.admits_series_replay(self.db.head) { return Err(WitnessError::Invalid); }
             if query.check(&table.def.def).is_err() || before.tables.get(name).is_none_or(|old| old.generation != table.generation) {
                 return Ok(conflict());
             }

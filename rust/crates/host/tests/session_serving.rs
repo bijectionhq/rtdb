@@ -6748,7 +6748,7 @@ async fn a_repeat_is_answered_from_its_receipt_after_the_answer_of_its_guard_end
     assert_eq!((repeat.basis, repeat.system_time), (first.basis, first.system_time));
     assert!(matches!(repeat.adapter, Some(Evidence::Applied { .. })));
     let fresh = send(3).await;
-    assert_eq!(fresh.adapter, Some(Evidence::Unrecorded(Refusal::InvalidReadWitness)));
+    assert_eq!(fresh.adapter, Some(Evidence::Unrecorded(Refusal::InvalidReadWitness { guard: 0, answer_floor: None })));
     assert_eq!(count().await.unwrap().0.answers[0].answer, Answer::Count(2), "the write took effect once");
 }
 
@@ -6934,7 +6934,7 @@ fn a_reader_delayed_between_capture_and_hold_cannot_recreate_a_purged_answer() {
                 DecisionVisibility::unrestricted(), &cancel)
         };
         let (retired, _) = validate(5, current.guard()).await.unwrap();
-        assert!(matches!(retired.adapter, Some(Evidence::Unrecorded(Refusal::InvalidReadWitness))));
+        assert!(matches!(retired.adapter, Some(Evidence::Unrecorded(Refusal::InvalidReadWitness { guard: 0, .. }))));
         let (mut fresh, _) = read(None).await.unwrap();
         assert_eq!(fresh.cut, delayed.cut);
         assert_eq!(fresh.answers[0].answer, restored.answers[0].answer);
@@ -7156,7 +7156,7 @@ async fn all_place_series_answer_needs_a_writer_and_conflicts_on_the_first_new_p
             Default::default(), None, None, None, &cancel)
     };
     let (unbound, _) = check(2, false).await.unwrap();
-    assert!(matches!(unbound.adapter, Some(Evidence::Unrecorded(Refusal::InvalidReadWitness))));
+    assert!(matches!(unbound.adapter, Some(Evidence::Unrecorded(Refusal::InvalidReadWitness { guard: 0, .. }))));
     let (same, _) = check(3, true).await.unwrap();
     assert!(matches!(same.adapter, Some(Evidence::Validated { .. })));
     let gap = Mutation::InstantSeries(Edit {

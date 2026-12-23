@@ -10,7 +10,7 @@ use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_value::hash::Digest;
-use rtdb_typed::{model::{ColumnType, F64, Row, TableDef, TableName, ValidTime, Value, legal_hold_definition}, submit::{BoundedAdd, Branch, ChangeError, Condition, DeleteValidTime, ExpiryEntry, Guard, Head, Instant, Key, Lineage, Mutation, Predecessor, PutRow, Recorded, Refusal, RetainedReceipt, RowDeadlineAddress, RowDeadlineEdit, Submit, Term, Write, SWEEP_PRINCIPAL}};
+use rtdb_typed::{model::{ColumnType, F64, Row, TableDef, TableName, ValidTime, Value, legal_hold_definition}, submit::{BoundedAdd, Branch, ChangeError, Condition, DeleteValidTime, ExpiryEntry, Guard, Head, Instant, Key, Lineage, Mutation, Predecessor, PutRow, Recorded, Refusal, RetainedReceipt, RowDeadlineAddress, RowDeadlineEdit, Submit, Term, WitnessError, Write, SWEEP_PRINCIPAL}};
 use rtdb_index::total::Overflow;
 use rtdb_value::{coord::Version, labels::DecisionVisibility, place::row_key, timestamp::Timestamp};
 use super::SubmitFrame;
@@ -141,10 +141,10 @@ impl Predecessor for View {
         self.changes.get(&predicate.table).ok_or(ChangeError::Unavailable)
     }
 
-    fn witness_conflict(&self, sealed: &[u8], _: Timestamp) -> Result<Option<Version>, Refusal> {
-        self.witness_conflicts.get(sealed).copied().ok_or(Refusal::InvalidReadWitness)
+    fn witness_conflict(&self, sealed: &[u8], _: Timestamp) -> Result<Option<Version>, WitnessError> {
+        self.witness_conflicts.get(sealed).copied().ok_or(WitnessError::Invalid)
     }
-    fn answer_conflict(&self, _: &[u8], _: &[u8], _: Timestamp) -> Result<Option<Version>, Refusal> { Err(Refusal::InvalidReadWitness) }
+    fn answer_conflict(&self, _: &[u8], _: &[u8], _: Timestamp) -> Result<Option<Version>, WitnessError> { Err(WitnessError::Invalid) }
 
     fn unit_versions(&self) -> Result<&[UnitVersion], Refusal> { Ok(&self.unit_versions) }
     fn family_hold_versions(&self, _: &BTreeSet<Vec<u8>>) -> Result<Vec<rtdb_typed::submit::FamilyHoldVersion>, Refusal> {
@@ -1749,8 +1749,8 @@ fn a_predecessor_that_cannot_answer_for_a_unit_leaves_the_evidence_unavailable()
             self.0.indexed_guard_selection(predicate, since)
         }
         fn changes(&self, predicate: &Predicate, after: Version) -> Result<&TableChanges, ChangeError> { self.0.changes(predicate, after) }
-        fn witness_conflict(&self, sealed: &[u8], time: Timestamp) -> Result<Option<Version>, Refusal> { self.0.witness_conflict(sealed, time) }
-        fn answer_conflict(&self, sealed: &[u8], recipe: &[u8], time: Timestamp) -> Result<Option<Version>, Refusal> { self.0.answer_conflict(sealed, recipe, time) }
+        fn witness_conflict(&self, sealed: &[u8], time: Timestamp) -> Result<Option<Version>, WitnessError> { self.0.witness_conflict(sealed, time) }
+        fn answer_conflict(&self, sealed: &[u8], recipe: &[u8], time: Timestamp) -> Result<Option<Version>, WitnessError> { self.0.answer_conflict(sealed, recipe, time) }
         fn unit_versions(&self) -> Result<&[UnitVersion], Refusal> { self.0.unit_versions() }
         fn family_hold_versions(&self, units: &BTreeSet<Vec<u8>>) -> Result<Vec<rtdb_typed::submit::FamilyHoldVersion>, Refusal> {
             self.0.family_hold_versions(units)

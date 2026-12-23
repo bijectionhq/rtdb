@@ -39,7 +39,16 @@ impl WitnessPart {
 
 pub(super) enum WitnessCheck {
     Invalid,
+    /// The handle is genuine, and its answer is older than each that can still be held.
+    TooOld { answer_floor: Version },
     Checked { first: Option<Version>, expiry: Option<Timestamp> },
+}
+
+impl WitnessCheck {
+    /// What the refusal to open a handle leaves to judge.
+    pub(super) fn unopened(error: &rtdb_value::error::Anomaly) -> Self {
+        error.answer_floor().map_or(Self::Invalid, |floor| Self::TooOld { answer_floor: Version(floor) })
+    }
 }
 
 /// The images of one row that its commits after `at` ended or put, from its versions newest first. A commit without a
@@ -153,7 +162,7 @@ pub(super) fn indexed_guard_selection(
     let registry_changed = if let Some(since) = since {
         match witnessed_changes(view, definitions, &basis.registry, scope, None)? {
             WitnessCheck::Checked { first, .. } => first,
-            WitnessCheck::Invalid => return Ok(Err(History(ChangeError::untold(since, view.cut.basis.version())))),
+            WitnessCheck::Invalid | WitnessCheck::TooOld { .. } => return Ok(Err(History(ChangeError::untold(since, view.cut.basis.version())))),
         }
     } else { None };
     Ok(Ok(IndexedGuardSelection { data: basis.data, registry_changed }))

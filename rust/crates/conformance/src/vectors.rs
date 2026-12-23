@@ -2110,7 +2110,7 @@ impl Fixture {
                 ),
                 submit(
                     invalid_witness,
-                    Expected::Refused(Refusal::InvalidReadWitness),
+                    Expected::Refused(Refusal::InvalidReadWitness { guard: 0, answer_floor: None }),
                 ),
                 submit(
                     late,

@@ -100,7 +100,7 @@ impl From<&Refusal> for RefusalKind {
             Refusal::ScopedEvidenceMoved => Self::EvidenceUnavailable,
             Refusal::ConstraintAboveWriter => Self::ConstraintAboveWriter,
             Refusal::ProtectedRowUnreadable => Self::ProtectedRowUnreadable,
-            Refusal::InvalidReadWitness => Self::InvalidReadWitness,
+            Refusal::InvalidReadWitness { .. } => Self::InvalidReadWitness,
             Refusal::ErasedAggregateField => Self::ErasedAggregateField,
             Refusal::InvalidPredicate { .. } => Self::InvalidPredicate,
             Refusal::Fence(cause) => match cause {
@@ -243,7 +243,7 @@ pub fn refusal_catalogue() -> Vec<(RefusalKind, Refusal)> {
             Kind::ProtectedRowUnreadable,
             Refusal::ProtectedRowUnreadable,
         ),
-        (Kind::InvalidReadWitness, Refusal::InvalidReadWitness),
+        (Kind::InvalidReadWitness, Refusal::InvalidReadWitness { guard: 0, answer_floor: None }),
         (Kind::ErasedAggregateField, Refusal::ErasedAggregateField),
         (Kind::InvalidPredicate, Refusal::InvalidPredicate { detail: "Guard 0: The operand for column n must be Int64, and it is Float64".into() }),
         (

@@ -28,6 +28,7 @@ const ROOT_VERSION: &str = "current-root-version";
 const LINEAGE: &str = "fence-lineage";
 const LINEAGE_GENERATION: &str = "fence-generation";
 const LINEAGE_STORE_EPOCH: &str = "fence-store-epoch";
+const ANSWER_FLOOR: &str = "answer-floor";
 
 /// A writer epoch of a database, and the pool and the cell that hold it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -183,6 +184,12 @@ impl Anomaly {
         })
     }
 
+    /// Adds the lowest position whose answers can still be held, where a held answer is refused because it is older. Only a
+    /// handle whose seal was opened is told this, so a forged one learns nothing.
+    pub fn with_answer_floor(self, position: u64) -> Self { self.with_context(ANSWER_FLOOR, position.into()) }
+
+    pub fn answer_floor(&self) -> Option<u64> { self.number(ANSWER_FLOOR) }
+
     fn text(&self, key: &str) -> Option<&str> { self.context.get(key)?.as_str() }
 
     fn number(&self, key: &str) -> Option<u64> { self.context.get(key)?.as_u64() }
@@ -215,6 +222,8 @@ mod tests {
         let current = CurrentLineage { lineage: [5; 28], generation: 2, store_epoch: 3 };
         let bare = Anomaly::from_code(Kind::Conflict(ConflictKind::HeadMoved).code(), "another seal won");
         assert_eq!(relayed(&bare.clone().with_current_lineage(current)).current_lineage(), Some(current));
+        assert_eq!(relayed(&bare.clone().with_answer_floor(41)).answer_floor(), Some(41));
+        assert_eq!(bare.answer_floor(), None);
         assert_eq!((bare.moved_head(), bare.held_scope(), bare.undone(), bare.current_lineage()), (None, None, None, None));
     }
 }

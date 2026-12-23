@@ -204,6 +204,15 @@ message Refusal {
     // The competing commit version at which the deciding guard conflicted, when known.
     optional uint64 competitor_version = 5;
   }
+  // DEFINITE: a read witness or a held answer can't be judged: it is too old, or it is invalid (forged, of another scope,
+  // or lost). It is final for this handle and leaves no outcome open: read again and use the new handle.
+  message InvalidReadWitness {
+    // On a Submit: the guard that presents it. Counts like AssertFailed.guard_index.
+    optional uint32 guard_index = 1;
+    // Set only where a genuine held answer is too old: the lowest position whose answers can still be held. Read at it or
+    // later. Absent, the refusal does not say that age is the cause.
+    optional uint64 answer_floor = 2;
+  }
   message CounterBound { uint32 mutation_index = 1; }
   message BasisAfterPredecessor { optional uint32 guard_index = 1; uint64 predecessor = 2; }
   message CounterType {
@@ -786,8 +795,7 @@ message Refusal {
     Empty grant_root_rotation_not_authorized = 76;
     // DEFINITE: a decision would read a protected version outside the caller's visibility.
     Empty protected_row_unreadable = 77;
-    // DEFINITE: the derived read witness is invalid for this scope or has expired.
-    Empty invalid_read_witness = 78;
+    InvalidReadWitness invalid_read_witness = 78;
     // DEFINITE: a total configured to keep erased contributions reads an erasable field.
     Empty erased_aggregate_field = 79;
     // The read head is the router's activation and its first calibration is pending.

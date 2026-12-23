@@ -2549,7 +2549,7 @@ async fn an_answer_from_before_a_retired_erase_is_an_invalid_witness() -> Result
     let Resolved::Answered(refused) = resolve_typed(&seats.author, &seats.buffers, &guarded(5, &before), 5, None).await? else {
         panic!("an invalid witness records nothing")
     };
-    assert_eq!(refused.adapter, Some(Evidence::Unrecorded(Refusal::InvalidReadWitness)));
+    assert_eq!(refused.adapter, Some(Evidence::Unrecorded(Refusal::InvalidReadWitness { guard: 0, answer_floor: None })));
     assert_eq!(seats.adopt_and_replay(&guarded(5, &since), 5).await?.outcome, Outcome::Then);
     Ok(())
 }

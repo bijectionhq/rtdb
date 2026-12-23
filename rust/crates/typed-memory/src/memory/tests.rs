@@ -1848,7 +1848,7 @@ fn held_census_reports_transient_places_at_fresh_cuts_and_guards_only_the_passed
     db.release_feed_pin(7, b"reader", Timestamp(11)).unwrap();
     db.pin_feed(hold, b"reader", rtdb_history::history_pin::PinTerms::default(), Timestamp(12)).unwrap();
     assert!(page(&db, Start::Resume(cursor), 2).is_err());
-    assert_eq!(census_guard(&mut db, 13, tail), Err(Refusal::InvalidReadWitness));
+    assert_eq!(census_guard(&mut db, 13, tail), Err(Refusal::InvalidReadWitness { guard: 0, answer_floor: None }));
 }
 
 #[test]
@@ -1996,7 +1996,7 @@ fn embedded_place_census_on_a_fork_includes_its_inherited_cap_and_own_history() 
         requested_at: None,
     })]);
     assert!(census_page(&child, Start::Resume(cursor), 1).is_err());
-    assert_eq!(census_guard(&mut child, 7, sealed), Err(Refusal::InvalidReadWitness));
+    assert_eq!(census_guard(&mut child, 7, sealed), Err(Refusal::InvalidReadWitness { guard: 0, answer_floor: None }));
     assert_eq!(census_page(&child, Start::At(cap), 8).unwrap().places, Vec::<Vec<u8>>::new());
     assert_eq!(census_page(&child, Start::Head, 8).unwrap().places, vec![b"c".to_vec()]);
 }
@@ -3920,11 +3920,11 @@ fn held_answer_handles_stay_fixed_width_and_lapse_at_the_floor() {
     let unrelated = capture(&db, staged);
     assert_eq!(submit(&mut db, 3, AnswerObservation {
         sealed: broad.sealed.clone(), recipe: unrelated.recipe,
-    }), Err(Refusal::InvalidReadWitness));
+    }), Err(Refusal::InvalidReadWitness { guard: 0, answer_floor: None }));
 
     apply(&mut db, 4, vec![put(1, "unrelated", b"unit/subject")]);
     db.reclaim(db.cut().basis.version()).unwrap();
-    assert_eq!(submit(&mut db, 5, broad), Err(Refusal::InvalidReadWitness));
+    assert_eq!(submit(&mut db, 5, broad), Err(Refusal::InvalidReadWitness { guard: 0, answer_floor: None }));
 }
 
 #[test]
@@ -3978,7 +3978,7 @@ fn a_held_answer_lapses_only_when_erasure_reaches_its_admitted_units() {
     apply(&mut db, 3, vec![erase(b"unrelated")]);
     assert!(matches!(submit(&mut db, 4), Ok(Evidence::Validated { .. })));
     apply(&mut db, 5, vec![erase(b"selected")]);
-    assert_eq!(submit(&mut db, 6), Err(Refusal::InvalidReadWitness));
+    assert_eq!(submit(&mut db, 6), Err(Refusal::InvalidReadWitness { guard: 0, answer_floor: None }));
 }
 
 #[test]
@@ -4062,7 +4062,7 @@ fn empty_ordered_guards_retain_their_bounds_and_replay_short_projected_pages() {
     assert!(wide[0].0 < narrow[0].0);
     assert_eq!(wide[0].1, narrow[0].1);
     assert!(db.open_recorded_answer(&ten.sealed, &eleven.recipe, &BTreeSet::new()).is_err());
-    assert_eq!(judge(&mut db, 2, &ten, &ReaderScope::PublicOnly, Vec::new()), Err(Refusal::InvalidReadWitness));
+    assert_eq!(judge(&mut db, 2, &ten, &ReaderScope::PublicOnly, Vec::new()), Err(Refusal::InvalidReadWitness { guard: 0, answer_floor: None }));
     apply(&mut db, 3, vec![row(2, 12, "outside", None)]);
     assert_eq!(db.match_witness(a.witness(), Use::Unchanged, &scope, Timestamp(3), false, &BTreeSet::new()).unwrap(), None);
     apply(&mut db, 4, vec![row(1, 10, "first", None)]);
@@ -4113,7 +4113,16 @@ fn answer_guard_compares_the_count_after_a_matching_write() {
     assert!(matches!(check(&mut db, 6, sealed.clone()), Err(Refusal::AssertFailed { guard: 0, competitor: Some(_) })));
     let mut invalid = sealed;
     *invalid.sealed.last_mut().unwrap() ^= 1;
-    assert_eq!(check(&mut db, 7, invalid), Err(Refusal::InvalidReadWitness));
+    assert_eq!(check(&mut db, 7, invalid.clone()), Err(Refusal::InvalidReadWitness { guard: 0, answer_floor: None }));
+
+    let nowhere = Predicate { places: [b"nowhere".to_vec()].into(), families: BTreeSet::new(), filter: None, ..text().predicate };
+    let second = Submit {
+        fence_lineage: None, blinding: None,
+        database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(8),
+        guards: vec![Guard::Absent { predicate: nowhere }, invalid.guard()], ops: Vec::new(), alternative: None, within: None,
+    };
+    let refused = db.submit(&second, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(8));
+    assert_eq!(refused, Err(Refusal::InvalidReadWitness { guard: 1, answer_floor: None }), "the refusal names the guard");
 }
 
 #[test]
@@ -5333,7 +5342,7 @@ fn an_unreturned_contender_can_replace_the_winner_without_editing_it() {
         guards: vec![guard.clone()], ops: Vec::new(), alternative: None, within: None,
     }, [4; 32], visibility, Timestamp(i64::from(time)));
     let visibility = scope.clone().for_decision();
-    assert_eq!(check(&mut db, 3, &DecisionVisibility::unrestricted()), Err(Refusal::InvalidReadWitness));
+    assert_eq!(check(&mut db, 3, &DecisionVisibility::unrestricted()), Err(Refusal::InvalidReadWitness { guard: 0, answer_floor: None }));
     apply(&mut db, 4, vec![point(2, (-1.0, 1.0))]);
     assert!(matches!(check(&mut db, 5, &visibility), Ok(Evidence::Validated { .. })));
     apply(&mut db, 6, vec![point(2, (1.0, 0.0))]);
@@ -8009,7 +8018,7 @@ fn keyed_layout_witness_requires_the_enroller_and_the_current_layout() {
         ops: vec![put(retry, "observed", b"fixture/a")],
     };
     let visibility = DecisionVisibility::unrestricted();
-    assert!(matches!(db.submit(&guarded(3), [5; 32], &visibility, Timestamp(3)), Err(Refusal::InvalidReadWitness)));
+    assert!(matches!(db.submit(&guarded(3), [5; 32], &visibility, Timestamp(3)), Err(Refusal::InvalidReadWitness { guard: 0, answer_floor: None })));
     assert!(matches!(db.submit(&guarded(3), [4; 32], &visibility, Timestamp(3)), Ok(Evidence::Applied { .. })));
     apply(&mut db, 4, vec![Mutation::Reaction(ReactionMutation::Withdraw { id, owed: rtdb_typed::submit::reaction::OwedWork::GiveUp })]);
     assert!(matches!(db.submit(&guarded(5), [4; 32], &visibility, Timestamp(5)), Err(Refusal::AssertFailed { guard: 0, .. })));
