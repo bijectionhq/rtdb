@@ -1,5 +1,5 @@
 {
-  "summary": "Pass A passive submission judge: counter lifetimes at the opening, the history window before guards, one receipt rule, guard folding against one predecessor, and readable-window basis retirement with the head as reset anchor. Erasure ids preserve position and ordinal. Decoding requires a positive position and all four reserved bytes zero. Kept totals require uncovered field names across declarations and projections, including expiry folds. Fit receipts select exactly the requested groups with one or more failed crossings and preserve their order. Replay accepts precisely nonempty ordered subsequences by typed equality and stops at the earliest complete occurrence. A Period bound's timeline is the sum of the stored slices' steps, its change points depend only on that sum, and a refused write names an instant where the sum would pass the maximum. A commit's bounds answer together: a batch is applied only when no bound is crossed, and a refusal names a crossing that no other precedes. A bound's net change moves its spent amount less its credit by exactly that change.",
+  "summary": "Pass A passive submission judge: counter lifetimes at the opening, the history window before guards, one receipt rule, guard folding against one predecessor, and readable-window basis retirement with the head as reset anchor. Erasure ids preserve position and ordinal. Decoding requires a positive position and all four reserved bytes zero. Kept totals require uncovered field names across declarations and projections, including expiry folds. Fit receipts select exactly the requested groups with one or more failed crossings and preserve their order. Replay accepts precisely nonempty ordered subsequences by typed equality and stops at the earliest complete occurrence. A Period bound's timeline is the sum of the stored slices' steps, its change points depend only on that sum, and a refused write names an instant where the sum would pass the maximum. A commit's bounds answer together: a batch is applied only when no bound is crossed, and a refusal names a crossing that no other precedes. A bound's net change moves its spent amount less its credit by exactly that change. Every movement between a bound's parent and its blocks keeps the account conserved, so what the blocks hold above the maximum is exactly the debt.",
   "caller_sources": [
     "rust/crates/typed/src/filter.rs",
     "rust/crates/typed/src/model.rs",
@@ -173,7 +173,16 @@
     "proof::verdict::gathered": "rust/crates/typed/src/judge/bounds/verdict.rs",
     "proof::verdict::earliest": "rust/crates/typed/src/judge/bounds/verdict.rs",
     "proof::verdict::netted": "rust/crates/typed/src/judge/bounds/verdict.rs",
-    "proof::laws::judged_bounds": "verification/verus/adapter_submit_judge/laws.rs"
+    "proof::laws::judged_bounds": "verification/verus/adapter_submit_judge/laws.rs",
+    "proof::pool::conserved": "rust/crates/typed/src/bound/pool.rs",
+    "proof::pool::returned": "rust/crates/typed/src/bound/pool.rs",
+    "proof::pool::taken": "rust/crates/typed/src/bound/pool.rs",
+    "proof::pool::resized": "rust/crates/typed/src/bound/pool.rs",
+    "proof::pool::lent": "rust/crates/typed/src/bound/pool.rs",
+    "proof::pool::refunded": "rust/crates/typed/src/bound/pool.rs",
+    "proof::pool::charged": "rust/crates/typed/src/bound/pool.rs",
+    "proof::laws::debt_names_the_excess": "verification/verus/adapter_submit_judge/laws.rs",
+    "proof::laws::account_moves": "verification/verus/adapter_submit_judge/laws.rs"
   },
   "controls": {
     "fit_no_denials": {
@@ -2198,6 +2207,125 @@
           "file": "verification/verus/adapter_submit_judge/laws.rs",
           "function": "judged_bounds",
           "category": "assertion failed"
+        }
+      ]
+    },
+    "pool_free_beside_debt": {
+      "defect": "Accept an account that is free and owes.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/bound/pool.rs",
+          "find": "    if free != 0 && debt != 0 { return false; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/bound/pool.rs",
+          "function": "conserved",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "pool_return_skips_the_debt": {
+      "defect": "Leave the debt standing beside what comes back.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/bound/pool.rs",
+          "find": "(if free <= u64::MAX - rest { free + rest } else { u64::MAX }, 0)",
+          "replace": "(if free <= u64::MAX - rest { free + rest } else { u64::MAX }, debt)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/bound/pool.rs",
+          "function": "returned",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "pool_cut_forgets_the_debt": {
+      "defect": "Forget what a cut leaves owed.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/bound/pool.rs",
+          "find": "debt.checked_add(amount - free)?",
+          "replace": "debt.checked_add(0)?"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/bound/pool.rs",
+          "function": "taken",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "pool_raise_ignored": {
+      "defect": "Give a raised maximum no room.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/bound/pool.rs",
+          "find": "returned(free, debt, next - max)",
+          "replace": "returned(free, debt, 0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/bound/pool.rs",
+          "function": "resized",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "pool_lends_too_little": {
+      "defect": "Lend half even where the spend needs more.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/bound/pool.rs",
+          "find": "Some(if need < free / 2 { free / 2 } else { need })",
+          "replace": "Some(free / 2)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/bound/pool.rs",
+          "function": "lent",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "pool_refund_beyond_spent": {
+      "defect": "Return more headroom than was spent.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/bound/pool.rs",
+          "find": "let back = if back <= spent { back } else { spent };",
+          "replace": "if back > spent { return (0, headroom); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/bound/pool.rs",
+          "function": "refunded",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "pool_spends_dead_headroom": {
+      "defect": "Spend headroom whose lease ended.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/bound/pool.rs",
+          "find": "let live = if live <= headroom { live } else { headroom };",
+          "replace": "let live = headroom;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/bound/pool.rs",
+          "function": "charged",
+          "category": "postcondition not satisfied"
         }
       ]
     }

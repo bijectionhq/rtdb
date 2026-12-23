@@ -32,6 +32,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use super::pool;
+
 /// How long a lent headroom may be spent past the commit that lent it, in history-time microseconds.
 pub const LEASE_MICROS: i64 = 30_000_000;
 
@@ -72,15 +74,13 @@ impl BlockRow {
     /// moves spent back into headroom (no more than was spent), lapsed lease or not.
     pub fn spend(&self, delta: i64, max: u64, now: i64) -> Result<Self, Short> {
         if delta <= 0 {
-            let back = self.spent.min(delta.unsigned_abs());
-            return Ok(Self { spent: self.spent - back, headroom: self.headroom.saturating_add(back), ..*self });
+            let (spent, headroom) = pool::refunded(self.spent, self.headroom, delta.unsigned_abs());
+            return Ok(Self { spent, headroom, ..*self });
         }
-        let add = delta.unsigned_abs();
-        let live = self.live_headroom(max, now);
-        if add <= live {
-            return Ok(Self { spent: self.spent.saturating_add(add), headroom: self.headroom - add, ..*self });
+        match pool::charged(self.spent, self.headroom, self.live_headroom(max, now), delta.unsigned_abs()) {
+            Ok((spent, headroom)) => Ok(Self { spent, headroom, ..*self }),
+            Err(missing) => Err(Short { missing }),
         }
-        Err(Short { missing: add - live })
     }
 }
 
@@ -122,8 +122,7 @@ pub struct Accounts {
 impl Accounts {
     /// `Σ(spent + headroom) + free == max + debt`: nothing is orphaned and nothing is counted twice, at every cut.
     pub fn conserved(&self) -> bool {
-        self.free.min(self.debt) == 0
-            && self.blocks.checked_add(self.free).is_some_and(|sum| Some(sum) == self.max.checked_add(self.debt))
+        pool::conserved(self.max, self.blocks, self.free, self.debt)
     }
 }
 
@@ -177,22 +176,13 @@ impl BoundRow {
     /// Sets the bound to `max` (a redefine). Raising it pays the debt first and frees the rest. Lowering it takes what it can from
     /// `free` and records the remainder as debt, which every later fold pays back before it frees anything.
     pub fn set_max(&mut self, max: u64) {
-        if max >= self.max {
-            self.returned(max - self.max);
-        } else {
-            let cut = self.max - max;
-            let taken = cut.min(self.free);
-            self.free -= taken;
-            self.debt = self.debt.saturating_add(cut - taken);
-        }
+        (self.free, self.debt) = pool::resized(self.max, self.free, self.debt, max);
         self.max = max;
     }
 
     /// An amount back in the parent: it pays the debt first, then is free.
     pub(super) fn returned(&mut self, amount: u64) {
-        let paid = amount.min(self.debt);
-        self.debt -= paid;
-        self.free = self.free.saturating_add(amount - paid);
+        (self.free, self.debt) = pool::returned(self.free, self.debt, amount);
     }
 
     /// Folds `owner`'s headroom back (a fold-back at lease end, a reclaim, a handoff): the block keeps what it spent, which never
@@ -229,10 +219,7 @@ impl BoundRow {
         }
         let (mut parent, mut held) = (self.clone(), *block);
         parent.fold(owner, &mut held);
-        if parent.free < need {
-            return None;
-        }
-        let amount = need.max(parent.free / 2).min(parent.free);
+        let amount = pool::lent(parent.free, need)?;
         parent.free -= amount;
         parent.credit(owner, amount);
         held.headroom = amount;
@@ -298,16 +285,16 @@ impl BoundRow {
         let mut candidate = self.clone();
         let mut after = *block;
         candidate.fold(owner, &mut after);
-        let taken = add.min(candidate.free);
-        candidate.free -= taken;
-        candidate.debt = candidate.debt.checked_add(add - taken)?;
+        let before = candidate.debt;
+        (candidate.free, candidate.debt) = pool::taken(candidate.free, before, add)?;
+        let owed = candidate.debt - before;
         let granted = candidate.granted(owner).checked_add(add)?;
         candidate.blocks.insert(owner, granted);
         after.spent = after.spent.checked_add(add)?;
         if !candidate.accounts()?.conserved() { return None; }
         *self = candidate;
         *block = after;
-        Some(add - taken)
+        Some(owed)
     }
 }
 

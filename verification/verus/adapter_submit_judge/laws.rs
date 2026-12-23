@@ -614,6 +614,37 @@ pub(crate) fn first_crossing<K, R>(
     }
 }
 
+/// A bound that owes nothing holds no more than its maximum. What its blocks hold above it is exactly what it owes.
+pub(crate) proof fn debt_names_the_excess(max: u64, blocks: u64, free: u64, debt: u64)
+    requires crate::pool::conserves(max, blocks, free, debt),
+    ensures
+        debt == 0 ==> blocks <= max,
+        blocks > max ==> debt == blocks - max && free == 0,
+{}
+
+/// The movements of an account that `BoundRow` makes. Each leaves it conserved, so a refusal and a debt are both judged on what the
+/// blocks hold.
+pub(crate) fn account_moves(max: u64, blocks: u64, free: u64, debt: u64, back: u64, next: u64, add: u64)
+    requires crate::pool::conserves(max, blocks, free, debt), back <= blocks, blocks - back + add <= u64::MAX,
+{
+    let (free, debt) = crate::pool::returned(free, debt, back);
+    let blocks = blocks - back;
+    assert(crate::pool::conserves(max, blocks, free, debt));
+    let (free, debt) = crate::pool::resized(max, free, debt, next);
+    assert(crate::pool::conserves(next, blocks, free, debt));
+    if let Some(amount) = crate::pool::lent(free, add) {
+        assert(crate::pool::conserves(next, (blocks + amount) as u64, (free - amount) as u64, debt));
+        proof { debt_names_the_excess(next, (blocks + amount) as u64, (free - amount) as u64, debt); }
+        assert(add > 0 ==> blocks + amount <= next);
+    } else {
+        assert(blocks + add > next);
+        let after = crate::pool::taken(free, debt, add);
+        assert(after is Some);
+        let Some((free, debt)) = after else { return };
+        assert(crate::pool::conserves(next, (blocks + add) as u64, free, debt));
+    }
+}
+
 /// The order in which `spend` compares two crossings: the operation that made it, then the bound's key.
 pub(crate) open spec fn sooner() -> spec_fn((u64, u64), (u64, u64)) -> bool {
     |a: (u64, u64), b: (u64, u64)| a.0 < b.0 || a.0 == b.0 && a.1 < b.1
@@ -642,8 +673,8 @@ pub(crate) fn judged_bounds<K, R>(asked: Vec<Result<Option<(u64, u64)>, crate::e
     let precedes = |a: &(u64, u64), b: &(u64, u64)| -> (yes: bool)
         ensures yes == sooner()(*a, *b)
     { a.0 < b.0 || a.0 == b.0 && a.1 < b.1 };
-    #[verus_spec(with Ghost(sooner()))]
-    let first = crate::verdict::earliest(found.as_slice(), precedes);
+    let first = #[verus_spec(with Ghost(sooner()))]
+        crate::verdict::earliest(found.as_slice(), precedes);
     let Some(at) = first else {
         assert forall|i: int| 0 <= i < all.len() implies
             #[trigger] all[i] == Ok::<Option<(u64, u64)>, crate::exposure::Unread<K, R>>(None)

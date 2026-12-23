@@ -23,6 +23,8 @@ mod fit;
 #[path = "../../../rust/crates/typed/src/bound/exposure.rs"]
 mod exposure;
 mod bound { pub(crate) use crate::exposure; }
+#[path = "../../../rust/crates/typed/src/bound/pool.rs"]
+mod pool;
 #[path = "../../../rust/crates/typed/src/bound/timeline/span.rs"]
 mod span;
 #[path = "../../../rust/crates/typed/src/judge/bounds/prefix.rs"]

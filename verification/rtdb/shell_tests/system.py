@@ -283,9 +283,8 @@ class SystemShellTests(ShellCase):
         debt = "what comes back to the parent pays the debt first (SHARD-v2 R59)"
         half = "a refill lends half of what is free and never less than the spend needs, so blocks shrink near the limit (SHARD-v2 R59)"
         for law, original, mutants in (
-            (conserve, "self.blocks.checked_add(self.free).is_some_and(|sum| Some(sum) == self.max.checked_add(self.debt))",
-             ("self.blocks.checked_add(self.free).is_some_and(|sum| Some(sum) <= self.max.checked_add(self.debt))",
-              "self.blocks.saturating_add(self.free) == self.max.saturating_add(self.debt)")),
+            (conserve, "pool::conserved(self.max, self.blocks, self.free, self.debt)",
+             ("true", "pool::conserved(self.max, self.blocks, self.free, 0)")),
             (conserve, "super::exposure::granted(&self.blocks)?",
              ("self.blocks.len() as u64",)),
             (spent, "let back = block.headroom;\n        block.headroom = 0;",
@@ -294,12 +293,12 @@ class SystemShellTests(ShellCase):
              ("if self.lent_under <= max { self.headroom } else { 0 }", "if now < self.lease_until { self.headroom } else { 0 }")),
             (reclaim, "if owners.is_empty() {\n            return past_full(", ("if true {\n            return past_full(", "if false {\n            return past_full(")),
             (complete, "if missing.is_empty() { Ok(back) } else { Err(Missing { owners: missing }) }", ("Ok(back)",)),
-            (refund, "if delta <= 0 {\n            let back = self.spent.min(delta.unsigned_abs());",
-             ("if delta < 0 {\n            let back = self.spent.min(delta.unsigned_abs());", "if false {\n            let back = self.spent.min(delta.unsigned_abs());")),
-            (lower, "self.debt = self.debt.saturating_add(cut - taken);", ("self.debt = self.debt;",)),
-            (debt, "let paid = amount.min(self.debt);", ("let paid = 0;",)),
-            (half, "let amount = need.max(parent.free / 2).min(parent.free);",
-             ("let amount = parent.free;", "let amount = need.max(parent.free).min(parent.free);")),
+            (refund, "if delta <= 0 {\n            let (spent, headroom) = pool::refunded(",
+             ("if delta < 0 {\n            let (spent, headroom) = pool::refunded(", "if false {\n            let (spent, headroom) = pool::refunded(")),
+            (lower, "(self.free, self.debt) = pool::resized(self.max, self.free, self.debt, max);", ("",)),
+            (debt, "(self.free, self.debt) = pool::returned(self.free, self.debt, amount);", ("self.free += amount;",)),
+            (half, "let amount = pool::lent(parent.free, need)?;",
+             ("let amount = parent.free;", "let amount = pool::lent(parent.free, parent.free)?;")),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
