@@ -43,4 +43,20 @@ pub proof fn rows_share_a_partition(
     }
 }
 
+/// The run that holds a row of `[lower, upper)` is one that the span reaches, so its parts leave out no row.
+pub proof fn a_reached_run_holds_the_row(
+    starts: Seq<usize>, lower: usize, upper: usize, first: usize, last: usize, row: usize, run: usize,
+)
+    requires
+        reaches(starts, lower, upper, first, last),
+        lower <= row < upper,
+        run < starts.len(),
+        starts[run as int] <= row,
+        forall|later: int| run < later < starts.len() ==> row < #[trigger] starts[later],
+    ensures first <= run <= last,
+{
+    if run < first { assert(row < starts[first as int]); }
+    if last < run { assert(upper <= starts[run as int]); }
+}
+
 }

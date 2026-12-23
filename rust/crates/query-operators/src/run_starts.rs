@@ -31,6 +31,19 @@ pub open spec fn partitions(starts: Seq<usize>, total: usize, index: usize, lowe
     &&& forall|i: int| 0 <= i < starts.len() ==> !(lower < #[trigger] starts[i] < upper)
 }
 
+/// `[first, last]` are the runs from the one that holds the row `lower` to the one that holds the last row before `upper`.
+pub open spec fn reaches(starts: Seq<usize>, lower: usize, upper: usize, first: usize, last: usize) -> bool {
+    &&& first <= last < starts.len()
+    &&& starts[first as int] <= lower
+    &&& starts[last as int] < upper
+    &&& forall|later: int| last < later < starts.len() ==> upper <= #[trigger] starts[later]
+}
+
+/// The row at the place `at` of a run lies in `[lower, upper)`.
+pub open spec fn held(start: usize, len: usize, lower: usize, upper: usize, at: int) -> bool {
+    0 <= at < len && lower <= start + at < upper
+}
+
 proof fn rising_descends(starts: Seq<usize>, index: usize)
     requires rising(starts),
     ensures cut::descends(starts, |start: usize| start <= index, 0, starts.len() as int),
@@ -73,6 +86,34 @@ pub fn place(starts: &[usize], index: usize) -> (usize, usize) {
     (run, index - starts[run])
 }
 
+/// The first and the last run that hold a row of `[lower, upper)`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires rising(starts@), 0 < starts@.len(), starts@[0] == 0, lower < upper,
+    ensures reaches(starts@, lower, upper, out.0, out.1),
+))]
+pub fn reach(starts: &[usize], lower: usize, upper: usize) -> (usize, usize) {
+    let (first, _) = place(starts, lower);
+    let (last, _) = place(starts, upper - 1);
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        if last < first { assert(upper - 1 < starts@[first as int]); }
+    }
+    (first, last)
+}
+
+/// The places of the run of `len` rows from `start` whose rows lie in `[lower, upper)`. The run ends before neither.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires lower <= upper, start <= upper, lower <= start + len,
+    ensures
+        out.0 <= out.1 <= len,
+        forall|at: int| (out.0 <= at < out.1) <==> #[trigger] held(start, len, lower, upper, at),
+))]
+pub fn part(start: usize, len: usize, lower: usize, upper: usize) -> (usize, usize) {
+    let first = if start < lower { lower - start } else { 0 };
+    let end = upper - start;
+    (first, if end < len { end } else { len })
+}
+
 /// The partition `[lower, upper)` of the row `index` of `total` rows.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires
@@ -103,6 +144,21 @@ mod tests {
     fn a_row_lies_in_the_last_run_that_starts_at_it_or_before_it() {
         let starts = [0, 3, 3, 5];
         assert_eq!([0, 2, 3, 4, 5, 9].map(|index| place(&starts, index)), [(0, 0), (0, 2), (2, 0), (2, 1), (3, 0), (3, 4)]);
+    }
+
+    #[test]
+    fn the_parts_of_the_runs_that_a_span_reaches_are_its_rows() {
+        let (starts, lens) = ([0, 3, 3, 5], [3, 0, 2, 4]);
+        for lower in 0..9 {
+            for upper in lower + 1..=9 {
+                let (first, last) = reach(&starts, lower, upper);
+                let rows: Vec<usize> = (first..=last).flat_map(|run| {
+                    let (from, to) = part(starts[run], lens[run], lower, upper);
+                    (from..to).map(move |at| starts[run] + at)
+                }).collect();
+                assert_eq!(rows, (lower..upper).collect::<Vec<_>>(), "{lower} {upper}");
+            }
+        }
     }
 
     #[test]

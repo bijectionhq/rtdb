@@ -384,13 +384,15 @@ fn shifted_runs<'a>(
                 .zip(target(function, lower, upper, present.end - 1, offset))
                 .map_or(0..0, |(first, last)| first..last + 1)
         };
-        let first = (!targets.is_empty()).then(|| run_starts::place(offsets, targets.start).0);
-        let sources = std::iter::successors(first, move |&page| {
-            offsets.get(page + 1).filter(|&&next| next < targets.end).map(|_| page + 1)
-        }).map(move |page| {
-            let base = offsets[page];
+        let (from, to) = (targets.start, targets.end);
+        let pages = if from < to {
+            let (first, last) = run_starts::reach(offsets, from, to);
+            first..last + 1
+        } else { 0..0 };
+        let sources = pages.map(move |page| {
             let batch = &batches[page];
-            ColumnSpan::Source(batch, targets.start.saturating_sub(base)..(targets.end - base).min(batch.len))
+            let (first, end) = run_starts::part(offsets[page], batch.len, from, to);
+            ColumnSpan::Source(batch, first..end)
         });
         (prefix > 0).then_some(ColumnSpan::Null(prefix)).into_iter()
             .chain(sources)

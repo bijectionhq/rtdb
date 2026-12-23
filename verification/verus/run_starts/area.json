@@ -1,5 +1,5 @@
 {
-  "summary": "Which run holds a row, from the rows where the runs start: place finds the page of a row of a held table and its place there, and partition gives the window partition of a row as [lower, upper). Two rows get one partition exactly when no partition starts between them (rows_share_a_partition).",
+  "summary": "Which run holds a row, from the rows where the runs start: place finds the page of a row of a held table and its place there, and partition gives the window partition of a row as [lower, upper). Two rows get one partition exactly when no partition starts between them (rows_share_a_partition). reach and part cut a span of rows at the ends of the pages, and no row of the span is left out (a_reached_run_holds_the_row).",
   "caller_sources": [
     "rust/crates/query-operators/src/batch_join.rs",
     "rust/crates/query-operators/src/window.rs"
@@ -11,7 +11,10 @@
     "proof::run_starts::started": "rust/crates/query-operators/src/run_starts.rs",
     "proof::run_starts::place": "rust/crates/query-operators/src/run_starts.rs",
     "proof::run_starts::partition": "rust/crates/query-operators/src/run_starts.rs",
-    "proof::laws::rows_share_a_partition": "verification/verus/run_starts/laws.rs"
+    "proof::laws::rows_share_a_partition": "verification/verus/run_starts/laws.rs",
+    "proof::run_starts::reach": "rust/crates/query-operators/src/run_starts.rs",
+    "proof::run_starts::part": "rust/crates/query-operators/src/run_starts.rs",
+    "proof::laws::a_reached_run_holds_the_row": "verification/verus/run_starts/laws.rs"
   },
   "controls": {
     "a_run_starts_after_its_first_row": {
@@ -61,6 +64,40 @@
         {
           "file": "rust/crates/query-operators/src/run_starts.rs",
           "function": "place",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_span_reaches_one_run_too_many": {
+      "defect": "A span that ends where a page starts reads that page too.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/run_starts.rs",
+          "find": "place(starts, upper - 1)",
+          "replace": "place(starts, upper)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/run_starts.rs",
+          "function": "reach",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_part_starts_at_its_run": {
+      "defect": "The first page of a shifted span is read from its first row.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/run_starts.rs",
+          "find": "if start < lower { lower - start } else { 0 }",
+          "replace": "0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/run_starts.rs",
+          "function": "part",
           "category": "postcondition not satisfied"
         }
       ]
