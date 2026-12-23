@@ -1,5 +1,5 @@
 {
-  "summary": "Which of two order bounds with one key comes first in a merge: the one that covers more unread rows, a bound without an _iid before every other. A cutoff row that stops a run against the first bound (area bound_cutoff, Lean RankCutoff.rowBefore) stops it against the bound of every head. That the keys are compared by one total order is a premise.",
+  "summary": "Which of two order bounds with one key comes first in a merge: the one that covers more unread rows, a bound without an _iid before every other. A cutoff row that stops a run against the first bound (area bound_cutoff, Lean RankCutoff.rowBefore) stops it against the bound of every head. That the keys are compared by one total order is a premise. turn is the one choice of the merge: exact rows, then a head without a bound, then the head whose bound no other precedes, which is the bound of the merge.",
   "caller_sources": [
     "rust/crates/query-scan/src/bound_merge.rs"
   ],
@@ -9,7 +9,8 @@
   "required_functions": {
     "proof::bound_tie::tie": "rust/crates/query-scan/src/bound_tie.rs",
     "proof::laws::a_stop_holds_for_every_head": "verification/verus/bound_tie/laws.rs",
-    "proof::laws::covers_is_a_total_order": "verification/verus/bound_tie/laws.rs"
+    "proof::laws::covers_is_a_total_order": "verification/verus/bound_tie/laws.rs",
+    "proof::bound_tie::turn": "rust/crates/query-scan/src/bound_tie.rs"
   },
   "controls": {
     "an_open_bound_comes_last": {
@@ -42,6 +43,57 @@
         {
           "file": "rust/crates/query-scan/src/bound_tie.rs",
           "function": "tie",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unread_head_waits": {
+      "defect": "A head without a bound is passed over, so the merge names a bound that this head's rows may precede.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-scan/src/bound_tie.rs",
+          "find": "            Head::Unread => return Turn::Unread(at),",
+          "replace": "            Head::Unread => {}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-scan/src/bound_tie.rs",
+          "function": "turn",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_later_bound_never_leads": {
+      "defect": "The first head with a bound leads whatever the others hold.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-scan/src/bound_tie.rs",
+          "find": "                    Some((_, held)) => precedes(bound, held),",
+          "replace": "                    Some(_) => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-scan/src/bound_tie.rs",
+          "function": "turn",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "exact_rows_come_after_the_bounds": {
+      "defect": "The merge names a bound while an exact read still has rows.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-scan/src/bound_tie.rs",
+          "find": "    if exact { return Turn::Exact; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-scan/src/bound_tie.rs",
+          "function": "turn",
           "category": "postcondition not satisfied"
         }
       ]

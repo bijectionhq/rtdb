@@ -46,6 +46,7 @@ fn invalid(code: rtdb_value::error::Code, message: impl std::fmt::Display) -> rt
 }
 
 mod bound_merge;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod bound_tie;
 pub use bound_merge::{BoundMerge, MAX_IN_FLIGHT, OrderedHeadSource, compare_bounds};
 

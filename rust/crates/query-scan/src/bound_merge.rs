@@ -25,7 +25,7 @@ use rtdb_value::{
     order::{Direction, OrderBound},
 };
 
-use crate::{PartitionScan, ScanEvaluator, bound_tie::tie, invalid};
+use crate::{PartitionScan, ScanEvaluator, bound_tie::{Head, Turn, tie, turn}, invalid};
 
 /// Maximum number of heads (ordered heads and exact reads alike) prefetched concurrently (K-15m, K-15d).
 pub const MAX_IN_FLIGHT: usize = 8;
@@ -91,70 +91,48 @@ impl<W: ScanEvaluator> BoundMerge<W> {
         self.exact.is_empty() && self.ordered.iter().all(|head| head.is_exhausted())
     }
 
+    /// Every ordered head and what is read next.
+    fn turn(&self) -> (Turn, Vec<Head<OrderBound>>) {
+        let heads: Vec<_> = self.ordered.iter().map(|head| {
+            if head.is_exhausted() { Head::Spent } else { head.remaining().map_or(Head::Unread, Head::Bounded) }
+        }).collect();
+        let precedes = |left: &OrderBound, right: &OrderBound| compare_bounds(self.direction, left, right) == Ordering::Less;
+        (turn(!self.exact.is_empty(), &heads, precedes), heads)
+    }
+
     /// The bound dominating every row not yet emitted by this merge:
     /// - `None` while any declined partition's exact read is still unexhausted,
     /// - `None` if any unexhausted ordered head has not yet established a bound,
     /// - `Some(best)` where `best` precedes (or equals) every unexhausted ordered head's bound in `direction`.
     pub fn remaining(&self) -> Option<OrderBound> {
-        if !self.exact.is_empty() {
-            return None;
+        let (Turn::First(first), heads) = self.turn() else { return None };
+        match heads.into_iter().nth(first) {
+            Some(Head::Bounded(bound)) => Some(bound),
+            _ => None,
         }
-        let mut best: Option<OrderBound> = None;
-        for head in &self.ordered {
-            if head.is_exhausted() {
-                continue;
-            }
-            let bound = head.remaining()?;
-            best = Some(match best {
-                None => bound,
-                Some(current) => best_bound(self.direction, current, bound),
-            });
-        }
-        best
     }
 
-    /// Selects the next head to advance: exact reads drain first, then the ordered head with the
-    /// most competitive bound (unknown-bound heads advance first to establish their bound).
-    fn select_next_ordered(&self) -> Option<usize> {
-        let mut chosen: Option<(usize, Option<OrderBound>)> = None;
-        for (index, head) in self.ordered.iter().enumerate() {
-            if head.is_exhausted() {
-                continue;
-            }
-            let bound = head.remaining();
-            match (&chosen, &bound) {
-                (None, _) => chosen = Some((index, bound)),
-                (Some((_, Some(_))), None) => {
-                    // An unexhausted head whose bound is not yet known must advance first.
-                    return Some(index);
+    #[allow(clippy::indexing_slicing, reason = "`turn` numbers the heads of this same list.")]
+    pub async fn next_batch(&mut self) -> Result<Option<ColumnBatch>> {
+        loop {
+            let turn = self.turn().0;
+            match turn {
+                Turn::Exact => {
+                    if let Some(exact) = self.exact.front_mut()
+                        && let Some(batch) = exact.next_batch().await?
+                    {
+                        return Ok(Some(batch));
+                    }
+                    self.exact.pop_front();
                 }
-                (Some((_, Some(current))), Some(candidate)) => {
-                    if compare_bounds(self.direction, candidate, current) == Ordering::Less {
-                        chosen = Some((index, bound));
+                Turn::Unread(head) | Turn::First(head) => {
+                    if let Some(batch) = self.ordered[head].next_batch().await? {
+                        return Ok(Some(batch));
                     }
                 }
-                (Some((_, None)), _) => {}
+                Turn::Done => return Ok(None),
             }
         }
-        chosen.map(|(index, _)| index)
-    }
-
-    #[allow(clippy::indexing_slicing, reason = "`select_next_ordered` numbers the heads of this same list.")]
-    pub async fn next_batch(&mut self) -> Result<Option<ColumnBatch>> {
-        // Drain declined partitions' exact reads first while reporting `remaining() == None` (K-15d).
-        while let Some(exact) = self.exact.front_mut() {
-            if let Some(batch) = exact.next_batch().await? {
-                return Ok(Some(batch));
-            }
-            self.exact.pop_front();
-        }
-        // Advance the ordered head with the most competitive bound in `self.direction`.
-        while let Some(index) = self.select_next_ordered() {
-            if let Some(batch) = self.ordered[index].next_batch().await? {
-                return Ok(Some(batch));
-            }
-        }
-        Ok(None)
     }
 }
 
@@ -162,7 +140,7 @@ impl<W: ScanEvaluator> BoundMerge<W> {
 /// (sorts earlier in the top-k order) than `right`.
 ///
 /// When keys tie, an unspecified IID (`None`, meaning any IID at that key) is treated as more
-/// competitive than any concrete `Some(iid)` so `best_bound` never over-tightens a bound.
+/// competitive than any concrete `Some(iid)`, so the bound of a merge is never too tight.
 pub fn compare_bounds(direction: Direction, left: &OrderBound, right: &OrderBound) -> Ordering {
     direction
         .compare_key(&left.key, &right.key)
@@ -170,14 +148,6 @@ pub fn compare_bounds(direction: Direction, left: &OrderBound, right: &OrderBoun
             let [left, right] = [left, right].map(|bound| bound.iid.map(|iid| u128::from_be_bytes(iid.0)));
             tie(direction.descending, left, right).into()
         })
-}
-
-fn best_bound(direction: Direction, left: OrderBound, right: OrderBound) -> OrderBound {
-    if compare_bounds(direction, &left, &right) == Ordering::Less {
-        left
-    } else {
-        right
-    }
 }
 
 #[cfg(test)]
@@ -327,6 +297,6 @@ mod tests {
         let open = OrderBound::new(OrderKey::Int(5), None, dir);
         let pinned = OrderBound::new(OrderKey::Int(5), Some(Iid([1; 16])), dir);
         assert_eq!(compare_bounds(dir, &open, &pinned), Ordering::Less);
-        assert_eq!(best_bound(dir, pinned.clone(), open.clone()), open);
+        assert_eq!(compare_bounds(dir, &pinned, &open), Ordering::Greater);
     }
 }
