@@ -11,7 +11,11 @@
     "rust/crates/format/src/series_pack.rs",
     "rust/crates/format/src/timeseries.rs",
     "rust/crates/format/src/trie/bloom.rs",
-    "rust/crates/format/src/zone_map.rs"
+    "rust/crates/format/src/zone_map.rs",
+    "rust/crates/format/src/cow_page.rs",
+    "rust/crates/format/src/ipc/admission.rs",
+    "rust/crates/format/src/ipc/nulls.rs",
+    "rust/crates/format/src/ipc/projection.rs"
   ],
   "flags": [
     "--no-external-by-default"
@@ -26,7 +30,8 @@
     "proof::laws::a_written_field_is_taken": "verification/verus/byte_fields/laws.rs",
     "proof::laws::a_take_splits_its_input": "verification/verus/byte_fields/laws.rs",
     "proof::laws::numbers_read_back": "verification/verus/byte_fields/laws.rs",
-    "proof::laws::a_prefixed_field_reads_back": "verification/verus/byte_fields/laws.rs"
+    "proof::laws::a_prefixed_field_reads_back": "verification/verus/byte_fields/laws.rs",
+    "proof::field::span": "rust/crates/format/src/field.rs"
   },
   "controls": {
     "cursor_not_advanced": {
@@ -77,6 +82,23 @@
           "file": "rust/crates/format/src/field.rs",
           "function": "prefixed",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_span_reaches_past_its_bytes": {
+      "defect": "A span may end one byte past the bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/field.rs",
+          "find": "if end <= total {",
+          "replace": "if end - 1 <= total {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/field.rs",
+          "function": "span",
+          "category": "possible arithmetic underflow/overflow"
         }
       ]
     }

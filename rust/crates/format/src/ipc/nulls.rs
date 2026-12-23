@@ -3,6 +3,7 @@ use arrow_ipc::{CompressionType, MetadataVersion, RecordBatch};
 use arrow_schema::{DataType, Schema, UnionMode};
 use rtdb_value::error::Result;
 use super::invalid;
+use crate::field::{self, Misfit};
 
 #[cfg(test)]
 mod tests;
@@ -103,8 +104,10 @@ impl NullCounts<'_> {
         let buffer = buffers.get(self.buffer);
         let start = usize::try_from(buffer.offset()).map_err(invalid)?;
         let size = usize::try_from(buffer.length()).map_err(invalid)?;
-        let end = start.checked_add(size).ok_or_else(|| invalid("Arrow validity buffer offset overflow"))?;
-        let encoded = self.body.get(start..end).ok_or_else(|| invalid("Arrow validity exceeds the message body"))?;
+        let encoded = &self.body[field::span(start, size, self.body.len()).map_err(|misfit| match misfit {
+            Misfit::Overflow => invalid("Arrow validity buffer offset overflow"),
+            Misfit::Outside => invalid("Arrow validity exceeds the message body"),
+        })?];
         if encoded.is_empty() { return Ok(0); }
         let bits = if let Some(compression) = self.batch.compression() {
             let prefix: [u8; 8] = encoded.get(..8).ok_or_else(|| invalid("Compressed Arrow validity has no length"))?.try_into().map_err(invalid)?;

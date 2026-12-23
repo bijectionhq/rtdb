@@ -256,8 +256,7 @@ fn forward_projection_bytes(block: &arrow_ipc::Block, bytes: &[u8], columns: usi
 fn forward_buffer<'a>(body: &'a [u8], buffer: &arrow_ipc::Buffer) -> Result<&'a [u8]> {
     let offset = usize::try_from(buffer.offset()).map_err(invalid)?;
     let length = usize::try_from(buffer.length()).map_err(invalid)?;
-    let end = offset.checked_add(length).ok_or_else(wrong_layout)?;
-    body.get(offset..end).ok_or_else(wrong_layout)
+    field::span(offset, length, body.len()).map(|span| &body[span]).map_err(|_| wrong_layout())
 }
 
 fn forward_schema(columns: usize) -> SchemaRef {

@@ -4,9 +4,14 @@
 //! and the cursor stays where it was, so a truncated input never reads past its end and never yields half a field.
 //! Numbers are little-endian, except the length in front of a [`prefixed`] field. The owner of the bytes says what a
 //! missing field means, in its own error.
+//!
+//! [`span`] is the same rule for a field that names its own place: a start and a length that were read become a range
+//! only where they lie inside the bytes.
 //! `verification/verus/byte_fields` mounts this file.
 
 #![allow(unexpected_cfgs)]
+
+use std::ops::Range;
 
 #[cfg(verus_keep_ghost)]
 use vstd::bytes::{spec_u16_from_le_bytes, spec_u32_from_le_bytes, spec_u64_from_le_bytes};
@@ -127,6 +132,28 @@ pub fn prefixed<'a>(input: &mut &'a [u8]) -> Option<&'a [u8]> {
     }
 }
 
+/// Why a start and a length are no range of the bytes.
+#[cfg_attr(not(verus_keep_ghost), derive(Clone, Copy, Debug, PartialEq, Eq))]
+pub enum Misfit {
+    /// Their sum is no `usize`.
+    Overflow,
+    Outside,
+}
+
+/// The range of `length` bytes from `start`, where it lies inside `total` bytes.
+#[inline]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Ok <==> start + length <= total,
+    out matches Ok(range) ==> range.start == start && range.end == start + length,
+    out matches Err(why) ==> (why is Overflow <==> start + length > usize::MAX),
+))]
+pub fn span(start: usize, length: usize, total: usize) -> Result<Range<usize>, Misfit> {
+    match start.checked_add(length) {
+        Some(end) => if end <= total { Ok(start..end) } else { Err(Misfit::Outside) },
+        None => Err(Misfit::Overflow),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -142,6 +169,15 @@ mod tests {
         assert_eq!((take(&mut input, usize::MAX), input), (None, &[15][..]));
         assert_eq!((array::<1>(&mut input), input), (Some([15]), &[][..]));
         assert_eq!(take(&mut input, 0), Some(&[][..]));
+    }
+
+    #[test]
+    fn a_span_lies_inside_its_bytes() {
+        assert_eq!(span(3, 4, 7), Ok(3..7));
+        assert_eq!(span(7, 0, 7), Ok(7..7));
+        assert_eq!(span(4, 4, 7), Err(Misfit::Outside));
+        assert_eq!(span(usize::MAX, 0, 7), Err(Misfit::Outside));
+        assert_eq!(span(usize::MAX, 1, 7), Err(Misfit::Overflow));
     }
 
     #[test]

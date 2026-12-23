@@ -11,6 +11,8 @@ use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_columnar::{FundedBatch, FundedColumn};
 use rtdb_value::error::Result;
 
+use crate::field::{self, Misfit};
+
 use super::{
     decoded_schema, invalid, nulls, read_error,
     read::{
@@ -511,9 +513,10 @@ pub(super) fn checked_buffer_layout<E>(
 ) -> std::result::Result<(Range<usize>, usize, bool), BufferLayoutError<E>> {
     let start = usize::try_from(buffer.offset()).map_err(BufferLayoutError::Integer)?;
     let length = usize::try_from(buffer.length()).map_err(BufferLayoutError::Integer)?;
-    let end = start.checked_add(length).ok_or(BufferLayoutError::ExtentOverflow)?;
-    if end > body_length { return Err(BufferLayoutError::OutsideBody); }
-    let span = start..end;
+    let span = field::span(start, length, body_length).map_err(|misfit| match misfit {
+        Misfit::Overflow => BufferLayoutError::ExtentOverflow,
+        Misfit::Outside => BufferLayoutError::OutsideBody,
+    })?;
     if !compressed || length == 0 { return Ok((span, length, false)); }
     if length < 8 { return Err(BufferLayoutError::MissingPrefix); }
     let decoded = compressed_length(start).map_err(BufferLayoutError::Read)?;

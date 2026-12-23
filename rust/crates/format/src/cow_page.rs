@@ -21,6 +21,8 @@ use uuid::Uuid;
 
 use rtdb_value::object::PhysicalObjectName;
 
+use crate::field;
+
 mod reference;
 pub use reference::{MAX_PAGE_BYTES, ROOT_REF_FIXED_BYTES};
 use reference::{ALLOCATION_BYTES, Invalid, Reference};
@@ -419,12 +421,7 @@ fn decode_batch(bytes: Buffer, height: u8) -> Result<RecordBatch> {
     for buffer in batch.buffers().into_iter().flatten() {
         let offset = usize::try_from(buffer.offset()).map_err(invalid)?;
         let length = usize::try_from(buffer.length()).map_err(invalid)?;
-        if offset
-            .checked_add(length)
-            .is_none_or(|end| end > body_length)
-        {
-            return Err(invalid("Arrow buffer exceeds its message body"));
-        }
+        field::span(offset, length, body_length).map_err(|_| invalid("Arrow buffer exceeds its message body"))?;
     }
     let body = bytes.slice_with_length(body_start, body_length);
     read_record_batch(

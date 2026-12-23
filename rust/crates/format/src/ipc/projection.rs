@@ -11,6 +11,8 @@ use flatbuffers::FlatBufferBuilder;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_value::error::{Anomaly, Result};
 
+use crate::field::{self, Misfit};
+
 use super::{
     PageProjection, align_ipc_body, allocation_add, allocation_mul, arrow_descriptors, codec_workspace,
     compressed_buffer_length, decoded_buffer_bound, decoded_buffer_span, invalid,
@@ -233,9 +235,10 @@ pub(super) fn plan_ranges(
 fn wire_span(buffer: &arrow_ipc::Buffer, body_length: usize) -> Result<Range<usize>> {
     let offset = usize::try_from(buffer.offset()).map_err(invalid)?;
     let length = usize::try_from(buffer.length()).map_err(invalid)?;
-    let end = allocation_add(offset, length)?;
-    if end > body_length { return Err(invalid("Arrow buffer exceeds its record body")); }
-    Ok(offset..end)
+    field::span(offset, length, body_length).map_err(|misfit| match misfit {
+        Misfit::Overflow => invalid("Arrow allocation exceeds addressable memory"),
+        Misfit::Outside => invalid("Arrow buffer exceeds its record body"),
+    })
 }
 
 fn rewrite_batch(batch: arrow_ipc::RecordBatch<'_>, descriptors: &Descriptors, version: MetadataVersion, length: i64) -> Vec<u8> {
