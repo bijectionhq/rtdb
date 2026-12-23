@@ -406,6 +406,8 @@ entity SegmentRetirement {
     -- That head's seal is the publication, so a parked drop needs neither a RootPublish nor a RootCovered row.
     -- It still needs the register to select that checkpoint's exact sealed object, and a pending root, another object at the cut or a catalog-only entry does not.
     -- A park that stopped between its seal and its register write leaves the root pending, so a wake or a restore registers the seal before it drops the parked segment.
+    -- A park that stopped between its seal and its root object leaves the root in the parked head alone.
+    -- A wake stores that object before its own seal replaces the head, so a wake that stops after its seal leaves the next writer a root to open from.
     -- A restore drops the parked segment before it claims its private view. A pending claim makes the public head unreadable, so a resumed claim relies on the drop its first attempt made.
     -- The writer's own pass over a deferred parked segment requires the same selection before its first root is published.
     -- A successor that opens over a deferred parked segment never waits for that selection. When the register has moved past the park's seal, it records the drop as outstanding, opens, and drops the segment under its own newer root.

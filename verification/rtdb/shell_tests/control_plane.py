@@ -4387,6 +4387,8 @@ class ControlPlaneShellTests(ShellCase):
              "if self.heads.needs_empty_epoch(db, expected_version, &evidence, ledgers).await? {", ("if false {",)),
             ("a wake reads the erase ledgers before it moves the head, and only a lost entry refuses it",
              "if let Ok(Some(lost)) = lost_entry { return Err(lost); }", ("", "lost_entry?;")),
+            ("a wake reads the erase ledgers before it moves the head, and only a lost entry refuses it",
+             "kept_root?;", ("let _ = kept_root;",)),
             ("an order over a head that nobody can suspend ends only an epoch without a commit",
              "(tail.is_some() || committed.sealed_at != committed.writer_epoch)", ("tail.is_some()", "true")),
             ("the empty segment of a Drop is sealed over the head that was judged, and keeps no writer",

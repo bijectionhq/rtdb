@@ -808,6 +808,34 @@ async fn a_crash_before_the_parkers_drop_leaves_the_segment_for_wake() {
     woken.seat_lifecycle().seal_parked(resealed).await.unwrap();
 }
 
+/// The park stopped after its seal, so the head alone holds the root. The wake stopped after its own seal, before its writer
+/// opened.
+#[tokio::test]
+async fn a_wake_that_stops_after_its_seal_leaves_the_parked_root_to_the_next_writer() {
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut writer = wake(&cell, &handle, cold).await;
+    writer.apply_transaction(&put(1, 1, "before the park")).await.unwrap();
+    let parked = writer.seat_lifecycle().park_cold().await.unwrap();
+    let sealed = handle.seal_parked(
+        handle.head().await.unwrap().version, parked.root.park(parked.end).unwrap(), parked.recorded,
+    ).await.unwrap();
+    let image = ColdImage::of_cold_head(&sealed.value).unwrap();
+    let checkpoint = image.basis.checkpoint().unwrap().reference();
+    let store = cell.store.as_ref();
+    let named = rtdb_fold_persisted::durable_roots::RootNamed::Checkpoint(&checkpoint);
+    assert!(rtdb_fold_persisted::durable_roots::object_at(store, DATABASE, image.through, named).await.is_err(), "the park stored no object");
+
+    for _ in 0..2 {
+        crate::recovery::keep_parked_root(store, DATABASE, &sealed).await.unwrap();
+    }
+    drop(seal_hot(&handle, sealed.version).await);
+    let (reopened, opened) = fail_over(&cell, &log, [2; 32]).await;
+    assert_eq!(opened.root.through, image.through);
+    assert_eq!(super::visible_docs(&reopened).await, 1);
+}
+
 #[tokio::test]
 async fn cold_woken_empty_segment_publishes_current_root_via_beacon() {
     // Regression test for seed 24 (Bug #2): waking from `Head::Cold` opens an empty segment whose

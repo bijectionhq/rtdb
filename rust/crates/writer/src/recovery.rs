@@ -14,7 +14,9 @@ use rtdb_history::writer_evidence::{BatchEnd, VerifiedSeal, admits_replay};
 use rtdb_value::error::{Anomaly, Kind, NotFoundKind, Result};
 use uuid::Uuid;
 
-use rtdb_fold_persisted::durable_roots::{ColdImage, RootNamed, StoredRoots, newest_replay_base, object_at, publication::PublishedCheckpoint};
+use rtdb_fold_persisted::durable_roots::{
+    ColdImage, ColdRoot, RootNamed, StoredRoots, newest_replay_base, object_at, publication::{PublishedCheckpoint, put_cold_if_missing},
+};
 
 mod step;
 #[allow(clippy::expect_used, reason = "Verus proves that nothing here panics.")]
@@ -62,6 +64,15 @@ impl Won {
         let (root, tail) = walk(&log, store, current).await?;
         Ok(Self { log, writer, version: won.version, root, tail })
     }
+}
+
+/// Stores the root object of the parked head `parked`, where none is stored. A park seals its head first and stores the
+/// object next, so a park that stopped between the two leaves the root in the head alone. The seal of a wake replaces that
+/// head, so a wake calls this before it. Every later recovery opens from the object.
+pub async fn keep_parked_root(store: &UnitStore, db: Uuid, parked: &Versioned<Head>) -> Result<()> {
+    let Some(image) = ColdImage::of_cold_head(&parked.value) else { return Ok(()) };
+    if !matches!(image.basis, RootBasis::Checkpoint(_)) || !matches!(image.decode()?, ColdRoot::Root(_)) { return Ok(()); }
+    put_cold_if_missing(store, db, parked.version.0, &image).await
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]

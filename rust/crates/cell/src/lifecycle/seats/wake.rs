@@ -40,8 +40,10 @@ impl Seats {
         let current = self.observe(db).await?.ok_or_else(no_head)?;
         let log = self.log(db);
         let ledgers = LedgerReads::of(self.databases.opener());
-        let (moving, lost_entry) = logkeeper_contract::effects::join2(
+        let buffers = self.databases.opener().buffers();
+        let (moving, lost_entry, kept_root) = logkeeper_contract::effects::join3(
             log.require_not_moving(&current.head), ledgers.lost_entry(db, &current.head.value),
+            rtdb_writer::recovery::keep_parked_root(buffers.object_store(), log.database(), &current.head),
         ).await;
         moving.map_err(log_error)?;
         // The grant was judged from this standing. Another one, such as a quarantine its old writer recorded, is a fact
@@ -65,6 +67,8 @@ impl Seats {
         if let Head::Cold(..) = &current.head.value {
             self.databases.opener().parent_roots().remember(log.db.clone(), &current.head.value, self.own.verifier.as_ref());
         }
+        // The seal replaces the parked head, which can be the only place that holds its root.
+        kept_root?;
         let loss_predecessor = match &current.head.value {
             Head::Cold(image) => loss_predecessor(image)?,
             _ => None,

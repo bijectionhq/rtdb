@@ -319,7 +319,7 @@
         "rust/crates/cell/src/lifecycle/seats/wake.rs"
       ],
       "require": {
-        "a wake reads the erase ledgers before it moves the head, and only a lost entry refuses it": "log\\.require_not_moving\\(\\&current\\.head\\),\\s*ledgers\\.lost_entry\\(db,\\s*\\&current\\.head\\.value\\),[\\s\\S]*?if\\s*let\\s*Ok\\(Some\\(lost\\)\\)\\s*=\\s*lost_entry\\s*\\{\\s*return\\s*Err\\(lost\\);\\s*\\}\\s*let\\s*over\\s*=\\s*self\\.seal_over\\(db,\\s*\\&current\\.head,\\s*permit\\)\\?;[\\s\\S]*?self\\.seal_hot\\(db,\\s*over,\\s*\\&current\\.head,\\s*loss_predecessor\\)\\.await\\?"
+        "a wake reads the erase ledgers before it moves the head, and only a lost entry refuses it": "log\\.require_not_moving\\(\\&current\\.head\\),\\s*ledgers\\.lost_entry\\(db,\\s*\\&current\\.head\\.value\\),[\\s\\S]*?if\\s*let\\s*Ok\\(Some\\(lost\\)\\)\\s*=\\s*lost_entry\\s*\\{\\s*return\\s*Err\\(lost\\);\\s*\\}\\s*let\\s*over\\s*=\\s*self\\.seal_over\\(db,\\s*\\&current\\.head,\\s*permit\\)\\?;[\\s\\S]*?kept_root\\?;[\\s\\S]*?self\\.seal_hot\\(db,\\s*over,\\s*\\&current\\.head,\\s*loss_predecessor\\)\\.await\\?"
       }
     },
     {
