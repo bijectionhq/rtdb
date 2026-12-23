@@ -7684,3 +7684,4 @@ It may name a row as stale because `glue.py` certifies the function; delete such
   `-p rtdb-adapter-server --lib logical_census`, `-p rtdb-host --test sealed_changes`, `-p rtdb-host --test cell`, the shell rules of
   `n1-idle-floor`, `sealed-changes`, `hosted-history-basis` and `authz-read-release` with their mutants, and the tables of the census and TRACE index.
   No proof covers `Counted::awake` or `Counted::marked`; the order they rest on is `RecordOrder::check`.
+- `rtdb-cow-tree`: `new_references_leave_summary_bytes_empty_and_reused_references_keep_them` built two leaves of one row, which the writer joins at the next write since a page below the root is at least half full, so the new root was a leaf and had no children. The test now builds two leaves of half a page, and `two_short_leaves_become_one_root_leaf_with_every_row` holds the joined case. Not run: both tests.

@@ -1159,16 +1159,20 @@ mod tests {
     async fn new_references_leave_summary_bytes_empty_and_reused_references_keep_them() {
         let store = AllocatedPages::default();
         let memory = MemoryBudget::new(16 << 20);
+        // A leaf below this joins its sibling at the next write.
+        let least = MAX_LEAF_ROWS / 2;
         let mut children = Vec::new();
         for index in 0..2 {
-            let root = apply(&store, None, vec![put(index)], &memory)
+            let rows = index * least..(index + 1) * least;
+            let (first, last) = (key(rows.start), key(rows.end - 1));
+            let root = apply(&store, None, rows.map(put).collect(), &memory)
                 .await
                 .unwrap()
                 .unwrap();
             assert!(root.summary.is_empty());
             children.push(Edge {
-                first: key(index),
-                last: key(index),
+                first,
+                last,
                 root: root.with_summary(vec![index as u8]),
             });
         }
@@ -1195,8 +1199,30 @@ mod tests {
         assert!(next.summary.is_empty());
         let bytes = store.get_page(&next).await.unwrap();
         let children = page_children(bytes, next.descriptor()).unwrap();
+        assert_eq!(children.len(), 2);
         assert!(children[0].summary.is_empty());
         assert_eq!(children[1].summary, [1]);
+    }
+
+    #[tokio::test]
+    async fn two_short_leaves_become_one_root_leaf_with_every_row() {
+        let store = AllocatedPages::default();
+        let memory = MemoryBudget::new(16 << 20);
+        let mut children = Vec::new();
+        for index in 0..2 {
+            let root = apply(&store, None, vec![put(index)], &memory).await.unwrap().unwrap();
+            children.push(Edge { first: key(index), last: key(index), root });
+        }
+        let (descriptor, bytes) = encode(&Page::Branch(children), 1).unwrap();
+        let root = RootRef::at(store.put_allocated(descriptor, bytes).await.unwrap(), descriptor).unwrap();
+        for (edited, expected) in [(0, [key(2), key(1)]), (1, [key(0), key(2)])] {
+            let edit = Edit::Put(Row { key: key(edited), value: key(2) });
+            let next = apply(&store, Some(&root), vec![edit], &memory).await.unwrap().unwrap();
+            assert_eq!(next.height, 0);
+            let rows = scan(&store, &next, key(0)..key(2), &memory).await.unwrap();
+            assert_eq!(rows.iter().map(|row| &row.key).collect::<Vec<_>>(), [&key(0), &key(1)]);
+            assert_eq!(rows.into_iter().map(|row| row.value).collect::<Vec<_>>(), expected);
+        }
     }
 
     #[tokio::test]
