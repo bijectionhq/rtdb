@@ -46,6 +46,7 @@ pub struct Witnessed {
 }
 
 impl Witnessed {
+    #[cfg(test)]
     pub(crate) fn from_verified_with_bounds(
         lower: Timestamp,
         upper: Timestamp,

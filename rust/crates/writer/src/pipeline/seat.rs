@@ -263,6 +263,7 @@ impl SeatPhase {
         }
     }
 
+    #[cfg(test)]
     pub(super) fn occupant_mut(&mut self) -> Option<&mut Occupant> {
         match self {
             Self::Writing { occupant, .. } => Some(occupant),

@@ -2255,6 +2255,7 @@ impl<'a> CollectionRecords<'a> {
         Ok(self.final_retirement(database).await?.is_some())
     }
 
+    #[cfg(test)]
     pub async fn delete_final_retirement(&self, database: Uuid) -> Result<()> {
         let key = CollectionKey::FinalRetirement { database }.encode()?;
         delete_missing_ok(self.store, &key).await

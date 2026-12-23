@@ -137,11 +137,6 @@ impl Follower {
         &self.db_log
     }
 
-    /// Consumes the follower, returning its folded [`Committed`] state for promotion into a writer.
-    pub fn into_committed(self) -> Option<Committed> {
-        self.committed
-    }
-
     fn require_clear(&self) -> Result<()> {
         if let Some(error) = &self.regressed {
             return Err(error.clone());
@@ -220,6 +215,5 @@ pub(crate) mod tests {
         assert_eq!(err.code.name, "rtdb/log-regressed");
         assert_eq!(follower.regressed().map(|e| e.code.name), Some("rtdb/log-regressed"));
         assert_eq!(follower.require_clear().unwrap_err().code.name, "rtdb/log-regressed");
-        assert!(follower.into_committed().is_none());
     }
 }

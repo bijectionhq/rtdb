@@ -864,6 +864,7 @@ impl WriterCore {
 
 
 
+    #[cfg(test)]
     pub async fn recorded_census(
         &self, time: Option<Timestamp>,
     ) -> Result<rtdb_fold_persisted::census::Aggregate> {

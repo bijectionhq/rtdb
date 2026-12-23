@@ -2020,6 +2020,7 @@ impl Committed {
     }
 
     /// Applies a record at the version already authenticated and ordered by the caller's stream.
+    #[cfg(test)]
     pub async fn apply_at(
         &mut self, lsn: Lsn, version: Version, entry: Entry<Record>, charge: u64,
     ) -> Result<Option<Receipt>> {

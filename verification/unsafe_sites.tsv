@@ -16,7 +16,7 @@ rust/crates/host/src/metrics/processor.rs	block=3	unsafe-os	Reads the CPU time a
 rust/crates/host/src/reactors.rs	block=1	unsafe-os	Pins a reactor thread to a processor.
 rust/crates/maintenance/src/merge/input_io.rs	block=1	unsafe-memory	Lends the merge the window that its reader reads.
 rust/crates/pgwire/src/copy.rs	block=2	unsafe-memory	Lends the COPY decoder the input that its reader reads.
-rust/crates/store-fs/src/durability.rs	block=2	unsafe-os	Orders and syncs writes with the calls of macOS.
+rust/crates/store-fs/src/durability.rs	block=1	unsafe-os	Syncs writes with the calls of macOS.
 rust/crates/store-fs/src/member_directory.rs	block=9 impl=1	unsafe-os	Reads a directory through its open descriptor.
 rust/crates/store-fs/src/object_metadata.rs	block=2	unsafe-os	Reads and writes an extended attribute of an open file.
 rust/crates/unit-store/src/plaintext_cache.rs	block=5	unsafe-os	Locks the pages of plaintext and advises the kernel on them.

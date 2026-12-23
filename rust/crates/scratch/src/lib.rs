@@ -275,6 +275,7 @@ fn quota_exceeded() -> io::Error {
 }
 
 /// Distinguishes the region's quota from a filesystem failure with the same I/O kind.
+#[cfg(test)]
 pub fn is_quota_exceeded(error: &io::Error) -> bool {
     error.get_ref().is_some_and(|cause| cause.is::<QuotaExceeded>())
 }

@@ -598,6 +598,7 @@ impl Seat {
     pub fn append_capacity(&self) -> Option<&Arc<AppendCapacity>> { self.append_capacity.as_ref() }
 
     /// A writer whose client rolls segments after `lifetime` rather than `D_SEG`.
+    #[cfg(test)]
     pub fn rolling_within(self, lifetime: Duration) -> Self { Self { lifetime, ..self } }
 
     pub fn with_archive_limit(self, records: u64) -> Self {

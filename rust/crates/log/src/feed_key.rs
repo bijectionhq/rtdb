@@ -84,22 +84,6 @@ impl FeedInterval {
             Self { start: mid.to_vec(), end: self.end.clone() },
         ])
     }
-
-    pub fn root_byte(&self) -> Option<u8> {
-        if !self.valid() { return None; }
-        let root = self.start.first().copied().unwrap_or_default();
-        Self::root(root).covers(self).then_some(root)
-    }
-
-    pub fn root_shards(&self) -> std::ops::Range<u16> {
-        let first = u16::from(self.start.first().copied().unwrap_or_default());
-        let end = match self.end.as_deref() {
-            Some([byte]) => u16::from(*byte).max(first + 1),
-            Some(end) => u16::from(end.first().copied().unwrap_or_default()) + 1,
-            None => 256,
-        };
-        first..end
-    }
 }
 
 #[cfg(test)]
@@ -111,17 +95,12 @@ mod tests {
         assert!(FeedInterval::root(0).contains(b""));
         assert!(FeedInterval::root(0).contains(b"\x00z"));
         assert!(!FeedInterval::root(0).contains(b"\x01"));
-        assert_eq!(FeedInterval::root(0).root_byte(), Some(0));
-        assert_eq!(FeedInterval::root(255).root_byte(), Some(255));
         assert!(FeedInterval::root(255).contains(&[0xff, 0xff]));
 
         let root_a = FeedInterval::root(b'a');
-        assert_eq!(root_a.root_byte(), Some(b'a'));
         assert!(root_a.split(b"a").is_none());
         assert!(root_a.split(b"b").is_none());
         let [left, right] = root_a.split(b"am").unwrap();
-        assert_eq!(left.root_byte(), Some(b'a'));
-        assert_eq!(right.root_byte(), Some(b'a'));
         assert!(!left.intersects(&right));
         assert!(left.contains(b"a"));
         assert!(left.contains(b"al"));
@@ -130,8 +109,6 @@ mod tests {
         assert!(right.contains(b"az"));
 
         let wide = FeedInterval { start: b"a".to_vec(), end: Some(b"c".to_vec()) };
-        assert_eq!(wide.root_byte(), None);
-        assert_eq!(wide.root_shards(), u16::from(b'a')..u16::from(b'c'));
         assert_eq!(wide.intersect(&right), Some(right.clone()));
         assert!(left < right);
         assert!(FeedInterval { start: b"a".to_vec(), end: Some(b"b".to_vec()) }
@@ -139,7 +116,5 @@ mod tests {
 
         let empty_only = FeedInterval { start: Vec::new(), end: Some(vec![0]) };
         assert!(empty_only.valid());
-        assert_eq!(empty_only.root_byte(), Some(0));
-        assert_eq!(empty_only.root_shards(), 0..1);
     }
 }

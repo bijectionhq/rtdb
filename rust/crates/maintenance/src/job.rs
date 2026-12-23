@@ -259,6 +259,7 @@ impl CompactionJob {
     pub fn names(&self) -> impl Iterator<Item = ObjectName> + '_ { self.inputs.iter().map(|input| input.meta.object.name) }
 
     /// The authenticated data and metadata objects the job reads at its planning cut.
+    #[cfg(test)]
     pub fn job_edges(&self) -> Result<Vec<ObjectRef>> {
         let mut edges = BTreeMap::new();
         for edge in self.inputs.iter().flat_map(|input| &input.edges) {

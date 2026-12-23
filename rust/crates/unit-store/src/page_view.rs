@@ -74,6 +74,7 @@ pub enum PagePatchDecision {
 
 /// Evaluates whether `candidates` on a unit with `total_pages` pages can be applied as an in-place
 /// zero-padded [`PageView`] overlay under `max_patch_ratio_bps` (in basis points out of `10_000`).
+#[cfg(test)]
 pub fn decide_page_patch(
     total_pages: usize,
     candidates: &[PagePatchCandidate],

@@ -2645,6 +2645,7 @@ impl FlushRead<'_> {
     /// the `RootPublish` is appended. The root object carries the checkpoint at `through` as its basis: one checkpoint
     /// per root. A boundary root's is the sealed segment's fence over its end ([`boundary_checkpoint`]); every other
     /// root lies in this writer's own segment, and its writer seals it.
+    #[cfg(test)]
     pub(super) async fn put_root_object(
         &self, writer_epoch: AppendAuthority, root_publish: RootPublish, depth: u32,
     ) -> Result<Stored<RootPublish>> {

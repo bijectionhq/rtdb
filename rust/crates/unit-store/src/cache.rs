@@ -433,6 +433,7 @@ impl BufferPool {
     }
 
     /// Fetches a range without populating the disk cache with the whole object and charges the shared pool.
+    #[cfg(test)]
     pub async fn get_scan_range(&self, key: &ObjectKey, range: Range<u64>) -> Result<CacheLease> {
         self.fetch_scan_range(key, range, |length| self.reserve(length)).await
     }

@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use prost::Message;
 use rtdb_value::error::{
-    Anomaly, BusyKind, Code, ConflictKind, FaultKind, ForbiddenKind, IncorrectKind,
+    Anomaly, BusyKind, ConflictKind, FaultKind, ForbiddenKind, IncorrectKind,
     InterruptedKind, Kind, LimitKind as NativeLimit, NotFoundKind, OutcomeEffect as NativeEffect,
     Overload, PublicationMoveCause, ReservationStock, ReservationStockExhaustion, RouteRefusal as NativeRoute, UnavailableKind, UnsupportedKind,
 };
@@ -697,14 +697,10 @@ pub fn decode_error_bytes(bytes: &[u8]) -> Result<Anomaly, prost::DecodeError> {
     Error::decode(bytes).map(|wire| decode_anomaly(&wire))
 }
 
-/// Builds an `rtdb.error.v1.Error` directly from a static `Code` and message.
-pub fn encode_code(code: Code, message: impl rtdb_value::error::Wording) -> Error {
-    encode_anomaly(&Anomaly::from_code(code, message))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rtdb_value::error::Code;
 
     #[test]
     fn fragmented_detail_preserves_uncertain_outcomes_and_rejects_truncation() {
@@ -888,7 +884,7 @@ mod tests {
             (Code::new("rtdb.authz/configuration-drift", Kind::Forbidden(ForbiddenKind::ConfigurationDrift)),
                 ErrorKind::ForbiddenConfigurationDrift),
         ] {
-            let wire = encode_code(code.clone(), "refused");
+            let wire = encode_anomaly(&Anomaly::from_code(code.clone(), "refused"));
             assert_eq!(wire.kind, wire_kind as i32, "{code}");
             assert_eq!(wire.feature, None, "{code} is carried by its kind, not by a feature tag");
             assert_eq!(wire.diagnostics.as_ref().unwrap().effect, WireEffect::NotApplied as i32, "{code}");
@@ -902,7 +898,7 @@ mod tests {
     #[test]
     fn a_generation_floor_conflict_keeps_its_error_kind() {
         let kind = Kind::Conflict(ConflictKind::GenerationBelowFloor);
-        let wire = encode_code(kind.code(), "The wrapping generation is below its floor");
+        let wire = encode_anomaly(&Anomaly::from_code(kind.code(), "The wrapping generation is below its floor"));
         assert_eq!(wire.kind, ErrorKind::ConflictGenerationBelowFloor as i32);
         assert_eq!(decode_anomaly(&wire).kind, kind);
     }

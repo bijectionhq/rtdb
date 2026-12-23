@@ -77,6 +77,7 @@ impl DatabaseKeys {
     }
 
     /// Walks the dense series `1, 2, ...` to the first absent generation and mints it.
+    #[cfg(test)]
     pub async fn create_next(&self) -> Result<u64> {
         let mut generation = 1u64;
         loop {

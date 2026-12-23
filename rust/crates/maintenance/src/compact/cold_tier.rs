@@ -183,6 +183,7 @@ impl ColdTierPolicy {
     }
 
     /// The configured patch ratio threshold as a fraction in `0.0..=1.0`.
+    #[cfg(test)]
     pub fn max_patch_ratio(&self) -> f64 {
         f64::from(self.max_patch_ratio_bps) / (PATCH_RATIO_DENOMINATOR as f64)
     }
@@ -497,11 +498,13 @@ impl CompartmentShredPlan {
     }
 
     /// Total cold data bytes erased via O(1) `keyhome` key retirement without rewriting S3 files.
+    #[cfg(test)]
     pub fn bytes_avoided_by_crypto_shred(&self) -> u64 {
         self.crypto_shred.iter().fold(0u64, |acc, target| acc.saturating_add(target.byte_len))
     }
 
     /// Total cold data bytes belonging to shared runs that require Row-Group redaction or rewrite.
+    #[cfg(test)]
     pub fn bytes_requiring_redaction(&self) -> u64 {
         self.row_group_redact.iter().fold(0u64, |acc, target| acc.saturating_add(target.byte_len))
     }

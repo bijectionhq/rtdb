@@ -246,6 +246,7 @@ impl AutomaticExpiryEdits {
     pub fn is_empty(&self) -> bool { self.removals.is_empty() && self.entries.is_empty() }
 
     /// The earliest deadline these edits arm: where the owner's sweep timer arms once they are durable.
+    #[cfg(test)]
     pub fn earliest_armed(&self) -> Option<i64> {
         self.entries.iter().filter_map(|(deadline, armed)| armed.then_some(deadline.at_micros)).min()
     }

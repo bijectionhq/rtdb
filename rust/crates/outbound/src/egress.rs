@@ -68,6 +68,7 @@ impl Default for EgressPolicy {
 
 impl EgressPolicy {
     /// Permissive policy for deterministic in-process or local-loopback test harnesses only.
+    #[cfg(test)]
     pub fn allow_loopback_for_local() -> Self {
         Self {
             allowed_hosts: vec![
