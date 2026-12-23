@@ -72,3 +72,94 @@ To close it, Logkeeper has to take a nonce from the caller of `Clock::witness`. 
 | Call | What the sender names | What proves it | Finding |
 |---|---|---|---|
 | `rtdb-pool-http2/1` | The client's connection key | Ingress certificate of the cell, with no live check | **Open, by design.** The ingress ends the client's TLS, so its word is all there is |
+
+## Callers
+
+Each row is a call by a client, and says what a caller hears who may not see the database that the call names.
+The threat is a tenant with a true grant that is wider than its own databases: it covers a pool, a range of keys or the whole cell.
+
+A grant says what a caller may do and in which part of the cell.
+It never says that a database is the caller's.
+That proof is the audience in the birth record: the account, or the key of the first delegation of a chain.
+"Audience first" means that the call asks it before it tells anything of the database, and that a foreign, an unknown and a disposed database give one and the same refusal.
+"Marked" means that an id, a birth key or a wide grant is the only proof.
+
+### Cell: reads
+
+`audience` in `rust/crates/adapter-server/src/cell/service/call_step.rs` says for each method who may open it, and is verified.
+
+| Call | Who | What proves that the caller may see the database | What another caller learns |
+|---|---|---|---|
+| `GrantRoots`, `RotateGrantRoot` | Anybody | The call names none. A rotation carries its own signatures | The public roots, which are meant to be known |
+| `PoolEnvelope` | Any account or capability of the cell | The call names a pool, and none of its databases | **Marked.** Limits, headroom and the number of nodes of a pool |
+| `Heads`, `SealsAfter`, `ForkFilterOpening`, `ServingScope`, `WriterContinuation`, `ConfirmScopes`, `Route`, `DatabaseEnd`, `ForkAttachable`, `PendingOwnerCounterWakes`, `FiredDeadlines` | Readers | Audience first, then coverage | Nothing |
+| `RestoreChain` | Configured accounts | Audience first | Nothing |
+| `WatchSession`, `PoolWatch`: what they tell of a database | Readers | Audience of each database | Nothing |
+| `PoolWatch`, `FeedPosition`, `PoolHeadReplay`: positions, horizons and full pages without a match | Readers of the pool | None is named. The grant covers the pool | **Marked.** That the pool commits, and how fast its feed grows |
+| `ArmedDeadlines` | Readers | Audience of each deadline | **Marked.** A continuation can name a time at which the pool has a deadline of somebody |
+| `RouteChanges`, `RouteSnapshot` | Readers of the whole cell | The grant for the whole cell alone | **Marked, by design.** Id, name, pool and generation of every database. This grant is for the operator of the cell only |
+
+A configured account in the audience whose grant does not cover the name hears `Unauthorized`, where a stranger hears that the id is unknown.
+Only an account in the audience can see that difference.
+
+### Cell: lifecycle orders
+
+| Call | Who | What proves that the caller may order it | What another caller learns |
+|---|---|---|---|
+| `Create` | A grant to create, in a pool that it covers | A new database has no audience yet. That an id is taken is told only to a caller who reaches it | **Marked.** `NameTaken` tells a grant for the whole cell that a name exists |
+| `Drop`, `Fork`, `DiscardFork`, `Restore`, `Suspend`, `ReadSuspension`, `Resume` | A grant with the verb | `reaches` (`rust/crates/cell/src/lifecycle/reach_step.rs`): audience and coverage, or the receipt of the caller's own order | The same `Forbidden` for a foreign, uncovered, unattached, unknown or disposed database. **Marked:** an order that also binds a name can hear `NameTaken`, as `Create` does |
+| `Attach` | A grant to fork that covers the parent | The caller's own reservation | **Marked,** for the name as above. A grant for a range of keys also hears another refusal for a child id that exists than for one that does not. The id is 128 random bits, so nobody finds one by trying |
+| `ListForks` | A grant to fork | Reach of the parent | **Marked.** Forks that the caller does not reach are counted and not named |
+| `SealTerminal` | The configured operator. A split also proves its source | The account | Nothing |
+| `ReadLossHolds`, `DecideLossHolds` | Nobody yet | No grant has a bit for them | The same `Forbidden` always |
+
+A database that ended is told as ended only after the same proof.
+The configured operator of the control plane reaches every database.
+
+### Administration
+
+| Call | Who | What proves it | What another caller learns |
+|---|---|---|---|
+| `Admin.CreateInstallation` | An account in `installationCreatePrincipals` or `installationAdminPrincipals` | The configuration | `NameTaken`, `Moved` with the pool, or `Gone`, and only such an account |
+| `Admin.DeleteInstallation` | An account in `installationAdminPrincipals` | The configuration, and its right to erase the name | The same |
+| `rtdb.operator.v1.Operator`, all calls | A process with an operator's certificate | The certificate, and `authorize_operator` | It sees the whole cell and serves no tenant |
+
+### Data
+
+Every call that names a database goes through one door, `PoolReads::admit`: audience, then coverage.
+Each refusal there is the same `not_bound`.
+`needs` in `rust/crates/adapter-server/src/data/writer_step.rs` says which right a call to the writer asks for, and is verified.
+The rows say what a call asks for beyond that, and what is marked.
+
+| Call | Who, beyond the door | What another caller learns |
+|---|---|---|
+| `Read`, `PlanJoinOrder`, `ReadFences`, `ReadGlobalGenerations`, `SubscribeGlobalChanges`, `Changes`, `LookupReactionLane`, `LookupReactionLayout` | A grant to read | Nothing |
+| `ReadIndex` | A node of the pool that relays the call of a client. A client itself is refused | Nothing |
+| `PlaceCensus` | The right to footprints | Nothing |
+| `OwnerCounterPage`, `WatchIndexCoverage` | A grant to read. The first also needs a scope without a row limit | Nothing |
+| `ReadFenceActor`, `ListFenceEnrollments` | A grant to read | Nothing. Also a caller in the audience hears of its own actor alone |
+| `Place` | A grant to read. A key that is the address of a unit binding needs a grant to write | Nothing |
+| `Submit`, `AdmitPublicationPart`, `Publish`, `PublishPages`, `Abandon` | A grant to write. A submit that only erases needs the right to erase | Nothing, and not whether a receipt exists under the key |
+| `SwapFenceLineage`, `PinFeed`, `ReleaseFeedPin`, `ReadPinRegister` | A grant to write the whole name | Nothing |
+| `Handoff` | The right to hand off the writer, for the whole name | Nothing |
+| `EraseStatus` | The right to erase the name | Nothing |
+| `RaiseFloor` | A configured account that controls the name | Nothing |
+| `SealedRead`, `SealedChanges`, `PendingRowDues`, `ReactionDebt` | A grant to read. The audience is asked by the same rule as for the Cell reads, and no writer is needed | Nothing |
+| `RetainedFootprint`, `LogicalCensus`, `RetainedFloor`, `RestorableFloors` | The right to footprints. The audience is asked as for the Cell reads | Nothing. **Marked:** a grant root in `censusClientRoots` reads sizes, counts and floors of every database that it covers |
+| `FamilyScan`, `FamilyMemberPage`, `DescendantBindingProbe` | A grant to read the member that is named | **Marked.** `ProtectedRowUnreadable` tells that a descendant exists which the caller may not read. It names none |
+| `Capabilities`, `FamilyRelayCapabilities` | Any admitted caller. The second: anybody | What this build can do |
+| `ReadRecoveryCertificate` | It is not served | Nothing |
+
+### SQL, HTTP and embedded
+
+| Call | Who | What proves that the caller may see the database | What another caller learns |
+|---|---|---|---|
+| `rtdb.v1.Rtdb`: `Query`, `Transact`, `TxStatus`, `Changes`; pgwire; Flight SQL; the C ABI | An account or a chain | `ServiceAdmission::resolve_and_check` when the session opens | One refusal, `catalog_not_admitted` |
+| `rtdb.v1.Rtdb.Capabilities` | Any admitted caller | None is named | What this build can do |
+| Flight SQL: the list of catalogs | The same | `admits_catalog` filters each name | Nothing |
+| Flight SQL: tickets, prepared statements, transactions | The same | A ticket carries a MAC over the principal, and a handle must belong to it | A foreign handle is unknown |
+| Flight SQL: another database in an open session | A session that has its database | The grants of the session | `DATABASE_NOT_GRANTED`, which does not tell whether that database exists |
+| pgwire cancel | Whoever knows the process number and the secret | The secret | Nothing |
+| A retry key | The same as for the write | The binding of the key to the caller and the database | One answer, `unknown` |
+| HTTP probes | Anybody who reaches the port | None is named | Whether the process has started, lives and is ready |
+| `HostHandle::attach` in an embedding process | The process | None, and none is meant: the process owns the store | A free name creates a database. This is no boundary between tenants |
