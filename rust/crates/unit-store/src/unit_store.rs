@@ -380,12 +380,23 @@ impl UnitStore {
         self.copy_is_recorded(history.as_ref(), key, recorded).await
     }
 
-    /// Whether a copy of `key` stands in the recovery history, whole or damaged.
-    pub async fn holds_recovery_copy(&self, key: &ObjectKey) -> Result<bool> {
+    /// Announces that the root object `root` may be sent from now on. The sender reads afterwards whether the root is still
+    /// the newest, so whoever replaces it and then asks [`Self::recovery_point_may_stand`] learns of the shipment.
+    pub async fn announce_recovery_point(&self, root: &ObjectKey) -> Result<()> {
+        if KeyFamily::of(root)? != KeyFamily::RootOfPositions { return Err(Error::InvalidKey(root.to_string())); }
+        match &self.recovery_history {
+            Some(history) => self.register_transfer(root, history.bucket_name()).await,
+            None => Ok(()),
+        }
+    }
+
+    /// Whether the recovery history holds a copy of the root object `root`, whole or damaged, or may still get one. An
+    /// announced shipment can arrive at any time, until the copy is withdrawn.
+    pub async fn recovery_point_may_stand(&self, root: &ObjectKey) -> Result<bool> {
         let Some(history) = &self.recovery_history else { return Ok(false) };
-        if !self.transfer_registered(key, history.bucket_name()).await? { return Ok(false); }
-        match history.read(key).await {
-            Ok(copy) => Ok(copy.is_some()),
+        if !self.transfer_registered(root, history.bucket_name()).await? { return Ok(false); }
+        match history.read(root).await {
+            Ok(_) => Ok(true),
             Err(Error::ErasedUnderView) => Ok(false),
             Err(error) => Err(error),
         }
@@ -2374,6 +2385,26 @@ mod tests {
         assert!(store.ship_recovery_object(&root).await.is_err());
         retirement.retire(&store, &key).await.unwrap();
         assert!(history.get(&key).is_empty());
+    }
+
+    #[tokio::test]
+    async fn an_announced_root_may_stand_until_it_is_withdrawn_and_its_late_shipment_is_refused() {
+        let (_, local, _, _) = provider_store().await;
+        let history = RecoveryBucket::default();
+        let store = local.with_recovery_history(history.clone());
+        let key = ObjectKey::new("db/d/roots/1").unwrap();
+        store.put(&key, Bytes::from_static(b"root")).await.unwrap();
+        assert!(!store.recovery_point_may_stand(&key).await.unwrap(), "nobody announced a shipment");
+        store.announce_recovery_point(&key).await.unwrap();
+        assert!(history.copies.lock().is_empty());
+        assert!(store.recovery_point_may_stand(&key).await.unwrap());
+
+        store.withdraw_recovery_point(&key).await.unwrap();
+        assert!(!store.recovery_point_may_stand(&key).await.unwrap());
+        let root = Reached { key: key.clone(), recorded: Recorded::Stored(sha256(b"root")) };
+        assert!(matches!(store.ship_recovery_object(&root).await, Err(Error::ErasedUnderView)));
+        assert!(history.get(&key).is_empty());
+        assert!(matches!(store.announce_recovery_point(&ObjectKey::new("catalog/a").unwrap()).await, Err(Error::InvalidKey(_))));
     }
 
     #[tokio::test]

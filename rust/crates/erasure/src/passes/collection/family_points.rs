@@ -5,166 +5,143 @@
 //! that it names, so a pass over any member keeps them. The hold ends when the database that owns the point completes a newer
 //! one. It never outlasts the margin of an erase that waits for the pass ([`super::withdrawal`]): then the claim goes first,
 //! and the object after it.
+//!
+//! A pass reads the claims of a member once, and again only after that member published a newer root. This is enough,
+//! although a point can become complete at any time. A sender announces its root object, then reads that its root is still
+//! the newest, and only then sends ([`UnitStore::announce_recovery_point`]). The claims are read after the register. So a
+//! point that they do not name is of a root that was the newest then or later. If the reading behind the decision to delete
+//! still has the same newest root, it held that root, and the object is none that the root names. A root that is published
+//! later names an object without a current reader only after a claim on it, and a claim opens the name of the object again,
+//! so the deletion does not close it.
 
 use super::*;
-use super::late_erase::{Claimed, Roots};
+use super::late_erase::Roots;
 use super::withdrawal::{Step, step};
 
-/// The newest claim of a complete point that no current root of its database covers.
-#[derive(Clone, Copy)]
-enum Claiming {
-    Root(RegisteredRoot),
-    /// Its root object or a page of it cannot be read, so it could name any object.
-    Unread,
+/// What the recovery history can say of the points of one database, read after its register.
+#[derive(Default)]
+pub(super) struct RecoveryClaims {
+    /// The newest published root by the register.
+    newest: Option<RegisteredRoot>,
+    /// The newest root whose point is complete.
+    pub(super) complete: Option<LastPoint>,
+    /// The other roots, not older than that, whose shipment was announced. Such a point can be damaged, or arrive at any
+    /// time, so nobody can say that it claims nothing.
+    arriving: BTreeSet<RegisteredRoot>,
 }
 
-/// What a pass read of the points of a family. The reads start after the refresh of the family that `since` comes from.
+impl RecoveryClaims {
+    /// Each root whose names stay for its point.
+    pub(super) fn roots(&self) -> BTreeSet<RegisteredRoot> {
+        self.arriving.iter().copied().chain(self.complete.as_ref().map(|point| point.root)).collect()
+    }
+}
+
+/// Passive: what one pass knows of the points of a family.
+#[derive(Default)]
 pub(super) struct FamilyPoints {
-    claims: std::sync::Mutex<BTreeMap<Uuid, Option<Claiming>>>,
+    /// The claimed roots of each member, with the newest root for which they were read.
+    claims: BTreeMap<Uuid, (RegisteredRoot, BTreeSet<RegisteredRoot>)>,
+    /// The claimed roots whose names cannot be read. Such a root could name any object.
+    unread: BTreeSet<CatalogRoot>,
     /// The members whose older points this pass withdrew.
     withdrawn: BTreeSet<Uuid>,
     /// Whether an erase inside its margin waits for this pass, once it was asked.
     late: Option<bool>,
-    since: ReadSince,
-}
-
-impl FamilyPoints {
-    pub(super) fn read_from(since: ReadSince) -> Self {
-        Self { claims: std::sync::Mutex::default(), withdrawn: BTreeSet::new(), late: None, since }
-    }
-
-    /// Reads the points again, for a deletion that rests on a later refresh.
-    pub(super) fn again(&mut self, since: ReadSince) {
-        self.claims.get_mut().unwrap_or_else(PoisonError::into_inner).clear();
-        self.since = since;
-    }
-
-    fn noted(&self, database: Uuid) -> Option<Option<Claiming>> {
-        self.claims.lock().unwrap_or_else(PoisonError::into_inner).get(&database).copied()
-    }
-
-    fn note(&self, database: Uuid, claiming: Option<Claiming>) {
-        self.claims.lock().unwrap_or_else(PoisonError::into_inner).insert(database, claiming);
-    }
-
-    fn forget(&mut self, database: Uuid) {
-        self.claims.get_mut().unwrap_or_else(PoisonError::into_inner).remove(&database);
-    }
-}
-
-/// Passive: what the walk for a point that names an object reads. It follows the births that the walk for a reader follows.
-struct PointReads<'r, 'a, 'b> {
-    reclamation: &'b Reclamation<'r>,
-    points: &'b FamilyPoints,
-    births: PagedReads<'a, 'b>,
-}
-
-impl BirthEdges for PointReads<'_, '_, '_> {
-    async fn incoming(&self, child: Uuid) -> Result<Option<(Uuid, CatalogRoot)>> { self.births.incoming(child).await }
-
-    async fn outgoing_page(
-        &self, parent: Uuid, after: Option<&rtdb_blob::ListContinuation>,
-    ) -> Result<(Vec<(Uuid, CatalogRoot)>, Option<rtdb_blob::ListContinuation>)> { self.births.outgoing_page(parent, after).await }
-
-    async fn shares(&mut self, root: CatalogRoot, wanted: &BTreeSet<ObjectKey>) -> Result<bool> {
-        self.births.shares(root, wanted).await
-    }
-}
-
-impl ReaderReads for PointReads<'_, '_, '_> {
-    /// Whether the last complete point of `database` names the object.
-    async fn roots(&self, database: Uuid) -> Result<(Word, bool)> {
-        let store = self.reclamation.storage.store().as_ref();
-        let disposed = CollectionRecords::new(store).is_disposed(database).await?;
-        let roots = current_roots_unbounded(store, database, disposed).await?;
-        let word = roots.word();
-        let (at, digest) = match self.reclamation.claiming(self.points, database, disposed, &roots.cut.live).await? {
-            None => return Ok((word, false)),
-            Some(Claiming::Unread) => return Ok((word, true)),
-            Some(Claiming::Root(root)) => root,
-        };
-        match self.births.probes.catalog_contains((database, at, digest), self.births.object).await {
-            Err(error) if is_damaged(&error) || birth_page_went(&error) => {
-                tracing::warn!(%database, position = at, code = %error.code.name,
-                    "Keeping shared objects because the last complete recovery point cannot say what it names");
-                self.points.note(database, Some(Claiming::Unread));
-                Ok((word, true))
-            }
-            named => Ok((word, named?)),
-        }
-    }
-}
-
-impl Reachability<'_> {
-    /// Whether the evidence of the last refresh shows that `db` has neither a parent nor a child. `false` says nothing.
-    fn has_no_relative(&self, db: Uuid) -> bool {
-        !self.stream_only && !self.evidence.incoming_birth.contains_key(&db)
-            && self.evidence.outgoing_births.get(&db).is_some_and(|births| births.is_empty())
-    }
 }
 
 impl Reclamation<'_> {
-    /// The place from which no complete point of the family of `db` claims `key`, which no current root of it names. `None`
-    /// where one does, so `key` stays. `issuers` are the erases that uploaded `key`: a patch can belong to a file that a
-    /// descendant wrote after its birth, which no birth catalog names.
+    /// Whether no recovery point of the family of `db` claims `key`, for which `family` just found no reader.
     ///
     /// Ask this last, because it withdraws the claim where an erase cannot wait for it any longer.
-    pub(super) async fn outlives_points(
-        &self, family: &Reachability<'_>, points: &mut FamilyPoints, db: Uuid, issuers: &BTreeSet<Uuid>, key: &ObjectKey,
-    ) -> Result<Option<ReadSince>> {
+    pub(super) async fn outlives_points(&self, family: &mut Reachability<'_>, db: Uuid, key: &ObjectKey) -> Result<bool> {
         if !self.storage.store().has_recovery_history() || rtdb_unit_store::unit_name::exclusive_database(key).is_some() {
-            return Ok(Some(points.since));
+            return Ok(true);
         }
-        // Most databases have no relative, and then one answer serves every object of the pass.
-        if issuers.is_empty() && family.has_no_relative(db)
-            && self.claiming(points, db, family.disposed, &family.root_set.live).await?.is_none()
-        {
-            return Ok(Some(points.since));
-        }
-        let mut starts = BTreeSet::from([db]);
-        for &issuer in issuers { starts.extend(super::super::erasure::erase_scope(self.storage, issuer).await?); }
-        for start in starts {
-            loop {
-                let mut reads = PointReads {
-                    reclamation: self, points: &*points,
-                    births: PagedReads { probes: &family.probes, object: key, readers: ReachReaders::Any },
-                };
-                let Some(member) = super::super::reach::reader_of(&mut reads, start, key).await? else { break };
-                let late = match points.late {
+        // A database that ended is not restored, so its points claim nothing.
+        let members: Vec<(Uuid, RegisteredRoot)> = family.probes.newest.lock().unwrap_or_else(PoisonError::into_inner).iter()
+            .filter_map(|(&member, &newest)| Some((member, newest?))).collect();
+        for (member, newest) in members {
+            while self.claimed(&mut family.points, &family.probes, (member, newest), key).await? {
+                let late = match family.points.late {
                     Some(late) => late,
                     None => {
                         let waits = Collector::over(self.storage, self.time.clone()).waits_for_collection(db).await?;
-                        *points.late.insert(waits == Some(true))
+                        *family.points.late.insert(waits == Some(true))
                     }
                 };
                 // A point is withdrawn once. One that still claims the object after that is left to the next pass.
-                if step(late, true, true) != Step::Withdraw || !points.withdrawn.insert(member) { return Ok(None); }
+                if step(late, true, true) != Step::Withdraw || !family.points.withdrawn.insert(member) { return Ok(false); }
                 self.withdraw_member_points(member, key).await?;
-                points.forget(member);
+                family.points.claims.remove(&member);
             }
         }
-        Ok(Some(points.since))
+        Ok(true)
     }
 
-    /// The standing claim of `db`, whose current roots are `live`, read once for `points`. A database that ended is not
-    /// restored, so its points claim nothing.
-    async fn claiming(
-        &self, points: &FamilyPoints, db: Uuid, disposed: bool, live: &BTreeSet<CatalogRoot>,
-    ) -> Result<Option<Claiming>> {
-        if let Some(claiming) = points.noted(db) { return Ok(claiming); }
+    /// Whether a point of `member` claims `key`. `newest` is the newest root of the reading that found no reader of it.
+    async fn claimed(
+        &self, points: &mut FamilyPoints, probes: &BranchProbes<'_>, (member, newest): (Uuid, RegisteredRoot), key: &ObjectKey,
+    ) -> Result<bool> {
+        if points.claims.get(&member).is_none_or(|(read_for, _)| *read_for < newest) {
+            let claims = self.recovery_claims(member).await?;
+            points.claims.insert(member, (claims.newest.map_or(newest, |read| read.max(newest)), claims.roots()));
+        }
+        for &(at, digest) in points.claims.get(&member).into_iter().flat_map(|(_, roots)| roots) {
+            let root = (member, at, digest);
+            if points.unread.contains(&root) { return Ok(true); }
+            match probes.catalog_contains(root, key).await {
+                Err(error) if is_damaged(&error) || birth_page_went(&error) => {
+                    tracing::warn!(database = %member, position = at, code = %error.code.name,
+                        "Keeping shared objects because a recovery point cannot say what it names");
+                    points.unread.insert(root);
+                    return Ok(true);
+                }
+                named => if named? { return Ok(true); },
+            }
+        }
+        Ok(false)
+    }
+
+    /// What the points of `db` claim. It reads the register first and the announcements after it, and stops at the newest
+    /// complete point, because an older one claims nothing any more.
+    pub(super) async fn recovery_claims(&self, db: Uuid) -> Result<RecoveryClaims> {
         let store = self.storage.store();
         let records = CollectionRecords::new(store.as_ref());
-        let register = if disposed || records.has_final_retirement(db).await? { None } else { records.read_root_register(db).await? };
-        let mut claiming = None;
-        if let Some(register) = register && let Some(newest) = register.root_published().max() {
-            let inventory = RootInventory::read(store.as_ref(), db, &register).await?;
-            claiming = self.standing_claim(db, &Roots::of(db, &inventory, newest, live)).await?.map(|claimed| match claimed {
-                Claimed::Point(point) => Claiming::Root(point.root),
-                Claimed::Unread => Claiming::Unread,
-            });
+        let mut claims = RecoveryClaims::default();
+        if !store.has_recovery_history() { return Ok(claims); }
+        claims.newest = records.read_root_register(db).await?.and_then(|register| register.root_published().max());
+        if claims.newest.is_none() || records.has_final_retirement(db).await? { return Ok(claims); }
+        let mut roots = Vec::new();
+        // Every object that was ever sent has an admission.
+        for key in store.admission_names(&durable_roots::roots_prefix_key(db)?).await? {
+            durable_roots::require_root_key(db, &key)?;
+            if let Some(root) = durable_roots::root_key_identity(db, &key) { roots.push((root, key)); }
         }
-        points.note(db, claiming);
-        Ok(claiming)
+        roots.sort_unstable_by(|left, right| right.cmp(left));
+        for (root, key) in roots {
+            if claims.complete.as_ref().is_some_and(|point| root.0 < point.root.0) { break; }
+            if !store.recovery_point_may_stand(&key).await? { continue; }
+            let whole = if claims.complete.is_none() { self.whole_root_copy(db, &key).await? } else { None };
+            match whole {
+                Some(object) => claims.complete = Some(LastPoint { object, root }),
+                None => { claims.arriving.insert(root); }
+            }
+        }
+        Ok(claims)
+    }
+
+    /// The root object `key` as the recovery history holds it, where it is whole in both regions. It is sent last, so the
+    /// others of its point are held too.
+    async fn whole_root_copy(&self, db: Uuid, key: &ObjectKey) -> Result<Option<Reached>> {
+        let store = self.storage.store();
+        let bytes = match store.read_object(key, ObjectRead::Fresh).await {
+            Err(StorageError::MissingObject(_)) => return Ok(None),
+            bytes => bytes?,
+        };
+        if durable_roots::RootObject::stored(db, key, &bytes).is_err() { return Ok(None); }
+        let object = Reached { key: key.clone(), recorded: Recorded::Stored(rtdb_store::sha256(&bytes)) };
+        Ok(store.recovery_copy_is_whole(&object).await?.then_some(object))
     }
 
     /// Withdraws the points of `member` that no current root covers, before a pass over a relative takes `key` for an erase
@@ -178,7 +155,7 @@ impl Reclamation<'_> {
         tracing::warn!(database = %member, object = %key,
             "An erase near its deadline takes an object that the last complete recovery point of this database needs");
         self.withdraw_points(member, &Roots::of(member, &inventory, newest, &live)).await?;
-        if self.last_point(&inventory).await?.is_none() {
+        if self.recovery_claims(member).await?.complete.is_none() {
             super::super::erasure::ErasureIncident::RecoveryPointLost { database: member, objects: String::new() }
                 .raise(self.storage.incidents());
         }

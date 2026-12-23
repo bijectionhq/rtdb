@@ -525,10 +525,8 @@ class ReclamationShellTests(ShellCase):
             (point, "store.withdraw_recovery_point(key).await?;", "store.withdraw_recovery_point(key).await.ok();"),
             (bound, "        due.retain(|(_, record)| falls_under(record.at, oldest));\n", ""),
             (bound, "replication, Some(oldest),", "replication, None,"),
-            (unread, "if unread && newer && store.holds_recovery_copy(key).await? { return Ok(Some(Claimed::Unread)); }", ""),
-            (unread, "through >= point.root.0", "through < point.root.0"),
-            (unread, "point.root != roots.newest && ", ""),
-            (unread, "Ok(!whole || ", "Ok("),
+            (unread, "if root == roots.newest || roots.kept.contains(&root) { continue; }", ""),
+            (unread, "if !whole || ", "if "),
         ):
             self.check_rejected_replacements("shared-reach", law, original, (mutant,))
 
@@ -536,25 +534,45 @@ class ReclamationShellTests(ShellCase):
         hold = "an object that a relative's complete point names goes only after a late erase withdrew that point"
         unread = "a relative's point that cannot say what it names claims every object"
         lost = "the member that loses its point is the one the incident names"
+        again = "the claims of a member are read again once a decision rests on a newer root"
+        noted = "each reading behind a decision notes the newest root of its member"
+        announced = "the announcements are read after the register and count until a newer point is complete"
         for law, original, mutant in (
             (hold, "if step(late, true, true) != Step::Withdraw || ", "if "),
             (hold, "                self.withdraw_member_points(member, key).await?;\n", ""),
             (hold, "                self.withdraw_member_points(member, key).await?;\n", "                self.withdraw_member_points(member, key).await.ok();\n"),
             (hold, "waits == Some(true)", "waits.is_some()"),
-            (unread, "Some(Claiming::Unread) => return Ok((word, true)),", "Some(Claiming::Unread) => return Ok((word, false)),"),
-            (unread, "                Ok((word, true))\n", "                Ok((word, false))\n"),
+            (unread, "                    points.unread.insert(root);\n                    return Ok(true);\n", "                    points.unread.insert(root);\n"),
+            (unread, "named => if named? { return Ok(true); },", "named => { named?; }"),
             (lost, "RecoveryPointLost { database: member, ", "RecoveryPointLost { database: db, "),
+            (again, ".is_none_or(|(read_for, _)| *read_for < newest)", ".is_none()"),
+            (again, "claims.newest.map_or(newest, |read| read.max(newest))", "newest"),
+            (noted, "        self.probes.decides_over(member, disposed, &roots);\n", ""),
+            (noted, "        self.probes.decides_over(database, disposed, &roots);\n", ""),
+            (announced, "if !store.recovery_point_may_stand(&key).await? { continue; }", ""),
+            (announced, "None => { claims.arriving.insert(root); }", "None => {}"),
+            (announced, "root.0 < point.root.0", "root.0 <= point.root.0"),
         ):
             self.check_rejected_replacements("shared-reach", law, original, (mutant,))
         settles = "retirement settlement refreshes the roots and deletes only on the kernel Delete, with every reader but a finally retired owner"
         orphans = "orphan collection deletes only on the kernel Delete"
         disposal = "the disposal sweep deletes only on the kernel Delete"
         for law, original, mutant in (
-            (settles, "unneeded.earliest(withdrawn.since).earliest(outlived)", "unneeded.earliest(withdrawn.since)"),
-            (orphans, "self.outlives_points(family, &mut points, db, &issuers, key).await?", "Some(unneeded)"),
-            (disposal, "self.outlives_points(family, &mut points, db_id, &issuers, &key).await?", "Some(unneeded)"),
+            (settles, "RemovalDecision::Delete(unneeded) if self.outlives_points(family, db, &key).await? => {", "RemovalDecision::Delete(unneeded) => {"),
+            (orphans, "if !self.outlives_points(family, db, key).await? {", "if false {"),
+            (disposal, "if !self.outlives_points(family, db_id, &key).await? {", "if false {"),
         ):
             self.check_rejected_replacements("reclaim-wiring", law, original, (mutant,))
+
+    def test_a_root_object_is_announced_before_its_pass_reads_that_the_root_is_the_newest(self):
+        law = "recovery shipping uses the selected registered body after the dependency walk"
+        announce = "        store.announce_recovery_point(key).await?;\n"
+        for original, mutant in (
+            (announce, ""),
+            (announce, "        store.announce_recovery_point(key).await.ok();\n"),
+            ("if records.read_root_register(db).await?.as_ref() == Some(&register)\n            && let", "if let"),
+        ):
+            self.check_rejected_replacements("shared-reach", law, original, (mutant,))
 
     def test_the_erase_job_plans_each_retained_family_member_catalog(self):
         for law, original, replacement in (

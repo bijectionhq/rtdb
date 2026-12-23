@@ -7,13 +7,6 @@
 use super::*;
 use super::withdrawal::{Step, falls_under, step};
 
-/// The newest claim of a complete recovery point that no current root of its database covers.
-pub(super) enum Claimed {
-    Point(LastPoint),
-    /// Its root object is gone or damaged here, so nobody can say what the point needs. Its copy counts while it stands.
-    Unread,
-}
-
 /// The roots of one database as this pass read them.
 pub(super) struct Roots<'a> {
     inventory: &'a RootInventory,
@@ -57,7 +50,7 @@ impl Reclamation<'_> {
                 "An erase near its deadline waits, because a damaged page hides which objects are superseded"),
             taken => taken?,
         }
-        if self.last_point(&inventory).await?.is_none() {
+        if self.recovery_claims(db).await?.complete.is_none() {
             super::super::erasure::ErasureIncident::RecoveryPointLost {
                 database: db, objects: incomplete.context.get("objects").map(ToString::to_string).unwrap_or_default(),
             }.raise(self.storage.incidents());
@@ -95,29 +88,15 @@ impl Reclamation<'_> {
         Ok(())
     }
 
-    /// The claim that a deletion is held to. A point below the last complete one claims nothing any more, and what a kept
-    /// root names stays anyway.
-    pub(super) async fn standing_claim(&self, db: Uuid, roots: &Roots<'_>) -> Result<Option<Claimed>> {
-        let store = self.storage.store();
-        let RootInventory { missing, damaged, .. } = roots.inventory;
-        let point = self.last_point(roots.inventory).await?;
-        for ((through, _), key) in roots.unkept(db) {
-            let unread = missing.contains(key) || damaged.iter().any(|(damaged, _)| damaged == key);
-            let newer = point.as_ref().is_none_or(|point| through >= point.root.0);
-            if unread && newer && store.holds_recovery_copy(key).await? { return Ok(Some(Claimed::Unread)); }
-        }
-        Ok(point.filter(|point| point.root != roots.newest && !roots.kept.contains(&point.root)).map(Claimed::Point))
-    }
-
-    /// Whether the recovery history may still claim a complete point of `db` that needs one of `going`.
+    /// Whether the recovery history may claim a point of `db` that needs one of `going`. What a kept root names stays anyway.
     async fn point_needs(&self, db: Uuid, roots: &Roots<'_>, going: &BTreeSet<ObjectKey>) -> Result<bool> {
-        let point = match self.standing_claim(db, roots).await? {
-            None => return Ok(false),
-            Some(Claimed::Unread) => return Ok(true),
-            Some(Claimed::Point(point)) => point,
-        };
-        let (named, whole) = self.named_by(db, point, &crate::storage::page_cache(self.storage.options())).await?;
-        Ok(!whole || going.iter().any(|key| named.contains_key(key)))
+        let cache = crate::storage::page_cache(self.storage.options());
+        for root in self.recovery_claims(db).await?.roots() {
+            if root == roots.newest || roots.kept.contains(&root) { continue; }
+            let (named, whole) = self.named_by(db, root, &cache).await?;
+            if !whole || going.iter().any(|key| named.contains_key(key)) { return Ok(true); }
+        }
+        Ok(false)
     }
 
     /// Takes the claims of complete points back, oldest first, so the last complete point is the last to go and a pass after
@@ -125,7 +104,7 @@ impl Reclamation<'_> {
     pub(super) async fn withdraw_points(&self, db: Uuid, roots: &Roots<'_>) -> Result<()> {
         let store = self.storage.store();
         for ((through, _), key) in roots.unkept(db) {
-            if !store.holds_recovery_copy(key).await? { continue; }
+            if !store.recovery_point_may_stand(key).await? { continue; }
             store.withdraw_recovery_point(key).await?;
             tracing::warn!(database = %db, through, object = %key,
                 "Withdrew a recovery point, because an erase near its deadline takes objects that it needs");

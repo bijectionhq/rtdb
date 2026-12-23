@@ -61,6 +61,7 @@ mod retirement_seals;
 mod root_objects;
 mod late_erase;
 mod family_points;
+mod root_names;
 mod withdrawal;
 mod rooted;
 #[allow(clippy::unwrap_used, reason = "Verus proves that nothing here panics.")]
@@ -76,6 +77,7 @@ pub use loss::LossReleaseRefusal;
 use disposal_evidence::Ending;
 use rooted::{RootCustody, Rooted};
 use family_points::FamilyPoints;
+use root_names::{Remembered, RootNames};
 
 use rtdb_fold_persisted::catalog::root_ref;
 
@@ -757,6 +759,7 @@ struct Reachability<'a> {
     stream_only: bool,
     root_set: Dated<RootSet>,
     coverage: Coverage,
+    points: FamilyPoints,
 }
 
 /// What a walk for a reader of one object found.
@@ -777,6 +780,7 @@ impl<'a> Reachability<'a> {
             reclamation, disposed,
             probes: BranchProbes::new(reclamation.storage), evidence: ReachEvidence::default(), graph_entries: 0,
             rereads: BTreeMap::new(), stream_only: false, coverage: family.coverage, root_set: family.clone().map(|family| family.roots.cut),
+            points: FamilyPoints::default(),
         };
         reach.project(db, family.map(|family| family.roots)).await?;
         Ok(reach)
@@ -858,6 +862,7 @@ impl<'a> Reachability<'a> {
         }
         if roots.unborn { self.evidence.unborn.insert(member); } else { self.evidence.unborn.remove(&member); }
         if roots.ended { self.evidence.ended.insert(member); } else { self.evidence.ended.remove(&member); }
+        self.probes.decides_over(member, disposed, &roots);
         self.evidence.fork_pins.insert(member, roots.fork_pins.clone());
         self.evidence.member_roots.insert(member, roots.map(|roots| roots.cut.live));
         Ok(())
@@ -1038,19 +1043,18 @@ fn streamed(walk: &Dated<Option<Uuid>>) -> Reader {
     }
 }
 
-const MAX_CACHED_ROOT_OBJECTS: usize = 65_536;
 /// How long a segment may keep a pack of the archive that no retry needs before a pass reports it, and how often a pass
 /// looks again.
 const SEGMENT_DROP_MARGIN: std::time::Duration = std::time::Duration::from_secs(24 * 60 * 60);
-const MAX_CACHED_ROOTS: usize = 16;
 
 /// Passive visitor over the catalog snapshots of reverse references.
 pub(crate) struct BranchProbes<'a> {
     storage: &'a ErasureStorage,
     cache: Arc<PageCache>,
-    /// Bounded cache of immutable content-addressed catalog roots to their reachable object keys
-    /// (`None` marks a root that exceeded `MAX_CACHED_ROOT_OBJECTS` and falls back to streaming).
-    objects: std::sync::Mutex<BTreeMap<(CatalogRoot, bool), Option<Arc<Walked<BTreeSet<ObjectKey>>>>>>,
+    /// The newest published root of each member, by the last reading that a decision of this pass rests on. A member that
+    /// ended has none.
+    newest: std::sync::Mutex<BTreeMap<Uuid, Option<RegisteredRoot>>>,
+    names: std::sync::Mutex<RootNames>,
 }
 
 impl<'a> BranchProbes<'a> {
@@ -1058,8 +1062,15 @@ impl<'a> BranchProbes<'a> {
         Self {
             storage,
             cache: crate::storage::page_cache(storage.options()),
-            objects: std::sync::Mutex::new(BTreeMap::new()),
+            newest: std::sync::Mutex::default(),
+            names: std::sync::Mutex::default(),
         }
+    }
+
+    /// Notes the roots of `member` that a decision reads.
+    fn decides_over(&self, member: Uuid, disposed: bool, roots: &MemberRoots) {
+        let newest = if disposed { None } else { roots.cut.published.last().copied() };
+        self.newest.lock().unwrap_or_else(PoisonError::into_inner).insert(member, newest);
     }
 
     async fn pages(&self, root: CatalogRoot) -> Result<impl futures::Stream<Item = Result<ObjectKey>> + Send + 'static> {
@@ -1081,12 +1092,11 @@ impl<'a> BranchProbes<'a> {
     }
 
     async fn catalog_names(&self, root: CatalogRoot, historical: bool, target: &ObjectKey) -> Result<Walked<bool>> {
-        let cached = self.objects.lock().unwrap_or_else(PoisonError::into_inner).get(&(root, historical)).cloned();
-        if let Some(entry) = cached {
-            return match entry {
-                Some(keys) => Ok(Walked::new(keys.seen().contains(target), keys.is_gapped().then_some(()))),
-                None => self.catalog_matches(root, historical, |object| object == target).await,
-            };
+        let remembered = self.names.lock().unwrap_or_else(PoisonError::into_inner).recall(&(root, historical), target);
+        match remembered {
+            Some(Remembered::Names(named)) => return Ok(named),
+            Some(Remembered::TooLarge) => return self.catalog_matches(root, historical, |object| object == target).await,
+            None => {}
         }
         let mut collected: Option<BTreeSet<ObjectKey>> = Some(BTreeSet::new());
         let mut found = false;
@@ -1096,17 +1106,13 @@ impl<'a> BranchProbes<'a> {
             }
             if let Some(set) = collected.as_mut() {
                 set.insert(key);
-                if set.len() > MAX_CACHED_ROOT_OBJECTS {
+                if set.len() > root_names::MAX_NAMES_OF_ROOT {
                     collected = None;
                 }
             }
             collected.is_some() || !found
         }).await?;
-        let mut guard = self.objects.lock().unwrap_or_else(PoisonError::into_inner);
-        if guard.len() >= MAX_CACHED_ROOTS {
-            guard.clear();
-        }
-        guard.insert((root, historical), collected.map(|keys| Arc::new(walked.clone().map(|_| keys))));
+        self.names.lock().unwrap_or_else(PoisonError::into_inner).keep((root, historical), walked.clone().map(|_| collected));
         Ok(walked.map(|_| found))
     }
 
@@ -1183,6 +1189,7 @@ impl ReaderReads for PagedReads<'_, '_> {
         refuse_owner_references(store, database).await?;
         let disposed = CollectionRecords::new(store).is_disposed(database).await?;
         let roots = current_roots_unbounded(store, database, disposed).await?;
+        self.probes.decides_over(database, disposed, &roots);
         let word = roots.word();
         let counted = match self.readers {
             ReachReaders::OtherThan(excluded) if database == excluded => Some(&roots.fork_pins),
@@ -1750,7 +1757,7 @@ impl Reclamation<'_> {
         }
         checkpoint.verify_evidence(log.verifier.as_ref()).map_err(|_| invalid())?;
         let cache = crate::storage::page_cache(self.storage.options());
-        let held = self.held_by_last_point(db, &inventory, &cache).await?;
+        let held = self.held_by_last_point(db, &cache).await?;
         let mut copied = BTreeSet::new();
         let missing = std::sync::Mutex::new(MissingObjects::default());
         let misses = |error: Anomaly| missing.lock().unwrap_or_else(PoisonError::into_inner).add(&error);
@@ -1770,14 +1777,19 @@ impl Reclamation<'_> {
             Err(error) => return Err(error),
         }
         missing.into_inner().unwrap_or_else(PoisonError::into_inner).none(db, checkpoint.through)?;
-        if records.read_root_register(db).await?.as_ref() == Some(&register) {
-            // The name of the object covers the bytes that were read and checked above.
-            let object = Reached { key: key.clone(), recorded: Recorded::Stored(rtdb_store::sha256(&bytes)) };
-            if held.get(key) != Some(&object.recorded) && let Shipment::Missing(error) = store.ship_recovery_object(&object).await? {
-                let mut missing = MissingObjects::default();
-                missing.add(&error);
-                missing.none(db, checkpoint.through)?;
-            }
+        // The name of the object covers the bytes that were read and checked above.
+        let object = Reached { key: key.clone(), recorded: Recorded::Stored(rtdb_store::sha256(&bytes)) };
+        if held.get(key) == Some(&object.recorded) { return Ok(true); }
+        // The shipment can stop here for any time and arrive after the root was replaced. So it is announced before the
+        // register is read again: a pass that deletes reads the register first and the announcements after it. Either it
+        // finds this one, or this pass finds the newer root and sends nothing.
+        store.announce_recovery_point(key).await?;
+        if records.read_root_register(db).await?.as_ref() == Some(&register)
+            && let Shipment::Missing(error) = store.ship_recovery_object(&object).await?
+        {
+            let mut missing = MissingObjects::default();
+            missing.add(&error);
+            missing.none(db, checkpoint.through)?;
         }
         Ok(true)
     }
@@ -1785,39 +1797,20 @@ impl Reclamation<'_> {
     /// What the last complete recovery point holds: its root object, and what that root's own pages name, each with what is
     /// recorded of it. What an erase put in place of an object since then is not in the answer, and an object that is missing
     /// from the answer is only sent again.
-    async fn held_by_last_point(&self, db: Uuid, inventory: &RootInventory, cache: &Arc<PageCache>) -> Result<BTreeMap<ObjectKey, Recorded>> {
-        match self.last_point(inventory).await? {
-            Some(point) => Ok(self.named_by(db, point, cache).await?.0),
-            None => Ok(BTreeMap::new()),
-        }
+    async fn held_by_last_point(&self, db: Uuid, cache: &Arc<PageCache>) -> Result<BTreeMap<ObjectKey, Recorded>> {
+        let Some(LastPoint { object, root }) = self.recovery_claims(db).await?.complete else { return Ok(BTreeMap::new()) };
+        let (mut held, _) = self.named_by(db, root, cache).await?;
+        held.insert(object.key, object.recorded);
+        Ok(held)
     }
 
-    /// The newest root whose recovery point is complete. The root object goes to the recovery history last, so where its copy
-    /// is whole the others are held too.
-    async fn last_point(&self, inventory: &RootInventory) -> Result<Option<LastPoint>> {
-        let store = self.storage.store();
-        let mut roots: Vec<_> = inventory.objects.iter().filter_map(|(key, root)| match root {
-            durable_roots::ColdRoot::Root(root) => Some((key, history_floor::root_identity(root))),
-            _ => None,
-        }).collect();
-        roots.sort_unstable_by_key(|(_, (through, _))| std::cmp::Reverse(*through));
-        for (key, root) in roots {
-            let bytes = match store.read_object(key, ObjectRead::Fresh).await {
-                Err(StorageError::MissingObject(_)) => continue,
-                bytes => bytes?,
-            };
-            let object = Reached { key: key.clone(), recorded: Recorded::Stored(rtdb_store::sha256(&bytes)) };
-            if store.recovery_copy_is_whole(&object).await? { return Ok(Some(LastPoint { object, root })); }
-        }
-        Ok(None)
-    }
-
-    /// The root object of `point` and what its own pages name, and whether every page said what it names.
-    async fn named_by(&self, db: Uuid, point: LastPoint, cache: &Arc<PageCache>) -> Result<(BTreeMap<ObjectKey, Recorded>, bool)> {
-        let LastPoint { object, root: (through, digest) } = point;
-        let mut held = BTreeMap::from([(object.key, object.recorded)]);
+    /// What the own pages of `root` name, and whether every page said what it names.
+    async fn named_by(
+        &self, db: Uuid, (through, digest): RegisteredRoot, cache: &Arc<PageCache>,
+    ) -> Result<(BTreeMap<ObjectKey, Recorded>, bool)> {
+        let mut named = BTreeMap::new();
         let walked = visit_catalog_objects(self.storage, &[db_root(db, through, digest)], Names::Own, cache, |object| {
-            held.insert(object.key, object.recorded);
+            named.insert(object.key, object.recorded);
             ready(Ok(true))
         }).await;
         let whole = match walked {
@@ -1825,7 +1818,7 @@ impl Reclamation<'_> {
             Err(error) if is_damaged(&error) || birth_page_went(&error) => false,
             Err(error) => return Err(error),
         };
-        Ok((held, whole))
+        Ok((named, whole))
     }
 
     pub(crate) async fn collect_after_head(
@@ -1962,7 +1955,6 @@ impl Reclamation<'_> {
         let collection = CollectionRecords::new(store);
         let mut after = None;
         let mut lineage = None;
-        let mut points = FamilyPoints::read_from(family.root_set.since());
         let mut retired = 0usize;
         loop {
             let (page, next) = collection.staged_payload_page(db, after.as_ref()).await?;
@@ -1972,8 +1964,7 @@ impl Reclamation<'_> {
                 if family.reader(db, &object, ReachReaders::OtherThan(db)).await?.is_some() {
                     continue;
                 }
-                points.again(family.root_set.since());
-                if self.outlives_points(family, &mut points, db, &BTreeSet::new(), &object).await?.is_none() { continue; }
+                if !self.outlives_points(family, db, &object).await? { continue; }
                 let founder = match lineage {
                     Some(founder) => founder,
                     None => {
@@ -2203,7 +2194,6 @@ impl Reclamation<'_> {
             let current_claims = CollectionRecords::new(store).claims_listing(db).await?;
             family.refresh(db).await?;
             let mut withdrawn = self.withdrawn_roots(family, db).await?;
-            let mut points = FamilyPoints::read_from(family.root_set.since());
             // Ordinary settlement leaves outstanding uploads to collect_orphans,
             // which checks replay coverage, writer epochs and active erase jobs.
             let no_claims = current_claims.with(Claims::default());
@@ -2222,13 +2212,13 @@ impl Reclamation<'_> {
                         originals.replacement_waits(&key);
                         left = true;
                     }
-                    RemovalDecision::Delete(unneeded) => match self.outlives_points(family, &mut points, db, &BTreeSet::new(), &key).await? {
-                        Some(outlived) => decided.push((key, probe, unneeded.earliest(withdrawn.since).earliest(outlived))),
-                        None => {
-                            originals.replacement_waits(&key);
-                            left = true;
-                        }
-                    },
+                    RemovalDecision::Delete(unneeded) if self.outlives_points(family, db, &key).await? => {
+                        decided.push((key, probe, unneeded.earliest(withdrawn.since)));
+                    }
+                    RemovalDecision::Delete(_) => {
+                        originals.replacement_waits(&key);
+                        left = true;
+                    }
                     // The order puts a replacement before its original, so no original of `key` is decided yet.
                     RemovalDecision::Keep(KeepReason::UnsettledRetirement | KeepReason::UnknownCoverage) => {
                         left = true;
@@ -2623,7 +2613,6 @@ impl Reclamation<'_> {
         // without it, in this pass and in one that follows a crash.
         probed.sort_by_key(|(key, ..)| durable_roots::root_key_position(db, key).is_none());
         let mut withdrawn: Option<WithdrawnRoots> = None;
-        let mut points = FamilyPoints::read_from(family.root_set.since());
         let mut pending = 0;
         for (key, claims_of_key, probe) in probed {
             let names_root = durable_roots::root_key_position(db, key).is_some();
@@ -2712,11 +2701,10 @@ impl Reclamation<'_> {
                 pending += 1;
                 continue;
             }
-            let Some(outlived) = self.outlives_points(family, &mut points, db, &issuers, key).await? else {
+            if !self.outlives_points(family, db, key).await? {
                 pending += 1;
                 continue;
-            };
-            unneeded = unneeded.earliest(outlived);
+            }
             let ungated = match probe {
                 Some(probe) => {
                     if !probe.close_after(store, unneeded).await? || self.seal_of(key).await? != seal { continue; }
@@ -2911,7 +2899,6 @@ impl Reclamation<'_> {
             let current_claims = collection.claims_listing(db).await?;
             family.refresh(db).await?;
             let mut withdrawn = self.withdrawn_roots(family, db).await?;
-            let mut points = FamilyPoints::read_from(family.root_set.since());
             // A claimed page stays below, so the decision is about pages without one.
             let no_claims = current_claims.with(Claims::default());
             for (key, seal, probe) in probed {
@@ -2926,8 +2913,7 @@ impl Reclamation<'_> {
                     }
                 };
                 if withdrawn.hold(&family.probes, &key).await { continue; }
-                let Some(outlived) = self.outlives_points(family, &mut points, db, &BTreeSet::new(), &key).await? else { continue };
-                let unneeded = unneeded.earliest(outlived);
+                if !self.outlives_points(family, db, &key).await? { continue; }
                 if !probe.close_after(store, unneeded).await? || self.seal_of(&key).await? != Some(seal) { continue; }
                 // These keyrings were already settled in both regions. Only the page is deleted.
                 leases.prepare(self, &[LeaseScope::Unbounded]).await?;
@@ -3406,7 +3392,6 @@ impl Reclamation<'_> {
         let (mut count, mut kept) = (0, ledger_kept || !damaged.is_empty());
         let mut batch = RetirementBatch::new(db_id);
         let mut reached = Vec::new();
-        let mut points = FamilyPoints::read_from(family.root_set.since());
         for key in listed {
             let is_root = durable_roots::root_key_position(db_id, &key).is_some();
             let probe = if rtdb_unit_store::unit_name::KeyFamily::of(&key)?.requires_close() {
@@ -3466,13 +3451,10 @@ impl Reclamation<'_> {
                     }
                 }
             }
-            points.again(family.root_set.since());
-            let issuers = patches.contains(&key).then_some(db_id).into_iter().collect();
-            let Some(outlived) = self.outlives_points(family, &mut points, db_id, &issuers, &key).await? else {
+            if !self.outlives_points(family, db_id, &key).await? {
                 kept = true;
                 continue;
-            };
-            unneeded = unneeded.earliest(outlived);
+            }
             let ungated = match probe {
                 Some(probe) => {
                     if !probe.close_after(store, unneeded).await? || self.seal_of(&key).await? != seals.get(&key).copied() {

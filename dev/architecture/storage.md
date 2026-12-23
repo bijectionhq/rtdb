@@ -264,10 +264,13 @@ An object whose header is damaged too hides which objects replaced it. Then noth
 While no complete point stands, each pass raises `rtdb_erasure_recovery_point_lost_total`.
 
 **The points of the relatives.** A fork shares files with its parent, and a pass over either can take a file that no current root of the family names. The last complete point of the other can still name it: its newer root is published, and the point of that root is not complete yet, because its own pass has not run or because an object is damaged.
-So before an object goes, the pass follows the births that share it and asks the last complete point of each member (`Reclamation::outlives_points`). An object that one of them names stays, with its record or claim. It goes with the first pass after that member completed a newer point.
+So before an object goes, the pass asks the points of each member that its search for a reader visited (`Reclamation::outlives_points`). An object that one of them names stays, with its record or claim. It goes with the first pass after that member completed a newer point.
 Inside the margin of an erase that waits for the pass, the relative's older points are withdrawn first and the object goes after them. The incident names the relative.
-A database without a parent or a fork asks only once in a pass, and it asks about itself. One with relatives asks once for each object that it is about to delete.
-Two passes can still cross: a relative that read its register, stopped before it sent its root object and publishes a newer root meanwhile completes an older point after the question was asked. Its next pass completes the newer one.
+The pass reads the claims of a member once (`recovery_claims`), and again only when the reading behind a decision shows a newer root of it. What a claimed root names is read once too, because a root has the digest of its content in its name (`RootNames`).
+For a family of 50 that is about 400 requests and one walk of each claimed catalog in a pass, whether it deletes ten objects or ten thousand.
+An older answer stays safe for this reason. A sender announces its root object in the object's admission, then reads that its root is still the newest, and only then sends. The pass reads the register first and the announcements after it.
+So a point that the answer lacks is of a root that was the newest at that time or later. The decision to delete read the same newest root, so it saw what that root names. A root published later can name an object that nobody reads only after a claim on it, and then the name of the object does not close.
+An announced root counts like a complete one until the member has a newer complete point, or until its copy is withdrawn. The tombstone then refuses a shipment that arrives late.
 
 A new point becomes complete once the bytes are put back, or once the newest root no longer names the object: its table is dropped, or retention removes the whole file. A merge or a rewrite cannot leave the object out, because it has to read it.
 A process remembers up to 65,536 copies that it saw arrive, so the passes over an incomplete point do not send the whole database each time. After a restart they do once.

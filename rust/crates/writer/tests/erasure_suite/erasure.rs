@@ -2516,15 +2516,25 @@ async fn an_unregistered_catalog_page_holds_the_evidence_of_an_erase() {
     assert_eq!(cell.incidents.count(metric), raised + 1);
 }
 
-/// A recovery region in memory. A test can let it refuse the removal of some copies, as a pass that stops there.
+/// A recovery region in memory. A test can let it refuse the arrival or the removal of some copies, as a pass that stops
+/// there. An empty copy is the tombstone that a removal leaves.
 #[derive(Clone, Default)]
 struct RecoveryRegion {
     copies: Arc<std::sync::Mutex<BTreeMap<rtdb_blob::key::ObjectKey, bytes::Bytes>>>,
+    stops: Arc<std::sync::Mutex<Option<fn(&rtdb_blob::key::ObjectKey) -> bool>>>,
     refuses: Arc<std::sync::Mutex<Option<fn(&rtdb_blob::key::ObjectKey) -> bool>>>,
 }
 
 impl RecoveryRegion {
-    fn copies(&self) -> BTreeMap<rtdb_blob::key::ObjectKey, bytes::Bytes> { self.copies.lock().unwrap().clone() }
+    fn copies(&self) -> BTreeMap<rtdb_blob::key::ObjectKey, bytes::Bytes> {
+        self.copies.lock().unwrap().iter().filter(|(_, copy)| !copy.is_empty()).map(|(key, copy)| (key.clone(), copy.clone())).collect()
+    }
+
+    fn stop(&self, stops: Option<fn(&rtdb_blob::key::ObjectKey) -> bool>) { *self.stops.lock().unwrap() = stops; }
+
+    fn silent(key: &rtdb_blob::key::ObjectKey) -> rtdb_blob::error::Error {
+        rtdb_blob::error::Error::Remote { key: key.to_string(), message: "The recovery region does not answer".into() }
+    }
 
     fn refuse(&self, refuses: Option<fn(&rtdb_blob::key::ObjectKey) -> bool>) { *self.refuses.lock().unwrap() = refuses; }
 }
@@ -2534,19 +2544,24 @@ impl rtdb_unit_store::unit_store::RecoveryCopies for RecoveryRegion {
     fn bucket_name(&self) -> &str { "recovery" }
 
     async fn ship(&self, key: &rtdb_blob::key::ObjectKey, sealed: bytes::Bytes) -> rtdb_blob::error::Result<()> {
-        if *self.copies.lock().unwrap().entry(key.clone()).or_insert_with(|| sealed.clone()) == sealed { return Ok(()); }
+        if self.stops.lock().unwrap().is_some_and(|stops| stops(key)) { return Err(Self::silent(key)); }
+        let mut copies = self.copies.lock().unwrap();
+        let copy = copies.entry(key.clone()).or_insert_with(|| sealed.clone());
+        if copy.is_empty() { return Err(rtdb_blob::error::Error::ErasedUnderView); }
+        if *copy == sealed { return Ok(()); }
         Err(rtdb_blob::error::Error::ConflictingObject(key.to_string()))
     }
 
     async fn read(&self, key: &rtdb_blob::key::ObjectKey) -> rtdb_blob::error::Result<Option<bytes::Bytes>> {
-        Ok(self.copies.lock().unwrap().get(key).cloned())
+        match self.copies.lock().unwrap().get(key) {
+            Some(copy) if copy.is_empty() => Err(rtdb_blob::error::Error::ErasedUnderView),
+            copy => Ok(copy.cloned()),
+        }
     }
 
     async fn retire(&self, key: &rtdb_blob::key::ObjectKey) -> rtdb_blob::error::Result<()> {
-        if self.refuses.lock().unwrap().is_some_and(|refuses| refuses(key)) {
-            return Err(rtdb_blob::error::Error::Remote { key: key.to_string(), message: "The recovery region does not answer".into() });
-        }
-        self.copies.lock().unwrap().remove(key);
+        if self.refuses.lock().unwrap().is_some_and(|refuses| refuses(key)) { return Err(Self::silent(key)); }
+        self.copies.lock().unwrap().insert(key.clone(), bytes::Bytes::new());
         Ok(())
     }
 }
@@ -2638,10 +2653,8 @@ fn root_copies(region: &RecoveryRegion, database: Uuid) -> BTreeSet<rtdb_blob::k
     region.copies().into_keys().filter(|key| rtdb_fold_persisted::durable_roots::root_key_identity(database, key).is_some()).collect()
 }
 
-/// A parent and a fork that share the file of row 1. Each has one complete recovery point that names it.
-async fn a_shared_file_in_the_points_of_a_family(
-    cell: &Cell, region: &RecoveryRegion, passes: &rtdb_erasure::ErasureStorage,
-) -> (WriterHandle, WriterHandle, rtdb_blob::key::ObjectKey) {
+/// A parent and a fork that share the file of row 1.
+async fn a_file_shared_with_a_fork(cell: &Cell) -> (WriterHandle, WriterHandle, rtdb_blob::key::ObjectKey) {
     cell.at(1_000);
     cell.create(DATABASE).await;
     let mut parent = cell.writer(DATABASE, 1).await;
@@ -2652,11 +2665,19 @@ async fn a_shared_file_in_the_points_of_a_family(
     let mut child = cell.writer(CHILD, 1).await;
     child.transact(put(2, 2, "of the fork")).await.unwrap();
     child.retained_root(None).await.unwrap();
+    (parent, child, file.key)
+}
+
+/// The same, where each has one complete recovery point that names the file.
+async fn a_shared_file_in_the_points_of_a_family(
+    cell: &Cell, region: &RecoveryRegion, passes: &rtdb_erasure::ErasureStorage,
+) -> (WriterHandle, WriterHandle, rtdb_blob::key::ObjectKey) {
+    let family = a_file_shared_with_a_fork(cell).await;
     for db in [DATABASE, CHILD] {
         Reclamation::over(passes, cell.keeper_time(db)).with_retirement(&cell.key_retirement).collect_db(&cell.logs.observer(db)).await.unwrap();
         assert_eq!(root_copies(region, db).len(), 1, "the point is complete");
     }
-    (parent, child, file.key)
+    family
 }
 
 /// No current root names the shared file any more, but the last complete point of the fork does. The passes of the parent
@@ -2685,6 +2706,34 @@ async fn a_parents_pass_keeps_what_the_last_complete_recovery_point_of_its_fork_
         pass(CHILD).await;
     }
     assert!(!cell.stored(&file).await && !region.copies().contains_key(&file), "nothing needs the file any more");
+}
+
+/// The pass of the fork announced its root object and stopped before the object arrived. The shipment may still arrive, so
+/// the point counts as one that names the file until the fork has a newer point.
+#[tokio::test]
+async fn a_parents_pass_keeps_what_a_point_of_its_fork_names_that_may_still_arrive() {
+    let cell = Cell::new();
+    let region = RecoveryRegion::default();
+    let passes = cell.erasure().shipping_to(region.clone());
+    let (parent, child, file) = a_file_shared_with_a_fork(&cell).await;
+    let pass = async |db: Uuid| {
+        cell.advance_by(60_000_005);
+        Reclamation::over(&passes, cell.keeper_time(db)).with_retirement(&cell.key_retirement).collect_db(&cell.logs.observer(db)).await
+    };
+    region.stop(Some(|key| rtdb_fold_persisted::durable_roots::root_key_identity(CHILD, key).is_some()));
+    pass(CHILD).await.unwrap_err();
+    region.stop(None);
+    assert!(root_copies(&region, CHILD).is_empty());
+    drain(&cell, CHILD, &child, 20).await;
+    drain(&cell, DATABASE, &parent, 30).await;
+    for _ in 0..3 { pass(DATABASE).await.unwrap(); }
+    assert!(cell.stored(&file).await && region.copies().contains_key(&file), "the point of the fork can still become complete");
+
+    for _ in 0..4 {
+        pass(CHILD).await.unwrap();
+        pass(DATABASE).await.unwrap();
+    }
+    assert!(!cell.stored(&file).await && !region.copies().contains_key(&file), "a newer point is complete");
 }
 
 /// The same file holds a row that the parent erased. Near the deadline the pass of the parent withdraws the older point of
