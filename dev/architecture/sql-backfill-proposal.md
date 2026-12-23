@@ -19,6 +19,8 @@ The definition at the cut gives the columns, their types and whether they can be
 So `SELECT *` at one cut has the same columns for ever, a column that a later define added is unknown there, and a nullable column is declared nullable also while every row has a value.
 A required column is never nullable at a cut whose definition requires it, although a later definition relaxed it.
 Once an earlier table of the name was dropped, a scan with `FOR SYSTEM_TIME` can reach its rows, so that scan alone declares every column nullable.
+It shows a backfill only in the versions from the drop on (`DroppedTable`), since a row of a dropped table never had the later column.
+Where it reaches back before the drop and reads a column that another type was stored for, it is refused with `rtdb.query/dropped-column-type` (`check_dropped_types`).
 A name that a dropped table stored with another type keeps both types, because the files of both are still read.
 
 ## How a plan shows it
@@ -41,7 +43,7 @@ Other columns keep their page tests.
 
 - The `rtdb.v1` feed shows the backfills in its images and has no event for a definition.
   A follower that was past a row before the definition added a column must read the table again to get the value.
-- A statement after a drop whose `FOR SYSTEM_TIME` reaches back before it reads the rows of the dropped table under the columns and backfills of the later one.
-  A read at a cut before the drop does not: it takes the definition of that cut.
+- A statement after a drop whose `FOR SYSTEM_TIME` reaches back before it has the columns of the later table.
+  A column that only the dropped table had is unknown there, and a read at a cut before the drop shows it.
 - A table outside `app` and `sys` has no definition, and its column types are kept only as the join of all writes.
   An older cut there can show a later column, with null. [Row 27](format-changes-before-first-data.md) says what a repair would store.

@@ -371,6 +371,11 @@ async fn sql_and_xtql_show_the_backfill_of_a_typed_column_from_its_definition_on
     client.update("INSERT INTO copies (_id, late, soft) SELECT n, late, soft FROM app.notes", None).await;
     assert_eq!(rows(&client.query("SELECT _id, late, soft FROM copies ORDER BY _id").await), filled);
     let first = seat.maintenance().applied_head().await.unwrap().cut();
+    let written = client.query("SELECT _system_from FROM app.notes WHERE n = 3").await;
+    let written = written[0].column(0).as_any().downcast_ref::<arrow_array::TimestampMicrosecondArray>().unwrap().value(0);
+    let written = chrono::DateTime::from_timestamp_micros(written).unwrap().format("%Y-%m-%d %H:%M:%S%.6f+00:00");
+    let past = |columns: &str| format!("SELECT {columns} FROM app.notes FOR SYSTEM_TIME AS OF TIMESTAMP '{written}' ORDER BY n");
+    assert_eq!(rows(&client.query(&past("n, late, soft")).await), filled, "no table was dropped yet");
 
     submit(5, vec![define(vec![
         column("n", true, None), column("late", true, Some(Value::Int64(7))), column("soft", true, Some(Value::Int64(9))),
@@ -383,6 +388,17 @@ async fn sql_and_xtql_show_the_backfill_of_a_typed_column_from_its_definition_on
     let info = client.info("SELECT n, late FROM app.notes", None).await;
     assert!(info.clone().try_decode_schema().unwrap().fields().iter().all(|field| !field.is_nullable()));
     assert_eq!(rows(&client.redeem(&info).await), [[Some(5), Some(8)]], "no row of the dropped table is left");
+    assert_eq!(rows(&client.query("SELECT n, late FROM app.notes FOR ALL SYSTEM_TIME").await), [[Some(5), Some(8)]]);
+    let stored = [[Some(1), None], [Some(2), None], [Some(3), Some(1)]];
+    assert_eq!(rows(&client.query(&past("n, late")).await), stored, "a row of the dropped table shows what it stores");
+
+    submit(11, vec![Mutation::DropTable { table: table.clone(), permit: [7; 32] }]).await;
+    submit(12, vec![define(vec![column("n", false, None), ColumnDef {
+        name: "late".into(), ty: ColumnType::Text, nullable: false, backfill: None,
+    }])]).await;
+    assert_eq!(rows(&client.query(&past("n")).await), [[Some(1)], [Some(2)], [Some(3)]]);
+    let info = client.info(&past("n, late"), None).await;
+    assert_eq!(endpoint_refusal(&mut client, &info, 0).await, "rtdb.query/dropped-column-type");
 
     let database: String = before.database_id().iter().map(|byte| format!("{byte:02x}")).collect();
     client.headers.insert(rtdb_flight_sql::CUT_HEADER, format!("{database}:{}", first.version().0).parse().unwrap());

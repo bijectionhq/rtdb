@@ -29,6 +29,19 @@ pub fn expiry_instant(snapshot: &Snapshot, scan: &Scan, bounds: TemporalBounds) 
 /// The last instant of the system window of a scan, whose table definition and lifetimes the scan reads.
 fn last_instant(bounds: TemporalBounds) -> Timestamp { Timestamp(bounds.system_time.upper().0.saturating_sub(1)) }
 
+/// Refuses a scan of a system time before a drop that reads a column which some table of the name stored with another type
+/// than the definition of the statement gives. A read at the cut takes the definition of its own time.
+pub fn check_dropped_types(snapshot: &Snapshot, scan: &Scan, bounds: TemporalBounds) -> Result<()> {
+    let dropped = scan.table.dropped();
+    if scan.includes_expired || dropped.retyped.is_empty() { return Ok(()); }
+    if snapshot.shown_rows(&scan.table.name.table, last_instant(bounds)).generation() >= dropped.before { return Ok(()); }
+    let Some(column) = scan.columns.iter().find(|column| dropped.retyped.contains(&column.name)) else { return Ok(()) };
+    Err(Anomaly::from_code(crate::errors::DROPPED_COLUMN_TYPE, format!(
+        "Column {} of {} had another type before the table was dropped at version {}; read the database at a cut before the drop instead",
+        column.name, scan.table.name.table, dropped.before,
+    )))
+}
+
 /// Per-partition-scan visibility transient joining the declared label column with the reader's authority, and the
 /// lifetime of each row with the instant the scan judges it at.
 #[derive(Clone, Debug)]

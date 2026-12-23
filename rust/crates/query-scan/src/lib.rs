@@ -35,7 +35,7 @@ mod candidates;
 pub use candidates::{CandidateIids, IidScope};
 
 pub mod visibility;
-pub use visibility::{RowVisibility, expiry_instant};
+pub use visibility::{RowVisibility, check_dropped_types, expiry_instant};
 
 mod partition;
 pub use partition::{IidProbe, MetadataVisit, Page, PageSource, PartitionFilter, TextPredicate, PartitionNarrowing, PartitionRead, PartitionScan, ScanEvaluator, ScanPolicy,

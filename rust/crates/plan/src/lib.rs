@@ -19,7 +19,7 @@ pub mod side_index;
 mod explain;
 
 pub use allocation::{expression_allocation_bound, local_relation_allocation_bound, relation_allocation_bound, schema_allocation_bound};
-pub use backfill::BackfilledColumn;
+pub use backfill::{BackfilledColumn, DroppedTable};
 pub use catalog::*;
 pub use expr::*;
 pub use rtdb_lang::{

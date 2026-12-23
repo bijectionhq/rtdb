@@ -3,7 +3,7 @@
 //! The scan reads the stored cell, and a projection over it shows the value. So every filter, join and aggregate above
 //! reads what a typed read shows, and no page is skipped for a stored cell that is not there.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_format::{SystemColumn, relation_types::Backfill};
 use rtdb_value::{error::Result, logical::LogicalType, value::Value};
@@ -21,6 +21,15 @@ pub struct BackfilledColumn {
     stored: LogicalType,
 }
 
+/// The tables of a binding's name that were dropped before its definition. A scan that names a system time can reach their rows.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct DroppedTable {
+    /// The version of the newest drop. A row written below it is of a dropped table. Zero without a drop.
+    pub before: u64,
+    /// The columns that some table of the name stored with another type than the definition gives.
+    pub retyped: BTreeSet<String>,
+}
+
 impl BackfilledColumn {
     fn shown_type(&self) -> LogicalType {
         let value = self.backfill.value.logical_type();
@@ -33,17 +42,37 @@ impl BackfilledColumn {
 
     /// A version written before the definition shows the backfill, and every later one its own cell. A required column has
     /// a cell in every later version, so there the missing cell alone tells the versions apart.
-    fn shown(&self, stored: Expr, written: &Field) -> Result<Expr> {
+    /// Where the scan can reach rows of a table dropped at `dropped`, those show what they store.
+    fn shown(&self, stored: Expr, written: &Field, dropped: Option<u64>) -> Result<Expr> {
         let value = Expr::Literal(self.backfill.value.clone());
+        if let Some(dropped) = dropped {
+            let older = written_from(written.expression(), version_bytes(dropped), version_bytes(self.backfill.added))?;
+            return Ok(Expr::Case { branches: vec![(older, value)], otherwise: Box::new(stored) });
+        }
         if self.backfill.required { return Ok(Expr::Coalesce(vec![stored, value])); }
-        let predates = predates(written.expression(), self.backfill.added.to_be_bytes().to_vec())?;
+        let predates = predates(written.expression(), version_bytes(self.backfill.added))?;
         Ok(Expr::Case { branches: vec![(predates, value)], otherwise: Box::new(stored) })
     }
 }
 
+fn version_bytes(version: u64) -> Vec<u8> { version.to_be_bytes().to_vec() }
+
+fn version_of(written: Expr) -> Result<Expr> {
+    Expr::call(ScalarId::Substring, vec![written, Expr::Literal(Value::I64(WRITTEN_VERSION))])
+}
+
+/// Whether the version of the written basis `written` lies in `from..added`. A version without one is of a dropped table.
+fn written_from(written: Expr, from: Vec<u8>, added: Vec<u8>) -> Result<Expr> {
+    let version = version_of(written)?;
+    Ok(Expr::binary(
+        BinaryOp::And, Expr::binary(BinaryOp::GtEq, version.clone(), Expr::Literal(Value::Binary(from))),
+        Expr::binary(BinaryOp::Lt, version, Expr::Literal(Value::Binary(added))),
+    ))
+}
+
 /// Whether the version of the written basis `written` lies below `added`. A version without one predates every definition.
 fn predates(written: Expr, added: Vec<u8>) -> Result<Expr> {
-    let version = Expr::call(ScalarId::Substring, vec![written.clone(), Expr::Literal(Value::I64(WRITTEN_VERSION))])?;
+    let version = version_of(written.clone())?;
     Ok(Expr::binary(
         BinaryOp::Or, Expr::unary(UnaryOp::IsNull, written),
         Expr::binary(BinaryOp::Lt, version, Expr::Literal(Value::Binary(added))),
@@ -56,7 +85,16 @@ pub(crate) fn shows_backfill(expr: &Expr) -> bool {
         Expr::Coalesce(items) => matches!(items.as_slice(), [Expr::Column { .. }, Expr::Literal(_)]),
         Expr::Case { branches, otherwise } => {
             let ([(condition, Expr::Literal(_))], Expr::Column { .. }) = (branches.as_slice(), otherwise.as_ref()) else { return false };
-            let Expr::Binary { op: BinaryOp::Or, left, right } = condition else { return false };
+            let Expr::Binary { op, left, right } = condition else { return false };
+            if *op == BinaryOp::And {
+                let Expr::Binary { op: BinaryOp::GtEq, left: version, right: from } = left.as_ref() else { return false };
+                let Expr::Binary { op: BinaryOp::Lt, right: added, .. } = right.as_ref() else { return false };
+                let (Expr::Call { args, .. }, Expr::Literal(Value::Binary(from)), Expr::Literal(Value::Binary(added))) =
+                    (version.as_ref(), from.as_ref(), added.as_ref()) else { return false };
+                let Some(written @ Expr::Column { .. }) = args.first() else { return false };
+                return written_from(written.clone(), from.clone(), added.clone()).is_ok_and(|expected| expected == *condition);
+            }
+            if *op != BinaryOp::Or { return false; }
             let Expr::Unary { op: UnaryOp::IsNull, expr: written } = left.as_ref() else { return false };
             let Expr::Binary { op: BinaryOp::Lt, right: added, .. } = right.as_ref() else { return false };
             let (Expr::Column { .. }, Expr::Literal(Value::Binary(added))) = (written.as_ref(), added.as_ref()) else { return false };
@@ -85,15 +123,22 @@ impl TableBinding {
         self
     }
 
-    /// This binding of a table whose name an earlier, dropped table had.
-    pub fn following_drop(mut self, follows_drop: bool) -> Self {
-        self.follows_drop = follows_drop;
+    /// This binding of a table whose name earlier, dropped tables had.
+    pub fn following(mut self, dropped: DroppedTable) -> Self {
+        self.dropped = dropped;
         self
+    }
+
+    pub fn dropped(&self) -> &DroppedTable { &self.dropped }
+
+    /// The version of the drop whose earlier rows a scan at `system_time` can reach.
+    fn reaches_dropped(&self, system_time: &TemporalFilter) -> Option<u64> {
+        (self.dropped.before > 0 && *system_time != TemporalFilter::Default).then_some(self.dropped.before)
     }
 
     /// Whether a plan made for `other` reads this table as it was made to.
     pub fn reads_as(&self, other: &Self) -> bool {
-        self.oid == other.oid && self.columns == other.columns && self.backfilled == other.backfilled && self.follows_drop == other.follows_drop
+        self.oid == other.oid && self.columns == other.columns && self.backfilled == other.backfilled && self.dropped == other.dropped
     }
 
     pub fn backfilled(&self) -> &BTreeMap<String, BackfilledColumn> { &self.backfilled }
@@ -102,16 +147,16 @@ impl TableBinding {
     /// of a table that was dropped, which can lack a cell that this one requires.
     pub fn shown_column_type(&self, name: &str, system_time: &TemporalFilter) -> LogicalType {
         let shown = self.backfilled.get(name).map_or_else(|| self.scan_column_type(name), BackfilledColumn::shown_type);
-        let reaches_dropped = self.follows_drop && *system_time != TemporalFilter::Default;
-        if reaches_dropped && SystemColumn::from_name(name).is_none() { shown.maybe() } else { shown }
+        if self.reaches_dropped(system_time).is_some() && SystemColumn::from_name(name).is_none() { shown.maybe() } else { shown }
     }
 
     /// The type of the stored cells of `name`, where it has a backfill.
     pub(crate) fn stored_type(&self, name: &str) -> Option<&LogicalType> { self.backfilled.get(name).map(|column| &column.stored) }
 
-    /// The heap memory of the backfills.
+    /// The heap memory of the backfills and of what is known of dropped tables.
     pub fn backfill_bytes(&self) -> Result<usize> {
-        self.backfilled.iter().try_fold(0usize, |bytes, (name, column)| {
+        let retyped = self.dropped.retyped.iter().fold(0usize, |bytes, name| bytes.saturating_add(name.capacity()).saturating_add(64));
+        self.backfilled.iter().try_fold(retyped, |bytes, (name, column)| {
             Ok(bytes.saturating_add(name.capacity()).saturating_add(size_of::<BackfilledColumn>()).saturating_add(256)
                 .saturating_add(column.backfill.value.retained_bytes()?).saturating_add(column.stored.retained_bytes()?))
         })
@@ -133,13 +178,14 @@ impl Relation {
                 column
             }
         };
+        let dropped = scan.table.reaches_dropped(&scan.system_time);
         let mut expressions = Vec::with_capacity(shown.len());
         for output in shown {
             let expr = match scan.table.backfilled.get(&output.name) {
                 None => output.expression(),
                 Some(column) => {
                     let stored = field(&output.name, column.stored.clone())?;
-                    let expr = column.shown(stored.expression(), &written)?;
+                    let expr = column.shown(stored.expression(), &written, dropped)?;
                     if let Some(scanned) = scan.columns.iter_mut().find(|scanned| scanned.id == output.id) { *scanned = stored; }
                     expr
                 }
@@ -166,11 +212,13 @@ mod tests {
             .with_backfills(&[("late".to_owned(), Backfill { value: Value::I64(7), added: 5, required })].into())
     }
 
-    fn shown(table: TableBinding, names: &[&str]) -> Relation {
+    fn shown(table: TableBinding, names: &[&str]) -> Relation { shown_at(table, names, TemporalFilter::Default) }
+
+    fn shown_at(table: TableBinding, names: &[&str], system_time: TemporalFilter) -> Relation {
         let mut binder = Binder::default();
-        let columns = names.iter().map(|name| binder.field(*name, None, table.shown_column_type(name, &TemporalFilter::Default)).unwrap()).collect();
+        let columns = names.iter().map(|name| binder.field(*name, None, table.shown_column_type(name, &system_time)).unwrap()).collect();
         Relation::shown_scan(Scan {
-            table, columns, valid_time: TemporalFilter::Default, system_time: TemporalFilter::Default, clamp_valid_time: false,
+            table, columns, valid_time: TemporalFilter::Default, system_time, clamp_valid_time: false,
             access: Default::default(), predicates: Vec::new(), nullness: Default::default(), includes_expired: false,
         }, |name, ty| binder.field(name, None, ty)).unwrap()
     }
@@ -206,14 +254,29 @@ mod tests {
 
     #[test]
     fn only_a_scan_that_can_reach_a_dropped_table_makes_its_columns_nullable() {
-        for (follows_drop, system_time, nullable) in [
-            (false, TemporalFilter::All, false), (true, TemporalFilter::Default, false), (true, TemporalFilter::All, true),
+        for (before, system_time, nullable) in [
+            (0, TemporalFilter::All, false), (3, TemporalFilter::Default, false), (3, TemporalFilter::All, true),
         ] {
-            let table = table(true, Some(INT)).following_drop(follows_drop);
+            let table = table(true, Some(INT)).following(DroppedTable { before, ..Default::default() });
             for name in ["a", "late"] {
-                assert_eq!(table.shown_column_type(name, &system_time).nullable(), nullable, "{name} {follows_drop} {system_time:?}");
+                assert_eq!(table.shown_column_type(name, &system_time).nullable(), nullable, "{name} {before} {system_time:?}");
             }
             assert_eq!(table.shown_column_type("_system_from", &system_time), table.scan_column_type("_system_from"));
+        }
+    }
+
+    #[test]
+    fn a_scan_that_can_reach_a_dropped_table_fills_only_the_versions_from_the_drop_on() {
+        for required in [true, false] {
+            let table = table(required, Some(INT)).following(DroppedTable { before: 3, ..Default::default() });
+            let relation = shown_at(table, &["late"], TemporalFilter::All);
+            let RelationNode::Project { expressions, .. } = relation.node() else { panic!("{relation:?}") };
+            let Expr::Case { branches, .. } = &expressions[0].expr else { panic!("{expressions:?}") };
+            let [(Expr::Binary { op: BinaryOp::And, left, .. }, _)] = branches.as_slice() else { panic!("{branches:?}") };
+            let Expr::Binary { op: BinaryOp::GtEq, right: from, .. } = left.as_ref() else { panic!("{left:?}") };
+            assert_eq!(**from, Expr::Literal(Value::Binary(version_bytes(3))));
+            assert!(relation.schema().fields()[0].data_type.nullable());
+            assert!(passes_rows(expressions));
         }
     }
 

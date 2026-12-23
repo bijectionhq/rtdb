@@ -3,7 +3,7 @@ use rtdb_fold_core::temporal::basis::Basis as TemporalBasis;
 use rtdb_fold_persisted::read::{AdmittedCut, DatabaseCapture as PersistedDatabaseCapture, Partition, Read, basis_for_window, partition_share::PartitionShare, temporal_basis_for_read};
 use rtdb_fold_persisted::snapshot::Snapshot;
 use rtdb_fold_persisted::typed_columns::{DefinedColumns, ReadDefinitions, may_define};
-use rtdb_plan::{Catalog, QualifiedTable, TableBinding, SystemCatalog, SystemRelationFamily, SystemRelationId};
+use rtdb_plan::{Catalog, DroppedTable, QualifiedTable, TableBinding, SystemCatalog, SystemRelationFamily, SystemRelationId};
 use rtdb_value::{error::Anomaly, id::TableRef, logical::LogicalType, ordered::StructFields};
 
 /// Only an unopened catalog can load tables. Its admission already owns the basis.
@@ -483,7 +483,15 @@ impl CatalogSnapshot {
         if declarations_only { return Ok(Some(binding)); }
         let defined = self.database(database)?.defined_columns(table)?;
         binding.columns = columns_at(binding.columns, &defined.types);
-        Ok(Some(binding.with_backfills(&defined.backfills).following_drop(defined.follows_drop)))
+        let dropped = DroppedTable {
+            before: defined.generation,
+            // The columns that every typed table has begin with an underscore.
+            retyped: defined.types.iter().filter(|(name, ty)| {
+                defined.generation > 0 && !name.starts_with('_')
+                    && binding.columns.get(name.as_str()).is_some_and(|held| held.clone().maybe() != (*ty).clone().maybe())
+            }).map(|(name, _)| name.clone()).collect(),
+        };
+        Ok(Some(binding.with_backfills(&defined.backfills).following(dropped)))
     }
 }
 

@@ -577,7 +577,8 @@ Rows:
 * SQL and XTQL show the backfill of a typed column in each row written before the define that added the column, and showed null.
 `WHERE`, joins, aggregates and `INSERT ... SELECT` read the same value, also before any row stores the column.
 A required column of this kind is declared without null in the Arrow schema and in Describe.
-A read at a cut before the define shows no backfill.
+A read at a cut before the define shows no backfill, and `FOR SYSTEM_TIME` before a drop shows none in the rows of the dropped table.
+Such a read is refused with `rtdb.query/dropped-column-type` for a column that a table of the name stored with another type.
 The images of the `rtdb.v1` feed show the backfill as well, by the definition at the cut that the page reaches.
 That feed has no event for a new definition: a follower that was past a row before the define reads the table again to get the value.
 Compute again: copies and totals that a statement took from such a column.
