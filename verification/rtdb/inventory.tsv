@@ -3980,6 +3980,13 @@ verification/verus/top_rows/laws.rs	-	verus	keep	r-w4-query	RTDB.Query.Relationa
 verification/verus/top_rows/laws.rs	top_rows	verus	keep	r-w4-query	RTDB.Query.Relational limit: a bounded selection keeps the first rows of the sort order (RTDB.Algebra.Heap)	design	active
 verification/verus/top_rows/proof.rs	-	verus	keep	r-w4-query	RTDB.Query.Relational limit: a bounded selection keeps the first rows of the sort order (RTDB.Algebra.Heap)	design	active
 verification/verus/top_rows/proof.rs	top_rows	verus	keep	r-w4-query	RTDB.Query.Relational limit: a bounded selection keeps the first rows of the sort order (RTDB.Algebra.Heap)	design	active
+rust/crates/writer/src/pipeline/cut_evidence/link_step.rs	link_step	verus	keep	r-w1-core	The shortest unbroken run of later seals that shows a commit (link_step)	design	active
+verification/verus/link_step/area.json	-	verus	keep	r-w1-core	The shortest unbroken run of later seals that shows a commit (link_step)	design	active
+verification/verus/link_step/area.json	link_step	verus	keep	r-w1-core	The shortest unbroken run of later seals that shows a commit (link_step)	design	active
+verification/verus/link_step/laws.rs	-	verus	keep	r-w1-core	The shortest unbroken run of later seals that shows a commit (link_step)	design	active
+verification/verus/link_step/laws.rs	link_step	verus	keep	r-w1-core	The shortest unbroken run of later seals that shows a commit (link_step)	design	active
+verification/verus/link_step/proof.rs	-	verus	keep	r-w1-core	The shortest unbroken run of later seals that shows a commit (link_step)	design	active
+verification/verus/link_step/proof.rs	link_step	verus	keep	r-w1-core	The shortest unbroken run of later seals that shows a commit (link_step)	design	active
 rust/crates/adapter-server/src/cell/service/call_step.rs	cell_call_access	verus	keep	r-w1-core	Who gets which call of the Cell service: the right that a directory read asks of a capability, and the access that a hosted lifecycle verb needs [rtdb-adapter-server]	design	active
 rust/crates/adapter-server/src/cell/lifecycle/verb_step.rs	cell_call_access	verus	keep	r-w1-core	Who gets which call of the Cell service: the right that a directory read asks of a capability, and the access that a hosted lifecycle verb needs [rtdb-adapter-server]	design	active
 verification/verus/cell_call_access/area.json	-	verus	keep	r-w1-core	Who gets which call of the Cell service: the right that a directory read asks of a capability, and the access that a hosted lifecycle verb needs [rtdb-adapter-server]	design	active

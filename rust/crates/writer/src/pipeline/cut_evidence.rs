@@ -16,6 +16,8 @@ use std::sync::Arc;
 
 mod home_archive;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod link_step;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod packs;
 pub use home_archive::{HOME_OWNER,
     CertifiedHomePage, HomeArchive, as_certificate_frame, certificate_log_end, home_certificate_extent,
@@ -26,6 +28,7 @@ const ARCHIVE_PAGE: usize = 128;
 pub(super) use packs::PACK_RECORDS;
 #[cfg(test)]
 pub(crate) use packs::{ERASURE_RESERVE_RECORDS, KEPT_EVIDENCE_QUOTAS};
+use link_step::{Link, Shown, shown_by};
 use packs::{ArchivedPacks, PacksOwed};
 pub(crate) use packs::{FullEvidence, PackSpan, RolledEvidence, evidence_has_room, packs_due, spent_past_limit, takes_reserve};
 #[cfg(verus_keep_ghost)]
@@ -263,16 +266,22 @@ impl WriteView<'_> {
             return Ok(frame);
         }
         let mut proof = CommitProof::default();
+        let mut links = Vec::new();
         let mut end = sealed;
         for later in self.seals_past(end.last, MAX_LINKS).await? {
             let Some(seal) = later.seal.filter(|_| later.genesis == frame.witness.genesis) else { break };
-            if !seal.links_onto(&end) { return Err(invalid_evidence()); }
+            links.push(Link { follows: seal.links_onto(&end), commit: seal.commit.0 });
             proof.links.push(seal);
             end = seal;
-            if seal.commit >= at {
+        }
+        match shown_by(&links, at.0) {
+            Shown::By(count) => {
+                proof.links.truncate(count);
                 frame.commit = proof;
                 return Ok(frame);
             }
+            Shown::Broken => return Err(invalid_evidence()),
+            Shown::Short => {}
         }
         let first = next(end.last)?;
         let live = match seat {

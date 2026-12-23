@@ -667,12 +667,7 @@ impl Forks<'_> {
                 let rechecked = seat_log.observe_head().await.map_err(log_anomaly)?;
                 let history = self.database.fork_history();
                 let (rechecked_floor, _) = history.restore_floor(seat_log, &rechecked).await?;
-                if rechecked_floor.position > position {
-                    return Err(Anomaly::from_code(
-                        rtdb_fold_persisted::errors::CUT_RETIRED,
-                        "A concurrent floor raise or trim advanced past the selected restore basis",
-                    ));
-                }
+                require_kept_basis(rechecked_floor.position, position)?;
                 history.open_restore_basis(&rechecked, rechecked_floor, BasisRequest::Exact(Version(position))).await?;
                 self.require_restorable_lane_history(seat_log, &rechecked.head, Version(position), rechecked_floor.position).await?;
             }
@@ -1271,12 +1266,7 @@ impl Forks<'_> {
                         return Err(head_moved());
                     }
                     let current_floor = RestorableFloor::from_head(&current).map_err(log_anomaly)?;
-                    if current_floor.position > to.position {
-                        return Err(Anomaly::from_code(
-                            rtdb_fold_persisted::errors::CUT_RETIRED,
-                            "A concurrent floor raise or trim advanced past the selected restore basis",
-                        ));
-                    }
+                    require_kept_basis(current_floor.position, to.position)?;
                 }
                 let cap = match (&proof, time) {
                     (RestoreCutProof::ForkBirth(_), None) => history.restore_cap_time(Version(to.position)).await?,
@@ -2079,6 +2069,17 @@ fn matches_restore(scope: &RestoreScopeChange, to: TerminalCut, position: u64, b
         && bound.pool == scope.pool && bound.cell == scope.cell
         && to.time_micros.is_none_or(|time| Some(time) == bound.cut_time_micros)
         && scope.kept_database.is_none_or(|kept| Some(kept) == bound.kept_database)
+}
+
+/// Refuses a restore to `position` once the restorable floor stands above it.
+fn require_kept_basis(floor: u64, position: u64) -> Result<()> {
+    if floor > position {
+        return Err(Anomaly::from_code(
+            rtdb_fold_persisted::errors::CUT_RETIRED,
+            "A concurrent floor raise or trim advanced past the selected restore basis",
+        ));
+    }
+    Ok(())
 }
 
 fn successor_epoch(version: HeadVersion) -> Result<u64> {

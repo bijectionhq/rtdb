@@ -1,0 +1,67 @@
+{
+  "summary": "Which later seals of a segment show that a position committed. shown_by reads the seals in order and takes the shortest run that reaches the position. It refuses a seal that it needs and that does not link onto the one before it, and it reads none behind the one that reaches the position.",
+  "caller_sources": [
+    "rust/crates/writer/src/pipeline/cut_evidence.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::link_step::shown_by": "rust/crates/writer/src/pipeline/cut_evidence/link_step.rs",
+    "proof::laws::an_answer_is_an_unbroken_run": "verification/verus/link_step/laws.rs",
+    "proof::laws::a_later_break_is_not_read": "verification/verus/link_step/laws.rs"
+  },
+  "controls": {
+    "a_broken_run_is_taken": {
+      "defect": "A seal that does not link onto the one before it shows a commit.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/link_step.rs",
+          "find": "if !link.follows { return Shown::Broken; }",
+          "replace": "if false { return Shown::Broken; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/link_step.rs",
+          "function": "shown_by",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_last_link_is_left_out": {
+      "defect": "The answer stops before the seal that reaches the position.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/link_step.rs",
+          "find": "        index += 1;\n        if link.commit >= at { return Shown::By(index); }",
+          "replace": "        if link.commit >= at { return Shown::By(index); }\n        index += 1;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/link_step.rs",
+          "function": "shown_by",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_commit_below_is_enough": {
+      "defect": "A seal whose commit ends below the position shows it.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/link_step.rs",
+          "find": "if link.commit >= at {",
+          "replace": "if link.commit < at {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/link_step.rs",
+          "function": "shown_by",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
