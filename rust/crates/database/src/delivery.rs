@@ -193,10 +193,6 @@ impl DeliveryGrant {
         self.0.check()
     }
 
-    pub fn observe_answer(&self) {
-        self.0.observe_answer();
-    }
-
     pub fn is_bounded(&self) -> bool {
         self.0.is_bounded()
     }

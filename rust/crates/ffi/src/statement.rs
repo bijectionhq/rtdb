@@ -406,9 +406,7 @@ impl CursorHandle {
         if self.token.is_cancelled() { return Err(self.ended()); }
         let mut state = self.state.lock();
         grant.check()?;
-        let accepted = accept(state.as_mut().map_err(|ended| ended.clone())?);
-        grant.observe_answer();
-        Ok(accepted)
+        Ok(accept(state.as_mut().map_err(|ended| ended.clone())?))
     }
 
     pub(crate) fn consumer_error(&self) {

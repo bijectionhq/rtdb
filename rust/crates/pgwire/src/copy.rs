@@ -129,7 +129,6 @@ pub(crate) async fn write_arrow<W: tokio::io::AsyncWrite + Unpin>(
         if grant.is_bounded() { wire.flush().await?; }
         Ok(())
     }).await?;
-    grant.observe_answer();
     Ok(())
 }
 

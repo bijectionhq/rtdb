@@ -33,7 +33,6 @@ impl<T> ReleasedFrames<T> {
     ) -> Result<Self> {
         let (frames, custody) = frames.into_parts();
         custody.iter().try_for_each(DeliveryGrant::check)?;
-        custody.iter().for_each(DeliveryGrant::observe_answer);
         let window = DeliveryCutoff::answer_window(Arc::clone(&monotonic), Arc::clone(&wall));
         let cutoff = release.into_bounds().into_iter().try_fold(window, |earliest, bound| {
             if !bound.applies_to(&monotonic) {

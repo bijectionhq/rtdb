@@ -462,13 +462,7 @@ impl QueryContext {
             .with_held_view(view)
             .with_lease(lease)
             .with_retained_owner(self.clone());
-        let source = self.read_ctx.enter(active_ctx);
-        for partition in self.catalog.database_snapshots().flat_map(|(_, database)| database.snapshots()) {
-            if let Some(read) = partition.certified_read() {
-                self.delivery.plaintext.track_certified_read(read)?;
-            }
-        }
-        Ok(source)
+        Ok(self.read_ctx.enter(active_ctx))
     }
 
     async fn read_before_cutoff<T>(&self, work: impl std::future::Future<Output = Result<T>>) -> Result<T> {
@@ -642,7 +636,7 @@ fn outer_bindings_past_addressable_memory_are_a_program_limit() {
 
 #[cfg(test)]
 #[tokio::test]
-async fn held_view_retains_catalog_permit_and_certified_read_after_snapshot_release() -> Result<()> {
+async fn held_view_retains_the_catalog_permit_after_snapshot_release() -> Result<()> {
     use rtdb_fold_persisted::live::TransactionBuffer;
     use rtdb_catalog::TrieCatalog;
     use rtdb_fold_persisted::live::LiveIndex;
@@ -667,18 +661,13 @@ async fn held_view_retains_catalog_permit_and_certified_read_after_snapshot_rele
     )?;
     let live = Arc::new(LiveIndex::new(None, Default::default()).apply(&buffer.stage()?)?);
     let catalog_permit = Arc::new(());
-    let certified = Arc::new(rtdb_observe::CertifiedRead {
-        invocation: [1; 16], stream: "catalog".into(), epoch: 2, ensemble: [3; 32],
-        through: 4, decision: [5; 32],
-    });
     let time = Arc::new(std::sync::atomic::AtomicI64::new(0));
     let lease = Arc::new(rtdb_unit_store::ReadLease::new(10, {
         let time = Arc::clone(&time);
         Arc::new(move || time.load(std::sync::atomic::Ordering::Relaxed))
     }));
     let snapshot = Snapshot::new(Arc::new(TrieCatalog::default()), Arc::new(TableCatalog::default()), live, rtdb_keys::memory::lineage_keys())
-        .with_catalog_read(Arc::clone(&catalog_permit) as Arc<dyn std::any::Any + Send + Sync>)
-        .with_certified_read(Arc::clone(&certified));
+        .with_catalog_read(Arc::clone(&catalog_permit) as Arc<dyn std::any::Any + Send + Sync>);
     assert!(memory.used_bytes() > 0);
 
     let storage = Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic()));
@@ -697,12 +686,10 @@ async fn held_view_retains_catalog_permit_and_certified_read_after_snapshot_rele
 
     assert_eq!(memory.used_bytes(), 0);
     assert_eq!(Arc::strong_count(&catalog_permit), 2);
-    assert_eq!(Arc::strong_count(&certified), 2);
     assert_eq!(Arc::strong_count(&storage), 2);
 
     drop(held);
     assert_eq!(Arc::strong_count(&catalog_permit), 1);
-    assert_eq!(Arc::strong_count(&certified), 1);
     assert_eq!(Arc::strong_count(&storage), 1);
     Ok(())
 }

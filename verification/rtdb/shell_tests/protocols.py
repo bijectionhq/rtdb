@@ -36,7 +36,7 @@ class ProtocolsShellTests(ShellCase):
     def test_ffi_retained_release_mutants(self):
         for law, original, mutant in (
             ("C row and schema publication claim retained delivery after preparing the output",
-             "grant.check()?;\n        let accepted = accept", "let accepted = accept"),
+             "grant.check()?;\n        Ok(accept(", "Ok(accept("),
             ("cursor schema cannot write Arrow output outside the cursor claim",
              "cursor.deliver_schema(|schema| arrow::export_schema(schema, cursor.region.memory()), |schema| *out = schema)",
              "*out = arrow::export_schema(cursor.schema(), cursor.region.memory())?; Ok(())"),

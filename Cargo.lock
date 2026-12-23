@@ -4038,10 +4038,8 @@ dependencies = [
  "rtdb-budget",
  "rtdb-effects",
  "rtdb-log",
- "rtdb-observe",
  "rtdb-value",
  "tokio",
- "tracing",
 ]
 
 [[package]]
@@ -4945,7 +4943,6 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "rtdb-value",
- "serde",
 ]
 
 [[package]]

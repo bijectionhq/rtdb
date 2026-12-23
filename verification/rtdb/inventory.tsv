@@ -1820,8 +1820,6 @@ verification/rtdb/RTDB/Reclaim/Log.lean	-	lean	keep	r-w3-reclaim	RTDB.Reclaim.Lo
 verification/rtdb/RTDB/Reclaim/Minimality.lean	-	lean	keep	r-w3-reclaim	RTDB.Reclaim.Minimality (timing_only_cannot_guarantee_safety_and_progress, a_valid_bound_makes_timed_reclamation_safe) [spec/reclamation.allium; rtdb-maintenance]	design	active
 verification/rtdb/RTDB/Reclaim/Name.lean	-	lean	keep	r-w3-reclaim	RTDB.Reclaim.Name (fresh_name_injective) [spec/reclamation.allium; rtdb-maintenance]	design	active
 verification/rtdb/RTDB/Reclaim/Native.lean	-	lean	keep	r-w3-reclaim	RTDB.Reclaim.Native [spec/reclamation.allium; rtdb-maintenance]	design	active
-verification/rtdb/RTDB/Reclaim/NativeCertificate.lean	-	lean	keep	r-w3-reclaim	RTDB.Reclaim.NativeCertificate [spec/reclamation.allium; rtdb-maintenance]	design	active
-verification/rtdb/RTDB/Reclaim/NativeCertificateControls.lean	-	lean	keep	r-w3-reclaim	RTDB.Reclaim.NativeCertificateControls [spec/reclamation.allium; rtdb-maintenance]	design	active
 verification/rtdb/RTDB/Reclaim/NativeControls.lean	-	lean	keep	r-w3-reclaim	RTDB.Reclaim.NativeControls [spec/reclamation.allium; rtdb-maintenance]	design	active
 verification/rtdb/RTDB/Reclaim/NativeRepair.lean	-	lean	keep	r-w3-reclaim	RTDB.Reclaim.NativeRepair [spec/reclamation.allium; rtdb-maintenance]	design	active
 verification/rtdb/RTDB/Reclaim/NativeRepairControls.lean	-	lean	keep	r-w3-reclaim	RTDB.Reclaim.NativeRepairControls [spec/reclamation.allium; rtdb-maintenance]	design	active

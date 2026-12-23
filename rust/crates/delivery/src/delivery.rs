@@ -16,7 +16,6 @@ use parking_lot::Mutex;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use logkeeper_contract::effects::{Monotonic, RelayAnchor, SuspendSample, Tick, WallClock, WallTime};
 use rtdb_value::relay::RelayWitness;
-use rtdb_observe::CertifiedRead;
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 
 use rtdb_blob::{HeldView, ReadLease};
@@ -273,7 +272,6 @@ pub struct PlaintextView {
     monotonic: Arc<dyn Monotonic>,
     wall: Option<Arc<dyn WallClock>>,
     memory: Arc<MemoryBudget>,
-    certified_reads: Mutex<BTreeMap<[u8; 16], (Arc<CertifiedRead>, Arc<MemoryReservation>)>>,
     protected_cuts: Mutex<Vec<ProtectedCut>>,
     release_checks: Mutex<BTreeMap<[u8; 32], Arc<CheckedRelease>>>,
 }
@@ -300,7 +298,6 @@ impl PlaintextView {
             monotonic,
             wall,
             memory,
-            certified_reads: Mutex::new(BTreeMap::new()),
             protected_cuts: Mutex::new(Vec::new()),
             release_checks: Mutex::new(BTreeMap::new()),
         })
@@ -321,15 +318,6 @@ impl PlaintextView {
                 cutoff,
                 _allocation: allocation,
             }));
-        }
-        Ok(())
-    }
-
-    pub fn track_certified_read(&self, read: &Arc<CertifiedRead>) -> rtdb_value::error::Result<()> {
-        let mut reads = self.certified_reads.lock();
-        if let std::collections::btree_map::Entry::Vacant(entry) = reads.entry(read.invocation) {
-            let charge = self.memory.reserve(256)?;
-            entry.insert((read.clone(), charge));
         }
         Ok(())
     }
@@ -371,15 +359,9 @@ impl PlaintextView {
             };
             deadline = Some(deadline.map_or_else(|| check.cutoff.clone(), |prior| prior.earlier(&check.cutoff)));
         }
-        let certified_reads = self.certified_reads.lock();
-        let trace_bytes = self
-            .memory
-            .reserve(certified_reads.len().saturating_mul(std::mem::size_of::<Arc<CertifiedRead>>()))?;
         let mut delivery = PlaintextDelivery {
             monotonic: Arc::clone(&self.monotonic),
             wall: self.wall.clone(),
-            certified_reads: certified_reads.values().map(|(read, _)| read.clone()).collect(),
-            _trace_bytes: trace_bytes,
             region,
             deadline,
             views: Vec::new(),
@@ -407,8 +389,6 @@ fn expired() -> rtdb_value::error::Anomaly {
 pub struct PlaintextDelivery {
     monotonic: Arc<dyn Monotonic>,
     wall: Option<Arc<dyn WallClock>>,
-    certified_reads: Vec<Arc<CertifiedRead>>,
-    _trace_bytes: Arc<MemoryReservation>,
     /// Left by the last check that judged the answer. `None` while nothing has.
     region: Option<RegionServed>,
     deadline: Option<DeliveryDeadline>,
@@ -432,12 +412,6 @@ impl PlaintextDelivery {
     /// The evidence of the check that judged this answer, spent by the one delivery it clears.
     pub fn take_region(&mut self) -> Option<RegionServed> {
         self.region.take()
-    }
-
-    pub fn observe_answer(&self) {
-        for read in &self.certified_reads {
-            tracing::trace!(stream = %read.stream, epoch = read.epoch, through = read.through, "certified-answer");
-        }
     }
 
     pub fn holding(mut self, view: Arc<HeldView>, lease: Option<Arc<ReadLease>>) -> Self {

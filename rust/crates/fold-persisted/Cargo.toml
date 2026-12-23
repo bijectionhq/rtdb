@@ -34,7 +34,6 @@ rtdb-scratch.workspace = true
 rtdb-unit-store.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true
-rtdb-observe.workspace = true
 rtdb-store.workspace = true
 arrow-schema.workspace = true
 arrow-array.workspace = true
@@ -66,6 +65,7 @@ protoc-bin-vendored.workspace = true
 sha2.workspace = true
 
 [dev-dependencies]
+rtdb-observe.workspace = true
 rtdb-catalog = { workspace = true, features = ["test-support"] }
 rtdb-log = { workspace = true, features = ["test-fixtures"] }
 rtdb-reclaim-ledger = { workspace = true, features = ["test-support"] }

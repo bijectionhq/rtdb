@@ -18,24 +18,15 @@ impl std::fmt::Debug for SnapshotMemos {
     }
 }
 
-/// The storage owner’s catalog permit and the certified read held by this snapshot.
+/// The storage owner’s catalog permit held by this snapshot.
 #[derive(Clone, Debug, Default)]
 pub struct ReadHolds {
     catalog: Option<CatalogRead>,
-    certified: Option<Arc<rtdb_observe::CertifiedRead>>,
 }
 
 impl ReadHolds {
     pub fn hold_catalog(&mut self, permit: Arc<dyn Any + Send + Sync>) {
         self.catalog = Some(CatalogRead { permit });
-    }
-
-    pub fn certify(&mut self, read: Arc<rtdb_observe::CertifiedRead>) {
-        self.certified = Some(read);
-    }
-
-    pub fn certified_read(&self) -> Option<&Arc<rtdb_observe::CertifiedRead>> {
-        self.certified.as_ref()
     }
 
     pub fn delivery_holds(&self) -> Arc<dyn Any + Send + Sync> {

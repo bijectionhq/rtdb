@@ -1218,7 +1218,6 @@ impl ProtocolSession {
                 Ok(())
             }
         }).await?;
-        grant.observe_answer();
         Ok(())
     }
 
