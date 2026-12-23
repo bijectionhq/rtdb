@@ -243,6 +243,17 @@ pub open spec fn reads_page(before: Seek, after: Seek) -> bool {
         && after == (Seek { pages: before.pages.drop_first(), waiting: before.waiting.union(before.pages[0].keys), ..before })
 }
 
+/// A page whose keys all wait can leave without being read. That is the move of a page that was read. All versions of one
+/// row have one key, so this holds for a page of one row whose key waits.
+pub proof fn a_page_of_a_named_row_is_read_unopened(before: Seek, after: Seek)
+    requires
+        before.pages.len() > 0, before.pages[0].keys.subset_of(before.waiting),
+        after == (Seek { pages: before.pages.drop_first(), ..before }),
+    ensures reads_page(before, after),
+{
+    assert(before.waiting.union(before.pages[0].keys) =~= before.waiting);
+}
+
 pub open spec fn resolves_into(reverse: bool, before: Seek, batch: Set<Seq<u8>>, after: Seek) -> bool {
     resolves(reverse, before, batch)
         && after == (Seek { waiting: before.waiting.difference(batch), seen: before.seen.union(batch), ..before })

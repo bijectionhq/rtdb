@@ -51,6 +51,7 @@
     "proof::laws::a_comparison_is_its_key_range": "verification/verus/primary_walk/laws.rs",
     "proof::laws::a_drained_seek_reports_its_range": "verification/verus/primary_walk/laws.rs",
     "proof::laws::a_later_slice_is_in_an_owed_key": "verification/verus/primary_walk/laws.rs",
+    "proof::laws::a_page_of_a_named_row_is_read_unopened": "verification/verus/primary_walk/laws.rs",
     "proof::laws::a_page_without_a_continuation_is_the_last": "verification/verus/primary_walk/laws.rs",
     "proof::laws::a_point_misses_nothing": "verification/verus/primary_walk/laws.rs",
     "proof::laws::a_point_range_holds_its_key_alone": "verification/verus/primary_walk/laws.rs",

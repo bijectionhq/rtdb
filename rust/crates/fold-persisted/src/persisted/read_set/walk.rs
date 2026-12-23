@@ -2,13 +2,22 @@ use super::*;
 use rtdb_format::key_bound::{WalkStep, walk_step};
 use std::iter::Peekable;
 
-/// A page that may nominate keys: its file, its place there and the key bounds recorded for it.
-pub(super) type NominationPage = (usize, usize, Option<(Vec<u8>, Vec<u8>)>);
+/// A page that may nominate keys.
+pub(super) struct NominationPage {
+    pub(super) trie: usize,
+    /// Its place in the file.
+    pub(super) page: usize,
+    /// The key bounds recorded for it.
+    pub(super) keys: Option<(Vec<u8>, Vec<u8>)>,
+    /// The one row it holds, where its bounds name one.
+    pub(super) row: Option<Iid>,
+}
 
 /// What a walk needs from its reader next.
 pub(super) enum Turn {
-    /// The keys of the first unread page, through [`RangeWalk::read_page`].
-    Page { trie: usize, page: usize },
+    /// The keys of the first unread page, through [`RangeWalk::read_page`]. `again` where a page of the same one row was
+    /// read before: it names no other key, so a window is not charged for it.
+    Page { trie: usize, page: usize, again: bool },
     /// The histories of these keys, in the walk's direction. No key left in the walk comes before one of them.
     Keys(Vec<(Vec<u8>, Iid)>),
     /// Nothing: every key of the range was given out.
@@ -20,7 +29,8 @@ pub(super) enum Turn {
 /// Its methods are the only moves of a seek, those of `steps` in `verification/verus/primary_walk/laws.rs`: a live key
 /// joins the waiting ones ([`Self::turn`]), a page leaves the unread ones after each of its rows was asked for a key
 /// ([`Self::read_page`]), and the settled keys leave together ([`Turn::Keys`]). So no key is lost, and none is given
-/// out before one that leads it.
+/// out before one that leads it. A page of one row that was named already leaves unread ([`Self::pass`]): every version of
+/// the row names the key that waits, so this is the same move (`a_page_of_a_named_row_is_read_unopened`).
 pub(super) struct RangeWalk<'q, 'k, L: Iterator<Item = (&'k [u8], Iid)>> {
     seek: KeySeek<'q>,
     /// The type byte of a binary id, which the live keys leave out.
@@ -31,6 +41,10 @@ pub(super) struct RangeWalk<'q, 'k, L: Iterator<Item = (&'k [u8], Iid)>> {
     read: usize,
     waiting: BTreeSet<(Vec<u8>, Iid)>,
     resolved: BTreeSet<Iid>,
+    /// The rows of `waiting` and `resolved`.
+    named: BTreeSet<Iid>,
+    /// The one row of the last such page read. The pages of one row stand together, since they have the same key bounds.
+    last_row: Option<Iid>,
 }
 
 impl<'q, 'k, L: Iterator<Item = (&'k [u8], Iid)>> RangeWalk<'q, 'k, L> {
@@ -40,15 +54,28 @@ impl<'q, 'k, L: Iterator<Item = (&'k [u8], Iid)>> RangeWalk<'q, 'k, L> {
         seek: KeySeek<'q>, tag: u8, live: Vec<Peekable<L>>, waiting: BTreeSet<(Vec<u8>, Iid)>, mut pages: Vec<NominationPage>,
     ) -> Self {
         pages.sort_by(|left, right| {
-            rtdb_format::key_bound::page_order(seek.reverse, left.2.as_ref().map(slices), right.2.as_ref().map(slices))
+            rtdb_format::key_bound::page_order(seek.reverse, left.keys.as_ref().map(slices), right.keys.as_ref().map(slices))
+                .then(left.row.cmp(&right.row))
         });
-        Self { seek, tag, live, pages, read: 0, waiting, resolved: BTreeSet::new() }
+        let named = waiting.iter().map(|(_, iid)| *iid).collect();
+        Self { seek, tag, live, pages, read: 0, waiting, resolved: BTreeSet::new(), named, last_row: None }
     }
 
     /// The pages in the order the walk reads them, the ones read included.
     pub(super) fn pages(&self) -> &[NominationPage] { &self.pages }
 
     pub(super) fn untouched(&self) -> bool { self.read == 0 }
+
+    /// The place in [`Self::pages`] of the first unread page.
+    pub(super) fn at(&self) -> usize { self.read }
+
+    /// Whether `page` can name no key that is not named already.
+    pub(super) fn is_named(&self, page: &NominationPage) -> bool { page.row.is_some_and(|row| self.named.contains(&row)) }
+
+    /// Leaves the first unread pages that name nothing new.
+    fn pass(&mut self) {
+        while self.pages.get(self.read).is_some_and(|page| self.is_named(page)) { self.read += 1; }
+    }
 
     /// Decides the next move, with room for `room` more keys. `take` admits each live key taken and `hold` the bytes of
     /// each key that waits.
@@ -57,7 +84,8 @@ impl<'q, 'k, L: Iterator<Item = (&'k [u8], Iid)>> RangeWalk<'q, 'k, L> {
     ) -> Result<Turn> {
         let reverse = self.seek.reverse;
         loop {
-            let following = self.pages.get(self.read).map(|(_, _, keys)| keys.as_ref());
+            self.pass();
+            let following = self.pages.get(self.read).map(|page| page.keys.as_ref());
             let next_live = next_live_key(&mut self.live, reverse).map(|(_, key, _)| key);
             let settled = self.seek.settled_prefix(&self.waiting, room, following, next_live);
             // Fill a prefix from whichever source may nominate the next unsettled key.
@@ -74,24 +102,33 @@ impl<'q, 'k, L: Iterator<Item = (&'k [u8], Iid)>> RangeWalk<'q, 'k, L> {
                 took = true;
                 if !self.resolved.contains(&iid) {
                     hold(handle.len())?;
+                    self.named.insert(iid);
                     added += usize::from(self.waiting.insert((handle, iid)));
                 }
             }
             match walk_step(took, settled, room, self.read < self.pages.len()) {
                 WalkStep::Recount => continue,
                 WalkStep::ReadPage => {
-                    let (trie, page, _) = numbered(&self.pages, self.read, miss)?;
-                    return Ok(Turn::Page { trie: *trie, page: *page });
+                    let page = numbered(&self.pages, self.read, miss)?;
+                    let again = page.row.is_some() && page.row == self.last_row;
+                    return Ok(Turn::Page { trie: page.trie, page: page.page, again });
                 }
-                WalkStep::Resolve => {
-                    let batch = (0..settled)
-                        .filter_map(|_| if reverse { self.waiting.pop_last() } else { self.waiting.pop_first() })
-                        .collect();
-                    return Ok(Turn::Keys(batch));
-                }
+                WalkStep::Resolve => return Ok(Turn::Keys(self.take_settled(settled))),
                 WalkStep::Drained => return Ok(Turn::Drained),
             }
         }
+    }
+
+    fn take_settled(&mut self, settled: usize) -> Vec<(Vec<u8>, Iid)> {
+        (0..settled).filter_map(|_| if self.seek.reverse { self.waiting.pop_last() } else { self.waiting.pop_first() }).collect()
+    }
+
+    /// The settled keys, `room` of them at most, for a walk that reads no more.
+    pub(super) fn ready(&mut self, room: usize) -> Vec<(Vec<u8>, Iid)> {
+        let following = self.pages.get(self.read).map(|page| page.keys.as_ref());
+        let next_live = next_live_key(&mut self.live, self.seek.reverse).map(|(_, key, _)| key);
+        let settled = self.seek.settled_prefix(&self.waiting, room, following, next_live);
+        self.take_settled(settled)
     }
 
     /// Reads the page [`Turn::Page`] named: asks each of its `rows` for the key it nominates, then leaves the page.
@@ -103,9 +140,11 @@ impl<'q, 'k, L: Iterator<Item = (&'k [u8], Iid)>> RangeWalk<'q, 'k, L> {
         for row in 0..rows {
             if let Some((key, iid)) = nominee(&self.seek, row, &self.resolved)? {
                 hold(key.len())?;
+                self.named.insert(iid);
                 self.waiting.insert((key, iid));
             }
         }
+        self.last_row = numbered(&self.pages, self.read, miss)?.row.or(self.last_row);
         self.read += 1;
         Ok(())
     }
@@ -137,7 +176,8 @@ mod tests {
             keys.into_iter().peekable()
         }).collect();
         let bounded = pages.iter().enumerate().map(|(at, keys)| {
-            (0, at, Some((vec![*keys.iter().min().unwrap()], vec![*keys.iter().max().unwrap()])))
+            let (least, most) = (*keys.iter().min().unwrap(), *keys.iter().max().unwrap());
+            NominationPage { trie: 0, page: at, keys: Some((vec![least], vec![most])), row: (least == most).then(|| iid(least)) }
         }).collect();
         let mut walk = RangeWalk::new(seek, tag, runs, BTreeSet::new(), bounded);
         let mut out = Vec::new();
@@ -155,6 +195,44 @@ mod tests {
         }
         assert!(walk.exhausted());
         out
+    }
+
+    #[test]
+    fn a_page_of_one_row_is_read_only_until_the_row_is_named() {
+        let tag = EntityId::Binary(Vec::new()).handle_parts(&mut [0; 8]).0;
+        let range = byte_range(b"\x01", b"\xf0").unwrap();
+        for hot in [1u8, 5, 9] {
+            for reverse in [false, true] {
+                let mut pages = vec![NominationPage { trie: 0, page: 0, keys: Some((vec![1], vec![9])), row: None }];
+                pages.extend((1..=10_000).map(|page| NominationPage { trie: 0, page, keys: Some((vec![hot], vec![hot])), row: Some(iid(hot)) }));
+                let mut walk = RangeWalk::new(
+                    KeySeek { range: &range, reverse, wanted: None }, tag, Vec::<Peekable<std::iter::Empty<_>>>::new(), BTreeSet::new(), pages,
+                );
+                let (mut read, mut out) = (Vec::new(), Vec::new());
+                loop {
+                    match walk.turn(4, &mut || Ok(()), &mut |_| Ok(())).unwrap() {
+                        Turn::Page { page, again, .. } => {
+                            // The first page of the hot row holds only versions that the read does not admit.
+                            let hidden = page == 1;
+                            let keys: Vec<u8> = if page == 0 { (1..=9).filter(|key| *key != hot).collect() } else { vec![hot] };
+                            read.push((page, again));
+                            walk.read_page(keys.len(), |_, row, _| {
+                                Ok((!hidden).then(|| (vec![tag, keys[row]], iid(keys[row]))))
+                            }, &mut |_| Ok(())).unwrap();
+                        }
+                        Turn::Keys(batch) => for (key, iid) in batch {
+                            if walk.resolve(iid) { out.push(key[1]); }
+                        },
+                        Turn::Drained => break,
+                    }
+                }
+                read.sort_unstable();
+                assert_eq!(read, [(0, false), (1, false), (2, true)], "hot {hot}, reverse {reverse}");
+                let keys = if reverse { (1..=9).rev().collect::<Vec<u8>>() } else { (1..=9).collect() };
+                assert_eq!(out, keys);
+                assert!(walk.exhausted());
+            }
+        }
     }
 
     #[test]

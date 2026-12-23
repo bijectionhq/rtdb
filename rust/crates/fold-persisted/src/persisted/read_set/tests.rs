@@ -145,6 +145,10 @@ async fn a_bounded_live_unit_seek_nominates_only_the_requested_prefix_in_each_di
     assert_eq!(seen.work.versions, wanted.get() as u64);
     assert_eq!(seen.work.pages, 0);
     allowance.live_rows = rtdb_value::budget::Budget::new(0);
+    let ended = reader.seek(&table, &[bounded], &|_| true, SeekVersions::Visible, Some(&mut allowance), &mut |_| Ok(())).await.unwrap();
+    assert!(ended.entries[0].is_empty() && !ended.exhausted, "the window gave its keys and ends");
+    let mut allowance = RowWindowAllowance::new(wanted);
+    allowance.live_rows = rtdb_value::budget::Budget::new(0);
     let refused = reader.seek(&table, &[bounded], &|_| true, SeekVersions::Visible, Some(&mut allowance), &mut |_| Ok(())).await.unwrap_err();
     assert_eq!(refused.code, rtdb_value::errors::ROW_PAGE_UNBOUNDED);
 }
@@ -208,12 +212,14 @@ fn a_row_window_refuses_work_above_the_limit_plus_one_block() {
     assert!(persisted_max >= 16 * page_limit);
     allowance.read_persisted(persisted_max).unwrap();
     assert_eq!(allowance.read_persisted(1).unwrap_err().code, rtdb_value::errors::ROW_PAGE_UNBOUNDED);
+    allowance.gave();
     for _ in 0..maximum {
-        allowance.retain().unwrap();
-        allowance.examine_history_header().unwrap();
+        allowance.retain();
+        allowance.examine_history_header();
     }
-    assert_eq!(allowance.retain().unwrap_err().code, rtdb_value::errors::ROW_PAGE_UNBOUNDED);
-    assert_eq!(allowance.examine_history_header().unwrap_err().code, rtdb_value::errors::ROW_PAGE_UNBOUNDED);
+    assert!(!allowance.ended());
+    allowance.retain();
+    assert!(allowance.ended(), "the versions of a settled key end the window, they do not refuse it");
 }
 
 #[test]
@@ -675,4 +681,211 @@ fn footprint_index_matches_the_touched_keys_and_tracks_disjointness() {
     index.prune_before(2);
     assert!(index.receipt_iid_touched_after(Iid([102; 16]), 1));
     assert!(!index.reads_disjoint_after(&conflict, 1, None));
+}
+
+/// Files whose rows have an `_id`, for the seeks of a page of rows.
+mod row_pages {
+    use rtdb_catalog::ForkCap;
+    use rtdb_format::table_keys::TrieKey;
+    use rtdb_value::{calendar::CivilDate, coord::Version, position::TxId, time::{EventPosition, Interval}};
+
+    use super::super::{believed::tests::{Store, current}, *};
+
+    const NOW: i64 = 1_000_000;
+
+    /// A key and the time of the version shown for it.
+    type Shown = (Vec<u8>, i64);
+
+    /// The versions of a file that ends at the end of the first day. Each version in it was closed one microsecond later.
+    fn dated(through: u64) -> TrieKey { TrieKey::new(1, Some(CivilDate::from_epoch_day(1).unwrap()), Vec::new(), Version(through)).unwrap() }
+
+    fn key(row: u8) -> Vec<u8> { vec![b'k', row] }
+
+    fn put(row: u8, at: i64) -> StoredEvent {
+        event(row, at, StoredOperation::Put(StructFields::from([("_id".into(), Value::Binary(key(row))), ("v".into(), Value::I64(at))])))
+    }
+
+    fn event(row: u8, at: i64, operation: StoredOperation) -> StoredEvent {
+        StoredEvent {
+            admission: None, origin: None, entity_key: None, iid: Iid([row; 16]), commit_position: 0, recency: None,
+            position: Some(EventPosition { transaction: TxId(at), ordinal: 0 }), system_from: Timestamp(at),
+            valid_time: Interval::ALL, operation,
+        }
+    }
+
+    /// A reader of a page of rows at the present, or at an earlier time.
+    fn reader<'a>(store: &Store, snapshot: &Snapshot, storage: &'a Arc<BufferPool>, at: i64) -> Reader<'a> {
+        let mut reader = Reader::whole(snapshot.clone(), storage, Arc::clone(&store.memory)).standing();
+        reader.cut.system_time = Timestamp(at);
+        reader.valid_from = Timestamp(at);
+        reader.at_head = at == NOW;
+        reader
+    }
+
+    struct Page {
+        /// The last key that the page looked at.
+        last: Option<Vec<u8>>,
+        rows: Vec<Shown>,
+        exhausted: bool,
+        pages: u64,
+    }
+
+    async fn page(
+        reader: &Reader<'_>, table: &TableRef, (lo, hi): (&[u8], &[u8]), reverse: bool, wanted: usize, persisted: u64,
+    ) -> Page {
+        let range = byte_range(lo, hi).unwrap();
+        let seek = KeySeek { range: &range, reverse, wanted: Some(wanted) };
+        let shows = |events: &[StoredEvent]| events.first().is_some_and(|event| matches!(event.operation, StoredOperation::Put(_)));
+        let mut allowance = RowWindowAllowance::new(std::num::NonZeroUsize::new(wanted).unwrap());
+        allowance.persisted_rows = rtdb_value::budget::Budget::new(persisted);
+        let mut found = reader.seek(table, &[seek], &shows, SeekVersions::Visible, Some(&mut allowance), &mut |_| Ok(())).await.unwrap();
+        let entries = found.entries.remove(0);
+        let bytes = |id: &EntityId| match id { EntityId::Binary(bytes) => bytes.clone(), _ => panic!("a binary key") };
+        Page {
+            last: entries.last().map(|(id, _)| bytes(id)),
+            rows: entries.iter().filter(|(_, events)| shows(events)).map(|(id, events)| (bytes(id), events[0].system_from.0)).collect(),
+            exhausted: found.exhausted,
+            pages: found.work.pages,
+        }
+    }
+
+    /// Follows the cursor of each page to the end of the range: the rows, and how many pages of rows it took.
+    async fn walk(reader: &Reader<'_>, table: &TableRef, reverse: bool, wanted: usize, persisted: u64) -> (Vec<Shown>, usize) {
+        let (mut lo, mut hi) = (b"k".to_vec(), b"l".to_vec());
+        let (mut rows, mut pages) = (Vec::new(), 0);
+        loop {
+            let found = page(reader, table, (&lo, &hi), reverse, wanted, persisted).await;
+            pages += 1;
+            rows.extend(found.rows);
+            if found.exhausted { return (rows, pages); }
+            let last = found.last.expect("a page that is not the last one names a key to go on from");
+            if reverse { hi = last } else { lo = [last.as_slice(), &[0]].concat() }
+        }
+    }
+
+    #[tokio::test]
+    async fn a_page_of_rows_opens_one_page_of_a_row_with_ten_thousand_versions() {
+        for hot in [0u8, 5, 9] {
+            let store = Store::new();
+            let history = (0..100).map(|page| (1..=100).rev().map(|at| put(hot, page * 100 + at)).collect()).collect();
+            let rows = (0..10).map(|row| put(row, 10_001)).collect();
+            let files = vec![store.file(1, dated(10_000), history).await, store.file(2, current(10_001), vec![rows]).await];
+            let snapshot = store.snapshot(files);
+            for reverse in [false, true] {
+                let mut expected: Vec<_> = (0..10).map(|row| (key(row), 10_001)).collect();
+                if reverse { expected.reverse(); }
+                let mut present = reader(&store, &snapshot, &store.storage, NOW);
+                let found = page(&present, &store.table, (b"k", b"l"), reverse, 11, 1 << 20).await;
+                assert_eq!((&found.rows, found.exhausted, found.pages), (&expected, true, 1), "the page dates leave the history out");
+
+                present.standing = false;
+                let found = page(&present, &store.table, (b"k", b"l"), reverse, 11, 1 << 20).await;
+                assert_eq!((&found.rows, found.exhausted), (&expected, true));
+                assert!(found.pages <= 2, "one page of the hot row beside the page of all rows, not {}", found.pages);
+
+                let earlier = reader(&store, &snapshot, &store.storage, 5_050);
+                let found = page(&earlier, &store.table, (b"k", b"l"), reverse, 11, 1 << 20).await;
+                assert_eq!((found.rows, found.exhausted), (vec![(key(hot), 5_050)], true));
+                assert_eq!(found.pages, 1, "only the page that holds the version of the cut");
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn a_page_whose_allowance_ends_goes_on_after_its_last_row() {
+        let store = Store::new();
+        // Each row has three pages of its own, and none has a date.
+        let mut files = Vec::new();
+        for row in 0..12u8 {
+            for page in 0..3 {
+                let versions = (1..=100).rev().map(|at| put(row, page * 100 + at)).collect();
+                let at = files.len() as u64 + 1;
+                files.push(store.file(at, current(300 + at), vec![versions]).await);
+            }
+        }
+        let snapshot = store.snapshot(files);
+        let reader = reader(&store, &snapshot, &store.storage, NOW);
+        for reverse in [false, true] {
+            let mut expected: Vec<_> = (0..12).map(|row| (key(row), 300)).collect();
+            if reverse { expected.reverse(); }
+            let (rows, pages) = walk(&reader, &store.table, reverse, 5, 250).await;
+            assert_eq!(rows, expected);
+            assert!(pages > 3, "the allowance ended some of the {pages} pages");
+            assert_eq!(walk(&reader, &store.table, reverse, 13, 1 << 20).await, (expected, 1));
+        }
+    }
+
+    #[tokio::test]
+    async fn a_page_opens_neither_the_rows_that_were_deleted_nor_their_deletes() {
+        let store = Store::new();
+        let gone = (0..200u8).map(|row| put(row, i64::from(row) + 1)).collect();
+        let deletes = (0..200u8).map(|row| event(row, i64::from(row) + 2, StoredOperation::Delete(Default::default()))).collect();
+        let files = vec![
+            store.file(1, dated(300), vec![gone]).await,
+            store.file(2, current(300), vec![deletes]).await,
+            store.file(3, current(301), vec![vec![put(201, 301)]]).await,
+        ];
+        let snapshot = store.snapshot(files);
+        let reader = reader(&store, &snapshot, &store.storage, NOW);
+        let found = page(&reader, &store.table, (b"k", b"l"), false, 2, 1 << 20).await;
+        assert_eq!((found.last, found.rows), (Some(key(201)), vec![(key(201), 301)]));
+        assert_eq!((found.exhausted, found.pages), (true, 1));
+    }
+
+    #[tokio::test]
+    async fn a_page_answers_as_the_whole_history_does() {
+        let mut seed = 0x9e37_79b9_7f4a_7c15_u64;
+        let mut draw = |bound: u64| {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed % bound
+        };
+        for round in 0..60 {
+            let store = Store::new();
+            let (mut closed, mut last) = (Vec::new(), Vec::new());
+            for row in 0..6u8 {
+                let start = 1 + draw(20) as i64;
+                let end = start + draw(12) as i64;
+                for at in start..=end {
+                    let held = match draw(6) {
+                        0 => event(row, at, StoredOperation::Delete(Default::default())),
+                        1 => event(row, at, StoredOperation::Erase),
+                        _ => put(row, at),
+                    };
+                    if at == end { last.push(held); } else { closed.push(held); }
+                }
+            }
+            closed.sort_by_key(|event| event.system_from);
+            let all: Vec<_> = closed.iter().chain(&last).cloned().collect();
+            // Under a cap the versions after it are hidden, their erases aside, and the ones that they closed stand again.
+            let cap = (round % 3 == 0).then_some(ForkCap { at: 200, position: 15, system_time: Timestamp(15), valid_time: None });
+            let mut files = Vec::new();
+            for page in closed.chunks(4) {
+                let mut page = page.to_vec();
+                page.sort_by_key(|event| (event.iid, std::cmp::Reverse(event.system_from)));
+                let at = files.len() as u64 + 1;
+                files.push(store.file(at, dated(100 + at), vec![page]).await.with_fork_cap(cap));
+            }
+            files.push(store.file(files.len() as u64 + 1, current(199), vec![last]).await.with_fork_cap(cap));
+            let snapshot = store.snapshot(files);
+            for at in [5, 12, 18, NOW] {
+                let mut expected: Vec<Shown> = (0..6u8).filter_map(|row| {
+                    let newest = all.iter()
+                        .filter(|event| event.iid == Iid([row; 16]) && event.system_from.0 <= at)
+                        .filter(|event| cap.is_none_or(|cap| !cap.hides(&event.header())))
+                        .max_by_key(|event| event.system_from)?;
+                    matches!(newest.operation, StoredOperation::Put(_)).then(|| (key(row), newest.system_from.0))
+                }).collect();
+                let reader = reader(&store, &snapshot, &store.storage, at);
+                for reverse in [false, true] {
+                    for wanted in [2, 9] {
+                        let (rows, _) = walk(&reader, &store.table, reverse, wanted, 1 << 20).await;
+                        assert_eq!(rows, expected, "round {round}, at {at}, reverse {reverse}, wanted {wanted}, cap {cap:?}");
+                    }
+                    expected.reverse();
+                }
+            }
+        }
+    }
 }

@@ -2069,6 +2069,11 @@ pub(crate) struct KeyedPage {
     pub(crate) keys: Option<(Vec<u8>, Vec<u8>)>,
     pub(crate) iids: Option<(Iid, Iid)>,
     pub(crate) times: PageTimes,
+    /// The instant from which none of its versions is current, as the file's date branch records it. Under a cap the version
+    /// that closed one of them can be hidden, so there it says nothing.
+    pub(crate) current_until: Option<Timestamp>,
+    /// Whether one of its versions may have an `_id`. Deletes and erases have none.
+    pub(crate) names_keys: bool,
 }
 
 impl KeyedPage {
@@ -2079,7 +2084,12 @@ impl KeyedPage {
         );
         self.iids = rtdb_format::page_ids::joined(self.iids, other.iids);
         self.times = self.times.joined(other.times);
+        self.current_until = self.current_until.zip(other.current_until).map(|(left, right)| left.max(right));
+        self.names_keys |= other.names_keys;
     }
+
+    /// The one row that the page holds, where its bounds name one.
+    pub(crate) fn only_row(&self) -> Option<Iid> { self.iids.filter(|(first, last)| first == last).map(|(row, _)| row) }
 
     fn memory_bytes(&self) -> usize {
         std::mem::size_of::<Self>()
@@ -2087,12 +2097,35 @@ impl KeyedPage {
     }
 }
 
+/// For each node of the metadata, the instant from which no version below it is current: the least bound of the date
+/// branches above it.
+fn current_until(metadata: &MetadataFile) -> Vec<Option<Timestamp>> {
+    let mut until = vec![None; metadata.nodes().len()];
+    // Every child stands before its parent, so a parent's own bound is known when its children take it.
+    for (node, held) in metadata.nodes().iter().enumerate().rev() {
+        let above = until.get(node).copied().flatten();
+        match held {
+            MetadataNode::Nil | MetadataNode::Leaf { .. } => {}
+            MetadataNode::IidBranch(children) => for child in children.iter().flatten() {
+                if let Some(until) = until.get_mut(*child) { *until = above; }
+            },
+            MetadataNode::RecencyBranch(children) => for (upper, child) in children {
+                if let Some(until) = until.get_mut(*child) { *until = Some(above.map_or(*upper, |above| above.min(*upper))); }
+            },
+        }
+    }
+    until
+}
+
 fn extract_keyed_pages(metadata: &MetadataFile) -> Result<Arc<[KeyedPage]>> {
     let mut pages = BTreeMap::<usize, KeyedPage>::new();
-    for node in metadata.nodes() {
+    for (node, current_until) in metadata.nodes().iter().zip(current_until(metadata)) {
         let MetadataNode::Leaf { data_page_index, columns } = node else { continue };
         let statistics = columns.statistics()?;
-        let keys = statistics.root_column("_id").and_then(|column| column.byte_bounds())
+        let ids = statistics.root_column("_id");
+        // A count that the page does not record can be any count.
+        let names_keys = ids.is_some_and(|column| column.count() != Some(0));
+        let keys = ids.and_then(|column| column.byte_bounds())
             .map(|(min, max)| (min.to_vec(), max.to_vec()));
         let iids = statistics.root_column("_iid").and_then(|column| column.byte_bounds())
             .and_then(|(min, max)| Some((Iid(min.try_into().ok()?), Iid(max.try_into().ok()?))));
@@ -2101,7 +2134,7 @@ fn extract_keyed_pages(metadata: &MetadataFile) -> Result<Arc<[KeyedPage]>> {
             min_system_from: times.least_system_from, max_system_from: times.most_system_from,
             valid: times.least_valid_from.zip(times.most_valid_to),
         };
-        let leaf = KeyedPage { page: *data_page_index, keys, iids, times };
+        let leaf = KeyedPage { page: *data_page_index, keys, iids, times, current_until, names_keys };
         pages.entry(*data_page_index).and_modify(|page| page.widen(&leaf)).or_insert(leaf);
     }
     Ok(pages.into_values().collect())

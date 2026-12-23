@@ -553,9 +553,13 @@ entity TypedRead {
     -- Batched directory decisions agree with individual page decisions in caller order, including for absent metadata.
     -- Range seeks take key nominations from the live key directory and from file blocks whose key and IID bounds meet the range.
     -- It reads histories for nominated identities from the blocks that can hold their IID, newest system-time bound first across runs.
+    -- A block that holds one row, by its IID bounds, is not read for nominations once that row is nominated, whatever the time of its versions.
+    -- A block without any key, and one that begins after the cut, nominates nothing and is not read.
+    -- A read of rows also leaves out the blocks whose versions all ended at or before the least time that it shows, except in a file read under the cap of a fork or a restore, which can show an ended version again.
     -- Live nominations, retained versions, and examined live history headers are each bounded by the page limit plus one default trie block.
     -- Before decoding a new persisted block body the reader checks its row count against a separate persisted-block allowance scaled to the page limit and clamped so multi-leaf IID-partitioned runs scan cleanly while unbounded scans refuse.
-    -- It refuses with a typed anomaly if the source cannot honor the bound.
+    -- The versions of a settled key never refuse a window. They count toward its work, and the window ends after that key.
+    -- A window that gave a key out and may read no more ends there, and the next one starts after its last key. It refuses with a typed anomaly only if it gave none.
     -- PrimaryRows uses the same primary-key window in embedded and hosted reads.
     -- The window settles a key only when no unread persisted page and no live key left can hold that key or an earlier one in the page's direction.
     -- A page without usable key bounds, or whose stored prefix ties the key, settles nothing until it is read.

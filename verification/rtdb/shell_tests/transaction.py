@@ -4945,6 +4945,7 @@ class TransactionShellTests(ShellCase):
         page = "a persisted page is charged to the row window before it is decoded"
         moves = ("a seek moves only as its law steps: a live key joins the waiting ones, a page leaves after each of its "
                  "rows was asked, and the settled keys leave together")
+        named = "a page leaves unread only where the one row it holds was named"
         for law, original, replacement in (
             (moves, "if !self.seek.settled(&handle, following, None) { break; }", ""),
             (moves, "                numbered_mut(&mut self.live, run)?.next();\n", ""),
@@ -4956,14 +4957,15 @@ class TransactionShellTests(ShellCase):
             (window, "if budget.spend(ask as u64) { Ok(()) } else { Err(row_window_exhausted()) }", "{ let _ = budget.spend(ask as u64); Ok(()) }"),
             (reader, "{ allowance.read(1)?; }", "{ let _ = allowance; }"),
             (reader, "event_page(page, &self.memory, Some(&identity), window)", "event_page(page, &self.memory, Some(&identity), None)"),
-            (reader, "let window = allowance.as_deref_mut().filter(|_| !decoded.contains_key(&(trie, page)));\n            let (events, iids_sorted, _charge) =",
-             "let window = None;\n            let (events, iids_sorted, _charge) ="),
-            (reader, "let window = allowance.filter(|_| !decoded.contains_key(&(trie, page)));", "let window = None;"),
+            (reader, "                allowance.read_history(events.len());\n", ""),
+            (reader, "{ allowance.read_history(events.len()); }", "{}"),
+            (reader, "if allowance.ended() { break; }", ""),
+            (named, "page.row.is_some_and(|row| self.named.contains(&row))", "page.row.is_some()"),
             (page, "window.read_persisted(opened.file.page_rows(page)?)?;", ""),
             (page, "window.read_persisted(self.opened_page_rows(page, memory, reader).await?)?;", ""),
-            (reader, "if let Some(allowance) = allowance.as_deref_mut() { allowance.retain()?; }\n            charge(event)",
+            (reader, "if let Some(allowance) = allowance.as_deref_mut() { allowance.retain(); }\n            charge(event)",
              "if let Some(allowance) = allowance.as_deref_mut() { let _ = allowance; }\n            charge(event)"),
-            (reader, "allowance.examine_history_header()?;", "let _ = allowance;"),
+            (reader, "allowance.examine_history_header();", "let _ = allowance;"),
         ):
             self.check_rejected_replacements("primary-row-page", law, original, (replacement,))
 
@@ -4996,7 +4998,7 @@ class TransactionShellTests(ShellCase):
             ("hosted primary Rows share one allowance across ranges and stop after one lookahead",
              "wanted: Some(remaining.get()) };\n            let found", "wanted: None };\n            let found"),
             ("hosted primary Rows share one allowance across ranges and stop after one lookahead",
-             "if !found.exhausted { break; }\n            walk.drained(range)?;", ""),
+             "if !found.exhausted {\n                walk.end();\n                break;\n            }\n            walk.drained(range)?;", ""),
             ("embedded primary Rows hydrate only the bounded ordered prefix",
              "if walk.current().is_none() { return Ok(window); }", ""),
             ("ordinary Rows selects a bounded row plan before the scalar read ranges",

@@ -290,7 +290,10 @@ impl SectionSource for MemorySections<'_> {
                     && let Some(last) = history.last()
                     && last.valid == ValidTime::ALWAYS
                 {
-                    window.admit_history(1, false)?;
+                    // A page ends before a key that it may not look at any more. The next one starts there.
+                    if let Err(error) = window.admit_history(1, false) {
+                        return if walk.end() { Ok(window) } else { Err(error) };
+                    }
                     let mut live = false;
                     if let Some(row) = self.admit_row(table, last, last.valid, live_at, budget)? {
                         window.push(last.version, row)?;
@@ -301,7 +304,9 @@ impl SectionSource for MemorySections<'_> {
                 }
                 // A read charges only the versions the window's closure keeps, however long the row's history.
                 let kept = table.window_versions(history, valid);
-                window.admit_history(kept.len(), def.def.valid_time())?;
+                if let Err(error) = window.admit_history(kept.len(), def.def.valid_time()) {
+                    return if walk.end() { Ok(window) } else { Err(error) };
+                }
                 let mut live = false;
                 for (slice, event) in visible_slices(kept.into_iter()) {
                     if let Some(row) = self.admit_row(table, event, slice, live_at, budget)? {

@@ -432,6 +432,8 @@ pub struct PrimaryWalk<'a> {
     limit: NonZeroUsize,
     count: WalkCount,
     frontier: Option<Vec<u8>>,
+    /// The source ended the page after its frontier, with keys left.
+    ended: bool,
 }
 
 impl<'a> PrimaryWalk<'a> {
@@ -442,7 +444,7 @@ impl<'a> PrimaryWalk<'a> {
                 return Err(unbounded("Primary ranges overlap or are out of order"));
             }
         }
-        Ok(Self { ranges, limit, count: WalkCount::new(ranges.len(), limit.get()), frontier: None })
+        Ok(Self { ranges, limit, count: WalkCount::new(ranges.len(), limit.get()), frontier: None, ended: false })
     }
 
     pub fn limit(&self) -> NonZeroUsize { self.limit }
@@ -473,7 +475,15 @@ impl<'a> PrimaryWalk<'a> {
         Ok(())
     }
 
+    /// Ends the page after the last key that was observed, because the source reads no more for it. False where none was:
+    /// then nothing says where the next page starts.
+    pub fn end(&mut self) -> bool {
+        self.ended = self.frontier.is_some();
+        self.ended
+    }
+
     pub(crate) fn unresolved(&self) -> Result<bool> {
+        if self.ended { return Ok(true); }
         key_walk::leaves_keys(self.count.next(), self.ranges.len(), self.count.candidates(), self.limit.get())
             .ok_or_else(|| unbounded("Primary seek stopped before filling or draining its window"))
     }
@@ -500,6 +510,12 @@ impl RowWindow {
     }
 
     pub(crate) fn into_rows(self) -> Vec<(VersionId, AdapterRow)> { self.rows }
+
+    pub fn len(&self) -> usize { self.rows.len() }
+    pub fn is_empty(&self) -> bool { self.rows.is_empty() }
+
+    /// Leaves the first `rows` rows: the slices of a key that does not fit go together.
+    pub fn truncate(&mut self, rows: usize) { self.rows.truncate(rows); }
 
     pub fn push(&mut self, version: VersionId, row: AdapterRow) -> Result<()> {
         if !self.slices.spend(1) {
@@ -854,6 +870,14 @@ fn primary_walk_cannot_skip_or_repeat_a_range_or_key() {
     assert!(walk.unresolved().unwrap());
     walk.drained(&ranges[1]).unwrap();
     assert!(!walk.unresolved().unwrap());
+
+    let mut walk = PrimaryWalk::new(&ranges, NonZeroUsize::MIN).unwrap();
+    assert!(!walk.end());
+    assert!(walk.unresolved().is_err(), "a page without a key names no place to go on");
+    walk.observe(b"a", false).unwrap();
+    assert!(walk.end());
+    assert!(walk.unresolved().unwrap());
+    assert_eq!(walk.frontier(), Some(b"a".as_slice()));
 }
 
 #[cfg(test)]

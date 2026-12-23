@@ -140,7 +140,8 @@ pub async fn seek_ranges(
 }
 
 /// One ordered window of storage keys. Every nominated identity counts against
-/// the window, including those with no surviving version at the cut.
+/// the window, including those with no surviving version at the cut. A window that is not exhausted can hold fewer keys
+/// than `wanted`: its allowance ended it, and the next one starts after its last key.
 pub async fn seek_row_window(
     head: &impl ReadBasis, storage: &Arc<BufferPool>, table: &TableRef, at: Cut,
     range: &TypedRange, reverse: bool, wanted: std::num::NonZeroUsize, allowance: &mut RowWindowAllowance,
@@ -213,7 +214,7 @@ pub async fn seek_projected_with_zone_map_prefetch<T: Send>(
         resident = head.make_resident(&missing).await?;
         &resident
     };
-    let reader = seek_reader(head, storage, table, at, admission)?.with_prefetch(prefetch).from_valid(valid_from);
+    let reader = seek_reader(head, storage, table, at, admission)?.with_prefetch(prefetch).from_valid(valid_from).standing();
     let open = reader.projection(table, &project);
     let mut charge = Charge { admission, bytes: 0 };
     reader.seek_projecting_with_zone_map(
@@ -425,11 +426,18 @@ pub(super) struct HistoryHeaders;
 /// `limit + page_limit`. Distinct persisted leaf rows are bounded separately by a clamped multiple
 /// of `page_limit` so ordered `_id` range seeks over IID-partitioned flushed tries succeed while
 /// genuinely unbounded persisted scans still refuse before decoding.
+///
+/// A window that gave a key out does not refuse: it ends early, and the caller goes on after its last key. The history of a
+/// key is read whole once the key is settled, so the versions of one row cannot refuse a window either.
 pub struct RowWindowAllowance {
     pub(super) live_rows: Budget<RowReads>,
-    persisted_rows: Budget<RowReads>,
+    pub(super) persisted_rows: Budget<RowReads>,
     kept: Budget<KeptVersions>,
     history: Budget<HistoryHeaders>,
+    /// A key was given out.
+    gave: bool,
+    /// More was read than the window may read.
+    over: bool,
 }
 
 impl RowWindowAllowance {
@@ -450,8 +458,21 @@ impl RowWindowAllowance {
             persisted_rows: Budget::new(persisted_rows as u64),
             kept: Budget::new(rows as u64),
             history: Budget::new(rows as u64),
+            gave: false,
+            over: false,
         }
     }
+
+    /// Notes that the window gave a key out.
+    pub(super) fn gave(&mut self) { self.gave = true; }
+
+    /// Whether the window ends before its limit.
+    pub(super) fn ended(&self) -> bool { self.gave && self.over }
+
+    pub(super) fn has_given(&self) -> bool { self.gave }
+
+    /// Notes that more would be read than the window may read.
+    pub(super) fn overrun(&mut self) { self.over = true; }
 
     pub(in crate::persisted) fn read(&mut self, rows: usize) -> Result<()> {
         charge(&mut self.live_rows, rows)
@@ -466,13 +487,12 @@ impl RowWindowAllowance {
         self.persisted_rows.left() as usize
     }
 
-    pub(super) fn retain(&mut self) -> Result<()> {
-        charge(&mut self.kept, 1)
-    }
+    /// Charges the rows of a page read for the histories of settled keys.
+    pub(super) fn read_history(&mut self, rows: usize) { self.over |= charge(&mut self.persisted_rows, rows).is_err(); }
 
-    pub(super) fn examine_history_header(&mut self) -> Result<()> {
-        charge(&mut self.history, 1)
-    }
+    pub(super) fn retain(&mut self) { self.over |= charge(&mut self.kept, 1).is_err(); }
+
+    pub(super) fn examine_history_header(&mut self) { self.over |= charge(&mut self.history, 1).is_err(); }
 }
 
 /// Spends all of `ask`, or refuses the page and spends nothing.

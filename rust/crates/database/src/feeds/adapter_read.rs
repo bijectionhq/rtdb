@@ -1334,7 +1334,7 @@ impl SectionSource for DurableSections<'_> {
         });
         let zone_map = self.table_zone_maps.get(&table).filter(|q| !q.is_unrestricted());
         let mut local_stats = rtdb_fold_persisted::persisted::ZoneMapPruningStats::default();
-        while let Some((range, remaining)) = walk.current() {
+        'page: while let Some((range, remaining)) = walk.current() {
             let keys = byte_range(range.keys.clone())?;
             let seek = OrderedSeek { range: &keys, reverse: range.reverse, wanted: Some(remaining.get()) };
             let found = if let Some(zone_map) = zone_map {
@@ -1370,16 +1370,28 @@ impl SectionSource for DurableSections<'_> {
             })?;
             for (id, events) in entries {
                 let EntityId::Binary(key) = &id else { return Err(not_typed(&def.def.table)); };
-                walk.observe(key, counts(&events))?;
-                visit_row_versions(&self.range, self.cut, live_at, def.def.valid_time(), events, budget,
+                let (held, counted) = (window.len(), counts(&events));
+                let visited = visit_row_versions(&self.range, self.cut, live_at, def.def.valid_time(), events, budget,
                     |version, row| {
                         if row.0.key() != *key {
                             return Err(Anomaly::from_code(rtdb_tx::errors::STORED_ROW, "Row history belongs to another key"));
                         }
                         window.push(version, row)
-                    }).await?;
+                    }).await;
+                match visited {
+                    // The slices of this key do not fit beside those of the keys before it, so the next page starts here.
+                    Err(error) if is_unbounded(&error) && walk.end() => {
+                        window.truncate(held);
+                        break 'page;
+                    }
+                    visited => visited?,
+                }
+                walk.observe(key, counted)?;
             }
-            if !found.exhausted { break; }
+            if !found.exhausted {
+                walk.end();
+                break;
+            }
             walk.drained(range)?;
         }
         self.record_zone_map_stats(local_stats);
@@ -1411,6 +1423,9 @@ impl SectionSource for DurableSections<'_> {
         self.range.vector_routers(budget).await
     }
 }
+
+/// Whether a page ended because it may read no more.
+fn is_unbounded(error: &Anomaly) -> bool { error.code == rtdb_value::errors::ROW_PAGE_UNBOUNDED }
 
 /// The least valid time a read of `def`'s rows selecting `valid` shows at `cut`. A row of a table without valid time holds
 /// over all of it, so the version shown at the cut is the one shown at every instant.
@@ -2668,7 +2683,7 @@ async fn eval_primary_columnar(
     let zone_map_ref = (!zone_map.is_unrestricted()).then_some(&zone_map);
     let mut local_stats = rtdb_fold_persisted::persisted::ZoneMapPruningStats::default();
 
-    while let Some((range, remaining)) = walk.current() {
+    'page: while let Some((range, remaining)) = walk.current() {
         let keys = byte_range(range.keys.clone())?;
         let seek = rtdb_fold_persisted::persisted::KeySeek { range: &keys, reverse: range.reverse, wanted: Some(remaining.get()) };
         let found = rtdb_fold_persisted::persisted::seek_projected_with_zone_map(
@@ -2693,8 +2708,8 @@ async fn eval_primary_columnar(
         })?;
         for (id, events) in entries {
             let EntityId::Binary(key) = &id else { return Err(not_typed(&defined.def.table)); };
-            walk.observe(key, counts(&events))?;
-            visit_columnar_versions(
+            let (held, counted) = (slices.len(), counts(&events));
+            let visited = visit_columnar_versions(
                 &source.range,
                 source.cut,
                 source.cut.system_time,
@@ -2716,9 +2731,21 @@ async fn eval_primary_columnar(
                     Ok(())
                 },
             )
-            .await?;
+            .await;
+            match visited {
+                // The slices of this key do not fit beside those of the keys before it, so the next page starts here.
+                Err(error) if is_unbounded(&error) && walk.end() => {
+                    slices.truncate(held);
+                    break 'page;
+                }
+                visited => visited?,
+            }
+            walk.observe(key, counted)?;
         }
-        if !found.exhausted { break; }
+        if !found.exhausted {
+            walk.end();
+            break;
+        }
         walk.drained(range)?;
     }
     source.record_zone_map_stats(local_stats);
@@ -7825,17 +7852,17 @@ mod covering_scan_tests {
         assert_eq!(rows[0].0.columns.get("seq"), Some(&TV::Int64(123)));
         assert_eq!(io.page_decodes(), 1, "unmodified key must skip newer run via membership and decode 1 leaf page");
 
-        // 5. Bounded persisted-scan protection still refuses with `ROW_PAGE_UNBOUNDED` when a shared
-        //    `RowWindowAllowance` is exhausted across IID-partitioned leaf pages.
+        // 5. A shared `RowWindowAllowance` that is exhausted across IID-partitioned leaf pages ends the walk after the
+        //    keys it gave out.
         let prefix_lo = row_key(place, U2_PREFIX.as_bytes());
         let prefix_hi = rtdb_value::index_key::successor(&prefix_lo);
         let prefix_range = TypedRange::between(&EntityId::Binary(prefix_lo), Some(&EntityId::Binary(prefix_hi))).unwrap();
         let prefix_seek = KeySeek { range: &prefix_range, reverse: false, wanted: Some(1) };
         let mut bounded = RowWindowAllowance::new(NonZeroUsize::MIN);
         let mut admission = files.read_budget().unwrap();
-        let mut refused = None;
-        for _ in 0..8 {
-            match seek_projected_with_zone_map(
+        let mut ended = false;
+        for _ in 0..16 {
+            let found = seek_projected_with_zone_map(
                 head.fold(),
                 &storage_pool,
                 &table,
@@ -7852,18 +7879,12 @@ mod covering_scan_tests {
                 |_| 0,
             )
             .await
-            {
-                Ok(_) => {}
-                Err(err) => {
-                    refused = Some(err);
-                    break;
-                }
-            }
+            .unwrap();
+            assert!(!found.exhausted);
+            ended = found.entries[0].is_empty();
+            if ended { break; }
         }
-        assert_eq!(
-            refused.expect("exhausting persisted row allowance must refuse").code,
-            rtdb_value::errors::ROW_PAGE_UNBOUNDED,
-        );
+        assert!(ended, "an exhausted allowance reads no further page");
     }
 
     #[tokio::test]
