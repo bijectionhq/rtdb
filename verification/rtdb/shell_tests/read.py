@@ -940,7 +940,7 @@ class ReadShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "sort-cutoff", "each version reuses its score and each term contributes once",
-            "if self.last_term != offset {", ("if true {",),
+            "posting_of(self.last_term, self.frequency, self.length, offset, frequency, length)", ("Posting::New",),
         )
         self.check_rejected_replacements(
             "sort-cutoff", "each version reuses its score and each term contributes once",

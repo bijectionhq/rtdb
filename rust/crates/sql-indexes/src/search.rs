@@ -23,6 +23,9 @@ use crate::common::{
     read_array, read_text, write_bytes,
 };
 
+mod term_walk;
+use term_walk::{Posting, posting_of, terms_met};
+
 /// Opaque payload carried on a search [`AccessClaim`] so [`SearchReader::read`] resolves every parameter
 /// directly from the bound parameters without evaluating expressions.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -213,8 +216,7 @@ fn term_counts(entry: &SignedEntry) -> Result<(u32, u32)> {
     Ok((u32::from_be_bytes(*frequency), stored_length(u32::from_be_bytes(*length) as usize)))
 }
 
-/// Terms are visited in query order. Each source contributes its entire
-/// frequency once even when several surviving pieces name the same posting.
+/// The score of one version so far. [`posting_of`] says which posting adds to it.
 struct VersionScore {
     last_term: usize,
     frequency: u32,
@@ -224,13 +226,15 @@ struct VersionScore {
 
 impl VersionScore {
     fn add(&mut self, rank: &rtdb_text::score::Scorer, offset: usize, frequency: u32, length: u32) -> Result<()> {
-        if self.length != length || (self.last_term == offset && self.frequency != frequency) {
-            return Err(Anomaly::from_code(rtdb_index::errors::CORRUPT_SECTION, "Inconsistent SQL search version counts"));
-        }
-        if self.last_term != offset {
-            self.total += rank.term_score(offset, frequency, length);
-            self.last_term = offset;
-            self.frequency = frequency;
+        match posting_of(self.last_term, self.frequency, self.length, offset, frequency, length) {
+            Posting::New => {
+                self.total += rank.term_score(offset, frequency, length);
+                self.last_term = offset;
+                self.frequency = frequency;
+            }
+            Posting::Repeated => {}
+            Posting::Inconsistent =>
+                return Err(Anomaly::from_code(rtdb_index::errors::CORRUPT_SECTION, "Inconsistent SQL search version counts")),
         }
         Ok(())
     }
@@ -273,13 +277,14 @@ impl IndexReader for SearchReader {
                     for entry in term_entries(&read, places, term, partition.bounds, now) {
                         check_cancellation(partition)?;
                         if term_counts(entry)?.0 < minimum { continue; }
-                        if offset == 0 {
-                            if let std::collections::btree_map::Entry::Vacant(slot) = hits.entry(entry.version) {
+                        let held = hits.get_mut(&entry.version);
+                        match (terms_met(held.as_deref().copied(), offset), held) {
+                            (Some(met), Some(held)) => *held = met,
+                            (Some(met), None) => {
                                 admission.charge(96)?;
-                                slot.insert(1);
+                                hits.insert(entry.version, met);
                             }
-                        } else if let Some(seen) = hits.get_mut(&entry.version).filter(|seen| **seen == offset) {
-                            *seen += 1;
+                            (None, _) => {}
                         }
                     }
                 }

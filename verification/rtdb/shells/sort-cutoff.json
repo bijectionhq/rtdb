@@ -37,7 +37,7 @@
       "paths": ["rust/crates/sql-indexes/src/search.rs"],
       "require": {
         "ordered text bounds use the admitted scorer and the signed posting's frequency and length": "(?s)let Some\\(rank\\) = partition\\.text_scorer\\.filter\\(\\|scorer\\| !scorer\\.query\\(\\)\\.has_patterns\\(\\)\\) else \\{\\s*return document_candidates\\(&read, places, partition, now\\);.*?let \\(frequency, length\\) = term_counts\\(entry\\)\\?;.*?total: rank\\.term_score\\(offset, frequency, length\\),.*?slot\\.get_mut\\(\\)\\.add\\(rank, offset, frequency, length\\)\\?;",
-        "each version reuses its score and each term contributes once": "(?s)if self\\.last_term != offset \\{\\s*self\\.total \\+= rank\\.term_score\\(offset, frequency, length\\);\\s*self\\.last_term = offset;.*?scores\\.get\\(&document\\.version\\)\\.map_or\\(0\\.0, \\|score\\| score\\.total\\)",
+        "each version reuses its score and each term contributes once": "(?s)match posting_of\\(self\\.last_term, self\\.frequency, self\\.length, offset, frequency, length\\) \\{\\s*Posting::New => \\{\\s*self\\.total \\+= rank\\.term_score\\(offset, frequency, length\\);\\s*self\\.last_term = offset;\\s*self\\.frequency = frequency;.*?scores\\.get\\(&document\\.version\\)\\.map_or\\(0\\.0, \\|score\\| score\\.total\\)",
         "posting lengths use the scalar length grid": "stored_length\\(u32::from_be_bytes\\(\\*length\\) as usize\\)"
       }
     },

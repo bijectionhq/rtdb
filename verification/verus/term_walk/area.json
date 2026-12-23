@@ -1,0 +1,51 @@
+{
+  "summary": "What one version makes of its postings in a SQL search read. A version is a candidate exactly where each required term has a posting of it, and each term adds to its score once, whatever the number of its slices.",
+  "caller_sources": [
+    "rust/crates/sql-indexes/src/search.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::production::terms_met": "rust/crates/sql-indexes/src/search/term_walk.rs",
+    "proof::production::posting_of": "rust/crates/sql-indexes/src/search/term_walk.rs",
+    "proof::laws::no_version_with_every_term_is_passed_over": "verification/verus/term_walk/laws.rs",
+    "proof::laws::each_term_adds_once": "verification/verus/term_walk/laws.rs"
+  },
+  "controls": {
+    "a_second_slice_puts_a_version_out": {
+      "defect": "A version with two slices of one term is out, and its document is missing from the answer.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-indexes/src/search/term_walk.rs",
+          "find": "        Some(count) => Some(count),",
+          "replace": "        Some(_) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-indexes/src/search/term_walk.rs",
+          "function": "terms_met",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_slice_adds_its_term_again": {
+      "defect": "Each slice of a posting adds its term to the score again.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-indexes/src/search/term_walk.rs",
+          "find": "        Posting::Repeated\n",
+          "replace": "        Posting::New\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-indexes/src/search/term_walk.rs",
+          "function": "posting_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

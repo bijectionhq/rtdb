@@ -4035,6 +4035,13 @@ verification/verus/log_relief/laws.rs	-	verus	keep	r-w1-core	RTDB.Writer.LogReli
 verification/verus/log_relief/laws.rs	log_relief	verus	keep	r-w1-core	RTDB.Writer.LogRelief relief/settles/releases: the next step that releases retained log from ten facts of the load (log_relief)	design	active
 verification/verus/log_relief/proof.rs	-	verus	keep	r-w1-core	RTDB.Writer.LogRelief relief/settles/releases: the next step that releases retained log from ten facts of the load (log_relief)	design	active
 verification/verus/log_relief/proof.rs	log_relief	verus	keep	r-w1-core	RTDB.Writer.LogRelief relief/settles/releases: the next step that releases retained log from ten facts of the load (log_relief)	design	active
+rust/crates/sql-indexes/src/search/term_walk.rs	term_walk	verus	keep	r-w4-query	each term of a version counts once, whatever the number of its slices [spec/index.allium; rtdb-sql-indexes]	design	active
+verification/verus/term_walk/area.json	-	verus	keep	r-w4-query	each term of a version counts once, whatever the number of its slices [spec/index.allium; rtdb-sql-indexes]	design	active
+verification/verus/term_walk/area.json	term_walk	verus	keep	r-w4-query	each term of a version counts once, whatever the number of its slices [spec/index.allium; rtdb-sql-indexes]	design	active
+verification/verus/term_walk/laws.rs	-	verus	keep	r-w4-query	each term of a version counts once, whatever the number of its slices [spec/index.allium; rtdb-sql-indexes]	design	active
+verification/verus/term_walk/laws.rs	term_walk	verus	keep	r-w4-query	each term of a version counts once, whatever the number of its slices [spec/index.allium; rtdb-sql-indexes]	design	active
+verification/verus/term_walk/proof.rs	-	verus	keep	r-w4-query	each term of a version counts once, whatever the number of its slices [spec/index.allium; rtdb-sql-indexes]	design	active
+verification/verus/term_walk/proof.rs	term_walk	verus	keep	r-w4-query	each term of a version counts once, whatever the number of its slices [spec/index.allium; rtdb-sql-indexes]	design	active
 rust/crates/format/src/dod/directory.rs	dod_directory	verus	keep	r-w1-core	whether the directory of a timestamp stream says what its pages hold	design	active
 verification/verus/dod_directory/area.json	-	verus	keep	r-w1-core	whether the directory of a timestamp stream says what its pages hold	design	active
 verification/verus/dod_directory/area.json	dod_directory	verus	keep	r-w1-core	whether the directory of a timestamp stream says what its pages hold	design	active
