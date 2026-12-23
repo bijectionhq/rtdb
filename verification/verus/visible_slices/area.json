@@ -57,9 +57,30 @@
     "proof::laws::a_gathered_version_loses_none": "verification/verus/visible_slices/laws.rs",
     "proof::laws::a_version_left_out_is_spare": "verification/verus/visible_slices/laws.rs",
     "proof::laws::a_gathered_history_keeps_the_newest": "verification/verus/visible_slices/laws.rs",
+    "proof::laws::no_offer_is_newer": "verification/verus/visible_slices/laws.rs",
+    "proof::laws::an_offered_instant_is_held": "verification/verus/visible_slices/laws.rs",
+    "proof::laws::two_histories_of_a_row_answer_alike": "verification/verus/visible_slices/laws.rs",
+    "proof::laws::a_history_answers_as_another": "verification/verus/visible_slices/laws.rs",
     "proof::laws::the_newest_event_covers_each_that_was_shown": "verification/verus/visible_slices/laws.rs"
   },
   "controls": {
+    "two_versions_without_an_order_share_an_instant": {
+      "defect": "Two versions without an order define one instant, so the source that offers its version first decides what the row shows.",
+      "mutate": [
+        {
+          "file": "verification/verus/visible_slices/laws.rs",
+          "find": "a != b && a.defines(at) && b.defines(at) ==> a.newer(b) || b.newer(a)",
+          "replace": "a != b && a.defines(at) && b.defines(at) ==> a.newer(b) || !a.newer(b)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/visible_slices/laws.rs",
+          "function": "a_history_answers_as_another",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "a_replaced_image_reaches_past_the_write": {
       "defect": "The replaced image is given past the end of the write, so a reader takes a slice from the row that still stands.",
       "mutate": [

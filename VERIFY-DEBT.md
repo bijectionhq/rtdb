@@ -7659,3 +7659,6 @@ It may name a row as stale because `glue.py` certifies the function; delete such
   Not run: `shell_gate.py`, `test_history_window_policy`. The index tables of SHELL-LAWS.md are owed.
 - **A typed read ends at the read time of the node (2026-12-23, unverified).** `typedReadTimeout` (five minutes, never zero) reaches `DataService` through `GrpcSettings.typed_read_time`, and `Admitted::ends_by_node_time` tells the handler which limit came.
   Owes a build of `rtdb-grpc`, `rtdb-adapter-server` and `rtdb-host` with its tests, `cargo test --locked -p rtdb-grpc --lib admission`, `cargo test --locked -p rtdb-adapter-server --lib data::service`, and `cargo test --locked -p rtdb-host --test config`.
+- refactor(read), 2026-12-23: `point_histories` has one route for any number of ids, and VISIBLE-SLICES-15 says that a row's history does not
+  depend on its batch. Not run: build, the area `visible_slices` and its control `two_versions_without_an_order_share_an_instant`,
+  `cargo test --locked -p rtdb-fold-persisted --lib a_row_has_one_history`. The index tables of TRACE.md are owed.

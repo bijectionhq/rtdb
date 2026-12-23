@@ -140,11 +140,8 @@ impl Reader<'_> {
         &self, table: &TableRef, slug: &TableSlug, file: &CatalogTrie, rows: &mut Rows<'_>, charge: &mut ChargeEvent<'_>,
     ) -> Result<()> {
         let open = rows.open_to(file.key.part(), file.written_through().map(|last| last.0));
-        let selected = match open.as_slice() {
-            [] => return Ok(()),
-            [one] => EventSelection::Span(*one, *one),
-            many => EventSelection::Selected(many),
-        };
+        if open.is_empty() { return Ok(()); }
+        let selected = EventSelection::Selected(&open);
         let check = || if self.cancellation.is_cancelled() { Err(point_cancelled()) } else { Ok(()) };
         check()?;
         let evidence = &self.snapshot.live().point_routes;
@@ -371,6 +368,27 @@ pub(super) mod tests {
     pub(crate) fn dated(through: u64) -> TrieKey { TrieKey::new(1, Some(CivilDate::from_epoch_day(0).unwrap()), Vec::new(), Version(through)).unwrap() }
 
     pub(crate) fn current(through: u64) -> TrieKey { TrieKey::new(1, None, Vec::new(), Version(through)).unwrap() }
+
+    #[tokio::test]
+    async fn a_row_has_one_history_alone_and_in_a_batch_and_a_batch_reads_a_page_once() {
+        let store = Store::new();
+        let rows: Vec<Iid> = (1..=9).map(|row| Iid([row; 16])).collect();
+        let page = rows.iter().flat_map(|&iid| {
+            [3, 2, 1].map(|at| StoredEvent { iid, ..version(at, Interval::ALL, put(at + i64::from(iid.0[0]))) })
+        }).collect();
+        let files = vec![store.file(1, current(3), vec![page]).await];
+        let histories = async |iids: &[Iid]| {
+            let (storage, io) = store.storage.observe_io();
+            let reader = Reader::whole(store.snapshot(files.clone()), &storage, Arc::clone(&store.memory));
+            (reader.point_histories(&store.table, iids, &mut |_| Ok(())).await.unwrap(), io.visited_pages())
+        };
+        let mut alone = Vec::new();
+        for &row in &rows { alone.extend(histories(&[row]).await.0); }
+        assert!(alone.iter().all(|history| history.len() == 3));
+        for count in [2, 8, 9] {
+            assert_eq!(histories(&rows[..count]).await, (alone[..count].to_vec(), 1));
+        }
+    }
 
     #[tokio::test]
     async fn a_write_of_a_row_with_a_hundred_thousand_versions_reads_one_page() {

@@ -563,6 +563,106 @@ proof fn a_gathered_history_keeps_the_newest(
     }
 }
 
+/// The history shows `offer` at the instant: it is the first version held that defines it.
+spec fn shows_at(held: Seq<Offer>, at: int, offer: Offer) -> bool {
+    exists|i: int| 0 <= i < held.len() && #[trigger] held[i] == offer && offer.defines(at) && !defined(held, i, at)
+}
+
+/// Two versions that define a common instant have an order. Only the pieces of one write share a rank, and they define
+/// no common instant.
+spec fn ranked(offered: spec_fn(Offer) -> bool) -> bool {
+    forall|a: Offer, b: Offer, at: int| #![trigger offered(a), offered(b), a.defines(at)]
+        offered(a) && offered(b) && a != b && a.defines(at) && b.defines(at) ==> a.newer(b) || b.newer(a)
+}
+
+/// The first version of `held` that defines the instant is no older than any offered one that does.
+proof fn no_offer_is_newer(
+    offered: spec_fn(Offer) -> bool, held: Seq<Offer>, settled: bool, from: int, to: int, at: int, i: int, other: Offer,
+)
+    requires
+        holds_of(offered, held, settled, from, to),
+        0 <= i < held.len(), held[i].defines(at), !defined(held, i, at),
+        offered(other), other.defines(at),
+    ensures !other.newer(held[i]),
+{
+    if held.contains(other) {
+        let j = choose|j: int| 0 <= j < held.len() && held[j] == other;
+        if j < i {
+            assert(held[j].defines(at));
+            assert(defined(held, i, at));
+        } else if i < j {
+            assert(!held[j].newer(held[i]));
+        }
+    } else {
+        assert(spare(held, settled, other));
+        if i < held.len() - 1 { assert(!held[held.len() - 1].newer(held[i])); }
+    }
+}
+
+/// An offered version that defines an instant of the window leaves the history with a first version that does.
+proof fn an_offered_instant_is_held(
+    offered: spec_fn(Offer) -> bool, held: Seq<Offer>, settled: bool, from: int, to: int, at: int, other: Offer, count: int,
+) -> (i: int)
+    requires
+        holds_of(offered, held, settled, from, to), from <= at < to, offered(other), other.defines(at),
+        0 <= count <= held.len(), !defined(held, count, at),
+    ensures count <= i < held.len(), held[i].defines(at), !defined(held, i, at),
+    decreases held.len() - count,
+{
+    if count == held.len() {
+        if held.contains(other) {
+            let j = choose|j: int| 0 <= j < held.len() && held[j] == other;
+            assert(held[j].defines(at));
+        } else {
+            assert(spare(held, settled, other));
+        }
+        assert(defined(held, held.len() as int, at));
+        count
+    } else if held[count].defines(at) {
+        count
+    } else {
+        assert forall|j: int| 0 <= j < count + 1 implies !(#[trigger] held[j]).defines(at) by {
+            if j < count && held[j].defines(at) { assert(defined(held, count, at)); }
+        }
+        an_offered_instant_is_held(offered, held, settled, from, to, at, other, count + 1)
+    }
+}
+
+/// VISIBLE-SLICES-15: two histories of one row that were offered the same versions show the same version at every instant of
+/// the window, or none. The order of the sources, the pages one of them left unread and the other rows of its batch leave
+/// no trace. So what a page shows of a row follows from the cut, the reader and the row, and not from its limit or batch.
+proof fn two_histories_of_a_row_answer_alike(
+    offered: spec_fn(Offer) -> bool, one: (Seq<Offer>, bool), two: (Seq<Offer>, bool), from: int, to: int, at: int, offer: Offer,
+)
+    requires
+        holds_of(offered, one.0, one.1, from, to), holds_of(offered, two.0, two.1, from, to), ranked(offered), from <= at < to,
+    ensures shows_at(one.0, at, offer) == shows_at(two.0, at, offer),
+{
+    if shows_at(one.0, at, offer) { a_history_answers_as_another(offered, one, two, from, to, at, offer); }
+    if shows_at(two.0, at, offer) { a_history_answers_as_another(offered, two, one, from, to, at, offer); }
+}
+
+proof fn a_history_answers_as_another(
+    offered: spec_fn(Offer) -> bool, one: (Seq<Offer>, bool), two: (Seq<Offer>, bool), from: int, to: int, at: int, offer: Offer,
+)
+    requires
+        holds_of(offered, one.0, one.1, from, to), holds_of(offered, two.0, two.1, from, to), ranked(offered), from <= at < to,
+        shows_at(one.0, at, offer),
+    ensures shows_at(two.0, at, offer),
+{
+    let i = choose|i: int| 0 <= i < one.0.len() && #[trigger] one.0[i] == offer && offer.defines(at) && !defined(one.0, i, at);
+    assert(one.0.contains(one.0[i]));
+    assert(offered(offer));
+    assert(!defined(two.0, 0, at));
+    let k = an_offered_instant_is_held(offered, two.0, two.1, from, to, at, offer, 0);
+    let found = two.0[k];
+    assert(two.0.contains(two.0[k]));
+    assert(offered(found));
+    no_offer_is_newer(offered, one.0, one.1, from, to, at, i, found);
+    no_offer_is_newer(offered, two.0, two.1, from, to, at, k, offer);
+    assert(found == offer);
+}
+
 // LAW: the newest of the erases shown covers each of them, in whatever order they came.
 pub fn the_newest_event_covers_each_that_was_shown(
     seen: crate::event_order::NewestEvent, first: crate::event_order::Key, second: crate::event_order::Key,

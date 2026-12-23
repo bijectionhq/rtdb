@@ -674,9 +674,11 @@ impl EventSelection<'_> {
         }
     }
 
+    /// The one id that the read wants, however the selection says it.
     pub(super) fn point(self) -> Option<Iid> {
         match self {
             Self::Span(lower, upper) if lower == upper => Some(lower),
+            Self::Selected([one]) => Some(*one),
             _ => None,
         }
     }

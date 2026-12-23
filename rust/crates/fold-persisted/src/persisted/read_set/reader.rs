@@ -478,22 +478,9 @@ impl<'a> Reader<'a> {
         Ok(events)
     }
 
-    /// Multiple point reads of one table share a trie walk and page decoding.
+    /// Every version of each of `iids` at or below the cut, newest first. The ids are distinct and increasing, and share one
+    /// walk of the files and one decoding of each page.
     pub(super) async fn point_histories(
-        &self, table: &TableRef, iids: &[Iid], charge: &mut ChargeEvent<'_>,
-    ) -> Result<Vec<Vec<StoredEvent>>> {
-        if iids.len() <= 8 {
-            let mut histories = Vec::with_capacity(iids.len());
-            for &iid in iids {
-                histories.push(self.events(table, (iid, iid), charge).await?);
-            }
-            return Ok(histories);
-        }
-        self.selected_histories(table, iids, charge).await
-    }
-
-    /// The caller supplies distinct identities in increasing order.
-    pub(super) async fn selected_histories(
         &self, table: &TableRef, iids: &[Iid], charge: &mut ChargeEvent<'_>,
     ) -> Result<Vec<Vec<StoredEvent>>> {
         let _scratch = self.memory.reserve(iids.len().saturating_mul(size_of::<Iid>() + size_of::<Vec<StoredEvent>>()))?;
