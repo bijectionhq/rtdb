@@ -1,0 +1,111 @@
+//! Which decision about the legal holds on a lost log is recorded, and what may be destroyed meanwhile. Verus area
+//! `loss_step`.
+
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+/// The recorded state, as one decision meets it.
+pub(super) enum Standing<D> {
+    Waiting,
+    /// The same decision is recorded.
+    Repeated,
+    /// Another decision `D` is recorded.
+    Other(D),
+    /// Nothing of the remains existed any more, so nothing was decided.
+    NothingLeft,
+}
+
+/// What a statement that no hold stands was read from.
+#[derive(Clone, Copy)]
+pub(super) struct Reading {
+    /// It rests on having read every commit up to the end.
+    pub(super) rests_on_the_end: bool,
+    /// Commits above the end may have been acknowledged.
+    pub(super) end_unknown: bool,
+    /// It was read in the successor, at a position that does not lie above the end.
+    pub(super) before_the_successor: bool,
+}
+
+/// What becomes of one decision.
+pub(super) enum Verdict<D> {
+    /// The record stays and answers.
+    Stands,
+    Record,
+    OtherLoss,
+    AlreadyDecided(D),
+    UnreadAboveEnd,
+    ReadTooEarly,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+/// A statement that no hold stands covers every hold that the lost log can have acknowledged.
+pub(super) open spec fn covers(reading: Reading) -> bool {
+    !(reading.rests_on_the_end && reading.end_unknown) && !reading.before_the_successor
+}
+
+}
+
+/// Judges a decision about the loss that the record names if `same_loss`. `reading` is absent where the decision does not
+/// rest on having read the holds.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    !same_loss <==> out is OtherLoss,
+    same_loss ==> (match standing {
+        Standing::Repeated | Standing::NothingLeft => out is Stands,
+        Standing::Other(decided) => out == Verdict::AlreadyDecided(decided),
+        Standing::Waiting => match reading {
+            None => out is Record,
+            Some(reading) => (out is Record <==> covers(reading)) && (out is Record || out is UnreadAboveEnd || out is ReadTooEarly),
+        },
+    }),
+))]
+pub(super) fn judge<D>(same_loss: bool, standing: Standing<D>, reading: Option<Reading>) -> Verdict<D> {
+    if !same_loss { return Verdict::OtherLoss; }
+    match standing {
+        Standing::Repeated | Standing::NothingLeft => Verdict::Stands,
+        Standing::Other(decided) => Verdict::AlreadyDecided(decided),
+        Standing::Waiting => match reading {
+            Some(reading) if reading.rests_on_the_end && reading.end_unknown => Verdict::UnreadAboveEnd,
+            Some(reading) if reading.before_the_successor => Verdict::ReadTooEarly,
+            _ => Verdict::Record,
+        },
+    }
+}
+
+/// What a pass may destroy of a lost database.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub enum LossRemains {
+    /// The database was not lost, or the decision about its loss is recorded.
+    Free,
+    /// Nobody decided yet. Whatever only the records above `end` name stays.
+    Kept { end: u64 },
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl LossRemains {
+    /// Whether what the record at `position` of the lost log names stays.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self matches LossRemains::Kept { end } && position > end)))]
+    pub(super) fn keeps_record(self, position: u64) -> bool {
+        match self { Self::Kept { end } => position > end, Self::Free => false }
+    }
+}
+
+/// What may go of a database, lost or not, whose loss record says whether it is settled and where the loss ends. Before a
+/// pass opened the record no end is known, so everything that a log record can name stays.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Free <==> !lost || (record matches Some(record) && record.0),
+    lost ==> (record matches Some(record) && !record.0 ==> out == LossRemains::Kept { end: record.1 }),
+    lost && record is None ==> out == LossRemains::Kept { end: 0 },
+))]
+pub(super) fn remains(lost: bool, record: Option<(bool, u64)>) -> LossRemains {
+    if !lost { return LossRemains::Free; }
+    match record {
+        Some((true, _)) => LossRemains::Free,
+        Some((false, end)) => LossRemains::Kept { end },
+        None => LossRemains::Kept { end: 0 },
+    }
+}

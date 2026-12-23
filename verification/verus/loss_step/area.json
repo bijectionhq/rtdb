@@ -1,0 +1,88 @@
+{
+  "summary": "What is left of a lost log stays until one decision about its legal holds is recorded, and that decision lasts. Premise: LossHolds::decide and CollectionRecords::loss_remains read the stored record of exactly this database, and the record changes by compare and swap.",
+  "caller_sources": [
+    "rust/crates/reclaim-ledger/src/collection/loss_holds.rs",
+    "rust/crates/erasure/src/passes/collection.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::loss_step::judge": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
+    "proof::loss_step::remains": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
+    "proof::loss_step::LossRemains::keeps_record": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
+    "proof::laws::an_open_loss_keeps_what_lies_above_its_end": "verification/verus/loss_step/laws.rs",
+    "proof::laws::a_recorded_decision_lasts": "verification/verus/loss_step/laws.rs",
+    "proof::laws::a_reading_that_misses_holds_records_nothing": "verification/verus/loss_step/laws.rs"
+  },
+  "controls": {
+    "an_unopened_loss_is_free": {
+      "defect": "A lost database whose wait no pass opened yet is destroyed.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
+          "find": "        None => LossRemains::Kept { end: 0 },",
+          "replace": "        None => LossRemains::Free,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
+          "function": "remains",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_early_reading_is_recorded": {
+      "defect": "A reading of the successor from before the holds came back frees the remains.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
+          "find": "            Some(reading) if reading.before_the_successor => Verdict::ReadTooEarly,\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
+          "function": "judge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_later_decision_replaces_the_first": {
+      "defect": "A second decision is recorded over the first.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
+          "find": "Standing::Other(decided) => Verdict::AlreadyDecided(decided),\n        Standing::Waiting",
+          "replace": "Standing::Other(_) => Verdict::Record,\n        Standing::Waiting"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
+          "function": "judge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_first_record_above_the_end_goes": {
+      "defect": "What a record above the end names is destroyed while the loss waits.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
+          "find": "Self::Kept { end } => position > end,",
+          "replace": "Self::Kept { .. } => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
+          "function": "keeps_record",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

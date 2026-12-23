@@ -897,6 +897,7 @@ mod frontier;
 pub mod keeper_release;
 use keeper_release::{DropsCompleted, journal_settles_log};
 mod loss_holds;
+mod loss_step;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod release;
 mod retirement;
@@ -945,10 +946,12 @@ impl SegmentRetirement {
 
 /// The segments that `standing` or a row of `journal` names and that no settled row ended.
 fn owed_a_drop(standing: impl Iterator<Item = u128>, journal: &[(Uuid, SegmentRetirement)]) -> BTreeSet<u128> {
-    let (settled, unsettled): (Vec<_>, Vec<_>) = journal.iter().partition(|(_, row)| row.state.deadline().is_some());
-    let mut owed: BTreeSet<u128> = standing.chain(unsettled.iter().map(|(segment, _)| segment.as_u128())).collect();
-    for (segment, _) in settled { owed.remove(&segment.as_u128()); }
-    owed
+    let standing: BTreeSet<u128> = standing.collect();
+    let rows: BTreeMap<u128, bool> =
+        journal.iter().map(|(segment, row)| (segment.as_u128(), row.state.deadline().is_some())).collect();
+    standing.iter().chain(rows.keys()).copied()
+        .filter(|segment| retirement::owes_a_drop(standing.contains(segment), rows.get(segment).copied()))
+        .collect()
 }
 
 /// The first position without a gap-free covering set of settled, expired segment keys.

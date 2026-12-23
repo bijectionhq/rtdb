@@ -88,6 +88,7 @@
     "proof::retirement::settles_before_barrier": "rust/crates/reclaim-ledger/src/collection/retirement.rs",
     "proof::retirement::sweep_step": "rust/crates/reclaim-ledger/src/collection/retirement.rs",
     "proof::retirement::extent_matches": "rust/crates/reclaim-ledger/src/collection/retirement.rs",
+    "proof::retirement::owes_a_drop": "rust/crates/reclaim-ledger/src/collection/retirement.rs",
     "proof::retirement::decide": "rust/crates/reclaim-ledger/src/collection/retirement.rs",
     "proof::laws::extent_refinement_is_observational": "verification/verus/reclaim_kernel/laws.rs",
     "proof::laws::row_preserves_evidence": "verification/verus/reclaim_kernel/laws.rs",
@@ -135,6 +136,23 @@
     "proof::laws::gap_excludes_overflow": "verification/verus/reclaim_kernel/laws.rs"
   },
   "controls": {
+    "a_named_segment_ignores_its_settled_row": {
+      "defect": "A segment whose drop is settled is dropped again because the head still names it.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/retirement.rs",
+          "find": "        Some(settled) => !settled,\n        None => standing,",
+          "replace": "        Some(settled) => standing || !settled,\n        None => standing,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/retirement.rs",
+          "function": "owes_a_drop",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "release_forgets_missed_member": {
       "defect": "Forget a dropped segment without reading its last genesis member.",
       "mutate": [

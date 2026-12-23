@@ -21,6 +21,8 @@ use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+pub use super::loss_step::LossRemains;
+use super::loss_step::{Reading, Standing, Verdict, judge, remains};
 use super::{COLLECTION_FORMAT, Claim, CollectionKey, CollectionRecords, DisposalEnd, StoredEnding, malformed_retirement};
 
 /// How long a loss waits for its decision before each pass over it raises an incident.
@@ -142,24 +144,28 @@ impl LossHolds {
     /// The state after `decision` about `named`, taken at `now`. The recorded decision answers its exact repeat and refuses
     /// any other. Where nothing was left to decide, that answers every decision and none is recorded.
     pub fn decide(&self, named: LossNamed, decision: LossHoldDecision, now: i64) -> std::result::Result<Self, LossDecisionRefusal> {
-        if named != self.loss { return Err(LossDecisionRefusal::OtherLoss); }
-        match self.state {
-            LossHoldState::Decided { decision: standing, .. } if standing == decision => return Ok(*self),
-            LossHoldState::Decided { decision, since_micros } => {
-                return Err(LossDecisionRefusal::AlreadyDecided { decision, since_micros });
-            }
-            LossHoldState::NothingLeft { .. } => return Ok(*self),
-            LossHoldState::Waiting { .. } => {}
+        let standing = match self.state {
+            LossHoldState::Decided { decision: standing, .. } if standing == decision => Standing::Repeated,
+            LossHoldState::Decided { decision, since_micros } => Standing::Other((decision, since_micros)),
+            LossHoldState::NothingLeft { .. } => Standing::NothingLeft,
+            LossHoldState::Waiting { .. } => Standing::Waiting,
+        };
+        let reading = match decision {
+            LossHoldDecision::NoneStands { database, position, basis } => Some(Reading {
+                rests_on_the_end: basis == NoneStandsBasis::ReadToEnd,
+                end_unknown: self.above_end == AboveEnd::Unknown,
+                before_the_successor: database == self.loss.successor && position <= self.loss.end,
+            }),
+            LossHoldDecision::Released { .. } | LossHoldDecision::NoInstallation => None,
+        };
+        match judge(named == self.loss, standing, reading) {
+            Verdict::Stands => Ok(*self),
+            Verdict::Record => Ok(Self { state: LossHoldState::Decided { decision, since_micros: now }, ..*self }),
+            Verdict::OtherLoss => Err(LossDecisionRefusal::OtherLoss),
+            Verdict::AlreadyDecided((decision, since_micros)) => Err(LossDecisionRefusal::AlreadyDecided { decision, since_micros }),
+            Verdict::UnreadAboveEnd => Err(LossDecisionRefusal::UnreadAboveEnd),
+            Verdict::ReadTooEarly => Err(LossDecisionRefusal::ReadTooEarly),
         }
-        if let LossHoldDecision::NoneStands { database, position, basis } = decision {
-            if basis == NoneStandsBasis::ReadToEnd && self.above_end == AboveEnd::Unknown {
-                return Err(LossDecisionRefusal::UnreadAboveEnd);
-            }
-            if database == self.loss.successor && position <= self.loss.end {
-                return Err(LossDecisionRefusal::ReadTooEarly);
-            }
-        }
-        Ok(Self { state: LossHoldState::Decided { decision, since_micros: now }, ..*self })
     }
 
     fn nothing_left(&self, now: i64) -> Self {
@@ -194,23 +200,13 @@ impl LossHolds {
     }
 }
 
-/// What a pass may destroy of a lost database.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum LossRemains {
-    /// The database was not lost, or the decision about its loss is recorded.
-    Free,
-    /// Nobody decided yet. Whatever only the records above `end` name stays.
-    Kept { end: u64 },
-}
-
 impl LossRemains {
     pub fn kept(self) -> bool { matches!(self, Self::Kept { .. }) }
 
     /// Whether `claims`, all those of one object, say that a record above the end can name it. The claim of an ended
     /// database protects nothing else.
     pub fn keeps(self, claims: &[Claim]) -> bool {
-        let Self::Kept { end } = self else { return false };
-        claims.iter().any(|claim| matches!(claim.claimant, Claimant::LogTail { position, .. } if position > end))
+        claims.iter().any(|claim| matches!(claim.claimant, Claimant::LogTail { position, .. } if self.keeps_record(position)))
     }
 }
 
@@ -231,12 +227,9 @@ impl CollectionRecords<'_> {
     /// What may go of a database that ended as `ended` says. Before a pass opened the wait, no end is known here, so
     /// everything that a log record can name stays.
     pub async fn loss_remains(&self, ended: &StoredEnding) -> Result<LossRemains> {
-        if ended.ending() != DisposalEnd::DeclaredLoss { return Ok(LossRemains::Free); }
-        Ok(match self.loss_holds(ended.database()).await? {
-            Some(record) if record.settled() => LossRemains::Free,
-            Some(record) => LossRemains::Kept { end: record.loss.end },
-            None => LossRemains::Kept { end: 0 },
-        })
+        let lost = ended.ending() == DisposalEnd::DeclaredLoss;
+        let record = if lost { self.loss_holds(ended.database()).await? } else { None };
+        Ok(remains(lost, record.map(|record| (record.settled(), record.loss.end))))
     }
 
     /// Records that the released loss `lost` waits for a decision, or reads what is recorded.

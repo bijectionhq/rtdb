@@ -330,6 +330,18 @@ pub(super) fn extent_matches(stored: SegmentExtent, expected: SegmentExtent) -> 
         }
 }
 
+/// Whether a segment is still owed a drop. Its journal row decides where one stands, `row` saying whether it is settled:
+/// a drop stores its row before the installed record forgets the segment. Without a row, a standing name owes one.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (match row { Some(settled) => !settled, None => standing }),
+))]
+pub(super) fn owes_a_drop(standing: bool, row: Option<bool>) -> bool {
+    match row {
+        Some(settled) => !settled,
+        None => standing,
+    }
+}
+
 /// Recompute both permission and evidence against the row just observed.
 /// A send must supply all known evidence. Terminal work and settlement
 /// may keep stronger ancestry from the row, always on the same span.
