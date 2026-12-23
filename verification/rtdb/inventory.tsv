@@ -3981,6 +3981,11 @@ verification/verus/pause_step/laws.rs	-	verus	keep	r-w1-core	The pause of a repe
 verification/verus/pause_step/laws.rs	pause_step	verus	keep	r-w1-core	The pause of a repeated writer step: the first one, then doubled up to the longest (pause_step)	design	active
 verification/verus/pause_step/proof.rs	-	verus	keep	r-w1-core	The pause of a repeated writer step: the first one, then doubled up to the longest (pause_step)	design	active
 verification/verus/pause_step/proof.rs	pause_step	verus	keep	r-w1-core	The pause of a repeated writer step: the first one, then doubled up to the longest (pause_step)	design	active
+rust/crates/tx/src/replay/control_order.rs	control_order	verus	keep	r-w1-core	RTDB.Env replay placement: a control record stands where the folded state admits it [spec/transaction.allium; rtdb-tx]	design	active
+verification/verus/control_order/area.json	-	verus	keep	r-w1-core	RTDB.Env replay placement: a control record stands where the folded state admits it [spec/transaction.allium; rtdb-tx]	design	active
+verification/verus/control_order/area.json	control_order	verus	keep	r-w1-core	RTDB.Env replay placement: a control record stands where the folded state admits it [spec/transaction.allium; rtdb-tx]	design	active
+verification/verus/control_order/proof.rs	-	verus	keep	r-w1-core	RTDB.Env replay placement: a control record stands where the folded state admits it [spec/transaction.allium; rtdb-tx]	design	active
+verification/verus/control_order/proof.rs	control_order	verus	keep	r-w1-core	RTDB.Env replay placement: a control record stands where the folded state admits it [spec/transaction.allium; rtdb-tx]	design	active
 rust/crates/cell/src/decide/terminal_step.rs	terminal_step	verus	keep	r-w1-core	What a terminal seal compares before it ends a database in favour of its successor [rtdb-cell]	design	active
 verification/verus/terminal_step/area.json	-	verus	keep	r-w1-core	What a terminal seal compares before it ends a database in favour of its successor [rtdb-cell]	design	active
 verification/verus/terminal_step/area.json	terminal_step	verus	keep	r-w1-core	What a terminal seal compares before it ends a database in favour of its successor [rtdb-cell]	design	active

@@ -54,7 +54,7 @@
         "rust/crates/tx/src/replay.rs"
       ],
       "require": {
-        "fork genesis checks physical adjacency and the selected version of its authenticated fold": "if self\\.root\\.is_some\\(\\) \\|\\| next\\(Lsn\\(catalog\\.through\\.0\\)\\)\\.ok\\(\\) != Some\\(lsn\\)\\s+\\|\\| self\\.head\\.0\\.checked_add\\(1\\) != Some\\(lsn\\.0\\)\\s+\\|\\| meta\\.birth_edge\\(\\) != Some\\(expected\\)\\s+\\|\\| meta\\.inherited_birth_version\\(\\) != Some\\(fork\\.selected_version\\(\\)\\)"
+        "fork genesis checks physical adjacency and the selected version of its authenticated fold": "if !control_order::opens_fork\\(self\\.root\\.is_some\\(\\), catalog\\.through\\.0, self\\.head\\.0, lsn\\.0\\)\\s+\\|\\| meta\\.birth_edge\\(\\) != Some\\(expected\\)\\s+\\|\\| meta\\.inherited_birth_version\\(\\) != Some\\(fork\\.selected_version\\(\\)\\)"
       }
     },
     {

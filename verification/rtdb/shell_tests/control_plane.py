@@ -4688,8 +4688,6 @@ class ControlPlaneShellTests(ShellCase):
              "if fork.child().0 != log.database().into_bytes() || lost.0 != predecessor {", "if fork.child().0 != log.database().into_bytes() {"),
             ("the birth proof verifies the childs opening at its singleton batch", "self.frame.verify(&self.witness, self.witness.genesis.base)",
              "self.frame.verify(&self.witness, seal.last)"),
-            ("scoped cold restore replay compares the restored root and marker in physical log positions",
-             "|| next(Lsn(at.0)).ok() != Some(lsn)", "|| at.0.checked_add(1) != Some(frame_version.0)"),
             ("a parked restore exposes its authenticated marker at the same physical LSN as the parked head",
              "if parked != opening.fields.marker_position {", "if parked.0 != opening.fields.marker_version.0 {"),
             ("a parked restore exposes its authenticated marker at the same physical LSN as the parked head",

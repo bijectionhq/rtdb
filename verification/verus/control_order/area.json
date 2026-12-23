@@ -1,0 +1,120 @@
+{
+  "summary": "Where replay lets a control record stand: the horizon is the least of the history floor, the holds and the pins; a cold replacement follows the root it was planned over, outside a flush cut; a fork's first record stands directly after its parent's end; a restore's record is its successor's own, directly after the end it cut, with the cap of its cut; and one record carries a custody dependency.",
+  "caller_sources": [
+    "rust/crates/tx/src/replay.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::control_order::horizon": "rust/crates/tx/src/replay/control_order.rs",
+    "proof::control_order::follows_its_plan": "rust/crates/tx/src/replay/control_order.rs",
+    "proof::control_order::opens_fork": "rust/crates/tx/src/replay/control_order.rs",
+    "proof::control_order::RestorePlace::agrees": "rust/crates/tx/src/replay/control_order.rs",
+    "proof::control_order::one_carrier": "rust/crates/tx/src/replay/control_order.rs"
+  },
+  "controls": {
+    "a_pin_does_not_hold_the_horizon": {
+      "defect": "A pinned reader's versions are above the horizon that compaction drops to.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/control_order.rs",
+          "find": "Some(pinned) if pinned < held => pinned,",
+          "replace": "Some(pinned) if false && pinned < held => pinned,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/control_order.rs",
+          "function": "horizon",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_replacement_lands_in_a_flush_cut": {
+      "defect": "A cold replacement is published while a flush cut waits.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/control_order.rs",
+          "find": "-> bool { !cutting && planned < at }",
+          "replace": "-> bool { planned < at }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/control_order.rs",
+          "function": "follows_its_plan",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_fork_skips_a_position": {
+      "defect": "A fork's first record leaves a gap after its parent's end.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/control_order.rs",
+          "find": "!rooted && inherited < at && at - inherited == 1 && head",
+          "replace": "!rooted && inherited < at && head"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/control_order.rs",
+          "function": "opens_fork",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "another_epoch_restores": {
+      "defect": "A restore that names another successor than its writer is folded.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/control_order.rs",
+          "find": "        self.successor == self.epoch && self.cut_end < self.at",
+          "replace": "        self.cut_end < self.at"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/control_order.rs",
+          "function": "agrees",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_restore_loses_its_cap": {
+      "defect": "A cut without a time takes any cap.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/control_order.rs",
+          "find": "let capped = match self.time { Some(time) => time == self.cap, None => self.cap == i64::MIN || self.of_birth };",
+          "replace": "let capped = match self.time { Some(time) => time == self.cap, None => true };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/control_order.rs",
+          "function": "agrees",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "two_carriers_commit": {
+      "defect": "A dependency with two committing records is folded.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/control_order.rs",
+          "find": "if transaction { !restore && !stamped }",
+          "replace": "if transaction { !restore || !stamped }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/control_order.rs",
+          "function": "one_carrier",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

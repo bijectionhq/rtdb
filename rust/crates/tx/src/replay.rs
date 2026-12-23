@@ -51,6 +51,7 @@ mod birth;
 pub mod chain;
 mod checkpoint;
 mod charges;
+mod control_order;
 mod cut;
 mod decided;
 mod evidence;
@@ -806,13 +807,15 @@ impl Committed {
         )
     }
 
-    /// Folds a Store hold change into the head's fold metadata, where a root carries it.
     /// The replayable upper bound for a publication's horizon.
     /// The serving writer also checks the leases in its epoch before appending.
     pub fn compaction_horizon(&self) -> Timestamp {
         let head = self.transactions.head();
-        [Some(head.catalog().fold().read_floor()), head.meta.oldest_scoped_hold_floor(), head.meta.oldest_pin()]
-            .into_iter().flatten().min().unwrap_or(Timestamp::MIN)
+        Timestamp(control_order::horizon(
+            head.catalog().fold().read_floor().0,
+            head.meta.oldest_scoped_hold_floor().map(|held| held.0),
+            head.meta.oldest_pin().map(|pinned| pinned.0),
+        ))
     }
 
     fn checkpoint_image(
@@ -2081,8 +2084,7 @@ impl Committed {
                 evidence: catalog.root,
             };
             let meta = &self.transactions.head().meta;
-            if self.root.is_some() || next(Lsn(catalog.through.0)).ok() != Some(lsn)
-                || self.head.0.checked_add(1) != Some(lsn.0)
+            if !control_order::opens_fork(self.root.is_some(), catalog.through.0, self.head.0, lsn.0)
                 || meta.birth_edge() != Some(expected)
                 || meta.inherited_birth_version() != Some(fork.selected_version())
             {
@@ -2157,13 +2159,12 @@ impl Committed {
                             let proof = scope.proof.as_ref().ok_or_else(|| invalid("A restore frame has no receipt for its surviving cut"))?;
                             let meta = &self.transactions.head().meta;
                             let matches_basis = crate::restore_proof::matches_folded_basis(meta, proof, position, self.stream.version(Lsn(0))?);
+                            let place = control_order::RestorePlace {
+                                successor: scope.successor_epoch, epoch: entry.epoch.0, cut_end: at.0, at: lsn.0,
+                                time: scope.cut_time_micros, cap, of_birth: matches!(proof, RestoreCutProof::ForkBirth(_)),
+                            };
                             if scope.database != self.transactions.head().cut().basis.database_id()
-                                || scope.successor_epoch != entry.epoch.0 || next(Lsn(at.0)).ok() != Some(lsn)
-                                || scope.cut_time_micros.map_or(
-                                    cap != i64::MIN && !matches!(proof, RestoreCutProof::ForkBirth(_)),
-                                    |time| time != cap,
-                                )
-                                || !matches_basis
+                                || !place.agrees() || !matches_basis
                             {
                                 return Err(invalid("A restore frame disagrees with its scope or cut"));
                             }
@@ -2201,14 +2202,14 @@ impl Committed {
                     }
                     if !self.rooted_catalog(lsn) && !self.folded_into_opened_root(frame_version, &CatalogEvent::Publish(publication.clone()))? {
                         if let Some(cold) = publication.cold_replacement() {
-                            if self.cut.is_some() || cold.through >= lsn.0 {
+                            if !control_order::follows_its_plan(cold.through, lsn.0, self.cut.is_some()) {
                                 return Err(invalid("Cold retirement must follow its planning root outside a flush cut"));
                             }
                             // The ordered record embeds the checked manifest. Opening its objects is
                             // a dependency of historical reads and collection, not of receipt recovery.
                         }
                         if let Some(cold) = publication.cold_successor()
-                            && (self.cut.is_some() || cold.through >= lsn.0)
+                            && !control_order::follows_its_plan(cold.through, lsn.0, self.cut.is_some())
                         {
                             return Err(invalid("A cold manifest's successor must follow its planning root outside a flush cut"));
                         }
@@ -2347,12 +2348,12 @@ impl Committed {
                 }
                 <rtdb_fold_persisted::history::custody_edep::CustodyEdep as rtdb_value::schema::Schema>::NAME => {
                     use rtdb_value::schema::Schema;
-                    let carriers = [
-                        rtdb_fold_persisted::sections::TxBatch::NAME,
-                        rtdb_history::lineage::Restored::NAME,
-                        rtdb_fold_persisted::history::custody_edep::EdepHeadRestore::NAME,
-                    ];
-                    if carriers.into_iter().filter(|family| entry.sections.section(family).is_some()).count() != 1 {
+                    let carries = |family: &str| entry.sections.section(family).is_some();
+                    if !control_order::one_carrier(
+                        carries(rtdb_fold_persisted::sections::TxBatch::NAME),
+                        carries(rtdb_history::lineage::Restored::NAME),
+                        carries(rtdb_fold_persisted::history::custody_edep::EdepHeadRestore::NAME),
+                    ) {
                         return Err(invalid("A custody dependency section requires one committing carrier"));
                     }
                 }

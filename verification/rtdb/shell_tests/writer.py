@@ -985,7 +985,7 @@ class WriterShellTests(ShellCase):
     def test_an_offset_fork_genesis_authenticates_the_inherited_version_and_physical_successor(self):
         for shell, law, original, mutant in (
             ("restore-scales", "fork genesis checks physical adjacency and the selected version of its authenticated fold",
-             "next(Lsn(catalog.through.0)).ok() != Some(lsn)", "catalog.through.0.checked_add(1) != Some(frame_version.0)"),
+             "catalog.through.0, self.head.0, lsn.0)", "catalog.through.0, self.head.0, frame_version.0)"),
             ("restore-scales", "fork genesis checks physical adjacency and the selected version of its authenticated fold",
              "|| meta.inherited_birth_version() != Some(fork.selected_version())", ""),
             ("restore-scales", "the writer signs the inherited version of its authenticated cold birth",
