@@ -108,7 +108,7 @@ impl PageDirectory {
         memory: &Arc<MemoryBudget>,
     ) -> Result<Self> {
         let mut directory = Self::capture_bytes(data, memory)?;
-        let decoder = decoder(&directory.footer, directory.footer_start)?;
+        let decoder = decoder(&directory.footer, directory.footer_start, invalid)?;
         let zone_map_salt = derive_zone_map_salt(unit_salt);
         let mut pages = Vec::with_capacity(decoder.page_count());
         for page in 0..decoder.page_count() {
@@ -131,7 +131,7 @@ impl PageDirectory {
         footer_start: u64, footer: Vec<u8>, charge: Arc<MemoryReservation>,
         mut digest_frame: impl FnMut(Range<u64>) -> Result<[u8; DIGEST_LEN]>,
     ) -> Result<Self> {
-        let decoder = decoder(&footer, footer_start)?;
+        let decoder = decoder(&footer, footer_start, invalid)?;
         let mut digests = Vec::with_capacity(decoder.page_count());
         for page in 0..decoder.page_count() {
             digests.push(digest_frame(decoder.page_range(page)?)?);
@@ -307,7 +307,7 @@ impl PageDirectory {
         encoded: &str, reserve: impl FnOnce(usize) -> Result<Arc<MemoryReservation>>,
     ) -> Result<(Self, PageDecoder)> {
         let charge = reserve(allocation_bound(encoded.len())?)?;
-        let bytes = STANDARD.decode(encoded).map_err(invalid)?;
+        let bytes = STANDARD.decode(encoded).map_err(damaged)?;
         Self::decode_bytes(&bytes, charge)
     }
 
@@ -317,7 +317,7 @@ impl PageDirectory {
 
     pub(crate) fn decode_bytes(bytes: &[u8], charge: Arc<MemoryReservation>) -> Result<(Self, PageDecoder)> {
         let Some(header) = bytes.get(..HEADER_LEN) else {
-            return Err(invalid("Unknown page directory format"));
+            return Err(damaged("Unknown page directory format"));
         };
         enum FormatVersion { V1, V2, V3 }
         let version = if header.starts_with(MAGIC) {
@@ -327,30 +327,30 @@ impl PageDirectory {
         } else if header.starts_with(MAGIC_V3) {
             FormatVersion::V3
         } else {
-            return Err(invalid("Unknown page directory format"));
+            return Err(damaged("Unknown page directory format"));
         };
         let mut place = header.get(8..).unwrap_or_default();
         let (Some(footer_start), Some(footer_length)) = (field::u64_le(&mut place), field::u32_le(&mut place)) else {
-            return Err(invalid("Unknown page directory format"));
+            return Err(damaged("Unknown page directory format"));
         };
         let footer_length = footer_length as usize;
-        let footer_end = HEADER_LEN.checked_add(footer_length).ok_or_else(|| invalid("Run directory length overflow"))?;
-        let footer = bytes.get(HEADER_LEN..footer_end).ok_or_else(|| invalid("Run directory is truncated"))?;
-        let decoder = decoder(footer, footer_start)?;
+        let footer_end = HEADER_LEN.checked_add(footer_length).ok_or_else(|| damaged("Run directory length overflow"))?;
+        let footer = bytes.get(HEADER_LEN..footer_end).ok_or_else(|| damaged("Run directory is truncated"))?;
+        let decoder = decoder(footer, footer_start, damaged)?;
         let digest_bytes = decoder.page_count().checked_mul(DIGEST_LEN)
-            .ok_or_else(|| invalid("Frame digest length overflow"))?;
+            .ok_or_else(|| damaged("Frame digest length overflow"))?;
         let mut rest = bytes.get(footer_end..).unwrap_or_default();
         let digest_slice = field::take(&mut rest, digest_bytes)
-            .ok_or_else(|| invalid("Frame digest count differs from page count"))?;
+            .ok_or_else(|| damaged("Frame digest count differs from page count"))?;
 
         let (has_audit, has_zone_maps) = match version {
             FormatVersion::V1 => (false, false),
             FormatVersion::V2 => (true, false),
             FormatVersion::V3 => {
                 let [flags] = field::array(&mut rest)
-                    .ok_or_else(|| invalid("V3 page directory section flags truncated"))?;
+                    .ok_or_else(|| damaged("V3 page directory section flags truncated"))?;
                 if (flags & !V3_KNOWN_SECTIONS) != 0 {
-                    return Err(invalid("Unknown V3 page directory section flags"));
+                    return Err(damaged("Unknown V3 page directory section flags"));
                 }
                 ((flags & V3_SECTION_AUDIT) != 0, (flags & V3_SECTION_ZONE_MAPS) != 0)
             }
@@ -358,17 +358,17 @@ impl PageDirectory {
 
         let audit = if has_audit {
             let dir_salt = field::array(&mut rest)
-                .ok_or_else(|| invalid("Audit page directory is truncated"))?;
+                .ok_or_else(|| damaged("Audit page directory is truncated"))?;
             let expected = decoder.page_count().checked_mul(PAGE_AUDIT_ENTRY_LEN)
-                .ok_or_else(|| invalid("Audit page directory length overflow"))?;
+                .ok_or_else(|| damaged("Audit page directory length overflow"))?;
             let mut entries = field::take(&mut rest, expected)
-                .ok_or_else(|| invalid("Audit page entry count differs from page count"))?;
+                .ok_or_else(|| damaged("Audit page entry count differs from page count"))?;
             let mut pages = Vec::with_capacity(decoder.page_count());
             for _ in 0..decoder.page_count() {
                 let page_salt = field::array(&mut entries)
-                    .ok_or_else(|| invalid("Audit page entry is truncated"))?;
+                    .ok_or_else(|| damaged("Audit page entry is truncated"))?;
                 let row_root = TreeRoot::take(&mut entries)
-                    .ok_or_else(|| invalid("Audit page row root is invalid"))?;
+                    .ok_or_else(|| damaged("Audit page row root is invalid"))?;
                 pages.push(PageAuditEntry { page_salt, row_root });
             }
             Some(PageDirectoryAudit { dir_salt, pages })
@@ -378,15 +378,15 @@ impl PageDirectory {
 
         let zone_maps = if has_zone_maps {
             let zone_map_salt = field::array(&mut rest)
-                .ok_or_else(|| invalid("Zone map page directory is truncated"))?;
+                .ok_or_else(|| damaged("Zone map page directory is truncated"))?;
             let expected = decoder.page_count().checked_mul(PAGE_ZONE_MAP_LEN)
-                .ok_or_else(|| invalid("Zone map page directory length overflow"))?;
+                .ok_or_else(|| damaged("Zone map page directory length overflow"))?;
             let mut entries = field::take(&mut rest, expected)
-                .ok_or_else(|| invalid("Zone map page count differs from page count"))?;
+                .ok_or_else(|| damaged("Zone map page count differs from page count"))?;
             let mut pages = Vec::with_capacity(decoder.page_count());
             for _ in 0..decoder.page_count() {
                 let entry = field::array(&mut entries)
-                    .ok_or_else(|| invalid("Zone map page entry is truncated"))?;
+                    .ok_or_else(|| damaged("Zone map page entry is truncated"))?;
                 pages.push(PageZoneMap::decode(&entry)?);
             }
             let lattice = CompiledLabelLattice::decode(&mut rest, &pages)?;
@@ -396,10 +396,10 @@ impl PageDirectory {
         };
 
         if !rest.is_empty() {
-            return Err(invalid("Trailing bytes in page directory"));
+            return Err(damaged("Trailing bytes in page directory"));
         }
         footer_start.checked_add(footer_length as u64).and_then(|length| length.checked_add(10))
-            .ok_or_else(|| invalid("Run file length overflow"))?;
+            .ok_or_else(|| damaged("Run file length overflow"))?;
         Ok((Self {
             footer_start, footer: footer.to_vec(),
             digests: digest_slice.as_chunks::<DIGEST_LEN>().0.to_vec(),
@@ -448,7 +448,7 @@ impl PageDirectory {
 pub(crate) fn verify_frame(published: &[[u8; DIGEST_LEN]], page: usize, bytes: &[u8]) -> Result<()> {
     if page >= published.len() { return Err(invalid("Page is outside the published directory")); }
     if !frame_is(published, page, &frame_digest([bytes])) {
-        return Err(Anomaly::from_code(crate::errors::FRAME_DIGEST, "Arrow frame differs from its published digest"));
+        return Err(crate::errors::FRAME_DIGEST.because("Arrow frame differs from its published digest"));
     }
     Ok(())
 }
@@ -464,13 +464,14 @@ fn read_frame(mut reader: impl Read, mut remaining: u64, buffer: &mut [u8], mut 
     Ok(())
 }
 
-fn decoder(footer: &[u8], footer_start: u64) -> Result<PageDecoder> {
+/// The pages of a footer. `refuse` tells a stored footer from that of a file that is being written.
+fn decoder(footer: &[u8], footer_start: u64, refuse: fn(&'static str) -> Anomaly) -> Result<PageDecoder> {
     let decoder = PageDecoder::from_footer(footer, footer_start, None)?;
-    if decoder.dictionary_count() != 0 { return Err(invalid("Run frames require an independently decodable schema")); }
+    if decoder.dictionary_count() != 0 { return Err(refuse("Run frames require an independently decodable schema")); }
     let mut end = 0;
     for page in 0..decoder.page_count() {
         let range = decoder.page_range(page)?;
-        if range.is_empty() || range.start < end { return Err(invalid("Run page ranges overlap or are empty")); }
+        if range.is_empty() || range.start < end { return Err(refuse("Run page ranges overlap or are empty")); }
         end = range.end;
     }
     Ok(decoder)
@@ -480,6 +481,8 @@ fn allocation_bound(encoded_bytes: usize) -> Result<usize> {
     encoded_bytes.checked_mul(16).and_then(|bytes| bytes.checked_add(65_536))
         .ok_or_else(|| invalid("Page directory allocation exceeds addressable memory"))
 }
+
+fn damaged(error: impl std::fmt::Display) -> Anomaly { crate::errors::CORRUPT_PAGE_DIRECTORY.because(error) }
 
 fn invalid(message: impl std::fmt::Display) -> Anomaly {
     Anomaly::from_code(crate::errors::PAGE_DIRECTORY, message.to_string())
@@ -509,7 +512,7 @@ mod tests {
         assert_eq!(directory.file_size(), data.len() as u64);
         directory.verify(1, &data[frame.clone()]).unwrap();
         data[frame.end - 1] ^= 1;
-        assert_eq!(directory.verify(1, &data[frame]).unwrap_err().code.name, "rtdb.format/frame-digest");
+        assert_eq!(directory.verify(1, &data[frame]).unwrap_err().code, crate::errors::FRAME_DIGEST.code());
     }
 
     #[test]
@@ -537,7 +540,7 @@ mod tests {
         assert_eq!(file.read_page(1).unwrap_err().code.name, "rtdb.format/frame-digest");
 
         let shorter = write_file(&first.schema(), &[first]).unwrap();
-        assert_eq!(open(&shorter).hold_to(&directory, &published, &memory).unwrap_err().code.name, crate::errors::PAGE_DIRECTORY.name);
+        assert_eq!(open(&shorter).hold_to(&directory, &published, &memory).unwrap_err().code, crate::errors::CORRUPT_PAGE_DIRECTORY.code());
     }
 
     #[test]

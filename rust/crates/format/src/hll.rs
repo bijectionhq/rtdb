@@ -28,12 +28,12 @@ impl Hll {
     pub fn from_bytes(bytes: Vec<u8>) -> Result<Self> {
         let count = bytes.len() / 4;
         if bytes.len() % 4 != 0 || !count.is_power_of_two() || !(2..=(1 << 20)).contains(&count) {
-            return Err(invalid("HLL must contain a power-of-two array of big-endian i32 registers"));
+            return Err(damaged("HLL must contain a power-of-two array of big-endian i32 registers"));
         }
         let bits = count.trailing_zeros();
         for register in bytes.chunks_exact(4) {
-            let value = i32::from_be_bytes(register.try_into().map_err(invalid)?);
-            if !register_step::is_register(value, bits) { return Err(invalid("HLL register is outside its hash-width range")); }
+            let value = i32::from_be_bytes(register.try_into().map_err(damaged)?);
+            if !register_step::is_register(value, bits) { return Err(damaged("HLL register is outside its hash-width range")); }
         }
         Ok(Self { bytes })
     }
@@ -204,6 +204,8 @@ fn cell_hash(reader: &ColumnPresence<'_>, field: &Field, array: &dyn Array, row:
     }
     Ok(None)
 }
+
+fn damaged(error: impl std::fmt::Display) -> Anomaly { crate::errors::CORRUPT_HLL.because(error) }
 
 fn invalid(error: impl std::fmt::Display) -> Anomaly {
     Anomaly::from_code(crate::errors::INVALID_HLL, error.to_string())

@@ -422,6 +422,8 @@
 -- Where such a file records a page directory, it has as many leaves as the directory has pages.
 -- Where it records none, as beside a cold Parquet file, it has as many leaves as the data file has pages, which a read, an erase and a merge compare when they open the data file.
 -- A stored file that breaks this is refused as a corrupt object that names the file and the node or the page, because a read of it would lose rows or repeat them.
+-- A run index, a page directory, a page summary, an entity history, column metadata, a Bloom filter or a sketch that does not decode, and a page that differs from its recorded digest, is a corrupt object and never a mistake of the caller.
+-- A read that failed before the bytes were seen is no corrupt object, unless the file ends before them.
 -- Each zone-map section includes a canonical sorted dictionary of full salted label digests and one 128-bit mask per page, or sorted full digest lists per page when the directory exceeds 128 distinct identities.
 -- For every nonempty page claiming complete label coverage, decoding rejects an empty tag set or a tag union inconsistent with the salted page Bloom summary.
 -- Compaction automatically computes salted per-page `PageZoneMap` summaries using a fresh per-run salt and emits `RTDBDIR3` page directories (indexing row `_place` with `FLAG_PLACE_LABELS` on ungoverned tables and the declared visibility column on governed tables, while widening `Erase` pages across all valid time).

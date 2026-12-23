@@ -62,9 +62,9 @@ impl HistoryRoot {
         let mut rest = bytes;
         let (Some(offset), Some(length), Some(digest), []) =
             (field::u64_le(&mut rest), field::u32_le(&mut rest), field::array(&mut rest), rest)
-        else { return Err(invalid("Entity history root has the wrong length")); };
+        else { return Err(damaged("Entity history root has the wrong length")); };
         if length < 44 || length as usize > MAX_ROOT_BYTES || offset.checked_add(u64::from(length)) != u64::try_from(object_size).ok() {
-            return Err(invalid("Entity history root lies outside its object"));
+            return Err(damaged("Entity history root lies outside its object"));
         }
         Ok(Self { offset, length, digest })
     }
@@ -107,7 +107,7 @@ impl HistoryRange {
     pub fn read(self, bytes: Buffer) -> Result<HistoryPage> {
         let batch = self.read_batch(bytes, schema())?;
         if batch.columns().iter().take(6).any(|array| array.null_count() != 0) {
-            return Err(invalid("Entity history contains a null header"));
+            return Err(damaged("Entity history contains a null header"));
         }
         Ok(HistoryPage {
             iids: binary(&batch, 0)?.clone(),
@@ -131,32 +131,32 @@ impl HistoryRange {
 
     fn verified_footer(self, bytes: &[u8]) -> Result<(arrow_ipc::Footer<'_>, usize)> {
         verify(bytes, self.length, self.digest)?;
-        let place = footer_in(bytes).map_err(invalid)?;
+        let place = footer_in(bytes).map_err(damaged)?;
         let footer_length = place.len();
-        let footer = arrow_ipc::root_as_footer(bytes.get(place).ok_or_else(|| invalid("Arrow footer passes its file"))?)
-            .map_err(|error| invalid(format!("Unable to get root as footer: {error:?}")))?;
+        let footer = arrow_ipc::root_as_footer(bytes.get(place).ok_or_else(|| damaged("Arrow footer passes its file"))?)
+            .map_err(|error| damaged(format!("Unable to get root as footer: {error:?}")))?;
         Ok((footer, footer_length))
     }
 
     fn check_rows(self, batch: &RecordBatch) -> Result<()> {
         let iids = binary(batch, 0)?;
         if iids.null_count() != 0 || !is_fenced(ids(iids), self.rows as usize, &self.first.0, &self.last.0) {
-            return Err(invalid("History range has other rows or IID fences than its directory states"));
+            return Err(damaged("History range has other rows or IID fences than its directory states"));
         }
         Ok(())
     }
 }
 
 fn footer_schema<'a>(footer: arrow_ipc::Footer<'a>) -> Result<arrow_ipc::Schema<'a>> {
-    let stored = footer.schema().ok_or_else(|| invalid("Arrow footer has no schema"))?;
+    let stored = footer.schema().ok_or_else(|| damaged("Arrow footer has no schema"))?;
     if !stored.endianness().equals_to_target_endianness() {
-        return Err(invalid("the endianness of the source system does not match the endianness of the target system."));
+        return Err(damaged("the endianness of the source system does not match the endianness of the target system."));
     }
     Ok(stored)
 }
 
 fn batch_block<'a>(footer: arrow_ipc::Footer<'a>) -> Result<&'a arrow_ipc::Block> {
-    let blocks = footer.recordBatches().ok_or_else(|| invalid("Unable to get record batches from IPC Footer"))?;
+    let blocks = footer.recordBatches().ok_or_else(|| damaged("Unable to get record batches from IPC Footer"))?;
     if blocks.len() != 1 { return Err(wrong_layout()); }
     Ok(blocks.get(0))
 }
@@ -165,22 +165,22 @@ fn load_decoder(footer: arrow_ipc::Footer<'_>, schema: SchemaRef, bytes: &Buffer
     let mut decoder = FileDecoder::new(schema, footer.version());
     if let Some(dictionaries) = footer.dictionaries() {
         for block in dictionaries {
-            decoder.read_dictionary(block, &block_slice(bytes, block)?).map_err(invalid)?;
+            decoder.read_dictionary(block, &block_slice(bytes, block)?).map_err(damaged)?;
         }
     }
     Ok(decoder)
 }
 
 fn decode_batch(decoder: &FileDecoder, block: &arrow_ipc::Block, bytes: &Buffer) -> Result<RecordBatch> {
-    decoder.read_record_batch(block, bytes).map_err(invalid)?.ok_or_else(|| invalid("History range has no batch"))
+    decoder.read_record_batch(block, bytes).map_err(damaged)?.ok_or_else(|| damaged("History range has no batch"))
 }
 
 fn block_slice(bytes: &Buffer, block: &arrow_ipc::Block) -> Result<Buffer> {
-    let (metadata, body) = file_block(block, 0..bytes.len() as u64).map_err(invalid)?.within(bytes.len())
-        .ok_or_else(|| invalid("Arrow block exceeds its file"))?;
+    let (metadata, body) = file_block(block, 0..bytes.len() as u64).map_err(damaged)?.within(bytes.len())
+        .ok_or_else(|| damaged("Arrow block exceeds its file"))?;
     let (start, length) = (metadata.start, body.end - metadata.start);
     if length < 4 || (length < 8 && bytes.get(start..start + 4) == Some(&[0xff; 4][..])) {
-        return Err(invalid("Arrow block has a truncated prefix"));
+        return Err(damaged("Arrow block has a truncated prefix"));
     }
     Ok(bytes.slice_with_length(start, length))
 }
@@ -195,7 +195,7 @@ fn ids(iids: &FixedSizeBinaryArray) -> &[[u8; 16]] {
     ids.get(..iids.len()).unwrap_or(ids)
 }
 
-fn wrong_layout() -> Anomaly { invalid("History range has the wrong Arrow layout") }
+fn wrong_layout() -> Anomaly { damaged("History range has the wrong Arrow layout") }
 
 pub struct HistoryPage {
     batch: RecordBatch,
@@ -232,7 +232,7 @@ impl HistoryPage {
             .map_err(|_| wrong_layout())?;
         let op = match self.batch.column(4).as_primitive::<UInt8Type>().value(row) {
             0 => EventOp::Put, 1 => EventOp::Delete, 2 => EventOp::Erase, 3 => EventOp::Redacted,
-            _ => return Err(invalid("Entity history contains an unknown operation")),
+            _ => return Err(damaged("Entity history contains an unknown operation")),
         };
         let position = self.positions.is_valid(row).then(|| self.positions.value(row).try_into().map(EventPosition::from_bytes))
             .transpose().map_err(|_| wrong_layout())?;
@@ -247,10 +247,10 @@ pub fn ranges(bytes: &[u8], root: HistoryRoot, owner: [u8; 32], keys: Option<&BT
 
 pub fn ranges_matching(bytes: &[u8], root: HistoryRoot, owner: [u8; 32], keep: impl Fn(Iid, Iid) -> bool) -> Result<Vec<HistoryRange>> {
     verify(bytes, root.length, root.digest)?;
-    let miscounted = || invalid("Entity history directory has an invalid entry count");
+    let miscounted = || damaged("Entity history directory has an invalid entry count");
     let mut rest = bytes;
     if field::array(&mut rest) != Some(*ROOT_MAGIC) || field::array(&mut rest) != Some(owner) {
-        return Err(invalid("Entity history directory belongs to another primary trie"));
+        return Err(damaged("Entity history directory belongs to another primary trie"));
     }
     let count = field::u32_le(&mut rest).ok_or_else(miscounted)? as usize;
     if Some(rest.len()) != count.checked_mul(ENTRY_BYTES) { return Err(miscounted()); }
@@ -259,12 +259,12 @@ pub fn ranges_matching(bytes: &[u8], root: HistoryRoot, owner: [u8; 32], keep: i
     for _ in 0..count {
         let entry = HistoryRange::take(&mut rest).ok_or_else(miscounted)?;
         if entry.first > entry.last || entry.rows as usize > ROWS_PER_RANGE || entry.length as usize > MAX_RANGE_BYTES {
-            return Err(misplaced());
+            return Err(damaged(MISPLACED));
         }
-        tiling.accept(&entry.span(), root.offset).map_err(untiled)?;
+        tiling.accept(&entry.span(), root.offset).map_err(|fault| damaged(untiled(fault)))?;
         if keep(entry.first, entry.last) { result.push(entry); }
     }
-    if !tiling.reaches(root.offset) { return Err(invalid("Entity history directory omits object ranges")); }
+    if !tiling.reaches(root.offset) { return Err(damaged("Entity history directory omits object ranges")); }
     Ok(result)
 }
 
@@ -400,7 +400,7 @@ impl<W: Write> HistoryWriter<W> {
         let length = sink.length as u32;
         let digest = sink.digest.finalize();
         let rows = u32::try_from(batch.num_rows()).map_err(invalid)?;
-        self.tiling.accept(&Span { page, first_row: first, rows, offset: self.offset, length }, u64::MAX).map_err(untiled)?;
+        self.tiling.accept(&Span { page, first_row: first, rows, offset: self.offset, length }, u64::MAX).map_err(|fault| invalid(untiled(fault)))?;
         self.directory.extend(low.0);
         self.directory.extend(high.0);
         self.directory.extend(page.to_le_bytes());
@@ -428,20 +428,22 @@ impl<W: Write> HistoryWriter<W> {
 
 fn verify(bytes: &[u8], length: u32, digest: [u8; 32]) -> Result<()> {
     if bytes.len() != length as usize || <[u8; 32]>::from(Sha256::digest(bytes)) != digest {
-        return Err(invalid("Entity history range failed authentication"));
+        return Err(damaged("Entity history range failed authentication"));
     }
     Ok(())
 }
 
-fn untiled(fault: Fault) -> Anomaly {
+fn untiled(fault: Fault) -> &'static str {
     match fault {
-        Fault::Misplaced => misplaced(),
-        Fault::Rows => invalid("Entity history row offset overflow"),
-        Fault::PastEnd => invalid("Entity history range extends beyond its directory"),
+        Fault::Misplaced => MISPLACED,
+        Fault::Rows => "Entity history row offset overflow",
+        Fault::PastEnd => "Entity history range extends beyond its directory",
     }
 }
 
-fn misplaced() -> Anomaly { invalid("Entity history directory has an invalid page range") }
+const MISPLACED: &str = "Entity history directory has an invalid page range";
+
+fn damaged(error: impl std::fmt::Display) -> Anomaly { crate::errors::CORRUPT_ENTITY_HISTORY.because(error) }
 fn invalid(error: impl std::fmt::Display) -> Anomaly { Anomaly::from_code(crate::errors::ENTITY_HISTORY, error.to_string()) }
 
 #[test]

@@ -87,7 +87,7 @@ impl LeafColumns {
             }
             LeafSource::Stored { field, columns, offset, .. } => match rtdb_columnar::read_value(field, columns.as_ref(), *offset)? {
                 Value::List(values) => Ok(std::borrow::Cow::Owned(values.into_values())),
-                _ => Err(invalid("Metadata leaf has no columns")),
+                _ => Err(damaged("Metadata leaf has no columns")),
             },
         }
     }
@@ -706,9 +706,9 @@ impl MetadataFile {
 
     pub fn has_point_prefix(reader: &mut (impl Read + Seek)) -> Result<bool> {
         let mut magic = [0; 8];
-        reader.seek(SeekFrom::Start(0)).map_err(invalid)?;
-        reader.read_exact(&mut magic).map_err(invalid)?;
-        reader.seek(SeekFrom::Start(0)).map_err(invalid)?;
+        reader.seek(SeekFrom::Start(0)).map_err(unread)?;
+        reader.read_exact(&mut magic).map_err(unread)?;
+        reader.seek(SeekFrom::Start(0)).map_err(unread)?;
         Ok(run_index::has_magic(&magic))
     }
 
@@ -725,48 +725,48 @@ impl MetadataFile {
     ) -> Result<OpenedMetadata> {
         if let Some((index, length)) = publication { index.verify(&mut reader, length)?; }
         if !Self::has_point_prefix(&mut reader)? {
-            if publication.is_some() { return Err(invalid("Published run index lacks its point prefix")); }
+            if publication.is_some() { return Err(damaged("Published run index lacks its point prefix")); }
             let layout = inspect_file_reserved(&mut reader, |bytes| memory.reserve(bytes))?;
             let reservation = memory.reserve(layout.full_allocation_bound()?)?;
             let file = Self::read_file(ArrowFile::from_inspected_reader(reader, None, layout)?)?;
             return Ok(OpenedMetadata { file, point: None, reservation });
         }
-        let length = reader.seek(SeekFrom::End(0)).map_err(invalid)?;
-        reader.seek(SeekFrom::Start(0)).map_err(invalid)?;
+        let length = reader.seek(SeekFrom::End(0)).map_err(unread)?;
+        reader.seek(SeekFrom::Start(0)).map_err(unread)?;
         let mut header = [0; 12];
-        reader.read_exact(&mut header).map_err(invalid)?;
+        reader.read_exact(&mut header).map_err(unread)?;
         let prefix_length = run_index::prefix_length(&header)?;
         if publication.is_some_and(|(index, _)| index.prefix_length as usize != prefix_length) {
-            return Err(Anomaly::from_code(crate::errors::RUN_INDEX_PREFIX, "Run index prefix differs from its publication"));
+            return Err(crate::errors::RUN_INDEX_PREFIX.because("Run index prefix differs from its publication"));
         }
-        if prefix_length as u64 >= length { return Err(invalid("Run index has no statistics suffix")); }
+        if prefix_length as u64 >= length { return Err(damaged("Run index has no statistics suffix")); }
         let bound = PointDirectory::allocation_bound(prefix_length)?;
         let opening = memory.reserve(bound)?;
         let charge = cache_directory(bound).unwrap_or_else(|| Arc::clone(&opening));
         let mut prefix = vec![0; prefix_length];
-        let (head, rest) = prefix.split_first_chunk_mut::<12>().ok_or_else(|| invalid("Run index is shorter than its header"))?;
+        let (head, rest) = prefix.split_first_chunk_mut::<12>().ok_or_else(|| damaged("Run index is shorter than its header"))?;
         *head = header;
-        reader.read_exact(rest).map_err(invalid)?;
+        reader.read_exact(rest).map_err(unread)?;
         if let Some((index, length)) = publication { index.verify_prefix(&prefix, length)?; }
         let point = Arc::new(PointDirectory::decode(&prefix, charge)?);
         drop(prefix);
 
-        let mut suffix = StatisticsReader::new(reader, point.statistics_offset(length)?).map_err(invalid)?;
+        let mut suffix = StatisticsReader::new(reader, point.statistics_offset(length)?).map_err(unread)?;
         let layout = inspect_file_reserved(&mut suffix, |bytes| memory.reserve(bytes))?;
         let reservation = memory.reserve(layout.full_allocation_bound()?.checked_add(point.metadata_inventory_bound()?).ok_or_else(metadata_size)?)?;
         let mut stats = ArrowFile::from_inspected_reader(suffix, None, layout)?;
-        if stats.page_count() != 1 { return Err(invalid("Run statistics must contain exactly one Arrow record batch")); }
+        if stats.page_count() != 1 { return Err(damaged("Run statistics must contain exactly one Arrow record batch")); }
         let file = Self::from_run_statistics(stats.read_page(0)?, &point)?;
         Ok(OpenedMetadata { file, point: Some(OpenedPointDirectory { directory: point, reservation: opening }), reservation })
     }
 
     fn from_run_statistics(batch: RecordBatch, point: &PointDirectory) -> Result<Self> {
         let schema = batch.schema();
-        let [field] = schema.fields().as_ref() else { return Err(invalid("Run statistics require one columns list")); };
+        let [field] = schema.fields().as_ref() else { return Err(damaged("Run statistics require one columns list")); };
         let columns = batch.column(0);
-        let list = columns.as_any().downcast_ref::<ListArray>().ok_or_else(|| invalid("Run statistics column must be a list"))?;
+        let list = columns.as_any().downcast_ref::<ListArray>().ok_or_else(|| damaged("Run statistics column must be a list"))?;
         if field.name() != "columns" || list.null_count() != 0 || batch.num_rows() != point.decoder.page_count() {
-            return Err(invalid("Run statistics must cover the leaves in topology order"));
+            return Err(damaged("Run statistics must cover the leaves in topology order"));
         }
         let typed = typed_statistics_layout(field);
         let mut leaf = 0;
@@ -788,7 +788,7 @@ impl MetadataFile {
             if let (MetadataNode::Leaf { columns, .. }, PointNode::Leaf { rows, .. }) = (node, route)
                 && columns.statistics()?.root_column("_iid").and_then(|iid| iid.count()) != Some(*rows as i64)
             {
-                return Err(invalid("Run statistics differ from the physical IID row count"));
+                return Err(damaged("Run statistics differ from the physical IID row count"));
             }
         }
         let sketches = schema.metadata().get(COLUMN_SKETCHES);
@@ -803,11 +803,11 @@ impl MetadataFile {
     }
 
     pub fn read_file(mut file: ArrowFile) -> Result<Self> {
-        if file.page_count() != 1 { return Err(invalid("Trie metadata must contain exactly one Arrow record batch")); }
+        if file.page_count() != 1 { return Err(damaged("Trie metadata must contain exactly one Arrow record batch")); }
         let batch = file.read_page(0)?;
-        let index = batch.schema().index_of("nodes").map_err(invalid)?;
-        let nodes = batch.column(index).as_any().downcast_ref::<UnionArray>().ok_or_else(|| invalid("Trie metadata nodes must be a union"))?;
-        let DataType::Union(fields, _) = nodes.data_type() else { return Err(invalid("Missing metadata union schema")); };
+        let index = batch.schema().index_of("nodes").map_err(damaged)?;
+        let nodes = batch.column(index).as_any().downcast_ref::<UnionArray>().ok_or_else(|| damaged("Trie metadata nodes must be a union"))?;
+        let DataType::Union(fields, _) = nodes.data_type() else { return Err(damaged("Missing metadata union schema")); };
         let typed_columns = fields.iter().find(|(_, field)| field.name() == "leaf").is_some_and(|(_, leaf)| {
             let DataType::Struct(fields) = leaf.data_type() else { return false; };
             fields.find("columns").is_some_and(|(_, field)| typed_statistics_layout(field))
@@ -815,7 +815,7 @@ impl MetadataFile {
         let mut decoded = Vec::with_capacity(nodes.len());
         for row in 0..nodes.len() {
             let id = nodes.type_id(row);
-            let field = fields.iter().find_map(|(type_id, field)| (id == type_id).then_some(field)).ok_or_else(|| invalid("Metadata node type has no declared leg"))?;
+            let field = fields.iter().find_map(|(type_id, field)| (id == type_id).then_some(field)).ok_or_else(|| damaged("Metadata node type has no declared leg"))?;
             if field.name() == "leaf" {
                 decoded.push(stored_leaf(field, nodes.child(id), nodes.value_offset(row), typed_columns)?);
                 continue;
@@ -829,28 +829,28 @@ impl MetadataFile {
             decoded.push(match field.name().as_str() {
                 "nil" => MetadataNode::Nil,
                 "branch-iid" => {
-                    let Value::List(children) = value else { return Err(invalid("IID branch is not a list")); };
-                    if children.len() != 4 { return Err(invalid("IID branch must have four buckets")); }
+                    let Value::List(children) = value else { return Err(damaged("IID branch is not a list")); };
+                    if children.len() != 4 { return Err(damaged("IID branch must have four buckets")); }
                     MetadataNode::IidBranch(children.iter().map(|child| match child.as_ref() {
                         Value::Null => Ok(None),
                         Value::I32(child) => Ok(Some(child_index(*child)?)),
-                        _ => Err(invalid("IID child reference is not an integer")),
+                        _ => Err(damaged("IID child reference is not an integer")),
                     }).collect::<Result<_>>()?)
                 }
                 "branch-recency" => {
-                    let Value::List(children) = value else { return Err(invalid("Recency branch is not a list")); };
+                    let Value::List(children) = value else { return Err(damaged("Recency branch is not a list")); };
                     let mut buckets = Vec::with_capacity(children.len());
                     for child in children.into_values() {
-                        let Value::Struct(fields) = child else { return Err(invalid("Recency bucket is not a struct")); };
-                        let Value::I32(index) = required(&fields, "idx")? else { return Err(invalid("Recency bucket has no child index")); };
-                        let Value::Timestamp { value, unit: TimeUnit::Microsecond, .. } = required(&fields, "max-recency")? else { return Err(invalid("Recency bucket has no microsecond ceiling")); };
+                        let Value::Struct(fields) = child else { return Err(damaged("Recency bucket is not a struct")); };
+                        let Value::I32(index) = required(&fields, "idx")? else { return Err(damaged("Recency bucket has no child index")); };
+                        let Value::Timestamp { value, unit: TimeUnit::Microsecond, .. } = required(&fields, "max-recency")? else { return Err(damaged("Recency bucket has no microsecond ceiling")); };
                         let upper = Timestamp(*value);
-                        if buckets.last().is_some_and(|(previous, _)| *previous > upper) { return Err(invalid("Recency ceilings must be nondecreasing")); }
+                        if buckets.last().is_some_and(|(previous, _)| *previous > upper) { return Err(damaged("Recency ceilings must be nondecreasing")); }
                         buckets.push((upper, child_index(*index)?));
                     }
                     MetadataNode::RecencyBranch(buckets)
                 }
-                other => return Err(invalid(format!("Unknown metadata node: {other}"))),
+                other => return Err(damaged(format!("Unknown metadata node: {other}"))),
             });
         }
         require_one_tree(&decoded)?;
@@ -938,9 +938,9 @@ impl MetadataFile {
     pub fn column_sketches(&self) -> Result<Option<BTreeMap<String, Vec<u8>>>> {
         use base64::{Engine, engine::general_purpose::STANDARD};
         let Some(encoded) = self.schema.metadata().get(COLUMN_SKETCHES) else { return Ok(None); };
-        let encoded: BTreeMap<String, String> = serde_json::from_str(encoded).map_err(invalid)?;
+        let encoded: BTreeMap<String, String> = serde_json::from_str(encoded).map_err(damaged)?;
         encoded.into_iter().map(|(name, sketch)| {
-            let bytes = STANDARD.decode(sketch).map_err(invalid)?;
+            let bytes = STANDARD.decode(sketch).map_err(damaged)?;
             Ok((name, crate::hll::Hll::from_bytes(bytes)?.into_bytes()))
         }).collect::<Result<_>>().map(Some)
     }
@@ -1145,7 +1145,7 @@ fn read_branch(cell: ArrowCell<'_>) -> Option<Result<MetadataNode>> {
         "branch-iid" => {
             let children = array.as_any().downcast_ref::<Int32Array>()?;
             if !item.metadata().is_empty() { return None; }
-            if rows.len() != 4 { return Some(Err(invalid("IID branch must have four buckets"))); }
+            if rows.len() != 4 { return Some(Err(damaged("IID branch must have four buckets"))); }
             Some(rows.map(|row| if children.is_null(row) { Ok(None) } else { child_index(children.value(row)).map(Some) })
                 .collect::<Result<_>>().map(MetadataNode::IidBranch))
         }
@@ -1160,10 +1160,10 @@ fn read_branch(cell: ArrowCell<'_>) -> Option<Result<MetadataNode>> {
             Some((|| {
                 let mut branch = Vec::with_capacity(rows.len());
                 for row in rows {
-                    if children.is_null(row) { return Err(invalid("Recency bucket has no child index")); }
-                    if ceilings.is_null(row) { return Err(invalid("Recency bucket has no microsecond ceiling")); }
+                    if children.is_null(row) { return Err(damaged("Recency bucket has no child index")); }
+                    if ceilings.is_null(row) { return Err(damaged("Recency bucket has no microsecond ceiling")); }
                     let upper = Timestamp(ceilings.value(row));
-                    if branch.last().is_some_and(|(previous, _)| *previous > upper) { return Err(invalid("Recency ceilings must be nondecreasing")); }
+                    if branch.last().is_some_and(|(previous, _)| *previous > upper) { return Err(damaged("Recency ceilings must be nondecreasing")); }
                     branch.push((upper, child_index(children.value(row))?));
                 }
                 Ok(MetadataNode::RecencyBranch(branch))
@@ -1453,7 +1453,7 @@ fn build_field_values(field: &Field, values: &[Value]) -> Result<ArrayRef> {
     }
 }
 
-fn child_index(value: i32) -> Result<usize> { usize::try_from(value).map_err(invalid) }
+fn child_index(value: i32) -> Result<usize> { usize::try_from(value).map_err(damaged) }
 
 /// Refuses stored nodes that do not lead from the last one to each of the others, or whose leaves are not one for each page
 /// from the first on. Whether the data file has a page beyond them is for the holder of its page count to compare.
@@ -1486,18 +1486,18 @@ pub fn require_leaf_per_page(leaves: usize, pages: usize) -> Result<()> {
 }
 
 fn corrupt(error: &'static str, place: &str, at: usize) -> Anomaly {
-    Anomaly::from_code(crate::errors::CORRUPT_TRIE_METADATA, error).with_context(place, at.into())
+    damaged(error).with_context(place, at.into())
 }
 
 fn stored_leaf(field: &Field, leaves: &ArrayRef, offset: usize, typed_columns: bool) -> Result<MetadataNode> {
-    let leaves = leaves.as_any().downcast_ref::<StructArray>().ok_or_else(|| invalid("Metadata leaf is not a struct"))?;
-    let DataType::Struct(fields) = field.data_type() else { return Err(invalid("Metadata leaf is not a struct")); };
-    let child = |name: &str| fields.iter().position(|field| field.name() == name).ok_or_else(|| invalid(format!("Missing metadata field: {name}")));
-    let pages = leaves.column(child("data-page-idx")?).as_any().downcast_ref::<arrow_array::Int32Array>().ok_or_else(|| invalid("Metadata leaf has no page index"))?;
-    if pages.is_null(offset) { return Err(invalid("Metadata leaf has no page index")); }
+    let leaves = leaves.as_any().downcast_ref::<StructArray>().ok_or_else(|| damaged("Metadata leaf is not a struct"))?;
+    let DataType::Struct(fields) = field.data_type() else { return Err(damaged("Metadata leaf is not a struct")); };
+    let child = |name: &str| fields.iter().position(|field| field.name() == name).ok_or_else(|| damaged(format!("Missing metadata field: {name}")));
+    let pages = leaves.column(child("data-page-idx")?).as_any().downcast_ref::<arrow_array::Int32Array>().ok_or_else(|| damaged("Metadata leaf has no page index"))?;
+    if pages.is_null(offset) { return Err(damaged("Metadata leaf has no page index")); }
     let columns = child("columns")?;
-    Ok(MetadataNode::Leaf { data_page_index: usize::try_from(pages.value(offset)).map_err(invalid)?,
-        columns: stored_columns(fields.get(columns).ok_or_else(|| invalid("Missing metadata field: columns"))?, leaves.column(columns), offset, typed_columns),
+    Ok(MetadataNode::Leaf { data_page_index: usize::try_from(pages.value(offset)).map_err(damaged)?,
+        columns: stored_columns(fields.get(columns).ok_or_else(|| damaged("Missing metadata field: columns"))?, leaves.column(columns), offset, typed_columns),
     })
 }
 
@@ -1539,8 +1539,12 @@ fn stored_statistics(field: &Field, array: &dyn Array, row: usize) -> Option<Sto
 }
 
 fn required<'a>(fields: &'a StructFields<Value>, key: &str) -> Result<&'a Value> {
-    fields.get(key).ok_or_else(|| invalid(format!("Missing metadata field: {key}")))
+    fields.get(key).ok_or_else(|| damaged(format!("Missing metadata field: {key}")))
 }
+
+fn damaged(error: impl std::fmt::Display) -> Anomaly { crate::errors::CORRUPT_TRIE_METADATA.because(error) }
+
+fn unread(error: std::io::Error) -> Anomaly { crate::errors::CORRUPT_TRIE_METADATA.unread(error) }
 
 fn invalid(error: impl std::fmt::Display) -> Anomaly {
     Anomaly::from_code(crate::errors::INVALID_TRIE_METADATA, error.to_string())

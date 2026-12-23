@@ -40,7 +40,7 @@ impl RunIndexRef {
     pub fn verify_prefix(&self, bytes: &[u8], length: u64) -> Result<()> {
         self.validate_length(length)?;
         if bytes.len() != self.prefix_length as usize {
-            return Err(Anomaly::from_code(crate::errors::RUN_INDEX_PREFIX, "Run index prefix differs from its publication"));
+            return Err(crate::errors::RUN_INDEX_PREFIX.because("Run index prefix differs from its publication"));
         }
         Ok(())
     }
@@ -49,17 +49,17 @@ impl RunIndexRef {
         if (self.prefix_length as usize) < HEADER_LENGTH || !(self.prefix_length as usize).is_multiple_of(ALIGNMENT)
             || u64::from(self.prefix_length) >= length
         {
-            return Err(invalid("Run index prefix is outside its published length"));
+            return Err(damaged("Run index prefix is outside its published length"));
         }
         Ok(())
     }
 
     pub fn verify(&self, reader: &mut impl Seek, length: u64) -> Result<()> {
         self.validate_length(length)?;
-        if reader.seek(SeekFrom::End(0)).map_err(invalid)? != length {
-            return Err(invalid("Run index differs from its published length"));
+        if reader.seek(SeekFrom::End(0)).map_err(unread)? != length {
+            return Err(damaged("Run index differs from its published length"));
         }
-        reader.seek(SeekFrom::Start(0)).map_err(invalid)?;
+        reader.seek(SeekFrom::Start(0)).map_err(unread)?;
         Ok(())
     }
 }
@@ -98,15 +98,15 @@ impl IidBlock {
         if bytes.len() as u64 != self.range.end - self.range.start || !tail.is_empty()
             || frame_digest([bytes]) != self.digest || !iid_block::in_order(keys)
         {
-            return Err(invalid("Invalid physical IID block"));
+            return Err(damaged("Invalid physical IID block"));
         }
         Ok(Membership(keys))
     }
 
     fn original_bytes<'a>(&self, bytes: &'a [u8]) -> Result<&'a [u8]> {
-        let start = usize::try_from(self.range.start).map_err(invalid)?;
-        let end = usize::try_from(self.range.end).map_err(invalid)?;
-        let block = bytes.get(start..end).ok_or_else(|| invalid("Missing original physical IID block"))?;
+        let start = usize::try_from(self.range.start).map_err(damaged)?;
+        let end = usize::try_from(self.range.end).map_err(damaged)?;
+        let block = bytes.get(start..end).ok_or_else(|| damaged("Missing original physical IID block"))?;
         self.verify(block)?;
         Ok(block)
     }
@@ -163,7 +163,7 @@ impl PointDirectory {
     }
 
     pub fn statistics_offset(&self, length: u64) -> Result<u64> {
-        if self.statistics >= length { return Err(invalid("Run index leaves no statistics suffix")); }
+        if self.statistics >= length { return Err(damaged("Run index leaves no statistics suffix")); }
         Ok(self.statistics)
     }
 
@@ -204,7 +204,7 @@ impl PointDirectory {
         let mut parents = OneParent::of(nodes.len());
         for (parent, node) in nodes.iter().enumerate() {
             let mut adopt = |child: usize| {
-                if parents.adopt(child, parent) { Ok(child) } else { Err(not_one_parent()) }
+                if parents.adopt(child, parent) { Ok(child) } else { Err(invalid(NOT_ONE_PARENT)) }
             };
             match node {
                 MetadataNode::Nil => bytes.push(0),
@@ -233,7 +233,7 @@ impl PointDirectory {
                     let rows = usize::try_from(rows).map_err(invalid)?;
                     put_u32(&mut bytes, rows)?;
                     let page = *data_page_index;
-                    if !leaves.take(page) { return Err(not_one_leaf()); }
+                    if !leaves.take(page) { return Err(invalid(NOT_ONE_LEAF)); }
                     let block = match source {
                         Source::Pages => Some(columns.physical_iids()?.as_flattened()),
                         Source::Slots(point, original) => point.iid_block(page)?
@@ -261,21 +261,21 @@ impl PointDirectory {
         if charge.bytes() < Self::allocation_bound(bytes.len())? {
             return Err(invalid("Run index reservation does not cover its prefix"));
         }
-        let (header, body) = bytes.split_first_chunk::<HEADER_LENGTH>().ok_or_else(|| invalid("Run index header is truncated"))?;
+        let (header, body) = bytes.split_first_chunk::<HEADER_LENGTH>().ok_or_else(|| damaged("Run index header is truncated"))?;
         if !has_magic(header) || prefix_length(header)? != bytes.len() {
-            return Err(invalid("Invalid run index prefix header"));
+            return Err(damaged("Invalid run index prefix header"));
         }
         let exact = header.starts_with(MAGIC);
         let mut header = header.get(12..).unwrap_or_default();
         let node_count = take_u32(&mut header)? as usize;
         let directory_length = take_u32(&mut header)? as usize;
         let (directory, mut topology) = body.split_at_checked(directory_length)
-            .ok_or_else(|| invalid("Run index directory is truncated"))?;
+            .ok_or_else(|| damaged("Run index directory is truncated"))?;
         let (pages, decoder) = PageDirectory::decode_bytes(directory, charge)?;
         // Every node has a tag and every non-root has a four-byte reference.
         // Bound the node inventory before allocating even on a malformed run of nil tags.
         if node_count > topology.len() || node_count.saturating_sub(1) > (topology.len() - node_count) / 4 {
-            return Err(invalid("Run index node count exceeds the topology"));
+            return Err(damaged("Run index node count exceeds the topology"));
         }
         let mut nodes = Vec::with_capacity(node_count);
         let mut statistics = bytes.len() as u64;
@@ -285,7 +285,7 @@ impl PointDirectory {
         for parent in 0..node_count {
             let mut child = |raw: u32| {
                 let child = raw as usize;
-                if parents.adopt(child, parent) { Ok(child) } else { Err(not_one_parent()) }
+                if parents.adopt(child, parent) { Ok(child) } else { Err(damaged(NOT_ONE_PARENT)) }
             };
             let [tag] = take::<1>(&mut topology)?;
             let node = match tag {
@@ -301,13 +301,13 @@ impl PointDirectory {
                 2 => {
                     let count = take_u32(&mut topology)? as usize;
                     if count > topology.len() / 12 {
-                        return Err(invalid("Run index recency count exceeds the topology"));
+                        return Err(damaged("Run index recency count exceeds the topology"));
                     }
                     let mut edges = Vec::with_capacity(count);
                     for _ in 0..count {
                         let upper = Timestamp(i64::from_le_bytes(take(&mut topology)?));
                         if edges.last().is_some_and(|(earlier, _)| *earlier > upper) {
-                            return Err(invalid("Run index recency ceilings must be nondecreasing"));
+                            return Err(damaged("Run index recency ceilings must be nondecreasing"));
                         }
                         edges.push((upper, child(take_u32(&mut topology)?)?));
                     }
@@ -316,23 +316,23 @@ impl PointDirectory {
                 3 => {
                     let page = take_u32(&mut topology)? as usize;
                     let rows = take_u32(&mut topology)? as usize;
-                    if !leaves.take(page) { return Err(not_one_leaf()); }
+                    if !leaves.take(page) { return Err(damaged(NOT_ONE_LEAF)); }
                     if let Some(blocks) = &mut blocks {
                         let start = statistics;
                         statistics = start.checked_add((rows as u64) * 16)
-                            .ok_or_else(|| invalid("Physical IID extent overflow"))?;
+                            .ok_or_else(|| damaged("Physical IID extent overflow"))?;
                         blocks.push((page, IidBlock { range: start..statistics, digest: take(&mut topology)? }));
                     }
                     PointNode::Leaf { page, rows }
                 }
-                _ => return Err(invalid("Unknown run index node")),
+                _ => return Err(damaged("Unknown run index node")),
             };
             nodes.push(node);
         }
         if topology.len() >= ALIGNMENT || topology.iter().any(|byte| *byte != 0) || leaves.missing().is_some()
             || parents.orphan().is_some()
         {
-            return Err(invalid("Run index does not cover its topology and pages"));
+            return Err(damaged("Run index does not cover its topology and pages"));
         }
         let blocks = blocks.map(|mut blocks| {
             blocks.sort_unstable_by_key(|(page, _)| *page);
@@ -344,8 +344,8 @@ impl PointDirectory {
 
 pub(crate) fn prefix_length(header: &[u8]) -> Result<usize> {
     let mut after_magic = header.get(MAGIC.len()..).unwrap_or_default();
-    let length = field::u32_le(&mut after_magic).ok_or_else(|| invalid("Run index header is truncated"))? as usize;
-    if length < HEADER_LENGTH || !length.is_multiple_of(ALIGNMENT) { return Err(invalid("Run index prefix has an invalid length")); }
+    let length = field::u32_le(&mut after_magic).ok_or_else(|| damaged("Run index header is truncated"))? as usize;
+    if length < HEADER_LENGTH || !length.is_multiple_of(ALIGNMENT) { return Err(damaged("Run index prefix has an invalid length")); }
     Ok(length)
 }
 
@@ -383,14 +383,17 @@ fn put_u32(bytes: &mut Vec<u8>, value: usize) -> Result<()> {
 }
 
 fn take<const N: usize>(bytes: &mut &[u8]) -> Result<[u8; N]> {
-    field::array(bytes).ok_or_else(|| invalid("Run index topology is truncated"))
+    field::array(bytes).ok_or_else(|| damaged("Run index topology is truncated"))
 }
 
 fn take_u32(bytes: &mut &[u8]) -> Result<u32> { Ok(u32::from_le_bytes(take(bytes)?)) }
 
-fn not_one_parent() -> Anomaly { invalid("Run index child must precede its parent and have one parent") }
+const NOT_ONE_PARENT: &str = "Run index child must precede its parent and have one parent";
+const NOT_ONE_LEAF: &str = "Run index leaf must name a page of the file that has no other leaf";
 
-fn not_one_leaf() -> Anomaly { invalid("Run index leaf must name a page of the file that has no other leaf") }
+fn unread(error: std::io::Error) -> Anomaly { crate::errors::CORRUPT_RUN_INDEX.unread(error) }
+
+fn damaged(error: impl std::fmt::Display) -> Anomaly { crate::errors::CORRUPT_RUN_INDEX.because(error) }
 
 fn invalid(error: impl std::fmt::Display) -> Anomaly {
     Anomaly::from_code(crate::errors::RUN_INDEX, error.to_string())

@@ -124,7 +124,7 @@ impl PersistedTimeSeriesBlock {
         if self.row_count > u32::MAX as usize {
             return Err(invalid("PersistedTimeSeriesBlock row count exceeds u32"));
         }
-        self.zone_map.validate()?;
+        self.zone_map.validate().map_err(invalid)?;
         if !is_sound(self.stated()) {
             return Err(invalid("PersistedTimeSeriesBlock zone map differs from its row count"));
         }

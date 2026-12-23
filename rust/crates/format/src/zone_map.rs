@@ -611,17 +611,17 @@ impl PageZoneMap {
 
     /// Refuses a stored summary that no writer makes: with an unknown flag, with a flag that says other than its field, or
     /// with bounds out of order. A read passes over pages by a summary, so a wrong one hides rows.
-    pub fn validate(&self) -> Result<()> {
+    pub fn validate(&self) -> Result<(), &'static str> {
         if (self.flags & !KNOWN_FLAGS) != 0 {
-            return Err(invalid("Unknown PageZoneMap flags"));
+            return Err("Unknown PageZoneMap flags");
         }
         if ((self.flags & FLAG_HAS_ALL_ERASED_BEFORE_EPOCH) != 0) != self.all_erased_before_epoch.is_some()
             || ((self.flags & FLAG_SINGLE_UNIT_TAG) != 0) != self.single_unit_salted_tag.is_some()
         {
-            return Err(invalid("PageZoneMap flags differ from its fields"));
+            return Err("PageZoneMap flags differ from its fields");
         }
         if !self.is_empty() && self.min_valid_from > self.max_valid_to {
-            return Err(invalid("PageZoneMap valid-time bounds are inverted"));
+            return Err("PageZoneMap valid-time bounds are inverted");
         }
         Ok(())
     }
@@ -681,7 +681,7 @@ impl PageZoneMap {
 
     /// Decodes one fixed-width [`PAGE_ZONE_MAP_LEN`]-byte zone map entry.
     pub fn decode(slice: &[u8; PAGE_ZONE_MAP_LEN]) -> Result<Self> {
-        let truncated = || invalid("Truncated PageZoneMap");
+        let truncated = || damaged("Truncated PageZoneMap");
         let mut input = slice.as_slice();
         let label_bloom_or_bitset = field::u64_le(&mut input).ok_or_else(truncated)?;
         let erasure_unit_bloom = field::u64_le(&mut input).ok_or_else(truncated)?;
@@ -701,7 +701,7 @@ impl PageZoneMap {
             flags,
             single_unit_salted_tag,
         };
-        map.validate()?;
+        map.validate().map_err(damaged)?;
         Ok(map)
     }
 }
@@ -829,27 +829,27 @@ impl CompiledLabelLattice {
             if !summary.is_empty() && summary.flags & FLAG_HAS_UNLABELED_OR_CONTROL == 0
                 && (bloom == 0 || bloom != summary.label_bloom_or_bitset)
             {
-                return Err(invalid("Label lattice disagrees with page summary"));
+                return Err(damaged("Label lattice disagrees with page summary"));
             }
             Ok(())
         }
-        fn truncated() -> Anomaly { invalid("Truncated label lattice") }
+        fn truncated() -> Anomaly { damaged("Truncated label lattice") }
         let count = summaries.len();
         fn take<'a>(rest: &mut &'a [u8], n: usize) -> Result<&'a [u8]> {
             field::take(rest, n).ok_or_else(truncated)
         }
         fn tags(rest: &mut &[u8], n: usize) -> Result<Stems> {
-            let bytes = take(rest, n.checked_mul(32).ok_or_else(|| invalid("Label lattice length overflow"))?)?;
-            Stems::admit(bytes.as_chunks::<32>().0.to_vec()).ok_or_else(|| invalid("Noncanonical label lattice"))
+            let bytes = take(rest, n.checked_mul(32).ok_or_else(|| damaged("Label lattice length overflow"))?)?;
+            Stems::admit(bytes.as_chunks::<32>().0.to_vec()).ok_or_else(|| damaged("Noncanonical label lattice"))
         }
         let [width] = field::array(rest).ok_or_else(truncated)?;
         match width {
             0..=128 => {
-                let stems = Dictionary::new(tags(rest, usize::from(width))?).ok_or_else(|| invalid("Invalid label lattice width"))?;
+                let stems = Dictionary::new(tags(rest, usize::from(width))?).ok_or_else(|| damaged("Invalid label lattice width"))?;
                 let mut pages = Vec::with_capacity(count);
                 for summary in summaries {
                     let bits = field::array(rest).map(u128::from_le_bytes).ok_or_else(truncated)?;
-                    let slots = stems.admit(bits).ok_or_else(|| invalid("Unknown label slot"))?;
+                    let slots = stems.admit(bits).ok_or_else(|| damaged("Unknown label slot"))?;
                     check(summary, stems.marks(slots))?;
                     pages.push(slots);
                 }
@@ -865,7 +865,7 @@ impl CompiledLabelLattice {
                 }
                 Ok(Self::Overflow(pages))
             }
-            _ => Err(invalid("Invalid label lattice width")),
+            _ => Err(damaged("Invalid label lattice width")),
         }
     }
 }
@@ -1067,6 +1067,8 @@ fn value_as_label_bytes(value: &Value) -> Option<&[u8]> {
         _ => None,
     }
 }
+
+fn damaged(error: impl std::fmt::Display) -> Anomaly { crate::errors::CORRUPT_PAGE_DIRECTORY.because(error) }
 
 fn invalid(message: impl std::fmt::Display) -> Anomaly {
     Anomaly::from_code(crate::errors::PAGE_DIRECTORY, message.to_string())

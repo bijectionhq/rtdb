@@ -1,6 +1,33 @@
 //! The codes this crate raises, each bound to its kind at declaration.
 
-use rtdb_value::error::{BusyKind, Code, FaultKind, IncorrectKind, Kind, UnsupportedKind, LimitKind};
+use rtdb_value::error::{Anomaly, BusyKind, Code, FaultKind, IncorrectKind, Kind, UnsupportedKind, LimitKind};
+
+/// The code of stored bytes that do not decode, or that differ from what is recorded of them. Its kind is always the damage
+/// of an object, so no reader can tell it as a mistake of its caller. What a caller passes in, and what a writer cannot
+/// encode, has a plain [`Code`].
+#[derive(Debug)]
+pub struct Damage(Code);
+
+impl Damage {
+    const fn of(name: &'static str) -> Self { Self(Code::new(name, Kind::Fault(FaultKind::CorruptObject))) }
+
+    pub fn code(self) -> Code { self.0 }
+
+    pub(crate) fn because(self, error: impl std::fmt::Display) -> Anomaly { Anomaly::from_code(self.0, error.to_string()) }
+
+    /// What a failed read of stored bytes says. Bytes that end too early are damage. A failure of the store or of the disk
+    /// keeps its own kind, because the next read may succeed.
+    pub(crate) fn unread(self, error: std::io::Error) -> Anomaly {
+        match error.downcast::<Anomaly>() {
+            Ok(anomaly) => anomaly,
+            Err(error) if error.kind() == std::io::ErrorKind::UnexpectedEof => self.because(error),
+            Err(error) => Anomaly::from_code(READ_FAILED, error.to_string()),
+        }
+    }
+}
+
+/// A local read of a stored file or of its scratch copy failed, and its bytes were not seen.
+pub const READ_FAILED: Code = Code::new("rtdb.format/read-failed", Kind::Fault(FaultKind::Internal));
 
 pub const REGISTER: Code = Code::new(
     "rtdb.census/register",
@@ -30,10 +57,10 @@ pub const ENTITY_HISTORY: Code = Code::new(
     "rtdb.format/entity-history",
     Kind::Fault(FaultKind::Internal),
 );
-pub const FRAME_DIGEST: Code = Code::new(
-    "rtdb.format/frame-digest",
-    Kind::Fault(FaultKind::Internal),
-);
+/// A stored entity history that does not decode or differs from its directory.
+pub const CORRUPT_ENTITY_HISTORY: Damage = Damage::of("rtdb.format/corrupt-entity-history");
+/// A stored page whose bytes differ from the digest in its page directory.
+pub const FRAME_DIGEST: Damage = Damage::of("rtdb.format/frame-digest");
 pub const INVALID_ARTEFACT_PACK: Code = Code::new(
     "rtdb.format/invalid-artefact-pack",
     Kind::Incorrect(IncorrectKind::Invalid),
@@ -46,6 +73,8 @@ pub const INVALID_BLOOM: Code = Code::new(
     "rtdb.format/invalid-bloom",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
+/// A stored Bloom bitmap that does not decode.
+pub const CORRUPT_BLOOM: Damage = Damage::of("rtdb.format/corrupt-bloom");
 pub const INVALID_BUILD_ID: Code = Code::new(
     "rtdb.format/invalid-build-id",
     Kind::Incorrect(IncorrectKind::Invalid),
@@ -66,6 +95,8 @@ pub const INVALID_HLL: Code = Code::new(
     "rtdb.format/invalid-hll",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
+/// Stored sketch registers that no writer makes.
+pub const CORRUPT_HLL: Damage = Damage::of("rtdb.format/corrupt-hll");
 /// R87 X.37.1: an `Xact` share whose kind is absent (pre-cutover bytes) or names a role this build does not know. The
 /// refusal's `reason` context says which: `xact-share-kind-absent` or `xact-share-kind-unknown`.
 pub const FORMAT_UNSUPPORTED: Code = Code::new(
@@ -86,11 +117,8 @@ pub const INVALID_TRIE_KEY: Code = Code::new(
     "rtdb.format/invalid-trie-key",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
-/// A stored metadata file whose nodes do not lead to each data page once. Its reader would lose rows or repeat them.
-pub const CORRUPT_TRIE_METADATA: Code = Code::new(
-    "rtdb.format/corrupt-trie-metadata",
-    Kind::Fault(FaultKind::CorruptObject),
-);
+/// A stored metadata file that does not decode, or whose nodes do not lead to each data page once.
+pub const CORRUPT_TRIE_METADATA: Damage = Damage::of("rtdb.format/corrupt-trie-metadata");
 pub const INVALID_TRIE_METADATA: Code = Code::new(
     "rtdb.format/invalid-trie-metadata",
     Kind::Incorrect(IncorrectKind::Invalid),
@@ -107,6 +135,8 @@ pub const PAGE_DIRECTORY: Code = Code::new(
     "rtdb.format/page-directory",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
+/// A stored page directory that does not decode, or a data file that differs from it.
+pub const CORRUPT_PAGE_DIRECTORY: Damage = Damage::of("rtdb.format/corrupt-page-directory");
 pub const PATCHED_PAGE_OUTGROWN: Code = Code::new(
     "rtdb.format/patched-page-outgrown",
     Kind::Fault(FaultKind::Internal),
@@ -115,10 +145,10 @@ pub const RUN_INDEX: Code = Code::new(
     "rtdb.format/run-index",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
-pub const RUN_INDEX_PREFIX: Code = Code::new(
-    "rtdb.format/run-index-prefix",
-    Kind::Fault(FaultKind::Internal),
-);
+/// A stored run index that does not decode, or a membership block that differs from it.
+pub const CORRUPT_RUN_INDEX: Damage = Damage::of("rtdb.format/corrupt-run-index");
+/// A stored run index whose prefix differs from the length that its publication records.
+pub const RUN_INDEX_PREFIX: Damage = Damage::of("rtdb.format/run-index-prefix");
 pub const INVALID_NAME: Code = Code::new(
     "rtdb.index/invalid-name",
     Kind::Incorrect(IncorrectKind::Invalid),
@@ -228,3 +258,29 @@ pub const LAYOUT_SIZE: Code = Code::new(
     "rtdb.format/layout-size",
     Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::Program)),
 );
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{page_directory::PageDirectory, zone_map::{PAGE_ZONE_MAP_LEN, PageZoneMap}};
+    use std::io::{Error, ErrorKind};
+
+    #[test]
+    fn a_failed_read_is_damage_only_where_the_bytes_end() {
+        let damage = Kind::Fault(FaultKind::CorruptObject);
+        assert_eq!(CORRUPT_RUN_INDEX.unread(Error::from(ErrorKind::UnexpectedEof)).kind, damage);
+        assert_eq!(CORRUPT_RUN_INDEX.unread(Error::from(ErrorKind::PermissionDenied)).code, READ_FAILED);
+        let store = Anomaly::from_code(INVALID_BUILD_ID, "the store's own refusal");
+        assert_eq!(CORRUPT_RUN_INDEX.unread(Error::other(store)).code, INVALID_BUILD_ID);
+    }
+
+    #[test]
+    fn stored_bytes_that_do_not_decode_are_damage() {
+        let damage = Kind::Fault(FaultKind::CorruptObject);
+        let memory = rtdb_budget::memory::MemoryBudget::new(1 << 20);
+        assert_eq!(PageDirectory::decode("AAAA", |bytes| memory.reserve(bytes)).err().unwrap().kind, damage);
+        assert_eq!(PageZoneMap::decode(&[0xff; PAGE_ZONE_MAP_LEN]).unwrap_err().kind, damage);
+        assert_eq!(crate::hll::Hll::from_bytes(vec![0; 3]).unwrap_err().kind, damage);
+        assert_eq!(crate::bloom::BloomFilter::from_bytes(&[1, 2, 3]).unwrap_err().kind, damage);
+    }
+}

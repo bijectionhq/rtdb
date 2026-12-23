@@ -267,7 +267,7 @@ impl ArrowFile {
             || self.pages.blocks != footer.blocks || self.pages.dictionaries != footer.dictionaries
             || footer.blocks.len() != directory.digests().len()
         {
-            return Err(Anomaly::from_code(crate::errors::PAGE_DIRECTORY, "Arrow file differs from its published page directory"));
+            return Err(crate::errors::CORRUPT_PAGE_DIRECTORY.because("Arrow file differs from its published page directory"));
         }
         let charge = memory.reserve(allocation_mul(directory.digests().len(), FRAME_DIGEST_LEN)?)?;
         self.published = Some(PublishedFrames { digests: directory.digests().to_vec(), _charge: charge });

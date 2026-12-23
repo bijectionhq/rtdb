@@ -39,8 +39,8 @@ pub struct BloomFilter {
 impl BloomFilter {
     pub fn from_bytes(bytes: &[u8]) -> Result<Self> {
         let mut input = Cursor::new(bytes);
-        let bitmap = RoaringBitmap::deserialize_from(&mut input).map_err(invalid)?;
-        if input.position() != bytes.len() as u64 { return Err(invalid("Trailing bytes after Bloom bitmap")); }
+        let bitmap = RoaringBitmap::deserialize_from(&mut input).map_err(damaged)?;
+        if input.position() != bytes.len() as u64 { return Err(damaged("Trailing bytes after Bloom bitmap")); }
         Ok(Self { bitmap })
     }
 
@@ -328,6 +328,8 @@ pub fn from_column(field: &Field, array: &dyn Array, seed: StatsSeed) -> Result<
     }
     Ok(bloom)
 }
+
+fn damaged(error: impl std::fmt::Display) -> Anomaly { crate::errors::CORRUPT_BLOOM.because(error) }
 
 fn invalid(error: impl std::fmt::Display) -> Anomaly {
     Anomaly::from_code(crate::errors::INVALID_BLOOM, error.to_string())
