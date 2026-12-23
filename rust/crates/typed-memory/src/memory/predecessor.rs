@@ -747,11 +747,20 @@ impl Predecessor for PredecessorView<'_> {
         Ok(table.coverage(identity, self.db.cut().system_time.0))
     }
     fn row_deadlines(&self, table: &TableName, key: Option<&[u8]>) -> Result<Vec<HeldDeadline>, Refusal> {
+        let rows = self.db.state.tables.get(table).map(|held| &held.rows);
         let table = table.table_ref();
-        Ok(self.db.state.deadlines.iter().filter(|(row, _)| row.table == table && key.is_none_or(|key| row.row_key == key)).flat_map(|(row, slots)| {
-            slots.armed().chain(slots.pending().map(|(role, fired)| (role, fired.armed)))
-                .map(|(role, armed)| HeldDeadline { row_key: row.row_key.clone(), role: role.to_owned(), armed })
-        }).collect())
+        let held: Vec<_> = self.db.state.deadlines.iter()
+            .filter(|(row, _)| row.table == table && key.is_none_or(|key| row.row_key == key)).flat_map(|(row, slots)| {
+                slots.armed().chain(slots.pending().map(|(role, fired)| (role, fired.armed)))
+                    .map(|(role, armed)| HeldDeadline { row_key: row.row_key.clone(), role: role.to_owned(), armed })
+            }).collect();
+        // The receipt lists the keys, so it depends on the rows: a later erase of one redacts it.
+        let mut units = self.read_units.borrow_mut();
+        for events in held.iter().filter_map(|held| rows?.get(&held.row_key)) {
+            units.extend(events.iter().filter(|event| !event.erased(self.erased)).filter_map(Event::units).flatten()
+                .map(|unit| UnitDigest::of(unit)));
+        }
+        Ok(held)
     }
 }
 

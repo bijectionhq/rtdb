@@ -341,8 +341,8 @@ impl Family {
     }
 
     /// Settles each erase whose commit in `id` is below `told`, the first version still told there. No key of its rows is left,
-    /// and its purge took until `now`. Answers whether there was one.
-    pub(super) fn release_keys(&mut self, id: DatabaseId, told: u64, now: Option<Timestamp>) -> bool {
+    /// and its purge took until `now`.
+    pub(super) fn release_keys(&mut self, id: DatabaseId, told: u64, now: Option<Timestamp>) {
         let ended: Vec<_> = self.erases.iter().filter(|(_, erase)| matches!(erase.members.get(&id),
             Some(MemberPurge::Settled { work, .. }) if work.names_keys.is_some_and(|at| at.0 < told)))
             .map(|(key, _)| *key).collect();
@@ -352,7 +352,6 @@ impl Family {
                 *observed = now.map_or(*observed, |now| now.max(*observed));
             }
         }
-        !ended.is_empty()
     }
 
     /// Finds again after a snapshot was read which commits of `id` still tell of erased rows. The issuer's erase stands at its
@@ -791,6 +790,7 @@ impl MemoryDatabase {
         let mut effects = Effects { erased, feed, ..Effects::default() };
         state.apply_settlement(self.id, &settled, position, observed, &family.closed_units(own), &mut effects)?;
         self.publish(position, state, effects, &ancestry::Step::Resolved(&units));
+        self.redact_receipts(family);
         Ok(())
     }
 
@@ -842,6 +842,7 @@ impl MemoryDatabase {
         let names_keys = self.reaches_rows(&erase.units).then_some(position);
         let work = self.purge_payloads(&erase.units);
         erase.members.insert(own, MemberPurge::Settled { observed, work: PurgeWork { names_keys, ..work } });
+        self.redact_receipts(family);
     }
 
     /// Whether a retained cut holds a version of a row under one of `units`.

@@ -1667,6 +1667,7 @@ rule FamilyEraseCompletesInTwoPhases {
 -- The answer purged is about the memory of the engine, and it is not final before the files are clean. An older checkpoint, with the log after it, brings the key back, and the engine that opens it answers pending again.
 -- So the host stores a checkpoint after that answer, removes the older checkpoints and every log record from before it, and only then counts the erase as purged.
 -- A row that is written again under another unit states its key again, and so do a deadline and a delete that name the key later. Such a key belongs to the later write.
+-- A receipt that lists the deadlines which its write ended names their rows, so it depends on the units of those rows. An erase of one of them takes the answer of the receipt with it, as in a hosted database (ReceiptsRedactWhatErasureCovers).
 -- An erase that reached only samples of instant series, or nothing, keeps no key and settles.
 -- Volatile copies report deletion without a pool seal.
 -- A hosted receipt covers stored copies only. RTDB.Erase.PlaintextPlaces names the places in a running process and which of them have a bound.

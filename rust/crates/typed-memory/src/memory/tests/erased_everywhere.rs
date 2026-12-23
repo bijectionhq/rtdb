@@ -105,6 +105,10 @@ fn named_and_erased() -> (MemoryDatabase, [u8; 16]) {
 fn names_the_row(db: &MemoryDatabase) -> bool {
     let bytes = db.export_full_snapshot_bytes().unwrap();
     assert_eq!(found(&bytes), [KEPT]);
+    holds_key(&bytes)
+}
+
+fn holds_key(bytes: &[u8]) -> bool {
     [PLACE, ID].iter().any(|part| bytes.windows(part.len()).any(|window| window == part.as_bytes()))
 }
 
@@ -237,6 +241,33 @@ fn a_reaction_lane_before_or_inside_the_erase_keeps_the_key_until_the_reaction_i
     apply(&mut db, 6, vec![Mutation::Reaction(ReactionMutation::Withdraw { id: reaction, owed: OwedWork::GiveUp })]);
     db.reclaim(Version(4)).unwrap();
     assert!(purged(&db, &id));
+}
+
+/// The drop of a table answers with the key of each row whose deadline it ended.
+#[test]
+fn an_erase_takes_the_key_out_of_the_receipt_that_dropped_the_table() {
+    use rtdb_typed::submit::{Key, RowDeadlineAddress, RowDeadlineEdit};
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    apply(&mut db, 1, vec![definition()]);
+    let due = Mutation::RowDeadline(RowDeadlineEdit {
+        address: RowDeadlineAddress {
+            key: Key { table: table().table_ref(), bytes: rtdb_value::place::row_key(PLACE.as_bytes(), ID.as_bytes()).into() },
+            role: "due".into(),
+        },
+        edit: rtdb_history::row_deadline::Edit::Set { at_micros: 40 },
+    });
+    apply(&mut db, 2, vec![named(ERASED[0], UNIT), due]);
+    let dropped = apply(&mut db, 3, vec![Mutation::DropTable { table: table(), permit: [7; 32] }]);
+    let Evidence::Applied { cancelled, .. } = dropped else { panic!("applied drop") };
+    assert_eq!(cancelled.len(), 1);
+    db.reclaim(Version(3)).unwrap();
+    assert!(holds_key(&db.export_full_snapshot_bytes().unwrap()), "only a receipt can name it now");
+
+    let id = erase(&mut db, 4);
+    assert!(purged(&db, &id));
+    let slot = rtdb_typed::submit::receipt_key(&[4; 32], &perpetual_key(3));
+    assert!(matches!(db.receipts[&slot], MemoryReceipt::Redacted { position: Version(3) }));
+    assert!(!holds_key(&db.export_full_snapshot_bytes().unwrap()));
 }
 
 #[test]

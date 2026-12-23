@@ -362,6 +362,31 @@ fn a_restore_moves_the_log_and_a_checkpoint_keeps_its_name() {
     assert_eq!(reopened.state.ancestry, db.state.ancestry);
 }
 
+/// The records name the unit and not the row, so the key comes back with the checkpoint.
+#[test]
+fn records_over_an_older_checkpoint_leave_the_erase_pending_until_a_reclaim() {
+    let mut db = seated();
+    let older = whole(&db);
+    let erase = record(&mut db, &submission(vec![erase_unit(b"unit/kept")]));
+    let later = Submit { retry_key: perpetual_key(4), ..submission(vec![seat(2, "bob", b"unit/new")]) };
+    let later = decide_at(&mut db, &later, 4).1.expect("a decision that takes a position");
+    let Recorded::Applied { erasures, .. } = &erase.recorded else { panic!("an applied erase") };
+    let purged = |db: &MemoryDatabase| {
+        matches!(db.erase_status(&erasures[0]).unwrap(), rtdb_typed::purge::ErasureState::Purged { .. })
+    };
+    db.reclaim(Version(db.head)).unwrap();
+    assert!(purged(&db));
+
+    let mut reopened = MemoryDatabase::from_full_snapshot_bytes(KEY, &older).unwrap();
+    for record in [&erase, &later] {
+        reopened.install_decided(&DecidedSubmit::decode(&record.encode().unwrap()).unwrap()).unwrap();
+    }
+    assert_eq!(reopened.head, db.head);
+    assert!(!purged(&reopened));
+    reopened.reclaim(Version(reopened.head)).unwrap();
+    assert!(purged(&reopened));
+}
+
 #[test]
 fn an_erase_of_the_family_between_decision_and_install_leaves_the_key_free() {
     let mut parent = seated();

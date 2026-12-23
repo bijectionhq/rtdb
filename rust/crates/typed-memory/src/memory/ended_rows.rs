@@ -167,11 +167,12 @@ impl MemoryDatabase {
         }
         self.state = Arc::clone(&self.history[&self.head].state);
         let now = self.state.time.max(self.retention.witnessed_lower());
-        if family.release_keys(own, first_told(&self.history), now) { self.redact_receipts(family); }
+        family.release_keys(own, first_told(&self.history), now);
     }
 
-    /// Forgets the answer of each receipt that an erase covers. It is read as redacted from the erase on.
-    fn redact_receipts(&mut self, family: &Family) {
+    /// Forgets the answer of each receipt that an erase covers, which can name the key of a row. It is read as redacted from
+    /// the erase on.
+    pub(super) fn redact_receipts(&mut self, family: &Family) {
         let own = DatabaseId(self.id);
         let closed = family.closed_units(own);
         let covered: Vec<_> = self.receipts.iter().filter(|(_, receipt)| {
