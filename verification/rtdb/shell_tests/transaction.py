@@ -1734,7 +1734,7 @@ class TransactionShellTests(ShellCase):
              "pub fn closes(&self, unit: &[u8; 32]) -> bool { self.closed.contains_key(unit) }",
              "self.closed.is_empty() && unit.is_empty()"),
             ("an erase by unit owes the ledger entry naming the units its markers close, even with no version reached (R5b)",
-             "    let owed = OwedNotice::with_units(owed, at, t_e, units);\n", ""),
+             "    let owed = ErasedRows::with_units(owed, at, t_e, units);\n", ""),
             ("a record putting a unit's marker records an erase, so its entry has a legal deadline (R5b)",
              "                if *table == crate::erased_units::marker_table() {\n                    meta = meta.record_erase(erase_by()?)?;\n                }\n", ""),
             ("the owed ledger entry carries the units the erase closed (R5b)",

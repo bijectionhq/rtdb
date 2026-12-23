@@ -804,13 +804,10 @@ impl ErasureView<'_> {
             let rows = rtdb_erase_ledger::erase_ledger::Rows { erased: owed.erased(), versions: owed.versions(), places: owed.places() };
             return ledger.put_lost_pages_back(publication.store.as_ref(), position, rows).await;
         };
-        // The receipt's own deadline: the head's list drops one that passed, and an erase can be late when it commits.
-        let Some(erase_by) = owed.erase_by() else {
-            return Err(Anomaly::from_code(rtdb_erase_ledger::errors::ERASE_LEDGER, format!("The erase at {position} has no legal deadline")));
-        };
+        // The deadline is the receipt's own: the head's list drops one that passed, and an erase can be late when it commits.
         ledger.write_with_kept_totals(publication.store.as_ref(), rtdb_erase_ledger::erase_ledger::OwedEntry {
             after: self.entered_after(owed), erase_ordinals: owed.erase_ordinals().clone(), held_losses: owed.held_losses().clone(),
-            position, t_e: owed.t_e(), erase_by, requested_at: owed.requested_at(), erased: owed.erased(), versions: owed.versions(), places: owed.places(), units: owed.units(),
+            position, t_e: owed.t_e(), erase_by: owed.erase_by(), requested_at: owed.requested_at(), erased: owed.erased(), versions: owed.versions(), places: owed.places(), units: owed.units(),
             resolves: owed.resolves(), rows_owed: owed.rows_owed(), part_of: owed.part_of(), scope,
             inflight: self.database.options.erase_inflight,
         }, owed.kept_totals().clone(), owed.purged_generations().clone(), owed.custody_edep()).await

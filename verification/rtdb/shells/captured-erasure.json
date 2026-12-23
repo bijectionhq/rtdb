@@ -225,7 +225,7 @@
         "rust/crates/tx/src/transact/state.rs"
       ],
       "require": {
-        "the owed entry names the staged erase events with their ordinals": "let\\s+erased\\s+=\\s+write\\.erases\\(\\)\\?;[\\s\\S]*?let\\s+t_e\\s+=\\s+after\\.head\\(\\)\\.system_time;\\s+let\\s+\\(mut\\s+taints,\\s+owed\\)\\s+=\\s+Taint::erased\\(at,\\s+t_e,\\s+erased\\);\\s+let\\s+\\(exact,\\s+owed\\)\\s+=\\s+OwedNotice::with_versions\\(owed,\\s+at,\\s+t_e,\\s+versions\\);\\s+taints\\.extend\\(exact\\);"
+        "the owed entry names the staged erase events with their ordinals": "let\\s+erased\\s+=\\s+write\\.erases\\(\\)\\?;[\\s\\S]*?let\\s+t_e\\s+=\\s+after\\.head\\(\\)\\.system_time;\\s+let\\s+\\(mut\\s+taints,\\s+owed\\)\\s+=\\s+Taint::erased\\(at,\\s+t_e,\\s+erased\\);\\s+let\\s+\\(exact,\\s+owed\\)\\s+=\\s+ErasedRows::with_versions\\(owed,\\s+at,\\s+t_e,\\s+versions\\);\\s+taints\\.extend\\(exact\\);"
       }
     },
     {

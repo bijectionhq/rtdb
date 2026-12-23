@@ -244,7 +244,7 @@
         "rust/crates/tx/src/transact/state.rs"
       ],
       "require": {
-        "an erase by unit owes the ledger entry naming the units its markers close, even with no version reached (R5b)": "let\\s+units\\s*=\\s*crate::record_effect::closed_by\\(effects\\)\\.into_iter\\(\\)\\.map\\(\\|digest\\|\\s*digest\\.0\\)\\.collect\\(\\);\\s*let\\s+owed\\s*=\\s*OwedNotice::with_units\\(owed,\\s*at,\\s*t_e,\\s*units\\);"
+        "an erase by unit owes the ledger entry naming the units its markers close, even with no version reached (R5b)": "let\\s+units\\s*=\\s*crate::record_effect::closed_by\\(effects\\)\\.into_iter\\(\\)\\.map\\(\\|digest\\|\\s*digest\\.0\\)\\.collect\\(\\);\\s*let\\s+owed\\s*=\\s*ErasedRows::with_units\\(owed,\\s*at,\\s*t_e,\\s*units\\);"
       }
     },
     {

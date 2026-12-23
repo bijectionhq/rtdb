@@ -2,7 +2,7 @@
 //! (`dev/doc/bounded-writer-cutover.md` §2.7).
 
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_catalog::{CatalogEvent, OwedNotice, Taint};
+use rtdb_catalog::{CatalogEvent, ErasedRows, OwedNotice, Taint};
 use rtdb_fold_persisted::live::StagedWrite;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{coord::TimedCut as Cut, ordered::StructFields, value::Value};
@@ -2058,6 +2058,7 @@ fn rejected_erase_after_a_catalog_step_keeps_the_predecessor_and_notice() -> Res
         vec![(TableRef::new("public", "docs"), rtdb_value::id::Iid([1; 16]), 0)]);
     let mut edits = vec![(Position(1), CatalogEvent::Advance)];
     edits.extend(events.into_iter().map(|event| (Position(2), event)));
+    let notice = notice.map(|rows| rows.due(Timestamp(60), None));
     assert!(state.install_head(records(), next.clone(), edits, notice).is_err());
     assert!(Arc::ptr_eq(state.head().catalog(), head.catalog()));
     assert!(state.owed_notice().is_none());
@@ -2123,7 +2124,7 @@ fn taints(
     }).collect();
     let t_e = after.head().system_time;
     let (mut taints, owed) = Taint::erased(at, t_e, erased);
-    let (exact, owed) = OwedNotice::with_versions(owed, at, t_e, versions);
+    let (exact, owed) = ErasedRows::with_versions(owed, at, t_e, versions);
     taints.extend(exact);
     // A part of a resolution resolves nothing and closes nothing: to its own ledger it is an erase of exact versions.
     let part_of = effects.iter().find_map(|effect| match effect {
@@ -2132,15 +2133,18 @@ fn taints(
     });
     let owed = if part_of.is_some() { owed } else {
         let units = crate::record_effect::closed_by(effects).into_iter().map(|digest| digest.0).collect();
-        let owed = OwedNotice::with_units(owed, at, t_e, units);
+        let owed = ErasedRows::with_units(owed, at, t_e, units);
         // A fork family member's resolution owes its own entry, naming the family erase it resolves and its units.
         let resolved = effects.iter().filter_map(|effect| match effect {
             Effect::FamilyErase { issuer, position, units, .. } => Some(((*issuer, *position), units.clone())),
             _ => None,
         }).collect();
-        OwedNotice::with_resolution(owed, at, t_e, resolved)
+        ErasedRows::with_resolution(owed, at, t_e, resolved)
     };
     let rows_owed = effects.iter().any(|effect| matches!(effect, Effect::RowsOwed { .. }));
+    let owed = owed.map(|rows| -> Result<_> {
+        Ok(rows.due(tx.receipt.erasure.ok_or_else(invalid_record)?, tx.erase_requested()?))
+    }).transpose()?;
     let owed = owed.map(|notice| notice.in_parts(rows_owed, part_of));
     let owed = owed.map(|notice| notice.with_kept_totals(effects.iter().flat_map(|effect| {
         let (table, counts) = match effect {
@@ -2164,7 +2168,7 @@ fn taints(
         // Every adoption path checked the arm and its erase ordinals before staging this notice.
         // The post-commit head would also include closes from unrelated earlier decisions.
         let purged = tx.metadata.generation_floors().map(|arm| arm.purged()).unwrap_or_default();
-        Ok(notice.due(tx.receipt.erasure, tx.erase_requested()?).with_erase_ordinals(ordinals).with_purged_generations(purged).with_custody_edep(tx.custody_edep())
+        Ok(notice.with_erase_ordinals(ordinals).with_purged_generations(purged).with_custody_edep(tx.custody_edep())
             .with_held_losses(tx.held_losses.clone()).with_places(erased_places(effects, keys)))
     }).transpose()?;
     Ok((taints.into_iter().map(|event| (at, event)).collect(), owed))
