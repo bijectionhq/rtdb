@@ -2095,7 +2095,7 @@ async fn erase_unit(cell: &Cell, writer: &mut WriterHandle, database: Uuid, unit
 
 /// [`erase_unit`] under a retry key of its own, for a test that erases more than once.
 async fn erase_unit_as(cell: &Cell, writer: &mut WriterHandle, database: Uuid, unit: &[u8], retry: u8) {
-    let epoch = cell.logs.observer(database).observe_head().await.unwrap().writer_epoch;
+    let epoch = cell.logs.observer(database).observe_head().await.unwrap().writer_epoch.0;
     writer.adapter_submit(
         epoch,
         [4; 32],
@@ -4394,7 +4394,7 @@ async fn disposal_collects_retired_objects_for_a_dropped_database() {
     let writer = cell.writer(CHILD, 1).await;
     let epoch = cell.logs.observer(CHILD).observe_head().await.unwrap().writer_epoch;
     let uploads = rtdb_unit_store::publication::UploadTag::writer(
-        cell.store.clone(), CHILD, WriterEpoch(epoch),
+        cell.store.clone(), CHILD, epoch,
     );
     let domain = cell.storage.units().clone().confined_to(rtdb_keys::names::LineageId(CHILD.into_bytes()));
     let (keys, sealing) = domain.publication(uploads);

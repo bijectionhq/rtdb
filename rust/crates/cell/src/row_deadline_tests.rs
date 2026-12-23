@@ -1163,7 +1163,7 @@ fn in_place_restore_reconciles_due_timers_refires_with_new_event_id_and_reports_
     now.store(60_000, Ordering::SeqCst);
     monotonic.sleep(Duration::from_millis(10)).await;
     let parked_before_restore = log.observe_head().await.unwrap();
-    assert_ne!(parked_before_restore.writer_epoch, parked_before_restore.head.version.0);
+    assert_ne!(parked_before_restore.writer_epoch.0, parked_before_restore.head.version.0);
     let restorer = storage.reader_database(db.0).await.unwrap();
     let (restored_head, _) = restorer.restore_cold(&log, r1.system_time, parked_before_restore.head.version).await.unwrap();
     let restore_at = restored_head.value.recorded().0;

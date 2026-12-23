@@ -1545,7 +1545,7 @@ async fn a_planned_handoff_fences_first_and_the_successor_claims_at_the_next_ver
     assert!(retired(&cell, db, s1).await, "S1's K_S is retired once the claim's boundary root registers");
     let serving = second.log().database(db.0).observe_head().await.unwrap();
     assert_eq!(serving.last_seal, version, "writes preserve the serving seal");
-    assert_eq!(serving.writer_epoch, 3);
+    assert_eq!(serving.writer_epoch.0, 3);
     assert!(matches!(serving.head.value, Head::Hot { segment, writer, .. } if segment == s2 && writer == second.writer_key()));
     assert!(started.elapsed() < MEMBER_TTL, "no member-record timeout was needed: {phases:?}");
     first.kill().await;
@@ -1604,7 +1604,7 @@ async fn a_wake_never_accepts_over_a_held_seat_of_an_earlier_tenure_of_its_node(
     let Verdict::Accept { scope } = verdict else { panic!("the node wins its own head again: {verdict:?}") };
     let seated = log.observe_head().await.unwrap();
     assert!(seated.writer_epoch > later.writer_epoch, "the wake sealed onward");
-    assert_eq!(scope.r#ref.writer_epoch, seated.writer_epoch, "the scope names the tenure of the seat it holds");
+    assert_eq!(scope.r#ref.writer_epoch, seated.writer_epoch.0, "the scope names the tenure of the seat it holds");
     assert!(!Arc::ptr_eq(&held, &node.seats().held(db).expect("the wake seated D")));
     placement_ended(&session, "the same node won the database again in another tenure").await;
     drop((held, hold));
@@ -3935,9 +3935,9 @@ async fn a_parked_database_is_suspended_with_the_epoch_it_was_served_at() {
     let served = node.serving_scope(db).await.unwrap().r#ref.writer_epoch;
     node.park(db).await.unwrap();
     let parked = node.seats().observe(db).await.unwrap().unwrap();
-    assert!(parked.writer_epoch > served, "the park sealed an epoch of its own");
+    assert!(parked.writer_epoch.0 > served, "the park sealed an epoch of its own");
 
-    let newer = SuspensionId { database_id: db.0, writer_epoch: parked.writer_epoch + 1, retry_key: vec![6; 16], began_by: rtdb_cell_records::standing::SuspensionParty::caller("owner") };
+    let newer = SuspensionId { database_id: db.0, writer_epoch: parked.writer_epoch.0 + 1, retry_key: vec![6; 16], began_by: rtdb_cell_records::standing::SuspensionParty::caller("owner") };
     assert_eq!(node.suspend(db, newer).await.unwrap_err().code, rtdb_writer::errors::FENCED);
 
     let identity = SuspensionId { database_id: db.0, writer_epoch: served, retry_key: vec![7; 16], began_by: rtdb_cell_records::standing::SuspensionParty::caller("owner") };

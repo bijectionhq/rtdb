@@ -9,7 +9,7 @@ use logkeeper_contract::{
     RootBasis, RootFetch, Scope, SealEnvelope, SealSends, SealSettlement, Sealed, SegmentGenesis, SegmentId, SegmentKeyObservationError, SegmentKeyRetirement, SegmentKeys, SegmentReads, SegmentRef, UnknownCause, Versioned, WriteError, WriteResult, fork_chain,
 };
 use rtdb_value::error::{Anomaly, Result};
-use rtdb_value::coord::Version;
+use rtdb_value::coord::{Version, WriterEpoch};
 use uuid::Uuid;
 
 use crate::{CellLimits, deadline::RowDeadlineRoots, given_up::GivenUp, parked_root::ParkedRoot, restorable_floor::RestorableFloor, scoped_head::{ControlBasis, HeadObservation, RecordedCut, RestoreClaim, RestoreTurn, ScopedHeadRegisters, ScopedHeads, check_seal_predecessor}};
@@ -1848,7 +1848,7 @@ impl DatabaseLog {
         self.head_reads.head(&self.db).await?.ok_or(Refusal::NotFound)
     }
 
-    pub async fn head_with_epoch(&self) -> ReadResult<(Versioned<Head>, u64)> {
+    pub async fn head_with_epoch(&self) -> ReadResult<(Versioned<Head>, WriterEpoch)> {
         let observed = self.observe_head().await?;
         Ok((observed.head, observed.writer_epoch))
     }
@@ -1857,7 +1857,7 @@ impl DatabaseLog {
         if let Some(registers) = &self.scoped_heads { return registers.read(&self.db, self.restore.as_ref()).await; }
         let head = self.head().await?;
         let version = head.version;
-        Ok(HeadObservation::from_parts(head, version.0, version, RecordedCut::default()))
+        Ok(HeadObservation::from_parts(head, WriterEpoch(version.0), version, RecordedCut::default()))
     }
 
     pub async fn seal_parked(&self, version: HeadVersion, next: ParkedRoot, cut: RecordedCut) -> WriteResult<Versioned<Head>> {
@@ -2025,7 +2025,7 @@ impl DatabaseLog {
             // this send's own refusal, with no send of this call in doubt.
             Err(error @ (WriteError::Definite(Refusal::HeadMoved { .. }) | WriteError::Unknown(_))) => {
                 if let Ok(mut current) = self.observe_head().await
-                    && current.writer_epoch == installed.0 && current.head.pool == self.db.pool
+                    && current.writer_epoch.0 == installed.0 && current.head.pool == self.db.pool
                     && next.settle_unknown(predecessor.version, &current.head, current.last_seal) == SealSettlement::Landed
                     && registers.prepared_resume(&envelope, control).await.unwrap_or(false)
                 {
@@ -2370,14 +2370,14 @@ impl DatabaseLog {
     }
 
     /// Marks a namespace in its ledger's head before appending its first lineage stamp.
-    pub async fn mark_lineage_stamp(&self, writer_epoch: u64, namespace: Digest32) -> WriteResult<()> {
+    pub async fn mark_lineage_stamp(&self, writer_epoch: WriterEpoch, namespace: Digest32) -> WriteResult<()> {
         let mut sends = SealSends::default();
         let marked = self.mark_lineage_stamp_over(&mut sends, writer_epoch, namespace).await;
         marked.map_err(|error| sends.conclude(error))
     }
 
     async fn mark_lineage_stamp_over(
-        &self, sends: &mut SealSends, writer_epoch: u64, namespace: Digest32,
+        &self, sends: &mut SealSends, writer_epoch: WriterEpoch, namespace: Digest32,
     ) -> WriteResult<()> {
         for _ in 0..MAX_ANNEX_RETRY {
             let observed = self.observe_head().await?;
@@ -3313,7 +3313,7 @@ mod history_holding_tests {
         }
 
         let epoch = auth.observed.writer_epoch;
-        auth.observed.writer_epoch = epoch.wrapping_add(1);
+        auth.observed.writer_epoch = WriterEpoch(epoch.0.wrapping_add(1));
         assert!(bounded_log.check_retirement_head(&auth).await.is_err());
         auth.observed.writer_epoch = epoch;
         bounded_log.check_retirement_head(&auth).await.unwrap();

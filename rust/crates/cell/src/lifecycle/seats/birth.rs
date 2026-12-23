@@ -201,7 +201,7 @@ impl Seats {
         Ok(crate::lifecycle::acts::Born {
             version: observed.head.version.0,
             lsn: observed.head.value.recorded().0,
-            writer_epoch: observed.writer_epoch,
+            writer_epoch: observed.writer_epoch.0,
             birth_bytes, loss_cut: None,
         })
     }

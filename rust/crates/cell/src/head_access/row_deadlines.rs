@@ -346,7 +346,7 @@ impl HeadAccess {
         let index = RowDeadlineIndex::new(self.registers.deadlines(), &memory, self.cell.as_str(), due.db);
         Ok(match index.named_slot(roots, due.timer.id).await? {
             Some(NamedSlot { row, role, slot: Slot::FiredPending(slot) }) =>
-                FiredStanding::Pending { writer_epoch: observed.writer_epoch, row: FiredRow { row, role, slot } },
+                FiredStanding::Pending { writer_epoch: observed.writer_epoch.0, row: FiredRow { row, role, slot } },
             Some(NamedSlot { slot: Slot::Armed(_), .. }) => FiredStanding::Undecided,
             None => FiredStanding::Spurious,
         })
@@ -474,7 +474,7 @@ impl PendingDuesRead<'_> {
         let raw_progress = *scope.reader == ReaderScope::Unrestricted;
         let cut = head.cut().basis.position();
         let lineage = head.state().meta.lineage_id().0;
-        let writer_epoch = read.observed.writer_epoch;
+        let writer_epoch = read.observed.writer_epoch.0;
         let last_restore = match head.restore_coverage(head.state().ordering_position()) {
             RestoreCoverage::Last(mark) => Some(RestoreMark {
                 cap: rtdb_value::coord::Version(mark.position),

@@ -1429,7 +1429,7 @@ async fn stamped_head_restore_appends_one_beacon_and_replays_its_receipt() {
     let written = writer.apply_transaction(&put(1, 1, "kept")).await.unwrap();
     let parked = writer.seat_lifecycle().park_cold().await.unwrap();
     let base = writer.seat_lifecycle().seal_parked(parked).await.unwrap();
-    let epoch = handle.observe_head().await.unwrap().writer_epoch;
+    let epoch = handle.observe_head().await.unwrap().writer_epoch.0;
     let at = Lsn(base.value.recorded().0 + 1);
     let scope = RestoreScopeChange {
         database: DATABASE.into_bytes(), retry_digest: [8; 32], kept_database: None,
@@ -1501,7 +1501,7 @@ async fn stamped_head_restore_appends_one_beacon_and_replays_its_receipt() {
     let (head, rewind) = reader.forks().restore_cold_cut(&handle, to, base.version, scope.clone(), Some(cover), found).await.unwrap();
     assert!(rewind.is_none());
     assert_eq!(head.value.recorded(), at);
-    assert_eq!(handle.observe_head().await.unwrap().writer_epoch, epoch);
+    assert_eq!(handle.observe_head().await.unwrap().writer_epoch.0, epoch);
     let restored = reader.head();
     let index = restored.meta.index();
     assert_eq!(index.edep_at(Version(at.0 - 1)), None);
@@ -4823,17 +4823,17 @@ async fn a_fenced_self_seal_reopens_under_the_epoch_the_register_keeps() {
     let cold = log.create(empty.root).await.unwrap();
     let mut writer = wake(&cell, &log, cold).await;
     let tenure = log.observe_head().await.unwrap();
-    assert_eq!(writer.role(), Role::Writer(WriterEpoch(tenure.writer_epoch)));
+    assert_eq!(writer.role(), Role::Writer(tenure.writer_epoch));
 
     for turn in 1..=2u8 {
         writer.apply_transaction(&put(turn, i64::from(turn), "before the fence")).await.unwrap();
         log.maintenance.fence(&segment(&log).await).await.expect("a fence of the writer's segment");
         assert_eq!(writer.seat_lifecycle().roll().await.unwrap(), crate::pipeline::Roll::Fenced);
         let won = reseal(&cell, &mut writer).await;
-        assert!(won.version.0 > tenure.writer_epoch, "the self-seal moved the head past the tenure's epoch");
+        assert!(won.version.0 > tenure.writer_epoch.0, "the self-seal moved the head past the tenure's epoch");
         let mut next = writer_database(&cell).await;
         next.seat_lifecycle().open_writer(won).await.unwrap();
-        assert_eq!(next.role(), Role::Writer(WriterEpoch(tenure.writer_epoch)), "a self-seal continues the tenure");
+        assert_eq!(next.role(), Role::Writer(tenure.writer_epoch), "a self-seal continues the tenure");
         assert_eq!(log.observe_head().await.unwrap().writer_epoch, tenure.writer_epoch);
         writer = next;
     }
@@ -5424,7 +5424,7 @@ async fn a_boundary_root_is_recovered_from_the_sealed_predecessor_with_no_writer
     witness.verify_evidence(handle.verifier.as_ref()).unwrap();
     let rival = ColdImage::of(&rival, RootBasis::Checkpoint(witness)).unwrap();
     let bytes = rival.stored_bytes(DATABASE).unwrap();
-    root_object(DATABASE, opened.through, observed.writer_epoch, rival.catalog().unwrap(), &bytes).unwrap()
+    root_object(DATABASE, opened.through, observed.writer_epoch.0, rival.catalog().unwrap(), &bytes).unwrap()
         .write(cell.store.as_ref(), bytes).await.unwrap();
     assert_eq!(newest_object(cell.store.as_ref(), DATABASE).await.unwrap().unwrap().last_masking, opened.through);
 
@@ -7605,7 +7605,7 @@ async fn a_restore_that_stops_before_its_append_leaves_the_parked_head() {
         let base = writer.seat_lifecycle().seal_parked(parked).await.unwrap();
         drop(writer);
         let observed = log.observe_head().await.unwrap();
-        let epoch = observed.writer_epoch;
+        let epoch = observed.writer_epoch.0;
         let scope = RestoreScopeChange {
             database: DATABASE.into_bytes(), retry_digest: [7; 32], kept_database: None,
             predecessor_epoch: epoch, successor_epoch: base.version.0 + 1,
@@ -7654,7 +7654,7 @@ async fn an_interrupted_parked_restore_resumes_after_its_receipt_or_its_evidence
         let observed = log.observe_head().await.unwrap();
         let scope = RestoreScopeChange {
             database: DATABASE.into_bytes(), retry_digest: [7; 32], kept_database: None,
-            predecessor_epoch: observed.writer_epoch, successor_epoch: base.version.0 + 1,
+            predecessor_epoch: observed.writer_epoch.0, successor_epoch: base.version.0 + 1,
             pool: log.db.pool.name.as_str().into(), cell: log.db.cell.as_str().into(), cut_time_micros: None, proof: None,
         };
         let mut restorer = cell.storage.recorded_reader_state_at_head(log.clone(), base.clone()).await.unwrap();
@@ -7687,7 +7687,7 @@ async fn a_later_act_ends_or_finishes_the_restore_another_caller_left() {
         let parked = writer.seat_lifecycle().park_cold().await.unwrap();
         let base = writer.seat_lifecycle().seal_parked(parked).await.unwrap();
         drop(writer);
-        let epoch = log.observe_head().await.unwrap().writer_epoch;
+        let epoch = log.observe_head().await.unwrap().writer_epoch.0;
         let registers = log.scoped_heads.as_ref().unwrap();
         if !matches!(stopped, Stopped::Nowhere) {
             let (_, _, claim) = registers.begin_restore(&log.db, base.version, [7; 32], epoch).await.unwrap();
@@ -7720,7 +7720,7 @@ async fn a_later_act_ends_or_finishes_the_restore_another_caller_left() {
         let observed = log.observe_head().await.unwrap();
         let scope = RestoreScopeChange {
             database: DATABASE.into_bytes(), retry_digest: [7; 32], kept_database: Some([8; 16]),
-            predecessor_epoch: observed.writer_epoch, successor_epoch: base.version.0 + 1,
+            predecessor_epoch: observed.writer_epoch.0, successor_epoch: base.version.0 + 1,
             pool: log.db.pool.name.as_str().into(), cell: log.db.cell.as_str().into(), cut_time_micros: None, proof: None,
         };
         let mut restorer = cell.storage.recorded_reader_state_at_head(log.clone(), base.clone()).await.unwrap();
@@ -7736,7 +7736,7 @@ async fn a_later_act_ends_or_finishes_the_restore_another_caller_left() {
         assert!(error.prior_use_unknown(), "the record is committed, so the restore may have been applied: {lost}");
         drop(restorer);
         let (_, working, claim) = log.scoped_heads.as_ref().unwrap()
-            .restore_state(&log.db, scope.retry_digest, observed.writer_epoch).await.unwrap().expect("the mark stands");
+            .restore_state(&log.db, scope.retry_digest, observed.writer_epoch.0).await.unwrap().expect("the mark stands");
         assert_eq!(matches!(working.value, Head::Cold(..)), lost == parked_root, "{lost}");
         assert!(working.version > base.version, "{lost}");
         drop(claim);
@@ -7783,7 +7783,7 @@ async fn receipted_rewind_without_keepers(cell: &Cell, lost: &str) -> (DatabaseL
     let observed = log.observe_head().await.unwrap();
     let scope = RestoreScopeChange {
         database: DATABASE.into_bytes(), retry_digest: [7; 32], kept_database: None,
-        predecessor_epoch: observed.writer_epoch, successor_epoch: base.version.0 + 1,
+        predecessor_epoch: observed.writer_epoch.0, successor_epoch: base.version.0 + 1,
         pool: log.db.pool.name.as_str().into(), cell: log.db.cell.as_str().into(), cut_time_micros: None, proof: None,
     };
     let mut restorer = cell.storage.recorded_reader_state_at_head(log.clone(), base.clone()).await.unwrap();
@@ -7793,7 +7793,7 @@ async fn receipted_rewind_without_keepers(cell: &Cell, lost: &str) -> (DatabaseL
     assert_eq!(cell.faults.failures(), 1, "{lost}");
     assert!(restorer.fork_history().recorded_restore([7; 32]).await.unwrap().is_some(), "{lost}");
     let (_, working, _) = log.scoped_heads.as_ref().unwrap()
-        .restore_state(&log.db, [7; 32], observed.writer_epoch).await.unwrap().expect("the mark stands");
+        .restore_state(&log.db, [7; 32], observed.writer_epoch.0).await.unwrap().expect("the mark stands");
     let segment = working.value.segment().expect("the private segment is not parked");
     cell.logs.keepers().replace_keepers(cell.logs.keepers().interval().1);
     assert!(log.end_unrecorded_restore(None).await.is_err(), "no quorum of its keepers fences the segment");
@@ -8046,7 +8046,7 @@ async fn given_up_restore_goes_back(keepers_lost: bool) {
     let observed = log.observe_head().await.unwrap();
     let scope = |retry_digest| RestoreScopeChange {
         database: DATABASE.into_bytes(), retry_digest, kept_database: None,
-        predecessor_epoch: observed.writer_epoch, successor_epoch: base.version.0 + 1,
+        predecessor_epoch: observed.writer_epoch.0, successor_epoch: base.version.0 + 1,
         pool: log.db.pool.name.as_str().into(), cell: log.db.cell.as_str().into(), cut_time_micros: None, proof: None,
     };
     let mut restorer = cell.storage.recorded_reader_state_at_head(log.clone(), base.clone()).await.unwrap();
@@ -8099,7 +8099,7 @@ async fn a_restore_receipt_answers_after_a_later_restore_reached_below_its_cut()
         let observed = log.observe_head().await.unwrap();
         let scope = RestoreScopeChange {
             database: DATABASE.into_bytes(), retry_digest, kept_database: None,
-            predecessor_epoch: observed.writer_epoch, successor_epoch: base.version.0 + 1,
+            predecessor_epoch: observed.writer_epoch.0, successor_epoch: base.version.0 + 1,
             pool: log.db.pool.name.as_str().into(), cell: log.db.cell.as_str().into(), cut_time_micros: None, proof: None,
         };
         let mut restorer = cell.storage.recorded_reader_state_at_head(log.clone(), base.clone()).await.unwrap();

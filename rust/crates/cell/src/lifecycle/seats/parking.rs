@@ -57,16 +57,16 @@ impl Seats {
         let Standing::Live { service: Service::Serving { retired_through, .. }, .. } = &standing else {
             return Err(Anomaly::from_code(STANDING_STATE, "The selected writer is not serving"));
         };
-        match suspend_writer_step(identity.writer_epoch, before.writer_epoch, *retired_through) {
+        match suspend_writer_step(identity.writer_epoch, before.writer_epoch.0, *retired_through) {
             SuspendWriter::Frozen => {}
             SuspendWriter::Newer => return Err(Anomaly::from_code(rtdb_writer::errors::FENCED,
-                format!("The suspension of {db} names writer epoch {}, and its head is at {}", identity.writer_epoch, before.writer_epoch))),
+                format!("The suspension of {db} names writer epoch {}, and its head is at {}", identity.writer_epoch, before.writer_epoch.0))),
             SuspendWriter::Retired => return Err(Anomaly::gone("A resume retired the writer epoch that the suspension names")),
         }
         if matches!(&before.head.value, Head::Cold(_)) {
             return self.suspend_parked(db, &log, &before, identity, standing).await;
         }
-        self.park_for(db, ParkPurpose::Suspend { identity, writer_epoch: before.writer_epoch, standing }).await
+        self.park_for(db, ParkPurpose::Suspend { identity, writer_epoch: before.writer_epoch.0, standing }).await
     }
 
     async fn suspend_parked(
@@ -116,7 +116,7 @@ impl Seats {
             }
             let purpose = if matches!(&purpose, ParkPurpose::Idle) && transient_erase {
                 let standing = Standing::read_live(&self.log(db), &before.head).await?;
-                ParkPurpose::Erase { writer_epoch: before.writer_epoch, standing }
+                ParkPurpose::Erase { writer_epoch: before.writer_epoch.0, standing }
             } else {
                 purpose
             };

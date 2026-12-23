@@ -458,7 +458,7 @@ impl Seats {
 
     /// What `observed` records now, as a controlled act on `db` compares it with what it was decided on.
     async fn standing_now(&self, db: Db, observed: &HeadObservation) -> Result<Decision> {
-        standing_decision(observed.writer_epoch, &Standing::read_live(&self.log(db), &observed.head).await?)
+        standing_decision(observed.writer_epoch.0, &Standing::read_live(&self.log(db), &observed.head).await?)
     }
 
     /// Whether `db`'s head is `Hot` and quarantined. A head that already left its segment is the roll's to find lost.

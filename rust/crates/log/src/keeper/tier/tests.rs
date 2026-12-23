@@ -388,7 +388,7 @@ async fn keeper_resume_seats_only_its_selected_predecessor_and_keeps_standing_th
     let mut edited = log.observe_head().await.unwrap();
     for field in 0..5 {
         match field {
-            0 => edited.writer_epoch += 1,
+            0 => edited.writer_epoch.0 += 1,
             1 => edited.last_seal.0 += 1,
             2 => edited.cut = crate::scoped_head::RecordedCut::parked(Some(1), [1; 32]),
             3 => edited.head.annex = Bytes::from_static(b"edited"),
@@ -424,9 +424,9 @@ async fn keeper_resume_seats_only_its_selected_predecessor_and_keeps_standing_th
     let installed = log.observe_head().await.unwrap();
     assert!(matches!(log.resume_seat_at(&installed).await,
         Err(WriteError::Definite(Refusal::JudgeRefused { code, .. })) if code == crate::errors::RESUMING.name));
-    assert_eq!(installed.writer_epoch, selected.head.version.0 + 1);
+    assert_eq!(installed.writer_epoch.0, selected.head.version.0 + 1);
     assert_eq!(log.control_annex(&installed.head).await.unwrap(), pending);
-    assert_eq!(log.complete_resume(&installed, Bytes::from_static(b"completed")).await.unwrap().version.0, installed.writer_epoch + 1);
+    assert_eq!(log.complete_resume(&installed, Bytes::from_static(b"completed")).await.unwrap().version.0, installed.writer_epoch.0 + 1);
     assert_eq!(log.observe_head().await.unwrap().writer_epoch, installed.writer_epoch);
     assert!(matches!(log.resume_seat_at(&selected).await, Ok(ResumeSeat::Replayed(original)) if original == head));
     drop(writer);
@@ -445,7 +445,7 @@ async fn a_private_restore_seals_and_rolls_under_its_own_turn() {
         .with_scoped_heads(registers.clone()).database(uuid::Uuid::from_u128(76));
     let cold = log.create(Bytes::from_static(b"root")).await.unwrap();
     let cold = log.heads.set_annex(&log.db, cold.version, cold.annex.clone()).await.unwrap();
-    let epoch = log.observe_head().await.unwrap().writer_epoch;
+    let epoch = log.observe_head().await.unwrap().writer_epoch.0;
     let (_, _, claim) = registers.begin_restore(&log.db, cold.version, [7; 32], epoch).await.unwrap();
     let input = claim.turn(&registers, &log.db).unwrap().register_input();
     let private = log.for_restore(&claim).unwrap();
@@ -513,7 +513,7 @@ async fn a_restore_whose_own_keepers_are_lost_is_given_up_only_under_evidence_of
     let log = crate::PoolLog::new(tier.log().unwrap(), keepers.identities(), crate::CellLimits::TEST_DEFAULT, Scope { cell, pool })
         .with_scoped_heads(registers.clone()).database(uuid::Uuid::from_u128(79));
     let cold = log.create(Bytes::from_static(b"root")).await.unwrap();
-    let epoch = log.observe_head().await.unwrap().writer_epoch;
+    let epoch = log.observe_head().await.unwrap().writer_epoch.0;
     let evidence = |keepers: Vec<KeeperId>| LossEvidence { keepers, statement: Bytes::from_static(b"terminated") };
     let (_, _, claim) = registers.begin_restore(&log.db, cold.version, [9; 32], epoch).await.unwrap();
     assert!(matches!(log.hidden_restore(&evidence(Vec::new())).await.unwrap(), HiddenRestore::Settles), "it reserved no segment");
@@ -556,7 +556,7 @@ async fn a_delayed_empty_fence_cannot_cancel_a_retried_private_segment_at_the_sa
     let log = crate::PoolLog::new(tier.log().unwrap(), keepers.identities(), crate::CellLimits::TEST_DEFAULT, Scope { cell, pool })
         .with_scoped_heads(registers.clone()).database(uuid::Uuid::from_u128(78));
     let cold = log.create(Bytes::from_static(b"root")).await.unwrap();
-    let epoch = log.observe_head().await.unwrap().writer_epoch;
+    let epoch = log.observe_head().await.unwrap().writer_epoch.0;
     let retry = [9; 32];
     let (_, _, claim) = registers.begin_restore(&log.db, cold.version, retry, epoch).await.unwrap();
     let private = log.for_restore(&claim).unwrap();
@@ -653,7 +653,7 @@ async fn another_node_ends_a_restore_only_when_the_fence_shows_its_segment_empty
     };
     let ((_first_tier, first), (_later_tier, later)) = (open(1), open(2));
     let cold = first.create(Bytes::from_static(b"root")).await.unwrap();
-    let epoch = first.observe_head().await.unwrap().writer_epoch;
+    let epoch = first.observe_head().await.unwrap().writer_epoch.0;
     let restoring = first.scoped_heads.as_ref().unwrap();
     let wake = Next::Hot { checkpoint: None, last_allowed: None };
     assert!(later.end_unrecorded_restore(None).await.unwrap().is_none(), "no restore is pending");
@@ -718,7 +718,7 @@ async fn a_restore_is_parked_from_the_end_that_its_receipt_keeps() {
         let log = crate::PoolLog::new(tier.log().unwrap(), keepers.identities(), crate::CellLimits::TEST_DEFAULT, Scope { cell, pool })
             .with_scoped_heads(registers.clone()).database(uuid::Uuid::from_u128(85));
         let cold = log.create(Bytes::from_static(b"root")).await.unwrap();
-        let epoch = log.observe_head().await.unwrap().writer_epoch;
+        let epoch = log.observe_head().await.unwrap().writer_epoch.0;
         let (_, _, claim) = registers.begin_restore(&log.db, cold.version, [9; 32], epoch).await.unwrap();
         let private = log.for_restore(&claim).unwrap();
         let Sealed::Hot { head, writer } = private.seal(cold.version, Next::Hot { checkpoint: None, last_allowed: None }).await.unwrap()
@@ -779,7 +779,7 @@ async fn a_drop_ends_the_database_over_a_committed_restore_without_its_keepers()
     let log = crate::PoolLog::new(tier.log().unwrap(), keepers.identities(), crate::CellLimits::TEST_DEFAULT, Scope { cell, pool })
         .with_scoped_heads(registers.clone()).database(uuid::Uuid::from_u128(83));
     let cold = log.create(Bytes::from_static(b"root")).await.unwrap();
-    let epoch = log.observe_head().await.unwrap().writer_epoch;
+    let epoch = log.observe_head().await.unwrap().writer_epoch.0;
     assert!(log.hidden_base().await.unwrap().is_none(), "no restore hides the head");
 
     let (_, _, claim) = registers.begin_restore(&log.db, cold.version, [9; 32], epoch).await.unwrap();
@@ -794,7 +794,7 @@ async fn a_drop_ends_the_database_over_a_committed_restore_without_its_keepers()
     for member in &segment.genesis.members { keepers.stop(member.keeper); }
 
     let hidden = log.hidden_base().await.unwrap().expect("a restore hides the head");
-    assert_eq!((hidden.retry, &hidden.base.head, hidden.base.writer_epoch), ([9; 32], &cold, epoch));
+    assert_eq!((hidden.retry, &hidden.base.head, hidden.base.writer_epoch.0), ([9; 32], &cold, epoch));
     let end = crate::terminal::drop_seal(Lsn(0));
     let order = Bytes::from(serde_json::json!({"predecessor": cold.version.0}).to_string());
     for refused in [&log, &private] {
@@ -839,7 +839,7 @@ async fn a_drop_over_a_restore_that_moved_or_went_changes_nothing() {
     let log = crate::PoolLog::new(tier.log().unwrap(), keepers.identities(), crate::CellLimits::TEST_DEFAULT, Scope { cell, pool })
         .with_scoped_heads(registers.clone()).database(uuid::Uuid::from_u128(84));
     let cold = log.create(Bytes::from_static(b"root")).await.unwrap();
-    let epoch = log.observe_head().await.unwrap().writer_epoch;
+    let epoch = log.observe_head().await.unwrap().writer_epoch.0;
     let end = crate::terminal::drop_seal(Lsn(0));
     let order = Bytes::from(serde_json::json!({"predecessor": cold.version.0}).to_string());
 
@@ -877,14 +877,14 @@ async fn only_the_public_resume_can_install_and_replay_after_a_restore_withdraws
         .with_scoped_heads(registers.clone()).database(uuid::Uuid::from_u128(77));
     log.create(Bytes::from_static(b"root")).await.unwrap();
     let cold = log.observe_head().await.unwrap();
-    let (_, _, claim) = registers.begin_restore(&log.db, cold.head.version, [9; 32], cold.writer_epoch).await.unwrap();
+    let (_, _, claim) = registers.begin_restore(&log.db, cold.head.version, [9; 32], cold.writer_epoch.0).await.unwrap();
     let stale = log.for_restore(&claim).unwrap();
     claim.cancel_unstarted().await.unwrap();
     let cold = log.observe_head().await.unwrap();
     log.begin_resume(&cold, Bytes::from_static(b"verified resume")).await.unwrap();
     let selected = log.observe_head().await.unwrap();
     assert!(matches!(stale.resume_seat_at(&selected).await, Err(WriteError::Definite(Refusal::Busy))));
-    assert!(registers.begin_restore(&log.db, selected.head.version, [9; 32], selected.writer_epoch).await.is_err());
+    assert!(registers.begin_restore(&log.db, selected.head.version, [9; 32], selected.writer_epoch.0).await.is_err());
     let ResumeSeat::Installed { head, writer: _writer } = log.resume_seat_at(&selected).await.unwrap()
         else { panic!("expected the public Resume seat"); };
     assert_eq!(head.annex, selected.head.annex);
@@ -1025,7 +1025,7 @@ fn a_seal_retries_across_an_annex_raise_and_a_raise_retries_across_a_roll() {
     let current = log.observe_head().await.unwrap();
     assert_eq!(raised, current.head);
     assert_eq!(current.head.value, rolled.value);
-    assert_eq!(current.writer_epoch, hot.version.0);
+    assert_eq!(current.writer_epoch.0, hot.version.0);
     assert_eq!(RestorableFloor::from_head(&current.head), Ok(higher));
     assert_eq!(RowDeadlineHead::from_head(&current.head), Ok(RowDeadlineHead::Open(roots)));
     });
@@ -1850,7 +1850,7 @@ async fn no_seal_but_a_resolution_passes_a_quarantined_head() {
     let refused = log.seal_hot_decided(&cold).await.err().unwrap();
     assert!(crate::refusal::refused_by_quarantine(&refused), "{refused:?}");
     let registers = log.scoped_heads.as_ref().unwrap();
-    let epoch = log.observe_head().await.unwrap().writer_epoch;
+    let epoch = log.observe_head().await.unwrap().writer_epoch.0;
     let refused = registers.begin_restore(&log.db, cold.version, [7; 32], epoch).await.err().unwrap();
     assert!(crate::refusal::refused_by_quarantine(&refused.into()), "{:?}", log.head().await);
     assert_eq!(log.head().await.unwrap(), cold, "neither the wake nor the restore claim changed the parked head");

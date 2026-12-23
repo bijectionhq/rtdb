@@ -576,7 +576,7 @@ impl PoolWatch {
                 version: HeadVersion(change.head_version),
                 annex: Bytes::new(),
             },
-            change.head_version,
+            rtdb_value::coord::WriterEpoch(change.head_version),
             HeadVersion(change.head_version),
             Default::default(),
         );
@@ -787,7 +787,7 @@ pub(super) fn wire_head(
                 .and_then(|checkpoint| match &checkpoint.evidence {
                     CheckpointEvidence::Sealed { .. } => {
                         Some(proto::parked_head::Evidence::FenceBacked(proto::FenceBacked {
-                            writer_epoch: observed.writer_epoch,
+                            writer_epoch: observed.writer_epoch.0,
                             checkpoint: checkpoint.bytes().into(),
                         }))
                     }
@@ -844,7 +844,7 @@ pub(super) fn wire_head(
         version: observed.head.version.0,
         head: Some(head),
         scope: Some(proto::ServingScope::placed(
-            proto::ScopeRef { database_id: id.clone(), writer_epoch: observed.writer_epoch },
+            proto::ScopeRef { database_id: id.clone(), writer_epoch: observed.writer_epoch.0 },
             db.pool.name.as_str(),
             db.cell.as_str(),
         )),
@@ -996,7 +996,7 @@ pub(super) fn cursor_head(
     let version = HeadVersion(last.version);
     let head = HeadObservation::from_parts(
         Versioned { value, version, pool: db.pool.clone(), annex: Bytes::new() },
-        coordinates.writer_epoch,
+        rtdb_value::coord::WriterEpoch(coordinates.writer_epoch),
         version,
         Default::default(),
     );

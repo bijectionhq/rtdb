@@ -52,8 +52,8 @@ pub async fn parked(
         return Ok(Some(ParkedEvidence::Exact(kept)));
     }
     if matches!(&checkpoint.evidence, CheckpointEvidence::Sealed { .. }) {
-        let fenced = FenceBacked { writer_epoch: observed.writer_epoch, checkpoint: checkpoint.bytes() };
-        fenced.verify(log.db.db, observed.writer_epoch, *through, *chain, log.verifier.as_ref())
+        let fenced = FenceBacked { writer_epoch: observed.writer_epoch.0, checkpoint: checkpoint.bytes() };
+        fenced.verify(log.db.db, observed.writer_epoch.0, *through, *chain, log.verifier.as_ref())
             .ok_or_else(rtdb_log::fence_refused)?;
         return Ok(Some(ParkedEvidence::FenceBacked(fenced)));
     }
@@ -268,7 +268,7 @@ pub async fn read(
             rtdb_cell_records::records::Departure::Gone => ConfirmedKind::Retired,
         };
         return Ok(ConfirmedHead {
-            version: observed.head.version.0, writer_epoch: observed.writer_epoch,
+            version: observed.head.version.0, writer_epoch: observed.writer_epoch.0,
             position: observed.head.value.recorded().0, time_micros: None, frame_digest: None,
             birth: None, last_restore: None, kind,
         });
@@ -301,7 +301,7 @@ pub async fn read(
         Head::End { .. } => ConfirmedKind::Retired,
     };
     Ok(ConfirmedHead {
-        version: observed.head.version.0, writer_epoch: observed.writer_epoch, position,
+        version: observed.head.version.0, writer_epoch: observed.writer_epoch.0, position,
         time_micros: observed.cut.time_micros, frame_digest: observed.cut.frame_digest, birth, last_restore, kind,
     })
 }

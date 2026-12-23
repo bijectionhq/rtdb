@@ -25,12 +25,12 @@ impl Seats {
                 let version = observed.head.version.0;
                 if matches!(next_standing, Standing::Live { service: Service::Resuming { .. }, .. })
                     && (held.kind != kind || held.grant != grant
-                        || version != expected.0 || observed.writer_epoch < writer_epoch)
+                        || version != expected.0 || observed.writer_epoch.0 < writer_epoch)
                 {
                     return Err(log_error(Refusal::Busy));
                 }
                 return Ok(SealOutcome::Sealed {
-                    version, lsn: observed.head.value.recorded().0, writer_epoch: observed.writer_epoch,
+                    version, lsn: observed.head.value.recorded().0, writer_epoch: observed.writer_epoch.0,
                 });
             }
             // Storage withdrew it on its own (an adapter handoff whose successor never sealed), or the head left its
@@ -420,8 +420,8 @@ mod tests {
                 }
             }).await.expect("the seal lands once the absent writer is silent");
             let after = log.observe_head().await.unwrap();
-            assert_eq!((after.writer_epoch, after.last_seal.0, after.head.version.0), (epoch, epoch, epoch));
-            assert!(epoch > before.writer_epoch);
+            assert_eq!((after.writer_epoch.0, after.last_seal.0, after.head.version.0), (epoch, epoch, epoch));
+            assert!(epoch > before.writer_epoch.0);
             assert_eq!(Standing::read_live(&log, &after.head).await.unwrap(), standing);
             assert!(seats.held(db).is_none(), "nothing can append to the empty segment");
         }

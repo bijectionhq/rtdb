@@ -1368,7 +1368,7 @@ async fn restore_unwoken_fork(
 
     let scope = RestoreScopeChange {
         database: CHILD.into_bytes(), retry_digest: [8; 32], kept_database: None,
-        predecessor_epoch: child.observe_head().await.unwrap().writer_epoch, successor_epoch: born.version.0 + 1,
+        predecessor_epoch: child.observe_head().await.unwrap().writer_epoch.0, successor_epoch: born.version.0 + 1,
         pool: child.db.pool.name.as_str().into(), cell: child.db.cell.as_str().into(), cut_time_micros: None, proof: None,
     };
     let to = TerminalCut { position: inherited.0, time_micros: None };

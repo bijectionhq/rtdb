@@ -162,7 +162,7 @@ mod tests {
                 root: Default::default(), basis: RootBasis::Empty,
             }),
         };
-        let observed = HeadObservation::from_parts(head, 6, HeadVersion(8), RecordedCut::parked(Some(113), [5; 32]));
+        let observed = HeadObservation::from_parts(head, rtdb_value::coord::WriterEpoch(6), HeadVersion(8), RecordedCut::parked(Some(113), [5; 32]));
 
         assert_eq!(terminal_cut_at(&observed, Lsn(7)).unwrap().time_micros, Some(113));
         assert_eq!(terminal_cut_at(&observed, Lsn(47)), None);

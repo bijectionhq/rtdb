@@ -608,7 +608,7 @@ class ControlPlaneShellTests(ShellCase):
             ("a listed deadline leaves only while its row stands under the family mask in force",
              "source.handle().clear_family(&InflightBasis::of(&head), None, judged).await?.split()", "(judged, ())"),
             ("a listed deadline leaves only while its row stands under the family mask in force",
-             "reads.fresh_read(DatabaseId::from(db.0), observed.writer_epoch, pool.as_str()).await?;", "reads.stale_read(DatabaseId::from(db.0)).await?;"),
+             "reads.fresh_read(DatabaseId::from(db.0), observed.writer_epoch.0, pool.as_str()).await?;", "reads.stale_read(DatabaseId::from(db.0)).await?;"),
             ("a pool feed page judges its row dues and names each database it could not judge",
              "clipped.extend(standing.beyond);", ""),
             ("armed, fired and pool feed deadlines pass one judgement",
@@ -3204,7 +3204,7 @@ class ControlPlaneShellTests(ShellCase):
     def test_resume_rejects_stale_grants(self):
         self.check_rejected_replacements(
             "standing", "Resume cannot complete using a different held grant or an old epoch",
-            "|| version != expected.0 || observed.writer_epoch < writer_epoch)", (")",),
+            "|| version != expected.0 || observed.writer_epoch.0 < writer_epoch)", (")",),
         )
 
     def test_point_directory_calls_pass_decoded_database_identities(self):
@@ -5063,7 +5063,7 @@ class ControlPlaneShellTests(ShellCase):
         for operation in (
             "registers.enroll(&cell, namespace, ledger, database).await?;",
             "registers.current_lineage(&cell, namespace).await?;",
-            "seat.log.mark_lineage_stamp(seat.epoch.0, namespace.0).await.map_err(rtdb_log::write_error)?;",
+            "seat.log.mark_lineage_stamp(seat.epoch, namespace.0).await.map_err(rtdb_log::write_error)?;",
         ):
             self.check_rejected_replacements("tenure-fences", law, operation, ("",))
 

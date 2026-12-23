@@ -246,7 +246,7 @@ fn a_split_feed_head_carries_only_the_ordered_child_digests() {
             cause: logkeeper_contract::EndCause::Split { successors: vec![(child, digest)] },
         },
         annex: Bytes::new(),
-    }, 2, logkeeper_contract::HeadVersion(3), RecordedCut::parked(Some(40), [7; 32]));
+    }, rtdb_value::coord::WriterEpoch(2), logkeeper_contract::HeadVersion(3), RecordedCut::parked(Some(40), [7; 32]));
     let entry = wire_head(&observed, &parent, &Bytes::copy_from_slice(&parent.db.0.to_be_bytes())).unwrap();
     let encoded = entry.encode_to_vec();
     let clear = b"private split filter";
@@ -270,7 +270,7 @@ async fn pool_watch_round_trips_a_terminal_head_with_its_segment_genesis() {
     let read_log = fixture.logs.of(&Pool::new("pool")).await.unwrap().database(database.0);
     let ended = read_log.seal_terminal_at(head.version, end, Bytes::from(serde_json::json!({"predecessor": head.version.0}).to_string())).await.unwrap().into_head();
     let expected = ended.value.clone();
-    let observation = HeadObservation::from_parts(ended.clone(), head.version.0, ended.version, RecordedCut::default());
+    let observation = HeadObservation::from_parts(ended.clone(), rtdb_value::coord::WriterEpoch(head.version.0), ended.version, RecordedCut::default());
     let id = Bytes::copy_from_slice(database.0.as_bytes());
     let cursor = proto::PoolWatchDatabaseCursor {
         database_id: id.clone(), head: Some(wire_head(&observation, &db, &id).unwrap()), ..Default::default()
@@ -300,7 +300,7 @@ async fn pool_watch_preserves_the_selected_held_batch_and_refuses_a_missing_exac
     let selected = Bytes::from(serde_json::json!({"predecessor": hot.version.0, "held": held}).to_string());
     let log = fixture.logs.of(&Pool::new("pool")).await.unwrap().database(database.0);
     let ended = log.seal_held_terminal_at(hot.version, batch, selected).await.unwrap().into_head();
-    let observed = HeadObservation::from_parts(ended.clone(), hot.version.0, ended.version, RecordedCut::default());
+    let observed = HeadObservation::from_parts(ended.clone(), rtdb_value::coord::WriterEpoch(hot.version.0), ended.version, RecordedCut::default());
     let id = Bytes::copy_from_slice(database.0.as_bytes());
     let mut cursor = proto::PoolWatchDatabaseCursor {
         database_id: id.clone(), head: Some(wire_head(&observed, &db, &id).unwrap()), ..Default::default()
@@ -486,7 +486,7 @@ async fn private_restore_retry() {
     let retry = [7; 32];
     let change = RestoreScopeChange {
         database: db.into_bytes(), retry_digest: retry, kept_database: None,
-        predecessor_epoch: observed.writer_epoch, successor_epoch: predecessor.version.0 + 1,
+        predecessor_epoch: observed.writer_epoch.0, successor_epoch: predecessor.version.0 + 1,
         pool: pool_id().name.as_str().into(), cell: cell_id().as_str().into(), cut_time_micros: to.time_micros, proof: None,
     };
     *store.after.lock().unwrap() = Some(predecessor.version);
@@ -509,7 +509,7 @@ async fn private_restore_retry() {
     assert_eq!(saved.restore.at, prepared.value.recorded().0);
     assert_eq!(published, prepared);
     let observed = other.observe_head().await.unwrap();
-    assert_eq!((observed.head, observed.writer_epoch), (published, change.successor_epoch));
+    assert_eq!((observed.head, observed.writer_epoch.0), (published, change.successor_epoch));
     assert_eq!(observed.cut, RecordedCut::parked(to.time_micros, saved.marker.frame_digest));
     let marker = WriterSeal::decode(&saved.marker.sealed).unwrap();
     assert_eq!(marker.genesis.base.0, saved.restore.at);

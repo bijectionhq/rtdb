@@ -276,7 +276,7 @@ mod tests {
     }
 
     async fn epoch(cell: &HostedCell, id: Uuid) -> u64 {
-        cell.logs().observer(id).observe_head().await.unwrap().writer_epoch
+        cell.logs().observer(id).observe_head().await.unwrap().writer_epoch.0
     }
 
     #[tokio::test]
@@ -460,7 +460,7 @@ mod tests {
         );
 
         let _writer = cell.writer(id, 1).await;
-        let epoch = cell.logs().observer(id).observe_head().await.unwrap().writer_epoch;
+        let epoch = cell.logs().observer(id).observe_head().await.unwrap().writer_epoch.0;
         reader.adapter_scope(epoch, Some(pool.as_str())).await.unwrap();
         reader.adapter_scope(epoch, None).await.unwrap();
         assert_eq!(

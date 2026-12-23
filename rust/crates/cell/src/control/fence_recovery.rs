@@ -251,7 +251,7 @@ impl ControlPlane {
         let address = DbRef { cell: cell_id, pool: records.log_pool(&pool).await?, db: DbId(database.uuid().as_u128()) };
         match self.heads.read(&address).await {
             Ok(observed) => Ok(match observed.head.value {
-                Head::Hot { .. } | Head::Cold(_) => UnbornSettlement::Born { writer_epoch: observed.writer_epoch },
+                Head::Hot { .. } | Head::Cold(_) => UnbornSettlement::Born { writer_epoch: observed.writer_epoch.0 },
                 Head::End { .. } => UnbornSettlement::Ended,
             }),
             Err(Refusal::RetiredUnborn { .. }) => Ok(UnbornSettlement::Retired),
@@ -350,7 +350,7 @@ impl PoolRecovery<'_> {
             Err(Refusal::NotFound | Refusal::RetiredUnborn { .. }) => return Ok(None),
             Err(error) => return Err(rtdb_log::log_error(error)),
         };
-        if head.head.pool != address.pool || head.writer_epoch != home.writer_epoch { return Ok(None); }
+        if head.head.pool != address.pool || head.writer_epoch.0 != home.writer_epoch { return Ok(None); }
         let Head::Hot { genesis, .. } = &head.head.value else { return Ok(None) };
         let control_pool = Pool::new(rtdb_identity::CONTROL_POOL);
         let deadline = self.budget;
@@ -414,7 +414,7 @@ impl FenceRebuildPools for PoolRecovery<'_> {
         let cell = self.plane.desk.cell();
         let hot: Vec<_> = self.observed_homes().await?.into_iter()
             .filter_map(|home| match &home.observed.head.value {
-                Head::Hot { genesis, .. } => Some((home.pool, home.database, home.observed.writer_epoch, genesis.writer)),
+                Head::Hot { genesis, .. } => Some((home.pool, home.database, home.observed.writer_epoch.0, genesis.writer)),
                 _ => None,
             })
             .collect();
@@ -547,7 +547,7 @@ impl FenceRebuildPools for PoolRecovery<'_> {
                 Some(_) => true,
                 None => false,
             };
-            let (pool, writer_epoch) = (home.pool, home.observed.writer_epoch);
+            let (pool, writer_epoch) = (home.pool, home.observed.writer_epoch.0);
             let standing = match home.observed.head.value {
                 Head::End { .. } => MemberStanding::Ended { pool },
                 Head::Hot { .. } | Head::Cold(_) if routed => MemberStanding::Routed { pool, writer_epoch },

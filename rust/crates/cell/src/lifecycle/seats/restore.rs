@@ -28,7 +28,7 @@ impl Seats {
             })?,
             _ => applied.version,
         };
-        Ok(RestoreFrontier { version, last_commit: applied.cut.basis.version(), writer_epoch: WriterEpoch(observed.writer_epoch) })
+        Ok(RestoreFrontier { version, last_commit: applied.cut.basis.version(), writer_epoch: observed.writer_epoch })
     }
 
     pub(super) async fn checked_restore_root(&self, db: Db, head: &Head) -> Result<Option<ColdRoot>> {
@@ -87,7 +87,7 @@ impl Seats {
         let scope_change = RestoreScopeChange {
             database: db.0.into_bytes(),
             retry_digest,
-            predecessor_epoch: observed.writer_epoch,
+            predecessor_epoch: observed.writer_epoch.0,
             successor_epoch,
             pool: self.pool.to_string(),
             cell: self.cell.to_string(),
@@ -101,7 +101,7 @@ impl Seats {
             self.reconcile_restored_row_deadlines(db).await?;
         }
         let after = self.observe(db).await?.ok_or_else(no_head)?;
-        Ok(SealOutcome::Sealed { version: head.version.0, lsn: head.value.recorded().0, writer_epoch: after.writer_epoch })
+        Ok(SealOutcome::Sealed { version: head.version.0, lsn: head.value.recorded().0, writer_epoch: after.writer_epoch.0 })
     }
 
     /// Ends a restore that another caller left pending on `db`'s parked head, under the caller's turn. A head without a mark
@@ -153,7 +153,7 @@ impl Seats {
             version: observed.head.version.0,
             position: observed.head.value.recorded().0,
             time_micros: observed.cut.time_micros,
-            writer_epoch: observed.writer_epoch,
+            writer_epoch: observed.writer_epoch.0,
             standing: Standing::read_live(&log, &observed.head).await?,
         })
     }
@@ -301,7 +301,7 @@ impl Seats {
         } else {
             storage.recorded_reader_at_head(log.clone(), head.clone()).await?
         };
-        Ok((observed.writer_epoch, database.resolve_restore_time(&log, observed, Timestamp(as_of_micros)).await?))
+        Ok((observed.writer_epoch.0, database.resolve_restore_time(&log, observed, Timestamp(as_of_micros)).await?))
     }
 
     /// The readable floor and restorable range, read on the writer this node holds.
@@ -317,8 +317,8 @@ impl Seats {
 
 /// The standing of the parked `base` of `writer_epoch`, and the one of a restored head that replaces it. Every caller that
 /// shows this restore computes the same answer, since nothing else goes in.
-async fn restored_standing(log: &DatabaseLog, base: &Versioned<Head>, writer_epoch: u64) -> Result<JudgedStanding> {
-    let next = Standing::read_live(log, base).await?.after_restore(writer_epoch)?.map(|next| next.encode()).transpose()?;
+async fn restored_standing(log: &DatabaseLog, base: &Versioned<Head>, writer_epoch: WriterEpoch) -> Result<JudgedStanding> {
+    let next = Standing::read_live(log, base).await?.after_restore(writer_epoch.0)?.map(|next| next.encode()).transpose()?;
     Ok(JudgedStanding { found: log.control_annex(base).await.map_err(log_error)?, next })
 }
 

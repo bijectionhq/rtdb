@@ -792,10 +792,10 @@ impl Standing {
 
     /// An adapter reader's scope check over this standing: the database must be unquarantined, `writer_epoch` the
     /// head's unretired `current_epoch`, and the database unsuspended.
-    pub fn require_reader_scope(&self, db: &logkeeper_contract::DbRef, current_epoch: u64, writer_epoch: u64) -> Result<()> {
+    pub fn require_reader_scope(&self, db: &logkeeper_contract::DbRef, current_epoch: rtdb_value::coord::WriterEpoch, writer_epoch: u64) -> Result<()> {
         self.require_unquarantined(rtdb_store::register::Db(rtdb_log::log_address::database(db)))?;
         self.require_not_resuming()?;
-        self.writer_admission().require_scope(db, current_epoch, writer_epoch)
+        self.writer_admission().require_scope(db, current_epoch.0, writer_epoch)
     }
 
     /// Encodes `Standing` for the head annex's opaque control section.
@@ -1036,14 +1036,14 @@ mod tests {
         };
         assert_eq!(scope.writer_epoch, id().writer_epoch);
         assert_eq!(fence.map(|fence| fence.position), Some(9));
-        assert_eq!(suspended.require_reader_scope(&db, 7, 7).unwrap_err().code.name, rtdb_value::error::SUSPENDED);
-        assert!(Standing::default().require_reader_scope(&db, 7, 7).is_ok());
+        assert_eq!(suspended.require_reader_scope(&db, rtdb_value::coord::WriterEpoch(7), 7).unwrap_err().code.name, rtdb_value::error::SUSPENDED);
+        assert!(Standing::default().require_reader_scope(&db, rtdb_value::coord::WriterEpoch(7), 7).is_ok());
         let quarantined = Standing::Live {
             service: Service::default(),
             quarantine: Some(Quarantine { evidence_digest: [1; 32], verified_through: None }),
             retired_move: None,
         };
-        assert_eq!(quarantined.require_reader_scope(&db, 7, 7).unwrap_err().code.name, rtdb_value::error::WRITER_QUARANTINED);
+        assert_eq!(quarantined.require_reader_scope(&db, rtdb_value::coord::WriterEpoch(7), 7).unwrap_err().code.name, rtdb_value::error::WRITER_QUARANTINED);
         // The log refuses a seal over this mark, and reads it from the same bytes.
         let suspended_too = suspended.step(StandingEvent::RecordQuarantine(Quarantine {
             evidence_digest: [1; 32], verified_through: None,

@@ -5243,7 +5243,7 @@ async fn a_parked_restore_arms_its_first_row_expiry_before_its_head_is_public() 
     let observed = log.observe_head().await.unwrap();
     let scope = RestoreScopeChange {
         database: DATABASE.into_bytes(), retry_digest: [7; 32], kept_database: None,
-        predecessor_epoch: observed.writer_epoch, successor_epoch: base.version.0 + 1,
+        predecessor_epoch: observed.writer_epoch.0, successor_epoch: base.version.0 + 1,
         pool: log.db.pool.name.as_str().into(), cell: log.db.cell.as_str().into(), cut_time_micros: None, proof: None,
     };
     let to = TerminalCut { position: kept.basis.position(), time_micros: Some(kept.system_time.0) };

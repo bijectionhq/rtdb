@@ -535,7 +535,7 @@ impl PoolHeads {
             Standing::read_live(&log, &observed.head).await?
         };
         Ok(Some(Committed {
-            head: observed.head, writer_epoch: observed.writer_epoch, time_micros: observed.cut.time_micros, standing,
+            head: observed.head, writer_epoch: observed.writer_epoch.0, time_micros: observed.cut.time_micros, standing,
             sealed_at: observed.last_seal.0,
         }))
     }
@@ -673,7 +673,7 @@ impl PoolHeads {
             }
         };
         let committed = Committed {
-            head: base.head.clone(), writer_epoch: base.writer_epoch, time_micros: base.cut.time_micros, standing,
+            head: base.head.clone(), writer_epoch: base.writer_epoch.0, time_micros: base.cut.time_micros, standing,
             sealed_at: base.last_seal.0,
         };
         Ok(Some((hidden, committed, why)))
@@ -986,7 +986,7 @@ impl PoolHeads {
             let Standing::Live { service: rtdb_cell_records::standing::Service::Resuming { selected, .. }, .. } = &current else {
                 return Err(terminal_unsettled());
             };
-            if observed.writer_epoch != selected.successor_epoch || !matches!(&observed.head.value, Head::Hot { .. }) {
+            if observed.writer_epoch.0 != selected.successor_epoch || !matches!(&observed.head.value, Head::Hot { .. }) {
                 return Err(head_moved(db, "the selected Resume successor is not installed"));
             }
             log.complete_resume(&observed, next.encode()?).await
@@ -994,7 +994,7 @@ impl PoolHeads {
             log.begin_resume(&observed, next.encode()?).await
         }.map_err(rtdb_log::write_error)?;
         Ok(SealOutcome::Sealed {
-            version: changed.version.0, lsn: changed.value.recorded().0, writer_epoch: observed.writer_epoch,
+            version: changed.version.0, lsn: changed.value.recorded().0, writer_epoch: observed.writer_epoch.0,
         })
     }
 
@@ -1045,7 +1045,7 @@ impl PoolHeads {
             tracing::error!(target: "rtdb::incident", %db, version = observed.head.version.0, incident = ?mark.evidence_digest,
                 "A replaced writer equivocated; the current history left the disputed batch out, so the database is not quarantined");
             return Ok(SealOutcome::Sealed {
-                version: observed.head.version.0, lsn: observed.head.value.recorded().0, writer_epoch: observed.writer_epoch,
+                version: observed.head.version.0, lsn: observed.head.value.recorded().0, writer_epoch: observed.writer_epoch.0,
             });
         }
         if let Some((mut fence, phase)) = MoveFence::open(&local, &observed).await? {
@@ -1062,7 +1062,7 @@ impl PoolHeads {
                 }
             }.map_err(rtdb_log::write_error)?;
             return Ok(SealOutcome::Sealed {
-                version: changed.version.0, lsn: changed.value.recorded().0, writer_epoch: observed.writer_epoch,
+                version: changed.version.0, lsn: changed.value.recorded().0, writer_epoch: observed.writer_epoch.0,
             });
         }
         let current = Standing::read_live(&local, &observed.head).await?;
@@ -1077,7 +1077,7 @@ impl PoolHeads {
         if resuming {
             let changed = local.quarantine_resume(&observed, next.encode()?).await.map_err(rtdb_log::write_error)?;
             return Ok(SealOutcome::Sealed {
-                version: changed.version.0, lsn: changed.value.recorded().0, writer_epoch: observed.writer_epoch,
+                version: changed.version.0, lsn: changed.value.recorded().0, writer_epoch: observed.writer_epoch.0,
             });
         }
         self.commit_standing(db, observed.head.version.0, &next).await
@@ -1123,7 +1123,7 @@ impl PoolHeads {
         // A quarantined fork attaches too, as one that stays in its pool does, and then waits for its resolution. Only the
         // published route ends the move, and no End passes a selected Move, so refusing here would keep the mark for good.
         Ok(Some(Committed {
-            head: observed.head, writer_epoch: observed.writer_epoch, time_micros: observed.cut.time_micros,
+            head: observed.head, writer_epoch: observed.writer_epoch.0, time_micros: observed.cut.time_micros,
             standing: fence.standing, sealed_at: observed.last_seal.0,
         }))
     }

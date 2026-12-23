@@ -43,7 +43,7 @@ use logkeeper_contract::{
 use logkeeper_proto::{MaintenanceCursor, put_if_exact};
 use rtdb_history::frame_facts::{AlignedFacts, FenceTime, FrameFacts};
 use rtdb_history::lineage::RestoreMark;
-use rtdb_value::coord::{Cut, Version};
+use rtdb_value::coord::{Cut, Version, WriterEpoch};
 use rtdb_value::error::Anomaly;
 use crate::given_up::GivenUp;
 use crate::sealed_frame::{SealedBirth, SealedRestore, SignedHomeBoundary};
@@ -265,7 +265,7 @@ pub(crate) fn read_error(error: RegisterError) -> Refusal {
 
 pub struct HeadObservation {
     pub head: Versioned<Head>,
-    pub writer_epoch: u64,
+    pub writer_epoch: WriterEpoch,
     pub last_seal: HeadVersion,
     pub cut: RecordedCut,
     register: Option<ObservedRegister>,
@@ -298,7 +298,7 @@ impl Eq for HeadObservation {}
 /// writer were in the register at one instant.
 struct RecordedTenure {
     pool: logkeeper_contract::PoolId,
-    writer_epoch: u64,
+    writer_epoch: WriterEpoch,
     hot: Option<(ownership::HotHead, logkeeper_contract::SegmentGenesis)>,
 }
 
@@ -375,7 +375,7 @@ impl HeadObservation {
         }
         let (record, epoch, cut, _, last_seal) = decode(register.object.bytes()).ok_or(Refusal::Corrupted)?;
         if !annex_step::observes(
-            (record.version.0, epoch, last_seal.0), (self.head.version.0, self.writer_epoch, self.last_seal.0),
+            (record.version.0, epoch, last_seal.0), (self.head.version.0, self.writer_epoch.0, self.last_seal.0),
             record.db.pool == self.head.pool, record.head == self.head.value, record.annex == self.head.annex, cut == self.cut,
         ) {
             return Err(Refusal::InvalidBasis);
@@ -386,12 +386,12 @@ impl HeadObservation {
     /// The authenticated predecessor of the logical Hot seal. An in-place segment roll keeps it.
     pub fn epoch_predecessor(&self) -> Option<Digest32> {
         let (epoch, digest) = self.evidence().ok()?.epoch_predecessor?;
-        (epoch == self.writer_epoch && matches!(&self.head.value, Head::Hot { .. })).then_some(digest)
+        (epoch == self.writer_epoch.0 && matches!(&self.head.value, Head::Hot { .. })).then_some(digest)
     }
 
 
 
-    pub fn from_parts(head: Versioned<Head>, writer_epoch: u64, last_seal: HeadVersion, cut: RecordedCut) -> Self {
+    pub fn from_parts(head: Versioned<Head>, writer_epoch: WriterEpoch, last_seal: HeadVersion, cut: RecordedCut) -> Self {
         Self { head, writer_epoch, last_seal, cut, register: None, facts: &AlignedFacts, replication: Replication::Standard }
     }
 
@@ -402,7 +402,7 @@ impl HeadObservation {
             Some(register) => {
                 let (selected, _) = restore::select(register.object.bytes(), register.reads_base)?;
                 let (record, epoch, ..) = decode(selected)?;
-                (record.db.pool, epoch, record.head)
+                (record.db.pool, WriterEpoch(epoch), record.head)
             }
             None => (self.head.pool.clone(), self.writer_epoch, self.head.value.clone()),
         };
@@ -423,7 +423,7 @@ impl HeadObservation {
     pub fn opened_by(&self, writer: &dyn logkeeper_contract::Writer) -> Option<Named> {
         let (segment, recorded) = (writer.segment(), self.recorded_tenure()?);
         Named::learn(
-            recorded.pool == segment.db().pool, recorded.writer_epoch, recorded.head(), segment.id.0,
+            recorded.pool == segment.db().pool, recorded.writer_epoch.0, recorded.head(), segment.id.0,
             recorded.genesis() == Some(&segment.genesis),
         )
     }
@@ -435,15 +435,15 @@ impl HeadObservation {
         let recorded = self.recorded_tenure()?;
         let genesis = recorded.genesis() == Some(&segment.genesis);
         Named::read(
-            recorded.pool == segment.db().pool, recorded.writer_epoch, held, recorded.head(),
+            recorded.pool == segment.db().pool, recorded.writer_epoch.0, held, recorded.head(),
             ownership::SeatName::Segment { segment: segment.id.0, genesis },
         )
     }
 
     /// Whether this head names `segment` as its exact active `Hot` segment, at the writer epoch that a durable record or
     /// an earlier observation `recorded` for it. A seat compares the epoch it holds with [`Self::names_segment`].
-    pub fn matches_recorded_tenure(&self, segment: &SegmentRef, recorded: u64, scoped: bool) -> bool {
-        self.names_segment(segment, HeldTenure { epoch: recorded, scoped }).is_some()
+    pub fn matches_recorded_tenure(&self, segment: &SegmentRef, recorded: WriterEpoch, scoped: bool) -> bool {
+        self.names_segment(segment, HeldTenure { epoch: recorded.0, scoped }).is_some()
     }
 
     /// Evidence that this head names a `Hot` segment of the tenure `held` by the seat of `active`: the same pool,
@@ -456,7 +456,7 @@ impl HeadObservation {
         let database = recorded.genesis().is_some_and(|genesis| genesis.db == seat.db);
         let opened = recorded.hot.as_ref().is_some_and(|(hot, genesis)| opened(genesis, SegmentId(hot.segment)));
         Named::read(
-            recorded.pool == seat.db.pool, recorded.writer_epoch, held, recorded.head(),
+            recorded.pool == seat.db.pool, recorded.writer_epoch.0, held, recorded.head(),
             ownership::SeatName::Tenure { writer: seat.writer, node: seat.writer_node.0, database, opened },
         )
     }
@@ -908,7 +908,7 @@ impl ScopedHeadRegisters {
         Self::carried_annex(Some(&record.annex), &encoded).map_err(read_error)?;
         record.annex = encoded;
         let birth = register.evidence()?;
-        let bytes = encode_with_birth(observed.writer_epoch, observed.cut, &record.bytes(), birth, observed.last_seal)
+        let bytes = encode_with_birth(observed.writer_epoch.0, observed.cut, &record.bytes(), birth, observed.last_seal)
             .map_err(read_error)?;
         match self.commit_head(Replaced::unsealed(&register.object), bytes, &KeepersOnRecord::nothing()).await {
             Ok(_) => Ok(record.into()),
@@ -1073,7 +1073,7 @@ impl ScopedHeadRegisters {
         })?;
         if !record.db.same_database(db) { return Err(Refusal::Corrupted); }
         let register = Some(ObservedRegister { raw: bytes.slice_ref(raw), reads_base, object });
-        Ok(HeadObservation { head: record.into(), writer_epoch, cut, last_seal, register, facts: self.facts, replication: self.replication })
+        Ok(HeadObservation { head: record.into(), writer_epoch: WriterEpoch(writer_epoch), cut, last_seal, register, facts: self.facts, replication: self.replication })
     }
 
     pub async fn restore_state(&self, db: &DbRef, retry: [u8; 32], predecessor_epoch: u64)
@@ -3661,7 +3661,7 @@ mod tests {
         let env1 = SealEnvelope::new(&db, HeadVersion(1), Next::Hot { checkpoint: None, last_allowed: None });
         let tag2 = logkeeper::HeadRegister::put_for_seal(&registers, &key, rec1.bytes().into(), Condition::Matches(tag1), &env1).await.unwrap();
         let obs1 = registers.read(&db, None).await.unwrap();
-        assert_eq!(obs1.writer_epoch, 2);
+        assert_eq!(obs1.writer_epoch.0, 2);
 
         // Adverse 1 (changed branch): rolling_from(S1) with Predecessor::Empty (not Segment(S1)) MUST be refused.
         let mut forged_branch_genesis = seg2.genesis.clone();
@@ -3689,20 +3689,20 @@ mod tests {
         let tag3 = logkeeper::HeadRegister::put_for_seal(&registers, &key, rec2.bytes().into(), Condition::Matches(tag2), &roll_env).await.unwrap();
         let obs2 = registers.read(&db, None).await.unwrap();
         assert_eq!(obs2.head.version, HeadVersion(3));
-        assert_eq!(obs2.writer_epoch, 2, "authentic same-writer roll preserves tenure epoch");
+        assert_eq!(obs2.writer_epoch.0, 2, "authentic same-writer roll preserves tenure epoch");
 
         // A -> B -> A placement: takeover by B advances epoch to 4, then return to node A advances epoch to 5.
         let rec_b = make_record(HeadVersion(4), 4, &seg_b, &db);
         let env_b = SealEnvelope::new(&db, HeadVersion(3), Next::Hot { checkpoint: None, last_allowed: None });
         let tag4 = logkeeper::HeadRegister::put_for_seal(&registers, &key, rec_b.bytes().into(), Condition::Matches(tag3), &env_b).await.unwrap();
         let obs_b = registers.read(&db, None).await.unwrap();
-        assert_eq!(obs_b.writer_epoch, 4);
+        assert_eq!(obs_b.writer_epoch.0, 4);
 
         let rec_a2 = make_record(HeadVersion(5), 5, &seg_a2, &db);
         let env_a2 = SealEnvelope::new(&db, HeadVersion(4), Next::Hot { checkpoint: None, last_allowed: None });
         logkeeper::HeadRegister::put_for_seal(&registers, &key, rec_a2.bytes().into(), Condition::Matches(tag4), &env_a2).await.unwrap();
         let obs_a2 = registers.read(&db, None).await.unwrap();
-        assert_eq!(obs_a2.writer_epoch, 5, "A -> B -> A return to node A MUST strictly advance writer_epoch");
+        assert_eq!(obs_a2.writer_epoch.0, 5, "A -> B -> A return to node A MUST strictly advance writer_epoch");
 
         // The matchers compare the exact segment or the owned set even without scoped epochs.
         let held = |epoch, scoped| HeldTenure { epoch, scoped };
@@ -3727,7 +3727,7 @@ mod tests {
         assert!(obs_a2.opened_by(w2.as_ref()).is_none(), "a replaced writer on the same node learns no epoch");
         // A caller that edits its copy of the observation gains no name: the object read is compared again.
         let mut edited = registers.read(&db, None).await.unwrap();
-        (edited.head, edited.writer_epoch) = (obs1.head.clone(), 2);
+        (edited.head, edited.writer_epoch) = (obs1.head.clone(), WriterEpoch(2));
         assert!(edited.names_segment(&seg1, held(2, true)).is_none() && edited.names_segment(&seg_a2, held(5, true)).is_some());
         let _ = (hot1, hot2, hot_b, hot_a2);
     }

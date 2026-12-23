@@ -387,7 +387,7 @@ impl WriterCore {
         let index = RowDeadlineIndex::new(objects, &self.options().memory, log.db.cell.as_str(), Db(log.database()));
         let mut observed = log.observe_head().await.map_err(rtdb_log::log_error)?;
         for _ in 0..8 {
-            if observed.writer_epoch != authority.epoch.0 { return Err(rtdb_log::no_writer()); }
+            if observed.writer_epoch != authority.epoch { return Err(rtdb_log::no_writer()); }
             let RowDeadlineHead::Open(roots) = log.read_row_deadline_head(&observed.head).await.map_err(rtdb_log::log_error)?
                 else { return Ok(()); };
             let next = index.stage_reaction_debt_upgrade(roots).await?;
@@ -473,7 +473,7 @@ impl WriterCore {
         let seat = self.segment_log().seat().ok_or_else(rtdb_log::no_writer)?;
         let log = &seat.log;
         let observed = log.observe_head().await.map_err(rtdb_log::log_error)?;
-        if observed.writer_epoch != authority.epoch.0 {
+        if observed.writer_epoch != authority.epoch {
             return Err(rtdb_log::no_writer());
         }
         let RowDeadlineHead::Open(roots) = log.read_row_deadline_head(&observed.head).await.map_err(rtdb_log::log_error)?

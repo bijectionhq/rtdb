@@ -27,7 +27,7 @@ impl Seats {
                 let observed = self.observe(db).await?.ok_or_else(no_head)?;
                 let decided = Decision { epoch: writer_epoch, basis: Basis::Segment(segment.0) };
                 let current = observed.head.value.segment()
-                    .map(|current| Decision { epoch: observed.writer_epoch, basis: Basis::Segment(current.id.0) });
+                    .map(|current| Decision { epoch: observed.writer_epoch.0, basis: Basis::Segment(current.id.0) });
                 if seated.writer_epoch() != writer_epoch
                     || !current.is_some_and(|current| tenure::authorizes(decided, current))
                     || self.names_tenure(&observed, &seated.seat, writer_epoch).is_none()
@@ -74,7 +74,7 @@ impl Seats {
             return Ok(SealOutcome::Sealed {
                 version: old.head.version.0,
                 lsn: fence.cut.head_position,
-                writer_epoch: old.writer_epoch,
+                writer_epoch: old.writer_epoch.0,
             });
         }
         if !matches!(
@@ -134,7 +134,7 @@ impl Seats {
             Adoption::Adopted => {
                 self.stage_moved_dues(&guard, fence.id()?, &log, &adopted.head).await?;
                 Ok(SealOutcome::Sealed {
-                    version: adopted.head.version.0, lsn: adopted.head.value.recorded().0, writer_epoch: adopted.writer_epoch,
+                    version: adopted.head.version.0, lsn: adopted.head.value.recorded().0, writer_epoch: adopted.writer_epoch.0,
                 })
             }
             Adoption::Lost => Err(head_moved(db, "this move's destination seal did not land")),
@@ -221,7 +221,7 @@ impl Seats {
         if let Some((fence, _)) = MoveFence::open(&log, &observed).await? {
             fence.require_order(&self.pool, to, &authority)?;
             return Ok(SealOutcome::Sealed {
-                version: fence.cut.head_version, lsn: fence.cut.head_position, writer_epoch: observed.writer_epoch,
+                version: fence.cut.head_version, lsn: fence.cut.head_position, writer_epoch: observed.writer_epoch.0,
             });
         }
         if matches!(&observed.head.value, Head::End { .. }) { return Err(Anomaly::ended()); }
@@ -240,11 +240,11 @@ impl Seats {
         // The segments written here stay on this pool's keepers, which only this pool's nodes may ask to drop them. The
         // route still names this pool, so it cannot have retired, and it cannot retire later while the hold stands.
         self.records.hold_pool_segments(&self.pool, db).await?;
-        let writer_epoch = observed.writer_epoch;
+        let writer_epoch = observed.writer_epoch.0;
         let cut = match &observed.head.value {
             Head::Hot { .. } => {
                 let purpose = ParkPurpose::Move {
-                    destination: to.clone(), authority, writer_epoch: observed.writer_epoch, standing,
+                    destination: to.clone(), authority, writer_epoch: observed.writer_epoch.0, standing,
                 };
                 self.park_for(db, purpose).await?
             }
@@ -364,12 +364,12 @@ pub(super) mod tests {
         let writer_a1 = cell.writer(id, 1).await;
         let obs_a1 = cell.logs().observer(id).observe_head().await.unwrap();
         let seg_a1 = obs_a1.head.value.segment().expect("hot A1").id;
-        let epoch_a1 = obs_a1.writer_epoch;
+        let epoch_a1 = obs_a1.writer_epoch.0;
 
         let _writer_b = cell.writer(id, 2).await;
         let writer_a2 = cell.writer(id, 1).await;
         let obs_a2 = cell.logs().observer(id).observe_head().await.unwrap();
-        let epoch_a2 = obs_a2.writer_epoch;
+        let epoch_a2 = obs_a2.writer_epoch.0;
         assert!(epoch_a2 > epoch_a1);
         let me = match &obs_a2.head.value {
             Head::Hot { writer, .. } => *writer,

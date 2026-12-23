@@ -277,11 +277,11 @@ impl PreWarmedSeat {
                 rtdb_cell_records::errors::TAKEOVER,
                 format!(
                     "Refused pre-warmed writer activation for {}: observed epoch {} does not strictly exceed predecessor epoch {} on the won segment",
-                    self.ready.db_id, observed.writer_epoch, self.predecessor_epoch
+                    self.ready.db_id, observed.writer_epoch.0, self.predecessor_epoch
                 ),
             ));
         }
-        let successor_epoch = WriterEpoch(observed.writer_epoch);
+        let successor_epoch = observed.writer_epoch;
         let log = won.log.clone();
         if let Err(error) = self.handle.open_writer_with_grant(won, grant).await {
             let _ = self.handle.shutdown().await;
@@ -353,7 +353,7 @@ impl LocalPreWarmTarget {
         let db = Db(db_id.uuid());
         let read_log = self.log.database(db.0);
         let observed = read_log.observe_head().await.map_err(|e| PreWarmAbort::Failed(log_error(e)))?;
-        let predecessor_epoch = observed.writer_epoch;
+        let predecessor_epoch = observed.writer_epoch.0;
         let head = observed.head;
         if head.pool != read_log.db.pool {
             return Err(PreWarmAbort::Failed(log_error(logkeeper_contract::Refusal::NotInScope)));
@@ -393,7 +393,7 @@ impl LocalPreWarmTarget {
                 if current_head.head.pool != read_log.db.pool {
                     return Err(PreWarmAbort::Failed(log_error(logkeeper_contract::Refusal::NotInScope)));
                 }
-                if current_head.head.version != expected_version || current_head.writer_epoch != predecessor_epoch {
+                if current_head.head.version != expected_version || current_head.writer_epoch.0 != predecessor_epoch {
                     return Err(PreWarmAbort::HeadMoved {
                         expected: expected_version,
                         observed: current_head.head.version,

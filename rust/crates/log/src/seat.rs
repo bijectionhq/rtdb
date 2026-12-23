@@ -653,7 +653,7 @@ impl Seat {
     /// Reads the head with the stand fixed, so a reply from before an in-place roll cannot invalidate its successor, and
     /// verifies the exact active segment at the epoch this seat holds, where the register records epochs. A caller that
     /// acts at another epoch is refused.
-    pub async fn observe_head_at(&self, log: &DatabaseLog, epoch: u64) -> ReadResult<(u64, bool)> {
+    pub async fn observe_head_at(&self, log: &DatabaseLog, epoch: u64) -> ReadResult<(rtdb_value::coord::WriterEpoch, bool)> {
         let held = self.held_tenure(log, epoch).ok_or(Refusal::Fenced)?;
         let _capability = self.held.read().await;
         let observed = log.observe_head().await?;
@@ -2782,7 +2782,7 @@ mod tests {
             let ticks = Arc::clone(&clock);
             let observed = log.observe_head().await.unwrap();
             let writer = Seat::leased(&log, &observed, capability, Vec::new(), move || ticks.now().into_std()).unwrap();
-            assert!(!writer.accepts_epoch(observed.writer_epoch.wrapping_add(1)));
+            assert!(!writer.accepts_epoch(observed.writer_epoch.0.wrapping_add(1)));
             writer.append(writer.segment().genesis.base, record(), AppendKind::Other, identities(&world)).await.unwrap();
             clock.sleep(Duration::from_micros(98_500)).await;
             assert!(writer.has_head_lease());
@@ -3686,7 +3686,7 @@ mod tests {
         };
         let s1 = w1.segment().clone();
         let seat = Seat::new(w1, Vec::new(), std::time::Instant::now);
-        let obs1 = crate::scoped_head::HeadObservation::from_parts(hot1, 2, HeadVersion(2), Default::default());
+        let obs1 = crate::scoped_head::HeadObservation::from_parts(hot1, rtdb_value::coord::WriterEpoch(2), HeadVersion(2), Default::default());
         assert!(seat.matches_observed_head(&log_a, &obs1, 2).is_some());
         assert!(seat.owns_observed_head(&log_a, &obs1, 2).is_some());
 
@@ -3715,7 +3715,7 @@ mod tests {
         else {
             panic!("expected Hot A3");
         };
-        let obs_a3 = crate::scoped_head::HeadObservation::from_parts(hot_a3, 5, HeadVersion(5), Default::default());
+        let obs_a3 = crate::scoped_head::HeadObservation::from_parts(hot_a3, rtdb_value::coord::WriterEpoch(5), HeadVersion(5), Default::default());
         assert!(seat.owns_observed_head(&log_a, &obs_a3, 2).is_none(), "same-node A -> B -> A reincarnation rejected without scoped heads");
         assert!(seat.matches_observed_head(&log_a, &obs_a3, 2).is_none());
         let (_, owns) = seat.observe_head_at(&log_a, 2).await.unwrap();

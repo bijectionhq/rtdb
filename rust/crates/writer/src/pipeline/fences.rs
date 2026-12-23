@@ -273,7 +273,7 @@ impl super::WriterCore {
         if operations.iter().any(|op| matches!(op, FenceWrite::Stamp { stamp, ledger: true } if
             stamp == &current_lineage && stamp.issuer().lineage.ledger == database))
         {
-            seat.log.mark_lineage_stamp(seat.epoch.0, namespace.0).await.map_err(rtdb_log::write_error)?;
+            seat.log.mark_lineage_stamp(seat.epoch, namespace.0).await.map_err(rtdb_log::write_error)?;
         }
 
         self.require_fence_drain_count(namespace, drain_count)?;

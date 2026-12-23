@@ -29,6 +29,6 @@ impl AppendAuthority {
 impl HeadObservation {
     /// The epoch of the tenure this head was observed under.
     pub fn authority(&self) -> AppendAuthority {
-        AppendAuthority { epoch: WriterEpoch(self.writer_epoch) }
+        AppendAuthority { epoch: self.writer_epoch }
     }
 }

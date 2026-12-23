@@ -671,7 +671,7 @@ pub async fn settle_stream(
         let mut taken_over = false;
         loop {
             let lease = HoldLease::read(store, family, log.database()).await?.map(|(lease, _)| lease);
-            let (observed, epoch) = match log.head_with_epoch().await {
+            let (observed, WriterEpoch(epoch)) = match log.head_with_epoch().await {
                 Ok(head) => head,
                 Err(Refusal::Busy) => {
                     if let Some(base) = log.settle_private_rewind().await? {

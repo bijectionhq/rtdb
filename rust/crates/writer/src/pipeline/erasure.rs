@@ -36,7 +36,7 @@ impl HotTenure<'_> {
     async fn require_standing(&self) -> Result<()> {
         let observed = self.log.observe_head().await.map_err(rtdb_log::log_error)?;
         if self.segment.genesis.db == self.log.db
-            && observed.matches_recorded_tenure(&self.segment, self.epoch.epoch.0, self.log.scoped_heads.is_some())
+            && observed.matches_recorded_tenure(&self.segment, self.epoch.epoch, self.log.scoped_heads.is_some())
         {
             return Ok(());
         }

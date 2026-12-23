@@ -3613,7 +3613,7 @@ class WriterShellTests(ShellCase):
             ("suspension", "writer scope is checked against the held admission and the live writer seat",
              "seat.head_epoch().await", "cached_head(log).await"),
             ("suspension", "the scope epoch is the seat's own only while it holds or owns the head",
-             "Ok((if owns_head { self.epoch.0 } else { recorded }, owns_head))", "Ok((self.epoch.0, owns_head))"),
+             "Ok((if owns_head { self.epoch.0 } else { recorded.0 }, owns_head))", "Ok((self.epoch.0, owns_head))"),
             ("suspension", "a retirement probe samples the exact key after its description attempt",
              "let key = self.segment_key_state(db, id).await;", "let key = SegmentKeyState::Absent;"),
             ("seat-roll", "the segment lease checks monotonic elapsed time and both fence signals",

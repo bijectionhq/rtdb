@@ -576,7 +576,7 @@ impl HeadAccess {
     }
 
     pub async fn serving_epoch(&self, pool: &str, database: Uuid) -> Result<ServingEpoch> {
-        self.served(pool, database, |_, observed, _| Ok(observed.writer_epoch)).await
+        self.served(pool, database, |_, observed, _| Ok(observed.writer_epoch.0)).await
     }
 
     /// Whether the writer that serves `database` continues the one of `asked`, in the incarnation that the restore at
@@ -586,7 +586,7 @@ impl HeadAccess {
     ) -> Result<Served<(u64, Continuation)>> {
         self.served(pool, database, |log, observed, standing| {
             let live = LiveWriter {
-                epoch: observed.writer_epoch, retired_through: standing.writer_admission().retired_through(),
+                epoch: observed.writer_epoch.0, retired_through: standing.writer_admission().retired_through(),
                 restored_at: observed.last_restore(&log.db)?.map(|restore| restore.marker_position().0),
             };
             Ok((live.epoch, continuation(asked, restored_at, live)))
@@ -625,7 +625,7 @@ impl HeadAccess {
             ),
             Head::Hot { .. } | Head::Cold(..) => {
                 let standing = Standing::read_live(&log, head).await?;
-                standing.require_reader_scope(&log.db, epoch, epoch)?;
+                standing.require_reader_scope(&log.db, epoch, epoch.0)?;
                 Served::Current(read(&log, &observed, &standing)?)
             }
         })

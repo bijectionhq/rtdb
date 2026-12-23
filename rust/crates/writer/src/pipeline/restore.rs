@@ -336,7 +336,7 @@ mod attempt {
             let parked = writer.seat_lifecycle().park_cold().await.unwrap();
             let base = writer.seat_lifecycle().seal_parked(parked).await.unwrap();
             drop(writer);
-            let epoch = log.observe_head().await.unwrap().writer_epoch;
+            let epoch = log.observe_head().await.unwrap().writer_epoch.0;
             let registers = log.scoped_heads.as_ref().unwrap();
             let (_, working, claim) = registers.begin_restore(&log.db, base.version, RETRY, epoch).await.unwrap();
             let private = log.for_restore(&claim).unwrap();
@@ -761,7 +761,7 @@ impl Forks<'_> {
         let parked = self.open_restore_base(log, &observed.head).await?.ok_or_else(unrooted_restore)?;
         let to = self.database.fork_history().resolve_restore_time(log, &observed, time).await?;
         let scope = RestoreScopeChange {
-            database: log.database().into_bytes(), retry_digest, predecessor_epoch: observed.writer_epoch,
+            database: log.database().into_bytes(), retry_digest, predecessor_epoch: observed.writer_epoch.0,
             successor_epoch: successor_epoch(expected)?, pool: log.db.pool.name.as_str().into(), cell: log.db.cell.as_str().into(),
             cut_time_micros: None, proof: None, kept_database: None,
         };

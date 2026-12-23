@@ -18,7 +18,7 @@ impl Seats {
                 let seat = self.writer_for(db)?;
                 if seat.handle().local_writer_epoch().await != Some(epoch) { return Err(registers_unavailable()); }
                 let through = seat.writer().drain_fence_lineage(namespace, rebuild).await?;
-                if self.observe(db).await?.is_none_or(|head| head.writer_epoch != epoch) {
+                if self.observe(db).await?.is_none_or(|head| head.writer_epoch.0 != epoch) {
                     return Err(registers_unavailable());
                 }
                 Ok(FenceRecoveryAnswer::Through(through))
@@ -31,7 +31,7 @@ impl Seats {
                 }
                 Ok(FenceRecoveryAnswer::Resumed)
             }
-            SealAbsent { database, epoch } => Ok(FenceRecoveryAnswer::Through(self.seal_absent(Db(database.uuid()), epoch, wall).await?)),
+            SealAbsent { database, epoch } => Ok(FenceRecoveryAnswer::Through(self.seal_absent(Db(database.uuid()), WriterEpoch(epoch), wall).await?)),
             Ledger { database, namespace, through, after } => {
                 let (read, register) = self.read_fence_fold(Db(database.uuid()), Some(namespace)).await?;
                 if read < through { return Err(registers_unavailable()); }
@@ -55,7 +55,7 @@ impl Seats {
     }
 
     /// Seals over the home of `db` at the writer `epoch`, once one exact read proves that writer gone. Answers what the head records.
-    async fn seal_absent(&self, db: Db, epoch: u64, wall: &dyn WallClock) -> Result<Lsn> {
+    async fn seal_absent(&self, db: Db, epoch: WriterEpoch, wall: &dyn WallClock) -> Result<Lsn> {
         let observed = self.observe(db).await?.ok_or_else(registers_unavailable)?;
         if observed.writer_epoch != epoch { return Err(registers_unavailable()); }
         // A quarantined head waits for its resolution. The seal refuses a mark that lands after this read,

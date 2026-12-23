@@ -1380,7 +1380,7 @@ mod tests {
             ports.due_reporter = Some(reporter.clone());
         }));
         let writer = logs.writer(issuer, 1).await.unwrap();
-        let (_, epoch) = logs.observer(issuer).head_with_epoch().await.unwrap();
+        let (_, rtdb_value::coord::WriterEpoch(epoch)) = logs.observer(issuer).head_with_epoch().await.unwrap();
         let attempt = FreezeAttempt { coordinator: HOME_OWNER, epoch, h: 0 };
         let held = [(b"hold".to_vec(), BTreeSet::from([[7; 32]]))].into();
         let fence = HoldFence::hold(issuer, issuer, [2; 32], attempt, held);

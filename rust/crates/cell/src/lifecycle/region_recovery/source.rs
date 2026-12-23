@@ -119,7 +119,7 @@ impl WriterImageSource {
         let observed = log.observe_head().await.map_err(rtdb_log::log_error)?;
         let segment = observed.head.value.segment().ok_or_else(superseded)?;
         if segment.genesis.db != log.db
-            || !observed.matches_recorded_tenure(&segment, at.writer_epoch.get(), log.scoped_heads.is_some())
+            || !observed.matches_recorded_tenure(&segment, WriterEpoch(at.writer_epoch.get()), log.scoped_heads.is_some())
         {
             return Err(superseded());
         }
@@ -296,7 +296,7 @@ fn covering<'a>(
 
 async fn confirm_segment(log: &rtdb_log::DatabaseLog, epoch: NonZeroU64, segment: &SegmentRef) -> Result<()> {
     let observed = log.observe_head().await.map_err(rtdb_log::log_error)?;
-    if !observed.matches_recorded_tenure(segment, epoch.get(), log.scoped_heads.is_some()) {
+    if !observed.matches_recorded_tenure(segment, WriterEpoch(epoch.get()), log.scoped_heads.is_some()) {
         return Err(superseded());
     }
     Ok(())

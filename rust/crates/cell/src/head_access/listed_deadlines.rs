@@ -173,7 +173,7 @@ impl HeadAccess {
         }
         let (head, source) = match followed {
             Some(reads) => {
-                let (handle, head) = reads.fresh_read(DatabaseId::from(db.0), observed.writer_epoch, pool.as_str()).await?;
+                let (handle, head) = reads.fresh_read(DatabaseId::from(db.0), observed.writer_epoch.0, pool.as_str()).await?;
                 (head, ForkSource::Followed(handle))
             }
             None => {

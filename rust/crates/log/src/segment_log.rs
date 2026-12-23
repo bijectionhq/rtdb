@@ -352,7 +352,7 @@ impl SeatedLog {
         if !self.writer.accepts_epoch(self.epoch.0) { return Err(Refusal::Fenced); }
         if self.has_head_lease() { return Ok((self.epoch.0, true)) }
         let (recorded, owns_head) = self.writer.observe_head_at(&self.log, self.epoch.0).await?;
-        Ok((if owns_head { self.epoch.0 } else { recorded }, owns_head))
+        Ok((if owns_head { self.epoch.0 } else { recorded.0 }, owns_head))
     }
 
     /// This writer's ownership of the head under its lease, with no round.
