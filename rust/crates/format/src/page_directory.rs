@@ -20,14 +20,15 @@ use crate::{
     },
 };
 
+mod sections;
+
+use sections::{EntriesFault, Format, Sections, entries, file_length, flags_of, format_of, stated};
+
 const MAGIC: &[u8; 8] = b"RTDBDIR1";
 const MAGIC_V2: &[u8; 8] = b"RTDBDIR2";
 const MAGIC_V3: &[u8; 8] = b"RTDBDIR3";
 const HEADER_LEN: usize = 20;
 const PAGE_AUDIT_ENTRY_LEN: usize = 32 + 40;
-const V3_SECTION_AUDIT: u8 = 0x01;
-const V3_SECTION_ZONE_MAPS: u8 = 0x02;
-const V3_KNOWN_SECTIONS: u8 = V3_SECTION_AUDIT | V3_SECTION_ZONE_MAPS;
 
 /// The salted root over the rows of one page, as a directory may store it. No build writes one, and nothing checks a row
 /// against it.
@@ -262,25 +263,14 @@ impl PageDirectory {
 
     pub fn encode_into(&self, bytes: &mut Vec<u8>) -> Result<()> {
         let footer_length = u32::try_from(self.footer.len()).map_err(invalid)?;
-        let magic = if self.zone_maps.is_some() {
-            MAGIC_V3
-        } else if self.audit.is_some() {
-            MAGIC_V2
-        } else {
-            MAGIC
-        };
-        bytes.extend_from_slice(magic);
+        let sections = Sections { audit: self.audit.is_some(), zone_maps: self.zone_maps.is_some() };
+        let format = format_of(sections);
+        bytes.extend_from_slice(match format { Format::V1 => MAGIC, Format::V2 => MAGIC_V2, Format::V3 => MAGIC_V3 });
         bytes.extend_from_slice(&self.footer_start.to_le_bytes());
         bytes.extend_from_slice(&footer_length.to_le_bytes());
         bytes.extend_from_slice(&self.footer);
         for digest in &self.digests { bytes.extend_from_slice(digest); }
-        if self.zone_maps.is_some() {
-            let mut section_flags = V3_SECTION_ZONE_MAPS;
-            if self.audit.is_some() {
-                section_flags |= V3_SECTION_AUDIT;
-            }
-            bytes.push(section_flags);
-        }
+        if format == Format::V3 { bytes.push(flags_of(sections)); }
         if let Some(audit) = &self.audit {
             if audit.pages.len() != self.digests.len() {
                 return Err(invalid("Page audit entry count differs from page count"));
@@ -317,53 +307,41 @@ impl PageDirectory {
     }
 
     pub(crate) fn decode_bytes(bytes: &[u8], charge: Arc<MemoryReservation>) -> Result<(Self, PageDecoder)> {
-        let Some(header) = bytes.get(..HEADER_LEN) else {
+        let mut rest = bytes;
+        let header = (field::array::<8>(&mut rest), field::u64_le(&mut rest), field::u32_le(&mut rest));
+        let (Some(magic), Some(footer_start), Some(footer_length)) = header else {
             return Err(damaged("Unknown page directory format"));
         };
-        enum FormatVersion { V1, V2, V3 }
-        let version = if header.starts_with(MAGIC) {
-            FormatVersion::V1
-        } else if header.starts_with(MAGIC_V2) {
-            FormatVersion::V2
-        } else if header.starts_with(MAGIC_V3) {
-            FormatVersion::V3
-        } else {
-            return Err(damaged("Unknown page directory format"));
+        let format = match &magic {
+            MAGIC => Format::V1,
+            MAGIC_V2 => Format::V2,
+            MAGIC_V3 => Format::V3,
+            _ => return Err(damaged("Unknown page directory format")),
         };
-        let mut place = header.get(8..).unwrap_or_default();
-        let (Some(footer_start), Some(footer_length)) = (field::u64_le(&mut place), field::u32_le(&mut place)) else {
-            return Err(damaged("Unknown page directory format"));
-        };
-        let footer_length = footer_length as usize;
-        let footer_end = HEADER_LEN.checked_add(footer_length).ok_or_else(|| damaged("Run directory length overflow"))?;
-        let footer = bytes.get(HEADER_LEN..footer_end).ok_or_else(|| damaged("Run directory is truncated"))?;
+        let footer = field::take(&mut rest, footer_length as usize).ok_or_else(|| damaged("Run directory is truncated"))?;
         let decoder = decoder(footer, footer_start, damaged).map_err(|error| crate::errors::CORRUPT_PAGE_DIRECTORY.stored(error))?;
-        let digest_bytes = decoder.page_count().checked_mul(DIGEST_LEN)
-            .ok_or_else(|| damaged("Frame digest length overflow"))?;
-        let mut rest = bytes.get(footer_end..).unwrap_or_default();
-        let digest_slice = field::take(&mut rest, digest_bytes)
-            .ok_or_else(|| damaged("Frame digest count differs from page count"))?;
+        let digest_slice = entries(&mut rest, decoder.page_count(), DIGEST_LEN).map_err(|fault| damaged(match fault {
+            EntriesFault::Overflow => "Frame digest length overflow",
+            EntriesFault::Short => "Frame digest count differs from page count",
+        }))?;
 
-        let (has_audit, has_zone_maps) = match version {
-            FormatVersion::V1 => (false, false),
-            FormatVersion::V2 => (true, false),
-            FormatVersion::V3 => {
+        let flags = match format {
+            Format::V1 | Format::V2 => None,
+            Format::V3 => {
                 let [flags] = field::array(&mut rest)
                     .ok_or_else(|| damaged("V3 page directory section flags truncated"))?;
-                if (flags & !V3_KNOWN_SECTIONS) != 0 {
-                    return Err(damaged("Unknown V3 page directory section flags"));
-                }
-                ((flags & V3_SECTION_AUDIT) != 0, (flags & V3_SECTION_ZONE_MAPS) != 0)
+                Some(flags)
             }
         };
+        let sections = stated(format, flags).ok_or_else(|| damaged("Unknown V3 page directory section flags"))?;
 
-        let audit = if has_audit {
+        let audit = if sections.audit {
             let dir_salt = field::array(&mut rest)
                 .ok_or_else(|| damaged("Audit page directory is truncated"))?;
-            let expected = decoder.page_count().checked_mul(PAGE_AUDIT_ENTRY_LEN)
-                .ok_or_else(|| damaged("Audit page directory length overflow"))?;
-            let mut entries = field::take(&mut rest, expected)
-                .ok_or_else(|| damaged("Audit page entry count differs from page count"))?;
+            let mut entries = entries(&mut rest, decoder.page_count(), PAGE_AUDIT_ENTRY_LEN).map_err(|fault| damaged(match fault {
+                EntriesFault::Overflow => "Audit page directory length overflow",
+                EntriesFault::Short => "Audit page entry count differs from page count",
+            }))?;
             let mut pages = Vec::with_capacity(decoder.page_count());
             for _ in 0..decoder.page_count() {
                 let page_salt = field::array(&mut entries)
@@ -377,13 +355,13 @@ impl PageDirectory {
             None
         };
 
-        let zone_maps = if has_zone_maps {
+        let zone_maps = if sections.zone_maps {
             let zone_map_salt = field::array(&mut rest)
                 .ok_or_else(|| damaged("Zone map page directory is truncated"))?;
-            let expected = decoder.page_count().checked_mul(PAGE_ZONE_MAP_LEN)
-                .ok_or_else(|| damaged("Zone map page directory length overflow"))?;
-            let mut entries = field::take(&mut rest, expected)
-                .ok_or_else(|| damaged("Zone map page count differs from page count"))?;
+            let mut entries = entries(&mut rest, decoder.page_count(), PAGE_ZONE_MAP_LEN).map_err(|fault| damaged(match fault {
+                EntriesFault::Overflow => "Zone map page directory length overflow",
+                EntriesFault::Short => "Zone map page count differs from page count",
+            }))?;
             let mut pages = Vec::with_capacity(decoder.page_count());
             for _ in 0..decoder.page_count() {
                 let entry = field::array(&mut entries)
@@ -399,8 +377,7 @@ impl PageDirectory {
         if !rest.is_empty() {
             return Err(damaged("Trailing bytes in page directory"));
         }
-        footer_start.checked_add(footer_length as u64).and_then(|length| length.checked_add(10))
-            .ok_or_else(|| damaged("Run file length overflow"))?;
+        file_length(footer_start, footer_length).ok_or_else(|| damaged("Run file length overflow"))?;
         Ok((Self {
             footer_start, footer: footer.to_vec(),
             digests: digest_slice.as_chunks::<DIGEST_LEN>().0.to_vec(),

@@ -7890,3 +7890,5 @@ It may name a row as stale because `glue.py` certifies the function; delete such
   `collection_keeps_the_imported_files_of_an_awake_replacement_and_of_its_fork` runs a pass before and after the first own flush, and over a fork.
   `a_replacement_holds_a_table_...` and the retries of source receipts still fail: there the code is wrong, and a decision is open.
   Owes `cargo test --locked -p rtdb-writer --lib pipeline::fork::import` and `-p rtdb-writer --lib flush_cut`.
+- **The sections of a stored page directory are read by steps of their own (format, 2026-12-23, by reading).** `page_directory/sections.rs` says which sections a directory holds, where their entries end and how long its file is, for `encode_into` and `decode_bytes`. The bytes, what is accepted and refused, and the codes stay the same.
+  Owes the build of `rtdb-format` and `cargo test --locked -p rtdb-format --lib page_directory`.
