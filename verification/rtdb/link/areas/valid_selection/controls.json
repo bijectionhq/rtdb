@@ -1,0 +1,16 @@
+[
+  {
+    "name": "a_present_ends_at_its_instant",
+    "file": "rust/crates/typed/src/filter/valid.rs",
+    "find": "ValidSelect::Present(instant) => meets(valid.from, valid.to, instant, None),",
+    "replace": "ValidSelect::Present(instant) => holds(valid, instant),",
+    "theorem": "link_admitted"
+  },
+  {
+    "name": "an_overlap_forgets_its_end",
+    "file": "rust/crates/typed/src/filter/valid.rs",
+    "find": "meets(valid.from, valid.to, interval.from, interval.to)",
+    "replace": "meets(valid.from, valid.to, interval.from, None)",
+    "theorem": "link_admitted"
+  }
+]

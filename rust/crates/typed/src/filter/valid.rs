@@ -16,6 +16,7 @@ use vstd::prelude::*;
 /// Which valid times a predicate selects.
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize))]
+// lean-link: valid_selection
 pub enum ValidSelect {
     All,
     At(i64),
@@ -33,7 +34,8 @@ pub enum ValidSelect {
 #[cfg(verus_keep_ghost)]
 verus! {
 
-/// The selection admits a version of this valid time.
+/// The selection admits a version of this valid time. Lean `RTDB.Read.Visibility.Primary.Valid.admits`.
+// lean-link: valid_selection = RTDB.Read.Visibility.Primary.Valid.admits
 pub open spec fn admitted(select: ValidSelect, valid: ValidTime) -> bool {
     match select {
         ValidSelect::All => true,

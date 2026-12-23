@@ -14,6 +14,7 @@ use vstd::prelude::*;
 /// A row version's valid time `[from, to)` in microseconds; a table without valid time keeps [`ValidTime::ALWAYS`].
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize))]
+// lean-link: valid_selection
 pub struct ValidTime {
     pub from: i64,
     pub to: Option<i64>,
@@ -23,6 +24,7 @@ pub struct ValidTime {
 verus! {
 
 /// The version holds at `at`.
+// lean-link: valid_selection
 pub open spec fn holds(valid: ValidTime, at: i64) -> bool { shown(valid.from, valid.to, at) }
 
 /// Where an index stores the end: the greatest instant for an open one.
