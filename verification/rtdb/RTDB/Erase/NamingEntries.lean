@@ -23,7 +23,9 @@ ended versions of the row erased that posting as well.
 * `an_erased_posting_over_an_own_version_loses_it`: the erase of a shared posting, taken by its time, also hides the posting
   that a fork wrote later with the same key. Then the resolution names nothing.
 
-Premises, read in the source: a put and a delete post each unit they carry at their own version (`unit_postings`). `whole`
+Premises, read in the source: a put and a delete post each unit they carry at their own version (`unit_postings`), and a client
+attaches a unit through a typed submission alone (`decode_row` of `rtdb-native-api` refuses `_units`). A row that an earlier build
+took from a native write with a unit has no posting, and no entry names it. `whole`
 holds for another database's erase because `for_family_resolution_reads` bounds it by the last version that the histories
 share, and the entry of that database, or an entry before it, named each of those. It holds for the member's own erase because
 that record names each version of the row that carries the unit. A dropped table and an earlier generation count: a drop removes

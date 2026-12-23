@@ -334,6 +334,18 @@ It is empty, or absent from the report, when the build did not supply it.
 A keeper states its own commit in `logkeeper_build_info`, so the two can differ during a rollout.
 Release assembly refuses an executable whose report differs from `Cargo.lock`.
 
+=== Erasure units on native writes
+
+A native `Transact` that names the column `_units`, in a put or in a declared schema, is refused with `rtdb.error/reserved-column`.
+An erase of the unit hid such a row, and no feed told of it.
+Attach units through a typed submission. SQL and document writes refused the column already.
+
+=== Erased deletes in change feeds
+
+A delete over an erased image is now an `erased` event with the place and the id of the row, where it was an `erased_address` without a name.
+A client that applies `erased` needs no change. Require `typed.delete-names-erased-row` to rely on the name.
+`erased_address` is still sent for other events, so a client keeps handling it.
+
 === Bound counter adds
 
 `BoundedAdd.bindings` (field 12) orders unit bindings on a counter add as `PutBound.bindings` does on a put, under `typed.ordered-unit-binding-adds`.
