@@ -144,6 +144,9 @@ Host CPU is unavailable on systems without Linux `/proc/stat`.
 |`rtdb_due_failures_total`
 |Failed attempts of due work, by `kind` and `phase`. The phase is `overdue` from one hour after the first failure since the last success on (for `unbound` once after a day and then once a week), `capped` from the tenth failure in a row on, and else `backoff`. No series names a database. `RtdbDueOverdue` alerts on `overdue`, and the next section says what to do.
 
+|`rtdb_births_awaited`, `rtdb_births_awaited_oldest_age_seconds`
+|Births of databases whose caller chose the id, reserved it and did not come back to finish them, and the time since the first request of the oldest. Sum the first over the nodes of a pool and take the maximum of the second. A caller that still retries is normal, so nothing alerts. At seven days the birth ends unborn, its name becomes free and its id is spent, so an age of some days says that a caller gave up without telling anybody. A birth is counted from about a quarter of an hour after its request, and one that finished can stay counted for up to 21 minutes. No series names a database.
+
 |`rtdb_job_untaken_total`
 |Maintenance jobs that no worker of the pool took, by `kind`, one for each job at each pass: every worker was away or answered that it is unavailable. The node plans the job again at the next pass and builds nothing itself while the pool has workers. The kinds are `compaction`, `artefact`, `sections`, `cold_offload`, `cold_sections` and `cold_erasure`. No series names a database. `compaction` also removes erased rows, so an erase stands still, and `rtdb_erasure_behind_total` tells of that only once the removal is projected past its deadline, or after a day without progress. `RtdbJobUntaken` alerts after half an hour. Look at the workers of the pool: that they run, that nodes reach them on port 3001 and that they decode the requests of the nodes.
 |===

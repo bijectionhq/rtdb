@@ -480,6 +480,7 @@ A birth that finished answers the same outcome again, or `Moved` once its databa
 The unbound timer fires 420 s after an attempt stopped. It ends no birth that its caller can continue.
 It gives a born database the name that the Create reserved, and the first writer signs the birth.
 An unborn one keeps its id, its name and its pool for 7 days from the first request (`Provisioned::held_until_micros`). The timer stays armed and asks again every 420 s, so the pool cannot retire over the birth.
+Each review of a birth that still waits puts it into the gauges `rtdb_births_awaited` and `rtdb_births_awaited_oldest_age_seconds` of its node (`AwaitedBirths`).
 After the 7 days, or at the next review once the pool drains, the timer fences the unborn id for good, and disposal frees the name. The caller then begins again under a new id.
 It still ends a born database whose name another one holds, or whose pool is closed.
 Control arms that timer before it writes the birth record, so no record is left without an end. It takes the timer's deadline from the time of the pool's keepers. It refuses a taken name before the record. A name that is taken after that read leaves a record with the same end.

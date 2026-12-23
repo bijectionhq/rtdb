@@ -2,6 +2,8 @@
 
 pub(crate) mod histogram;
 mod accept;
+mod awaited_births;
+pub(crate) use awaited_births::register_awaited_births;
 mod due_failures;
 pub(crate) use due_failures::register_due_failures;
 mod untaken_jobs;

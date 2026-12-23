@@ -659,6 +659,11 @@ impl Provisioned {
         now_millis.saturating_mul(1_000).saturating_add(i64::try_from(UNBORN_HELD.as_micros()).unwrap_or(i64::MAX))
     }
 
+    /// When the first request for an id that its caller chose came, in microseconds.
+    pub fn asked_at_micros(&self) -> Option<i64> {
+        self.held_until_micros.map(|until| until.saturating_sub(i64::try_from(UNBORN_HELD.as_micros()).unwrap_or(i64::MAX)))
+    }
+
     /// Whether `self` reserves the same birth as `asked`, whoever of the same caller's keys came first.
     pub fn same_birth(&self, asked: &Self) -> bool {
         self.owned_by(&asked.owner) && self.request == asked.request && self.pool == asked.pool

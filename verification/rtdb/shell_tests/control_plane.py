@@ -1460,7 +1460,7 @@ class ControlPlaneShellTests(ShellCase):
             ("the unbound timer ends no birth that its caller can still continue",
              '.lo_micros() < until', ('.lo_micros() < i64::MAX',)),
             ("the timer of an unborn birth stays armed while the id is kept",
-             'UnboundEnd::Awaited => FireOutcome::Later {', ('UnboundEnd::Awaited => FireOutcome::Superseded, _ => FireOutcome::Later {',)),
+             'UnboundEnd::Awaited { .. } => FireOutcome::Later {', ('UnboundEnd::Awaited { .. } => FireOutcome::Superseded, _ => FireOutcome::Later {',)),
             ("a placed create refuses a taken name and arms its timer before it writes a birth record",
              'records.require_create_name(cell, &pool, request.name.as_str(), db).await?;', ('',)),
             ("a placed create refuses a taken name and arms its timer before it writes a birth record",

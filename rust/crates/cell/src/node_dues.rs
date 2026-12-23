@@ -29,6 +29,7 @@ use rtdb_row_deadlines::EventTimer;
 use rtdb_cell_due::database_dues::DatabaseDue;
 use rtdb_cell_due::due_queue::{DueKind, DueMarker};
 use rtdb_cell_membership::dispatch::DispatchBudget;
+use crate::lifecycle::awaited_births::AwaitedBirths;
 use crate::lifecycle::acts::{LifecycleActs, UnboundEnd, WakeBasis};
 use rtdb_cell_membership::membership::{HotWriter, Membership, NamedWriter};
 use crate::seat::SeatKind;
@@ -780,11 +781,13 @@ pub struct NodeDueExecutor {
     wall: Arc<dyn WallClock>,
     disposal: Arc<dyn RegisterDisposal>,
     incidents: Arc<dyn rtdb_observe::IncidentSink>,
+    awaited_births: Arc<AwaitedBirths>,
 }
 
 impl NodeDueExecutor {
     pub fn new(parts: NodeDueParts) -> Self {
         Self {
+            awaited_births: Arc::new(AwaitedBirths::new(Arc::clone(&parts.wall))),
             cell: parts.cell,
             pool: parts.pool,
             acts: parts.acts,
@@ -797,6 +800,9 @@ impl NodeDueExecutor {
             incidents: parts.incidents,
         }
     }
+
+    /// The unborn births that this node's timers found waiting for their callers.
+    pub fn awaited_births(&self) -> &Arc<AwaitedBirths> { &self.awaited_births }
 
     async fn end_restore(&self, db: Db) -> Result<FireOutcome> {
         match self.classify_head(db).await? {
@@ -1133,11 +1139,16 @@ impl DueExecutor for NodeDueExecutor {
                 }
                 // The attempt that armed this has given up by now, and may have written after the id was disposed.
                 self.work.withdraw_late_birth(db).await?;
-                Ok(match self.acts.end_unbound(db).await? {
+                let end = self.acts.end_unbound(db).await?;
+                self.awaited_births.reviewed(db, match end {
+                    UnboundEnd::Awaited { asked_micros } => asked_micros,
+                    UnboundEnd::Ended | UnboundEnd::Settled => None,
+                });
+                Ok(match end {
                     UnboundEnd::Ended => FireOutcome::Done,
                     UnboundEnd::Settled => FireOutcome::Superseded,
                     // The timer stays armed. So the pool cannot close over the birth, and a drain ends it at the next review.
-                    UnboundEnd::Awaited => FireOutcome::Later {
+                    UnboundEnd::Awaited { .. } => FireOutcome::Later {
                         at: rtdb_cell_records::timing::wall_millis(self.wall.as_ref()).saturating_add(rtdb_cell_records::timing::millis(crate::lifecycle::UNBORN_REVIEW)),
                     },
                 })

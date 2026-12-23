@@ -348,6 +348,7 @@ pub struct Agent {
     membership_client: rtdb_cell_membership::membership::MembershipClient,
     mover: Arc<Mover>,
     due_runner: Arc<DueRunner>,
+    awaited_births: Arc<crate::lifecycle::awaited_births::AwaitedBirths>,
     untaken_jobs: Arc<rtdb_maintenance::jobs::UntakenJobs>,
     store_admitted: Receiver<bool>,
     /// Cancelled when the node must exit: drained, excluded by the store admission, or certificate expired.
@@ -460,6 +461,7 @@ impl Agent {
             disposal: register_disposal,
             incidents,
         }));
+        let awaited_births = Arc::clone(executor.awaited_births());
         let due_runner = Arc::new(DueRunner::new(DueRunnerParts {
             cell: cell_id,
             pool,
@@ -477,6 +479,7 @@ impl Agent {
             membership_client,
             mover,
             due_runner,
+            awaited_births,
             untaken_jobs,
             store_admitted,
             exit,
@@ -512,6 +515,8 @@ impl Agent {
     pub fn residency(&self) -> &NodeServing { &self.residency }
     pub fn mover(&self) -> &Mover { &self.mover }
     pub fn due_runner(&self) -> &Arc<DueRunner> { &self.due_runner }
+    /// The unborn births that wait for their callers, as this node's timers last saw them.
+    pub fn awaited_births(&self) -> &Arc<crate::lifecycle::awaited_births::AwaitedBirths> { &self.awaited_births }
     /// The jobs of this node's databases that no worker took.
     pub fn untaken_jobs(&self) -> &Arc<rtdb_maintenance::jobs::UntakenJobs> { &self.untaken_jobs }
     /// The placement-owner resolver the pool's fired-index check reads a row's slot through (SHARD-v2 R12).

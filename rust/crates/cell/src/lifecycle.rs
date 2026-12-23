@@ -8,6 +8,7 @@ use std::time::Duration;
 use super::PoolLogs;
 
 pub mod acts;
+pub mod awaited_births;
 mod birth_deadlines;
 pub mod copy_export;
 pub mod desk;

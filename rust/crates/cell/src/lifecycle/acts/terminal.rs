@@ -27,8 +27,9 @@ pub enum UnboundEnd {
     Ended,
     /// Nothing remains to end.
     Settled,
-    /// The unborn id is still kept for its caller, so the timer has to ask again.
-    Awaited,
+    /// The unborn id is still kept for its caller, so the timer has to ask again. `asked_micros` is when that caller first
+    /// asked, and absent for a birth that genesis declared.
+    Awaited { asked_micros: Option<i64> },
 }
 
 fn terminal_unsettled(db: Db) -> Anomaly {
@@ -663,7 +664,9 @@ impl LifecycleActs {
             if let Some((_, until)) = awaited && matches!(head, Ok(None)) && self.births_open().await?
                 && self.heads.fork_time(rtdb_cell_records::timing::ValidatedClockBounds::DEFAULT).await?.lo_micros() < until
             {
-                return Ok(UnboundEnd::Awaited);
+                return Ok(UnboundEnd::Awaited {
+                    asked_micros: named.as_ref().and_then(|named| named.provisioned.as_ref()).and_then(|birth| birth.asked_at_micros()),
+                });
             }
             let view = match head {
                 Ok(Some(view)) => view,
