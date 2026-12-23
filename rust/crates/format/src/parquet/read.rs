@@ -62,7 +62,7 @@ impl Read for SeekSliceRead {
             .lock()
             .map_err(|_| std::io::Error::other("Parquet reader lock is poisoned"))?;
         guard.seek(SeekFrom::Start(self.position))?;
-        let read = guard.read(&mut buf[..limit])?;
+        let read = guard.read(buf.split_at_mut(limit).0)?;
         self.position += read as u64;
         Ok(read)
     }
@@ -250,12 +250,14 @@ fn inspect_bytes<T>(
     if file_length < 12 {
         return Err(invalid("Parquet file shorter than its header and footer magic"));
     }
-    if &bytes[..4] != PARQUET_MAGIC {
+    if !bytes.starts_with(PARQUET_MAGIC) {
         return Err(invalid("Parquet file has no leading PAR1 magic"));
     }
-    let tail: [u8; TAIL_BYTES] = bytes[bytes.len() - TAIL_BYTES..].try_into().map_err(invalid)?;
-    let footer = footer_place(file_length, tail).map_err(invalid)?;
-    let footer_bytes = &bytes[footer.start as usize..footer.end as usize];
+    let (_, tail) = bytes.split_last_chunk::<TAIL_BYTES>()
+        .ok_or_else(|| invalid("Parquet file shorter than its header and footer magic"))?;
+    let footer = footer_place(file_length, *tail).map_err(invalid)?;
+    let footer_bytes = bytes.get(footer.start as usize..footer.end as usize)
+        .ok_or_else(|| invalid("Parquet footer passes its file"))?;
     let charge = reserve(allocation_add(footer_bytes.len(), 4096)?)?;
     let layout = decode_layout(footer_bytes, file_length, footer.start)?;
     Ok((layout, charge))
@@ -584,11 +586,12 @@ impl ParquetEventFile {
             return Ok(RecordBatch::new_empty(schema));
         };
         let physical_batch = if let Some(second) = reader.next().transpose().map_err(invalid)? {
+            let physical = first.schema();
             let mut batches = vec![first, second];
             for next in reader {
                 batches.push(next.map_err(invalid)?);
             }
-            arrow_select::concat::concat_batches(batches[0].schema_ref(), &batches).map_err(invalid)?
+            arrow_select::concat::concat_batches(&physical, &batches).map_err(invalid)?
         } else {
             first
         };

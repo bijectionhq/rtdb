@@ -113,14 +113,15 @@ pub(crate) fn row_group_column_spans(
             cols.push((start, end, col_idx as u16));
         }
         cols.sort_unstable_by_key(|(start, end, col_idx)| (*start, *end, *col_idx));
-        let mut cursor = cols[0].0;
+        let rg_start = cols.first().map(|(start, _, _)| *start)
+            .ok_or_else(|| invalid("Parquet row group has no columns"))?;
+        let mut cursor = rg_start;
         for &(start, end, _) in &cols {
             if start < cursor {
                 return Err(invalid("Parquet column chunks overlap within a row group"));
             }
             cursor = end;
         }
-        let rg_start = cols[0].0;
         let rg_end = cursor;
         groups.push((rg_start, rg_end, cols));
     }

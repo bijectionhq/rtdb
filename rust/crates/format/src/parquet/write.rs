@@ -156,7 +156,9 @@ impl<W: Write> Write for LimitedSink<W> {
         let count = self.file.write(bytes)?;
         self.position += count as u64;
         if let Some(hash) = &mut self.sha256 {
-            hash.update(&bytes[..count]);
+            let written = bytes.get(..count)
+                .ok_or_else(|| std::io::Error::other("Parquet output took more bytes than it was given"))?;
+            hash.update(written);
         }
         Ok(count)
     }
@@ -558,10 +560,11 @@ pub fn write_redacted_row_group_padded(
     if metadata.num_row_groups() != 1 {
         return Err(invalid("Expected single Row Group from redacted batch encoding"));
     }
-    let tail: [u8; TAIL_BYTES] = standalone[standalone.len() - TAIL_BYTES..].try_into().map_err(invalid)?;
-    let footer_start = footer_place(standalone.len() as u64, tail).map_err(invalid)?.start;
+    let (_, tail) = standalone.split_last_chunk::<TAIL_BYTES>().ok_or_else(|| invalid("Standalone Parquet file has no footer"))?;
+    let footer_start = footer_place(standalone.len() as u64, *tail).map_err(invalid)?.start;
     let spans = row_group_column_spans(&metadata, footer_start)?;
-    let (rg_start, rg_end, _) = spans[0];
+    let (rg_start, rg_end) = spans.first().map(|(start, end, _)| (*start, *end))
+        .ok_or_else(|| invalid("Standalone Parquet file has no row group"))?;
     if rg_start != 4 {
         return Err(invalid("Standalone Parquet row group must start immediately after PAR1"));
     }
@@ -571,7 +574,8 @@ pub fn write_redacted_row_group_padded(
     }
 
     let mut bytes = Vec::with_capacity(orig_len);
-    bytes.extend_from_slice(&standalone[rg_start as usize..rg_end as usize]);
+    bytes.extend_from_slice(standalone.get(rg_start as usize..rg_end as usize)
+        .ok_or_else(|| invalid("Standalone Parquet row group passes its file"))?);
     bytes.resize(orig_len, 0);
 
     let delta = i64::try_from(orig_row_group_offset).map_err(invalid)? - 4;

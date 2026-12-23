@@ -340,6 +340,8 @@ pub struct TimeSeriesNamedColumn {
     pub validity: Option<PackedBits>,
 }
 
+fn uneven_columns() -> Anomaly { invalid("TimeSeriesBlock timestamp and value column lengths differ") }
+
 impl TimeSeriesNamedColumn {
     #[inline]
     pub fn is_valid(&self, index: usize) -> bool {
@@ -364,18 +366,20 @@ impl TimeSeriesNamedColumn {
             + self.validity.as_ref().map_or(0, |valid| std::mem::size_of_val(valid.words()))
     }
 
-    fn to_arrow_slice_contiguous(&self, lo: usize, hi: usize) -> ArrayRef {
+    fn to_arrow_slice_contiguous(&self, lo: usize, hi: usize) -> Result<ArrayRef> {
         let count = hi - lo;
         let nulls = self.validity.as_ref().map(|valid| {
             let bytes = words_as_le_bytes(valid.words());
             NullBuffer::new(BooleanBuffer::new(Buffer::from_vec(bytes), lo, count))
         });
-        match &self.values {
+        Ok(match &self.values {
             TimeSeriesColumn::Int64(vals) => {
-                Arc::new(Int64Array::new(ScalarBuffer::from(vals[lo..hi].to_vec()), nulls))
+                let vals = vals.get(lo..hi).ok_or_else(uneven_columns)?;
+                Arc::new(Int64Array::new(ScalarBuffer::from(vals.to_vec()), nulls))
             }
             TimeSeriesColumn::Float64(vals) => {
-                Arc::new(Float64Array::new(ScalarBuffer::from(vals[lo..hi].to_vec()), nulls))
+                let vals = vals.get(lo..hi).ok_or_else(uneven_columns)?;
+                Arc::new(Float64Array::new(ScalarBuffer::from(vals.to_vec()), nulls))
             }
             TimeSeriesColumn::Bool(bits) => {
                 let bytes = words_as_le_bytes(bits.words());
@@ -395,7 +399,7 @@ impl TimeSeriesNamedColumn {
                 }
                 Arc::new(builder.finish())
             }
-        }
+        })
     }
 
     fn to_arrow_indices(&self, live_indices: &[usize]) -> ArrayRef {
@@ -404,14 +408,14 @@ impl TimeSeriesNamedColumn {
             TimeSeriesColumn::Int64(vals) => {
                 let mut builder = Int64Builder::with_capacity(live);
                 for &i in live_indices {
-                    if self.is_valid(i) { builder.append_value(vals[i]); } else { builder.append_null(); }
+                    builder.append_option(vals.get(i).copied().filter(|_| self.is_valid(i)));
                 }
                 Arc::new(builder.finish())
             }
             TimeSeriesColumn::Float64(vals) => {
                 let mut builder = Float64Builder::with_capacity(live);
                 for &i in live_indices {
-                    if self.is_valid(i) { builder.append_value(vals[i]); } else { builder.append_null(); }
+                    builder.append_option(vals.get(i).copied().filter(|_| self.is_valid(i)));
                 }
                 Arc::new(builder.finish())
             }
@@ -662,6 +666,7 @@ impl VersionedRetractions {
     /// The deltas a read at `cut` sees: the ascending prefix committed at or before it
     /// ([`retraction_cut::seen_at`], the one rule every operation below decides by).
     #[inline]
+    #[allow(clippy::indexing_slicing, reason = "`seen_at` counts leading deltas, and a prefix past them must not read as no retraction.")]
     fn seen(&self, cut: Version) -> &[(Version, RoaringBitmap)] {
         &self.deltas[..retraction_cut::seen_at(&self.deltas, cut)]
     }
@@ -712,7 +717,7 @@ impl VersionedRetractions {
         // Strip rows already retracted in `base` or any delta seen at `committed_at`.
         retracted -= &self.base;
         let slot = retraction_cut::slot_at(&self.deltas, committed_at);
-        for (_, bm) in &self.deltas[..slot.seen] {
+        for (_, bm) in self.deltas.iter().take(slot.seen) {
             retracted -= bm;
         }
         if retracted.is_empty() {
@@ -721,9 +726,10 @@ impl VersionedRetractions {
         let added = retracted.len() as usize;
         // A delta at `committed_at` is the last one seen; a new one goes right after the seen prefix, which keeps
         // the deltas ascending (`retraction_cut::slot_at`).
-        match slot.merge {
-            Some(last) => self.deltas[last].1 |= retracted,
-            None => self.deltas.insert(slot.seen, (committed_at, retracted)),
+        if let Some(last) = slot.merge && let Some((_, recorded)) = self.deltas.get_mut(last) {
+            *recorded |= retracted;
+        } else {
+            self.deltas.insert(slot.seen, (committed_at, retracted));
         }
         added
     }
@@ -910,7 +916,7 @@ impl TimeSeriesBlock {
         if timestamps.len() > u32::MAX as usize {
             return Err(invalid("TimeSeriesBlock row count exceeds u32"));
         }
-        if timestamps.windows(2).any(|w| w[0] > w[1]) {
+        if !timestamps.is_sorted() {
             return Err(invalid("TimeSeriesBlock timestamps must be sorted non-decreasing"));
         }
 
@@ -1010,10 +1016,14 @@ impl TimeSeriesBlock {
         &self.timestamps
     }
 
+    #[inline]
+    #[allow(clippy::indexing_slicing, reason = "`new_bundle` is the only constructor and refuses a block without a column.")]
+    fn primary(&self) -> &TimeSeriesNamedColumn { &self.columns[0] }
+
     /// Primary (column 0) value buffer, preserving ergonomic single-column access.
     #[inline]
     pub fn values(&self) -> &TimeSeriesColumn {
-        &self.columns[0].values
+        &self.primary().values
     }
 
     #[inline]
@@ -1034,8 +1044,12 @@ impl TimeSeriesBlock {
         self.columns.iter().position(|c| c.name == name)
     }
 
+    fn named_column(&self, name: &str) -> Option<&TimeSeriesNamedColumn> {
+        self.columns.iter().find(|column| column.name == name)
+    }
+
     pub fn column(&self, name: &str) -> Option<&TimeSeriesColumn> {
-        self.column_index(name).map(|idx| &self.columns[idx].values)
+        self.named_column(name).map(|column| &column.values)
     }
 
     pub fn column_at(&self, col_idx: usize) -> Option<&TimeSeriesColumn> {
@@ -1049,7 +1063,7 @@ impl TimeSeriesBlock {
 
     #[inline]
     pub fn is_valid(&self, index: usize) -> bool {
-        self.columns[0].is_valid(index)
+        self.primary().is_valid(index)
     }
 
     /// Approximate in-memory footprint in bytes for `MemoryBudget` reservation.
@@ -1095,7 +1109,7 @@ impl TimeSeriesBlock {
     /// O(log N) binary search distinguishing absent/retracted (`None`) from present-and-null (`Some(None)`).
     pub fn point_entry_at(&self, t: i64) -> Option<Option<TimeSeriesValueRef<'_>>> {
         let idx = self.find_live_row_at(t, None)?;
-        Some(self.columns[0].value(idx))
+        Some(self.primary().value(idx))
     }
 
     /// O(log N) binary search for column `col_name` at timestamp `t`.
@@ -1105,9 +1119,8 @@ impl TimeSeriesBlock {
 
     /// O(log N) binary search for column `col_name` distinguishing absent/retracted from present-and-null.
     pub fn point_entry_at_column(&self, t: i64, col_name: &str) -> Option<Option<TimeSeriesValueRef<'_>>> {
-        let col_idx = self.column_index(col_name)?;
+        let col = self.named_column(col_name)?;
         let idx = self.find_live_row_at(t, None)?;
-        let col = &self.columns[col_idx];
         Some(col.value(idx))
     }
 
@@ -1124,7 +1137,7 @@ impl TimeSeriesBlock {
         cut: Version,
     ) -> Option<Option<TimeSeriesValueRef<'_>>> {
         let idx = self.find_live_row_at(t, Some((retractions, cut)))?;
-        Some(self.columns[0].value(idx))
+        Some(self.primary().value(idx))
     }
 
     /// O(log N) range scan over inclusive timestamp interval `[t0, t1]`, skipping retracted rows.
@@ -1147,33 +1160,32 @@ impl TimeSeriesBlock {
 
     /// Vectorized typed range scan for `Int64` primary columns over inclusive `[t0, t1]`.
     pub fn range_scan_i64(&self, t0: i64, t1: i64) -> Result<(Vec<i64>, Vec<i64>)> {
-        let TimeSeriesColumn::Int64(vals) = &self.columns[0].values else {
+        let TimeSeriesColumn::Int64(vals) = self.values() else {
             return Err(invalid("TimeSeriesBlock column is not Int64"));
         };
-        let rows = rows_within(&self.timestamps, t0, t1);
-        let mut out_ts = Vec::with_capacity(rows.len());
-        let mut out_val = Vec::with_capacity(rows.len());
-        for idx in rows {
-            if !self.retractions.is_retracted(idx) && self.is_valid(idx) {
-                out_ts.push(self.timestamps[idx]);
-                out_val.push(vals[idx]);
-            }
-        }
-        Ok((out_ts, out_val))
+        self.live_rows(vals, t0, t1)
     }
 
     /// Vectorized typed range scan for `Float64` primary columns over inclusive `[t0, t1]`.
     pub fn range_scan_f64(&self, t0: i64, t1: i64) -> Result<(Vec<i64>, Vec<f64>)> {
-        let TimeSeriesColumn::Float64(vals) = &self.columns[0].values else {
+        let TimeSeriesColumn::Float64(vals) = self.values() else {
             return Err(invalid("TimeSeriesBlock column is not Float64"));
         };
+        self.live_rows(vals, t0, t1)
+    }
+
+    /// The live, non-null rows of the primary column, whose values are `vals`, within inclusive `[t0, t1]`.
+    fn live_rows<T: Copy>(&self, vals: &[T], t0: i64, t1: i64) -> Result<(Vec<i64>, Vec<T>)> {
         let rows = rows_within(&self.timestamps, t0, t1);
+        let (Some(times), Some(vals)) = (self.timestamps.get(rows.clone()), vals.get(rows.clone())) else {
+            return Err(uneven_columns());
+        };
         let mut out_ts = Vec::with_capacity(rows.len());
         let mut out_val = Vec::with_capacity(rows.len());
-        for idx in rows {
+        for (idx, (&time, &val)) in rows.zip(times.iter().zip(vals)) {
             if !self.retractions.is_retracted(idx) && self.is_valid(idx) {
-                out_ts.push(self.timestamps[idx]);
-                out_val.push(vals[idx]);
+                out_ts.push(time);
+                out_val.push(val);
             }
         }
         Ok((out_ts, out_val))
@@ -1230,9 +1242,9 @@ impl TimeSeriesBlock {
             label_mask(zone_map_salt, labels.iter().copied())
         };
         let unit_bits = unit_mask(zone_map_salt, units.iter());
-        let single_unit_salted_tag = if units.len() == 1 {
+        let single_unit_salted_tag = if let [unit] = units {
             flags |= FLAG_ALL_ROWS_UNIT_BOUND | FLAG_SINGLE_UNIT_TAG;
-            Some(salted_unit_tag(zone_map_salt, &units[0]))
+            Some(salted_unit_tag(zone_map_salt, unit))
         } else {
             if !units.is_empty() {
                 flags |= FLAG_ALL_ROWS_UNIT_BOUND;
@@ -1324,36 +1336,40 @@ impl TimeSeriesBlock {
         projected: &[(usize, &str)],
         retractions: Option<(&VersionedRetractions, Version)>,
     ) -> Result<RecordBatch> {
+        let projected = projected.iter()
+            .map(|&(position, name)| self.columns.get(position).map(|column| (column, name)))
+            .collect::<Option<Vec<_>>>()
+            .ok_or_else(|| invalid("TimeSeriesBlock has no such column"))?;
         let mut fields = Vec::with_capacity(projected.len() + 1);
         fields.push(Field::new("_valid_from", DataType::Timestamp(TimeUnit::Microsecond, None), false));
-        for &(col_idx, out_name) in projected {
-            let col = &self.columns[col_idx];
+        for &(col, out_name) in &projected {
             fields.push(Field::new(out_name, col.values.value_type().arrow_type(), col.validity.is_some()));
         }
         let schema = Arc::new(Schema::new(fields));
 
+        let times = self.timestamps.get(lo..hi).ok_or_else(uneven_columns)?;
         let mut arrays: Vec<ArrayRef> = Vec::with_capacity(projected.len() + 1);
         if lo == hi || !self.range_has_retractions(lo, hi, retractions) {
             let ts_array: ArrayRef = Arc::new(TimestampMicrosecondArray::new(
-                ScalarBuffer::from(self.timestamps[lo..hi].to_vec()),
+                ScalarBuffer::from(times.to_vec()),
                 None,
             ));
             arrays.push(ts_array);
-            for &(col_idx, _) in projected {
-                arrays.push(self.columns[col_idx].to_arrow_slice_contiguous(lo, hi));
+            for (col, _) in &projected {
+                arrays.push(col.to_arrow_slice_contiguous(lo, hi)?);
             }
         } else {
             let mut live_indices = Vec::with_capacity(hi - lo);
             let mut ts_vec = Vec::with_capacity(hi - lo);
-            for i in lo..hi {
+            for (i, &time) in (lo..hi).zip(times) {
                 if !self.row_retracted_at(i, retractions) {
                     live_indices.push(i);
-                    ts_vec.push(self.timestamps[i]);
+                    ts_vec.push(time);
                 }
             }
             arrays.push(Arc::new(TimestampMicrosecondArray::from(ts_vec)));
-            for &(col_idx, _) in projected {
-                arrays.push(self.columns[col_idx].to_arrow_indices(&live_indices));
+            for (col, _) in &projected {
+                arrays.push(col.to_arrow_indices(&live_indices));
             }
         }
 
@@ -1434,7 +1450,7 @@ impl TimeSeriesBlock {
         out.extend_from_slice(MAGIC);
         out.extend_from_slice(&row_count.to_le_bytes());
         out.extend_from_slice(&column_count.to_le_bytes());
-        out.push(value_tag::tag_of(&self.columns[0].values.value_type()));
+        out.push(value_tag::tag_of(&self.values().value_type()));
         out.push(block_flags);
         out.extend_from_slice(&first.to_le_bytes());
         out.extend_from_slice(&last.to_le_bytes());
@@ -1522,18 +1538,13 @@ impl TimeSeriesBlock {
         let retractions = extents.retractions()?;
         let lo = rows.start;
         let mut values = crate::alp::AlpBlock::selected(&primary.payload()?, row_count, lo..lo + timestamps.len())?;
-        let mut live = 0;
-        for offset in 0..values.len() {
-            let idx = lo + offset;
-            let valid = validity.as_ref().is_none_or(|valid| valid.holds(idx));
-            if valid && !retractions.is_retracted(idx) {
-                timestamps[live] = timestamps[offset];
-                values[live] = values[offset];
-                live += 1;
-            }
+        if validity.is_some() || retractions.retracted_count() != 0 {
+            let live = |row: usize| validity.as_ref().is_none_or(|valid| valid.holds(row)) && !retractions.is_retracted(row);
+            let mut row = lo..;
+            timestamps.retain(|_| row.next().is_some_and(&live));
+            let mut row = lo..;
+            values.retain(|_| row.next().is_some_and(&live));
         }
-        timestamps.truncate(live);
-        values.truncate(live);
         Ok((timestamps, values))
     }
 }
@@ -1626,7 +1637,7 @@ pub struct TimeSeriesExtents<'a> {
 impl<'a> TimeSeriesExtents<'a> {
     pub fn read(bytes: &'a [u8]) -> Result<Self> {
         let header = TimeSeriesHeader::peek(bytes)?;
-        let mut rest = &bytes[HEADER_LEN..];
+        let mut rest = bytes.get(HEADER_LEN..).ok_or_else(|| invalid("Invalid or truncated RTDBTS03 TimeSeriesBlock header"))?;
         let timestamps = field::take(&mut rest, header.ts_len as usize)
             .ok_or_else(|| invalid("TimeSeriesBlock timestamps truncated"))?;
 
@@ -1832,8 +1843,7 @@ impl<'a> Iterator for TimeSeriesRangeIter<'a> {
             let idx = self.cur;
             self.cur += 1;
             if !self.block.retractions.is_retracted(idx) {
-                let ts = self.block.timestamps[idx];
-                return Some((ts, self.block.columns[0].value(idx)));
+                return Some((*self.block.timestamps.get(idx)?, self.block.primary().value(idx)));
             }
         }
         None
@@ -1857,8 +1867,7 @@ impl<'a> Iterator for TimeSeriesCutRangeIter<'a> {
             let idx = self.cur;
             self.cur += 1;
             if !self.block.row_retracted_at(idx, Some((self.retractions, self.cut))) {
-                let ts = self.block.timestamps[idx];
-                return Some((ts, self.block.columns[0].value(idx)));
+                return Some((*self.block.timestamps.get(idx)?, self.block.primary().value(idx)));
             }
         }
         None

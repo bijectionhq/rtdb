@@ -159,7 +159,7 @@ impl EventParquetSchema {
                 .with_data_type(DataType::Union(projected_op_legs, UnionMode::Dense)),
         );
         let mut fields = self.logical_schema.fields().to_vec();
-        fields[self.op_column_index] = projected_op;
+        *fields.get_mut(self.op_column_index).ok_or_else(|| invalid("Event schema has no op column"))? = projected_op;
         Ok(Arc::new(Schema::new_with_metadata(
             fields,
             self.logical_schema.metadata().clone(),
@@ -313,22 +313,19 @@ impl EventParquetSchema {
                 other => return Err(invalid(format!("Unknown event operation leg: {other}"))),
             };
             let idx = usize::try_from(id).map_err(invalid)?;
-            if idx >= tag_map.len() {
-                return Err(invalid("Event operation type id out of range"));
-            }
-            tag_map[idx] = Some(canonical);
+            *tag_map.get_mut(idx).ok_or_else(|| invalid("Event operation type id out of range"))? = Some(canonical);
         }
 
+        if union.len() != num_rows { return Err(invalid("Event op column length disagrees with its batch")); }
         let type_ids = union.type_ids();
         let mut op_codes = Vec::with_capacity(num_rows);
         let mut all_puts_identity = self.put_logical_field.is_some();
-        for row in 0..num_rows {
-            let raw_id = type_ids[row];
+        for (row, (&raw_id, &offset)) in type_ids.iter().zip(offsets.iter()).enumerate() {
             let canonical = usize::try_from(raw_id)
                 .ok()
                 .and_then(|idx| tag_map.get(idx).copied().flatten())
                 .ok_or_else(|| invalid(format!("Invalid event operation type id {raw_id}")))?;
-            if canonical != OP_PUT || i32::try_from(row).ok() != Some(offsets[row]) {
+            if canonical != OP_PUT || i32::try_from(row).ok() != Some(offset) {
                 all_puts_identity = false;
             }
             op_codes.push(canonical);
@@ -358,9 +355,8 @@ impl EventParquetSchema {
         let mut put_indices: Vec<Option<i32>> = Vec::with_capacity(num_rows);
         let mut put_validity: Vec<bool> = Vec::with_capacity(num_rows);
         let mut put_count = 0usize;
-        for row in 0..num_rows {
-            if type_ids[row] == put_tag {
-                let offset = offsets[row];
+        for (&type_id, &offset) in type_ids.iter().zip(offsets.iter()) {
+            if type_id == put_tag {
                 if offset < 0 || (offset as usize) >= phys_put_struct.len() {
                     return Err(invalid("Put union offset exceeds put struct length"));
                 }
@@ -406,8 +402,7 @@ fn validate_op_legs(legs: &UnionFields) -> Result<(Option<FieldRef>, bool)> {
         }
     }
     let mut next_tag = 2i8;
-    let put = if iter.peek().is_some_and(|(_, field)| field.name() == "put") {
-        let (id, field) = iter.next().expect("peeked put leg");
+    let put = if let Some((id, field)) = iter.next_if(|(_, field)| field.name() == "put") {
         if id != next_tag || !matches!(field.data_type(), DataType::Struct(_)) {
             return Err(invalid("Put leg must use tag 2 with a Struct data type"));
         }
@@ -826,9 +821,8 @@ fn logical_array_to_physical(logical_field: &Field, array: &ArrayRef) -> Result<
 
                 let mut take_indices: Vec<Option<i32>> = Vec::with_capacity(len);
                 let mut count = 0usize;
-                for row in 0..len {
-                    if type_ids[row] == type_id {
-                        let offset = offsets[row];
+                for (&row_id, &offset) in type_ids.iter().zip(offsets.iter()) {
+                    if row_id == type_id {
                         if offset < 0 || (offset as usize) >= phys_child.len() {
                             return Err(invalid("Dense union offset exceeds child length"));
                         }
@@ -1033,33 +1027,31 @@ fn physical_array_to_logical(logical_field: &Field, array: &ArrayRef) -> Result<
                 .iter()
                 .position(|(_, field)| field.data_type() == &DataType::Null)
                 .unwrap_or(0);
-            let fallback_type_id = leg_entries
+            let no_legs = || invalid("Polymorphic union has no legs");
+            let (fallback_type_id, fallback_is_null) = leg_entries
                 .get(fallback_leg_pos)
-                .map(|(id, _)| *id)
-                .ok_or_else(|| invalid("Polymorphic union has no legs"))?;
+                .map(|(id, field)| (*id, field.data_type() == &DataType::Null))
+                .ok_or_else(no_legs)?;
 
             let mut leg_pos_by_id = [None::<usize>; 128];
             for (pos, (id, _)) in leg_entries.iter().enumerate() {
                 let idx = usize::try_from(*id).map_err(invalid)?;
-                if idx >= leg_pos_by_id.len() {
-                    return Err(invalid("Polymorphic union type id out of range"));
-                }
-                leg_pos_by_id[idx] = Some(pos);
+                *leg_pos_by_id.get_mut(idx).ok_or_else(|| invalid("Polymorphic union type id out of range"))? = Some(pos);
             }
 
             let mut type_ids = Vec::with_capacity(len);
             let mut offsets = Vec::with_capacity(len);
-            let mut per_leg_counts = vec![0usize; leg_entries.len()];
-            let mut per_leg_masks: Vec<Vec<bool>> =
-                (0..leg_entries.len()).map(|_| vec![false; len]).collect();
+            // How many rows each leg holds, and which.
+            let mut held: Vec<(usize, Vec<bool>)> = vec![(0, vec![false; len]); leg_entries.len()];
             let mut masked_null_rows: Vec<usize> = Vec::new();
 
             for row in 0..len {
                 if src.is_null(row) || tags.is_null(row) {
                     type_ids.push(fallback_type_id);
-                    if leg_entries[fallback_leg_pos].1.data_type() == &DataType::Null {
-                        let offset = i32::try_from(per_leg_counts[fallback_leg_pos]).map_err(invalid)?;
-                        per_leg_counts[fallback_leg_pos] += 1;
+                    if fallback_is_null {
+                        let (count, _) = held.get_mut(fallback_leg_pos).ok_or_else(no_legs)?;
+                        let offset = i32::try_from(*count).map_err(invalid)?;
+                        *count += 1;
                         offsets.push(offset);
                     } else {
                         masked_null_rows.push(row);
@@ -1067,21 +1059,21 @@ fn physical_array_to_logical(logical_field: &Field, array: &ArrayRef) -> Result<
                     }
                 } else {
                     let id = tags.value(row);
-                    let pos = usize::try_from(id)
+                    let (count, mask) = usize::try_from(id)
                         .ok()
                         .and_then(|idx| leg_pos_by_id.get(idx).copied().flatten())
+                        .and_then(|pos| held.get_mut(pos))
                         .ok_or_else(|| invalid(format!("Unknown polymorphic union tag {id}")))?;
-                    let offset = i32::try_from(per_leg_counts[pos]).map_err(invalid)?;
-                    per_leg_counts[pos] += 1;
-                    per_leg_masks[pos][row] = true;
+                    let offset = i32::try_from(*count).map_err(invalid)?;
+                    *count += 1;
+                    *mask.get_mut(row).ok_or_else(|| invalid("Tagged union struct is shorter than its rows"))? = true;
                     type_ids.push(id);
                     offsets.push(offset);
                 }
             }
 
             let mut children: Vec<ArrayRef> = Vec::with_capacity(leg_entries.len());
-            for (pos, (_id, leg_field)) in leg_entries.iter().enumerate() {
-                let count = per_leg_counts[pos];
+            for (pos, ((_id, leg_field), (count, mask))) in leg_entries.iter().zip(held).enumerate() {
                 let child: ArrayRef = if leg_field.data_type() == &DataType::Null {
                     Arc::new(NullArray::new(count))
                 } else if count == 0 {
@@ -1093,7 +1085,7 @@ fn physical_array_to_logical(logical_field: &Field, array: &ArrayRef) -> Result<
                 } else if count == len {
                     physical_array_to_logical(leg_field, src.column(pos + 1))?
                 } else {
-                    let mask = BooleanArray::from(std::mem::take(&mut per_leg_masks[pos]));
+                    let mask = BooleanArray::from(mask);
                     let filtered =
                         arrow_select::filter::filter(src.column(pos + 1).as_ref(), &mask)
                             .map_err(invalid)?;
