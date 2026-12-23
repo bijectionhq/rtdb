@@ -33,7 +33,7 @@ use async_trait::async_trait;
 use keyhome::L_KEY;
 use parking_lot::Mutex;
 use rtdb_seal::{Binding, KeySource};
-use rtdb_value::error::{Anomaly, BusyKind, Kind, Result};
+use rtdb_value::{error::{Anomaly, BusyKind, Kind, Result}, ordered_hex::hex_bytes};
 use zeroize::Zeroizing;
 
 use crate::{key_state::{self, CreateKey, KeyState, MirrorKey, RegionalKey}, keyrings::leases::Leases};
@@ -377,13 +377,13 @@ impl BucketKeyService {
 }
 
 fn object_name(domain: &StorageDomain, generation: ServiceGeneration) -> String {
-    format!("keys/{}/{}/{:020}", domain, hex(&generation.space.0), generation.generation)
+    format!("keys/{}/{}/{:020}", domain, hex_bytes(&generation.space.0), generation.generation)
 }
 
 fn encryption_context(domain: &StorageDomain, generation: ServiceGeneration) -> EncryptionContext {
     BTreeMap::from([
         ("domain", domain.to_string()),
-        ("database_id", hex(&generation.space.0)),
+        ("database_id", hex_bytes(&generation.space.0)),
         ("generation", generation.generation.to_string()),
     ])
 }
@@ -572,14 +572,6 @@ impl RetirementBackend for BucketKeyService {
         self.replica.bucket.replace(&name, TOMBSTONE).await?;
         Ok(())
     }
-}
-
-fn hex(bytes: &[u8]) -> String {
-    use std::fmt::Write;
-    bytes.iter().fold(String::with_capacity(bytes.len() * 2), |mut out, byte| {
-        let _ = write!(out, "{byte:02x}");
-        out
-    })
 }
 
 #[cfg(test)]

@@ -226,7 +226,7 @@ impl QueryWork {
             if i == 0 {
                 join.left_rows_examined = part.rows_examined;
             } else {
-                join.right_probes = join.right_probes.saturating_add(1);
+                rtdb_value::counter::count(&mut join.right_probes);
                 join.right_rows_examined = join.right_rows_examined.saturating_add(part.rows_examined);
             }
             part

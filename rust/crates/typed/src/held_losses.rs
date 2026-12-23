@@ -123,7 +123,7 @@ pub(crate) struct LossTally {
 impl LossTally {
     pub(crate) fn add(&mut self, kind: LossKind, hold: &[u8]) {
         let versions = self.lost.entry((kind, HoldName(hold.to_vec()))).or_default();
-        *versions = versions.saturating_add(1);
+        rtdb_value::counter::count(versions);
     }
 
     pub(crate) fn copied(&mut self, copies: u64) { self.copies = self.copies.saturating_add(copies); }

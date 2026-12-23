@@ -5,8 +5,9 @@ use std::sync::Arc;
 
 use keyhome::{Change, Error, Held, Key32, KeyHome, Kms, L_KEY, LeaseClock, RecoveryReplica, Result};
 use logkeeper_proto::Bucket;
+use rtdb_value::ordered_hex::hex_bytes;
 
-use super::{LineageId, LineageKey, custody, hex, leases::Leases, page};
+use super::{LineageId, LineageKey, custody, leases::Leases, page};
 use crate::key_state::{self, CreateKey, KeyState};
 
 /// The two-region key home. Only lineage-key destruction uses the raw bucket deletes.
@@ -40,7 +41,7 @@ impl PublicationKeyHome {
 }
 
 fn path(lineage: LineageId) -> String {
-    format!("lineage/{}", hex(&lineage.0))
+    format!("lineage/{}", hex_bytes(&lineage.0))
 }
 
 /// What both buckets hold under one name, once they agree.
@@ -228,7 +229,7 @@ impl LineageSecrets {
         origin: [u8; 16],
         group: [u8; 16],
     ) -> Result<()> {
-        let path = custody::path(&hex(&lineage.0), origin, group);
+        let path = custody::path(&hex_bytes(&lineage.0), origin, group);
         if !self.vacant(&path).await? { return Ok(()); }
         let lineage_key = self.key(lineage).await?;
         let sealed = keyhome::seal(
@@ -249,7 +250,7 @@ impl LineageSecrets {
     ) -> Result<Option<Key32>> {
         let Some(stored) = self
             .home()
-            .read(&custody::path(&hex(&lineage.0), origin, group))
+            .read(&custody::path(&hex_bytes(&lineage.0), origin, group))
             .await?
         else {
             return Ok(None);
@@ -274,7 +275,7 @@ impl LineageSecrets {
         group: [u8; 16],
     ) -> Result<()> {
         self.home()
-            .commit(&custody::path(&hex(&lineage.0), origin, group), Change::Retire)
+            .commit(&custody::path(&hex_bytes(&lineage.0), origin, group), Change::Retire)
             .await.map(drop)
     }
 }

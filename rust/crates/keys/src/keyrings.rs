@@ -38,6 +38,7 @@ use keyring::{KeyringName, Keyrings, Mutation, Settled, UpdateOutcome};
 use {crate::names::KeyringId, crate::names::LineageId, crate::names::UnitSeal};
 
 use rtdb_blob::{error::Error, key::ObjectKey, error::Result};
+use rtdb_value::ordered_hex::hex_bytes;
 
 /// The plaintext lineage key of one source fork family, from the recovery-region replica of the source key home.
 /// Only this crate reads its bytes, to wrap it under the replacement Cell's key home.
@@ -88,7 +89,7 @@ fn home_error(key: String, error: keyhome::Error) -> Error {
 }
 
 fn keyring_error(ring: KeyringId, error: keyhome::Error) -> Error {
-    home_error(format!("keyring {}", hex(&ring.keyring)), error)
+    home_error(format!("keyring {}", hex_bytes(&ring.keyring)), error)
 }
 
 fn home_refusal(error: &keyhome::Error) -> HomeRefusal {
@@ -102,10 +103,6 @@ fn home_refusal(error: &keyhome::Error) -> HomeRefusal {
 
 fn expired_keyring_read(object: &ObjectKey) -> Error {
     Error::KeyLeaseExpired { key: object.to_string() }
-}
-
-fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
 fn keyring_name(id: [u8; 16]) -> KeyringName {
@@ -585,7 +582,7 @@ impl UnitKeyrings {
             })
             .await
             .map_err(|error| key_error(object, error))?;
-        reserved.ok_or_else(|| Error::Task(format!("Shared keyring {} reserved no ordinal for {name}", hex(&ring.keyring))))
+        reserved.ok_or_else(|| Error::Task(format!("Shared keyring {} reserved no ordinal for {name}", hex_bytes(&ring.keyring))))
     }
 
     /// `ring` as the primary holds it: `None` before it is published, and once it is retired.
@@ -1001,7 +998,7 @@ impl PublicationKeys {
                 (Some(ordinal), _) => Some(ordinal),
                 (None, Allocation::Private) => {
                     let next = u16::try_from(objects.ordinals.len())
-                        .map_err(|_| Error::Task(format!("Publication keyring {} covers no more objects", hex(&ring.keyring))))?;
+                        .map_err(|_| Error::Task(format!("Publication keyring {} covers no more objects", hex_bytes(&ring.keyring))))?;
                     objects.ordinals.insert(name.to_owned(), Ordinal::Owned(next));
                     Some(next)
                 }
@@ -1927,7 +1924,7 @@ mod tests {
     }
 
     fn keyring_path(ring: KeyringId) -> String {
-        format!("keys/test/keyrings/{}/{}", hex(&ring.lineage.0), hex(&ring.keyring))
+        format!("keys/test/keyrings/{}/{}", hex_bytes(&ring.lineage.0), hex_bytes(&ring.keyring))
     }
 
     async fn held(bucket: &MemoryKeyBucket, ring: KeyringId) -> Option<Bytes> {

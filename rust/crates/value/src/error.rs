@@ -481,7 +481,7 @@ impl Anomaly {
 
     /// The write lands a row whose units include `unit`, which an erase at or before its position closed.
     pub fn erased(unit: Vec<u8>) -> Self {
-        let hex: String = unit.iter().map(|byte| format!("{byte:02x}")).collect();
+        let hex = crate::ordered_hex::hex_bytes(&unit);
         let message = format!("The unit {hex} was erased; no write may land a row carrying it");
         Self::from_code(Code::new(ERASED_UNIT, Kind::Conflict(ConflictKind::Erased { unit })), message)
     }

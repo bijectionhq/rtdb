@@ -1,5 +1,6 @@
 // What a run of changes leaves in a recovery witness record (`rtdb_keys` `RecoveryWitness`).
 use crate::record_step::{ExposureStep, GrantStep, PageStep, PublicationStep, bucket_closure, bucket_floor, bucket_registration, exposure_step, grant_step, next_version, publication_advances, publication_step, put_landed, retires, revision_follows};
+use crate::{fixed::{equal_bytes, hex, valid, width}, key::spelled};
 use vstd::prelude::*;
 
 verus! {
@@ -163,6 +164,49 @@ pub fn a_floor_never_goes_back(first: u64, floors: &[u64]) -> (out: u64)
         at = at + 1;
     }
     held
+}
+
+/// One key of a kind names one list of components, so no component forges another's path.
+pub proof fn a_key_names_one_list(kind: Seq<u8>, left: Seq<Seq<u8>>, right: Seq<Seq<u8>>)
+    requires spelled(kind, left) == spelled(kind, right),
+    ensures left =~= right,
+    decreases left.len(),
+{
+    reaches(kind, left);
+    reaches(kind, right);
+    if left.len() > 0 && right.len() > 0 {
+        let (a, b) = (spelled(kind, left.drop_last()), spelled(kind, right.drop_last()));
+        let (s, t) = (hex(left.last()), hex(right.last()));
+        let text = spelled(kind, left);
+        width(left.last());
+        width(right.last());
+        assert(text[a.len() as int] == 47u8);
+        assert(text[b.len() as int] == 47u8);
+        if a.len() < b.len() {
+            assert(text[b.len() as int] == s[b.len() - a.len() - 1]);
+            assert(valid(s[b.len() - a.len() - 1]));
+        }
+        if b.len() < a.len() {
+            assert(text[a.len() as int] == t[a.len() - b.len() - 1]);
+            assert(valid(t[a.len() - b.len() - 1]));
+        }
+        assert(a =~= text.take(a.len() as int));
+        assert(b =~= text.take(b.len() as int));
+        assert(s =~= text.skip(a.len() as int + 1));
+        assert(t =~= text.skip(b.len() as int + 1));
+        equal_bytes(left.last(), right.last());
+        a_key_names_one_list(kind, left.drop_last(), right.drop_last());
+        assert(left =~= left.drop_last().push(left.last()));
+        assert(right =~= right.drop_last().push(right.last()));
+    }
+}
+
+/// Each component makes the text longer than its kind.
+proof fn reaches(kind: Seq<u8>, parts: Seq<Seq<u8>>)
+    ensures spelled(kind, parts).len() >= kind.len() + parts.len(),
+    decreases parts.len(),
+{
+    if parts.len() > 0 { reaches(kind, parts.drop_last()); }
 }
 
 }

@@ -19,6 +19,7 @@ use logkeeper_proto::{Bucket, Condition, RegisterError};
 use minicbor::{Decoder, Encoder, encode::Error};
 use rtdb_value::{
     error::{Anomaly, Kind, NotFoundKind, Result},
+    ordered_hex::hex_bytes,
     timestamp::Timestamp,
 };
 use sha2::{Digest, Sha256};
@@ -410,10 +411,6 @@ fn unavailable(region: &str, key: &str, error: &RegisterError) -> Anomaly {
     Anomaly::from_code(KEY_HOME, format!("Regional recovery medium {region} did not settle {key}: {error:?}"))
 }
 
-fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
-}
-
 /// One region's family material: the production [`FamilyMaterial`] and [`FamilyMaterialRead`].
 pub struct RegionalFamilyMaterial {
     medium: RegionalMedium,
@@ -425,11 +422,11 @@ impl RegionalFamilyMaterial {
     }
 
     fn family_key(family: &FamilyAddress, kind: &str, digest: &[u8; 32]) -> String {
-        format!("{ROOT}/{}/{}/{kind}/{}", family.domain, family.founder.simple(), hex(digest))
+        format!("{ROOT}/{}/{}/{kind}/{}", family.domain, family.founder.simple(), hex_bytes(digest))
     }
 
     fn closure_key(after: IssuerMark) -> String {
-        format!("{ROOT}/closures/{}/{:016x}-{}", after.issuer.simple(), after.position, hex(&after.chain))
+        format!("{ROOT}/closures/{}/{:016x}-{}", after.issuer.simple(), after.position, hex_bytes(&after.chain))
     }
 
     /// Create the state's closures and then the state itself, before any header names its root.

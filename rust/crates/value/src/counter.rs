@@ -60,3 +60,11 @@ pub fn next_usize<E, F: FnOnce() -> E>(n: usize, refuse: F) -> Result<usize, E> 
         None => Err(refuse()),
     }
 }
+
+/// Adds one to a count of work. A count at the end of its type stays there: it is told, and names nothing.
+#[cfg_attr(verus_keep_ghost, verus_spec(
+    ensures *final(count) == saturated(*old(count) + 1), *final(count) >= *old(count),
+))]
+pub fn count(count: &mut u64) {
+    *count = count.saturating_add(1);
+}

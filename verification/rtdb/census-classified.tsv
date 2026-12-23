@@ -2250,7 +2250,6 @@ rust/crates/typed/src/maintained/fused_top_k.rs	truncated	shell	asks the held le
 rust/crates/typed/src/maintained/text_top_k.rs	top_entries	shell	lists what the operator holds; open callees: top_entries (typed/src/maintained/top_k.rs)
 rust/crates/typed/src/query/ranked.rs	required_hits	shell	recall_hits decides; open callees: recall_hits (index/src/router.rs)
 rust/crates/typed/src/reservation.rs	footprint	shell	hands out the held footprint or the held refusal
-rust/crates/typed/src/submit.rs	count	shell	adds one to the field that the caller picks
 rust/crates/typed/src/total_basis.rs	admits_carry	shell	passes three facts to the verified admits_carry
 rust/crates/typed/src/total_basis.rs	reaches	shell	passes two facts to the verified reaches; open callees: reaches (typed/src/query/ranked.rs)
 rust/crates/unit-store/src/allocation.rs	allocate	shell	names the number that reserve gives; open callees: reserve (this file)

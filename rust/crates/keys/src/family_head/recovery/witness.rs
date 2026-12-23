@@ -53,6 +53,8 @@ use crate::{
 };
 
 pub mod authority;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod key;
 #[cfg(any(test, feature = "test-support"))]
 pub mod memory;
 mod record_step;
@@ -74,14 +76,7 @@ pub struct WitnessKey(String);
 
 impl WitnessKey {
     fn new(kind: &'static str, parts: &[&[u8]]) -> Self {
-        let mut key = String::from(kind);
-        for part in parts {
-            key.push('/');
-            for byte in *part {
-                key.push_str(&format!("{byte:02x}"));
-            }
-        }
-        Self(key)
+        Self(key::spell(kind, parts))
     }
 
     pub fn as_str(&self) -> &str {

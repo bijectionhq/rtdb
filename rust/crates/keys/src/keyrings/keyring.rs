@@ -15,12 +15,12 @@ use std::{
 use keyhome::{Change, Error, Held, Key32, Result};
 use logkeeper_proto::{MutationSends, Sent};
 use logkeeper_contract::effects::Entropy;
+use rtdb_value::ordered_hex::hex_bytes;
 
 use super::{
     KeyringCommit, LineageId, LineageSecrets,
     edit_step::{self, NameStep},
     ggm::{Cover, Leaf, Subtree},
-    hex,
     page::PageKey,
 };
 
@@ -157,7 +157,7 @@ impl KeyringName {
 
     /// The 32 hex digits of `id`, which every rule of [`Self::new`] admits.
     pub(super) fn of_id(id: [u8; 16]) -> Self {
-        Self(hex(&id))
+        Self(hex_bytes(&id))
     }
 
     pub fn as_str(&self) -> &str {
@@ -259,7 +259,7 @@ pub struct Keyrings {
 }
 
 fn path(lineage: LineageId, name: &KeyringName) -> String {
-    format!("keyrings/{}/{}", hex(&lineage.0), name.as_str())
+    format!("keyrings/{}/{}", hex_bytes(&lineage.0), name.as_str())
 }
 
 impl Keyrings {

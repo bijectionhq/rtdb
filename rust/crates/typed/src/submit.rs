@@ -35,7 +35,7 @@ use sha2::{Digest as _, Sha256};
 use rtdb_history::row_deadline::{Refusal as SlotRefusal, Slots};
 use rtdb_index::total::Overflow;
 use rtdb_index_witness::witness::{DerivedFootprint, MembershipRange, WitnessEvidence};
-use rtdb_value::{id::TableRef, retry_identity::RetryIdentity, timestamp::Timestamp, coord::{DatabaseId, Version, LogCut, LogId, SpeculativeGeneration, TimedCut}, error::Result as AnomalyResult, hash::Digest, labels::ReaderScope};
+use rtdb_value::{counter::count, id::TableRef, retry_identity::RetryIdentity, timestamp::Timestamp, coord::{DatabaseId, Version, LogCut, LogId, SpeculativeGeneration, TimedCut}, error::Result as AnomalyResult, hash::Digest, labels::ReaderScope};
 
 use rtdb_index::lifecycle::{SectionCoverage, StageLease};
 use crate::{bound::BoundKey, filter::{MembershipOperand, Predicate, WitnessSelection}, model::{Defined, Row, TableDef, TableName, Value as TypedValue}, summary_witness::SummaryWitness};
@@ -63,19 +63,13 @@ pub struct SubmitWorkReport {
 impl SubmitWork {
     pub fn report(&self) -> SubmitWorkReport { *self.0.lock() }
 
-    fn count(&self, field: impl FnOnce(&mut SubmitWorkReport) -> &mut u64) {
-        let mut report = self.0.lock();
-        let count = field(&mut report);
-        *count = count.saturating_add(1);
-    }
+    pub fn witness_checked(&self) { count(&mut self.0.lock().witness_checks); }
 
-    pub fn witness_checked(&self) { self.count(|report| &mut report.witness_checks); }
+    pub(crate) fn receipt_checked(&self) { count(&mut self.0.lock().receipt_checks); }
 
-    pub(crate) fn receipt_checked(&self) { self.count(|report| &mut report.receipt_checks); }
+    pub(crate) fn guard_checked(&self) { count(&mut self.0.lock().guard_checks); }
 
-    pub(crate) fn guard_checked(&self) { self.count(|report| &mut report.guard_checks); }
-
-    pub(crate) fn mutation_checked(&self) { self.count(|report| &mut report.mutation_checks); }
+    pub(crate) fn mutation_checked(&self) { count(&mut self.0.lock().mutation_checks); }
 }
 
 /// A departing writer's handoff: the epoch it departs from, the cut its last batch committed at, and what the successor's
