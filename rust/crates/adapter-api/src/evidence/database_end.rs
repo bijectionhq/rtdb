@@ -15,8 +15,9 @@ use uuid::Uuid;
 
 use super::observation::{Asked, Stale};
 
-const DATABASE_END_INVALID: Code = Code::new("rtdb.adapter/database-end-invalid", Kind::Incorrect(IncorrectKind::Invalid));
-const DATABASE_END_NOT_CURRENT: Code = Code::new("rtdb.adapter/database-end-not-current", Kind::Incorrect(IncorrectKind::Invalid));
+pub const DATABASE_END_INVALID: Code = Code::new("rtdb.adapter/database-end-invalid", Kind::Incorrect(IncorrectKind::Invalid));
+/// The statement is signed as it must be, and it answers another request or is too old. The caller asks again.
+pub const DATABASE_END_NOT_CURRENT: Code = Code::new("rtdb.adapter/database-end-not-current", Kind::Incorrect(IncorrectKind::Invalid));
 
 const FIELDS: u64 = 16;
 const DROPPED: u8 = 1;

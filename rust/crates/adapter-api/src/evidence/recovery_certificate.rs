@@ -25,7 +25,8 @@ use uuid::Uuid;
 use crate::cell::v1 as wire;
 use super::observation::{Asked, Stale};
 
-const REGIONAL_HEAD_NOT_CURRENT: Code =
+/// The head is signed as it must be, and it answers another request or is too old. The caller asks again.
+pub const REGIONAL_HEAD_NOT_CURRENT: Code =
     Code::new("rtdb.adapter/regional-head-not-current", Kind::Incorrect(IncorrectKind::Invalid));
 
 pub use rtdb_keys::family_head::recovery::cell::{
