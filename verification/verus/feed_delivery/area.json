@@ -113,7 +113,8 @@
     "proof::laws::the_first_stop_is_told": "verification/verus/feed_delivery/laws.rs",
     "proof::laws::a_rewrite_takes_no_series_that_the_feed_named": "verification/verus/feed_delivery/laws.rs",
     "proof::laws::an_erased_sample_leaves_no_series_and_no_key": "verification/verus/feed_delivery/laws.rs",
-    "proof::laws::a_cursor_leaves_the_rest_of_its_commit": "verification/verus/feed_delivery/laws.rs"
+    "proof::laws::a_cursor_leaves_the_rest_of_its_commit": "verification/verus/feed_delivery/laws.rs",
+    "proof::delivery::expired_by_version": "rust/crates/typed/src/changes/delivery.rs"
   },
   "controls": {
     "a_repeated_put_reads_as_new": {
@@ -1006,6 +1007,23 @@
         {
           "file": "rust/crates/typed/src/changes/writer_cursor.rs",
           "function": "after",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_cursor_below_the_version_floor_goes_on": {
+      "defect": "A history that drops versions by number admits a cursor below its floor.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/delivery.rs",
+          "find": "{ expired(after, floor, 0, 0, false) }",
+          "replace": "{ expired(after, 0, 0, 0, false) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/delivery.rs",
+          "function": "expired_by_version",
           "category": "postcondition not satisfied"
         }
       ]

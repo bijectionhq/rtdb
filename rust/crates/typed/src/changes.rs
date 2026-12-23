@@ -30,7 +30,7 @@ pub use coverage::{Coverage, Interval, Reach};
 mod scoped_number;
 pub use scoped_number::scoped_number;
 mod delivery;
-pub use delivery::{Keep, examined, expired, floor_after, keep, owed, within};
+pub use delivery::{Keep, examined, expired, expired_by_version, floor_after, keep, owed, within};
 mod replaced;
 pub use replaced::{PutOrigin, Replaced};
 mod told;

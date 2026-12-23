@@ -61,6 +61,14 @@ pub fn expired(after: u64, floor: u64, after_time: i64, floor_time: i64, dropped
     dropped && after_time < floor_time
 }
 
+/// The rule of [`expired`] for a history that drops versions by their number alone. No merge there removes a version for its
+/// time, so no time floor has passed one and the times of the cursor and of the floor say nothing.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (after < floor),
+    forall|after_time: i64, floor_time: i64| out == #[trigger] is_expired(after, floor, after_time, floor_time, false),
+))]
+pub fn expired_by_version(after: u64, floor: u64) -> bool { expired(after, floor, 0, 0, false) }
+
 /// The floor that a feed names when it ends at a cursor: `floor`, or the first commit after the cursor if that is later. The
 /// end of the commit that holds the cursor lies after a cursor `inside` it. So a follower that starts again there never
 /// meets the same end at the same cursor.

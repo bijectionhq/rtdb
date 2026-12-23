@@ -1405,10 +1405,9 @@ impl MemoryDatabase {
             .or_else(|| PastRestore::new(starts_empty, &self.interval_erases((cap, at), rows, scope)))
     }
 
-    /// Whether the history no longer holds every version after the cursor. This engine drops history by version alone, so it
-    /// has no time floor.
+    /// Whether the history no longer holds every version after the cursor. This engine drops history by version alone.
     fn is_feed_expired(&self, after: u64) -> bool {
-        rtdb_typed::changes::expired(after, self.retention.floor, 0, 0, false)
+        rtdb_typed::changes::expired_by_version(after, self.retention.floor)
     }
 
     /// The end of a feed at `cursor`, which can go on from `floor`.
