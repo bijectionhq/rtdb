@@ -1,22 +1,23 @@
 //! ALP decimal frames with bit-exact exceptions and independent XOR or raw pages.
 use crate::{
     float_xor,
-    series_pack::{ROWS, above, apart_of, exceptions_of, open, pack, packed, raised, read, run_end, seal, take, width_of},
+    series_pack::{
+        ROWS, above, apart_of, exceptions_of,
+        float_frame::{DecimalFrame, Encoding, MAX_EXPONENT, Misread, read_decimal, read_page, write_decimal, write_page},
+        open, raised, run_end, seal, width_of,
+    },
     timeseries::{damaged, invalid},
 };
-use rtdb_value::error::Result;
+use rtdb_value::error::{Anomaly, Result};
 use std::ops::Range;
 
 const MAGIC: &[u8; 4] = b"ALP1";
-const DECIMAL: u8 = 0;
-const XOR: u8 = 1;
-const RAW: u8 = 2;
 const POW: [f64; 19] = [
     1., 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15, 1e16,
     1e17, 1e18,
 ];
 
-#[allow(clippy::indexing_slicing, reason = "A scale holds 18 at most: `choose` tries no more, and `scan` refuses more.")]
+#[allow(clippy::indexing_slicing, reason = "A scale holds 18 at most: `choose` tries no more, and `read_decimal` refuses more.")]
 fn pow(exponent: u8) -> f64 {
     POW[usize::from(exponent)]
 }
@@ -44,8 +45,8 @@ impl Scale {
     fn choose(page: &[f64]) -> Self {
         let mut best = Self { e: 0, f: 0 };
         let mut score = (usize::MAX, u32::MAX);
-        for e in 0..=18 {
-            for f in 0..=18 {
+        for e in 0..=MAX_EXPONENT {
+            for f in 0..=MAX_EXPONENT {
                 let scale = Self { e, f };
                 let (mut lo, mut hi) = (i64::MAX, i64::MIN);
                 let mut misses = 0;
@@ -88,19 +89,18 @@ fn decimal(page: &[f64]) -> Vec<u8> {
             *apart = Some(v.to_bits());
         }
     }
-    let exceptions = exceptions_of(&apart, page.len());
-    let width = width_of(hi.abs_diff(lo));
-    let mut out = vec![scale.e, scale.f, width, exceptions.len() as u8];
-    out.extend_from_slice(&lo.to_le_bytes());
-    // An exception keeps its place with a zero code.
+    // A value stored apart keeps its place with a zero code.
     let mut codes = [0; ROWS];
     for (code, q) in codes.iter_mut().zip(ints) { *code = q.map_or(0, |q| above(lo, q)); }
-    pack(&mut out, &codes, page.len(), width);
-    for (row, bits) in exceptions {
-        out.extend_from_slice(&(row as u16).to_le_bytes());
-        out.extend_from_slice(&bits.to_le_bytes());
-    }
-    out
+    let frame = DecimalFrame {
+        e: scale.e,
+        f: scale.f,
+        width: width_of(hi.abs_diff(lo)),
+        base: lo as u64,
+        codes,
+        listed: exceptions_of(&apart, page.len()),
+    };
+    write_decimal(&frame, page.len())
 }
 
 pub struct AlpBlock;
@@ -130,16 +130,14 @@ impl AlpBlock {
             let frame = decimal(page);
             let xor = float_xor::encode(page);
             let raw_len = page.len() * 8;
-            let (tag, data) = if frame.len() <= xor.len() && frame.len() <= raw_len {
-                (DECIMAL, frame)
+            let (encoding, data) = if frame.len() <= xor.len() && frame.len() <= raw_len {
+                (Encoding::Decimal, frame)
             } else if xor.len() < raw_len {
-                (XOR, xor)
+                (Encoding::Xor, xor)
             } else {
-                (RAW, page.iter().flat_map(|x| x.to_le_bytes()).collect())
+                (Encoding::Raw, page.iter().flat_map(|x| x.to_le_bytes()).collect())
             };
-            out.push(tag);
-            out.extend_from_slice(&(data.len() as u16).to_le_bytes());
-            out.extend(data);
+            write_page(&mut out, encoding, &data);
         }
         seal(out)
     }
@@ -259,24 +257,19 @@ fn scan(
     if range.start > range.end || range.end > count { return Err(invalid("Scan range is not inside the float stream")); }
     for start in (0..count).step_by(ROWS) {
         let n = (count - start).min(ROWS);
-        let [tag] = read::<1>(&mut input)?;
-        let len = u16::from_le_bytes(read(&mut input)?) as usize;
-        let mut page = take(&mut input, len)?;
+        let (encoding, page) = read_page(&mut input, n).map_err(misread)?;
         let lo = range.start.saturating_sub(start).min(n);
         let hi = range.end.saturating_sub(start).min(n);
-        if len > 8 * n || len == 0 || tag > RAW || (tag == RAW && len != 8 * n) {
-            return Err(damaged("Invalid float page header"));
-        }
         if lo == hi {
             continue;
         }
-        match tag {
-            RAW => {
+        match encoding {
+            Encoding::Raw => {
                 for value in page.as_chunks::<8>().0.iter().take(hi).skip(lo) {
                     visit(Run::Float(f64::from_le_bytes(*value)));
                 }
             }
-            XOR => {
+            Encoding::Xor => {
                 let mut decoder = float_xor::XorFloatDecoder::new(page, n);
                 for i in 0..hi {
                     let bits = decoder
@@ -290,32 +283,16 @@ fn scan(
                     decoder.finish()?;
                 }
             }
-            DECIMAL => {
-                let [e, f, width, k] = read::<4>(&mut page)?;
-                if e > 18 || f > 18 || k as usize > n {
-                    return Err(damaged("Invalid decimal scale or exception count"));
-                }
-                let scale = Scale { e, f };
-                let base = i64::from_le_bytes(read(&mut page)?);
-                let codes = packed(&mut page, n, width)?.codes();
+            Encoding::Decimal => {
+                let frame = read_decimal(page, n).map_err(misread)?;
+                let scale = Scale { e: frame.e, f: frame.f };
+                let base = frame.base as i64;
                 let mut ints = [0; ROWS];
-                for (int, &code) in ints.iter_mut().zip(&codes).take(hi).skip(lo) {
+                for (int, &code) in ints.iter_mut().zip(&frame.codes).take(hi).skip(lo) {
                     *int = raised(base, code)
                         .ok_or_else(|| damaged("Decimal frame overflow"))?;
                 }
-                let mut listed = Vec::with_capacity(k as usize);
-                for _ in 0..k {
-                    let index = u16::from_le_bytes(read(&mut page)?) as usize;
-                    let bits = u64::from_le_bytes(read(&mut page)?);
-                    if codes.get(index) != Some(&0) {
-                        return Err(damaged("Invalid decimal exception index"));
-                    }
-                    listed.push((index, bits));
-                }
-                let apart = apart_of(&listed, n).ok_or_else(|| damaged("Invalid decimal exception index"))?;
-                if !page.is_empty() {
-                    return Err(damaged("Trailing decimal page bytes"));
-                }
+                let apart = apart_of(&frame.listed, n).ok_or_else(|| damaged("Invalid decimal exception index"))?;
                 let mut next = lo;
                 while next < hi {
                     if let Some(&Some(bits)) = apart.get(next) {
@@ -329,7 +306,6 @@ fn scan(
                     next = end;
                 }
             }
-            _ => return Err(damaged("Unknown float encoding")),
         }
     }
     if !input.is_empty() {
@@ -338,9 +314,25 @@ fn scan(
     Ok(())
 }
 
+fn misread(why: Misread) -> Anomaly {
+    damaged(match why {
+        Misread::Truncated => "Truncated float page",
+        Misread::Page => "Invalid float page header",
+        Misread::Scale => "Invalid decimal scale or exception count",
+        Misread::Codes => "Invalid decimal codes",
+        Misread::Length => "Decimal page length does not match its exceptions",
+        Misread::Row => "Invalid decimal exception index",
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// How a stream names the encoding of a page.
+    const DECIMAL: u8 = 0;
+    const XOR: u8 = 1;
+    const RAW: u8 = 2;
 
     fn round_trip(values: &[f64]) -> Vec<u8> {
         let bytes = AlpBlock::encode(values);

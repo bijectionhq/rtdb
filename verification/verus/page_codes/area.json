@@ -1,5 +1,5 @@
 {
-  "summary": "A page of a timestamp stream reads back as the rows that it was made of, jumps between the ends of i64 included; an integer of a decimal page reads back from its distance above the least one; the rows that a decimal page stores apart read back with their bits, and a list out of order is refused; and the stored width holds every code. Packed codes have one stored form, read back as they were packed, and bytes that are refused do not begin with the form of any.",
+  "summary": "A page of a timestamp stream reads back as the rows that it was made of, jumps between the ends of i64 included; an integer of a decimal page reads back from its distance above the least one; the rows that a decimal page stores apart read back with their bits, and a list out of order is refused; and the stored width holds every code. Packed codes have one stored form, read back as they were packed, and bytes that are refused do not begin with the form of any. The same holds for a page of floats behind its encoding and length, and for a decimal frame; a writer still chooses the encoding, the scale and the width.",
   "caller_sources": [
     "rust/crates/format/src/dod.rs",
     "rust/crates/format/src/alp.rs",
@@ -37,7 +37,27 @@
     "proof::code_frame::Packed::codes": "rust/crates/format/src/series_pack/code_frame.rs",
     "proof::laws::packed_codes_read_back": "verification/verus/page_codes/laws.rs",
     "proof::laws::codes_have_one_stored_form": "verification/verus/page_codes/laws.rs",
-    "proof::laws::a_refused_input_stores_no_codes": "verification/verus/page_codes/laws.rs"
+    "proof::laws::a_refused_input_stores_no_codes": "verification/verus/page_codes/laws.rs",
+    "proof::float_frame::page_parts": "rust/crates/format/src/series_pack/float_frame.rs",
+    "proof::float_frame::decimal_parts": "rust/crates/format/src/series_pack/float_frame.rs",
+    "proof::float_frame::a_stored_frame_is_in_parts": "rust/crates/format/src/series_pack/float_frame.rs",
+    "proof::float_frame::entry_length": "rust/crates/format/src/series_pack/float_frame.rs",
+    "proof::float_frame::same_entries": "rust/crates/format/src/series_pack/float_frame.rs",
+    "proof::float_frame::one_more_entry": "rust/crates/format/src/series_pack/float_frame.rs",
+    "proof::float_frame::one_reading": "rust/crates/format/src/series_pack/float_frame.rs",
+    "proof::float_frame::same_body": "rust/crates/format/src/series_pack/float_frame.rs",
+    "proof::float_frame::one_form": "rust/crates/format/src/series_pack/float_frame.rs",
+    "proof::float_frame::read_page": "rust/crates/format/src/series_pack/float_frame.rs",
+    "proof::float_frame::write_page": "rust/crates/format/src/series_pack/float_frame.rs",
+    "proof::float_frame::none_has_a_code": "rust/crates/format/src/series_pack/float_frame.rs",
+    "proof::float_frame::read_entries": "rust/crates/format/src/series_pack/float_frame.rs",
+    "proof::float_frame::read_decimal": "rust/crates/format/src/series_pack/float_frame.rs",
+    "proof::float_frame::write_decimal": "rust/crates/format/src/series_pack/float_frame.rs",
+    "proof::laws::a_float_page_reads_back": "verification/verus/page_codes/laws.rs",
+    "proof::laws::a_float_page_has_one_stored_form": "verification/verus/page_codes/laws.rs",
+    "proof::laws::a_decimal_frame_reads_back": "verification/verus/page_codes/laws.rs",
+    "proof::laws::a_decimal_frame_has_one_stored_form": "verification/verus/page_codes/laws.rs",
+    "proof::laws::a_refused_page_stores_no_decimal_frame": "verification/verus/page_codes/laws.rs"
   },
   "controls": {
     "a_width_is_one_short": {
@@ -223,6 +243,74 @@
         {
           "file": "rust/crates/format/src/series_pack/code_frame.rs",
           "function": "pack",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_raw_page_of_another_length_is_read": {
+      "defect": "A raw page that does not hold its floats is read.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/series_pack/float_frame.rs",
+          "find": " || (tag == 2 && length != 8 * count)",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/series_pack/float_frame.rs",
+          "function": "read_page",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_row_stored_apart_has_a_code": {
+      "defect": "A row stored apart may also have a code.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/series_pack/float_frame.rs",
+          "find": "if row >= ROWS || codes[row] != 0 {",
+          "replace": "if row >= ROWS {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/series_pack/float_frame.rs",
+          "function": "none_has_a_code",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "bytes_behind_a_decimal_frame_are_read": {
+      "defect": "Bytes behind the rows stored apart are ignored.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/series_pack/float_frame.rs",
+          "find": "if input.len() != APART * count { return None; }",
+          "replace": "if input.len() < APART * count { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/series_pack/float_frame.rs",
+          "function": "read_entries",
+          "category": "invariant not satisfied before loop"
+        }
+      ]
+    },
+    "a_scale_past_the_table_is_read": {
+      "defect": "A scale that no writer has is read.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/series_pack/float_frame.rs",
+          "find": "if e > MAX_EXPONENT || f > MAX_EXPONENT ||",
+          "replace": "if e > MAX_EXPONENT ||"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/series_pack/float_frame.rs",
+          "function": "read_decimal",
           "category": "assertion failed"
         }
       ]

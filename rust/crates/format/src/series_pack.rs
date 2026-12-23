@@ -8,6 +8,8 @@ mod bit_lanes;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod code_frame;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+pub(crate) mod float_frame;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod page_codes;
 use code_frame::{Misread, Packed, unpack};
 pub(crate) use code_frame::pack;

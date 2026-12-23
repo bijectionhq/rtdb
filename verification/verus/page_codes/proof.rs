@@ -12,6 +12,9 @@ mod bit_lanes;
 #[path = "../../../rust/crates/format/src/series_pack/code_frame.rs"]
 mod code_frame;
 
+#[path = "../../../rust/crates/format/src/series_pack/float_frame.rs"]
+mod float_frame;
+
 #[path = "../../../rust/crates/format/src/field.rs"]
 mod field;
 
