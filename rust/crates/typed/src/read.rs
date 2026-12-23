@@ -1521,11 +1521,7 @@ async fn answer_at<S: SectionSource>(
             .filter(|(number, _)| !matches!(operators[*number], PageOperator::PrimaryRows | PageOperator::FirstExpiry { .. }))
             .flat_map(|(_, query)| query.predicate.families.iter().cloned()).collect();
         let all_section_places = selected.iter().any(|(number, query)| {
-            query.predicate.every_place() && match &operators[*number] {
-                PageOperator::Section | PageOperator::Ordered(OrderedQuery::Rows(_)) => true,
-                PageOperator::Ordered(OrderedQuery::Aggregate(plan)) => plan.window.is_restricted(),
-                _ => false,
-            }
+            query.predicate.every_place() && operators[*number].opens_found_places()
         });
         let mut members = BTreeSet::new();
         if all_section_places || !families.is_empty() {
@@ -2121,6 +2117,16 @@ impl<'a> PageOperator<'a> {
         })
     }
 
+    /// Whether a read of every place opens each place by its name, so that the places have to be found first. The other
+    /// operators open the whole table or a whole index in one range, find places for themselves, or open nothing.
+    fn opens_found_places(&self) -> bool {
+        match self {
+            Self::Section | Self::Ordered(OrderedQuery::Rows(_)) => true,
+            Self::Ordered(OrderedQuery::Aggregate(plan)) => !opens_whole_section(plan),
+            Self::Describe | Self::PrimaryRows | Self::Units(_) | Self::FirstExpiry { .. } | Self::Scalar => false,
+        }
+    }
+
     fn ordered(query: &Query, def: &'a TableDef, visibility: Option<&str>, access: RowAccess<'_>) -> Option<OrderedQuery<'a>> {
         match &query.shape {
             Shape::Rows { order, after, .. } if ordered_rows_admitted(&query.predicate, visibility, access) =>
@@ -2329,11 +2335,15 @@ fn enclosing_range(ranges: &[KeyRange]) -> Option<KeyRange> {
     ranges.first().zip(ranges.last()).map(|(first, last)| (first.0.clone(), last.1.clone()))
 }
 
+/// Whether an aggregate over every place opens its section in one range. A window that the plan restricts lies at each
+/// place apart.
+fn opens_whole_section(plan: &index::AggregateIndex<'_>) -> bool { !plan.window.is_restricted() }
+
 fn aggregate_ranges(
     query: &Query, plan: &index::AggregateIndex<'_>, places: &BTreeSet<Vec<u8>>, mut charge: impl FnMut(u64) -> Result<()>,
 ) -> Result<Vec<KeyRange>> {
     let mut ranges = Vec::new();
-    if query.predicate.every_place() && !plan.window.is_restricted() {
+    if query.predicate.every_place() && opens_whole_section(plan) {
         ranges.push(index::whole_range());
     } else {
         for range in places.iter().flat_map(|place| plan.window.ranges(place)) {
