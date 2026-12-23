@@ -21,7 +21,7 @@ use rtdb_value::{id::{Iid, StatsSeed}, timestamp::Timestamp};
 use rtdb_unit_store::{unit_name::UnitName, unit_store::UnitStore};
 
 use rtdb_unit_store::allocation::ObjectAllocator;
-use crate::{CompactionJob, JobRank, RecencyMode, RefusedGraduation, UnaccountedFile, compact::cold_tier::ColdTarget, merge::{Merged, SegmentCompactor, layout::Normalized}};
+use crate::{CompactionJob, JobRank, RecencyMode, carry_step, RefusedGraduation, UnaccountedFile, compact::cold_tier::ColdTarget, merge::{Merged, SegmentCompactor, layout::Normalized}};
 
 /// The refusal of a whole rewrite. No one input is at fault, so each is named.
 fn unaccounted_inputs(job: &CompactionJob, message: String) -> rtdb_value::error::Anomaly {
@@ -177,10 +177,10 @@ impl SegmentCompactor {
             .flat_map(|input| input.trie().index_sections().sections.iter().map(|((identity, generation), _)| SectionKey {
                 table: job.table.clone(), identity: *identity, generation: *generation,
             }))
-            .filter(|key| !maintained.contains(key) && !routers.contains(&key.identity))
-            .filter(|key| !closes || rtdb_index::occupancy::is_occupancy(key))
-            // Every entry of a generation that a drop ended is of a row that this merge leaves out.
-            .filter(|key| rtdb_index::occupancy::is_occupancy(key) || job.dropped_below.is_none_or(|below| key.generation >= below.0))
+            .filter(|key| carry_step::carries(
+                maintained.contains(key), routers.contains(&key.identity), closes, rtdb_index::occupancy::is_occupancy(key),
+                key.generation, job.dropped_below.map(|below| below.0),
+            ))
             .collect();
         'keys: for key in keys {
             let mut sections = Vec::with_capacity(job.inputs.len());
@@ -221,12 +221,9 @@ fn unerased(section: &Section, key: &SectionKey, mask: &LineageErasures) -> Resu
     let mut kept = Vec::new();
     for entry in section.entries() {
         let version = &entry.version;
-        if mask.slot(&key.table, Iid(version.iid), Timestamp(version.system_from), version.version, version.ordinal).is_some()
-            || (occupancy && rtdb_index::occupancy::closed(entry, |unit| mask.closes(unit))?)
-        {
-            continue;
-        }
-        kept.push(entry.clone());
+        let erased = mask.slot(&key.table, Iid(version.iid), Timestamp(version.system_from), version.version, version.ordinal).is_some();
+        let closed = !erased && occupancy && rtdb_index::occupancy::closed(entry, |unit| mask.closes(unit))?;
+        if carry_step::keeps_entry(erased, closed) { kept.push(entry.clone()); }
     }
     Ok(Section::new(kept))
 }

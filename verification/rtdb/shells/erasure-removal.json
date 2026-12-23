@@ -84,7 +84,7 @@
         "rust/crates/maintenance/src/key_tables.rs"
       ],
       "require": {
-        "a merge carries no unmaintained section past a closed unit (K11)": "\\.filter\\(\\|key\\| !closes \\|\\| rtdb_index::occupancy::is_occupancy\\(key\\)\\)",
+        "a merge carries no unmaintained section past a closed unit (K11)": "\\.filter\\(\\|key\\| carry_step::carries\\(\\s*maintained\\.contains\\(key\\), routers\\.contains\\(&key\\.identity\\), closes, rtdb_index::occupancy::is_occupancy\\(key\\),",
         "a carried section names no erased version": "Some\\(mask\\) => unerased\\(&merged, &key, mask\\)\\?,",
         "a compaction output writes its exact unit set beside it (K11)": "rtdb_catalog::put_unit_set\\(\\&self\\.store,\\ reserved\\.unit_set,\\ \\&unit_set\\)\\.await\\?;",
         "a compaction descriptor names its unit set (K11)": "unit_set,\\s*unit_count,"

@@ -1,0 +1,23 @@
+[
+  {
+    "name": "a_closing_mask_carries_content",
+    "file": "rust/crates/maintenance/src/carry_step.rs",
+    "find": "!maintained && !masked && (!closes || occupancy) && (",
+    "replace": "!maintained && !masked && (",
+    "theorem": "link_carries_spec"
+  },
+  {
+    "name": "a_dropped_generation_is_carried",
+    "file": "rust/crates/maintenance/src/carry_step.rs",
+    "find": "        Some(below) => below <= generation,\n        None => true,\n    })",
+    "replace": "        Some(below) => true,\n        None => true,\n    })",
+    "theorem": "link_carries_spec"
+  },
+  {
+    "name": "an_erased_entry_is_kept",
+    "file": "rust/crates/maintenance/src/carry_step.rs",
+    "find": "    !erased && !closed\n",
+    "replace": "    !closed\n",
+    "theorem": "link_keeps_entry_spec"
+  }
+]

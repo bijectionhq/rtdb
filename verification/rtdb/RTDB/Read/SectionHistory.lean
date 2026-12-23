@@ -22,6 +22,8 @@ has the entry of each event that it owns. This file shows that each step that ma
 * The writer admits a backfill only where the job masked the latest erase of the table, so its entries name no erased
   version (`an_admitted_backfill_names_no_erased_version`). Verus `erase_standing` decides it, and link area
   `catalog_publish` proves its `erase_follows_plan` equal to `Repr.Catalog.eraseFollowsPlan`.
+* A merge under an erase carries no entry of an erased version, and the count of every other version stays
+  (`a_carried_section_names_no_erased_version`, `a_carry_keeps_each_count`).
 * Where each run has the section or predates the generation, no read is refused (`a_covered_index_is_served`). An
   activation asks for this, but a wrong answer to it costs a repair and never a row.
 
@@ -236,6 +238,50 @@ theorem an_admitted_backfill_names_no_erased_version {base latest position : Nat
   fun entry held erase among =>
     built entry held erase among (an_admitted_publication_masks_every_erase admitted (known erase among))
 
+/-! ## A merge beside an erase -/
+
+/-- Whether a merge carries a key's sections to its output. Rust `carry_step::carries`, by link area `section_carry`. -/
+def carries (maintained masked closes occupancy : Bool) (generation : Nat) (droppedBelow : Option Nat) : Bool :=
+  !maintained && !masked && (!closes || occupancy) && (occupancy || match droppedBelow with
+    | some below => decide (below ≤ generation)
+    | none => true)
+
+/-- Whether a carried section keeps an entry. Rust `carry_step::keeps_entry`, by link area `section_carry`. -/
+def keepsEntry (erased closed : Bool) : Bool := !erased && !closed
+
+/-- What the merge under a mask makes of the entries that its inputs join to. -/
+def unerased (erased : Version → Bool) (closed : Entry Version → Bool) (entries : List (Entry Version)) :
+    List (Entry Version) :=
+  entries.filter fun entry => keepsEntry (erased entry.version) (closed entry)
+
+theorem a_carried_section_names_no_erased_version (erased : Version → Bool) (closed : Entry Version → Bool)
+    (entries : List (Entry Version)) : ∀ entry ∈ unerased erased closed entries, erased entry.version = false := by
+  intro entry held
+  have kept := (List.mem_filter.mp held).2
+  cases is : erased entry.version with
+  | false => rfl
+  | true => simp [keepsEntry, is] at kept
+
+/-- A version that the mask does not erase, and that has no posting of a closed unit, keeps its count at every cut. -/
+theorem a_carry_keeps_each_count [DecidableEq Version] (erased : Version → Bool) (closed : Entry Version → Bool)
+    (cut : Nat) (version : Version) (stands : erased version = false) :
+    ∀ entries : List (Entry Version), (∀ entry ∈ entries, entry.version = version → closed entry = false) →
+      net cut version (unerased erased closed entries) = net cut version entries
+  | [], _ => rfl
+  | entry :: rest, opened => by
+    have later := a_carry_keeps_each_count erased closed cut version stands rest
+      fun other held => opened other (List.mem_cons_of_mem entry held)
+    unfold unerased at later ⊢
+    cases kept : keepsEntry (erased entry.version) (closed entry) with
+    | true => simp only [List.filter_cons, kept, if_true, net, later]
+    | false =>
+      have other : entry.version ≠ version := by
+        intro same
+        have clear := opened entry (List.mem_cons_self ..) same
+        rw [same, stands, clear] at kept
+        exact Bool.noConfusion kept
+      simp [List.filter_cons, kept, net, other, later]
+
 /-! ## What a read gets -/
 
 /-- In a read that no missing section refuses, the entries of a version add one while it stands at the cut, and nothing
@@ -283,6 +329,8 @@ theorem a_backfill_with_an_older_mask_is_refused :
 
 #print axioms a_made_run_is_kept
 #print axioms an_admitted_backfill_names_no_erased_version
+#print axioms a_carried_section_names_no_erased_version
+#print axioms a_carry_keeps_each_count
 #print axioms a_served_section_holds_each_row_of_its_cut
 #print axioms a_covered_index_is_served
 

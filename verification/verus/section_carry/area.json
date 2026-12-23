@@ -1,0 +1,70 @@
+{
+  "summary": "Which index sections a merge carries to its output and which of their entries. A mask that closes a unit lets no key with content through, and no carried entry names an erased version.",
+  "caller_sources": [
+    "rust/crates/maintenance/src/key_tables.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::production::carries": "rust/crates/maintenance/src/carry_step.rs",
+    "proof::production::keeps_entry": "rust/crates/maintenance/src/carry_step.rs",
+    "proof::laws::a_closing_mask_carries_no_content": "verification/verus/section_carry/laws.rs",
+    "proof::laws::a_derived_or_masked_key_is_not_carried": "verification/verus/section_carry/laws.rs",
+    "proof::laws::a_key_is_left_for_a_reason": "verification/verus/section_carry/laws.rs",
+    "proof::laws::a_kept_entry_names_no_erased_version": "verification/verus/section_carry/laws.rs"
+  },
+  "controls": {
+    "a_closing_mask_carries_every_key": {
+      "defect": "A merge under a mask that closes a unit carries keys that are content of rows of the unit.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/carry_step.rs",
+          "find": "if maintained || masked || (closes && !occupancy) { return false; }",
+          "replace": "if maintained || masked { return false; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/carry_step.rs",
+          "function": "carries",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_live_generation_is_left_behind": {
+      "defect": "The generation at the bound of a drop counts as dropped.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/carry_step.rs",
+          "find": "        Some(below) => occupancy || below <= generation,",
+          "replace": "        Some(below) => occupancy || below < generation,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/carry_step.rs",
+          "function": "carries",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_erased_entry_is_kept": {
+      "defect": "A carried section keeps an entry that names an erased version.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/carry_step.rs",
+          "find": "{ !(erased || closed) }",
+          "replace": "{ !closed }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/carry_step.rs",
+          "function": "keeps_entry",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
