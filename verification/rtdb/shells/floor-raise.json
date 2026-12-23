@@ -24,7 +24,7 @@
       ],
       "note": "SHARD-v2 §1. The existing ForkPinned record stores the physical root LSN and digest.",
       "require": {
-        "the pin record preserves the existing physical coordinate on disk": "pub struct ForkPinned \\{\\s*pub child: DatabaseId,\\s*pub pin: PinnedRoot,[\\s\\S]*?at: Some\\(self\\.pin\\.at\\.0\\),\\s*root: Some\\(self\\.pin\\.root\\.to_vec\\(\\)\\),[\\s\\S]*?Ok\\(Self::new\\(child, Lsn\\(at\\), root\\)\\)"
+        "the pin record preserves the existing physical coordinate on disk": "pub struct ForkPinned \\{\\s*pub child: DatabaseId,\\s*pub pin: PinnedRoot,[\\s\\S]*?ForkPinnedRecord \\{ child: self\\.child\\.0, at: self\\.pin\\.at\\.0, root: self\\.pin\\.root \\}\\.encode\\(\\)[\\s\\S]*?let pin = ForkPinnedRecord::decode\\(bytes\\)[\\s\\S]*?Ok\\(Self::new\\(DatabaseId\\(pin\\.child\\), Lsn\\(pin\\.at\\), pin\\.root\\)\\)"
       }
     },
     {

@@ -39,7 +39,7 @@
     {
       "paths": ["rust/crates/erasure/src/passes/collection/disposal_evidence.rs"],
       "require": {
-        "disposal includes unpaid names without primary objects": "(?s)keys\\.extend\\(store\\.unsettled_admissions\\(&directory\\)\\.await\\?\\);.*?keys\\.extend\\(store\\.list\\(Some\\(&directory\\)\\)"
+        "disposal includes unpaid names without primary objects": "(?s)let admitted = store\\.unsettled_admissions\\(directory\\.key\\(\\)\\)\\.await\\?;\\s*let stored = store\\.list\\(Some\\(directory\\.key\\(\\)\\)\\)\\.await\\?[^;]*;\\s*for key in admitted\\.into_iter\\(\\)\\.chain\\(stored\\) \\{ keys\\.insert\\(directory\\.admit\\(key\\)\\?\\); \\}"
       }
     },
     {

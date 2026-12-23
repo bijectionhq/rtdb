@@ -273,7 +273,7 @@
         "rust/crates/text-epochs/src/epochs/sources.rs"
       ],
       "require": {
-        "erase corrects each original source interval and subtracts remaining live contribution once": "(?s)next\\.apply_with\\(at,\\s+\\&edit\\.changes,\\s+scope\\)\\?;.*?for\\s+version\\s+in\\s+\\&edit\\.retired\\s+\\{.*?let\\s+through\\s+=\\s+images\\.peek\\(\\)\\.map_or\\(last,\\s+\\|\\(next,\\s+_\\)\\|\\s+Version\\(next\\.0\\s+\\-\\s+1\\)\\);\\s+image\\.subtractions\\(from,\\s+through,\\s+scope,\\s+corrections\\)\\?;.*?if\\s+let\\s+Some\\(erased\\)\\s+=\\s+next\\.0\\.remove\\(version\\)\\s+\\&\\&\\s+let\\s+Some\\(live\\)\\s+=\\s+erased\\.current\\(\\).*?let\\s+delta\\s+=\\s+\\&mut\\s+corrections\\.entry\\(erased\\.label\\)\\.or_default\\(\\)\\.live;\\s+delta\\.subtract\\(live\\.edits\\(\\)\\);"
+        "erase corrects each original source interval and subtracts remaining live contribution once": "(?s)next\\.apply_with\\(at,\\s+\\&edit\\.changes,\\s+scope\\)\\?;.*?for\\s+version\\s+in\\s+\\&edit\\.retired\\s+\\{.*?let\\s+through\\s+=\\s+match\\s+images\\.peek\\(\\)\\s+\\{\\s+Some\\(\\(next,\\s+_\\)\\)\\s+=>\\s+next\\.previous\\(\\)\\.ok_or_else\\(invalid\\)\\?,\\s+None\\s+=>\\s+last,\\s+\\};\\s+image\\.subtractions\\(from,\\s+through,\\s+scope,\\s+corrections\\)\\?;.*?if\\s+let\\s+Some\\(erased\\)\\s+=\\s+next\\.0\\.remove\\(version\\)\\s+\\&\\&\\s+let\\s+Some\\(live\\)\\s+=\\s+erased\\.current\\(\\).*?let\\s+delta\\s+=\\s+\\&mut\\s+corrections\\.entry\\(erased\\.label\\)\\.or_default\\(\\)\\.live;\\s+delta\\.subtract\\(live\\.edits\\(\\)\\);"
       }
     },
     {

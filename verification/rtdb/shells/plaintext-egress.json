@@ -83,7 +83,7 @@
         "rust/crates/lineage/src/lineage/owed_erase.rs"
       ],
       "require": {
-        "the text of an owed erase counts its rows and units and names none": "impl std::fmt::Debug for NamedErase \\{(?:(?!\\n\\}\\n)[\\s\\S])*?\\.field\\(\"rows\", &self\\.rows\\.values\\(\\)\\.map\\([^)]*\\)\\.sum::<usize>\\(\\)\\)\\s*\\.field\\(\"units\", &self\\.units\\.len\\(\\)\\)\\.finish_non_exhaustive\\(\\)"
+        "the text of an owed erase counts its rows and units and names none": "impl std::fmt::Debug for NamedErase \\{(?:(?!\\n\\}\\n)[\\s\\S])*?\\.field\\(\"rows\", &self\\.rows\\.values\\(\\)\\.map\\([^)]*\\)\\.sum::<usize>\\(\\)\\)\\s*\\.field\\(\"units\", &self\\.units\\.len\\(\\)\\)\\.field\\(\"unread\", &self\\.unread\\)\\.finish_non_exhaustive\\(\\)"
       }
     },
     {

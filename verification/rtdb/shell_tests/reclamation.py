@@ -1173,7 +1173,7 @@ class ReclamationShellTests(ShellCase):
              "self.objects_and_claims.is_empty() && self.progress.is_empty() && self.ledger.is_empty()",
              "self.objects_and_claims.is_empty() && self.ledger.is_empty()"),
             ("admission and sweep evidence are read from storage",
-             "keys.extend(store.unsettled_admissions(&directory).await?);", ""),
+             "for key in admitted.into_iter().chain(stored) {", "for key in stored {"),
             ("every production removal decides through decide_object_removal over the projected coverage",
              ("Ok(decision) => return Ok(decision),\n"
               "                Err(missing) => match self.supply(missing, key).await {"),
