@@ -642,6 +642,9 @@ impl Predicate {
     /// Whether the predicate selects every place of its table.
     pub fn every_place(&self) -> bool { places::takes(self.naming(), Stands { listed: false, in_family: false, member: false }) }
 
+    /// Whether a place that holds no row yet can join the selection.
+    pub fn grows(&self) -> bool { self.every_place() || !self.families.is_empty() }
+
     fn naming(&self) -> places::Places {
         places::naming(!self.places.is_empty(), !self.families.is_empty(), self.has_membership())
     }

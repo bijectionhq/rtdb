@@ -1810,7 +1810,7 @@ impl MemoryDatabase {
                 let taken = if witness.footprint().is_place_selection() { predicate.valid } else { valid };
                 let asked = Asked {
                     selected: predicate.admits_place(&row.place) && taken.admits(&row.valid),
-                    timed: predicate.valid.admits(&row.valid), families: !selection.families.is_empty(),
+                    timed: predicate.valid.admits(&row.valid), grows: predicate.grows(),
                 };
                 woken::Image { at, asked: touches(&witness.footprint().parts_at(&row.place), asked), read: reads(row) }
             }).collect();

@@ -314,7 +314,7 @@ impl Footprint {
                 .and_then(|table| changes.get(&table)).is_some_and(|change| change.wholesale.is_some()));
         let row_changed = change.is_some_and(|change| change.images.iter().any(|(_, row)| {
             touches(&dependency.parts_at(&row.place), Asked {
-                selected: predicate.matches(row), timed: predicate.valid.admits(&row.valid), families: !predicate.families.is_empty(),
+                selected: predicate.matches(row), timed: predicate.valid.admits(&row.valid), grows: predicate.grows(),
             })
         }));
         // A posting that expired before the instant the guard read at was never in its answer.

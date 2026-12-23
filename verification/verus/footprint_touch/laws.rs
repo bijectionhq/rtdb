@@ -14,11 +14,11 @@ pub open spec fn draws(parts: Seq<Part>, asked: Asked, reached: bool) -> bool {
     if by_registry(parts) { asked.timed && (named(parts) || indexed(parts)) } else { asked.selected && reached }
 }
 
-/// How a read makes its footprint. A selection without families has a dependency at every place where it reached a row, named
+/// How a read makes its footprint. A selection of named places alone has a dependency at every place where it reached a row, named
 /// rows come from a registry alone, and an answer from rows alone has no end.
 /// For an ordered page the first is `a_row_outside_the_footprint_comes_after_the_page` of the area `ordered_selection`.
 pub open spec fn made_by_read(parts: Seq<Part>, asked: Asked, reached: bool) -> bool {
-    &&& !by_registry(parts) && asked.selected && reached && !asked.families ==> !uncovered(parts)
+    &&& !by_registry(parts) && asked.selected && reached && !asked.grows ==> !uncovered(parts)
     &&& named(parts) ==> by_registry(parts)
     &&& parts.len() == 0 ==> reached
 }
@@ -61,9 +61,9 @@ pub fn an_unseen_change_alters_no_answer(
 }
 
 /// A row that the answer cannot hold never touches it, so no reader starts again for it. One case is left out: a row of a new
-/// place that comes after the end of a page over families can start its reader again.
+/// place that comes after the end of a page over families or over every place can start its reader again.
 pub fn a_foreign_row_touches_nothing(parts: &[Part], asked: Asked, Ghost(reached): Ghost<bool>)
-    requires made_by_read(parts@, asked, reached), !draws(parts@, asked, reached), asked.families ==> reached,
+    requires made_by_read(parts@, asked, reached), !draws(parts@, asked, reached), asked.grows ==> reached,
 {
     let out = touches(parts, asked);
     assert(!out);

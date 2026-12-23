@@ -643,6 +643,7 @@ It seeks the changed keys at the selected places, reconstructs the signed commit
 The guard admits each sign under the visibility of the version it names, including a retraction caused by a hidden replacement.
 An admitted write at a new family member invalidates the witness of the previous place enumeration.
 Every host judges a new family member by `touch::touches` before the shared matcher sees the commit.
+A selection of every place is judged in the same way, as a new place can join it (`Predicate::grows`).
 The shared matcher judges only the signed questions: point and successor candidates, membership deltas, exact sums with their contributor digest, and text statistics.
 Definition, erase, restore, row-history and family-member changes are the caller's channels: the first commit one of them fires on ends the fold at that version without being matched.
 `Filter::matches_columns` evaluates row terms over borrowed declared values, including private fields held separately by an adapter.

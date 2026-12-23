@@ -28,8 +28,8 @@ pub struct Asked {
     pub selected: bool,
     /// The valid time of the selection takes the row.
     pub timed: bool,
-    /// The selection names families, so a new place can join the answer.
-    pub families: bool,
+    /// A new place can join the answer: the selection names families, or takes every place.
+    pub grows: bool,
 }
 
 #[cfg(verus_keep_ghost)]
@@ -46,7 +46,7 @@ pub open spec fn uncovered(parts: Seq<Part>) -> bool { exists|i: int| 0 <= i < p
 pub open spec fn touched(parts: Seq<Part>, asked: Asked) -> bool {
     ||| parts.len() == 0 && asked.selected
     ||| named(parts) && asked.timed
-    ||| uncovered(parts) && !by_registry(parts) && asked.selected && asked.families
+    ||| uncovered(parts) && !by_registry(parts) && asked.selected && asked.grows
 }
 
 }
@@ -75,5 +75,5 @@ pub fn touches(parts: &[Part], asked: Asked) -> bool {
         }
         next += 1;
     }
-    parts.is_empty() && asked.selected || rows && asked.timed || missed && !registry && asked.selected && asked.families
+    parts.is_empty() && asked.selected || rows && asked.timed || missed && !registry && asked.selected && asked.grows
 }

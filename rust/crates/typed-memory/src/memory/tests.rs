@@ -9522,6 +9522,34 @@ fn a_hidden_row_in_a_new_place_of_a_family_does_not_wake_its_reader() {
 }
 
 #[test]
+fn a_new_place_ends_an_answer_over_every_place() {
+    for first in [None, Some(b"one".as_slice())] {
+        let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+        let Mutation::Define(mut def) = definition() else { unreachable!() };
+        def.indexes = vec![IndexDef { name: "events".into(), kind: IndexKind::Total {
+            group_by: Vec::new(), sums: Vec::new(), keeps_erased: false, overflow: Default::default(), on_expire: Default::default(), bound: None,
+        } }];
+        apply(&mut db, 1, vec![Mutation::Define(def)]);
+        let event = |id, place: &[u8]| {
+            let Mutation::Put { table, mut row } = put(id, "event", b"unit/subject") else { unreachable!() };
+            row.place = place.to_vec();
+            Mutation::Put { table, row }
+        };
+        if let Some(place) = first { apply(&mut db, 2, vec![event(1, place)]); }
+        let mut query = Query { shape: Shape::Total { index: "events".into(), group: Vec::new(), frame: None }, ..text() };
+        query.predicate.places.clear();
+        let read = complete(db.read(&[query], None, &ReaderScope::Unrestricted, 1 << 20, Timestamp(2), None)).unwrap();
+        assert_eq!(read.result.answers[0].answer, Answer::Total { count: u64::from(first.is_some()), sums: vec![] });
+        let sealed = read.witnesses[0].clone().unwrap();
+        let watch = db.register_witness(&sealed, &ReaderScope::Unrestricted).unwrap();
+        assert!(matches!(census_guard(&mut db, 3, sealed.clone()), Ok(Evidence::Validated { .. })));
+        apply(&mut db, 4, vec![event(2, b"two")]);
+        assert_eq!(db.witness_changes(&watch, &ReaderScope::Unrestricted, Timestamp(4)).unwrap(), Some(db.cut().basis.version()));
+        assert!(matches!(census_guard(&mut db, 5, sealed), Err(Refusal::AssertFailed { guard: 0, .. })));
+    }
+}
+
+#[test]
 fn inherited_grouped_carries_use_the_ancestor_clock_and_survive_purge() {
     let mut root = MemoryDatabase::create([1; 16], [9; 32]);
     let Mutation::Define(mut def) = definition() else { unreachable!() };

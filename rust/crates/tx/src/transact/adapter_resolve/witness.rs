@@ -632,7 +632,7 @@ fn witness_part_at(
     }
     let commits = commits.into_iter().map(|(position, writes)| {
         // An entry says that the selection takes its row. A row at a named place is judged by its images above.
-        let asked = Asked { selected: true, timed: false, families: !predicate.families.is_empty() };
+        let asked = Asked { selected: true, timed: false, grows: predicate.grows() };
         let new_member = writes.values().flatten().any(|entry| {
             split_ordered_place(&entry.key).is_some_and(|(place, _)| touches(&witness.footprint().parts_at(&place), asked))
         });
