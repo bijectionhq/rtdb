@@ -310,6 +310,20 @@ impl TypedAnswer {
         }
     }
 
+    /// Records in the footprint that the read judged expiry later than at its cut.
+    /// A witness of the answer then stands although the cut still holds rows that had ended by that instant.
+    pub fn record_expiry_instant(&mut self, predicate: &Predicate, cut: Cut) {
+        let instant = predicate.expiry_instant(cut.system_time);
+        if instant <= cut.system_time { return; }
+        let footprint = match &mut self.answer {
+            Answer::Ranked(page) | Answer::Nearest { page, .. } => Some(&mut page.footprint),
+            // A fused page takes the footprints of its components, and each side of a join its own.
+            Answer::Fused { .. } | Answer::Joined { .. } => None,
+            _ => self.section_footprint.as_mut(),
+        };
+        if let Some(derived) = footprint.and_then(|footprint| footprint.derived.as_mut()) { derived.set_live_at(instant); }
+    }
+
     fn attach_memberships(
         &mut self, predicate: &Predicate, places: BTreeSet<Vec<u8>>, memberships: Vec<MembershipRange>,
         expiry: Option<Timestamp>,
@@ -1658,7 +1672,8 @@ async fn answer_at<S: SectionSource>(
                     crate::erase::row_units(name, row).contains(unit) && query.predicate.valid.admits(&row.valid)
                 });
                 if destinations.is_some() {
-                    let expiry = admitted.clone().filter_map(|(_, (row, _))| row.expires.map(Timestamp)).min();
+                    let expiry = admitted.clone().filter_map(|(_, (row, _))| row.expires.map(Timestamp))
+                        .filter(|expiry| *expiry > query.predicate.expiry_instant(cut.system_time)).min();
                     unit_expiries.insert(number, expiry);
                 }
                 if let Some(telemetry) = work.get_mut(number) {
@@ -2023,10 +2038,11 @@ async fn answer_at<S: SectionSource>(
         if let Some((places, dependencies)) = membership {
             let expiry = unit_expiries.remove(&number).unwrap_or_else(|| rows.get(&query.predicate.table).into_iter().flatten()
                 .filter(|(row, _)| places.contains(&row.place) && query.predicate.valid.admits(&row.valid))
-                .filter_map(|(row, _)| row.expires.map(Timestamp).filter(|expiry| *expiry > cut.system_time))
+                .filter_map(|(row, _)| row.expires.map(Timestamp).filter(|expiry| *expiry > query.predicate.expiry_instant(cut.system_time)))
                 .min());
             answer.attach_memberships(&query.predicate, places, dependencies, expiry)?;
         }
+        answer.record_expiry_instant(&query.predicate, cut);
         answers.push(answer);
     }
     Ok(answers)
@@ -3403,7 +3419,7 @@ async fn text_page<S: RankedPageSource>(
     // Non-temporal rows use physical from-commit slices even though the typed selector is All.
     let valid = if defined.def.valid_time() { query.predicate.valid } else { ValidSelect::At(cut.system_time.0) };
     // A reader that requires rows alive at a later instant than the cut ranks them against the corpus alive then.
-    let live_at = query.predicate.live_instant().map_or(cut.system_time, |instant| cut.system_time.max(Timestamp(instant)));
+    let live_at = query.predicate.expiry_instant(cut.system_time);
     let additions: Vec<_> = additions.iter().copied().filter(|row| row.live_at(live_at.0)).collect();
     let mut text = TextRead::new(*analyzer, terms, &valid, live_at.0)?
         .with_filter(filter_fields, query.predicate.row_filter());
@@ -3599,7 +3615,7 @@ async fn text_page<S: RankedPageSource>(
     footprint.text_statistics_partition_limit = text_statistics_partition_limit;
     footprint.text_scores_may_be_sampled = may_be_sampled;
     let derived = ranked.footprint(std::iter::once((&key, ranges)), epochs);
-    footprint.derived = Some(if live_at > cut.system_time { derived.with_live_at(live_at) } else { derived });
+    footprint.derived = Some(derived);
     let page = window.finish_bounded(None, Some(footprint), meta, epoch_side_bytes)?;
     Ok(Answer::Ranked(page))
 }

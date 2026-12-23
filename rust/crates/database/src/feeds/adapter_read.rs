@@ -642,7 +642,8 @@ async fn read_typed_at_mode_inner(
             }
         }
         for index in 0..queries.len() {
-            if let Some((answer, qwork)) = fast_results.remove(&index) {
+            if let Some((mut answer, qwork)) = fast_results.remove(&index) {
+                answer.record_expiry_instant(&queries[index].predicate, cut);
                 answers.push(answer);
                 if let Some(qwork) = qwork {
                     merged_work.push(qwork);

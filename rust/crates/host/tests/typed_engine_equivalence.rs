@@ -9,7 +9,7 @@ use rtdb_typed::{
     recorded_answer::AnswerObservation,
     submit::{Evidence, Guard, Submit},
 };
-use rtdb_typed_memory::memory::{MemoryDatabase, ReadOptions, RegisteredWitness};
+use rtdb_typed_memory::memory::{MemoryDatabase, ReadOptions, RegisteredWitness, WitnessVerdict};
 use rtdb_value::{
     coord::{TimedCut, Version},
     epochs::{EpochExpectation, EpochRefusal, ObservedEpochs},
@@ -71,8 +71,11 @@ impl Reference for Embedded {
         self.0.register_held_witness(sealed, Some(recipe), scope, false).unwrap()
     }
 
-    fn ended(&self, watch: &RegisteredWitness, scope: &ReaderScope, now: Timestamp) -> Option<u64> {
-        self.0.witness_changes(watch, scope, now).unwrap().map(|at| at.0)
+    fn verdict(&self, watch: &RegisteredWitness, scope: &ReaderScope, now: Timestamp) -> Result<Option<Timestamp>, u64> {
+        match self.0.witness_verdict(watch, scope, now).unwrap() {
+            WitnessVerdict::Invalidated(at) => Err(at.0),
+            WitnessVerdict::Stable { recheck_at } => Ok(recheck_at),
+        }
     }
 }
 
@@ -199,6 +202,11 @@ fn hot_delta_ordered_cuts() {
 #[test]
 fn a_text_answer_ends_with_a_document_put_again_since_the_read() {
     engine_equivalence::a_text_answer_ends_with_a_document_put_again_since_the_read::<Embedded>();
+}
+
+#[test]
+fn a_read_past_an_expiry_is_not_ended_by_it_again() {
+    engine_equivalence::a_read_past_an_expiry_is_not_ended_by_it_again::<Embedded>();
 }
 
 #[test]

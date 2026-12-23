@@ -1862,6 +1862,11 @@ entity TypedChangeFeed {
     -- A page visits each touched table’s whole-table witness posting at most once and a table touch covers every place posting on that table.
     -- The driver judges new witnesses, witnesses selected by covered applied activity, and clock-due witnesses.
     -- A stable judgment names the first instant at which time alone can invalidate the witness, its recheck_at; the hosted driver and the embedded engine (`MemoryDatabase::witness_verdict`) name it from the same footprint clock, so an idle feed wakes at its earliest interest recheck_at with no commit.
+    -- A read is answered at the clock of the last commit, so on an idle database a new read gets the cut and the clock of the old one until a sweep commits.
+    -- Every witness records the instant of a live filter that is a condition on the whole answer and lies after its cut.
+    -- A row that had ended by that instant is not in the answer, so its expiry does not end the witness, although the cut still holds the row.
+    -- A reader whose witness ended by time therefore reads again with rows live at the recheck_at that it was given, or at a later instant.
+    -- On a table with a lifetime, a read without such a filter still returns the row that ended, and its witness is told changed again until the sweep.
     -- A clock-due witness is judged at the non-folding stamp max(ordered time, witnessed now): the witnessed clock never advances the ordered time.
     -- A hosted feed's witnessed now is a fresh keeper witness's lower bound, taken when a stable witness's recheck_at is due, never the node's clock (X-7); with no keeper answer it judges at the cut alone and schedules a retry after one second for a still-due wake.
     -- A new or changed stable deadline without a clock sample requests a keeper round immediately.

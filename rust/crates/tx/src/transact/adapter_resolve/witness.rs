@@ -687,7 +687,7 @@ fn witness_part_at(
         let mut grouped_admission = None;
         if let Some(admitted_places) = &admitted_places && let Some(target) = rtdb_typed::index_projection::index_targets(defined, generation, at.system_time.0).find(|target| target.key == *section) {
             let time = witness.footprint().total_time();
-            let live_at = time.map_or(at.system_time, |time| time.frame.live_at);
+            let live_at = witness.footprint().summary_frame(section, at).live_at;
             let moving = time.is_some_and(|time| time.frame.moving_valid_time);
             if moving && rtdb_typed::index_projection::groups_kept_erasures(&target.projection) {
                 grouped_admission = time.and_then(|time| time.recheck_at);

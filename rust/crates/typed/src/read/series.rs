@@ -140,7 +140,7 @@ pub fn select<S: Seek>(
     let Shape::InstantSeries { ids, prefix, limit, after } = &query.shape else { return Err(crate::query::other_shape()) };
     // The capture and every replay share this instant, so a sample expired there is in neither. One that expires later
     // still changes the replay at the commit that passes its deadline.
-    let time = query.predicate.live_instant().map_or(time, |instant| time.max(Timestamp(instant)));
+    let time = query.predicate.expiry_instant(time);
     let limit = effective_limit(*limit);
     let cursor = match after.as_ref().filter(|_| purpose != Purpose::Replay) {
         None => None,

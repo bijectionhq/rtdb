@@ -101,8 +101,8 @@ pub trait Reference {
     fn changes(&self, after: u64, selection: &Selection, scope: &ReaderScope) -> Followed;
     /// Watches the recorded answer that `held` guards.
     fn watch(&self, held: &Guard, scope: &ReaderScope) -> Self::Watch;
-    /// The commit that ended a watched answer by `now`.
-    fn ended(&self, watch: &Self::Watch, scope: &ReaderScope, now: Timestamp) -> Option<u64>;
+    /// The commit that ended a watched answer by `now`, or the first instant at which time alone can end it.
+    fn verdict(&self, watch: &Self::Watch, scope: &ReaderScope, now: Timestamp) -> std::result::Result<Option<Timestamp>, u64>;
 }
 
 pub struct Page {
@@ -319,17 +319,24 @@ impl<R: Reference> InMemoryHostedHarness<R> {
 
     /// The commit that ended a watched answer, which both engines must name alike.
     async fn ended(&self, scope: &ReaderScope, watched: &Watched<R::Watch>) -> Option<u64> {
+        let [hosted, embedded] = self.verdicts(scope, watched, Timestamp(i64::from(self.serial) * 1_000_000)).await;
+        assert_eq!(hosted.err(), embedded.err());
+        hosted.err()
+    }
+
+    /// What each engine says at `now` of a watched answer.
+    async fn verdicts(
+        &self, scope: &ReaderScope, watched: &Watched<R::Watch>, now: Timestamp,
+    ) -> [std::result::Result<Option<Timestamp>, u64>; 2] {
         use rtdb_tx::transact::LiveWitness;
 
         let head = self.hosted.adapter_witness_head().await.unwrap();
-        let now = Timestamp(i64::from(self.serial) * 1_000_000);
         let (judged, _) = self.hosted.adapter_live_witness(&head, &watched.hosted, scope, now, &Default::default()).await.unwrap();
         let hosted = match judged {
-            LiveWitness::Invalidated { at } => Some(at.0),
-            LiveWitness::Stable { .. } => None,
+            LiveWitness::Invalidated { at } => Err(at.0),
+            LiveWitness::Stable { expiry } => Ok(expiry),
         };
-        assert_eq!(hosted, self.embedded.ended(&watched.embedded, scope, now));
-        hosted
+        [hosted, self.embedded.verdict(&watched.embedded, scope, now)]
     }
 
     /// The hits of a text or a vector read and what the page says of them, which both engines must give `scope` alike.
@@ -1753,6 +1760,73 @@ pub fn a_text_answer_ends_with_a_document_put_again_since_the_read<R: Reference>
         pair.apply(vec![document(2, "owl wren", Some(END))]).await;
         assert!(pair.stands(&one, &held).await, "the document has the same words");
         assert!(!pair.stands(&one, &held).await, "the scores no longer count the document");
+    });
+}
+
+/// Row 2 expires at 4.5 s and row 3 at 60 s, and no commit follows the one at 2 s until the last. A reader told of the
+/// first expiry gets the same cut again. Only a read of the rows live at that instant is not told of it a second time.
+pub fn a_read_past_an_expiry_is_not_ended_by_it_again<R: Reference>() {
+    use rtdb_typed::model::{F32, IndexDef, IndexKind};
+
+    const END: i64 = 4_500_000;
+    const LATER: i64 = 60_000_000;
+    run(R::create(*ID.as_bytes()), async |mut pair| {
+        let Mutation::Define(mut def) = define(false) else { unreachable!() };
+        def.expires = true;
+        def.columns.push(ColumnDef { name: "body".into(), ty: ColumnType::Utf8, nullable: false, backfill: None });
+        def.columns.push(ColumnDef { name: "embedding".into(), ty: ColumnType::Vector { dims: 2 }, nullable: false, backfill: None });
+        def.indexes = vec![
+            IndexDef { name: "by_seq".into(), kind: IndexKind::Ordered { columns: vec!["seq".into()] } },
+            IndexDef { name: "by_body".into(), kind: IndexKind::Text { column: "body".into(), analyzer: Default::default(), filter_fields: vec![] } },
+            IndexDef { name: "by_embedding".into(), kind: IndexKind::Vector {
+                column: "embedding".into(), filter_fields: vec![], model: None, recall: None, router: Default::default(),
+            } },
+        ];
+        let row = |id: u32, expires: Option<i64>| {
+            let Mutation::Put { table, mut row } = put(id, i64::from(id), None) else { unreachable!() };
+            row.columns.insert("body".into(), Term::Value(Value::Utf8("fox".into())));
+            row.columns.insert("embedding".into(), Term::Value(Value::Vector(vec![F32(1.0), F32(id as f32)])));
+            row.expires = expires.map(Instant::At);
+            Mutation::Put { table, row }
+        };
+        pair.apply(vec![Mutation::Define(def)]).await;
+        let head = pair.apply(vec![row(1, None), row(2, Some(END)), row(3, Some(LATER))]).await;
+
+        let all = ReaderScope::Unrestricted;
+        let shapes = [
+            scan(10, None, false).shape,
+            Shape::Rows {
+                project: Projection::All, order: vec![OrderKey { column: Column::Field("seq".into()), descending: false }], limit: 10, after: None,
+            },
+            Shape::Count,
+            Shape::Text { index: "by_body".into(), query: "fox".into(), project: Projection::All, limit: 10, after: None },
+            Shape::Vector {
+                index: "by_embedding".into(), vector: vec![F32(1.0), F32(0.0)], near: None, project: Projection::All, limit: 10, after: None, within: None,
+            },
+        ];
+        let mut standing = Vec::new();
+        for shape in shapes {
+            let query = Query { shape, ..scan(10, None, false) };
+            let live = |at| Query { predicate: query.predicate.clone().and(Filter::live_at(at)), ..query.clone() };
+            let says = |verdict: std::result::Result<Option<Timestamp>, u64>| [verdict; 2];
+
+            let (_, first) = pair.watched(&all, &query).await;
+            assert_eq!(pair.verdicts(&all, &first, Timestamp(END - 1)).await, says(Ok(Some(Timestamp(END)))), "{:?}", query.shape);
+            assert_eq!(pair.verdicts(&all, &first, Timestamp(END)).await, says(Err(head)), "{:?}", query.shape);
+            let (_, same) = pair.watched(&all, &query).await;
+            assert_eq!(pair.verdicts(&all, &same, Timestamp(END)).await, says(Err(head)), "the cut still holds the row: {:?}", query.shape);
+
+            let (_, again) = pair.watched(&all, &live(END)).await;
+            assert_eq!(pair.verdicts(&all, &again, Timestamp(END)).await, says(Ok(Some(Timestamp(LATER)))), "{:?}", query.shape);
+            assert_eq!(pair.verdicts(&all, &again, Timestamp(LATER)).await, says(Err(head)), "{:?}", query.shape);
+
+            // The reader's instant lies ahead of the clock that judges.
+            let (_, ahead) = pair.watched(&all, &live(LATER)).await;
+            assert_eq!(pair.verdicts(&all, &ahead, Timestamp(END)).await, says(Ok(None)), "{:?}", query.shape);
+            standing.extend([again, ahead]);
+        }
+        pair.apply(vec![row(1, None), row(4, None)]).await;
+        for watched in &standing { assert!(pair.ended(&all, watched).await.is_some(), "a row that both readers see is put"); }
     });
 }
 

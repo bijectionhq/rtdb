@@ -721,7 +721,8 @@ pub(super) async fn answer<S: SectionSource>(
     let mut erasure = AnswerErasure::default();
     let expiry = destinations.and_then(|_| candidates.iter()
         .filter(|(_, _, (row, _))| query.predicate.valid.admits(&row.valid))
-        .filter_map(|(_, _, (row, _))| row.expires.map(Timestamp)).min());
+        .filter_map(|(_, _, (row, _))| row.expires.map(Timestamp))
+        .filter(|expiry| *expiry > query.predicate.expiry_instant(system_time)).min());
     let table = defined.def.table.table_ref();
     for (key, version, (row, origin)) in candidates {
         if physical_after.is_some_and(|bound| !primary_cmp(reverse, &key, row.valid.from, bound).is_gt())

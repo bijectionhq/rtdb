@@ -368,7 +368,7 @@
         "rust/crates/typed/src/witness_expiry.rs"
       ],
       "require": {
-        "an answer without sections rechecks an admitted row that expires": "let expiry = row\\.expires\\?;\\s*if footprint\\.is_place_selection\\(\\) \\|\\| footprint\\.row_scope\\(\\)\\.is_some\\(\\) \\{ return Some\\(Timestamp\\(expiry\\)\\); \\}"
+        "an answer without sections rechecks an admitted row that expires": "(?s)let expiry = row\\.expires\\?;.*?if footprint\\.is_place_selection\\(\\) \\|\\| footprint\\.row_scope\\(\\)\\.is_some\\(\\) \\{\\s*return held\\(footprint\\.rows_live_at\\(\\)\\)\\.then_some\\(Timestamp\\(expiry\\)\\);\\s*\\}"
       }
     },
     {

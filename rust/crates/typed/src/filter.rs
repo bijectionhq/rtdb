@@ -13,6 +13,7 @@ use std::{borrow::{Borrow, Cow}, cmp::Ordering, collections::BTreeSet};
 use serde::{Deserialize, Serialize};
 
 use rtdb_value::place::{family_of, row_key};
+use rtdb_value::timestamp::Timestamp;
 use rtdb_value::truth::Relation;
 
 use super::ordered_merge::{page, position::{Ties, settle}};
@@ -644,6 +645,12 @@ impl Predicate {
         self.row_filter().and_then(instant)
     }
 
+    /// The instant at which a read at a cut with the clock `cut` judges the expiry of its rows.
+    /// Only a condition on the whole answer moves it ([`Predicate::live_instant`]).
+    pub fn expiry_instant(&self, cut: Timestamp) -> Timestamp {
+        self.live_instant().map_or(cut, |instant| cut.max(Timestamp(instant)))
+    }
+
     /// Whether the predicate selects every place of its table.
     pub fn every_place(&self) -> bool { places::takes(self.naming(), Stands { listed: false, in_family: false, member: false }) }
 
@@ -1232,6 +1239,22 @@ mod witness_tests {
     use rtdb_index_witness::witness::{DerivedFootprint, WitnessEvidence};
     use crate::summary_witness::SummaryWitness;
     use rtdb_value::{coord::{Cut, TimedCut}, labels::ReaderScope, timestamp::Timestamp};
+
+    #[test]
+    fn only_a_condition_on_the_whole_answer_moves_the_expiry_instant() {
+        let live = Filter::live_at(9);
+        let named = Filter::IsNull(Column::Field("name".into()));
+        let instant = |filter| Predicate {
+            table: TableName::new("app", "rows").unwrap(), places: BTreeSet::new(), families: BTreeSet::new(),
+            valid: ValidSelect::All, filter: Some(filter),
+        }.expiry_instant(Timestamp(5));
+        assert_eq!(instant(live.clone()), Timestamp(9));
+        assert_eq!(instant(Filter::And(vec![named.clone(), live.clone()])), Timestamp(9));
+        assert_eq!(instant(Filter::live_at(3)), Timestamp(5), "a read judges no row before its cut");
+        assert_eq!(instant(Filter::Or(vec![named.clone(), live.clone()])), Timestamp(5));
+        assert_eq!(instant(Filter::Not(Box::new(live))), Timestamp(5));
+        assert_eq!(instant(named), Timestamp(5));
+    }
 
     #[test]
     fn typed_witness_retains_the_qualified_name_and_valid_selector_encoding() {

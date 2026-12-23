@@ -19,9 +19,13 @@ pub fn ends_answer(
     defined: &Defined, generation: u64, row: Row, at: u64,
 ) -> Option<Timestamp> {
     let expiry = row.expires?;
-    if footprint.is_place_selection() || footprint.row_scope().is_some() { return Some(Timestamp(expiry)); }
+    // A row that had ended at the instant of the read is not in the answer.
+    let held = |instant: Option<Timestamp>| instant.is_none_or(|instant| instant.0 < expiry);
+    if footprint.is_place_selection() || footprint.row_scope().is_some() {
+        return held(footprint.rows_live_at()).then_some(Timestamp(expiry));
+    }
     let mut writes = withdrawn(defined, generation, row, at, expiry);
-    writes.retain(|section, _| footprint.live_at(section).is_none_or(|instant| instant.0 < expiry));
+    writes.retain(|section, _| held(footprint.live_at(section)));
     let matched = matcher.commit(&writes, |_, _| true, |_| true);
     (matched == Effect::Recheck).then_some(Timestamp(expiry))
 }

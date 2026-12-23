@@ -809,6 +809,9 @@ impl RecordedAnswer {
         if let Some((section, summary)) = self.live_summary {
             self.witness.footprint_mut().restore_live_summary(section, summary)?;
         }
+        let cut = self.witness.cut().system_time;
+        let instant = self.query.predicate.expiry_instant(cut);
+        if instant > cut { self.witness.footprint_mut().set_live_at(instant); }
         Ok((self.witness, self.query.predicate.filter))
     }
 

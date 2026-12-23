@@ -1998,7 +1998,7 @@ impl MemoryDatabase {
         let label = table.visibility.as_ref().map(|label| label.column.as_str());
         let cut = witness.cut();
         let time = footprint.total_time();
-        let start = time.map_or(cut.system_time, |time| time.frame.live_at);
+        let start = footprint.summary_frame(section, cut).live_at;
         let moving = time.is_some_and(|time| time.frame.moving_valid_time);
         let mut slices = Vec::new();
         let keys: BTreeSet<_> = if moving {
