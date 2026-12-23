@@ -795,7 +795,7 @@ pub async fn reachable(store: &dyn PageReader, root: &RootRef) -> Result<Vec<Roo
     reachable_many(store, [root.clone()]).await
 }
 
-pub async fn reachable_many(store: &dyn PageReader, roots: impl IntoIterator<Item = RootRef>) -> Result<Vec<RootRef>> {
+async fn reachable_many(store: &dyn PageReader, roots: impl IntoIterator<Item = RootRef>) -> Result<Vec<RootRef>> {
     let mut visited = BTreeMap::new();
     let mut pending: Vec<_> = roots.into_iter().map(|root| (root, None)).collect();
     while let Some((reference, edge)) = pending.pop() {

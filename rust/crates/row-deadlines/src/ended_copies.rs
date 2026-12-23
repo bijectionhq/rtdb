@@ -17,13 +17,15 @@
 //! every pool. So an object that was listed before the head moved, and that the moved head does not reach, was
 //! staged for a version that can no longer be published (Lean `RTDB.Erase.DeadlineSweep`).
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
+use futures::{StreamExt, TryStreamExt};
+use rtdb_budget::memory::MemoryReservation;
 use rtdb_format::cow_page::{PageDigest, RootRef, Row};
 use rtdb_history::row_deadline::{KeyNamespace, RowAddress, RowRange, Slots};
 use rtdb_keys::lineage::ErasedPlaces;
 use rtdb_log::deadline::{KeptHistory, RowDeadlineRoots, UnreadHead};
-use rtdb_store::value_envelope::decode_value;
+use rtdb_store::{register::{ListContinuation, Tag}, value_envelope::decode_value};
 use rtdb_typed::submit::reaction::ReactionAddress;
 use rtdb_value::{coord::Version, error::Result, id::TableRef};
 use uuid::Uuid;
@@ -31,10 +33,27 @@ use uuid::Uuid;
 use super::{
     NAMED_SLOT_FORMAT, ROW_DEADLINE_SLOT_FORMAT, RowDeadlineIndex, TreeEdits,
     reaction_cuts::{cut_key, encode_cut, inline_cut, stored_cut},
+    stored::{CONCURRENT, LISTED_BYTES, LIST_PAGE, Named, ROUND, Stored},
 };
 
-/// The stored objects of one database's index, listed before its head was moved.
-pub struct StoredIndex(Vec<String>);
+/// Stored objects of one database's index that its head did not name, listed before the head was moved.
+pub struct StoredIndex {
+    objects: Vec<(Stored, Tag)>,
+    /// The keys below the index's name that no writer of it gives.
+    unknown: BTreeSet<String>,
+    next: Option<ListContinuation>,
+    of: (RowDeadlineRoots, Option<[u8; 32]>),
+    named: Named,
+    _held: Arc<MemoryReservation>,
+}
+
+/// What one round of deletes left.
+pub struct Unreached {
+    /// The keys that do not open, or that no writer gives. They stay.
+    pub damaged: BTreeSet<String>,
+    /// Where the listing goes on. `None` once it is whole.
+    pub next: Option<ListContinuation>,
+}
 
 /// The wakes one bounded search of the head found.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -55,9 +74,29 @@ fn wake_on(row: &Row, erased: Version, places: &ErasedPlaces) -> Result<Option<U
 }
 
 impl RowDeadlineIndex<'_> {
-    /// Lists every page and root, before the caller moves the head.
-    pub async fn list_stored(&self) -> Result<StoredIndex> {
-        Ok(StoredIndex(self.pages.objects.list_all(&format!("{}/", self.pages.prefix)).await?))
+    /// Lists pages and roots from `from` on, before the caller moves the head, until the listing ends or holds [`ROUND`] objects.
+    /// It leaves out what `live` and `retained` name, so its size does not grow with what the head keeps.
+    pub async fn list_unreached(
+        &self, live: RowDeadlineRoots, retained: Option<[u8; 32]>, from: Option<&ListContinuation>,
+    ) -> Result<StoredIndex> {
+        let named = self.named_by(live, retained).await?;
+        let (prefix, secret) = (format!("{}/", self.pages.prefix), self.pages.secret_key());
+        let (mut objects, mut unknown, mut next) = (Vec::new(), BTreeSet::new(), from.cloned());
+        loop {
+            let (page, more) = self.pages.objects.scan_page(&prefix, next.as_ref(), LIST_PAGE).await?;
+            for (key, tag) in page {
+                match self.pages.stored(&key) {
+                    Some(object) if named.names(object) => {}
+                    Some(object) => objects.push((object, tag)),
+                    None if key == secret => {}
+                    None => { unknown.insert(key); }
+                }
+            }
+            next = more;
+            if next.is_none() || objects.len() >= ROUND { break; }
+        }
+        let held = self.memory.reserve(objects.len().saturating_mul(LISTED_BYTES).saturating_add(4_096))?;
+        Ok(StoredIndex { objects, unknown, next, of: (live, retained), named, _held: held })
     }
 
     /// Takes the application rows out of every reaction checkpoint at or below `through`. Only reaction state is read
@@ -170,61 +209,40 @@ impl RowDeadlineIndex<'_> {
 
     /// Deletes every listed object that `live` and `retained` do not reach, once the head moved after the listing.
     ///
-    /// A root is kept while its page is reached: a later transition can shrink a tree back to exactly that root, and
-    /// then finds it stored.
-    ///
-    /// Answers the keys of the unreached roots whose bytes are damaged. Nothing says which page such a root names, so it
-    /// stays, and everything else goes. A root names a page and no row, so it keeps no copy of an ended deadline.
+    /// Answers the unreached roots whose bytes are damaged. Nothing says which page such a root names, so it stays, and
+    /// everything else goes. A root names a page and no row, so it keeps no copy of an ended deadline.
     pub async fn delete_unreached(
         &self, stored: StoredIndex, live: RowDeadlineRoots, retained: Option<[u8; 32]>,
-    ) -> Result<BTreeSet<String>> {
-        let mut roots = self.reaction_cut_roots(live).await?;
-        roots.extend(self.reaction_cut_roots(RowDeadlineRoots { slots: retained, fired: None }).await?);
-        roots.extend([live.slots, live.fired, retained].into_iter().flatten());
-        let mut references = Vec::with_capacity(roots.len());
-        // The secret opens what stays, so it goes only with the whole index.
-        let mut kept = BTreeSet::from([self.pages.secret_key()]);
-        for root in roots.into_iter().map(PageDigest) {
-            references.push(self.pages.root_at(root).await?);
-            kept.insert(self.pages.key(root, "roots"));
-        }
-        kept.extend(rtdb_cow_tree::reachable_many(&self.pages, references).await?.iter().map(|page| self.pages.page_key(page.address)));
-        let pages = format!("{}/pages/", self.pages.prefix);
-        let mut damaged = BTreeSet::new();
-        for key in stored.0.iter().filter(|key| !kept.contains(*key)) {
-            if !key.starts_with(&pages) {
-                let Some((bytes, _)) = self.pages.objects.get_tagged(key).await? else { continue };
-                // A secret that does not answer ends the sweep here, so what fails below is the root itself.
-                let keys = self.pages.subkeys().await?;
-                match keys.open(&self.pages.root_place(), bytes).and_then(|root| RootRef::decode(&root)) {
-                    Ok(root) if kept.contains(&self.pages.page_key(root.address)) => continue,
-                    Ok(_) => {}
-                    Err(_) => {
-                        damaged.insert(key.clone());
-                        continue;
-                    }
-                }
-            }
-            self.pages.objects.delete(key).await?;
-        }
-        Ok(damaged)
+    ) -> Result<Unreached> {
+        let StoredIndex { objects, unknown, next, of, named, _held } = stored;
+        let named = if of == (live, retained) { named } else { self.named_by(live, retained).await? };
+        let mut damaged = self.delete_stored(objects, &|object| named.names(object)).await?;
+        damaged.extend(unknown);
+        Ok(Unreached { damaged, next })
     }
 
     /// Deletes the whole index of a database whose head can name none of it again. `_ended` is what says so.
     ///
-    /// The secret goes first, so that nothing left by a stop halfway opens. A fork that is still being born reads the index of
-    /// its parent, and the caller waits for it before it comes here.
+    /// The secret goes first, so that nothing left by a stop halfway opens. A repeat finds only the rest. A fork that is still
+    /// being born reads the index of its parent, and the caller waits for it before it comes here.
     pub async fn delete_all(&self, _ended: UnreadHead) -> Result<()> {
         self.pages.objects.delete(&self.pages.secret_key()).await?;
-        for key in self.list_stored().await?.0 { self.pages.objects.delete(&key).await?; }
-        Ok(())
+        let prefix = format!("{}/", self.pages.prefix);
+        let mut next = None;
+        loop {
+            let (page, more) = self.pages.objects.scan_page(&prefix, next.as_ref(), LIST_PAGE).await?;
+            futures::stream::iter(page)
+                .map(|(key, _)| async move { self.pages.objects.delete(&key).await })
+                .buffer_unordered(CONCURRENT).try_collect::<()>().await?;
+            if more.is_none() { return Ok(()); }
+            next = more;
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::Arc;
 
     use rtdb_budget::memory::MemoryBudget;
     use rtdb_history::row_deadline::Edit;
@@ -239,11 +257,15 @@ mod tests {
         slots
     }
 
+    async fn keys_of(index: &RowDeadlineIndex<'_>) -> Vec<String> {
+        index.pages.objects.list_all(&format!("{}/", index.pages.prefix)).await.unwrap()
+    }
+
     /// Whether an object of the index names `key` once it is opened. None of them does while it is sealed.
     async fn stores(index: &RowDeadlineIndex<'_>, key: &[u8]) -> bool {
         let keys = index.pages.subkeys().await.unwrap();
         let mut found = false;
-        for name in index.list_stored().await.unwrap().0 {
+        for name in keys_of(index).await {
             let (sealed, _) = index.pages.objects.get_tagged(&name).await.unwrap().unwrap();
             assert!(!sealed.windows(key.len()).any(|part| part == key), "a stored object names a row in plain");
             if name == index.pages.secret_key() { continue; }
@@ -270,8 +292,8 @@ mod tests {
 
         let live = index.scrub_reaction_cuts(ended, Version(9)).await.unwrap();
         assert!(!index.owes_scrub(live, Version(9)).await.unwrap());
-        let stored = index.list_stored().await.unwrap();
-        assert!(index.delete_unreached(stored, live, None).await.unwrap().is_empty());
+        let stored = index.list_unreached(live, None, None).await.unwrap();
+        assert!(index.delete_unreached(stored, live, None).await.unwrap().damaged.is_empty());
 
         assert!(!stores(&index, b"erased-row-key").await);
         assert_eq!(index.slots(live, &kept).await.unwrap(), armed(2));
@@ -293,13 +315,36 @@ mod tests {
         index.pages.objects.create(&damaged, bytes::Bytes::from_static(b"damaged")).await.unwrap();
 
         for _ in 0..2 {
-            let stored = index.list_stored().await.unwrap();
-            assert_eq!(index.delete_unreached(stored, live, None).await.unwrap(), BTreeSet::from([damaged.clone()]));
-            assert!(index.list_stored().await.unwrap().0.contains(&damaged));
+            let stored = index.list_unreached(live, None, None).await.unwrap();
+            assert_eq!(index.delete_unreached(stored, live, None).await.unwrap().damaged, BTreeSet::from([damaged.clone()]));
+            assert!(keys_of(&index).await.contains(&damaged));
         }
         index.pages.objects.delete(&damaged).await.unwrap();
         assert!(!stores(&index, b"erased-row-key").await, "the damaged root kept no page of the erased row");
         assert_eq!(index.slots(live, &kept).await.unwrap(), armed(2));
+    }
+
+    /// The listing leaves out what the head keeps, and more garbage than one round holds goes in the next one, from where the
+    /// last ended.
+    #[tokio::test]
+    async fn a_review_goes_on_where_its_last_round_ended() {
+        let objects = DeadlineStore::in_memory();
+        let memory: Arc<MemoryBudget> = MemoryBudget::new(1 << 24);
+        let index = RowDeadlineIndex::new(&objects, &memory, "cell", Db(Uuid::from_u128(1)));
+        let live = index.stage_rows(RowDeadlineRoots::default(), BTreeMap::from([(row(b"a"), armed(1))])).await.unwrap();
+        let kept = keys_of(&index).await;
+        assert!(index.list_unreached(live, None, None).await.unwrap().objects.is_empty());
+        for sequence in 0..(ROUND + 2 * LIST_PAGE) as u64 {
+            let page = rtdb_value::object::PhysicalObjectName { database_id: Uuid::from_u128(9), sequence };
+            index.pages.objects.create(&index.pages.page_key(page), bytes::Bytes::from_static(b"left")).await.unwrap();
+        }
+        let first = index.list_unreached(live, None, None).await.unwrap();
+        assert!(first.objects.len() < ROUND + LIST_PAGE);
+        let first = index.delete_unreached(first, live, None).await.unwrap();
+        assert!(first.next.is_some(), "the review is not done");
+        let rest = index.list_unreached(live, None, first.next.as_ref()).await.unwrap();
+        assert!(index.delete_unreached(rest, live, None).await.unwrap().next.is_none());
+        assert_eq!(keys_of(&index).await, kept);
     }
 
     /// An object staged after the listing belongs to a publication the moved head can still accept, so it stays.
@@ -309,7 +354,7 @@ mod tests {
         let memory: Arc<MemoryBudget> = MemoryBudget::new(1 << 24);
         let index = RowDeadlineIndex::new(&objects, &memory, "cell", Db(Uuid::from_u128(1)));
         let live = index.stage_rows(RowDeadlineRoots::default(), BTreeMap::from([(row(b"a"), armed(1))])).await.unwrap();
-        let stored = index.list_stored().await.unwrap();
+        let stored = index.list_unreached(live, None, None).await.unwrap();
         let staged = index.stage_rows(live, BTreeMap::from([(row(b"b"), armed(2))])).await.unwrap();
         index.delete_unreached(stored, live, None).await.unwrap();
         assert_eq!(index.slots(staged, &row(b"b")).await.unwrap(), armed(2));
@@ -365,7 +410,7 @@ mod tests {
         assert_eq!(standing(consumed, &erased, 2, 1).await, none(true), "only the head is searched");
         let trimmed = index.trim_reaction_cuts_below(consumed, Version(8)).await.unwrap();
         assert_eq!(index.wake_of_erased(trimmed, kept(8, 5), &erased).await.unwrap(), None);
-        let stored = index.list_stored().await.unwrap();
+        let stored = index.list_unreached(trimmed, None, None).await.unwrap();
         index.delete_unreached(stored, trimmed, None).await.unwrap();
         assert!(!stores(&index, b"erased-place").await);
     }

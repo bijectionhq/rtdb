@@ -277,7 +277,7 @@
         "rust/crates/writer/src/pipeline/writer/row_deadlines.rs"
       ],
       "require": {
-        "a firing can consume each record that is applied before it, with or without a batch": "Ok\\(\\(log, roots, last_record\\(&self\\.applied_head\\(\\)\\?\\)\\)\\)[\\s\\S]*?fn last_record\\(head: &rtdb_tx::transact::HeadState\\) -> Version \\{ head\\.cut\\(\\)\\.frontier\\(head\\.applied_version\\(\\)\\) \\}"
+        "a firing can consume each record that is applied before it, with or without a batch": "let head = self\\.applied_head\\(\\)\\?;\\s*Ok\\(ReactionHead \\{ log, index: self\\.reaction_index\\(log, observed\\.version, &head\\)\\?, roots, at: last_record\\(&head\\) \\}\\)[\\s\\S]*?fn last_record\\(head: &rtdb_tx::transact::HeadState\\) -> Version \\{ head\\.cut\\(\\)\\.frontier\\(head\\.applied_version\\(\\)\\) \\}"
       },
       "forbid": {}
     },

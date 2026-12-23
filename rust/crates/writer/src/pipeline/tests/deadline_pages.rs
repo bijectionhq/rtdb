@@ -83,6 +83,33 @@ async fn the_sweep_frees_a_superseded_page_and_keeps_the_head_and_its_checkpoint
     assert_eq!(checkpoint(&index, live).await.unwrap(), armed(1));
 }
 
+/// A page missing under the head that the reader took is lost, and a repeat does not help. Once the head moved, the reader comes
+/// again.
+#[tokio::test]
+async fn a_page_missing_under_an_unmoved_head_is_damage() {
+    use rtdb_row_deadlines::errors::{PAGE_LOST, PAGE_MISSING};
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let writer = cell.writer(DATABASE, 1).await;
+    let log = cell.logs.observer(DATABASE);
+    let objects = writer.options.row_deadline_store.clone().unwrap();
+    let index = || RowDeadlineIndex::new(&objects, &writer.options.memory, log.db.cell.as_str(), Db(DATABASE));
+    let lost = RowDeadlineRoots { slots: Some([9; 32]), fired: None };
+    let seen = log.compare_row_deadline_roots(log.head().await.unwrap(), lost).await.unwrap().version;
+
+    let damaged = index().over(&log, seen).slots(lost, &row(b"a")).await.unwrap_err();
+    assert_eq!(damaged.code, PAGE_LOST);
+    assert!(!matches!(damaged.retry(), Retry::Later));
+    assert!(damaged.context.contains_key("key"), "the error names the object");
+    assert_eq!(PageSweep::default().beat(&index(), &log, &Clock::new()).await.unwrap_err().code, PAGE_LOST);
+
+    log.compare_row_deadline_roots(log.head().await.unwrap(), RowDeadlineRoots::default()).await.unwrap();
+    let superseded = index().over(&log, seen).slots(lost, &row(b"a")).await.unwrap_err();
+    assert_eq!(superseded.code, PAGE_MISSING);
+    assert!(matches!(superseded.retry(), Retry::Later));
+}
+
 #[tokio::test]
 async fn an_undecided_append_or_an_unread_root_deletes_nothing() {
     let cell = Cell::new();

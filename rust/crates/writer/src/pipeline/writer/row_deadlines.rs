@@ -3,7 +3,7 @@ pub mod reactions;
 
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
-use logkeeper_contract::{Head, Lsn, Refusal, SegmentId, VerifiedAppendError, Versioned, WriteError};
+use logkeeper_contract::{Head, HeadVersion, Lsn, Refusal, SegmentId, VerifiedAppendError, Versioned, WriteError};
 use rtdb_row_deadlines::{DeadlineStore, DeadlineTransition, ExpiryDeadline, RestoredDeadlines, RowDeadlineIndex, RowRemovals};
 use rtdb_history::row_deadline::{REACTION_PURPOSE, RowAddress};
 use rtdb_keys::lineage::LineageKeys;
@@ -272,6 +272,7 @@ pub(in crate::pipeline) struct DeadlinePageBeat {
     objects: DeadlineStore,
     memory: Arc<MemoryBudget>,
     clock: Arc<dyn logkeeper_contract::effects::Monotonic>,
+    units: Arc<rtdb_unit_store::unit_store::UnitStore>,
     sweep: Arc<rtdb_row_deadlines::PageSweep>,
 }
 
@@ -279,8 +280,16 @@ impl DeadlinePageBeat {
     /// A page left stored costs only its bytes, so an error is told and the next flush goes on.
     pub(in crate::pipeline) async fn run(self) {
         if let Err(error) = self.step().await {
+            let error = self.told(error);
             tracing::warn!(database = %self.log.database(), code = %error.code.name, "Could not sweep the deadline index");
         }
+    }
+
+    /// Tells an operator of a page that is lost.
+    fn told(&self, error: Anomaly) -> Anomaly {
+        let key = match error.context.get("key") { Some(rtdb_value::value::Value::Utf8(key)) => key.clone(), _ => return error };
+        let Ok(object) = rtdb_blob::key::ObjectKey::new(key) else { return error };
+        self.units.damaged_objects().found(&object, rtdb_unit_store::damaged::StoredKind::Object, error)
     }
 
     pub(in crate::pipeline) async fn step(&self) -> Result<()> {
@@ -293,7 +302,8 @@ impl WriterCore {
     pub(in crate::pipeline) fn deadline_page_beat(&self) -> Option<DeadlinePageBeat> {
         Some(DeadlinePageBeat {
             log: self.db_log.seat()?.log.clone(), objects: self.options().row_deadline_store.clone()?,
-            memory: Arc::clone(&self.options().memory), clock: self.monotonic(), sweep: Arc::clone(&self.deadline_pages),
+            memory: Arc::clone(&self.options().memory), clock: self.monotonic(), units: Arc::clone(&self.store),
+            sweep: Arc::clone(&self.deadline_pages),
         })
     }
 
@@ -372,27 +382,19 @@ impl WriterCore {
     pub(super) async fn open_reaction_lane(
         &self, address: &ReactionAddress, principal: Digest, guard: LaneGuard,
     ) -> Result<(KeySelector, Lane<WriterChangeCursor>)> {
-        let (log, roots, at) = self.keyed_read_head().await?;
-        let objects = self.options().row_deadline_store.as_ref().ok_or_else(timer_unavailable)?;
-        let index = RowDeadlineIndex::new(objects, &self.options().memory, log.db.cell.as_str(), Db(log.database()))
-            .with_lineage(self.applied_head()?.snapshot().lineage_keys());
+        let ReactionHead { index, roots, at, .. } = self.keyed_read_head().await?;
         index.open_reaction_lane(roots, address, principal, at, guard).await
     }
 
     pub(super) async fn reaction_lane_for_firing(
         &self, firing: &ReactionFiring, principal: Digest,
     ) -> Result<ReactionLaneLookup<WriterChangeCursor>> {
-        let (log, roots, at) = self.keyed_read_head().await?;
-        let objects = self.options().row_deadline_store.as_ref().ok_or_else(timer_unavailable)?;
-        let index = RowDeadlineIndex::new(objects, &self.options().memory, log.db.cell.as_str(), Db(log.database()))
-            .with_lineage(self.applied_head()?.snapshot().lineage_keys());
+        let ReactionHead { index, roots, at, .. } = self.keyed_read_head().await?;
         index.reaction_lane_for_firing(roots, firing, principal, at).await
     }
 
     pub(super) async fn lookup_reaction_layout(&self, id: Uuid, principal: [u8; 32]) -> Result<rtdb_tx::transact::LayoutRead> {
-        let (log, roots, at) = self.keyed_read_head().await?;
-        let objects = self.options().row_deadline_store.as_ref().ok_or_else(timer_unavailable)?;
-        let index = RowDeadlineIndex::new(objects, &self.options().memory, log.db.cell.as_str(), Db(log.database()));
+        let ReactionHead { log, index, roots, at } = self.keyed_read_head().await?;
         let layout = index.reaction_layout(roots, id, principal).await?;
         if layout.generation > at { return Err(invalid_frame()); }
         let head = self.applied_head()?;
@@ -407,9 +409,7 @@ impl WriterCore {
     pub(super) async fn require_declared_key_history(
         &self, table: &TableRef, key: &KeySelector, predecessor: Version,
     ) -> Result<()> {
-        let (log, roots, _) = self.keyed_read_head().await?;
-        let objects = self.options().row_deadline_store.as_ref().ok_or_else(timer_unavailable)?;
-        let index = RowDeadlineIndex::new(objects, &self.options().memory, log.db.cell.as_str(), Db(log.database()));
+        let ReactionHead { index, roots, .. } = self.keyed_read_head().await?;
         if !index.covers_declared_key(roots, table, key, predecessor).await? {
             return Err(Anomaly::from_code(Kind::Incorrect(rtdb_value::error::IncorrectKind::UnindexedTx).code(),
                 "The declared key was not indexed from the requested cursor"));
@@ -417,7 +417,7 @@ impl WriterCore {
         Ok(())
     }
 
-    pub(super) async fn keyed_read_head(&self) -> Result<(&DatabaseLog, RowDeadlineRoots, Version)> {
+    pub(super) async fn keyed_read_head(&self) -> Result<ReactionHead<'_>> {
         self.require_reaction_index()?;
         let authority = self.authority()?;
         let head = self.applied_head()?;
@@ -432,7 +432,15 @@ impl WriterCore {
         }
         let RowDeadlineHead::Open(roots) = log.read_row_deadline_head(&observed.head).await.map_err(rtdb_log::log_error)?
             else { return Err(rtdb_log::no_writer()); };
-        Ok((log, roots, head.cut().basis.version()))
+        Ok(ReactionHead { log, index: self.reaction_index(log, observed.head.version, &head)?, roots, at: head.cut().basis.version() })
+    }
+
+    fn reaction_index<'a>(
+        &'a self, log: &'a DatabaseLog, seen: HeadVersion, head: &rtdb_tx::transact::HeadState,
+    ) -> Result<RowDeadlineIndex<'a>> {
+        let objects = self.options().row_deadline_store.as_ref().ok_or_else(timer_unavailable)?;
+        Ok(RowDeadlineIndex::new(objects, &self.options().memory, log.db.cell.as_str(), Db(log.database()))
+            .with_lineage(head.snapshot().lineage_keys()).over(log, seen))
     }
 }
 
@@ -440,15 +448,24 @@ impl WriterCore {
     /// The deadline roots the firing gate reads at the writer's own committed head, and the version of the last record there:
     /// the ordered predecessor of the decision it gates. A page of changes ends at that record too. It can be one that wrote
     /// no batch, such as the mask of an ancestor's erase, and then it lies above the head's cut.
-    pub(super) async fn gate_read_head(&self) -> Result<(&DatabaseLog, RowDeadlineRoots, Version)> {
+    pub(super) async fn gate_read_head(&self) -> Result<ReactionHead<'_>> {
         self.require_reaction_index()?;
         let seat = self.segment_log().seat().ok_or_else(rtdb_log::no_writer)?;
         let log = &seat.log;
         let observed = log.head().await.map_err(rtdb_log::log_error)?;
         let RowDeadlineHead::Open(roots) = log.read_row_deadline_head(&observed).await.map_err(rtdb_log::log_error)?
             else { return Err(rtdb_log::no_writer()); };
-        Ok((log, roots, last_record(&self.applied_head()?)))
+        let head = self.applied_head()?;
+        Ok(ReactionHead { log, index: self.reaction_index(log, observed.version, &head)?, roots, at: last_record(&head) })
     }
+}
+
+/// The reactions at one head of the writer's log, and the version they are read at.
+pub(super) struct ReactionHead<'a> {
+    pub(super) log: &'a DatabaseLog,
+    pub(super) index: RowDeadlineIndex<'a>,
+    pub(super) roots: RowDeadlineRoots,
+    pub(super) at: Version,
 }
 
 /// The version of the last record that `head` applied, whether or not it wrote a batch.
@@ -659,7 +676,6 @@ impl DeadlineWriter {
         }).collect();
         let log = &self.seat.log;
         let db = self.db;
-        let index = RowDeadlineIndex::new(&self.objects, &self.memory, log.db.cell.as_str(), db).with_lineage(&self.lineage_keys);
         let mut observed = log.head().await.map_err(read_failure)?;
         for _ in 0..8 {
             if observed.value.segment().is_none_or(|current| current.id != segment) {
@@ -668,6 +684,8 @@ impl DeadlineWriter {
             let RowDeadlineHead::Open(before) = RowDeadlineHead::from_head(&observed).map_err(read_failure)? else {
                 return Err(before_append(rtdb_log::no_writer()));
             };
+            let index = RowDeadlineIndex::new(&self.objects, &self.memory, log.db.cell.as_str(), db)
+                .with_lineage(&self.lineage_keys).over(log, observed.version);
             let mut roots = before;
             let mut timers = BTreeMap::new();
             let (mut ended, mut refired) = (Vec::new(), Vec::new());

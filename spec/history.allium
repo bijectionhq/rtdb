@@ -1417,6 +1417,9 @@ rule RaiseFloor {
     -- While the database is awake, the owner of its writer deletes the pages of the deadline index that no head names, in rounds of bounded size.
     -- A round deletes only what it listed before the head moved and what neither the moved head nor any checkpoint of it names. It deletes nothing while an append is undecided or a checkpoint cannot be read.
     -- A page stays at least five minutes after a round found that nothing names it. A reader of an older head that finds its page gone gets a retryable refusal and never an empty answer.
+    -- A page missing under a head that has not moved since the reader took it is lost. That is a damaged object, which no repeat finds, and the sweep raises the alert for it.
+    -- An erase review removes the superseded pages in rounds of bounded size too, and the erase stays pending until a listing has reached its end. The head lets go of every checkpoint with an erased row before the listing, which leaves out what the head names.
+    -- Each delete is progress that the next review or the next owner finds done.
     -- A prepared trim of the checkpoints lands only on the head version it was staged over.
     -- Superseded checkpoints are dropped from the open deadline root, so a pool transfer follows only the retained checkpoints.
     -- Lineage-mask evidence follows arming identity because an old arming may still be selected at or above the floor.

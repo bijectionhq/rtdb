@@ -28,8 +28,6 @@ use rtdb_fold_core::erasure::LineageErasures;
 use rtdb_fold_persisted::{head::HeadState, history::{AddressCoverage, DbHead, IndexHead, InstantSeriesManifest, KeyedRetirement, NamedLine, ReactionRetirements}};
 use rtdb_format::event::{is_writer_change_key, writer_change_ordinal};
 use rtdb_keys::lineage::LineageKeys;
-use rtdb_row_deadlines::RowDeadlineIndex;
-use rtdb_store::register::Db;
 use rtdb_tx::{record_effect::Effect, transact::{FiringRefusal, GuardedWrite, ResolvedTransact}};
 use rtdb_typed::{
     changes::{ChangeLimits, KeySelector, LostHistory, WriterChangeCursor, lanes::{LaneCommit, LaneRetirement}, series_label},
@@ -49,7 +47,7 @@ use sha2::{Digest, Sha256};
 use super::{
     WriterCore,
     firing_gate::{self, FiringTarget, GateVerdict, GatedSource, OwnerOrder, SourceEvidence},
-    row_deadlines::reactions::ReactionInterests,
+    row_deadlines::{ReactionHead, reactions::ReactionInterests},
 };
 
 /// The gate's answer for one fresh attempt of a typed Submit.
@@ -97,9 +95,7 @@ impl WriterCore {
     async fn refuse_owed_withdrawals(&self, principal: [u8; 32], submit: &Submit) -> Result<()> {
         let withdrawn = withdrawals(submit);
         if withdrawn.is_empty() { return Ok(()); }
-        let (log, roots, _) = self.gate_read_head().await?;
-        let objects = self.options.row_deadline_store.as_ref().ok_or_else(authority_unavailable)?;
-        let index = RowDeadlineIndex::new(objects, &self.options.memory, log.db.cell.as_str(), Db(log.database()));
+        let ReactionHead { index, roots, .. } = self.gate_read_head().await?;
         for id in withdrawn {
             let Some(enrollment) = index.reaction_enrollment(roots, id).await? else { continue };
             enrollment.require_principal(principal)?;
@@ -116,11 +112,8 @@ impl WriterCore {
         self.refuse_owed_withdrawals(*principal, submit).await?;
         let edits = gated_edits(submit)?;
         if edits.is_empty() { return Ok(Gated::Judge); }
-        let (log, roots, at) = self.gate_read_head().await?;
-        let objects = self.options.row_deadline_store.as_ref().ok_or_else(authority_unavailable)?;
+        let ReactionHead { index, roots, at, .. } = self.gate_read_head().await?;
         let head = self.applied_head()?;
-        let index = RowDeadlineIndex::new(objects, &self.options.memory, log.db.cell.as_str(), Db(log.database()))
-            .with_lineage(head.snapshot().lineage_keys());
         if super::row_deadlines::last_record(&head) != at {
             return Err(Anomaly::from_code(crate::errors::ROW_DEADLINE_EDIT,
                 "The firing gate's predecessor moved during its structural check").with_remedy(rtdb_value::error::Remedy::PredecessorMoved));

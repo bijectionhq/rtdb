@@ -1794,7 +1794,16 @@ class ControlPlaneShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "deadline-copies", "a review clears timers only after the head moved",
-            "if !clear_unnamed(registers, &unnamed, &unfired).await? { head = moved; continue; }", ("",),
+            "if !clear_unnamed(registers, &unnamed, &unfired).await? || from.is_some() { head = moved; continue; }",
+            ("", "if !clear_unnamed(registers, &unnamed, &unfired).await? || false { head = moved; continue; }"),
+        )
+        self.check_rejected_replacements(
+            "deadline-copies", "the head lets go of the checkpoints of an erased row before the listing leaves out what it names",
+            "if changed && index.owes_scrub(roots, kept.oldest).await? { head = observed; continue; }", ("",),
+        )
+        self.check_rejected_replacements(
+            "deadline-copies", "only a head that moved after the listing lets the sweep delete",
+            "Ok(moved) if rtdb_row_deadlines::fences_publication(before.0, moved.version.0) => moved,", ("Ok(moved) => moved,",),
         )
         self.check_rejected_replacements(
             "deadline-copies", "only a version after the erase and under no mask gives a counted key to live data",

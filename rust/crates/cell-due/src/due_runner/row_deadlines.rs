@@ -351,57 +351,78 @@ async fn clear_copies(
     };
     let (Some(log), Some(mut head)) = (log, head) else { return Ok(EndedCopies::Stored) };
     let route_cell = Cell::new(cell);
+    let mut from = None;
     for _ in 0..8 {
         let pool = Pool::new(head.pool.name.as_str());
         if registers.control_records().holds_incoming_dues(&route_cell, &pool, db).await? { return Ok(EndedCopies::Stored); }
-        let index = RowDeadlineIndex::new(registers.deadlines(), memory, cell, db);
-        // Every copy is listed before the head is read, so a copy the head does not name had ended by then.
-        let stored = index.list_stored().await?;
-        let copies = StoredCopies::list(registers, &pool, db).await?;
-        let observed = log.head().await.map_err(rtdb_log::log_error)?;
-        log.check_head(&observed.value).map_err(rtdb_log::log_error)?;
-        if observed.pool.name != head.pool.name { head = observed; continue; }
+        log.check_head(&head.value).map_err(rtdb_log::log_error)?;
         // Until the selected move is finished, the pool that gave the head away still holds copies.
-        if log.move_control(&observed).await.map_err(rtdb_log::log_error)?.is_some() { return Ok(EndedCopies::Stored); }
-        let annex = log.read_annex(&observed).await.map_err(rtdb_log::log_error)?;
-        let ended = matches!(observed.value, Head::End { .. });
+        if log.move_control(&head).await.map_err(rtdb_log::log_error)?.is_some() { return Ok(EndedCopies::Stored); }
+        let annex = log.read_annex(&head).await.map_err(rtdb_log::log_error)?;
+        let ended = matches!(head.value, Head::End { .. });
         if annex.has_pending_row_deadline_append() {
             if ended { return Ok(EndedCopies::Stored); }
-            match log.settle_row_deadline_append(observed).await {
+            match log.settle_row_deadline_append(head).await {
                 Ok(settled) => head = settled,
                 Err(WriteError::Definite(Refusal::HeadMoved { current } | Refusal::Ended { current })) => head = *current,
                 Err(error) => return Err(rtdb_log::write_error(error)),
             }
             continue;
         }
-        let roots = annex.row_deadlines;
-        let (unnamed, unfired) = NamedCopies::read(&index, &pool, db, roots, ended).await?.unnamed(&copies);
+        let index = RowDeadlineIndex::new(registers.deadlines(), memory, cell, db).over(log, head.version);
+        // The listing leaves out what this head names, so the head first lets go of every checkpoint with an erased row.
+        let (roots, retained) = (annex.row_deadlines, RowDeadlineRoots { slots: annex.retained_deadline_slots, fired: None });
         if ended {
-            // An end takes no further publication, so it fences the listing by itself.
-            let retained = RowDeadlineRoots { slots: annex.retained_deadline_slots, fired: None };
             if index.owes_scrub(roots, kept.oldest).await? || index.owes_scrub(retained, kept.oldest).await? { return Ok(EndedCopies::Stored); }
             if let Some(held) = waits_for_wake(&index, db, [roots, retained], kept, places).await? { return Ok(held); }
-            damaged.extend(index.delete_unreached(stored, roots, annex.retained_deadline_slots).await?);
-            return Ok(if clear_unnamed(registers, &unnamed, &unfired).await? { EndedCopies::Cleared } else { EndedCopies::Stored });
-        }
-        // No restore selects a version below the oldest kept root, so the checkpoint it would read is the oldest needed.
-        let trimmed = index.trim_reaction_cuts_below(roots, kept.oldest).await?;
-        let scrubbed = index.scrub_reaction_cuts(trimmed, kept.oldest).await?;
-        let before = observed.version;
-        match log.compare_row_deadline_roots(observed, scrubbed).await {
-            // A transaction can still be reading the checkpoints just replaced, so their pages go in the next review.
-            Ok(_) if scrubbed != roots => return Ok(EndedCopies::Stored),
-            Ok(moved) => {
-                if !rtdb_row_deadlines::fences_publication(before.0, moved.version.0) { return Ok(EndedCopies::Stored); }
-                damaged.extend(index.delete_unreached(stored, roots, annex.retained_deadline_slots).await?);
-                // One armed, claimed or recorded since the listing is judged again.
-                if !clear_unnamed(registers, &unnamed, &unfired).await? { head = moved; continue; }
-                let retained = RowDeadlineRoots { slots: annex.retained_deadline_slots, fired: None };
-                return Ok(waits_for_wake(&index, db, [roots, retained], kept, places).await?.unwrap_or(EndedCopies::Cleared));
+        } else {
+            // No restore selects a version below the oldest kept root, so the checkpoint it would read is the oldest needed.
+            let trimmed = index.trim_reaction_cuts_below(roots, kept.oldest).await?;
+            let scrubbed = index.scrub_reaction_cuts(trimmed, kept.oldest).await?;
+            if scrubbed != roots {
+                match log.compare_row_deadline_roots(head, scrubbed).await {
+                    // A transaction can still be reading the checkpoints just replaced, so their pages go in the next review.
+                    Ok(_) => return Ok(EndedCopies::Stored),
+                    Err(WriteError::Definite(Refusal::HeadMoved { current } | Refusal::Ended { current })) => head = *current,
+                    Err(error) => return Err(rtdb_log::write_error(error)),
+                }
+                continue;
             }
-            Err(WriteError::Definite(Refusal::HeadMoved { current } | Refusal::Ended { current })) => head = *current,
-            Err(error) => return Err(rtdb_log::write_error(error)),
         }
+        // Every copy is listed before the head is read, so a copy the head does not name had ended by then.
+        let stored = index.list_unreached(roots, retained.slots, from.as_ref()).await?;
+        let copies = StoredCopies::list(registers, &pool, db).await?;
+        let observed = log.head().await.map_err(rtdb_log::log_error)?;
+        log.check_head(&observed.value).map_err(rtdb_log::log_error)?;
+        if observed.pool.name != head.pool.name || matches!(observed.value, Head::End { .. }) != ended { head = observed; continue; }
+        if log.move_control(&observed).await.map_err(rtdb_log::log_error)?.is_some() { return Ok(EndedCopies::Stored); }
+        let annex = log.read_annex(&observed).await.map_err(rtdb_log::log_error)?;
+        // The next round settles an undecided append.
+        if annex.has_pending_row_deadline_append() { head = observed; continue; }
+        let changed = annex.row_deadlines != roots;
+        let roots = annex.row_deadlines;
+        if changed && index.owes_scrub(roots, kept.oldest).await? { head = observed; continue; }
+        let (unnamed, unfired) = NamedCopies::read(&index, &pool, db, roots, ended).await?.unnamed(&copies);
+        let moved = if ended {
+            // An end takes no further publication, so it fences the listing by itself.
+            observed
+        } else {
+            let before = observed.version;
+            match log.compare_row_deadline_roots(observed, roots).await {
+                Ok(moved) if rtdb_row_deadlines::fences_publication(before.0, moved.version.0) => moved,
+                Ok(_) => return Ok(EndedCopies::Stored),
+                Err(WriteError::Definite(Refusal::HeadMoved { current } | Refusal::Ended { current })) => { head = *current; continue; }
+                Err(error) => return Err(rtdb_log::write_error(error)),
+            }
+        };
+        let left = index.delete_unreached(stored, roots, annex.retained_deadline_slots).await?;
+        damaged.extend(left.damaged);
+        from = left.next;
+        // One armed, claimed or recorded since the listing is judged again. Each round deletes a bounded number of pages.
+        if !clear_unnamed(registers, &unnamed, &unfired).await? || from.is_some() { head = moved; continue; }
+        if ended { return Ok(EndedCopies::Cleared); }
+        let retained = RowDeadlineRoots { slots: annex.retained_deadline_slots, fired: None };
+        return Ok(waits_for_wake(&index, db, [roots, retained], kept, places).await?.unwrap_or(EndedCopies::Cleared));
     }
     Ok(EndedCopies::Stored)
 }
@@ -485,8 +506,6 @@ async fn fire_timer(
         rtdb_log::log_error(if error == Refusal::NotFound { Refusal::Busy } else { error })
     })?;
 
-    let index = RowDeadlineIndex::new(registers.deadlines(), memory, log.db.cell.as_str(), db);
-
     for _ in 0..8 {
         log.check_head(&observed.value).map_err(rtdb_log::log_error)?;
         if observed.pool != log.db.pool {
@@ -510,6 +529,7 @@ async fn fire_timer(
             }
             Err(error) => return Err(rtdb_log::log_error(error)),
         };
+        let index = RowDeadlineIndex::new(registers.deadlines(), memory, log.db.cell.as_str(), db).over(&log, observed.version);
         let named = index.named_slot(roots, due.id).await?;
         if let Some(named) = &named
             && named.role == rtdb_history::row_deadline::REACTION_PURPOSE

@@ -8,7 +8,7 @@
 //! the current head takes a publication, so once the head moved, nothing names the object that did not name it at the move
 //! (Lean `RTDB.Erase.DeadlineSweep.a_listed_unreached_object_is_never_reached`). [`READER_GRACE`] only spares a reader that
 //! still walks an older head. A reader slower than that finds a page missing ([`crate::errors::PAGE_MISSING`]) and reads the
-//! head again.
+//! head again. A page missing under a head that has not moved is lost ([`crate::errors::PAGE_LOST`]).
 //!
 //! What the head names are its own roots, the slots that an ended head keeps, and every reaction checkpoint in them. A restore, a
 //! fork, an exported image and the successor of a loss all take their reactions from one of these checkpoints. If one of
@@ -18,30 +18,23 @@
 
 use std::{collections::BTreeSet, sync::{Mutex, MutexGuard, PoisonError}, time::Duration};
 
-use futures::{StreamExt, TryStreamExt};
 use logkeeper_contract::{Head, HeadVersion, Refusal, Versioned, WriteError, effects::{Monotonic, Tick}};
 use rtdb_budget::memory::MemoryReservation;
-use rtdb_format::cow_page::{PageDigest, RootRef};
 use rtdb_log::{DatabaseLog, deadline::RowDeadlineRoots};
 use rtdb_store::register::{ListContinuation, Tag};
-use rtdb_value::{error::Result, object::PhysicalObjectName};
-use uuid::Uuid;
+use rtdb_value::error::Result;
 
-use super::{RowDeadlineIndex, fences_publication};
+use super::{RowDeadlineIndex, fences_publication, lost_page::judged, stored::{LISTED_BYTES, LIST_PAGE, Named, ROUND, Stored}};
 
 /// How long a listed object stays readable after nothing named it. A longer read of one head ends in a retry.
 const READER_GRACE: Duration = Duration::from_secs(5 * 60);
 /// The wait after a whole listing that found nothing to delete.
 const IDLE: Duration = Duration::from_secs(60 * 60);
-const LIST_PAGE: usize = 1_000;
 /// At most this many pages of the listing in one beat.
 const LIST_PAGES: usize = 64;
-/// A round ends its listing once it holds this many objects.
-const ROUND: usize = 8_192;
 const DELETES: usize = 4_096;
 /// At most this many checkpoints are read in one beat. The next beat goes on.
 const CHECKPOINTS: usize = 4_096;
-const CONCURRENT: usize = 32;
 
 /// The sweep of one database's index by the owner of its writer.
 #[derive(Default)]
@@ -50,15 +43,9 @@ pub struct PageSweep(Mutex<State>);
 #[derive(Default)]
 struct State {
     round: Round,
-    checkpoints: Checkpoints,
+    /// The checkpoints already read.
+    checkpoints: Named,
     held: Option<std::sync::Arc<MemoryReservation>>,
-}
-
-/// The checkpoints already read. A page never changes, so what a checkpoint names never does.
-#[derive(Default)]
-struct Checkpoints {
-    roots: BTreeSet<[u8; 32]>,
-    pages: BTreeSet<PhysicalObjectName>,
 }
 
 enum Round {
@@ -76,18 +63,6 @@ struct Listed {
     seen: HeadVersion,
     at: Tick,
     next: Option<ListContinuation>,
-}
-
-#[derive(Clone, Copy)]
-enum Stored {
-    Page(PhysicalObjectName),
-    Root([u8; 32]),
-}
-
-/// What one head names.
-struct Named {
-    roots: BTreeSet<[u8; 32]>,
-    pages: BTreeSet<PhysicalObjectName>,
 }
 
 impl PageSweep {
@@ -110,7 +85,7 @@ impl State {
     fn bytes(&self) -> usize {
         let listed = match &self.round { Round::Delete(listed) => listed.objects.len(), Round::List { .. } => 0 };
         let names = self.checkpoints.roots.len().saturating_add(self.checkpoints.pages.len());
-        listed.saturating_mul(128).saturating_add(names.saturating_mul(64)).saturating_add(4_096)
+        listed.saturating_mul(LISTED_BYTES).saturating_add(names.saturating_mul(64)).saturating_add(4_096)
     }
 
     async fn step(&mut self, index: &RowDeadlineIndex<'_>, log: &DatabaseLog, clock: &dyn Monotonic) -> Result<()> {
@@ -172,44 +147,26 @@ impl State {
         }
         let Some(named) = self.named(index, log, &head, false).await? else { return Ok(()) };
         let rest = listed.objects.len().saturating_sub(DELETES);
-        let unnamed: Vec<_> = listed.objects.split_off(rest).into_iter()
-            .filter(|(object, _)| !self.names(&named, *object)).collect();
-        let (this, named) = (&*self, &named);
-        futures::stream::iter(unnamed)
-            .map(|(object, tag)| async move { this.delete_unnamed(index, named, object, tag).await })
-            .buffer_unordered(CONCURRENT)
-            .try_collect::<()>().await
-    }
-
-    /// A root stays while its page is named: a later transition can shrink a tree back to exactly that root, and then finds it
-    /// stored. A root that does not open says of no page whether it is named, so it stays, and it names no row.
-    async fn delete_unnamed(&self, index: &RowDeadlineIndex<'_>, named: &Named, object: Stored, tag: Tag) -> Result<()> {
-        let key = match object {
-            Stored::Page(page) => index.pages.page_key(page),
-            Stored::Root(root) => {
-                let key = index.pages.key(PageDigest(root), "roots");
-                let Some((bytes, _)) = index.pages.objects.get_tagged(&key).await? else { return Ok(()) };
-                let keys = index.pages.subkeys().await?;
-                let opened = keys.open(&index.pages.root_place(), bytes).and_then(|root| RootRef::decode(&root));
-                match opened {
-                    Ok(root) if !self.names(named, Stored::Page(root.address)) => key,
-                    Ok(_) | Err(_) => return Ok(()),
-                }
-            }
-        };
-        index.pages.objects.delete_tagged(&key, &tag).await.map(drop)
+        let objects = listed.objects.split_off(rest);
+        index.delete_stored(objects, &|object| self.names(&named, object)).await.map(drop)
     }
 
     fn names(&self, named: &Named, object: Stored) -> bool {
-        match object {
-            Stored::Page(page) => named.pages.contains(&page) || self.checkpoints.pages.contains(&page),
-            Stored::Root(root) => named.roots.contains(&root) || self.checkpoints.roots.contains(&root),
-        }
+        named.names(object) || self.checkpoints.names(object)
     }
 
     /// What `head` names. `None` for a head that is not hot, one whose append is not decided, and while checkpoints are
     /// still unread. `begins` lets the names of trimmed checkpoints go, which until then only keep more.
     async fn named(
+        &mut self, index: &RowDeadlineIndex<'_>, log: &DatabaseLog, head: &Versioned<Head>, begins: bool,
+    ) -> Result<Option<Named>> {
+        match self.read_named(index, log, head, begins).await {
+            Err(error) => Err(judged(error, log, head.version).await),
+            named => named,
+        }
+    }
+
+    async fn read_named(
         &mut self, index: &RowDeadlineIndex<'_>, log: &DatabaseLog, head: &Versioned<Head>, begins: bool,
     ) -> Result<Option<Named>> {
         if !matches!(head.value, Head::Hot { .. }) { return Ok(None); }
@@ -220,7 +177,7 @@ impl State {
         checkpoints.extend(index.reaction_cut_roots(RowDeadlineRoots { slots: retained, fired: None }).await?);
         let roots: BTreeSet<_> = [live.slots, live.fired, retained].into_iter().flatten().collect();
         checkpoints.retain(|root| !roots.contains(root));
-        if begins && !self.checkpoints.roots.is_subset(&checkpoints) { self.checkpoints = Checkpoints::default(); }
+        if begins && !self.checkpoints.roots.is_subset(&checkpoints) { self.checkpoints = Named::default(); }
         let mut unread: Vec<_> = checkpoints.difference(&self.checkpoints.roots).copied().collect();
         let whole = unread.len() <= CHECKPOINTS;
         unread.truncate(CHECKPOINTS);
@@ -233,49 +190,6 @@ impl State {
     }
 }
 
-impl RowDeadlineIndex<'_> {
-    /// The pages below `roots` that `closed` does not hold.
-    async fn pages_of(
-        &self, roots: impl IntoIterator<Item = [u8; 32]>, closed: &BTreeSet<PhysicalObjectName>,
-    ) -> Result<BTreeSet<PhysicalObjectName>> {
-        let roots: Vec<_> = roots.into_iter().map(PageDigest).collect();
-        let references: Vec<RootRef> = futures::stream::iter(roots).map(|root| self.pages.root_at(root))
-            .buffer_unordered(CONCURRENT).try_collect().await?;
-        rtdb_cow_tree::unclosed_pages(&self.pages, references, closed).await
-    }
-}
-
-impl super::DeadlinePages<'_> {
-    /// The page or root that `key` stores. `None` for the secret and for every other name, which no sweep deletes.
-    fn stored(&self, key: &str) -> Option<Stored> {
-        let name = key.strip_prefix(&self.prefix)?.strip_prefix('/')?;
-        let (stored, written) = match name.strip_prefix("pages/") {
-            Some(page) => {
-                let (allocation, sequence) = page.split_once('/')?;
-                let page = PhysicalObjectName {
-                    database_id: Uuid::parse_str(allocation).ok()?, sequence: u64::from_str_radix(sequence, 16).ok()?,
-                };
-                (Stored::Page(page), self.page_key(page))
-            }
-            None => {
-                let (_, digest) = name.split_once("/roots/")?;
-                let root = root_digest(digest)?;
-                (Stored::Root(root), self.key(PageDigest(root), "roots"))
-            }
-        };
-        (written == key).then_some(stored)
-    }
-}
-
-fn root_digest(hex: &str) -> Option<[u8; 32]> {
-    let mut digest = [0; 32];
-    if hex.len() != 64 || !hex.is_ascii() { return None; }
-    for (byte, pair) in digest.iter_mut().zip(hex.as_bytes().chunks_exact(2)) {
-        *byte = u8::from_str_radix(std::str::from_utf8(pair).ok()?, 16).ok()?;
-    }
-    Some(digest)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -283,22 +197,8 @@ mod tests {
 
     use rtdb_budget::memory::MemoryBudget;
     use rtdb_store::register::Db;
+    use uuid::Uuid;
     use crate::DeadlineStore;
-
-    #[test]
-    fn only_a_page_and_a_root_are_named_by_their_keys() {
-        let objects = DeadlineStore::in_memory();
-        let memory: Arc<MemoryBudget> = MemoryBudget::new(1 << 24);
-        let index = RowDeadlineIndex::new(&objects, &memory, "cell", Db(Uuid::from_u128(1)));
-        let page = PhysicalObjectName { database_id: Uuid::from_u128(7), sequence: 300 };
-        assert!(matches!(index.pages.stored(&index.pages.page_key(page)), Some(Stored::Page(named)) if named == page));
-        let root = index.pages.key(PageDigest([0xab; 32]), "roots");
-        assert!(matches!(index.pages.stored(&root), Some(Stored::Root(named)) if named == [0xab; 32]));
-        assert!(index.pages.stored(&index.pages.secret_key()).is_none());
-        for other in ["pages/x/1", "00/roots/ab", "pages/00000000000000000000000000000007/12C"] {
-            assert!(index.pages.stored(&format!("{}/{other}", index.pages.prefix)).is_none(), "{other}");
-        }
-    }
 
     /// The control of what the sweep takes as named: without its checkpoints, the page that only one of them names is lost.
     #[tokio::test]

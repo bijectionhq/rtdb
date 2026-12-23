@@ -296,7 +296,7 @@ mod tests {
         assert_eq!(source.reaction_cut_roots(trimmed).await.unwrap(), BTreeSet::from(retained));
 
         // A sweep removes what only the trimmed checkpoint reached.
-        let stored = source.list_stored().await.unwrap();
+        let stored = source.list_unreached(trimmed, None, None).await.unwrap();
         source.delete_unreached(stored, trimmed, None).await.unwrap();
         assert!(source.pages.root(initial.slots).await.is_err());
         assert_eq!(source.reaction_cut(trimmed, Version(5)).await.unwrap(), Some((Version(4), checkpoints[1])));

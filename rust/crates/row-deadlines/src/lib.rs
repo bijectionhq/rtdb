@@ -12,7 +12,9 @@ pub use member::GatedLane;
 mod reaction_cuts;
 mod reaction_debt;
 mod ended_copies;
-pub use ended_copies::{StandingWakes, StoredIndex};
+pub use ended_copies::{StandingWakes, StoredIndex, Unreached};
+mod lost_page;
+mod stored;
 mod page_sweep;
 pub use page_sweep::PageSweep;
 mod store;
@@ -27,7 +29,8 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_value::object::PhysicalObjectName;
 use rtdb_format::cow_page::{PageDescriptor, PageDigest, RootRef, Row, digest};
 use rtdb_keys::{database_secret::{DatabaseSecrets, DatabaseSubkeys, SecretRecord}, lineage::LineageKeys};
-use rtdb_log::deadline::RowDeadlineRoots;
+use rtdb_log::{DatabaseLog, deadline::RowDeadlineRoots};
+use logkeeper_contract::HeadVersion;
 use rtdb_typed::submit::reaction::{ReactionAddress, ReactionDebtChange};
 use rtdb_history::lineage::ForkPurpose;
 use rtdb_history::row_deadline::{Armed, FiredKey, FiredRow, KeyNamespace, RowAddress, RowRange, Slots, armings::{Armings, FoldedRow, FoldedRowDeadline, WrittenArmings}, continued_slots, reconcile_restored_slots, row_prefix, table_prefix};
@@ -345,10 +348,17 @@ const INDEX_PAGES: RegisterFamily = RegisterFamily::new(
 struct DeadlinePages<'a> {
     objects: &'a RegisterStore,
     secrets: Option<&'a DatabaseSecrets>,
+    /// The head that the roots are read from, where the reader names it.
+    head: Option<(&'a DatabaseLog, HeadVersion)>,
     database: Uuid,
     prefix: String,
     allocation: Uuid,
     next: AtomicU64,
+}
+
+fn page_missing(key: &str) -> Anomaly {
+    Anomaly::from_code(errors::PAGE_MISSING, "A page of the deadline index is not stored. Read the head again")
+        .with_context("key", key.to_owned().into())
 }
 
 impl<'a> DeadlinePages<'a> {
@@ -356,7 +366,7 @@ impl<'a> DeadlinePages<'a> {
     fn new(store: &'a DeadlineStore, cell: &str, database: Db) -> Self {
         let prefix = INDEX_PAGES.key(cell, &[&database.to_string()]).expect("a cell's name is a register scope").into_string();
         Self {
-            objects: store.objects(), secrets: store.secrets(), database: database.0, prefix,
+            objects: store.objects(), secrets: store.secrets(), head: None, database: database.0, prefix,
             allocation: Uuid::from_bytes(rtdb_effects::entropy::random_uuid_bytes()), next: AtomicU64::new(0),
         }
     }
@@ -397,17 +407,19 @@ impl<'a> DeadlinePages<'a> {
     }
 
     async fn get(&self, key: &str) -> Result<Bytes> {
-        self.objects.get_tagged(key).await?
-            .map(|(bytes, _)| bytes)
-            .ok_or_else(|| Anomaly::from_code(crate::errors::PAGE_MISSING, "A page of the deadline index is not stored. Read the head again"))
+        if let Some((bytes, _)) = self.objects.get_tagged(key).await? { return Ok(bytes); }
+        let missing = page_missing(key);
+        Err(match self.head {
+            Some((log, seen)) => lost_page::judged(missing, log, seen).await,
+            None => missing,
+        })
     }
 
     async fn create(&self, key: &str, bytes: Bytes) -> Result<()> {
-        if self.objects.create(key, bytes.clone()).await?.applied().is_none()
-            && self.get(key).await? != bytes
-        {
-            return Err(invalid("The deadline index page differs from its address"));
-        }
+        if self.objects.create(key, bytes.clone()).await?.applied().is_some() { return Ok(()); }
+        // The head need not name this object yet, so a sweep can have taken it since.
+        let (stored, _) = self.objects.get_tagged(key).await?.ok_or_else(|| page_missing(key))?;
+        if stored != bytes { return Err(invalid("The deadline index page differs from its address")); }
         Ok(())
     }
 
@@ -496,6 +508,13 @@ impl<'a> RowDeadlineIndex<'a> {
     /// (`RTDB.Erase.DeadlineSweep.content_names_lose_a_live_page` is what a name taken from the bytes would allow).
     pub fn new(store: &'a DeadlineStore, memory: &'a Arc<MemoryBudget>, cell: &str, database: Db) -> Self {
         Self { pages: DeadlinePages::new(store, cell, database), memory, lineage: None }
+    }
+
+    /// The index over roots that were read from `log`'s head at `seen`. It tells a lost page ([`errors::PAGE_LOST`]) from one that a
+    /// sweep took.
+    pub fn over(mut self, log: &'a DatabaseLog, seen: HeadVersion) -> Self {
+        self.pages.head = Some((log, seen));
+        self
     }
 
     /// The names of this index's timers. The index stands, since something names a deadline of it.
