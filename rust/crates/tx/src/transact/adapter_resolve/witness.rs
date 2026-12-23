@@ -357,13 +357,10 @@ pub(super) fn answer_changed(
         selection.filter = None;
     }
     let rows = match &members {
-        Some(places) if places.is_empty() => Vec::new(),
-        Some(places) => {
-            let predicate = Predicate {
-                places: places.clone(), families: BTreeSet::new(), filter: selection.row_filter().cloned(), ..selection
-            };
-            sought_rows(view, defined, &predicate)?
-        }
+        Some(places) => match selection.at(places.clone()) {
+            Some(selection) => sought_rows(view, defined, &selection)?,
+            None => Vec::new(),
+        },
         None => sought_rows(view, defined, &selection)?,
     };
     if matches!(query.shape, rtdb_typed::query::Shape::Total { .. }) {
@@ -510,23 +507,25 @@ fn witness_part_at(
     let access = scope.for_table(visibility.is_some());
     let label = visibility.map(|visibility| visibility.column.as_str());
     let row_scope = witness.footprint().row_scope();
-    let selected = match witness.footprint().read_places(&table) {
-        ReadPlaces::Selected => None,
-        ReadPlaces::Captured(places) => Some(Predicate { places, families: BTreeSet::new(), ..predicate.clone() }),
+    // The registry can have granted no place at all. Such a read took no row, and no row of the table can end it.
+    let admitted_places = match witness.footprint().read_places(&table) {
+        ReadPlaces::Selected => Some(Cow::Borrowed(&predicate)),
+        ReadPlaces::Captured(places) => predicate.at(places).map(Cow::Owned),
         ReadPlaces::Unknown => return Ok(None),
     };
-    let admitted_places = selected.as_ref().unwrap_or(&predicate);
-    let data_empty = selected.as_ref().is_some_and(|selection| selection.places.is_empty());
     let snapshot = view.head.snapshot();
     let erasures = snapshot.lineage_erasures();
-    if !data_empty {
+    if let Some(admitted_places) = &admitted_places {
         causes.extend(inherited_erases(view, &table, admitted_places, at.basis.version()));
         let unresolved = erasures.has_unresolved() && !rtdb_fold_persisted::erasure::unit_mask_columns(erasures, &table).is_empty();
         if unresolved || use_as == Use::Unchanged && !causes.is_empty() {
             return stale(named(&causes));
         }
     }
-    let mut keys = if data_empty { BTreeSet::new() } else { changed_rows(view, &predicate.table, admitted_places, Version(since))? };
+    let mut keys = match &admitted_places {
+        Some(admitted_places) => changed_rows(view, &predicate.table, admitted_places, Version(since))?,
+        None => BTreeSet::new(),
+    };
     keys.retain(|key| owned_row(key));
     let histories = points(view, &table, keys)?;
     causes.extend(history_erases(view, &table, histories.iter().map(|(key, _)| key.as_slice()), at, scope, visibility)?);
@@ -642,7 +641,7 @@ fn witness_part_at(
         .filter(|key| matches!(sections.get(*key), Some(rtdb_index::projection::Kind::Vector { .. })))
         .collect();
     let lifecycle = crate::typed::routers::router_generations_table();
-    let router = if !data_empty && !learned.is_empty() && snapshot.contains_table(&lifecycle) {
+    let router = if let Some(admitted_places) = &admitted_places && !learned.is_empty() && snapshot.contains_table(&lifecycle) {
         if erasures.has_unresolved() {
             Some(Version(latest.max(since)))
         } else {
@@ -684,7 +683,7 @@ fn witness_part_at(
     let mut summary_kept = Vec::new();
     let expiry = if let Some(section) = summary {
         let mut grouped_admission = None;
-        if !data_empty && let Some(target) = rtdb_typed::index_projection::index_targets(defined, generation, at.system_time.0).find(|target| target.key == *section) {
+        if let Some(admitted_places) = &admitted_places && let Some(target) = rtdb_typed::index_projection::index_targets(defined, generation, at.system_time.0).find(|target| target.key == *section) {
             let time = witness.footprint().total_time();
             let live_at = time.map_or(at.system_time, |time| time.frame.live_at);
             let moving = time.is_some_and(|time| time.frame.moving_valid_time);
@@ -725,7 +724,7 @@ fn witness_part_at(
         grouped_admission
     } else if let Some(time) = witness.footprint().total_time() {
         time.recheck_at
-    } else if !data_empty && defined.def.expires && causes.is_empty() {
+    } else if let Some(admitted_places) = &admitted_places && defined.def.expires && causes.is_empty() {
         expiring_rows(view, defined, admitted_places, at, at.system_time)?.into_iter().filter_map(|(_, row)| {
             if !owned(&row.place) { return None; }
             let label = label.and_then(|column| row.visibility_label(column));
@@ -773,10 +772,9 @@ fn inherited_erases(view: &View<'_>, table: &TableRef, selection: &Predicate, si
     let Some(rows) = snapshot.lineage_erasures().boundaries(table) else { return Vec::new(); };
     let meta = view.meta();
     let class = snapshot.placement(table);
-    let places = (class.placed_by_key_place() && !selection.places.is_empty() && selection.families.is_empty())
-        .then(|| selection.places.iter().map(|place| {
-            crate::typed::placer::place_in(snapshot.lineage_keys(), class, place)
-        }).collect::<BTreeSet<_>>());
+    let places = selection.closed_places().filter(|_| class.placed_by_key_place()).map(|places| places.iter().map(|place| {
+        crate::typed::placer::place_in(snapshot.lineage_keys(), class, place)
+    }).collect::<BTreeSet<_>>());
     let pinned = selection.pinned_keys().and_then(|keys| {
         keys.iter().map(|key| view.reads.entity_iid(table, &entity_id(key))).collect::<Result<BTreeSet<_>>>().ok()
     });
