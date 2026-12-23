@@ -20,12 +20,11 @@ The time floor retires a definition ordinal only after it passes the definition'
 The persisted catalog leaf records a separate immutable source version line for each file.
 A fork starts a new version line for its own publications and preserves the line of each referenced file.
 Readmission changes the current admission producer and preserves the source version line when it keeps the original bytes.
-`catalog/pages/compose.rs` owns the bounded catalog's merge fence, merge composition and birth composition.
-Merge composition installs the merged tables and records the completed merge in the same candidate image.
+`catalog/pages/compose.rs` owns the bounded catalog's birth composition.
 
 ### Movement before publication
 
-The SHARD-v2 R57 cell split and R60 P1 §3 mask calculations remain passive catalog operations.
+The SHARD-v2 R57 cell split remains a passive catalog operation.
 The retired interpreter boundary in [Read](read.md) still excludes distributed serving.
 `split_candidate` borrows the frozen source, shares file descriptors and version line, clears the receiver's pruning frontiers and derives the two census filters from one interval.
 The half-open residuals and interval must cover the entire 64-bit domain in order.
@@ -33,16 +32,8 @@ An allocation shared by the opposite sides distinguishes concurrent attempts eve
 It proves common origin only within this process.
 It cannot attest independently evolved tails or survive restart.
 
-`with_pending_merge` derives the only returning mask from Home's side.
-`compose_merge` requires the same split, aligned predecessor and consecutive Place and adoption versions.
-It visits the union of catalog tables, refuses conflicting retirement or placement, and examines live file lifetimes and mask stamps before composing.
-A stale Home listing at a moved cell is removed before the giver contributes its masked portion.
-Matching adoption coordinates return the already composed image without inspecting a new payload or granting it authority.
-The file calculation preserves a unique source contribution when one exists.
-Distinct live versions in one cell need not be unique files.
-
 `require_stationary` guards read capture, filtered projection, birth and top-page publication.
-Losing either side, failing a leaf load, accepting a candidate, or losing the caller's reply leaves the held source intact.
+Losing either side, failing a leaf load, or losing the caller's reply leaves the held source intact.
 A child cannot turn missing siblings into Home by supplying a shorter owner list.
 Restore rejects an alien top version line before opening dependencies, while inherited file lines remain intact.
 Only an independently admitted source checkpoint and ordered suffix can reopen after interruption.
@@ -52,7 +43,6 @@ No durable ownership publisher, old-reader discharge or physical retirement foll
 The movement guard takes constant time.
 The split retains one range allocation plus the two catalog views and census projections.
 Clearing pruning state scans table slots and partitioning census rows visits both projections.
-Composition visits all tables and live files, with ordered lookups, existing mask operations and resident leaf storage.
 No attempt budget, settlement bound or progress promise applies to distributed placement.
 
 ## Reopening after a takeover

@@ -2033,16 +2033,14 @@ class HistoryShellTests(ShellCase):
             ("a fork starts a separate version line and persists it in the root",
              "next.root.version_line = child;", ""),
             ("a publication takes the logical version line from the catalog separately from its admission producer",
-             ".publish(at, self.root.database_id, self.root.version_line, record, self.merge_fence(table))",
-             ".publish(at, self.root.database_id, self.root.database_id, record, self.merge_fence(table))"),
+             ".publish(at, self.root.database_id, self.root.version_line, record, MergeFence::NONE)",
+             ".publish(at, self.root.database_id, self.root.database_id, record, MergeFence::NONE)"),
             ("catalog pages retain the original publication catalog through checkpoint and install",
              "source_catalog: life.source_catalog.0,", "source_catalog: life.producer.0,"),
             ("catalog pages retain the original publication catalog through checkpoint and install",
              "source_catalog: SpaceId(life.source_catalog)", "source_catalog: SpaceId(life.producer)"),
             ("the composed last erase is the later of the two (SHARD-v2 R60 P1)",
              "next.last_erase = self.last_erase.max(given.last_erase);", "next.last_erase = self.last_erase;"),
-            ("the bounded catalog composes under its own and the giver root's database ids (SHARD-v2 R60 P1)",
-             "(given, giver.root.database_id)", "(given, self.root.database_id)"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
@@ -2060,12 +2058,8 @@ class HistoryShellTests(ShellCase):
              "OwnedCells { owned: Some(owned), mask_at: basis }", "OwnedCells { owned: Some(owned), mask_at: Version(0) }"),
             ("a birth derives its cap from every active table of the stationary image",
              "for table in self.tables() {", "for table in self.tables().skip(1) {"),
-            ("only opposite copies at the same aligned predecessor may compose",
-             "!Arc::ptr_eq(home, copy)", "home != copy"),
-            ("only opposite copies at the same aligned predecessor may compose",
-             "place.0.checked_add(1) != Some(at.0)", "at <= place"),
             ("both halves of one exact split stay outside the stationary domain",
-             "self.root.split.is_some() || !self.root.merges.is_empty()", "self.root.split.is_some()"),
+             "if self.root.split.is_some() {", "if false {"),
             ("fork and publication refuse candidate images before changing identity or writing the top",
              "self.require_stationary()?;\n        if self.holds_masked_files()", "if self.holds_masked_files()"),
         ):
@@ -2093,16 +2087,6 @@ class HistoryShellTests(ShellCase):
              "if let Some(refusal) = self.merge_refusal(own, p.base, &p.inputs, fence) { return refusal; }", ""),
             ("a publication's inputs lose their masks and its outputs carry none (SHARD-v2 R60 P1 §5)",
              "                leaf.masks.remove(input);\n", ""),
-            ("the catalog routes its pending merges into every table's decide and fold, none for a table placed at Home (SHARD-v2 R60 P1 R1)",
-             "MergeFence::of(&self.root.merges.pending) }", "MergeFence::NONE }"),
-            ("a merge composes once: a composed one is the identity and an unpending one is refused (SHARD-v2 R60 P1 §3)",
-             "        if self.merge_composed(place, at) { return Ok(self.clone()); }\n        let moved", "        let moved"),
-            ("a merge composes once: a composed one is the identity and an unpending one is refused (SHARD-v2 R60 P1 §3)",
-             ".ok_or(CatalogRefusal(BoundedCatalogDecision::MergeNotPending(place)))?", ".unwrap_or_default()"),
-            ("the composition moves the merge from pending to composed in the same fold (SHARD-v2 R60 P1 §3)",
-             "        next.root.merges.composed.insert(place, at);\n        Ok(next)\n    }\n\n    /// A birth", "        Ok(next)\n    }\n\n    /// Atomically"),
-            ("the composition moves the merge from pending to composed in the same fold (SHARD-v2 R60 P1 §3)",
-             "        next.root.merges.pending.remove(&place);\n        next.root.merges.composed.insert(place, at);\n        Ok(next)\n    }\n\n    /// A birth", "        next.root.merges.composed.insert(place, at);\n        Ok(next)\n    }\n\n    /// A birth"),
             ("every read of a masked file skips each event at a cell outside its mask, erases included (SHARD-v2 R60 P1 §5)",
              "self.fork_cap.is_some_and(|cap| cap.hides(header)) || !self.owns(&header.iid)",
              "self.fork_cap.is_some_and(|cap| cap.hides(header)) || (header.op != rtdb_value::time::EventOp::Erase && !self.owns(&header.iid))"),
@@ -2154,10 +2138,8 @@ class HistoryShellTests(ShellCase):
     def test_a_never_placed_database_never_composes_or_masks(self):
         """SHARD-v2 R60 P1 §8, BYTES: the N = 1 structural law covers the masked format, merges and masks."""
         shell = "owned-mask"
-        law = "the aligned baseline rejects composed merges and reads of masked files"
+        law = "the aligned baseline rejects reads of masked files"
         for original, replacement in (
-            ("if !catalog.pending_merges().is_empty() || !catalog.composed_merges().is_empty()", "if !catalog.composed_merges().is_empty()"),
-            (" || !catalog.composed_merges().is_empty() {", " {"),
             ("catalog.masked_files(&table) != 0 || catalog.tries(&table).await?.files().iter().any(|file| file.serving_cells.is_some())", "catalog.masked_files(&table) != 0"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
@@ -2766,8 +2748,6 @@ class HistoryShellTests(ShellCase):
             ("no root is stored without its history floor", "if !self.root.fold.records_floor() {", "if false {"),
             ("a fork child keeps the fold of the image it is made from",
              "        next.root.at = basis;\n        Ok(next)", "        next.root.at = basis;\n        next.root.fold = FoldImage::default();\n        Ok(next)"),
-            ("a merged catalog has the later floor of its two sources",
-             "        next.root.fold.fold_raise(giver.root.fold.read_floor());\n", ""),
             ("a rebuilt image keeps the history floor of its source", "empty.with_history_of(head.catalog())", "empty.clone()"),
             ("a publication takes a file from the live ones only as an input that it accounted for",
              "            other => return Err(CatalogRefusal(other)),\n        }\n        if record.is_derived()",

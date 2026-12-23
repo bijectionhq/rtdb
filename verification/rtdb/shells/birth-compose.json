@@ -16,8 +16,7 @@
         "rust/crates/fold-persisted/src/catalog/pages/compose.rs"
       ],
       "require": {
-        "a birth derives its cap from every active table of the stationary image": "let\\s*catalog\\s*=\\s*self\\.reincarnate\\(child,\\s*basis\\)\\?;\\s*let\\s*mut\\s*cap_floor\\s*=\\s*Version\\(0\\);\\s*for\\s*table\\s*in\\s*self\\.tables\\(\\)\\s*\\{\\s*if\\s*self\\.retirement\\(table\\)\\.is_some\\(\\)\\s*\\{\\s*continue;\\s*\\}\\s*let\\s*listing\\s*=\\s*self\\.loaded_cat\\(table\\)\\.await\\?;\\s*cap_floor\\s*=\\s*cap_floor\\.max\\(contributed_through\\(&listing,\\s*&CellMask::all\\(\\)\\)\\);",
-        "only opposite copies at the same aligned predecessor may compose": "(?s)Some\\(SplitSide::Home\\(home\\)\\), Some\\(SplitSide::Receiver\\(copy\\)\\).*?if !Arc::ptr_eq\\(home, copy\\) \\|\\| self\\.root\\.version_line != giver\\.root\\.version_line\\s*\\|\\| self\\.at\\(\\) != giver\\.at\\(\\).*?self\\.at\\(\\)\\.0\\.checked_add\\(1\\) != Some\\(place\\.0\\) \\|\\| place\\.0\\.checked_add\\(1\\) != Some\\(at\\.0\\).*?return Err\\(conflict\\(\\)\\);"
+        "a birth derives its cap from every active table of the stationary image": "let\\s*catalog\\s*=\\s*self\\.reincarnate\\(child,\\s*basis\\)\\?;\\s*let\\s*mut\\s*cap_floor\\s*=\\s*Version\\(0\\);\\s*for\\s*table\\s*in\\s*self\\.tables\\(\\)\\s*\\{\\s*if\\s*self\\.retirement\\(table\\)\\.is_some\\(\\)\\s*\\{\\s*continue;\\s*\\}\\s*let\\s*listing\\s*=\\s*self\\.loaded_cat\\(table\\)\\.await\\?;\\s*cap_floor\\s*=\\s*cap_floor\\.max\\(contributed_through\\(&listing,\\s*&CellMask::all\\(\\)\\)\\);"
       }
     },
     {
@@ -29,7 +28,7 @@
     {
       "paths": ["rust/crates/fold-persisted/src/catalog/pages/retained.rs"],
       "require": {
-        "both halves of one exact split stay outside the stationary domain": "(?s)if self\\.root\\.split\\.is_some\\(\\) \\|\\| !self\\.root\\.merges\\.is_empty\\(\\).*?return Err\\(super::extension::missing_admission\\(\\)\\);.*?!covers\\(CellRange::ALL, parts\\).*?home\\.root\\.split = Some\\(SplitSide::Home\\(Arc::clone\\(&moved\\)\\)\\);.*?copy\\.root\\.split = Some\\(SplitSide::Receiver\\(moved\\)\\);"
+        "both halves of one exact split stay outside the stationary domain": "(?s)if self\\.root\\.split\\.is_some\\(\\).*?return Err\\(super::extension::missing_admission\\(\\)\\);.*?!covers\\(CellRange::ALL, parts\\).*?home\\.root\\.split = Some\\(SplitSide::Home\\(Arc::clone\\(&moved\\)\\)\\);.*?copy\\.root\\.split = Some\\(SplitSide::Receiver\\(moved\\)\\);"
       }
     }
   ]

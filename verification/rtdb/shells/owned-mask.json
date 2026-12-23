@@ -16,16 +16,6 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/catalog/pages/compose.rs"
-      ],
-      "require": {
-        "the catalog routes its pending merges into every table's decide and fold, none for a table placed at Home (SHARD-v2 R60 P1 R1)": "if\\s+self\\.schema\\.placement\\(table\\)\\.is_home\\(\\)\\s*\\{\\s*MergeFence::NONE\\s*\\}\\s*else\\s*\\{\\s*MergeFence::of\\(&self\\.root\\.merges\\.pending\\)\\s*\\}",
-        "a merge composes once: a composed one is the identity and an unpending one is refused (SHARD-v2 R60 P1 §3)": "if\\s+self\\.merge_composed\\(place, at\\)\\s*\\{\\s*return\\s+Ok\\(self\\.clone\\(\\)\\);\\s*\\}\\s*let\\s+moved\\s*=\\s*self\\.root\\.merges\\.pending\\.get\\(&place\\)\\.cloned\\(\\)\\.ok_or\\(CatalogRefusal\\(BoundedCatalogDecision::MergeNotPending\\(place\\)\\)\\)\\?;",
-        "the composition moves the merge from pending to composed in the same fold (SHARD-v2 R60 P1 §3)": "pub fn compose_merge\\((?:(?!\\n    pub\\(|\\n    pub fn)[\\s\\S])*?next\\.root\\.merges\\.pending\\.remove\\(&place\\);\\s*next\\.root\\.merges\\.composed\\.insert\\(place, at\\);"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/catalog/src/trie_catalog.rs"
       ],
       "require": {
@@ -104,7 +94,7 @@
         "rust/crates/writer/src/pipeline/tests/differential.rs"
       ],
       "require": {
-        "the aligned baseline rejects composed merges and reads of masked files": "if !catalog\\.pending_merges\\(\\)\\.is_empty\\(\\) \\|\\| !catalog\\.composed_merges\\(\\)\\.is_empty\\(\\) \\{[\\s\\S]*?if catalog\\.masked_files\\(&table\\) != 0 \\|\\| catalog\\.tries\\(&table\\)\\.await\\?\\.files\\(\\)\\.iter\\(\\)\\.any\\(\\|file\\| file\\.serving_cells\\.is_some\\(\\)\\) \\{"
+        "the aligned baseline rejects reads of masked files": "if catalog\\.masked_files\\(&table\\) != 0 \\|\\| catalog\\.tries\\(&table\\)\\.await\\?\\.files\\(\\)\\.iter\\(\\)\\.any\\(\\|file\\| file\\.serving_cells\\.is_some\\(\\)\\) \\{"
       }
     }
   ]

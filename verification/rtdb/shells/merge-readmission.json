@@ -13,7 +13,7 @@
         "rust/crates/fold-persisted/src/catalog/pages.rs"
       ],
       "require": {
-        "a publication takes the logical version line from the catalog separately from its admission producer": "\\.publish\\(at, self\\.root\\.database_id, self\\.root\\.version_line, record, self\\.merge_fence\\(table\\)\\)\\?;"
+        "a publication takes the logical version line from the catalog separately from its admission producer": "\\.publish\\(at, self\\.root\\.database_id, self\\.root\\.version_line, record, MergeFence::NONE\\)\\?;"
       }
     },
     {
@@ -42,14 +42,6 @@
       ],
       "require": {
         "an erase is covered by an admission at or above it or by a witness to it": "pub\\s+fn\\s+erase_witness_covers_input\\(admitted:\\s+u64,\\s+erase:\\s+u64,\\s+witness:\\s+Option<u64>\\)\\s+\\->\\s+bool\\s+\\{\\s*erase\\s+<=\\s+admitted\\s+\\|\\|\\s+witness\\s+==\\s+Some\\(erase\\)\\s*\\}"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/fold-persisted/src/catalog/pages/compose.rs"
-      ],
-      "require": {
-        "the bounded catalog composes under its own and the giver root's database ids (SHARD-v2 R60 P1)": "let given = given\\.as_ref\\(\\)\\.map\\(\\|given\\| \\(given, giver\\.root\\.database_id\\)\\);\\s*let cat = if \\*table == blocks \\{\\s*own\\.compose_merge_blocks\\(at, place, self\\.root\\.database_id, given\\)\\s*\\} else if \\*table == rtdb_fold_core::temporal::time_map::receipts_table\\(\\) \\{\\s*own\\.compose_merge_receipts\\(at, place, self\\.root\\.database_id, &moved, given\\)\\s*\\} else \\{\\s*own\\.compose_merge\\(at, place, self\\.root\\.database_id, &table_moved, given\\)"
       }
     }
   ]

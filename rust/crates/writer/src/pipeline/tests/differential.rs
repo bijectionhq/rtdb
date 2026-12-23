@@ -715,12 +715,8 @@ pub async fn n1_structure(workload: &Workload) -> Result<Vec<String>> {
                         root, storage.store(), Arc::clone(storage.page_cache()),
                         rtdb_fold_persisted::live::LiveIndex::new(None, rtdb_format::trie::TrieConfig::default()), lineage_keys.clone(),
                     ).await?;
-                    // BYTES (SHARD-v2 R60 P1 §8): a never-placed database never composes or masks, so its top page keeps
-                    // the unmasked format, no merge pends or is composed, and every file is read whole.
+                    // BYTES (SHARD-v2 R60 P1 §8): a never-placed database never masks, so every file is read whole.
                     let catalog = head.catalog();
-                    if !catalog.pending_merges().is_empty() || !catalog.composed_merges().is_empty() {
-                        broken.push(format!("frame at {position}: its root is in the masked format or holds a merge at N = 1"));
-                    }
                     for table in catalog.tables().cloned().collect::<Vec<_>>() {
                         if catalog.masked_files(&table) != 0 || catalog.tries(&table).await?.files().iter().any(|file| file.serving_cells.is_some()) {
                             broken.push(format!("frame at {position}: its root reads a file of {table} masked at N = 1"));

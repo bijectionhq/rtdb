@@ -1652,28 +1652,7 @@ async fn only_the_held_whole_image_survives_every_interrupted_transfer_prefix() 
     assert!(home.split_candidate(database_id(), range).is_err());
     assert!(home.split_candidate(receiver, CellRange { start: 7, end: Some(7) }).is_err());
     let (kept, copy) = home.split_candidate(receiver, range).unwrap();
-    let (_, rival) = home.split_candidate(receiver, range).unwrap();
-    let place = Version(3);
-    let at = Version(4);
-    assert!(kept.compose_merge(at, place, &copy).is_err());
-    assert!(copy.with_pending_merge(place).is_err());
-    assert!(kept.with_pending_merge(at).is_err());
-    let pending = kept.with_pending_merge(place).unwrap();
-    assert_eq!(pending.pending_merges()[&place], CellMask::of([range]));
-    assert_eq!(pending.with_pending_merge(place).unwrap().pending_merges(), pending.pending_merges());
-    assert!(pending.with_pending_merge(at).is_err());
-    assert!(pending.compose_merge(place, place, &copy).is_err());
-    assert!(pending.compose_merge(Version(5), place, &copy).is_err());
-    assert!(pending.compose_merge(at, place, &rival).is_err());
-    let stale = copy.step(Version(3), &CatalogEvent::Advance).unwrap();
-    assert!(pending.compose_merge(at, place, &stale).is_err());
-    let skewed = copy.with_frontier(Version(1), Lsn(2));
-    assert!(pending.compose_merge(at, place, &skewed).is_err());
-    let accepted = pending.compose_merge(at, place, &copy).unwrap();
-    assert!(accepted.pending_merges().is_empty());
-    assert!(accepted.compose_merge(at, place, &copy).unwrap().merge_composed(place, at));
-    assert!(accepted.compose_merge(Version(5), place, &copy).is_err());
-    for candidate in [&kept, &copy, &pending, &accepted] {
+    for candidate in [&kept, &copy] {
         assert!(candidate.require_stationary().is_err());
         assert!(candidate.top_digest(Lsn(4)).is_err());
         assert!(candidate.compose_birth(child, Version(5)).await.is_err());
@@ -1695,7 +1674,6 @@ async fn a_never_placed_catalog_writes_the_unmasked_format() {
     let delta = flushed.write_delta(&empty, Lsn(2)).unwrap();
     let (_, top) = delta.pages.last().unwrap();
     assert_eq!(decode_top(top).unwrap().format, PAGE_FORMAT, "N = 1 writes the bytes it wrote before masks");
-    assert!(flushed.with_pending_merge(Version(3)).is_err());
 }
 
 

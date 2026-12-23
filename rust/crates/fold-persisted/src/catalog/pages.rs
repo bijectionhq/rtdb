@@ -674,7 +674,7 @@ impl BoundedCatalog {
             Ok(found) => found,
             Err(refusal) => return refusal.0,
         };
-        let decision = cat.decide(at, self.root.database_id, record, self.merge_fence(table));
+        let decision = cat.decide(at, self.root.database_id, record, MergeFence::NONE);
         if decision == Decision::Applied && publication.horizon.is_some() && let Some(name) = cat.life().filter(|(name, life)| {
             covers_cut(life.admitted_in(self.root.database_id), life.removed, publication.base_version())
                 && !publication.inputs.contains(name)
@@ -710,7 +710,7 @@ impl BoundedCatalog {
             CatalogEvent::Publish(record) => {
                 let table = self.published_table(record)?;
                 let cat = self.tables.table_cat(table, &self.store, &self.cache)?
-                    .publish(at, self.root.database_id, self.root.version_line, record, self.merge_fence(table))?;
+                    .publish(at, self.root.database_id, self.root.version_line, record, MergeFence::NONE)?;
                 next.tables.put_table(table, cat, &mut next.root, &next.store, &next.cache)?;
                 if let Some(horizon) = record.pruning_horizon() {
                     next.tables.edit_scalars(table, |scalars| Scalars {

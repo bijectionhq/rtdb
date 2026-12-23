@@ -44,6 +44,7 @@ tracing.workspace = true
 
 [dev-dependencies]
 rtdb-catalog = { workspace = true, features = ["test-support"] }
+rtdb-fold-persisted = { workspace = true, features = ["test-support"] }
 tempfile.workspace = true
 rtdb-reclaim-ledger = { workspace = true, features = ["test-support"] }
 rtdb-effects = { workspace = true, features = ["deterministic"] }

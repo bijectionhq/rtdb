@@ -1,7 +1,5 @@
 //! File visibility masks stored in leaf mask pages.
 
-use std::collections::BTreeMap;
-
 use serde::{Deserialize, Serialize};
 use rtdb_value::{coord::Version, error::Result, hash::Digest, object::{ObjectName, ObjectSpace}};
 use rtdb_domain::{cell::{CellMask, CellRange}};
@@ -17,19 +15,6 @@ fn cells_of(wire: WireCells) -> Result<CellMask> {
     let runs = wire.into_iter().map(|(start, end)| CellRange::new(start, end)).collect::<Result<Vec<_>>>()
         .map_err(|error| corrupt(format!("A stored cell mask holds an empty run: {error}")))?;
     CellMask::from_runs(runs).map_err(|error| corrupt(format!("A stored cell mask is not canonical: {error}")))
-}
-
-/// The merges a home catalog holds (SHARD-v2 R60 P1 §3): each merge whose `Place` folded and whose `Adopted` has not yet
-/// composed it, with the cells it moves, and each merge composed, with the version of its `Adopted`. Empty on every catalog
-/// but home's of a database that merged.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(in crate::catalog) struct MergeImage {
-    pub(in crate::catalog) pending: BTreeMap<Version, CellMask>,
-    pub(in crate::catalog) composed: BTreeMap<Version, Version>,
-}
-
-impl MergeImage {
-    pub(in crate::catalog) fn is_empty(&self) -> bool { self.pending.is_empty() && self.composed.is_empty() }
 }
 
 /// One masked live file of a leaf, as its mask page stores it.

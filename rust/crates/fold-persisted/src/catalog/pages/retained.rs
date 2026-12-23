@@ -19,7 +19,7 @@ pub(super) enum SplitSide {
 
 impl BoundedCatalog {
     pub fn require_stationary(&self) -> Result<()> {
-        if self.root.split.is_some() || !self.root.merges.is_empty() {
+        if self.root.split.is_some() {
             return Err(super::extension::missing_admission());
         }
         Ok(())

@@ -94,8 +94,6 @@ pub const RANGE_SEEK_UNRESIDENT: Code = Code::new("rtdb/range-seek-unresident", 
 /// A birth's composition (SHARD-v2 R60 P1 §4) was given owners whose shares are empty or overlap, a table its registry
 /// does not hold, or no listing at all.
 pub const BIRTH_COMPOSE: Code = Code::new("rtdb.shard/birth-compose", Kind::Fault(FaultKind::Internal));
-/// A merge's `Adopted` names a `Place` home's catalog holds no pending merge of (SHARD-v2 R60 P1 §3).
-pub const MERGE_COMPOSE: Code = Code::new("rtdb.shard/merge-compose", Kind::Fault(FaultKind::Internal));
 pub const READ_SET_CUT: Code = Code::new("rtdb/read-set-cut", Kind::Fault(FaultKind::Internal));
 pub const READ_SET_MISS: Code = Code::new("rtdb/read-set-miss", Kind::Fault(FaultKind::Internal));
 pub const REGISTER_MISMATCH: Code = Code::new("rtdb.census/register-mismatch", Kind::Fault(FaultKind::Internal));

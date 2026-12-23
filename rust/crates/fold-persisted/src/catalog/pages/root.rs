@@ -17,7 +17,7 @@ use serde::Serialize;
 use super::{
     BoundedCatalog, CatalogDelta, ColumnTypes, FoldImage, LeafPage, head, PAGE_FORMAT, PageCache,
     PageRef, PageStore, SchemaPage, SchemaTable, SketchImages, StatsPage, StatsTable, TablePage, encode_table,
-    masks::{MaskPage, MergeImage},
+    masks::MaskPage,
     TopMeta, TopPage, TopSalt, decode_table,
     census_pages::CensusPages, corrupt, decode, decode_schema, encode, encode_schema, encode_top, root_name, sha256,
     TopTail, tables::{TableBody, TopTables},
@@ -78,8 +78,6 @@ pub(super) struct RootImage {
     pub(super) schema_page: SchemaImage,
     pub(super) stats_page: StatsImage,
     pub(super) split: Option<SplitSide>,
-    /// On home's root, the merges pending and composed (SHARD-v2 R60 P1 §3); none on a database that never merged.
-    pub(super) merges: MergeImage,
 }
 
 impl RootImage {
@@ -91,7 +89,7 @@ impl RootImage {
         Self {
             database_id, salt, version_line: database_id, at: Version(0), next_page: 0, fold: FoldImage::default(),
             head: HeadImage::default(), census: CensusPages::default(), schema_page: SchemaImage::default(), stats_page: StatsImage::default(),
-            split: None, merges: MergeImage::default(),
+            split: None,
         }
     }
 
@@ -368,7 +366,7 @@ impl InstalledImage {
         let census = CensusPages::read(store, top.census, &mut weight).await?;
         let image = RootImage {
             database_id: SpaceId(root.name.space.bytes()), salt: top.salt, version_line: SpaceId(top.version_line), at: Version(top.at), next_page: top.next_page, fold: FoldImage { frontier, ..top.fold },
-            head, census, schema_page, stats_page, split: None, merges: MergeImage::default(),
+            head, census, schema_page, stats_page, split: None,
         };
         Ok((Self { root: image, schema: Arc::new(schema), tables, sketches }, weight))
     }

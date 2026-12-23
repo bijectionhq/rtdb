@@ -418,29 +418,20 @@ async fn a_forks_own_files_are_never_capped() {
     assert_eq!(jobs.iter().map(|job| job.names().map(|name| name.seq).collect::<Vec<_>>()).collect::<Vec<_>>(), [vec![1]]);
 }
 
+/// A catalog that reads each of `files` at part of its cells: all but the top quarter of every partition of two bits.
 fn masked_catalog(files: Vec<publication::File>) -> BoundedCatalog {
-    let home = catalog(Vec::new());
-    let table = TableRef::new("public", "foo");
-    let placed = home.table_catalog().as_ref().clone()
-        .with_placement(&table, &rtdb_value::id::PlacementClass::PlaceBy { column: "customer".into() }).unwrap();
-    let home = home.with_table_catalog(Arc::new(placed)).unwrap();
-    let upper = rtdb_domain::cell::CellRange::new(1 << 63, None).unwrap();
-    let (home, giver) = home.split_candidate(SpaceId([2; 32]), upper).unwrap();
-    let home = publish_files(home, files);
-    let at = home.at();
-    let giver = giver.step(at, &CatalogEvent::Advance).unwrap();
-    let place = Version(at.0 + 1);
-    home.with_pending_merge(place).unwrap().compose_merge(Version(at.0 + 2), place, &giver).unwrap()
+    let kept = (0..4u64).map(|part| rtdb_domain::cell::CellRange::new(part << 62, Some((part << 62) + (3 << 60))).unwrap());
+    catalog(files).reading_only(&rtdb_domain::cell::CellMask::of(kept)).unwrap()
 }
 
 #[tokio::test]
-async fn a_composition_s_masked_files_are_rewritten_alone_at_a_bounded_rate_ahead_of_compaction() {
+async fn masked_files_are_rewritten_alone_at_a_bounded_rate_ahead_of_compaction() {
     let table = TableRef::new("public", "foo");
     // File 1 spans every cell; files 2 to 7 lie in the upper half, three per partition so no level split takes them.
     let part = |seq: u64| -> &'static [u8] { if seq < 5 { &[2] } else { &[3] } };
     let files = std::iter::once(file(1, 1, &[])).chain((2..8).map(|seq| file(seq, 2, part(seq)))).collect();
     let masked = masked_catalog(files);
-    assert_eq!(masked.masked_files(&table), 7, "every file holding a moved cell is read masked");
+    assert_eq!(masked.masked_files(&table), 7, "every file is read at part of its cells");
     assert!(masked.holds_masked_files(), "ForkMaterialized waits on them");
     let jobs = available_jobs(&masked).await.unwrap();
     assert_eq!(jobs.len(), crate::MASK_REWRITES_PER_PLAN, "materialization runs at a bounded rate");
