@@ -409,7 +409,23 @@ impl<C: LaneCursor> LanePublication<C> {
             if newest.version() > at || !lane.owes_receipt(hash, newest) {
                 return Err(invalid("The successor wake lies outside its unconsumed history"));
             }
-            successor.observe_reaction(newest.version().0, Uuid::new_v4)
+            let mut hasher = sha2::Sha256::new_with_prefix(b"rtdb/reaction-lane-successor/v1\0");
+            use sha2::Digest as _;
+            hasher.update(at.0.to_be_bytes());
+            hasher.update(layout.generation.0.to_be_bytes());
+            hasher.update(layout.count.get().to_be_bytes());
+            hasher.update(guard.start.to_be_bytes());
+            hasher.update(newest.version().0.to_be_bytes());
+            hasher.update(hash.to_be_bytes());
+            hasher.update(firing.as_bytes());
+            let digest: [u8; 32] = hasher.finalize().into();
+            let mut bytes = [0u8; 16];
+            bytes.copy_from_slice(&digest[..16]);
+            if bytes == [0u8; 16] || bytes == *firing.as_bytes() {
+                bytes[0] ^= 1;
+            }
+            let event = uuid::Builder::from_custom_bytes(bytes).into_uuid();
+            successor.observe_reaction(newest.version().0, || event)
                 .map_err(|error| invalid(format!("The successor lane could not arm its reaction: {error:?}")))?;
         }
         Ok(Some(Self { progress, successor }))

@@ -196,8 +196,15 @@ impl ReactionDecision {
     pub fn edit_enrollment(&mut self, edit: EnrollmentEdit) { self.enrollments.push(edit); }
 
     fn edit(&mut self, address: ReactionAddress) -> &mut ReactionSlotEdit {
+        let version = self.version;
+        let next_event = super::deterministic_reaction_event_id(
+            b"rtdb/reaction-observe/v1\0",
+            version,
+            address.row(),
+            Uuid::nil(),
+        );
         self.slots.entry(address).or_insert_with(|| ReactionSlotEdit {
-            observed: false, consumed: None, next_event: Uuid::new_v4(),
+            observed: false, consumed: None, next_event,
         })
     }
 
@@ -207,11 +214,19 @@ impl ReactionDecision {
         if event.is_nil() || through >= self.version {
             return Err(invalid("The reaction cursor must name an event and a position before its commit"));
         }
+        let version = self.version;
+        let next_event = super::deterministic_reaction_event_id(
+            b"rtdb/reaction-consume/v1\0",
+            version,
+            address.row(),
+            event,
+        );
         let edit = self.edit(address);
         if edit.consumed.is_some() {
             return Err(invalid("The commit advances the same reaction cursor twice"));
         }
         edit.consumed = Some((event, through));
+        edit.next_event = next_event;
         Ok(())
     }
 }

@@ -13,6 +13,7 @@ use rtdb_domain::{
     cell::KeyHashRange,
 };
 use serde::{Deserialize, Serialize};
+use sha2::{Digest as _, Sha256};
 use uuid::Uuid;
 
 use crate::{
@@ -387,9 +388,37 @@ pub struct ReactionWake {
     observed_at: Version,
 }
 
+/// Deterministic reaction wake event identity derived from domain, commit version, row address, and previous event.
+/// Guarantees non-nil and distinct from `previous`, so live decisions, journal installs (`install_decided`),
+/// and failover replays produce identical reaction wake identities.
+pub(crate) fn deterministic_reaction_event_id(
+    domain: &[u8],
+    version: Version,
+    row: &RowAddress,
+    previous: Uuid,
+) -> Uuid {
+    let mut hasher = Sha256::new_with_prefix(domain);
+    hasher.update(version.0.to_be_bytes());
+    hasher.update((row.table.schema.len() as u64).to_be_bytes());
+    hasher.update(row.table.schema.as_bytes());
+    hasher.update((row.table.table.len() as u64).to_be_bytes());
+    hasher.update(row.table.table.as_bytes());
+    hasher.update((row.row_key.len() as u64).to_be_bytes());
+    hasher.update(&row.row_key);
+    hasher.update(previous.as_bytes());
+    let digest: [u8; 32] = hasher.finalize().into();
+    let mut bytes = [0u8; 16];
+    bytes.copy_from_slice(&digest[..16]);
+    if bytes == [0u8; 16] || bytes == *previous.as_bytes() {
+        bytes[0] ^= 1;
+    }
+    uuid::Builder::from_custom_bytes(bytes).into_uuid()
+}
+
 impl ReactionWake {
     pub fn observe(&self, slots: &mut Slots) -> Result<Option<Armed>> {
-        slots.observe_reaction(self.observed_at.0, Uuid::new_v4).map_err(|error| {
+        let event = deterministic_reaction_event_id(b"rtdb/reaction-wake/v1\0", self.observed_at, &self.row, Uuid::nil());
+        slots.observe_reaction(self.observed_at.0, || event).map_err(|error| {
             Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), format!("Could not arm a converted reaction: {error:?}"))
         })
     }

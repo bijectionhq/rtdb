@@ -181,13 +181,14 @@ fn pin(db: &mut MemoryDatabase) {
     };
     let after = db.cut().basis.version();
     db.pin_feed(FeedPinRequest { database: DatabaseId([1; 16]), client_id: 1, after, until: Timestamp(100), class: PinClass::Durable },
-        b"holder", PinTerms { settling: Some(settling), account: None }, Timestamp(2)).unwrap();
+        b"holder", PinTerms { settling: Some(settling), account: None }, Timestamp(3)).unwrap();
 }
 
 #[test]
 fn an_installed_record_leaves_the_state_and_the_answer_of_the_live_decision() {
     let base = seated();
     for pinned in [false, true] {
+        let time = if pinned { 4 } else { 3 };
         for (name, mut request) in decisions() {
             let (mut live, mut follower) = (base.fork_snapshot(), base.fork_snapshot());
             if pinned {
@@ -198,16 +199,20 @@ fn an_installed_record_leaves_the_state_and_the_answer_of_the_live_decision() {
             assert!(whole(&live) == whole(&follower), "{name}: both begin alike");
             let mut reopened = MemoryDatabase::from_full_snapshot_bytes(KEY, &whole(&follower)).unwrap();
 
-            let (answer, decided) = decide(&mut live, &request);
+            let (answer, decided) = decide_at(&mut live, &request, time);
             let decided = decided.unwrap_or_else(|| panic!("{name} takes a position"));
-            assert_eq!(decided.head().cut.through.0, 3, "{name}");
+            assert_eq!(decided.head().cut.through.0, time as u64, "{name}");
             let journaled = DecidedSubmit::decode(&decided.encode().unwrap()).unwrap();
             assert_eq!(journaled, decided, "{name}");
             for engine in [&mut follower, &mut reopened] {
                 let installed = engine.install_decided(&journaled).unwrap();
                 assert_eq!(format!("{installed:?}"), format!("{answer:?}"), "{name}");
                 assert!(whole(engine) == whole(&live), "{name}: pinned {pinned}");
-                assert_eq!(again(engine, &request), again(&mut live, &request), "{name}");
+                let (replayed, recorded) = decide_at(engine, &request, time);
+                assert!(recorded.is_none(), "an answered key decides nothing");
+                let (live_replayed, live_recorded) = decide_at(&mut live, &request, time);
+                assert!(live_recorded.is_none(), "an answered key decides nothing");
+                assert_eq!(format!("{replayed:?}"), format!("{live_replayed:?}"), "{name}");
             }
         }
     }
