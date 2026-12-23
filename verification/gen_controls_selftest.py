@@ -112,7 +112,16 @@ class Decisions(Fixture):
     def test_an_arm_keeps_its_comma_and_an_array_its_length(self):
         found = self.make(fn("fn f(k: Kind) -> u8 {\n    match k {\n        Kind::A => { 1 }\n        Kind::B => 2,\n    }\n}\n"))
         self.assertIn("Kind::A => 2,", self.edit(found[0])[1])
-        self.assertEqual([c for c in self.make(fn("fn f(&self) -> &[u8; 4] { &self.0 }\n"))], [])
+        for result in ("&[u8; 4]", "&Vec<u8>"):
+            self.assertEqual(self.make(fn(f"fn f(&self) -> {result} {{ &self.0 }}\n")), [])
+        found = self.make(fn("fn f(k: Kind) -> u8 {\n    let n = match k {\n        Kind::A => 1,\n"
+                             "        Kind::B => return 2,\n    };\n    n\n}\n"))
+        self.assertNotIn("Kind::A => return 2", str([self.edit(c) for c in found]))
+
+    def test_a_field_keeps_its_name(self):
+        found = self.make(fn("fn both(a: S, b: S) -> S {\n    S { holds: a.holds && b.holds }\n}\n"))
+        self.assertEqual({self.edit(c)[1] for c in found if c.kind == "conjunct"},
+                         {"S { holds: a.holds }", "S { holds: b.holds }"})
 
     def test_a_case_is_named(self):
         found = self.make(fn("fn code(k: Kind) -> u8 {\n    match k {\n        Kind::A => 1,\n        Kind::B => 2,\n    }\n}\n"))
@@ -153,9 +162,16 @@ class Doubts(Fixture):
     def test_the_two_sides_are_compared_through_casts_and_bindings(self):
         for body in ("if bound < MAX as i128 { bound as i64 } else { MAX }",
                      "if a.0 < b.0 { b } else { a }",
+                     "match a { Some(c) if c < b => Some(c), _ => Some(b) }",
                      "match a { None => b, Some(x) => match b { None => a, Some(y) => if x < y { a } else { b } } }"):
             with self.subTest(body):
                 self.assertIn("equal there", self.doubts(fn(f"fn first(a: T, b: T) -> T {{\n    {body}\n}}\n"), "bound"))
+
+    def test_a_side_beside_another_answer_shows_the_bound(self):
+        for body in ("if a <= b { Some(a) } else { None }", "match b { b if a < b => Some(a), _ => None }"):
+            with self.subTest(body):
+                self.assertNotIn("equal there", self.doubts(
+                    fn(f"fn f(a: u8, b: u8) -> Option<u8> {{\n    {body}\n}}\n"), "bound"))
 
     def test_a_bound_after_an_equality(self):
         self.assertIn("tells the two sides apart", self.doubts(fn(
@@ -287,6 +303,8 @@ class Registries(Fixture):
         same = fn("pub fn same(a: u8, b: u8) -> bool {\n    a == b\n}\n")
         self.write("crates/unit/src/rule.rs", same)
         self.write("crates/whole/src/deep/rule.rs", same)
+        self.write("crates/whole/src/lib.rs", "mod deep;\n")
+        self.write("crates/whole/src/deep/mod.rs", "mod rule;\n")
         self.write("crates/whole/Cargo.toml", '[package]\nname = "whole-crate"\n[package.metadata.verus]\nverify = true\n')
         self.write("verification/verus/in_place_controls.json", json.dumps({"crates": {"crates/whole": {}}}, indent=2))
         self.write("verification/verus/support_modules.json", "{}")
@@ -304,6 +322,32 @@ class Registries(Fixture):
             "crates"]["crates/whole"].values()
         self.assertEqual(body, {"item": "whole_crate::deep::rule::same", "file": "crates/whole/src/deep/rule.rs",
                                 "declaration": "same", "find": "    a == b".strip(), "replace": "a != b"})
+
+    def test_what_verus_does_not_see_is_left(self):
+        gate = 'cfg(any(not(verus_keep_ghost), feature = "verus"))'
+        for name, text in {
+            "lib.rs": f"#[{gate}]\nmod gated;\nmod open;\n",
+            "stray.rs": fn("fn s(a: u8) -> bool { a == 1 }\n"),
+            "gated.rs": fn("fn g(a: u8) -> bool { a == 1 }\n"),
+            "open.rs": '#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), '
+                       "verus_spec(out => ensures out == w()))]\nfn o(a: u8) -> bool { a == 1 }\n",
+        }.items():
+            self.write(f"crates/c/src/{name}", text)
+
+        def names() -> set[str]:
+            maker = g.Synthesizer(self.root)
+            maker.partial = set()
+            return {candidate.function for candidate in maker.run(maker.files(), False, None, 1)}
+
+        self.write("verification/verus/c/proof.rs", '#[path = "../../../crates/c/src/lib.rs"]\nmod c;\n')
+        self.write("verification/verus/c/area.json", '{"flags": [], "controls": {}}')
+        self.assertEqual(names(), {"o"})
+        self.write("crates/c/Cargo.toml", '[package]\nname = "c"\n[package.metadata.verus]\nverify = true\n')
+        self.write("verification/verus/support_modules.json", "{}")
+        self.write("verification/verus/c/area.json", '{"units": {}}')
+        for registered, expected in (({"crates/c": {}}, {"g"}), ({}, set())):
+            self.write("verification/verus/in_place_controls.json", json.dumps({"crates": registered}))
+            self.assertEqual(names(), expected)
 
     def test_since_reads_only_what_changed(self):
         first = fn("fn one(a: u8) -> bool {\n    a == 1\n}\n")

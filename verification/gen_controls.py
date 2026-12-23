@@ -50,7 +50,7 @@ PARTIAL = {"unwrap", "expect", "unwrap_err", "expect_err", "swap", "remove", "in
 CONTRACT_LINE = re.compile(r"\s*#\[(?:cfg_attr\(verus_keep_ghost, )?verus_spec\(")
 SIGNATURE_LINE = re.compile(r"\s*(?:pub(?:\([^)]*\))?\s+)?(?:const\s+)?fn \w+\s*[<(]")
 ARITHMETIC = {"+", "-", "*", "/", "%", "+=", "-=", "*=", "/=", "%="}
-STOPS = {";", ",", "=>", "=", "||", "&&", "if", "while", "return", "let", "else", "match", "in", "|", "{", "}"}
+STOPS = {";", ",", ":", "=>", "=", "||", "&&", "if", "while", "return", "let", "else", "match", "in", "|", "{", "}"}
 EXTERNAL_FLAGS = ("--verify-module", "--verify-root", "--verify-only-module")
 MODULE = re.compile(r"[ \t]*(?:pub(?:\([^)]*\))?\s+)?mod\s+(\w+)\s*;")
 INCLUDED = re.compile(r'[^/"]*\binclude!\(\s*"([^"]+)"')
@@ -127,7 +127,16 @@ def split(source: Source, start: int, end: int) -> list[tuple[int, int]]:
     return [(low, high) for low, high in parts if low < high]
 
 
-def contract(source: Source, function: Function) -> Contract | None:
+def absent(source: Source, start: int, end: int, package: bool) -> bool:
+    """Whether a `cfg` predicate fails under Verus. Cargo Verus turns on a package's `verus` feature, an area does not."""
+    text = source.render(start, end)
+    if package:
+        text = re.sub(r'feature\s*=\s*"verus"', "verus_keep_ghost", text)
+    predicate = Source(source.file, text)
+    return predicate.configuration(0, len(predicate.words), True) is False
+
+
+def contract(source: Source, function: Function, package: bool = False) -> Contract | None:
     """The contract written on a function, in its attributes or in its header."""
     regions = []
     trusted = False
@@ -135,6 +144,11 @@ def contract(source: Source, function: Function) -> Contract | None:
     while source.word(at) == "#" and at + 1 in source.pairs:
         close = source.pairs[at + 1]
         words = source.words[at + 1:close]
+        if words[1:3] == ["cfg_attr", "("]:
+            comma = next((index for index in source.top(at + 4, source.pairs[at + 3]) if source.words[index] == ","), None)
+            if comma is not None and absent(source, at + 4, comma, package):
+                at = close + 1
+                continue
         trusted = trusted or bool(UNCHECKED.intersection(words))
         for index in range(at + 1, close):
             if source.words[index] == "verus_spec" and source.word(index + 1) == "(":
@@ -370,6 +384,8 @@ class Body:
                            ("both sides of the bound are the answers, so they can be equal there",)
                            if self.selects(first - 1 if words[first - 1] in RELATIONS else last, block) else ())
             elif operator == "arm":
+                if {"return", "break", "continue"} & {token.text for token in lex(replacement)}:
+                    continue  # With every arm leaving, the match has no value.
                 case = self.case(first)
                 # A block needs no comma before the next arm, and what replaces it can need one.
                 comma = "" if source.word(last) in (",", "}") else ","
@@ -392,8 +408,8 @@ class Body:
                 yield Edit("update", start, end, "" if source.word(last) == ";" else "()",
                            f"omits_{words_of(before)}", f"`{name}` omits `{shown(before)}`.")
             elif operator == "erase" and self.tail and replacement:
-                if replacement == "&[]" and ";" in self.function.result:
-                    continue  # An array has a length.
+                if self.function.result[0] == "&" and (self.function.result[1] != "[" or ";" in self.function.result):
+                    continue  # A reference to one value, or to an array of a length, has no such constant.
                 start, end = self.span(*self.tail)
                 yield Edit("constant", start, end, replacement, f"always_{'_'.join(re.findall(r'[a-z0-9]+', replacement.lower())) or 'empty'}",
                            f"`{name}` always ends with the answer `{replacement}`.")
@@ -410,10 +426,20 @@ class Body:
 
     def selects(self, index: int, block: tuple[int, int] | None) -> bool:
         """`if a < b { a } else { b }`: the two branches agree at the bound."""
-        if block is None:
-            return False
+        words, pairs = self.source.words, self.source.pairs
         low, high = self.context(index, index + 1)
         sides = {self.plain(low, index), self.plain(index + 1, high)}
+        for opening in self.live:
+            # `match .. { Some(c) if c < b => c, _ => b }`
+            if words[opening] == "{" and opening < index < pairs[opening] and any(
+                    words[at] == "=>" for at in self.source.top(opening + 1, pairs[opening])):
+                arms = self.source.arms(opening)
+                own = next((at for at, (_, guard, arrow, _) in enumerate(arms) if guard < index < arrow), None)
+                if own is not None:
+                    answers = [self.plain(arrow + 1, end) for _, _, arrow, end in arms]
+                    return answers[own] in sides and bool(sides & set(answers[own + 1:]))
+        if block is None:
+            return False
         answers = {self.plain(block[0] + 1, block[1])}
         after = block[1] + 1
         if self.source.word(after) == "else" and self.source.word(after + 1) == "{":
@@ -423,6 +449,7 @@ class Body:
             if all(re.fullmatch(r"[a-z_][\w.]*", self.text(*branch)) for branch in ((block[0] + 1, block[1]), other)) \
                     and not answers & {"true", "false"}:
                 return True
+            return answers <= sides
         return bool(sides & answers)
 
     def told_apart(self, index: int) -> bool:
@@ -466,7 +493,7 @@ class Body:
         """An operand without casts, references and parentheses, traced to where its name comes from."""
         words = self.source.words
         kept = [words[at] for at in range(start, end)
-                if words[at] not in ("(", ")", "*", "&", "as") and words[at - 1] != "as"
+                if words[at] not in ("(", ")", "*", "&", "as", "Some", "Ok") and words[at - 1] != "as"
                 and not (words[at] == "." and words[at + 1].isdigit() or words[at].isdigit() and words[at - 1] == ".")]
         if len(kept) == 1:
             return self.origins.get(kept[0], kept[0])
@@ -523,7 +550,9 @@ class Body:
             found.append(f"a later call has a precondition: {', '.join(called[:4])}")
         if any(words[at] in ("|", "||") and not source.operand_before(at) for at in rest):
             found.append("a closure can own the failure")
-        if invariants and self.function.result not in (("bool",), *((size,) for size in INTEGERS)):
+        signature = self.source.words[self.function.first:self.function.opening]
+        lends = any(pair == ("&", "mut") for pair in zip(signature, signature[1:]))
+        if invariants and (lends or self.function.result not in (("bool",), *((size,) for size in INTEGERS))):
             found.append("the file declares a type invariant that can fail as well")
         if edit.kind in ("arithmetic", "update"):
             found.append(f"nothing here shows how the contract sees this {edit.kind}")
@@ -578,10 +607,20 @@ class Unit:
 class Mounts:
     """Which files a harness mounts, and as which modules."""
 
-    def __init__(self, root: Path, overlays: dict[str, list[tuple[str, str]]] | None = None):
+    def __init__(self, root: Path, overlays: dict[str, list[tuple[str, str]]] | None = None, package: bool = False):
+        self.package = package
         self.root = root
         self.overlays = overlays or {}
         self.seen: dict[str, list[tuple[str | None, str]]] = {}
+
+    def left_out(self, attributes: str) -> bool:
+        """Whether the attributes of a module leave it out under Verus."""
+        if "cfg(" not in attributes:
+            return False
+        source = Source("", attributes)
+        return any(word == "cfg" and source.word(index + 1) == "(" and index + 1 in source.pairs
+                   and absent(source, index + 2, source.pairs[index + 1], self.package)
+                   for index, word in enumerate(source.words))
 
     def children(self, file: str) -> list[tuple[str | None, str]]:
         if file in self.seen:
@@ -594,7 +633,7 @@ class Mounts:
         for line in text.splitlines():
             if match := INCLUDED.match(line):
                 found.append((None, posixpath.normpath(posixpath.join(folder, match[1]))))
-            if match := MODULE.match(line):
+            if (match := MODULE.match(line)) and not self.left_out(above):
                 explicit = NAMED_FILE.search(above)
                 own = posixpath.basename(file) in ("mod.rs", "lib.rs", "main.rs", "proof.rs")
                 options = [posixpath.join(folder, explicit[1])] if explicit else [
@@ -676,14 +715,20 @@ class Repository:
                            generated="mutants" in unit)
 
     def crates(self) -> Iterator[Unit]:
-        """A Cargo package that Bijection verifies in place."""
+        """A Cargo package that Bijection verifies in place.
+
+        The census counts a package's contracts as verified from its first control on, so a person registers that one.
+        """
+        mounts = Mounts(self.root, package=True)
         registry = json.loads(self.in_place.read_text(encoding="utf-8"))["crates"]
         for manifest in sorted((self.root / "crates").glob("**/Cargo.toml")):
             package = tomllib.loads(manifest.read_text(encoding="utf-8"))
             if package.get("package", {}).get("metadata", {}).get("verus", {}).get("verify") is not True:
                 continue
             crate = self.relative(manifest.parent)
-            files = {self.relative(path): {""} for path in (manifest.parent / "src").rglob("*.rs")}
+            if crate not in registry:
+                continue
+            files = mounts.files([f"{crate}/src/lib.rs"])
             controls = {
                 name: {"mutate": [control], "expect": [{"file": control["file"], "function": control["declaration"],
                                                         "category": POSTCONDITION}]}
@@ -840,7 +885,7 @@ class Synthesizer:
         for function in functions:
             if revision and tuple(source.words[function.first:function.closing]) in old:
                 continue
-            terms = contract(source, function)
+            terms = contract(source, function, unit.crate is not None)
             if terms is None or terms.trusted:
                 continue
             self.counts["contracted"] += 1
