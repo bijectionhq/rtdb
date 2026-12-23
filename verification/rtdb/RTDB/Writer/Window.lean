@@ -348,6 +348,111 @@ theorem an_acknowledged_retry_answers_its_receipt (s : State Key Body) (r : Requ
   rw [hstep]
   simp [acknowledge, stageDecided, update, decideRequest, hb]
 
+/-! ## Every standing write, heard or not -/
+
+/-- The assigned time lies in the window. -/
+def Window.Holds (window : Window) (t : Int) : Prop :=
+  (∀ n, window.notBefore = some n → n ≤ t) ∧ ∀ b, window.before = some b → t < b
+
+omit [DecidableEq Key] in
+theorem a_committed_write_lies_in_its_window (s : State Key Body) (r : Request Key Body) (w : Witness)
+    (receipt : Receipt Body) (h : decideRequest s r w = .decided receipt) (committed : receipt.committed = true)
+    (valid : w.lo ≤ w.hi) : r.window.Holds receipt.time := by
+  refine ⟨fun n hn => (a_committed_write_is_never_before_not_before s r w receipt h committed valid n hn).2.2.2,
+    fun b hb => ?_⟩
+  obtain ⟨_, _, _, hr⟩ := decided_shape h
+  subst hr
+  have early : r.window.expired (assign s.predecessor w.hi) = false := by
+    cases late : r.window.expired (assign s.predecessor w.hi) with
+    | false => rfl
+    | true => simp [decidedReceipt, late] at committed
+  simp only [Window.expired, hb, decide_eq_false_iff_not] at early
+  show assign s.predecessor w.hi < b
+  omega
+
+/-- What can happen to the receipts of a writer: it decides a request, a staged record becomes durable, or a staged record
+is lost with its writer. No event says whether a caller heard a reply, so what follows holds for each run of them. -/
+inductive Event (Key Body : Type) where
+  | decide (request : Request Key Body) (witness : Witness)
+  | acknowledge (key : Key)
+  | lose (key : Key)
+
+def act (s : State Key Body) : Event Key Body → State Key Body
+  | .decide r w => (step s r w).2
+  | .acknowledge k => acknowledge s k
+  | .lose k => { s with staged := update s.staged k none }
+
+/-- The key has this receipt, durable or still staged. -/
+def Stands (s : State Key Body) (k : Key) (receipt : Receipt Body) : Prop :=
+  s.staged k = some receipt ∨ s.durable k = some receipt
+
+/-- A receipt that stands after one event stood before it, or this event decided it. -/
+theorem a_standing_receipt_was_decided (s : State Key Body) (e : Event Key Body) (k : Key) (receipt : Receipt Body)
+    (stands : Stands (act s e) k receipt) :
+    Stands s k receipt ∨ ∃ r w, e = .decide r w ∧ r.key = k ∧ decideRequest s r w = .decided receipt := by
+  cases e with
+  | decide r w =>
+    rcases only_a_decided_answer_changes_the_state s r w with ⟨fresh, decided, same⟩ | ⟨_, same⟩
+    · have after : act s (.decide r w) = stageDecided s r.key fresh := by simp only [act, same]
+      rw [after] at stands
+      rcases stands with staged | durable
+      · by_cases here : k = r.key
+        · subst here
+          have one : fresh = receipt := by simpa [stageDecided, update] using staged
+          subst one
+          exact .inr ⟨r, w, rfl, rfl, decided⟩
+        · exact .inl (.inl (by simpa [stageDecided, update, here] using staged))
+      · exact .inl (.inr durable)
+    · have after : act s (.decide r w) = s := by simp only [act, same]
+      rw [after] at stands
+      exact .inl stands
+  | acknowledge j =>
+    cases waiting : s.staged j with
+    | none =>
+      have after : act s (.acknowledge j) = s := by simp only [act, acknowledge, waiting]
+      rw [after] at stands
+      exact .inl stands
+    | some settled =>
+      have after : act s (.acknowledge j) =
+          { s with durable := update s.durable j (some settled), staged := update s.staged j none } := by
+        simp only [act, acknowledge, waiting]
+      rw [after] at stands
+      rcases stands with staged | durable
+      · by_cases here : k = j
+        · simp [update, here] at staged
+        · exact .inl (.inl (by simpa [update, here] using staged))
+      · by_cases here : k = j
+        · have one : settled = receipt := by simpa [update, here] using durable
+          exact .inl (.inl (by rw [here, waiting, one]))
+        · exact .inl (.inr (by simpa [update, here] using durable))
+  | lose j =>
+    rcases stands with staged | durable
+    · by_cases here : k = j
+      · simp [act, update, here] at staged
+      · exact .inl (.inl (by simpa [act, update, here] using staged))
+    · exact .inl (.inr durable)
+
+/-- **Every committed write that stands lies in the window that its own request was sent with**, whether or not its caller
+heard the reply: it stood before the run, or a request of the run with its key and its body was judged against its window
+at the time that the record has. -/
+theorem every_standing_write_lies_in_the_window_it_was_sent_with (events : List (Event Key Body))
+    (valid : ∀ r w, Event.decide r w ∈ events → w.lo ≤ w.hi) (s : State Key Body) (k : Key) (receipt : Receipt Body)
+    (stands : Stands (events.foldl act s) k receipt) (committed : receipt.committed = true) :
+    Stands s k receipt ∨ ∃ r w, Event.decide r w ∈ events ∧ r.key = k ∧ r.body = receipt.body ∧
+      r.window.Holds receipt.time := by
+  induction events generalizing s with
+  | nil => exact .inl stands
+  | cons e rest ih =>
+    rcases ih (fun r w sent => valid r w (List.mem_cons_of_mem _ sent)) (act s e) stands with earlier | later
+    · rcases a_standing_receipt_was_decided s e k receipt earlier with before | ⟨r, w, rfl, same, decided⟩
+      · exact .inl before
+      · have ordered := valid r w List.mem_cons_self
+        have inside := a_committed_write_lies_in_its_window s r w receipt decided committed ordered
+        obtain ⟨_, _, _, shape⟩ := decided_shape decided
+        exact .inr ⟨r, w, List.mem_cons_self, same, by rw [shape]; rfl, inside⟩
+    · obtain ⟨r, w, sent, rest⟩ := later
+      exact .inr ⟨r, w, List.mem_cons_of_mem _ sent, rest⟩
+
 /-- `decide_group` takes exactly one log position per decided answer; window-pending answers take none. -/
 theorem a_group_takes_one_position_per_decided_answer (items : List (Request Key Body × Witness)) :
     ∀ s : State Key Body, (stepAll s items).2.position = s.position + decidedCount (stepAll s items).1 := by
