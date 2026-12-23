@@ -1,7 +1,8 @@
 //! A text index over rows that were there before it. The first write after its definition records the counts of every one of
-//! them, so a definition whose counts fit no record is refused, and a table whose counts are gone can drop its index.
+//! them, so a definition whose counts fit no record is refused, and a table whose counts are gone can drop its index. Later
+//! writes record only the rows that change.
 
-use rtdb_fold_persisted::{persisted::{ReadSet, prefetch, read_admission}, sections::TextWriteUpdates};
+use rtdb_fold_persisted::{persisted::{ReadSet, prefetch, read_admission}, sections::{SqlTextWriteEdit, TextWriteUpdates}};
 use rtdb_history::admission::SchemaAdmitted;
 use rtdb_index::lifecycle::StageLease;
 use rtdb_typed::{
@@ -188,5 +189,22 @@ async fn a_definition_counts_the_rows_that_begin_later() -> Result<()> {
     docs.create(false).await?;
     for id in 0..ROWS { docs.put(id, Interval::new(Timestamp(1 << 30), Timestamp::MAX)?).await?; }
     assert_too_large(docs.stage().await);
+    Ok(())
+}
+
+/// The follower stages the same rows and reaches the author's head, or [`BoundedSeats::adopt_and_replay_prepared`] panics.
+#[tokio::test]
+async fn a_write_counts_the_row_whose_valid_time_ended_and_a_replay_agrees() -> Result<()> {
+    let mut docs = Docs::new(false).await?;
+    docs.create(true).await?;
+    // The write at position `n` is at the time `20 * n`, and these are the writes 3 to 6.
+    docs.put(1, Interval::from_micros(0, 100)?).await?;
+    docs.put(2, Interval::ALL).await?;
+    for (id, rows) in [(3, 2), (4, 1)] {
+        let counts = docs.put(id, Interval::ALL).await?.expect("the write has counts");
+        let edits: Vec<_> = counts.sql_projections().values().flat_map(BTreeMap::values).collect();
+        let [SqlTextWriteEdit::Advance(changed)] = edits[..] else { panic!("one place goes on from its counts: {edits:?}") };
+        assert_eq!(changed.len(), rows, "row {id}, and row 1 once when it ends");
+    }
     Ok(())
 }
