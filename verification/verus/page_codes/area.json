@@ -1,5 +1,5 @@
 {
-  "summary": "A page of a timestamp stream reads back as the rows that it was made of, jumps between the ends of i64 included; an integer of a decimal page reads back from its distance above the least one; the rows that a decimal page stores apart read back with their bits, and a list out of order is refused; and the stored width holds every code.",
+  "summary": "A page of a timestamp stream reads back as the rows that it was made of, jumps between the ends of i64 included; an integer of a decimal page reads back from its distance above the least one; the rows that a decimal page stores apart read back with their bits, and a list out of order is refused; and the stored width holds every code. Packed codes have one stored form, read back as they were packed, and bytes that are refused do not begin with the form of any.",
   "caller_sources": [
     "rust/crates/format/src/dod.rs",
     "rust/crates/format/src/alp.rs",
@@ -23,7 +23,21 @@
     "proof::page_codes::apart_of": "rust/crates/format/src/series_pack/page_codes.rs",
     "proof::laws::a_list_has_one_reading": "verification/verus/page_codes/laws.rs",
     "proof::laws::the_rows_stored_apart_read_back": "verification/verus/page_codes/laws.rs",
-    "proof::page_codes::run_end": "rust/crates/format/src/series_pack/page_codes.rs"
+    "proof::page_codes::run_end": "rust/crates/format/src/series_pack/page_codes.rs",
+    "proof::code_frame::code_bits_length": "rust/crates/format/src/series_pack/code_frame.rs",
+    "proof::code_frame::place": "rust/crates/format/src/series_pack/code_frame.rs",
+    "proof::code_frame::code_bit": "rust/crates/format/src/series_pack/code_frame.rs",
+    "proof::code_frame::same_bytes": "rust/crates/format/src/series_pack/code_frame.rs",
+    "proof::code_frame::tail_of_a_byte": "rust/crates/format/src/series_pack/code_frame.rs",
+    "proof::code_frame::one_form_of_codes": "rust/crates/format/src/series_pack/code_frame.rs",
+    "proof::code_frame::one_reading_of_codes": "rust/crates/format/src/series_pack/code_frame.rs",
+    "proof::code_frame::zero_is_narrow": "rust/crates/format/src/series_pack/code_frame.rs",
+    "proof::code_frame::pack": "rust/crates/format/src/series_pack/code_frame.rs",
+    "proof::code_frame::unpack": "rust/crates/format/src/series_pack/code_frame.rs",
+    "proof::code_frame::Packed::codes": "rust/crates/format/src/series_pack/code_frame.rs",
+    "proof::laws::packed_codes_read_back": "verification/verus/page_codes/laws.rs",
+    "proof::laws::codes_have_one_stored_form": "verification/verus/page_codes/laws.rs",
+    "proof::laws::a_refused_input_stores_no_codes": "verification/verus/page_codes/laws.rs"
   },
   "controls": {
     "a_width_is_one_short": {
@@ -159,6 +173,57 @@
           "file": "rust/crates/format/src/series_pack/page_codes.rs",
           "function": "run_end",
           "category": "invariant not satisfied before loop"
+        }
+      ]
+    },
+    "padding_is_not_read": {
+      "defect": "A page whose padding holds bits is read.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/series_pack/code_frame.rs",
+          "find": "if last as u64 >> spare != 0 { return Err(Misread::Padding); }",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/series_pack/code_frame.rs",
+          "function": "unpack",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_last_group_is_left_out": {
+      "defect": "The last codes of a page read zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/series_pack/code_frame.rs",
+          "find": "while at < self.count {",
+          "replace": "while at + 8 < self.count {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/series_pack/code_frame.rs",
+          "function": "codes",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "one_code_is_not_packed": {
+      "defect": "The last code of a page is not written.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/series_pack/code_frame.rs",
+          "find": "while at < count {",
+          "replace": "while at + 1 < count {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/series_pack/code_frame.rs",
+          "function": "pack",
+          "category": "assertion failed"
         }
       ]
     }

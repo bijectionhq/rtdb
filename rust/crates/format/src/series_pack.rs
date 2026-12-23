@@ -6,8 +6,11 @@ use sha2::{Digest, Sha256};
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod bit_lanes;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod code_frame;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod page_codes;
-use bit_lanes::{Carry, eight};
+use code_frame::{Misread, Packed, unpack};
+pub(crate) use code_frame::pack;
 pub(crate) use page_codes::{ROWS, above, apart_of, code_rows, exceptions_of, raised, rows_of, run_end, width_of};
 
 /// The bytes of the digest that close a stream.
@@ -45,40 +48,12 @@ pub(crate) fn read<const N: usize>(input: &mut &[u8]) -> Result<[u8; N]> {
 
 fn truncated() -> Anomaly { damaged("Truncated series page") }
 
-pub(crate) fn pack(out: &mut Vec<u8>, values: impl IntoIterator<Item = u64>, width: u8) {
-    let mut carry = Carry::new();
-    for value in values { carry.push(out, value, u32::from(width)); }
-    carry.finish(out);
-}
-
-pub(crate) struct Packed<'a> {
-    data: &'a [u8],
-    width: usize,
-}
-
-impl<'a> Packed<'a> {
-    pub(crate) fn parse(input: &mut &'a [u8], n: usize, width: u8) -> Result<Self> {
-        if width > 64 || n > ROWS {
-            return Err(damaged("Invalid series bit width or page length"));
-        }
-        let width = width as usize;
-        let bits = n * width;
-        let data = take(input, bits.div_ceil(8))?;
-        if bits % 8 != 0 && data.last().is_some_and(|last| last >> (bits % 8) != 0) {
-            return Err(damaged("Nonzero series padding"));
-        }
-        Ok(Self { data, width })
-    }
-
-    /// Eight codes occupy exactly width bytes. Each lane can be extracted independently. Lanes past the last code of the
-    /// page read zero.
-    pub(crate) fn unpack(&self, out: &mut [u64]) {
-        if self.width == 0 {
-            out.fill(0);
-            return;
-        }
-        for (group, codes) in self.data.chunks(self.width).zip(out.chunks_mut(8)) {
-            for (to, code) in codes.iter_mut().zip(eight(group, self.width)) { *to = code; }
-        }
+/// The bytes of the next `count` codes at `width`.
+pub(crate) fn packed<'a>(input: &mut &'a [u8], count: usize, width: u8) -> Result<Packed<'a>> {
+    match unpack(input, count, width) {
+        Ok(packed) => Ok(packed),
+        Err(Misread::Shape) => Err(damaged("Invalid series bit width or page length")),
+        Err(Misread::Truncated) => Err(truncated()),
+        Err(Misread::Padding) => Err(damaged("Nonzero series padding")),
     }
 }

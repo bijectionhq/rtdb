@@ -1,6 +1,7 @@
 // What a stored series page relies on.
 
 use crate::{bit_lanes::narrow, page_codes::{above, apart_of, code_rows, coded, exceptions_of, gap, lists, names, raised, rows_of, width_of, wrapped}};
+use crate::{code_frame::{all_narrow, one_form_of_codes, one_reading_of_codes, pack, packs, unpack}, field};
 use vstd::prelude::*;
 
 verus! {
@@ -74,6 +75,67 @@ fn a_frame_reads_back(low: i64, high: i64, value: i64)
     assert(narrow(code, width as int));
     let read = raised(low, code);
     assert(read == Some(value));
+}
+
+/// Codes that fit their width read back, and the bytes behind them are left.
+fn packed_codes_read_back(codes: &[u64; 128], count: usize, width: u8, tail: &[u8])
+    requires count <= 128, width <= 64, all_narrow(codes@.take(count as int), width as int),
+{
+    let mut bytes: Vec<u8> = Vec::new();
+    pack(&mut bytes, codes, count, width);
+    let ghost page = codes@.take(count as int);
+    let ghost data = bytes@;
+    field::put(&mut bytes, tail);
+    let mut input: &[u8] = bytes.as_slice();
+    let read = unpack(&mut input, count, width);
+    proof {
+        assert(data.skip(0) =~= data);
+        assert(packs(data, page, width as int) && bytes@ == data + tail@);
+        assert(read is Ok);
+    }
+    if let Ok(packed) = read {
+        let again = packed.codes();
+        proof {
+            let first = packed.bytes();
+            assert(first.len() == data.len());
+            assert(first =~= bytes@.take(first.len() as int) && data =~= bytes@.take(data.len() as int));
+            assert(input@ =~= bytes@.skip(first.len() as int) && tail@ =~= bytes@.skip(data.len() as int));
+            assert(all_narrow(again@.take(count as int), width as int));
+            one_reading_of_codes(data, again@.take(count as int), page, width as int);
+            assert(again@.take(count as int) == page && input@ == tail@);
+        }
+    }
+}
+
+/// Bytes that are read are the bytes that a writer makes of the codes that were read.
+fn codes_have_one_stored_form(input: &[u8], count: usize, width: u8)
+    requires count <= 128, width <= 64,
+{
+    let mut rest: &[u8] = input;
+    if let Ok(packed) = unpack(&mut rest, count, width) {
+        let codes = packed.codes();
+        let mut bytes: Vec<u8> = Vec::new();
+        pack(&mut bytes, &codes, count, width);
+        proof {
+            assert(bytes@.skip(0) =~= bytes@);
+            one_form_of_codes(bytes@, packed.bytes(), codes@.take(count as int), width as int);
+        }
+        assert(input@ == bytes@ + rest@);
+    }
+}
+
+/// Bytes that are refused do not begin with the form of any codes.
+fn a_refused_input_stores_no_codes(input: &[u8], codes: &[u64; 128], count: usize, width: u8, tail: Ghost<Seq<u8>>)
+    requires count <= 128, width <= 64,
+{
+    let mut rest: &[u8] = input;
+    let mut bytes: Vec<u8> = Vec::new();
+    pack(&mut bytes, codes, count, width);
+    proof { assert(bytes@.skip(0) =~= bytes@); }
+    if unpack(&mut rest, count, width).is_err() {
+        assert(packs(bytes@, codes@.take(count as int), width as int));
+        assert(input@ != bytes@ + tail@);
+    }
 }
 
 }

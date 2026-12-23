@@ -1,7 +1,7 @@
 //! Restartable delta-of-delta pages. Differences live in Z/(2^64), so
 //! even a jump between signed extrema is reversible at full width.
 use crate::{
-    series_pack::{Packed, ROWS, code_rows, open, pack, read, rows_of, seal, take},
+    series_pack::{ROWS, code_rows, open, pack, packed, read, rows_of, seal, take},
     time_rows::rows_within,
     timeseries::damaged,
 };
@@ -33,7 +33,7 @@ impl DodBlock {
             out.extend_from_slice(&(data.len() as u64).to_le_bytes());
             out.extend_from_slice(&delta.to_le_bytes());
             out.push(width);
-            pack(&mut data, codes.into_iter().take(page.len().saturating_sub(2)), width);
+            pack(&mut data, &codes, page.len().saturating_sub(2), width);
         }
         out.extend(data);
         seal(out)
@@ -85,7 +85,7 @@ pub(crate) fn scan(
             initial = first;
         }
         last = Some(max);
-        let packed = Packed::parse(&mut input, n.saturating_sub(2), width)?;
+        let packed = packed(&mut input, n.saturating_sub(2), width)?;
         if max < from {
             start += n;
             end += n;
@@ -98,9 +98,7 @@ pub(crate) fn scan(
             end += n;
             continue;
         }
-        let mut codes = [0; ROWS];
-        packed.unpack(&mut codes);
-        let page = rows_of(first, delta, &codes, n);
+        let page = rows_of(first, delta, &packed.codes(), n);
         let page = page.get(..n).ok_or_else(|| damaged("Timestamp extent or bounds mismatch"))?;
         if !holds(page, max, order == 1) {
             return Err(damaged("Timestamp page disagrees with directory"));

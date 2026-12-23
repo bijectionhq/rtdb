@@ -107,7 +107,7 @@ proof fn no_bit_past(word: u128, used: u32, at: u32)
     assert((word >> a) & 1u128 != 1u128) by (bit_vector) requires word >> u == 0, u <= a, a < 72;
 }
 
-proof fn no_bit_of_zero(at: u64)
+pub proof fn no_bit_of_zero(at: u64)
     requires at < 64,
     ensures !one(0, at as int),
 {
