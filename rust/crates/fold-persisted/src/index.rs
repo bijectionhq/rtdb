@@ -1491,15 +1491,113 @@ mod tests {
         assert!(entered, "a run that is read again and again is held decoded");
     }
 
+    async fn stored_run(store: &UnitStore, producer: &str, section: &Section) -> PublishedObject {
+        use rtdb_blob::{key::ObjectKey, object::ExpectedObject};
+        use rtdb_unit_store::unit_name::UnitName;
+        use rtdb_value::object::PhysicalObjectName;
+
+        let producer: PhysicalObjectName = producer.parse().unwrap();
+        let name = PhysicalObjectName { sequence: 1, ..producer };
+        let key = ObjectKey::new(name.to_string()).unwrap();
+        let stored = store.put_unit(&UnitName::new(key.clone()).unwrap(), &rtdb_layout::FIXED, section.encode().into()).await.unwrap();
+        assert!(stored.length > 4 << 20, "the run is read by pages");
+        PublishedObject {
+            name: name.history_name(), key, view: None,
+            expected: Some(ExpectedObject { sha256: stored.sha256, length: Some(stored.length) }),
+        }
+    }
+
+    /// Random histories of rows with valid slices, under no fork, under one by system time and under one that also clips the
+    /// valid time. The fronts of a range, one after another, show the keys that the whole range shows.
+    #[tokio::test]
+    async fn the_fronts_of_a_run_show_the_keys_of_its_range_under_every_fork() {
+        use rtdb_index::{derive::ordered_keys, section::ValidSlice};
+        use rtdb_value::index_key::successor;
+
+        const COMMITS: u64 = 400;
+        let mut state = 11u64;
+        let mut next = move |below: u64| {
+            state = state.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+            (state >> 33) % below
+        };
+        let row = |number: u8| place_key(b"home", &[number]);
+        let mut entries = Vec::new();
+        for number in 0..100u8 {
+            let mut stands: Option<SignedEntry> = None;
+            let mut at = 0;
+            loop {
+                at += 1 + next(40);
+                if at > COMMITS { break; }
+                let time = i64::try_from(at).unwrap();
+                if let Some(held) = stands.take() { entries.push(SignedEntry { at, time, sign: Sign::Minus, ..held }); }
+                if next(4) == 0 { continue; }
+                let version = VersionId { iid: [number; 16], system_from: time, version: at, ordinal: 0 };
+                let from = i64::try_from(next(100)).unwrap();
+                let mut key = row(number);
+                version.encode(&mut key);
+                ValidSlice { from, to: from + 1 + i64::try_from(next(100)).unwrap() }.append(&mut key);
+                let mut payload: Vec<u8> = (0..500).flat_map(|_| next(1 << 31).to_le_bytes()).collect();
+                payload.extend(i64::MAX.to_be_bytes());
+                let put = SignedEntry { version, time, payload, ..entry(&key, number, at, Sign::Plus) };
+                entries.push(put.clone());
+                stands = Some(put);
+            }
+        }
+        let whole = Section::new(entries);
+        let store = rtdb_unit_store::memory::writer();
+        let key = SectionKey { table: TableRef::new("app", "leases"), identity: [0x58; 32], generation: 1 };
+        let object = stored_run(&store, "~objects/00000000000040008000000000000046/00", &whole).await;
+        let storage = BufferPool::new(Arc::clone(&store), 8 << 20, rtdb_effects::system::monotonic());
+        let memory = MemoryBudget::new(256 << 20);
+
+        let system = ForkCap { at: COMMITS + 1, position: 250, system_time: Timestamp(250), valid_time: None };
+        let window = Some((ValidSlice { from: 0, to: i64::MAX }, 0));
+        let mask = EraseMask::default();
+        let keys_in = |section: &Section, range: &KeyRange, direction, cut| -> Vec<Vec<u8>> {
+            let sections = [section.clone()];
+            let read = IndexRead::new(&sections, cut, &mask);
+            let keys = ordered_keys(&read, range, direction, window).map(<[u8]>::to_vec).collect();
+            keys
+        };
+        for cap in [None, Some(system), Some(ForkCap { valid_time: Some(Timestamp(60)), ..system })] {
+            let shown = capped(whole.clone(), cap);
+            for (direction, cut, keys) in [
+                (ScanDirection::Forward, COMMITS, 1), (ScanDirection::Forward, 120, 7), (ScanDirection::Reverse, COMMITS, 7),
+                (ScanDirection::Reverse, 120, 1), (ScanDirection::Forward, COMMITS, 500),
+            ] {
+                // A fork by valid time reads the whole run for each step.
+                if keys == 1 && cap.is_some_and(|cap| cap.valid_time.is_some()) { continue; }
+                let range = (row(3), row(95));
+                let expected = keys_in(&shown, &range, direction, cut);
+                let (mut rest, mut found, mut steps) = (range, Vec::new(), 0);
+                loop {
+                    let reading = Reading { direction, keys, sliced: true };
+                    let fronts = run_fronts(&storage, &object, &key, cap, None, &memory, std::slice::from_ref(&rest), cut, reading).await;
+                    let front = fronts.unwrap().unwrap().pop().unwrap();
+                    steps += 1;
+                    let (looked_at, left) = match (&front.stop, direction) {
+                        (None, _) => (rest, None),
+                        (Some(stop), ScanDirection::Forward) => ((rest.0, successor(stop)), Some((successor(stop), rest.1))),
+                        (Some(stop), ScanDirection::Reverse) => ((stop.clone(), rest.1), Some((rest.0, stop.clone()))),
+                    };
+                    found.extend(keys_in(&front.held, &looked_at, direction, cut));
+                    match left {
+                        Some(left) if left.0 < left.1 => rest = left,
+                        _ => break,
+                    }
+                }
+                assert!(!expected.is_empty());
+                assert_eq!(found, expected, "{cap:?} {direction:?} at {cut} with {keys} keys");
+                assert_eq!(steps == 1, keys == 500);
+            }
+        }
+        assert_eq!(memory.used_bytes(), 0);
+    }
+
     /// One row was written 60,000 times, and the rows after it once. The front of the range passes over the ended versions in
     /// parts, within a budget that the whole range would exceed.
     #[tokio::test]
     async fn the_front_of_a_range_passes_over_a_row_that_was_written_again_and_again() {
-        use rtdb_blob::{key::ObjectKey, object::ExpectedObject};
-        use rtdb_catalog::PublishedObject;
-        use rtdb_unit_store::unit_name::UnitName;
-        use rtdb_value::object::PhysicalObjectName;
-
         const WRITES: u64 = 60_000;
         let store = rtdb_unit_store::memory::writer();
         let key = SectionKey { table: TableRef::new("app", "leases"), identity: [0x57; 32], generation: 1 };
@@ -1512,15 +1610,7 @@ mod tests {
         });
         let later = (2..200).map(|number| entry(&row(u32::from(number)), number, 2, Sign::Plus));
         let whole = Section::new(hot.chain(later).collect());
-        let producer: PhysicalObjectName = "~objects/00000000000040008000000000000045/00".parse().unwrap();
-        let name = PhysicalObjectName { sequence: 1, ..producer };
-        let object_key = ObjectKey::new(name.to_string()).unwrap();
-        let stored = store.put_unit(&UnitName::new(object_key.clone()).unwrap(), &rtdb_layout::FIXED, whole.encode().into()).await.unwrap();
-        assert!(stored.length > 4 << 20);
-        let object = PublishedObject {
-            name: name.history_name(), key: object_key, view: None,
-            expected: Some(ExpectedObject { sha256: stored.sha256, length: Some(stored.length) }),
-        };
+        let object = stored_run(&store, "~objects/00000000000040008000000000000045/00", &whole).await;
 
         let ranges = [prefix_range(rtdb_value::index_key::ordered_place(b"home"))];
         let storage = BufferPool::new(Arc::clone(&store), 8 << 20, rtdb_effects::system::monotonic());

@@ -196,6 +196,16 @@ fn scoped_uniqueness_gets_one_decision() {
 }
 
 #[test]
+fn ordered_pages_over_rewritten_rows() {
+    engine_equivalence::ordered_pages_over_rewritten_rows::<Embedded>(false);
+}
+
+#[test]
+fn ordered_pages_over_rewritten_valid_slices() {
+    engine_equivalence::ordered_pages_over_rewritten_rows::<Embedded>(true);
+}
+
+#[test]
 fn hot_delta_ordered_cuts() {
     engine_equivalence::hot_delta_ordered_cuts::<Embedded>();
 }

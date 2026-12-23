@@ -7814,3 +7814,7 @@ It may name a row as stale because `glue.py` certifies the function; delete such
 - test(host): an owner page of `SealedChanges` is read from a database that is only suspended, and a commit that writes a row twice is told write by write. Nothing ran.
   Owes `cargo test --locked -p rtdb-host --test sealed_changes a_suspended_database_lists` and `--test sealed_changes a_commit_that_writes_a_row_twice`.
   The fixture sets the standing in the head itself. Not tested: a suspension and a resume through the lifecycle desk, a page through a capability, and a cursor at the last version, for which the spec states no answer.
+- test(typed-memory,fold-persisted,database,host), 2026-12-23: pages in the order of an index in steps against pages over whole ranges. Not run:
+  `cargo test --locked -p rtdb-typed-memory stepped_pages`, `-p rtdb-fold-persisted --lib fronts_of_a_run`, `-p rtdb-fold-persisted --lib front_of_a_range`, `-p rtdb-host --test typed_engine_equivalence ordered_pages`.
+  The time of a recorded page over very many ended versions is an estimate from the size of an entry: 100,000 of them take a few seconds from object storage.
+  About a hundred times as many in one range come near the five minutes after which a typed read ends, and a recorded page does not end early there.

@@ -25,6 +25,15 @@ pub(super) struct MemorySections<'a> {
     carries: &'a CarryBook,
     erased: &'a BTreeSet<UnitDigest>,
     section_mask: OnceLock<BTreeSet<VersionId>>,
+    #[cfg(test)]
+    pub(super) in_steps: Option<InSteps>,
+}
+
+/// Fronts as if the index lay in several files, of which each keeps `keys` row keys.
+#[cfg(test)]
+pub(super) struct InSteps {
+    pub(super) keys: usize,
+    pub(super) taken: std::sync::atomic::AtomicUsize,
 }
 
 impl<'a> MemorySections<'a> {
@@ -32,7 +41,7 @@ impl<'a> MemorySections<'a> {
         database: &'a MemoryDatabase, cut: TimedCut, scope: &'a ReaderScope, state: &'a State, carries: &'a CarryBook,
         erased: &'a BTreeSet<UnitDigest>,
     ) -> Self {
-        Self { series_purpose: rtdb_typed::read::series::Purpose::Record, database, cut, scope, state, carries, erased, section_mask: OnceLock::new() }
+        Self { series_purpose: rtdb_typed::read::series::Purpose::Record, database, cut, scope, state, carries, erased, section_mask: OnceLock::new(), #[cfg(test)] in_steps: None }
     }
 
     /// Expiry is stored on the event. A label can depend on a backfill, so
@@ -109,6 +118,32 @@ pub struct HeldSections {
     cut: u64,
     sections: Vec<Section>,
     mask: EraseMask,
+}
+
+#[cfg(test)]
+impl InSteps {
+    /// The files hold the commits in turn, so an assertion and its retraction often lie in two of them.
+    fn front(&self, whole: HeldSections, range: &KeyRange, reading: Reading) -> RangeFront<HeldSections> {
+        use rtdb_index::section::ScanDirection;
+
+        const FILES: u64 = 3;
+        self.taken.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let HeldSections { cut, sections, mask } = whole;
+        let mut stop: Option<Vec<u8>> = None;
+        let held = (0..FILES).map(|file| {
+            let entries = sections.iter().flat_map(Section::entries).filter(|entry| entry.at / 2 % FILES == file).cloned().collect();
+            let front = Section::new(entries).front(range, cut, Reading { keys: self.keys, ..reading });
+            stop = match (stop.take(), front.stop) {
+                (Some(held), Some(next)) => Some(match reading.direction {
+                    ScanDirection::Forward => held.min(next),
+                    ScanDirection::Reverse => held.max(next),
+                }),
+                (held, next) => held.or(next),
+            };
+            front.held
+        }).collect();
+        RangeFront { held: HeldSections { cut, sections: held, mask }, stop }
+    }
 }
 
 impl ReadSections for HeldSections {
@@ -322,10 +357,16 @@ impl SectionSource for MemorySections<'_> {
     }
 
     /// The state is in memory, so each front is its whole range.
-    async fn fronts(&self, key: &SectionKey, ranges: &[KeyRange], _: Reading, budget: &mut Budget) -> Result<Vec<RangeFront<HeldSections>>> {
+    async fn fronts(&self, key: &SectionKey, ranges: &[KeyRange], reading: Reading, budget: &mut Budget) -> Result<Vec<RangeFront<HeldSections>>> {
         let mut fronts = Vec::with_capacity(ranges.len());
         for range in ranges {
             fronts.push(RangeFront { held: self.sections(key, &KeyRanges::from(range), &[], budget).await?, stop: None });
+        }
+        #[cfg(not(test))]
+        let _ = reading;
+        #[cfg(test)]
+        if let Some(steps) = &self.in_steps {
+            return Ok(ranges.iter().zip(fronts).map(|(range, whole)| steps.front(whole.held, range, reading)).collect());
         }
         Ok(fronts)
     }

@@ -2107,6 +2107,106 @@ pub fn hot_delta_ordered_cuts<R: Reference>() {
     });
 }
 
+/// Rows with few different values are written again, moved and deleted at random, and the commits go to several files. Every page
+/// in the order of the index is the page of the engine that reads its whole ranges at once, also before and after a restore.
+pub fn ordered_pages_over_rewritten_rows<R: Reference>(valid_time: bool) {
+    use rtdb_typed::model::{IndexDef, IndexKind};
+
+    const ROWS: u64 = 260;
+    let noted = |id: u32, seq: i64, note: i64, valid| {
+        let Mutation::Put { table, mut row } = put(id, seq, valid) else { unreachable!() };
+        row.columns.insert("note".into(), Term::Value(Value::Int64(note)));
+        Mutation::Put { table, row }
+    };
+    let page = |descending: bool, limit, project, kept: bool| {
+        let mut query = scan(limit, None, false);
+        let mut order = vec![OrderKey { column: Column::Field("seq".into()), descending }];
+        if descending { order.push(OrderKey { column: Column::Id, descending }); }
+        query.shape = Shape::Rows { project, order, limit, after: None };
+        query.predicate.filter = kept.then(|| Filter::Compare {
+            column: Column::Field("note".into()), op: Compare::Eq, value: Value::Int64(3),
+        });
+        query
+    };
+    run(R::create(*ID.as_bytes()), async |mut pair| {
+        let Mutation::Define(mut def) = define(valid_time) else { unreachable!() };
+        def.columns.push(ColumnDef { name: "note".into(), ty: ColumnType::Int64, nullable: false, backfill: None });
+        def.indexes.push(IndexDef { name: "by_seq".into(), kind: IndexKind::Ordered { columns: vec!["seq".into()] } });
+        pair.apply(vec![Mutation::Define(def)]).await;
+        let mut state = 3u64;
+        let mut next = |below: u64| {
+            state = state.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+            (state >> 33) % below
+        };
+        let mut standing = BTreeSet::new();
+        let mut cuts = Vec::new();
+        for round in 0..18 {
+            let first = next(ROWS);
+            let ops: Vec<_> = (0..90).filter_map(|step| {
+                let id = u32::try_from((first + step * 7) % ROWS).unwrap();
+                if next(5) == 0 {
+                    return standing.remove(&id).then(|| Mutation::Delete {
+                        table: table(), place: PLACE.to_vec(), id: id.to_be_bytes().to_vec(), units: Default::default(),
+                    });
+                }
+                standing.insert(id);
+                let from = i64::try_from(next(40)).unwrap();
+                let valid = valid_time.then_some((from, from + 1 + i64::try_from(next(40)).unwrap()));
+                Some(noted(id, i64::try_from(next(6)).unwrap(), i64::try_from(next(10)).unwrap(), valid))
+            }).collect();
+            let cut = pair.apply(ops).await;
+            if round % 9 == 8 { cuts.push(cut); }
+            if round % 5 == 4 { pair.writer.flush().await.unwrap(); }
+        }
+
+        let walk = async |pair: &InMemoryHostedHarness<R>, cut| {
+            let index_only = Projection::Columns(BTreeSet::from(["seq".into()]));
+            for (descending, limit, project, kept) in [
+                (false, 110, Projection::All, false), (true, 110, Projection::All, false), (false, 110, index_only.clone(), false),
+                (true, 110, index_only, false), (false, 9, Projection::All, true), (true, 9, Projection::All, true),
+            ] {
+                let mut query = page(descending, limit, project, kept);
+                for number in 0.. {
+                    let answer = pair.page(query.clone(), Some(cut), number % 2 == 0).await.unwrap();
+                    let more = match answer {
+                        Answer::Rows { resume: Some(resume), .. } => {
+                            let Shape::Rows { after, .. } = &mut query.shape else { unreachable!() };
+                            *after = Some(resume);
+                            query.section_after = None;
+                            true
+                        }
+                        Answer::SectionRows { resume, .. } => {
+                            query.section_after = Some(resume);
+                            true
+                        }
+                        _ => false,
+                    };
+                    if !more {
+                        assert!(kept || number > 0, "the rows fill more than one page");
+                        break;
+                    }
+                }
+            }
+        };
+        for cut in &cuts { walk(&pair, *cut).await; }
+
+        let scope = ReaderScope::Unrestricted;
+        for descending in [false, true] {
+            let (answer, held) = pair.held(&scope, &page(descending, 110, Projection::All, false)).await;
+            assert!(pair.stands(&scope, &held).await, "the judge reads the page that was served");
+            let Answer::Rows { rows, .. } = answer else { panic!("a page of rows") };
+            let id = u32::from_be_bytes(rows[50].0.id.as_slice().try_into().unwrap());
+            pair.apply(vec![noted(id, 7, 7, valid_time.then_some((0, 90)))]).await;
+            assert!(!pair.stands(&scope, &held).await, "a row of the page moved");
+        }
+
+        let restored = pair.restore(cuts[0]).await;
+        walk(&pair, restored).await;
+        pair.writer.flush().await.unwrap();
+        walk(&pair, restored).await;
+    });
+}
+
 pub fn primary_rows_empty_window_and_system_from_parity<R: Reference>() {
     use arrow_array::{Array as _, TimestampMicrosecondArray};
 
