@@ -101,6 +101,7 @@
 -- An exact zero sum is positive zero, a NaN input gives NaN, and opposite infinities give NaN.
 -- A numeric AVG is the exact sum divided by the count of non-null inputs, rounded once to DOUBLE, on every execution path.
 -- A variance is computed from the exact sum and the exact sum of squares, integers unrounded, and rounded once to DOUBLE, so a small spread around a large mean is kept; a standard deviation is the square root of that DOUBLE.
+-- A finite DOUBLE whose square exceeds the DOUBLE range, or finite inputs whose variance does, refuse the variance as an overflow, also where equal inputs would have variance zero.
 -- A SUM or AVG over no non-null input is null, for DECIMAL as for every other number.
 -- A percentile orders intervals as the comparison does: by days and nanoseconds without a bound, and it refuses to order an interval with months, positive or negative.
 -- EVERY and ANY are the conjunction and disjunction of their non-null inputs, null over none; an argument that may hold a value other than a boolean or null is refused when the statement is bound, and no such value is ever counted.

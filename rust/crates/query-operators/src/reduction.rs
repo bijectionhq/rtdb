@@ -205,7 +205,8 @@ pub struct ScalarAccumulator { pub count: i64, pub accumulator: ScalarState, pub
 impl ScalarAccumulator {
     /// Adds `value * value` to the exact sum of squares, so row order, batching and grouping cannot change it (spec
     /// `sql.allium`, Aggregates). An integer's square enters whole. A double's enters as the rounded product and its
-    /// rounding error (`value.mul_add(value, -square)`, exact unless it underflows); a non-finite square enters alone.
+    /// rounding error (`value.mul_add(value, -square)`, exact unless it underflows). The square of an infinity or a NaN
+    /// enters alone, and a finite value whose square overflows is refused, as nothing can stand for it in the sum.
     pub fn add_square(&mut self, value: NumericCell, memory: &Arc<rtdb_budget::memory::MemoryBudget>) -> Result<()> {
         let (mut sum, reservation) = match std::mem::take(&mut self.squares) {
             ScalarState::Empty => (LinearSum::default(), None),
@@ -225,6 +226,7 @@ impl ScalarAccumulator {
         } else {
             let value = value.as_f64();
             let square = value * value;
+            if value.is_finite() && !square.is_finite() { return Err(overflow()); }
             sum.add_float(square, 1);
             if square.is_finite() { sum.add_float(value.mul_add(value, -square), 1); }
         }
@@ -501,7 +503,11 @@ impl ScalarAccumulator {
                 _ => self.average_double().map_or(Value::Null, Value::F64),
             },
             A::VariancePopulation | A::VarianceSample | A::StddevPopulation | A::StddevSample =>
-                self.variance_double(&aggregate.function).map_or(Value::Null, Value::F64),
+                match self.variance_double(&aggregate.function) {
+                    // An infinite input gives NaN, so an infinite variance is one that finite inputs overflowed.
+                    Some(variance) if variance.is_infinite() => return Err(overflow()),
+                    variance => variance.map_or(Value::Null, Value::F64),
+                },
             _ => match &self.accumulator {
                 ScalarState::Empty => Value::Null,
                 ScalarState::I8(value) => Value::I8(*value),
@@ -774,5 +780,15 @@ mod tests {
         assert_eq!(variance(&[0.1; 3], &A::VarianceSample), Some(0.0));
         assert_eq!(variance(&[1.0], &A::VarianceSample), None);
         assert!(variance(&[1.0, f64::NAN], &A::VarianceSample).unwrap().is_nan());
+        assert!(variance(&[1.0, f64::INFINITY], &A::VarianceSample).unwrap().is_nan());
+    }
+
+    #[test]
+    fn a_finite_double_whose_square_overflows_is_refused() {
+        let memory = rtdb_budget::memory::MemoryBudget::new(1 << 20);
+        for (value, refused) in [(1.3e154, false), (1.4e154, true), (-1e200, true), (f64::INFINITY, false)] {
+            let added = ScalarAccumulator::default().add_square(NumericCell::Float64(value), &memory);
+            assert_eq!(added.is_err_and(|refusal| refusal.code == OVERFLOW_ERROR), refused, "{value}");
+        }
     }
 }
