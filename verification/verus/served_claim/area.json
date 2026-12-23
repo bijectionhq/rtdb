@@ -1,0 +1,69 @@
+{
+  "summary": "Which segment a served claim names for a position that is about to be released to readers (`Observed::serve`). A position that was read is released only while the seat stands on the observed segment, or up to the end recorded when it rolled off. An acknowledged append releases nothing past its own end. The seat's stand, the recorded end and the claim's own storage are not proved here.",
+  "caller_sources": [
+    "rust/crates/log/src/segment_log.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::served_step::after_read": "rust/crates/log/src/segment_log/served_step.rs",
+    "proof::served_step::after_append": "rust/crates/log/src/segment_log/served_step.rs",
+    "proof::laws::a_position_past_the_recorded_end_is_not_released": "verification/verus/served_claim/laws.rs",
+    "proof::laws::an_unknown_end_releases_nothing": "verification/verus/served_claim/laws.rs",
+    "proof::laws::a_read_and_its_append_agree": "verification/verus/served_claim/laws.rs"
+  },
+  "controls": {
+    "a_left_segment_still_holds_the_position": {
+      "defect": "A position is claimed on a segment that the seat left without a recorded end.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/served_step.rs",
+          "find": "        None => false,\n",
+          "replace": "        None => true,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/served_step.rs",
+          "function": "after_read",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_read_past_the_recorded_end_is_released": {
+      "defect": "A position past the recorded end of its segment is released, although a loss may have given it to another segment.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/served_step.rs",
+          "find": "Some(end) => position <= end,",
+          "replace": "Some(_) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/served_step.rs",
+          "function": "after_read",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_append_answers_for_later_positions": {
+      "defect": "An acknowledged append releases a position that it did not reach.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/served_step.rs",
+          "find": "    if position > end {\n        Standing::Ambiguous\n    } else if position < base {",
+          "replace": "    if position < base {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/served_step.rs",
+          "function": "after_append",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

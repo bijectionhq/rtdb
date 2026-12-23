@@ -212,6 +212,7 @@ pub use charge::retained_charge;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod cover;
 use cover::advance_cover;
+mod drop_step;
 mod entry;
 pub use entry::Entry;
 mod packet;
@@ -230,6 +231,7 @@ pub use retained::{Retained, RetainedEnd};
 mod sealed;
 pub(crate) use sealed::Claimed;
 pub use sealed::{SealedGroup, SealedRecord, SealedRows};
+mod served_step;
 mod scan;
 pub use scan::{FindTxError, Records, ScanError};
 use record_frame::MAX_DECODED_RECORD_BYTES;
@@ -1011,11 +1013,8 @@ impl SegmentLog {
         let mut dropped = Vec::new();
         let mut failure = None;
         for (segment, next) in stand.tail.iter().zip(bases) {
-            let end = Lsn(next.0.saturating_sub(1));
-            if end > coverage.through.min(through) {
-                break;
-            }
-            match drop_segment(segment.clone(), end).await {
+            let Some(end) = drop_step::droppable(next.0, coverage.through.0, through.0) else { break };
+            match drop_segment(segment.clone(), Lsn(end)).await {
                 Ok(DropDisposition::Dropped) => dropped.push(segment.id),
                 Ok(DropDisposition::StillNeeded | DropDisposition::Pending) => break,
                 Err(error) => {
@@ -1702,28 +1701,25 @@ impl Observed {
     /// acknowledged before the fence, and refusing would leave it unclaimed; a tail its loss already revoked adds
     /// nothing ([`crate::served::ClaimKeeper`]).
     pub async fn serve(&self, position: Lsn) -> Result<ServedStanding> {
-        let (seat, stand) = match &self.0 {
+        let (seat, stand, standing) = match &self.0 {
             Observation::Sealed => return Ok(ServedStanding::Kept),
-            Observation::Acknowledged { end, .. } if position > *end => return Err(ambiguous_served(position)),
-            Observation::Acknowledged { seat, stand, .. } => (seat, stand),
+            Observation::Acknowledged { seat, stand, end } =>
+                (seat, stand, served_step::after_append(position.0, stand.segment.genesis.base.0, end.0)),
             Observation::Read { seat, stand } => {
-                let current = seat.stand();
-                let on_observed = current.segment.id == stand.segment.id
-                    || current.rolled_end(stand.segment.id).is_some_and(|end| position <= end);
-                if position >= stand.segment.genesis.base && !on_observed {
-                    return Err(ambiguous_served(position));
-                }
-                (seat, stand)
+                let (current, observed) = (seat.stand(), stand.segment.id);
+                let rolled_end = current.rolled_end(observed).map(|end| end.0);
+                (seat, stand, served_step::after_read(position.0, stand.segment.genesis.base.0, current.segment.id == observed, rolled_end))
             }
         };
         let segment = &stand.segment;
-        if position < segment.genesis.base {
-            return Ok(ServedStanding::Kept);
+        match standing {
+            served_step::Standing::Sealed => Ok(ServedStanding::Kept),
+            served_step::Standing::Ambiguous => Err(ambiguous_served(position)),
+            served_step::Standing::Observed => seat.log.claims().serve(
+                seat.log.monotonic().as_ref(), seat.log.database(), segment.id, segment.genesis.base,
+                logkeeper_contract::ServedClaim { position },
+            ).await,
         }
-        seat.log.claims().serve(
-            seat.log.monotonic().as_ref(), seat.log.database(), segment.id, segment.genesis.base,
-            logkeeper_contract::ServedClaim { position },
-        ).await
     }
 }
 

@@ -1,0 +1,67 @@
+{
+  "summary": "How far one pass of `SegmentLog::drop_covered` may go. A pass drops the oldest segments of the writer's tail first and may stop after any of them: the log then begins right after the last dropped segment, and every record that the checkpoint does not cover or that the writer still needs is in what stays. Which boundary a recovery may begin at is `drop_scope`'s. The bases come from the seat's stand. That a segment ends where the next one begins, and that a drop whose answer is unknown is asked again before a newer one, are not proved here.",
+  "caller_sources": [
+    "rust/crates/log/src/segment_log.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::drop_step::droppable": "rust/crates/log/src/segment_log/drop_step.rs",
+    "proof::laws::a_pass_may_stop_after_any_drop": "verification/verus/covered_drop/laws.rs",
+    "proof::laws::a_needed_record_keeps_its_segment": "verification/verus/covered_drop/laws.rs"
+  },
+  "controls": {
+    "an_uncovered_segment_goes": {
+      "defect": "A segment whose records no checkpoint covers is dropped.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/drop_step.rs",
+          "find": "    if end <= covered && end <= through { Some(end) } else { None }",
+          "replace": "    if end <= through { Some(end) } else { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/drop_step.rs",
+          "function": "droppable",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_needed_segment_goes": {
+      "defect": "A segment that a suspension or an unprotected boundary holds back is dropped.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/drop_step.rs",
+          "find": "    if end <= covered && end <= through { Some(end) } else { None }",
+          "replace": "    if end <= covered { Some(end) } else { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/drop_step.rs",
+          "function": "droppable",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_next_segment_loses_its_first_record": {
+      "defect": "The end that is dropped includes the first record of the next segment.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/drop_step.rs",
+          "find": "if next_base == 0 { 0 } else { next_base - 1 }",
+          "replace": "next_base"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/drop_step.rs",
+          "function": "droppable",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

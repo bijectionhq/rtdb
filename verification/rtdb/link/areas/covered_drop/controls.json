@@ -1,0 +1,9 @@
+[
+  {
+    "name": "a_needed_segment_goes",
+    "file": "rust/crates/log/src/segment_log/drop_step.rs",
+    "find": "    last <= covered && last <= through\n",
+    "replace": "    last <= covered\n",
+    "theorem": "link_may_go"
+  }
+]

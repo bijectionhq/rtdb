@@ -3999,6 +3999,20 @@ verification/verus/pair_page/laws.rs	-	verus	keep	r-w1-core	READ-PAGE-15: pages 
 verification/verus/pair_page/laws.rs	pair_page	verus	keep	r-w1-core	READ-PAGE-15: pages of an equality join that follow each other's positions give every pair of the join once and in order	design	active
 verification/verus/pair_page/proof.rs	-	verus	keep	r-w1-core	READ-PAGE-15: pages of an equality join that follow each other's positions give every pair of the join once and in order	design	active
 verification/verus/pair_page/proof.rs	pair_page	verus	keep	r-w1-core	READ-PAGE-15: pages of an equality join that follow each other's positions give every pair of the join once and in order	design	active
+rust/crates/log/src/segment_log/served_step.rs	served_claim	verus	keep	r-w1-core	Which segment a served claim names	design	active
+verification/verus/served_claim/area.json	-	verus	keep	r-w1-core	Which segment a served claim names	design	active
+verification/verus/served_claim/area.json	served_claim	verus	keep	r-w1-core	Which segment a served claim names	design	active
+verification/verus/served_claim/laws.rs	-	verus	keep	r-w1-core	Which segment a served claim names	design	active
+verification/verus/served_claim/laws.rs	served_claim	verus	keep	r-w1-core	Which segment a served claim names	design	active
+verification/verus/served_claim/proof.rs	-	verus	keep	r-w1-core	Which segment a served claim names	design	active
+verification/verus/served_claim/proof.rs	served_claim	verus	keep	r-w1-core	Which segment a served claim names	design	active
+rust/crates/log/src/segment_log/drop_step.rs	covered_drop	verus	keep	r-w1-core	How far one pass of covered log drops may go	design	active
+verification/verus/covered_drop/area.json	-	verus	keep	r-w1-core	How far one pass of covered log drops may go	design	active
+verification/verus/covered_drop/area.json	covered_drop	verus	keep	r-w1-core	How far one pass of covered log drops may go	design	active
+verification/verus/covered_drop/laws.rs	-	verus	keep	r-w1-core	How far one pass of covered log drops may go	design	active
+verification/verus/covered_drop/laws.rs	covered_drop	verus	keep	r-w1-core	How far one pass of covered log drops may go	design	active
+verification/verus/covered_drop/proof.rs	-	verus	keep	r-w1-core	How far one pass of covered log drops may go	design	active
+verification/verus/covered_drop/proof.rs	covered_drop	verus	keep	r-w1-core	How far one pass of covered log drops may go	design	active
 rust/crates/fold-persisted/src/history/erasure/told.rs	told_erases	verus	keep	r-w7-erase	TOLD-ERASES-1/2/3: a held read is given every erase above its position, or a refusal	design	active
 verification/verus/told_erases/area.json	-	verus	keep	r-w7-erase	TOLD-ERASES-1/2/3: a held read is given every erase above its position, or a refusal	design	active
 verification/verus/told_erases/area.json	told_erases	verus	keep	r-w7-erase	TOLD-ERASES-1/2/3: a held read is given every erase above its position, or a refusal	design	active
