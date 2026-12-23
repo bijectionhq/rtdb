@@ -772,6 +772,14 @@ This necessity statement depends on the permitted observations, which can be nar
 A complete regional key sweep at the same end can settle the log independently of the link walk.
 A checked empty terminal head or unborn fence supplies the empty case.
 A declared loss can release its objects without certifying an unrecorded volatile log tail.
+What only that tail can name waits for a decision about legal holds, which RTDB does not know. The record is `collection/loss-holds/<lost database>`, and it opens when the loss is released.
+It stays `waiting` while nobody has decided, whatever the reason. Meanwhile the last segment, its key, the staged payload keys and every object with a `LogTail` claim above the start of the successor stay (`LossRemains::keeps`), and the disposal sweeps nothing. Where the segment before the last one was lost too, it stays as well, because the End then stands above that start (`LossNamed::of`). Older segments of the lost log go, because the successor continues from their end.
+The wait is about the position where the successor starts, which the lost log's own End says, also after the successor is gone. The cut in the record of the lost name can be absent then, and no gate reads it.
+When the End's control record cannot say where the successor starts, the loss is not released. Everything stays and no decision is taken. Each pass then counts in `rtdb_erasure_disposal_waits_total` and names the lost database and the error code (`UnreadWait::LossStart`). An outage counts too, because it can give the same code as a damaged record.
+The record changes once, to a decision for exactly this lost database, successor and end, or to `nothing_left` when every keeper store of the segment holds nothing or is recorded as destroyed and no such object is left. An exact repeat gets the first answer, and another decision is refused.
+`read_to_end` counts only where a fence of the lost segment itself chose the end. Otherwise a quorum can have acknowledged later commits before it was lost, and nobody can have read them.
+After 24 hours without a decision each pass counts in `rtdb_erasure_disposal_waits_total` and names the loss. An erase that the kept segment may contain is listed as not proven complete, and an erase whose frames must be gone near its deadline raises its own alert earlier.
+The record holds ids, positions, times and at most a digest. It outlives the lost database, so that a repeat is answered. Nothing ends it today, because the birth record of a lost database stays for ever too.
 The collector persists the prepared receipt before removing the tombstone so a crash after removal can resume publication.
 It creates the permanent disposal receipt only after the tombstone, root objects, root register and final retirement are gone.
 The root register goes, and a log is given up, only with an ending read back from the final retirement or the tombstone.

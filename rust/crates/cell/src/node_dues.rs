@@ -590,7 +590,8 @@ impl PoolDueWork for NodePoolDueWork {
         // A refused keeper wake must not suppress the independent regional
         // follow. Neither acceptance nor an empty drop journal pays a lease.
         let wake = self.log.wake_retirements(db.0);
-        let collected = collection.collect_parked(opener, &self.log, db.0).await;
+        let destroyed = crate::disposal::RecordedStores::new(self.registers.control_records(), self.cell.clone());
+        let collected = collection.collect_parked(opener, &self.log, db.0, &destroyed).await;
         let collected = self.arming_damaged(db, db, collected).await?;
         wake?;
         if collected.pending > 0 && let Some(mover) = &self.family_peers {

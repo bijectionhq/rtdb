@@ -101,7 +101,8 @@ impl AdmittedRoutes for CellService {
             | cell_paths::ARMED_DEADLINES | cell_paths::PENDING_OWNER_COUNTER_WAKES | cell_paths::FIRED_DEADLINES | cell_paths::SERVING_SCOPE | cell_paths::WRITER_CONTINUATION | cell_paths::ROUTE | cell_paths::ROUTE_CHANGES | cell_paths::ROUTE_SNAPSHOT | cell_paths::POOL_ENVELOPE | cell_paths::CONFIRM_SCOPES | cell_paths::CREATE
             | cell_paths::DROP
             | cell_paths::FORK | cell_paths::DISCARD_FORK | cell_paths::ATTACH | cell_paths::RESTORE
-            | cell_paths::SEAL_TERMINAL | cell_paths::SUSPEND | cell_paths::READ_SUSPENSION | cell_paths::RESUME => Some(Route::Ordinary),
+            | cell_paths::SEAL_TERMINAL | cell_paths::SUSPEND | cell_paths::READ_SUSPENSION | cell_paths::RESUME
+            | cell_paths::READ_LOSS_HOLDS | cell_paths::DECIDE_LOSS_HOLDS => Some(Route::Ordinary),
             _ => None,
         }
     }
@@ -500,6 +501,8 @@ impl CellService {
     lifecycle!(read_suspension, ReadSuspension, proto::ReadSuspensionRequest, proto::ReadSuspensionReply);
     lifecycle!(list_forks, ListForks, proto::ListForksRequest, proto::ListForksReply);
     lifecycle!(resume, Resume, proto::ResumeRequest, proto::ResumeReply);
+    lifecycle!(read_loss_holds, ReadLossHolds, proto::ReadLossHoldsRequest, proto::LossHoldsReply);
+    lifecycle!(decide_loss_holds, DecideLossHolds, proto::DecideLossHoldsRequest, proto::LossHoldsReply);
 }
 
 /// Each watch event or pool page is one independently released batch, even when it waited in a queue.
@@ -616,6 +619,12 @@ impl CellService {
                 unary_route!(service, request, read_suspension, proto::ReadSuspensionRequest, proto::ReadSuspensionReply)
             }
             cell_paths::RESUME => unary_route!(service, request, resume, proto::ResumeRequest, proto::ResumeReply),
+            cell_paths::READ_LOSS_HOLDS => {
+                unary_route!(service, request, read_loss_holds, proto::ReadLossHoldsRequest, proto::LossHoldsReply)
+            }
+            cell_paths::DECIDE_LOSS_HOLDS => {
+                unary_route!(service, request, decide_loss_holds, proto::DecideLossHoldsRequest, proto::LossHoldsReply)
+            }
             _ => Box::pin(async move { Ok(unimplemented()) }),
         }
     }
@@ -632,10 +641,11 @@ mod tests {
         cell_paths::ROUTE_CHANGES, cell_paths::ROUTE_SNAPSHOT, cell_paths::POOL_ENVELOPE,
         cell_paths::CONFIRM_SCOPES, cell_paths::WRITER_CONTINUATION,
     ];
-    const LIFECYCLE: [&str; 11] = [
+    const LIFECYCLE: [&str; 13] = [
         cell_paths::CREATE, cell_paths::DROP, cell_paths::FORK, cell_paths::DISCARD_FORK, cell_paths::ATTACH,
         cell_paths::RESTORE, cell_paths::SEAL_TERMINAL, cell_paths::SUSPEND, cell_paths::READ_SUSPENSION,
         cell_paths::LIST_FORKS, cell_paths::RESUME,
+        cell_paths::READ_LOSS_HOLDS, cell_paths::DECIDE_LOSS_HOLDS,
     ];
 
     #[test]
@@ -697,10 +707,10 @@ mod tests {
     #[test]
     fn a_mutating_lifecycle_action_cancelled_after_dispatch_may_have_applied() {
         for verb in [Verb::Create, Verb::Drop, Verb::Fork, Verb::DiscardFork, Verb::Attach, Verb::Restore,
-            Verb::SealTerminal, Verb::Suspend, Verb::Resume, Verb::RotateGrantRoot] {
+            Verb::SealTerminal, Verb::Suspend, Verb::Resume, Verb::DecideLossHolds, Verb::RotateGrantRoot] {
             assert_eq!(lifecycle_effect(verb), RefusalEffect::MayHaveApplied, "{verb:?}");
         }
-        for verb in [Verb::ReadSuspension, Verb::ListForks] {
+        for verb in [Verb::ReadSuspension, Verb::ListForks, Verb::ReadLossHolds] {
             assert_eq!(lifecycle_effect(verb), RefusalEffect::NotApplied, "{verb:?}");
         }
     }

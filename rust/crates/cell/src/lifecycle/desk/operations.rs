@@ -45,6 +45,24 @@ impl LifecycleDesk {
         self.dispatcher.read(&pool, read, budget).await
     }
 
+    /// Hands a decision about the legal holds on a lost log's remains to a node of `pool`. It carries no receipt: the record
+    /// of the loss answers an exact repeat and refuses any other decision.
+    pub async fn decide_loss_holds(
+        &self, caller: &CallerScope, pool: &Pool, loss: LossNamed, decision: LossHoldDecision,
+    ) -> Result<LossHoldsAnswer> {
+        if !caller.admits_pool(pool) {
+            return Err(Anomaly::from_code(rtdb_cell_records::errors::POOL_SCOPE, format!("Caller is not authorized to act on pool {pool}")));
+        }
+        if !self.authorizer.admits(caller.principal(), LifecycleTarget::Database(Db(loss.database)), LifecycleVerb::DecideLossHolds).await? {
+            return Err(Anomaly::from_code(rtdb_cell_records::errors::ACCESS_DENIED, "Caller is not authorized for this lifecycle verb"));
+        }
+        let act = LifecycleAct::DecideLossHolds { loss, decision };
+        match self.dispatch(pool, act, &DispatchBudget::standard(&self.monotonic)).await? {
+            LifecycleOutcome::LossHolds(answer) => Ok(answer),
+            _ => Err(Anomaly::from_code(rtdb_cell_records::errors::ACT_ANSWER, "The pool did not answer what became of the decision")),
+        }
+    }
+
     pub(super) async fn dispatch(&self, pool: &Pool, act: LifecycleAct, budget: &DispatchBudget) -> Result<LifecycleOutcome> {
         if budget.expired() { return Err(crate::lifecycle::dispatch_unavailable()); }
         match act {

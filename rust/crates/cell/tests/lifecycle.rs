@@ -740,6 +740,49 @@ async fn the_due_of_a_typed_erase_is_done_only_once_the_frames_and_images_of_its
     assert!(matches!(head(&x.log, db).await.value, Head::Cold(..)), "no fire woke the member");
 }
 
+/// A node answers and decides from the record of the loss alone. A database without one is not open, and the first decision
+/// about the exact loss stands.
+#[tokio::test]
+async fn a_node_records_the_first_decision_about_a_waiting_loss_and_answers_it_again() {
+    use rtdb_cell::lifecycle::desk::{AboveEnd, LossDecisionRefusal, LossHoldDecision, LossHoldState, LossHolds, LossHoldsAnswer, LossNamed};
+
+    let registers = registers();
+    let storage = Arc::new(FakeStorage::default());
+    let x = ScopedLogs::new().node(&registers, &storage, vec![pool("p")], "x", key(1));
+    let lost = created(&registers, &x, "n").await;
+    let heads = x.acts.heads();
+    let successor = Db(uuid::Uuid::from_u128(0x5c));
+    let loss = LossNamed { database: lost.0, successor: successor.0, end: 9 };
+    let waiting = LossHolds { loss, above_end: AboveEnd::Unknown, state: LossHoldState::Waiting { since_micros: 5 } };
+    let stored = serde_json::json!({
+        "format": 1, "successor": successor.0, "end": 9, "above_end": "unknown", "state": { "state": "waiting", "since_micros": 5 },
+    });
+    let at = rtdb_blob::key::ObjectKey::new(format!("collection/loss-holds/{}", lost.0.simple())).unwrap();
+    let read = async |db: Db| match x.acts.read(LifecycleRead::LossHolds { db }).await.unwrap() {
+        LifecycleReadAnswer::LossHolds(holds) => holds,
+        _ => panic!("a read of a loss answers with it"),
+    };
+    let decision = LossHoldDecision::Released { statement: [7; 32] };
+
+    assert_eq!(read(lost).await, None);
+    assert_eq!(heads.decide_loss_holds(loss, decision).await.unwrap(), LossHoldsAnswer::NotOpen, "no pass opened the wait yet");
+    storage.unit_store().create(&at, serde_json::to_vec(&stored).unwrap().into()).await.unwrap();
+    assert_eq!((read(lost).await, read(successor).await), (Some(waiting), None));
+
+    let other = LossNamed { end: 10, ..loss };
+    assert_eq!(heads.decide_loss_holds(other, decision).await.unwrap(), LossHoldsAnswer::Refused(LossDecisionRefusal::OtherLoss));
+    assert_eq!(read(lost).await, Some(waiting), "a decision about another loss decides nothing");
+
+    let LossHoldsAnswer::Holds(decided) = heads.decide_loss_holds(loss, decision).await.unwrap() else { panic!("the decision is taken") };
+    assert!(matches!(decided.state, LossHoldState::Decided { decision: standing, .. } if standing == decision));
+    assert_eq!(heads.decide_loss_holds(loss, decision).await.unwrap(), LossHoldsAnswer::Holds(decided), "a repeat gets the first answer");
+    assert!(matches!(
+        heads.decide_loss_holds(loss, LossHoldDecision::NoInstallation).await.unwrap(),
+        LossHoldsAnswer::Refused(LossDecisionRefusal::AlreadyDecided { decision: standing, .. }) if standing == decision
+    ));
+    assert_eq!(read(lost).await, Some(decided));
+}
+
 /// A quarantined database has no writer that could drain its instance, so its Drop does not wait for it. The instance
 /// still stands after the End: only the disposal removes it, once the masking mark is closed.
 #[tokio::test]

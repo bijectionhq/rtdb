@@ -26,7 +26,7 @@ use crate::protocol::decode::cell::{
     DecodedSuspend, DecodedWriterContinuation, LifecycleDecodeError,
 };
 use crate::cell::heads::route::{BoundHeads, NodeHeads, OpenedScope};
-use crate::cell::lifecycle::{BoundLifecycle, Verb as LifecycleVerb};
+use crate::cell::lifecycle::{BoundLifecycle, LossHoldsOrder, LossHoldsQuestion, Verb as LifecycleVerb};
 use crate::protocol::decode::data::{
     DecodedChangesOpen, DecodedFloorRequest, DecodedFootprintRequest, DecodedRead, DecodedSealedChanges, DecodedSealedRead,
     DecodedEraseStatus, DecodedHandoff, DecodedPinFeed, DecodedRaiseFloor, DecodedReleaseFeedPin, PinFeedOrder, SealedChangeRange, SealedReadDecodeError,
@@ -1746,6 +1746,23 @@ pub async fn resume(backend: &BoundLifecycle, request: proto::ResumeRequest) -> 
         Err(reason) => Answer::Refusal(proto::Refusal::for_verb(verb, reason, true)),
     };
     Ok(proto::ResumeReply { database_id, result: Some(result) })
+}
+
+pub async fn read_loss_holds(backend: &BoundLifecycle, request: proto::ReadLossHoldsRequest) -> Result<proto::LossHoldsReply, Status> {
+    use proto::loss_holds_reply::Answer;
+    let lost = LossHoldsQuestion::try_from(&request)?;
+    let answer = backend.read_loss_holds(lost).await
+        .unwrap_or_else(|reason| Answer::Refusal(proto::Refusal::for_verb(Verb::ReadLossHolds, reason, true)));
+    Ok(proto::LossHoldsReply { database_id: request.lost_database_id, answer: Some(answer) })
+}
+
+pub async fn decide_loss_holds(backend: &BoundLifecycle, request: proto::DecideLossHoldsRequest) -> Result<proto::LossHoldsReply, Status> {
+    use proto::loss_holds_reply::Answer;
+    let order = LossHoldsOrder::try_from(&request)?;
+    let database_id = Bytes::copy_from_slice(order.loss.database.as_bytes());
+    let answer = backend.decide_loss_holds(order).await
+        .unwrap_or_else(|reason| Answer::Refusal(proto::Refusal::for_verb(Verb::DecideLossHolds, reason, true)));
+    Ok(proto::LossHoldsReply { database_id, answer: Some(answer) })
 }
 
 pub(crate) enum WatchRequest {

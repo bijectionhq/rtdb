@@ -22,7 +22,7 @@ pub(crate) struct DisposalRunner {
     deferred: parking_lot::Mutex<HashMap<uuid::Uuid, u32>>,
 }
 
-/// The operator's records of destroyed keeper stores, as the disposal and the writers of one cell read them.
+/// The operator's records of destroyed keeper stores, as the passes and the writers of one cell read them.
 pub(crate) struct RecordedStores {
     records: ControlRecords,
     cell: Cell,

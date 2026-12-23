@@ -89,7 +89,7 @@ impl LifecycleApi {
         Ok((self.now_millis(), key))
     }
 
-    async fn resolve_name_for_db(&self, db: Db) -> Result<DatabaseName> {
+    pub(super) async fn resolve_name_for_db(&self, db: Db) -> Result<DatabaseName> {
         if let Some(binding) = self.desk.records().binding(self.desk.cell(), db).await?
             && let Some(name) = binding.birth.name.as_deref()
         {
@@ -111,6 +111,10 @@ impl LifecycleApi {
             _ => Err(Anomaly::from_code(rtdb_cell_records::errors::READ_ANSWER, "Expected ForkTime answer")),
         }
     }
+
+    pub(super) fn desk(&self) -> &LifecycleDesk { &self.desk }
+
+    pub(super) fn pool(&self) -> &Pool { &self.pool }
 
     pub(super) fn installation_realm(&self) -> Result<rtdb_domain::names::CellName> {
         rtdb_domain::names::CellName::try_from(self.desk.cell().as_str().to_owned())

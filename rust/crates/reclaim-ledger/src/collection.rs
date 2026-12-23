@@ -11,6 +11,7 @@
 //! - [`SegmentRetirement`] (`collection/segment-drops/<db>/<segment>`): fenced extent, sender authority, withdrawal and regional settlement.
 //! - [`KeeperRelease`](keeper_release::KeeperRelease) (`collection/keeper-release/<db>/<segment>/<pool>`): a dropped segment's bytes until every keeper gave them up.
 //! - [`LogKeysRetired`] (`collection/log-keys-retired/<db>`): create-only proof that no key of an ended log is left.
+//! - [`LossHolds`] (`collection/loss-holds/<db>`): whether legal holds let the remains of a declared loss go. Decided once.
 //! - [`KeySweepCursor`] (`collection/key-sweep/<db>`): restartable lexicographic cursor bound to a stable live or terminal sweep scope.
 //! - `collection/segment-demand/<db>`: fresh write identity advertising possible segment work.
 //! - [`RetiredKeyLeases`] (`collection/retired-key-leases/<db>`): bounded keeper-witnessed `L_KEY` lease deadlines
@@ -124,6 +125,7 @@ pub enum CollectionKey {
     SegmentRetirement { database: Uuid, segment: Uuid },
     KeeperRelease { database: Uuid, segment: Uuid, pool: String },
     LogKeysRetired { database: Uuid },
+    LossHolds { database: Uuid },
     KeySweepCursor { database: Uuid },
     SegmentDropCursor { database: Uuid },
     RetiredKeyLeases { database: Uuid },
@@ -145,6 +147,7 @@ impl CollectionKey {
             | Self::SegmentRetirement { database, .. }
             | Self::KeeperRelease { database, .. }
             | Self::LogKeysRetired { database }
+            | Self::LossHolds { database }
             | Self::KeySweepCursor { database }
             | Self::SegmentDropCursor { database }
             | Self::RetiredKeyLeases { database }
@@ -170,6 +173,7 @@ impl CollectionKey {
                 format!("keeper-release/{}/{}/{pool}", database.simple(), segment.simple())
             }
             Self::LogKeysRetired { database } => format!("log-keys-retired/{}", database.simple()),
+            Self::LossHolds { database } => format!("loss-holds/{}", database.simple()),
             Self::KeySweepCursor { database } => format!("key-sweep/{}", database.simple()),
             Self::SegmentDropCursor { database } => format!("segment-drop-cursor/{}", database.simple()),
             Self::SegmentDemand { database } => format!("segment-demand/{}", database.simple()),
@@ -233,6 +237,10 @@ impl CollectionKey {
             "log-keys-retired" => {
                 let database = parse_simple_uuid(tail).ok_or_else(|| bad_key(key, "invalid retired-log database"))?;
                 Self::LogKeysRetired { database }
+            }
+            "loss-holds" => {
+                let database = parse_simple_uuid(tail).ok_or_else(|| bad_key(key, "invalid loss-holds database"))?;
+                Self::LossHolds { database }
             }
             "segment-drop-cursor" => {
                 let database = parse_simple_uuid(tail).ok_or_else(|| bad_key(key, "invalid segment-drop cursor database"))?;
@@ -888,6 +896,7 @@ pub use ending::StoredEnding;
 mod frontier;
 pub mod keeper_release;
 use keeper_release::{DropsCompleted, journal_settles_log};
+mod loss_holds;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod release;
 mod retirement;
@@ -896,6 +905,9 @@ pub use retirement::{SegmentExtent, SegmentRetirementState, SweepStep, settles_b
 #[cfg(test)]
 use retirement::SEGMENT_RETIREMENT_FORMAT;
 use retirement::{Edit as DropEdit, Live as LiveDrop, extent_matches};
+pub use loss_holds::{
+    AboveEnd, LossDecisionRefusal, LossHoldDecision, LossHoldState, LossHolds, LossHoldsAnswer, LossNamed, LossRemains, NoneStandsBasis,
+};
 pub use staged_payload::StagedPayloadKey;
 
 impl SegmentExtent {
@@ -1281,10 +1293,11 @@ impl<'a> CollectionRecords<'a> {
     }
 
     /// Removes the root register of a database whose ending is stored.
-    /// A disposal tombstone authorizes puncture of the former writer's staged payloads before its birth record goes.
+    /// A disposal tombstone authorizes puncture of the former writer's staged payloads before its birth record goes. Those of
+    /// a declared loss wait for the decision about legal holds, and a later call retires them.
     pub async fn delete_root_register(&self, ended: &StoredEnding, time: &rtdb_log::KeeperTime) -> Result<()> {
         let database = ended.database();
-        if self.is_disposed(database).await? {
+        if self.is_disposed(database).await? && !self.loss_remains(ended).await?.kept() {
             self.retire_disposed_payloads(database, time).await?;
         }
         let key = CollectionKey::RootRegister { database }.encode()?;
@@ -1745,7 +1758,37 @@ impl<'a> CollectionRecords<'a> {
         self.retire_local_segments(log, &given_up).await
     }
 
-    /// Drops the keys of every segment a released declared loss left, the lost one among them.
+    /// Drops the keys of the segments of the released loss `named` that hold nothing above its end. A quorum sealed them, and
+    /// the successor continues from them, so they need no decision about legal holds. The last segment stays, and so does the
+    /// one before it where that was given up too, with the members its installation recorded and every other key that a
+    /// listing would find.
+    pub async fn retire_below_lost(&self, log: &DatabaseLog, released: &HistoryGivenUp, named: LossNamed) -> Result<()> {
+        if named.database != log.database() { return Err(malformed_retirement()); }
+        self.recover_segment_leases(log).await?;
+        let (local, ended) = match log.terminal_segments(released).await.map_err(rtdb_log::log_error)? {
+            TerminalSegments::Unconfirmed => return Ok(()),
+            TerminalSegments::Local { segments, ended } => (segments, ended),
+        };
+        let settled: BTreeSet<Uuid> = self.segment_retirements(log.database()).await?.into_iter()
+            .filter(|(_, row)| row.state.deadline().is_some()).map(|(segment, _)| segment).collect();
+        // Newest first: the first is the lost segment. The oldest key goes first, as in a whole retirement.
+        let below: Vec<_> = local.into_iter().skip(1).filter(|segment| segment.end().0 <= named.end).collect();
+        for candidate in below.into_iter().rev() {
+            let id = Uuid::from_u128(candidate.id().0);
+            if settled.contains(&id) { continue; }
+            self.take_over_segment(log, candidate.keepers()).await?;
+            let record = self.edit_segment_drop(log.database(), id, DropEdit::End(terminal_extent(&candidate))).await?
+                .ok_or_else(malformed_retirement)?;
+            if record.state.deadline().is_none() {
+                let acknowledgement = log.drop_terminal_segment(&ended, &candidate).await?;
+                self.acknowledge_segment_drop(log, record.extent, acknowledgement).await?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Drops the keys of every segment a released declared loss left, the lost one among them. Only once the decision about
+    /// legal holds is recorded ([`LossHolds::settled`]).
     pub async fn retire_lost_segments(&self, log: &DatabaseLog, released: &HistoryGivenUp) -> Result<()> {
         self.retire_local_segments(log, released).await
     }

@@ -395,6 +395,10 @@ impl HeadAuthority for Trace {
 
 
     async fn lost_erases(&self, _db: Db) -> Result<crate::lifecycle::desk::LostErases> { Ok(Default::default()) }
+    async fn loss_holds(&self, _: Db) -> Result<Option<crate::lifecycle::desk::LossHolds>> { Ok(None) }
+    async fn decide_loss_holds(
+        &self, _: crate::lifecycle::desk::LossNamed, _: crate::lifecycle::desk::LossHoldDecision,
+    ) -> Result<crate::lifecycle::desk::LossHoldsAnswer> { Ok(crate::lifecycle::desk::LossHoldsAnswer::NotOpen) }
     async fn restore_points(&self, _db: Db) -> Result<RestorePoints> {
         self.events.lock().push("points".into());
         Ok(RestorePoints {

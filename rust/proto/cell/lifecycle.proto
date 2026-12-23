@@ -827,3 +827,118 @@ message ResumeReply {
     rtdb.data.v1.Refusal refusal = 2;
   }
 }
+
+// ReadLossHolds and DecideLossHolds. What is left of a lost database waits for a decision about legal holds. The first
+// answers how that stands. The second records what the owner of the holds decided about exactly one loss, and what is left
+// can be destroyed at any moment after that. An exact repeat answers the same, any other second decision is refused.
+// Both need a grant for this act alone that covers exactly the lost database, by its id and its birth key, and a caller in
+// that database's audience. Coverage of the whole cell is refused. A database that this cell does not know is refused
+// Forbidden, as one without the right is.
+
+// One loss. A database is lost at most once.
+message LossNamed {
+  // The Cell's name. Another one is refused OTHER_LOSS.
+  string cell = 1;
+  bytes lost_database_id = 2;
+  // The successor that the End of the lost log names. It stays this one when the successor is lost too.
+  bytes successor_database_id = 3;
+  // Required: the position up to which the successor continues the lost history. The End of the lost log can name a higher
+  // one, where two segments were lost.
+  optional uint64 end = 4;
+}
+
+message ReadLossHoldsRequest {
+  string cell = 1;
+  bytes lost_database_id = 2;
+}
+
+message DecideLossHoldsRequest {
+  // As ReadLossHolds answered it.
+  LossNamed loss = 1;
+  LossHoldDecision decision = 2;
+}
+
+// "A hold stands" is no decision and is not sent: without one, everything stays.
+message LossHoldDecision {
+  // Why the owner can say that no hold stands, although it cannot read the lost commits.
+  enum Basis {
+    // Refused as an invalid request.
+    BASIS_UNSPECIFIED = 0;
+    // It had read every commit up to `end`, and there was none above it. Refused while `above_end` is unknown.
+    READ_TO_END = 1;
+    // Nobody was ever told of a hold that the owner's own record lacks. RTDB cannot check it.
+    CONFIRMED_BY_CUSTODY = 2;
+  }
+  // No hold stood at `position` of `database_id`, the commit in which the owner read its holds and wrote that this loss is
+  // decided. No hold that covers the remains can be committed after it. RTDB records it, and checks only that a position
+  // in the successor lies above `end`.
+  message NoneStands {
+    bytes database_id = 1;
+    optional uint64 position = 2;
+    Basis basis = 3;
+  }
+  // The holds that stand were released for this loss by a signed statement, named by its 32-byte digest. RTDB checks no
+  // signature and cannot give the statement back.
+  message Released { bytes statement_digest = 1; }
+  // The database belonged to no installation, so no hold can cover it.
+  message NoInstallation {}
+  oneof decision {
+    NoneStands none_stands = 1;
+    Released released = 2;
+    NoInstallation no_installation = 3;
+  }
+}
+
+message LossHoldState {
+  message Waiting { sint64 since_micros = 1; }
+  message Decided {
+    LossHoldDecision decision = 1;
+    sint64 since_micros = 2;
+  }
+  // RTDB established that nothing of the remains exists any more. No decision is recorded or needed.
+  message NothingLeft { sint64 since_micros = 1; }
+  oneof state {
+    Waiting waiting = 1;
+    Decided decided = 2;
+    NothingLeft nothing_left = 3;
+  }
+}
+
+message LossHolds {
+  enum AboveEnd {
+    ABOVE_END_UNSPECIFIED = 0;
+    // The lost segment was sealed at `end`.
+    NOTHING_ACKNOWLEDGED = 1;
+    // A quorum can have acknowledged commits above `end` before it was lost.
+    UNKNOWN = 2;
+  }
+  LossNamed loss = 1;
+  AboveEnd above_end = 2;
+  LossHoldState state = 3;
+}
+
+message LossHoldsRefused {
+  enum Reason {
+    REASON_UNSPECIFIED = 0;
+    OTHER_LOSS = 1;
+    UNREAD_ABOVE_END = 2;
+    READ_TOO_EARLY = 3;
+    ALREADY_DECIDED = 4;
+  }
+  Reason reason = 1;
+  // The decision that stands. Present with ALREADY_DECIDED only.
+  LossHoldState.Decided standing = 2;
+}
+
+message LossHoldsReply {
+  bytes database_id = 100;
+  // No loss of this database waits yet. It is no decision: ask, or send it, again later.
+  message NotOpen {}
+  oneof answer {
+    LossHolds holds = 1;
+    NotOpen not_open = 2;
+    // Nothing was recorded or changed.
+    LossHoldsRefused refused = 3;
+    rtdb.data.v1.Refusal refusal = 4;
+  }
+}

@@ -117,6 +117,8 @@ pub enum LifecycleOutcome {
     QuarantineCleared {
         database: Db,
     },
+    /// What a decision about the legal holds on a lost log's remains came to. No receipt keeps it: its own record does.
+    LossHolds(rtdb_reclaim_ledger::collection::LossHoldsAnswer),
     CensusRegisterEdited {
         database: Db,
     },
@@ -201,14 +203,15 @@ pub struct DropPlan {
 }
 
 /// What the operator who declares a loss answers about legal holds. The commits after the surviving point exist nowhere
-/// else, and the loss destroys the keys of their log. RTDB keeps no record of the holds in force, so it records the answer
-/// and judges nothing.
+/// else. RTDB keeps no record of the holds in force, so it records the answer and judges nothing. The answer releases nothing:
+/// what is left of the lost log stays until a later decision about exactly this loss
+/// ([`rtdb_reclaim_ledger::collection::LossHolds`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum LossHolds {
     /// The operator looked, and no legal hold is known that can cover a commit after the surviving point.
     NoneKnown,
-    /// A legal hold may cover such commits, or nobody could find out, and the loss is accepted all the same.
+    /// A legal hold may cover such commits, or nobody could find out, and the database is declared lost all the same.
     LossAccepted,
 }
 

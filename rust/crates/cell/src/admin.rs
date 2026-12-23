@@ -91,9 +91,9 @@ pub enum Request {
     /// time it was made, in Unix milliseconds as 8 big-endian bytes, and then 24 random bytes. Any other form, such as a
     /// digest, is refused `rtdb.multi/loss-retry-key`. A key of a loss never expires.
     /// Repeat a call without an answer with the same key and statement: any operator then gets the one outcome. The key refuses any other statement, and a head that moved on needs a new key.
-    /// It ends the lost log for good: its keys are destroyed soon after the successor has its first root, and an encrypted copy made before cannot be read after that. RTDB looks at no legal hold, so `holds` says what the
-    /// operator found: `none_known`, or `loss_accepted` when one may cover commits after the surviving point or nobody can tell.
-    /// A call without it is refused. The End keeps the answer, who gave it and when.
+    /// It ends the lost log for good. The last segment and its key stay until `DecideLossHolds` records a decision about exactly this loss. After that its keys are destroyed, and an encrypted copy made before cannot be read.
+    /// `holds` says what the operator found about legal holds: `none_known`, or `loss_accepted` when one may cover commits after the surviving point or nobody can tell.
+    /// A call without it is refused. The End keeps the answer, who gave it and when. It is a statement only, and it releases nothing.
     /// `replaced` names every member of the segment before, and only when those are gone for good too and no checkpoint covers
     /// that segment's end. The successor then starts at the newest checkpoint, and acknowledged commits above it are lost.
     /// When only a pending restore lost its keepers and `keepers` names them, the call gives that restore up, declares nothing

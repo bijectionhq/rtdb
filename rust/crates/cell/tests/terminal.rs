@@ -110,6 +110,10 @@ impl HeadAuthority for StubHeads {
     async fn edit_census_register(&self, _: Db, _: CensusRegister) -> Result<()> { Ok(()) }
     async fn restore_points(&self, _: Db) -> Result<RestorePoints> { unreachable!() }
     async fn lost_erases(&self, _: Db) -> Result<rtdb_cell::lifecycle::desk::LostErases> { unreachable!() }
+    async fn loss_holds(&self, _: Db) -> Result<Option<rtdb_cell::lifecycle::desk::LossHolds>> { unreachable!() }
+    async fn decide_loss_holds(
+        &self, _: rtdb_cell::lifecycle::desk::LossNamed, _: rtdb_cell::lifecycle::desk::LossHoldDecision,
+    ) -> Result<rtdb_cell::lifecycle::desk::LossHoldsAnswer> { unreachable!() }
     async fn head_view(&self, db: Db) -> Result<Option<HeadView>> {
         Ok(self.standings.lock().get(&db).cloned().map(|(v, p, s)| HeadView {
             version: v,

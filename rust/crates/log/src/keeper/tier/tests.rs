@@ -2292,6 +2292,74 @@ async fn a_member_that_comes_back_before_the_end_is_written_refuses_the_loss() {
     assert!(matches!(&ended, Head::End { end: at, .. } if *at == end.through));
 }
 
+/// A loss that gave up two segments, each on keepers of its own. The End stands above the point where the successor starts,
+/// and only its control record says where that is. A log that cannot read that record names no start. The remains are gone
+/// only once every member of both segments is: the older segment holds acknowledged commits as well.
+#[tokio::test(start_paused = true)]
+async fn a_loss_of_two_segments_names_its_start_and_is_gone_only_when_both_are() {
+    use crate::{lost_end::{LostEnd, LostSegment, Survivor}, unread::NoneDestroyed};
+    use logkeeper_contract::{Ending, LossEvidence, Lsn, Record, RootBasis};
+
+    let cell = CellId::new("cell").unwrap();
+    let pool = logkeeper_testkit::test_pool("pool");
+    let keepers = MemoryKeepers::new(6, 3, 1000).in_cell(cell.clone()).unwrap();
+    let (registers, keys) = (Arc::new(MemoryRegisters::new()), Arc::new(MemorySegmentKeys::new()));
+    let members = keepers.members();
+    let (before, last) = members.split_at(3);
+    let on = |members: &[logkeeper_contract::Member], scoped: bool| {
+        let port = keepers.port([1; 32], NodeId(1), cell.clone(), pool.clone());
+        let tier = LogTier::new(
+            super::KeeperBoundary::standard(port.clone(), Placement::Static(members.to_vec())),
+            registers.clone(), cell.clone(), pool.clone(), 1000, LogConfig::new(Q), keepers.identities(), keys.clone(),
+            Arc::new(NoRoots), crate::keeper::node_ports(&rtdb_effects::system::effects()),
+        ).unwrap();
+        let log = crate::PoolLog::new(tier.log().unwrap(), keepers.identities(), crate::CellLimits::TEST_DEFAULT, Scope {
+            cell: cell.clone(), pool: pool.clone(),
+        });
+        let log = if scoped { log.with_scoped_heads(tier.scoped_heads()) } else { log };
+        log.with_own_keepers(port).database(uuid::Uuid::from_u128(91))
+    };
+    let (older, log) = (on(before, true), on(last, true));
+    let mut head = older.create(Bytes::from_static(b"root")).await.unwrap();
+    for (position, sealer) in [(1, &older), (2, &log)] {
+        let Sealed::Hot { head: hot, writer } = sealer.seal_hot_decided(&head).await.unwrap() else { panic!("a hot seal") };
+        writer.send(Lsn(position), vec![Record::plain(Bytes::from_static(b"x"), [0; 32])]).unwrap().await.unwrap();
+        head = hot;
+    }
+    let hot = head.value.segment().unwrap().genesis;
+    let end = hot.replaced_end().unwrap();
+    for member in &members { keepers.stop(member.keeper); }
+    tokio::time::sleep(2 * Q).await;
+
+    let given_up = log.account_replaced(&hot, Lsn(1), &Shredded(before.to_vec())).await.unwrap().unwrap();
+    let record = serde_json::json!({
+        "predecessor": head.version.0, "segment": LostSegment::of(&hot),
+        "survivor": Survivor::of(&RootBasis::Empty).unwrap(), "given_up": given_up,
+    });
+    let successor = uuid::Uuid::from_u128(92);
+    log.seal_terminal_at(head.version, Next::End(Ending::Lost {
+        evidence: LossEvidence {
+            keepers: last.iter().map(|member| member.keeper).collect(), statement: Bytes::from_static(b"both segments are gone"),
+        },
+        durable: Some(end), successor: Some(crate::log_address::successor_ref(pool.clone(), successor)),
+    }), record.to_string().into()).await.unwrap();
+
+    let ended = log.head().await.unwrap();
+    let lost = LostEnd::checked(log.database(), &ended.value).unwrap();
+    assert_eq!((lost.end(), lost.durable(), lost.sealed_at_end()), (1, None, false), "the End alone shows no start");
+    assert_eq!(log.surviving(&ended, lost).await.unwrap().durable(), Some(0), "the first commit is among what was given up");
+    assert_eq!(on(last, false).surviving(&ended, lost).await.unwrap().durable(), None, "without the record no start is made up");
+
+    assert!(!log.lost_segments_stored_nowhere(&ended, &NoneDestroyed).await.unwrap(), "silence proves nothing");
+    for one in [last, before] {
+        assert!(!log.lost_segments_stored_nowhere(&ended, &Shredded(one.to_vec())).await.unwrap(), "the other segment can come back");
+    }
+    let all = Shredded(members.clone());
+    assert!(log.lost_segments_stored_nowhere(&ended, &all).await.unwrap());
+    keepers.restart(before[0].keeper);
+    assert!(!log.lost_segments_stored_nowhere(&ended, &all).await.unwrap(), "a member that answers outranks its record");
+}
+
 /// Registers whose writes of the armed key all fail before they land, as if the process ended there.
 #[derive(Default)]
 struct CutBeforeWrite {

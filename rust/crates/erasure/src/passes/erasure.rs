@@ -637,7 +637,7 @@ pub enum ErasureIncident {
     /// and the erase has to be repeated there.
     OwedErase { incident: rtdb_lineage::lineage::owed_erase::OwedErase },
     /// A dropped database is kept because part of its log is not certified, or because a fence instance it issued can no
-    /// longer be settled. `wait` says why, and what ends the wait or that nothing in RTDB can.
+    /// longer be settled, or a lost one because nobody decided about legal holds. `wait` says why, and what ends the wait or that nothing in RTDB can.
     DisposalWaits { database: Uuid, wait: super::collection::disposal_evidence::UnreadWait },
     /// A suspended `database` has still not read its segment ending at `end`, so has not dropped it, within
     /// [`DEADLINE_MARGIN`] of `erase_by`, the earliest deadline of the erases it holds open.
@@ -771,7 +771,7 @@ impl ErasureIncident {
             }
             Self::DisposalWaits { database, wait } => {
                 tracing::error!(metric = IncidentKind::DisposalWaits.metric(), %database, %wait,
-                    "A dropped database is kept, and its disposal waits");
+                    "An ended database is kept, and its disposal waits");
                 (IncidentKind::DisposalWaits, Some(*database))
             }
             Self::SuspendedSegmentUnread { database, end, erase_by } => {

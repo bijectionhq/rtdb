@@ -1,6 +1,8 @@
 mod hosted;
+mod loss_holds;
 
 use hosted::LifecycleApi;
+pub(crate) use loss_holds::{LossHoldsOrder, LossHoldsQuestion};
 use crate::protocol::decode::cell::{hold_decision, DecodedAttach, DecodedCreate, DecodedDrop, DecodedFork, DecodedListForks, DecodedReadSuspension, DecodedRestore, DecodedResume, DecodedSealTerminal, DecodedSuspend};
 
 use std::{fmt, sync::Arc};

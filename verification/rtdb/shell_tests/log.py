@@ -459,6 +459,48 @@ class LogShellTests(ShellCase):
             kind.replace("Kind::Incorrect(IncorrectKind::Invalid)", "Kind::Conflict(ConflictKind::Conflict)"),
         ))
 
+    def test_the_remains_of_a_loss_wait_for_a_decision_about_exactly_that_loss(self):
+        for law, original, replacement in (
+            ("only a fence of the lost segment itself says that nothing was acknowledged above the end",
+             " && checkpoint.genesis().id() == lost)", ")"),
+            ("only a fence of the lost segment itself says that nothing was acknowledged above the end",
+             "if matches!(checkpoint.evidence, CheckpointEvidence::Sealed { .. }) && ", "if "),
+            ("a loss whose start nobody can read is told by each pass",
+             "self.read_loss(log.database(), log.surviving(head, lost).await)?", "log.surviving(head, lost).await?"),
+            ("a loss whose start nobody can read is told by each pass",
+             "if lost.is_none_or(|lost| lost.durable().is_some()) { return read; }", "return read;"),
+            ("a loss whose start nobody can read is told by each pass",
+             "            Err(error) => Some(error.code.name.to_string()),\n        };", "            Err(_) => return read,\n        };"),
+            ("the last segment of a lost log goes only once its loss is settled",
+             "            LostLog::Held if kept => {\n                records.retire_below_lost(log, &released, LossNamed::of(lost)?).await?;\n                Ok(false)\n            }\n", ""),
+            ("the last segment of a lost log goes only once its loss is settled",
+             "if !records.loss_leaves_objects(lost).await? && log.lost", "if log.lost"),
+            ("the disposal of a lost database sweeps nothing before its loss is settled",
+             "collection.loss_remains(&ended).await?.kept() || ", ""),
+            ("a final retirement keeps what only an undecided loss can name",
+             "expanded, &claims, &BTreeSet::new(), remains,", "expanded, &claims, &BTreeSet::new(), LossRemains::Free,"),
+            ("a final retirement keeps what only an undecided loss can name",
+             "        recorded.retain(|key| !claims.get(key).is_some_and(|claims| remains.keeps(claims)));\n", ""),
+            ("nobody may ask or decide about a loss before that act has an access bit of its own",
+             "{ Err(Reason::Forbidden(Empty {})) }", "{ Ok(()) }"),
+            ("a segment that holds commits above the start of the successor waits for the decision about holds",
+             ".filter(|segment| segment.end().0 <= named.end)", ""),
+            ("the end of a loss is where its successor starts, and a loss that does not say it is refused",
+             "lost.durable().ok_or_else(malformed_retirement)?", "lost.end()"),
+            ("a loss leaves nothing only once no keeper of either segment that it gave up holds any of it",
+             "[Some(last), replaced]", "[Some(last)]"),
+            ("both calls about a loss take their right first",
+             "        self.admit_loss_holds(Db(order.loss.database))?;\n", ""),
+        ):
+            self.check_rejected_replacements("lost-roots", law, original, (replacement,))
+        self.check_rejected_replacements("reclaim-wiring", "orphan collection deletes only on the kernel Delete",
+            "if remains.keeps(claims_of_key) {", ("if false {",))
+        for shell, law in (
+            ("reclaim-wiring", "retirement settlement refreshes the roots and deletes only on the kernel Delete, with every reader but a finally retired owner"),
+            ("shared-reach", "an exact object the same record adds stays out of collection"),
+        ):
+            self.check_rejected_replacements(shell, law, "at.is_some() || remains.keeps(claims) || ", ("at.is_some() || ",))
+
     def test_loss_release_cannot_bypass_a_witness_or_disposal_guard(self):
         for law, original, replacement in (
             ("the release refuses an unrooted successor before any release edit",
@@ -567,8 +609,8 @@ class LogShellTests(ShellCase):
             ("a database without a head is not told as kept",
              "Err(Refusal::NotFound) => return Ok(LossRead::NoHead),", "Err(Refusal::NotFound) => return Ok(LossRead::NotLost),"),
             ("the collector locates the declared predecessor and obtains its checked log witness",
-             "let Some(ended) = pool.lost_end(lost).await? else { return Ok(collected) };",
-             "let Some(ended) = pool.lost_end(db).await? else { return Ok(collected) };"),
+             "let Some(ended) = reclamation.read_loss(lost, pool.lost_end(lost).await)? else { return Ok(collected) };",
+             "let Some(ended) = reclamation.read_loss(lost, pool.lost_end(db).await)? else { return Ok(collected) };"),
             ("the retirement snapshot settles ordinary records before final retirement",
              "self.settle_records(&mut family, db, records).await?",
              "self.settle_records(&mut family, db, collection.retirements(db).await?).await?"),

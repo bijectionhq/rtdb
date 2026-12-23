@@ -2,10 +2,36 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/adapter-server/src/cell/lifecycle/loss_holds.rs"
+      ],
+      "require": {
+        "nobody may ask or decide about a loss before that act has an access bit of its own": "fn admit_loss_holds\\(&self, _lost: Db\\) -> Reply<\\(\\)> \\{ Err\\(Reason::Forbidden\\(Empty \\{\\}\\)\\) \\}",
+        "both calls about a loss take their right first": "async fn read_loss_holds\\([^)]*\\) -> Reply<Answer> \\{\\s*self\\.admit_loss_holds\\(asked\\.database\\)\\?;[\\s\\S]*?async fn decide_loss_holds\\([^)]*\\) -> Reply<Answer> \\{\\s*self\\.admit_loss_holds\\(Db\\(order\\.loss\\.database\\)\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/reclaim-ledger/src/collection/loss_holds.rs"
+      ],
+      "require": {
+        "the end of a loss is where its successor starts, and a loss that does not say it is refused": "let end = lost\\.durable\\(\\)\\.ok_or_else\\(malformed_retirement\\)\\?;\\s*Ok\\(Self \\{ database: lost\\.db\\(\\), successor: lost\\.successor\\(\\), end \\}\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/log/src/unread.rs"
+      ],
+      "require": {
+        "a loss leaves nothing only once no keeper of either segment that it gave up holds any of it": "for named in \\[Some\\(last\\), replaced\\]\\.into_iter\\(\\)\\.flatten\\(\\) \\{\\s*match self\\.stored_nowhere\\(&named, named\\.base\\.0, destroyed\\)\\.await \\{\\s*Ok\\(_\\) => \\{\\}\\s*Err\\(Stop::Undecided\\(_\\)\\) => return Ok\\(false\\),"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/log/src/lost_end.rs"
       ],
       "require": {
-        "the loss witness requires a checked loss naming a successor": "impl\\s+LostEnd\\s+\\{[\\s\\S]*?match\\s+head\\s+\\{\\s+Head::End\\s+\\{\\s+end,\\s+basis,\\s+cause:\\s+EndCause::Lost\\s+\\{\\s+successor:\\s+Some\\(successor\\)\\s+\\},\\s+last_masking,\\s+\\.\\.\\s+\\}\\s+=>\\s+\\{[\\s\\S]*?Ok\\(Self\\s+\\{\\s+db,\\s+successor:\\s+crate::log_address::successor\\(successor\\)\\.1,\\s+end:\\s+end\\.0,\\s+last_masking:\\s+last_masking\\.0,\\s+durable\\s+\\}\\)\\s+\\}\\s+_\\s+=>\\s+Err\\(Anomaly::from_code\\(crate::errors::MULTI_NOT_LOST,"
+        "only a fence of the lost segment itself says that nothing was acknowledged above the end": "let sealed_at_end = matches!\\(basis, RootBasis::Lost \\{ durable, certificate \\} if seals\\(durable, certificate\\.segment\\)\\);[\\s\\S]*?fn seals\\(durable: &DurablePoint, lost: SegmentId\\) -> bool \\{\\s*matches!\\(durable, DurablePoint::Checkpoint\\(checkpoint\\)\\s*if matches!\\(checkpoint\\.evidence, CheckpointEvidence::Sealed \\{ \\.\\. \\}\\) && checkpoint\\.genesis\\(\\)\\.id\\(\\) == lost\\)\\s*\\}",
+        "the loss witness requires a checked loss naming a successor": "impl\\s+LostEnd\\s+\\{[\\s\\S]*?match\\s+head\\s+\\{\\s+Head::End\\s+\\{\\s+end,\\s+basis,\\s+cause:\\s+EndCause::Lost\\s+\\{\\s+successor:\\s+Some\\(successor\\)\\s+\\},\\s+last_masking,\\s+\\.\\.\\s+\\}\\s+=>\\s+\\{[\\s\\S]*?Ok\\(Self\\s+\\{\\s+db,\\s+successor:\\s+crate::log_address::successor\\(successor\\)\\.1,\\s+end:\\s+end\\.0,\\s+last_masking:\\s+last_masking\\.0,\\s+durable,\\s+sealed_at_end\\s+\\}\\)\\s+\\}\\s+_\\s+=>\\s+Err\\(Anomaly::from_code\\(crate::errors::MULTI_NOT_LOST,"
       }
     },
     {
@@ -22,6 +48,7 @@
       ],
       "require": {
         "the successor witness uses a live registration in its own registry": "pub\\s+async\\s+fn\\s+has_published_root\\(\\&self,\\s+database:\\s+Uuid\\)\\s+\\->\\s+Result<bool>\\s+\\{\\s+Ok\\(self\\.read_root_register\\(database\\)\\.await\\?\\.is_some_and\\(\\|register\\|\\s+register\\.root_published\\(\\)\\.next\\(\\)\\.is_some\\(\\)\\)\\)",
+        "a segment that holds commits above the start of the successor waits for the decision about holds": "local\\.into_iter\\(\\)\\.skip\\(1\\)\\.filter\\(\\|segment\\| segment\\.end\\(\\)\\.0 <= named\\.end\\)\\.collect\\(\\);",
         "unregistered databases report writer epoch zero": "pub\\s+async\\s+fn\\s+registered_epoch\\(\\&self,\\s+database:\\s+Uuid\\)\\s+\\->\\s+Result<u64>\\s+\\{\\s+Ok\\(self\\.read_root_register\\(database\\)\\.await\\?\\.map_or\\(0,\\s+\\|register\\|\\s+register\\.epoch\\)\\)\\s+\\}",
         "collection walks registered live roots": "pub fn protected\\(&self\\) -> impl Iterator<Item = &RegisteredRoot> \\{\\s+self\\.covered\\.iter\\(\\)\\.map\\(\\|record\\| &record\\.root\\)\\.chain\\(&self\\.pending\\)\\s*\\}"
       }
@@ -35,6 +62,10 @@
         "a collected loss cannot restart the release": "pub\\s*async\\s*fn\\s*release_lost\\(\\&self,\\s*lost:\\s*rtdb_log::lost_end::LostEnd\\)\\s*\\->\\s*std::result::Result<Collected,\\s*LossReleaseRefusal>\\s*\\{[\\s\\S]*?let\\s*db_id\\s*=\\s*lost\\.db\\(\\);\\s*match\\s*disposal\\(store,\\s*db_id\\)\\.await\\?\\s*\\{\\s*Disposal::Absent\\s*if\\s*!lineage::exists\\(store,\\s*db_id\\)\\.await\\?\\s*=>\\s*return\\s*Ok\\(Collected::default\\(\\)\\),\\s*Disposal::Disposing\\s*=>\\s*return\\s*Ok\\(self\\.dispose_pass\\(db_id,\\s*None\\)\\.await\\?\\.0\\),\\s*Disposal::Absent\\s*\\|\\s*Disposal::Undisposed\\s*=>\\s*\\{\\}\\s*\\}[\\s\\S]*?self\\.admit_loss\\(lost,\\s*None\\)\\.await\\?;",
         "the retirement snapshot settles ordinary records before final retirement": "let\\s+records\\s+=\\s+collection\\.retirements\\(db\\)\\.await\\?;\\s+let\\s+mut\\s+family\\s+=\\s+Reachability::of\\(self,\\s+db\\)\\.await\\?;\\s+let\\s+mut\\s+collected\\s+=\\s+self\\.settle_records\\(&mut\\s+family,\\s+db,\\s+records\\)\\.await\\?;[\\s\\S]*?self\\.settle_final_retirement\\(&mut\\s+family,\\s+db,\\s+&final_record\\)\\.await\\?;",
         "a checked drop releases only the predecessor that names it": "if\\s*lost\\.successor\\(\\)\\s*!=\\s*dropped\\.db\\(\\)\\s*\\|\\|\\s*CollectionRecords::new\\(store\\)\\.has_final_retirement\\(db_id\\)\\.await\\?\\s*\\{\\s*return\\s*Ok\\(\\(\\)\\);\\s*\\}\\s*match\\s*disposal\\(store,\\s*db_id\\)\\.await\\?\\s*\\{\\s*Disposal::Absent\\s*if\\s*!lineage::exists\\(store,\\s*db_id\\)\\.await\\?\\s*=>\\s*Ok\\(\\(\\)\\),\\s*Disposal::Disposing\\s*=>\\s*Ok\\(\\(\\)\\),\\s*Disposal::Absent\\s*\\|\\s*Disposal::Undisposed\\s*=>\\s*self\\.admit_loss\\(lost,\\s*Some\\(dropped\\)\\)\\.await",
+        "a loss whose start nobody can read is told by each pass": "let lost = self\\.read_loss\\(log\\.database\\(\\), log\\.surviving\\(head, lost\\)\\.await\\)\\?;[\\s\\S]*?if lost\\.is_none_or\\(\\|lost\\| lost\\.durable\\(\\)\\.is_some\\(\\)\\) \\{ return read; \\}\\s*None\\s*\\}\\s*Err\\(error\\) => Some\\(error\\.code\\.name\\.to_string\\(\\)\\),\\s*\\};\\s*super::erasure::ErasureIncident::DisposalWaits \\{ database, wait: disposal_evidence::UnreadWait::LossStart \\{ code \\} \\}\\s*\\.raise\\(self\\.storage\\.incidents\\(\\)\\);",
+        "the last segment of a lost log goes only once its loss is settled": "let kept = self\\.keeps_loss\\(&records, log, &head, lost\\)\\.await\\?;\\s*match left \\{\\s*LostLog::Settled\\(_\\) => Ok\\(true\\),\\s*LostLog::Unnamed => Ok\\(false\\),\\s*LostLog::Held if kept => \\{\\s*records\\.retire_below_lost\\(log, &released, LossNamed::of\\(lost\\)\\?\\)\\.await\\?;\\s*Ok\\(false\\)\\s*\\}\\s*LostLog::Held => \\{\\s*records\\.retire_lost_segments\\(log, &released\\)\\.await\\?;[\\s\\S]*?async fn keeps_loss\\([\\s\\S]*?if holds\\.settled\\(\\) \\{ return Ok\\(false\\); \\}\\s*if !records\\.loss_leaves_objects\\(lost\\)\\.await\\? && log\\.lost_segments_stored_nowhere\\(head, self\\.destroyed\\)\\.await\\? \\{",
+        "the disposal of a lost database sweeps nothing before its loss is settled": "if let Some\\(ended\\) = collection\\.stored_ending\\(db_id\\)\\.await\\?\\s*&& ended\\.ending\\(\\) == DisposalEnd::DeclaredLoss\\s*&& \\(collection\\.loss_remains\\(&ended\\)\\.await\\?\\.kept\\(\\) \\|\\| collection\\.holds_staged_payloads\\(db_id\\)\\.await\\?\\)\\s*\\{\\s*return Ok\\(\\(collected, DisposalProgress::Remaining \\{ until: self\\.next_disposal_pass\\(\\) \\}\\)\\);\\s*\\}\\s*let swept = self\\.sweep_disposed\\(",
+        "a final retirement keeps what only an undecided loss can name": "let remains = self\\.loss_remains\\(db\\)\\.await\\?;\\s*let named = recorded\\.len\\(\\);\\s*recorded\\.retain\\(\\|key\\| !claims\\.get\\(key\\)\\.is_some_and\\(\\|claims\\| remains\\.keeps\\(claims\\)\\)\\);[\\s\\S]*?None, recorded, seals, expanded, &claims, &BTreeSet::new\\(\\), remains,\\s*\\)\\.await\\?;",
         "the release refuses an unrooted successor before any release edit": "match\\s*disposal_evidence::verdict\\(self,\\s*database,\\s*Ending::Loss\\s*\\{\\s*lost,\\s*successor_ended\\s*\\}\\)\\.await\\?\\s*\\{[\\s\\S]*?DisposalVerdict::Await\\(reason\\)\\s*=>\\s*return\\s*Err\\(LossReleaseRefusal::Await\\(reason\\)\\),[\\s\\S]*?DisposalVerdict::Retire\\(plan\\)\\s*=>\\s*\\{\\s*(?://[^\\n]*\\n\\s*)*self\\.settle_birth_attempts\\(lost\\.db\\(\\)\\)\\.await\\?;\\s*if\\s*!super::owed_erase::record_lost_erases\\(self\\.storage,\\s*lost\\)\\.await\\?\\s*\\{\\s*return\\s*Err\\(LossReleaseRefusal::Await\\(rtdb_reclaim::AwaitReason::LineageHoldsRemain\\)\\);\\s*\\}\\s*self\\.record_disposal\\(plan\\.database,\\s*DisposalEnd::DeclaredLoss,\\s*plan\\.include_root_objects\\)\\.await\\?;",
         "the release records retired objects before marking and deregistering": "let\\s+mut\\s+retired\\s+=\\s+self\\.ended_reach\\(db_id\\)\\.await\\?;[\\s\\S]*?records\\.write_final_retirement\\(&record\\)\\.await\\?;[\\s\\S]*?self\\.record_disposal\\(plan\\.database,\\s+DisposalEnd::DeclaredLoss,\\s+plan\\.include_root_objects\\)\\.await\\?;\\s+if\\s+let\\s+Some\\(parent\\)\\s+=\\s+plan\\.parent_for_tombstone\\s+\\{\\s+records\\.write_tombstone\\(plan\\.database,\\s+parent,\\s+DisposalEnd::DeclaredLoss\\)\\.await\\?;\\s+\\}[\\s\\S]*?if\\s+!self\\.fork_uploads_in_flight\\(database\\)\\.await\\?\\s+\\{\\s+self\\.delete_root_register_with_leases\\(database\\)\\.await\\?;\\s+\\}",
         "live registry open edges and birth roots all count as current": "(?s)live: checkpoint\\.protected\\(\\)\\.map\\(\\|&\\(at, digest\\)\\| \\(member, at, digest\\)\\)\\.collect\\(\\),.*?let checkpoint = CollectionRecords::new\\(store\\)\\.read_root_register\\(member\\)\\.await\\?;\\s*Ok\\(retained_cut\\(member, checkpoint\\.as_ref\\(\\)\\)\\).*?let register = records\\.read_root_register\\(member\\)\\.await\\?;\\s*let pending[^;]+;\\s*let mut cut = retained_cut\\(member, register\\.as_ref\\(\\)\\);\\s*admit_entries\\(0, cut\\.live\\.len\\(\\), limit\\)\\?;\\s*let manifest = lineage::lineage\\(store, member\\)\\.await\\?;\\s*let fork_pins: BTreeSet<_> = manifest\\.edges\\.values\\(\\)\\.flat_map\\(\\|edge\\| edge\\.pinned\\(\\)\\)\\s*\\.map\\(\\|&\\(at, digest\\)\\| \\(member, at, digest\\)\\)\\.collect\\(\\);\\s*cut\\.live\\.extend\\(fork_pins\\.iter\\(\\)\\.copied\\(\\)\\);\\s*let \\(mut unborn, mut ended\\) = \\(false, false\\);\\s*let birth = if !disposed && cut\\.published\\.is_empty\\(\\) && !records\\.has_final_retirement\\(member\\)\\.await\\? \\{\\s*match covered_image\\(store, member, &cut\\)\\.await\\? \\{\\s*Some\\(durable_roots::ColdRoot::Fork\\(fork\\)\\) => Some\\(\\(fork\\.catalog_owner\\(\\), fork\\.at, fork\\.catalog_root\\(\\)\\.digest\\)\\),\\s*Some\\(durable_roots::ColdRoot::Root\\(root\\)\\) => Some\\(\\(member, root\\.root_publish\\.through\\.0, root\\.root_publish\\.root\\)\\),\\s*Some\\(durable_roots::ColdRoot::Imported\\(imported\\)\\) => Some\\(\\(imported\\.owner, 0, imported\\.root_publish\\.root\\)\\),.*?cut\\.live\\.extend\\(birth\\);\\s*admit_entries\\(0, cut\\.live\\.len\\(\\), limit\\)\\?;",
@@ -71,7 +102,7 @@
         "rust/crates/erasure/src/passes/collection.rs"
       ],
       "require": {
-        "the collector locates the declared predecessor and obtains its checked log witness": "let\\s+Some\\(lost\\)\\s+=\\s+reclamation\\.lost_predecessor\\(db\\)\\.await\\?\\s+else\\s+\\{\\s+return\\s+Ok\\(collected\\)\\s+\\};\\s+let\\s+Some\\(ended\\)\\s+=\\s+pool\\.lost_end\\(lost\\)\\.await\\?\\s+else\\s+\\{\\s+return\\s+Ok\\(collected\\)\\s+\\};\\s+match\\s+reclamation\\.release_lost\\(ended\\)\\.await\\s+\\{"
+        "the collector locates the declared predecessor and obtains its checked log witness": "let\\s+Some\\(lost\\)\\s+=\\s+reclamation\\.lost_predecessor\\(db\\)\\.await\\?\\s+else\\s+\\{\\s+return\\s+Ok\\(collected\\)\\s+\\};\\s+let\\s+Some\\(ended\\)\\s+=\\s+reclamation\\.read_loss\\(lost,\\s+pool\\.lost_end\\(lost\\)\\.await\\)\\?\\s+else\\s+\\{\\s+return\\s+Ok\\(collected\\)\\s+\\};\\s+match\\s+reclamation\\.release_lost\\(ended\\)\\.await\\s+\\{"
       }
     },
     {

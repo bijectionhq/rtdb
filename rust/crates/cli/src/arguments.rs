@@ -78,11 +78,12 @@ restore landed or that somebody committed. Then look at the data, and at the hol
 the new last_commit into the request: that is another order, and it undoes everything that was committed since. If a request\n\
 or restore_points is refused with rtdb.multi/log-refused-busy, the\n\
 restore can still stand halfway. The database does not open then, and RTDB finishes the restore or takes it back by itself,\n\
-five minutes after it began. While that fails, RTDB tries again after at most a minute, without an end. The refusal\n\
-stays. After an hour the alert RtdbRestoreUnfinished names the database, and from the fifth failure on each try writes the warning \"A due item escalated\" to the log of a node of\n\
-the pool, with the key of a restore due, which names the database, and the error code. The usual cause is that the keepers of the\n\
-restore do not answer, before it stored its receipt. Bring them back. If they are lost for good, declare_loss gives the\n\
-restore up, as described below. A restore that stored its receipt is finished without them.\n\
+five minutes after it began. While that fails, RTDB tries again after at most a minute, without an end. The refusal stays.\n\
+After an hour the alert RtdbRestoreUnfinished names the database. From the fifth failure on, each try writes the warning\n\
+\"A due item escalated\" to the log of a node of the pool, with the key of a restore due, which names the database, and the\n\
+error code. The usual cause is that the keepers of the restore do not answer, before it stored its receipt. Bring them back.\n\
+If they are lost for good, declare_loss gives the restore up, as described below. A restore that stored its receipt is finished\n\
+without them.\n\
 A suspended database answers no restore_points. Never send its restore again with a new suspension before you looked at the data.\n\
 declare_loss needs a retry_key, a JSON array of 32 bytes: first the time you make it, in Unix milliseconds as 8 big-endian\n\
 bytes, then 24 random bytes. A digest is refused. Keep the key before you send. When no answer came, repeat the same request\n\
@@ -92,14 +93,16 @@ declares nothing: look at the database again, and use a new key only if it is st
 Do not declare a database lost only because it is slow. One that can still be read is not lost. A keeper that restarts is\n\
 silent for up to its hint_ttl_secs (30 s) plus the time of its start, and the call can wait for less. So wait longer than that\n\
 before you name a silent keeper, and name only one whose instance is terminated for good. The successor holds nothing\n\
-that was written after the surviving point. The declaration also ends the lost log for good: soon after the successor has\n\
-its first root, RTDB destroys the keys of that log. RTDB asks for no legal hold here, and a hold does not stop this. A copy\n\
-of the bucket or of a keeper's disk does not help, because it is encrypted and nobody can read it without those keys. So\n\
-look at the legal holds first. If one can cover the last commits, they must be saved as readable data before you declare the\n\
-loss. No RTDB command does that. If they are not saved, do not declare the loss before the owner of the holds has decided.\n\
+that was written after the surviving point. The declaration also ends the lost log for good. The\n\
+last part of the lost log and its keys stay until the owner of the holds decides about exactly this loss, with the call\n\
+DecideLossHolds of rtdb.cell.v1. The decision for a drop of the successor does not count. After 24 hours without one an alert\n\
+comes. Kept is not readable: no RTDB command reads these commits back, and a copy of the bucket or of a keeper's disk is\n\
+encrypted. After the decision their keys are destroyed. So if somebody needs the last commits, save them as readable data before\n\
+you declare the loss.\n\
 State what you found in holds: \"none_known\" when no hold is known that can cover commits after the surviving point, or\n\
-\"loss_accepted\" when one may, or when you cannot tell, and the loss is accepted all the same. RTDB does not check it. A call\n\
-without it is refused, and the End keeps your answer, your principal and the time.\n\
+\"loss_accepted\" when one may, or when you cannot tell, and the loss is accepted all the same. RTDB does not check it, and it\n\
+releases nothing: only the later decision does. A call without it is refused, and the End keeps your answer, your principal\n\
+and the time.\n\
 If the keepers of the segment before are lost for good as well, and no checkpoint covers its end, the call is refused. Then\n\
 name each member of that segment that is gone in replaced, a second list beside keepers, under a new key. Name them one by\n\
 one, and only after the cloud provider's own record shows for each that its instance is terminated and its store deleted. That\n\

@@ -102,6 +102,8 @@ pub mod cell_paths {
     pub const READ_SUSPENSION: &str = "/rtdb.cell.v1.Cell/ReadSuspension";
     pub const LIST_FORKS: &str = "/rtdb.cell.v1.Cell/ListForks";
     pub const RESUME: &str = "/rtdb.cell.v1.Cell/Resume";
+    pub const READ_LOSS_HOLDS: &str = "/rtdb.cell.v1.Cell/ReadLossHolds";
+    pub const DECIDE_LOSS_HOLDS: &str = "/rtdb.cell.v1.Cell/DecideLossHolds";
 }
 
 /// gRPC paths of `rtdb.admin.v1.Admin`.
@@ -396,7 +398,8 @@ where
     unary!(read_suspension, cell_paths::READ_SUSPENSION, cell::ReadSuspensionRequest, cell::ReadSuspensionReply);
     unary!(list_forks, cell_paths::LIST_FORKS, cell::ListForksRequest, cell::ListForksReply);
     unary!(resume, cell_paths::RESUME, cell::ResumeRequest, cell::ResumeReply);
-
+    unary!(read_loss_holds, cell_paths::READ_LOSS_HOLDS, cell::ReadLossHoldsRequest, cell::LossHoldsReply);
+    unary!(decide_loss_holds, cell_paths::DECIDE_LOSS_HOLDS, cell::DecideLossHoldsRequest, cell::LossHoldsReply);
 }
 
 client!(
@@ -556,6 +559,8 @@ mod tests {
         client.read_suspension(cell::ReadSuspensionRequest::default()).await.unwrap_err();
         client.list_forks(cell::ListForksRequest::default()).await.unwrap_err();
         client.resume(cell::ResumeRequest::default()).await.unwrap_err();
+        client.read_loss_holds(cell::ReadLossHoldsRequest::default()).await.unwrap_err();
+        client.decide_loss_holds(cell::DecideLossHoldsRequest::default()).await.unwrap_err();
         assert_eq!(*paths.lock().unwrap(), [
             cell_paths::WATCH_SESSION, cell_paths::HEADS, cell_paths::SEALS_AFTER, cell_paths::RESTORE_CHAIN,
             cell_paths::FORK_FILTER_OPENING, cell_paths::GRANT_ROOTS,
@@ -564,6 +569,7 @@ mod tests {
             cell_paths::CREATE,
             cell_paths::DROP, cell_paths::FORK, cell_paths::DISCARD_FORK, cell_paths::ATTACH, cell_paths::RESTORE,
             cell_paths::SEAL_TERMINAL, cell_paths::SUSPEND, cell_paths::READ_SUSPENSION, cell_paths::LIST_FORKS, cell_paths::RESUME,
+            cell_paths::READ_LOSS_HOLDS, cell_paths::DECIDE_LOSS_HOLDS,
         ]);
     }
 

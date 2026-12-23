@@ -30,7 +30,7 @@ use rtdb_cell_records::records::{
     TerminalSealEvidenceRecord,
 };
 use crate::decide::{LossEvidence, Place};
-use crate::lifecycle::desk::{HeadView, LostErases};
+use crate::lifecycle::desk::{HeadView, LossHoldDecision, LossHolds, LossHoldsAnswer, LossNamed, LostErases};
 use crate::lifecycle::pool_heads::RetireOutcome;
 use crate::peer::node::HostLifecycleRead;
 use rtdb_value::coord::{Lsn, TerminalCut, Version, WriterEpoch};
@@ -404,6 +404,10 @@ pub trait HeadAuthority: Send + Sync {
     async fn recorded_forks(&self, _db: Db) -> Result<rtdb_lineage::lineage::RecordedForks> {
         Err(Anomaly::from_code(rtdb_cell_records::errors::READ_ANSWER, "These heads have no lineage register"))
     }
+    /// The recorded wait or decision about the declared loss of `db`.
+    async fn loss_holds(&self, db: Db) -> Result<Option<LossHolds>>;
+    /// Records what the custodian of the legal holds decided about exactly the loss `named`.
+    async fn decide_loss_holds(&self, named: LossNamed, decision: LossHoldDecision) -> Result<LossHoldsAnswer>;
     /// The committed head of `db` and the `Standing` it carries; `None` before its birth.
     async fn head_view(&self, db: Db) -> Result<Option<HeadView>>;
     /// The head an act on `db` starts from. While a restore is pending that is its parked base, and the act ends the

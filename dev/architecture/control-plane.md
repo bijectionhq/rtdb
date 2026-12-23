@@ -204,12 +204,15 @@ That record is what stays of a database after its deletion, also when an install
 It holds the id, the id of the database it was forked from, a digest of the birth key, and the end. It holds no name, label or key, and no erase reaches it.
 A later end of a child or a successor does not change it. A lost database keeps its birth record and its loss record, so none is written for it.
 Only a grant that names exactly this id and its birth key, with the right to read, is told of it. Every other caller gets the answer of an unknown database.
-A declared loss ends the lost log for good. Once its successor is rooted or has ended and nothing else needs the lost database, collection destroys the segment keys of that log (`retire_lost_log`).
-RTDB looks at no legal hold, neither in the declaration nor in collection, although commits after the surviving point exist nowhere else.
-The operator therefore answers for them in the statement (`holds`): `none_known`, or `loss_accepted` when a hold may cover such commits or nobody can tell.
-A call without the answer is refused, and "unknown" is never a default. RTDB records the answer and judges nothing.
-The lost log's keys are not kept under a hold. No code reads a lost segment again, and kept keys would hold up every erase that covers its frames. The session decided this under the owner's delegation on 22 Dec 2026, and the owner has not reviewed it.
-A copy of the bucket or of a keeper's disk made before is ciphertext and cannot be read after that, so commits that a hold can cover must be saved as readable data before the declaration. No RTDB command does that.
+A declared loss ends the lost log for good. The successor starts at once.
+The operator says in the declaration what they found about legal holds (`holds`): `none_known`, or `loss_accepted` when a hold may cover commits after the surviving point or nobody can tell.
+A call without the answer is refused, and "unknown" is never a default. RTDB records the answer with the principal and the time. It is only that statement, and it releases nothing.
+Commits after the surviving point exist nowhere else, and a hold may cover them. So collection keeps every segment that can hold one, its key and what only the records above the start of the successor name, until the owner of the holds has decided about exactly this loss (`LossHolds`, [Reclamation](reclamation.md)).
+`Cell/ReadLossHolds` answers how that stands, and `Cell/DecideLossHolds` records the decision: no hold stands, a signed statement released them, or the database belonged to no installation. The decision of the installation's own `Drop` does not count for a database that it lost earlier.
+After a decision the keys are destroyed (`retire_lost_log`). A copy of the bucket or of a keeper's disk made before is ciphertext and cannot be read after that.
+Kept means not destroyed. No RTDB command reads those commits back, so a person who needs them must save them as readable data before the declaration.
+Both calls need a grant for this act alone that covers exactly the lost database, and a caller in its audience. The access field of a grant has no bit for this act yet, so `BoundLifecycle::admit_loss_holds` refuses every caller. Until it has one, no decision can be recorded, and what is left of a lost log stays.
+RTDB never deletes the birth record of a lost database, so that comparison stays possible, and it never deletes the record of the loss.
 The segment before the lost one can be lost too, before any checkpoint covers its end.
 RTDB first tries to recover the boundary from the keepers of that segment, so a member that answers with the records keeps them, whatever the operator named.
 Only a recovery that got nothing from the keepers leads further (`decide::keepers_gave_nothing`). An error of the object store, a register, a key or a permission is returned as it is: nothing is declared and the operator repeats the call.

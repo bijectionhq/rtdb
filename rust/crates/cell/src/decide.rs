@@ -364,8 +364,8 @@ impl rtdb_log::unread::DestroyedStores for LossEvidence {
 pub fn check_loss_evidence(evidence: &LossEvidence) -> Result<()> {
     if evidence.is_complete() { return Ok(()); }
     Err(Anomaly::from_code(rtdb_cell_records::errors::LOSS_UNCONFIRMED, "A declared loss needs the operator's confirmation that the segment's lost keepers are terminated, \
-         naming each once, their instances and how the termination was established. It ends the lost log for good, and no legal \
-         hold is asked: the keys are destroyed soon after the successor has its first root, and an encrypted copy cannot be read then"))
+         naming each once, their instances and how the termination was established. It ends the lost log for good. What is left \
+         of it waits for a decision about legal holds, and after that its keys are destroyed and an encrypted copy cannot be read"))
 }
 
 /// What a declared loss of `db` does with its head.

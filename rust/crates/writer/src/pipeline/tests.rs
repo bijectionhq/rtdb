@@ -4570,6 +4570,14 @@ async fn a_released_lost_database_loses_the_files_only_it_reached_and_its_succes
     root_the_successor(&cell).await;
     Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).release_lost(witness).await.unwrap();
     assert!(!collection.has_registered_root(DATABASE).await.unwrap(), "the lost database's roots are deregistered");
+    let tail: std::collections::BTreeSet<_> = collection.log_tail_claims(DATABASE).await.unwrap().into_iter()
+        .filter(|claim| matches!(claim.claimant, rtdb_unit_store::publication::claims::Claimant::LogTail { position, .. } if position > at))
+        .map(|claim| claim.object).filter(|object| only_lost.contains(object)).collect();
+    collect_all(&cell).await;
+    let kept = stored_keys(&cell).await;
+    assert!(tail.is_subset(&kept), "what a lost record can name waits for the decision about legal holds: {:?}",
+        tail.difference(&kept).collect::<Vec<_>>());
+    cell.logs.free_loss(witness).await.unwrap();
     for at_micros in [10 + 120_000_011, 10 + 180_000_016, 10 + 240_000_021] {
         cell.at(at_micros);
         collect_all(&cell).await;
@@ -4645,6 +4653,7 @@ async fn a_released_loss_is_collected_when_its_last_child_leaves_the_lineage() {
     cell.loss_successor(DATABASE, durable.through.0, durable.root_publish.root).await;
     let _lost = cell.writer(DATABASE, 1).await;
     let witness = cell.logs.declare_loss(DATABASE, CHILD, durable.through.0).await.unwrap();
+    cell.logs.free_loss(witness).await.unwrap();
     root_the_successor(&cell).await;
     let store = cell.store.as_ref();
     let reclamation = Reclamation::over(&cell.passes, cell.keeper_time(DATABASE));
@@ -4679,6 +4688,7 @@ async fn a_release_waits_for_a_fork_under_way_and_admits_no_other() {
 
     let (cell, _lost, at) = a_lost_database_and_its_successor().await;
     let witness = cell.logs.declare_loss(DATABASE, CHILD, at).await.unwrap();
+    cell.logs.free_loss(witness).await.unwrap();
     root_the_successor(&cell).await;
     let store = cell.store.as_ref();
     let collection = rtdb_reclaim_ledger::collection::CollectionRecords::new(store);
@@ -4708,6 +4718,7 @@ async fn a_release_waits_for_a_fork_under_way_and_admits_no_other() {
 async fn dropping_an_unrooted_loss_successor_releases_and_collects_its_predecessor() {
     let (cell, _lost, at) = a_lost_database_and_its_successor().await;
     let witness = cell.logs.declare_loss(DATABASE, CHILD, at).await.unwrap();
+    cell.logs.free_loss(witness).await.unwrap();
     Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).close_fork_edge(&cell.logs.observer(DATABASE), CHILD).await.unwrap();
     let store = cell.store.as_ref();
     let collection = rtdb_reclaim_ledger::collection::CollectionRecords::new(store);

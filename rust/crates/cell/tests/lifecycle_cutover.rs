@@ -292,6 +292,10 @@ impl HeadAuthority for FakeHeads {
     async fn append_history_window(&self, _db: Db, _window: Duration) -> Result<u64> { Ok(1) }
     async fn edit_census_register(&self, _db: Db, _declaration: CensusRegister) -> Result<()> { Ok(()) }
     async fn lost_erases(&self, _db: Db) -> Result<rtdb_cell::lifecycle::desk::LostErases> { Ok(Default::default()) }
+    async fn loss_holds(&self, _: Db) -> Result<Option<rtdb_cell::lifecycle::desk::LossHolds>> { Ok(None) }
+    async fn decide_loss_holds(
+        &self, _: rtdb_cell::lifecycle::desk::LossNamed, _: rtdb_cell::lifecycle::desk::LossHoldDecision,
+    ) -> Result<rtdb_cell::lifecycle::desk::LossHoldsAnswer> { Ok(rtdb_cell::lifecycle::desk::LossHoldsAnswer::NotOpen) }
     async fn restore_points(&self, _db: Db) -> Result<RestorePoints> {
         Ok(RestorePoints {
             last_commit: Version(1),

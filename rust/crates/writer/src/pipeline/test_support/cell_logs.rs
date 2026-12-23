@@ -243,6 +243,16 @@ impl CellLogs {
         rtdb_log::lost_end::LostEnd::checked(lost, &sealed.value)
     }
 
+    /// Lets what is left of `lost` go, as the custodian's decision that no legal hold can cover it does.
+    pub async fn free_loss(&self, lost: rtdb_log::lost_end::LostEnd) -> Result<()> {
+        use rtdb_reclaim_ledger::collection::{CollectionRecords, LossHoldDecision, LossNamed};
+        let records = CollectionRecords::new(self.store.as_ref());
+        records.open_loss_holds(lost, 0).await?;
+        let decided = records.decide_loss_holds(LossNamed::of(lost)?, LossHoldDecision::NoInstallation, 0).await?;
+        assert!(decided.is_some_and(|decided| decided.is_ok_and(|holds| holds.settled())));
+        Ok(())
+    }
+
     /// Builds in this process every compaction `writer`'s root of `db_id` offers, and has `writer` accept each one, as a
     /// writer's job loop does with no workers to dispatch to.
     pub async fn compact_all(&self, db_id: Uuid, writer: &mut WriterCore) -> Result<()> {

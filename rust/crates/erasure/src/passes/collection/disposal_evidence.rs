@@ -60,6 +60,11 @@ pub enum UnreadWait {
     /// The last segment opens, so what kept this pass from certifying it has passed.
     LastSegment,
     Segment(UndecidedSegment),
+    /// Nobody decided whether a legal hold protects what is left of this declared loss.
+    LossHolds { successor: Uuid, end: u64, since_micros: i64 },
+    /// Nobody can read where the successor of this declared loss starts: reading its End fails with `code`, or no
+    /// record of the loss is kept.
+    LossStart { code: Option<String> },
     Unavailable { code: String },
 }
 
@@ -104,6 +109,23 @@ impl std::fmt::Display for UnreadWait {
                         an operator records it with `rtdb destroyed-keeper-store`.", hex(member.keeper.0), hex(member.store.0))?;
                 }
                 write!(f, " The pool of these keepers cannot retire meanwhile.")
+            }
+            Self::LossHolds { successor, end, since_micros } => write!(f, "No decision about legal holds is recorded for this declared loss \
+                        (successor {successor}, end {end}), which counts as a hold since {since_micros} microseconds of Unix time. Its last log \
+                        segment and the objects outside the log that only that segment names are kept, as far as they still exist. Erases that \
+                        they may contain are not proven complete. It continues once `decide_loss_holds` records a decision for exactly this \
+                        loss, or once every keeper of the segment says that it stores nothing or is recorded as destroyed, and no such \
+                        object is left."),
+            Self::LossStart { code } => {
+                write!(f, "The record of this declared loss does not say where its successor starts, because ")?;
+                match code {
+                    Some(code) => write!(f, "reading it failed ({code}). An outage explains one such pass. If this message repeats, the \
+                        cause lasts. ")?,
+                    None => write!(f, "none is kept. ")?,
+                }
+                write!(f, "Everything that is left of the lost database is kept, no decision about it can be recorded, and erases \
+                    that its log may contain are not proven complete. Passes go on once the End and the control record that it names \
+                    can be read again. If they are lost, nothing in RTDB ends this wait, and a person must decide about the database.")
             }
             Self::Unavailable { code } => write!(f, "The uncertified range could not be judged ({code}). The next pass tries again."),
         }

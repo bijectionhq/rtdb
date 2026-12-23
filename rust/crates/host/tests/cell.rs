@@ -29,7 +29,9 @@ use rtdb_reclaim::AwaitReason;
 use rtdb_reclaim_ledger::collection::{CollectionKey, CollectionRecords, keeper_release::KEEPER_CHECKPOINT_INTERVAL};
 use rtdb_cell::decide::LossEvidence;
 use rtdb_cell::lifecycle::acts::PreparedFork;
-use rtdb_cell::lifecycle::desk::{LifecycleRead, LifecycleReadAnswer, TerminalReplay};
+use rtdb_cell::lifecycle::desk::{
+    LifecycleRead, LifecycleReadAnswer, LossDecisionRefusal, LossHoldDecision, LossHoldState, LossHolds, LossHoldsAnswer, LossNamed, TerminalReplay,
+};
 use rtdb_cell_records::name::DatabaseName;
 use rtdb_cell::peer::Verdict;
 use rtdb_cell_records::records::{LifecycleOutcome, TerminalSealEvidenceRecord};
@@ -1039,7 +1041,10 @@ async fn rewind_loss_floor(move_pools: bool) {
 // 3. The release of D's roots, witnessed by D's checked `End`, waits for D′ to register a root of its own; D′ rewrites
 //    every id each round until its compaction leaves none of D's files in its roots.
 // 4. Collection passes over D′ and D then leave none of D's published files and no root object of D.
-// Must NOT happen: D disposed through a Dispose timer; a file D′ still reads deleted; D's prefix swept while D′ reads it.
+// 5. The stopped keepers come back with their copies. Nobody decided about legal holds, so the key of D's last segment is
+//    still there, also after a decision about another end. The decision about exactly this loss lets a pass retire it.
+// Must NOT happen: D disposed through a Dispose timer; a file D′ still reads deleted; D's prefix swept while D′ reads it;
+// the key of the lost segment retired before the decision.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_declared_loss_arms_no_disposal_and_its_objects_go_once_the_successor_rewrites_them() {
     let cell = Cell::new();
@@ -1056,7 +1061,9 @@ async fn a_declared_loss_arms_no_disposal_and_its_objects_go_once_the_successor_
     assert!(!cell.objects().list(Some(&roots)).await.unwrap().is_empty(), "D has checkpoint roots");
     node.put(db, &[(8, "acknowledged, then lost")]).await.unwrap();
     let lost: Vec<_> = segment_members(node.log(), db).await.unwrap().into_iter().take(2).collect();
-    for keeper in &lost {
+    let stopped = lost.clone();
+    let Head::Hot { segment: last, .. } = head(&node, db).await else { panic!("the write kept it awake") };
+    for keeper in &stopped {
         cell.keepers().stop(*keeper);
     }
     let evidence = LossEvidence {
@@ -1119,6 +1126,142 @@ async fn a_declared_loss_arms_no_disposal_and_its_objects_go_once_the_successor_
     assert!(collected, "once D′ no longer reads them, D's objects are collected. Last release: {last_release}. {}. {}",
         storage_disposal_state(&cell, &node, db).await, storage_disposal_state(&cell, &node, successor).await);
     assert_eq!(session_after_handoff(&node, successor).await.docs(None).await.unwrap().len(), 8, "D′ reads every id it rewrote");
+
+    for keeper in &stopped { cell.keepers().restart(*keeper); }
+    let log = node.log().database(db.0);
+    let heads = node.acts().heads();
+    let named = LossNamed::of(lost).unwrap();
+    let decision = LossHoldDecision::Released { statement: [7; 32] };
+    collector.collect_db(&log).await.unwrap();
+    assert!(matches!(heads.loss_holds(db).await.unwrap(), Some(LossHolds { loss, state: LossHoldState::Waiting { .. }, .. }) if loss == named));
+    let other = LossNamed { end: named.end + 1, ..named };
+    assert_eq!(heads.decide_loss_holds(other, decision).await.unwrap(), LossHoldsAnswer::Refused(LossDecisionRefusal::OtherLoss));
+    assert!(collector.collect_db(&log).await.unwrap().pending > 0, "the pass over D stays owed");
+    assert!(matches!(cell.segment_key(POOL, db, last).await.unwrap(), SegmentKey::Present(_)), "nobody decided about this loss");
+
+    assert!(matches!(heads.decide_loss_holds(named, decision).await.unwrap(), LossHoldsAnswer::Holds(holds) if holds.settled()));
+    for _ in 0..60 {
+        collector.collect_db(&log).await.unwrap();
+        if cell.segment_key(POOL, db, last).await.unwrap() == SegmentKey::Retired { break; }
+        tokio::time::sleep(Duration::from_millis(250)).await;
+    }
+    assert_eq!(cell.segment_key(POOL, db, last).await.unwrap(), SegmentKey::Retired, "the decision lets a pass retire the key");
+    node.kill().await;
+}
+
+// A declared loss of the last two segments, whose remains wait for the decision about legal holds.
+// Setup: one cell, nodes A and B.
+// Actions and assertions:
+// 1. A creates D, writes (1,"kept"), checkpoints it and writes (2,"given up"), acknowledged on S1. A dies. B seals S2 over S1
+//    and opens no writer, so no checkpoint covers the end of S1.
+// 2. Every member of S1 and of S2 stops. The declaration names all of them, S1's as `replaced`. D's End has no root and
+//    stands at the end of S1, above the point where D′ starts. D′ serves (1,"kept") alone.
+// 3. Once D′ is rooted, a pass over D opens the wait about the start of D′, and says that commits above it can exist. It
+//    keeps the keys of both segments while the keepers are silent, and after they came back with their copies.
+// 4. A decision that names the End instead of the start is refused, and so is one that claims to have read to the end.
+//    Nothing goes. The decision about exactly this loss lets a pass retire both keys.
+// Must NOT happen: the key of S1 retired before the decision because S1 ends at D's End; the wait ended as "nothing left"
+// because no keeper answers.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_loss_of_two_segments_keeps_both_keys_until_the_decision_about_it() {
+    use logkeeper_contract::Sealed;
+    use rtdb_cell::lifecycle::desk::{AboveEnd, NoneStandsBasis};
+
+    let cell = Cell::new();
+    let first = cell.start_node().await.unwrap();
+    let node = cell.start_node().await.unwrap();
+    let db = cell.create("orders", &first).await.unwrap();
+    first.put(db, &[(1, "kept")]).await.unwrap();
+    first.checkpoint(db).await.unwrap();
+    let (given_up, _) = first.put_recorded(db, &[(2, "given up")]).await.unwrap();
+    first.kill().await;
+
+    let log = node.log().database(db.0);
+    let before = log.head().await.unwrap();
+    let older = before.value.segment().expect("A left D awake");
+    let ids = |segment: &SegmentRef| segment.members().iter().map(|member| member.keeper).collect::<Vec<_>>();
+    // S2 goes onto the keepers of S1, so that enough others are left for the witnessed time and for D′.
+    let others: Vec<_> = cell.keepers().members().into_iter().map(|member| member.keeper).filter(|keeper| !ids(&older).contains(keeper)).collect();
+    for keeper in &others { cell.keepers().stop(*keeper); }
+    let mut sealed = None;
+    for _ in 0..20 {
+        match log.seal_hot_decided(&before).await {
+            Ok(hot) => { sealed = Some(hot); break; }
+            Err(_) => tokio::time::sleep(Duration::from_millis(100)).await,
+        }
+    }
+    let Some(Sealed::Hot { head: over, writer }) = sealed else { panic!("the quorum of S1 takes S2") };
+    drop(writer);
+    for keeper in &others { cell.keepers().restart(*keeper); }
+    let last = over.value.segment().expect("D is awake on S2");
+    assert!(matches!(&last.genesis.predecessor, Predecessor::Segment { id, .. } if *id == older.id));
+    let stopped: std::collections::BTreeSet<KeeperId> = ids(&older).into_iter().chain(ids(&last)).collect();
+    for keeper in &stopped { cell.keepers().stop(*keeper); }
+
+    let evidence = LossEvidence {
+        keepers: ids(&last).into_iter().map(|keeper| keeper.0).collect(),
+        replaced: ids(&older).into_iter().map(|keeper| keeper.0).collect(),
+        terminated: stopped.iter().map(|keeper| format!("i-keeper-{:x}", keeper.0)).collect(),
+        statement: "every instance terminated and every volume deleted".into(),
+        confirmed: true,
+    };
+    let LifecycleOutcome::Lost { successor, .. } = node.declare_lost(db, "orders", Db(uuid::Uuid::new_v4()), evidence).await.unwrap() else {
+        panic!("the declaration made no successor")
+    };
+    let ended = log.head().await.unwrap();
+    assert_eq!(ended.value.unrooted_segment().map(|header| header.id()), Some(older.id), "S1 was given up as well");
+    let unread = LostEnd::checked(db.0, &ended.value).unwrap();
+    assert!(LossNamed::of(unread).is_err(), "the End alone does not say where D′ starts");
+    let lost = log.surviving(&ended, unread).await.unwrap();
+    let named = LossNamed::of(lost).unwrap();
+    assert!(named.end < given_up && given_up <= lost.end(), "{named:?} lies below the lost write {given_up}, the End does not: {lost:?}");
+    assert_eq!(session_after_handoff(&node, successor).await.docs(None).await.unwrap(), docs(&[(1, "kept")]));
+
+    let erasure = node.collection().erasure(node.storage());
+    let collector = Reclamation::over(&erasure, rtdb_log::KeeperTime::new(&log));
+    let heads = node.acts().heads();
+    let both_kept = async |when: &str| {
+        for segment in [older.id, last.id] {
+            assert!(matches!(cell.segment_key(POOL, db, segment).await.unwrap(), SegmentKey::Present(_)), "{when}: {segment:?}");
+        }
+    };
+    let waits = async || matches!(heads.loss_holds(db).await.unwrap(), Some(LossHolds { state: LossHoldState::Waiting { .. }, .. }));
+    for round in 0..60 {
+        node.put(successor, &[(3, if round % 2 == 0 { "even" } else { "odd" })]).await.unwrap();
+        node.checkpoint(successor).await.unwrap();
+        // The pass can fail while the keepers are silent. What it left is judged below.
+        let _ = collector.collect_db(&log).await;
+        if heads.loss_holds(db).await.unwrap().is_some() { break; }
+        tokio::time::sleep(Duration::from_millis(250)).await;
+    }
+    let opened = heads.loss_holds(db).await.unwrap().expect("a rooted successor lets a pass open the wait");
+    assert_eq!((opened.loss, opened.above_end), (named, AboveEnd::Unknown), "the wait is about the start of D′");
+    let _ = collector.collect_db(&log).await;
+    both_kept("no keeper answers").await;
+    assert!(waits().await, "silence is not nothing left");
+
+    for keeper in &stopped { cell.keepers().restart(*keeper); }
+    let decision = LossHoldDecision::Released { statement: [7; 32] };
+    let read = LossHoldDecision::NoneStands { database: db.0, position: lost.end(), basis: NoneStandsBasis::ReadToEnd };
+    for (about, answer, refusal) in [
+        (LossNamed { end: lost.end(), ..named }, decision, LossDecisionRefusal::OtherLoss),
+        (named, read, LossDecisionRefusal::UnreadAboveEnd),
+    ] {
+        assert_eq!(heads.decide_loss_holds(about, answer).await.unwrap(), LossHoldsAnswer::Refused(refusal));
+        assert!(collector.collect_db(&log).await.unwrap().pending > 0, "the pass over D stays owed");
+        both_kept("nobody decided about this loss").await;
+        assert!(waits().await);
+    }
+
+    assert!(matches!(heads.decide_loss_holds(named, decision).await.unwrap(), LossHoldsAnswer::Holds(holds) if holds.settled()));
+    for segment in [older.id, last.id] {
+        for _ in 0..60 {
+            if cell.segment_key(POOL, db, segment).await.unwrap() == SegmentKey::Retired { break; }
+            collector.collect_db(&log).await.unwrap();
+            tokio::time::sleep(Duration::from_millis(250)).await;
+        }
+        assert_eq!(cell.segment_key(POOL, db, segment).await.unwrap(), SegmentKey::Retired, "the decision lets a pass retire {segment:?}");
+    }
     node.kill().await;
 }
 

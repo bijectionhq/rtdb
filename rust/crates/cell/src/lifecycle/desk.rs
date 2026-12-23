@@ -43,6 +43,9 @@ use rtdb_format::census::CensusRegister;
 use rtdb_history::fork_filter::ForkFilter;
 use crate::decide::LossEvidence;
 use rtdb_cell_records::standing::{ResumeTarget, SuspensionId, SuspensionParty};
+pub use rtdb_reclaim_ledger::collection::{
+    AboveEnd, LossDecisionRefusal, LossHoldDecision, LossHoldState, LossHolds, LossHoldsAnswer, LossNamed, NoneStandsBasis,
+};
 pub use super::receipt_step::{
     ExistingReceipt, FinishReceiptStep, OutsiderStep, ReceiptAdmissionStep, admit_receipt_step, finish_receipt_step, outsider_step,
 };
@@ -87,6 +90,7 @@ pub enum LifecycleVerb {
     ClearQuarantine,
     SealTerminal,
     DeclareLost,
+    DecideLossHolds,
     EditCensusRegister,
     RaiseStaleWorkBound,
     /// Any [`LifecycleRead`]: it changes nothing, so it carries no receipt.
@@ -667,6 +671,8 @@ pub enum LifecycleAct {
         /// What the operator answered about legal holds, who it was and when. The End records it.
         stated: rtdb_cell_records::records::LossStated },
     EditCensusRegister { name: DatabaseName, db: Db, declaration: CensusRegister },
+    /// Records a decision about the legal holds on what is left of a lost log. It seals nothing.
+    DecideLossHolds { loss: LossNamed, decision: LossHoldDecision },
     Extension { name: DatabaseName, db: Db, order: ExtensionPayload },
 }
 
@@ -692,6 +698,7 @@ impl LifecycleAct {
             | Self::DeclareLost { db, .. } | Self::EditCensusRegister { db, .. }
             | Self::Extension { db, .. } => Some(*db),
             Self::PrepareFork { child, .. } | Self::DiscardFork { child, .. } => Some(*child),
+            Self::DecideLossHolds { loss, .. } => Some(Db(loss.database)),
             Self::RetirePool { .. } => None,
         }
     }
@@ -706,6 +713,7 @@ impl LifecycleAct {
                 | Self::Create { .. }
                 | Self::ClearQuarantine { .. }
                 | Self::DeclareLost { .. }
+                | Self::DecideLossHolds { .. }
                 | Self::Drop { scope: DropScope::Quarantined { .. }, .. }
                 | Self::MovePool { .. }
                 | Self::Adopt { .. }
@@ -749,6 +757,8 @@ pub enum LifecycleRead {
     /// The databases born of `db` with an id above `after`, once a restore that hides its head is settled. A suspended or an
     /// ended database answers too, and nothing is woken.
     Forks { db: Db, after: Option<Db> },
+    /// The wait or decision about the declared loss of `db`.
+    LossHolds { db: Db },
 }
 
 /// What [`LifecycleRead::ReplayTerminal`] answers for a database.
@@ -776,7 +786,7 @@ impl LifecycleRead {
         match self {
             Self::Head { db } | Self::Basis { db } | Self::RestorePoints { db } | Self::RestoreTime { db, .. }
             | Self::ReplayTerminal { db } | Self::ReplayRestore { db, .. } | Self::Suspension { db } | Self::LostErases { db }
-            | Self::Forks { db, .. } => Some(db),
+            | Self::Forks { db, .. } | Self::LossHolds { db } => Some(db),
             Self::ForkBirth { child, .. } => Some(child),
             Self::ForkTime { .. } => None,
         }
@@ -859,6 +869,7 @@ pub enum LifecycleReadAnswer {
     LostErases(LostErases),
     /// `None` before the database's birth.
     Forks(Option<ForksView>),
+    LossHolds(Option<LossHolds>),
 }
 
 impl LifecycleReadAnswer {

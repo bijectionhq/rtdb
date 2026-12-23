@@ -1,4 +1,6 @@
-use logkeeper_contract::{Checkpoint, Digest32, DurablePoint, EMPTY_CHAIN, EndCause, Head, Lsn, Member, RootBasis, SegmentGenesis, SegmentRef};
+use logkeeper_contract::{
+    Checkpoint, CheckpointEvidence, Digest32, DurablePoint, EMPTY_CHAIN, EndCause, Head, Lsn, Member, RootBasis, SegmentGenesis, SegmentId, SegmentRef,
+};
 use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
 
@@ -15,6 +17,7 @@ pub struct LostEnd {
     end: u64,
     last_masking: u64,
     durable: Option<u64>,
+    sealed_at_end: bool,
 }
 
 impl LostEnd {
@@ -35,7 +38,8 @@ impl LostEnd {
                     RootBasis::Lost { durable, .. } => Some(durable_position(durable)),
                     _ => None,
                 };
-                Ok(Self { db, successor: crate::log_address::successor(successor).1, end: end.0, last_masking: last_masking.0, durable })
+                let sealed_at_end = matches!(basis, RootBasis::Lost { durable, certificate } if seals(durable, certificate.segment));
+                Ok(Self { db, successor: crate::log_address::successor(successor).1, end: end.0, last_masking: last_masking.0, durable, sealed_at_end })
             }
             _ => Err(Anomaly::from_code(crate::errors::MULTI_NOT_LOST, format!("{db} has not ended in a declared loss naming a successor, so its roots stay"))),
         }
@@ -54,6 +58,10 @@ impl LostEnd {
     /// a fork child's inherited cap, or zero for a database lost empty. `None` when the head carries no loss evidence,
     /// and for an End without a root until [`crate::DatabaseLog::surviving`] read where its successor starts.
     pub fn durable(self) -> Option<u64> { self.durable }
+
+    /// Whether a quorum fenced the lost segment itself at the end, so that no commit above the end was ever acknowledged.
+    /// Otherwise one may have been: the end is the newest durable point, which can lie below the last acknowledged commit.
+    pub fn sealed_at_end(self) -> bool { self.sealed_at_end }
 
     /// This loss with the position its successor starts at, which only the End's control record names.
     pub(crate) fn surviving_at(self, survivor: Option<Survivor>) -> Self {
@@ -239,6 +247,11 @@ impl LossRecord {
     }
 }
 
+fn seals(durable: &DurablePoint, lost: SegmentId) -> bool {
+    matches!(durable, DurablePoint::Checkpoint(checkpoint)
+        if matches!(checkpoint.evidence, CheckpointEvidence::Sealed { .. }) && checkpoint.genesis().id() == lost)
+}
+
 fn durable_position(durable: &DurablePoint) -> u64 {
     match durable {
         DurablePoint::Empty => 0,
@@ -316,10 +329,43 @@ mod tests {
         assert!(matches!(open(&record, 5, &basis), Err(Refusal::InvalidBasis)));
     }
 
+    /// Only a fence of the lost segment itself says that nothing was acknowledged above the end. The fence of an older
+    /// segment, a packet of the writer or no checkpoint says nothing about what a lost quorum acknowledged later.
+    #[test]
+    fn only_a_fence_of_the_lost_segment_shows_that_nothing_was_acknowledged_above_the_end() {
+        use logkeeper_contract::{Checkpoint, FenceCertificate, LossCertificate, LossEvidence, Signer};
+        let genesis = |seed: u8| crate::seal_pack::tests::test_genesis(&Signer::from_seed(&[seed; 32]), Lsn(1));
+        let (lost, older) = (genesis(1), genesis(2));
+        assert_ne!(lost.id(), older.id());
+        let fenced = |of: &SegmentGenesis| DurablePoint::Checkpoint(Box::new(Checkpoint {
+            db: of.db.clone(), through: Lsn(3), chain: [0; 32], root: [0; 32], last_masking: Lsn(0),
+            evidence: CheckpointEvidence::Sealed { genesis: of.header(), fence_certificate: FenceCertificate { replies: vec![] }, tip: None },
+        }));
+        let successor = crate::log_address::successor_ref(logkeeper_testkit::test_pool("pool"), Uuid::from_u128(2));
+        let sealed_at_end = |durable: DurablePoint| {
+            let mut head = end(EndCause::Lost { successor: Some(successor.clone()) });
+            let Head::End { basis, .. } = &mut head else { unreachable!() };
+            *basis = RootBasis::Lost {
+                durable,
+                certificate: LossCertificate {
+                    segment: lost.id(), round: 1, members: lost.members.clone(),
+                    evidence: LossEvidence { keepers: Vec::new(), statement: Bytes::from_static(b"operator attestation") },
+                    fences: FenceCertificate { replies: vec![] },
+                },
+            };
+            LostEnd::checked(Uuid::from_u128(1), &head).unwrap().sealed_at_end()
+        };
+        assert!(sealed_at_end(fenced(&lost)));
+        assert!(!sealed_at_end(fenced(&older)));
+        assert!(!sealed_at_end(DurablePoint::Empty));
+        assert!(!LostEnd::checked(Uuid::from_u128(1), &end(EndCause::Lost { successor: Some(successor.clone()) })).unwrap().sealed_at_end(),
+            "a head without loss evidence shows nothing");
+    }
+
     #[test]
     fn a_loss_chain_follows_each_loss_to_a_new_successor_only() {
         let id = Uuid::from_u128;
-        let lost = |db, successor| LostEnd { db: id(db), successor: id(successor), end: 3, last_masking: 0, durable: Some(2) };
+        let lost = |db, successor| LostEnd { db: id(db), successor: id(successor), end: 3, last_masking: 0, durable: Some(2), sealed_at_end: false };
         let chain = LossChain::begin(lost(1, 2)).unwrap().followed_by(lost(2, 3)).unwrap();
         assert_eq!((chain.last_lost(), chain.successor()), (id(2), id(3)));
         assert_eq!(chain.successors(), [id(2).into_bytes(), id(3).into_bytes()]);

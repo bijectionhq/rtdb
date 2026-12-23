@@ -110,6 +110,8 @@ verbs! {
     ReadSuspension,
     ListForks,
     Resume,
+    ReadLossHolds,
+    DecideLossHolds,
     CreateInstallation,
     DeleteInstallation,
     ReadGrantRoots,
@@ -168,6 +170,7 @@ impl Verb {
                 | Self::WidenGrantRoot
                 | Self::RevokePrincipal
                 | Self::Resume
+                | Self::DecideLossHolds
         )
     }
 }

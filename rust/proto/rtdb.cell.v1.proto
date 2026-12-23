@@ -21,10 +21,12 @@ import public "cell/routing.proto";
 //                                       unary: the same-named Request -> Reply;
 //                                       PoolWatch is one poll of the pool feed
 //   /rtdb.cell.v1.Cell/Create, Drop, Fork, DiscardFork, Attach, Restore,
-//     SealTerminal, Suspend, ReadSuspension, ListForks, Resume
+//     SealTerminal, Suspend, ReadSuspension, ListForks, Resume,
+//     ReadLossHolds, DecideLossHolds
 //                                       unary: the same-named Request -> Reply;
 //                                       DiscardFork takes ForkRequest and
-//                                       answers ForkDiscardReply
+//                                       answers ForkDiscardReply, and both loss
+//                                       calls answer LossHoldsReply
 // Each call authenticates as rtdb.data.v1 describes: the authorization header
 // or a capability chain (x-rtdb-capability-chain) bound to the TLS client key.
 // GrantRoots and RotateGrantRoot read no credential. Rotation is authorized
@@ -65,4 +67,6 @@ service Cell {
   rpc ReadSuspension(ReadSuspensionRequest) returns (ReadSuspensionReply);
   rpc ListForks(ListForksRequest) returns (ListForksReply);
   rpc Resume(ResumeRequest) returns (ResumeReply);
+  rpc ReadLossHolds(ReadLossHoldsRequest) returns (LossHoldsReply);
+  rpc DecideLossHolds(DecideLossHoldsRequest) returns (LossHoldsReply);
 }

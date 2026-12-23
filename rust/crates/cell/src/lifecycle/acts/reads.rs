@@ -73,6 +73,7 @@ impl LifecycleActs {
                 LifecycleReadAnswer::Forks(self.forks(db, after).await?)
             }
             LifecycleRead::LostErases { db } => LifecycleReadAnswer::LostErases(self.heads.lost_erases(db).await?),
+            LifecycleRead::LossHolds { db } => LifecycleReadAnswer::LossHolds(self.heads.loss_holds(db).await?),
         })
     }
 

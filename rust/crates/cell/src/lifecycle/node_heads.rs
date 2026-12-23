@@ -31,6 +31,7 @@ use rtdb_cell_records::records::{
     ForkDiscard, ForkDiscardTarget, MoveGuard, QuarantineEvidenceRecord, Rebuildable, RestoreReceipt, TerminalSealEvidenceRecord,
 };
 use rtdb_cell_records::standing::Standing;
+use rtdb_reclaim_ledger::collection::{CollectionRecords, LossHoldDecision, LossHolds, LossHoldsAnswer, LossNamed};
 
 /// How long one birth attempt may write. Its fork edge and its unbound timer end later ([`super::seats::BIRTH_BOUND`]),
 /// which leaves a request it sent last the time to land.
@@ -61,6 +62,8 @@ impl NodeHeads {
     }
 
     pub fn seats(&self) -> &Arc<Seats> { &self.seats }
+
+    fn losses(&self) -> CollectionRecords<'_> { CollectionRecords::new(self.seats.opener().store().as_ref()) }
 
     /// Runs one birth attempt and gives it up at [`BIRTH_ATTEMPT`], before the timer it armed fires. The timer takes back
     /// what the attempt wrote for an id that was disposed meanwhile, so an attempt that wrote later would leave a birth
@@ -324,6 +327,16 @@ impl HeadAuthority for NodeHeads {
 
     async fn recorded_forks(&self, db: Db) -> Result<rtdb_lineage::lineage::RecordedForks> {
         self.seats.recorded_forks(db).await
+    }
+
+    async fn loss_holds(&self, db: Db) -> Result<Option<LossHolds>> { self.losses().loss_holds(db.0).await }
+
+    async fn decide_loss_holds(&self, named: LossNamed, decision: LossHoldDecision) -> Result<LossHoldsAnswer> {
+        Ok(match self.losses().decide_loss_holds(named, decision, self.wall.now().as_micros()).await? {
+            None => LossHoldsAnswer::NotOpen,
+            Some(Ok(holds)) => LossHoldsAnswer::Holds(holds),
+            Some(Err(refusal)) => LossHoldsAnswer::Refused(refusal),
+        })
     }
 
     async fn head_view(&self, db: Db) -> Result<Option<HeadView>> {
