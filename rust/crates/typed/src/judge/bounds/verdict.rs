@@ -77,7 +77,9 @@ verus! {
         }
     }
 
-    pub(crate) open spec fn strict<T>(before: spec_fn(T, T) -> bool) -> bool {
+    pub(crate) type Precedes<T> = spec_fn(T, T) -> bool;
+
+    pub(crate) open spec fn strict<T>(before: Precedes<T>) -> bool {
         &&& forall|a: T| !#[trigger] before(a, a)
         &&& forall|a: T, b: T, c: T| #[trigger] before(a, b) && #[trigger] before(b, c) ==> before(a, c)
     }
@@ -157,7 +159,7 @@ pub(crate) fn gathered<T, K, R>(asked: Vec<Result<Option<T>, Unread<K, R>>>) -> 
 
 /// The place of the row that no other precedes.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(before): Ghost<spec_fn(T, T) -> bool>
+    with Ghost(before): Ghost<Precedes<T>>
     requires
         strict(before),
         forall|a: &T, b: &T| #[trigger] precedes.requires((a, b)),

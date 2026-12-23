@@ -24,8 +24,11 @@ verus! {
 // lean-link: open_units = RTDB.Erase.ClosedUnits.barred
 pub open spec fn barred(closing: bool, closed: bool) -> bool { closing || closed }
 
+/// Which units something closes.
+pub type Closes<U> = spec_fn(U) -> bool;
+
 /// No unit is closed.
-pub open spec fn all_open<U>(units: Seq<U>, closes: spec_fn(U) -> bool, closed: spec_fn(U) -> bool) -> bool {
+pub open spec fn all_open<U>(units: Seq<U>, closes: Closes<U>, closed: Closes<U>) -> bool {
     forall|i: int| 0 <= i < units.len() ==> !barred(closes(#[trigger] units[i]), closed(units[i]))
 }
 
@@ -34,7 +37,7 @@ pub open spec fn all_open<U>(units: Seq<U>, closes: spec_fn(U) -> bool, closed: 
 /// Admits `units` where neither the batch nor the ledger closes one of them. A unit that the batch closes is named before one
 /// that the ledger closed.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(closes): Ghost<spec_fn(U) -> bool>, Ghost(closed): Ghost<spec_fn(U) -> bool>
+    with Ghost(closes): Ghost<Closes<U>>, Ghost(closed): Ghost<Closes<U>>
     requires
         forall|unit: &U| #[trigger] call_requires(closing, (unit,)),
         forall|unit: &U, held: bool| #[trigger] call_ensures(closing, (unit,), held) ==> held == closes(*unit),

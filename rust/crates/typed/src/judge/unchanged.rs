@@ -188,15 +188,18 @@ impl Observed {
     }
 }
 
+pub type Picks<R> = spec_fn(R) -> bool;
+pub type Sees<R> = spec_fn(R) -> Seen;
+
 /// None of `rows` is `picked`. Lean `RTDB.Transaction.GuardAnswers.NonePicked`.
 // lean-link: unchanged_guard = RTDB.Transaction.GuardAnswers.NonePicked
-pub open spec fn none_picked<R>(rows: spec_fn(R) -> bool, picked: spec_fn(R) -> bool) -> bool {
+pub open spec fn none_picked<R>(rows: Picks<R>, picked: Picks<R>) -> bool {
     forall|row: R| #[trigger] rows(row) ==> !picked(row)
 }
 
 /// The caller reads every version as `seen` and answers `chosen` for it, or refuses.
 pub open spec fn tells<R, E, Reads: Fn(&R) -> Seen, Chooses: Fn(&R) -> Result<bool, E>>(
-    reads: Reads, chooses: Chooses, seen: spec_fn(R) -> Seen, chosen: spec_fn(R) -> bool,
+    reads: Reads, chooses: Chooses, seen: Sees<R>, chosen: Picks<R>,
 ) -> bool {
     &&& forall|row: R| #[trigger] call_requires(reads, (&row,))
     &&& forall|row: R, reply: Seen| #[trigger] call_ensures(reads, (&row,), reply) ==> reply == seen(row)
@@ -205,7 +208,7 @@ pub open spec fn tells<R, E, Reads: Fn(&R) -> Seen, Chooses: Fn(&R) -> Result<bo
 }
 
 /// The judge found the version.
-pub open spec fn hit<R>(question: Question, ask: Ask, seen: spec_fn(R) -> Seen, chosen: spec_fn(R) -> bool, row: R) -> bool {
+pub open spec fn hit<R>(question: Question, ask: Ask, seen: Sees<R>, chosen: Picks<R>, row: R) -> bool {
     question.wants(ask, seen(row)) && chosen(row)
 }
 
@@ -263,8 +266,8 @@ impl Observed {
 ))]
 pub fn unchanged_conflict<R, E, Reads: Fn(&R) -> Seen, Chooses: Fn(&R) -> Result<bool, E>>(
     question: &Question, shown: Shown<'_, R>, since: u64, predecessor: u64, reads: Reads, chooses: Chooses,
-    #[cfg(verus_keep_ghost)] seen: Ghost<spec_fn(R) -> Seen>,
-    #[cfg(verus_keep_ghost)] chosen: Ghost<spec_fn(R) -> bool>,
+    #[cfg(verus_keep_ghost)] seen: Ghost<Sees<R>>,
+    #[cfg(verus_keep_ghost)] chosen: Ghost<Picks<R>>,
 ) -> Result<Option<u64>, Option<E>> {
     let mut image: Option<u64> = None;
     let mut index: usize = 0;

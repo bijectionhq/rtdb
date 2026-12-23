@@ -57,14 +57,17 @@ pub(crate) open spec fn read_back(len: int, values: int, place: bool, start: boo
     }
 }
 
+/// The comparison of each key and whether that key descends.
+pub(crate) type Steps = spec_fn(int) -> (Ordering, bool);
+
 /// The first `len` steps settle as their first difference does. A step is a comparison and whether its key descends.
-pub(crate) open spec fn settled(steps: spec_fn(int) -> (Ordering, bool), len: int) -> Ordering
+pub(crate) open spec fn settled(steps: Steps, len: int) -> Ordering
     decreases len,
 {
     if len <= 0 { Ordering::Equal } else { refined(settled(steps, len - 1), steps(len - 1).0, steps(len - 1).1) }
 }
 
-proof fn a_difference_stays(steps: spec_fn(int) -> (Ordering, bool), at: int, len: int)
+proof fn a_difference_stays(steps: Steps, at: int, len: int)
     requires 0 <= at <= len, settled(steps, at) != Ordering::Equal,
     ensures settled(steps, len) == settled(steps, at),
     decreases len - at,
@@ -94,7 +97,7 @@ pub(crate) struct Point<V> {
     pub start: i64,
 }
 
-pub(crate) open spec fn beside<V>(keys: Keys<V>, a: Seq<V>, b: Seq<V>) -> spec_fn(int) -> (Ordering, bool) {
+pub(crate) open spec fn beside<V>(keys: Keys<V>, a: Seq<V>, b: Seq<V>) -> Steps {
     |i: int| ((keys.ord)(a[i], b[i]), (keys.down)(i))
 }
 
@@ -263,7 +266,7 @@ impl Ties {
 /// Compares two positions by their first `len` values. `step` compares one pair and says whether its key descends. No pair
 /// after the first difference is read.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(steps): Ghost<spec_fn(int) -> (Ordering, bool)>
+    with Ghost(steps): Ghost<Steps>
     requires
         forall|i: usize| i < len ==> #[trigger] step.requires((i,)),
         forall|i: usize, said: (Ordering, bool)| i < len && #[trigger] step.ensures((i,), said) ==> said == steps(i as int),

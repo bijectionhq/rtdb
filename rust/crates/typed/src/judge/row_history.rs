@@ -404,9 +404,12 @@ pub open spec fn is_given(sought: Sought, admitted: bool, expires: Option<i64>) 
     }
 }
 
+/// Whether the guard admits a row's place, and when the row expires.
+pub type Sight<R> = spec_fn(R) -> (bool, Option<i64>);
+
 /// The caller reads whether the guard admits a row's place, and the row's expiry, as `seen`.
 pub open spec fn reads_rows<R, Reads: Fn(&R) -> (bool, Option<i64>)>(
-    reads: Reads, seen: spec_fn(R) -> (bool, Option<i64>),
+    reads: Reads, seen: Sight<R>,
 ) -> bool {
     &&& forall|row: R| #[trigger] call_requires(reads, (&row,))
     &&& forall|row: R, reply: (bool, Option<i64>)| #[trigger] call_ensures(reads, (&row,), reply) ==> reply == seen(row)
@@ -440,7 +443,7 @@ proof fn pushed<R>(rows: Seq<R>, last: R)
 ))]
 pub fn sought_rows<R, Reads: Fn(&R) -> (bool, Option<i64>)>(
     found: Vec<R>, sought: Sought, reads: Reads,
-    #[cfg(verus_keep_ghost)] seen: Ghost<spec_fn(R) -> (bool, Option<i64>)>,
+    #[cfg(verus_keep_ghost)] seen: Ghost<Sight<R>>,
 ) -> Vec<R> {
     #[cfg(verus_keep_ghost)]
     proof_decl! { let ghost all = found@; }

@@ -48,8 +48,11 @@ pub(crate) open spec fn legal(plan: Seq<usize>, prerequisites: Seq<u8>) -> bool 
     &&& forall|at: int| 0 <= at < plan.len() ==> #[trigger] runs_in_turn(plan, prerequisites, at)
 }
 
+pub(crate) type Fits<T> = spec_fn(T) -> bool;
+pub(crate) type Equals<T> = spec_fn(T, T) -> bool;
+
 /// No two of `items` are the same.
-pub(crate) open spec fn distinct<T>(items: Seq<T>, same: spec_fn(T, T) -> bool) -> bool {
+pub(crate) open spec fn distinct<T>(items: Seq<T>, same: Equals<T>) -> bool {
     forall|i: int, j: int| 0 <= i < j < items.len() ==> !same(#[trigger] items[i], #[trigger] items[j])
 }
 
@@ -141,7 +144,7 @@ pub(super) fn order_fault(plan: &[usize], prerequisites: &[u8]) -> Option<OrderF
 /// Whether a list of rejected alternatives is one that a receipt may carry: at most `most`, each of which `fits`, and none
 /// of them twice.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(fit): Ghost<spec_fn(T) -> bool>, Ghost(equal): Ghost<spec_fn(T, T) -> bool>
+    with Ghost(fit): Ghost<Fits<T>>, Ghost(equal): Ghost<Equals<T>>
     requires
         forall|item: &T| #[trigger] fits.requires((item,)),
         forall|item: &T, said: bool| #[trigger] fits.ensures((item,), said) ==> said == fit(*item),

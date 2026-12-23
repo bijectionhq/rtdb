@@ -21,7 +21,10 @@ pub open spec fn counted(at: Option<u64>, since: u64) -> bool {
     match at { Some(change) => counts(change, since), None => false }
 }
 
-pub open spec fn one_counts<R>(restores: Seq<R>, marked: spec_fn(R) -> u64, upto: int, since: u64) -> bool {
+/// The change that each restore made.
+pub type Marks<R> = spec_fn(R) -> u64;
+
+pub open spec fn one_counts<R>(restores: Seq<R>, marked: Marks<R>, upto: int, since: u64) -> bool {
     exists|i: int| 0 <= i < upto && counts(marked(#[trigger] restores[i]), since)
 }
 
@@ -58,7 +61,7 @@ fn earliest(first: Option<u64>, at: u64, since: u64) -> Option<u64> {
 ))]
 pub fn whole_change<R, M: Fn(&R) -> u64>(
     restores: &[R], marker: M, generation: Option<u64>, redefined: Option<u64>, since: u64,
-    #[cfg(verus_keep_ghost)] marked: Ghost<spec_fn(R) -> u64>,
+    #[cfg(verus_keep_ghost)] marked: Ghost<Marks<R>>,
 ) -> Option<u64> {
     let mut first = None;
     if let Some(at) = generation { first = earliest(first, at, since); }

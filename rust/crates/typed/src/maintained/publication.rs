@@ -77,8 +77,11 @@ impl Standing {
     pub closed spec fn is_withheld(self) -> bool { self.withheld }
 }
 
+/// Whether two shown answers are equal.
+pub(super) type Equals<A> = spec_fn(A, A) -> bool;
+
 /// The group shows the same as before.
-pub(super) open spec fn unmoved<K, A>(step: Move<'_, K, A>, equal: spec_fn(A, A) -> bool) -> bool {
+pub(super) open spec fn unmoved<K, A>(step: Move<'_, K, A>, equal: Equals<A>) -> bool {
     match step.before {
         None => step.after is None,
         Some(before) => match step.after {
@@ -96,7 +99,7 @@ pub(super) open spec fn side<'a, K, A>(key: &'a K, shown: Option<&'a A>, weight:
 }
 
 /// What one group tells: what it showed leaves, and then what it shows enters.
-pub(super) open spec fn told_by<'a, K, A>(step: Move<'a, K, A>, equal: spec_fn(A, A) -> bool) -> Seq<Delta<'a, K, A>> {
+pub(super) open spec fn told_by<'a, K, A>(step: Move<'a, K, A>, equal: Equals<A>) -> Seq<Delta<'a, K, A>> {
     if unmoved(step, equal) {
         Seq::empty()
     } else {
@@ -104,7 +107,7 @@ pub(super) open spec fn told_by<'a, K, A>(step: Move<'a, K, A>, equal: spec_fn(A
     }
 }
 
-pub(super) open spec fn told<'a, K, A>(moves: Seq<Move<'a, K, A>>, equal: spec_fn(A, A) -> bool) -> Seq<Delta<'a, K, A>>
+pub(super) open spec fn told<'a, K, A>(moves: Seq<Move<'a, K, A>>, equal: Equals<A>) -> Seq<Delta<'a, K, A>>
     decreases moves.len(),
 {
     if moves.len() == 0 {
@@ -139,7 +142,7 @@ pub(super) open spec fn leads<'a, K, A, E, Now: Fn(&K) -> Result<Option<&'a A>, 
 }
 
 /// No group that shows another answer than before is left out.
-pub proof fn a_moved_group_is_told<K, A>(moves: Seq<Move<'_, K, A>>, equal: spec_fn(A, A) -> bool, i: int)
+pub proof fn a_moved_group_is_told<K, A>(moves: Seq<Move<'_, K, A>>, equal: Equals<A>, i: int)
     requires 0 <= i < moves.len(), !unmoved(moves[i], equal),
     ensures exists|j: int| 0 <= j < told(moves, equal).len() && #[trigger] told(moves, equal)[j].key == moves[i].key,
     decreases moves.len(),
@@ -162,7 +165,7 @@ pub proof fn a_moved_group_is_told<K, A>(moves: Seq<Move<'_, K, A>>, equal: spec
 }
 
 /// The deltas are empty exactly where every group shows the same as before.
-pub proof fn silence_means_no_change<K, A>(moves: Seq<Move<'_, K, A>>, equal: spec_fn(A, A) -> bool)
+pub proof fn silence_means_no_change<K, A>(moves: Seq<Move<'_, K, A>>, equal: Equals<A>)
     ensures
         (told(moves, equal).len() == 0) == (forall|i: int| 0 <= i < moves.len() ==> unmoved(#[trigger] moves[i], equal)),
     decreases moves.len(),
@@ -227,7 +230,7 @@ pub(super) fn staged<'a, K, A, E, Stage: Fn(&K) -> Result<(Option<A>, bool), E>>
 /// The deltas that lead from what `shown` says of each updated group to its update. `same` says whether two shown answers
 /// are equal.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(equal): Ghost<spec_fn(A, A) -> bool>
+    with Ghost(equal): Ghost<Equals<A>>
     requires
         forall|key: &K| #[trigger] call_requires(shown, (key,)),
         forall|a: &A, b: &A| #[trigger] same.requires((a, b)),
@@ -271,7 +274,7 @@ pub(super) fn changes<'a, K, A, E, Now: Fn(&K) -> Result<Option<&'a A>, E>, S: F
 
 /// The deltas of the touched groups, in their order. `same` says whether two shown answers are equal.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(equal): Ghost<spec_fn(A, A) -> bool>
+    with Ghost(equal): Ghost<Equals<A>>
     requires
         forall|a: &A, b: &A| #[trigger] same.requires((a, b)),
         forall|a: &A, b: &A, said: bool| #[trigger] same.ensures((a, b), said) ==> said == equal(*a, *b),
