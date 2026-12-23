@@ -1,0 +1,106 @@
+{
+  "summary": "The two answers by which an erase can be overlooked. A file is passed over only if no version in it can be one that the erase ended, up to its time or by name. A declared loss is recorded without an alert only if the ledger names no erase past the mark and the mark or the surviving point reaches the last masking record.",
+  "caller_sources": [
+    "rust/crates/erasure/src/footprint.rs",
+    "rust/crates/erasure/src/passes/owed_erase.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::overlooked::may_be_ended": "rust/crates/erasure/src/overlooked.rs",
+    "proof::overlooked::known_through": "rust/crates/erasure/src/overlooked.rs",
+    "proof::overlooked::reaches_back": "rust/crates/erasure/src/overlooked.rs",
+    "proof::overlooked::took_an_erase": "rust/crates/erasure/src/overlooked.rs",
+    "proof::laws::a_file_with_an_ended_version_is_visited": "verification/verus/overlooked_erase/laws.rs",
+    "proof::laws::a_file_passed_over_holds_nothing_erased": "verification/verus/overlooked_erase/laws.rs",
+    "proof::laws::a_lost_masking_record_is_told": "verification/verus/overlooked_erase/laws.rs"
+  },
+  "controls": {
+    "a_version_at_the_erase_is_passed_over": {
+      "defect": "A file whose oldest version is from the instant of the erase keeps it.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/overlooked.rs",
+          "find": "Some(earliest) => earliest <= t_e ||",
+          "replace": "Some(earliest) => earliest < t_e ||"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/overlooked.rs",
+          "function": "reaches_back",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_named_version_is_forgotten": {
+      "defect": "An erase by unit misses a later file that holds a version it names.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/overlooked.rs",
+          "find": "            Some(last) => earliest <= last,\n",
+          "replace": "            Some(last) => earliest < last,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/overlooked.rs",
+          "function": "reaches_back",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_untold_time_is_passed_over": {
+      "defect": "A file that does not tell its oldest version is left as it is.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/overlooked.rs",
+          "find": "        None => true,\n",
+          "replace": "        None => false,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/overlooked.rs",
+          "function": "reaches_back",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_mark_alone_silences_a_loss": {
+      "defect": "An erase past the surviving point is lost in silence, or one below it raises a false alert.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/overlooked.rs",
+          "find": "(last_masking > marked && last_masking > survived)",
+          "replace": "(last_masking > marked)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/overlooked.rs",
+          "function": "took_an_erase",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_named_erase_is_silent": {
+      "defect": "The ledger names an erase that nobody got, and no alert says so.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/overlooked.rs",
+          "find": "    named || (last_masking",
+          "replace": "    (last_masking"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/overlooked.rs",
+          "function": "took_an_erase",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

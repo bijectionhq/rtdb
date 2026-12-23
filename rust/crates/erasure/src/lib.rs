@@ -5,6 +5,7 @@
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 pub mod audits;
 pub mod incidents;
+mod overlooked;
 pub mod errors;
 pub mod footprint;
 mod passes;

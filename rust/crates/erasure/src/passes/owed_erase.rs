@@ -137,12 +137,11 @@ pub(super) async fn record_lost_erases(storage: &crate::ErasureStorage, lost: Lo
         refusal: "declared-loss".into(), relatives,
     };
     if OwedErase::of(store, database).await?.is_some_and(|stored| stored == incident) { return Ok(true); }
-    let settled = erased_through.unwrap_or(0).max(lost.durable().unwrap_or(0));
     // The alert goes first. A stored record ends this review, so a pass that stops between the two repeats the alert.
-    if incident.named.is_empty() && lost.last_masking() <= settled {
-        tracing::info!(%database, relatives = ?incident.relatives, "A declared loss is recorded on the relatives, and no erase is known to be lost");
-    } else {
+    if crate::overlooked::took_an_erase(!incident.named.is_empty(), lost.last_masking(), erased_through, lost.durable()) {
         ErasureIncident::OwedErase { incident: incident.clone() }.raise(storage.incidents());
+    } else {
+        tracing::info!(%database, relatives = ?incident.relatives, "A declared loss is recorded on the relatives, and no erase is known to be lost");
     }
     incident.record(store).await?;
     Ok(true)

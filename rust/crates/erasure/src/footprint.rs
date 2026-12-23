@@ -12,7 +12,7 @@ use rtdb_catalog::proto::publication;
 use rtdb_value::object::published_object_key;
 use rtdb_catalog::derived::entity_history::DESCRIPTOR as ENTITY_HISTORY_DESCRIPTOR;
 use rtdb_blob::key::ObjectKey;
-use {rtdb_value::{error::Result, id::TableRef, timestamp::Timestamp, coord::Version}, rtdb_value::object::ObjectName, rtdb_value::coord::SpaceId};
+use {rtdb_value::{error::{Anomaly, Result}, id::TableRef, coord::Version}, rtdb_value::object::ObjectName, rtdb_value::coord::SpaceId};
 
 use rtdb_fold_persisted::sketch::SketchCatalog;
 use rtdb_fold_core::erasure::ErasedSubjects;
@@ -101,15 +101,12 @@ pub trait Locator: Send + Sync {
 /// Whether some version in `file` may be one of the erased subjects at or below `t_e`: the file's summary records an
 /// `iid` prefix range that holds a subject, and a system time at or below `t_e`. A file without a summary may hold any.
 pub fn may_hold(table: &TableRef, file: &publication::File, erased: &ErasedSubjects) -> Result<bool> {
-    let Some(subjects) = erased.reach(table) else { return Ok(false) };
+    if erased.reach(table).is_none() { return Ok(false) }
     let Some(summary) = &file.summary else { return Ok(true) };
     let earliest = summary.metadata.as_ref().and_then(|metadata| metadata.temporal_metadata.as_ref())
-        .map(|temporal| Timestamp(temporal.min_system_from()));
-    if earliest.is_some_and(|earliest| earliest > erased.t_e
-        && !erased.versions_of(table).into_iter().flat_map(|versions| versions.values().flatten()).any(|mark| mark.time >= earliest))
-    {
-        return Ok(false);
-    }
+        .and_then(|temporal| temporal.min_system_from);
+    let last_named = erased.versions_of(table).into_iter().flat_map(|versions| versions.values().flatten()).map(|mark| mark.time.0).max();
+    if !crate::overlooked::reaches_back(earliest, erased.t_e.0, last_named) { return Ok(false) }
     may_end(table, file, erased)
 }
 
@@ -125,10 +122,11 @@ pub fn may_end(table: &TableRef, file: &publication::File, erased: &ErasedSubjec
     })
 }
 
-fn object_key(object: &publication::PhysicalObject) -> Result<Option<ObjectKey>> {
-    let Some(name) = object.name.clone() else { return Ok(None) };
-    let name: ObjectName = name.try_into()?;
-    Ok(Some(ObjectKey::new(published_object_key(name)?)?))
+/// The key of an object that an erase reaches. One without a name refuses, or a reader would take it for untouched.
+fn object_key(object: &publication::PhysicalObject) -> Result<ObjectKey> {
+    let name: ObjectName = object.name.clone()
+        .ok_or_else(|| Anomaly::from_code(crate::errors::ERASURE_PATCH, "An erase reaches an object without a name"))?.try_into()?;
+    Ok(ObjectKey::new(published_object_key(name)?)?)
 }
 
 /// The event pages of a data file, routed to by its page index: the pages holding a subject's version at or below
@@ -142,7 +140,7 @@ impl Locator for DataLocator {
         let Site::File { table, file } = site else { return Ok(Vec::new()) };
         let Some(data) = &file.data else { return Ok(Vec::new()) };
         if !may_hold(table, file, erased)? { return Ok(Vec::new()) }
-        let Some(object) = object_key(data)? else { return Ok(Vec::new()) };
+        let object = object_key(data)?;
         let reach = match (&data.sealed, index.data_pages(table, file, erased).await?) {
             (Some(_), Some(pages)) => Reach::pages(pages),
             _ => Reach::Whole,
@@ -161,7 +159,7 @@ impl Locator for StatisticsLocator {
         let Site::File { table, file } = site else { return Ok(Vec::new()) };
         let Some(metadata) = &file.metadata else { return Ok(Vec::new()) };
         if !may_hold(table, file, erased)? { return Ok(Vec::new()) }
-        Ok(object_key(metadata)?.map(|object| ObjectReach { kind: self.kind(), object, reach: Reach::Whole }).into_iter().collect())
+        Ok(vec![ObjectReach { kind: self.kind(), object: object_key(metadata)?, reach: Reach::Whole }])
     }
 }
 
@@ -179,9 +177,7 @@ fn derived<'a>(
     if !gate(table, file, erased)? { return Ok(Vec::new()) }
     let mut reached = Vec::new();
     for physical in objects(file) {
-        if let Some(object) = object_key(physical)? {
-            reached.push(ObjectReach { kind, object, reach: Reach::Whole });
-        }
+        reached.push(ObjectReach { kind, object: object_key(physical)?, reach: Reach::Whole });
     }
     Ok(reached)
 }
@@ -271,7 +267,7 @@ pub async fn footprint(site: &Site<'_>, erased: &ErasedSubjects, index: &dyn Pag
 
 #[cfg(test)]
 mod tests {
-    use rtdb_value::id::Iid;
+    use rtdb_value::{id::Iid, timestamp::Timestamp};
     use super::*;
 
     /// A page index routing every subject to the pages it names.
@@ -354,6 +350,26 @@ mod tests {
         let site = Site::File { table: &table, file: &at_t_e };
         assert!(CatalogPageLocator.reach(&site, &erased, &index).await.unwrap().is_empty());
         assert!(RootLocator.reach(&site, &erased, &index).await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn an_object_without_a_name_refuses_only_where_the_erase_reaches_its_file() {
+        let (table, erased) = subjects();
+        let mut nameless = file(50);
+        nameless.metadata.as_mut().unwrap().name = None;
+        let refused = footprint(&Site::File { table: &table, file: &nameless }, &erased, &Routed(None)).await.unwrap_err();
+        assert_eq!(refused.code, crate::errors::ERASURE_PATCH);
+        let elsewhere = TableRef::new("public", "other");
+        assert!(footprint(&Site::File { table: &elsewhere, file: &nameless }, &erased, &Routed(None)).await.unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_file_that_does_not_tell_its_oldest_version_may_hold_an_erased_one() {
+        let (table, erased) = subjects();
+        let mut untold = file(101);
+        assert!(!may_hold(&table, &untold, &erased).unwrap());
+        untold.summary.as_mut().unwrap().metadata.as_mut().unwrap().temporal_metadata.as_mut().unwrap().min_system_from = None;
+        assert!(may_hold(&table, &untold, &erased).unwrap());
     }
 
     #[tokio::test]
