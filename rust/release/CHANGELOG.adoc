@@ -429,6 +429,18 @@ A delete of one slice of valid time was sent as an `erased` or an `erased_addres
 An `erased` event ends every slice of the row, so a client that applied it lost slices that the row still holds, and no later event gave them back.
 Read the table again to repair such a copy.
 
+=== Erases during a rolling release
+
+The records of a pass that audited an erase now name the passes that the audit came after (`869f66f709` and `bc4efd266d`).
+A node of an earlier build refuses such a record with `rtdb.multi/erase-progress`.
+So while both builds run, the purge of an erase that a new node worked on stands still on the old nodes, and they answer its status with that error.
+The other erases of the same database can wait with it there. Those of other databases do not.
+The rows stay hidden, and no receipt is published early.
+Finish the release. The next pass on a new node then completes the erase.
+Do not leave a release half done past the deadline of an open erase, and do not go back to the earlier build while one is open.
+
+An audit that an earlier build recorded no longer counts for an erase that rewrote or destroyed anything, so a new node audits such an erase once more before it publishes the receipt.
+
 === Bound counter adds
 
 `BoundedAdd.bindings` (field 12) orders unit bindings on a counter add as `PutBound.bindings` does on a put, under `typed.ordered-unit-binding-adds`.

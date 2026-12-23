@@ -224,10 +224,15 @@ impl Collector {
     /// replaced the birth root, nobody opens it any more, and the key is destroyed here.
     async fn selection_held(&self, member: Uuid, head: Option<&Versioned<Head>>) -> Result<Option<FramesHeld>> {
         let store = self.storage.store().as_ref();
-        if CollectionRecords::new(store).disposal_settled(member).await?.is_some() { return Ok(None); }
+        let records = CollectionRecords::new(store);
+        if records.disposal_settled(member).await?.is_some() { return Ok(None); }
         let Some(selection) = StagedSelection::of(store, self.storage.units().keys(), member).await? else { return Ok(None) };
         if !selection.opens().await? { return Ok(None); }
-        let ended = head.is_none_or(|head| matches!(head.value, Head::End { .. }));
+        let ended = match head {
+            Some(head) => matches!(head.value, Head::End { .. }),
+            // An absent head shows no end. The listing that destroyed every key of the log does.
+            None => records.log_keys_retired(member).await?.is_some(),
+        };
         if !ended && super::super::collection::read_cut(store, member).await?.published.is_empty() {
             return Ok(Some(FramesHeld::Unpublished));
         }
