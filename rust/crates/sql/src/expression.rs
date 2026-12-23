@@ -300,10 +300,16 @@ impl ExpressionBinder<'_, '_> {
                         "Cannot parse binary string expr: {prefix}('{hex}') - failed with message Odd number of characters."
                     )));
                 }
-                let bytes = (0..hex.len())
-                    .step_by(2)
-                    .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).expect("validated hex digits"))
-                    .collect();
+                let bytes = hex
+                    .as_bytes()
+                    .chunks(2)
+                    .map(|pair| {
+                        std::str::from_utf8(pair)
+                            .ok()
+                            .and_then(|digits| u8::from_str_radix(digits, 16).ok())
+                            .ok_or_else(|| error(format!("Cannot parse binary string expr: {prefix}('{hex}')")))
+                    })
+                    .collect::<Result<Vec<_>>>()?;
                 Expr::Literal(Value::Binary(bytes))
             }
             ast::ExprKind::Literal(lit) => match lit {
@@ -595,14 +601,17 @@ impl ExpressionBinder<'_, '_> {
                 };
                 match scalar {
                     ScalarName::PgSleep | ScalarName::PgSleepFor => {
-                        let source = bound_args.into_iter().next().expect("validated PG_SLEEP arity");
+                        let Some(source) = bound_args.into_iter().next() else {
+                            return Err(error("PG_SLEEP requires one argument"));
+                        };
                         let target = CastTarget::Duration {
                             unit: rtdb_value::logical::TimeUnit::Millisecond,
                             precision: None,
                         };
-                        let args = vec![Expr::cast_target(source, target)];
+                        let source = Expr::cast_target(source, target);
                         let catalog = rtdb_lang::FunctionCatalog::shared_builtins();
-                        let selected = catalog.select_scalar(B::Sleep, &[args[0].data_type()])?;
+                        let selected = catalog.select_scalar(B::Sleep, &[source.data_type()])?;
+                        let args = vec![source];
                         let rtdb_lang::Selected::Effect { dispatch, result_type } = selected else {
                             return Err(error("SLEEP requires an effect callable"));
                         };
@@ -624,7 +633,7 @@ impl ExpressionBinder<'_, '_> {
                     ScalarName::Series(series) => self.series(series, bound_args)?,
                     ScalarName::Builtin(id) => match id {
                         B::Concat => {
-                            let mut parts = bound_args
+                            let parts = bound_args
                                 .into_iter()
                                 .map(|arg| {
                                     Ok(Expr::Coalesce(vec![
@@ -633,10 +642,9 @@ impl ExpressionBinder<'_, '_> {
                                     ]))
                                 })
                                 .collect::<Result<Vec<_>>>()?;
-                            if parts.len() == 1 {
-                                parts.pop().unwrap()
-                            } else {
-                                call(id, parts)?
+                            match <[Expr; 1]>::try_from(parts) {
+                                Ok([only]) => only,
+                                Err(parts) => call(id, parts)?,
                             }
                         }
                         B::Coalesce => Expr::Coalesce(bound_args),
@@ -644,8 +652,9 @@ impl ExpressionBinder<'_, '_> {
                         B::PeriodOverlaps => crate::period::overlaps(bound_args)?,
                         B::RangeBins => {
                             let mut iter = bound_args.into_iter();
-                            let stride = iter.next().expect("validated RANGE_BINS stride");
-                            let period = iter.next().expect("validated RANGE_BINS period");
+                            let (Some(stride), Some(period)) = (iter.next(), iter.next()) else {
+                                return Err(error("RANGE_BINS requires a stride and a period"));
+                            };
                             let mut lowered = vec![
                                 stride,
                                 call(B::Lower, vec![period.clone()])?,
@@ -1228,13 +1237,12 @@ pub(crate) fn scalar_name(fn_name: &ast::ObjectName, args: &[ast::CallArg]) -> R
             .unwrap_or_else(|| object_name_str(fn_name));
         error(format!("Unknown function: {name}"))
     };
-    if names.is_empty() || names.len() > 2 {
+    let ([last] | [_, last]) = names.as_slice() else {
         return Err(unknown());
-    }
-    let last = names.last().unwrap();
+    };
     let spelling = last.normalized();
     let catalog = rtdb_lang::FunctionCatalog::shared_builtins();
-    let name = if names.len() == 2 && names[0].normalized() == "xt" && spelling == "version" {
+    let name = if spelling == "version" && matches!(names.as_slice(), [schema, _] if schema.normalized() == "xt") {
         ScalarName::Builtin(B::XtVersion)
     } else if spelling == "pg_sleep" && names.len() == 1 {
         ScalarName::PgSleep
@@ -1477,7 +1485,7 @@ fn row_constructor(expr: &ast::Expr) -> bool {
         ast::ExprKind::Tuple(_) => true,
         ast::ExprKind::Call { name, .. } => {
             let names = identifiers(name);
-            names.len() == 1 && !names[0].quoted && names[0].normalized() == "row"
+            matches!(names.as_slice(), [name] if !name.quoted && name.normalized() == "row")
         }
         _ => false,
     }
@@ -1534,12 +1542,11 @@ fn regexp_replace_literal(expr: &ast::Expr, index: usize, arity: usize) -> Resul
     Err(grammar_rejected("REGEXP_REPLACE requires literal pattern, replacement, position and flags"))
 }
 
-fn nullif(mut args: Vec<Expr>) -> Result<Expr> {
-    if args.len() != 2 {
-        return call(B::Nullif, args);
-    }
-    let right = args.pop().unwrap();
-    let left = args.pop().unwrap();
+fn nullif(args: Vec<Expr>) -> Result<Expr> {
+    let [left, right] = match <[Expr; 2]>::try_from(args) {
+        Ok(operands) => operands,
+        Err(args) => return call(B::Nullif, args),
+    };
     let target = temporal_literal_target(&left);
     call(B::Nullif, vec![left, cast_comparison_literal(right, target.as_ref())])
 }

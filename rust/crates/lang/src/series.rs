@@ -28,16 +28,16 @@ fn mismatch() -> Anomaly {
 }
 
 pub(crate) fn result_type(arguments: &[LogicalType]) -> Result<LogicalType> {
-    if !(2..=4).contains(&arguments.len()) {
+    let ([first, last] | [first, last, _] | [first, last, _, _]) = arguments else {
         return Err(mismatch());
-    }
+    };
     let default_step = LogicalType::Scalar(ScalarType::I64);
     let default_inclusive = LogicalType::Scalar(ScalarType::Bool);
     let step = arguments.get(2).unwrap_or(&default_step);
     let inclusive = arguments.get(3).unwrap_or(&default_inclusive);
     let mut result = LogicalType::Nothing;
-    for start in arguments[0].legs() {
-        for end in arguments[1].legs() {
+    for start in first.legs() {
+        for end in last.legs() {
             for stride in step.legs() {
                 for flag in inclusive.legs() {
                     let output = series_type(&start, &end, &stride, &flag)?;
@@ -114,10 +114,9 @@ fn element(start: &ScalarType, end: &ScalarType, stride: &ScalarType) -> Result<
     if start_zone.is_some() != end_zone.is_some() {
         return Err(mismatch());
     }
-    let unit = [*start_unit, *end_unit, stride_unit]
-        .into_iter()
-        .max_by_key(|unit| unit.units_per_second())
-        .expect("Three time units");
+    let unit = [*end_unit, stride_unit].into_iter().fold(*start_unit, |finest, unit| {
+        if unit.units_per_second() > finest.units_per_second() { unit } else { finest }
+    });
     let timezone = if start_zone == end_zone {
         start_zone.clone()
     } else {
@@ -163,8 +162,8 @@ impl IntegerSeries {
 
     pub fn at(self, index: usize) -> i64 {
         assert!(index < self.len);
-        let value = i128::from(self.start) + i128::from(self.step) * index as i128;
-        i64::try_from(value).expect("Each series value is between its endpoints")
+        // Each value lies between the endpoints, so arithmetic modulo 2^64 gives it exactly.
+        self.start.wrapping_add(self.step.wrapping_mul(index as i64))
     }
 }
 

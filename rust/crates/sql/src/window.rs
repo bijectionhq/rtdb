@@ -16,10 +16,6 @@ pub(crate) struct BoundWindow {
 }
 
 impl BoundWindow {
-    pub(crate) fn output(&self) -> &Field {
-        &self.expressions[0].field
-    }
-
     pub(crate) fn try_append(&mut self, next: Self) -> std::result::Result<(), Self> {
         let same_partition = self.partition_by == next.partition_by;
         let same_order = self.order_by.len() == next.order_by.len()
@@ -157,13 +153,14 @@ pub(crate) fn select_calls<'a>(projection: &'a [ast::SelectItem], order_by: Opti
     windows
 }
 
+/// Binds one window call, with the field its value takes.
 pub(crate) fn bind_window(
     expressions: &mut ExpressionBinder<'_, '_>,
     input: &mut ExpressionInput<'_>,
     call: &ast::Expr,
     replacements: &Replacements,
     definitions: &NamedWindows<'_>,
-) -> Result<BoundWindow> {
+) -> Result<(Field, BoundWindow)> {
     let ast::ExprKind::Call {
         name: fn_name,
         distinct,
@@ -208,9 +205,9 @@ pub(crate) fn bind_window(
     let function = match name.as_str() {
         "row_number" if arguments.is_empty() && null_treatment.is_none() => WindowFunction::RowNumber,
         "lead" | "lag" => {
-            if !(1..=3).contains(&arguments.len()) {
+            let ([value] | [value, _] | [value, _, _]) = arguments.as_slice() else {
                 return Err(grammar_rejected("LEAD/LAG without one to three arguments"));
-            }
+            };
             let offset = arguments.get(1).map(|argument| offset(argument)).transpose()?.unwrap_or(1);
             if arguments.len() == 3 {
                 return Err(Anomaly::from_code(crate::errors::LEAD_LAG_DEFAULT_EXPR, "LEAD/LAG default expressions are not currently supported"));
@@ -218,7 +215,7 @@ pub(crate) fn bind_window(
             if null_treatment.is_some() {
                 return Err(Anomaly::from_code(crate::errors::LEAD_LAG_IGNORE_NULLS, "LEAD/LAG IGNORE NULLS is not currently supported"));
             }
-            let Expr::Column { id: column, .. } = expressions.expr_in(arguments[0], input.scope(), replacements)? else {
+            let Expr::Column { id: column, .. } = expressions.expr_in(value, input.scope(), replacements)? else {
                 return Err(Anomaly::from_code(crate::errors::LEAD_LAG_EXPR, "LEAD/LAG currently only supports column references, not arbitrary expressions"));
             };
             if name == "lead" {
@@ -272,7 +269,8 @@ pub(crate) fn bind_window(
         })
         .collect::<Result<Vec<_>>>()?;
     let field = expressions.internal_field(result_name, function.result_type(input.relational_schema()?)?)?;
-    Ok(BoundWindow { keys, partition_by, order_by, expressions: vec![WindowExpr { field, function }] })
+    let expressions = vec![WindowExpr { field: field.clone(), function }];
+    Ok((field, BoundWindow { keys, partition_by, order_by, expressions }))
 }
 
 const REFERENCE_WINDOW_FUNCTIONS: &[&str] = &[

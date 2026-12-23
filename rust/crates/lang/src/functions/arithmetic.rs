@@ -664,24 +664,23 @@ fn unary_math_def(id: ScalarId, names: Nameable, kernel: Kernel) -> FunctionDef 
     }
 }
 
-fn binary_arith_def(id: ScalarId, kernel: Kernel) -> FunctionDef {
-    FunctionDef {
-        id,
-        names: Nameable::SyntaxOnly,
-        body: Body::Compute(vec![ComputeOverload {
-            params: Params::fixed([TypePattern::Numeric, TypePattern::Numeric]),
-            result: ResultRule::PromoteArgs,
-            kernel,
-            volatility: Volatility::Immutable,
-        }]),
+fn numeric_overload(kernel: Kernel) -> ComputeOverload {
+    ComputeOverload {
+        params: Params::fixed([TypePattern::Numeric, TypePattern::Numeric]),
+        result: ResultRule::PromoteArgs,
+        kernel,
+        volatility: Volatility::Immutable,
     }
+}
+
+fn arithmetic_def(id: ScalarId, overloads: Vec<ComputeOverload>) -> FunctionDef {
+    FunctionDef { id, names: Nameable::SyntaxOnly, body: Body::Compute(overloads) }
 }
 
 pub fn defs() -> Vec<FunctionDef> {
     vec![
         {
-            let mut def = binary_arith_def(ScalarId::Add, Kernel::Elementwise(eval_add));
-            let Body::Compute(overloads) = &mut def.body else { unreachable!() };
+            let mut overloads = vec![numeric_overload(Kernel::Elementwise(eval_add))];
             overloads.push(ComputeOverload {
                 params: Params::fixed([TypePattern::Interval, TypePattern::Interval]),
                 result: ResultRule::Derived(interval_add_type),
@@ -698,11 +697,10 @@ pub fn defs() -> Vec<FunctionDef> {
                     });
                 }
             }
-            def
+            arithmetic_def(ScalarId::Add, overloads)
         },
         {
-            let mut def = binary_arith_def(ScalarId::Sub, Kernel::Elementwise(eval_sub));
-            let Body::Compute(overloads) = &mut def.body else { unreachable!() };
+            let mut overloads = vec![numeric_overload(Kernel::Elementwise(eval_sub))];
             overloads.push(ComputeOverload {
                 params: Params::fixed([TypePattern::Date, TypePattern::Date]),
                 result: ResultRule::FixedNullable(LogicalType::Scalar(ScalarType::I32)),
@@ -717,11 +715,10 @@ pub fn defs() -> Vec<FunctionDef> {
                     volatility: Volatility::Immutable,
                 });
             }
-            def
+            arithmetic_def(ScalarId::Sub, overloads)
         },
         {
-            let mut def = binary_arith_def(ScalarId::Mul, Kernel::Elementwise(eval_mul));
-            let Body::Compute(overloads) = &mut def.body else { unreachable!() };
+            let mut overloads = vec![numeric_overload(Kernel::Elementwise(eval_mul))];
             for (params, interval) in [
                 ([TypePattern::Interval, TypePattern::Int], 0),
                 ([TypePattern::Int, TypePattern::Interval], 1),
@@ -739,9 +736,9 @@ pub fn defs() -> Vec<FunctionDef> {
                 kernel: Kernel::Elementwise(super::period::eval_intersection),
                 volatility: Volatility::Immutable,
             });
-            def
+            arithmetic_def(ScalarId::Mul, overloads)
         },
-        binary_arith_def(ScalarId::Div, Kernel::column(div_column, eval_div)),
+        arithmetic_def(ScalarId::Div, vec![numeric_overload(Kernel::column(div_column, eval_div))]),
         FunctionDef {
             id: ScalarId::Mod,
             names: Nameable::named("mod"),
@@ -851,7 +848,7 @@ pub fn defs() -> Vec<FunctionDef> {
             names: Nameable::named("_meta_double"),
             body: Body::Compute(vec![ComputeOverload {
                 params: Params::fixed([TypePattern::Any]),
-                result: ResultRule::Derived(|args| Ok(match &args[0] {
+                result: ResultRule::Derived(|args| Ok(match super::operand(args, 0)? {
                     LogicalType::Nothing => LogicalType::Nothing,
                     LogicalType::Scalar(scalar) if crate::types::is_numeric_scalar(scalar) => LogicalType::Scalar(ScalarType::F64),
                     _ => LogicalType::Null,

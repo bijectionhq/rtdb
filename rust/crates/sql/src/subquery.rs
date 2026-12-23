@@ -257,7 +257,10 @@ impl ExpressionBinder<'_, '_> {
         let data_type = if kind == ApplyKind::Exists {
             LogicalType::Scalar(ScalarType::Bool)
         } else {
-            dependent.schema().fields()[0].data_type.clone().maybe()
+            let [column, ..] = dependent.schema().fields() else {
+                return Err(error("Scalar subquery requires a single column"));
+            };
+            column.data_type.clone().maybe()
         };
         let output = self.hidden_field(data_type)?;
         let expression = output.expression();
@@ -310,11 +313,11 @@ impl ExpressionBinder<'_, '_> {
             if point_list {
                 return Ok(Expr::In { expr: Box::new(needle), values, negated: false });
             }
-            return Ok(values
+            return values
                 .into_iter()
                 .map(|value| crate::expression::comparison(BinaryOp::Eq, needle.clone(), value))
                 .reduce(|left, right| Expr::binary(BinaryOp::Or, left, right))
-                .unwrap());
+                .ok_or_else(|| error("IN requires at least one candidate"));
         }
         let needle = self.materialize(needle, input)?;
         self.state.columns.push_correlated(input.relational_schema()?.clone(), input.group_source().cloned());
@@ -346,7 +349,7 @@ impl ExpressionBinder<'_, '_> {
             let project = |(input, expr): (Arc<Relation>, Expr)| {
                 input.project(vec![NamedExpr { field: candidate.clone(), expr }]).map(Arc::new)
             };
-            let first = project(rows.next().expect("an IN list has at least one candidate"))?;
+            let first = project(rows.next().ok_or_else(|| error("IN requires at least one candidate"))?)?;
             rows.try_fold(first, |left, row| {
                 let right = project(row)?;
                 Relation::new(schema.clone(), RelationNode::Set { left, right, operator: SetOperator::Union, all: true })
@@ -475,19 +478,18 @@ impl ExpressionBinder<'_, '_> {
         let comparison = Expr::binary(op, needle, candidate.expression());
         let comparison_field = self.hidden_field(comparison.data_type())?;
         let dependent = Arc::new(dependent.project(vec![NamedExpr { field: comparison_field.clone(), expr: comparison }])?);
-        let mut aggregates = Vec::new();
-        for operation in [UnaryOp::IsTrue, UnaryOp::IsUnknown] {
-            aggregates.push(AggregateExpr {
-                field: self.hidden_field(LogicalType::Scalar(ScalarType::I64))?,
-                function: AggregateFunction::CountStar,
-                argument: None,
-                distinct: false,
-                filter: Some(Expr::unary(operation, comparison_field.expression())),
-                order_by: Vec::new(),
-            });
-        }
-        let truth = aggregates[0].field.expression();
-        let unknown = aggregates[1].field.expression();
+        let true_count = self.hidden_field(LogicalType::Scalar(ScalarType::I64))?;
+        let unknown_count = self.hidden_field(LogicalType::Scalar(ScalarType::I64))?;
+        let (truth, unknown) = (true_count.expression(), unknown_count.expression());
+        let count = |field, operation| AggregateExpr {
+            field,
+            function: AggregateFunction::CountStar,
+            argument: None,
+            distinct: false,
+            filter: Some(Expr::unary(operation, comparison_field.expression())),
+            order_by: Vec::new(),
+        };
+        let aggregates = vec![count(true_count, UnaryOp::IsTrue), count(unknown_count, UnaryOp::IsUnknown)];
         let schema = Schema::new(aggregates.iter().map(|aggregate| aggregate.field.clone()).collect())?;
         let dependent = Arc::new(Relation::new(
             schema,
@@ -516,7 +518,7 @@ fn in_row(value: &ast::Expr) -> Result<Option<&ast::Expr>> {
         },
         ast::ExprKind::Call { name, distinct, args, units, order_by, within_group, filter, null_treatment, over } => {
             let names = crate::bind::identifiers(name);
-            if names.len() != 1 || names[0].quoted || names[0].normalized() != "row" {
+            if !matches!(names.as_slice(), [name] if !name.quoted && name.normalized() == "row") {
                 return Ok(None);
             }
             if over.is_some() || filter.is_some() || !within_group.is_empty() || null_treatment.is_some() {
@@ -525,10 +527,10 @@ fn in_row(value: &ast::Expr) -> Result<Option<&ast::Expr>> {
             if distinct.is_some() || units.is_some() || !order_by.is_empty() {
                 return Err(error("ROW constructor does not accept argument modifiers"));
             }
-            if args.len() != 1 {
+            let [argument] = args.as_slice() else {
                 return Err(arity(args.len()));
-            }
-            match &args[0] {
+            };
+            match argument {
                 ast::CallArg::Expr(expr) => Ok(Some(expr)),
                 _ => Err(error("ROW constructor requires an expression")),
             }

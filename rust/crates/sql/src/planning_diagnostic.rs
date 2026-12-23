@@ -1,4 +1,3 @@
-use std::fmt::Write;
 
 use rtdb_plan::{Expr, Identifier, SqlNotice, Unresolved};
 use rtdb_sql_syntax::ast;
@@ -39,7 +38,8 @@ impl PlanningDiagnostic {
         let mut message = String::from("Errors planning SQL statement:");
         let mut errors = Vec::new();
         for error in std::iter::once(self).chain(other) {
-            write!(message, "\n  - {}", error.message).expect("writing to a String cannot fail");
+            message.push_str("\n  - ");
+            message.push_str(&error.message);
             errors.push(Value::Object(error.details));
         }
         Anomaly::from_code(rtdb_plan::errors::SQL_ERROR, message).with_context("errors", errors.into())

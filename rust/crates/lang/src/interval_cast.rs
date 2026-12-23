@@ -36,7 +36,7 @@ pub(crate) fn cast(
     let source = value.logical_type();
     qualifier.validate_source(&source)?;
     let LogicalType::Scalar(target) = qualifier.result_type(&source) else {
-        unreachable!()
+        return Err(Anomaly::from_code(errors::INVALID_CAST, "The interval qualifier does not yield an interval"));
     };
     let parts = if let Value::Utf8(text) = value {
         let scratch = context.allocation.scratch();
@@ -98,7 +98,7 @@ pub(crate) fn cast(
             days,
             nanoseconds,
         },
-        _ => unreachable!("The interval qualifier yields an interval"),
+        _ => return Err(Anomaly::from_code(errors::INVALID_CAST, "The interval qualifier does not yield an interval")),
     })
 }
 
@@ -251,7 +251,8 @@ fn multi(text: &str, qualifier: &IntervalQualifier) -> Result<IntervalParts> {
         (F::Minute, Some(F::Second)) => r"^([-+]?)([0-9]+):([0-9]+)(?:\.([0-9]+))?$",
         _ => return Err(invalid(qualifier)),
     };
-    let regex = Regex::new(pattern).expect("The interval format uses a fixed pattern");
+    let regex = Regex::new(pattern)
+        .map_err(|error| Anomaly::from_code(errors::REGEX_LIMIT, error.to_string()))?;
     let captures = regex.captures(text).ok_or_else(|| invalid(qualifier))?;
     let part = |index| -> Result<i128> {
         captures
@@ -262,7 +263,7 @@ fn multi(text: &str, qualifier: &IntervalQualifier) -> Result<IntervalParts> {
             .map(i128::from)
             .map_err(|_| interval_overflow())
     };
-    let sign = if &captures[1] == "-" { -1i128 } else { 1 };
+    let sign = if captures.get(1).is_some_and(|sign| sign.as_str() == "-") { -1i128 } else { 1 };
     let (months, days, seconds, fraction): (i128, i128, i128, Option<regex::Match<'_>>) =
         match (qualifier.start, qualifier.end) {
             (F::Year, Some(F::Month)) => (part(2)? * 12 + part(3)?, 0, 0, None),
@@ -293,8 +294,9 @@ fn multi(text: &str, qualifier: &IntervalQualifier) -> Result<IntervalParts> {
         )?;
         let digits = fraction.as_str();
         let count = digits.len().min(precision as usize);
-        let value = digits[..count]
+        let value = digits
             .bytes()
+            .take(count)
             .fold(0i128, |value, digit| value * 10 + i128::from(digit - b'0'));
         value * 10i128.pow(9 - count as u32)
     } else {

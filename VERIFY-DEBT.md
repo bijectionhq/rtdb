@@ -5201,3 +5201,9 @@ It may name a row as stale because `glue.py` certifies the function; delete such
   The decision is the same; the lapsed turns are now read also where another fact already decides, and the forced simulation fault is still drawn only for a root that stands.
   The `image-frontier` rule and one of its mutants follow the new text.
   Owes a build, `cargo test --locked -p rtdb-writer` over the flush and park tests, the area with its controls, the shell tests of `history.py`, clippy and the census. The index tables are owed.
+- refactor(sql,lang): binding, statement splitting and the function library no longer index, unwrap or panic, and both crates deny those lints.
+  Behaviour stays, except that states held impossible now answer with the binder's or the library's own error: a found name without its column, a VALUES row short of a column, a call short of an operand, a float list with another layout.
+  `prepare_name` hands on the tokens after `AS`, and `bind_window` hands on the field of its window.
+  Stops that stay: the built-in catalog refuses to start with clashing names, a per-leg dispatch reads its first leg, a statement source slices by the lexer's spans, a PREPARE wrapper reads its own layer, and `REGEXP_REPLACE` slices by match offsets.
+  Nothing was compiled or run.
+  Owes `cargo clippy --locked -p rtdb-sql -p rtdb-lang --all-targets`, `cargo test --locked` for both crates, and `cargo test --locked -p rtdb-eval`.

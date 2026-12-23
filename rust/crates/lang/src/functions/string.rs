@@ -128,13 +128,12 @@ fn append_str_list(view: rtdb_value::list_value::ListView<'_>, out: &mut String,
             Value::Utf8(text) => {
                 let bound = rtdb_budget::allocation::checked_mul(text.len(), 6)?;
                 ctx.reserve(rtdb_budget::allocation::checked_add(bound, 2)?)?;
-                use std::fmt::Write as _;
                 out.push('"');
                 for character in text.chars() {
                     match character {
                         '"' | '\\' => { out.push('\\'); out.push(character); }
                         character if character <= '\u{001f}' => {
-                            write!(out, "\\u{:04x}", u32::from(character)).expect("writing to a String succeeds");
+                            out.push_str(&format!("\\u{:04x}", u32::from(character)));
                         }
                         character => out.push(character),
                     }
@@ -142,7 +141,9 @@ fn append_str_list(view: rtdb_value::list_value::ListView<'_>, out: &mut String,
                 out.push('"');
             }
             atom => {
-                let Value::Utf8(text) = str_values(std::slice::from_ref(atom), ctx)? else { unreachable!("STR returns text"); };
+                let Value::Utf8(text) = str_values(std::slice::from_ref(atom), ctx)? else {
+                    return Err(str_err("STR returns text"));
+                };
                 ctx.reserve(text.len())?;
                 out.push_str(&text);
             }
@@ -353,7 +354,7 @@ fn eval_trim(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
         [Value::Binary(bytes) | Value::FixedSizeBinary(bytes), Value::Binary(chars) | Value::FixedSizeBinary(chars)] => {
             let start = trim_byte_start(bytes, chars);
             let end = trim_byte_end(bytes, chars).max(start);
-            let trimmed = &bytes[start..end];
+            let trimmed = bytes.split_at(end).0.split_at(start).1;
             Ok(Value::Binary(trimmed.to_vec()))
         }
         _ => Err(str_err("TRIM requires text arguments")),
@@ -371,7 +372,7 @@ fn eval_ltrim(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
             Ok(Value::Utf8(s.trim_start_matches(set.as_slice()).to_owned()))
         }
         [Value::Binary(bytes) | Value::FixedSizeBinary(bytes), Value::Binary(chars) | Value::FixedSizeBinary(chars)] => {
-            let trimmed = &bytes[trim_byte_start(bytes, chars)..];
+            let trimmed = bytes.split_at(trim_byte_start(bytes, chars)).1;
             Ok(Value::Binary(trimmed.to_vec()))
         }
         _ => Err(str_err("LTRIM requires text arguments")),
@@ -389,7 +390,7 @@ fn eval_rtrim(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
             Ok(Value::Utf8(s.trim_end_matches(set.as_slice()).to_owned()))
         }
         [Value::Binary(bytes) | Value::FixedSizeBinary(bytes), Value::Binary(chars) | Value::FixedSizeBinary(chars)] => {
-            let trimmed = &bytes[..trim_byte_end(bytes, chars)];
+            let trimmed = bytes.split_at(trim_byte_end(bytes, chars)).0;
             Ok(Value::Binary(trimmed.to_vec()))
         }
         _ => Err(str_err("RTRIM requires text arguments")),
@@ -417,7 +418,7 @@ fn eval_substring(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
         Some(Value::Binary(bytes) | Value::FixedSizeBinary(bytes)) => {
             let from = skip.min(bytes.len());
             let to = from.saturating_add(take).min(bytes.len());
-            Ok(Value::Binary(bytes[from..to].to_vec()))
+            Ok(Value::Binary(bytes.split_at(to).0.split_at(from).1.to_vec()))
         }
         _ => Err(str_err("SUBSTRING requires a string or binary first argument")),
     }
@@ -450,7 +451,7 @@ fn eval_position(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
     let (Value::Utf8(n), Value::Utf8(h)) = (needle, haystack) else {
         return Err(str_err("POSITION requires text operands"));
     };
-    let pos = h.find(n.as_str()).map_or(0, |byte_idx| h[..byte_idx].chars().count() as i32 + 1);
+    let pos = h.split_once(n.as_str()).map_or(0, |(before, _)| before.chars().count() as i32 + 1);
     Ok(Value::I32(pos))
 }
 
@@ -494,7 +495,7 @@ fn eval_split_part(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
         parts.get((n - 1) as usize).copied().unwrap_or("")
     } else {
         let rev = (-n) as usize;
-        if rev > parts.len() { "" } else { parts[parts.len() - rev] }
+        parts.len().checked_sub(rev).and_then(|index| parts.get(index)).copied().unwrap_or("")
     };
     Ok(Value::Utf8(chosen.to_owned()))
 }
@@ -633,7 +634,7 @@ fn eval_regexp_replace(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
     else {
         return Err(str_err("REGEXP_REPLACE requires text arguments"));
     };
-    let tail: Vec<_> = args[3..].iter().collect();
+    let tail: Vec<_> = args.iter().skip(3).collect();
     let compiled = crate::regex::CompiledReplacement::for_call(pat, rep, &tail, ctx.allocation)?;
     compiled.replace(text, ctx.allocation).map(Value::Utf8)
 }
@@ -927,7 +928,7 @@ pub fn defs() -> Vec<FunctionDef> {
             names: Nameable::named("format"),
             body: Body::Compute(vec![ComputeOverload {
                 params: Params::Variadic { min: 1, pattern: TypePattern::Any },
-                result: ResultRule::Derived(|args| utf8_nullable().derive(&args[..1])),
+                result: ResultRule::Derived(|args| utf8_nullable().derive(std::slice::from_ref(super::operand(args, 0)?))),
                 kernel: Kernel::Elementwise(eval_format),
                 volatility: Volatility::Immutable,
             }]),
@@ -1052,7 +1053,7 @@ pub fn defs() -> Vec<FunctionDef> {
                 params: Params::Variadic { min: 2, pattern: TypePattern::Any },
                 result: ResultRule::Derived(|args| {
                     let output = LogicalType::list(LogicalType::Scalar(ScalarType::Utf8).maybe());
-                    ResultRule::FixedNullable(output).derive(&args[..1])
+                    ResultRule::FixedNullable(output).derive(std::slice::from_ref(super::operand(args, 0)?))
                 }),
                 kernel: Kernel::Elementwise(eval_string_to_array),
                 volatility: Volatility::Immutable,

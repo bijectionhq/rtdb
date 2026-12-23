@@ -223,7 +223,7 @@ pub fn defs() -> Vec<FunctionDef> {
             names: Nameable::named("format_type"),
             body: Body::Compute(vec![ComputeOverload {
                 params: Params::fixed([TypePattern::Any, TypePattern::Any]),
-                result: ResultRule::Derived(|args| utf8_nullable().derive(&args[..1])),
+                result: ResultRule::Derived(|args| utf8_nullable().derive(std::slice::from_ref(super::operand(args, 0)?))),
                 kernel: Kernel::Elementwise(eval_format_type),
                 volatility: Volatility::Stable,
             }]),

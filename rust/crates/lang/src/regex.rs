@@ -68,7 +68,8 @@ pub fn binary_like(input: &[u8], pattern: &[u8], allocation: &AllocationScope) -
             .saturating_add(pattern.len().saturating_mul(8)),
     )?;
     let pattern = hex_bytes(pattern).replace("25", "%").replace("5f", "_");
-    let regex = like_pattern(&pattern, None, false).expect("There is no escape character");
+    let regex = like_pattern(&pattern, None, false)
+        .ok_or_else(|| Anomaly::from_code(INVALID_PATTERN, "Invalid LIKE pattern"))?;
     let compiled = RegexBuilder::new(&regex)
         .size_limit(REGEX_SIZE_LIMIT)
         .build()
@@ -138,7 +139,7 @@ impl RegexProgram {
         // The PikeVM fallback lazily allocates two tables of capture offsets per NFA state.
         let capture_cache = checked_mul(2 * QUERY_NFA_LIMIT, regex.captures_len())?;
         Arc::get_mut(&mut reservation)
-            .expect("regex reservation is still uniquely owned")
+            .ok_or_else(|| pattern_limit("A regex reservation is already shared"))?
             .grow_to(checked_add(QUERY_PROGRAM_BYTES, capture_cache)?)?;
         Ok(Self {
             regex,
@@ -203,6 +204,7 @@ impl<'a> CompiledReplacement<'a> {
         })
     }
 
+    #[allow(clippy::indexing_slicing, reason = "Every offset is the start or end of a match in `text`, taken in search order, or its length.")]
     pub fn replace(&self, text: &str, allocation: &AllocationScope) -> Result<String> {
         let regex = &self.program.regex;
         let scratch = allocation.scratch();
@@ -275,8 +277,9 @@ fn replacement_parts<'a>(
     while !template.is_empty() {
         let boundary = template.find(['$', '\\']).unwrap_or(template.len());
         if boundary != 0 {
-            try_push(&mut parts, ReplacementPart::Literal(&template[..boundary]))?;
-            template = &template[boundary..];
+            let (literal, tail) = template.split_at(boundary);
+            try_push(&mut parts, ReplacementPart::Literal(literal))?;
+            template = tail;
             continue;
         }
         let (prefix, rest) = template.split_at(1);
@@ -300,15 +303,16 @@ fn replacement_parts<'a>(
                 consumed += 1;
             }
             try_push(&mut parts, ReplacementPart::Group(group))?;
-            template = &rest[consumed..];
+            template = rest.split_at(consumed).1;
         } else if prefix == "\\" {
             let Some(ch) = rest.chars().next() else {
                 return Err(invalid_replacement(
                     "Replacement template ends with a trailing backslash",
                 ));
             };
-            try_push(&mut parts, ReplacementPart::Literal(&rest[..ch.len_utf8()]))?;
-            template = &rest[ch.len_utf8()..];
+            let (literal, tail) = rest.split_at(ch.len_utf8());
+            try_push(&mut parts, ReplacementPart::Literal(literal))?;
+            template = tail;
         } else if let Some((name, tail)) =
             rest.strip_prefix('{').and_then(|rest| rest.split_once('}'))
         {

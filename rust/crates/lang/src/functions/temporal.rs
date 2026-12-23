@@ -334,7 +334,7 @@ fn date_bin_type(args: &[LogicalType]) -> Result<LogicalType> {
         LogicalType::Maybe(inner) => inner.as_ref().clone(),
         ty => ty.clone(),
     };
-    let stride = bin_stride_type(&nonnull(&args[0])).ok_or_else(|| time_err("DATE_BIN requires a duration or day-time interval"))?;
+    let stride = bin_stride_type(&nonnull(super::operand(args, 0)?)).ok_or_else(|| time_err("DATE_BIN requires a duration or day-time interval"))?;
     let origin = args.get(2).map(nonnull).unwrap_or_else(tstz_ty);
     let (unit, timezone) = match origin {
         LogicalType::Scalar(ScalarType::Timestamp { unit, timezone }) => (unit.max(stride), timezone),

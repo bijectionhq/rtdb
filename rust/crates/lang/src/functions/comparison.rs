@@ -241,7 +241,7 @@ fn eval_compare_nulls(args: &[Value], ctx: &EvalContext<'_>, nulls_first: bool) 
 }
 
 fn comparison_result(args: &[LogicalType]) -> Result<LogicalType> {
-    crate::types::validate_scalar_comparison_types(&args[0], &args[1])?;
+    crate::types::validate_scalar_comparison_types(super::operand(args, 0)?, super::operand(args, 1)?)?;
     Ok(LogicalType::Scalar(ScalarType::I32))
 }
 
@@ -431,11 +431,11 @@ pub fn defs() -> Vec<FunctionDef> {
         }, eval_gt_eq),
         binary_pred_def(ScalarId::StrictEq, Nameable::named("strict_eq"), bool_nonnull(), Kernel::Elementwise(eval_strict_eq)),
         binary_pred_def(ScalarId::NullEq, Nameable::named("null_eq"), ResultRule::Derived(|args| {
-            crate::validate_equality_types(&args[0], &args[1])?;
+            crate::validate_equality_types(super::operand(args, 0)?, super::operand(args, 1)?)?;
             Ok(LogicalType::Scalar(ScalarType::Bool))
         }), Kernel::Elementwise(eval_null_eq)),
         binary_pred_def(ScalarId::DistinctFrom, Nameable::named("distinct_from"), ResultRule::Derived(|args| {
-            crate::validate_equality_types(&args[0], &args[1])?;
+            crate::validate_equality_types(super::operand(args, 0)?, super::operand(args, 1)?)?;
             Ok(LogicalType::Scalar(ScalarType::Bool).maybe())
         }), Kernel::Elementwise(eval_distinct_from)),
         FunctionDef {
@@ -503,7 +503,10 @@ pub fn defs() -> Vec<FunctionDef> {
                 params: Params::fixed([TypePattern::Any, TypePattern::Any]),
                 result: ResultRule::Fixed(LogicalType::Scalar(ScalarType::Bool).maybe()),
                 kernel: Kernel::Elementwise(|args, ctx| {
-                    let [needle, array] = args else { unreachable!("Fixed-arity ID comparison") };
+                    let [needle, array] = args else {
+                        return Err(Anomaly::from_code(crate::errors::INVALID_FUNCTION_ARITY,
+                            "ID comparison requires two operands"));
+                    };
                     if is_null(array) { return Ok(Value::Null); }
                     let (Value::List(items) | Value::FixedSizeList(items)) = array else {
                         return Err(Anomaly::from_code(crate::errors::FUNCTION_TYPE_MISMATCH,

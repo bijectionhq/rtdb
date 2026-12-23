@@ -79,8 +79,8 @@ impl ColumnBindings {
         });
     }
 
-    pub(crate) fn take_inferred_group_demand(&mut self) -> BTreeSet<ColumnId> {
-        self.inferred_group_scopes.pop().expect("Inference scope installed by caller").required
+    pub(crate) fn take_inferred_group_demand(&mut self) -> Result<BTreeSet<ColumnId>> {
+        Ok(self.inferred_group_scopes.pop().ok_or_else(|| error("Group inference scope is unavailable"))?.required)
     }
 
     fn record_column_demand(&mut self, id: ColumnId) {
@@ -98,19 +98,21 @@ impl ColumnBindings {
         let (lookup, field) = self.lookup(names, schema, group_input)?;
         match scoping(lookup) {
             Scoping::Resolve => {
-                let field = field.expect("A found name has its column");
+                let field = field.ok_or_else(|| error("A found name has no column"))?;
                 self.record_column_demand(field.id);
                 return Ok(Some(field.expression()));
             }
             Scoping::Refuse => return Err(refusal(lookup, names)),
             Scoping::Next => {}
         }
-        for scope in (0..self.outer_scopes.len()).rev() {
-            if !self.outer_scopes[scope].visible { continue; }
-            let outer = &self.outer_scopes[scope];
+        for (scope, outer) in self.outer_scopes.iter().enumerate().rev() {
+            if !outer.visible { continue; }
             let (lookup, field) = self.lookup(names, &outer.schema, outer.group_input.as_ref())?;
             match scoping(lookup) {
-                Scoping::Resolve => return self.capture_outer(scope, &field.expect("A found name has its column"), ids).map(Some),
+                Scoping::Resolve => {
+                    let field = field.ok_or_else(|| error("A found name has no column"))?;
+                    return self.capture_outer(scope, &field, ids).map(Some);
+                }
                 Scoping::Refuse => return Err(refusal(lookup, names)),
                 Scoping::Next => {}
             }
@@ -135,12 +137,13 @@ impl ColumnBindings {
 
     fn capture_outer(&mut self, scope: usize, field: &Field, ids: &mut PlanIds) -> Result<Expr> {
         self.record_column_demand(field.id);
-        let index = match self.outer_scopes[scope].captures.get(&field.id) {
+        let outer = self.outer_scopes.get_mut(scope).ok_or_else(|| error("Subquery correlation scope is unavailable"))?;
+        let index = match outer.captures.get(&field.id) {
             Some((index, _)) => *index,
             None => {
                 let index = ids.internal_parameter()?;
                 ids.allocate_symbol()?;
-                self.outer_scopes[scope].captures.insert(field.id, (index, field.expression()));
+                outer.captures.insert(field.id, (index, field.expression()));
                 index
             }
         };
@@ -156,9 +159,9 @@ impl ColumnBindings {
                 (field, expr)
             }).collect());
         }
-        for scope in (0..self.outer_scopes.len()).rev() {
-            if !self.outer_scopes[scope].visible { continue; }
-            let selected = wildcard_fields(&self.outer_scopes[scope].schema, qualifier, excludes, &self.hidden_columns);
+        for (scope, outer) in self.outer_scopes.iter().enumerate().rev() {
+            if !outer.visible { continue; }
+            let selected = wildcard_fields(&outer.schema, qualifier, excludes, &self.hidden_columns);
             if !selected.is_empty() { return selected.into_iter().map(|field| { let expr = self.capture_outer(scope, &field, ids)?; Ok((field, expr)) }).collect(); }
         }
         Ok(Vec::new())

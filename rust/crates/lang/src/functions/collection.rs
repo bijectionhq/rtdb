@@ -25,20 +25,21 @@ fn col_err(msg: &str) -> Anomaly {
 }
 
 fn nth_type(args: &[LogicalType]) -> Result<LogicalType> {
-    if args[0] == LogicalType::Null || args[1] == LogicalType::Null {
+    let (source, index) = (super::operand(args, 0)?, super::operand(args, 1)?);
+    if *source == LogicalType::Null || *index == LogicalType::Null {
         return Ok(LogicalType::Null);
     }
-    if args[0] == LogicalType::Nothing || args[1] == LogicalType::Nothing {
+    if *source == LogicalType::Nothing || *index == LogicalType::Nothing {
         return Ok(LogicalType::Nothing);
     }
-    let idx_inner = match &args[1] {
+    let idx_inner = match index {
         LogicalType::Maybe(inner) => inner.as_ref(),
         other => other,
     };
     if !matches!(idx_inner, LogicalType::Scalar(ScalarType::I8 | ScalarType::I16 | ScalarType::I32 | ScalarType::I64)) {
         return Err(Anomaly::from_code(crate::errors::FUNCTION_TYPE_MISMATCH, "NTH index must be a signed integer"));
     }
-    let src_inner = match &args[0] {
+    let src_inner = match source {
         LogicalType::Maybe(inner) => inner.as_ref(),
         other => other,
     };
@@ -377,11 +378,12 @@ pub fn defs() -> Vec<FunctionDef> {
             body: Body::Compute(vec![ComputeOverload {
                 params: Params::fixed([TypePattern::Any, TypePattern::Any]),
                 result: ResultRule::Derived(|args| {
-                    crate::validate_equality_types(&args[0], &args[1])?;
-                    if args[0] == LogicalType::Null {
+                    let (left, right) = (super::operand(args, 0)?, super::operand(args, 1)?);
+                    crate::validate_equality_types(left, right)?;
+                    if *left == LogicalType::Null {
                         Ok(LogicalType::Null)
                     } else {
-                        Ok(args[0].clone().maybe())
+                        Ok(left.clone().maybe())
                     }
                 }),
                 kernel: Kernel::Elementwise(eval_nullif),
@@ -438,7 +440,7 @@ pub fn defs() -> Vec<FunctionDef> {
             names: Nameable::with_aliases("_patch", &["patch"]),
             body: Body::Compute(vec![ComputeOverload {
                 params: Params::fixed([TypePattern::Any, TypePattern::Any]),
-                result: ResultRule::Derived(|args| Ok(args[0].join(&args[1]))),
+                result: ResultRule::Derived(|args| Ok(super::operand(args, 0)?.join(super::operand(args, 1)?))),
                 kernel: Kernel::Elementwise(eval_patch),
                 volatility: Volatility::Immutable,
             }]),
@@ -482,7 +484,7 @@ pub fn defs() -> Vec<FunctionDef> {
             body: Body::Compute(vec![ComputeOverload {
                 params: Params::Variadic { min: 3, pattern: TypePattern::Any },
                 result: ResultRule::Derived(|args| {
-                    let (index, series) = args.split_last().expect("NTH has an index");
+                    let (index, series) = args.split_last().ok_or_else(|| col_err("NTH expects 2 arguments"))?;
                     nth_type(&[crate::series::result_type(series)?, index.clone()])
                 }),
                 kernel: Kernel::Elementwise(crate::series::nth),

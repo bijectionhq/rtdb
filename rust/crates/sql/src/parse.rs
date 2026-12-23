@@ -201,6 +201,7 @@ impl<'input> StatementSource<'input> {
         self.span
     }
 
+    #[allow(clippy::indexing_slicing, reason = "A span joins tokens the lexer read from `input`, or covers all of it, so it stays on character boundaries.")]
     pub(super) fn text(self) -> &'input str {
         &self.input[self.span.start..self.span.end]
     }
@@ -433,7 +434,7 @@ pub fn parse_syntax_in<'input>(sql: &'input str, memory: &Arc<MemoryBudget>) -> 
         let mut start = 0;
         for slice in tokens.split(|token| token.kind == TokenKind::Punct(Punct::Semi)) {
             let (Some(first), Some(last)) = (slice.first(), slice.last()) else {
-                let at = tokens[start.min(tokens.len() - 1)].span;
+                let at = tokens.get(start).or(tokens.last()).map_or(Span::empty(0), |token| token.span);
                 return Err(sql_error("Expected an SQL statement between semicolons", sql, at));
             };
             let span = SourceSpan { start: first.span.start, end: last.span.end };

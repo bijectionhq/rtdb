@@ -418,7 +418,7 @@ fn cast_hex(text: &str) -> Result<Vec<u8>> {
     let mut units = text.encode_utf16().enumerate();
     while let Some(high) = units.next() {
         let high = digit(high)?;
-        let low = digit(units.next().expect("UTF-16 length is even"))?;
+        let low = digit(units.next().ok_or_else(|| error(format!("Odd number of characters {len}.")))?)?;
         bytes.push((high << 4) | low);
     }
     Ok(bytes)
@@ -455,10 +455,9 @@ fn cast_to_scalar(value: &Value, scalar: &ScalarType, ctx: &EvalContext<'_>) -> 
             Value::Utf8(s) => uuid::Uuid::parse_str(s.trim())
                 .map(|u| Value::Uuid(*u.as_bytes()))
                 .map_err(|_| cast_err(format!("Invalid UUID text: {s}"))),
-            Value::Binary(b) | Value::FixedSizeBinary(b) if b.len() == 16 => {
-                let arr: [u8; 16] = b.as_slice().try_into().expect("length checked");
-                Ok(Value::Uuid(arr))
-            }
+            Value::Binary(b) | Value::FixedSizeBinary(b) => uuid::Uuid::from_slice(b)
+                .map(|u| Value::Uuid(*u.as_bytes()))
+                .map_err(|_| cast_err("Cannot cast value to UUID")),
             _ => Err(cast_err("Cannot cast value to UUID")),
         },
         S::Uri => match value {
@@ -489,8 +488,9 @@ fn cast_to_bool(value: &Value) -> Result<Value> {
             "false" | "f" | "0" | "no" | "n" | "off" => Ok(Value::Bool(false)),
             _ => Err(cast_err(format!("Invalid boolean text: {s}"))),
         },
-        _ if integer(value).is_some() => Ok(Value::Bool(integer(value).unwrap() != 0)),
-        _ => Err(cast_err("Cannot cast value to boolean")),
+        _ => integer(value)
+            .map(|number| Value::Bool(number != 0))
+            .ok_or_else(|| cast_err("Cannot cast value to boolean")),
     }
 }
 
@@ -548,10 +548,11 @@ fn cast_to_decimal(value: &Value, precision: i32, scale: i32, bit_width: u16, ro
             bigdecimal::BigDecimal::new(unscaled, i64::from(d.scale))
         }
         Value::Utf8(s) => parse_decimal(s.trim())?,
-        _ if integer(value).is_some() => bigdecimal::BigDecimal::from(integer(value).unwrap()),
         Value::F32(f) if f.is_finite() => parse_decimal(&f.to_string())?,
         Value::F64(f) if f.is_finite() => parse_decimal(&f.to_string())?,
-        _ => return Err(cast_err("Cannot cast value to decimal")),
+        _ => integer(value)
+            .map(bigdecimal::BigDecimal::from)
+            .ok_or_else(|| cast_err("Cannot cast value to decimal"))?,
     };
     let maximum = u64::try_from(precision).ok().filter(|digits| *digits > 0)
         .ok_or_else(|| cast_err("Decimal cast precision must be positive"))?;
@@ -591,11 +592,8 @@ pub(crate) fn cast_to_text(value: &Value, ctx: &EvalContext<'_>) -> Result<Strin
     Ok(match value {
         Value::Utf8(s) => s.clone(),
         Value::Binary(bytes) | Value::FixedSizeBinary(bytes) => {
-            use std::fmt::Write as _;
             let mut text = String::from(r"\x");
-            for byte in bytes {
-                write!(text, "{byte:02x}").expect("Writing to a String succeeds");
-            }
+            text.push_str(&rtdb_value::ordered_hex::hex_bytes(bytes));
             text
         }
         Value::Bool(b) => b.to_string(),

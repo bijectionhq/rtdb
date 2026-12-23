@@ -151,7 +151,7 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
     ) -> Result<(T, BTreeSet<ColumnId>)> {
         self.expressions.columns.push_inferred_group(source);
         let result = bind(self);
-        let demand = self.expressions.columns.take_inferred_group_demand();
+        let demand = self.expressions.columns.take_inferred_group_demand()?;
         Ok((result?, demand))
     }
 
@@ -272,7 +272,7 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
         let fields = order
             .into_iter()
             .map(|name| {
-                let ty = types.remove(&name).expect("ordered column has a type");
+                let ty = types.remove(&name).ok_or_else(|| error("A RECORDS column has no type"))?;
                 self.expressions.ids.field(name, None, ty.maybe())
             })
             .collect::<Result<Vec<_>>>()?;
@@ -401,7 +401,12 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
         }
         let fields = (0..width)
             .map(|index| {
-                let types: Vec<_> = bound.iter().map(|(_, row)| row[index].data_type()).collect();
+                let types = bound
+                    .iter()
+                    .map(|(_, row)| {
+                        row.get(index).map(Expr::data_type).ok_or_else(|| error("A VALUES row is short of a column"))
+                    })
+                    .collect::<Result<Vec<_>>>()?;
                 self.expressions.ids.field(format!("_column_{}", index + 1), None, LogicalType::join_all(&types))
             })
             .collect::<Result<Vec<_>>>()?;
@@ -787,9 +792,8 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
         let definitions = crate::window::NamedWindows::resolve(select.named_windows)?;
         let mut bound: Vec<crate::window::BoundWindow> = Vec::new();
         for function in crate::window::select_calls(projection, order_by) {
-            let window =
+            let (field, window) =
                 crate::window::bind_window(&mut self.expression_binder(), input, function, replacements, &definitions)?;
-            let field = window.output().clone();
             replacements.insert(ReplacementKey::Window(function.span), field);
             match bound.last_mut() {
                 Some(group) => {
@@ -828,7 +832,8 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
                         &BTreeSet::new(),
                     )?);
                 }
-                ast::SelectItem::Wildcard { qualifier: None, .. } => unreachable!(),
+                // Left out by the filter above, and expanded below.
+                ast::SelectItem::Wildcard { qualifier: None, .. } => {}
             }
         }
         let wildcards = projection
@@ -1116,8 +1121,11 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
         let staged_field = self.expressions.ids.field(name, None, collection.data_type())?;
         self.expressions.columns.hide(staged_field.id, HiddenColumn::Internal);
         let staged = Arc::new(Arc::clone(input).extend(vec![NamedExpr { field: staged_field.clone(), expr: collection }])?);
-        let element = dependent.schema().fields()[0].clone();
-        let ordinal = dependent.schema().fields().get(1).cloned().map(|mut field| {
+        let [element, ordinal @ ..] = dependent.schema().fields() else {
+            return Err(error("A column table has no column"));
+        };
+        let element = element.clone();
+        let ordinal = ordinal.first().cloned().map(|mut field| {
             field.data_type = LogicalType::Scalar(ScalarType::I32);
             field
         });
@@ -1151,8 +1159,8 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
                     return Err(grammar_rejected("A mutation target alias column list"));
                 }
                 let names = identifiers(name);
-                if names.len() == 1 {
-                    let cte_name = names[0].normalized();
+                if let [name] = names.as_slice() {
+                    let cte_name = name.normalized();
                     if let Some(cte) = self.queries.ctes.get(&cte_name).cloned() {
                         if !temporal.is_empty() {
                             let diagnostic = PlanningDiagnostic::new(format!(
@@ -1842,19 +1850,17 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
             self.expressions.report.push(PlanningDiagnostic::column_count(columns.len(), visible));
             return Ok(Arc::new(Relation::empty(Schema::default())));
         }
-        let mut index = 0;
+        let mut renames = columns.as_ref().map(|columns| columns.iter());
         let mut expressions = Vec::new();
         for field in input.schema().fields() {
             let hidden = self.expressions.columns.hidden(field.id);
             let name = if hidden.is_some() {
                 field.name.clone()
             } else {
-                let name = columns
-                    .as_ref()
-                    .map(|columns| columns[index].clone())
-                    .unwrap_or_else(|| field.name.clone());
-                index += 1;
-                name
+                match &mut renames {
+                    Some(names) => names.next().cloned().ok_or_else(|| error("A renamed column has no new name"))?,
+                    None => field.name.clone(),
+                }
             };
             let mut renamed = self.expressions.ids.field(name, qualifier.clone(), field.data_type.clone())?;
             renamed.unnamed = field.unnamed && (hidden.is_some() || columns.is_none());

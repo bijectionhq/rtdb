@@ -290,7 +290,7 @@ fn f64_nullable() -> ResultRule {
 }
 
 fn document_result(result: LogicalType, args: &[LogicalType]) -> Result<LogicalType> {
-    let result = if args[0].unencoded() == LogicalType::Scalar(ScalarType::Utf8) {
+    let result = if super::operand(args, 0)?.unencoded() == LogicalType::Scalar(ScalarType::Utf8) {
         result
     } else {
         result.maybe()

@@ -363,7 +363,9 @@ impl<'input> StatementBinder<'_, 'input> {
                     Err(InsertRowsError::Projection { expected, given, declares_id }) => {
                         let mut mismatches = given.into_iter().map(|given| PlanningDiagnostic::column_count(expected, given));
                         let last = if declares_id {
-                            mismatches.next_back().expect("projection rejected with a row width mismatch")
+                            mismatches
+                                .next_back()
+                                .ok_or_else(|| error("INSERT rows and columns have different widths"))?
                         } else {
                             insert_missing_id()
                         };

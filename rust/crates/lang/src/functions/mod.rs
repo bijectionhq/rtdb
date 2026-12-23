@@ -12,12 +12,21 @@ pub mod string;
 pub mod temporal;
 pub mod volatile_effects;
 
-use rtdb_value::logical::{LogicalType, ScalarType};
+use rtdb_value::{
+    error::{Anomaly, Result},
+    logical::{LogicalType, ScalarType},
+};
 
 use crate::catalog::{
     FunctionDef, Nameable, Params, ResultRule, TableFnDef, TableFnId, TypePattern, WindowDef,
     WindowId,
 };
+
+/// The type of operand `index` of a call.
+fn operand(args: &[LogicalType], index: usize) -> Result<&LogicalType> {
+    args.get(index)
+        .ok_or_else(|| Anomaly::from_code(crate::errors::INVALID_FUNCTION_ARITY, "The call has too few arguments"))
+}
 
 /// Returns all built-in scalar callable definitions assembled into [`crate::FunctionCatalog`].
 pub fn builtin_scalars() -> Vec<FunctionDef> {
@@ -79,31 +88,31 @@ pub fn builtin_windows() -> Vec<WindowDef> {
             id: WindowId::Lag,
             names: Nameable::named("lag"),
             params: Params::Variadic { min: 1, pattern: TypePattern::Any },
-            result: ResultRule::Derived(|args| Ok(args[0].clone().maybe())),
+            result: ResultRule::Derived(|args| Ok(operand(args, 0)?.clone().maybe())),
         },
         WindowDef {
             id: WindowId::Lead,
             names: Nameable::named("lead"),
             params: Params::Variadic { min: 1, pattern: TypePattern::Any },
-            result: ResultRule::Derived(|args| Ok(args[0].clone().maybe())),
+            result: ResultRule::Derived(|args| Ok(operand(args, 0)?.clone().maybe())),
         },
         WindowDef {
             id: WindowId::FirstValue,
             names: Nameable::named("first_value"),
             params: Params::fixed([TypePattern::Any]),
-            result: ResultRule::Derived(|args| Ok(args[0].clone().maybe())),
+            result: ResultRule::Derived(|args| Ok(operand(args, 0)?.clone().maybe())),
         },
         WindowDef {
             id: WindowId::LastValue,
             names: Nameable::named("last_value"),
             params: Params::fixed([TypePattern::Any]),
-            result: ResultRule::Derived(|args| Ok(args[0].clone().maybe())),
+            result: ResultRule::Derived(|args| Ok(operand(args, 0)?.clone().maybe())),
         },
         WindowDef {
             id: WindowId::NthValue,
             names: Nameable::named("nth_value"),
             params: Params::fixed([TypePattern::Any, TypePattern::Int]),
-            result: ResultRule::Derived(|args| Ok(args[0].clone().maybe())),
+            result: ResultRule::Derived(|args| Ok(operand(args, 0)?.clone().maybe())),
         },
     ]
 }

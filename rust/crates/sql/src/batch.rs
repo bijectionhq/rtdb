@@ -225,13 +225,17 @@ impl SqlPrepareSyntax {
         Self { input: Arc::new(SqlPrepareInput { source, layers, leaf, _syntax_allocation: allocation }), layer: 0 }
     }
 
+    #[allow(clippy::indexing_slicing, reason = "A wrapper is built only for a layer that `layers` holds.")]
+    fn current(&self) -> &SqlPrepareLayer {
+        &self.input.layers[self.layer]
+    }
+
     pub fn name(&self) -> &str {
-        &self.input.layers[self.layer].name
+        &self.current().name
     }
 
     pub fn source(&self) -> &str {
-        let span = self.input.layers[self.layer].span;
-        &self.input.source.text[span.start..span.end]
+        StatementSource::bounded(&self.input.source.text, self.current().span).text()
     }
 
     pub fn child<'input>(&'input self, memory: &'input Arc<MemoryBudget>) -> Result<SqlPrepareChild<'input>> {
@@ -270,15 +274,15 @@ pub fn parse_extended_statement<'input>(source: &'input str, memory: &Arc<Memory
     }
     let mut ranges = tokens
         .split(|token| token.kind == TokenKind::Punct(Punct::Semi))
-        .filter(|range| !range.is_empty());
+        .filter_map(|range| Some((range.first()?, range.last()?, range)));
     let statement = match (ranges.next(), ranges.next()) {
         (None, _) => ExtendedStatement::Empty,
         (_, Some(_)) => ExtendedStatement::Multiple,
-        (Some(range), None) => {
-            let span = SourceSpan { start: range[0].span.start, end: range[range.len() - 1].span.end };
+        (Some((first, last, range)), None) => {
+            let span = SourceSpan { start: first.span.start, end: last.span.end };
             let bounded = StatementSource::bounded(source, span);
             let is_prepare = matches!(
-                &range[0].kind,
+                &first.kind,
                 TokenKind::Word { keyword: Some(kw), .. } if kw.canonical == "PREPARE"
             );
             if !is_prepare {
@@ -308,15 +312,15 @@ pub fn parse_statement_batch<'input>(source: &'input str, memory: &'input Arc<Me
     if matches!(tokens.last().map(|t| &t.kind), Some(TokenKind::Eof)) {
         tokens.pop();
     }
-    let mut end = tokens.len();
-    if tokens.last().is_some_and(|token| token.kind == TokenKind::Punct(Punct::Semi)) {
-        end -= 1;
-    }
-    if end == 0 {
+    let body = match tokens.split_last() {
+        Some((last, body)) if last.kind == TokenKind::Punct(Punct::Semi) => body,
+        _ => tokens.as_slice(),
+    };
+    if body.is_empty() {
         let span = tokens.last().map_or_else(|| Span::empty(0), |token| token.span);
         return Err(sql_error("Expected an SQL statement", source, span));
     }
-    let tokens = &tokens[..end];
+    let tokens = body;
     let ranges = tokens.split(|token| token.kind == TokenKind::Punct(Punct::Semi));
     let count = ranges.clone().count();
     let bytes = Layout::array::<BatchStatement<'_>>(count).map_err(|_| batch_size())?.size();
@@ -356,12 +360,15 @@ fn parse_batch_statement<'input>(
     memory: &'input Arc<MemoryBudget>,
 ) -> Result<(Vec<PrepareSyntax<'input>>, ExecutableSyntax<'input>)> {
     let mut preparations = Vec::new();
-    while let Some(name) = prepare_name(input, tokens)? {
-        let start = tokens[0].span.start;
-        preparations.push(PrepareSyntax { name, source: &input[start..end] });
-        tokens = &tokens[3..];
+    while let Some((name, prepare, body)) = prepare_name(input, tokens)? {
+        let span = SourceSpan { start: prepare.start, end };
+        preparations.push(PrepareSyntax { name, source: StatementSource::bounded(input, span).text() });
+        tokens = body;
     }
-    let start = tokens[0].span.start;
+    let Some(first) = tokens.first() else {
+        return Err(sql_error("Expected an SQL statement", input, Span::empty(end)));
+    };
+    let start = first.span.start;
     let span = SourceSpan { start, end };
     let source = StatementSource::bounded(input, span);
     let command = match parse_control_tokens(source, tokens, memory)? {

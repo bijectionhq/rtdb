@@ -191,7 +191,7 @@ pub(super) fn period_ty() -> LogicalType {
 }
 
 pub(super) fn period_bound_type() -> ResultRule {
-    ResultRule::Derived(|args| Ok(match args[0] {
+    ResultRule::Derived(|args| Ok(match super::operand(args, 0)? {
         LogicalType::Nothing => LogicalType::Nothing,
         LogicalType::Null => LogicalType::Null,
         _ => LogicalType::Scalar(ScalarType::Timestamp {

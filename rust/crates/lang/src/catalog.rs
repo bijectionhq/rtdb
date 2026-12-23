@@ -575,6 +575,7 @@ impl ComputeDispatch {
         policy
     }
 
+    #[allow(clippy::indexing_slicing, reason = "Overload selection makes at least one entry for each union call.")]
     pub fn scalar_id(&self) -> ScalarId {
         match self {
             Self::Single(h) => h.scalar,
@@ -616,6 +617,7 @@ pub struct FunctionCatalog {
 
 impl FunctionCatalog {
     /// Builds the catalog containing all built-in RTDB callables (used directly in crate tests).
+    #[allow(clippy::expect_used, reason = "The built-in names are fixed in this crate, and a clash must stop the start.")]
     pub fn builtins() -> Self {
         FunctionCatalogBuilder::with_builtins()
             .build()

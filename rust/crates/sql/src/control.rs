@@ -4,7 +4,7 @@ use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_columnar::copy_format::CopyFormat;
 use rtdb_plan::{
     AccessMode, ControlAccessOptions, ControlCommitMode, ControlStatement, ControlValue, DiscardTarget,
-    ReadOnlyOptions, ReadWriteOptions, TransactionOptions,
+    ReadOnlyOptions, ReadWriteOptions, SourceSpan, TransactionOptions,
 };
 use rtdb_sql_syntax::{
     Lexer, ParseBudget, Punct, Span, Token, TokenKind, ast, parse_tokens_statement,
@@ -189,15 +189,16 @@ pub(super) fn is_control_head(first: &Token) -> bool {
     )
 }
 
-pub(super) fn prepare_name(input: &str, tokens: &[Token]) -> Result<Option<String>> {
-    let Some(Token { kind: TokenKind::Word { keyword: Some(kw), .. }, .. }) = tokens.first() else {
+/// The name of a leading `PREPARE`, the span of that keyword, and the tokens after `AS`, of which there is at least one.
+pub(super) fn prepare_name<'t>(input: &str, tokens: &'t [Token]) -> Result<Option<(String, Span, &'t [Token])>> {
+    let Some(Token { kind: TokenKind::Word { keyword: Some(kw), .. }, span: prepare }) = tokens.first() else {
         return Ok(None);
     };
     if kw.canonical != "PREPARE" {
         return Ok(None);
     }
     let Some(name_tok) = tokens.get(1) else {
-        return Err(sql_error("Expected a prepared statement name", input, tokens[0].span));
+        return Err(sql_error("Expected a prepared statement name", input, *prepare));
     };
     let name = match &name_tok.kind {
         TokenKind::QuotedIdent(s) => s.clone(),
@@ -206,16 +207,16 @@ pub(super) fn prepare_name(input: &str, tokens: &[Token]) -> Result<Option<Strin
         }
         _ => return Err(sql_error("Expected a prepared statement name", input, name_tok.span)),
     };
-    let Some(as_tok) = tokens.get(2) else {
+    let Some((as_tok, body)) = tokens.get(2..).and_then(<[Token]>::split_first) else {
         return Err(sql_error("Expected AS", input, name_tok.span));
     };
     if !matches!(&as_tok.kind, TokenKind::Word { keyword: Some(kw), .. } if kw.canonical == "AS") {
         return Err(sql_error("Expected AS", input, as_tok.span));
     }
-    if tokens.get(3).is_none() || matches!(tokens.get(3).map(|t| &t.kind), Some(TokenKind::Eof)) {
+    if body.first().is_none_or(|token| matches!(token.kind, TokenKind::Eof)) {
         return Err(sql_error("PREPARE requires a statement", input, as_tok.span));
     }
-    Ok(Some(name))
+    Ok(Some((name, *prepare, body)))
 }
 
 pub(super) fn parse_control_tokens<'input>(
@@ -229,15 +230,13 @@ pub(super) fn parse_control_tokens<'input>(
     if !is_control_head(first) {
         return Ok(None);
     }
-    if let Some(name) = prepare_name(source.input, tokens)? {
-        let body = &tokens[3..];
-        let body_end = body
-            .iter()
-            .rev()
-            .find(|t| !matches!(t.kind, TokenKind::Eof))
-            .map(|t| t.span.end)
-            .unwrap_or(body[0].span.start);
-        let body_text = &source.input[body[0].span.start..body_end];
+    if let Some((name, prepare, body)) = prepare_name(source.input, tokens)? {
+        let last = body.iter().rfind(|t| !matches!(t.kind, TokenKind::Eof));
+        let (Some(first), Some(last)) = (body.first(), last) else {
+            return Err(sql_error("PREPARE requires a statement", source.input, prepare));
+        };
+        let span = SourceSpan { start: first.span.start, end: last.span.end };
+        let body_text = StatementSource::bounded(source.input, span).text();
         return Ok(Some(ParsedControl {
             source,
             memory: Arc::clone(memory),
@@ -300,10 +299,10 @@ pub(super) fn lower_control(input: &str, control: ast::ControlStatement) -> Resu
         }
         ast::ControlStatement::SetAwaitToken { value, .. } => Ok(ControlStatement::SetAwaitToken(value)),
         ast::ControlStatement::SetGeneric { name, values, is_default, span, .. } => {
-            if is_default || values.len() != 1 {
+            let mut values = values.into_iter();
+            let (Some(value), None, false) = (values.next(), values.next(), is_default) else {
                 return Err(sql_error("Session parameter requires a literal", input, span));
-            }
-            let value = values.into_iter().next().unwrap();
+            };
             if !is_literal(&value) {
                 return Err(sql_error("Session parameter requires a literal", input, value.span));
             }
@@ -321,7 +320,9 @@ pub(super) fn lower_control(input: &str, control: ast::ControlStatement) -> Resu
             if is_time_zone {
                 return Ok(ControlStatement::Show { name: "timezone".into() });
             }
-            let ident = name.parts.first().expect("SHOW name has at least one part");
+            let Some(ident) = name.parts.first() else {
+                return Err(sql_error("SHOW requires a parameter name", input, Span::empty(0)));
+            };
             let lower = ident.value.to_lowercase();
             if ident.quoted && matches!(lower.as_str(), "clock_time" | "snapshot_token" | "timezone") {
                 Ok(ControlStatement::ShowSessionParameter { name: lower })
@@ -349,7 +350,7 @@ pub(super) fn lower_control(input: &str, control: ast::ControlStatement) -> Resu
 fn lower_copy(input: &str, copy: ast::CopyStatement) -> Result<ControlStatement<ast::Expr>> {
     match (copy.target, copy.direction) {
         (ast::CopyTarget::Query { query_span, .. }, ast::CopyDirection::ToStdout) => {
-            if copy.formats.len() != 1 || copy.formats[0] != "arrow-stream" {
+            if copy.formats != ["arrow-stream"] {
                 return Err(sql_error("COPY TO requires the arrow-stream format", input, copy.span));
             }
             let query_text = input.get(query_span.start..query_span.end).unwrap_or("");

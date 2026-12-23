@@ -155,10 +155,10 @@ pub(crate) fn data_type(data_type: &ast::DataType) -> Result<LogicalType> {
         D::Array(element) => return Ok(LogicalType::list(self::data_type(element)?)),
         D::Custom(name) => {
             let names = identifiers(name);
-            if names.len() != 1 {
+            let [name] = names.as_slice() else {
                 return Err(grammar_rejected("A qualified cast type"));
-            }
-            match names[0].normalized().as_str() {
+            };
+            match name.normalized().as_str() {
                 "bpchar" | "name" => ScalarType::Utf8,
                 "row" => return Err(unsupported("Cast type: row")),
                 other => return Err(grammar_rejected(format!("Cast type {other}"))),

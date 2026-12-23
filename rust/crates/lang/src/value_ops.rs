@@ -290,8 +290,8 @@ pub fn cast_bound_float_list(
     } else {
         allocation.reserve(payload.checked_add(validity + 256).ok_or_else(overflow)?)?;
         match target_scalar {
-            ScalarType::F32 => Arc::new(convert_float::<Float32Type>(values.as_ref(), |n| n as f32)),
-            _ => Arc::new(convert_float::<Float64Type>(values.as_ref(), |n| n)),
+            ScalarType::F32 => Arc::new(convert_float::<Float32Type>(values.as_ref(), |n| n as f32)?),
+            _ => Arc::new(convert_float::<Float64Type>(values.as_ref(), |n| n)?),
         }
     };
     let element_ty = LogicalType::Scalar(target_scalar);
@@ -359,15 +359,14 @@ fn source_float_scalar(field: &Field, values: &dyn Array) -> Option<Vec<ScalarTy
 
 fn primitive_view<T: ArrowPrimitiveType>(values: &dyn Array) -> PrimitiveArray<T> {
     let values = values.as_primitive::<T>();
-    let nulls = (values.null_count() != 0)
-        .then(|| values.nulls().expect("nullable primitive").clone());
+    let nulls = values.nulls().filter(|nulls| nulls.null_count() != 0).cloned();
     PrimitiveArray::new(values.values().clone(), nulls)
 }
 
 fn convert_float<T: ArrowPrimitiveType>(
     values: &dyn Array,
     through: impl Fn(f64) -> T::Native,
-) -> PrimitiveArray<T> {
+) -> Result<PrimitiveArray<T>> {
     fn each<S: ArrowPrimitiveType, T: ArrowPrimitiveType>(
         values: &dyn Array,
         cast: impl Fn(S::Native) -> T::Native,
@@ -381,7 +380,7 @@ fn convert_float<T: ArrowPrimitiveType>(
     let same = |child: &dyn Array, row: usize| {
         (child.data_type() == &T::DATA_TYPE).then(|| child.as_primitive::<T>().value(row))
     };
-    match values.data_type() {
+    Ok(match values.data_type() {
         ty if *ty == T::DATA_TYPE => each::<T, T>(values, |number| number),
         DataType::Int8 => each::<Int8Type, T>(values, |number| through(f64::from(number))),
         DataType::Int16 => each::<Int16Type, T>(values, |number| through(f64::from(number))),
@@ -394,7 +393,9 @@ fn convert_float<T: ArrowPrimitiveType>(
             let union = values
                 .as_any()
                 .downcast_ref::<UnionArray>()
-                .expect("float union source");
+                .ok_or_else(|| {
+                    Anomaly::from_code(crate::errors::FUNCTION_TYPE_MISMATCH, "A list of floats has another layout")
+                })?;
             let view = ListView::Union(union);
             (0..union.len())
                 .map(|row| {
@@ -407,7 +408,7 @@ fn convert_float<T: ArrowPrimitiveType>(
                 })
                 .collect()
         }
-    }
+    })
 }
 
 /// Three-valued SQL equality in UTC via `rtdb_value::order::OrderKey`.
