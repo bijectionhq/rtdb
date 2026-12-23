@@ -1,8 +1,10 @@
 //! One client session, owned by one frontend task (Pass N §3.1, §4): its settings and transaction ([`SessionState`]) and
 //! the placement of its database that serves them, with the vocabulary of its transaction settings and outcomes.
 
+mod commit_result;
 mod option_update;
 mod state;
+pub use commit_result::CommitResult;
 pub use option_update::OptionUpdate;
 pub use state::{FailedBy, FailedTxn, QueryBasis, ReadTxn, SessionState, TxnState, WriteTxn};
 
@@ -15,7 +17,7 @@ use tokio_util::sync::CancellationToken;
 use crate::QueryCapture;
 use rtdb_value::instant_text::Instant;
 use rtdb_tx::transaction_api::submission::UserMetadata;
-use rtdb_tx::transaction_result::{SubmittedTx, TransactionResult};
+use rtdb_tx::transaction_result::SubmittedTx;
 use rtdb_value::timestamp::Timestamp;
 use crate::connection::SessionPlacement;
 
@@ -155,16 +157,7 @@ pub enum CommitMode { Sync, Async }
 /// pinned yet.
 pub enum TransactionStatus { Idle, Pending, Reading, Writing, Failed }
 
-#[derive(Clone, Debug)]
-pub enum CommitResult { NoTransaction, Submitted(SubmittedTx), Executed(TransactionResult) }
 impl CommitResult {
-    /// Whether the writer committed a transaction.
-    pub fn committed(&self) -> bool {
-        match self {
-            Self::NoTransaction => false,
-            Self::Executed(tx) | Self::Submitted(SubmittedTx { result: tx, .. }) => tx.committed(),
-        }
-    }
     /// The result of a commit that was not aborted. An aborted one is an error, also where no reason was kept, and also
     /// where the caller did not ask to wait for the outcome.
     pub fn applied(self) -> Result<Self> {

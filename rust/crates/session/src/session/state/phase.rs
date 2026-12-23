@@ -60,6 +60,23 @@ pub enum TxnState {
     Failed(FailedTxn),
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+
+/// The floor that a read transaction was declared with, which a pinned one keeps.
+pub(super) open spec fn floor_of(txn: TxnState) -> Option<Arc<HeldReadFloor>> {
+    match txn {
+        TxnState::Reading(txn) => match txn.pin {
+            ReadPin::Undeclared => None,
+            ReadPin::Declared(options) => options.await_floor,
+            ReadPin::Pinned { await_floor, .. } => await_floor,
+        },
+        _ => None,
+    }
+}
+
+}
+
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl TxnState {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == !(*self is Idle)))]
@@ -145,4 +162,34 @@ impl TxnState {
 
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (*self is Writing)))]
     pub(super) fn is_read_write(&self) -> bool { matches!(self, Self::Writing(_)) }
+
+    /// The read floor that a read transaction was declared with.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (match floor_of(*self) { Some(floor) => Some(&floor), None => None })))]
+    pub(super) fn await_floor(&self) -> Option<&Arc<HeldReadFloor>> {
+        match self {
+            Self::Reading(txn) => match &txn.pin {
+                ReadPin::Undeclared => None,
+                ReadPin::Declared(options) => options.await_floor.as_ref(),
+                ReadPin::Pinned { await_floor, .. } => await_floor.as_ref(),
+            },
+            Self::Idle | Self::Writing(_) | Self::Failed(_) => None,
+        }
+    }
+
+    /// Fails an open transaction, releasing its reads and writes. It keeps the settings that it began with.
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        ensures match *old(self) {
+            TxnState::Idle => *final(self) is Idle,
+            TxnState::Reading(txn) => *final(self) == TxnState::Failed(FailedTxn { scope: txn.scope, by }),
+            TxnState::Writing(txn) => *final(self) == TxnState::Failed(FailedTxn { scope: txn.scope, by }),
+            TxnState::Failed(txn) => *final(self) == TxnState::Failed(FailedTxn { scope: txn.scope, by }),
+        },
+    ))]
+    pub(super) fn fail(&mut self, by: FailedBy) {
+        let scope = match self.scope() {
+            Some(scope) => scope.clone(),
+            None => return,
+        };
+        *self = Self::Failed(FailedTxn { scope, by });
+    }
 }

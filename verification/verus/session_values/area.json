@@ -1,10 +1,11 @@
 {
-  "summary": "The small values that a session decides by: whose key a write commits under, what a transaction is declared as, the clock of its queries, what a statement does to an option, and the phase of its transaction with what each phase shows of itself. The payloads that no function inspects are opaque carriers. That each phase is entered at the right statement is the matter of `transaction_basis` and of the shell. Whether an applied history covers the time that a reader asks for, and whether an admitted read is the one that a snapshot token names. When the time of a statement has run out, and whether a held read records the claims of a transaction.",
+  "summary": "The small values that a session decides by: whose key a write commits under, what a transaction is declared as, the clock of its queries, what a statement does to an option, and the phase of its transaction with what each phase shows of itself. The payloads that no function inspects are opaque carriers. That each phase is entered at the right statement is the matter of `transaction_basis` and of the shell. Whether an applied history covers the time that a reader asks for, and whether an admitted read is the one that a snapshot token names. When the time of a statement has run out, and whether a held read records the claims of a transaction. Whether a commit wrote, by the result that the writer gave. That a clone of a scope is that scope is assumed.",
   "caller_sources": [
     "rust/crates/session/src/txn.rs",
     "rust/crates/session/src/settings.rs",
     "rust/crates/session/src/session.rs",
-    "rust/crates/session/src/session/state.rs"
+    "rust/crates/session/src/session/state.rs",
+    "rust/crates/tx/src/transaction_result.rs"
   ],
   "flags": [
     "--no-external-by-default"
@@ -36,12 +37,19 @@
     "proof::capture_kind::QueryCapture::is_log": "rust/crates/session/src/capture/kind.rs",
     "proof::capture_kind::QueryCapture::claim_reads": "rust/crates/session/src/capture/kind.rs",
     "proof::phase::TxnState::failure_is_told": "rust/crates/session/src/session/state/phase.rs",
+    "proof::phase::TxnState::await_floor": "rust/crates/session/src/session/state/phase.rs",
+    "proof::phase::TxnState::fail": "rust/crates/session/src/session/state/phase.rs",
+    "proof::outcome::TransactionResult::tx_key": "rust/crates/tx/src/transaction_result/outcome.rs",
+    "proof::outcome::TransactionResult::committed": "rust/crates/tx/src/transaction_result/outcome.rs",
+    "proof::commit_result::CommitResult::committed": "rust/crates/session/src/session/commit_result.rs",
     "proof::laws::a_clock_keeps_its_instant": "verification/verus/session_values/laws.rs",
     "proof::laws::a_read_only_transaction_has_no_key": "verification/verus/session_values/laws.rs",
     "proof::laws::a_client_hears_the_phase_that_stands": "verification/verus/session_values/laws.rs",
     "proof::laws::a_later_head_covers_what_an_earlier_one_did": "verification/verus/session_values/laws.rs",
     "proof::laws::a_statement_has_its_whole_time": "verification/verus/session_values/laws.rs",
-    "proof::laws::a_told_failure_is_a_failure": "verification/verus/session_values/laws.rs"
+    "proof::laws::a_told_failure_is_a_failure": "verification/verus/session_values/laws.rs",
+    "proof::laws::a_failure_ends_no_transaction": "verification/verus/session_values/laws.rs",
+    "proof::laws::no_transaction_commits_nothing": "verification/verus/session_values/laws.rs"
   },
   "controls": {
     "a_minted_key_outlives_its_call": {
@@ -346,6 +354,74 @@
         {
           "file": "rust/crates/session/src/session/state/phase.rs",
           "function": "failure_is_told",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_abort_counts_as_committed": {
+      "defect": "A transaction that the writer aborted counts as committed, so the session keeps its settings.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transaction_result/outcome.rs",
+          "find": "matches!(self, Self::Committed { .. })",
+          "replace": "matches!(self, Self::Committed { .. } | Self::Aborted { .. })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transaction_result/outcome.rs",
+          "function": "committed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unasked_outcome_counts_as_committed": {
+      "defect": "A commit whose caller did not ask to wait counts as committed although the writer aborted it.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/session/commit_result.rs",
+          "find": "Self::Submitted(submitted) => submitted.result.committed(),",
+          "replace": "Self::Submitted(_) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/session/commit_result.rs",
+          "function": "committed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_pinned_read_forgets_its_floor": {
+      "defect": "A read transaction drops its read floor once its first statement pinned it.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/session/state/phase.rs",
+          "find": "ReadPin::Pinned { await_floor, .. } => await_floor.as_ref(),",
+          "replace": "ReadPin::Pinned { .. } => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/session/state/phase.rs",
+          "function": "await_floor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_failure_counts_as_told": {
+      "defect": "A transaction that failed by its snapshot is held for one whose client was told, so its COMMIT answers ROLLBACK without an error.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/session/state/phase.rs",
+          "find": "*self = Self::Failed(FailedTxn { scope, by });",
+          "replace": "*self = Self::Failed(FailedTxn { scope, by: FailedBy::Statement });"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/session/state/phase.rs",
+          "function": "fail",
           "category": "postcondition not satisfied"
         }
       ]

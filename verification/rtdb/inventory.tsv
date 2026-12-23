@@ -4055,6 +4055,9 @@ verification/verus/kek_rotation/laws.rs	-	verus	keep	r-w1-core	What a request to
 verification/verus/kek_rotation/laws.rs	kek_rotation	verus	keep	r-w1-core	What a request to replace a KEK generation may do and which answer settles its order	design	active
 verification/verus/kek_rotation/proof.rs	-	verus	keep	r-w1-core	What a request to replace a KEK generation may do and which answer settles its order	design	active
 verification/verus/kek_rotation/proof.rs	kek_rotation	verus	keep	r-w1-core	What a request to replace a KEK generation may do and which answer settles its order	design	active
+rust/crates/tx/src/transaction_result/outcome.rs	session_values	verus	keep	r-w1-core	How a transaction ended, and whether the commit of a session wrote.	design	active
+rust/crates/session/src/session/commit_result.rs	session_values	verus	keep	r-w1-core	How a transaction ended, and whether the commit of a session wrote.	design	active
+rust/crates/tx/src/transaction_result.rs	session_values	verus	keep	r-w1-core	How a transaction ended, and whether the commit of a session wrote.	design	active
 rust/crates/database/src/ordered_reads/erase_line.rs	read_selection	verus	keep	r-w1-core	Whose log recorded an erase that a history reflects.	design	active
 rust/crates/database/src/ordered_reads.rs	read_selection	verus	keep	r-w1-core	Whose log recorded an erase that a history reflects.	design	active
 rust/crates/domain/src/audience_step.rs	attachment_access	verus	keep	r-w1-core	Whom an attachment admits, the audience of its birth, and whether its node may write.	design	active

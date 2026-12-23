@@ -162,22 +162,9 @@ impl TxnState {
             Self::Reading(ReadTxn { scope, .. }) | Self::Writing(WriteTxn { scope, .. }) | Self::Failed(FailedTxn { scope, .. }) => Some(scope),
         }
     }
-    fn await_floor(&self) -> Option<&HeldReadFloor> {
-        match self {
-            Self::Reading(ReadTxn { pin: ReadPin::Declared(options), .. }) => options.await_floor.as_deref(),
-            Self::Reading(ReadTxn { pin: ReadPin::Pinned { await_floor, .. }, .. }) => await_floor.as_deref(),
-            _ => None,
-        }
-    }
     /// Puts an open transaction in the zone of its session.
     fn follow_session_zone(&mut self) {
         if let Some(scope) = self.scope_mut() { scope.timezone = None; }
-    }
-    /// Fails an open transaction, releasing its reads and writes.
-    fn fail(&mut self, by: FailedBy) {
-        if let Some(scope) = self.scope().cloned() {
-            *self = Self::Failed(FailedTxn { scope, by });
-        }
     }
 }
 
@@ -358,7 +345,7 @@ impl SessionState {
     pub fn effective_timezone(&self) -> &str { self.txn.scope().and_then(|scope| scope.timezone.as_ref()).map_or(self.settings().timezone(), |timezone| timezone) }
     pub fn session_timezone(&self) -> &str { self.settings().timezone() }
     pub fn effective_read_floor(&self) -> Option<&ReadFloor> {
-        self.txn.await_floor().or(self.read_floor.as_deref()).map(|floor| &floor.value)
+        self.txn.await_floor().or(self.read_floor.as_ref()).map(|floor| &floor.value)
     }
     pub fn effective_await_token(&self) -> Result<Option<String>> {
         self.service.require_progress_authority()?;

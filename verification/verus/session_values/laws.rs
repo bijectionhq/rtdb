@@ -2,10 +2,11 @@ use crate::applied::head_covers;
 use crate::carried::{Duration, Tick, TransactionStatus};
 use crate::characteristics::TxnCharacteristics;
 use crate::clock::SessionClock;
+use crate::commit_result::CommitResult;
 use crate::instant::Instant;
 use crate::key::TransactionKey;
 use crate::limit::Limit;
-use crate::phase::TxnState;
+use crate::phase::{FailedBy, TxnState};
 use crate::stands::Stands;
 use vstd::prelude::*;
 
@@ -70,6 +71,23 @@ pub fn a_told_failure_is_a_failure(txn: &TxnState) {
     let told = txn.failure_is_told();
     let status = txn.status();
     assert(told ==> status is Failed);
+}
+
+// LAW: a transaction that failed is open until it is rolled back, and one that was not open cannot fail.
+pub fn a_failure_ends_no_transaction(txn: TxnState, by: FailedBy) {
+    let mut txn = txn;
+    let open = txn.is_open();
+    txn.fail(by);
+    let still_open = txn.is_open();
+    let status = txn.status();
+    assert(open == still_open);
+    assert(open ==> status is Failed);
+}
+
+// LAW: a commit without a transaction committed nothing.
+pub fn no_transaction_commits_nothing(result: &CommitResult) {
+    let committed = result.committed();
+    assert(result is NoTransaction ==> !committed);
 }
 
 }

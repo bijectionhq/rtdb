@@ -1,5 +1,7 @@
 #![feature(proc_macro_hygiene)]
 
+extern crate self as rtdb_format;
+extern crate self as rtdb_tx;
 extern crate self as rtdb_value;
 
 #[path = "../../../rust/crates/value/src/timestamp.rs"]
@@ -26,9 +28,10 @@ mod carried {
     verus! {
     pub struct ClientKey(pub Vec<u8>);
     pub struct HeldReadFloor(pub Vec<u8>);
-    pub struct ReadOptions(pub Vec<u8>);
+    pub struct ReadOptions { pub await_floor: Option<Arc<HeldReadFloor>> }
     pub struct RetainedBasis(pub Vec<u8>);
     pub struct Scope(pub Vec<u8>);
+    pub struct RetainedAnomaly(pub Vec<u8>);
     pub struct WriteBuffer(pub Vec<u8>);
     pub struct WriteOptions(pub Vec<u8>);
     pub struct OpenWrite(pub bool);
@@ -63,6 +66,17 @@ mod carried {
         }
     }
 
+    impl Clone for Scope {
+        fn clone(&self) -> (out: Self) ensures out == *self { Scope(copied(&self.0)) }
+    }
+
+    /// The bytes of `held`. The real scope shares what it holds.
+    fn copied(held: &Vec<u8>) -> (out: Vec<u8>) ensures out == *held {
+        let out = held.clone();
+        assert(out@ =~= held@);
+        out
+    }
+
     impl OpenWrite {
         pub fn is_confirmed(&self) -> (out: bool) { self.0 }
     }
@@ -73,6 +87,10 @@ mod carried {
 }
 use carried::{ClaimReads, ClientKey, Duration, HeldReadFloor, LogQueryCapture, ReadOptions, RetainedBasis, Scope, Tick, TransactionCapture, WriteBuffer, WriteOptions};
 mod connection { pub use crate::carried::OpenWrite; }
+pub mod diagnostic { pub use crate::carried::RetainedAnomaly; }
+#[path = "../../../rust/crates/tx/src/transaction_result/outcome.rs"]
+mod outcome;
+pub mod transaction_result { pub use crate::outcome::{SubmittedTx, TransactionResult}; }
 mod session { pub use crate::carried::TransactionStatus; }
 mod txn {
     pub use crate::carried::ClientKey;
@@ -89,6 +107,8 @@ mod characteristics;
 mod clock;
 #[path = "../../../rust/crates/session/src/session/option_update.rs"]
 mod option_update;
+#[path = "../../../rust/crates/session/src/session/commit_result.rs"]
+mod commit_result;
 #[path = "../../../rust/crates/session/src/session/state/phase.rs"]
 mod phase;
 #[path = "../../../rust/crates/session/src/session/state/applied.rs"]
