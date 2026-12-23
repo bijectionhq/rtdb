@@ -502,7 +502,7 @@ mod tests {
             Anomaly::from_code(rtdb_tx::errors::UNKNOWN_TRANSACTION, "incomplete").with_prior_use_unknown(),
         ] {
             let writer = FakeWriter::default();
-            let code = failure.code;
+            let code = failure.code.clone();
             writer.0.lock().unwrap().status_error = Some(failure);
             let mut resolutions = Resolutions::default();
             let error = run(&writer, &mut resolutions).await.err().unwrap();
@@ -857,7 +857,7 @@ mod tests {
             Anomaly::from_code(Kind::Unavailable(rtdb_value::error::UnavailableKind::PeerIo).code(), "lookup lost")]
         {
             let writer = FakeWriter::default();
-            let code = reason.code;
+            let code = reason.code.clone();
             {
                 let mut state = writer.0.lock().unwrap();
                 state.scripted.push_back(reason.with_prior_use_unknown());

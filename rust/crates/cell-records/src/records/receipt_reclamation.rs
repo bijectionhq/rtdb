@@ -1465,7 +1465,7 @@ mod tests {
             fn certifies_tagged_absence(&self) -> bool { true }
         }
 
-        let blob = Arc::new(MemoryBlobStore::new());
+        let blob = MemoryBlobStore::new("receipt-reclamation");
         let (plain, _) = blob.open_with_retirement(&StorageRoot::root()).unwrap();
         let target: Arc<Mutex<Option<ObjectKey>>> = Arc::new(Mutex::new(None));
         let (decorated, _) = blob.open_decorated(&StorageRoot::root(), |inner| {

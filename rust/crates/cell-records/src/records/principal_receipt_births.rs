@@ -1094,7 +1094,7 @@ mod tests {
         let holder = owner("ada", 1);
         let original = publish(&records, &cell, &pool, 1, "orders").await;
         let row = serde_json::json!({
-            "owner": &holder,
+            "owner": { "actor": &holder.actor, "issued_key": &holder.issued_key },
             "birth": { "database": original.database(), "feed_key": original.feed_key() }
         });
         let legacy = encode_envelope(1, &row).unwrap();
@@ -1651,7 +1651,7 @@ mod tests {
             fn certifies_tagged_absence(&self) -> bool { true }
         }
 
-        let blob = Arc::new(MemoryBlobStore::new());
+        let blob = MemoryBlobStore::new("receipt-births");
         let writes = Arc::new(AtomicUsize::new(0));
         let lists = Arc::new(AtomicUsize::new(0));
         let (decorated, _) = blob.open_decorated(&StorageRoot::root(), |inner| {
@@ -1743,7 +1743,7 @@ mod tests {
             fn certifies_tagged_absence(&self) -> bool { true }
         }
 
-        let blob = Arc::new(MemoryBlobStore::new());
+        let blob = MemoryBlobStore::new("receipt-births");
         let (plain, _) = blob.open_with_retirement(&StorageRoot::root()).unwrap();
         let fault: Arc<Mutex<Option<(ObjectKey, Fault)>>> = Arc::new(Mutex::new(None));
         let (decorated, _) = blob.open_decorated(&StorageRoot::root(), |inner| {

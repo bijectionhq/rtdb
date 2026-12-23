@@ -1461,8 +1461,8 @@ mod tests {
     /// Move and gives an operator a way to it, and the Drop then ends it.
     #[tokio::test]
     async fn a_fork_quarantined_after_its_adoption_attaches_and_is_dropped() {
-        use rtdb_cell_records::records::{ForkDisposition, ForkPublication, MoveAuthority, QuarantineEvidenceRecord, ReceiptKey};
-        use rtdb_cell_records::standing::{Quarantine, StandingEvent};
+        use rtdb_cell_records::records::{ForkDisposition, ForkPublication, MoveAuthority, QuarantineEvidenceRecord};
+        use rtdb_cell_records::standing::{Quarantine, ReceiptKey, StandingEvent};
 
         let TwoPools { cell, source, destination, source_log, destination_log, pools, records } = two_pools();
         let db = Db(uuid::Uuid::from_u128(14));
@@ -2496,8 +2496,7 @@ mod tests {
 
     /// A suspended database whose Resume is selected and not seated, with the standing of the selection.
     async fn selected_resume() -> (World, Db, DatabaseLog, Standing) {
-        use rtdb_cell_records::records::ReceiptKey;
-        use rtdb_cell_records::standing::{ExpectedHead, ResumeOrder, ResumeSelection, StandingEvent};
+        use rtdb_cell_records::standing::{ExpectedHead, ReceiptKey, ResumeOrder, ResumeSelection, StandingEvent};
 
         let world = World::new();
         let db = Db(uuid::Uuid::from_u128(21));

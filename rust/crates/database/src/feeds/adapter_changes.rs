@@ -3510,7 +3510,7 @@ mod tests {
         let receipt = series_change_key(&table, 7);
         assert_ne!(receipt, series_change_key(&table, 8));
         assert_ne!(receipt, series_change_key(&TableRef::new("app", "others"), 7));
-        let names = |receipt, ordinal| names_edit_by_address(&[(ordinal, edit(b"ada"))], &iids(1), &table, receipt);
+        let names = |receipt: &[u8; 32], ordinal| names_edit_by_address(&[(ordinal, edit(b"ada"))], &iids(1), &table, receipt);
         for address in [edit(b"ada").row_key(), b"ada".to_vec()] {
             let earlier = change_event_key(&table, ChangeEventOrder::Writer(7), &[b"instant", &iids(1).of(&EntityId::Binary(address)).0]);
             assert!(names(&earlier, 7), "the receipt of an earlier build ends the feed");

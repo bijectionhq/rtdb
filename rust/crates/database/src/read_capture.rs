@@ -658,7 +658,7 @@ mod tests {
     fn a_head_opens_alone_only_without_a_fork_or_a_lost_predecessor() {
         let head = CapturedHead::empty_in_memory([1; 16]);
         assert!(UnopenedHead::from(&head).opened_alone().is_some());
-        let successor = (*head.fold().meta).clone().succeeding_loss([2; 16]);
+        let successor = (**head.fold().meta).clone().succeeding_loss([2; 16]);
         assert!(successor.ancestors().is_empty(), "the lost predecessor is no ancestor");
         let successor = UnopenedHead::from(head.fold().clone().with_meta(Arc::new(successor)));
         assert!(successor.opened_alone().is_none());

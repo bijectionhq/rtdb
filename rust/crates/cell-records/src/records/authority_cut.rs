@@ -343,7 +343,7 @@ impl ControlRecords {
         let Some(current) = register.read_identified(&key).await? else {
             return Err(unavailable());
         };
-        let CutState::Active { mut plan, closure } = current.value else {
+        let CutState::Active { mut plan, closure } = current.value.clone() else {
             return Err(unavailable());
         };
         plan.successor = next;
