@@ -3046,6 +3046,58 @@ mod tests {
         assert!(chain_erasures(store.as_ref(), "test", &[root], &planned).await.unwrap().closes(&gone));
     }
 
+    /// The receipt of an erase ends no refusal of its unit and moves no cursor: a reader that held the ledger before and one
+    /// that opens after it answer the same, in the issuer, in a fork cut before the erase and in a restored database.
+    #[tokio::test]
+    async fn a_settled_erase_keeps_its_unit_closed_and_moves_no_read_fingerprint() {
+        use crate::purge_archive::tests::{entry, receipt};
+        use rtdb_typed::purge::{MemberDischarge, StoreSurface, destroyed_log_line};
+        use rtdb_value::coord::DatabaseId;
+
+        let store = rtdb_unit_store::memory::writer();
+        let registers = Registers::in_memory();
+        let marks = MaskingMarks::new(registers.clone(), "test".into(), Arc::new(rtdb_keys::memory::ManualLeaseClock::default()));
+        let register = MaskingMarkRegisters::new(registers.objects());
+        let (root, before, restored) = (Uuid::from_u128(119), Uuid::from_u128(120), Uuid::from_u128(121));
+        let gone = [0xaa; 32];
+        let erase = Entry { scope: vec![root.into_bytes(), before.into_bytes()], units: vec![gone], ..entry(root) };
+        register.open_masking_mark("test", Db(root)).await.unwrap();
+        let mut bytes = ENTRY.to_vec();
+        ciborium::into_writer(&erase, &mut bytes).unwrap();
+        put_unit(store.as_ref(), entry_key("test", root, 8).unwrap(), Bytes::from(bytes)).await.unwrap();
+        register.advance_masking_mark("test", Db(root), 8, None, 1).await.unwrap();
+
+        let chains = [vec![root], vec![before, root], vec![restored, root]];
+        let reader = |own| ErasureReader::new(Arc::clone(&store) as Arc<UnitStore>, "test".into(), own, Some(marks.clone()));
+        let mut open = Vec::new();
+        for chain in &chains {
+            let held = reader(chain[0]);
+            let masks = held.refresh(line(chain), AncestorMarks::Fresh).await.unwrap();
+            assert!(masks.closes(&gone));
+            open.push((held, masks.read_fingerprint()));
+        }
+        assert_eq!(marks.earliest_unsettled(store.as_ref(), root, Version(8)).await.unwrap(), Unsettled::Due(erase.erase_by));
+
+        let mut settled = receipt(root, 8);
+        let fork = DatabaseId::from_uuid(before);
+        settled.evidence.databases.push(fork);
+        settled.evidence.durable_settlement.as_mut().unwrap().members.insert(fork, MemberDischarge::RewrittenAt(8));
+        let log = settled.evidence.surfaces.iter_mut().find(|line| line.surface == StoreSurface::Log).unwrap();
+        *log = destroyed_log_line(settled.erased, [5; 32], [4; 32], &settled.evidence.databases, Timestamp(80));
+        let archive = marks.purge_archive(store.as_ref());
+        archive.prepare(root, 8, &erase, settled).await.unwrap();
+        archive.publish(root, 8, &erase).await.unwrap().unwrap();
+        assert_eq!(marks.earliest_unsettled(store.as_ref(), root, Version(8)).await.unwrap(), Unsettled::Nothing);
+
+        for (chain, (held, fingerprint)) in chains.iter().zip(&open) {
+            for reader in [held, &reader(chain[0])] {
+                let masks = reader.refresh(line(chain), AncestorMarks::Fresh).await.unwrap();
+                assert!(masks.closes(&gone), "{} takes the unit again", chain[0]);
+                assert_eq!(masks.read_fingerprint(), *fingerprint, "a cursor of {} would expire", chain[0]);
+            }
+        }
+    }
+
     /// A lost database wrote an entry and never raised its mark over it. Its successor's reads do not apply the entry, so a
     /// rewrite must not either: it would remove a row that every read had answered. The database's own ledger counts whole.
     #[tokio::test]
