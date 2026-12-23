@@ -8104,6 +8104,81 @@ async fn a_purge_finds_the_version_a_restore_undid_that_no_erase_entry_names() {
     assert!(root.head().catalog().table_catalog().metadata(&adapter_table().table_ref()).unwrap().sketches_dropped.is_some());
 }
 
+/// Flushes the live rows of the docs table as a build stored them that let an untyped row carry units. `units` gives each row
+/// its unit, by the text of the row.
+async fn flush_docs_with_units(writer: &mut WriterCore, units: &[(&str, &[u8])]) {
+    use rtdb_fold_persisted::live::{IndexBatch, LiveTable, RowSource, TableWrite};
+    use rtdb_format::{event::StoredOperation, trie::TrieConfig};
+
+    let head = writer.head();
+    let memory = rtdb_budget::memory::MemoryBudget::new(64 << 20);
+    let mut rows = LiveTable::new(table(), TrieConfig::default());
+    let segments = head.live().table_segments(&table()).cloned().collect::<Vec<_>>();
+    for batch in segments.iter().rev().flat_map(|segment| segment.batches()) {
+        let mut events = (0..batch.len()).map(|row| RowSource { batch: Arc::clone(batch), row }.event().unwrap()).collect::<Vec<_>>();
+        for event in &mut events {
+            let StoredOperation::Put(cells) = &mut event.operation else { continue };
+            let Some((_, unit)) = units.iter().find(|(text, _)| cells.get("text") == Some(&Value::Utf8((*text).into()))) else { continue };
+            cells.insert(rtdb_typed::model::UNITS.into(), Value::list(vec![Value::Binary(unit.to_vec())]));
+        }
+        let written = IndexBatch::copy_events(&events, &StructFields::new(), &memory).unwrap();
+        rows = rows.append(&TableWrite::new(StructFields::new(), Some(written)), events[0].system_from).unwrap();
+    }
+
+    let authority = writer.authority().unwrap();
+    let upload = writer.flush_writer().begin_cut(authority, super::super::flush::Trigger::Park).await.unwrap().unwrap();
+    let mut uploaded = upload.upload().await.unwrap();
+    let oid = head.snapshot().shared_table_catalog().require_entry(&table()).unwrap().oid;
+    let (record, objects) = uploaded.publications.iter_mut().find(|(record, _)| record.publication().table_oid == oid).unwrap();
+    let mut wire = record.wire().clone();
+    let through = Version(wire.tail.as_ref().unwrap().upper.unwrap());
+    let publication = writer.flush_read().publications().unwrap().publication();
+    let reserved = publication.store.object_allocator().unwrap().reserve_file().unwrap();
+    let mut stored = rtdb_fold_persisted::durable_roots::publication::InStore::default();
+    let (file, _) = crate::flush_cut::write_l0(
+        &rows, Vec::new(), through, &publication.store, &memory, head.snapshot().stats_seed(), reserved, &mut stored,
+    ).await.unwrap();
+    assert_eq!(file.trie_key, wire.outputs[0].trie_key);
+    wire.outputs = vec![file];
+    *record = rtdb_catalog::PublishRecord::try_from(wire).unwrap();
+    *objects = stored;
+    uploaded.keys.push(publication.keys);
+    writer.flush_writer().finish_cut(authority, uploaded).await.unwrap().unwrap();
+}
+
+/// Unrun. An earlier build stored a unit on a row of an untyped table, which no unit index posts. The erase of the unit names
+/// no row there. The purge finds the row by its unit, and the receipt settles only over a pass that rewrote the database.
+#[tokio::test]
+async fn a_receipt_counts_the_row_of_an_untyped_table_that_an_earlier_build_stored_with_a_unit() {
+    use rtdb_erasure::{progress::EraseProgressRecords, receipt::{Discharge, Position, settle}};
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut root, epoch) = writer_with_history(&cell).await;
+    assert_eq!(root.apply_transaction(&put(20, 20, "erased")).await.unwrap().outcome, Outcome::Then);
+    assert_eq!(root.apply_transaction(&put(21, 21, "kept")).await.unwrap().outcome, Outcome::Then);
+    flush_docs_with_units(&mut root, &[("erased", UNIT), ("kept", OTHER_UNIT)]).await;
+    root.forks().retained_root(None).await.unwrap();
+    let docs = [table()];
+    assert!(stored_in(&cell, &root, &docs, UNIT).await > 0);
+
+    let erase = submission(&cell, &root, 1, vec![], vec![erase_unit(UNIT)]);
+    assert!(matches!(submit(&mut root, epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
+    let position = newest_erase(&root, DATABASE).await;
+    let (_, subjects) = rtdb_erase_ledger::erase_ledger::subjects(root.store.as_ref(), &root.options.domain, DATABASE, position).await.unwrap();
+    assert!(subjects.versions_of(&docs[0]).is_none_or(|rows| rows.is_empty()), "no index posts the unit");
+    root.forks().retained_root(None).await.unwrap();
+
+    purge_newest(&cell, &root).await;
+    assert_eq!(stored_in(&cell, &root, &docs, UNIT).await, 0);
+    assert!(stored_in(&cell, &root, &docs, OTHER_UNIT).await > 0, "a row of another unit is kept");
+    let evidence = EraseProgressRecords::new(root.store.as_ref(), &root.options.domain).evidence(DATABASE, position).await.unwrap();
+    let units = [rtdb_value::unit_digest::UnitDigest::of(UNIT).0].into();
+    let receipt = settle(position, &[(position, Position { units: &units, evidence: &evidence })].into()).unwrap();
+    assert!(matches!(receipt.discharged.get(DATABASE.as_bytes()), Some(Discharge::Rewritten { at, .. }) if *at == position), "{receipt:?}");
+    assert!(receipt.work.patched > 0, "{receipt:?}");
+}
+
 /// The versions that the index sections of the adapter table name, over each file that the head reads.
 async fn versions_named_by_sections(cell: &Cell, writer: &WriterCore) -> BTreeSet<u64> {
     let mut named = BTreeSet::new();
