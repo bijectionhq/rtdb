@@ -97,7 +97,7 @@ pub use addresses::Addresses;
 pub use signed_line::Coverage as AddressCoverage;
 pub use named_line::NamedLine;
 pub use fork_child::{BirthRoot, fork_depth_overflow};
-use rtdb_history::history_pin::HistoryPinState;
+use rtdb_history::{SectionFamily, history_pin::HistoryPinState};
 pub use scoped_hold::scoped_publication_version;
 pub use group_counts::{CountedGroup, GROUP_COUNT_COLUMNS, GroupCount, MAX_GROUP_COUNT_STEPS, group_counts_table, keeps_group_counts};
 pub use missing_key::{Absence, UNIT_UNREADABLE, explain_missing_key, unit_unreadable};
@@ -219,48 +219,56 @@ enum IndexFamily {
 
 impl IndexFamily {
     fn decode(section: &Section) -> Result<Option<Self>> {
-        match section.family() {
-            SchemaAdmitted::NAME => Ok(Some(Self::SchemaAdmitted(section.decode()?))),
-            ForkPinned::NAME => Ok(Some(Self::ForkPinned(section.decode()?))),
-            ForkReleased::NAME => Ok(Some(Self::ForkReleased(section.decode()?))),
-            ForkMaterialized::NAME => Ok(Some(Self::ForkMaterialized(section.decode()?))),
-            Restored::NAME => Ok(Some(Self::Restored(section.decode()?))),
-            HistoryPin::NAME => Ok(Some(Self::HistoryPin(section.decode()?))),
-            HistoryPinReleased::NAME => Ok(Some(Self::HistoryPinReleased(section.decode()?))),
-            HistoryPinRequestRefused::NAME => Ok(Some(Self::HistoryPinRequestRefused(section.decode()?))),
-            HistoryWindow::NAME => Ok(Some(Self::HistoryWindow(section.decode()?))),
-            HistoryFloorRaised::NAME => Ok(Some(Self::HistoryFloorRaised(section.decode()?))),
-            Punctured::NAME => Ok(Some(Self::Punctured(section.decode()?))),
-            LineageMask::NAME => Ok(Some(Self::LineageMask(section.decode()?))),
-            CatalogPublish::NAME => Ok(Some(Self::CatalogPublish(section.decode()?))),
-            RootCovered::NAME => {
+        let Some(family) = SectionFamily::of(section.family()) else { return Ok(None) };
+        match family {
+            SectionFamily::SchemaAdmitted => Ok(Some(Self::SchemaAdmitted(section.decode()?))),
+            SectionFamily::ForkPinned => Ok(Some(Self::ForkPinned(section.decode()?))),
+            SectionFamily::ForkReleased => Ok(Some(Self::ForkReleased(section.decode()?))),
+            SectionFamily::ForkMaterialized => Ok(Some(Self::ForkMaterialized(section.decode()?))),
+            SectionFamily::Restored => Ok(Some(Self::Restored(section.decode()?))),
+            SectionFamily::HistoryPin => Ok(Some(Self::HistoryPin(section.decode()?))),
+            SectionFamily::HistoryPinReleased => Ok(Some(Self::HistoryPinReleased(section.decode()?))),
+            SectionFamily::HistoryPinRequestRefused => Ok(Some(Self::HistoryPinRequestRefused(section.decode()?))),
+            SectionFamily::HistoryWindow => Ok(Some(Self::HistoryWindow(section.decode()?))),
+            SectionFamily::HistoryFloorRaised => Ok(Some(Self::HistoryFloorRaised(section.decode()?))),
+            SectionFamily::Punctured => Ok(Some(Self::Punctured(section.decode()?))),
+            SectionFamily::LineageMask => Ok(Some(Self::LineageMask(section.decode()?))),
+            SectionFamily::CatalogPublish => Ok(Some(Self::CatalogPublish(section.decode()?))),
+            SectionFamily::RootCovered => {
                 section.decode::<RootCovered>()?;
                 Ok(Some(Self::RootCovered))
             }
-            RootPublish::NAME => Ok(Some(Self::RootPublish(section.decode()?))),
-            Removed::NAME => Ok(Some(Self::Removed(section.decode()?))),
-            FlushCut::NAME => Ok(Some(Self::FlushCut(section.decode()?))),
-            SketchesDropped::NAME => Ok(Some(Self::SketchesDropped(section.decode()?))),
-            EventAdmission::NAME => {
+            SectionFamily::RootPublish => Ok(Some(Self::RootPublish(section.decode()?))),
+            SectionFamily::Removed => Ok(Some(Self::Removed(section.decode()?))),
+            SectionFamily::FlushCut => Ok(Some(Self::FlushCut(section.decode()?))),
+            SectionFamily::SketchesDropped => Ok(Some(Self::SketchesDropped(section.decode()?))),
+            SectionFamily::EventAdmission => {
                 section.decode::<EventAdmission>()?;
                 Ok(Some(Self::WriteAdmission))
             }
-            DecisionBinding::NAME => {
+            SectionFamily::DecisionBinding => {
                 section.decode::<DecisionBinding>()?;
                 Ok(Some(Self::DecisionBinding))
             }
-            RowAddresses::NAME => Ok(Some(Self::RowAddresses(section.decode()?))),
-            TableDefinitions::NAME => Ok(Some(Self::TableDefinitions(section.decode()?))),
-            ScopedHoldEdit::NAME => Ok(Some(Self::ScopedHoldEdit(section.decode()?))),
-            StagingRootEdit::NAME => Ok(Some(Self::StagingRootEdit(section.decode()?))),
-            TextSamplePublished::NAME => Ok(Some(Self::TextSamplePublished(section.decode()?))),
-            SetGlobals::NAME => Ok(Some(Self::SetGlobals(section.decode()?))),
-            OwnerCounterEdit::NAME => Ok(Some(Self::OwnerCounterEdit(section.decode()?))),
-            CustodyEdep::NAME => Ok(Some(Self::CustodyEdep(section.decode()?))),
-            FenceEdits::NAME => Ok(Some(Self::FenceEdits(section.decode()?))),
-            FencesEnrolled::NAME => Ok(Some(Self::FencesEnrolled(section.decode()?))),
-            InstantSeriesDelta::NAME => Ok(Some(Self::InstantSeriesDelta(section.decode()?))),
-            _ => Ok(None),
+            SectionFamily::RowAddresses => Ok(Some(Self::RowAddresses(section.decode()?))),
+            SectionFamily::TableDefinitions => Ok(Some(Self::TableDefinitions(section.decode()?))),
+            SectionFamily::ScopedHoldEdit => Ok(Some(Self::ScopedHoldEdit(section.decode()?))),
+            SectionFamily::StagingRootEdit => Ok(Some(Self::StagingRootEdit(section.decode()?))),
+            SectionFamily::TextSamplePublished => Ok(Some(Self::TextSamplePublished(section.decode()?))),
+            SectionFamily::SetGlobals => Ok(Some(Self::SetGlobals(section.decode()?))),
+            SectionFamily::OwnerCounterEdit => Ok(Some(Self::OwnerCounterEdit(section.decode()?))),
+            SectionFamily::CustodyEdep => Ok(Some(Self::CustodyEdep(section.decode()?))),
+            SectionFamily::FenceEdits => Ok(Some(Self::FenceEdits(section.decode()?))),
+            SectionFamily::FencesEnrolled => Ok(Some(Self::FencesEnrolled(section.decode()?))),
+            SectionFamily::InstantSeriesDelta => Ok(Some(Self::InstantSeriesDelta(section.decode()?))),
+            // The transaction owner and the host registers read these.
+            SectionFamily::CensusRegisterEdit
+            | SectionFamily::CensusSnapshot
+            | SectionFamily::TxBatch
+            | SectionFamily::TextWriteUpdates
+            | SectionFamily::TextEraseCorrections
+            | SectionFamily::ReactionRetirements
+            | SectionFamily::EdepHeadRestore => Ok(None),
         }
     }
 }
@@ -313,26 +321,6 @@ impl IndexHead {
     ];
     /// The section families the index folds from a log entry.
     pub fn families() -> &'static [&'static str] { Self::FAMILIES }
-
-    /// The control families a log entry carries outside any transaction: fork pins, their release and
-    /// materialization, history pins, their release and a definite refusal of the request they arm, the history window
-    /// and a raise of the history floor.
-    const CONTROL: &[&str] = &[
-        ForkPinned::NAME,
-        ForkReleased::NAME,
-        ForkMaterialized::NAME,
-        HistoryPin::NAME,
-        HistoryPinReleased::NAME,
-        HistoryPinRequestRefused::NAME,
-        HistoryWindow::NAME,
-        HistoryFloorRaised::NAME,
-        StagingRootEdit::NAME,
-        TextSamplePublished::NAME,
-        FencesEnrolled::NAME,
-    ];
-
-    /// Whether `family` is a control section, which [`Head::fold_control`] folds at the head's cut.
-    pub fn is_control(family: &str) -> bool { Self::CONTROL.contains(&family) }
 
     const SNAPSHOTS: &[&str] = &[
         HeadCut::NAME,
@@ -1200,13 +1188,13 @@ impl Head<HostRegisters> {
     /// Whether this head refuses every retry key the head `held` refuses as expired.
     pub fn covers_witness_of(&self, held: &Self) -> bool { self.index.witness.covers(held.index.witness) }
 
-    /// Folds one control section, which no transaction carries ([`IndexHead::is_control`]), logged at `version`. It
+    /// Folds one control section, which no transaction carries ([`SectionFamily::is_control`]), logged at `version`. It
     /// routes through the same register operations [`Head::fold`] does, stamped at `version` so a pin records the
     /// version it was logged at, while the head's cut stays at the last transaction it folded: a control entry never
     /// advances the head (spec/history.allium `ControlEntryFoldsAtTheHead`). A refusal, a register cap exceeded
     /// included, leaves this head standing.
     pub fn fold_control(&self, section: &Section, version: u64) -> Result<Self> {
-        if !IndexHead::is_control(section.family()) {
+        if !SectionFamily::of(section.family()).is_some_and(SectionFamily::is_control) {
             return Err(invalid(format!("Section family {} is not a control section", section.family())));
         }
         let record = IndexFamily::decode(section)?.ok_or_else(|| invalid("A control section decodes to no index family"))?;
@@ -1819,7 +1807,7 @@ mod tests {
     #[test]
     fn a_raised_floor_folds_as_a_control_section_survives_the_register_snapshot_and_never_falls() {
         let raise = |position, time| control_section(&HistoryFloorRaised { position: rtdb_value::coord::Version(position), time });
-        assert!(IndexHead::is_control(HistoryFloorRaised::NAME));
+        assert!(SectionFamily::HistoryFloorRaised.is_control());
         let head = DbHead::genesis([1; 16]).fold_control(&raise(5, 50), 7).unwrap();
         assert_eq!(head.raised_floor(), Some(RaisedFloor { position: 5, time: Timestamp(50) }));
         assert_eq!(head.fold_control(&raise(4, 60), 8).unwrap_err().code.name, crate::errors::HISTORY_FLOOR_LOWERED.name);

@@ -1,0 +1,94 @@
+{
+  "summary": "What a section of a log entry is, by its family: a control record, one that leaves the metadata of the newest root as it is, a mask of older cuts, a commit beyond an erase, a qualifier of a birth, a companion of a carried payload, a name of stored objects, and the work it owes the keepers' log.",
+  "caller_sources": [
+    "rust/crates/tx/src/replay.rs",
+    "rust/crates/tx/src/log_entry.rs",
+    "rust/crates/tx/src/transact/entry.rs",
+    "rust/crates/fold-persisted/src/history.rs",
+    "rust/crates/writer/src/pipeline/writer.rs",
+    "rust/crates/writer/src/pipeline/writer/append.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::section_family::SectionFamily::is_control": "rust/crates/history/src/section_family.rs",
+    "proof::section_family::SectionFamily::keeps_metadata": "rust/crates/history/src/section_family.rs",
+    "proof::section_family::SectionFamily::masks_older_cuts": "rust/crates/history/src/section_family.rs",
+    "proof::section_family::SectionFamily::commits_beyond_erasure": "rust/crates/history/src/section_family.rs",
+    "proof::section_family::SectionFamily::qualifies_genesis": "rust/crates/history/src/section_family.rs",
+    "proof::section_family::SectionFamily::stands_beside_payload": "rust/crates/history/src/section_family.rs",
+    "proof::section_family::SectionFamily::names_stored_objects": "rust/crates/history/src/section_family.rs",
+    "proof::section_family::SectionFamily::log_work": "rust/crates/history/src/section_family.rs"
+  },
+  "controls": {
+    "a_restore_masks_nothing": {
+      "defect": "A cut before a restore is served from a head behind it.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/section_family.rs",
+          "find": "Self::Restored | Self::Punctured | Self::LineageMask => true,",
+          "replace": "Self::Punctured | Self::LineageMask => true,\n            Self::Restored => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/section_family.rs",
+          "function": "masks_older_cuts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_enrollment_is_no_control_record": {
+      "defect": "The head refuses the enrollment of a fence.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/section_family.rs",
+          "find": "            | Self::FencesEnrolled => true,",
+          "replace": "            => true,\n            Self::FencesEnrolled => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/section_family.rs",
+          "function": "is_control",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_root_is_appended_without_evidence": {
+      "defect": "A root record is appended as if it named no stored object.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/section_family.rs",
+          "find": "Self::CatalogPublish | Self::RootPublish => true,",
+          "replace": "Self::CatalogPublish => true,\n            Self::RootPublish => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/section_family.rs",
+          "function": "names_stored_objects",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_lineage_mask_settles_nothing": {
+      "defect": "The release of a hold takes the budget of other control work.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/section_family.rs",
+          "find": "Self::HistoryPinReleased | Self::LineageMask => LogWork::Settlement,",
+          "replace": "Self::HistoryPinReleased => LogWork::Settlement,\n            Self::LineageMask => LogWork::Control,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/section_family.rs",
+          "function": "log_work",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

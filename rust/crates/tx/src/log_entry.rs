@@ -7,7 +7,7 @@ use {rtdb_value::coord::WriterEpoch, rtdb_log::segment_log::{SegmentLog, Entry, 
 use logkeeper_contract::Lsn;
 use rtdb_history::frame_header::{ContinuingTime, FrameCoordinates, FrameHeader, FrameStream, HeaderInput, commitment::names_decision};
 use rtdb_value::schema::Schema;
-use rtdb_history::{Entry as HistoryEntry, lineage::{Birth, ForkCatalog, ForkFilterOpening, ForkGenesis}};
+use rtdb_history::{Entry as HistoryEntry, SectionFamily, lineage::{Birth, ForkCatalog, ForkFilterOpening, ForkGenesis}};
 use crate::{record_effect::{Effect, written_units}, transact::{EntryBatch, TransactionRecord}};
 use rtdb_value::{coord::Version, error::{Anomaly, Result}, timestamp::Timestamp};
 
@@ -313,10 +313,7 @@ fn continuing_body_with_hints(
 ) -> Result<ContinuingPayload> {
     if let Some(hints) = hints
         && matches!(entry.record, Record::Beacon)
-        && entry.sections.section(<rtdb_history::lineage::Restored as Schema>::NAME).is_none()
-        && !entry.sections.sections().iter().any(|section| matches!(section.family(),
-            <rtdb_fold_persisted::sections::Punctured as Schema>::NAME
-            | <rtdb_fold_persisted::history::lineage_mask::LineageMask as Schema>::NAME))
+        && !entry.sections.any_in(SectionFamily::masks_older_cuts)
     {
         let payload = encode_continuing(&entry.record, &entry.sections)?;
         return Ok(ContinuingPayload {
@@ -394,19 +391,11 @@ pub fn payload_body(plain: &[u8], header: &FrameHeader, at: Lsn) -> Result<(Writ
     Ok((framed.epoch, body))
 }
 
-fn genesis_qualifier(family: &str) -> bool {
-    use rtdb_fold_persisted::history::custody_edep::{CustodyEdep, EdepHeadRestore};
-    use rtdb_fold_persisted::sections::CensusSnapshot;
-    use rtdb_history::admission::SchemaAdmitted;
-
-    matches!(family, SchemaAdmitted::NAME | CustodyEdep::NAME | EdepHeadRestore::NAME | CensusSnapshot::NAME)
-}
-
 fn genesis_qualifiers(entry: &HistoryEntry, forked: bool) -> Result<HistoryEntry> {
     use rtdb_fold_persisted::history::custody_edep::{CustodyEdep, EdepHeadRestore};
     use rtdb_history::admission::SchemaAdmitted;
 
-    if entry.sections().iter().any(|section| !genesis_qualifier(section.family())) {
+    if !entry.all_in(SectionFamily::qualifies_genesis) {
         return Err(invalid_genesis());
     }
     if entry.decode_section::<SchemaAdmitted>()?.is_some_and(|admitted| !forked || admitted.is_empty()) {
@@ -447,7 +436,7 @@ fn decode_fork_body(
 ) -> Result<OpenedBody> {
     let entry = HistoryEntry::try_decode(bytes).map_err(|_| invalid_genesis())?;
     let (qualifiers, lineage): (Vec<_>, Vec<_>) = entry.sections().iter().cloned()
-        .partition(|section| genesis_qualifier(section.family()));
+        .partition(|section| SectionFamily::of(section.family()).is_some_and(SectionFamily::qualifies_genesis));
     if lineage.is_empty() {
         let cut = birth.open_import(at.0, coordinates).ok_or_else(invalid_genesis)?;
         return Ok(OpenedBody::Imported(cut, genesis_qualifiers(&entry, false)?));
@@ -544,11 +533,7 @@ pub fn agrees_with_header(
 
 /// Whether any section in `sections` masks older cuts.
 pub(crate) fn sections_masking(sections: &HistoryEntry) -> Result<bool> {
-    if sections.sections().iter().any(|section| matches!(section.family(),
-        <rtdb_fold_persisted::sections::Punctured as Schema>::NAME
-        | <rtdb_fold_persisted::history::lineage_mask::LineageMask as Schema>::NAME
-        | <rtdb_history::lineage::Restored as Schema>::NAME))
-    {
+    if sections.any_in(SectionFamily::masks_older_cuts) {
         return Ok(true);
     }
     Ok(match EntryBatch::read(sections)? {
@@ -768,11 +753,7 @@ pub fn committed_transactions(
 /// Whether the entry commits more than an erase: a transaction with any other effect, a history window or a restore.
 pub fn commits_beyond_erasure(record: &Record, sections: &HistoryEntry, facts: &dyn RecordFacts) -> Result<bool> {
     let projection = record_projection(record, facts)?;
-    if sections.sections().iter().any(|section| matches!(section.family(),
-        <rtdb_fold_persisted::sections::HistoryWindow as Schema>::NAME
-        | <rtdb_fold_persisted::sections::CensusRegisterEdit as Schema>::NAME
-        | <rtdb_history::lineage::Restored as Schema>::NAME))
-    {
+    if sections.any_in(SectionFamily::commits_beyond_erasure) {
         return Ok(true);
     }
     match EntryBatch::read(sections)? {

@@ -22,7 +22,7 @@ use rtdb_fold_persisted::{
     scoped_hold::{HoldRequest, PublicationRow, ScopedHoldCommand},
     sections::{RowAddresses, TextEraseCorrections, TextWriteUpdates, TxBatch},
 };
-use rtdb_history::{Entry, Section};
+use rtdb_history::{Entry, Section, SectionFamily};
 use rtdb_format::event::{DecisionBinding, EventAdmission};
 use rtdb_typed::generation_floor::GenerationFloors;
 use rtdb_value::{coord::{HOME_OWNER, Version}, error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp};
@@ -651,7 +651,7 @@ impl TransactionRecord {
         tx.receipt.decision = entry.decode_section::<DecisionBinding>()?.map(|binding| rtdb_typed::submit::decision::Binding::from_bytes(&binding.0));
         tx.reaction_retirements = entry.decode_section::<ReactionRetirements>()?;
         if let Some(section) = carried.sections.iter().find(|section| {
-            !matches!(section.family(), CustodyEdep::NAME | EventAdmission::NAME | DecisionBinding::NAME | ReactionRetirements::NAME)
+            !SectionFamily::of(section.family()).is_some_and(SectionFamily::stands_beside_payload)
         }) {
             return Err(Anomaly::from_code(rtdb_value::errors::BEHIND_SCHEMA,
                 format!("Unknown section {} beside a carried transaction", section.family())));

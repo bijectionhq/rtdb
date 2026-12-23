@@ -19,6 +19,7 @@ pub mod persisted;
 pub mod durable_roots;
 pub mod read;
 mod row_address;
+mod section_names;
 pub mod sections;
 pub mod side_index_stage;
 pub mod sketch;

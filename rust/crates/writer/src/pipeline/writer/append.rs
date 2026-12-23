@@ -5,6 +5,7 @@ mod stamped;
 use super::*;
 use super::stages::{Published, binding, publish_order};
 use crate::acknowledged::Frame;
+use rtdb_history::LogWork;
 use rtdb_log::segment_log::{CapturedFrame, PreparedFrame};
 use rtdb_lineage::{lineage::hold_fence::GateCheck, lineage::hold_fence::HoldGate};
 
@@ -455,15 +456,11 @@ impl Authority {
                 return Err(AttemptError::BeforeAppend(order_error("An append group holds no write")));
             };
             let sections = &first.write.entry.sections;
-            if rtdb_fold_persisted::sections::releases_log(sections) {
+            if sections.any_in(|family| family.log_work() == LogWork::Flush) {
                 LogAppend::Flush
-            } else if sections.section(<rtdb_fold_persisted::sections::HistoryPinReleased as rtdb_value::schema::Schema>::NAME).is_some()
-                || sections.section(<rtdb_fold_persisted::history::lineage_mask::LineageMask as rtdb_value::schema::Schema>::NAME).is_some()
-            {
+            } else if sections.any_in(|family| family.log_work() == LogWork::Settlement) {
                 LogAppend::Settlement
-            } else if sections.section(<rtdb_fold_persisted::sections::HistoryWindow as rtdb_value::schema::Schema>::NAME).is_some()
-                || sections.section(<rtdb_fold_persisted::sections::CensusRegisterEdit as rtdb_value::schema::Schema>::NAME).is_some()
-            {
+            } else if sections.any_in(|family| family.log_work() == LogWork::Deferrable) {
                 LogAppend::Deferrable
             } else {
                 LogAppend::Control

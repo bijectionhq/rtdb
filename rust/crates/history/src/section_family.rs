@@ -1,0 +1,264 @@
+//! The families of the sections that a log entry carries, as one closed type.
+//!
+//! What replay does with a section depends on its family, and the match is exhaustive: a new family cannot be added without
+//! an answer in each decision here and at every reader. The persisted names stand in [`names`] alone. A name that is not
+//! there has no family, and its reader says so itself.
+//!
+//! The Verus area `section_family` mounts this file.
+
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+#[cfg(not(verus_keep_ghost))]
+mod names;
+
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub enum SectionFamily {
+    SchemaAdmitted,
+    ForkPinned,
+    ForkReleased,
+    ForkMaterialized,
+    Restored,
+    HistoryPin,
+    HistoryPinReleased,
+    HistoryPinRequestRefused,
+    HistoryWindow,
+    HistoryFloorRaised,
+    Punctured,
+    CensusRegisterEdit,
+    CensusSnapshot,
+    CatalogPublish,
+    RootPublish,
+    RootCovered,
+    Removed,
+    FlushCut,
+    SketchesDropped,
+    TxBatch,
+    RowAddresses,
+    TextWriteUpdates,
+    TextEraseCorrections,
+    EventAdmission,
+    DecisionBinding,
+    TableDefinitions,
+    ScopedHoldEdit,
+    StagingRootEdit,
+    TextSamplePublished,
+    SetGlobals,
+    OwnerCounterEdit,
+    FenceEdits,
+    FencesEnrolled,
+    InstantSeriesDelta,
+    ReactionRetirements,
+    LineageMask,
+    CustodyEdep,
+    EdepHeadRestore,
+}
+
+/// What the writer owes the keepers' log with a record outside any transaction.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub enum LogWork {
+    /// A publication or a cut, which lets the keepers release retained log.
+    Flush,
+    /// The release of a hold.
+    Settlement,
+    /// A setting that can be changed later.
+    Deferrable,
+    Control,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+pub open spec fn controls(family: SectionFamily) -> bool {
+    family is ForkPinned || family is ForkReleased || family is ForkMaterialized || family is HistoryPin
+        || family is HistoryPinReleased || family is HistoryPinRequestRefused || family is HistoryWindow
+        || family is HistoryFloorRaised || family is StagingRootEdit || family is TextSamplePublished
+        || family is FencesEnrolled
+}
+
+pub open spec fn keeps(family: SectionFamily) -> bool {
+    family is RootPublish || family is RootCovered || family is FlushCut || family is CatalogPublish
+        || family is SketchesDropped || family is Removed || family is Punctured
+        || family is HistoryFloorRaised
+}
+
+pub open spec fn masks(family: SectionFamily) -> bool {
+    family is Punctured || family is LineageMask || family is Restored
+}
+
+pub open spec fn commits(family: SectionFamily) -> bool {
+    family is HistoryWindow || family is CensusRegisterEdit || family is Restored
+}
+
+pub open spec fn qualifies(family: SectionFamily) -> bool {
+    family is SchemaAdmitted || family is CustodyEdep || family is EdepHeadRestore || family is CensusSnapshot
+}
+
+pub open spec fn beside(family: SectionFamily) -> bool {
+    family is CustodyEdep || family is EventAdmission || family is DecisionBinding
+        || family is ReactionRetirements
+}
+
+pub open spec fn stored(family: SectionFamily) -> bool {
+    family is CatalogPublish || family is RootPublish
+}
+
+pub open spec fn owed(family: SectionFamily) -> LogWork {
+    if family is CatalogPublish || family is RootPublish || family is RootCovered || family is Removed
+        || family is FlushCut || family is SketchesDropped {
+        LogWork::Flush
+    } else if family is HistoryPinReleased || family is LineageMask {
+        LogWork::Settlement
+    } else if family is HistoryWindow || family is CensusRegisterEdit {
+        LogWork::Deferrable
+    } else {
+        LogWork::Control
+    }
+}
+
+} // verus!
+
+impl SectionFamily {
+    /// Whether a log entry carries it outside any transaction, and the head folds it at its own cut.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == controls(self)))]
+    pub fn is_control(self) -> bool {
+        match self {
+            Self::ForkPinned | Self::ForkReleased | Self::ForkMaterialized | Self::HistoryPin
+            | Self::HistoryPinReleased | Self::HistoryPinRequestRefused | Self::HistoryWindow
+            | Self::HistoryFloorRaised | Self::StagingRootEdit | Self::TextSamplePublished
+            | Self::FencesEnrolled => true,
+            Self::SchemaAdmitted | Self::Restored | Self::Punctured | Self::CensusRegisterEdit
+            | Self::CensusSnapshot | Self::CatalogPublish | Self::RootPublish | Self::RootCovered
+            | Self::Removed | Self::FlushCut | Self::SketchesDropped | Self::TxBatch | Self::RowAddresses
+            | Self::TextWriteUpdates | Self::TextEraseCorrections | Self::EventAdmission
+            | Self::DecisionBinding | Self::TableDefinitions | Self::ScopedHoldEdit | Self::SetGlobals
+            | Self::OwnerCounterEdit | Self::FenceEdits | Self::InstantSeriesDelta | Self::ReactionRetirements
+            | Self::LineageMask | Self::CustodyEdep | Self::EdepHeadRestore => false,
+        }
+    }
+
+    /// Whether it leaves the head's metadata as the newest root holds them. Every other family makes a new root owed.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == keeps(self)))]
+    pub fn keeps_metadata(self) -> bool {
+        match self {
+            Self::HistoryFloorRaised | Self::Punctured | Self::CatalogPublish | Self::RootPublish
+            | Self::RootCovered | Self::Removed | Self::FlushCut | Self::SketchesDropped => true,
+            Self::SchemaAdmitted | Self::ForkPinned | Self::ForkReleased | Self::ForkMaterialized
+            | Self::Restored | Self::HistoryPin | Self::HistoryPinReleased | Self::HistoryPinRequestRefused
+            | Self::HistoryWindow | Self::CensusRegisterEdit | Self::CensusSnapshot | Self::TxBatch
+            | Self::RowAddresses | Self::TextWriteUpdates | Self::TextEraseCorrections | Self::EventAdmission
+            | Self::DecisionBinding | Self::TableDefinitions | Self::ScopedHoldEdit | Self::StagingRootEdit
+            | Self::TextSamplePublished | Self::SetGlobals | Self::OwnerCounterEdit | Self::FenceEdits
+            | Self::FencesEnrolled | Self::InstantSeriesDelta | Self::ReactionRetirements | Self::LineageMask
+            | Self::CustodyEdep | Self::EdepHeadRestore => false,
+        }
+    }
+
+    /// Whether it can hide from an older cut what that cut read before.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == masks(self)))]
+    pub fn masks_older_cuts(self) -> bool {
+        match self {
+            Self::Restored | Self::Punctured | Self::LineageMask => true,
+            Self::SchemaAdmitted | Self::ForkPinned | Self::ForkReleased | Self::ForkMaterialized
+            | Self::HistoryPin | Self::HistoryPinReleased | Self::HistoryPinRequestRefused
+            | Self::HistoryWindow | Self::HistoryFloorRaised | Self::CensusRegisterEdit | Self::CensusSnapshot
+            | Self::CatalogPublish | Self::RootPublish | Self::RootCovered | Self::Removed | Self::FlushCut
+            | Self::SketchesDropped | Self::TxBatch | Self::RowAddresses | Self::TextWriteUpdates
+            | Self::TextEraseCorrections | Self::EventAdmission | Self::DecisionBinding
+            | Self::TableDefinitions | Self::ScopedHoldEdit | Self::StagingRootEdit | Self::TextSamplePublished
+            | Self::SetGlobals | Self::OwnerCounterEdit | Self::FenceEdits | Self::FencesEnrolled
+            | Self::InstantSeriesDelta | Self::ReactionRetirements | Self::CustodyEdep | Self::EdepHeadRestore => false,
+        }
+    }
+
+    /// Whether it commits more than an erase, whatever else its entry holds.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == commits(self)))]
+    pub fn commits_beyond_erasure(self) -> bool {
+        match self {
+            Self::Restored | Self::HistoryWindow | Self::CensusRegisterEdit => true,
+            Self::SchemaAdmitted | Self::ForkPinned | Self::ForkReleased | Self::ForkMaterialized
+            | Self::HistoryPin | Self::HistoryPinReleased | Self::HistoryPinRequestRefused
+            | Self::HistoryFloorRaised | Self::Punctured | Self::CensusSnapshot | Self::CatalogPublish
+            | Self::RootPublish | Self::RootCovered | Self::Removed | Self::FlushCut | Self::SketchesDropped
+            | Self::TxBatch | Self::RowAddresses | Self::TextWriteUpdates | Self::TextEraseCorrections
+            | Self::EventAdmission | Self::DecisionBinding | Self::TableDefinitions | Self::ScopedHoldEdit
+            | Self::StagingRootEdit | Self::TextSamplePublished | Self::SetGlobals | Self::OwnerCounterEdit
+            | Self::FenceEdits | Self::FencesEnrolled | Self::InstantSeriesDelta | Self::ReactionRetirements
+            | Self::LineageMask | Self::CustodyEdep | Self::EdepHeadRestore => false,
+        }
+    }
+
+    /// Whether the first entry of a database may carry it beside its birth.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == qualifies(self)))]
+    pub fn qualifies_genesis(self) -> bool {
+        match self {
+            Self::SchemaAdmitted | Self::CensusSnapshot | Self::CustodyEdep | Self::EdepHeadRestore => true,
+            Self::ForkPinned | Self::ForkReleased | Self::ForkMaterialized | Self::Restored | Self::HistoryPin
+            | Self::HistoryPinReleased | Self::HistoryPinRequestRefused | Self::HistoryWindow
+            | Self::HistoryFloorRaised | Self::Punctured | Self::CensusRegisterEdit | Self::CatalogPublish
+            | Self::RootPublish | Self::RootCovered | Self::Removed | Self::FlushCut | Self::SketchesDropped
+            | Self::TxBatch | Self::RowAddresses | Self::TextWriteUpdates | Self::TextEraseCorrections
+            | Self::EventAdmission | Self::DecisionBinding | Self::TableDefinitions | Self::ScopedHoldEdit
+            | Self::StagingRootEdit | Self::TextSamplePublished | Self::SetGlobals | Self::OwnerCounterEdit
+            | Self::FenceEdits | Self::FencesEnrolled | Self::InstantSeriesDelta | Self::ReactionRetirements
+            | Self::LineageMask => false,
+        }
+    }
+
+    /// Whether a transaction that a record carries as a payload keeps it as a section beside that payload.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == beside(self)))]
+    pub fn stands_beside_payload(self) -> bool {
+        match self {
+            Self::EventAdmission | Self::DecisionBinding | Self::ReactionRetirements | Self::CustodyEdep => true,
+            Self::SchemaAdmitted | Self::ForkPinned | Self::ForkReleased | Self::ForkMaterialized
+            | Self::Restored | Self::HistoryPin | Self::HistoryPinReleased | Self::HistoryPinRequestRefused
+            | Self::HistoryWindow | Self::HistoryFloorRaised | Self::Punctured | Self::CensusRegisterEdit
+            | Self::CensusSnapshot | Self::CatalogPublish | Self::RootPublish | Self::RootCovered
+            | Self::Removed | Self::FlushCut | Self::SketchesDropped | Self::TxBatch | Self::RowAddresses
+            | Self::TextWriteUpdates | Self::TextEraseCorrections | Self::TableDefinitions
+            | Self::ScopedHoldEdit | Self::StagingRootEdit | Self::TextSamplePublished | Self::SetGlobals
+            | Self::OwnerCounterEdit | Self::FenceEdits | Self::FencesEnrolled | Self::InstantSeriesDelta
+            | Self::LineageMask | Self::EdepHeadRestore => false,
+        }
+    }
+
+    /// Whether it names objects, so its record is appended only with the evidence that they are stored.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == stored(self)))]
+    pub fn names_stored_objects(self) -> bool {
+        match self {
+            Self::CatalogPublish | Self::RootPublish => true,
+            Self::SchemaAdmitted | Self::ForkPinned | Self::ForkReleased | Self::ForkMaterialized
+            | Self::Restored | Self::HistoryPin | Self::HistoryPinReleased | Self::HistoryPinRequestRefused
+            | Self::HistoryWindow | Self::HistoryFloorRaised | Self::Punctured | Self::CensusRegisterEdit
+            | Self::CensusSnapshot | Self::RootCovered | Self::Removed | Self::FlushCut | Self::SketchesDropped
+            | Self::TxBatch | Self::RowAddresses | Self::TextWriteUpdates | Self::TextEraseCorrections
+            | Self::EventAdmission | Self::DecisionBinding | Self::TableDefinitions | Self::ScopedHoldEdit
+            | Self::StagingRootEdit | Self::TextSamplePublished | Self::SetGlobals | Self::OwnerCounterEdit
+            | Self::FenceEdits | Self::FencesEnrolled | Self::InstantSeriesDelta | Self::ReactionRetirements
+            | Self::LineageMask | Self::CustodyEdep | Self::EdepHeadRestore => false,
+        }
+    }
+
+    /// The work that a record of this family is.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == owed(self)))]
+    pub fn log_work(self) -> LogWork {
+        match self {
+            Self::CatalogPublish | Self::RootPublish | Self::RootCovered | Self::Removed | Self::FlushCut
+            | Self::SketchesDropped => LogWork::Flush,
+            Self::HistoryPinReleased | Self::LineageMask => LogWork::Settlement,
+            Self::HistoryWindow | Self::CensusRegisterEdit => LogWork::Deferrable,
+            Self::SchemaAdmitted | Self::ForkPinned | Self::ForkReleased | Self::ForkMaterialized
+            | Self::Restored | Self::HistoryPin | Self::HistoryPinRequestRefused | Self::HistoryFloorRaised
+            | Self::Punctured | Self::CensusSnapshot | Self::TxBatch | Self::RowAddresses
+            | Self::TextWriteUpdates | Self::TextEraseCorrections | Self::EventAdmission
+            | Self::DecisionBinding | Self::TableDefinitions | Self::ScopedHoldEdit | Self::StagingRootEdit
+            | Self::TextSamplePublished | Self::SetGlobals | Self::OwnerCounterEdit | Self::FenceEdits
+            | Self::FencesEnrolled | Self::InstantSeriesDelta | Self::ReactionRetirements | Self::CustodyEdep
+            | Self::EdepHeadRestore => LogWork::Control,
+        }
+    }
+}

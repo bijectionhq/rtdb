@@ -1596,7 +1596,7 @@ class HistoryShellTests(ShellCase):
              "if version.0 == 0 || slots.is_empty() ||",
              ("if slots.is_empty() ||", "if version.0 == 0 ||")),
             ("a replay claims the address section as the transaction's own",
-             "| <rtdb_fold_persisted::sections::RowAddresses as rtdb_value::schema::Schema>::NAME => {", ("=> {",)),
+             "| SectionFamily::RowAddresses => {", ("=> {",)),
             ("a marker is judged under the id of the head that holds it",
              "head.cut().basis.database_id(), commit.version().0", ("commit.database(), commit.version().0",)),
             ("a keyed page names the line that chose its touches",
@@ -2870,8 +2870,8 @@ class HistoryShellTests(ShellCase):
             ("        index.require_limits()?;",),
         )
         self.check_rejected_replacements(
-            "fold-meta", law, "        if !IndexHead::is_control(section.family()) {",
-            ("        if false && !IndexHead::is_control(section.family()) {",),
+            "fold-meta", law, "        if !SectionFamily::of(section.family()).is_some_and(SectionFamily::is_control) {",
+            ("        if false && !SectionFamily::of(section.family()).is_some_and(SectionFamily::is_control) {",),
         )
 
     def test_fold_meta_a_floor_raise_is_a_control_family_that_moves_the_catalog_floor_and_never_falls(self):

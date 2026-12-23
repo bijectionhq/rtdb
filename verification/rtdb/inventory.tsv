@@ -4000,6 +4000,13 @@ verification/verus/publication_turn/laws.rs	-	verus	keep	r-w1-core	The order of 
 verification/verus/publication_turn/laws.rs	publication_turn	verus	keep	r-w1-core	The order of the publications that a flush cut held back (publication_turn)	design	active
 verification/verus/publication_turn/proof.rs	-	verus	keep	r-w1-core	The order of the publications that a flush cut held back (publication_turn)	design	active
 verification/verus/publication_turn/proof.rs	publication_turn	verus	keep	r-w1-core	The order of the publications that a flush cut held back (publication_turn)	design	active
+rust/crates/history/src/section_family.rs	section_family	verus	keep	r-w1-core	RTDB.Env section families: what replay does with a section is one total decision of its family [spec/history.allium; rtdb-history]	design	active
+verification/verus/section_family/area.json	-	verus	keep	r-w1-core	RTDB.Env section families: what replay does with a section is one total decision of its family [spec/history.allium; rtdb-history]	design	active
+verification/verus/section_family/area.json	section_family	verus	keep	r-w1-core	RTDB.Env section families: what replay does with a section is one total decision of its family [spec/history.allium; rtdb-history]	design	active
+verification/verus/section_family/laws.rs	-	verus	keep	r-w1-core	RTDB.Env section families: what replay does with a section is one total decision of its family [spec/history.allium; rtdb-history]	design	active
+verification/verus/section_family/laws.rs	section_family	verus	keep	r-w1-core	RTDB.Env section families: what replay does with a section is one total decision of its family [spec/history.allium; rtdb-history]	design	active
+verification/verus/section_family/proof.rs	-	verus	keep	r-w1-core	RTDB.Env section families: what replay does with a section is one total decision of its family [spec/history.allium; rtdb-history]	design	active
+verification/verus/section_family/proof.rs	section_family	verus	keep	r-w1-core	RTDB.Env section families: what replay does with a section is one total decision of its family [spec/history.allium; rtdb-history]	design	active
 rust/crates/adapter-server/src/verbs/acknowledge_step.rs	cursor_acknowledgement	verus	keep	r-w1-core	Whether a reader of a pinned change feed may acknowledge a cursor [rtdb-adapter-server]	design	active
 verification/verus/cursor_acknowledgement/area.json	-	verus	keep	r-w1-core	Whether a reader of a pinned change feed may acknowledge a cursor [rtdb-adapter-server]	design	active
 verification/verus/cursor_acknowledgement/area.json	cursor_acknowledgement	verus	keep	r-w1-core	Whether a reader of a pinned change feed may acknowledge a cursor [rtdb-adapter-server]	design	active

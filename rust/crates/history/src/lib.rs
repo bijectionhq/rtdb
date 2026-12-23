@@ -22,6 +22,7 @@ pub mod merkle;
 mod pin_charge;
 mod register;
 pub mod row_deadline;
+mod section_family;
 pub mod writer_evidence;
 
 mod proto {
@@ -34,3 +35,4 @@ mod schemas {
 
 pub use entry::{Entry, Section};
 pub use register::{Register, RegisterSet};
+pub use section_family::{LogWork, SectionFamily};

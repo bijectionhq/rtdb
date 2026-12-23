@@ -5721,22 +5721,22 @@ class TransactionShellTests(ShellCase):
     def test_a_transaction_owner_section_never_replays_without_its_batch(self):
         for law, original, mutants in (
             ("replay refuses a transaction owner section, a write admission among them, without its batch",
-             ("if entry.sections.section(<rtdb_fold_persisted::sections::TxBatch as rtdb_value::schema::Schema>::NAME).is_none() {\n"
+             ("if !carries(SectionFamily::TxBatch) {\n"
               '                        return Err(invalid("A transaction owner section requires its batch"));'),
-             (("if entry.sections.section(<rtdb_fold_persisted::sections::TxBatch as rtdb_value::schema::Schema>::NAME).is_none() && false {\n"
-               '                        return Err(invalid("A transaction owner section requires its batch"));'), ("if entry.sections.section(<rtdb_fold_persisted::sections::TxBatch as rtdb_value::schema::Schema>::NAME).is_none() {\n"
+             (("if !carries(SectionFamily::TxBatch) && false {\n"
+               '                        return Err(invalid("A transaction owner section requires its batch"));'), ("if !carries(SectionFamily::TxBatch) {\n"
                "                        "),)),
             ("replay refuses a transaction owner section, a write admission among them, without its batch",
-             "                | <rtdb_format::event::EventAdmission as rtdb_value::schema::Schema>::NAME\n",
+             "                | SectionFamily::EventAdmission\n",
              ("",)),
             ("replay refuses a transaction owner section, a write admission among them, without its batch",
-             "                | <rtdb_fold_persisted::history::SetGlobals as rtdb_value::schema::Schema>::NAME\n",
+             "                | SectionFamily::SetGlobals\n",
              ("",)),
             ("replay refuses a transaction owner section, a write admission among them, without its batch",
-             "                | <rtdb_fold_persisted::history::FenceEdits as rtdb_value::schema::Schema>::NAME\n",
+             "                | SectionFamily::FenceEdits\n",
              ("",)),
             ("replay refuses a transaction owner section, a write admission among them, without its batch",
-             "                | <rtdb_fold_persisted::history::ReactionRetirements as rtdb_value::schema::Schema>::NAME\n",
+             "                | SectionFamily::ReactionRetirements\n",
              ("",)),
         ):
             self.check_rejected_replacements("authz-ordered-admission", law, original, mutants)

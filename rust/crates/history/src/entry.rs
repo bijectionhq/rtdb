@@ -11,7 +11,7 @@ mod wire;
 pub use placement::Entry;
 use validation::Invalid;
 
-use crate::schemas::{ENTRY_ID, ENTRY_NAME};
+use crate::{SectionFamily, schemas::{ENTRY_ID, ENTRY_NAME}};
 
 pub type Section = Framed;
 
@@ -30,6 +30,16 @@ impl Entry {
 
     pub fn decode_section<T: Schema>(&self) -> Result<Option<T>> {
         self.section(T::NAME).map(Section::decode).transpose()
+    }
+
+    /// Whether a section's family is one of `class`. A name without a family is in none.
+    pub fn any_in(&self, class: fn(SectionFamily) -> bool) -> bool {
+        self.sections().iter().any(|section| SectionFamily::of(section.family()).is_some_and(class))
+    }
+
+    /// Whether every section's family is one of `class`. A name without a family is in none.
+    pub fn all_in(&self, class: fn(SectionFamily) -> bool) -> bool {
+        self.sections().iter().all(|section| SectionFamily::of(section.family()).is_some_and(class))
     }
 }
 

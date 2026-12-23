@@ -80,7 +80,7 @@ use tokio_util::{sync::CancellationToken, task::AbortOnDropHandle};
 use rtdb_effects::actor::{Desk, Sources, drive_exclusive};
 use rtdb_lineage::lineage::hold_fence::HoldGate;
 
-use rtdb_history::frame_header::FrameCoordinates;
+use rtdb_history::{SectionFamily, frame_header::FrameCoordinates};
 use rtdb_log::append_capacity::AppendKind;
 use crate::acknowledged::{self, Acknowledged};
 use rtdb_log::segment_log::{AppendFailure, Claim};
@@ -3960,10 +3960,7 @@ impl Writes<'_> {
 /// A file record adds names to a catalog and a root record names the catalog, so each is appended only from a
 /// [`PublishableNow`].
 fn refuse_claimed_records(entry: &rtdb_history::Entry) -> Result<()> {
-    use rtdb_fold_persisted::sections::{CatalogPublish, RootPublish};
-    use rtdb_value::schema::Schema;
-
-    if entry.sections().iter().any(|section| [CatalogPublish::NAME, RootPublish::NAME].contains(&section.family())) {
+    if entry.any_in(SectionFamily::names_stored_objects) {
         return Err(Anomaly::from_code(rtdb_fold_persisted::errors::RECORD_NAMES_UNSTORED,
             "A file record or a root record is appended only with the evidence that its objects are stored"));
     }
@@ -4249,7 +4246,7 @@ fn control_anchors(record: &Record, sections: &rtdb_history::Entry, version: u64
         _ => None,
     };
     let controls = sections.sections().iter()
-        .filter(|section| rtdb_fold_persisted::history::IndexHead::is_control(section.family()))
+        .filter(|section| SectionFamily::of(section.family()).is_some_and(SectionFamily::is_control))
         .filter(|section| section.family() != rtdb_fold_persisted::history::StagingRootEdit::NAME
             || sections.section(rtdb_fold_persisted::sections::TxBatch::NAME).is_none())
         .map(|section| Anchor::Control { section: section.clone(), version });

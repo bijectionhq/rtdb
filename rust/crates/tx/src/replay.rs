@@ -41,7 +41,7 @@ use uuid::Uuid;
 
 use rtdb_fold_persisted::catalog::roots::{Catalogs, ForkPin};
 use rtdb_log::segment_log::{ConsumedTo, Entry, ExtensionKind, ImageEnd, PacketSettlement, Retained, RetainedEnd};
-use rtdb_history::{admission::{AdmittedSchemas, SchemaAdmitted, SchemaInventory}, frame_header::{FrameCoordinates, FrameStream}};
+use rtdb_history::{SectionFamily, admission::{AdmittedSchemas, SchemaAdmitted, SchemaInventory}, frame_header::{FrameCoordinates, FrameStream}};
 use crate::log_entry::{DecodedEntry, RecordLog};
 use rtdb_log::segment_log::{SegmentLog, ScanError, segment_log_error, log_head_regressed, log_record_regressed, log_regressed, next, replay_order};
 
@@ -1546,7 +1546,7 @@ impl Committed {
     pub fn holds_work_from(&self, base: Lsn) -> bool {
         self.retained_entries(Lsn(base.0.max(self.floor.0)), self.head).is_some_and(|mut entries| {
             entries.any(|(record, sections)| *record != Record::Beacon
-                || !sections.sections().is_empty() && !rtdb_fold_persisted::sections::releases_log(sections))
+                || !sections.sections().is_empty() && !sections.any_in(|family| family.log_work() == rtdb_history::LogWork::Flush))
         })
     }
 
@@ -2109,37 +2109,40 @@ impl Committed {
             self.forked = Some((parent, ForkPin { root_lsn: catalog.through, root: catalog.root, cap: catalog.cap_time.map(Timestamp), exact: None }));
         }
         let mut receipt = None;
+        let carries = |family: SectionFamily| entry.sections.section(family.name()).is_some();
         for section in entry.sections.sections() {
-            match section.family() {
-                <SchemaAdmitted as rtdb_value::schema::Schema>::NAME => {
+            let Some(family) = SectionFamily::of(section.family()) else {
+                let name = section.family();
+                return Err(if rtdb_fold_persisted::catalog::selects_placed(name) {
+                    rtdb_value::schema::behind_schema(name, section.schema())
+                } else {
+                    unclaimed(name)
+                });
+            };
+            match family {
+                SectionFamily::SchemaAdmitted => {
                     let admission = admission.take().ok_or_else(|| invalid("Missing checked schema admission"))?;
                     let head = self.transactions.head().clone();
                     let meta = Arc::new(head.meta.admit_schemas(admission, &self.readable_schemas)?);
                     self.transactions.rebase(head.with_meta(meta))?;
                 }
-                // The control sections: fork pins, their release and materialization, history pins and their release,
-                // and the history window, folded at the head's cut through the index's own routing.
-                <rtdb_fold_persisted::history::StagingRootEdit as rtdb_value::schema::Schema>::NAME
-                    if entry.sections.section(<rtdb_fold_persisted::sections::TxBatch as rtdb_value::schema::Schema>::NAME).is_some() =>
-                {
-                    // This edit is folded with the transaction's metadata.
-                }
-                <rtdb_fold_persisted::history::StagingRootEdit as rtdb_value::schema::Schema>::NAME
-                    if entry.sections.section(<rtdb_history::lineage::Restored as rtdb_value::schema::Schema>::NAME).is_some() =>
-                {
-                    // The restore arm installs this release against the pre-marker root.
-                }
-                family if rtdb_fold_persisted::history::IndexHead::is_control(family) => {
+                // A transaction folds its edit with its metadata, and a restore installs its release against the root before it.
+                SectionFamily::StagingRootEdit if carries(SectionFamily::TxBatch) || carries(SectionFamily::Restored) => {}
+                // The control sections, folded at the head's cut through the index's own routing.
+                SectionFamily::ForkPinned | SectionFamily::ForkReleased | SectionFamily::ForkMaterialized
+                | SectionFamily::HistoryPin | SectionFamily::HistoryPinReleased | SectionFamily::HistoryPinRequestRefused
+                | SectionFamily::HistoryWindow | SectionFamily::HistoryFloorRaised | SectionFamily::StagingRootEdit
+                | SectionFamily::TextSamplePublished | SectionFamily::FencesEnrolled => {
                     if !self.rooted(frame_version) {
                         self.transactions.fold_control(|meta| meta.fold_control(section, frame_version.0))?;
                     }
                 }
-                <rtdb_fold_persisted::sections::Punctured as rtdb_value::schema::Schema>::NAME => {
+                SectionFamily::Punctured => {
                     let _: rtdb_fold_persisted::sections::Punctured = section.decode()?;
                 }
-                <rtdb_fold_persisted::history::lineage_mask::LineageMask as rtdb_value::schema::Schema>::NAME => {
+                SectionFamily::LineageMask => {
                     let mask: rtdb_fold_persisted::history::lineage_mask::LineageMask = section.decode()?;
-                    if entry.sections.section(<rtdb_fold_persisted::sections::TxBatch as rtdb_value::schema::Schema>::NAME).is_some() {
+                    if carries(SectionFamily::TxBatch) {
                         return Err(invalid("A lineage mask is a control entry"));
                     }
                     if !self.rooted(frame_version) {
@@ -2148,13 +2151,13 @@ impl Committed {
                         self.install_lineage_mask(frame_version, &erases, evidence)?;
                     }
                 }
-                <rtdb_fold_persisted::sections::CensusRegisterEdit as rtdb_value::schema::Schema>::NAME => {
+                SectionFamily::CensusRegisterEdit => {
                     let _: rtdb_fold_persisted::sections::CensusRegisterEdit = section.decode()?;
                     if !self.rooted(frame_version) {
                         self.install_edited_census(frame_version)?;
                     }
                 }
-                <rtdb_history::lineage::Restored as rtdb_value::schema::Schema>::NAME => {
+                SectionFamily::Restored => {
                     let rtdb_history::lineage::Restored { cap, marker_commit_micros, position, at, root, kept, scope_change, previous_marker } = section.decode()?;
                     if !self.rooted(frame_version) {
                         if marker_commit_micros <= self.transactions.head().cut().system_time.0 {
@@ -2195,13 +2198,10 @@ impl Committed {
                         self.install_restore_census(frame_version, restored).await?;
                     }
                 }
-                <rtdb_fold_persisted::sections::CensusSnapshot as rtdb_value::schema::Schema>::NAME => {
+                SectionFamily::CensusSnapshot => {
                     let _: rtdb_fold_persisted::sections::CensusSnapshot = section.decode()?;
                 }
-                family if rtdb_fold_persisted::catalog::selects_placed(family) => {
-                    return Err(rtdb_value::schema::behind_schema(family, section.schema()));
-                }
-                <rtdb_fold_persisted::sections::CatalogPublish as rtdb_value::schema::Schema>::NAME => {
+                SectionFamily::CatalogPublish => {
                     let publication = section.decode::<rtdb_fold_persisted::sections::CatalogPublish>()?.0;
                     // Also asked of a record the root already folds, whose merge the root's files show.
                     if !rtdb_fold_persisted::catalog::reclaims_below(&publication, self.transactions.head().meta.effective_retry_floor()) {
@@ -2231,14 +2231,14 @@ impl Committed {
                         self.unrooted_publication = true;
                     }
                 }
-                <rtdb_fold_persisted::sections::Removed as rtdb_value::schema::Schema>::NAME => {
+                SectionFamily::Removed => {
                     let removed: rtdb_fold_persisted::sections::Removed = section.decode()?;
                     let event = CatalogEvent::Removed(removed.names);
                     if !self.rooted_catalog(lsn) && !self.folded_into_opened_root(frame_version, &event)? {
                         self.step_catalog(frame_version, event)?;
                     }
                 }
-                <rtdb_fold_persisted::sections::SketchesDropped as rtdb_value::schema::Schema>::NAME => {
+                SectionFamily::SketchesDropped => {
                     let dropped: rtdb_fold_persisted::sections::SketchesDropped = section.decode()?;
                     let event = CatalogEvent::DropSketches(dropped.tables);
                     if !self.rooted_catalog(lsn) && !self.folded_into_opened_root(frame_version, &event)? {
@@ -2246,7 +2246,7 @@ impl Committed {
                         self.unrooted_publication = true;
                     }
                 }
-                <rtdb_fold_persisted::sections::FlushCut as rtdb_value::schema::Schema>::NAME => {
+                SectionFamily::FlushCut => {
                     let cut: rtdb_fold_persisted::sections::FlushCut = section.decode()?;
                     let position = frame_version.0;
                     let action = segment.replay(&cut, physical, frame_version, self.rooted_through(), self.opened_before_publish)
@@ -2295,10 +2295,10 @@ impl Committed {
                         self.transactions.rebase(head)?;
                     }
                 }
-                <rtdb_fold_persisted::sections::RootCovered as rtdb_value::schema::Schema>::NAME => {
+                SectionFamily::RootCovered => {
                     coverage = Some(section.decode::<rtdb_fold_persisted::sections::RootCovered>()?);
                 }
-                <rtdb_fold_persisted::sections::RootPublish as rtdb_value::schema::Schema>::NAME => {
+                SectionFamily::RootPublish => {
                     let root_publish = section.decode::<rtdb_fold_persisted::sections::RootPublish>()?.0;
                     publication = Some((root_publish.through.0, root_publish.root));
                     let admitted = self.admit_publication(lsn, root_publish).await?;
@@ -2306,7 +2306,7 @@ impl Committed {
                 }
                 // A transaction: its batch with its metadata sections spliced back ahead of the batch's effects, which
                 // staging it again must build alike.
-                <rtdb_fold_persisted::sections::TxBatch as rtdb_value::schema::Schema>::NAME => {
+                SectionFamily::TxBatch => {
                     match batch.take() {
                         Some(EntryBatch::Application(tx)) => {
                             if self.rooted(frame_version) {
@@ -2328,21 +2328,21 @@ impl Committed {
                     }
                 }
                 // Transaction owner sections are decoded and checked with their batch.
-                <rtdb_fold_persisted::history::TableDefinitions as rtdb_value::schema::Schema>::NAME
-                | <rtdb_fold_persisted::history::ScopedHoldEdit as rtdb_value::schema::Schema>::NAME
-                | <rtdb_fold_persisted::history::FenceEdits as rtdb_value::schema::Schema>::NAME
-                | <rtdb_fold_persisted::history::InstantSeriesDelta as rtdb_value::schema::Schema>::NAME
-                | <rtdb_fold_persisted::history::SetGlobals as rtdb_value::schema::Schema>::NAME
-                | <rtdb_format::event::EventAdmission as rtdb_value::schema::Schema>::NAME
-                | <rtdb_format::event::DecisionBinding as rtdb_value::schema::Schema>::NAME
-                | <rtdb_fold_persisted::history::ReactionRetirements as rtdb_value::schema::Schema>::NAME
-                | <rtdb_fold_persisted::sections::TextWriteUpdates as rtdb_value::schema::Schema>::NAME
-                | <rtdb_fold_persisted::sections::RowAddresses as rtdb_value::schema::Schema>::NAME => {
-                    if entry.sections.section(<rtdb_fold_persisted::sections::TxBatch as rtdb_value::schema::Schema>::NAME).is_none() {
+                SectionFamily::TableDefinitions
+                | SectionFamily::ScopedHoldEdit
+                | SectionFamily::FenceEdits
+                | SectionFamily::InstantSeriesDelta
+                | SectionFamily::SetGlobals
+                | SectionFamily::EventAdmission
+                | SectionFamily::DecisionBinding
+                | SectionFamily::ReactionRetirements
+                | SectionFamily::TextWriteUpdates
+                | SectionFamily::RowAddresses => {
+                    if !carries(SectionFamily::TxBatch) {
                         return Err(invalid("A transaction owner section requires its batch"));
                     }
                 }
-                <rtdb_fold_persisted::history::custody_edep::EdepHeadRestore as rtdb_value::schema::Schema>::NAME => {
+                SectionFamily::EdepHeadRestore => {
                     use rtdb_fold_persisted::history::custody_edep::EdepHeadRestore;
                     let (marker, cover) = EdepHeadRestore::read(&entry.sections)?
                         .ok_or_else(|| invalid("A stamped restore Beacon requires a restore order"))?;
@@ -2353,25 +2353,19 @@ impl Committed {
                         self.transactions.fold_stamped_restore(frame_version, |head| head.with_stamped_restore_head(frame_version, cover, is_unwritten_birth))?;
                     }
                 }
-                <rtdb_fold_persisted::history::custody_edep::CustodyEdep as rtdb_value::schema::Schema>::NAME => {
-                    use rtdb_value::schema::Schema;
-                    let carries = |family: &str| entry.sections.section(family).is_some();
+                SectionFamily::CustodyEdep => {
                     if !control_order::one_carrier(
-                        carries(rtdb_fold_persisted::sections::TxBatch::NAME),
-                        carries(rtdb_history::lineage::Restored::NAME),
-                        carries(rtdb_fold_persisted::history::custody_edep::EdepHeadRestore::NAME),
+                        carries(SectionFamily::TxBatch), carries(SectionFamily::Restored), carries(SectionFamily::EdepHeadRestore),
                     ) {
                         return Err(invalid("A custody dependency section requires one committing carrier"));
                     }
                 }
-                <rtdb_fold_persisted::sections::TextEraseCorrections as rtdb_value::schema::Schema>::NAME => {
-                    use rtdb_fold_persisted::{history::lineage_mask::LineageMask, sections::TxBatch};
-                    use rtdb_value::schema::Schema;
-                    if entry.sections.section(TxBatch::NAME).is_none() && entry.sections.section(LineageMask::NAME).is_none() {
+                SectionFamily::TextEraseCorrections => {
+                    if !carries(SectionFamily::TxBatch) && !carries(SectionFamily::LineageMask) {
                         return Err(invalid("Text statistics erase evidence requires its transaction or inherited mask"));
                     }
                 }
-                family => return Err(invalid(&format!("Unclaimed section family {family}"))),
+                SectionFamily::OwnerCounterEdit => return Err(unclaimed(section.family())),
             }
         }
         match &entry.record {
@@ -2394,15 +2388,7 @@ impl Committed {
         }
         // A cut includes its later file publications but freezes the other registers at its tip.
         if !self.rooted(frame_version) && (matches!(entry.record, Record::Reservation(_))
-            || entry.sections.sections().iter().any(|section| !matches!(section.family(),
-                <rtdb_fold_persisted::sections::RootPublish as rtdb_value::schema::Schema>::NAME
-                | <rtdb_fold_persisted::sections::RootCovered as rtdb_value::schema::Schema>::NAME
-                | <rtdb_fold_persisted::sections::FlushCut as rtdb_value::schema::Schema>::NAME
-                | <rtdb_fold_persisted::sections::CatalogPublish as rtdb_value::schema::Schema>::NAME
-                | <rtdb_fold_persisted::sections::SketchesDropped as rtdb_value::schema::Schema>::NAME
-                | <rtdb_fold_persisted::sections::Removed as rtdb_value::schema::Schema>::NAME
-                | <rtdb_fold_persisted::sections::Punctured as rtdb_value::schema::Schema>::NAME
-                | <rtdb_fold_persisted::sections::HistoryFloorRaised as rtdb_value::schema::Schema>::NAME)))
+            || !entry.sections.all_in(SectionFamily::keeps_metadata))
         {
             self.since_root.metadata = Some(frame_version);
         }
@@ -2430,6 +2416,8 @@ fn require_base_entry(entry: &Entry<Record>) -> Result<()> {
     }
     Ok(())
 }
+
+fn unclaimed(name: &str) -> Anomaly { invalid(&format!("Unclaimed section family {name}")) }
 
 pub(crate) fn invalid(message: &str) -> Anomaly {
     Anomaly::from_code(crate::errors::MULTI_REPLAY, message)

@@ -82,7 +82,7 @@
         "rust/crates/tx/src/replay.rs"
       ],
       "require": {
-        "a replay claims the address section as the transaction's own": "RowAddresses as rtdb_value::schema::Schema>::NAME"
+        "a replay claims the address section as the transaction's own": "\\| SectionFamily::RowAddresses => \\{\\s+if !carries\\(SectionFamily::TxBatch\\)"
       }
     },
     {
