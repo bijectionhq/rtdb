@@ -3979,6 +3979,13 @@ verification/verus/whole_change/laws.rs	-	verus	keep	r-w4-query	RTDB.Transaction
 verification/verus/whole_change/laws.rs	whole_change	verus	keep	r-w4-query	RTDB.Transaction.WholeChange.counts: a restore in place is a change of every table and a definition of its own table alone [spec/transaction.allium; rtdb-tx adapter_resolve rows]	design	active
 verification/verus/whole_change/proof.rs	-	verus	keep	r-w4-query	RTDB.Transaction.WholeChange.counts: a restore in place is a change of every table and a definition of its own table alone [spec/transaction.allium; rtdb-tx adapter_resolve rows]	design	active
 verification/verus/whole_change/proof.rs	whole_change	verus	keep	r-w4-query	RTDB.Transaction.WholeChange.counts: a restore in place is a change of every table and a definition of its own table alone [spec/transaction.allium; rtdb-tx adapter_resolve rows]	design	active
+rust/crates/writer/src/pipeline/flush/idle_root.rs	idle_root	verus	keep	r-w1-core	The root that a writer with nothing to flush cuts (idle_root)	design	active
+verification/verus/idle_root/area.json	-	verus	keep	r-w1-core	The root that a writer with nothing to flush cuts (idle_root)	design	active
+verification/verus/idle_root/area.json	idle_root	verus	keep	r-w1-core	The root that a writer with nothing to flush cuts (idle_root)	design	active
+verification/verus/idle_root/laws.rs	-	verus	keep	r-w1-core	The root that a writer with nothing to flush cuts (idle_root)	design	active
+verification/verus/idle_root/laws.rs	idle_root	verus	keep	r-w1-core	The root that a writer with nothing to flush cuts (idle_root)	design	active
+verification/verus/idle_root/proof.rs	-	verus	keep	r-w1-core	The root that a writer with nothing to flush cuts (idle_root)	design	active
+verification/verus/idle_root/proof.rs	idle_root	verus	keep	r-w1-core	The root that a writer with nothing to flush cuts (idle_root)	design	active
 rust/crates/typed/src/erase/open_units.rs	open_units	verus	keep	r-w7-erase	RTDB.Erase.ClosedUnits.barred: no write is admitted under a unit that its batch or an earlier erase closes [spec/erasure.allium ErasedUnitsStayClosed; rtdb-typed erase, judge]	design	active
 verification/verus/open_units/area.json	-	verus	keep	r-w7-erase	RTDB.Erase.ClosedUnits.barred: no write is admitted under a unit that its batch or an earlier erase closes [spec/erasure.allium ErasedUnitsStayClosed; rtdb-typed erase, judge]	design	active
 verification/verus/open_units/area.json	open_units	verus	keep	r-w7-erase	RTDB.Erase.ClosedUnits.barred: no write is admitted under a unit that its batch or an earlier erase closes [spec/erasure.allium ErasedUnitsStayClosed; rtdb-typed erase, judge]	design	active

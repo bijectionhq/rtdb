@@ -1,0 +1,86 @@
+{
+  "summary": "Whether a writer with nothing to flush cuts another root. idle_root replaces a complete newest root that is withheld, does not name the head catalog, leaves a rolled segment, stores a lapsed turn or cannot be used, and leaves any other. leaves_tail says when a root through the head frees a rolled segment. A root through the head never leaves one.",
+  "caller_sources": [
+    "rust/crates/writer/src/pipeline/flush.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::idle_root::idle_root": "rust/crates/writer/src/pipeline/flush/idle_root.rs",
+    "proof::idle_root::leaves_tail": "rust/crates/writer/src/pipeline/flush/idle_root.rs",
+    "proof::laws::a_root_through_the_head_leaves_no_tail": "verification/verus/idle_root/laws.rs",
+    "proof::laws::a_segment_over_the_limit_asks_for_no_root": "verification/verus/idle_root/laws.rs",
+    "proof::laws::a_root_behind_its_tables_waits": "verification/verus/idle_root/laws.rs"
+  },
+  "controls": {
+    "a_root_behind_its_tables_is_replaced": {
+      "defect": "The catalog alone replaces a root that a table was flushed past.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/idle_root.rs",
+          "find": "if !root.complete { return IdleRoot::Behind; }",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/idle_root.rs",
+          "function": "idle_root",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_withheld_root_stands": {
+      "defect": "An idle writer keeps a root that nothing may read.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/idle_root.rs",
+          "find": "root.withheld || !root.current",
+          "replace": "!root.current"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/idle_root.rs",
+          "function": "idle_root",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_lapsed_turn_stays": {
+      "defect": "An idle writer keeps a root that stores a lapsed turn.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/idle_root.rs",
+          "find": "root.leaves_tail || root.lapsed_turn ||",
+          "replace": "root.leaves_tail ||"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/idle_root.rs",
+          "function": "idle_root",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_covered_segment_asks_again": {
+      "defect": "A root that ends where the segment does is cut again.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/idle_root.rs",
+          "find": "end > through",
+          "replace": "end >= through"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/idle_root.rs",
+          "function": "leaves_tail",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

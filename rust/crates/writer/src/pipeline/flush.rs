@@ -17,6 +17,7 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc, time::Duration};
 use rtdb_catalog::PublishRecord;
 use {rtdb_value::hash::Digest, rtdb_fold_core::digest::chain_link};
 use self::commit_step::{Standing, TableStep, standing, table_step};
+use self::idle_root::{IdleRoot, NewestRoot, idle_root, leaves_tail};
 use rtdb_fold_persisted::catalog::{BoundedCatalog, BoundedCatalogDecision, PageCache};
 use rtdb_catalog::CatalogEvent;
 use rtdb_fold_persisted::head::HeadState;
@@ -47,6 +48,7 @@ use rtdb_log::segment_log::next;
 
 mod commit_step;
 mod cut_root;
+mod idle_root;
 pub use cut_root::CutRoot;
 
 /// The window a root cut's `Collect` due item is rounded up to.
@@ -1910,22 +1912,22 @@ impl FlushWriter<'_> {
                 let drop_limit = self.database.drop_limit()?;
                 let uncovered_tail = self.database.db_log.seat().is_some_and(|seat| {
                     let stand = seat.stand();
-                    let pred_end = stand.segment.genesis.predecessor_end();
-                    !stand.tail.is_empty()
-                        && pred_end.0 > newest.root_publish.through.0
-                        && pred_end <= drop_limit
-                        && state.head >= pred_end
+                    let end = stand.segment.genesis.predecessor_end();
+                    leaves_tail(!stand.tail.is_empty(), end.0, newest.root_publish.through.0, drop_limit.0, state.head.0)
                 });
-                if !head.catalog().image_complete(newest.root_publish.frontier)
-                    || (self.database.withheld_root().is_none()
-                        && state.names_newest_root()
-                        && !uncovered_tail
-                        && !self.database.holds_lapsed_turn()?
-                        && self.database.unnamed_root != Some(newest.at)
-                        && self.database.damaged_root != Some(registered(&newest.root_publish))
-                        && !rtdb_effects::buggify!("writer.flush.force_catalog_due", 50_000))
-                {
-                    return Ok(false);
+                let judged = idle_root(NewestRoot {
+                    complete: head.catalog().image_complete(newest.root_publish.frontier),
+                    withheld: self.database.withheld_root().is_some(),
+                    current: state.names_newest_root(),
+                    leaves_tail: uncovered_tail,
+                    lapsed_turn: self.database.holds_lapsed_turn()?,
+                    unusable: self.database.unnamed_root == Some(newest.at)
+                        || self.database.damaged_root == Some(registered(&newest.root_publish)),
+                });
+                match judged {
+                    IdleRoot::Behind => return Ok(false),
+                    IdleRoot::Stands => return Ok(rtdb_effects::buggify!("writer.flush.force_catalog_due", 50_000)),
+                    IdleRoot::Replace => {}
                 }
             }
             // A birth root names no position in this log, and a fork child's names its parent's pages, so nothing forks

@@ -5197,3 +5197,7 @@ It may name a row as stale because `glue.py` certifies the function; delete such
 - - `refactor(tx)` tells the first change of a whole table after a guard's basis in `tx/src/transact/adapter_resolve/whole_change.rs` (Verus and link area `whole_change`, 4 laws, 2 controls, 1 link control), and Lean `RTDB.Transaction.WholeChange` proves that a table without one keeps its shape.
   The answers are the same.
   Owes a build, `cargo test --locked -p rtdb-tx whole_change`, `-p rtdb-tx adapter`, `-p rtdb-fold-persisted definitions`, the area with its controls, the Lean build with the link and its control, clippy and the census. The index tables are owed.
+- `refactor(writer)` decides in `pipeline/flush/idle_root.rs` whether a writer with nothing to flush cuts another root (Verus area `idle_root`, 3 laws, 4 controls).
+  The decision is the same; the lapsed turns are now read also where another fact already decides, and the forced simulation fault is still drawn only for a root that stands.
+  The `image-frontier` rule and one of its mutants follow the new text.
+  Owes a build, `cargo test --locked -p rtdb-writer` over the flush and park tests, the area with its controls, the shell tests of `history.py`, clippy and the census. The index tables are owed.
