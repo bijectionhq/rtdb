@@ -1,5 +1,5 @@
 {
-  "summary": "Which listed root object answers a search. A released root is never opened, and once a newer object did not open, neither is a root whose files can be gone. The first object offered answers unless a sealed sibling supersedes it. The newest reason for passing one over is kept, and an image below it is never given as the whole of what is stored. The caller reads the name, the register and the bytes, which a text rule of `retained-trust-predecessor` binds. Over a whole listing the answer lies at or above every kept root that opens, whichever others are damaged, so a log that begins under each of them has no gap.",
+  "summary": "Which listed root object answers a search. A released root is never opened, and once a newer object did not open, neither is a root whose files can be gone. The first object offered answers unless a sealed sibling supersedes it. The newest reason for passing one over is kept, and an image below it is never given as the whole of what is stored. The caller reads the name, the register and the bytes, which a text rule of `retained-trust-predecessor` binds. Over a whole listing the answer lies at or above every kept root that opens, whichever others are damaged, so a log that begins under each of them has no gap. The durable point stands on the newest root that the database owns by record: no owned root lies above it, and at its position a published one comes first.",
   "caller_sources": [
     "rust/crates/fold-persisted/src/durable_roots.rs"
   ],
@@ -22,7 +22,8 @@
     "proof::laws::damage_opens_nothing_new": "verification/verus/root_choice/laws.rs",
     "proof::laws::a_damaged_search_is_never_whole": "verification/verus/root_choice/laws.rs",
     "proof::laws::searched": "verification/verus/root_choice/laws.rs",
-    "proof::laws::a_floor_under_every_kept_root_leaves_no_gap": "verification/verus/root_choice/laws.rs"
+    "proof::laws::a_floor_under_every_kept_root_leaves_no_gap": "verification/verus/root_choice/laws.rs",
+    "proof::root_choice::newest_owned": "rust/crates/fold-persisted/src/durable_roots/root_choice.rs"
   },
   "controls": {
     "a_superseded_root_below_damage": {
@@ -107,6 +108,23 @@
           "file": "rust/crates/fold-persisted/src/durable_roots/root_choice.rs",
           "function": "opens",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_edge_hides_a_published_root": {
+      "defect": "A root that only a fork edge keeps is taken before the published one at its position.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_choice.rs",
+          "find": "(root.registered || !held.registered)",
+          "replace": "true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_choice.rs",
+          "function": "newest_owned",
+          "category": "invariant not satisfied at end of loop body"
         }
       ]
     }

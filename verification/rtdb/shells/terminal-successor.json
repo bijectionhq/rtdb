@@ -14,7 +14,7 @@
       ],
       "note": "The source checkpoint authenticates its own physical position and the registered publication authenticates the selected version.",
       "require": {
-        "a head birth takes the frontier only from the exact named checkpoint": "let RootBasis::Fork \\{ parent, \\.\\. \\} = &cold\\.basis[\\s\\S]*?let basis = registered\\.open_checkpoint_basis\\(store, parent\\)\\.await\\?;\\s*let frontier = basis\\.cut\\(\\)\\.version\\(\\);[\\s\\S]*?ForkCut::Head \\| ForkCut::DeclaredLoss \\{ \\.\\. \\} => Ok\\(frontier\\)"
+        "a head birth takes the frontier only from the exact named checkpoint": "let RootBasis::Fork \\{ parent, \\.\\. \\} = &cold\\.basis[\\s\\S]*?let basis = registered\\.open_checkpoint_basis\\(store, parent\\)\\.await\\?;\\s*let frontier = basis\\.cut\\(\\)\\.version\\(\\);[\\s\\S]*?if fork\\.frontier != frontier \\{[\\s\\S]*?Ok\\(Version\\(fork_catalog::read_version\\(fork\\.catalog_facts\\(\\)\\)\\)\\)"
       }
     },
     {

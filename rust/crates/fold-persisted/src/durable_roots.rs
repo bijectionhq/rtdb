@@ -32,6 +32,7 @@ mod fork_catalog;
 mod object_frame;
 pub mod publication;
 pub mod retained;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod root_choice;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod root_layout;
@@ -42,7 +43,7 @@ pub use fetch::{ParentLogs, ParentRoots, StoredRoots};
 use birth_step::{Begins, Birth, Named};
 use fork_catalog::{CatalogFacts, CutFacts, Point, SharedFacts, Unsound};
 use object_frame::Unframed;
-use root_choice::{Found, RootSearch, Standing};
+use root_choice::{Found, OwnedRoot, RootSearch, Standing, newest_owned};
 use root_layout::Marks;
 use rtdb_store::ObjectRead;
 use std::collections::BTreeSet;
@@ -1379,7 +1380,7 @@ impl RootNamed<'_> {
 /// newest owned checkpoint and that root object, or, with none, its birth basis and birth root. `None` before its birth
 /// root is written.
 ///
-/// Only a root `db` owns by record is eligible ([`owned_roots`]). A root object's presence, position and certificate
+/// Only a root `db` owns by record is eligible ([`newest_owned_root`]). A root object's presence, position and certificate
 /// prove that its cut committed, not that the root was published: an erase that overtakes a cut leaves a certified
 /// object behind, beside its replacement or above every published root, and its files may hold what the erase hides. The same set holds every root a fork child can be born from
 /// ([`retained::RegisteredRetainedRoot::pin_fork`]), so the point never falls below a child's birth, where the child
@@ -1397,56 +1398,50 @@ pub async fn durable_point(store: &UnitStore, db: Uuid) -> Result<Option<(Durabl
     Ok(Some((point, birth.root)))
 }
 
-/// A root a database owns by record. The order is the order a durable point tries them in, last first: the highest
-/// position, and at one position a root the register still publishes before one only a fork edge keeps, which a later
-/// publication there superseded.
-#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
-struct OwnedRoot {
-    through: u64,
-    registered: bool,
-    digest: [u8; 32],
-}
-
-/// The roots `db` owns by record: each one its root register publishes and each one a live fork edge of its lineage
+/// The newest of the roots `db` owns by record: each one its root register publishes and each one a live fork edge of its lineage
 /// manifest admitted. A pending root is not owned, nor is an edge's provisional pin: no child is born from a pin before
 /// it is admitted, and [`retained::RegisteredRetainedRoot::require_published`] refuses it at a birth. Every root a fork of `db` can be born from is among them when it pins
 /// ([`retained::RegisteredRetainedRoot::pin_fork`]); only a publisher under `db`'s writer epoch, which the register fences, adds to the register.
-async fn owned_roots(
-    store: &UnitStore, db: Uuid,
-) -> Result<(BTreeSet<OwnedRoot>, Option<RootRegister>)> {
+async fn newest_owned_root(store: &UnitStore, db: Uuid) -> Result<(Option<OwnedRoot>, Option<RootRegister>)> {
     let register = rtdb_reclaim_ledger::collection::CollectionRecords::new(store).read_root_register(db).await?;
     let published: BTreeSet<_> = register.iter().flat_map(|register| register.root_published()).collect();
     let edges = rtdb_lineage::lineage::lineage(store, db).await?.edges;
-    Ok((rank_owned(&published, edges.values().flat_map(|edge| edge.roots.iter().copied())), register))
+    let owned = owned_roots(&published, edges.values().flat_map(|edge| edge.roots.iter().copied()));
+    Ok((newest_owned(&owned), register))
 }
 
-fn rank_owned(
+/// Each root that is published or pinned, once, by position and digest.
+fn owned_roots(
     published: &BTreeSet<(u64, [u8; 32])>, pinned: impl IntoIterator<Item = (u64, [u8; 32])>,
-) -> BTreeSet<OwnedRoot> {
-    published.iter().copied().chain(pinned)
+) -> Vec<OwnedRoot> {
+    let roots: BTreeSet<_> = published.iter().copied().chain(pinned).collect();
+    roots.into_iter()
         .map(|(through, digest)| OwnedRoot { through, registered: published.contains(&(through, digest)), digest })
         .collect()
 }
 
-/// The newest checkpoint an owned root of `db` carries ([`owned_roots`]) with that root's bytes, or `None` when `db` owns
+/// The checkpoint of the newest root `db` owns ([`newest_owned_root`]) with that root's bytes, or `None` when `db` owns
 /// none. An owned root whose object carries no checkpoint is malformed, so it cannot lower the point. An owned root
 /// whose object cannot be found refuses `BASIS_UNRETAINED`
-/// while `db` still owns it: the point would otherwise fall below a root a child may have been born from. A root
-/// retired between the two reads no longer constrains the point (13 C05-3) and is passed over.
+/// while it is still the newest one: the point would otherwise fall below a root a child may have been born from. A root
+/// retired between the two reads no longer constrains the point (13 C05-3). The search then starts over from the later
+/// read, since the publication that retired the root can stand above every root of the earlier one.
 async fn newest_owned_checkpoint(store: &UnitStore, db: Uuid) -> Result<Option<(Checkpoint, Bytes)>> {
-    let (owned, register) = owned_roots(store, db).await?;
-    for OwnedRoot { through, digest, .. } in owned.into_iter().rev() {
+    let (mut newest, mut register) = newest_owned_root(store, db).await?;
+    while let Some(OwnedRoot { through, digest, .. }) = newest {
         let catalog = RootNamed::Catalog(digest);
         let selector = register.as_ref().and_then(|r| r.publication((through, digest))).and_then(|entry| entry.object())
             .map_or(catalog, RootNamed::Object);
         let keys = object_keys_at(store, db, Lsn(through)).await?;
         let Some(image) = select_image(store, db, keys, Some(selector)).await? else {
-            if owned_roots(store, db).await?.0.iter().any(|root| (root.through, root.digest) == (through, digest)) {
+            let later = newest_owned_root(store, db).await?;
+            if later.0.is_some_and(|root| (root.through, root.digest) == (through, digest)) {
                 return Err(Anomaly::from_code(crate::errors::BASIS_UNRETAINED, format!(
                     "{db} owns the root at {through} that a fork may be born from, but its root object cannot be read; \
                      its durable point cannot be placed below it",
                 )));
             }
+            (newest, register) = later;
             continue;
         };
         // An unsealed candidate already passed this exact catalog selector.
@@ -1993,13 +1988,7 @@ async fn registered_fork_version(store: &UnitStore, cold: &ColdImage, fork: &For
     if fork.frontier != frontier {
         return Err(malformed("a fork names another version than the one its parent root covers"));
     }
-    if let Some(image) = &fork.filtered && !matches!(fork.cut, ForkCut::DeclaredLoss { .. }) {
-        return Ok(Version(image.position));
-    }
-    match fork.cut {
-        ForkCut::Head | ForkCut::DeclaredLoss { .. } => Ok(frontier),
-        ForkCut::Exact { position, .. } => Ok(Version(position)),
-    }
+    Ok(Version(fork_catalog::read_version(fork.catalog_facts())))
 }
 
 /// Requires `fork` to be the birth of a successor of `lost`, which still reads the catalog it was itself born on.
@@ -2109,15 +2098,16 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn owned_roots_are_tried_by_position_then_a_registered_root_before_one_only_an_edge_keeps() {
+    fn the_newest_owned_root_is_the_highest_and_a_registered_one_before_one_only_an_edge_keeps() {
         let published = BTreeSet::from([(4, [1; 32]), (9, [2; 32])]);
-        let tried = |pinned: &[(u64, [u8; 32])]| rank_owned(&published, pinned.iter().copied()).into_iter().rev()
-            .map(|root| (root.through, root.digest)).collect::<Vec<_>>();
-        assert_eq!(tried(&[]), [(9, [2; 32]), (4, [1; 32])]);
-        assert_eq!(tried(&[(9, [7; 32])]), [(9, [2; 32]), (9, [7; 32]), (4, [1; 32])],
+        let owned = |pinned: &[(u64, [u8; 32])]| owned_roots(&published, pinned.iter().copied());
+        let newest = |pinned: &[(u64, [u8; 32])]| newest_owned(&owned(pinned)).map(|root| (root.through, root.digest));
+        assert_eq!(newest(&[]), Some((9, [2; 32])));
+        assert_eq!(newest(&[(9, [7; 32])]), Some((9, [2; 32])),
             "a superseded copy a fork still pins never outranks the published root at its position");
-        assert_eq!(tried(&[(12, [0; 32])]), [(12, [0; 32]), (9, [2; 32]), (4, [1; 32])], "a fork's root above every registered one is the point");
-        assert_eq!(tried(&[(9, [2; 32])]), [(9, [2; 32]), (4, [1; 32])], "a root both own is one candidate");
+        assert_eq!(newest(&[(12, [0; 32])]), Some((12, [0; 32])), "a fork's root above every registered one is the point");
+        assert_eq!(owned(&[(9, [2; 32])]).len(), 2, "a root both own is one candidate");
+        assert_eq!(newest_owned(&[]), None);
     }
 
     fn root_publish(through: u64) -> RootPublish {

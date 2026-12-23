@@ -104,6 +104,17 @@ pub(super) open spec fn shares_cut(facts: CatalogFacts) -> bool {
     }
 }
 
+/// The parent's version that the child of a selected birth reads. A projected catalog holds its own, and the successor
+/// of a lost database reads all that the root covers.
+pub(super) open spec fn read_at(facts: CatalogFacts) -> u64 {
+    match (facts.cut, facts.filtered) {
+        (CutFacts::Loss { .. }, _) => facts.frontier,
+        (_, Some(image)) => image.position,
+        (CutFacts::Head, None) => facts.frontier,
+        (CutFacts::Exact(point), None) => point.position,
+    }
+}
+
 pub(super) open spec fn sound(facts: CatalogFacts) -> bool {
     reaches(facts) && takes_over(facts) && projects_cut(facts) && shares_cut(facts)
 }
@@ -148,6 +159,19 @@ pub(super) fn judge(facts: CatalogFacts) -> Result<(), Unsound> {
     Ok(())
 }
 
+/// On a sound root the version is that of an exact cut, and the child's versions follow it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == read_at(facts),
+    sound(facts) ==> out <= facts.frontier && (facts.cut matches CutFacts::Exact(point) ==> out == point.position),
+))]
+pub(super) fn read_version(facts: CatalogFacts) -> u64 {
+    match facts.cut {
+        CutFacts::Loss { .. } => facts.frontier,
+        CutFacts::Head => match facts.filtered { Some(image) => image.position, None => facts.frontier },
+        CutFacts::Exact(point) => match facts.filtered { Some(image) => image.position, None => point.position },
+    }
+}
+
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
@@ -165,6 +189,15 @@ mod tests {
         assert_eq!(judge(CatalogFacts { cut: CutFacts::Head, ..shared(5, false) }), Err(Unsound::SharedCatalog));
         let loss = CutFacts::Loss { of_parent: true, inherited: None };
         assert_eq!(judge(CatalogFacts { cut: loss, ..shared(6, false) }), Ok(()));
+    }
+
+    #[test]
+    fn a_child_reads_its_cut_and_the_successor_of_a_loss_reads_the_whole_root() {
+        let read = |cut, filtered| read_version(CatalogFacts { cut, filtered, ..FORK });
+        let image = Some(Point { position: 6, time: 5 });
+        assert_eq!((read(FORK.cut, None), read(FORK.cut, Some(AT))), (4, 4));
+        assert_eq!((read(CutFacts::Head, None), read(CutFacts::Head, image)), (9, 6));
+        assert_eq!(read(CutFacts::Loss { of_parent: true, inherited: None }, image), 9);
     }
 
     #[test]

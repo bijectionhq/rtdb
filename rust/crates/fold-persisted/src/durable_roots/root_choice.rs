@@ -32,6 +32,16 @@ impl Standing {
     }
 }
 
+/// A root that a database owns by record.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub(super) struct OwnedRoot {
+    pub(super) through: u64,
+    /// The register publishes it. Otherwise only a fork edge keeps it.
+    pub(super) registered: bool,
+    pub(super) digest: [u8; 32],
+}
+
 /// The objects seen so far.
 pub(super) struct RootSearch<K, I, E> {
     best: Option<(K, I)>,
@@ -58,6 +68,12 @@ pub(super) open spec fn opened(standing: Option<Standing>, damaged: bool) -> boo
     }
 }
 
+/// Whether a durable point stands on `root` rather than on `other`: at one position a published root comes before one
+/// that only a fork edge keeps, which a later publication there superseded.
+pub(super) open spec fn outranks(root: OwnedRoot, other: OwnedRoot) -> bool {
+    other.through < root.through || other.through == root.through && (root.registered || !other.registered)
+}
+
 impl<K, I, E> RootSearch<K, I, E> {
     pub closed spec fn best(&self) -> Option<(K, I)> { self.best }
     pub closed spec fn damage(&self) -> Option<E> { self.damaged }
@@ -68,6 +84,38 @@ impl<I, E> Found<I, E> {
     pub closed spec fn damage(&self) -> Option<E> { self.damaged }
 }
 
+}
+
+/// The root of `owned` that no other one outranks, and the last of several equal ones. No owned root lies above it, so
+/// no fork child was born above it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is None <==> owned@.len() == 0,
+    out matches Some(root) ==> owned@.contains(root)
+        && forall|i: int| 0 <= i < owned@.len() ==> outranks(root, #[trigger] owned@[i]),
+))]
+pub(super) fn newest_owned(owned: &[OwnedRoot]) -> Option<OwnedRoot> {
+    let mut newest: Option<OwnedRoot> = None;
+    let mut at: usize = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            at <= owned@.len(),
+            newest is None <==> at == 0,
+            newest matches Some(root) ==> owned@.contains(root)
+                && forall|i: int| 0 <= i < at ==> outranks(root, #[trigger] owned@[i]),
+        decreases owned@.len() - at,
+    ))]
+    while at < owned.len() {
+        let root = owned[at];
+        #[cfg(verus_keep_ghost)]
+        proof! { assert(owned@[at as int] == root); }
+        let taken = match newest {
+            Some(held) => held.through < root.through || held.through == root.through && (root.registered || !held.registered),
+            None => true,
+        };
+        if taken { newest = Some(root); }
+        at += 1;
+    }
+    newest
 }
 
 impl<K, I, E> RootSearch<K, I, E> {
