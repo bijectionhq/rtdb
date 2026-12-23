@@ -1,0 +1,51 @@
+{
+  "summary": "Which writes a register family admits after the create. Premise: Register::require_replace and Register::require_delete stand before every such send.",
+  "caller_sources": [
+    "rust/crates/store/src/register.rs",
+    "rust/crates/deploy/src/iam/register_access.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::write_discipline::WriteDiscipline::allows_replace": "rust/crates/store/src/register/write_discipline.rs",
+    "proof::write_discipline::WriteDiscipline::allows_delete": "rust/crates/store/src/register/write_discipline.rs",
+    "proof::laws::a_register_loses_only_what_its_discipline_gives_up": "verification/verus/write_discipline/laws.rs"
+  },
+  "controls": {
+    "a_record_written_once_is_deleted": {
+      "defect": "A register that is written once is deleted.",
+      "mutate": [
+        {
+          "file": "rust/crates/store/src/register/write_discipline.rs",
+          "find": "matches!(self, Self::CreateThenDelete | Self::CasThenDelete)",
+          "replace": "matches!(self, Self::CreateOnly | Self::CreateThenDelete | Self::CasThenDelete)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/store/src/register/write_discipline.rs",
+          "function": "allows_delete",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_record_written_once_is_replaced": {
+      "defect": "A register that is written once takes another value.",
+      "mutate": [
+        {
+          "file": "rust/crates/store/src/register/write_discipline.rs",
+          "find": "matches!(self, Self::Cas | Self::CasThenDelete)",
+          "replace": "matches!(self, Self::CreateThenDelete | Self::Cas | Self::CasThenDelete)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/store/src/register/write_discipline.rs",
+          "function": "allows_replace",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

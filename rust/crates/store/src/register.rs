@@ -27,6 +27,9 @@ use rtdb_blob::{
     memory::MemoryBlobStore,
 };
 
+mod write_discipline;
+pub use write_discipline::WriteDiscipline;
+
 /// Default upper bound on CAS retry attempts before returning [`UpdateOutcome::Contended`].
 pub const DEFAULT_CAS_BUDGET: usize = 16;
 
@@ -201,31 +204,6 @@ impl GrantClass {
 impl fmt::Display for GrantClass {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(self.as_str())
-    }
-}
-
-/// Write discipline declared by a [`RegisterFamily`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum WriteDiscipline {
-    /// Written once by [`Register::create`], never overwritten or deleted.
-    CreateOnly,
-    /// Written once by [`Register::create`], later deleted once done or disposed.
-    CreateThenDelete,
-    /// Updated conditionally by [`Register::cas`] (create when absent, replace under the observed tag), never deleted.
-    Cas,
-    /// Updated conditionally by [`Register::cas`], deleted conditionally or on disposal.
-    CasThenDelete,
-}
-
-impl WriteDiscipline {
-    /// Whether this discipline authorizes conditional replacement under an observed tag.
-    pub const fn allows_replace(self) -> bool {
-        matches!(self, Self::Cas | Self::CasThenDelete)
-    }
-
-    /// Whether this discipline authorizes deletion.
-    pub const fn allows_delete(self) -> bool {
-        matches!(self, Self::CreateThenDelete | Self::CasThenDelete)
     }
 }
 
