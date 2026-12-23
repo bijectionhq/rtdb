@@ -65,6 +65,28 @@ rust/crates/blob/src/spaces.rs	remove_register_tagged	shell	one conditional dele
 rust/crates/blob/src/spaces.rs	replace	shell	one conditional replace of the qualified key; open callees: replace (blob/src/memory.rs or blob/src/store.rs)
 rust/crates/blob/src/spaces.rs	reserve	shell	one conditional create of the marker
 rust/crates/blob/src/spaces.rs	stage	shell	qualifies the key and passes the payload to the store
+rust/crates/cell-due/src/due_queue.rs	arm	shell	passes the call to arm_named without a name; open callees: arm_named (this file)
+rust/crates/cell-due/src/due_queue.rs	cas_env	shell	one compare-and-set of the encoded value
+rust/crates/cell-due/src/due_queue.rs	next_generation	shell	draws one id
+rust/crates/cell-due/src/due_queue.rs	read_env	shell	one tagged read; decode_envelope decides what the bytes hold
+rust/crates/cell-due/src/due_queue.rs	remove_invitation	shell	one delete of the invitation and then its notice; open callees: emit (cell-due/src/due_runner.rs)
+rust/crates/cell-due/src/due_queue.rs	retime	shell	passes the call to retime_occurrence without a generation; open callees: retime_occurrence (this file)
+rust/crates/cell-due/src/due_queue.rs	row_deadline_markers_of	shell	copies the markers and the deadlines of listed_row_deadlines; open callees: listed_row_deadlines (this file)
+rust/crates/cell-due/src/due_queue.rs	settle	shell	clear_generation decides; a rearmed marker is retimed; open callees: clear_generation (this file)
+rust/crates/cell-due/src/due_queue.rs	summaries	shell	one read of the summaries
+rust/crates/cell-due/src/due_runner.rs	apply_report	shell	passes the call to report_due; open callees: report_due (this file)
+rust/crates/cell-due/src/due_runner.rs	arm	shell	arms one due; open callees: arm_database_dues (cell-due/src/database_dues.rs)
+rust/crates/cell-due/src/due_runner.rs	arm_erase_collection	shell	names the marker and passes it to arm
+rust/crates/cell-due/src/due_runner.rs	arm_reaction_conversion	shell	names the marker and passes it to arm
+rust/crates/cell-due/src/due_runner.rs	arm_row_deadline	shell	passes the timer to row_deadlines::arm
+rust/crates/cell-due/src/due_runner.rs	clear_ended_row_deadlines	shell	passes the call to clear_ended_copies; open callees: clear_ended_copies (cell-due/src/due_runner/row_deadlines.rs)
+rust/crates/cell-due/src/due_runner.rs	owns	shell	ranks_first decides; open callees: ranks_first (this file)
+rust/crates/cell-due/src/due_runner.rs	record_fired_row_deadline	shell	names the timer and records it as fired; open callees: record (this file)
+rust/crates/cell-due/src/due_runner/ranges.rs	ranks_first	shell	passes the key to owns, which decides
+rust/crates/cell-due/src/due_runner/row_deadlines.rs	arm	shell	names the timer and passes it to arm_timer
+rust/crates/cell-due/src/due_runner/row_deadlines.rs	arm_timer	shell	names the due through row_due and arms it; open callees: arm_database_dues (cell-due/src/database_dues.rs)
+rust/crates/cell-due/src/due_runner/row_deadlines.rs	list	shell	reads the two lists of the database; open callees: listed_row_deadlines (cell-due/src/due_queue.rs), listed_of (cell-due/src/fired_dues.rs)
+rust/crates/cell-due/src/fired_dues.rs	entry	shell	one tagged read; decode_envelope decides what the bytes hold
 rust/crates/cell-membership/src/membership/agent.rs	renew_once	shell	takes the first answer of renew; open callees: renew (this file)
 rust/crates/cell-membership/src/membership/agent.rs	set_draining	shell	mark_draining decides over the role; open callees: mark_draining (this file)
 rust/crates/cell-membership/src/membership/population.rs	settle_ended	shell	settle_ended of the standing decides; open callees: of (this file), wall_millis (cell-records/src/timing.rs)
