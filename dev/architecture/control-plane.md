@@ -523,7 +523,7 @@ A pool without a node ends nothing until one comes back.
 | A prepared fork | the same, by id | An attach, a discard or the `Fork` timer | The expiry that the preparation names |
 | A fork whose attach stopped | the same | Control finishes the attach (`recover_attaches`). | The next scan, every 5 seconds |
 | A move whose route is not published | `rtdb.multi/move-in-flight` | Control finishes the move (`recover_moves`). | The next scan, every 5 seconds |
-| The successor of a loss that is not sealed | the same as for a birth, by id | The seal accepts it, or the lost head moves past the version that the seal replaces and the `Unbound` timer ends it. | No bound while neither happens. The name still leads to the lost database. |
+| The successor of a loss that is not sealed | the same as for a birth, by id | The seal accepts it, or the lost head moves past the version that the seal replaces and the `Unbound` timer ends it. | No bound while neither happens. The name still leads to the lost database. The alert `RtdbDueOverdue` of kind `unbound` tells an operator after a day and then once a week, and `monitoring/README.adoc` says what ends it. |
 | An ended database whose disposal waits | none: it is gone by its End | | A legal hold or an unread log can keep its birth record for ever, and that of a lost database always stays. |
 
 A name that nobody ever claimed is `rtdb.multi/unknown-name` for an operator and gone for a reader.
