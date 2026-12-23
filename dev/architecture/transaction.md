@@ -359,6 +359,11 @@ pgwire, Flight SQL (`ServerDriver::*(…, sessions: SessionHost, …)`, tickets 
 The C ABI uses the shared session ports for SQL classification, control execution, prepared updates, and document writes.
 It preserves the one-bound-row rule for queries and `SET`, accepts argument batches for DML, and uses the ABI transaction actions for begin, commit and rollback.
 `rtdb-tx` evaluates `HistoryWindow` (`not_before`, `before`) against assigned keeper-witnessed time (refusing `Outside(Early | Late)` terminally and returning retryable `NotYet` when `witnessed_lo < not_before`), checks generic `Guard::{Unchanged, Absent}` against `read`'s `QueryClaim` at the order point, and records keyed retry receipts under `(namespace, retry_key)`.
+A deadline is judged on the assigned time, and nothing bounds how long after the assigned time a batch becomes final.
+Where the append witnesses its own time, it carries the assigned time less the clock error as its keeper ceiling, so no keeper whose clock keeps its bounds takes the batch after its assigned time.
+Where a time round comes first, nothing compares the age of that round with the append, so a writer that stands still in between can append much later.
+On both paths a batch that one keeper took before its writer died can be completed by the recovery of a later successor, however late that is.
+The answer states the assigned time alone, so a caller sees the lag only against its own clock.
 Every surface (Native Transact and TxStatus, SQL commit, Data adapter submit) decides keys in the principal's receipt namespace, a function of its stable actor alone, so grant, label and credential changes of one actor keep its key space; the current reader scope governs only what a found receipt discloses.
 Native Transact and SQL commit decide in one ledger slot shape, `(key, receipt namespace, anchor)`: SQL sends its kind-tagged `SubmissionKey::ledger_key` with the namespace as the slot's, at `Home`.
 The ledger decides once for each slot, so on its own it lets one key commit under two anchors.

@@ -304,6 +304,9 @@
 -- It closes the key with a closing request: another body under the same key and principal whose window ends before any recorded time.
 -- No record holds an unrecorded refusal, a validation or a fence raise that changed nothing, so the caller trusts RTDB for them (UnrecordedAnswer names each statement).
 -- The writer compares the receipt first and judges the window before fences, guards and mutations, so a vacant key records OutsideWindow(Late).
+-- A window's end is judged on the assigned time. No guarantee bounds how long after its assigned time a batch becomes final.
+-- An append that witnesses its own time is taken by no keeper within its clock bounds after the assigned time. An append after a time round has no such ceiling, and its writer can stand still in between.
+-- On both paths the recovery of a later successor can complete a batch that one keeper took before its writer died.
 -- Every other body under that key then returns KeyConflict, including the earlier attempt.
 -- If the closing request itself returns KeyConflict, a receipt already holds the key and an exact retry of the original returns it.
 -- Pins armed on a submission refused before the comparison stay armed until a definite answer to that key or their fence.
