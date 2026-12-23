@@ -1409,6 +1409,24 @@ fn adbc_prepared_query_used_as_an_update_refuses_its_kind_even_if_cancelled() {
 }
 
 #[test]
+fn a_cancelled_write_may_have_applied() {
+    use rtdb_value::error::{Kind, InterruptedKind, OutcomeEffect};
+
+    let mut native = Native::open();
+    let operation = native.operation();
+    let insert = native.statement("INSERT INTO docs (_id) VALUES (1)");
+    let mut error = 0;
+    ok(unsafe { (abi().statement_prepare)(insert, operation, &mut error) }, error);
+    ok(unsafe { (abi().cancel)(operation, &mut error) }, error);
+    let mut affected = 0;
+    let status = unsafe { (abi().statement_update)(insert, operation, &mut affected, &mut error) };
+    let cancelled = diagnostic(status, error);
+    assert_eq!(cancelled.kind, Kind::Interrupted(InterruptedKind::Cancelled));
+    assert_eq!(cancelled.effect(), OutcomeEffect::MayHaveApplied);
+    assert_eq!(super::cancelled().effect(), OutcomeEffect::NotApplied);
+}
+
+#[test]
 fn adbc_dml_accepts_multiple_bound_rows_while_query_and_set_require_one() {
     let mut native = Native::open();
     let operation = native.operation();

@@ -287,12 +287,12 @@ impl Session {
 
     /// The cancellation token must descend from this session.
     pub async fn execute_control_with(&mut self, statement: &ControlStatement, arguments: &[Value], cancellation: &CancellationToken, options: ControlExecutionOptions) -> Result<ControlResult> {
-        cancellation.run_until_cancelled(self.control(statement, Parameters::Values(arguments), false, cancellation, options)).await.ok_or_else(cancelled)?
+        cancellation.run_until_cancelled(self.control(statement, Parameters::Values(arguments), false, cancellation, options)).await.ok_or_else(|| cancelled_control(statement))?
     }
 
     pub async fn execute_control_arrow_with(&mut self, statement: &ControlStatement, arguments: Option<&ControlArguments>, cancellation: &CancellationToken, options: ControlExecutionOptions) -> Result<ControlResult> {
         let parameters = arguments.map_or(Parameters::Values(&[]), ControlArguments::evaluator);
-        cancellation.run_until_cancelled(self.control(statement, parameters, true, cancellation, options)).await.ok_or_else(cancelled)?
+        cancellation.run_until_cancelled(self.control(statement, parameters, true, cancellation, options)).await.ok_or_else(|| cancelled_control(statement))?
     }
 
     pub async fn execute_control_upload(
@@ -1003,6 +1003,13 @@ fn size(left: usize, right: usize) -> Result<usize> { rtdb_value::byte_sum::Byte
 fn oversized() -> Anomaly { invalid("Control allocation size overflow") }
 fn invalid(message: impl rtdb_value::error::Wording) -> Anomaly { Anomaly::from_code(crate::errors::INVALID_TRANSACTION_OPTION, message) }
 fn cancelled() -> Anomaly { Anomaly::from_code(rtdb_query_operators::errors::QUERY_CANCELLED, "Control execution was cancelled") }
+/// The commit of a cancelled COMMIT may be with the writer.
+fn cancelled_control(statement: &ControlStatement) -> Anomaly {
+    match statement {
+        ControlStatement::Commit(_) => cancelled().with_prior_use_unknown(),
+        _ => cancelled(),
+    }
+}
 
 #[cfg(test)]
 mod tests {

@@ -280,18 +280,24 @@ impl CopyInput {
             CopyFormat::ArrowFile | CopyFormat::ArrowStream => {
                 let autocommit = session.state().status() == TransactionStatus::Idle;
                 let ArrowCopy { table, batches, _decoder, _input } = self.arrow_reader(host.memory(), autocommit)?;
-                let mut count = 0u64;
-                for batch in batches {
-                    if cancellation.is_cancelled() { return Err(cancelled()); }
-                    let batch = batch?;
-                    count = count.checked_add(batch.num_rows() as u64).ok_or_else(|| protocol("COPY row count overflow"))?;
-                    // An explicit transaction can hold this batch after COPY releases its decoder reservation.
-                    let batch = FundedBatch::admit_raw(batch, host.memory())?;
-                    let documents = IngestDocuments::from_arrow(&batch, host.memory())?;
-                    let operation = PutDocuments::arrow(table.clone(), documents);
-                    Self::submit(operation, session, host, cancellation).await?;
-                }
-                Ok(count)
+                // Outside a transaction every batch commits by itself.
+                let mut committed = false;
+                let copied: Result<u64> = async {
+                    let mut count = 0u64;
+                    for batch in batches {
+                        if cancellation.is_cancelled() { return Err(cancelled()); }
+                        let batch = batch?;
+                        count = count.checked_add(batch.num_rows() as u64).ok_or_else(|| protocol("COPY row count overflow"))?;
+                        // An explicit transaction can hold this batch after COPY releases its decoder reservation.
+                        let batch = FundedBatch::admit_raw(batch, host.memory())?;
+                        let documents = IngestDocuments::from_arrow(&batch, host.memory())?;
+                        let operation = PutDocuments::arrow(table.clone(), documents);
+                        Self::submit(operation, session, host, cancellation).await?;
+                        committed = autocommit;
+                    }
+                    Ok(count)
+                }.await;
+                copied.map_err(|error| if committed { error.with_prior_use_unknown() } else { error })
             }
         }
     }
@@ -366,12 +372,15 @@ impl CopyInput {
         }
         let owns_transaction = session.state().status() == TransactionStatus::Idle;
         if owns_transaction { session.state_mut().begin_with(TransactionSettings { access: Some(AccessSettings::ReadWrite(Default::default())), ..Default::default() })?; }
+        let mut committing = false;
         let work = async {
             session.state_mut().put_documents(operation).await?;
+            committing = owns_transaction;
             if owns_transaction { let _sample = rtdb_observe::ExecutionSample::new(host.execution_observer(), rtdb_observe::ExecutionTimer::PgwireTransaction); if let CommitResult::Executed(tx) = session.state_mut().commit_tx(None).await? { if let Some(error) = tx.error() { return Err(error.clone()); } } }
             Ok(())
         };
-        let result = cancellation.run_until_cancelled(work).await.unwrap_or_else(|| Err(cancelled()));
+        let result = cancellation.run_until_cancelled(work).await
+            .unwrap_or_else(|| Err(if committing { cancelled().with_prior_use_unknown() } else { cancelled() }));
         if result.is_err() && owns_transaction { session.state_mut().rollback_tx()?; }
         result
     }

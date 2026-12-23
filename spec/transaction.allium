@@ -1239,6 +1239,11 @@ invariant ALapsedTurnEndsExpiredWithNoEffect {
 -- SQL EXECUTE resolves a name in the session's definitions, and pgwire Describe of such an EXECUTE uses the resolved definition's result columns.
 -- A malformed pgwire Bind argument is InvalidArgText (22P02) or InvalidArgBinary (22P03) according to its declared format.
 -- Exhausting the argument memory budget is ResourceExhausted (53000).
+-- A statement of the simple protocol that commits by itself commits before its RETURNING rows are sent; a refusal or a CancelRequest after that commit is reported 40003, because the rows are written.
+-- An Arrow COPY outside a transaction commits each batch by itself; a failure after the first committed batch keeps its reason and is reported 40003.
+-- A cancellation that a frontend puts around a commit or an autocommit write, such as an operation token of the C ABI, answers MAY_HAVE_APPLIED.
+-- A CancelRequest does not interrupt a COMMIT, and a COMMIT goes on when its client closes the connection.
+-- A pgwire client whose connection ends before the reply to its COMMIT learns nothing: it takes the outcome as unknown, reads the data, or runs the same transaction again under the client key that it declared.
 -- A client CopyFail during pgwire COPY IN discards the input, fails any open transaction and reports Cancelled (57014) once.
 -- Simple COPY reports readiness immediately after that error and extended COPY waits for Sync.
 -- Pgwire Parse registrations and portals belong to the live connection.

@@ -993,7 +993,8 @@ impl ProtocolSession {
                         portal.state = PortalState::Returning(ReturningPortal { rows, read, layout: None, batch: 0, row: 0, sent: 0 });
                     }
                     return Box::pin(self.stream_returning(portal, command, limit, writer)).await
-                        .map_err(|failure| cancellation_wins(&token, failure));
+                        .map_err(|failure| cancellation_wins(&token, failure))
+                        .map_err(|failure| if commit_dml_before_reply { after_commit(failure) } else { failure });
                 }
                 self.session.state_mut().execute_bound_dml(statement, portal.arguments.clone(), portal.reuse_dml_plan).await?;
                 if commit_dml_before_reply { Box::pin(self.commit()).await?; }
@@ -1388,6 +1389,14 @@ fn cancellation_wins(token: &CancellationToken, failure: Failure) -> Failure {
     }
 }
 
+/// A failure to send the rows of a write that has committed: a refusal must not read as if nothing was written.
+fn after_commit(failure: Failure) -> Failure {
+    match failure {
+        Failure::Refused(error) => error.with_prior_use_unknown().into(),
+        failure => failure,
+    }
+}
+
 fn invalid_argument(error: Anomaly, index: usize, format: Format) -> Anomaly {
     if error.is(&rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ResourceExhausted)) { return error; }
     let (code, format) = match format {
@@ -1463,6 +1472,13 @@ mod tests {
         let Failure::Refused(error) = cancellation_wins(&token, refusal()) else { panic!("a cancelled portal is refused") };
         assert_eq!(error.kind, cancelled().kind);
         assert!(matches!(cancellation_wins(&token, crate::error::delivery("broken pipe")), Failure::Delivery(_)));
+    }
+
+    #[test]
+    fn a_refusal_after_the_commit_of_a_write_leaves_its_completion_unknown() {
+        let Failure::Refused(error) = after_commit(cancelled().into()) else { panic!("the refusal stays one") };
+        assert_eq!(crate::error::state(&error), "40003");
+        assert!(matches!(after_commit(crate::error::delivery("broken pipe")), Failure::Delivery(_)));
     }
 
     #[test]

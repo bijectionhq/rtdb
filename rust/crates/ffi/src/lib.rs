@@ -237,6 +237,10 @@ fn closed() -> Anomaly {
 fn cancelled() -> Anomaly {
     Anomaly::from_code(crate::errors::INTERRUPTED, "Operation was cancelled")
 }
+/// The end of a cancelled operation whose write may be with the writer.
+fn cancelled_write() -> Anomaly {
+    cancelled().with_prior_use_unknown()
+}
 fn add(left: usize, right: usize) -> Result<usize> {
     left.checked_add(right).ok_or_else(|| invalid("Allocation size exceeds usize"))
 }
@@ -645,6 +649,7 @@ unsafe extern "C" fn session_action(handle: u64, operation: u64, action: u32, er
             let session_handle = Arc::clone(&session);
             session.region.run(move || async move {
                 let mut state = session_handle.session().await?;
+                let commits = matches!(action, 1 | 3 | 5 | 6);
                 token
                     .run_until_cancelled(async {
                         state.state().revalidate().await?;
@@ -675,7 +680,7 @@ unsafe extern "C" fn session_action(handle: u64, operation: u64, action: u32, er
                         Ok(())
                     })
                     .await
-                    .ok_or_else(cancelled)?
+                    .ok_or_else(|| if commits { cancelled_write() } else { cancelled() })?
             })
         })
     }
@@ -704,7 +709,7 @@ unsafe extern "C" fn session_commit_result(
                 token
                     .run_until_cancelled(state.state_mut().commit_tx(Some(mode)))
                     .await
-                    .ok_or_else(cancelled)?
+                    .ok_or_else(cancelled_write)?
             })?;
             *out = result.into();
             Ok(())
