@@ -1286,7 +1286,7 @@ async fn load_scan_cold_tries(
     if archive.is_empty() { return Ok(Vec::new()); }
     let bounds = pruning.bounds;
     if pruning.bypass_temporal_pruning {
-        let window = rtdb_fold_persisted::persisted::ColdReadWindow::Range {
+        let window = rtdb_fold_persisted::persisted::ColdReadWindow {
             from: Timestamp::MIN,
             to: Timestamp::MAX,
         };
@@ -1316,7 +1316,7 @@ async fn load_scan_cold_tries(
             refine_floor(page.summary.temporal, page.summary.recency, &mut floor);
         }
     }
-    let initial_window = rtdb_fold_persisted::persisted::ColdReadWindow::Range {
+    let initial_window = rtdb_fold_persisted::persisted::ColdReadWindow {
         from: floor,
         to: bounds.system_time.upper(),
     };
@@ -1330,7 +1330,7 @@ async fn load_scan_cold_tries(
             refine_floor(trie_temporal(trie), trie_recency, &mut next_floor);
         }
         if next_floor < floor {
-            let wider = rtdb_fold_persisted::persisted::ColdReadWindow::Range {
+            let wider = rtdb_fold_persisted::persisted::ColdReadWindow {
                 from: next_floor,
                 to: bounds.system_time.upper(),
             };
@@ -1370,7 +1370,7 @@ pub fn cold_archive_overlaps_scan(
     let Some(archive) = snapshot.cold_archive(table) else { return false; };
     if archive.is_empty() { return false; }
     let window = if bypass_temporal_pruning {
-        rtdb_fold_persisted::persisted::ColdReadWindow::Range { from: Timestamp::MIN, to: Timestamp::MAX }
+        rtdb_fold_persisted::persisted::ColdReadWindow { from: Timestamp::MIN, to: Timestamp::MAX }
     } else {
         let minimum_recency = bounds.valid_time.lower().min(bounds.system_time.lower());
         let from = if projects_temporal_columns && !clamp_valid_time {
@@ -1378,7 +1378,7 @@ pub fn cold_archive_overlaps_scan(
         } else {
             minimum_recency
         };
-        rtdb_fold_persisted::persisted::ColdReadWindow::Range { from, to: bounds.system_time.upper() }
+        rtdb_fold_persisted::persisted::ColdReadWindow { from, to: bounds.system_time.upper() }
     };
     !rtdb_fold_persisted::persisted::select_cold_manifests(
         archive,

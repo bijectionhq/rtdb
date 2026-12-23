@@ -84,18 +84,12 @@ impl<'a> Reader<'a> {
         self
     }
 
-    #[allow(dead_code)]
-    pub(super) fn with_cold_window(mut self, window: crate::persisted::ColdReadWindow) -> Self {
-        self.cold_window = Some(window);
-        self
-    }
-
     /// A reader of every version at or below `head`'s cut, historical files included.
     pub(super) fn history(head: &impl ReadBasis, storage: &'a Arc<BufferPool>, memory: Arc<MemoryBudget>) -> Result<Self> {
         let mut reader = Self::new(head, storage, head.cut(), memory)?;
         reader.at_head = false;
         reader.valid_from = Timestamp::MIN;
-        reader.cold_window = Some(crate::persisted::ColdReadWindow::Range {
+        reader.cold_window = Some(crate::persisted::ColdReadWindow {
             from: Timestamp::MIN,
             to: reader.cut.system_time,
         });
@@ -114,7 +108,7 @@ impl<'a> Reader<'a> {
             position: i64::MAX,
             at_head: false,
             prefetch: PrefetchConfig::default(),
-            cold_window: Some(crate::persisted::ColdReadWindow::Range {
+            cold_window: Some(crate::persisted::ColdReadWindow {
                 from: Timestamp::MIN,
                 to: Timestamp::MAX,
             }),
@@ -126,7 +120,7 @@ impl<'a> Reader<'a> {
         if let Some(window) = self.cold_window {
             return window;
         }
-        crate::persisted::ColdReadWindow::Range { from: self.floor(), to: self.cut.system_time }
+        crate::persisted::ColdReadWindow { from: self.floor(), to: self.cut.system_time }
     }
 
     /// The earlier of the read's least valid time and its system time: a run whose recency does not pass it holds no
@@ -1377,7 +1371,7 @@ impl<'a> Reader<'a> {
         let Some(least) = undecided.iter().map(|(_, _, start, _)| Timestamp(*start)).min() else { return Ok(()); };
         let Some(written) = undecided.iter().map(|(_, _, _, shown)| shown.version().transaction_version()).min() else { return Ok(()); };
         let opened = self.effective_cold_window();
-        let earlier = ColdReadWindow::Range { from: least.min(self.cut.system_time), to: self.cut.system_time };
+        let earlier = ColdReadWindow { from: least.min(self.cut.system_time), to: self.cut.system_time };
         let cold = cold_manifests::matching_cold_tries(
             &self.snapshot, self.storage, &self.memory, table, earlier, written,
             |entry| {

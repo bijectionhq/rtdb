@@ -285,7 +285,7 @@ async fn rows_at_cut(
     let resident = head.make_resident(std::slice::from_ref(table)).await?;
     let mut reader = Reader::history(&resident, storage, Arc::clone(memory))?;
     // An archived run above the cut is read too: its rows are then counted as such, and not missed.
-    reader.cold_window = Some(crate::persisted::ColdReadWindow::Range { from: Timestamp::MIN, to: Timestamp::MAX });
+    reader.cold_window = Some(crate::persisted::ColdReadWindow { from: Timestamp::MIN, to: Timestamp::MAX });
     let mut sources = Sources::of(&resident, &reader, table).await?;
     let scope = RebuildScope { filtered: filter.is_some(), receipts: *table == receipts_table() };
     let span = EventSelection::Span(Iid::MIN, Iid::MAX);

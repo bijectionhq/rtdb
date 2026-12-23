@@ -3180,7 +3180,7 @@ pub(super) mod publication_tests {
             assert!(claims.iter().any(|claim| claim.object == key));
         }
         let memory = MemoryBudget::new(8 << 20);
-        let window = ColdReadWindow::Range { from: Timestamp::MIN, to: Timestamp::MAX };
+        let window = ColdReadWindow { from: Timestamp::MIN, to: Timestamp::MAX };
         if let OffloadLoss::ManifestBeforeCheckpoint = loss {
             cell.store.delete(&cold.summary.manifest_key).await.unwrap();
             drop(writer);

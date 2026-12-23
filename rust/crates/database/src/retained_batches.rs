@@ -147,7 +147,7 @@ pub async fn read_applied_batches(
         // An offloaded historical run still holds writes of the positions it covers: a feed resuming before it reads it too.
         let cold = rtdb_fold_persisted::persisted::load_cold_tries(
             snapshot, storage.engine_files(), memory, &table,
-            ColdReadWindow::Range { from: window.from, to: window.through }, None, None,
+            ColdReadWindow { from: window.from, to: window.through }, None, None,
         ).await?;
         let mut tries = snapshot.trie_entries_covering(&table, Version(window.after), Version(window.upper));
         tries.extend(cold.iter().filter(|trie| trie.covers(Version(window.after), Version(window.upper))));

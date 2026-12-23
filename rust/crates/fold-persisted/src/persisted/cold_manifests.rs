@@ -1,10 +1,8 @@
 //! Time-range and recency pruning over hierarchical cold manifests loaded through `BufferPool`.
 //!
-//! Present-time OLTP reads (`ColdReadWindow::Head`) skip every [`ColdManifestSummary`] whose
-//! `max_recency < warm_floor` in memory with zero `BufferPool` or object-store I/O.
-//! Historical reads (`FOR SYSTEM_TIME AS OF T` or `[T1, T2]`) prune summaries in memory by
-//! `(min_system_from, max_system_from, min_recency, max_recency)`, load only overlapping
-//! immutable `ColdManifest` objects through [`BufferPool`], apply any inherited [`ForkCap`],
+//! A read asks for the versions that stand somewhere in one range of system time. It prunes summaries in memory by
+//! `min_system_from` and `max_recency` with no `BufferPool` or object-store I/O, loads only overlapping immutable
+//! `ColdManifest` objects through [`BufferPool`], applies any inherited [`ForkCap`],
 //! and materialize matching [`ColdRunEntry`] runs into [`CatalogTrie`] entries for the existing
 //! read and merge pipeline.
 
@@ -33,16 +31,12 @@ pub struct ColdReadStats {
     pub cold_runs_selected: u64,
 }
 
-/// System-time read window used to prune [`ColdManifestSummary`] and [`ColdRunEntry`] metadata.
+/// The inclusive range of system time that a read asks for. It prunes [`ColdManifestSummary`] and [`ColdRunEntry`] metadata.
+/// A read at one time has both ends there.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ColdReadWindow {
-    /// Present-time OLTP read at head: skips every cold manifest whose `max_recency < warm_floor`
-    /// unless an inherited [`ForkCap`] lowers the effective floor.
-    Head { warm_floor: Timestamp },
-    /// Historical point-in-time read (`FOR SYSTEM_TIME AS OF as_of`).
-    AsOf { as_of: Timestamp },
-    /// Historical inclusive range read (`FOR SYSTEM_TIME FROM from TO to`).
-    Range { from: Timestamp, to: Timestamp },
+pub struct ColdReadWindow {
+    pub from: Timestamp,
+    pub to: Timestamp,
 }
 
 /// Prunes `archive` in memory against `window` and per-summary inherited [`ForkCap`]s.
@@ -58,12 +52,7 @@ pub fn select_cold_manifests<'a>(
             stats.summaries_considered = stats.summaries_considered.saturating_add(1);
         }
         let cap = cap_for_summary(summary);
-        let matches = match window {
-            ColdReadWindow::Head { warm_floor } => !summary.skippable_at_head(warm_floor, cap),
-            ColdReadWindow::AsOf { as_of } => summary.matches_system_time(as_of, cap),
-            ColdReadWindow::Range { from, to } => summary.matches_time_range(from, to, cap),
-        };
-        if matches {
+        if summary.matches_time_range(window.from, window.to, cap) {
             selected.push((summary, cap));
         } else if let Some(stats) = stats.as_deref_mut() {
             stats.summaries_pruned = stats.summaries_pruned.saturating_add(1);
@@ -73,14 +62,7 @@ pub fn select_cold_manifests<'a>(
 }
 
 pub(super) fn entry_matches_window(entry: &ColdRunEntry, window: ColdReadWindow, cap: Option<ForkCap>) -> bool {
-    match window {
-        ColdReadWindow::Head { warm_floor } => {
-            let effective_floor = cap.map_or(warm_floor, |cap| warm_floor.min(cap.system_time));
-            entry.max_recency >= effective_floor
-        }
-        ColdReadWindow::AsOf { as_of } => entry.matches_time_range_with_cap(as_of, as_of, cap),
-        ColdReadWindow::Range { from, to } => entry.matches_time_range_with_cap(from, to, cap),
-    }
+    entry.matches_time_range_with_cap(window.from, window.to, cap)
 }
 
 /// Prunes `table`'s [`ColdArchiveRoot`] in memory, loads only overlapping immutable `ColdManifest`
@@ -236,7 +218,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn present_time_oltp_skips_cold_manifests_with_zero_buffer_pool_loads() {
+    async fn a_read_at_the_head_skips_older_cold_manifests_with_zero_buffer_pool_loads() {
         let table = TableRef::new("public", "orders");
         let store = rtdb_unit_store::memory::writer();
         let pool = Arc::new(BufferPool::new(store, 4 << 20, rtdb_effects::system::monotonic()));
@@ -272,7 +254,7 @@ mod tests {
             &pool,
             &memory,
             &table,
-            ColdReadWindow::Head { warm_floor: Timestamp(10_000) },
+            ColdReadWindow { from: Timestamp(10_000), to: Timestamp(10_000) },
             None,
             Some(&mut stats),
         )
@@ -308,7 +290,7 @@ mod tests {
             rtdb_keys::memory::lineage_keys(),
         );
         let pool = Arc::new(BufferPool::new(store, 4 << 20, rtdb_effects::system::monotonic()));
-        let window = ColdReadWindow::AsOf { as_of: Timestamp(375) };
+        let window = ColdReadWindow { from: Timestamp(375), to: Timestamp(375) };
         let refused = load_cold_tries(&snapshot, &pool, &memory, &table, window, None, None).await.err().unwrap();
         assert_eq!(refused.code, rtdb_catalog::errors::COLD_MANIFEST);
         assert_eq!(snapshot.cold_archive(&table).unwrap().manifests.as_slice(), std::slice::from_ref(&selected));
@@ -359,7 +341,7 @@ mod tests {
             &pool,
             &memory,
             &table,
-            ColdReadWindow::AsOf { as_of: Timestamp(375) },
+            ColdReadWindow { from: Timestamp(375), to: Timestamp(375) },
             None,
             Some(&mut stats),
         )
@@ -378,7 +360,7 @@ mod tests {
             &pool,
             &memory,
             &table,
-            ColdReadWindow::Range { from: Timestamp(520), to: Timestamp(760) },
+            ColdReadWindow { from: Timestamp(520), to: Timestamp(760) },
             None,
             Some(&mut range_stats),
         )
@@ -391,13 +373,13 @@ mod tests {
         assert_eq!(range[1].key.through(), Version(40));
 
         assert!(load_cold_tries(&snapshot, &pool, &memory, &table,
-            ColdReadWindow::AsOf { as_of: Timestamp(175) }, None, None).await.is_err());
+            ColdReadWindow { from: Timestamp(175), to: Timestamp(175) }, None, None).await.is_err());
         let mut wrong = snapshot.cold_archive(&table).unwrap().clone();
         for summary in &mut wrong.manifests { summary.manifest_sha256[0] ^= 1; }
         let tries = snapshot.trie_catalog().with_cold_archive(table.clone(), wrong).unwrap();
         let mismatched = snapshot.with_trie_catalog(Arc::new(tries));
         assert!(load_cold_tries(&mismatched, &pool, &memory, &table,
-            ColdReadWindow::AsOf { as_of: Timestamp(375) }, None, None).await.is_err());
+            ColdReadWindow { from: Timestamp(375), to: Timestamp(375) }, None, None).await.is_err());
     }
 
     #[tokio::test]
@@ -456,14 +438,14 @@ mod tests {
         )
         .with_erase_history(&Arc::new(child_meta));
 
-        // Even at child head (warm_floor=1_000 > max_recency=250), ForkCap lowers the recency bound
+        // Even at child head (1_000 > max_recency=250), ForkCap lowers the recency bound
         // to cap.system_time=180 <= max_recency=250, so the inherited cold run is loaded and capped!
         let loaded = load_cold_tries(
             &snapshot,
             &pool,
             &memory,
             &table,
-            ColdReadWindow::Head { warm_floor: Timestamp(1_000) },
+            ColdReadWindow { from: Timestamp(1_000), to: Timestamp(1_000) },
             None,
             None,
         )

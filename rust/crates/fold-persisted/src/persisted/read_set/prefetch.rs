@@ -207,6 +207,6 @@ mod tests {
         let feed = Reader::history(&head, &pool, memory).unwrap();
         assert!(!feed.at_head);
         assert_eq!(feed.cut, cut);
-        assert_eq!(feed.cold_window, Some(ColdReadWindow::Range { from: Timestamp::MIN, to: cut.system_time }));
+        assert_eq!(feed.cold_window, Some(ColdReadWindow { from: Timestamp::MIN, to: cut.system_time }));
     }
 }

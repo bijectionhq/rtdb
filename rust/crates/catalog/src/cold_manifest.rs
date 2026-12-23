@@ -170,16 +170,6 @@ impl ColdRunEntry {
         self.data_key.as_str().ends_with(".arrow")
     }
 
-    /// Whether this run can hold a version visible at `FOR SYSTEM_TIME AS OF as_of`.
-    pub fn matches_system_time(&self, as_of: Timestamp) -> bool {
-        self.matches_time_range_with_cap(as_of, as_of, None)
-    }
-
-    /// Whether this run overlaps the inclusive system-time window `[from, to]`.
-    pub fn matches_time_range(&self, from: Timestamp, to: Timestamp) -> bool {
-        self.matches_time_range_with_cap(from, to, None)
-    }
-
     /// Whether this run overlaps `[from, to]`, accounting for an inherited [`ForkCap`].
     ///
     /// A fork cap may hide a parent write that superseded a row after `cap.system_time`, so
@@ -447,23 +437,6 @@ impl ColdManifest {
         Ok(keys)
     }
 
-    /// Runs matching `[from, to]` (accounting for `cap`) and optional point `iid`.
-    pub fn matching_runs(
-        &self,
-        from: Timestamp,
-        to: Timestamp,
-        cap: Option<ForkCap>,
-        iid: Option<Iid>,
-    ) -> Vec<&ColdRunEntry> {
-        self.entries
-            .iter()
-            .filter(|entry| {
-                entry.matches_time_range_with_cap(from, to, cap)
-                    && iid.is_none_or(|iid| entry.matches_iid(iid))
-            })
-            .collect()
-    }
-
     /// The successor manifest recording `backfills`, each the outcome of one index section key for the run its trie key
     /// names, on that run's descriptor, derived through the metadata object `view` names: every run, bound and source
     /// stays as it is, so the successor reads exactly the rows this manifest does and advertises one more section (S3 in
@@ -580,18 +553,6 @@ impl ColdManifestSummary {
             return Err(corrupt("summary section keys are not strictly ascending"));
         }
         Ok(())
-    }
-
-    /// Whether a present-time OLTP read at head with `warm_floor` can skip this manifest completely
-    /// without touching object storage or `BufferPool`.
-    pub fn skippable_at_head(&self, warm_floor: Timestamp, fork_cap: Option<ForkCap>) -> bool {
-        let effective_floor = fork_cap.map_or(warm_floor, |cap| warm_floor.min(cap.system_time));
-        self.max_recency < effective_floor
-    }
-
-    /// Whether this manifest may contain versions visible at `FOR SYSTEM_TIME AS OF as_of`.
-    pub fn matches_system_time(&self, as_of: Timestamp, fork_cap: Option<ForkCap>) -> bool {
-        self.matches_time_range(as_of, as_of, fork_cap)
     }
 
     /// Whether this manifest overlaps the inclusive system-time window `[from, to]`.
@@ -1210,9 +1171,9 @@ mod tests {
         assert_eq!(cold.len(), 4);
         assert_eq!(cold.total_runs(), u64::from(offload_count));
 
-        // Present-time OLTP read with warm_floor past all cold runs prunes 100% of manifests.
-        let warm_floor = Timestamp(i64::from(offload_count) * 1_000);
-        assert!(cold.manifests.iter().all(|summary| summary.skippable_at_head(warm_floor, None)));
+        // A read past all cold runs prunes every manifest.
+        let head = Timestamp(i64::from(offload_count) * 1_000);
+        assert!(cold.manifests.iter().all(|summary| !summary.matches_time_range(head, head, None)));
 
         // Historical point query selects only the single overlapping manifest.
         let target = Timestamp(300 * 1_000 + 250);
