@@ -1,0 +1,87 @@
+{
+  "summary": "Which publication goes first once a flush cut is published. purpose_of reads what a derived publication is for, turn_key orders the waiting ones and lets_writes_in says which of them yield to foreground writes. Erasures go first by deadline, the catalog root stands after the last of them, and the rest follow by purpose and arrival.",
+  "caller_sources": [
+    "rust/crates/writer/src/pipeline/writer.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::publication_turn::purpose_of": "rust/crates/writer/src/pipeline/writer/publication_turn.rs",
+    "proof::publication_turn::turn_key": "rust/crates/writer/src/pipeline/writer/publication_turn.rs",
+    "proof::publication_turn::lets_writes_in": "rust/crates/writer/src/pipeline/writer/publication_turn.rs",
+    "proof::laws::an_erasure_goes_first": "verification/verus/publication_turn/laws.rs",
+    "proof::laws::the_erasure_due_earlier_goes_first": "verification/verus/publication_turn/laws.rs",
+    "proof::laws::the_catalog_root_parts_the_turns": "verification/verus/publication_turn/laws.rs"
+  },
+  "controls": {
+    "a_compaction_overtakes_an_erasure": {
+      "defect": "A compaction takes the place of an erasure.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/publication_turn.rs",
+          "find": "Purpose::Compaction => (2, 0, arrival),",
+          "replace": "Purpose::Compaction => (0, 0, arrival),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/publication_turn.rs",
+          "function": "turn_key",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_erasure_loses_its_deadline": {
+      "defect": "Erasures go by arrival and not by deadline.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/publication_turn.rs",
+          "find": "Purpose::Erasure => (0, deadline, arrival),",
+          "replace": "Purpose::Erasure => (0, 0, arrival),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/publication_turn.rs",
+          "function": "turn_key",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_merge_under_a_horizon_goes_last": {
+      "defect": "A rewrite that still writes a file waits as one that only removes files.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/publication_turn.rs",
+          "find": "horizon && !tail && inputs == 1 && outputs == 0 {",
+          "replace": "horizon && !tail && inputs == 1 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/publication_turn.rs",
+          "function": "purpose_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "writes_go_before_an_erasure": {
+      "defect": "Foreground writes go between two erasures.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/publication_turn.rs",
+          "find": "        Purpose::Erasure => false,\n",
+          "replace": "        Purpose::Erasure => true,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/publication_turn.rs",
+          "function": "lets_writes_in",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

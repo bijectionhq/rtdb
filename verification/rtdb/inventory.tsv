@@ -3978,6 +3978,13 @@ verification/verus/open_units/laws.rs	-	verus	keep	r-w7-erase	RTDB.Erase.ClosedU
 verification/verus/open_units/laws.rs	open_units	verus	keep	r-w7-erase	RTDB.Erase.ClosedUnits.barred: no write is admitted under a unit that its batch or an earlier erase closes [spec/erasure.allium ErasedUnitsStayClosed; rtdb-typed erase, judge]	design	active
 verification/verus/open_units/proof.rs	-	verus	keep	r-w7-erase	RTDB.Erase.ClosedUnits.barred: no write is admitted under a unit that its batch or an earlier erase closes [spec/erasure.allium ErasedUnitsStayClosed; rtdb-typed erase, judge]	design	active
 verification/verus/open_units/proof.rs	open_units	verus	keep	r-w7-erase	RTDB.Erase.ClosedUnits.barred: no write is admitted under a unit that its batch or an earlier erase closes [spec/erasure.allium ErasedUnitsStayClosed; rtdb-typed erase, judge]	design	active
+rust/crates/writer/src/pipeline/writer/publication_turn.rs	publication_turn	verus	keep	r-w1-core	The order of the publications that a flush cut held back (publication_turn)	design	active
+verification/verus/publication_turn/area.json	-	verus	keep	r-w1-core	The order of the publications that a flush cut held back (publication_turn)	design	active
+verification/verus/publication_turn/area.json	publication_turn	verus	keep	r-w1-core	The order of the publications that a flush cut held back (publication_turn)	design	active
+verification/verus/publication_turn/laws.rs	-	verus	keep	r-w1-core	The order of the publications that a flush cut held back (publication_turn)	design	active
+verification/verus/publication_turn/laws.rs	publication_turn	verus	keep	r-w1-core	The order of the publications that a flush cut held back (publication_turn)	design	active
+verification/verus/publication_turn/proof.rs	-	verus	keep	r-w1-core	The order of the publications that a flush cut held back (publication_turn)	design	active
+verification/verus/publication_turn/proof.rs	publication_turn	verus	keep	r-w1-core	The order of the publications that a flush cut held back (publication_turn)	design	active
 rust/crates/adapter-server/src/verbs/acknowledge_step.rs	cursor_acknowledgement	verus	keep	r-w1-core	Whether a reader of a pinned change feed may acknowledge a cursor [rtdb-adapter-server]	design	active
 verification/verus/cursor_acknowledgement/area.json	-	verus	keep	r-w1-core	Whether a reader of a pinned change feed may acknowledge a cursor [rtdb-adapter-server]	design	active
 verification/verus/cursor_acknowledgement/area.json	cursor_acknowledgement	verus	keep	r-w1-core	Whether a reader of a pinned change feed may acknowledge a cursor [rtdb-adapter-server]	design	active

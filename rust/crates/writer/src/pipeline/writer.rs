@@ -1,5 +1,6 @@
 mod beacon_step;
 mod park_step;
+mod publication_turn;
 mod confirmed;
 mod cut_action;
 mod cut_attempt;
@@ -96,6 +97,7 @@ use super::receipt_evidence::{ReceiptsNow, Recorded};
 use rtdb_tx::adapter::{AdapterSubmitOptions, SubmitScope};
 
 use super::log_pressure::{Relief, ReliefMark, ReliefSchedule};
+use publication_turn::Purpose;
 use super::bound_seed;
 use super::flush::{CheckpointOwner, CutWork, DROP_ATTEMPTS, PreparedCut, PreparedPublication, PreparedRoot, PreparedTables, PublicationBasis, SegmentEvidence, UploadedCut, WRITER_UPLOAD_LEASE};
 use super::{
@@ -2870,10 +2872,11 @@ enum PublicationTurn<P> {
 
 impl<P> PublicationTurn<P> {
     fn allows_writes(&self) -> bool {
-        matches!(self, Self::Derived(DerivedClass::RestoreIndexes | DerivedClass::Materialize
-            | DerivedClass::Compaction | DerivedClass::Horizon, ..))
+        match self {
+            Self::Catalog => false,
+            Self::Derived(class, ..) => publication_turn::lets_writes_in(class.purpose()),
+        }
     }
-
 }
 
 impl PublicationTurn<PreparedPublication> {
@@ -2911,7 +2914,7 @@ impl PublicationTurn<PreparedPublication> {
 
 /// Which derived publications a flush cut admits first once it is published: by deadline, so a backlog of compactions
 /// never holds an erasure past its δ_e, then the cap rewrites that give a fork's accelerators back.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum DerivedClass {
     /// A rewrite that absorbs an erase, admitted by that erase's δ_e: a fork child has one open for each erase of its
     /// own and each ancestor notice it applied. An erase whose δ_e cannot be read is due now.
@@ -2931,25 +2934,38 @@ impl DerivedClass {
         record: &PublishRecord, deadline_of: impl Fn(rtdb_value::coord::Version) -> Result<Timestamp>, rewrite: Option<CapRewrite>,
     ) -> Self {
         let publication = record.publication();
-        if let Some(erase) = publication.absorbs_erase.filter(|_| !record.is_derived()) {
-            let deadline = deadline_of(erase).unwrap_or_else(|error| {
-                tracing::error!(metric = "rtdb_erasure_deadline_unknown", erase = erase.0, code = %error.code.name,
-                    "An erasure rewrite's deadline is unknown; it is admitted as due now");
-                Timestamp::MIN
-            });
-            Self::Erasure { deadline }
-        } else if let Some(rewrite) = rewrite {
-            match rewrite {
-                CapRewrite::First => Self::RestoreIndexes,
-                CapRewrite::Last => Self::Materialize,
-            }
-        } else if publication.horizon.is_some() && publication.tail.is_none() && publication.inputs.len() == 1
-            && publication.outputs.is_empty()
-        {
-            Self::Horizon
-        } else {
-            Self::Compaction
+        let erase = publication.absorbs_erase.filter(|_| !record.is_derived());
+        let due = |erase: rtdb_value::coord::Version| deadline_of(erase).unwrap_or_else(|error| {
+            tracing::error!(metric = "rtdb_erasure_deadline_unknown", erase = erase.0, code = %error.code.name,
+                "An erasure rewrite's deadline is unknown; it is admitted as due now");
+            Timestamp::MIN
+        });
+        match publication_turn::purpose_of(
+            erase.is_some(), rewrite.map(|rewrite| matches!(rewrite, CapRewrite::First)),
+            publication.horizon.is_some(), publication.tail.is_some(), publication.inputs.len(), publication.outputs.len(),
+        ) {
+            Purpose::Erasure => Self::Erasure { deadline: erase.map_or(Timestamp::MIN, due) },
+            Purpose::RestoreIndexes => Self::RestoreIndexes,
+            Purpose::Compaction => Self::Compaction,
+            Purpose::Horizon => Self::Horizon,
+            Purpose::Materialize => Self::Materialize,
         }
+    }
+
+    fn purpose(self) -> Purpose {
+        match self {
+            Self::Erasure { .. } => Purpose::Erasure,
+            Self::RestoreIndexes => Purpose::RestoreIndexes,
+            Self::Compaction => Purpose::Compaction,
+            Self::Horizon => Purpose::Horizon,
+            Self::Materialize => Purpose::Materialize,
+        }
+    }
+
+    /// The order in which a finished cut admits this class among the publications that waited.
+    fn turn_key(self, arrival: u64) -> (u8, i64, u64) {
+        let deadline = if let Self::Erasure { deadline } = self { deadline.0 } else { 0 };
+        publication_turn::turn_key(self.purpose(), deadline, arrival)
     }
 }
 
@@ -3009,7 +3025,7 @@ impl<P> Waiting<P> {
         let mut entries = std::mem::take(&mut self.entries);
         #[cfg(test)]
         self.held.store(0, std::sync::atomic::Ordering::SeqCst);
-        entries.sort_by_key(|(class, arrival, ..)| (*class, *arrival));
+        entries.sort_by_key(|(class, arrival, ..)| class.turn_key(*arrival));
         entries.into_iter().map(|(class, _, record, reply)| (class, record, reply)).collect()
     }
 }
