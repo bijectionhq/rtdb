@@ -25,7 +25,7 @@ use rtdb_value::{
     order::{Direction, OrderBound},
 };
 
-use crate::{PartitionScan, ScanEvaluator, invalid};
+use crate::{PartitionScan, ScanEvaluator, bound_tie::tie, invalid};
 
 /// Maximum number of heads (ordered heads and exact reads alike) prefetched concurrently (K-15m, K-15d).
 pub const MAX_IN_FLIGHT: usize = 8;
@@ -166,14 +166,9 @@ impl<W: ScanEvaluator> BoundMerge<W> {
 pub fn compare_bounds(direction: Direction, left: &OrderBound, right: &OrderBound) -> Ordering {
     direction
         .compare_key(&left.key, &right.key)
-        .then_with(|| match (left.iid, right.iid) {
-            (None, None) => Ordering::Equal,
-            (None, Some(_)) => Ordering::Less,
-            (Some(_), None) => Ordering::Greater,
-            (Some(a), Some(b)) => {
-                let ord = a.cmp(&b);
-                if direction.descending { ord.reverse() } else { ord }
-            }
+        .then_with(|| {
+            let [left, right] = [left, right].map(|bound| bound.iid.map(|iid| u128::from_be_bytes(iid.0)));
+            tie(direction.descending, left, right).into()
         })
 }
 

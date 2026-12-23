@@ -1,0 +1,50 @@
+{
+  "summary": "Which of two order bounds with one key comes first in a merge: the one that covers more unread rows, a bound without an _iid before every other. A cutoff row that stops a run against the first bound (area bound_cutoff, Lean RankCutoff.rowBefore) stops it against the bound of every head. That the keys are compared by one total order is a premise.",
+  "caller_sources": [
+    "rust/crates/query-scan/src/bound_merge.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::bound_tie::tie": "rust/crates/query-scan/src/bound_tie.rs",
+    "proof::laws::a_stop_holds_for_every_head": "verification/verus/bound_tie/laws.rs",
+    "proof::laws::covers_is_a_total_order": "verification/verus/bound_tie/laws.rs"
+  },
+  "controls": {
+    "an_open_bound_comes_last": {
+      "defect": "A bound without an _iid comes after a bound with one, so a run stops before the rows that it covers.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-scan/src/bound_tie.rs",
+          "find": "            Some(_) => Order::Less,",
+          "replace": "            Some(_) => Order::Greater,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-scan/src/bound_tie.rs",
+          "function": "tie",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_direction_is_ignored": {
+      "defect": "A descending merge compares _iid ascending.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-scan/src/bound_tie.rs",
+          "find": "} else if (second < first) == descending {",
+          "replace": "} else if first < second {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-scan/src/bound_tie.rs",
+          "function": "tie",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

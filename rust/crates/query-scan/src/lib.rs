@@ -46,6 +46,7 @@ fn invalid(code: rtdb_value::error::Code, message: impl std::fmt::Display) -> rt
 }
 
 mod bound_merge;
+mod bound_tie;
 pub use bound_merge::{BoundMerge, MAX_IN_FLIGHT, OrderedHeadSource, compare_bounds};
 
 mod scan_parts;
