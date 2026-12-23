@@ -34,4 +34,6 @@ pub mod valid;
 #[path = "../../../rust/crates/typed/src/submit/instant.rs"]
 pub mod instant;
 
+mod laws;
+
 fn main() {}

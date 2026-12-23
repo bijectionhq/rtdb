@@ -74,6 +74,86 @@ pub proof fn an_overwrite_leaves_the_rest(held: ValidTime, edit: ValidTime, at: 
 {
 }
 
+/// A part of the slice at `index` holds at `at`.
+pub open spec fn part_of(parts: Seq<(usize, ValidTime)>, index: int, at: i64) -> bool {
+    exists|k: int| 0 <= k < parts.len() && (#[trigger] parts[k]).0 as int == index && holds(parts[k].1, at)
+}
+
+pub proof fn one_more_part(parts: Seq<(usize, ValidTime)>, more: (usize, ValidTime))
+    ensures
+        forall|index: int, at: i64| #[trigger] part_of(parts.push(more), index, at)
+            == (part_of(parts, index, at) || (more.0 as int == index && holds(more.1, at))),
+{
+    let all = parts.push(more);
+    assert(all[parts.len() as int] == more);
+    assert forall|index: int, at: i64| #[trigger] part_of(all, index, at)
+        == (part_of(parts, index, at) || (more.0 as int == index && holds(more.1, at))) by {
+        if part_of(parts, index, at) {
+            let k = choose|k: int| 0 <= k < parts.len() && (#[trigger] parts[k]).0 as int == index && holds(parts[k].1, at);
+            assert(all[k] == parts[k]);
+        }
+        if part_of(all, index, at) {
+            let k = choose|k: int| 0 <= k < all.len() && (#[trigger] all[k]).0 as int == index && holds(all[k].1, at);
+            if k < parts.len() { assert(all[k] == parts[k]); }
+        }
+    }
+}
+
+}
+
+/// What an overwrite by `edit` leaves of the slices of a row, each part with the index of its slice.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        forall|k: int| 0 <= k < out@.len() ==> (#[trigger] out@[k]).0 < held@.len(),
+        forall|index: int, at: i64| 0 <= index < held@.len() && at < i64::MAX ==>
+            #[trigger] part_of(out@, index, at) == (holds(held@[index], at) && !holds(edit, at)),
+))]
+pub fn kept_parts(held: &[ValidTime], edit: ValidTime) -> Vec<(usize, ValidTime)> {
+    let mut kept: Vec<(usize, ValidTime)> = Vec::new();
+    let mut next: usize = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            next <= held@.len(),
+            forall|k: int| 0 <= k < kept@.len() ==> (#[trigger] kept@[k]).0 < next,
+            forall|index: int, at: i64| 0 <= index < next && at < i64::MAX ==>
+                #[trigger] part_of(kept@, index, at) == (holds(held@[index], at) && !holds(edit, at)),
+        decreases held@.len() - next,
+    ))]
+    while next < held.len() {
+        let slice = held[next];
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert forall|at: i64| !(#[trigger] part_of(kept@, next as int, at)) by {}
+            assert forall|at: i64| at < i64::MAX implies
+                (shared(slice, edit) is None ==> !(#[trigger] holds(slice, at) && holds(edit, at)))
+                && (shared(slice, edit) matches Some(both) ==>
+                    (part_holds(left_before(slice, both), at) || part_holds(left_after(slice, both), at))
+                        == (holds(slice, at) && !holds(edit, at))) by {
+                an_overwrite_leaves_the_rest(slice, edit, at);
+            }
+        }
+        match slice.overwrite_edges(edit) {
+            None => {
+                #[cfg(verus_keep_ghost)]
+                proof! { one_more_part(kept@, (next, slice)); }
+                kept.push((next, slice));
+            }
+            Some(edges) => {
+                if let Some(before) = edges[0] {
+                    #[cfg(verus_keep_ghost)]
+                    proof! { one_more_part(kept@, (next, before)); }
+                    kept.push((next, before));
+                }
+                if let Some(after) = edges[1] {
+                    #[cfg(verus_keep_ghost)]
+                    proof! { one_more_part(kept@, (next, after)); }
+                    kept.push((next, after));
+                }
+            }
+        }
+        next += 1;
+    }
+    kept
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
@@ -198,6 +278,10 @@ mod tests {
                         };
                         assert_eq!(kept, held.contains(at) && !edit.contains(at), "{held:?} {edit:?} {at}");
                     }
+                    let parts = kept_parts(&[valid(-9, Some(-7)), held], edit);
+                    assert_eq!(parts[0], (0, valid(-9, Some(-7))));
+                    let edges = left.map_or(vec![held], |edges| edges.into_iter().flatten().collect());
+                    assert_eq!(parts[1..], edges.into_iter().map(|part| (1, part)).collect::<Vec<_>>());
                 }
             }
         }

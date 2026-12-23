@@ -5868,6 +5868,9 @@ class TransactionShellTests(ShellCase):
 
     def test_a_row_read_in_several_versions_is_still_live_at_its_time(self):
         for law, original, mutants in (
+            ("a write of an arm leaves the parts of each slice that it does not cover, and then its own row",
+             "Row { valid, ..slices[slice].clone() }",
+             ("slices[slice].clone()",)),
             ("a typed read answers only rows live at its evaluation time",
              "let put = put.filter(|(row, _)| live_at.is_none_or(|at| row.live_at(at.0)));",
              ("let put = put.filter(|_| true);",)),

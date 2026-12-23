@@ -1,5 +1,5 @@
 {
-  "summary": "When a row version holds, what an overwrite leaves of it, which versions a selection admits, and the index window that holds exactly those: a window that is not empty meets the stored slice of exactly the admitted versions.",
+  "summary": "When a row version holds, what an overwrite leaves of it, which versions a selection admits, and the index window that holds exactly those: a window that is not empty meets the stored slice of exactly the admitted versions. After the writes of an arm each instant of a row has what the last write over it left, and a retract ends exactly what the slices hold within its interval.",
   "caller_sources": [
     "rust/crates/typed/src/filter.rs",
     "rust/crates/typed/src/model.rs",
@@ -11,6 +11,11 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::valid_time::kept_parts": "rust/crates/typed/src/model/valid_time.rs",
+    "proof::valid_time::one_more_part": "rust/crates/typed/src/model/valid_time.rs",
+    "proof::laws::a_write_changes_only_the_instants_it_covers": "verification/verus/valid_selection/laws.rs",
+    "proof::laws::an_instant_has_what_the_last_write_over_it_left": "verification/verus/valid_selection/laws.rs",
+    "proof::laws::a_retract_ends_the_slices_within_its_interval": "verification/verus/valid_selection/laws.rs",
     "proof::valid_time::ValidTime::new": "rust/crates/typed/src/model/valid_time.rs",
     "proof::valid_time::ValidTime::from": "rust/crates/typed/src/model/valid_time.rs",
     "proof::valid_time::ValidTime::to": "rust/crates/typed/src/model/valid_time.rs",
@@ -33,6 +38,40 @@
     "proof::valid_time::ValidTime::stored": "rust/crates/typed/src/model/valid_time.rs"
   },
   "controls": {
+    "an_overwrite_drops_what_follows_it": {
+      "defect": "An overwrite inside a slice drops the part after it.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/model/valid_time.rs",
+          "find": "if let Some(after) = edges[1] {",
+          "replace": "if let (Some(after), false) = (edges[1], true) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/model/valid_time.rs",
+          "function": "kept_parts",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "an_overwrite_drops_a_slice_beside_it": {
+      "defect": "An overwrite drops each slice that it does not meet.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/model/valid_time.rs",
+          "find": "kept.push((next, slice));",
+          "replace": "{}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/model/valid_time.rs",
+          "function": "kept_parts",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
     "a_new_version_reaches_over_an_earlier_one": {
       "defect": "A version made after another one begins where its span began, so it covers the earlier one.",
       "mutate": [

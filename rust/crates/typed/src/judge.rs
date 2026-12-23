@@ -13,7 +13,7 @@ use rtdb_index::{lifecycle::{Preparation, SectionCoverage, StageLease, stage_liv
 use crate::submit::{ExpiredEvent, ScopedHolder, ScopedHolderRead, ScopedUnique, SubmitWork, UniqueCondition, UniqueRead, WitnessError};
 use crate::held_losses::{LossKind, LossTally};
 use crate::query::tuple_expr::compare_values;
-use crate::{erase::{HELD_IMAGE, HOLD_ID, held_attachments, held_image, hold_unit, valid_held_attachments}, filter::{Predicate, ValidSelect, places::each_pair}, model::{expiry_live_at, legal_hold_definition, ColumnType, Defined, Row, StagedIndex, TableDef, TableName, ValidTime, Value}};
+use crate::{erase::{HELD_IMAGE, HOLD_ID, held_attachments, held_image, hold_unit, valid_held_attachments}, filter::{Predicate, ValidSelect, places::each_pair}, model::{valid_time::kept_parts, expiry_live_at, legal_hold_definition, ColumnType, Defined, Row, StagedIndex, TableDef, TableName, ValidTime, Value}};
 use rtdb_value::{place::{row_key, split_key, with_row_key}, unit_digest::{GenerationUnit, is_held_preparation, is_held_unit}};
 use sha2::{Digest as _, Sha256};
 
@@ -933,24 +933,10 @@ impl<'v, V: Predecessor> Overlay<'v, V> {
     }
 
     fn replace(&mut self, table: &TableName, key: Vec<u8>, valid: ValidTime, put: Option<Row>) -> Result<(), Refusal> {
-        let mut kept = Vec::new();
         let slices = if valid == ValidTime::ALWAYS { Cow::Borrowed(&[][..]) } else { self.slices(table, &key)? };
-        for row in slices.iter() {
-            if !row.valid.overlaps(&valid) {
-                kept.push(row.clone());
-                continue;
-            }
-            if row.valid.from < valid.from {
-                let mut left = row.clone();
-                left.valid.to = Some(valid.from);
-                kept.push(left);
-            }
-            if let Some(to) = valid.to && to < row.valid.to.unwrap_or(i64::MAX) {
-                let mut right = row.clone();
-                right.valid.from = to;
-                kept.push(right);
-            }
-        }
+        let held: Vec<ValidTime> = slices.iter().map(|row| row.valid).collect();
+        let mut kept: Vec<Row> = kept_parts(&held, valid).into_iter()
+            .map(|(slice, valid)| Row { valid, ..slices[slice].clone() }).collect();
         kept.extend(put);
         self.rows.insert((table.clone(), key), kept);
         Ok(())
