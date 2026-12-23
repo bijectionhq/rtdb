@@ -194,10 +194,6 @@ pub const SCAN_FILTER_SIZE: Code = Code::new(
     "rtdb.query/scan-filter-size",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
-pub const SCAN_IID_SCOPE: Code = Code::new(
-    "rtdb.query/scan-iid-scope",
-    Kind::Incorrect(IncorrectKind::Invalid),
-);
 pub const SCAN_SIZE: Code = Code::new(
     "rtdb.query/scan-size",
     Kind::Incorrect(IncorrectKind::Invalid),

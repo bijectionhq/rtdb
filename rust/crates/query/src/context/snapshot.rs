@@ -266,15 +266,6 @@ impl CatalogSnapshot {
     pub(crate) fn database_mut(&mut self, name: &str) -> Option<&mut DatabaseSnapshot> {
         Arc::make_mut(&mut self.databases).get_mut(name)
     }
-    pub fn require_table_database(&self, name: &QualifiedTable) -> Result<&DatabaseSnapshot> {
-        let database = self.database(&name.database)?;
-        if !self.permits_table(name) {
-            return Err(invalid(crate::errors::SCAN_IID_SCOPE,
-                "The held catalog does not admit this table",
-            ));
-        }
-        Ok(database)
-    }
     #[cfg(test)]
     pub(crate) fn shares_database_snapshots(&self, other: &Self) -> bool {
         Arc::ptr_eq(&self.databases, &other.databases)

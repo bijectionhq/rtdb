@@ -313,10 +313,6 @@ impl WitnessedTime {
         self.carry_unfolded(at, |unfolded| unfolded.folded_under(policy_floor))
     }
 
-    pub(crate) fn unfolded_rounds(&self, at: Lsn) -> Vec<rtdb_history::frame_header::IdleRound> {
-        self.carry_unfolded(at, Unfolded::round)
-    }
-
     pub(crate) fn peek_unfolded_rounds(&self) -> Vec<rtdb_history::frame_header::IdleRound> {
         let state = self.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         state.unfolded.iter().map(Unfolded::round).collect()

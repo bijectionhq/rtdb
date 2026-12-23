@@ -22,11 +22,6 @@ pub fn millis(duration: Duration) -> Millis {
     i64::try_from(duration.as_millis()).unwrap_or(i64::MAX)
 }
 
-/// True iff both [`ClockBounds`] envelopes are valid and `wider` componentwise covers `target`.
-pub const fn clock_bounds_covers(wider: ClockBounds, target: ClockBounds) -> bool {
-    wider.covers(target)
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct WireClockBounds {
@@ -255,11 +250,6 @@ impl TargetClockPolicy {
             Self::CellWide(bounds) => Self::CellWide(bounds.join(stronger)),
             Self::PoolPolicy(bounds) => Self::PoolPolicy(bounds.join(stronger)),
         }
-    }
-
-    /// True iff `witness.policy_floor()` componentwise covers this target's required bounds.
-    pub const fn is_covered_by(self, witness: &ForkTimeWitness) -> bool {
-        witness.covers(self.clock_bounds())
     }
 }
 

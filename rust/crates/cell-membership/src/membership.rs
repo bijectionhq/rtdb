@@ -436,18 +436,6 @@ impl RingExpiry {
         self.first_live(2 * index, start, half, from, now)
             .or_else(|| self.first_live(2 * index + 1, start + half, half, from, now))
     }
-
-    fn last_live_before(&self, before: usize, now: Millis) -> Option<usize> {
-        self.last_live(1, 0, self.leaves, before, now)
-    }
-
-    fn last_live(&self, index: usize, start: usize, len: usize, before: usize, now: Millis) -> Option<usize> {
-        if start >= before || self.latest[index] <= now { return None; }
-        if len == 1 { return Some(start); }
-        let half = len / 2;
-        self.last_live(2 * index + 1, start + half, half, before, now)
-            .or_else(|| self.last_live(2 * index, start, half, before, now))
-    }
 }
 
 impl PoolView {
@@ -719,19 +707,6 @@ impl PoolView {
             self.repair_expiry.first_live_from(start, now).or_else(|| self.repair_expiry.first_live_from(0, now))
                 .map(|index| self.nodes[index].clone())
         })
-    }
-
-    pub(crate) fn background_candidate_interval(&self, node: &NodeId, now: Millis) -> Option<(&str, &str)> {
-        if !self.is_fresh(now) { return None; }
-        let &mine = self.node_positions.get(node)?;
-        let current = &self.nodes[mine];
-        if !current.record.is_candidate(now, None) { return None; }
-        let len = self.nodes.len();
-        let lower = self.repair_expiry.last_live_before(mine, now)
-            .or_else(|| self.repair_expiry.last_live_before(len, now)).unwrap_or(mine);
-        let prior_live = if mine == lower { len } else { (mine + len - lower) % len };
-        let start = (mine + len - prior_live.max(K.min(len))) % len;
-        Some((self.nodes[start].key.ring.as_str(), current.key.ring.as_str()))
     }
 }
 

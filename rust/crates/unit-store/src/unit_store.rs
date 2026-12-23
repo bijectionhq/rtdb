@@ -405,11 +405,6 @@ impl UnitStore {
         leased.plaintext
     }
 
-    /// The same store, reading its units through `tiers`, which read `inner`.
-    pub fn with_read_tiers(self, tiers: Arc<ReadTiers>) -> Self {
-        Self { tiers: Some(tiers), ..self }
-    }
-
     /// The tiers `key` is read through, when it may be read from a copy.
     fn tiers(&self, key: &ObjectKey) -> Option<&Arc<ReadTiers>> {
         self.tiers.as_ref().filter(|_| is_unit(key))
