@@ -3018,7 +3018,7 @@ impl Reordering {
 
     /// Whether `refusal` orders its submission again after a wait ([`WriterHandle::reorder`]).
     pub(super) fn waits_on(refusal: &Anomaly) -> bool {
-        refusal.code == rtdb_tx::errors::BINDING_REPLAN || refusal.code == rtdb_tx::errors::RESERVATION_DEFERRED
+        refusal.code.is_one_of(&[rtdb_tx::errors::BINDING_REPLAN, rtdb_tx::errors::RESERVATION_DEFERRED])
     }
 
     fn deadline(&mut self, now: Tick, wall_micros: i64) -> Tick {

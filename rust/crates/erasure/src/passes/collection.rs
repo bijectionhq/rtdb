@@ -538,7 +538,7 @@ async fn reach_catalogs_with_cache(
 /// Whether a page of a catalog went, by the error that its read gave. A removal can puncture the page and stop before
 /// it deletes the page. The next pass then meets a page without its key, and has to get past it to delete it.
 fn birth_page_went(error: &Anomaly) -> bool {
-    error.code == rtdb_blob::error::MISSING_OBJECT || error.code == rtdb_blob::error::UNIT_UNREADABLE
+    error.code.is_one_of(&[rtdb_blob::error::MISSING_OBJECT, rtdb_blob::error::UNIT_UNREADABLE])
 }
 
 /// Which names a walk of a root follows.

@@ -323,7 +323,7 @@ impl BoundedCatalog {
     pub(super) async fn with_publication_pages(&self, base: u64, root: ObjectRef) -> Result<Option<Self>> {
         let (top, _) = match self.store.read_top(PageRef::from(root)).await {
             // A removal takes the key of the page before the page.
-            Err(error) if error.code == rtdb_blob::error::MISSING_OBJECT || error.code == rtdb_blob::error::UNIT_UNREADABLE => return Err(Anomaly::from_code(
+            Err(error) if error.code.is_one_of(&[rtdb_blob::error::MISSING_OBJECT, rtdb_blob::error::UNIT_UNREADABLE]) => return Err(Anomaly::from_code(
                 crate::errors::ROOT_COLLECTED, "The page of a published root was collected before this replay reached its record",
             )),
             read => read?,

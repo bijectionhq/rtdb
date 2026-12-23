@@ -421,7 +421,7 @@
       ],
       "require": {
         "the route reservation releases a terminal loser after receipt settlement": "(?s)let settlement = self\\.with_receipt\\(.*?let outcome = match settlement.*?else if matches!\\(outcome, LifecycleOutcome::Refused \\{ \\.\\. \\}\\) \\{\\s*self\\.records\\.abort_admitted_move\\(&self\\.cell, database, pool, order\\)\\.await\\?;",
-        "a move dispatch failure becomes a loser only on a refusal by its source": "(?s)async fn execute_selected_route_move.*?Err\\(error\\) if error\\.code == STANDING_STATE \\|\\| error\\.code == rtdb_writer::errors::WRITER_QUARANTINED\\s*\\|\\| error\\.code == rtdb_log::errors::HEAD_MOVED \\|\\| error\\.code == rtdb_cell_records::errors::MOVE_CONFLICT\\s*\\|\\| error\\.is_gone\\(\\) =>\\s*\\{\\s*self\\.refuse_move\\(source, database, &destination, &authority, budget\\)\\.await\\.ok_or\\(error\\)\\s*\\}\\s*outcome => outcome,"
+        "a move dispatch failure becomes a loser only on a refusal by its source": "(?s)async fn execute_selected_route_move.*?Err\\(error\\) if error\\.is_gone\\(\\) \\|\\| error\\.code\\.is_one_of\\(&\\[\\s*STANDING_STATE, rtdb_writer::errors::WRITER_QUARANTINED, rtdb_log::errors::HEAD_MOVED,\\s*rtdb_cell_records::errors::MOVE_CONFLICT,\\s*\\]\\) =>\\s*\\{\\s*self\\.refuse_move\\(source, database, &destination, &authority, budget\\)\\.await\\.ok_or\\(error\\)\\s*\\}\\s*outcome => outcome,"
       }
     },
     {

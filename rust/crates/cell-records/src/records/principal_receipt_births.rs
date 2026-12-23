@@ -643,7 +643,7 @@ impl ControlRecords {
                     scanned += 1;
                     continue;
                 }
-                Err(error) if is_per_row_decode_error(&error) => {
+                Err(error) if crate::errors::is_of_one_row(&error) => {
                     pass_incomplete = true;
                     deferred += 1;
                     last_processed = Some(full.clone());
@@ -908,12 +908,6 @@ pub fn not_admitted() -> Anomaly {
 /// A binding that nobody can establish now, and one that the asker may not hear of.
 pub fn unknown_birth() -> Anomaly {
     Anomaly::from_code(rtdb_store::errors::STORE, "The original receipt birth cannot be established").with_prior_use_unknown()
-}
-
-fn is_per_row_decode_error(error: &Anomaly) -> bool {
-    error.code == rtdb_store::errors::FORMAT_UNSUPPORTED
-        || error.code == rtdb_store::errors::CODEC
-        || error.code == rtdb_store::errors::KEY
 }
 
 fn decode_hex_bytes(hex: &str) -> Option<Vec<u8>> {

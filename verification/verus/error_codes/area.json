@@ -1,5 +1,5 @@
 {
-  "summary": "When two error codes are one: the same name, bound to the same kind. The equality of `Kind`, which its declaration derives, is assumed to be equality of its values.",
+  "summary": "When two error codes are one: the same name, bound to the same kind. The equality of `Kind`, which its declaration derives, is assumed to be equality of its values. Whether a code is one of several.",
   "caller_sources": [
     "rust/crates/value/src/error.rs",
     "rust/crates/database/src/errors.rs"
@@ -10,7 +10,9 @@
   "required_functions": {
     "proof::code::Code::is": "rust/crates/value/src/error/code.rs",
     "proof::code::same_kind": "rust/crates/value/src/error/code.rs",
-    "proof::laws::a_code_answers_for_itself_alone": "verification/verus/error_codes/laws.rs"
+    "proof::code::Code::is_one_of": "rust/crates/value/src/error/code.rs",
+    "proof::laws::a_code_answers_for_itself_alone": "verification/verus/error_codes/laws.rs",
+    "proof::laws::a_code_is_among_those_that_name_it": "verification/verus/error_codes/laws.rs"
   },
   "controls": {
     "the_kind_is_forgotten": {
@@ -43,6 +45,40 @@
         {
           "file": "rust/crates/value/src/error/code.rs",
           "function": "same_kind",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "only_the_first_code_counts": {
+      "defect": "A check against several codes answers for the first alone.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/error/code.rs",
+          "find": "if self.is(&codes[at]) { return true; }",
+          "replace": "if self.is(&codes[at]) { return at == 0; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/error/code.rs",
+          "function": "is_one_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_name_is_forgotten": {
+      "defect": "Every two codes of one kind are taken for one.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/error/code.rs",
+          "find": "self.name == other.name && same_kind(&self.kind, &other.kind)",
+          "replace": "same_kind(&self.kind, &other.kind)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/error/code.rs",
+          "function": "is",
           "category": "postcondition not satisfied"
         }
       ]

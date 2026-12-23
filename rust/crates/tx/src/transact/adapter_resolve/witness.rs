@@ -209,7 +209,7 @@ fn indexed_guard_basis(
     });
     match captured {
         Ok(basis) => Ok(Ok(basis)),
-        Err(error) if error.code == rtdb_typed::errors::INVALID_PREDICATE || error.code == rtdb_typed::errors::UNKNOWN_TABLE =>
+        Err(error) if error.code.is_one_of(&[rtdb_typed::errors::INVALID_PREDICATE, rtdb_typed::errors::UNKNOWN_TABLE]) =>
             Ok(Err(IndexedGuardError::InvalidPredicate)),
         Err(error) => Err(error),
     }

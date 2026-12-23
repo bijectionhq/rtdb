@@ -694,7 +694,7 @@ impl ControlRecords {
                     scanned += 1;
                     continue;
                 }
-                Err(error) if is_per_row_decode_error(&error) => {
+                Err(error) if crate::errors::is_of_one_row(&error) => {
                     pass_incomplete = true;
                     deferred += 1;
                     last_processed = Some(full.clone());
@@ -995,12 +995,6 @@ impl ControlRecords {
         self.sweep_expired_receipts_page(cell, &lease, page_limit, delete_limit)
             .await
     }
-}
-
-fn is_per_row_decode_error(error: &Anomaly) -> bool {
-    error.code == rtdb_store::errors::FORMAT_UNSUPPORTED
-        || error.code == rtdb_store::errors::CODEC
-        || error.code == rtdb_store::errors::KEY
 }
 
 #[cfg(test)]

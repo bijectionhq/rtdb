@@ -270,9 +270,10 @@ impl LifecycleDesk {
         &self, source: &Pool, name: Option<DatabaseName>, database: Db, destination: Pool, authority: MoveAuthority, budget: &DispatchBudget,
     ) -> Result<LifecycleOutcome> {
         match self.execute_admitted_pool_move(source, name, database, destination.clone(), authority.clone(), budget).await {
-            Err(error) if error.code == STANDING_STATE || error.code == rtdb_writer::errors::WRITER_QUARANTINED
-                || error.code == rtdb_log::errors::HEAD_MOVED || error.code == rtdb_cell_records::errors::MOVE_CONFLICT
-                || error.is_gone() =>
+            Err(error) if error.is_gone() || error.code.is_one_of(&[
+                STANDING_STATE, rtdb_writer::errors::WRITER_QUARANTINED, rtdb_log::errors::HEAD_MOVED,
+                rtdb_cell_records::errors::MOVE_CONFLICT,
+            ]) =>
             {
                 self.refuse_move(source, database, &destination, &authority, budget).await.ok_or(error)
             }

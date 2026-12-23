@@ -486,7 +486,7 @@ impl ControlRecords {
                 Some(RouteNameBinding::Claiming { database, pool: reserved, generation }) if *database == db && reserved == pool => {
                     let tag = current.as_ref().map(|current| &current.tag);
                     let route = match self.claim_database_route(cell, pool, db).await {
-                        Err(error) if error.code == crate::errors::POOL_CLOSED || error.code == crate::errors::MOVE_CONFLICT => {
+                        Err(error) if error.code.is_one_of(&[crate::errors::POOL_CLOSED, crate::errors::MOVE_CONFLICT]) => {
                             self.route_names().cas(&key, tag, &RouteNameBinding::Vacant { generation: *generation }).await?;
                             return Err(error);
                         }

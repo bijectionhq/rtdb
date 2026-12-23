@@ -570,7 +570,7 @@ fn integrity(message: &'static str) -> Anomaly {
 }
 
 fn register_error(error: Anomaly) -> Anomaly {
-    if error.code == rtdb_store::errors::CODEC || error.code == rtdb_store::errors::FORMAT_UNSUPPORTED {
+    if error.code.is_one_of(&[rtdb_store::errors::CODEC, rtdb_store::errors::FORMAT_UNSUPPORTED]) {
         return integrity("The committed founder register format is invalid");
     }
     error

@@ -2,6 +2,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{collections::BTreeMap, fmt, time::Duration};
 
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod code;
 pub use code::Code;
 mod diagnostics;

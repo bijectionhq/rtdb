@@ -538,7 +538,7 @@ async fn write_salted(
 
 /// Whether the refusal says that a name never takes these bytes: it is retired, or it holds others.
 fn is_spent_name(refusal: &Anomaly) -> bool {
-    refusal.code == rtdb_unit_store::retirement::ADMISSION_CLOSED || refusal.code == rtdb_blob::error::IMMUTABLE_OBJECT_CONFLICT
+    refusal.code.is_one_of(&[rtdb_unit_store::retirement::ADMISSION_CLOSED, rtdb_blob::error::IMMUTABLE_OBJECT_CONFLICT])
 }
 
 /// `None`, with nothing of the delta stored, where `published` is given and the delta ends in another root.

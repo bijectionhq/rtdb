@@ -776,7 +776,7 @@ pub async fn active_erases(
     };
     let short = match read {
         Ok(_) => None,
-        Err(error) if error.code == crate::errors::ERASE_LEDGER || error.code == crate::errors::MASKING_MARK_MISSING => Some(error),
+        Err(error) if error.code.is_one_of(&[crate::errors::ERASE_LEDGER, crate::errors::MASKING_MARK_MISSING]) => Some(error),
         Err(error) => return Err(error),
     };
     Ok(ActiveErases { listed, retired, short })

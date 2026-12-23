@@ -255,3 +255,9 @@ pub const WORKER_UNREACHABLE: Code =
 /// No live entry of the pool's membership admits the process that sends a job, or the entry cannot be read. Nothing was built.
 pub const WRITER_UNSEEN: Code = Code::new("rtdb.jobs/writer-unseen", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const FENCE_ENROLLED_CELL_MOVE: Code = Code::new("rtdb/fence-enrolled-cell-move", Kind::Forbidden(ForbiddenKind::FenceEnrolledCellMove));
+
+/// Whether a scan met one row that does not decode. It says nothing of the other rows of its page.
+pub(crate) fn is_of_one_row(error: &rtdb_value::error::Anomaly) -> bool {
+    use rtdb_store::errors::{CODEC, FORMAT_UNSUPPORTED, KEY};
+    error.code.is_one_of(&[FORMAT_UNSUPPORTED, CODEC, KEY])
+}

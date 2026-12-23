@@ -168,7 +168,7 @@ impl ControlRecords {
 
     /// Ends a claim that cannot go on and answers why. The fork is as it was prepared, and its expiry still finds it.
     async fn withdraw_claim(&self, pool: &Pool, db: Db, claimed: &Tagged<ForkDisposition>, why: Anomaly) -> Result<CasOutcome> {
-        if why.code != crate::errors::POOL_CLOSED && why.code != crate::errors::NAME_TAKEN { return Err(why); }
+        if !why.code.is_one_of(&[crate::errors::POOL_CLOSED, crate::errors::NAME_TAKEN]) { return Err(why); }
         match self.fork_dispositions().delete_tagged(&self.fork_disposition_key(pool, db)?, &claimed.tag).await? {
             rtdb_blob::DeleteOutcome::Conflict => Ok(CasOutcome::Conflict),
             _ => Err(why),
