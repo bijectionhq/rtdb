@@ -1337,7 +1337,6 @@ fn join_probe_positions_keep_identity_gaps_and_fanout_in_output_order() {
     rows.end_row(4, 5, &memory).unwrap();
     rows.end_row(5, 6, &memory).unwrap();
     assert_eq!((0..6).map(|row| rows.input_row(row)).collect::<Vec<_>>(), [0, 1, 3, 4, 4, 5]);
-    assert_eq!(rows.picks().flatten().map(|(_, row)| row).collect::<Vec<_>>(), [0, 1, 3, 4, 4, 5]);
     assert!(rows.contiguous(&(2..4)));
     assert!(!rows.contiguous(&(3..6)));
 

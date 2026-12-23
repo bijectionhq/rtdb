@@ -57,7 +57,9 @@ impl<T> RowRuns<T> {
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 #[allow(clippy::indexing_slicing, reason = "A caller names a run that it found here, and another one must not read as a run without rows.")]
 impl<T> RowRuns<T> {
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.well(), out.size() == 0, out.total() == 0))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures out.well(), out.size() == 0, out.total() == 0, out.items().len() == 0,
+    ))]
     pub fn new() -> Self { Self { runs: Vec::new() } }
 
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.size()))]

@@ -4062,6 +4062,18 @@ verification/verus/log_relief/laws.rs	-	verus	keep	r-w1-core	RTDB.Writer.LogReli
 verification/verus/log_relief/laws.rs	log_relief	verus	keep	r-w1-core	RTDB.Writer.LogRelief relief/settles/releases: the next step that releases retained log from ten facts of the load (log_relief)	design	active
 verification/verus/log_relief/proof.rs	-	verus	keep	r-w1-core	RTDB.Writer.LogRelief relief/settles/releases: the next step that releases retained log from ten facts of the load (log_relief)	design	active
 verification/verus/log_relief/proof.rs	log_relief	verus	keep	r-w1-core	RTDB.Writer.LogRelief relief/settles/releases: the next step that releases retained log from ten facts of the load (log_relief)	design	active
+rust/crates/columnar/src/probe_rows.rs	probe_rows	verus	keep	r-w4-query	Probe rows behind a join output: each output row reads the probe row that wrote it (probe_rows)	design	active
+rust/crates/columnar/src/join_positions.rs	probe_rows	verus	keep	r-w4-query	Probe rows behind a join output: each output row reads the probe row that wrote it (probe_rows)	design	active
+rust/crates/columnar/src/batch.rs	probe_rows	verus	keep	r-w4-query	Probe rows behind a join output: each output row reads the probe row that wrote it (probe_rows)	design	active
+rust/crates/query-operators/src/batch_join.rs	probe_rows	verus	keep	r-w4-query	Probe rows behind a join output: each output row reads the probe row that wrote it (probe_rows)	design	active
+rust/crates/columnar/src/row_runs.rs	probe_rows	verus	keep	r-w4-query	Probe rows behind a join output: each output row reads the probe row that wrote it (probe_rows)	design	active
+rust/crates/value/src/algebra/cut.rs	probe_rows	verus	keep	r-w4-query	Probe rows behind a join output: each output row reads the probe row that wrote it (probe_rows)	design	active
+verification/verus/probe_rows/area.json	-	verus	keep	r-w4-query	Probe rows behind a join output: each output row reads the probe row that wrote it (probe_rows)	design	active
+verification/verus/probe_rows/area.json	probe_rows	verus	keep	r-w4-query	Probe rows behind a join output: each output row reads the probe row that wrote it (probe_rows)	design	active
+verification/verus/probe_rows/laws.rs	-	verus	keep	r-w4-query	Probe rows behind a join output: each output row reads the probe row that wrote it (probe_rows)	design	active
+verification/verus/probe_rows/laws.rs	probe_rows	verus	keep	r-w4-query	Probe rows behind a join output: each output row reads the probe row that wrote it (probe_rows)	design	active
+verification/verus/probe_rows/proof.rs	-	verus	keep	r-w4-query	Probe rows behind a join output: each output row reads the probe row that wrote it (probe_rows)	design	active
+verification/verus/probe_rows/proof.rs	probe_rows	verus	keep	r-w4-query	Probe rows behind a join output: each output row reads the probe row that wrote it (probe_rows)	design	active
 rust/crates/value/src/bin_start.rs	bin_start	verus	keep	r-w4-query	The bin that SQL DATE_BIN puts an instant in starts at or before it (bin_start).	design	active
 rust/crates/lang/src/functions/temporal.rs	bin_start	verus	keep	r-w4-query	The bin that SQL DATE_BIN puts an instant in starts at or before it (bin_start).	design	active
 verification/verus/bin_start/area.json	-	verus	keep	r-w4-query	The bin that SQL DATE_BIN puts an instant in starts at or before it (bin_start).	design	active

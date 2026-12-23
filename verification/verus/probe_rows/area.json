@@ -1,0 +1,94 @@
+{
+  "summary": "The probe row that each output row of a join comes from: an output row reads the probe row that wrote it, a range that is lent as one span holds adjacent probe rows, and the spans of a range give its rows in order.",
+  "caller_sources": [
+    "rust/crates/columnar/src/join_positions.rs",
+    "rust/crates/columnar/src/batch.rs",
+    "rust/crates/query-operators/src/batch_join.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::probe_rows::ProbeRows::new": "rust/crates/columnar/src/probe_rows.rs",
+    "proof::probe_rows::ProbeRows::rows": "rust/crates/columnar/src/probe_rows.rs",
+    "proof::probe_rows::ProbeRows::end_row": "rust/crates/columnar/src/probe_rows.rs",
+    "proof::probe_rows::ProbeRows::push": "rust/crates/columnar/src/probe_rows.rs",
+    "proof::probe_rows::ProbeRows::run_at": "rust/crates/columnar/src/probe_rows.rs",
+    "proof::probe_rows::ProbeRows::placed": "rust/crates/columnar/src/probe_rows.rs",
+    "proof::probe_rows::ProbeRows::input_row": "rust/crates/columnar/src/probe_rows.rs",
+    "proof::probe_rows::ProbeRows::contiguous": "rust/crates/columnar/src/probe_rows.rs",
+    "proof::probe_rows::ProbeRows::first_run": "rust/crates/columnar/src/probe_rows.rs",
+    "proof::probe_rows::ProbeRows::span": "rust/crates/columnar/src/probe_rows.rs",
+    "proof::laws::an_ended_row_wrote_the_rows_up_to_its_end": "verification/verus/probe_rows/laws.rs"
+  },
+  "controls": {
+    "a_later_row_joins_the_identity": {
+      "defect": "A probe row that wrote one row after a probe row without a match is read as the row before it.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/probe_rows.rs",
+          "find": "if self.runs.count() == 0 && row == self.identity && count == 1 {",
+          "replace": "if self.runs.count() == 0 && count == 1 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/probe_rows.rs",
+          "function": "end_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_repeated_row_joins_the_identity": {
+      "defect": "The second output row of a probe row is read as the next probe row.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/probe_rows.rs",
+          "find": "if self.runs.count() == 0 && row == self.identity && count == 1 {",
+          "replace": "if self.runs.count() == 0 && row == self.identity {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/probe_rows.rs",
+          "function": "end_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_place_forgets_the_identity": {
+      "defect": "The place of a probe row is counted from the first run, so a range that starts in the identity is measured wrong.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/probe_rows.rs",
+          "find": "(self.identity + run, *self.runs.item(run))",
+          "replace": "(run, *self.runs.item(run))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/probe_rows.rs",
+          "function": "placed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_span_runs_past_the_range": {
+      "defect": "A span lends the whole run, also the rows past the range that was asked.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/probe_rows.rs",
+          "find": "let stop = if until < left { until } else { left };",
+          "replace": "let stop = until;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/probe_rows.rs",
+          "function": "span",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
