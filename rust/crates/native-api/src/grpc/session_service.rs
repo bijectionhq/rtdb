@@ -456,6 +456,11 @@ impl AdmittedRoutes for NativeService {
     fn refusal(_path: &str, status: Status) -> Status {
         status::map_status(status)
     }
+
+    /// A write may be with the writer at its deadline, so its key stays unsettled.
+    fn expired(path: &str, error: Anomaly) -> Status {
+        rtdb_wire::grpc::anomaly(if path == native_paths::TRANSACT { error.with_prior_use_unknown() } else { error })
+    }
 }
 
 /// The answer to a path this service does not serve.

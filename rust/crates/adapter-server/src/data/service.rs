@@ -62,7 +62,7 @@ use crate::protocol::{
     proto::{self, SubmitRequest, refusal::Reason},
     status::{
         cancelled_status, feed_effect, feed_status, forbidden_status, internal_status, read_status, status_from_anomaly,
-        RefusalVerbExt as _, status_before_handoff, status_from_external, status_from_refusal, unmet_requirement_status, unappended_write_status, unsettled_write_status, unavailable_status, unsupported_status,
+        RefusalVerbExt as _, status_before_handoff, status_from_external, status_from_refusal, unmet_requirement_status, unappended_write_status, unsettled_write_status, unavailable_status, unsupported_status, status_at_deadline,
     },
 };
 use rtdb_auth::chain::ChainAdmission;
@@ -94,7 +94,6 @@ use rtdb_adapter_api::typed::planning::{PlanSelector, plan_join_order_answer_to_
 
 /// The largest request or reply message the service decodes or encodes.
 pub const MAX_MESSAGE_BYTES: usize = crate::protocol::change_feed::MAX_GRPC_MESSAGE_BYTES;
-const GRPC_TIMEOUT_HEADER: &str = "grpc-timeout";
 const READ_INDEX_HEADER: &str = "x-rtdb-read-index-bin";
 const READ_INDEX_SIGNED_CUT_HEADER: &str = "x-rtdb-read-index-signed-cut-bin";
 const DEFAULT_DATA_SCAN_CONCURRENCY: usize = 64;
@@ -218,6 +217,8 @@ impl AdmittedRoutes for DataService {
             None => status_from_external(status, RefusalEffect::NotApplied),
         }
     }
+
+    fn expired(path: &str, error: Anomaly) -> Status { status_at_deadline(path, error) }
 }
 
 /// A typed read or a join plan, as far as it decides where it runs.
@@ -335,50 +336,6 @@ fn parse_traffic_lane(metadata: &MetadataMap) -> Result<TrafficLane, Status> {
         .map_err(|_| invalid_request_status("invalid x-bijection-traffic-lane metadata"))?;
     TrafficLane::parse(raw)
         .ok_or_else(|| invalid_request_status("invalid x-bijection-traffic-lane metadata"))
-}
-
-fn parse_grpc_timeout(metadata: &MetadataMap) -> Result<Option<Duration>, Status> {
-    let mut values = metadata.get_all(GRPC_TIMEOUT_HEADER).iter();
-    let Some(first) = values.next() else {
-        return Ok(None);
-    };
-    if values.next().is_some() {
-        return Err(invalid_request_status("duplicate grpc-timeout metadata"));
-    }
-    let raw = first
-        .to_str()
-        .map_err(|_| invalid_request_status("invalid grpc-timeout metadata"))?;
-    let Some((unit, digits)) = raw.as_bytes().split_last() else {
-        return Err(invalid_request_status("invalid grpc-timeout metadata"));
-    };
-    if digits.is_empty() || !digits.iter().all(u8::is_ascii_digit) {
-        return Err(invalid_request_status("invalid grpc-timeout metadata"));
-    }
-    let amount = std::str::from_utf8(digits)
-        .ok()
-        .and_then(|number| number.parse::<u64>().ok())
-        .ok_or_else(|| invalid_request_status("invalid grpc-timeout metadata"))?;
-    let duration = match unit {
-        b'H' => amount.checked_mul(3600).map(Duration::from_secs),
-        b'M' => amount.checked_mul(60).map(Duration::from_secs),
-        b'S' => Some(Duration::from_secs(amount)),
-        b'm' => Some(Duration::from_millis(amount)),
-        b'u' => Some(Duration::from_micros(amount)),
-        b'n' => Some(Duration::from_nanos(amount)),
-        _ => None,
-    }
-    .ok_or_else(|| invalid_request_status("invalid grpc-timeout metadata"))?;
-    Ok(Some(duration))
-}
-
-fn request_deadline(metadata: &MetadataMap, monotonic: &dyn Monotonic) -> Result<Option<Tick>, Status> {
-    let Some(timeout) = parse_grpc_timeout(metadata)? else {
-        return Ok(None);
-    };
-    if timeout.is_zero() {
-        return Err(deadline_exceeded_status(RefusalEffect::NotApplied));
-    }
-    Ok(Some(monotonic.now().saturating_add(timeout)))
 }
 
 fn remaining_deadline(monotonic: &dyn Monotonic, deadline: Option<Tick>, effect: RefusalEffect) -> Result<Option<Duration>, Status> {
@@ -846,9 +803,9 @@ impl DataService {
         require_features(metadata, self.supports_owner_feeds(), self.family_member_routing().is_some(), self.supports_owner_counters())
     }
 
-    pub(super) fn admit_controls(&self, metadata: &MetadataMap, acquire_scan_permit: bool) -> Result<RequestControls, Status> {
+    pub(super) fn admit_controls(&self, admitted: &Admitted, metadata: &MetadataMap, acquire_scan_permit: bool) -> Result<RequestControls, Status> {
         let lane = parse_traffic_lane(metadata)?;
-        let deadline = request_deadline(metadata, self.0.monotonic.as_ref())?;
+        let deadline = admitted.deadline();
         let scan_permit = if acquire_scan_permit {
             if let Some(cutoff) = deadline
                 && self.0.monotonic.now() >= cutoff
@@ -1283,7 +1240,7 @@ impl DataService {
     ) -> Result<Response<Replies<proto::ReadReply>>, Status> {
         self.require_features(request.metadata())?;
         let admitted = Admitted::of(&request)?;
-        let controls = self.admit_controls(request.metadata(), true)?;
+        let controls = self.admit_controls(&admitted, request.metadata(), true)?;
         let deadline = controls.deadline;
         if admitted.principal().reader_scope(&request.get_ref().database) != ReaderScope::Unrestricted {
             return Err(unsupported_status(rtdb_auth::ROW_VISIBILITY, "Typed reads require unrestricted row visibility"));
@@ -1478,7 +1435,7 @@ impl DataService {
     ) -> Result<Response<proto::PlanJoinOrderReply>, Status> {
         self.require_features(request.metadata())?;
         let admitted = Admitted::of(&request)?;
-        let controls = self.admit_controls(request.metadata(), true)?;
+        let controls = self.admit_controls(&admitted, request.metadata(), true)?;
         let deadline = controls.deadline;
         if admitted.principal().reader_scope(&request.get_ref().database) != ReaderScope::Unrestricted {
             return Err(unsupported_status(
@@ -1683,7 +1640,7 @@ impl DataService {
         self.require_features(request.metadata())?;
         use proto::changes_command::Command;
         let admitted = Admitted::of(&request)?;
-        let controls = self.admit_controls(request.metadata(), false)?;
+        let controls = self.admit_controls(&admitted, request.metadata(), false)?;
         let deadline = controls.deadline;
         let origin = admitted.origin();
         let (metadata, _, mut commands) = request.into_parts();
@@ -2008,7 +1965,7 @@ impl DataService {
         }
         self.require_features(request.metadata())?;
         let admitted = Admitted::of(&request)?;
-        let controls = self.admit_controls(request.metadata(), false)?;
+        let controls = self.admit_controls(&admitted, request.metadata(), false)?;
         let deadline = controls.deadline;
         let (metadata, _, mut requests) = request.into_parts();
         let Some(first) = run_until(&admitted, self.0.monotonic.as_ref(), deadline, requests.message(), RefusalEffect::NotApplied).await?
@@ -2132,7 +2089,7 @@ impl DataService {
     async fn sealed_changes(&self, request: Request<proto::SealedChangesRequest>) -> Result<Response<proto::SealedChangesReply>, Status> {
         self.require_features(request.metadata())?;
         let admitted = Admitted::of(&request)?;
-        let controls = self.admit_controls(request.metadata(), false)?;
+        let controls = self.admit_controls(&admitted, request.metadata(), false)?;
         let deadline = controls.deadline;
         read_right(&admitted)?;
         let origin = admitted.origin();
@@ -2166,7 +2123,7 @@ impl DataService {
     ) -> Result<Response<proto::SealedReadReply>, Status> {
         self.require_features(request.metadata())?;
         let admitted = Admitted::of(&request)?;
-        let controls = self.admit_controls(request.metadata(), true)?;
+        let controls = self.admit_controls(&admitted, request.metadata(), true)?;
         read_right(&admitted)?;
         let body = request.into_inner();
         let resume_bytes = body.resume_bytes();
@@ -2200,8 +2157,8 @@ impl DataService {
 
     async fn capabilities(&self, request: Request<proto::Empty>) -> Result<Response<proto::Capabilities>, Status> {
         self.require_features(request.metadata())?;
-        Admitted::of(&request)?;
-        let _controls = self.admit_controls(request.metadata(), false)?;
+        let admitted = Admitted::of(&request)?;
+        let _controls = self.admit_controls(&admitted, request.metadata(), false)?;
         Ok(Response::new(advertised_capabilities(self.supports_owner_feeds(), self.family_member_routing().is_some(), self.supports_owner_counters())))
     }
 }
@@ -2357,6 +2314,7 @@ impl DataService {
 mod tests {
     use super::*;
     use rtdb_budget::memory::MemoryBudget;
+    use rtdb_grpc::deadline::GRPC_TIMEOUT_HEADER;
 
     #[test]
     fn a_relay_refuses_a_page_below_its_certificate_or_of_another_database() {
@@ -4405,64 +4363,6 @@ mod tests {
     }
 
     #[test]
-    fn grpc_timeout_metadata_parses_units_fast_rejects_zero_and_rejects_malformed() {
-        let monotonic = rtdb_effects::system::monotonic();
-        let mut metadata = MetadataMap::new();
-        assert_eq!(parse_grpc_timeout(&metadata).unwrap(), None);
-        assert_eq!(request_deadline(&metadata, monotonic.as_ref()).unwrap(), None);
-
-        for (raw, expected) in [
-            ("2H", Duration::from_secs(7200)),
-            ("3M", Duration::from_secs(180)),
-            ("4S", Duration::from_secs(4)),
-            ("50m", Duration::from_millis(50)),
-            ("250u", Duration::from_micros(250)),
-            ("900n", Duration::from_nanos(900)),
-        ] {
-            metadata.insert(GRPC_TIMEOUT_HEADER, raw.parse().unwrap());
-            assert_eq!(parse_grpc_timeout(&metadata).unwrap(), Some(expected));
-            assert!(request_deadline(&metadata, monotonic.as_ref()).unwrap().is_some());
-        }
-
-        for zero in ["0n", "0u", "0m", "0S", "0M", "0H"] {
-            metadata.insert(GRPC_TIMEOUT_HEADER, zero.parse().unwrap());
-            let err = request_deadline(&metadata, monotonic.as_ref()).unwrap_err();
-            assert_eq!(err.code(), tonic::Code::DeadlineExceeded);
-            let anomaly = rtdb_wire::grpc::decode_status_anomaly(&err).unwrap();
-            assert_eq!(
-                anomaly.kind,
-                rtdb_value::error::Kind::Interrupted(rtdb_value::error::InterruptedKind::DeadlineExceeded),
-            );
-            let refusal = crate::protocol::status::decode_status_refusal(&err).unwrap();
-            assert_eq!(refusal.effect(), proto::refusal::Effect::NotApplied);
-        }
-
-        for bad in ["", "10", "10x", "-5m", "abc", "5 m"] {
-            metadata.insert(GRPC_TIMEOUT_HEADER, bad.parse().unwrap());
-            let err = parse_grpc_timeout(&metadata).unwrap_err();
-            assert_eq!(err.code(), tonic::Code::InvalidArgument, "{bad}");
-        }
-
-        metadata.insert(GRPC_TIMEOUT_HEADER, "5S".parse().unwrap());
-        metadata.append(GRPC_TIMEOUT_HEADER, "10S".parse().unwrap());
-        assert_eq!(parse_grpc_timeout(&metadata).unwrap_err().code(), tonic::Code::InvalidArgument);
-    }
-
-    #[tokio::test]
-    async fn a_subscription_whose_deadline_cannot_be_read_is_refused() {
-        let service = DataService::with_scan_admission(
-            Arc::new(NoDatabases), rtdb_effects::system::monotonic(), rtdb_effects::system::wall(), DataRoutes::Catalog, None,
-            LaneConcurrencyGate::new(LaneConcurrencyLimits::new(4, 2, 2, 1)),
-        );
-        for (timeout, code) in [("5x", tonic::Code::InvalidArgument), ("0m", tonic::Code::DeadlineExceeded)] {
-            let mut request = Request::new(proto::SubscribeGlobalChangesRequest::default());
-            request.metadata_mut().insert(GRPC_TIMEOUT_HEADER, timeout.parse().unwrap());
-            request.extensions_mut().insert(admitted_root().await);
-            assert_eq!(service.subscribe_global_changes(request).await.err().unwrap().code(), code, "{timeout}");
-        }
-    }
-
-    #[test]
     fn relayed_request_forwards_traffic_lane_and_tightens_remaining_grpc_timeout() {
         let monotonic = rtdb_effects::system::monotonic();
         let mut metadata = MetadataMap::new();
@@ -4541,7 +4441,10 @@ mod tests {
     }
 
     /// The admission of a local root caller, as the admission layer grants it.
-    async fn admitted_root() -> Admitted {
+    async fn admitted_root() -> Admitted { admitted_for(None).await }
+
+    /// The same admission, for a call that names `timeout`.
+    async fn admitted_for(timeout: Option<&str>) -> Admitted {
         use rtdb_auth::{AuthConfig, Authenticator};
         use rtdb_crypto::ConnectionProof;
         use rtdb_grpc::{admission::{AdmissionLayer, Route}, origin::RequestOrigin};
@@ -4554,6 +4457,9 @@ mod tests {
         let layer = AdmissionLayer::new(auth, None, &memory, wall, CancellationToken::new(), 4);
         let mut req = http::Request::builder().uri("/rtdb.data.v1.Data/Read").body(Body::empty()).unwrap();
         req.headers_mut().insert("authorization", "Basic cnRkYjo=".parse().unwrap());
+        if let Some(timeout) = timeout {
+            req.headers_mut().insert(GRPC_TIMEOUT_HEADER, timeout.parse().unwrap());
+        }
         req.extensions_mut().insert(RequestOrigin {
             remote: Some(std::net::SocketAddr::from(([127, 0, 0, 1], 9))),
             proof: ConnectionProof::Anonymous,
@@ -4566,6 +4472,7 @@ mod tests {
         impl NamedService for CaptureAdmitted { const NAME: &'static str = data_paths::SERVICE; }
         impl AdmittedRoutes for CaptureAdmitted {
             fn route(_path: &str) -> Option<Route> { Some(Route::Read) }
+            fn expired(path: &str, error: Anomaly) -> Status { status_at_deadline(path, error) }
         }
         impl tower::Service<http::Request<Body>> for CaptureAdmitted {
             type Response = http::Response<Body>;
@@ -4603,21 +4510,20 @@ mod tests {
             LaneConcurrencyGate::new(LaneConcurrencyLimits::new(4, 2, 2, 1)),
         );
 
-        // Expired grpc-timeout fast-rejects BEFORE acquiring any scan permit.
-        let mut expired = MetadataMap::new();
-        expired.insert(TRAFFIC_LANE_HEADER, "bulk".parse().unwrap());
-        expired.insert(GRPC_TIMEOUT_HEADER, "0m".parse().unwrap());
-        let err = service.admit_controls(&expired, true).err().unwrap();
+        // An expired call is refused before it acquires any scan permit.
+        let expired = admitted_for(Some("500m")).await;
+        service.0.monotonic.sleep_until(expired.deadline().unwrap()).await;
+        let err = service.admit_controls(&expired, &MetadataMap::new(), true).err().unwrap();
         assert_eq!(err.code(), tonic::Code::DeadlineExceeded);
         assert_eq!(service.scan_admission().snapshot().active_total(), 0);
 
+        let admitted = admitted_for(Some("1H")).await;
         // Saturate bulk (cap 2 of 4 total, 2 reserved for interactive).
         let mut bulk = MetadataMap::new();
         bulk.insert(TRAFFIC_LANE_HEADER, "bulk".parse().unwrap());
-        bulk.insert(GRPC_TIMEOUT_HEADER, "5S".parse().unwrap());
-        let b1 = service.admit_controls(&bulk, true).unwrap();
-        let b2 = service.admit_controls(&bulk, true).unwrap();
-        let bulk_overload = service.admit_controls(&bulk, true).err().unwrap();
+        let b1 = service.admit_controls(&admitted, &bulk, true).unwrap();
+        let b2 = service.admit_controls(&admitted, &bulk, true).unwrap();
+        let bulk_overload = service.admit_controls(&admitted, &bulk, true).err().unwrap();
         assert_eq!(bulk_overload.code(), tonic::Code::ResourceExhausted);
         assert_eq!(
             rtdb_wire::grpc::decode_status_anomaly(&bulk_overload).unwrap().overload(),
@@ -4627,16 +4533,15 @@ mod tests {
         // Interactive headroom (2 reserved slots) remains available under bulk saturation.
         let mut interactive = MetadataMap::new();
         interactive.insert(TRAFFIC_LANE_HEADER, "interactive".parse().unwrap());
-        interactive.insert(GRPC_TIMEOUT_HEADER, "5S".parse().unwrap());
-        let i1 = service.admit_controls(&interactive, true).unwrap();
-        let i2 = service.admit_controls(&interactive, true).unwrap();
+        let i1 = service.admit_controls(&admitted, &interactive, true).unwrap();
+        let i2 = service.admit_controls(&admitted, &interactive, true).unwrap();
         assert_eq!(service.scan_admission().snapshot().active_interactive, 2);
         assert_eq!(service.scan_admission().snapshot().active_bulk, 2);
 
         // Invalid lane header fails closed before touching scan permits.
         let mut invalid = MetadataMap::new();
         invalid.insert(TRAFFIC_LANE_HEADER, "priority-zero".parse().unwrap());
-        assert_eq!(service.admit_controls(&invalid, true).err().unwrap().code(), tonic::Code::InvalidArgument);
+        assert_eq!(service.admit_controls(&admitted, &invalid, true).err().unwrap().code(), tonic::Code::InvalidArgument);
 
         drop((b1, b2, i1, i2));
         assert_eq!(service.scan_admission().snapshot().active_total(), 0);

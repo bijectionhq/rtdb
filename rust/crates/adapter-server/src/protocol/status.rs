@@ -566,6 +566,13 @@ pub fn status_before_handoff(verb: Verb, error: Status) -> Status {
     }
 }
 
+/// The status that ends the call of `path` at its deadline, once its handler had the request. A call that can change
+/// something may have been handed on by then.
+pub(crate) fn status_at_deadline(path: &str, error: Anomaly) -> Status {
+    let reads = Verb::from_path(path).is_some_and(|verb| !verb.is_mutating());
+    status_from_anomaly(error, if reads { RefusalEffect::NotApplied } else { RefusalEffect::MayHaveApplied })
+}
+
 /// Re-evaluate a status's `Effect` for errors raised after handing off to a verb's backend.
 pub fn status_after_handoff(verb: Verb, error: Status) -> Status {
     if !verb.is_mutating() {

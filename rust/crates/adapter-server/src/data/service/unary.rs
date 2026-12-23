@@ -55,7 +55,7 @@ impl DataService {
     ) -> Result<UnaryRequest<R>, Status> {
         self.require_features(request.metadata())?;
         let admitted = Admitted::of(&request)?;
-        let controls = self.admit_controls(request.metadata(), matches!(budget, UnaryBudget::Read(_)))?;
+        let controls = self.admit_controls(&admitted, request.metadata(), matches!(budget, UnaryBudget::Read(_)))?;
         let egress = request.extensions().get::<Arc<StreamEgress>>().cloned();
         let (metadata, _, body) = request.into_parts();
         let _charge = match budget {

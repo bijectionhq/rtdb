@@ -3253,9 +3253,9 @@ class WriterShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "suspension", "data directory reads go directly to their evidence route",
-            ("let _controls = self.admit_controls(request.metadata(), false)?;\n"
+            ("let _controls = self.admit_controls(&admitted, request.metadata(), false)?;\n"
              "        Ok(Response::new(advertised_capabilities("),
-            (("let _controls = self.admit_controls(request.metadata(), false)?;\n"
+            (("let _controls = self.admit_controls(&admitted, request.metadata(), false)?;\n"
               "        self.heads(&Admitted::of(&request)?, None)?;\n"
               "        Ok(Response::new(advertised_capabilities("),),
         )

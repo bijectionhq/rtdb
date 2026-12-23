@@ -3,7 +3,7 @@
     {
       "paths": ["rust/crates/adapter-server/src/data/service.rs"],
       "require": {
-        "Data refuses the raw read response before routing or opening": "async fn read_with_report\\([\\s\\S]+?let admitted = Admitted::of\\(&request\\)\\?;\\s*let\\s*controls\\s*=\\s*self\\.admit_controls\\(request\\.metadata\\(\\),\\s*true\\)\\?;\\s*let\\s*deadline\\s*=\\s*controls\\.deadline;\\s*if admitted\\.principal\\(\\)\\.reader_scope\\(&request\\.get_ref\\(\\)\\.database\\) != ReaderScope::Unrestricted \\{\\s*return Err\\(unsupported_status\\(rtdb_auth::ROW_VISIBILITY,[^\\n]+\\)\\);\\s*\\}\\s*let egress"
+        "Data refuses the raw read response before routing or opening": "async fn read_with_report\\([\\s\\S]+?let admitted = Admitted::of\\(&request\\)\\?;\\s*let\\s*controls\\s*=\\s*self\\.admit_controls\\(&admitted,\\s*request\\.metadata\\(\\),\\s*true\\)\\?;\\s*let\\s*deadline\\s*=\\s*controls\\.deadline;\\s*if admitted\\.principal\\(\\)\\.reader_scope\\(&request\\.get_ref\\(\\)\\.database\\) != ReaderScope::Unrestricted \\{\\s*return Err\\(unsupported_status\\(rtdb_auth::ROW_VISIBILITY,[^\\n]+\\)\\);\\s*\\}\\s*let egress"
       }
     },
     {

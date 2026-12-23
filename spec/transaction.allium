@@ -250,7 +250,11 @@
 -- An ordered adapter submission binds to the log identity derived from its database.
 -- Transaction claims carry the bounded union of reads from the base and its staged overlays.
 -- Data RPCs parse x-bijection-traffic-lane (interactive, bulk or background, defaulting to interactive when absent and rejecting invalid or duplicate values) and incoming grpc-timeout deadlines, fast-rejecting expired deadlines before acquiring scan concurrency permits and forwarding the lane and tightened remaining timeout across peer relays.
--- Every Data RPC but FamilyRelayCapabilities reads that deadline, SubscribeGlobalChanges included, and a deadline that cannot be read refuses the call.
+-- The listener's admission reads that deadline once for every admitted Data, Cell, installation and native call, counts it from the arrival of the request head, and refuses a call whose deadline cannot be read or has already passed before the call reaches its service.
+-- The admission ends such a call at its deadline: it drops the handler or the rest of the answer stream, and the work the call started elsewhere is cancelled with it.
+-- A call that ends at its deadline answers DEADLINE_EXCEEDED with its typed error, before the transport can answer a bare CANCELLED.
+-- A call that can change something and ends at its deadline inside its service answers MAY_HAVE_APPLIED: a native Transact whose deadline passes leaves its retry key unsettled, and the caller asks TxStatus with the key or sends the same request again.
+-- The deadline ends only the caller's wait for a write that the writer has already taken, which can still apply.
 -- A stream ends with the deadline of its call, wherever it is served or relayed, and so does a read that one member asks of another for a call.
 -- A Data RPC judges each name in x-rtdb-require in every process that relays or serves it, before that process does the work.
 -- A Cell, installation or Maintenance call that names a feature which the serving process does not have is refused by that name before it is read, and so is one that names an admission.served-revision set.

@@ -48,7 +48,7 @@ pub const STATUS_BUSY: Code = Code::new(
     "rtdb.native/busy",
     Kind::Busy(BusyKind::Busy),
 );
-/// A foreign gRPC status without `rtdb-error-bin`, mapped by its status code.
+/// The deadline of a call passed, here or, on a foreign gRPC status without `rtdb-error-bin`, at the other side.
 pub const STATUS_DEADLINE_EXCEEDED: Code = Code::new(
     "rtdb.native/deadline-exceeded",
     Kind::Interrupted(InterruptedKind::DeadlineExceeded),

@@ -9,7 +9,7 @@
     {
       "paths": ["rust/crates/adapter-server/src/data/service.rs"],
       "require": {
-        "all successful read routes transfer the ingress admission into the bounded stream": "(?s)async fn read_with_report\\(.*?let controls = self\\.admit_controls\\(request\\.metadata\\(\\), true\\)\\?;.*?let charged = charge\\(admitted\\.memory\\(\\),.*?let response = self\\.route_read\\(.*?\\)\\.await\\?;\\s*Ok\\(response\\.map\\(\\|replies\\| Self::read_replies\\(replies, controls, charged,",
+        "all successful read routes transfer the ingress admission into the bounded stream": "(?s)async fn read_with_report\\(.*?let controls = self\\.admit_controls\\(&admitted,\\s*request\\.metadata\\(\\), true\\)\\?;.*?let charged = charge\\(admitted\\.memory\\(\\),.*?let response = self\\.route_read\\(.*?\\)\\.await\\?;\\s*Ok\\(response\\.map\\(\\|replies\\| Self::read_replies\\(replies, controls, charged,",
         "the outer read stream retains both obligations across its yields": "(?s)fn read_replies\\(.*?try_stream! \\{\\s*let _admission = \\(controls, charged\\);\\s*let mut replies = replies;.*?while let Some\\(reply\\) = replies\\.next\\(\\)\\.await.*?yield reply;",
         "live delivery stops on encoded page overflow": "(?s)let ceiling = request\\.get_ref\\(\\)\\.max_page_bytes;.*?self\\.read_with_report.*?while let Some\\(reply\\) = replies\\.next\\(\\)\\.await.*?bounded_read_page\\(page, ceiling\\).*?Outcome::Refusal\\(verbs::read_refusal_with_work.*?yield reply;\\s*break;"
       }

@@ -102,7 +102,7 @@ impl DataService {
     ) -> Result<Response<Replies<proto::GlobalChangesPage>>, Status> {
         self.require_features(request.metadata())?;
         let admitted = Admitted::of(&request)?;
-        let deadline = self.admit_controls(request.metadata(), false)?.deadline;
+        let deadline = self.admit_controls(&admitted, request.metadata(), false)?.deadline;
         let monotonic = Arc::clone(&self.0.monotonic);
         let (metadata, _, body) = request.into_parts();
         let bytes = body.encoded_len();

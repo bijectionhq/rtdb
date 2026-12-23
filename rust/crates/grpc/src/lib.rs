@@ -7,6 +7,7 @@
 pub mod admission;
 pub mod arrow;
 pub mod client;
+pub mod deadline;
 pub mod egress;
 mod errors;
 pub mod login;

@@ -12,10 +12,10 @@ use std::{convert::Infallible, pin::Pin, sync::Arc, task::{Context, Poll}};
 
 use rtdb_auth::{Authenticator, Principal, TrustRootLookup};
 use rtdb_budget::{memory::{MemoryBudget, MemoryReservation}, shares::{Share, Shares}};
-use logkeeper_contract::effects::WallClock;
+use logkeeper_contract::effects::{Tick, WallClock};
 use rtdb_value::error::{Anomaly, Overload};
 use rtdb_wire::grpc::anomaly;
-use tokio::sync::{OwnedSemaphorePermit, Semaphore};
+use tokio::{sync::{OwnedSemaphorePermit, Semaphore}, time::{Instant, timeout_at}};
 use tokio_util::sync::CancellationToken;
 use tonic::{Status, body::Body, server::NamedService};
 use tower::{Layer, Service, util::BoxCloneSyncService};
@@ -23,6 +23,7 @@ use tower::{Layer, Service, util::BoxCloneSyncService};
 use rtdb_auth::chain::ChainAdmission;
 
 use super::{
+    deadline,
     login::{self, Credentials, LoginPlaces},
     origin::{GATEWAY_RELAY_WITNESS_HEADER, ISOLATED_WATCH_FORWARD, RequestOrigin, routed_origin_refused},
     request_body::RequestMemory,
@@ -65,6 +66,10 @@ pub trait AdmittedRoutes {
     fn refusal(_path: &str, status: Status) -> Status {
         status
     }
+
+    /// The status that ends a call of `path` whose deadline passed with `error` after its handler had the request. A
+    /// write may have been handed on by then, so its status never says that it did not apply.
+    fn expired(path: &str, error: Anomaly) -> Status;
 }
 
 /// One admitted call: who it is for, the connection it arrived on, and the memory and cancellation it runs under.
@@ -76,6 +81,8 @@ pub struct Admitted {
     routed_delivery: bool,
     memory: Arc<MemoryBudget>,
     scope: Arc<CallScope>,
+    /// When the caller stops waiting.
+    deadline: Option<Tick>,
     /// The caller's place among its own calls; a watch session has none.
     _share: Option<Arc<ActorShare>>,
 }
@@ -110,6 +117,12 @@ impl Admitted {
     /// Whether a gateway routes this call's answers, so each answer is fenced by a routed cutoff.
     pub fn routed_delivery(&self) -> bool {
         self.routed_delivery
+    }
+
+    /// When the caller stops waiting for the call, as its `grpc-timeout` states. The admission ends the call then; a
+    /// handler reads it to answer more exactly, and to hand the rest of the time on.
+    pub fn deadline(&self) -> Option<Tick> {
+        self.deadline
     }
 
     /// The memory scope the call charges: the node's, or the bounded watch scope for a watch session.
@@ -323,7 +336,7 @@ impl AdmissionLayer {
         };
         let scope = scope(permit);
         let routed_delivery = delivery_route.is_some_and(|value| value == "forward" || value == ISOLATED_WATCH_FORWARD);
-        Ok(Entered::Caller(Admitted { principal, origin, routed_delivery, memory: Arc::clone(memory), scope, _share: share }))
+        Ok(Entered::Caller(Admitted { principal, origin, routed_delivery, memory: Arc::clone(memory), scope, deadline: None, _share: share }))
     }
 }
 
@@ -363,18 +376,39 @@ where
             if rtdb_effects::buggify!("grpc::delay_rpc_admission") {
                 rtdb_effects::yield_now().await;
             }
-            let admitted = layer.admission(request.headers(), request.extensions().get::<RequestOrigin>(), route).await;
-            match admitted {
-                Ok(Entered::Caller(admitted)) => {
+            let path = request.uri().path().to_owned();
+            let refused = |status| Ok(S::refusal(&path, status).into_http());
+            let deadline = match deadline::of_request(&request) {
+                Ok(deadline) => deadline,
+                Err(status) => return refused(status),
+            };
+            let admitted = if deadline.is_some_and(|end| end <= Instant::now()) {
+                Err(anomaly(deadline::exceeded()))
+            } else {
+                let logging_in = layer.admission(request.headers(), request.extensions().get::<RequestOrigin>(), route);
+                match deadline {
+                    None => logging_in.await,
+                    Some(end) => timeout_at(end, logging_in).await.unwrap_or_else(|_| Err(anomaly(deadline::exceeded()))),
+                }
+            };
+            let served = match admitted {
+                Ok(Entered::Caller(mut admitted)) => {
+                    admitted.deadline = deadline.map(|end| Tick::from_std(end.into_std()));
                     let memory = RequestMemory::admitted(admitted.memory());
                     request.extensions_mut().insert(admitted);
-                    inner.call(memory.meter(request, route == Route::Watch)).await
+                    inner.call(memory.meter(request, route == Route::Watch))
                 }
                 Ok(Entered::Public(call)) => {
                     request.extensions_mut().insert(call);
-                    inner.call(layer.0.unadmitted.meter(request, false)).await
+                    inner.call(layer.0.unadmitted.meter(request, false))
                 }
-                Err(status) => Ok(S::refusal(request.uri().path(), status).into_http()),
+                Err(status) => return refused(status),
+            };
+            let Some(end) = deadline else { return served.await };
+            let expired = S::expired(&path, deadline::exceeded());
+            match timeout_at(end, served).await {
+                Ok(answer) => answer.map(|response| deadline::bounded(response, end, expired)),
+                Err(_) => Ok(expired.into_http()),
             }
         })
     }
@@ -433,6 +467,10 @@ mod tests {
                 _ => None,
             }
         }
+
+        fn expired(path: &str, error: Anomaly) -> Status {
+            anomaly(if path == "/t.T/Write" { error.with_prior_use_unknown() } else { error })
+        }
     }
 
     impl Service<http::Request<Body>> for Probe {
@@ -447,7 +485,9 @@ mod tests {
         fn call(&mut self, request: http::Request<Body>) -> Self::Future {
             let admitted = request.extensions().get::<Admitted>().is_some();
             let public = request.extensions().get::<PublicCall>().is_some();
+            let hangs = request.headers().contains_key("x-hang");
             Box::pin(async move {
+                if hangs { std::future::pending::<()>().await; }
                 let mut response = http::Response::new(Body::empty());
                 response.headers_mut().insert("x-admitted", if admitted { "1" } else { "0" }.parse().unwrap());
                 response.headers_mut().insert("x-public", if public { "1" } else { "0" }.parse().unwrap());
@@ -506,6 +546,41 @@ mod tests {
         let mut service = layer().await.admit(Probe);
         let response = service.call(request("/t.T/Read", false, ConnectionProof::Anonymous)).await.unwrap();
         assert!(admitted(&response));
+    }
+
+    fn timed(path: &str, timeout: &str) -> http::Request<Body> {
+        let mut request = request(path, false, ConnectionProof::Anonymous);
+        request.headers_mut().insert(deadline::GRPC_TIMEOUT_HEADER, timeout.parse().unwrap());
+        request
+    }
+
+    #[tokio::test]
+    async fn a_call_ends_at_its_deadline_and_a_write_never_answers_that_it_did_not_apply() {
+        use rtdb_value::error::{InterruptedKind, Kind, OutcomeEffect};
+
+        let mut service = layer().await.admit(Probe);
+        for (path, effect) in [("/t.T/Read", OutcomeEffect::NotApplied), ("/t.T/Write", OutcomeEffect::MayHaveApplied)] {
+            let mut hanging = timed(path, "200m");
+            hanging.headers_mut().insert("x-hang", "1".parse().unwrap());
+            let ended = service.call(hanging).await.unwrap();
+            let status = Status::from_header_map(ended.headers()).unwrap();
+            assert_eq!(status.code(), tonic::Code::DeadlineExceeded, "{path}");
+            let error = rtdb_wire::grpc::decode_status_anomaly(&status).unwrap();
+            assert_eq!(error.kind, Kind::Interrupted(InterruptedKind::DeadlineExceeded));
+            assert_eq!(error.effect(), effect, "{path}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_call_whose_deadline_has_passed_or_cannot_be_read_never_reaches_the_service() {
+        let mut service = layer().await.admit(Probe);
+        for (timeout, code) in [("0m", tonic::Code::DeadlineExceeded), ("5x", tonic::Code::InvalidArgument)] {
+            for path in ["/t.T/Read", "/t.T/Public"] {
+                let refused = service.call(timed(path, timeout)).await.unwrap();
+                assert!(refused.headers().get("x-admitted").is_none(), "{path} {timeout}");
+                assert_eq!(Status::from_header_map(refused.headers()).unwrap().code(), code, "{path} {timeout}");
+            }
+        }
     }
 
     #[tokio::test]

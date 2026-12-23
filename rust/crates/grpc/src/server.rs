@@ -16,9 +16,10 @@ use rtdb_domain::{names::PoolName};
 use tokio::{io::{AsyncRead, AsyncWrite, ReadBuf}, sync::mpsc};
 use tokio_stream::wrappers::ReceiverStream;
 use tokio_util::sync::CancellationToken;
-use tonic::{service::Routes, transport::server::Connected};
+use tonic::{body::Body, service::Routes, transport::server::Connected};
+use tower::util::MapRequestLayer;
 
-use crate::{egress::AnswerConnection, origin::{CellIngressConnection, RequestOrigin}, router::GrpcPathRouter};
+use crate::{deadline::arrived, egress::AnswerConnection, origin::{CellIngressConnection, RequestOrigin}, router::GrpcPathRouter};
 
 #[derive(Clone)]
 pub(crate) struct ConnectionExtensions(pub http::Extensions);
@@ -151,8 +152,10 @@ where
     }
 
     async fn serve(self, router: GrpcPathRouter) -> Result<()> {
+        let mark: fn(http::Request<Body>) -> http::Request<Body> = arrived;
         let mut http = tonic::transport::Server::builder().http2_max_header_list_size(8192)
-            .http2_keepalive_interval(Some(KEEPALIVE)).http2_keepalive_timeout(Some(KEEPALIVE_ANSWER));
+            .http2_keepalive_interval(Some(KEEPALIVE)).http2_keepalive_timeout(Some(KEEPALIVE_ANSWER))
+            .layer(MapRequestLayer::new(mark));
         // Every path reaches the assembled router.
         let routes = Routes::default().into_axum_router().fallback_service(router);
         let incoming = ReceiverStream::new(self.connections).map(io::Result::Ok);

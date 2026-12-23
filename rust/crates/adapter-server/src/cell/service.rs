@@ -40,7 +40,7 @@ use crate::protocol::{
     RefusalEffect, Verb, anomaly_refusal, proto, requirement::require_known_features,
     status::{
         RefusalVerbExt, cancelled_status, forbidden_status, status_from_anomaly, status_from_external, status_from_refusal,
-        unauthorized_status, unsupported_status,
+        status_at_deadline, unauthorized_status, unsupported_status,
     },
     watch_bytes_refusal, watch_memory, watch_subscription_refusal,
 };
@@ -143,6 +143,8 @@ impl AdmittedRoutes for CellService {
     fn refusal(_path: &str, status: Status) -> Status {
         status_from_external(status, RefusalEffect::NotApplied)
     }
+
+    fn expired(path: &str, error: Anomaly) -> Status { status_at_deadline(path, error) }
 }
 
 fn pre(error: Anomaly) -> Status {

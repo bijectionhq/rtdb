@@ -47,7 +47,7 @@ impl DataService {
     ) -> Result<Response<Replies<proto::FamilyScanStep>>, Status> {
         self.require_features(request.metadata())?;
         let admitted = Admitted::of(&request)?;
-        let controls = self.admit_controls(request.metadata(), true)?;
+        let controls = self.admit_controls(&admitted, request.metadata(), true)?;
         let egress =
             rtdb_grpc::router::require_egress(request.extensions())?
                 .clone();

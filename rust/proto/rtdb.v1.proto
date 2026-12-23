@@ -24,6 +24,10 @@ import "rtdb.session.v1.proto";
 // A Query or Changes reply is Arrow IPC stream messages, one per `arrow_ipc` frame (the schema first, then dictionary
 // and record batches), whose bytes concatenate to an Arrow IPC stream, ended by one trailer frame. A refusal is the
 // gRPC status with `rtdb-error-bin` (rtdb.error.v1.Error).
+//
+// `grpc-timeout` bounds every call, counted from its arrival. The call ends with DEADLINE_EXCEEDED, and a stream drops
+// the rest of its answer. A Transact that ends so may still apply: ask TxStatus with its retry key, or send the same
+// request again. A `grpc-timeout` that cannot be read is refused.
 service Rtdb {
   rpc Capabilities(CapabilitiesRequest) returns (rtdb.session.v1.Capabilities);
   rpc Query(QueryRequest) returns (stream QueryFrame);
