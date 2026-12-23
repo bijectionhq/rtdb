@@ -173,13 +173,23 @@ impl<'a> Reader<'a> {
         self.snapshot.trie_entries(table)
     }
 
+    /// Opens one file with those of its pages that may hold a version of the cut's system time or an earlier one. The cut
+    /// admits no other, so a row that was written often since costs a read at an old cut no page of its later versions.
+    pub(super) async fn open_history_file(
+        &self, slug: &rtdb_format::table_keys::TableSlug, trie: &CatalogTrie,
+    ) -> Result<super::super::page_reader::KeyedTrie> {
+        let mut keyed = super::super::page_reader::KeyedTrie::open(self.storage, &self.memory, slug, trie).await?;
+        keyed.show_at(self.cut.system_time, &self.memory)?;
+        Ok(keyed)
+    }
+
     pub(super) async fn open_history_files(
         &self, table: &TableRef, tries: &[&CatalogTrie],
     ) -> Result<Vec<super::super::page_reader::KeyedTrie>> {
         let mut keyed = Vec::with_capacity(tries.len());
         if let Some(entry) = self.snapshot.table_entry(table) {
             for trie in tries {
-                keyed.push(super::super::page_reader::KeyedTrie::open(self.storage, &self.memory, &entry.slug, trie).await?);
+                keyed.push(self.open_history_file(&entry.slug, trie).await?);
             }
         } else if !tries.is_empty() {
             return Err(Anomaly::from_code(crate::errors::CORRUPT_PAGE, "Seek files have no table directory entry"));
@@ -1191,9 +1201,10 @@ impl<'a> Reader<'a> {
                 });
                 for (header, row, ordinal) in located {
                     if live_closure.as_ref().is_some_and(|kept| !kept.contains(&(segment_at, ordinal))) { continue; }
+                    // A version that the cut does not admit is none of this read's: the ones written since are not charged to it.
+                    if !admitted(header) { continue; }
                     if let Some(allowance) = allowance.as_deref_mut() { allowance.examine_history_header()?; }
                     if !history.wants(&header) { break; }
-                    if !admitted(header) { continue; }
                     let Some(event) = open(row.batch.view(), row.row, header)? else { continue; };
                     history.offer(event, &mut |event| retain(event, &mut allowance))?;
                 }
@@ -1831,7 +1842,7 @@ mod batch_tests {
         let pages: Vec<_> = [Some((0, 3)), Some((3, 5)), None, Some((8, 9)), Some((1, 2)), Some((1, 7))]
             .into_iter().enumerate().map(|(page, bounds)| KeyedPage {
                 page, keys: None, iids: bounds.map(|(a, b)| (iid(a), iid(b))),
-                times: crate::persisted::page_times::PageTimes { max_system_from: None, valid: None },
+                times: crate::persisted::page_times::PageTimes { min_system_from: None, max_system_from: None, valid: None },
             }).collect();
         for mask in 0..1024 {
             let probes: Vec<_> = (0..10).filter(|&n| mask & (1 << n) != 0).map(iid).collect();

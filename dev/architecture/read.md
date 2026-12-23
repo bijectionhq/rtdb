@@ -301,6 +301,7 @@ The seek still uses key bounds to determine which pages can nominate an addition
 A bounded binary row window uses the snapshot's live key directory and the same authenticated file bounds for forward storage-key seeks.
 Every nominated identity counts against the window, including one with no surviving version at the cut.
 Exact binary point seeks on typed tables derive their physical IID, prune non-matching tries and leaf pages via IID bounds and authenticated per-leaf membership blocks, and resolve directly from history pages newest-first across runs without decoding a nomination pass.
+A read at an older cut leaves out each page whose oldest system time is after the cut, and examines no live header that the cut does not admit, so the versions written since cost it nothing of its allowance.
 Live nominations, retained history versions, and examined live history headers each have a limit of the page size plus one default trie block.
 Before decoding a new persisted block body the reader charges its Arrow row count to a separate persisted-block allowance scaled to the page limit and clamped across IID-partitioned leaf blocks, returning `rtdb.read/row-page-unbounded` if a layout or history exceeds either allowance.
 `typed.primary-rows` opts into `Query.primary_rows`, which uses the same evaluator for embedded and hosted reads.

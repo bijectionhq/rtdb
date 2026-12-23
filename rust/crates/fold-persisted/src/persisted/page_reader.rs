@@ -2052,6 +2052,8 @@ pub(crate) struct KeyedTrie {
     file: PageReader,
     pub(crate) pages: Arc<[KeyedPage]>,
     _metadata: OpenedTrieMetadata,
+    /// The memory of `pages` where they are not the ones that the file's metadata holds.
+    _shown: Option<Arc<MemoryReservation>>,
 }
 
 /// One data page's bounds; `None` where its statistics record none, so that it may hold any key or any IID.
@@ -2089,7 +2091,10 @@ fn extract_keyed_pages(metadata: &MetadataFile) -> Result<Arc<[KeyedPage]>> {
         let iids = statistics.root_column("_iid").and_then(|column| column.byte_bounds())
             .and_then(|(min, max)| Some((Iid(min.try_into().ok()?), Iid(max.try_into().ok()?))));
         let times = statistics.times();
-        let times = PageTimes { max_system_from: times.most_system_from, valid: times.least_valid_from.zip(times.most_valid_to) };
+        let times = PageTimes {
+            min_system_from: times.least_system_from, max_system_from: times.most_system_from,
+            valid: times.least_valid_from.zip(times.most_valid_to),
+        };
         let leaf = KeyedPage { page: *data_page_index, keys, iids, times };
         pages.entry(*data_page_index).and_modify(|page| page.widen(&leaf)).or_insert(leaf);
     }
@@ -2141,7 +2146,7 @@ impl KeyedTrie {
                 file = file.with_metadata(&metadata, cached.data_format == rtdb_format::DataFormat::ArrowIpc, memory)?;
                 let membership = cached.point.as_ref()
                     .and_then(|point| MembershipReader::new(meta_key, cached.length, point, Some(digest)));
-                return Ok(Self { membership, file, pages: Arc::clone(&cached.pages), _metadata: metadata });
+                return Ok(Self { membership, file, pages: Arc::clone(&cached.pages), _metadata: metadata, _shown: None });
             }
 
             let cache_limit = storage.budget().decoded_cache().max_bytes();
@@ -2223,7 +2228,7 @@ impl KeyedTrie {
                 file = file.with_metadata(&metadata, data_format == rtdb_format::DataFormat::ArrowIpc, memory)?;
                 let membership = point_dir.as_ref()
                     .and_then(|point| MembershipReader::new(meta_key, length, point, Some(digest)));
-                return Ok(Self { membership, file, pages, _metadata: metadata });
+                return Ok(Self { membership, file, pages, _metadata: metadata, _shown: None });
             }
         }
 
@@ -2233,7 +2238,16 @@ impl KeyedTrie {
         file = file.with_metadata(&metadata, require_directory, memory)?;
         let membership = metadata.point.as_ref()
             .and_then(|point| MembershipReader::new(meta_key, metadata.length, &point.directory, meta_digest));
-        Ok(Self { membership, file, pages, _metadata: metadata })
+        Ok(Self { membership, file, pages, _metadata: metadata, _shown: None })
+    }
+
+    /// Leaves out the pages whose versions all begin after `cut`.
+    pub(crate) fn show_at(&mut self, cut: Timestamp, memory: &Arc<MemoryBudget>) -> Result<()> {
+        if self.pages.iter().all(|page| page.times.may_show_at(cut)) { return Ok(()); }
+        let bytes = self.pages.iter().filter(|page| page.times.may_show_at(cut)).map(KeyedPage::memory_bytes).sum();
+        self._shown = Some(memory.reserve(bytes)?);
+        self.pages = self.pages.iter().filter(|page| page.times.may_show_at(cut)).cloned().collect();
+        Ok(())
     }
 
     pub(super) async fn admits_points(&self, page: usize, keys: &[Iid], memory: &Arc<MemoryBudget>) -> Result<bool> {

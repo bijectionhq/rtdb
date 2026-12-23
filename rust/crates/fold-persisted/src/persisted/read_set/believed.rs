@@ -9,7 +9,7 @@ use rtdb_format::{metadata::iid_path::path_contains, table_keys::TableSlug};
 use super::*;
 use crate::persisted::{
     cold_manifests::matching_cold_tries,
-    page_reader::{KeyedTrie, point_cancelled, route_pages},
+    page_reader::{point_cancelled, route_pages},
     point_routes::Files,
     visible::BelievedHistory,
 };
@@ -119,7 +119,7 @@ impl Reader<'_> {
         }
         // More pages than rows: the file parts the history of a row by time, and the newest page comes first.
         drop(routed);
-        let mut keyed = KeyedTrie::open(self.storage, &self.memory, slug, file).await?;
+        let mut keyed = self.open_history_file(slug, file).await?;
         let mut pages: Vec<_> = matching_pages(&keyed.pages, &open)
             .map(|page| (page.page, page.iids, page.times.max_system_from))
             .collect();
@@ -302,6 +302,53 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_read_at_an_old_cut_opens_no_page_of_the_hundred_thousand_versions_written_since() {
+        let store = Store::new();
+        let pages = (0..100).map(|page| {
+            (1..=1_000).rev().map(|at| version(page * 1_000 + at, Interval::ALL, put(at))).collect()
+        }).collect();
+        let snapshot = store.snapshot(vec![store.file(1, dated(100_000), pages).await]);
+        for cut in [500, 1_000, 1_500] {
+            let (storage, io) = store.storage.observe_io();
+            let mut reader = Reader::whole(snapshot.clone(), &storage, Arc::clone(&store.memory));
+            reader.cut.system_time = Timestamp(cut);
+            let events = reader.believed_histories(&store.table, &[ROW], &mut |_| Ok(())).await.unwrap().remove(0);
+            assert_eq!(events.iter().map(|event| event.system_from.0).collect::<Vec<_>>(), [cut]);
+            assert!(io.visited_pages() <= 2, "the page of the cut, and the next one where its rounded bound meets the cut");
+
+            let tries = reader.history_files(&store.table).unwrap();
+            let mut keyed = reader.open_history_files(&store.table, &tries).await.unwrap();
+            let mut allowance = RowWindowAllowance::new(std::num::NonZeroUsize::MIN);
+            let mut decoded = BTreeMap::new();
+            let histories = reader.seek_histories(
+                &store.table, &tries, &mut keyed, &[ROW], &mut decoded, SeekVersions::Visible, Some(&mut allowance),
+                &|page: &EventBatch, row, _: EventHeader| page.read_event(row).map(Some), &mut |_| Ok(()),
+            ).await.unwrap();
+            assert_eq!(histories[0].iter().map(|event| event.system_from.0).collect::<Vec<_>>(), [cut]);
+            assert!(decoded.len() <= 2, "a bounded read of one row is not refused for the age of its cut");
+        }
+    }
+
+    #[tokio::test]
+    async fn the_position_decides_between_two_versions_of_the_cuts_own_time() {
+        let store = Store::new();
+        let placed = |position| StoredEvent {
+            position: Some(EventPosition { transaction: TxId(position), ordinal: 0 }), ..version(1_000, Interval::ALL, put(position))
+        };
+        let files = vec![
+            store.file(1, current(10), vec![vec![placed(10)]]).await,
+            store.file(2, TrieKey::l0(Version(11)).unwrap(), vec![vec![placed(11)]]).await,
+        ];
+        for at in [10, 11] {
+            let mut reader = Reader::whole(store.snapshot(files.clone()), &store.storage, Arc::clone(&store.memory));
+            reader.cut.system_time = Timestamp(1_000);
+            reader.position = at;
+            let events = reader.believed_histories(&store.table, &[ROW], &mut |_| Ok(())).await.unwrap().remove(0);
+            assert_eq!(events.iter().map(|event| event.operation.clone()).collect::<Vec<_>>(), [put(at)]);
+        }
+    }
+
+    #[tokio::test]
     async fn an_erased_row_opens_one_file_of_its_history() {
         let store = Store::new();
         let mut files = Vec::new();
@@ -339,7 +386,8 @@ mod tests {
             for (part, events) in parts.into_iter().enumerate() {
                 let Some(last) = events.first().map(|event| event.system_from.0 as u64) else { continue };
                 let key = if part == 0 { dated(last) } else { TrieKey::l0(Version(last)).unwrap() };
-                let mut file = store.file(10 + round * 3 + part as u64, key, vec![events.clone()]).await;
+                let pages = if part == 0 { events.rchunks(3).map(<[_]>::to_vec).collect() } else { vec![events.clone()] };
+                let mut file = store.file(10 + round * 3 + part as u64, key, pages).await;
                 // A restore undid what this file holds above the cut.
                 let undid = (round % 2 == 1 && part != 0).then(|| next(count as u64) as i64);
                 if let Some(cut) = undid {
@@ -350,7 +398,12 @@ mod tests {
             }
             let whole = store.whole(files.clone()).await;
             assert_eq!(whole.len(), stand, "an undone version is not read");
-            assert_eq!(store.read(files).await.0, visible::believed(&whole));
+            assert_eq!(store.read(files.clone()).await.0, visible::believed(&whole));
+            let mut reader = Reader::whole(store.snapshot(files), &store.storage, Arc::clone(&store.memory));
+            reader.cut.system_time = Timestamp(1 + next(count as u64) as i64);
+            let older = reader.point_histories(&store.table, &[ROW], &mut |_| Ok(())).await.unwrap().remove(0);
+            let standing = reader.believed_histories(&store.table, &[ROW], &mut |_| Ok(())).await.unwrap().remove(0);
+            assert_eq!(standing, visible::believed(&older), "a page left out for the cut held a version that it admits");
         }
     }
 }
