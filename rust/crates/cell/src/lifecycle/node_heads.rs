@@ -23,7 +23,7 @@ use rtdb_value::coord::{TerminalCut, Version};
 use super::drop_park_step::{AfterFailedPark, after_failed_park};
 use super::ledger_loss::LedgerReads;
 use super::pool_heads::{PoolHeads, RetireOutcome};
-use super::seats::{Reopening, Rolled, Seats};
+use super::seats::{KeptLook, Reopening, Rolled, Seats};
 use super::tenure::Permit;
 use crate::PoolLogs;
 use crate::decide::Place;
@@ -109,6 +109,16 @@ impl HeadAuthority for NodeHeads {
         self.seats.locate(db).await
     }
 
+    async fn apply_seal_again(&self, db: Db, op: SealOp, kept: &mut KeptLook) -> Result<SealOutcome> {
+        let SealOp::Seat { expected_version, permit, writer_epoch, next_standing } = op else { return self.apply_seal(db, op).await };
+        let seated = self.seats.seat(db, expected_version, permit, writer_epoch, &next_standing, kept).await;
+        match &seated {
+            Ok(_) => self.seats.opened(db),
+            Err(refused) => self.seats.report_refused_open(db, refused),
+        }
+        seated
+    }
+
     async fn apply_seal(&self, db: Db, op: SealOp) -> Result<SealOutcome> {
         match op {
             SealOp::RecordQuarantine { mark } => self.heads.record_quarantine(db, mark).await,
@@ -121,14 +131,7 @@ impl HeadAuthority for NodeHeads {
             SealOp::CommitStanding { expected_version, next_standing } => {
                 self.heads.commit_standing(db, expected_version, &next_standing).await
             }
-            SealOp::Seat { expected_version, permit, writer_epoch, next_standing } => {
-                let seated = self.seats.seat(db, expected_version, permit, writer_epoch, &next_standing).await;
-                match &seated {
-                    Ok(_) => self.seats.opened(db),
-                    Err(refused) => self.seats.report_refused_open(db, refused),
-                }
-                seated
-            }
+            seat @ SealOp::Seat { .. } => self.apply_seal_again(db, seat, &mut KeptLook::default()).await,
             SealOp::Park { expected_version, standing } => {
                 let parked = self.seats.park_selected(db, logkeeper_contract::HeadVersion(expected_version), &standing).await?;
                 Ok(parked.sealed())

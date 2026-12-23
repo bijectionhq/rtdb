@@ -55,7 +55,7 @@ impl Seats {
     }
 
     /// Seals over the home of `db` at the writer `epoch`, once one exact read proves that writer gone. Answers what the head records.
-    async fn seal_absent(&self, db: Db, epoch: WriterEpoch, wall: &dyn WallClock) -> Result<Lsn> {
+    pub(super) async fn seal_absent(&self, db: Db, epoch: WriterEpoch, wall: &dyn WallClock) -> Result<Lsn> {
         let observed = self.observe(db).await?.ok_or_else(registers_unavailable)?;
         if observed.writer_epoch != epoch { return Err(registers_unavailable()); }
         // A quarantined head waits for its resolution. The seal refuses a mark that lands after this read,

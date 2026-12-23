@@ -35,7 +35,7 @@ use crate::lifecycle::pool_heads::RetireOutcome;
 use crate::peer::node::HostLifecycleRead;
 use rtdb_value::coord::{Lsn, TerminalCut, Version, WriterEpoch};
 use rtdb_cell_records::restore_points::RestorePoints;
-use crate::lifecycle::seats::{Reopening, Rolled};
+use crate::lifecycle::seats::{KeptLook, Reopening, Rolled};
 use crate::lifecycle::started::StartedActs;
 use crate::lifecycle::tenure::Permit;
 use crate::residency::{Residency, Tenancy, TenancyState};
@@ -365,6 +365,9 @@ pub trait HeadAuthority: Send + Sync {
     /// The committed head's version and where it is from this node; `None` when `db` does not exist.
     async fn locate(&self, db: Db) -> Result<Option<(u64, Place)>>;
     async fn apply_seal(&self, db: Db, op: SealOp) -> Result<SealOutcome>;
+    /// [`Self::apply_seal`] for one try of a wake. An authority that looks before it seals keeps the look in `kept` for the
+    /// next try.
+    async fn apply_seal_again(&self, db: Db, op: SealOp, _kept: &mut KeptLook) -> Result<SealOutcome> { self.apply_seal(db, op).await }
     async fn selected_drop(&self, db: Db, version: u64) -> Result<DropEvidence>;
     async fn selected_loss(&self, db: Db, version: u64) -> Result<LossOrder>;
     /// Whether `evidence` shows the hot segment of `db`'s head at `version` lost, judged before the declaration waits,

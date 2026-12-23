@@ -23,7 +23,7 @@ use rtdb_cell_membership::dispatch::DispatchBudget;
 use crate::head_evidence::{self, NameGone};
 use crate::lifecycle::dispatch_unavailable;
 use crate::lifecycle::tenure::Permit;
-use crate::lifecycle::seats::{Reopening, Rolled, Seats, seat_grant, seat_kind, standing_floor};
+use crate::lifecycle::seats::{KeptLook, Reopening, Rolled, Seats, seat_grant, seat_kind, standing_floor};
 use crate::seat::SeatKind;
 use crate::residency::Tenancy;
 
@@ -227,6 +227,7 @@ impl LifecycleActs {
         // A handoff pins a Hot head, which carries no restore.
         if handed.is_none() { self.heads.settle_standing_restore(db).await?; }
         let mut silence_waits = 0;
+        let mut kept = KeptLook::default();
         let mut moved = 0;
         while moved < WAKE_ATTEMPTS {
             // An attempt whose writer opened, equivocated and then lost its seat left its report here.
@@ -264,7 +265,7 @@ impl LifecycleActs {
                 writer_epoch: standing_floor(&standing),
                 next_standing: standing,
             };
-            let outcome = match self.heads.apply_seal(db, seat).await {
+            let outcome = match self.heads.apply_seal_again(db, seat, &mut kept).await {
                 Ok(outcome) => outcome,
                 Err(error) if error.is(&Kind::Conflict(ConflictKind::HeadMoved)) => {
                     if handed.is_some() { return Err(error); }

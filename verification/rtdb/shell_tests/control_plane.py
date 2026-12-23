@@ -4436,7 +4436,7 @@ class ControlPlaneShellTests(ShellCase):
             ("an order over a head that nobody can suspend ends only an epoch without a commit",
              "(tail.is_some() || committed.sealed_at != committed.writer_epoch)", ("tail.is_some()", "true")),
             ("a seat reads the way below the head before any seal replaces it, and the seal is over that head",
-             "let looked = self.look(db, &log, &current.head).await?;", ("let looked = todo!();",)),
+             "None => self.look(db, &log, &current.head).await?,", ("None => todo!(),",)),
             ("a seat reads the way below the head before any seal replaces it, and the seal is over that head",
              "if !way.is_of(decided.version) {", ("if false {",)),
             ("the empty segment of a Drop is sealed over the head that was judged, and keeps no writer",

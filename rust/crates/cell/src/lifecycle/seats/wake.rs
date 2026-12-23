@@ -11,6 +11,17 @@ pub(super) struct Looked {
     head: Head,
 }
 
+/// The look of a seat that was refused because the old writer is not silent, for the next try over the same head. It lives as
+/// long as the attempts of one wake.
+#[derive(Default)]
+pub struct KeptLook(Option<Looked>);
+
+impl KeptLook {
+    fn take_at(&mut self, version: HeadVersion) -> Option<Looked> {
+        self.0.take().filter(|looked| looked.way.is_of(version))
+    }
+}
+
 impl Seats {
     /// Seals `db`'s head at `expected_version` to `Hot{me}` and opens its writer under the grant `next_standing`
     /// admits ([`seat_kind`], [`seat_grant`]). `next_standing` is the standing its caller read and decided on: a seat
@@ -20,8 +31,10 @@ impl Seats {
     ///
     /// `permit` is what its caller established about the writer it replaces. [`SealOver::admit`] judges it here, against
     /// the head the seal compares.
+    ///
+    /// `kept` is the look of the try before, which this one uses while the head has the same version.
     pub async fn seat(
-        &self, db: Db, expected_version: u64, permit: Permit, writer_epoch: u64, next_standing: &Standing,
+        &self, db: Db, expected_version: u64, permit: Permit, writer_epoch: u64, next_standing: &Standing, kept: &mut KeptLook,
     ) -> Result<SealOutcome> {
         let expected = HeadVersion(expected_version);
         let kind = seat_kind(next_standing);
@@ -83,7 +96,10 @@ impl Seats {
         };
         // The seal takes the head away, so what it opens is read first. A refusal leaves the head as it is, for a later try,
         // another node or another build.
-        let looked = self.look(db, &log, &current.head).await?;
+        let looked = match kept.take_at(current.head.version) {
+            Some(looked) => looked,
+            None => self.look(db, &log, &current.head).await?,
+        };
         let sealed = if is_resume {
             use rtdb_log::database_scope::ResumeSeat;
             match log.resume_seat_at(&current).await.map_err(write_error)? {
@@ -98,7 +114,10 @@ impl Seats {
         } else {
             match self.seal_hot(db, over, &current.head, &looked.way, loss_predecessor).await? {
                 Ok(sealed) => sealed,
-                Err(refusal) => return Err(super::seat_refused_with_rate(db, refusal, log.clock_bounds().max_rate_ppm)),
+                Err(refusal) => {
+                    if matches!(refusal, Refusal::NotSilent { .. }) { kept.0 = Some(looked); }
+                    return Err(super::seat_refused_with_rate(db, refusal, log.clock_bounds().max_rate_ppm));
+                }
             }
         };
         let Sealed::Hot { head: won, writer } = sealed else {
@@ -433,7 +452,7 @@ mod tests {
                 Head::Hot { writer, .. } => Permit::Absent { version: before.head.version.0, writer: *writer },
                 _ => Permit::Own,
             };
-            let refused = seats.seat(db, before.head.version.0, permit, 0, &standing).await.err().expect("no writer opens");
+            let refused = seats.seat(db, before.head.version.0, permit, 0, &standing, &mut KeptLook::default()).await.err().expect("no writer opens");
             assert_eq!(refused.code, rtdb_erase_ledger::errors::ERASE_LEDGER);
             assert_eq!(log.observe_head().await.unwrap().head, before.head, "the head is untouched");
             assert!(seats.held(db).is_none());

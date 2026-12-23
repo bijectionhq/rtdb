@@ -811,6 +811,7 @@ A seal replaces the head. A node that seals first and reads afterwards can take 
 So `Seats::seat` reads first (`SeatLifecycle::look`), with the head as it stands: the root under this build's schemas, every genesis from the head's segment down to that root, and each record that a quorum holds.
 Only then does it seal, over exactly that head. The open goes on from the prefix that was read, so a failover reads the log once and then only what the old writer still added.
 A `Way` is the proof of such a look, and `Seats::seal_hot` takes one for every seal.
+A wake that is refused because the old writer still speaks keeps its look for the next try over the same head version (`KeptLook`), and drops it when it ends.
 
 A refusal leaves the head unchanged, so a later try, another node or another build can still open the database:
 

@@ -61,6 +61,7 @@ mod restore;
 #[cfg(test)]
 mod look_tests;
 mod wake;
+pub use wake::KeptLook;
 use super::acts::{Handed, RestoreFrontier, SealOutcome, VerifiedDiscardBirth, WriterSeat};
 use super::move_fence::MoveFence;
 use super::succession::{Adoption, Landing, MoveStep, adoption};
