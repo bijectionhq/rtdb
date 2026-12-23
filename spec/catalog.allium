@@ -71,8 +71,10 @@
 -- Only a direct child in that directory contributes a sequence to the allocation cursor.
 -- Top keys append a digest and cannot be parsed as ordinary children.
 -- A census snapshot carries a distinct census prefix and consumes no ordinal.
--- A failed listing stops the attempt and an immutable name conflict remains a refusal.
--- Only a validated closed or settled admission permits moving a prepared publication past a retired name.
+-- A failed listing stops the attempt.
+-- Page numbers go on from the last published root, so an attempt that was never published can hold a number that a later root of the same log takes for other bytes.
+-- A prepared publication moves past a name only if the name never takes its bytes: a validated closed or settled admission says so, and so does a stored object with other bytes.
+-- A published root has no other names, so storing it again meets such an object as a refusal.
 -- That refusal triggers at most one inventory read for the whole root write.
 -- A replacement begins at the least ordinal covering the previous preparation and every admitted local child.
 -- It retains the original delta width and strictly advances the image counter even for a top-only change.

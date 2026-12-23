@@ -116,8 +116,9 @@ The directory and object key enter the same path validation used by register loo
 The cursor advances on the raw bytes of each observed key without constructing a suffix object.
 Every subsequent allocation in that space emits a name outside the listing, regardless of entry order or repetition.
 A stable, complete listing covers every previous attempt.
-A concurrent creator can still win after discovery, in which case conflicting bytes fail the immutable create.
-A [root write](../../rust/crates/fold-persisted/src/catalog/roots.rs) may move a delta only after a validated closed or settled admission refuses the physical name.
+A concurrent creator can still win after discovery, in which case conflicting bytes fail the immutable create and the write moves again.
+A [root write](../../rust/crates/fold-persisted/src/catalog/roots.rs) may move a delta only after a name proves spent: a validated closed or settled admission refuses it, or it holds other bytes.
+An attempt that was never published leaves such a name, because the next one counts from the same published root.
 The first such refusal triggers one scan in the destination catalog directory unless the source counter is full.
 Write b and e for the start and end of the original interval, a for the end of the most recent preparation, and h for the observed cursor.
 For a nonempty interval, the least replacement starts at max(a, h) and has width e − b.
@@ -135,7 +136,7 @@ With space left, a refusal beyond the budget returns the original error.
 On a stable, complete listing with distinct physical keys for distinct top images, every permanent refusal consumes a different listed name.
 A new concurrent reservation may instead cause a bounded refusal.
 An unobserved, longer competing preparation can still race for a future name.
-The writer rechecks its publication basis before ordering, and a conflicting immutable winner stops the attempt.
+The writer rechecks its publication basis before ordering.
 [Replay](../../rust/crates/tx/src/replay.rs) reconstructs the checkpoint once before installing it.
 The normal case reproduces the two digests locally.
 If a page move or missing sketch digest requires storage, a single authenticated top supplies the counter and the sketch references.

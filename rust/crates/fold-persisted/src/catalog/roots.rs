@@ -481,8 +481,9 @@ pub fn catalog_event(sections: &rtdb_history::Entry) -> Result<Option<CatalogEve
 ///
 /// Each call draws the salt of its top page, so two roots written from one state have two digests. The answered image holds it.
 ///
-/// A validated closed admission can force publication to move past a retired orphan.
-/// An immutable collision, damaged register or exhausted open revision is a hard failure.
+/// Page numbers go on from the last published root, so an attempt that died or was given up can hold a number that this image
+/// takes for another page. The image then moves past every number that was ever taken, as it does past a retired one.
+/// A damaged register or exhausted open revision is a hard failure.
 pub async fn write_root(
     catalog: &BoundedCatalog,
     since: &BoundedCatalog,
@@ -515,7 +516,7 @@ async fn write_salted(
     let mut inventory = None;
     loop {
         let refusal = match write_candidate(&candidate, since, through, store, None).await {
-            Err(error) if error.code == rtdb_unit_store::retirement::ADMISSION_CLOSED => error,
+            Err(error) if is_spent_name(&error) => error,
             written => return written?.ok_or_else(rootless),
         };
         // One scan, only after a permanent refusal. Include the whole previous
@@ -532,6 +533,11 @@ async fn write_salted(
         inventory = Some(state);
         candidate = catalog.with_shifted_fresh_pages(since.next_page(), shift)?;
     }
+}
+
+/// Whether the refusal says that a name never takes these bytes: it is retired, or it holds others.
+fn is_spent_name(refusal: &Anomaly) -> bool {
+    refusal.code == rtdb_unit_store::retirement::ADMISSION_CLOSED || refusal.code == rtdb_blob::error::IMMUTABLE_OBJECT_CONFLICT
 }
 
 /// `None`, with nothing of the delta stored, where `published` is given and the delta ends in another root.
@@ -1036,8 +1042,42 @@ mod tests {
         assert_eq!(head.meta.census_fold().moment_time(), Timestamp(900));
     }
 
+    /// Two heads of one log stand on one published root: an attempt that was never published, and the writer after it. (Unrun.)
     #[tokio::test]
-    async fn a_different_immutable_winner_at_the_prepared_cursor_refuses_publication() {
+    async fn a_root_goes_past_the_pages_of_an_attempt_that_was_never_published() {
+        use crate::history::StructuralMask;
+
+        let catalogs = Catalogs { store: rtdb_unit_store::memory::writer_for(PARENT), ..catalogs() };
+        let before = BoundedCatalog::empty(
+            database_id(PARENT), Default::default(), Arc::clone(&catalogs.store),
+            catalogs.lineage_keys.object_names().clone(), Arc::clone(&catalogs.cache),
+        );
+        let given_up = catalogs.checkpoint(&before, &parent_meta()).unwrap();
+        let meta = parent_meta().with_structural_change(StructuralMask::ERASURE_ONLY);
+        let image = catalogs.checkpoint(&before, &meta).unwrap();
+        let children = |image: &BoundedCatalog| {
+            let mut objects = image.write_delta(&before, Lsn(7)).unwrap().objects().unwrap();
+            objects.pop();
+            objects
+        };
+        assert!(children(&given_up).iter().any(|(key, bytes)| children(&image).iter().any(|(name, other)| name == key && other != bytes)),
+            "the two heads give one page number to different bytes");
+
+        let (old, stale) = write_root(&given_up, &before, Lsn(7), &catalogs.store).await.unwrap();
+        let (root, written) = write_root(&image, &before, Lsn(7), &catalogs.store).await.unwrap();
+        assert!(written.next_page() >= stale.next_page() + (image.next_page() - before.next_page()));
+        for (root, meta) in [(old, parent_meta()), (root, meta)] {
+            let opened = BoundedCatalog::install(
+                root, Arc::clone(&catalogs.store), catalogs.lineage_keys.object_names().clone(), Arc::clone(&catalogs.cache),
+                catalogs.head_extension,
+            ).await.unwrap();
+            let head = catalogs.open_image(&opened).unwrap().unwrap();
+            assert_eq!(head.index().structural_epochs(), meta.index().structural_epochs(), "each root reads its own pages");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_root_goes_past_a_page_name_that_holds_other_bytes_and_a_published_one_does_not() {
         let catalogs = Catalogs { store: rtdb_unit_store::memory::writer_for(PARENT), ..catalogs() };
         let before = BoundedCatalog::empty(
             database_id(PARENT), Default::default(), Arc::clone(&catalogs.store),
@@ -1052,8 +1092,14 @@ mod tests {
         let mut other = bytes.to_vec();
         other[0] ^= 1;
         catalogs.store.put_unit(&UnitName::new(key).unwrap(), &FIXED, other.into()).await.unwrap();
-        let refused = write_root(&image, &before, Lsn(7), &catalogs.store).await.unwrap_err();
-        assert_eq!(refused.code, rtdb_blob::error::IMMUTABLE_OBJECT_CONFLICT);
+        let publish = RootPublish {
+            frontier: Version(7), through: Lsn(7), root: delta.root().unwrap().digest, chain: [2; 32], fold: image.fold_digest(Lsn(7)).unwrap(),
+            t_through: Timestamp(7), reader_lease_floor: Timestamp(0), writer_history_floor: 0,
+        };
+        let refused = rewrite_root(&image, &before, &publish, &catalogs.store).await.unwrap_err();
+        assert_eq!(refused.code, rtdb_blob::error::IMMUTABLE_OBJECT_CONFLICT, "a published root has no other names");
+        let (_, written) = write_root(&image, &before, Lsn(7), &catalogs.store).await.unwrap();
+        assert!(written.next_page() > image.next_page());
     }
 
     /// What no reader opens is refused before a page of it is stored.
