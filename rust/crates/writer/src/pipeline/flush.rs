@@ -16,7 +16,7 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc, time::Duration};
 
 use rtdb_catalog::PublishRecord;
 use {rtdb_value::hash::Digest, rtdb_fold_core::digest::chain_link};
-use self::commit_step::{TableStep, table_step};
+use self::commit_step::{Standing, TableStep, standing, table_step};
 use rtdb_fold_persisted::catalog::{BoundedCatalog, BoundedCatalogDecision, PageCache};
 use rtdb_catalog::CatalogEvent;
 use rtdb_fold_persisted::head::HeadState;
@@ -1498,10 +1498,13 @@ impl FlushWriter<'_> {
         self.database.flush_read().require_settled_root(writer_epoch)?;
         let state = self.database.require_prefix()?;
         let basis = &prepared.pages.basis;
-        if basis.pending_tip(state) != Some(prepared.tip) { return Ok(None); }
         let retry = RootCut::Flush { through: basis.frontier(), meta: Arc::clone(&basis.meta) };
-        if !basis.matches(state)? || !self.root_erasure_current(Some(&basis.erase)).await? {
-            return Ok(Some(CutWork::Image(retry)));
+        let stands = basis.pending_tip(state) == Some(prepared.tip);
+        let unmoved = stands && basis.matches(state)? && self.root_erasure_current(Some(&basis.erase)).await?;
+        match standing(stands, unmoved) {
+            Standing::Stale => return Ok(None),
+            Standing::Overtaken => return Ok(Some(CutWork::Image(retry))),
+            Standing::Current => {}
         }
         if !self.database.flush_read().commit_retention(writer_epoch, &prepared).await? {
             return Ok(Some(CutWork::Retention(Box::new(prepared.pages))));

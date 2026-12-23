@@ -1,4 +1,4 @@
-//! What the writer does with a prepared table group at its commit.
+//! What the writer does with prepared work of a cut at its commit: a table group, or the root over it.
 //!
 //! `verification/verus/table_commit` mounts this file. The link area `table_commit` proves `judged` equal to Lean
 //! `RTDB.System.Multi.FrozenGroup.commit` for a group whose files are all recorded.
@@ -7,6 +7,17 @@
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
+
+/// Whether prepared work still belongs to the state it is committed in.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub enum Standing {
+    /// The cut that the work was prepared for is no longer the pending one, so the work is discarded.
+    Stale,
+    /// The state that the work was planned against moved, so the work is prepared again.
+    Overtaken,
+    Current,
+}
 
 /// The answer to one prepared table group, in the order the checks are made.
 #[derive(Clone, Copy)]
@@ -26,6 +37,10 @@ pub enum TableStep {
 #[cfg(verus_keep_ghost)]
 verus! {
 
+pub open spec fn standing_of(stands: bool, unmoved: bool) -> Standing {
+    if !stands { Standing::Stale } else if !unmoved { Standing::Overtaken } else { Standing::Current }
+}
+
 /// `stands` says that the pending cut is the group's own, `unmoved` that the catalog and the erase mark are those it was
 /// planned against, and `empty` that it names no file.
 // lean-link: table_commit = RTDB.System.Multi.FrozenGroup.commit
@@ -43,9 +58,19 @@ pub open spec fn judged(stands: bool, unmoved: bool, empty: bool) -> TableStep {
 
 } // verus!
 
+/// `stands` says that the pending cut is the one the work was prepared for, and `unmoved` that what it was planned against
+/// has not changed.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == standing_of(stands, unmoved)))]
+pub fn standing(stands: bool, unmoved: bool) -> Standing {
+    if !stands { return Standing::Stale; }
+    if unmoved { Standing::Current } else { Standing::Overtaken }
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == judged(stands, unmoved, empty)))]
 pub fn table_step(stands: bool, unmoved: bool, empty: bool) -> TableStep {
-    if !stands { return TableStep::Stale; }
-    if !unmoved { return TableStep::Overtaken; }
-    if empty { TableStep::Settled } else { TableStep::Append }
+    match standing(stands, unmoved) {
+        Standing::Stale => TableStep::Stale,
+        Standing::Overtaken => TableStep::Overtaken,
+        Standing::Current => if empty { TableStep::Settled } else { TableStep::Append },
+    }
 }
