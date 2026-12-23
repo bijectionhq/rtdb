@@ -56,14 +56,14 @@ impl ActDispatcher for RecordingDispatcher {
                 Ok(LifecycleOutcome::TerminalSplit {
                     database: db,
                     children: evidence.split_children,
-                    end_position: evidence.cut_position,
+                    end_position: evidence.cut_version.0,
                     end_version: 6,
                 })
             }
             LifecycleAct::SealTerminal { db, evidence, .. } => Ok(LifecycleOutcome::TerminalSealed {
                 database: db,
                 successor: evidence.successor,
-                end_position: evidence.cut_position,
+                end_position: evidence.cut_version.0,
                 end_version: 6,
             }),
             LifecycleAct::Suspend { identity, .. } => Ok(LifecycleOutcome::Suspended {

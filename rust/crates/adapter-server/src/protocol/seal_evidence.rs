@@ -57,25 +57,6 @@ pub fn fence_backed(evidence: FenceBacked) -> proto::FenceBacked {
     proto::FenceBacked { writer_epoch: evidence.writer_epoch, checkpoint: Bytes::from(evidence.checkpoint) }
 }
 
-/// Verify a terminal receipt's fenced cut offline with the cell's trusted CA.
-/// The server checks only the form of the evidence that it sends, so a client must do this check: without it, it knows
-/// what the server says of the end, and not that a quorum of keepers signed it.
-/// The receipt supplies the terminal decision's database, parked epoch, cut and chain.
-pub fn verify_terminal_fence(receipt: &proto::TerminalSealed, verifier: &dyn IdentityVerifier) -> Result<Checkpoint, SealRefused> {
-    let checkpoint = terminal_fence(receipt)?;
-    checkpoint.verify_evidence(verifier).map_err(|_| SealRefused::BadSignature)?;
-    Ok(checkpoint)
-}
-
-pub fn terminal_fence(receipt: &proto::TerminalSealed) -> Result<Checkpoint, SealRefused> {
-    let Some(proto::terminal_sealed::Evidence::FenceBacked(evidence)) = &receipt.evidence else { return Err(SealRefused::Malformed) };
-    let cut = receipt.r#final.as_ref().filter(|cut| cut.database_id == receipt.database_id && cut.position > 0)
-        .ok_or(SealRefused::Malformed)?;
-    let writer_epoch = receipt.writer_epoch.ok_or(SealRefused::Malformed)?;
-    let checkpoint = fence_checkpoint(evidence, &receipt.database_id, writer_epoch, cut.position, &receipt.fenced_chain)?;
-    (checkpoint.through < checkpoint.genesis().base).then_some(checkpoint).ok_or(SealRefused::Malformed)
-}
-
 fn fence_checkpoint(
     evidence: &proto::FenceBacked, database: &[u8], writer_epoch: u64, through: u64, chain: &[u8],
 ) -> Result<Checkpoint, SealRefused> {

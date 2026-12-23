@@ -173,7 +173,7 @@ impl HeadAuthority for StubHeads {
     async fn basis_view(&self, db: Db) -> Result<Option<rtdb_cell::lifecycle::desk::HeadView>> { self.head_view(db).await }
     async fn is_unopened(&self, _: Db) -> Result<bool> { Ok(false) }
     async fn birth_evidence(&self, _: Db) -> Result<Option<Vec<u8>>> { Ok(None) }
-    async fn terminal_cut_seal(&self, _: Db, _: &rtdb_cell_records::records::TerminalSealEvidenceRecord) -> Result<Option<Vec<u8>>> { Ok(None) }
+    async fn terminal_cut_seal(&self, _: Db, _: &rtdb_cell_records::records::TerminalSealEvidenceRecord) -> Result<Option<rtdb_cell_records::standing::KeptSeal>> { Ok(None) }
     async fn retire_abandoned_unborn(&self, _: Db) -> Result<rtdb_cell::lifecycle::acts::AbandonedUnborn> { Ok(rtdb_cell::lifecycle::acts::AbandonedUnborn::Occupied) }
     async fn arm_unbound_birth(&self, _: Db) -> Result<Option<rtdb_cell_due::due_queue::DueMarker>> { Ok(None) }
     async fn birth_outlived(&self) -> rtdb_value::error::Anomaly { std::future::pending().await }
@@ -257,7 +257,7 @@ async fn terminal_retention_cannot_exceed_the_policy_cap() {
     let evidence = TerminalSealEvidenceRecord {
         database: db,
         successor: Uuid::from_u128(2),
-        cut_position: 0,
+        cut_version: rtdb_value::coord::Version(0),
         cut_time_micros: None,
         capture_digest: [5; 32],
         sealed_batch: None,
@@ -321,7 +321,7 @@ async fn a_plain_drop_refuses_a_terminal_seal_without_creating_evidence() {
     let evidence = TerminalSealEvidenceRecord {
         database: db,
         successor: Uuid::from_u128(4),
-        cut_position: 0,
+        cut_version: rtdb_value::coord::Version(0),
         cut_time_micros: None,
         capture_digest: [5; 32],
         sealed_batch: None,

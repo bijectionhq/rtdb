@@ -1099,7 +1099,7 @@ impl TryFrom<&proto::SealTerminalRequest> for DecodedSealTerminal {
         let evidence = TerminalSealEvidenceRecord {
             database,
             successor,
-            cut_position: cut.position,
+            cut_version: rtdb_value::coord::Version(cut.position),
             cut_time_micros: cut.time_micros,
             capture_digest,
             sealed_batch: None,

@@ -438,7 +438,7 @@ impl HeadAuthority for NodeHeads {
         Ok(version)
     }
 
-    async fn terminal_cut_seal(&self, db: Db, evidence: &TerminalSealEvidenceRecord) -> Result<Option<Vec<u8>>> {
+    async fn terminal_cut_seal(&self, db: Db, evidence: &TerminalSealEvidenceRecord) -> Result<Option<rtdb_cell_records::standing::KeptSeal>> {
         self.seats.terminal_cut_seal(db, evidence).await
     }
 

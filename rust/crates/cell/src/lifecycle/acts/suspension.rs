@@ -50,15 +50,7 @@ impl LifecycleActs {
         }
         current.require_not_resuming()?;
         self.retain_completed_resume(db, &current).await?;
-        let version = if self.heads.is_unopened(db).await? {
-            let _permit = self.residency.admit_wake(db)?;
-            if !matches!(self.wake_locked(db, &tenancy, &super::WakeBasis::Ordinary, SeatKind::Serving, None).await?, Outcome::Writing { .. }) {
-                return Err(Anomaly::from_code(rtdb_cell_records::errors::ACT_OUTCOME, "The database is waiting for its first writer; retry the suspension"));
-            }
-            self.heads.read_standing(db).await?.0
-        } else {
-            version
-        };
+        let version = self.sign_birth(db, &tenancy, version).await?;
         let successor = version.checked_add(1).ok_or_else(|| rtdb_log::log_error(logkeeper_contract::Refusal::Exhausted))?;
         let plan = SealPlan::for_park(
             self.heads.derive(db, Disposition::Parked).await?,
@@ -77,6 +69,18 @@ impl LifecycleActs {
             }
             SealOutcome::Equivocated(_) => Err(Anomaly::from_code(rtdb_writer::errors::WRITER_QUARANTINED, "Writer equivocated during suspend; database quarantined")),
         }
+    }
+
+    /// Seats `db` once if no writer has opened it yet, so that its first writer signs the birth record: until then no batch of
+    /// its own holds its version, and no act can keep the seal of one. It answers the version of the head that stands then, and
+    /// `version` where a writer had opened the database before. The caller holds the turn.
+    pub(super) async fn sign_birth(&self, db: Db, tenancy: &Tenancy, version: u64) -> Result<u64> {
+        if !self.heads.is_unopened(db).await? { return Ok(version); }
+        let _permit = self.residency.admit_wake(db)?;
+        if !matches!(self.wake_locked(db, tenancy, &super::WakeBasis::Ordinary, SeatKind::Serving, None).await?, Outcome::Writing { .. }) {
+            return Err(Anomaly::from_code(rtdb_cell_records::errors::ACT_OUTCOME, "The database is waiting for its first writer; retry the order"));
+        }
+        Ok(self.heads.read_standing(db).await?.0)
     }
 
     /// Reopens the selected Resume or records its exact predecessor before seating. A restore that another caller left is

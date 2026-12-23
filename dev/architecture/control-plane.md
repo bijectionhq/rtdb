@@ -196,9 +196,17 @@ For a cold rewind, the marker frame opens both logical versions and its physical
 The marker must start the successor segment in a committed singleton batch immediately after the source root's physical frontier.
 Cell.SealTerminal admits the requested head and cause as typed terminal evidence, preserving the order of split children and any explicit source cut.
 It checks the time carried by the observation of the requested physical position.
-The cut of a split is a version instead: the parent parks first, and it ends past the cut only when it decided nothing after it (`decide::terminal_step::ends_past_cut`).
-The ending node records the exact seal of the cut's batch in the evidence, outside the digest of the order.
-It checks that the batch holds the cut's record, at the log position that its stream maps. The reply check knows only the version, so it refuses the seal of another database and of a batch that begins past the cut (`split_seal`).
+The cut is a version. With a successor it is the version of the head. A split parent parks first, and it ends past the cut only when it decided nothing after it (`decide::terminal_step::ends_past_cut`).
+The ending node records the exact seal of the cut's batch and the frame at the cut in the evidence, outside the digest of the order (`Seats::terminal_cut_seal`).
+The frame states the version and the seal names log positions, so the reply check opens the frame under the seal and compares its version with the cut (`sealed_version`).
+A cut above zero without both is refused before the End, since no receipt could ever prove it.
+
+A database lacks them in one place, the history that it inherited. After a crash, a wake, a move, a restore or a change of its signer each record is still under the exact seal of the writer that wrote it, in the log or in the archive.
+A fork or an import that no writer has opened yet stands at an inherited cut. `SealTerminal` and `Suspend` seat it once (`LifecycleActs::sign_birth`), and its first writer signs the birth record above that cut.
+The `SealTerminal` is then refused `HeadMoved` with the new head, and a new order at that head ends the database. A repeat signs nothing more.
+A split at an inherited cut is refused `CutUnsealable` with the version that the database was born at. The way out is to fork the children at the head.
+A log or an archive that does not answer is refused `SealUnavailable`, and the same order can be repeated.
+A Drop never needs the seal of a cut, so a database can always be deleted.
 Replay reads the retained decision through the lifecycle desk, and replies are checked against the admitted request.
 
 Terminal evidence is create-only at the database and Cold predecessor version.
@@ -1040,8 +1048,7 @@ The two are never compared with each other, and a version is never searched for 
 | `HoldDecision.NoneStands.position` | version of the database that it names, so it is compared with the fence only if that is the dropped one |
 | `RestoreRequest.to`, `RestoreDone`, `Undone`, every `cap`, `RestorableFloor`, `RaisedFloor`, `RetainedFloor`, the parent's cut of a fork, the source of a split, a subscription, row changes, reads, fences, erases, pins, `LogRegressed`, `CursorExpired`, `Rescope.surviving_prefix`, `RecoveryCertifiedHead.cut` | version |
 | `LogicalCensus.cut`, `HeadChanged` | version, with `log_cut` beside it for a parked head |
-| `HeadMoved.head` | version when a `Resume` answers it. From `SealTerminal` it is the number that its `expected_head` has |
-| `SealTerminal.expected_head`, `TerminalSealed.final` | log position with a successor, version with a split |
+| `HeadMoved.head`, `SealTerminal.expected_head`, `TerminalSealed.final` | version |
 | `HeadEvidence.cut`, `PoolWatchHead.cut`, `PoolWatchChange.committed`, `PoolWatchDatabaseCursor.committed`, `LastRestoreEvidence.marker`, `SealsAfterRequest.through`, `RetainedFootprint.cut`, `CutRetired` of a retired head | log position |
 | `ParkedHead.through`, `GenesisStart.position`, `RestoredRecordOpening.marker_position`, `Incarnation.restored_at`, `Retirement.marker`, `WriterContinuation.restored_at`, `covered_position`, the position in a signed end of a database, `RestoreCutEvidence.source_through` | log position |
 | `marker_version`, `previous_marker`, `from_marker`, `next_marker`, `covered_version`, the cut of a fork list, `RaiseFloor.floor`, `collected_before` | version |

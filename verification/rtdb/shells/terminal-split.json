@@ -2,6 +2,22 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/cell/src/lifecycle/pool_heads.rs"
+      ],
+      "require": {
+        "a recorded End is read at the position of the frame that states its version": "let Some\\(kept\\) = &evidence\\.sealed_batch else \\{\\s*return if evidence\\.cut_version == Version\\(0\\) \\{ Ok\\(Lsn\\(0\\)\\) \\} else \\{ Err\\(terminal_unsettled\\(\\)\\) \\};\\s*\\};\\s*let frame = kept\\.opened\\(\\)\\?;\\s*let at = frame\\.position\\(\\)\\?;\\s*if frame\\.checked_home_version\\(DatabaseId::from\\(db\\.0\\), at, log\\.facts\\(\\)\\)\\? != evidence\\.cut_version \\{\\s*return Err\\([\\s\\S]*?position: kept_cut\\(log, db, &evidence\\)\\?\\.0"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/seats/fork.rs"
+      ],
+      "require": {
+        "a terminal cut above zero needs its exact seal and the frame that states its version": "async fn terminal_cut_seal\\([^)]*\\) -> Result<Option<KeptSeal>> \\{\\s*let cut = evidence\\.cut_version;\\s*if cut == Version\\(0\\) \\{ return Ok\\(None\\); \\}[\\s\\S]*?if let Some\\(through\\) = inherited\\.filter\\(\\|through\\| cut <= \\*through\\) \\{\\s*return Err\\(rtdb_writer::cut_evidence::inherited_cut\\(cut\\.0, through\\)\\);\\s*\\}[\\s\\S]*?cut_frame_at_observation\\(db, &log, &observed, at\\)\\.await\\?\\.ok_or_else\\([\\s\\S]*?SEAL_UNAVAILABLE[\\s\\S]*?if frame\\.checked_home_version\\(DatabaseId::from\\(db\\.0\\), at, log\\.facts\\(\\)\\)\\? != cut \\{\\s*return Err\\([\\s\\S]*?KeptSeal::of\\(&frame\\)\\.map\\(Some\\)"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/cell/src/lifecycle/seats/terminal.rs"
       ],
       "require": {
@@ -14,7 +30,7 @@
         "rust/crates/cell-records/src/records.rs"
       ],
       "require": {
-        "a split without an explicit source requires at least two children": "let\\s+min_children\\s+=\\s+if\\s+self\\.split_source\\.is_some\\(\\)\\s+\\{\\s+1\\s+\\}\\s+else\\s+\\{\\s+2\\s+\\};\\s*if\\s+self\\.cut_position\\s+==\\s+0\\s*\\|\\|\\s+self\\.cut_time_micros\\.is_none\\(\\)\\s*\\|\\|\\s+!\\(min_children\\.\\.=logkeeper_contract::MAX_SPLIT_SUCCESSORS\\)\\.contains\\(&self\\.split_children\\.len\\(\\)\\)"
+        "a split without an explicit source requires at least two children": "let\\s+min_children\\s+=\\s+if\\s+self\\.split_source\\.is_some\\(\\)\\s+\\{\\s+1\\s+\\}\\s+else\\s+\\{\\s+2\\s+\\};\\s*if\\s+self\\.cut_version\\s+==\\s+Version\\(0\\)\\s*\\|\\|\\s+self\\.cut_time_micros\\.is_none\\(\\)\\s*\\|\\|\\s+!\\(min_children\\.\\.=logkeeper_contract::MAX_SPLIT_SUCCESSORS\\)\\.contains\\(&self\\.split_children\\.len\\(\\)\\)"
       }
     },
     {
@@ -54,7 +70,7 @@
         "rust/crates/adapter-server/src/verbs/lifecycle.rs"
       ],
       "require": {
-        "a split receipt preserves the asked cause and verifies its parent Exact seal": "fn terminal_sealed\\([\\s\\S]*?sealed\\.cause != asked\\.cause\\.as_ref\\(\\)\\.map\\(proto::terminal_sealed::Cause::from\\)\\s*\\|\\| sealed\\.capture_digest != asked\\.capture_digest \\|\\| sealed\\.r#final != asked\\.expected_head[\\s\\S]*?if matches!\\(asked\\.cause, Some\\(proto::seal_terminal_request::Cause::Split\\(_\\)\\)\\) \\{\\s*return split_seal\\(evidence, &sealed\\.database_id, Version\\(at\\)\\);\\s*\\}\\s*custody_seal\\(Some\\(evidence\\), at\\)[\\s\\S]*?fn split_seal\\([\\s\\S]*?let \\(writer, verified\\) = verified_exact_seal\\(evidence\\)\\?;\\s*if database_id != writer\\.genesis\\.db\\.db\\.0\\.to_be_bytes\\(\\) \\{[\\s\\S]*?if verified\\.seal\\(\\)\\.previous_last\\.0 >= cut\\.0 \\{\\s*return Err\\("
+        "a split receipt preserves the asked cause and verifies its parent Exact seal": "fn terminal_sealed\\([\\s\\S]*?sealed\\.cause != asked\\.cause\\.as_ref\\(\\)\\.map\\(proto::terminal_sealed::Cause::from\\)\\s*\\|\\| sealed\\.capture_digest != asked\\.capture_digest \\|\\| sealed\\.r#final != asked\\.expected_head[\\s\\S]*?\\{\\s*return Err\\([\\s\\S]*?\\);\\s*\\}\\s*sealed_version\\(sealed\\.r#final\\.as_ref\\(\\), sealed\\.sealed\\.as_ref\\(\\), sealed\\.frame\\.as_ref\\(\\), &sealed\\.database_id, facts\\)\\.map\\(drop\\)\\s*\\}"
       }
     },
     {

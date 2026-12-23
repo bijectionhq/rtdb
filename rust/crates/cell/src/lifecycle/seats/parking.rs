@@ -120,12 +120,14 @@ impl Seats {
     }
 
     /// Whether `db` was born over the history of another database and no writer has opened it yet. No batch of its own holds
-    /// its position then. Its first writer signs one, the birth record.
+    /// its version then. Its first writer signs one, the birth record. An import starts its log at position zero, so only its
+    /// version tells it from an empty database.
     pub(in crate::lifecycle) async fn is_unopened(&self, db: Db) -> Result<bool> {
-        Ok(self.observe(db).await?.is_some_and(|observed| {
-            matches!(&observed.head.value, Head::Cold(_)) && observed.head.value.recorded().0 > 0
-                && observed.head.value.checkpoint().is_none()
-        }))
+        let Some(observed) = self.observe(db).await? else { return Ok(false) };
+        let head = &observed.head.value;
+        if !matches!(head, Head::Cold(_)) || head.checkpoint().is_some() { return Ok(false); }
+        let Some(line) = crate::head_access::observed_line(&self.log(db), &observed).await? else { return Ok(false) };
+        Ok(line.version(head.recorded())? != Version(0))
     }
 
     pub(super) async fn park_for(&self, db: Db, purpose: ParkPurpose) -> Result<ParkedHead> {

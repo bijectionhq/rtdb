@@ -1917,9 +1917,11 @@ rule TerminalSealWritesEvidenceBeforeEnd {
     -- Cell.SealTerminal decodes the target head, cause, capture digest, retry key, and retention before lifecycle dispatch.
     -- Split decoding preserves child order and the explicit source cut used by the recorded decision.
     -- The cut of a split is a version, which its children fork. The parent is parked before it is judged, and it may end past the cut when it decided nothing after it (history.allium DecidedThrough). The End then stands at the parked position.
-    -- The ending node finds the exact seal of the batch that holds the cut and records it in the evidence. A request does not carry it, so the digest of the order leaves it out. A split without that seal is refused.
-    -- The node compares that seal with the log position of the cut's record, which its own stream maps. The receipt states the cut as a version and no distance, so the check of the reply refuses only the seal of another database and of a batch that begins past the cut.
-    -- Terminal evidence preserves the requested physical position of a successor seal, and default-source children match the version read from that checked head.
+    -- The cut of a successor seal is a version too, the one of the head that stands.
+    -- The ending node finds the exact seal of the batch that holds the cut and the frame at the cut, and records both in the evidence. A request does not carry them, so the digest of the order leaves them out. A cut above version zero without both is refused before the End.
+    -- The frame states the version of the cut, and the seal names log positions. The receipt carries both, and the check of the reply opens the frame under the seal and compares its database and version with the cut.
+    -- A database that no writer has opened yet holds no frame of its inherited cut. The order seats it once, its first writer signs the birth record above that cut, and the order is refused HeadMoved with the new head. An order at that head ends the database.
+    -- A split at an inherited cut is refused CutUnsealable with the version of the birth, also when it is repeated. A Drop needs no seal of a cut.
     -- LifecycleDesk refuses a hold above HistoryPolicy.max_window before it reserves a retry receipt or dispatches SealTerminal.
     -- A terminal seal at another cut than the head, or of a split parent that recorded a decision past the cut, is refused HeadMoved with the head that stands.
     -- One of a suspended database is refused Suspended with the scope and the fence that stand.

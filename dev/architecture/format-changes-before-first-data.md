@@ -35,6 +35,7 @@ Four records of the cell name the fence of a suspension by its version too, and 
 | The receipt of a lifecycle order | the kept seals with their frames, and no `resumed_position` | A repeat of that `Suspend`, `Resume` or `Drop` is refused with an error, and nothing is ordered again |
 | The record of a declared loss in the End's annex (`log`, `cell`) | `start_version` beside the position where the successor starts | The collector refuses the lost log with an error on each pass, and everything of it stays |
 | The wait for the decision about a lost database (`collection/loss-holds`) | `end_at` and `end_version` in place of `end` | `ReadLossHolds`, `DecideLossHolds` and each pass over the lost log fail, and everything of it stays |
+| The evidence of a terminal seal or a split (`TerminalSealEvidenceRecord`, also in the annex of the ended head) | the cut by its version (`cut_version`), and the kept seal with the frame at the cut. The digest is `rtdb/terminal-seal-evidence/v3` | A database that an earlier build ended this way answers neither its receipt nor a fork, and a repeat of the order is refused. Nothing is deleted by that |
 | A frozen member of a fence census | `fence_version` in place of `fence` | `ReadFenceRebuild` and the disposal of that member fail |
 
 **No refusal here deletes anything.** The head stays as it is, and the build that wrote it still reads it. A cell never runs nodes of both builds across this step.

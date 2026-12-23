@@ -603,19 +603,27 @@ message RestoreReply {
 // REPLAY_ONLY returns Gone for a dropped database once its terminal register is absent.
 // Before checking an awake writer's head, RTDB parks it at a confirmed cut.
 // Refusing a mismatched cut or successor leaves the log open, possibly parked.
+// A database that no writer has opened yet, such as a fresh fork, holds no signed record of its inherited cut. An order
+// seats it once, which records its birth above that cut, and is refused HeadMoved with the new head. Fork that head and
+// order the seal there.
+// A split at an inherited cut is refused CutUnsealable with inherited_through, also when it is repeated. Fork the children
+// at the head and order the split there. A Drop needs no such record.
 // An order on a plain-dropped database without a terminal register returns Gone and leaves the register absent.
 
 message SealTerminalRequest {
+  // The log position that field 3 held for a successor.
+  reserved 3;
   bytes database_id = 1;
   oneof cause {
     // A direct fork in the same storage domain.
     bytes successor_database_id = 2;
     TerminalSplit split = 7;
   }
-  // The position and cut time of the observed head, using the same time as Heads.
+  // The version of the final cut and its time, using the same time as Heads.
   // At a restore marker the expected time is the restore cap, omitted if absent.
-  // An order receives HeadMoved unless the parked head matches both fields.
-  rtdb.data.v1.Cut expected_head = 3;
+  // With a successor it is the head: an order receives HeadMoved unless the parked head has this version and time.
+  // With a split it is the version that the children fork, and the head can be past it if nothing was decided there.
+  rtdb.data.v1.Cut expected_head = 9;
   // A 32-byte caller digest echoed in the receipt.
   bytes capture_digest = 4;
   bytes retry_key = 5;
@@ -640,25 +648,24 @@ message SplitChild {
 }
 
 message TerminalSealed {
+  // The log position that field 3 held for a successor, and evidence of a fenced end, which no server ever sent.
+  reserved 3, 6, 7, 8;
+  reserved "exact", "fence_backed", "writer_epoch", "fenced_chain";
   bytes database_id = 1;
   oneof cause {
     bytes successor_database_id = 2;
     TerminalSplit split = 9;
   }
-  // The database's final cut, equal to expected_head: a log position.
-  rtdb.data.v1.Cut final = 3;
+  // The database's final cut, equal to expected_head: a version.
+  rtdb.data.v1.Cut final = 11;
   bytes capture_digest = 4;
-  // Evidence is kept beside the terminal decision before publication and returned on replay, including after a drop.
-  // At cut zero the log is empty and evidence is absent.
-  oneof evidence {
-    // The writer's Exact seal of the batch holding final, with its inline segment genesis.
-    rtdb.data.v1.SealEvidence exact = 5;
-    // The empty continuation's exact fenced end, proved by a keeper quorum.
-    FenceBacked fence_backed = 6;
-  }
-  // The epoch and chain of the parked cut settled by the terminal decision, present for FenceBacked evidence.
-  optional uint64 writer_epoch = 7;
-  bytes fenced_chain = 8;
+  // The writer's Exact seal of the batch holding final, with its inline segment genesis, and the frame at final under it.
+  // The seal names log positions, and the frame states the version. Open the frame under the seal and compare its database and
+  // version with final. Do not compare final with the span of the seal.
+  // Both are kept beside the terminal decision before publication and returned on replay, including after a drop.
+  // Both are absent at version zero alone. Refuse a receipt above zero that lacks either.
+  rtdb.data.v1.SealEvidence sealed = 5;
+  rtdb.data.v1.FrameEvidence frame = 12;
   // The accepted retention duration in seconds, including zero.
   optional uint64 retain_for = 10;
 }

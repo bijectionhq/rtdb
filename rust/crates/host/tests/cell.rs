@@ -3820,7 +3820,7 @@ async fn a_birth_that_stalled_over_the_drop_of_its_parent_bears_nothing() {
     let (position, _) = node.put_recorded(parent, &[(1, "inherited")]).await.unwrap();
     node.park(parent).await.unwrap();
     let source = node.registers().control_records().require_rebuildable(
-        &rtdb_cell_records::records::Cell::new(cell_support::CELL), parent,
+        &rtdb_cell_records::records::Cell::new(support::CELL), parent,
     ).await.unwrap();
     let kept = BirthPlan::Forked { custody_edep: None, kept_by: None, parent: source.clone(), cut_position: position, filter: None, window: None };
     let successor = BirthPlan::LossSuccessor {
@@ -4029,6 +4029,15 @@ async fn every_segment_key_wraps_a_data_key_of_its_own() {
     node.kill().await;
 }
 
+/// `kept`, the exact seal and the frame of a terminal cut: the frame is the one at `at`, and opens under the seal.
+fn kept_seal(kept: Option<rtdb_cell_records::standing::KeptSeal>, at: u64) -> logkeeper_contract::BatchSeal {
+    let kept = kept.expect("a kept seal and its frame");
+    let frame = kept.opened().unwrap();
+    assert_eq!(frame.position().unwrap(), Lsn(at), "the frame at the cut");
+    frame.verify().unwrap();
+    exact_seal(Some(kept.seal), at)
+}
+
 /// `sealed`, an act's exact seal: decoded, verified under the genesis it inlines alone, and of the batch holding `at`.
 fn exact_seal(sealed: Option<Vec<u8>>, at: u64) -> logkeeper_contract::BatchSeal {
     let sealed = rtdb_log::writer_seal::WriterSeal::decode(&sealed.expect("an exact seal")).expect("the seal and its genesis decode");
@@ -4048,7 +4057,7 @@ async fn seal_terminal(
     let evidence = TerminalSealEvidenceRecord {
         database: db,
         successor: successor.0,
-        cut_position: expected.position,
+        cut_version: rtdb_value::coord::Version(expected.position),
         cut_time_micros: expected.time_micros,
         capture_digest: [5; 32],
         sealed_batch: None,
@@ -4172,7 +4181,7 @@ async fn discard_of_an_unsigned_fork_fences_the_child_root_lsn() {
 
     let child = Db(uuid::Uuid::new_v4());
     let source = node.registers().control_records().require_rebuildable(
-        &rtdb_cell_records::records::Cell::new(cell_support::CELL), parent,
+        &rtdb_cell_records::records::Cell::new(support::CELL), parent,
     ).await.unwrap();
     let born = node.seats().birth(child, &BirthPlan::Forked {
         custody_edep: None, kept_by: None,
@@ -4316,7 +4325,7 @@ async fn a_terminal_seal_of_a_parked_or_awake_database_carries_the_exact_seal_at
     let LifecycleReadAnswer::Terminal(TerminalReplay::Sealed { evidence, .. }) =
         node.acts().read(LifecycleRead::ReplayTerminal { db: parked }).await.unwrap()
     else { panic!("expected replayed sealed terminal") };
-    assert_eq!(exact_seal(evidence.sealed_batch, at.position).last, through, "the batch ending at the parked end");
+    assert_eq!(kept_seal(evidence.sealed_batch, at.position).last, through, "the batch ending at the parked end");
 
     let awake = cell.create("awake", &node).await.unwrap();
     let awake_session = node.session(awake).await.unwrap();
@@ -4334,7 +4343,53 @@ async fn a_terminal_seal_of_a_parked_or_awake_database_carries_the_exact_seal_at
     let LifecycleReadAnswer::Terminal(TerminalReplay::Sealed { evidence, .. }) =
         node.acts().read(LifecycleRead::ReplayTerminal { db: awake }).await.unwrap()
     else { panic!("expected replayed sealed terminal") };
-    assert_eq!(exact_seal(evidence.sealed_batch, awake_cut.position).last.0, awake_cut.position, "the batch ending at the parked head");
+    assert_eq!(kept_seal(evidence.sealed_batch, awake_cut.position).last.0, awake_cut.position, "the batch ending at the parked head");
+    node.kill().await;
+}
+
+// A fork whose birth stopped before any writer opened it holds no record of its own, so no seal can prove its inherited cut.
+// Actions and assertions:
+// 1. An order at the inherited cut is refused with the head that stands, and so is its repeat. The database lives.
+// 2. An order at that head, over a fork of it, ends the database with the exact seal and the frame of its cut.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_fork_that_no_writer_opened_ends_at_the_head_that_the_refused_order_was_told() {
+    use rtdb_cell::lifecycle::acts::{BirthAdmission, BirthPlan};
+    use rtdb_cell_records::records::NamedRecord;
+    use rtdb_value::coord::TerminalCut;
+
+    let cell = Cell::new();
+    let node = cell.start_node().await.unwrap();
+    let parent = cell.create("parent", &node).await.unwrap();
+    let (version, time) = node.put_recorded(parent, &[(1, "inherited")]).await.unwrap();
+    node.park(parent).await.unwrap();
+    let (records, cell_name) = (node.registers().control_records(), rtdb_cell_records::records::Cell::new(support::CELL));
+    let unopened = Db(uuid::Uuid::new_v4());
+    records.create_named(&cell_name, unopened, &NamedRecord {
+        birth_access: Some(rtdb_database::attached::TenantAccess::Open),
+        ..NamedRecord::new("unopened", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())
+    }).await.unwrap();
+    let source = records.require_rebuildable(&cell_name, parent).await.unwrap();
+    let terms = records.birth_terms(&cell_name, unopened).await.unwrap();
+    let born = node.seats().birth(unopened, &BirthPlan::Forked {
+        custody_edep: None, kept_by: None, parent: source, cut_position: version, filter: None, window: None,
+    }, terms, BirthAdmission::Fresh).await.unwrap();
+    assert!(born.birth_bytes.is_empty(), "no writer signed the birth");
+
+    let inherited = TerminalCut { position: version, time_micros: Some(time) };
+    for _ in 0..2 {
+        let refused = seal_terminal(&node, unopened, Db(uuid::Uuid::from_u128(9)), inherited, 0).await.unwrap_err();
+        assert!(refused.moved_head().expect("the refusal tells the head that stands").position > version);
+        assert!(!matches!(head(&node, unopened).await, Head::End { .. }));
+    }
+    node.park(unopened).await.unwrap();
+    let stands = node.head_evidence(unopened).await.unwrap();
+    let cut = TerminalCut { position: stands.position, time_micros: stands.time_micros };
+    let (successor, _) = node.fork(unopened, "successor", Some(cut.position), None).await.unwrap();
+    assert!(matches!(seal_terminal(&node, unopened, successor, cut, 0).await.unwrap(), LifecycleOutcome::TerminalSealed { .. }));
+    let LifecycleReadAnswer::Terminal(TerminalReplay::Sealed { evidence, .. }) =
+        node.acts().read(LifecycleRead::ReplayTerminal { db: unopened }).await.unwrap()
+    else { panic!("expected replayed sealed terminal") };
+    kept_seal(evidence.sealed_batch, cut.position);
     node.kill().await;
 }
 
@@ -4370,7 +4425,7 @@ async fn a_split_ends_an_awake_parent_past_the_cut_unless_it_was_written_to() {
         assert!(matches!(head(&node, parent).await, Head::Hot { .. }), "the parent is awake when its seal is asked for");
 
         let evidence = TerminalSealEvidenceRecord {
-            database: parent, successor: uuid::Uuid::nil(), cut_position: position, cut_time_micros: Some(time), capture_digest: [5; 32],
+            database: parent, successor: uuid::Uuid::nil(), cut_version: rtdb_value::coord::Version(position), cut_time_micros: Some(time), capture_digest: [5; 32],
             sealed_batch: None, split_children: split_children.clone(), split_source: None, retain_for: 60, retain_until_micros: None,
         };
         let sealed = node.acts().seal_terminal(parent, evidence).await;
@@ -4385,8 +4440,8 @@ async fn a_split_ends_an_awake_parent_past_the_cut_unless_it_was_written_to() {
         let LifecycleReadAnswer::Terminal(TerminalReplay::Split { evidence, .. }) =
             node.acts().read(LifecycleRead::ReplayTerminal { db: parent }).await.unwrap()
         else { panic!("expected a replayed split") };
-        assert_eq!(evidence.cut_position, position);
-        assert_eq!(exact_seal(evidence.sealed_batch, position).last.0, position, "the batch that ends at the closing cut");
+        assert_eq!(evidence.cut_version, rtdb_value::coord::Version(position));
+        assert_eq!(kept_seal(evidence.sealed_batch, position).last.0, position, "the batch that ends at the closing cut");
     }
     node.kill().await;
 }
@@ -4490,7 +4545,7 @@ async fn a_sealed_parent_forks_from_retained_exact_cuts_until_its_hold_expires()
     let LifecycleReadAnswer::Terminal(TerminalReplay::Sealed { evidence: end_record, .. }) =
         node.acts().read(LifecycleRead::ReplayTerminal { db: parent }).await.unwrap()
     else { panic!("expected replayed sealed terminal") };
-    let end_evidence = end_record.sealed_batch.expect("terminal seal batch");
+    let end_evidence = end_record.sealed_batch.expect("terminal seal batch").seal;
     let sealed = log.head().await.unwrap();
     assert_eq!(RestorableFloor::from_head(&sealed).unwrap(), floor);
 

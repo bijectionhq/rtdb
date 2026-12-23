@@ -75,7 +75,7 @@ async fn register_disposal_collects_only_unselected_terminal_evidence() {
     let cut = TerminalCut { position: 5, time_micros: None };
     let decision = TerminalDecision::successor(successor, cut, [4; 32]);
     let evidence = TerminalSealEvidenceRecord {
-        database: db, successor: successor.0, cut_position: cut.position, cut_time_micros: cut.time_micros,
+        database: db, successor: successor.0, cut_version: rtdb_value::coord::Version(cut.position), cut_time_micros: cut.time_micros,
         capture_digest: [4; 32], sealed_batch: None, split_children: Vec::new(), split_source: None,
         retain_for: 0, retain_until_micros: None,
     };

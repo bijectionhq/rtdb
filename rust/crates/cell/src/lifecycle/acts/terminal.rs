@@ -5,7 +5,7 @@ use rtdb_cell_records::standing::errors::STANDING_STATE;
 use rtdb_store::register::Db;
 use rtdb_store::register::CasOutcome;
 use rtdb_value::coord::Lsn;
-use rtdb_value::error::{Anomaly, MovedHead, Result};
+use rtdb_value::error::{Anomaly, Result};
 use rtdb_value::timestamp::Timestamp;
 use super::*;
 use crate::decide::LossEvidence;
@@ -185,6 +185,9 @@ impl LifecycleActs {
     /// Verifies the terminal seal and stages its evidence at the exact head version its End compares. A restore that another
     /// caller left pending is ended first. When its record was committed, the head moved, and a seal of the undone cut is
     /// refused.
+    ///
+    /// A database that no writer has opened yet is seated once, as for a suspension. Its birth record moves the head past the
+    /// inherited cut, so an order at that cut is refused with the head that stands, and a new order at that head can end it.
     pub async fn seal_terminal(&self, db: Db, mut evidence: TerminalSealEvidenceRecord) -> Result<LifecycleOutcome> {
         self.settle_hidden_restore(db).await?;
         let (version, lsn, current) = self.heads.read_standing(db).await?;
@@ -196,18 +199,11 @@ impl LifecycleActs {
         let mut decision = asked_decision(&evidence, evidence_digest, lsn);
         self.retain_completed_resume(db, &current).await?;
         require_terminal_standing(&current, &decision, &self.pool, &self.cell)?;
-        // The children of a split fork a version, and the parent's own records can stand after it. Only the parked head
-        // tells whether they decided anything, so `prepare_terminal_seal` judges that.
-        if !evidence.is_split() && lsn != evidence.cut_position {
-            let head = self.heads.head_view(db).await?.ok_or_else(Anomaly::ended)?;
-            return Err(Anomaly::head_moved(&MovedHead {
-                database: *db.0.as_bytes(), position: head.position, time_micros: head.time_micros, version: head.version, held: None,
-            }));
-        }
         let predecessor = {
             let tenancy = self.residency.tenancy(db);
             let _turn = tenancy.lock_turn().await;
-            self.heads.prepare_terminal_seal(db, version, &evidence).await?
+            let opened = self.sign_birth(db, &tenancy, version).await?;
+            self.heads.prepare_terminal_seal(db, opened, &evidence).await?
         };
         if predecessor != version {
             let (parked_version, parked_at, parked_standing) = self.heads.read_standing(db).await?;

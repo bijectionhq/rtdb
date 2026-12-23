@@ -596,10 +596,6 @@ class ProtocolsShellTests(ShellCase):
             "let verified = VerifiedSeal::verify(&genesis, &seal).map_err(|_| invalid())?;",
             ("let verified = unverified_seal(seal);",),
         )
-        self.check_rejected_replacements(
-            "seal-evidence", "a custody seal when present is exact and holds the cut",
-            "exact_custody_seal(sealed, at).map(|_| ())", ("Ok(())",),
-        )
 
     def test_cold_park_keeps_exact_evidence_before_fencing_and_refuses_a_moved_end(self):
         law = "parking keeps the exact fenced segment before exposing the park"
@@ -771,10 +767,6 @@ class ProtocolsShellTests(ShellCase):
 
     def test_fenced_receipts_bind_the_certified_cut_and_keep_batch_evidence_separate(self):
         for law, original, replacement in (
-            ("a terminal fence check uses the receipt database and the decision's epoch cut and chain",
-             "cut.database_id == receipt.database_id && cut.position > 0", "true"),
-            ("a terminal fence check uses the receipt database and the decision's epoch cut and chain",
-             "cut.position, &receipt.fenced_chain", "cut.position, &[]"),
             ("a parked fence check uses the observed scope cut chain and basis",
              "scope.writer_epoch <= head.version", "true"),
             ("a parked fence check uses the observed scope cut chain and basis",

@@ -3,8 +3,8 @@
     {
       "paths": ["rust/crates/cell/src/lifecycle/seats/terminal.rs"],
       "require": {
-        "a terminal timestamp is available only at the observed physical position": "fn terminal_cut_at\\(observed: &HeadObservation, expected: Lsn\\) -> Option<RecordedCut> \\{\\s*\\(observed\\.head\\.value\\.recorded\\(\\) == expected\\)\\.then_some\\(observed\\.cut\\)",
-        "terminal uses the recorded time carried with the checked position": "let recorded_cut = if split \\{ None \\} else \\{\\s*Some\\(terminal_cut_at\\(&observed, requested_lsn\\)[\\s\\S]*?let scoped = log\\.scoped_heads\\.is_some\\(\\);[\\s\\S]*?recorded_reader_at_head\\(log, observed\\.head\\)\\.await\\?;[\\s\\S]*?root\\.root_publish\\.frontier[\\s\\S]*?folded\\.cut\\.basis\\.version\\(\\)\\)\\s*\\};\\s*let recorded = match recorded_cut \\{\\s*Some\\(recorded_cut\\) if scoped => recorded_cut\\.time_micros,\\s*_ => reader\\.restore_cap_time\\(version\\)\\.await\\?"
+        "a terminal timestamp is available only at the observed physical position": "fn terminal_cut_at\\(observed: &HeadObservation, line: FrameCoordinates, expected: Version\\) -> Option<RecordedCut> \\{\\s*line\\.version\\(observed\\.head\\.value\\.recorded\\(\\)\\)\\.is_ok_and\\(\\|version\\| version == expected\\)\\.then_some\\(observed\\.cut\\)",
+        "terminal uses the recorded time carried with the checked position": "let recorded_cut = if split \\{ None \\} else \\{\\s*Some\\(terminal_cut_at\\(&observed, line, evidence\\.cut_version\\)[\\s\\S]*?let scoped = log\\.scoped_heads\\.is_some\\(\\);[\\s\\S]*?recorded_reader_at_head\\(log, observed\\.head\\)\\.await\\?;[\\s\\S]*?root\\.root_publish\\.frontier[\\s\\S]*?folded\\.cut\\.basis\\.version\\(\\)\\)\\s*\\};\\s*let recorded = match recorded_cut \\{\\s*Some\\(recorded_cut\\) if scoped => recorded_cut\\.time_micros,\\s*_ => reader\\.restore_cap_time\\(version\\)\\.await\\?"
       }
     },
     {

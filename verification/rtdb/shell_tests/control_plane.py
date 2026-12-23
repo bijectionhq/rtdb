@@ -4613,20 +4613,39 @@ class ControlPlaneShellTests(ShellCase):
              ("",)),
             ("only a confirmed fork admits the successor order",
              "forks_at(at, as_of, version.0, evidence.cut_time_micros)",
-             ("forks_at(at, as_of, requested_lsn.0, evidence.cut_time_micros)",)),
+             ("forks_at(at, as_of, recorded_at.0, evidence.cut_time_micros)",)),
             ("the default split source uses the observed head's logical version",
              "(db, version, evidence.cut_time_micros)",
-             ("(db, Version(requested_lsn.0), evidence.cut_time_micros)",)),
+             ("(db, Version(recorded_at.0), evidence.cut_time_micros)",)),
         ):
             self.check_rejected_replacements("terminal-successor", law, original, mutants)
+
+    def test_an_end_needs_the_seal_and_the_frame_of_its_cut_and_an_unopened_database_signs_one_first(self):
+        kept = "a terminal cut above zero needs its exact seal and the frame that states its version"
+        opened = "a recorded End is read at the position of the frame that states its version"
+        for shell, law, original, mutants in (
+            ("terminal-split", kept, "if cut == Version(0) { return Ok(None); }", ("return Ok(None);",)),
+            ("terminal-split", kept, "inherited.filter(|through| cut <= *through)", ("None",)),
+            ("terminal-split", kept, "if frame.checked_home_version(DatabaseId::from(db.0), at, log.facts())? != cut {", ("if false {",)),
+            ("terminal-split", opened, "if evidence.cut_version == Version(0) { Ok(Lsn(0)) } else { Err(terminal_unsettled()) }", ("Ok(Lsn(0))",)),
+            ("terminal-split", opened, "log.facts())? != evidence.cut_version {", ("log.facts())? == Version(0) {",)),
+            ("terminal-split", opened, "position: kept_cut(log, db, &evidence)?.0", ("position: evidence.cut_version.0",)),
+            ("terminal-successor", "a suspension or a terminal seal seats an unopened database once",
+             "if !self.heads.is_unopened(db).await? { return Ok(version); }", ("return Ok(version);",)),
+            ("terminal-successor", "a database is unopened while it holds versions and no checkpoint",
+             "Ok(line.version(head.recorded())? != Version(0))", ("Ok(head.recorded().0 > 0)",)),
+            ("terminal-successor", "a parked terminal seal checks time and successor before ordering",
+             "let opened = self.sign_birth(db, &tenancy, version).await?;", ("let opened = version;",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
 
     def test_terminal_time_uses_the_checked_recorded_position(self):
         for law, original, mutant in (
             ("a terminal timestamp is available only at the observed physical position",
-             "observed.head.value.recorded() == expected",
-             "observed.head.version.0 == expected.0"),
+             "line.version(observed.head.value.recorded()).is_ok_and(|version| version == expected)",
+             "(observed.head.value.recorded().0 == expected.0)"),
             ("terminal uses the recorded time carried with the checked position",
-             "recorded_cut.time_micros", "Some(requested_lsn.0 as i64)"),
+             "recorded_cut.time_micros", "Some(head.0 as i64)"),
             ("cell's cut time takes a logical version",
              "cut_time(&self, db: Db, version: Version)", "cut_time(&self, db: Db, version: u64)"),
             ("writer's restore time port carries a logical version",

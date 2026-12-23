@@ -496,9 +496,11 @@ message Refusal {
     bool history_truncated = 5;
   }
   // seal_terminal, erase, resume: the database's head is not the expected cut.
-  // Nothing was applied.
+  // Nothing was applied. head names the head by its version.
   message HeadMoved {
-    Cut head = 1;
+    // The log position that field 1 held for seal_terminal.
+    reserved 1;
+    Cut head = 4;
     uint64 head_version = 2;
     SuspensionIdentity held = 3;
   }

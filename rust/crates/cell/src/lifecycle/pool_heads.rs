@@ -27,7 +27,7 @@ use rtdb_log::terminal_memo::TerminalMemo;
 use rtdb_log::terminal_register::{TerminalCause, TerminalDecision as RecordedTerminalDecision};
 use rtdb_log::{DatabaseLog, PoolLog, log_error, no_head};
 use rtdb_store::register::{Cell, Db, Pool};
-use rtdb_value::coord::TerminalCut;
+use rtdb_value::coord::{DatabaseId, TerminalCut, Version};
 use rtdb_value::error::{Anomaly, HEAD_MOVED, Result};
 
 use super::acts::{DropEvidence, SealOutcome};
@@ -259,6 +259,22 @@ pub(crate) fn decode_drop_envelope(address: &DbRef, head: &Versioned<Head>, byte
     }
 }
 
+/// The log position of the final cut that `evidence` names by its version. The frame that it keeps states both numbers. Only
+/// version zero has no frame, and stands at position zero.
+fn kept_cut(
+    log: &DatabaseLog, db: Db, evidence: &rtdb_cell_records::records::TerminalSealEvidenceRecord,
+) -> Result<Lsn> {
+    let Some(kept) = &evidence.sealed_batch else {
+        return if evidence.cut_version == Version(0) { Ok(Lsn(0)) } else { Err(terminal_unsettled()) };
+    };
+    let frame = kept.opened()?;
+    let at = frame.position()?;
+    if frame.checked_home_version(DatabaseId::from(db.0), at, log.facts())? != evidence.cut_version {
+        return Err(terminal_unsettled());
+    }
+    Ok(at)
+}
+
 /// The evidence named by the committed End, including its keeper-witnessed hold.
 pub(crate) async fn open_sealed_terminal(log: &DatabaseLog, db: Db, head: &Versioned<Head>)
     -> Result<Option<rtdb_cell_records::records::TerminalSealEvidenceRecord>>
@@ -283,7 +299,7 @@ pub(crate) async fn open_sealed_terminal(log: &DatabaseLog, db: Db, head: &Versi
     };
     let recorded = RecordedTerminalDecision {
         cause,
-        expected: TerminalCut { position: evidence.cut_position, time_micros: evidence.cut_time_micros },
+        expected: TerminalCut { position: kept_cut(log, db, &evidence)?.0, time_micros: evidence.cut_time_micros },
         capture_digest: evidence.capture_digest,
         retain_for: evidence.retain_for,
     };
@@ -1275,7 +1291,6 @@ mod tests {
 
     use super::*;
     use rtdb_cell_records::standing::{KeptSeal, ParkedCut, SuspensionCut, SuspensionId};
-    use rtdb_value::coord::Version;
 
     #[test]
     fn a_loss_that_keepers_did_not_answer_names_the_hint_bucket() {

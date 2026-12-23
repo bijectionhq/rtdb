@@ -1696,7 +1696,7 @@ pub async fn seal_terminal(backend: &BoundLifecycle, request: proto::SealTermina
     };
     let outcome = match result {
         Ok(sealed) => {
-            lifecycle::terminal_sealed(&sealed, &request).map_err(post)?;
+            lifecycle::terminal_sealed(&sealed, &request, backend.frame_facts()).map_err(post)?;
             Outcome::Sealed(sealed)
         }
         Err(refused) => Outcome::Refusal(proto::Refusal::for_order(verb, refused)),

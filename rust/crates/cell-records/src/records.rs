@@ -28,12 +28,13 @@ use rtdb_store::register::{
 };
 use rtdb_blob::{ChildCursor, ChildRequest, ChildTail, RegisterSpace, Tag};
 use rtdb_store::register::{CasOutcome, RegisterRead};
+use rtdb_value::coord::Version;
 use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
-use crate::standing::{SuspensionCut, SuspensionId};
+use crate::standing::{KeptSeal, SuspensionCut, SuspensionId};
 use crate::pool_class::PoolClass;
 use crate::timing::ReadBefore;
 
@@ -756,11 +757,13 @@ pub fn terminal_predecessor(end_version: u64) -> Result<u64> {
 pub struct TerminalSealEvidenceRecord {
     pub database: Db,
     pub successor: Uuid,
-    pub cut_position: u64,
+    /// The version of the final cut. The End stands at a log position, which [`Self::sealed_batch`] states.
+    pub cut_version: Version,
     pub cut_time_micros: Option<i64>,
     pub capture_digest: [u8; 32],
-    /// The writer's exact seal of the batch holding the cut, which the node that ends the database finds and records.
-    pub sealed_batch: Option<Vec<u8>>,
+    /// The writer's exact seal of the batch that holds the cut, and the frame at the cut. The node that ends the database finds
+    /// and records them. Only version zero has none.
+    pub sealed_batch: Option<KeptSeal>,
     /// Ordered `(child_db, filter_digest)` successors when this decision is a multi-child split;
     /// empty for a single-successor terminal seal.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -787,7 +790,7 @@ impl TerminalSealEvidenceRecord {
         }
         let mut ids = BTreeSet::new();
         let min_children = if self.split_source.is_some() { 1 } else { 2 };
-        if self.cut_position == 0
+        if self.cut_version == Version(0)
             || self.cut_time_micros.is_none()
             || !(min_children..=logkeeper_contract::MAX_SPLIT_SUCCESSORS).contains(&self.split_children.len())
             || self.split_children.iter().any(|(child, _)| *child == self.database || child.0.is_nil() || !ids.insert(*child))
@@ -806,10 +809,10 @@ impl TerminalSealEvidenceRecord {
     /// and the retention deadline: a request names neither, and the seal proves itself under the genesis that it inlines.
     pub fn digest(&self) -> [u8; 32] {
         let mut hasher = Sha256::new();
-        hasher.update(b"rtdb/terminal-seal-evidence/v2\0");
+        hasher.update(b"rtdb/terminal-seal-evidence/v3\0");
         hasher.update(self.database.0.as_bytes());
         hasher.update(self.successor.as_bytes());
-        hasher.update(self.cut_position.to_be_bytes());
+        hasher.update(self.cut_version.0.to_be_bytes());
         match self.cut_time_micros {
             Some(micros) => {
                 hasher.update([1]);

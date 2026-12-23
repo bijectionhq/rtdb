@@ -433,7 +433,7 @@ impl HeadAuthority for FakeHeads {
     async fn basis_view(&self, db: Db) -> Result<Option<rtdb_cell::lifecycle::desk::HeadView>> { self.head_view(db).await }
     async fn is_unopened(&self, _: Db) -> Result<bool> { Ok(false) }
     async fn birth_evidence(&self, _: Db) -> Result<Option<Vec<u8>>> { Ok(None) }
-    async fn terminal_cut_seal(&self, _: Db, _: &rtdb_cell_records::records::TerminalSealEvidenceRecord) -> Result<Option<Vec<u8>>> { Ok(None) }
+    async fn terminal_cut_seal(&self, _: Db, _: &rtdb_cell_records::records::TerminalSealEvidenceRecord) -> Result<Option<rtdb_cell_records::standing::KeptSeal>> { Ok(None) }
     async fn arm_unbound_birth(&self, _: Db) -> Result<Option<rtdb_cell_due::due_queue::DueMarker>> { Ok(None) }
     async fn birth_outlived(&self) -> rtdb_value::error::Anomaly { std::future::pending().await }
     async fn clear_unbound_birth(&self, _: &rtdb_cell_due::due_queue::DueMarker) -> Result<()> { Ok(()) }
@@ -1055,7 +1055,7 @@ async fn split_terminal_seals_ordered_children_and_replay_terminal_reads_standin
     let bad_split = TerminalSealEvidenceRecord {
         database: parent,
         successor: Uuid::nil(),
-        cut_position: 42,
+        cut_version: rtdb_value::coord::Version(42),
         cut_time_micros: Some(900),
         capture_digest: [9; 32],
         sealed_batch: None,
@@ -1080,7 +1080,7 @@ async fn split_terminal_seals_ordered_children_and_replay_terminal_reads_standin
     let over_retained = TerminalSealEvidenceRecord {
         database: parent,
         successor: Uuid::nil(),
-        cut_position: 42,
+        cut_version: rtdb_value::coord::Version(42),
         cut_time_micros: Some(900),
         capture_digest: [9; 32],
         sealed_batch: None,
@@ -1111,7 +1111,7 @@ async fn split_terminal_seals_ordered_children_and_replay_terminal_reads_standin
     let split = TerminalSealEvidenceRecord {
         database: parent,
         successor: Uuid::nil(),
-        cut_position: 42,
+        cut_version: rtdb_value::coord::Version(42),
         cut_time_micros: Some(900),
         capture_digest: [9; 32],
         sealed_batch: None,
@@ -1179,7 +1179,7 @@ async fn quarantine_blocks_split_terminal_seal() {
     let split = TerminalSealEvidenceRecord {
         database: db,
         successor: Uuid::nil(),
-        cut_position: 10,
+        cut_version: rtdb_value::coord::Version(10),
         cut_time_micros: Some(123),
         capture_digest: [8; 32],
         sealed_batch: None,

@@ -63,13 +63,15 @@ pub async fn seal_with_hold(
     let recorded = log.observe_head().await.unwrap();
     assert_eq!(recorded.head.version, parked.version);
     let cut = TerminalCut { position: through.0, time_micros: recorded.cut.time_micros };
+    let frame = rtdb_fold_persisted::history::evidence::live_frame(&log, &recorded, through).await.unwrap()
+        .expect("the keepers hold the frame at the parked end");
     let evidence = TerminalSealEvidenceRecord {
         database: db,
         successor: successor.0,
-        cut_position: cut.position,
+        cut_version: rtdb_value::coord::Version(cut.position),
         cut_time_micros: cut.time_micros,
         capture_digest,
-        sealed_batch: None,
+        sealed_batch: Some(rtdb_cell_records::standing::KeptSeal::of(&frame).unwrap()),
         split_children: Vec::new(),
         split_source: None,
         retain_for,

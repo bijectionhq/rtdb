@@ -29,7 +29,7 @@ use rtdb_log::terminal_register::TerminalSource;
 use rtdb_trust::{capability::Coverage, trust_roots::AdmittedCapability};
 use rtdb_wire::admin::v1 as admin;
 use rtdb_value::coord::{TerminalCut, Version};
-use rtdb_value::error::{Anomaly, ConflictKind, ForbiddenKind, Kind, OutcomeEffect, Result};
+use rtdb_value::error::{Anomaly, ConflictKind, ForbiddenKind, Kind, NotFoundKind, OutcomeEffect, Result};
 use sha2::{Digest, Sha256};
 
 use super::{Done, ForkedChild, Ordered, Request, custody_seal, reads::{LifecycleReads, reaches_born}};
@@ -81,6 +81,19 @@ fn placement_refusal(error: &Anomaly) -> Reason {
 
 /// The refusal of an order by the desk.
 fn desk_refusal(refused: &OrderRefused) -> Refused { Refused::of(refusal(refused), refused) }
+
+/// The refusal of a terminal seal at `asked` by the desk. A cut that the database inherited is told with the version that it was
+/// born at. No order can end the database at such a cut, and one at the head that stands can.
+fn seal_refusal(db: Db, asked: TerminalCut, refused: &OrderRefused) -> Refused {
+    let inherited = refused.context.get(rtdb_database::serving::INHERITED_THROUGH).and_then(|through| through.as_u64());
+    match inherited {
+        Some(through) if refused.is(&Kind::NotFound(NotFoundKind::CutUnsealable)) => {
+            let cut = proto::Cut { database_id: wire(db), position: asked.position, time_micros: asked.time_micros };
+            Refused::of(Reason::CutUnsealable(proto::refusal::CutUnsealable { cut: Some(cut), inherited_through: Some(through) }), refused)
+        }
+        _ => desk_refusal(refused),
+    }
+}
 
 /// The refusal of a question about an order. The question changed nothing, and its answer is what the head and the receipts say.
 fn replay_refusal(error: &Anomaly) -> Refused {
@@ -644,6 +657,7 @@ impl LifecycleApi {
                 let mode = req.mode.ok_or_else(|| Reason::Unsupported(Unsupported { feature: "mode".into() }))?;
                 let requested_digest = req.evidence.digest();
                 let source = req.evidence.split_source;
+                let asked = TerminalCut { position: req.evidence.cut_version.0, time_micros: req.evidence.cut_time_micros };
                 let (now, key) = self.receipt_key(caller, &req.retry_key)?;
                 let cell_req = LifecycleRequest::SealTerminal {
                     pool: self.pool.clone(),
@@ -669,7 +683,7 @@ impl LifecycleApi {
                 }
                 match self.desk.admit(caller, &key, now, cell_req).await {
                     Ok(outcome) => self.render_terminal_outcome(db, &outcome, requested_digest).await.unwrap_or_else(|e| Err(refusal(&e).into())),
-                    Err(refused) => Err(desk_refusal(&refused)),
+                    Err(refused) => Err(seal_refusal(db, asked, &refused)),
                 }
             }
             Request::Suspend(req) => {
@@ -1069,21 +1083,20 @@ fn render_terminal_replay(db: Db, replay: &TerminalReplay) -> Result<Ordered<Don
 }
 
 fn render_terminal_sealed(db: Db, evidence: &TerminalSealEvidenceRecord) -> Result<proto::TerminalSealed> {
-    let final_cut = proto::Cut { database_id: wire(db), position: evidence.cut_position, time_micros: evidence.cut_time_micros };
+    let final_cut = proto::Cut { database_id: wire(db), position: evidence.cut_version.0, time_micros: evidence.cut_time_micros };
     let cause = if evidence.is_split() {
         proto::terminal_sealed::Cause::Split(terminal_split(&evidence.split_children, evidence.split_source))
     } else {
         proto::terminal_sealed::Cause::SuccessorDatabaseId(wire(Db(evidence.successor)))
     };
-    let seal = custody_seal(evidence.sealed_batch.as_deref())?.map(proto::terminal_sealed::Evidence::Exact);
+    let (sealed, frame) = kept_evidence(evidence.sealed_batch.as_ref())?;
     Ok(proto::TerminalSealed {
         database_id: wire(db),
         cause: Some(cause),
         r#final: Some(final_cut),
         capture_digest: Bytes::copy_from_slice(&evidence.capture_digest),
-        evidence: seal,
-        writer_epoch: None,
-        fenced_chain: Bytes::new(),
+        sealed,
+        frame: frame.as_ref().map(crate::protocol::seal_evidence::frame_evidence).transpose()?,
         retain_for: Some(evidence.retain_for),
     })
 }
@@ -1227,6 +1240,16 @@ mod tests {
         assert_eq!(follow(8, 14, &serving(14)).1, Err(unavailable()), "a writer is not seated yet");
         let (steps, answer) = follow(8, 14, &Standing::Ended(TerminalDecision::Dropped { end_position: 9 }));
         assert!(steps == [8] && matches!(answer, Err(Reason::Gone(told)) if told.cause == i32::from(GoneCause::Dropped)));
+    }
+
+    #[test]
+    fn a_seal_at_an_inherited_cut_is_refused_with_the_version_of_the_birth() {
+        let db = Db(uuid::Uuid::from_u128(1));
+        let asked = TerminalCut { position: 12, time_micros: Some(120) };
+        let refused = OrderRefused::from(rtdb_writer::cut_evidence::inherited_cut(12, Version(15)));
+        assert_eq!(seal_refusal(db, asked, &refused).reason(), &Reason::CutUnsealable(proto::refusal::CutUnsealable {
+            cut: Some(proto::Cut { database_id: wire(db), position: 12, time_micros: Some(120) }), inherited_through: Some(15),
+        }));
     }
 
     #[test]

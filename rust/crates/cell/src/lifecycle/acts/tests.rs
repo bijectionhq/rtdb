@@ -51,7 +51,9 @@ struct Trace {
     /// The `(version, position)` that preparing a terminal seal parks the head at.
     parks_at: Mutex<Option<(u64, u64)>>,
     /// The exact seal of a terminal cut that the heads find.
-    cut_seal: Mutex<Option<Vec<u8>>>,
+    cut_seal: Mutex<Option<KeptSeal>>,
+    /// The database was born over another one's history and no writer opened it. Its first seat records the birth.
+    unopened: Mutex<bool>,
     drop_evidence: Mutex<Option<DropEvidence>>,
     loss_evidence: Mutex<Option<LossOrder>>,
     surviving_cut: Mutex<Option<rtdb_cell_records::records::SurvivingCut>>,
@@ -324,6 +326,7 @@ impl HeadAuthority for Trace {
                 }
                 assert_eq!(state.0, expected_version, "seat expected_version mismatch");
                 state.0 += 1;
+                if std::mem::take(&mut *self.unopened.lock()) { state.1 += 1; }
                 state.2 = next_standing;
                 *self.epoch.lock() = self.seat_epoch_override.lock().take().unwrap_or(state.0);
                 self.events.lock().push(format!("seat:v{}:e{writer_epoch}", state.0));
@@ -542,14 +545,20 @@ impl HeadAuthority for Trace {
         Ok((*self.epoch.lock(), TerminalCut { position: 7, time_micros: Some(as_of_micros) }))
     }
 
-    async fn prepare_terminal_seal(&self, _db: Db, expected_version: u64, _evidence: &TerminalSealEvidenceRecord) -> Result<u64> {
+    async fn prepare_terminal_seal(&self, db: Db, expected_version: u64, evidence: &TerminalSealEvidenceRecord) -> Result<u64> {
+        let stands = self.standing.lock().1;
+        if !evidence.is_split() && evidence.cut_version != Version(stands) {
+            return Err(Anomaly::head_moved(&rtdb_value::error::MovedHead {
+                database: *db.0.as_bytes(), position: stands, time_micros: None, version: expected_version, held: None,
+            }));
+        }
         let Some((version, position)) = self.parks_at.lock().take() else { return Ok(expected_version) };
         let mut standing = self.standing.lock();
         (standing.0, standing.1) = (version, position);
         Ok(version)
     }
 
-    async fn terminal_cut_seal(&self, _db: Db, _evidence: &TerminalSealEvidenceRecord) -> Result<Option<Vec<u8>>> {
+    async fn terminal_cut_seal(&self, _db: Db, _evidence: &TerminalSealEvidenceRecord) -> Result<Option<KeptSeal>> {
         Ok(self.cut_seal.lock().clone())
     }
 
@@ -594,7 +603,7 @@ impl HeadAuthority for Trace {
     async fn database_end(&self, _: Db) -> Result<Option<rtdb_cell_records::records::DatabaseEnd>> { Ok(None) }
     async fn forks_no_more(&self, _: Db, _: Db) -> Result<bool> { Ok(false) }
     async fn names_fork(&self, _: Db, _: Db) -> Result<bool> { Ok(false) }
-    async fn is_unopened(&self, _: Db) -> Result<bool> { Ok(false) }
+    async fn is_unopened(&self, _: Db) -> Result<bool> { Ok(*self.unopened.lock()) }
     async fn birth_evidence(&self, _: Db) -> Result<Option<Vec<u8>>> { Ok(None) }
     async fn retire_abandoned_unborn(&self, _: Db) -> Result<crate::lifecycle::acts::AbandonedUnborn> { Ok(crate::lifecycle::acts::AbandonedUnborn::Occupied) }
     async fn arm_unbound_birth(&self, _: Db) -> Result<Option<rtdb_cell_due::due_queue::DueMarker>> { Ok(None) }
@@ -1919,7 +1928,7 @@ fn terminal_evidence(db: Db) -> TerminalSealEvidenceRecord {
     TerminalSealEvidenceRecord {
         database: db,
         successor: Uuid::from_u128(51),
-        cut_position: 10,
+        cut_version: Version(10),
         cut_time_micros: None,
         capture_digest: [7; 32],
         sealed_batch: None,
@@ -1940,11 +1949,12 @@ async fn a_split_ends_the_parked_head_past_the_cut_and_records_its_exact_seal() 
     };
     // The awake head reports 9, and its writer parks at 13, past the cut at 10.
     *trace.parks_at.lock() = Some((5, 13));
-    *trace.cut_seal.lock() = Some(b"the seal of the batch at 10".to_vec());
+    let kept = KeptSeal { seal: b"the seal of the batch at 10".to_vec(), frame: b"the frame at 10".to_vec() };
+    *trace.cut_seal.lock() = Some(kept.clone());
     let sealed = acts.seal_terminal(db, split.clone()).await.unwrap();
     assert_eq!(sealed, LifecycleOutcome::TerminalSplit { database: db, children, end_position: 13, end_version: 6 });
     let recorded = records.read_terminal_evidence(&Cell::new("c1"), db, 6).await.unwrap();
-    assert_eq!((recorded.cut_position, recorded.sealed_batch.as_deref()), (10, Some(&b"the seal of the batch at 10"[..])));
+    assert_eq!((recorded.cut_version, recorded.sealed_batch.as_ref()), (Version(10), Some(&kept)));
     assert_eq!(recorded.digest(), split.digest(), "the order's digest names nothing that the node added");
     assert_eq!(acts.seal_terminal(db, split).await.unwrap(), sealed, "a repeat of the order finds its own end");
 }
@@ -1959,13 +1969,31 @@ async fn a_successor_seal_still_needs_the_head_at_its_cut() {
 }
 
 #[tokio::test]
+async fn a_database_that_no_writer_opened_ends_at_the_head_that_the_refused_order_was_told() {
+    let (trace, acts, records, _) = harness((1, 9, Standing::default()));
+    *trace.unopened.lock() = true;
+    let db = Db(Uuid::from_u128(50));
+    let inherited = TerminalSealEvidenceRecord { cut_version: Version(9), ..terminal_evidence(db) };
+    for _ in 0..2 {
+        let refused = acts.seal_terminal(db, inherited.clone()).await.unwrap_err();
+        assert_eq!(refused.moved_head().expect("the refusal tells the head that stands").position, 10);
+        assert_eq!(trace.standing.lock().1, 10, "the first writer signed one birth record, and a repeat signs none");
+    }
+    let prefix = ControlFamily::TerminalSealEvidence.prefix("c1", &[&db.to_string()]).unwrap();
+    assert!(records.terminal_evidence().scan_page(&prefix, None, 1).await.unwrap().0.is_empty());
+
+    let ended = acts.seal_terminal(db, terminal_evidence(db)).await.unwrap();
+    assert!(matches!(ended, LifecycleOutcome::TerminalSealed { end_position: 10, .. }));
+}
+
+#[tokio::test]
 async fn a_lost_terminal_end_does_not_block_a_seal_at_a_later_head() {
     let (trace, acts, records, _) = harness((4, 10, Standing::default()));
     let gate = Arc::new(TerminalCasGate::default());
     *trace.terminal_cas_gate.lock() = Some(Arc::clone(&gate));
     let db = Db(Uuid::from_u128(50));
     let first = terminal_evidence(db);
-    let second = TerminalSealEvidenceRecord { cut_position: 11, successor: Uuid::from_u128(52), ..first.clone() };
+    let second = TerminalSealEvidenceRecord { cut_version: Version(11), successor: Uuid::from_u128(52), ..first.clone() };
     let cell = Cell::new("c1");
     let first_key = records.terminal_evidence_key(&cell, db, 4).unwrap();
 

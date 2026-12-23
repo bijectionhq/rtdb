@@ -331,6 +331,18 @@ The old numbers are reserved. A request with only the old field is refused: `Res
 * `SuspensionReceipt.cut_evidence` has the frame at the fence, and `ResumptionReceipt.resumed_frame` (7) the one at the resumed head. Open the frame under `sealed` and compare its version with the cut. Do not compare the cut with the seal, which names places in the log.
 * A client must refuse a receipt above zero without a frame.
 
+=== The final cut of a database is a version
+
+`SealTerminal` with a successor named and answered the place of the final cut in the log, and with a split its version.
+It is the version for both now, in fields with new numbers: `SealTerminalRequest.expected_head` (9), `TerminalSealed.final` (11) and `HeadMoved.head` (4). A request with only the old field is refused as incomplete.
+
+* `TerminalSealed` carries the exact seal in `sealed` (5, the number that `exact` had) and the frame at the cut in `frame` (12). Open the frame under the seal and compare its version with `final`. A client must refuse a receipt above version zero that lacks either.
+* The fields `fence_backed`, `writer_epoch` and `fenced_chain` are gone. No server ever sent them.
+* An order at a cut that has no exact seal and frame is refused before the database ends. Until now such a database could end, and every receipt of its end was an internal error.
+* A fresh fork or import that no writer has opened is seated once by the order, which is then refused `HeadMoved` with the new head. Fork that head and order the seal there. A split at a cut that the database inherited is refused `CutUnsealable` with `inherited_through`.
+* A freshly imported database that no writer has opened can be suspended again.
+* The stored evidence of an end names its cut by the version and keeps the frame. A record of an earlier build is refused, so an ended database of such a build no longer answers for its end.
+
 === Databases of an earlier build do not open
 
 A stored record family has an id over the text of its messages, and a build opens only a database that admitted the ids that it has itself.

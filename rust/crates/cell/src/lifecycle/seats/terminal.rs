@@ -1,7 +1,8 @@
 //! Terminal successor and split child verification on [`Seats`] before sealing `End{Terminal}` or `End{Split}`.
 
-use logkeeper_contract::{Head, Lsn, Refusal};
+use logkeeper_contract::{Head, Refusal};
 use rtdb_fold_persisted::durable_roots::ColdRoot;
+use rtdb_history::frame_header::FrameCoordinates;
 use rtdb_log::{log_error, no_head};
 use rtdb_log::scoped_head::{HeadObservation, RecordedCut};
 use rtdb_value::coord::Version;
@@ -13,8 +14,8 @@ use super::{Seats, head_moved};
 use crate::decide::{self, terminal_step::{ends_past_cut, expected_time_holds, forks_at}};
 use rtdb_cell_records::records::TerminalSealEvidenceRecord;
 
-fn terminal_cut_at(observed: &HeadObservation, expected: Lsn) -> Option<RecordedCut> {
-    (observed.head.value.recorded() == expected).then_some(observed.cut)
+fn terminal_cut_at(observed: &HeadObservation, line: FrameCoordinates, expected: Version) -> Option<RecordedCut> {
+    line.version(observed.head.value.recorded()).is_ok_and(|version| version == expected).then_some(observed.cut)
 }
 
 impl Seats {
@@ -37,9 +38,9 @@ impl Seats {
     /// Verifies that the successor or ordered filtered split children named in `evidence` were
     /// directly forked from `db` (or `evidence.split_source`) at the exact cut and filter digests.
     ///
-    /// A successor continues the parked head, so its cut is the log position of that head. Split children fork a version
-    /// that the parent answered at, and RTDB sweeps expired rows and publishes the park after it. The cut of a split is
-    /// that version, and the parked parent ends only when its own records decided nothing later ([`ends_past_cut`]).
+    /// The cut is a version. A successor continues the parked head, so its cut is the version of that head. Split children fork
+    /// a version that the parent answered at, and RTDB sweeps expired rows and publishes the park after it. The parked parent
+    /// of a split ends only when its own records decided nothing later ([`ends_past_cut`]).
     pub async fn verify_terminal_children(
         &self,
         db: Db,
@@ -55,34 +56,33 @@ impl Seats {
         if split && !matches!(&observed.head.value, Head::Cold(_)) {
             return Err(head_moved(db, "the split parent is not parked"));
         }
-        let requested_lsn = Lsn(evidence.cut_position);
-        let recorded_cut = if split { None } else {
-            Some(terminal_cut_at(&observed, requested_lsn)
-                .ok_or_else(|| head_moved(db, "the terminal seal's recorded cut changed"))?)
-        };
         let log = self.log(db);
+        let line = crate::head_access::observed_line(&log, &observed).await?.ok_or_else(no_head)?;
+        let head = line.version(observed.head.value.recorded())?;
+        let moved = |time_micros| Anomaly::head_moved(&MovedHead {
+            database: *db.0.as_bytes(), position: head.0, time_micros, version: expected_version, held: None,
+        });
+        let recorded_cut = if split { None } else {
+            Some(terminal_cut_at(&observed, line, evidence.cut_version).ok_or_else(|| moved(observed.cut.time_micros))?)
+        };
         let scoped = log.scoped_heads.is_some();
         let cold = self.checked_restore_root(db, &observed.head.value).await?;
-        let head_position = observed.head.value.recorded();
-        let head_time = observed.cut.time_micros;
+        let (recorded_at, head_time) = (observed.head.value.recorded(), observed.cut.time_micros);
         let reader = self.databases.opener().recorded_reader_at_head(log, observed.head).await?;
         let version = if split {
             let folded = reader.applied_frontier().await?;
-            if !ends_past_cut(folded.decided_through.map(|version| version.0), evidence.cut_position, folded.version.0) {
-                return Err(Anomaly::head_moved(&MovedHead {
-                    database: *db.0.as_bytes(), position: head_position.0, time_micros: head_time, version: expected_version, held: None,
-                }));
+            if !ends_past_cut(folded.decided_through.map(|version| version.0), evidence.cut_version.0, folded.version.0) {
+                return Err(moved(head_time));
             }
-            Version(evidence.cut_position)
+            evidence.cut_version
         } else if let Some(ColdRoot::Root(root)) = cold {
             // A published root can follow the last data batch. Direct forks
             // record the root's authenticated frontier in their lineage.
             root.root_publish.frontier
         } else {
             let folded = reader.applied_frontier().await?;
-            let lsn = rtdb_value::coord::Lsn(requested_lsn.0);
             folded.inherited_birth_version
-                .filter(|_| folded.birth_root_lsn == Some(lsn))
+                .filter(|_| folded.birth_root_lsn.is_some_and(|root| root.0 == recorded_at.0))
                 .unwrap_or_else(|| folded.cut.basis.version())
         };
         let recorded = match recorded_cut {
@@ -90,9 +90,7 @@ impl Seats {
             _ => reader.restore_cap_time(version).await?.map(|time| time.0),
         };
         if !expected_time_holds(evidence.cut_time_micros, recorded) {
-            return Err(Anomaly::head_moved(&MovedHead {
-                database: *db.0.as_bytes(), position: requested_lsn.0, time_micros: recorded, version: expected_version, held: None,
-            }));
+            return Err(moved(recorded));
         }
         if !evidence.is_split() {
             let successor = Db(evidence.successor);
@@ -171,10 +169,10 @@ impl Seats {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use logkeeper_contract::{ColdImage, Cut, EMPTY_CHAIN, HeadVersion, RootBasis, Versioned};
+    use logkeeper_contract::{ColdImage, Cut, EMPTY_CHAIN, HeadVersion, Lsn, RootBasis, Versioned};
 
     #[test]
-    fn terminal_time_comes_from_the_observation_at_the_exact_recorded_lsn() {
+    fn terminal_time_comes_from_the_observation_at_the_exact_recorded_version() {
         let head = Versioned {
             pool: logkeeper_testkit::test_pool("pool"),
             version: HeadVersion(8), annex: Default::default(),
@@ -185,7 +183,10 @@ mod tests {
         };
         let observed = HeadObservation::from_parts(head, rtdb_value::coord::WriterEpoch(6), HeadVersion(8), RecordedCut::parked(Some(113), [5; 32]));
 
-        assert_eq!(terminal_cut_at(&observed, Lsn(7)).unwrap().time_micros, Some(113));
-        assert_eq!(terminal_cut_at(&observed, Lsn(47)), None);
+        for (distance, version, other) in [(0, 7, 47), (40, 47, 7)] {
+            let line = FrameCoordinates::aligned_at(Lsn(0), Version(distance)).unwrap();
+            assert_eq!(terminal_cut_at(&observed, line, Version(version)).unwrap().time_micros, Some(113));
+            assert_eq!(terminal_cut_at(&observed, line, Version(other)), None);
+        }
     }
 }
