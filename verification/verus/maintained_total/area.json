@@ -1,5 +1,5 @@
 {
-  "summary": "A maintained decimal sum adds each term exactly, at the scale that it shares with the total, and refuses where 384 signed bits do not hold the answer. A count of rows never wraps and never falls below zero. The deltas of a publication are empty exactly where every shown group stays equal, and the answer to a batch says whether readers may read, have to wait, or need the state built again.",
+  "summary": "A maintained decimal sum adds each term exactly, at the scale that it shares with the total, and refuses where 384 signed bits do not hold the answer. A count of rows never wraps and never falls below zero. Every touched group is asked for its next answer, and each one that shows another answer is told. The deltas of a publication are empty exactly where every shown group stays equal, and the answer to a batch says whether readers may read, have to wait, or need the state built again.",
   "caller_sources": [
     "rust/crates/typed/src/maintained.rs",
     "rust/crates/typed/src/maintained/relational.rs"
@@ -45,7 +45,11 @@
     "proof::publication::Standing::publish": "rust/crates/typed/src/maintained/publication.rs",
     "proof::publication::Published::with": "rust/crates/typed/src/maintained/publication.rs",
     "proof::publication::BatchAnswer::is_failed": "rust/crates/typed/src/maintained/publication.rs",
-    "proof::publication::BatchAnswer::settled": "rust/crates/typed/src/maintained/publication.rs"
+    "proof::publication::BatchAnswer::settled": "rust/crates/typed/src/maintained/publication.rs",
+    "proof::publication::staged": "rust/crates/typed/src/maintained/publication.rs",
+    "proof::publication::changes": "rust/crates/typed/src/maintained/publication.rs",
+    "proof::publication::a_moved_group_is_told": "rust/crates/typed/src/maintained/publication.rs",
+    "proof::publication::Published::readable": "rust/crates/typed/src/maintained/publication.rs"
   },
   "controls": {
     "a_carry_is_lost": {
@@ -214,6 +218,74 @@
         {
           "file": "rust/crates/typed/src/maintained/publication.rs",
           "function": "is_failed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_leaving_group_is_not_staged": {
+      "defect": "A touched group that leaves the answer is skipped.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/publication.rs",
+          "find": "Ok((next, remove)) => updates.push(Update { key, next, remove }),",
+          "replace": "Ok((next, remove)) => if !remove { updates.push(Update { key, next, remove }); },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/publication.rs",
+          "function": "staged",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_group_is_told_from_nothing": {
+      "defect": "A group is told without the answer that it showed.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/publication.rs",
+          "find": "Ok(before) => moves.push(Move { key: update.key, before, after",
+          "replace": "Ok(before) => moves.push(Move { key: update.key, before: None, after"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/publication.rs",
+          "function": "changes",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_held_answer_looks_published": {
+      "defect": "A publication that is held back says that the answer is the new one.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/publication.rs",
+          "find": "        Published::Held\n    }",
+          "replace": "        Published::Continued\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/publication.rs",
+          "function": "withhold",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_held_answer_is_readable": {
+      "defect": "An owner that cannot wait takes an answer that is held back.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/publication.rs",
+          "find": "            Published::Continued | Published::Restored => Ok(()),\n            Published::Held => Err(Refusal::Overflow),",
+          "replace": "            Published::Continued | Published::Restored | Published::Held => Ok(()),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/publication.rs",
+          "function": "readable",
           "category": "postcondition not satisfied"
         }
       ]

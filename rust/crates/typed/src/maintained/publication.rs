@@ -1,6 +1,6 @@
 //! What a batch does to the answer that readers see.
 //!
-//! [`deltas`] tells the change of each touched group: the groups it showed leave and the groups it shows enter. It tells
+//! [`staged`] asks what every touched group shows next, and [`changes`] puts it beside what the group shows now. [`deltas`] tells the change of each touched group: the groups it showed leave and the groups it shows enter. It tells
 //! nothing exactly where no shown group changed. [`Standing`] remembers that an overflow holds the answer back, and
 //! [`BatchAnswer`] tells a caller everything that it has to know after a batch. The Verus area is `maintained_total`.
 
@@ -28,13 +28,25 @@ pub enum BatchAnswer<D> {
     Failed(Refusal),
 }
 
-/// Whether the answer that a publication replaces was readable.
+/// What a publication did to the answer.
+#[must_use]
 #[cfg_attr(not(verus_keep_ghost), derive(Clone, Copy, Debug, PartialEq, Eq))]
 pub enum Published {
-    /// It was readable.
+    /// The answer is the new one, and the answer before it was readable.
     Continued,
-    /// An overflow held it back.
+    /// The answer is the new one, and an overflow held back the answer before it.
     Restored,
+    /// A touched group has no representable answer. Nothing was told, every touched group stays touched, and nothing is
+    /// readable until a later publication answers [`Self::Restored`].
+    Held,
+}
+
+/// What a touched group shows after the batch.
+pub(super) struct Update<'a, K, A> {
+    pub key: &'a K,
+    pub next: Option<A>,
+    /// The group holds no row any more, so it leaves the state too.
+    pub remove: bool,
 }
 
 /// One group before and after a batch, where it is shown.
@@ -101,6 +113,53 @@ pub(super) open spec fn told<'a, K, A>(moves: Seq<Move<'a, K, A>>, equal: spec_f
     }
 }
 
+/// Each of `updates` is what `stage` says of the touched group at its place.
+pub(super) open spec fn stages<K, A, E, Stage: Fn(&K) -> Result<(Option<A>, bool), E>>(
+    stage: Stage, touched: Seq<&K>, updates: Seq<Update<'_, K, A>>,
+) -> bool {
+    updates.len() == touched.len() && forall|i: int| 0 <= i < updates.len() ==> {
+        let update = #[trigger] updates[i];
+        update.key == touched[i] && call_ensures(stage, (touched[i],), Ok::<(Option<A>, bool), E>((update.next, update.remove)))
+    }
+}
+
+/// Each of `moves` leads from what `shown` says of a group to what its update says.
+pub(super) open spec fn leads<'a, K, A, E, Now: Fn(&K) -> Result<Option<&'a A>, E>>(
+    shown: Now, updates: Seq<Update<'a, K, A>>, moves: Seq<Move<'a, K, A>>,
+) -> bool {
+    moves.len() == updates.len() && forall|i: int| 0 <= i < moves.len() ==> {
+        let step = #[trigger] moves[i];
+        step.key == updates[i].key && call_ensures(shown, (updates[i].key,), Ok::<Option<&'a A>, E>(step.before))
+            && match step.after {
+                Some(after) => updates[i].next == Some(*after),
+                None => updates[i].next is None,
+            }
+    }
+}
+
+/// No group that shows another answer than before is left out.
+pub proof fn a_moved_group_is_told<K, A>(moves: Seq<Move<'_, K, A>>, equal: spec_fn(A, A) -> bool, i: int)
+    requires 0 <= i < moves.len(), !unmoved(moves[i], equal),
+    ensures exists|j: int| 0 <= j < told(moves, equal).len() && #[trigger] told(moves, equal)[j].key == moves[i].key,
+    decreases moves.len(),
+{
+    let rest = moves.drop_last();
+    let all = told(moves, equal);
+    assert(all == told(rest, equal) + told_by(moves.last(), equal));
+    if i == rest.len() {
+        assert(moves.last() == moves[i]);
+        let j = told(rest, equal).len() as int;
+        assert(all[j] == told_by(moves[i], equal)[0]);
+        assert(all[j].key == moves[i].key);
+    } else {
+        assert(rest[i] == moves[i]);
+        a_moved_group_is_told(rest, equal, i);
+        let j = choose|j: int| 0 <= j < told(rest, equal).len() && #[trigger] told(rest, equal)[j].key == rest[i].key;
+        assert(all[j] == told(rest, equal)[j]);
+        assert(all[j].key == moves[i].key);
+    }
+}
+
 /// The deltas are empty exactly where every group shows the same as before.
 pub proof fn silence_means_no_change<K, A>(moves: Seq<Move<'_, K, A>>, equal: spec_fn(A, A) -> bool)
     ensures
@@ -126,6 +185,87 @@ pub proof fn silence_means_no_change<K, A>(moves: Seq<Move<'_, K, A>>, equal: sp
     }
 }
 
+}
+
+/// What `stage` says that each touched group shows next, in their order. A refusal of one group is the answer.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires forall|key: &K| #[trigger] call_requires(stage, (key,)),
+    ensures out matches Ok(updates) ==> stages(stage, touched@, updates@),
+))]
+pub(super) fn staged<'a, K, A, E, Stage: Fn(&K) -> Result<(Option<A>, bool), E>>(
+    touched: &[&'a K], stage: Stage,
+) -> Result<Vec<Update<'a, K, A>>, E> {
+    let mut updates: Vec<Update<'a, K, A>> = Vec::with_capacity(touched.len());
+    let mut at: usize = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            forall|key: &K| #[trigger] call_requires(stage, (key,)),
+            at <= touched@.len(),
+            stages(stage, touched@.take(at as int), updates@),
+        decreases touched@.len() - at,
+    ))]
+    while at < touched.len() {
+        let key = touched[at];
+        match stage(key) {
+            Ok((next, remove)) => updates.push(Update { key, next, remove }),
+            Err(refused) => return Err(refused),
+        }
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            let longer = touched@.take(at + 1);
+            assert(longer[at as int] == key);
+            assert forall|i: int| 0 <= i < at implies longer[i] == #[trigger] touched@.take(at as int)[i] by {}
+        }
+        at += 1;
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(touched@.take(at as int) =~= touched@); }
+    Ok(updates)
+}
+
+/// The deltas that lead from what `shown` says of each updated group to its update. `same` says whether two shown answers
+/// are equal.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    with Ghost(equal): Ghost<spec_fn(A, A) -> bool>
+    requires
+        forall|key: &K| #[trigger] call_requires(shown, (key,)),
+        forall|a: &A, b: &A| #[trigger] same.requires((a, b)),
+        forall|a: &A, b: &A, said: bool| #[trigger] same.ensures((a, b), said) ==> said == equal(*a, *b),
+    ensures
+        out matches Ok(deltas) ==> exists|moves: Seq<Move<'a, K, A>>|
+            #[trigger] leads(shown, updates@, moves) && deltas@ == told(moves, equal),
+))]
+pub(super) fn changes<'a, K, A, E, Now: Fn(&K) -> Result<Option<&'a A>, E>, S: Fn(&A, &A) -> bool>(
+    updates: &'a [Update<'a, K, A>], shown: Now, same: S,
+) -> Result<Vec<Delta<'a, K, A>>, E> {
+    let mut moves: Vec<Move<'a, K, A>> = Vec::with_capacity(updates.len());
+    let mut at: usize = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            forall|key: &K| #[trigger] call_requires(shown, (key,)),
+            at <= updates@.len(),
+            leads(shown, updates@.take(at as int), moves@),
+        decreases updates@.len() - at,
+    ))]
+    while at < updates.len() {
+        let update = &updates[at];
+        match shown(update.key) {
+            Ok(before) => moves.push(Move { key: update.key, before, after: update.next.as_ref() }),
+            Err(refused) => return Err(refused),
+        }
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            let longer = updates@.take(at + 1);
+            assert(longer[at as int] == *update);
+            assert forall|i: int| 0 <= i < at implies longer[i] == #[trigger] updates@.take(at as int)[i] by {}
+        }
+        at += 1;
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(updates@.take(at as int) =~= updates@); }
+    #[cfg_attr(verus_keep_ghost, verus_spec(with Ghost(equal)))]
+    let told = deltas(&moves, same);
+    Ok(told)
 }
 
 /// The deltas of the touched groups, in their order. `same` says whether two shown answers are equal.
@@ -190,12 +330,17 @@ impl Standing {
     pub(super) fn withheld(&self) -> bool { self.withheld }
 
     /// A group has no representable answer, so readers see none until the next publication.
-    #[cfg_attr(verus_keep_ghost, verus_spec(ensures final(self).is_withheld()))]
-    pub(super) fn withhold(&mut self) { self.withheld = true; }
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures final(self).is_withheld(), out is Held))]
+    pub(super) fn withhold(&mut self) -> Published {
+        self.withheld = true;
+        Published::Held
+    }
 
     /// The answer is readable from now on. It counts as restored exactly where it was held back.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        ensures !final(self).is_withheld(), (out is Restored) == old(self).is_withheld(),
+        ensures
+            !final(self).is_withheld(),
+            out == if old(self).is_withheld() { Published::Restored } else { Published::Continued },
     ))]
     pub(super) fn publish(&mut self) -> Published {
         let restored = self.withheld;
@@ -211,12 +356,29 @@ impl Published {
         ensures out == match self {
             Published::Continued => BatchAnswer::Applied(deltas),
             Published::Restored => BatchAnswer::Restored(deltas),
+            Published::Held => BatchAnswer::Held,
         },
     ))]
     pub(super) fn with<D>(self, deltas: D) -> BatchAnswer<D> {
         match self {
             Published::Continued => BatchAnswer::Applied(deltas),
             Published::Restored => BatchAnswer::Restored(deltas),
+            Published::Held => BatchAnswer::Held,
+        }
+    }
+
+    /// For an owner that cannot wait for a later publication, so that an answer that is held back is a refusal.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures out == match self {
+            Published::Continued => Ok::<(), Refusal>(()),
+            Published::Restored => Ok(()),
+            Published::Held => Err(Refusal::Overflow),
+        },
+    ))]
+    pub fn readable(self) -> Result<(), Refusal> {
+        match self {
+            Published::Continued | Published::Restored => Ok(()),
+            Published::Held => Err(Refusal::Overflow),
         }
     }
 }
@@ -253,7 +415,7 @@ impl<D> BatchAnswer<D> {
 
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
-    use super::{Move, deltas};
+    use super::{Move, changes, deltas, staged};
 
     #[test]
     fn a_group_tells_its_change_and_an_equal_answer_tells_nothing() {
@@ -266,5 +428,21 @@ mod tests {
         assert_eq!(told(None, Some(1)), [(1, 1)]);
         assert_eq!(told(Some(1), None), [(1, -1)]);
         assert_eq!(told(Some(1), Some(2)), [(1, -1), (2, 1)]);
+    }
+
+    #[test]
+    fn every_touched_group_is_asked_and_told() {
+        let shown = [Some(10), None, Some(30)];
+        let next = |key: &usize| match *key {
+            0 => Ok((Some(11), false)),
+            1 => Ok((Some(20), false)),
+            2 => Ok((None, true)),
+            _ => Err("no such group"),
+        };
+        let updates = staged(&[&0, &1, &2], next).ok().unwrap();
+        let deltas = changes(&updates, |key| shown.get(*key).map(Option::as_ref).ok_or("no such group"), |a, b| a == b);
+        let told: Vec<_> = deltas.ok().unwrap().iter().map(|delta| (*delta.key, *delta.shown, delta.weight)).collect();
+        assert_eq!(told, [(0, 10, -1), (0, 11, 1), (1, 20, 1), (2, 30, -1)]);
+        assert_eq!(staged(&[&0, &7], next).err(), Some("no such group"));
     }
 }
