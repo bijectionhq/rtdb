@@ -39,6 +39,8 @@ use crate::zone_map::{PageZoneMap, label_mask, salted_unit_tag, unit_mask};
 mod decode_charge;
 mod header_rule;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod retracted_rows;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod retraction_cut;
 mod value_tag;
 
@@ -522,7 +524,7 @@ impl RetractionBitmap {
     }
 
     /// O(1) point retraction of `index`. Returns `true` iff the row was previously live.
-    #[inline]
+    #[cfg(test)]
     pub fn retract_index(&mut self, index: usize) -> bool {
         if index >= self.len {
             return false;
@@ -1116,7 +1118,7 @@ impl TimeSeriesBlock {
     /// O(log N) range scan over inclusive timestamp interval `[t0, t1]`, skipping retracted rows.
     pub fn range_scan(&self, t0: i64, t1: i64) -> TimeSeriesRangeIter<'_> {
         let rows = rows_within(&self.timestamps, t0, t1);
-        TimeSeriesRangeIter { block: self, cur: rows.start, end: rows.end }
+        TimeSeriesRangeIter { block: self, retractions: None, cur: rows.start, end: rows.end }
     }
 
     /// MVCC cut-aware inclusive range scan `[t0, t1]` over column 0, skipping rows retracted at `cut`.
@@ -1126,9 +1128,9 @@ impl TimeSeriesBlock {
         t1: i64,
         retractions: &'a VersionedRetractions,
         cut: Version,
-    ) -> TimeSeriesCutRangeIter<'a> {
+    ) -> TimeSeriesRangeIter<'a> {
         let rows = rows_within(&self.timestamps, t0, t1);
-        TimeSeriesCutRangeIter { block: self, retractions, cut, cur: rows.start, end: rows.end }
+        TimeSeriesRangeIter { block: self, retractions: Some((retractions, cut)), cur: rows.start, end: rows.end }
     }
 
     /// Vectorized typed range scan for `Int64` primary columns over inclusive `[t0, t1]`.
@@ -1160,26 +1162,11 @@ impl TimeSeriesBlock {
 
     /// Builds a [`RetractionBitmap`] matching all occurrences of `timestamps` in this block.
     pub fn build_retraction_mask(&self, timestamps: &[i64]) -> RetractionBitmap {
-        let held = self.timestamps.as_slice();
-        let mut mask = RetractionBitmap::new(self.len());
         let mut named = timestamps.to_vec();
         named.sort_unstable();
-        named.dedup();
-        if named.len().saturating_mul(16) >= held.len() {
-            let mut named = named.into_iter().peekable();
-            for (row, at) in held.iter().enumerate() {
-                while named.next_if(|named| named < at).is_some() {}
-                match named.peek() {
-                    None => break,
-                    Some(named) if named == at => { mask.retract_index(row); }
-                    Some(_) => {}
-                }
-            }
-        } else {
-            for at in named {
-                let rows = rows_within(held, at, at);
-                mask.retract_index_range(rows.start, rows.end);
-            }
+        let mut mask = RetractionBitmap::new(self.len());
+        for rows in retracted_rows::named_rows(&self.timestamps, &named) {
+            mask.retract_index_range(rows.start, rows.end);
         }
         mask
     }
@@ -1315,15 +1302,10 @@ impl TimeSeriesBlock {
                 arrays.push(col.to_arrow_slice_contiguous(lo, hi)?);
             }
         } else {
-            let mut live_indices = Vec::with_capacity(hi - lo);
-            let mut ts_vec = Vec::with_capacity(hi - lo);
-            for (i, &time) in (lo..hi).zip(times) {
-                if !self.row_retracted_at(i, retractions) {
-                    live_indices.push(i);
-                    ts_vec.push(time);
-                }
-            }
-            arrays.push(Arc::new(TimestampMicrosecondArray::from(ts_vec)));
+            let live_indices = retracted_rows::live_rows(lo, hi, |row| self.row_retracted_at(row, retractions));
+            let live_times: Vec<i64> = live_indices.iter().map(|&row| self.timestamps.get(row).copied())
+                .collect::<Option<_>>().ok_or_else(uneven_columns)?;
+            arrays.push(Arc::new(TimestampMicrosecondArray::from(live_times)));
             for (col, _) in &projected {
                 arrays.push(col.to_arrow_indices(&live_indices));
             }
@@ -1662,9 +1644,12 @@ impl<'a> TimeSeriesExtents<'a> {
     }
 }
 
-/// Iterator returned by [`TimeSeriesBlock::range_scan`], yielding live `(timestamp, Option<value>)` pairs for column 0.
+/// Iterator returned by [`TimeSeriesBlock::range_scan`] and [`TimeSeriesBlock::range_scan_at`], yielding live
+/// `(timestamp, Option<value>)` pairs for column 0.
 pub struct TimeSeriesRangeIter<'a> {
     block: &'a TimeSeriesBlock,
+    /// The retractions beside the block's own, and the cut they are read at.
+    retractions: Option<(&'a VersionedRetractions, Version)>,
     cur: usize,
     end: usize,
 }
@@ -1673,38 +1658,14 @@ impl<'a> Iterator for TimeSeriesRangeIter<'a> {
     type Item = (i64, Option<TimeSeriesValueRef<'a>>);
 
     fn next(&mut self) -> Option<Self::Item> {
-        while self.cur < self.end {
-            let idx = self.cur;
-            self.cur += 1;
-            if !self.block.retractions.is_retracted(idx) {
-                return Some((*self.block.timestamps.get(idx)?, self.block.primary().value(idx)));
-            }
+        let (block, retractions) = (self.block, self.retractions);
+        let row = retracted_rows::next_live(self.cur, self.end, |row| block.row_retracted_at(row, retractions));
+        if row == self.end {
+            self.cur = row;
+            return None;
         }
-        None
-    }
-}
-
-/// MVCC cut-aware iterator returned by [`TimeSeriesBlock::range_scan_at`].
-pub struct TimeSeriesCutRangeIter<'a> {
-    block: &'a TimeSeriesBlock,
-    retractions: &'a VersionedRetractions,
-    cut: Version,
-    cur: usize,
-    end: usize,
-}
-
-impl<'a> Iterator for TimeSeriesCutRangeIter<'a> {
-    type Item = (i64, Option<TimeSeriesValueRef<'a>>);
-
-    fn next(&mut self) -> Option<Self::Item> {
-        while self.cur < self.end {
-            let idx = self.cur;
-            self.cur += 1;
-            if !self.block.row_retracted_at(idx, Some((self.retractions, self.cut))) {
-                return Some((*self.block.timestamps.get(idx)?, self.block.primary().value(idx)));
-            }
-        }
-        None
+        self.cur = row + 1;
+        Some((*block.timestamps.get(row)?, block.primary().value(row)))
     }
 }
 
