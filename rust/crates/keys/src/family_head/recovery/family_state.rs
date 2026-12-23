@@ -106,7 +106,7 @@ impl FamilyEraseEffect {
         let inflight_micros = input.u64().ok()?;
         let units = list(input, fixed::<32>)?;
         // Canonical: strictly ascending, as the set keeps them.
-        units.windows(2).all(|pair| pair[0] < pair[1]).then_some(())?;
+        units.is_sorted_by(|a, b| a < b).then_some(())?;
         Some(Self { t_e, erase_by, inflight_micros, units: units.into_iter().collect() })
     }
 }
@@ -219,17 +219,17 @@ impl FamilyState {
     }
 
     pub(in crate::family_head) fn issuer_mark(&self, issuer: Uuid) -> IssuerMark {
-        self.issuer_marks.binary_search_by_key(&issuer, |mark| mark.issuer)
-            .map(|index| self.issuer_marks[index])
+        self.issuer_marks.binary_search_by_key(&issuer, |mark| mark.issuer).ok()
+            .and_then(|index| self.issuer_marks.get(index).copied())
             .unwrap_or(IssuerMark { issuer, position: 0, chain: [0; 32] })
     }
 
     fn check(&self) -> Result<()> {
-        if !self.issuer_marks.windows(2).all(|pair| pair[0].issuer < pair[1].issuer)
+        if !self.issuer_marks.is_sorted_by(|a, b| a.issuer < b.issuer)
             || self.issuer_marks.iter().any(|mark| mark.issuer.is_nil())
-            || !self.retired_effects.windows(2).all(|pair| pair[0] < pair[1])
-            || !self.closures.windows(2).all(|pair| {
-                (pair[0].link.before.issuer, pair[0].link.position) < (pair[1].link.before.issuer, pair[1].link.position)
+            || !self.retired_effects.is_sorted_by(|a, b| a < b)
+            || !self.closures.is_sorted_by(|a, b| {
+                (a.link.before.issuer, a.link.position) < (b.link.before.issuer, b.link.position)
             })
         {
             return Err(fault("A family state has invalid ordering"));

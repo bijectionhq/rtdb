@@ -47,8 +47,9 @@ impl<K: Ord, V> State<K, V> {
     }
 
     fn evict_first(&mut self) {
-        let (_, key) = self.deadlines.pop_first().expect("deadline was present");
-        let entry = self.entries.get_mut(&key).expect("lease was present");
+        let Some((_, key)) = self.deadlines.pop_first() else { return };
+        // Without an entry no value of this key is held, so nothing is left to evict.
+        let Some(entry) = self.entries.get_mut(&key) else { return };
         entry.lease = None;
         if entry.users == 0 {
             self.entries.remove(&key);
@@ -147,14 +148,16 @@ where
         if !runs(now, until) {
             return false;
         }
-        let entry = state.entries.get_mut(&self.key).expect("slot is held");
+        // A live slot keeps its entry. Without one the lease is refused, as one that ended is.
+        let Some(entry) = state.entries.get_mut(&self.key) else { return false };
         if let Some((_, previous)) = entry.lease.take() {
             state.deadlines.remove(&(previous, self.key.clone()));
         }
         if state.deadlines.len() == MAX_CACHED_KEYS {
             state.evict_first();
         }
-        state.entries.get_mut(&self.key).expect("slot is held").lease = Some((value, until));
+        let Some(entry) = state.entries.get_mut(&self.key) else { return false };
+        entry.lease = Some((value, until));
         state.deadlines.insert((until, self.key.clone()));
         if state.worker.as_ref().is_none_or(AbortHandle::is_finished) {
             let task = tokio::spawn(expire(
@@ -171,8 +174,7 @@ where
 
     pub(crate) fn clear(&self) {
         let mut state = self.cache.state.write();
-        let entry = state.entries.get_mut(&self.key).expect("slot is held");
-        if let Some((_, until)) = entry.lease.take() {
+        if let Some((_, until)) = state.entries.get_mut(&self.key).and_then(|entry| entry.lease.take()) {
             state.deadlines.remove(&(until, self.key.clone()));
             self.cache.changed.notify_one();
         }
@@ -182,7 +184,7 @@ where
 impl<K: Ord, V> Drop for Slot<'_, K, V> {
     fn drop(&mut self) {
         let mut state = self.cache.state.write();
-        let entry = state.entries.get_mut(&self.key).expect("slot is held");
+        let Some(entry) = state.entries.get_mut(&self.key) else { return };
         entry.users -= 1;
         if entry.users == 0 && entry.lease.is_none() {
             state.entries.remove(&self.key);

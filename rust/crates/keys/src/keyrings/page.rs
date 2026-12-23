@@ -5,6 +5,7 @@ use rtdb_crypto::symmetric::hkdf_sha256;
 
 use super::Leaf;
 
+#[allow(clippy::expect_used, reason = "HKDF-SHA256 gives up to 8160 bytes, and no other key may stand in for this one.")]
 pub(super) fn expand(salt: &[u8], secret: &[u8], info: &[&[u8]]) -> Key32 {
     Key32::new(*hkdf_sha256::<32>(salt, secret, info).expect("32 bytes is a valid HKDF length"))
 }

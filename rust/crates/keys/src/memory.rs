@@ -200,6 +200,7 @@ fn memory_home(domain: &str, effects: &rtdb_effects::Effects) -> BlobResult<(Arc
 }
 
 /// Opens [`memory_keyrings`] on the boot clock for synchronous callers.
+#[allow(clippy::expect_used, reason = "A memory bucket answers its first poll and has no fault to give. No deployment opens memory media.")]
 pub fn boot_clock_keyrings() -> Arc<UnitKeyrings> {
     memory_keyrings(Arc::new(BootClock))
         .expect("a key home in memory opens")
@@ -210,6 +211,7 @@ pub fn boot_clock_keyrings() -> Arc<UnitKeyrings> {
 const MEMORY_LINEAGE_SECRET: [u8; 32] = [0x5a; 32];
 
 /// The lineage keys of [`MEMORY_LINEAGE_SECRET`].
+#[allow(clippy::expect_used, reason = "HKDF-SHA256 gives up to 8160 bytes, and no other key may stand in for this one.")]
 pub fn lineage_keys() -> crate::lineage::LineageKeys {
     crate::lineage::LineageKeys::derive(&MEMORY_LINEAGE_SECRET).expect("the memory lineage secret derives a key")
 }
@@ -220,11 +222,13 @@ pub(crate) fn database_subkeys(database: uuid::Uuid) -> Result<crate::database_s
 }
 
 /// The object-name key of [`MEMORY_LINEAGE_SECRET`].
+#[allow(clippy::expect_used, reason = "HKDF-SHA256 gives up to 8160 bytes, and no other key may stand in for this one.")]
 pub fn object_name_key() -> crate::lineage::ObjectNameKey {
     crate::lineage::ObjectNameKey::derive(&MEMORY_LINEAGE_SECRET).expect("the memory lineage secret derives a key")
 }
 
 /// The statistics seed of [`MEMORY_LINEAGE_SECRET`].
+#[allow(clippy::expect_used, reason = "HKDF-SHA256 gives up to 8160 bytes, and no other key may stand in for this one.")]
 pub fn stats_seed() -> rtdb_value::id::StatsSeed {
     crate::lineage::derive_stats_seed(&MEMORY_LINEAGE_SECRET).expect("the memory lineage secret derives a seed")
 }

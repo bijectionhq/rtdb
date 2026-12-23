@@ -90,7 +90,7 @@ impl CellManifest {
             || self.source_region.is_empty()
             || self.partner_region.is_empty()
             || self.source_region == self.partner_region
-            || !self.databases.windows(2).all(|pair| pair[0].bucket.database < pair[1].bucket.database)
+            || !self.databases.is_sorted_by(|a, b| a.bucket.database < b.bucket.database)
         {
             return Err(fault("Invalid Cell recovery manifest coordinates"));
         }
@@ -303,24 +303,21 @@ impl<'a> VerifiedCellCut<'a> {
     }
 
     pub fn database(&self, id: Uuid) -> Result<&'a DatabaseCut> {
-        self.index(id).map(|index| &self.manifest.databases[index])
+        self.entry(id).map(|(cut, _)| cut)
     }
 
     /// The verified certificate of one database, with its live bucket end and the view's witness time.
     pub fn certified(&self, id: Uuid) -> Result<CertifiedDatabase<'a>> {
-        let index = self.index(id)?;
-        Ok(CertifiedDatabase {
-            cut: &self.manifest.databases[index],
-            bucket_end: self.bucket_ends[index],
-            witnessed_now: self.witnessed_now,
-        })
+        let (cut, bucket_end) = self.entry(id)?;
+        Ok(CertifiedDatabase { cut, bucket_end, witnessed_now: self.witnessed_now })
     }
 
-    fn index(&self, id: Uuid) -> Result<usize> {
-        self.manifest
-            .databases
-            .binary_search_by_key(&id, |cut| cut.bucket.database)
-            .map_err(|_| fault("Database is absent from the certified Cell cut"))
+    /// The certificate of one database with the end of its bucket.
+    fn entry(&self, id: Uuid) -> Result<(&'a DatabaseCut, Timestamp)> {
+        let absent = || fault("Database is absent from the certified Cell cut");
+        let databases = &self.manifest.databases;
+        let index = databases.binary_search_by_key(&id, |cut| cut.bucket.database).map_err(|_| absent())?;
+        databases.get(index).zip(self.bucket_ends.get(index).copied()).ok_or_else(absent)
     }
 }
 

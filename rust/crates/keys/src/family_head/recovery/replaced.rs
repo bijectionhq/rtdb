@@ -71,7 +71,7 @@ impl ReplacedRegions {
             stated.check().ok()?;
             self.place_of(stated)
         }).collect();
-        places.is_some_and(|places| places.windows(2).all(|pair| pair[0] < pair[1]))
+        places.is_some_and(|places| places.is_sorted_by(|a, b| a < b))
     }
 
     /// Whether both lists name the same losses. The certified cuts of two databases of one family differ, so `since` does
@@ -81,9 +81,10 @@ impl ReplacedRegions {
     }
 
     fn distinct(&self) -> bool {
-        self.0.iter().enumerate().all(|(at, lost)| self.0[..at].iter().all(|held| held.loss != lost.loss && held.cell != lost.cell))
+        self.0.iter().enumerate().all(|(at, lost)| self.0.iter().take(at).all(|held| held.loss != lost.loss && held.cell != lost.cell))
     }
 
+    #[allow(clippy::expect_used, reason = "A `Vec` takes every write, and a shortened payload must never be signed or stored.")]
     pub fn encode(&self) -> Vec<u8> {
         let mut out = Encoder::new(Vec::new());
         self.write(&mut out).expect("Vec write");
@@ -246,6 +247,7 @@ impl Signable for DestroyedRegion {
     const DOMAIN: SigningDomain = SigningDomain::DestroyedRegion;
     const MAX_PAYLOAD_BYTES: usize = 4 * 1024;
 
+    #[allow(clippy::expect_used, reason = "A `Vec` takes every write, and a shortened payload must never be signed or stored.")]
     fn encode_cbor(&self) -> Vec<u8> {
         let mut out = Encoder::new(Vec::new());
         self.write(&mut out).expect("Vec write");

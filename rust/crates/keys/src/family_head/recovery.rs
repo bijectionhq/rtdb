@@ -1119,6 +1119,7 @@ fn canonical<T: Serialize>(domain: &[u8], value: &T) -> Result<Vec<u8>> {
 fn invalid_bucket() -> Anomaly { fault("Invalid recovery bucket coordinates or policy") }
 fn fault(message: &'static str) -> Anomaly { Anomaly::from_code(KEY_HOME_FAULT, message) }
 
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod settlement;
 
 #[cfg(test)]

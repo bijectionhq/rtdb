@@ -18,6 +18,7 @@ impl Signable for CertificateBody {
     const DOMAIN: SigningDomain = SigningDomain::DatabaseCertificate;
     const MAX_PAYLOAD_BYTES: usize = 16 * 1024 * 1024;
 
+    #[allow(clippy::expect_used, reason = "A `Vec` takes every write, and a shortened payload must never be signed or stored.")]
     fn encode_cbor(&self) -> Vec<u8> {
         let mut out = Encoder::new(Vec::new());
         self.encode(&mut out).expect("Vec write");
@@ -161,6 +162,7 @@ impl Signable for BirthBinding {
     const DOMAIN: SigningDomain = SigningDomain::DeclaredLossBirth;
     const MAX_PAYLOAD_BYTES: usize = 4 * 1024;
 
+    #[allow(clippy::expect_used, reason = "A `Vec` takes every write, and a shortened payload must never be signed or stored.")]
     fn encode_cbor(&self) -> Vec<u8> {
         let mut out = Encoder::new(Vec::new());
         let loss = &self.fence.loss;

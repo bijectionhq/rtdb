@@ -120,7 +120,7 @@ fn decode(wrapped: &[u8]) -> Result<(&str, &[u8], &[u8])> {
     let rest = wrapped.strip_prefix(LINEAGE_KEY_FORMAT).ok_or_else(invalid_lineage_key)?;
     let (&length, body) = rest.split_first().ok_or_else(invalid_lineage_key)?;
     let (pool, sealed) = body.split_at_checked(usize::from(length)).ok_or_else(invalid_lineage_key)?;
-    let header = &wrapped[..wrapped.len() - sealed.len()];
+    let header = wrapped.strip_suffix(sealed).ok_or_else(invalid_lineage_key)?;
     let pool = std::str::from_utf8(pool).map_err(|_| invalid_lineage_key())?;
     if !valid_pool(pool) { return Err(invalid_lineage_key()); }
     Ok((pool, header, sealed))
@@ -131,7 +131,8 @@ impl Kms for PoolLineageKms {
         Box::pin(async move {
             let held = self.kek(&self.pool, KekUse::Seal).await?;
             let mut wrapped = Vec::from(LINEAGE_KEY_FORMAT);
-            wrapped.push(u8::try_from(self.pool.len()).expect("validated cell and pool lengths"));
+            wrapped.push(u8::try_from(self.pool.len())
+                .map_err(|_| Error::Invalid("A lineage KEK needs a cell and pool name".into()))?);
             wrapped.extend_from_slice(self.pool.as_bytes());
             let aad = [context, &wrapped].concat();
             let sealed = keyhome::seal(&wrapping_key(&held, context), &aad, key.as_bytes(), self.home.runtime().entropy.as_ref())?;

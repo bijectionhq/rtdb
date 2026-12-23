@@ -35,15 +35,15 @@ pub struct Keyring {
 pub(super) fn seal(key: &Key32, path: &str, keyring: &Keyring, entropy: &dyn logkeeper_contract::effects::Entropy) -> Result<Vec<u8>> {
     exclude_punctures(&keyring.cover, &keyring.punctures)?;
     let mut out = KEYRING_FORMAT.to_be_bytes().to_vec();
-    out.extend(seal_bytes(key, &aad(path), &encode(keyring), entropy)?);
+    out.extend(seal_bytes(key, &aad(path), &encode(keyring)?, entropy)?);
     Ok(out)
 }
 
 pub(super) fn sealed_payload(payload: &[u8]) -> Result<&[u8]> {
     let (format, sealed) = payload
-        .split_at_checked(4)
+        .split_first_chunk::<4>()
         .ok_or_else(|| Error::Corrupt("a keyring lacks its format".into()))?;
-    let format = u32::from_be_bytes(format.try_into().expect("four bytes"));
+    let format = u32::from_be_bytes(*format);
     if format != KEYRING_FORMAT {
         return Err(Error::Unsupported(format!(
             "keyring format {format}, this build reads {KEYRING_FORMAT}"
@@ -66,17 +66,22 @@ fn aad(path: &str) -> Vec<u8> {
     [&KEYRING_FORMAT.to_be_bytes()[..], path.as_bytes()].concat()
 }
 
-fn encode(keyring: &Keyring) -> Vec<u8> {
+/// `length` in the width that the format counts it by.
+fn counted<N: TryFrom<usize>>(length: usize) -> Result<N> {
+    N::try_from(length).map_err(|_| Error::Invalid("a keyring holds more than its format can count".into()))
+}
+
+fn encode(keyring: &Keyring) -> Result<Vec<u8>> {
     let mut out = Vec::new();
     out.put_u8(OBJECT_BITS);
     out.put_u8(PAGE_BITS);
-    out.put_u32(u32::try_from(keyring.cover.nodes.len()).expect("a cover is bounded by its punctures"));
+    out.put_u32(counted(keyring.cover.nodes.len())?);
     for node in &keyring.cover.nodes {
         out.put_u8(node.at.depth);
         out.put_u64(node.at.prefix);
         out.put_slice(node.seed.as_bytes());
     }
-    out.put_u32(u32::try_from(keyring.punctures.len()).expect("punctures fit"));
+    out.put_u32(counted(keyring.punctures.len())?);
     for gone in &keyring.punctures {
         out.put_u8(gone.depth);
         out.put_u64(gone.prefix);
@@ -86,23 +91,23 @@ fn encode(keyring: &Keyring) -> Vec<u8> {
         .iter()
         .flat_map(|(leaf, all)| all.iter().map(move |successor| (leaf, successor)))
         .collect();
-    out.put_u32(u32::try_from(successors.len()).expect("successors fit"));
+    out.put_u32(counted(successors.len())?);
     for (leaf, successor) in successors {
         out.put_u32(leaf.object);
         out.put_u32(leaf.page);
-        out.put_u16(u16::try_from(successor.patch.len()).expect("checked when added"));
+        out.put_u16(counted(successor.patch.len())?);
         out.put_slice(successor.patch.as_bytes());
         out.put_u32(successor.page);
         out.put_slice(&successor.scope);
         out.put_u64(successor.segment);
     }
-    out.put_u32(u32::try_from(keyring.names.len()).expect("names fit"));
+    out.put_u32(counted(keyring.names.len())?);
     for (object, name) in &keyring.names {
         out.put_u32(*object);
-        out.put_u16(u16::try_from(name.len()).expect("checked when named"));
+        out.put_u16(counted(name.len())?);
         out.put_slice(name.as_bytes());
     }
-    out
+    Ok(out)
 }
 
 fn decode(mut bytes: &[u8]) -> Result<Keyring> {
@@ -161,9 +166,10 @@ fn decode(mut bytes: &[u8]) -> Result<Keyring> {
         };
         let length = usize::from(bytes.get_u16());
         need(bytes, length + 28)?;
-        let patch = String::from_utf8(bytes[..length].to_vec())
+        let (patch, rest) = bytes.split_at_checked(length).ok_or_else(corrupt)?;
+        let patch = String::from_utf8(patch.to_vec())
             .map_err(|_| Error::Corrupt("a patch name".into()))?;
-        bytes.advance(length);
+        bytes = rest;
         let page = bytes.get_u32();
         let mut scope = [0; 16];
         bytes.copy_to_slice(&mut scope);
@@ -182,10 +188,10 @@ fn decode(mut bytes: &[u8]) -> Result<Keyring> {
         need(bytes, 6)?;
         let object = bytes.get_u32();
         let length = usize::from(bytes.get_u16());
-        need(bytes, length)?;
-        let name = String::from_utf8(bytes[..length].to_vec())
+        let (name, rest) = bytes.split_at_checked(length).ok_or_else(corrupt)?;
+        let name = String::from_utf8(name.to_vec())
             .map_err(|_| Error::Corrupt("an object name".into()))?;
-        bytes.advance(length);
+        bytes = rest;
         Leaf { object, page: 0 }.index()?;
         names.insert(object, name);
     }

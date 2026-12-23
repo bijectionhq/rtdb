@@ -137,6 +137,11 @@ impl KeyringName {
         }
     }
 
+    /// The 32 hex digits of `id`, which every rule of [`Self::new`] admits.
+    pub(super) fn of_id(id: [u8; 16]) -> Self {
+        Self(hex(&id))
+    }
+
     pub fn as_str(&self) -> &str {
         &self.0
     }

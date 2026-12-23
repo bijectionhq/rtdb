@@ -96,7 +96,7 @@ fn hex(bytes: &[u8]) -> String {
 }
 
 fn keyring_name(id: [u8; 16]) -> KeyringName {
-    KeyringName::new(hex(&id)).expect("32 hex digits are a keyring name")
+    KeyringName::of_id(id)
 }
 
 // Only the lease slot owns this list. Readers hold weak references so outstanding
@@ -347,9 +347,7 @@ impl UnitKeyrings {
     /// itself; otherwise nothing is written and the swap refuses [`Error::SuccessorMoved`], since the leaf its patch
     /// was read from may no longer be the one its readers end at.
     pub async fn erase(&self, ring: KeyringId, generation: std::num::NonZeroU64, edits: &[KeyringEdit]) -> Result<KeyringCommit> {
-        if edits.is_empty() {
-            return Ok(KeyringCommit::NoEdits);
-        }
+        let Some(first) = edits.first() else { return Ok(KeyringCommit::NoEdits) };
         if let Some(stray) = edits.iter().find(|edit| (edit.seal.lineage, edit.seal.keyring) != (ring.lineage, ring.keyring)) {
             return Err(Error::ForeignKeyring { key: stray.object.to_string() });
         }
@@ -392,9 +390,9 @@ impl UnitKeyrings {
             .await;
         let committed = match (updated, moved) {
             (Err(keyhome::Error::Conflict), Some((object, page))) => return Err(Error::SuccessorMoved { key: object.to_string(), page }),
-            (Err(error), _) => return Err(key_error(&edits[0].object, error)),
+            (Err(error), _) => return Err(key_error(&first.object, error)),
             (Ok(UpdateOutcome::SwapClosed { closed_through }), _) => {
-                return Err(Error::SwapGenerationClosed { key: edits[0].object.to_string(), closed_through });
+                return Err(Error::SwapGenerationClosed { key: first.object.to_string(), closed_through });
             }
             (Ok(UpdateOutcome::Committed(committed)), _) => committed,
         };

@@ -6,6 +6,7 @@
 //! covering node with the siblings along the path to the punctured subtree, so each page puncture adds at most
 //! `OBJECT_BITS + PAGE_BITS` = 32 nodes of 41 bytes (1,312 bytes), and an object puncture at most 16 (656 bytes).
 
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod apart;
 mod path;
 
@@ -99,8 +100,10 @@ impl PrefixCache {
         }
     }
 
-    fn seed_at_depth12(&self, root: &Key32, bucket: usize) -> &Key32 {
-        self.depth12[bucket].get_or_init(|| {
+    /// The seed of `bucket` under `root`, or `None` past the cached buckets.
+    fn seed_at_depth12(&self, root: &Key32, bucket: usize) -> Option<&Key32> {
+        let slot = self.depth12.get(bucket)?;
+        Some(slot.get_or_init(|| {
             let base = self.depth4_zero.get_or_init(|| {
                 let mut seed = root.clone();
                 for _ in 0..4 {
@@ -114,7 +117,7 @@ impl PrefixCache {
                 seed = child(&seed, turn(bits, 8, depth).bit);
             }
             seed
-        })
+        }))
     }
 }
 
@@ -159,9 +162,9 @@ impl Cover {
         let target = Subtree::page(leaf)?;
         if let [root] = self.nodes.as_slice()
             && root.at.depth == 0
-            && leaf.object < 4096
+            && let Some(cached) = self.cache.seed_at_depth12(&root.seed, (leaf.object >> 4) as usize)
         {
-            let mut seed = self.cache.seed_at_depth12(&root.seed, (leaf.object >> 4) as usize).clone();
+            let mut seed = cached.clone();
             for depth in 12..DEPTH {
                 seed = child(&seed, turn(target.prefix, DEPTH, depth).bit);
             }

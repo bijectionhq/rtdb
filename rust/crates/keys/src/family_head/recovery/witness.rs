@@ -274,10 +274,10 @@ async fn create_immutable(registers: &dyn WitnessRegisters, cell: &str, key: &Wi
 /// The value that [`create_immutable`] published under `key`.
 async fn read_immutable(registers: &dyn WitnessRegisters, cell: &str, key: &WitnessKey) -> Result<Option<Vec<u8>>> {
     let Some(stored) = registers.get(key).await? else { return Ok(None) };
-    if !stored.value.starts_with(PARTS) {
+    let Some(parts) = stored.value.strip_prefix(PARTS) else {
         return Ok(Some(stored.value));
-    }
-    let named: PartsRecord = serde_json::from_slice(&stored.value[PARTS.len()..])
+    };
+    let named: PartsRecord = serde_json::from_slice(parts)
         .map_err(|_| fault("Recovery witness parts do not decode"))?;
     let mut value = Vec::new();
     for index in 0..named.parts {
@@ -361,7 +361,8 @@ struct BucketPage {
 
 /// The page of `database`'s buckets. A digest spreads the databases evenly, whatever their identities have in common.
 fn bucket_page(database: Uuid) -> u8 {
-    Sha256::digest(database.as_bytes())[0]
+    let digest: [u8; 32] = Sha256::digest(database.as_bytes()).into();
+    digest[0]
 }
 
 impl BucketPage {
@@ -743,10 +744,11 @@ impl RecoveryWitness {
 
     /// Reserve a consistent-cut barrier with its complete ordered census. The item is immutable once written.
     pub async fn reserve_barrier(&self, barrier: &CellBarrier) -> Result<()> {
-        if barrier.cell.is_empty() || !barrier.databases.windows(2).all(|pair| pair[0].database < pair[1].database)
+        if barrier.cell.is_empty() || !barrier.databases.is_sorted_by(|a, b| a.database < b.database)
             || barrier.parked.iter().any(|(database, cut)| {
                 barrier.databases.binary_search_by_key(database, |at| at.database).ok()
-                    .is_none_or(|index| !barrier.admits_database(&barrier.databases[index], cut))
+                    .and_then(|index| barrier.databases.get(index))
+                    .is_none_or(|at| !barrier.admits_database(at, cut))
             })
         {
             return Err(fault("A Cell barrier needs its complete census in database order"));

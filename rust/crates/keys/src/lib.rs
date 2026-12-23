@@ -3,12 +3,14 @@
 #![forbid(unsafe_code)]
 
 #![cfg_attr(not(test), deny(clippy::disallowed_methods))]
+#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
 
 pub mod bucket;
 pub(crate) use service::{unwrap_wrapped_key, wrap_with_key};
 pub mod claims;
 pub mod compartment;
-pub mod contract;
+#[cfg(test)]
+mod contract;
 pub mod database_keys;
 pub mod database_secret;
 pub mod family_head;

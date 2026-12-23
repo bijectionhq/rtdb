@@ -111,6 +111,7 @@ impl From<KeyFailure> for Anomaly {
 pub struct ServiceId(u64);
 
 impl ServiceId {
+    #[allow(clippy::expect_used, reason = "An identity given twice would let one key service pass for another.")]
     pub fn new() -> Self {
         use std::sync::atomic::{AtomicU64, Ordering};
         static NEXT: AtomicU64 = AtomicU64::new(0);

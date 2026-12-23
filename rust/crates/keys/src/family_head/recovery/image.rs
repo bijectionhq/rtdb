@@ -262,8 +262,8 @@ impl ImageBase {
             || self.position == 0
             || self.cut.basis.database_id() != *self.database.as_bytes()
             || self.cut.system_time == Timestamp::MIN
-            || !self.retired_effects.windows(2).all(|pair| pair[0] < pair[1])
-            || !self.units.windows(2).all(|pair| pair[0].name < pair[1].name)
+            || !self.retired_effects.is_sorted_by(|a, b| a < b)
+            || !self.units.is_sorted_by(|a, b| a.name < b.name)
             || self.units.iter().any(|unit| unit.name.is_empty())
             || self.root_publish.is_empty()
             || self.deadlines.is_empty()
@@ -394,7 +394,7 @@ fn read_birth(input: &mut Decoder<'_>) -> Option<ImageBirth> {
                 Some(ExplicitCeiling { identity, rights: ExtendedRights { erase: input.bool().ok()?, export: input.bool().ok()? } })
             })?;
             // Canonical: both lists strictly in the order their sets keep.
-            if !selectors.windows(2).all(|pair| pair[0] < pair[1]) || !ceilings.windows(2).all(|pair| pair[0] < pair[1]) {
+            if !selectors.is_sorted_by(|a, b| a < b) || !ceilings.is_sorted_by(|a, b| a < b) {
                 return None;
             }
             ImageAccess::Restricted {
