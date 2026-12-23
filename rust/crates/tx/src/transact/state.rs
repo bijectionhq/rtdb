@@ -868,7 +868,6 @@ impl RebindableAppend {
         claims: &dyn ClaimVerifier, memory: &Arc<MemoryBudget>,
     ) -> Result<Option<MovedAppend>> {
         use crate::system_time::TimeReq;
-        use rtdb_format::event::StoredOperation;
         use rtdb_value::claim::ClaimRegion;
 
         if !self.catalog_matches(meta) { return Ok(None); }
@@ -910,6 +909,10 @@ impl RebindableAppend {
                     return Ok(None);
                 }
                 if request.guards.iter().any(|guard| matches!(guard, Guard::Unchanged(_))) {
+                    let judged = crate::claim_step::Judged {
+                        position: snapshot_cut.basis.position(), time: snapshot_cut.system_time.0,
+                        live_at: snapshot_cut.system_time.0, valid_at: snapshot_cut.system_time.0, now: cut.system_time.0,
+                    };
                     for guard in &request.guards {
                         let Guard::Unchanged(token) = guard else { continue };
                         let Ok(claim) = claims.verify(token) else { return Ok(None) };
@@ -921,23 +924,9 @@ impl RebindableAppend {
                             if !reads.contains(&ReadKey::Point { table: table.clone(), iid: *iid }) {
                                 return Ok(None);
                             }
-                            let generation = meta.table(table).map_or(0, |definition| definition.generation);
-                            for event in reads.point(table, *iid)? {
-                                if matches!(event.operation, StoredOperation::Erase) { break; }
-                                if let StoredOperation::Put(cells) = &event.operation
-                                    && rtdb_fold_persisted::census::predates_generation(generation, crate::typed::cells::written_position(cells))
-                                {
-                                    continue;
-                                }
-                                if decide::crosses_valid_boundary(snapshot_cut.system_time, cut.system_time, event.valid_time) {
-                                    return Ok(None);
-                                }
-                                if let StoredOperation::Put(cells) = &event.operation
-                                    && decide::crosses_expiry(snapshot_cut.system_time, cut.system_time, cells)?
-                                {
-                                    return Ok(None);
-                                }
-                            }
+                            // The reads are those of the head the decision was resolved over, so only time can move the claim.
+                            let history = current_generation(meta, table, db_writer::versions(reads.point(table, *iid)?));
+                            if !decide::history_stands(&judged, &history)? { return Ok(None); }
                         }
                     }
                 }

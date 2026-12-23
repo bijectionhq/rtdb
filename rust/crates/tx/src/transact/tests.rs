@@ -941,8 +941,7 @@ fn an_expired_interval_reads_as_absent_while_the_put_interval_is_visible() {
 
 #[test]
 fn claim_clock_intervals_compose_at_both_valid_boundaries() -> Result<()> {
-    let valid = Interval::new(Timestamp(11), Timestamp(13))?;
-    let crossed = |a, b| decide::crosses_valid_boundary(Timestamp(a), Timestamp(b), valid);
+    let crossed = |a, b| crate::claim_step::crosses_boundary(a, b, 11, 13);
     assert!(!crossed(11, 12));
     assert!(crossed(10, 11));
     assert!(crossed(12, 13));
@@ -1081,6 +1080,22 @@ async fn assert_claims_over_one_row(expires: Option<i64>, valid: Interval, cases
         }
     }
     Ok(())
+}
+
+#[test]
+fn a_claim_over_a_row_whose_expiry_cannot_be_read_is_refused_whatever_else_changed() {
+    let version = |position, expires: Value| Version {
+        system_from: Timestamp(10), position: Some(position), valid: Interval::ALL,
+        cells: Some(StructFields::from([("_expires".into(), expires)])),
+    };
+    let judged = crate::claim_step::Judged { position: 1, time: 10, live_at: 10, valid_at: 10, now: 11 };
+    let later = version(2, Value::Null);
+    assert!(decide::history_stands(&judged, &[version(1, Value::Null)]).unwrap());
+    assert!(!decide::history_stands(&judged, std::slice::from_ref(&later)).unwrap());
+    for history in [vec![version(1, Value::I64(11))], vec![later, version(1, Value::I64(11))]] {
+        let refused = decide::history_stands(&judged, &history).unwrap_err();
+        assert_eq!(refused.code, rtdb_fold_persisted::errors::EVENT_ROW);
+    }
 }
 
 /// The row expires at 11.

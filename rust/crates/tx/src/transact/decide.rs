@@ -332,16 +332,14 @@ impl WrittenRows {
     }
 }
 
-/// Whether an end of `valid` lies after `start` and no later than `end`.
-pub(super) fn crosses_valid_boundary(start: Timestamp, end: Timestamp, valid: Interval) -> bool {
-    crate::claim_step::crosses_boundary(start.0, end.0, valid.lower().0, valid.upper().0)
-}
-
-/// Whether a row alive at one of the two instants has expired at the other, by the one expiry rule.
-pub(super) fn crosses_expiry(judged: Timestamp, now: Timestamp, cells: &StructFields<Value>) -> Result<bool> {
-    let expires = rtdb_fold_persisted::persisted::stored_expiry(cells)?;
-    let live = |at: Timestamp| rtdb_typed::model::expiry_live_at(expires, at.0);
-    Ok(live(judged) != live(now))
+/// Whether a claim over the row of `history` still holds. Every stored expiry is read first, so one that cannot be read
+/// refuses the claim whatever else changed.
+pub(super) fn history_stands(judged: &claim_step::Judged, history: &[db_writer::Version]) -> Result<bool> {
+    let seen = history.iter().map(|version| Ok(claim_step::Seen {
+        written: version.position, written_at: version.system_from.0, lower: version.valid.lower().0, upper: version.valid.upper().0,
+        expires: version.cells.as_ref().map(rtdb_fold_persisted::persisted::stored_expiry).transpose()?.flatten(),
+    })).collect::<Result<Vec<_>>>()?;
+    Ok(claim_step::unchanged(judged, &seen))
 }
 
 /// Nothing in the claim's footprint changed between its cut and `now`: no write, no erase, no
@@ -377,11 +375,7 @@ pub(super) fn claim_unchanged(
         for version in history {
             require_version(visibility, rows.meta(), table, version)?;
         }
-        let seen = history.iter().map(|version| Ok(claim_step::Seen {
-            written: version.position, written_at: version.system_from.0, lower: version.valid.lower().0, upper: version.valid.upper().0,
-            expires: version.cells.as_ref().map(rtdb_fold_persisted::persisted::stored_expiry).transpose()?.flatten(),
-        })).collect::<Result<Vec<_>>>()?;
-        Ok(!claim_step::unchanged(&judged, &seen))
+        Ok(!history_stands(&judged, history)?)
     };
     let redeclared = |table: &TableRef| meta.defined_at(table).is_some_and(|at| at.order(basis).is_none_or(std::cmp::Ordering::is_gt));
     let Some(regions) = claim.footprint.regions() else {

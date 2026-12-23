@@ -301,7 +301,7 @@ def alive (time : Int) (r : Row) : Bool :=
 def shown (validAt liveAt : Int) (r : Row) : Bool :=
   decide (r.validFrom ≤ validAt) && decide (validAt < r.validTo) && alive liveAt r
 
-/-- `crosses_valid_boundary` between the two instants, whichever is later. -/
+/-- `claim_step::crosses_boundary` between the two instants, whichever is later. -/
 def crossed (validAt now edge : Int) : Bool :=
   decide (min validAt now < edge ∧ edge ≤ max validAt now)
 

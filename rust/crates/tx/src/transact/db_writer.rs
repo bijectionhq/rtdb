@@ -166,7 +166,7 @@ impl Version {
 }
 
 /// Newest first, stopping at the newest erase: nothing before it survives.
-fn versions(events: &[StoredEvent]) -> Vec<Version> {
+pub(super) fn versions(events: &[StoredEvent]) -> Vec<Version> {
     events.iter().map_while(Version::from_event).collect()
 }
 
