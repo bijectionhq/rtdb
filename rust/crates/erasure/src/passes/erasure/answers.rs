@@ -8,8 +8,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_reclaim_ledger::{collection::CollectionRecords, held_answers::HeldAnswers};
-use rtdb_typed::recorded_answer::RecordedAnswer;
-use rtdb_value::{error::Result, timestamp::Timestamp};
+use rtdb_typed::recorded_answer::{AnswerErasure, RecordedAnswer};
+use rtdb_value::{coord::TimedCut, error::Result, timestamp::Timestamp};
 use uuid::Uuid;
 
 use super::{plan::{Erased, Member, SourceCuts}, walks::Joins};
@@ -25,6 +25,20 @@ impl ScopeClosed {
         self, at_micros: Option<i64>, family_mask_digest: Option<[u8; 32]>, answers: BTreeSet<[u8; 16]>,
     ) -> EraseProgress {
         EraseProgress::Settled { at_micros, family_mask_digest, answers }
+    }
+}
+
+/// What the recorded answer `body`, held by `database` at `position`, says that it read. `None` where it does not say, so
+/// that the purge retires it: the body matches its name, so no later read of it says more, and losing an answer only ends
+/// a read lease, while refusing the walk would keep every erase of the family open for ever.
+fn readable_evidence(database: Uuid, position: u64, body: &[u8]) -> Option<(TimedCut, AnswerErasure)> {
+    match RecordedAnswer::recorded_erasure_for_purge(body) {
+        Ok(Some((cut, erasure))) if cut.basis.position() == position => Some((cut, erasure)),
+        Ok(None) => None,
+        Ok(Some(_)) | Err(_) => {
+            tracing::warn!(%database, position, "Retiring a recorded answer that does not decode, or that names another cut than its address");
+            None
+        }
     }
 }
 
@@ -57,11 +71,7 @@ impl Collector {
                     // Retire unrecognised bytes, including orphan parts and manifests.
                     if !RecordedAnswer::is_recorded_body(body) { return Ok(true); }
                     if !imaged { return Ok(true); }
-                    let Some((cut, erasure)) = RecordedAnswer::recorded_erasure_for_purge(body)? else { return Ok(true); };
-                    if cut.basis.position() != address.position {
-                        use rtdb_index::read_token::{AnswerReadToken, TokenPayload};
-                        return Err(AnswerReadToken::invalid());
-                    }
+                    let Some((cut, erasure)) = readable_evidence(database, address.position, body) else { return Ok(true); };
                     let source = source_cuts.bind(rtdb_value::coord::SpaceId::catalog(cut.basis.database))?;
                     let subjects = source.subjects(erased.subjects);
                     Ok(erasure.intersects(
@@ -75,5 +85,17 @@ impl Collector {
         let joins = Joins::since(&self.storage, erased.issuer, erased.position, scope).await?;
         self.record_joins(progress, erased, &joins, walks).await?;
         Ok(joins.unproven.is_empty().then_some(ScopeClosed(())))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_answer_that_does_not_decode_has_no_evidence_and_refuses_no_walk() {
+        let body = b"rtdb.held-answer\x04";
+        assert!(RecordedAnswer::is_recorded_body(body) && RecordedAnswer::recorded_erasure_for_purge(body).is_err());
+        assert!(readable_evidence(Uuid::nil(), 7, body).is_none());
     }
 }

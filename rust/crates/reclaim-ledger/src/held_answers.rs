@@ -183,7 +183,10 @@ impl HeldAnswers {
                     Some(_) => {}
                     // No usable lease maps to a fragment. A floor pass cannot
                     // infer its cut, but a full purge retires it unconditionally.
-                    None if matches.is_none() => return Err(AnswerReadToken::invalid()),
+                    None if matches.is_none() => {
+                        tracing::warn!(database = %self.home.database(), object = %key, "Leaving an unrecognised held-answer object to the next purge");
+                        continue;
+                    }
                     None => {}
                 }
                 retirement.retire_lease(&self.custody, &key).await?;
@@ -508,6 +511,31 @@ mod tests {
         assert!(matches!(store.head_fresh(&expired).await, Err(Error::MissingObject(_))));
         assert!(holds.get(AnswerHandle::from_body(5, b"unrelated")).await.is_ok());
         assert_eq!(holds.floor().await.unwrap(), 5);
+    }
+
+    #[tokio::test]
+    async fn a_fragment_without_a_cut_stops_no_floor_pass_and_leaves_with_the_next_purge() {
+        use rtdb_blob::{BlobStore, StorageRoot, memory::MemoryBlobStore};
+        use rtdb_unit_store::unit_name::stored_key;
+
+        let leaf = MemoryBlobStore::new("held-fragment");
+        let store = rtdb_unit_store::memory::units_of(&leaf, rtdb_keys::memory::boot_clock_keyrings());
+        let (_, deletion) = leaf.open_with_retirement(&StorageRoot::root()).unwrap();
+        let retirement = ObjectRetirement::new(Arc::new(deletion));
+        let db = Uuid::nil();
+        let holds = home_of(store.ephemeral_custody(), db);
+        let old = AnswerHandle::from_body(4, b"old");
+        let mut batch = holds.reserve(holds.admit().await.unwrap(), [old].into()).await.unwrap();
+        holds.hold(&mut batch, old, b"old".to_vec()).await.unwrap();
+        let fragment = holds.directory().unwrap().join(&ObjectKey::new("fragment/part").unwrap()).unwrap();
+        leaf.create(&stored_key(&fragment).unwrap(), bytes::Bytes::from_static(b"part")).await.unwrap();
+
+        CollectionRecords::new(&store).raise_held_answer_floor(db, 5).await.unwrap();
+        assert_eq!(holds.collect_retired(&retirement).await.unwrap(), 1);
+        assert!(matches!(store.head_fresh(&holds.key(old).unwrap()).await, Err(Error::MissingObject(_))));
+        assert!(store.head_fresh(&fragment).await.is_ok());
+        holds.purge_matching(&store, &retirement, |_, _| panic!("judged a fragment")).await.unwrap();
+        assert!(matches!(store.head_fresh(&fragment).await, Err(Error::MissingObject(_))));
     }
 
     #[tokio::test]

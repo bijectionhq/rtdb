@@ -1304,13 +1304,14 @@ rule PurgeWaitsForTurns {
 -- The name goes with the object: at the purge of an erase that reaches it, or at the first collection after a restore, an explicit raise or the history window passes its cut.
 -- The window ends an answer only where the head already refuses its cut to every read and guard. The floor in force can lead that read floor, and an answer that ended between the two could refuse a repeat while an earlier send of the same request still applies.
 -- Family purge uses the same authority to retire reached answer ranges and recognized records issued under the obsolete held-image attachment premise.
--- Malformed recognized evidence aborts purge.
+-- Recognized evidence that does not decode is retired with a warning, since its name covers its bytes and no later read says more. Losing an answer ends a read lease, and a refusal would keep every erase of the family open.
 -- The held body authenticates its source cut, and purge compares its exact version dependencies only within the prefix shared with the issuer.
 -- Hosted followers refuse retired placed held-answer manifests before opening their bodies.
 -- Held answers are in ephemeral custody, written without a barrier, and every erasure obligation still reaches them: the floor advance, the family purge and the disposal sweep all retire them through the same retirement authority, whose erase is durable.
 -- A full sweep reconstructs the issuer address from the listed cut and fresh bytes before interpreting any selector.
 -- An alias or fragment retires independently even if its bytes match a clean address.
--- A recognized current body with a different embedded position aborts settlement.
+-- A recognized current body with a different embedded position is retired in the same way.
+-- A floor collection leaves an object whose name has no cut to the next purge, and goes on with the others.
 -- Even an empty floor collection requires a retirement authority for the same lease mount.
 -- Before listing any member prefix, purge advances that member's durable generation after the erasure mask is visible.
 -- A fresh opening checks the current mask, and an older opening cannot authorize a fill after the advance.
