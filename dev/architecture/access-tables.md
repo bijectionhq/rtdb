@@ -61,7 +61,7 @@ To close it, Logkeeper has to take a nonce from the caller of `Clock::witness`. 
 | `KeepServedClaim` | Database, position | A reader of the pool with a live entry | Sound |
 | `OpenServedClaims` | Nothing but its role | Certificate alone, because a reader that starts has no entry yet | Small. It only opens the receiver's own served log |
 | `PeerPort.Mark` | Database, time | The same pool. A reader passes on its certificate | Small. It answers a time and nothing else |
-| Adapter relay (`AdapterOpen`) | The client's proof, connection key and address | The proof is signed. The connection key and the address: the relaying node | **Open.** A node of the pool can use a proof that it was shown on another connection. It needs a binding to the client's channel |
+| Adapter relay (`AdapterOpen`) | The client's proof, connection key and address | The proof is signed. The connection key and the address: the relaying node | **Open.** A node of the pool can use a proof that it was shown on another connection. TLS alone cannot close it. The client has to sign the call ([proposal](client-channel-binding-proposal.md)) |
 | Family member page, descendant probe | Principal, request | The pool's signature over the whole chain, the actor and the digest of the request, and the chain is admitted again | Sound |
 | Gossip (`rtdb-membership/4`) | A summary | It is only a hint, and the roster decides | Sound |
 | Jobs (`rtdb-jobs/1`) | Database, root, erase ledgers | Certificate of the same pool, and the writer's live entry, read for each job and compared with its key | Closed. The database is the writer's word: a worker builds for every live writer of its pool, and the writer that takes the result checks it |

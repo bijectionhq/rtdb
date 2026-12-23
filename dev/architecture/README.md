@@ -65,6 +65,7 @@ External connectors submit data through RTDB's transaction surface and own upstr
 [How a keeper accepts evidence of a CA that may no longer connect](logkeeper-retired-ca-proposal.md) is a proposal to Logkeeper, and nothing in it is built.
 [Which evidence still needs a former CA](ca-census-proposal.md) is a proposal, and nothing in it is built.
 [Moving to Logkeeper's verifier of kept evidence](logkeeper-verifier-split.md) sorts each of our checks into fresh and kept for the next pin move, and nothing in it is built.
+[Binding a relayed call to its client](client-channel-binding-proposal.md) is a proposal, and nothing in it is built.
 [Who may ask for what](access-tables.md) lists the calls between nodes and Control, with what the receiver trusts and what proves it.
 [How a write session waits for memory](memory-wait-proposal.md) is a proposal, and nothing in it is built.
 [How much memory one SQL transaction may take](transaction-memory-proposal.md) is a proposal, and nothing in it is built.
