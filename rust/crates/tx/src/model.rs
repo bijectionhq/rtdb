@@ -201,6 +201,23 @@ impl GuardRound {
     }
 }
 
+/// The lowest cut whose held answers a writer still judges a guard with. The writer and every request that it opened share it,
+/// so an answer that was opened before the floor passed its cut is refused too. Otherwise a repeat, whose answer is gone,
+/// could be refused while an earlier send of the same request still commits.
+///
+/// It never falls. A new writer starts at none: it opens each answer against the stored floor, so it refuses what that one
+/// passed. It may accept a cut that its predecessor refused before it stored the floor. The predecessor recorded nothing for
+/// that refusal, and the answer still stands.
+#[derive(Clone, Debug, Default)]
+pub struct AnswerFloor(Arc<std::sync::atomic::AtomicU64>);
+
+impl AnswerFloor {
+    pub fn raise(&self, floor: u64) { self.0.fetch_max(floor, std::sync::atomic::Ordering::AcqRel); }
+
+    /// Whether no guard may be judged any more with an answer of the cut `position`.
+    pub fn passed(&self, position: u64) -> bool { position < self.0.load(std::sync::atomic::Ordering::Acquire) }
+}
+
 #[derive(Clone, Debug)]
 pub(crate) enum OpenedWitness {
     Derived(rtdb_index_witness::witness::WitnessEvidence<WitnessSelection, SummaryWitness>),
@@ -247,6 +264,7 @@ pub struct AdapterSubmission {
     /// the received seals and exclude this request-local evidence.
     pub(crate) witnesses: std::collections::BTreeMap<Vec<u8>, Result<OpenedWitness>>,
     pub(crate) answers: std::collections::BTreeMap<(Vec<u8>, [u8; 32]), Result<rtdb_typed::recorded_answer::RecordedAnswer>>,
+    pub(crate) answer_floor: AnswerFloor,
     /// The caller's optional attempt and standing at the ordering authority.
     /// This request-local admission is outside the canonical transaction bytes. The default denotes a public writer.
     pub(crate) turn: rtdb_typed::reservation::Turn,

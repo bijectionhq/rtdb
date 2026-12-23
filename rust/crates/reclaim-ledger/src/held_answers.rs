@@ -22,6 +22,9 @@ use uuid::Uuid;
 use crate::collection::CollectionRecords;
 use rtdb_unit_store::{ephemeral::EphemeralCustody, retirement::ObjectRetirement, scoped_path::ScopedObjectPath};
 
+/// How many ended answers a pass deletes at a time.
+const RETIRED_AT_ONCE: usize = 16;
+
 const MAX_HELD_ANSWER_BYTES: usize = 256 * 1024 * 1024;
 const MAX_STORED_ANSWER_BYTES: usize = MAX_HELD_ANSWER_BYTES + ANSWER_SEAL_BYTES;
 
@@ -160,6 +163,9 @@ impl HeldAnswers {
         matches(address, &body)
     }
 
+    /// Deletes the answers below `floor`, and with `matches` also those above it that it names. The names are listed in the
+    /// order of their cuts, so without `matches` the pass ends at the first cut that the floor leaves: it costs what has
+    /// ended, not what stands. An interrupted pass goes on where it stopped, because what it deleted is no longer listed.
     async fn retire(
         &self, retirement: &ObjectRetirement, floor: u64,
         matches: Option<impl Fn(AnswerHandle, &[u8]) -> Result<bool>>,
@@ -171,6 +177,7 @@ impl HeldAnswers {
         loop {
             let page = self.custody.list_page(&directory, after.as_ref(), 128).await?;
             cursors.observe(page.next.as_ref(), Some(&directory))?;
+            let (mut ended, mut passed) = (Vec::new(), false);
             for object in page.entries {
                 let key = object.key;
                 let suffix = key.strip_prefix(&directory).ok_or_else(AnswerReadToken::invalid)?;
@@ -178,7 +185,7 @@ impl HeldAnswers {
                     .and_then(|(cut, _)| rtdb_value::ordered_hex::parse_u64_hex16(cut));
                 match position {
                     Some(cut) if cut >= floor => {
-                        let Some(matches) = &matches else { continue };
+                        let Some(matches) = &matches else { passed = true; break };
                         if !self.remove(&key, cut, object.size, matches).await? { continue; }
                     }
                     Some(_) => {}
@@ -190,9 +197,15 @@ impl HeldAnswers {
                     }
                     None => {}
                 }
-                retirement.retire_lease(&self.custody, &key).await?;
-                deleted += 1;
+                ended.push(key);
             }
+            for keys in ended.chunks(RETIRED_AT_ONCE) {
+                for retired in futures::future::join_all(keys.iter().map(|key| retirement.retire_lease(&self.custody, key))).await {
+                    retired?;
+                    deleted += 1;
+                }
+            }
+            if passed { return Ok(deleted) }
             let Some(next) = page.next else { return Ok(deleted) };
             after = Some(next);
         }
@@ -575,5 +588,39 @@ mod tests {
             assert_eq!(remaining.len(), 1);
             assert_eq!(remaining[0].key, holds.key(AnswerHandle::from_body(129, b"keep")).unwrap());
         }
+    }
+
+    /// The answers above the floor cost a pass nothing: the listing ends at the first name that the floor leaves.
+    #[tokio::test]
+    async fn a_floor_pass_ends_every_answer_below_the_floor_and_leaves_the_rest() {
+        let (objects, retirement) = answer_store();
+        let holds = home_of(objects.ephemeral_custody(), Uuid::from_u128(1));
+        for position in 0..400 {
+            let handle = AnswerHandle::from_body(position, b"rows");
+            let mut batch = holds.reserve(holds.admit().await.unwrap(), [handle].into()).await.unwrap();
+            holds.hold(&mut batch, handle, b"rows".to_vec()).await.unwrap();
+        }
+        // In key order every cut lies below the next one, also where its number has more digits.
+        let names: Vec<_> = (0..400).map(|at| holds.key(AnswerHandle::from_body(at, b"rows")).unwrap()).collect();
+        assert!(names.is_sorted());
+
+        CollectionRecords::new(&objects).raise_held_answer_floor(Uuid::from_u128(1), 200).await.unwrap();
+        assert_eq!(holds.collect_retired(&retirement).await.unwrap(), 200);
+        let left: Vec<_> = objects.list(Some(&holds.directory().unwrap())).await.unwrap().into_iter().map(|entry| entry.key).collect();
+        assert_eq!(left, names[200..]);
+        assert_eq!(holds.collect_retired(&retirement).await.unwrap(), 0, "a repeat finds nothing to end");
+    }
+
+    #[tokio::test]
+    async fn a_read_at_an_ended_cut_is_told_to_read_at_a_newer_one() {
+        let (objects, _) = answer_store();
+        let db = Uuid::from_u128(1);
+        let holds = home_of(objects.ephemeral_custody(), db);
+        CollectionRecords::new(&objects).raise_held_answer_floor(db, 5).await.unwrap();
+        let reserve = async |position| holds.reserve(holds.admit().await.unwrap(), [AnswerHandle::from_body(position, b"rows")].into()).await;
+        let refused = reserve(4).await.unwrap_err();
+        assert!(refused.is(&AnswerReadToken::invalid().kind));
+        assert!(refused.message.as_ref().is_some_and(|said| said.contains("newer cut")), "{refused:?}");
+        assert!(reserve(5).await.is_ok());
     }
 }

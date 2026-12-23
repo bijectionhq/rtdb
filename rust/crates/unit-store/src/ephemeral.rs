@@ -200,6 +200,12 @@ impl AnswerHome {
     }
 }
 
+/// The refusal of a read that asks for a recorded answer at a cut whose answers have ended. The same read is refused for good.
+fn passed_cut() -> rtdb_value::error::Anomaly {
+    rtdb_value::error::Anomaly::from_code(AnswerReadToken::invalid().code,
+        "No answer can be recorded at this cut any more: read at a newer cut, or without `record_answers`")
+}
+
 impl EphemeralCustody {
     pub(crate) fn new(
         inner: Arc<ProviderBackend>, read_ctx: ReadContextSource, entropy: Arc<dyn logkeeper_contract::effects::Entropy>,
@@ -246,10 +252,11 @@ impl EphemeralCustody {
     ) -> rtdb_value::error::Result<WitnessBatch> {
         let database = home.database;
         if admission.database != database || !admission.provider.ptr_eq(&Arc::downgrade(&self.inner))
-            || handles.iter().any(|handle| handle.position < admission.fence.floor || handle.position >= i64::MAX as u64)
+            || handles.iter().any(|handle| handle.position >= i64::MAX as u64)
         {
             return Err(AnswerReadToken::invalid());
         }
+        if handles.iter().any(|handle| handle.position < admission.fence.floor) { return Err(passed_cut()); }
         let minimum = handles.iter().map(|handle| handle.position).min().ok_or_else(AnswerReadToken::invalid)?;
         self.check_fence(&admission, minimum).await?;
         let mut slots = BTreeMap::new();

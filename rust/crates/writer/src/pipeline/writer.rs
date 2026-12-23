@@ -653,6 +653,7 @@ pub struct WriterHandle {
     wall: Arc<dyn logkeeper_contract::effects::WallClock>,
     tokens: Arc<dyn TokenKeyRing>,
     answer_holds: std::sync::OnceLock<Arc<dyn rtdb_tx::transact::AnswerHolds>>,
+    answer_floor: rtdb_tx::transact::AnswerFloor,
     write_features: &'static [&'static str],
     record_facts: &'static dyn rtdb_format::log_record::RecordFacts,
     buffers: Arc<rtdb_unit_store::cache::BufferPool>,
@@ -983,7 +984,7 @@ impl WriterHandle {
             .with_decision(super::bind_decision(self.buffers.object_store().keys().entropy().as_ref(), options.request).map_err(Anomaly::with_prior_use_unknown)?)
             .with_fence_actor(options.fence_actor.take())
             .with_append_mark(options.append.clone())
-            .open_adapter_witnesses(database, self.tokens.as_ref(), holds, options.is_writer_bound)).await;
+            .open_adapter_witnesses(database, self.tokens.as_ref(), holds, &self.answer_floor, options.is_writer_bound)).await;
         let mut reordering = Reordering::new(binding_caller_end(request.adapter_submit().and_then(|(_, submit)| submit.within), grant));
         let mut probes = ProbeRound::new(descendant_reader);
         loop {
@@ -1065,6 +1066,7 @@ impl WriterHandle {
         let record_facts = database.db_log.record_facts();
         let buffers = database.buffers();
         let exact_mirror = Arc::clone(&database.exact_mirror);
+        let answer_floor = database.answer_floor.clone();
         let on_progress = Arc::clone(&database.on_progress);
         let fresh = Arc::new(std::sync::Mutex::new(database.seat_status().fresh_probe()));
         let register = Arc::new(std::sync::Mutex::new(database.seat_status().floor_register()));
@@ -1101,6 +1103,7 @@ impl WriterHandle {
             wall,
             tokens,
             answer_holds: Default::default(),
+            answer_floor,
             write_features,
             record_facts,
             buffers,

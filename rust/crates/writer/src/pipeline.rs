@@ -362,6 +362,7 @@ pub struct WriterCore {
     #[cfg(test)]
     apply_fault: Option<Anomaly>,
     exact_mirror: Arc<std::sync::RwLock<Option<VerifiedExactState>>>,
+    answer_floor: rtdb_tx::transact::AnswerFloor,
     /// The erase ledgers of this database's lineage chain as last read, which every head it hands out reads under.
     erasure_reader: Arc<rtdb_erase_ledger::erase_ledger::ErasureReader>,
     applied: tokio::sync::watch::Sender<Lsn>,
@@ -462,6 +463,7 @@ impl WriterCore {
             #[cfg(test)]
             apply_fault: None,
             exact_mirror: Arc::new(std::sync::RwLock::new(None)),
+            answer_floor: Default::default(),
             erasure_reader,
             applied: tokio::sync::watch::channel(Lsn(0)).0,
             restorable_floor: tokio::sync::watch::channel(0).0,

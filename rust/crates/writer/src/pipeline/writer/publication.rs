@@ -494,7 +494,7 @@ impl WriterCore {
             .with_decision(crate::pipeline::bind_decision(self.buffers.object_store().keys().entropy().as_ref(), admission.request)?)
             .with_binding_adoption(adoption)
             // Publish always binds the writer epoch, including a terminal-only publication.
-            .open_adapter_witnesses(self.options.database, self.tokens.as_ref(), &holds, true).await
+            .open_adapter_witnesses(self.options.database, self.tokens.as_ref(), &holds, &self.answer_floor, true).await
             .with_turn(turn);
         pages.finish().await?;
         let resolved = self.apply_serial_transaction(&request, order, rtdb_tx::adapter::FreshPremises::NONE).await.map_err(publish_order_failure)?;

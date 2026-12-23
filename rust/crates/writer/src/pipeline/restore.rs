@@ -509,8 +509,7 @@ impl super::WriterCore {
         };
         let floor = restored.max(raised);
         if floor == 0 { return Ok(()); }
-        rtdb_reclaim_ledger::collection::CollectionRecords::new(&self.store)
-            .raise_held_answer_floor(self.options.database, floor).await
+        self.raise_answer_floor(floor).await
     }
 
     /// Ends the answers held at a cut that the history floor `in_force` has passed and that this head refuses to read.
@@ -525,8 +524,15 @@ impl super::WriterCore {
         if in_force == 0 || readable == Timestamp::MIN { return Ok(()); }
         let first = first_surviving_version_at_or_after(&head, &self.buffers, readable).await?
             .unwrap_or(head.cut().basis.version());
+        self.raise_answer_floor(in_force.min(first.0)).await
+    }
+
+    /// Judges no guard with an answer below `floor` from here on, and then ends those answers. In the other order a repeat
+    /// could find its answer gone while an earlier send still commits with it.
+    pub(in crate::pipeline) async fn raise_answer_floor(&self, floor: u64) -> Result<()> {
+        self.answer_floor.raise(floor);
         rtdb_reclaim_ledger::collection::CollectionRecords::new(&self.store)
-            .raise_held_answer_floor(self.options.database, in_force.min(first.0)).await
+            .raise_held_answer_floor(self.options.database, floor).await
     }
 
     /// Finishes a restore whose record this writer just made durable, through the steps a starting or recovering writer
@@ -1790,8 +1796,7 @@ impl Forks<'_> {
         if scope.successor_epoch != epoch.epoch.0 { return Err(invalid_restore()); }
         let last_restore = SealedRestore::decode_with_replication(&recorded.sealed_restore, log.facts(), log.verifier.replication()).map_err(restore_proof_error)?;
         let evidence = parked_restore_cut(head.value.recorded(), &last_restore.opening, recorded.marker.frame_digest)?;
-        rtdb_reclaim_ledger::collection::CollectionRecords::new(&self.database.store)
-            .raise_held_answer_floor(self.database.options.database, recorded.restore.at).await?;
+        self.database.raise_answer_floor(recorded.restore.at).await?;
         let image = ColdImage::of_cold_head(&head.value).ok_or_else(invalid_restore)?;
         let stored = rtdb_fold_persisted::durable_roots::publication::put_cold(self.database.store.as_ref(), log.database(), epoch.epoch.0, &image).await?;
         self.database.flush_read().register_parked_root(epoch, head, admission, stored).await?;

@@ -584,7 +584,12 @@ mod tests {
             let bytes = state.payload().unwrap();
             assert_eq!(bytes, expected);
             assert_eq!(decode(&bytes).unwrap().payload().unwrap(), expected);
-            assert_eq!(Admission::settled_length(bytes.len() as u64), matches!(state, Admission::Settled));
+            // A new state has to say here whether a pass may skip it by its size, and then belongs in the table above.
+            let skipped = match &state {
+                Admission::Settled => true,
+                Admission::Open { .. } | Admission::Closed { .. } => false,
+            };
+            assert_eq!(Admission::settled_length(bytes.len() as u64), skipped);
             for end in 0..bytes.len() { assert!(decode(&bytes[..end]).is_none()); }
             for tag in [0, 10, 18, 255] {
                 if tag == bytes[0] { continue; }

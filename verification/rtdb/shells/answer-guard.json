@@ -51,7 +51,7 @@
         "rust/crates/reclaim-ledger/src/held_answers.rs"
       ],
       "require": {
-        "a durable purge fence precedes the first page": "(?s)if !self\\.custody\\.same_provider\\(&store\\.ephemeral_custody\\(\\)\\).*?CollectionRecords::new\\(store\\)\\.fence_purge\\(self\\.home\\.database\\(\\)\\)\\.await\\?;.*?self\\.retire\\(retirement, floor, Some\\(matches\\)\\)\\.await\\.map\\(drop\\).*?let Some\\(body\\) = self\\.home\\.open\\(key, &stored\\) else \\{ return Ok\\(true\\) \\};\\s*let address = AnswerHandle::from_body\\(position, &body\\);\\s*if &self\\.key\\(address\\)\\? != key \\{ return Ok\\(true\\); \\}\\s*matches\\(address, &body\\).*?self\\.custody\\.list_page\\(&directory, after\\.as_ref\\(\\), 128\\)\\.await\\?;\\s*cursors\\.observe\\(page\\.next\\.as_ref\\(\\), Some\\(&directory\\)\\)\\?.*?retirement\\.retire_lease\\(&self\\.custody, &key\\)\\.await\\?;.*?after = Some\\(next\\);"
+        "a durable purge fence precedes the first page": "(?s)if !self\\.custody\\.same_provider\\(&store\\.ephemeral_custody\\(\\)\\).*?CollectionRecords::new\\(store\\)\\.fence_purge\\(self\\.home\\.database\\(\\)\\)\\.await\\?;.*?self\\.retire\\(retirement, floor, Some\\(matches\\)\\)\\.await\\.map\\(drop\\).*?let Some\\(body\\) = self\\.home\\.open\\(key, &stored\\) else \\{ return Ok\\(true\\) \\};\\s*let address = AnswerHandle::from_body\\(position, &body\\);\\s*if &self\\.key\\(address\\)\\? != key \\{ return Ok\\(true\\); \\}\\s*matches\\(address, &body\\).*?self\\.custody\\.list_page\\(&directory, after\\.as_ref\\(\\), 128\\)\\.await\\?;\\s*cursors\\.observe\\(page\\.next\\.as_ref\\(\\), Some\\(&directory\\)\\)\\?.*?retirement\\.retire_lease\\(&self\\.custody, key\\)\\)\\)\\.await \\{\\s*retired\\?;.*?after = Some\\(next\\);"
       }
     },
     {
@@ -258,7 +258,7 @@
       ],
       "require": {
         "an absent held address lapses as an invalid read witness": "(?s)pub async fn get\\(&self, handle: AnswerHandle\\) -> Result<bytes::Bytes> \\{\\s*let before = self\\.custody\\.fence\\(self\\.home\\.database\\(\\)\\)\\.await\\?;\\s*self\\.redeem_since\\(handle, before\\)\\.await\\s*\\}.*?async fn redeem_since.*?if handle\\.position < before\\.floor \\{ return Err\\(AnswerReadToken::invalid\\(\\)\\); \\}.*?self\\.custody\\.head_fresh\\(&key\\)\\.await.*?Err\\(Error::MissingObject\\(_\\)\\) => return Err\\(AnswerReadToken::invalid\\(\\)\\),",
-        "history collection preserves only held addresses in retained cuts": "(?s)self\\.retire\\(retirement, floor, None::<fn\\(AnswerHandle, &\\[u8\\]\\) -> Result<bool>>\\)\\.await.*?Some\\(cut\\) if cut >= floor => \\{\\s*let Some\\(matches\\) = &matches else \\{ continue \\};.*?retirement\\.retire_lease\\(&self\\.custody, &key\\)\\.await\\?;"
+        "history collection preserves only held addresses in retained cuts": "(?s)self\\.retire\\(retirement, floor, None::<fn\\(AnswerHandle, &\\[u8\\]\\) -> Result<bool>>\\)\\.await.*?Some\\(cut\\) if cut >= floor => \\{\\s*let Some\\(matches\\) = &matches else \\{ passed = true; break \\};.*?ended\\.push\\(key\\);.*?retirement\\.retire_lease\\(&self\\.custody, key\\).*?if passed \\{ return Ok\\(deleted\\) \\}"
       }
     },
     {
@@ -598,7 +598,8 @@
         "rust/crates/writer/src/pipeline/restore.rs"
       ],
       "require": {
-        "an answer ends at the history floor only where the head already refuses its cut": "async\\s+fn\\s+end_passed_answers\\(\\&self,\\s+in_force:\\s+u64\\)\\s+\\->\\s+Result<\\(\\)>\\s+\\{(?:(?!\\n    \\}\\n|\\n\\}\\n)[\\s\\S])*?let\\s+readable\\s+=\\s+head\\.catalog\\(\\)\\.fold\\(\\)\\.read_floor\\(\\);(?:(?!\\n    \\}\\n|\\n\\}\\n)[\\s\\S])*?first_surviving_version_at_or_after\\(\\&head,\\s+\\&self\\.buffers,\\s+readable\\)\\.await\\?\\s+\\.unwrap_or\\(head\\.cut\\(\\)\\.basis\\.version\\(\\)\\);(?:(?!\\n    \\}\\n|\\n\\}\\n)[\\s\\S])*?\\.raise_held_answer_floor\\(self\\.options\\.database,\\s+in_force\\.min\\(first\\.0\\)\\)\\.await"
+        "an answer ends at the history floor only where the head already refuses its cut": "async\\s+fn\\s+end_passed_answers\\(\\&self,\\s+in_force:\\s+u64\\)\\s+\\->\\s+Result<\\(\\)>\\s+\\{(?:(?!\\n    \\}\\n|\\n\\}\\n)[\\s\\S])*?let\\s+readable\\s+=\\s+head\\.catalog\\(\\)\\.fold\\(\\)\\.read_floor\\(\\);(?:(?!\\n    \\}\\n|\\n\\}\\n)[\\s\\S])*?first_surviving_version_at_or_after\\(\\&head,\\s+\\&self\\.buffers,\\s+readable\\)\\.await\\?\\s+\\.unwrap_or\\(head\\.cut\\(\\)\\.basis\\.version\\(\\)\\);(?:(?!\\n    \\}\\n|\\n\\}\\n)[\\s\\S])*?self\\.raise_answer_floor\\(in_force\\.min\\(first\\.0\\)\\)\\.await",
+        "the writer judges no guard with an answer before that answer can be gone": "async fn raise_answer_floor\\(&self, floor: u64\\) -> Result<\\(\\)> \\{\\s*self\\.answer_floor\\.raise\\(floor\\);\\s*rtdb_reclaim_ledger::collection::CollectionRecords::new\\(&self\\.store\\)\\s*\\.raise_held_answer_floor\\(self\\.options\\.database, floor\\)\\.await"
       }
     },
     {
@@ -607,6 +608,14 @@
       ],
       "require": {
         "every raise of the history floor ends the answers that it passed": "async\\s+fn\\s+advance_history_floor\\(\\&self,\\s+writer_epoch:\\s+AppendAuthority\\)\\s+\\->\\s+Result<Versioned<Head>>\\s+\\{(?:(?!\\n    \\}\\n|\\n\\}\\n)[\\s\\S])*?let\\s+floor\\s+=\\s+RestorableFloor::from_head\\(\\&raised\\)\\.map_err\\(rtdb_log::log_error\\)\\?;\\s+self\\.database\\.end_passed_answers\\(floor\\.position\\)\\.await\\?;\\s+Ok\\(raised\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/adapter_resolve/predecessor.rs"
+      ],
+      "require": {
+        "a guard asks the writer's floor before it judges an opened answer": "if request\\.answer_floor\\.passed\\(answer\\.witness\\(\\)\\.cut\\(\\)\\.basis\\.position\\(\\)\\) => WitnessCheck::Invalid,\\s*\\(Some\\(time\\), Some\\(Ok\\(answer\\)\\)\\) => answer_changed\\("
       }
     }
   ]

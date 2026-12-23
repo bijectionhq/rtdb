@@ -849,10 +849,16 @@ async fn a_new_writer_ends_the_held_answers_of_a_raise_its_predecessor_did_not_f
     let in_force = RestorableFloor::from_head(&cell.logs.observer(DATABASE).head().await.unwrap()).unwrap().position;
     assert!(in_force > receipts[0].basis.position(), "the keepers' floor is already raised");
     assert_eq!(held_floor().await, 0);
+    let (ended, kept) = (receipts[0].basis.position(), in_force);
+    assert!(writer.answer_floor.passed(ended), "an answer that a request opened before is refused before it can be gone");
+    assert!(!writer.answer_floor.passed(kept));
+    // A writer that raised nothing accepts it: the stored floor has not passed the answer, and the refusal is on no record.
+    assert!(!rtdb_tx::transact::AnswerFloor::default().passed(ended));
     drop(writer);
 
     let mut successor = cell.writer(DATABASE, 2).await;
     assert_eq!(held_floor().await, in_force, "no answer below the floor in force is served again");
+    assert!(successor.answer_floor.passed(ended));
     assert_eq!(successor.raise_floor(requested).await.unwrap().floor.position, in_force);
 }
 

@@ -272,7 +272,7 @@ Paths are relative to `rust/crates/`.
 | `erasure/src/passes/collection.rs` and `collection/root_objects.rs` | Objects of a live, dropped or lost database, and their keys | The table above, with an `Unneeded` for each name |
 | `erasure/src/passes/erasure/swap.rs` | Uploads of an erase that no swap installed, by their key | A claim of the same pass that no publication took |
 | `reclaim-ledger/src/collection/staged_payload.rs` | The payload of a commit that was not sent, or of a disposed database | The record has no accepted frame, or the tombstone stands |
-| `reclaim-ledger/src/held_answers.rs` | Kept answers | Their lease lapsed by the keepers' lower bound |
+| `reclaim-ledger/src/held_answers.rs` | Kept answers | The held-answer floor passed their cut, a purge matched them, or the database ended. No time ends them |
 | `reclaim-ledger/src/collection.rs`, `keeper_release.rs` | Claims, journals, hints, tombstones, the root register, keeper releases | A root or the deletion settled the claim, the stored ending precedes the register, every keeper answered |
 | `unit-store/src/publication.rs` | Claims of one pass | The log-tail claim of the landed publication holds the object |
 | `log/src/segment_log.rs`, `writer/src/pipeline/cut_evidence.rs` | Keys of single records and of a staged fork filter | A registered root covers the record and a pack holds it, or the filter was refused |
@@ -942,6 +942,9 @@ Its body is sealed under a key that the same lineage key gives, bound to the nam
 The seal is deterministic, since a second reader at one cut compares what it finds with what it would store.
 A body from before the seal lies under another name and is never opened: its handle is refused as `InvalidReadWitness`, as one past the floor is, and the next purge or the floor retires it.
 An answer and its name go when an erase that reaches the answer purges it, at the first collection after a restore, an explicit raise or the history window passed its cut, or with the database.
+A pass at the floor lists the answers in the order of their cuts and stops at the first one that the floor leaves.
+The writer raises its own floor (`AnswerFloor`) before the stored one. It then refuses a guard with an answer below it, also one that a request opened before, so no send commits with an answer that a repeat no longer finds.
+A new writer may accept what its predecessor refused, if that one stopped before it stored the floor: the refusal is on no record, and the answer still stands.
 The window ends an answer only at a cut that the head refuses to every read and guard (`WriterCore::end_passed_answers`), so the end changes no decision. A repeat of a recorded request is answered from its receipt, which names no answer. A request without a receipt is refused as `InvalidReadWitness` and applies nothing.
 The window is measured on the time of the data. A database that is parked or gets no new root keeps the answers of its last window, as it keeps that history.
 Recognized evidence that fails decoding or violates its declared current premise aborts the purge before settlement.

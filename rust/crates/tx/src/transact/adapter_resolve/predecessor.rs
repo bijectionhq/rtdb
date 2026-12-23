@@ -334,6 +334,7 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
                 let key = (sealed.clone(), rtdb_typed::recorded_answer::recipe_digest(recipe));
                 if self.answers.contains_key(&key) { continue; }
                 let result = match (assigned, request.answers.get(&key)) {
+                    (Some(_), Some(Ok(answer))) if request.answer_floor.passed(answer.witness().cut().basis.position()) => WitnessCheck::Invalid,
                     (Some(time), Some(Ok(answer))) => answer_changed(
                         view, &self.definitions, answer, request.visibility.read_scope(), time,
                         answer_replays.map(|replays| (replays, &key)),

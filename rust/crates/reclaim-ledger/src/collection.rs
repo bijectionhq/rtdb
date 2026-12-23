@@ -3292,6 +3292,26 @@ mod tests {
         assert_eq!(records.segment_retirements(db).await.unwrap().len(), 39);
     }
 
+    #[tokio::test]
+    async fn a_process_that_lost_its_seat_sees_what_the_successor_wrote_over_a_remembered_row() {
+        use rtdb_log::time::WitnessedDeadline;
+
+        let leaf = rtdb_blob::memory::MemoryBlobStore::content_tagged("journal-takeover");
+        let mount = || rtdb_unit_store::memory::units_of(&leaf, rtdb_keys::memory::boot_clock_keyrings());
+        let (former, successor) = (mount(), mount());
+        let (db, segment) = (Uuid::from_u128(1), Uuid::from_u128(2));
+        let extent = SegmentExtent { base: 7, end: 15, begins_log: false, predecessor: None };
+        let records = CollectionRecords::new(&former);
+        records.record_outstanding_segment_drop(db, segment, extent).await.unwrap();
+        records.settle_segment_drop(db, segment, extent, WitnessedDeadline::from_micros(30)).await.unwrap();
+        let remembered = records.segment_retirements(db).await.unwrap();
+
+        let refined = SegmentExtent { begins_log: true, ..extent };
+        let written = CollectionRecords::new(&successor).record_outstanding_segment_drop(db, segment, refined).await.unwrap();
+        assert_ne!(remembered, vec![(segment, written)]);
+        assert_eq!(records.segment_retirements(db).await.unwrap(), vec![(segment, written)]);
+    }
+
     #[test]
     fn a_delayed_refusal_never_withdraws_a_readmitted_or_shared_drop() {
         use rtdb_log::WitnessedDeadline;

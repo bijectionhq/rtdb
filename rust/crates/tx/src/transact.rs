@@ -18,6 +18,7 @@ use {
 };
 
 pub use crate::model::{
+    AnswerFloor,
     AdapterSubmission, BindingRetirement, CatalogEffect, Cell, ClientAdmission, Decision, Declaration,
     Effects, FenceAdmission, FenceEnrollment, FenceGate, FencePremises, FiringRefusal, Frame, GrantedTime, Guard,
     GuardRound, GuardedWrite, HeldCopiesAhead, LayoutRead, LiveWitness, PlacedEntity,
@@ -263,7 +264,7 @@ impl GuardedWrite {
                 fences: FencePremises::default(), fence_gate: None, fence_admission: None, fence_read_count: None, fence_actor: None,
                 publication_live_until: None,
                 staged_unchanged: Default::default(), staged_absent: Default::default(), visibility,
-                witnesses: Default::default(), answers: Default::default(),
+                witnesses: Default::default(), answers: Default::default(), answer_floor: Default::default(),
                 turn: Default::default(), closed_ancestors: false, binding_retirement: None, binding_adoption: None, hold_family: None, held_copies: None,
             }),
             request_digest: None,
@@ -273,9 +274,10 @@ impl GuardedWrite {
 
     pub async fn open_adapter_witnesses(
         mut self, database: uuid::Uuid, keys: &dyn rtdb_keys::tokens::TokenKeyRing,
-        answers: &dyn AnswerHolds, is_writer_bound: bool,
+        answers: &dyn AnswerHolds, floor: &AnswerFloor, is_writer_bound: bool,
     ) -> Self {
         if let Some(adapter) = &mut self.adapter {
+            adapter.answer_floor = floor.clone();
             open_adapter_guards(adapter, database, keys, answers, None, is_writer_bound).await;
         }
         self
