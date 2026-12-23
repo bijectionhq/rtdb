@@ -1,5 +1,5 @@
 {
-  "summary": "How many versions of one row a part of an erase names: at least one, no more than the row has, all of them unless the part is empty, and within the part's bytes but for the one version that an empty part always takes.",
+  "summary": "How many versions of one row a part of an erase names: at least one, no more than the row has, all of them unless the part is empty, and within the part's bytes but for the one version that an empty part always takes. A posting of the row goes exactly with the last version that carries its unit, so each version that is left is found by the next part, and after the last part every version is named and no posting is left.",
   "caller_sources": [
     "rust/crates/tx/src/transact/adapter_resolve/erasure.rs"
   ],
@@ -7,7 +7,10 @@
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::part_room::versions_that_fit": "rust/crates/tx/src/transact/adapter_resolve/part_room.rs"
+    "proof::part_room::versions_that_fit": "rust/crates/tx/src/transact/adapter_resolve/part_room.rs",
+    "proof::part_room::units_left": "rust/crates/tx/src/transact/adapter_resolve/part_room.rs",
+    "proof::laws::a_part_sees_the_rest": "verification/verus/erase_part/laws.rs",
+    "proof::laws::the_parts_name_every_version": "verification/verus/erase_part/laws.rs"
   },
   "controls": {
     "an_empty_part_names_nothing": {
@@ -58,6 +61,40 @@
           "file": "rust/crates/tx/src/transact/adapter_resolve/part_room.rs",
           "function": "versions_that_fit",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_posting_goes_before_its_last_version": {
+      "defect": "A part does not look at the oldest version that it leaves, so its posting goes and no later part finds it.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/part_room.rs",
+          "find": "while at > named {",
+          "replace": "while at > named && at > 1 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/part_room.rs",
+          "function": "units_left",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_posting_outlives_its_versions": {
+      "defect": "The posting of a unit that no version carries any more stays.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/part_room.rs",
+          "find": "vec![false; units]",
+          "replace": "vec![true; units]"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/part_room.rs",
+          "function": "units_left",
+          "category": "invariant not satisfied before loop"
         }
       ]
     }

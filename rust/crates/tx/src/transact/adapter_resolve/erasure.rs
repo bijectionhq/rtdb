@@ -1,6 +1,6 @@
 //! Reads the versions selected by an issuer or a member resolving a family erase.
 
-use super::{*, lowering::{EngineOp, TypedBatch, erase_row, lower_onto, lowered}, part_room::versions_that_fit};
+use super::{*, lowering::{EngineOp, TypedBatch, erase_row, lower_onto, lowered}, part_room::{units_left, versions_that_fit}};
 
 /// Every stored version, in every typed table, that carries one of `units` and that no erase already hides, over the
 /// rows each table's unit index names for them: the exact versions an erase by unit masks. A dropped table and an earlier
@@ -187,15 +187,21 @@ impl PartRoom {
         &mut self, key: usize, versions: BTreeMap<VersionAt, BTreeSet<Vec<u8>>>,
     ) -> Option<(BTreeSet<VersionAt>, BTreeSet<Vec<u8>>, bool)> {
         use rtdb_typed::erase::parts::{VERSION_BYTES, row_bytes};
-        let units: BTreeSet<Vec<u8>> = versions.values().flatten().cloned().collect();
-        let row = row_bytes(key, &units);
+        let (versions, units): (Vec<_>, Vec<_>) = versions.into_iter().unzip();
+        let mut numbers = BTreeMap::<Vec<u8>, usize>::new();
+        let carried: Vec<Vec<usize>> = units.into_iter().map(|units| units.into_iter().map(|unit| {
+            let next = numbers.len();
+            *numbers.entry(unit).or_insert(next)
+        }).collect()).collect();
+        let row = row_bytes(key, numbers.keys());
         // A long history does not start in a part that others filled: only a row no part holds whole is split.
         let room = versions_that_fit(self.budget, self.spent, row, VERSION_BYTES, versions.len())?;
         let whole = room == versions.len();
-        let kept: BTreeSet<Vec<u8>> = versions.values().skip(room).flatten().cloned().collect();
-        let named: BTreeSet<VersionAt> = versions.into_keys().take(room).collect();
+        let left = units_left(&carried, room, numbers.len());
+        let named: BTreeSet<VersionAt> = versions.into_iter().take(room).collect();
         self.spent = self.spent.saturating_add(row).saturating_add(VERSION_BYTES * named.len() as u64);
-        Some((named, units.difference(&kept).cloned().collect(), whole))
+        let postings = numbers.into_iter().filter(|(_, number)| left.get(*number) == Some(&false)).map(|(unit, _)| unit).collect();
+        Some((named, postings, whole))
     }
 }
 
@@ -403,6 +409,20 @@ mod part_tests {
         assert_eq!((postings, whole), ([b"old".to_vec()].into(), false));
         let (named, postings, whole) = PartRoom { budget, spent: 0 }.take(4, history(3..5, unit)).unwrap();
         assert_eq!((named.len(), postings, whole), (2, [b"new".to_vec()].into(), true));
+    }
+
+    #[test]
+    fn every_version_left_keeps_its_posting_until_the_last_part_takes_them_all() {
+        let unit = |at: u64| [b"a".as_slice(), b"b", b"a", b"c", b"b"][at as usize];
+        let mut posted: BTreeSet<Vec<u8>> = (0..5).map(|at| unit(at).to_vec()).collect();
+        for at in 0..5 {
+            let (named, postings, whole) = PartRoom { budget: 1, spent: 0 }.take(4, history(at..5, unit)).unwrap();
+            assert_eq!(named.iter().map(|version| version.version).collect::<Vec<_>>(), [at]);
+            posted.retain(|unit| !postings.contains(unit));
+            assert!((at + 1..5).all(|left| posted.contains(unit(left))), "after version {at}");
+            assert_eq!(whole, at == 4);
+        }
+        assert!(posted.is_empty());
     }
 
     #[test]

@@ -1,10 +1,12 @@
-//! How many versions of one row a part of an erase names.
+//! How many versions of one row a part of an erase names, and which postings of the row go with them.
 //!
 //! An erase that does not fit one record names its versions over several. A part that names none of them would never end the
-//! erase, and one that names more than the record holds could never be written. The Verus area `erase_part` proves both
-//! rules over this file.
+//! erase, and one that names more than the record holds could never be written. The next part finds the versions that are left
+//! by the postings of the units they carry, so a posting that goes too early leaves erased content behind. The Verus area
+//! `erase_part` proves these rules over this file.
 
 #![allow(unexpected_cfgs)]
+#![allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
@@ -39,4 +41,93 @@ pub(super) fn versions_that_fit(budget: u64, spent: u64, row: u64, each: u64, ve
         assert(each * versions <= rest) by (nonlinear_arith) requires versions <= room, room == rest / each, each > 0;
     }
     Some(versions)
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+/// A version from the `from`-th on carries `unit`.
+pub open spec fn carried_from(carried: Seq<Vec<usize>>, from: int, unit: usize) -> bool {
+    exists|at: int| #![trigger carried[at]] from <= at < carried.len() && carried[at]@.contains(unit)
+}
+
+/// Every version carries only the first `units` units.
+pub open spec fn numbered(carried: Seq<Vec<usize>>, units: usize) -> bool {
+    forall|at: int, unit: usize| 0 <= at < carried.len() && #[trigger] carried[at]@.contains(unit) ==> unit < units
+}
+
+}
+
+/// Which of a row's `units` units a version still carries once a part named the `named` oldest. `carried` holds the numbers of
+/// the units of each version, oldest first. The posting of any other unit goes with this part.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires named <= carried@.len(), numbered(carried@, units),
+    ensures
+        out@.len() == units,
+        forall|unit: usize| unit < units ==> #[trigger] out@[unit as int] == carried_from(carried@, named as int, unit),
+))]
+pub(super) fn units_left(carried: &[Vec<usize>], named: usize, units: usize) -> Vec<bool> {
+    let mut left = vec![false; units];
+    let mut at = carried.len();
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            named <= at <= carried@.len(), left@.len() == units, numbered(carried@, units),
+            forall|unit: usize| unit < units ==> #[trigger] left@[unit as int] == carried_from(carried@, at as int, unit),
+        decreases at,
+    ))]
+    while at > named {
+        at -= 1;
+        let version = &carried[at];
+        let mut next = 0;
+        #[cfg_attr(verus_keep_ghost, verus_spec(
+            invariant
+                at < carried@.len(), version@ == carried@[at as int]@, next <= version@.len(),
+                left@.len() == units, numbered(carried@, units),
+                forall|unit: usize| unit < units ==> #[trigger] left@[unit as int]
+                    == (carried_from(carried@, at + 1, unit) || version@.take(next as int).contains(unit)),
+            decreases version@.len() - next,
+        ))]
+        while next < version.len() {
+            let unit = version[next];
+            #[cfg(verus_keep_ghost)]
+            proof! { assert(carried@[at as int]@.contains(unit)); }
+            left[unit] = true;
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                let before = version@.take(next as int);
+                let after = version@.take(next + 1);
+                assert(after[next as int] == unit);
+                assert forall|other: usize| other < units implies #[trigger] left@[other as int]
+                    == (carried_from(carried@, at + 1, other) || after.contains(other)) by {
+                    if before.contains(other) {
+                        let seen = choose|seen: int| 0 <= seen < before.len() && before[seen] == other;
+                        assert(after[seen] == other);
+                    }
+                    if other != unit && after.contains(other) {
+                        let seen = choose|seen: int| 0 <= seen < after.len() && after[seen] == other;
+                        assert(before[seen] == other);
+                    }
+                }
+            }
+            next += 1;
+        }
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert(version@.take(version@.len() as int) =~= version@);
+            assert forall|unit: usize| unit < units implies #[trigger] left@[unit as int] == carried_from(carried@, at as int, unit) by {
+                if carried_from(carried@, at as int, unit) {
+                    let holder = choose|holder: int| #![trigger carried@[holder]]
+                        at <= holder < carried@.len() && carried@[holder]@.contains(unit);
+                    if holder > at { assert(carried_from(carried@, at + 1, unit)); }
+                }
+                if carried_from(carried@, at + 1, unit) {
+                    let holder = choose|holder: int| #![trigger carried@[holder]]
+                        at + 1 <= holder < carried@.len() && carried@[holder]@.contains(unit);
+                    assert(at <= holder && carried@[holder]@.contains(unit));
+                }
+                if version@.contains(unit) { assert(carried@[at as int]@.contains(unit)); }
+            }
+        }
+    }
+    left
 }

@@ -547,6 +547,7 @@ rule MemberResolvesFamilyEraseInOrder {
     -- One that lands after the deadline is due at once, and the removal still has a day before writes are held back.
     -- One log record names about 4 MiB of versions. A resolution of more takes several records in order, each with an entry of the member's ledger and its mark before the next.
     -- The last one resolves the erase. Each one before it is a part: its entry names its versions and the erase, closes nothing and resolves nothing.
+    -- A row whose versions take more than one part keeps the index entry of a unit until the part that names its last version with that unit. The next part looks for the rest by those entries, so none that is left is missed.
     -- The number of parts is read from the member's own ledger, so a writer that opens after a crash goes on after the last one. No write, flush or job result passes before the last.
     -- The legal deadline of every part is that of the first record. A part that lands after it is due at once.
     -- An issuer owes its own erase a resolution where the erase left its rows to later records (IssuerErasesInParts).
