@@ -540,6 +540,7 @@ impl MoveFenceTarget {
 mod birth;
 mod movement;
 mod parking;
+mod pending_resume;
 mod restoration;
 mod on_writer;
 mod suspension;

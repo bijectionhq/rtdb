@@ -221,7 +221,7 @@ impl LifecycleActs {
         }
         if keeps_writer(tenancy, drops_withdrawn) {
             let (_, _, standing) = self.heads.read_standing(db).await?;
-            standing.require_not_resuming()?;
+            if standing.is_resuming() { self.finish_left_resume(db, tenancy).await?; }
             return Ok(Outcome::Writing { db });
         }
         // A handoff pins a Hot head, which carries no restore.
@@ -245,7 +245,16 @@ impl LifecycleActs {
                 return Ok(outcome);
             }
             let (_, _, standing) = self.heads.read_standing(db).await?;
-            standing.require_not_resuming()?;
+            if standing.is_resuming() {
+                moved += 1;
+                match self.finish_left_resume(db, tenancy).await {
+                    Ok(()) if keeps_writer(tenancy, drops_withdrawn) => return Ok(Outcome::Writing { db }),
+                    Ok(()) => continue,
+                    // Another node finished it first.
+                    Err(error) if error.is(&Kind::Conflict(ConflictKind::HeadMoved)) => continue,
+                    Err(error) => return Err(error),
+                }
+            }
             seat_grant(&standing, kind)?;
             // The seat opens what the standing admits: an erasure wake of a serving database seats a serving writer.
             let seated = seat_kind(&standing);

@@ -2028,6 +2028,9 @@ rule ResumeDatabaseWithCas {
     -- A later head revision cannot supply a missing step in the retained completion.
     -- The Cold-to-Hot seal explicitly sets the selected Resume annex from that exact Cold revision and witnesses the installed successor.
     -- A competing Resume receives retryable busy while the original order is pending.
+    -- A pending Resume whose caller left is finished by the next wake of the database, and by its next due.
+    -- Whoever finishes it goes on from the head that stands, so one successor is seated at the selected epoch and the caller's own repeat answers the same receipt.
+    -- A due that finishes a Resume parks the writer that it seated.
     -- A floor raise or an annex revision can advance the keeper revision at the same parked cut.
     -- BeginResume selects that newer keeper revision only when the observed position still agrees with the verified parked cut.
     -- Quarantining a pending Resume before the successor seats restores its parked suspension.

@@ -911,6 +911,7 @@ An Attach without a name is always allowed, and a grant over the cell binds any 
 | Suspend of a database that another order froze, or another caller under the same key | `Suspended` with the epoch and fence that stand |
 | Suspend under a retired epoch, or one above the head's | `Gone`, or `Fenced` |
 | Resume by the epoch and key of the caller's own suspension | the receipt with the successor epoch |
+| Resume whose caller left before its answer | the next wake or due finishes it, and a repeat reads the same receipt |
 | Resume of the caller's own suspension after a Drop was ordered over it, or once a fence rebuild relies on it | `Suspended` with the epoch and fence that stand |
 | Resume of a freeze that another order, another caller, an operator or Control began, or of an epoch that nothing retired | `Suspended` with the epoch and fence that stand |
 | Resume of a retired epoch while a later suspension stands | `Gone` |

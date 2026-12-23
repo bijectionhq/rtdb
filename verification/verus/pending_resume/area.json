@@ -1,0 +1,67 @@
+{
+  "summary": "What is left of a Resume that the head has recorded. Whoever finds it goes on from the head that stands: exactly one successor is seated at the selected epoch and completed, whatever replies are lost and whoever sends the writes, and a head that another act moved is left alone.",
+  "caller_sources": [
+    "rust/crates/cell/src/lifecycle/acts/suspension.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::pending_resume::left": "rust/crates/cell/src/lifecycle/acts/pending_resume.rs",
+    "proof::laws::every_caller_goes_on_to_the_one_successor": "verification/verus/pending_resume/laws.rs",
+    "proof::laws::a_foreign_head_is_left_alone": "verification/verus/pending_resume/laws.rs"
+  },
+  "controls": {
+    "a_writer_of_another_epoch_is_completed": {
+      "defect": "A head whose writer another act seated is completed as the successor of the Resume.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/pending_resume.rs",
+          "find": "} else if version == successor_epoch && writer_epoch == successor_epoch && hot {",
+          "replace": "} else if version == successor_epoch && hot {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/pending_resume.rs",
+          "function": "left",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_parked_head_is_completed": {
+      "defect": "A Resume is completed over a head that seats no writer.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/pending_resume.rs",
+          "find": "writer_epoch == successor_epoch && hot {",
+          "replace": "writer_epoch == successor_epoch {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/pending_resume.rs",
+          "function": "left",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_seated_successor_is_unsettled": {
+      "defect": "A retry after the reply of the seat was lost never completes, and the database refuses its users.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/pending_resume.rs",
+          "find": "        Left::Complete\n",
+          "replace": "        Left::Unsettled\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/pending_resume.rs",
+          "function": "left",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

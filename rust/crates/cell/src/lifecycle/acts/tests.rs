@@ -776,6 +776,35 @@ async fn resume_reopens_the_keeper_seat_after_losing_its_installation_reply() {
         "the resume reports at the epoch its writer reports at, not at the completion annex's later version");
 }
 
+/// The caller of a Resume is gone after its selection, or after its seat. The next wake ends the same Resume, and the order's
+/// late repeat reads its outcome.
+#[tokio::test]
+async fn a_wake_finishes_the_resume_that_its_caller_left() {
+    for seated in [false, true] {
+        let (trace, acts, _, _) = harness((20, 10, Standing::default()));
+        let db = Db(Uuid::from_u128(2));
+        let id = SuspensionId { database_id: db.0, writer_epoch: 12, retry_key: b"suspension".to_vec(), began_by: rtdb_cell_records::standing::SuspensionParty::caller("owner") };
+        acts.suspend(db, id.clone()).await.unwrap();
+        *trace.lose_seat_reply.lock() = seated;
+        *trace.fail_next_seat.lock() = !seated;
+        let cut = TerminalCut { position: 10, time_micros: None };
+        assert!(acts.resume(db, &lifts(12, b"suspension"), cut, test_resume_order(1)).await.is_err());
+        assert!(trace.standing.lock().2.is_resuming());
+        trace.events.lock().clear();
+
+        let woken = acts.wake(db, super::WakeBasis::Ordinary, crate::seat::SeatKind::Serving).await.unwrap();
+        assert_eq!(woken, Outcome::Writing { db });
+        let finished: &[&str] = if seated { &["seal:v24", "exact:v23"] } else { &["seat:v23:e23", "seal:v24", "exact:v23"] };
+        assert_eq!(trace.events.lock()[..finished.len()], *finished);
+        let Standing::Live { service: Service::Serving { resumed: Some(completed), .. }, .. } = trace.standing.lock().2.clone() else {
+            panic!("the Resume is complete")
+        };
+        assert_eq!((completed.selected.order.clone(), completed.completion_version), (test_resume_order(1), 24));
+        let late = acts.resume(db, &lifts(12, b"suspension"), cut, test_resume_order(1)).await.unwrap();
+        assert!(matches!(late, LifecycleOutcome::Resumed { identity, successor_epoch: 23, .. } if identity == id));
+    }
+}
+
 #[tokio::test]
 async fn resume_refuses_a_seat_other_than_its_selected_epoch() {
     let db = Db(Uuid::from_u128(1));

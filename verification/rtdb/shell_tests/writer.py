@@ -3077,8 +3077,8 @@ class WriterShellTests(ShellCase):
         )
 
     def test_suspension_checks_the_wake_read_and_both_write_guards(self):
-        wake = ("let (_, _, standing) = self.heads.read_standing(db).await?;\n"
-                "            standing.require_not_resuming()?;\n            seat_grant(&standing, kind)?;")
+        wake = ("                    Err(error) => return Err(error),\n                }\n            }\n"
+                "            seat_grant(&standing, kind)?;")
         self.check_rejected_replacements(
             "suspension", "wake reads admission after the head and before the seal", wake,
             ("let standing = Standing::default();",

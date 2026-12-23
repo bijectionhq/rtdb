@@ -314,6 +314,13 @@ Report such a line: no known write causes it.
 The check before the append reads each write once more.
 What it costs has not been measured, neither in latency nor in throughput.
 
+=== A Resume whose caller left is finished
+
+A Resume writes the head three times.
+Until now nobody went on with it when its caller was gone after the first write, and the database answered `rtdb/resuming` to every caller until the same order came again.
+The next request that wakes the database finishes it now, and so does the next due item of the database.
+Such a database opens again without a step of the operator.
+
 === No way back for a fork after a table was dropped and defined in one commit
 
 A build before `6bc7a2f5c2` went on counting the rows of a table that one commit dropped and defined again.

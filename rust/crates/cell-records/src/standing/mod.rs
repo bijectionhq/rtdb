@@ -744,6 +744,8 @@ impl Standing {
     }
 
     pub fn is_ended(&self) -> bool { matches!(self, Self::Ended(_)) }
+    /// Whether a Resume is selected and not complete.
+    pub fn is_resuming(&self) -> bool { matches!(self, Self::Live { service: Service::Resuming { .. }, .. }) }
     pub fn is_quarantined(&self) -> bool { matches!(self, Self::Live { quarantine: Some(_), .. }) }
 
     /// Whether a desk refused the pool move `id` on this head.

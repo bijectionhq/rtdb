@@ -3,6 +3,7 @@
 use rtdb_cell_membership::outcome::Outcome;
 
 use super::*;
+use super::pending_resume::{Left, left};
 use crate::seat::SeatKind;
 
 impl LifecycleActs {
@@ -110,7 +111,7 @@ impl LifecycleActs {
                 let began = view.version.checked_add(1).ok_or_else(exhausted)?;
                 let successor_epoch = began.checked_add(1).ok_or_else(exhausted)?;
                 let selected = Box::new(ResumeSelection {
-                    order, pool: self.pool.clone(), fence: *fence, cut, verified_through: *verified_through, successor_epoch,
+                    order: order.clone(), pool: self.pool.clone(), fence: *fence, cut, verified_through: *verified_through, successor_epoch,
                     fence_sealed: fence_sealed.clone(), sealed, due,
                 });
                 let resuming = current.step(StandingEvent::BeginResume {
@@ -132,31 +133,62 @@ impl LifecycleActs {
                 return Err(Anomaly::from_code(STANDING_STATE, "Database is not suspended"));
             }
         };
-        let Standing::Live { service: Service::Resuming { selected, .. }, .. } = &resuming else {
+        let completed = match self.seal_resume(db, &tenancy, &resuming, pending_version, view.writer_epoch).await {
+            Ok(completed) => completed,
+            // A wake elsewhere may have completed this order first.
+            Err(error) => self.completed_order(db, &order).await.ok_or(error)?,
+        };
+        self.conclude_resume(db, &tenancy, &completed).await?;
+        Ok(resume_outcome(&completed))
+    }
+
+    /// Finishes the Resume that the head has recorded, if one is pending. Its caller may be gone, and until it is
+    /// complete the head admits nothing else. The selection holds the order, so any node of the pool ends in the
+    /// successor and the outcome that the caller's own repeat reads.
+    pub(super) async fn finish_left_resume(&self, db: Db, tenancy: &Tenancy) -> Result<()> {
+        let Some(HeadView { version, writer_epoch, standing, .. }) = self.heads.head_view(db).await? else { return Ok(()) };
+        if !standing.is_resuming() { return Ok(()); }
+        tracing::warn!(%db, version, "Finishing a Resume that its caller left");
+        let completed = self.seal_resume(db, tenancy, &standing, version, writer_epoch).await?;
+        self.conclude_resume(db, tenancy, &completed).await
+    }
+
+    /// [`Self::finish_left_resume`] for a due, which serves nobody: a writer seated here is parked again.
+    pub(crate) async fn settle_left_resume(&self, db: Db) -> Result<()> {
+        let tenancy = self.residency.tenancy(db);
+        let _turn = tenancy.lock_turn().await;
+        self.finish_left_resume(db, &tenancy).await?;
+        if !self.residency.has_unserved_seat(db) { return Ok(()); }
+        let parked = self.park_locked(db, &tenancy).await;
+        if parked.is_err() { self.release_locked(db, &tenancy).await; }
+        parked.map(drop)
+    }
+
+    /// Seats the successor that the pending `resuming` selected, unless it is seated, and completes the Resume.
+    async fn seal_resume(
+        &self, db: Db, tenancy: &Tenancy, resuming: &Standing, version: u64, writer_epoch: u64,
+    ) -> Result<Box<CompletedResume>> {
+        let exhausted = || rtdb_log::log_error(logkeeper_contract::Refusal::Exhausted);
+        let Standing::Live { service: Service::Resuming { selected, .. }, .. } = resuming else {
             return Err(resume_unsettled());
         };
         let successor_epoch = selected.successor_epoch;
         let predecessor = selected.cut.head_version.checked_add(1).ok_or_else(exhausted)?;
-        let seated_version = if pending_version == predecessor {
-            match self.heads.apply_seal(db, SealOp::Seat {
+        let placed = if version == predecessor { None } else { self.heads.locate(db).await? };
+        let hot = matches!(&placed, Some((at, Place::Here | Place::Writer(_))) if *at == version);
+        let seated_version = match left(predecessor, successor_epoch, version, writer_epoch, hot) {
+            Left::Seat => match self.heads.apply_seal(db, SealOp::Seat {
                 expected_version: predecessor, permit: Permit::Own, writer_epoch: successor_epoch, next_standing: resuming.clone(),
             }).await? {
                 SealOutcome::Sealed { version, writer_epoch, .. } if writer_epoch == successor_epoch && version == successor_epoch => version,
                 SealOutcome::Sealed { .. } => return Err(resume_unsettled()),
                 SealOutcome::Equivocated(report) => {
-                    self.record_equivocation_quarantine(db, &tenancy, &report).await?;
+                    self.record_equivocation_quarantine(db, tenancy, &report).await?;
                     return Err(quarantined(db));
                 }
-            }
-        } else {
-            // The keeper installed the original seat before this process lost its reply.
-            let (version, place) = self.heads.locate(db).await?.ok_or_else(resume_unsettled)?;
-            if version != pending_version || pending_version != successor_epoch || view.writer_epoch != successor_epoch
-                || !matches!(place, Place::Here | Place::Writer(_))
-            {
-                return Err(resume_unsettled());
-            }
-            version
+            },
+            Left::Complete => version,
+            Left::Unsettled => return Err(resume_unsettled()),
         };
         let completion_version = seated_version.checked_add(1).ok_or_else(exhausted)?;
         let next_standing = resuming.step(StandingEvent::CompleteResume { successor_epoch, completion_version })
@@ -164,16 +196,28 @@ impl LifecycleActs {
         let Standing::Live { service: Service::Serving { resumed: Some(completed), .. }, .. } = &next_standing else {
             return Err(resume_unsettled());
         };
-        let outcome = resume_outcome(completed);
         match self.heads.apply_seal(db, SealOp::FinishResume {
             expected_version: seated_version, next_standing: next_standing.clone(),
         }).await? {
             SealOutcome::Sealed { version, writer_epoch, .. } if version == completion_version && writer_epoch == successor_epoch => {
-                self.report_resume(db, completed).await?;
-                Ok(outcome)
+                Ok(completed.clone())
             }
             _ => Err(resume_unsettled()),
         }
+    }
+
+    /// The completed Resume of `order`, if the head shows it.
+    async fn completed_order(&self, db: Db, order: &ResumeOrder) -> Option<Box<CompletedResume>> {
+        let Ok(Some(HeadView { standing, .. })) = self.heads.head_view(db).await else { return None };
+        let Standing::Live { service: Service::Serving { resumed: Some(completed), .. }, .. } = standing else { return None };
+        (completed.selected.order == *order).then_some(completed)
+    }
+
+    /// Reports a Resume that this call completed. A writer whose report did not land is released, as after a wake.
+    async fn conclude_resume(&self, db: Db, tenancy: &Tenancy, completed: &CompletedResume) -> Result<()> {
+        let reported = self.report_resume(db, completed).await;
+        if reported.is_err() { self.release_locked(db, tenancy).await; }
+        reported
     }
 
     pub(super) async fn retain_completed_resume(&self, db: Db, standing: &Standing) -> Result<()> {

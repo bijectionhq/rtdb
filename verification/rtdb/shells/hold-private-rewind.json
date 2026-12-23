@@ -166,7 +166,7 @@
         "rust/crates/cell/src/node_dues.rs"
       ],
       "require": {
-        "a due finishes the restore that hides its head before it reads the head": "async\\s+fn\\s+classify_head\\(\\&self,\\s+db:\\s+Db\\)\\s+->\\s+Result<HeadFireState>\\s+\\{\\s+self\\.acts\\.settle_hidden_restore\\(db\\)\\.await\\?;\\s+let\\s+place\\s+=\\s+self\\.acts\\.heads\\(\\)\\.locate\\(db\\)\\.await\\?;"
+        "a due finishes the restore that hides its head before it reads the head": "async\\s+fn\\s+classify_head\\(\\&self,\\s+db:\\s+Db\\)\\s+->\\s+Result<HeadFireState>\\s+\\{\\s+self\\.acts\\.settle_hidden_restore\\(db\\)\\.await\\?;\\s+let\\s+mut\\s+place\\s+=\\s+self\\.acts\\.heads\\(\\)\\.locate\\(db\\)\\.await\\?;"
       }
     },
     {

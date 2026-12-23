@@ -1705,6 +1705,39 @@ async fn a_due_finishes_the_restore_that_hides_its_head() {
     assert_eq!(*heads.wakes.lock(), [left], "the expiry wakes the restored database");
 }
 
+/// The caller that selected a Resume is gone, and nobody asks for the database. Its next due finishes the Resume.
+#[tokio::test]
+async fn a_due_finishes_the_resume_that_its_caller_left() {
+    use rtdb_cell_due::due_runner::{DueExecutor, HeadFireState};
+    use rtdb_cell_records::standing::{ResumeOrder, ResumeSelection, Service, SuspensionCut, SuspensionParty};
+
+    let (_records, heads, _acts, _work, executor, _runner) = due_harness();
+    let db = Db(Uuid::from_u128(611));
+    let cut = SuspensionCut { head_position: 10, head_version: 6, time_micros: None, frame_digest: None };
+    let resuming = Standing::Live {
+        service: Service::Resuming {
+            identity: SuspensionId { database_id: db.0, writer_epoch: 1, retry_key: b"s".to_vec(), began_by: SuspensionParty::caller("owner") },
+            retired_through: 1,
+            selected: Box::new(ResumeSelection {
+                order: ResumeOrder {
+                    key: ReceiptKey { issued_at_millis: 1, principal: "owner".into(), key: "resume".into() },
+                    fingerprint: [2; 32], retry_key: vec![3; 16],
+                },
+                pool: Pool::new("p1"), fence: cut, cut, verified_through: 10, successor_epoch: 8,
+                fence_sealed: None, sealed: None, due: DueSet::empty(),
+            }),
+        },
+        quarantine: None,
+        retired_move: None,
+    };
+    heads.heads.lock().insert(db, (7, 10, 1, resuming));
+
+    assert_eq!(executor.head_state(db).await.unwrap(), HeadFireState::Hot);
+    let (version, _, epoch, standing) = heads.heads.lock()[&db].clone();
+    assert_eq!((version, epoch), (9, 8));
+    assert!(matches!(standing, Standing::Live { service: Service::Serving { resumed: Some(_), .. }, .. }));
+}
+
 #[tokio::test]
 async fn node_due_executor_classifies_heads_and_defers_suspended_rows() {
     use rtdb_cell_due::due::DuePurpose;
