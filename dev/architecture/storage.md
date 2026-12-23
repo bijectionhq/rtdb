@@ -250,6 +250,10 @@ A shipment that fails is tried again after 2 s, and then after twice the last pa
 The admitted drop journal settles the replica manifest and chunks before recording a completed drop.
 Collection copies the catalog and its reachable immutable objects before it ships the registered checkpoint.
 Each copied unit retains its original sealed bytes.
+A segment drop retires the segment's copy at once, and the root that covers it is shipped by a later pass. No recovery sees that gap.
+A replacement reads the certified image, which keeps its own copies under the certificate's prefix, and never the segment copies or the shipped checkpoints.
+Today no code reads those two after a loss: only an erase ledger entry is restored from this history, in the serving region.
+The drop has destroyed the segment's key in both regions before, so the order of the two steps does not matter to the copy either.
 Hosted purge receipts include a Replica line once the regional key and deletion evidence settles.
 
 The checkpoint and fenced-segment manifests authenticate their own contents.

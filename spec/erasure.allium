@@ -1063,6 +1063,10 @@ invariant ReplacedRegionIsOutstanding {
 -- Public Propose, Existing, Adopt and Attach references with undated units refuse InvalidRequest with NotApplied before entering ordering or reading a descendant probe.
 -- Binding records, receipts, staged parts, snapshots and probe evidence admit only RTDBIND2.
 -- Every binding creation requires a witnessed lower bound and checks the mandatory mint time against that bound plus the format's fixed five seconds, even when retirement is disabled (AD1).
+-- A descendant is probed outside the ordered attempt, and the reply carries the erase marks under which the descendant read.
+-- The next ordered attempt reads the family mask first and the retirement frontiers after it, both afresh, and refuses a reply whose marks lie below a frontier (rtdb.typed AdoptionEvidence::witness).
+-- So a family erase that closes the unit after the probe is found in the mask, or its retirement refuses the reply.
+-- A binding that only the descendant ends after the probe does not refuse the adoption, which is ordered before that end.
 -- The judge checks the write grants for every selected binding label before returning an expiry, point or closure judgment.
 -- A positive binding verdict supplies ordered liveness, subject to family and same-arm closure checks.
 
