@@ -801,10 +801,12 @@ An operator does this, as read in the code and not tried:
 
 Each row names a crash between two durable steps, and what the next writer opens from.
 The table is read from the code. Only the rows that name a test have one, and no test was run for this table.
-`an_act_that_stops_after_any_durable_step_loses_no_row_and_no_receipt` stops a flush, a roll, a drop, a park, a wake, a restore and a floor raise at each write of the bucket and each append in turn, and at one unanswered call of the log of each kind.
+`an_act_that_stops_after_any_durable_step_loses_no_row_and_no_receipt` stops a flush, a roll, a drop, a park, a wake, a restore, a floor raise and a pass of the collector at each write of the bucket and each append in turn, and at one unanswered call of the log of each kind.
 It opens the database again after each stop and compares the visible rows and the receipts.
 `a_drop_that_stops_between_any_two_record_keys_loses_no_row_and_no_receipt` stops a drop before each record key of its segment.
-The collector writes past the fault of both, because the fixture runs it over a store of its own.
+The collector's pass runs behind the same fault (`Cell::faulted_passes`), and each deletion counts as a write.
+Its deletions of key series do not stop, because the fixture's key service has no fault.
+The collection that a writer starts inside another act still runs past the fault.
 
 | Removal | It stops after | What stands | Does a writer open |
 |---|---|---|---|

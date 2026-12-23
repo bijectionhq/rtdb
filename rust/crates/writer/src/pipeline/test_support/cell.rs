@@ -125,6 +125,8 @@ pub struct Cell {
     /// The directory registers [`Self::marks`] decorates.
     marks_space: rtdb_blob::RegisterSpace,
     pub passes: ErasureStorage,
+    /// The same passes behind [`Self::faults`]: a stop of the store ends a pass at that write or deletion.
+    pub faulted_passes: ErasureStorage,
     /// The clock the cell's keyrings and masking marks are leased on.
     lease: Arc<ManualLeaseClock>,
     /// What destroys the key series of a disposed database.
@@ -249,7 +251,10 @@ impl Cell {
             .expect("a unit store opens over the leaf");
         let (faulted, _) = leaf.open_decorated(&StorageRoot::root(), |blob| faults.decorate(reads.decorate(blob)))
             .expect("a memory leaf opens at its root");
-        let (faulty_units, _) = UnitStore::open_provider(faulted, Arc::clone(&keyrings), PlaintextTier::Off)
+        let faulted_objects = ObjectRetirement::new(Arc::new(
+            rtdb_blob::RetirementHandle::new(faults.decorate_retirement(leaf.clone()), &StorageRoot::root()).expect("a memory leaf retires at its root"),
+        ));
+        let (faulty_units, faulted_spaces) = UnitStore::open_provider(faulted, Arc::clone(&keyrings), PlaintextTier::Off)
             .expect("a unit store opens over the leaf");
         let store: Arc<UnitStore> = Arc::new(domain_units.clone());
         let time = Arc::new(AtomicI64::new(10));
@@ -312,6 +317,9 @@ impl Cell {
                 ..PoolPorts::isolated()
             },
         }).expect("fresh root cache");
+        let faulted_passes = erasure_storage(
+            &storage.parked_floor(), rtdb_log::terminal_register::Registers::new(faulted_spaces.registers), faulted_objects,
+        );
         let jobs = Arc::new(rtdb_maintenance::jobs::DomainJobs::new(
             domain, storage.units().clone(), Arc::clone(storage.page_cache()), Arc::clone(&storage.settings().lineage_secrets),
             Arc::new(FixtureCollection { passes: passes.clone(), reach: ByReachability::new(key_retirement()) }),
@@ -323,7 +331,7 @@ impl Cell {
         let logs = CellLogs::new(storage.clone(), Arc::clone(&jobs), store.clone()).with_limits(LIMITS);
         // The keepers witness the cell's time, so timed and funded writes are decided where the test puts the clock.
         logs.set_time(time.load(Ordering::SeqCst));
-        Self { logs, store, domain: domain_units, leaf, faults, reads, time, keyrings, storage, incidents, jobs, marks, marks_space, lease, key_retirement: key_retirement(), passes }
+        Self { logs, store, domain: domain_units, leaf, faults, reads, time, keyrings, storage, incidents, jobs, marks, marks_space, lease, key_retirement: key_retirement(), passes, faulted_passes }
     }
 
     /// Ends `db_id`'s log as a drop does: the witness its disposal takes.

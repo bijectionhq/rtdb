@@ -21,8 +21,8 @@ use crate::{
     io_region::ReadContext,
     key::ObjectKey,
     namespace::NamespaceId,
-    object::{AbortOutcome, BlobMeta, ChildPage, ChildRequest, CreateOutcome, DeleteOutcome, ExpectedObject, ForkReply, ForkUploadId, ForkUploadToken, ListContinuation, ListPage, ReplaceOutcome, StagePayload, UploadToken},
-    store::BlobStore,
+    object::{AbortOutcome, BlobMeta, ChildPage, ChildRequest, CreateOutcome, DeleteOutcome, EraseOutcome, ExpectedObject, ForkReply, ForkUploadId, ForkUploadToken, ListContinuation, ListPage, ReplaceOutcome, StagePayload, UploadToken},
+    store::{BlobRetirement, BlobStore},
 };
 
 /// What another party does while a caller waits for the store.
@@ -49,7 +49,12 @@ impl Probe {
         Arc::new(Probed { inner, probe: Arc::clone(self) })
     }
 
-    /// Fails the next write (create, replace, tagged delete or upload publication) of an object whose stored key contains `key_contains`,
+    /// `inner` behind this probe, for a [`crate::RetirementHandle`]. Each erasure counts as a write.
+    pub fn decorate_retirement(self: &Arc<Self>, inner: Arc<dyn BlobRetirement>) -> Arc<dyn BlobRetirement> {
+        Arc::new(ProbedRetirement { inner, probe: Arc::clone(self) })
+    }
+
+    /// Fails the next write (create, replace, tagged delete, erasure or upload publication) of an object whose stored key contains `key_contains`,
     /// once, with the store unchanged, as an unreachable provider would. A write that does not match passes, and leaves
     /// the fault armed.
     pub fn fail_next_write(&self, key_contains: &str) {
@@ -111,6 +116,26 @@ impl Probe {
 
     fn read(&self, key: &ObjectKey) {
         *self.reads.lock().entry(key.clone()).or_default() += 1;
+    }
+}
+
+struct ProbedRetirement {
+    inner: Arc<dyn BlobRetirement>,
+    probe: Arc<Probe>,
+}
+
+#[async_trait]
+impl BlobRetirement for ProbedRetirement {
+    fn namespace(&self) -> &NamespaceId { self.inner.namespace() }
+
+    async fn erase(&self, key: &ObjectKey) -> Result<EraseOutcome> {
+        self.probe.write(key)?;
+        self.inner.erase(key).await
+    }
+
+    async fn delete_tagged(&self, key: &ObjectKey, tag: &Tag) -> Result<DeleteOutcome> {
+        self.probe.write(key)?;
+        self.inner.delete_tagged(key, tag).await
     }
 }
 
@@ -253,6 +278,20 @@ mod tests {
         assert_eq!(store_probe.failures(), 2);
         store_probe.resume_writes();
         assert!(matches!(store.create(&key("b"), Bytes::from_static(b"b")).await, Ok(CreateOutcome::Created(_))));
+    }
+
+    #[tokio::test]
+    async fn an_erasure_through_a_stopped_probe_leaves_the_object() {
+        let (probe, leaf) = (Probe::new(), MemoryBlobStore::new("probe-retires"));
+        let retirement = probe.decorate_retirement(leaf.clone());
+        let key = ObjectKey::new("a").unwrap();
+        leaf.create(&key, Bytes::from_static(b"a")).await.unwrap();
+        probe.stop_writes_after(0);
+        assert!(retirement.erase(&key).await.is_err());
+        assert!(leaf.head(&key, &ReadContext::foreground()).await.is_ok());
+        probe.resume_writes();
+        assert!(matches!(retirement.erase(&key).await, Ok(EraseOutcome::Settled)));
+        assert!(leaf.head(&key, &ReadContext::foreground()).await.is_err());
     }
 
     #[tokio::test]

@@ -25,10 +25,12 @@ enum Act {
     WakeAfterHalfAPark,
     Restore,
     FloorRaise,
+    /// The collector's pass on another node, over three roots and a raised floor.
+    Collect,
 }
 
-const ACTS: [Act; 8] = [
-    Act::Flush, Act::Roll, Act::Drop, Act::Park, Act::Wake, Act::WakeAfterHalfAPark, Act::Restore, Act::FloorRaise,
+const ACTS: [Act; 9] = [
+    Act::Flush, Act::Roll, Act::Drop, Act::Park, Act::Wake, Act::WakeAfterHalfAPark, Act::Restore, Act::FloorRaise, Act::Collect,
 ];
 
 /// Calls of the log that change something, other than an append.
@@ -118,12 +120,13 @@ impl World {
             log.set_time(i64::from(row) * 1_000_000);
             if row == 3 && act == Act::Drop { writer = resealed(&cell, &log, &handle, writer).await.0; }
             receipts.push(writer.apply_transaction(&put(row, i64::from(row), "committed")).await.unwrap());
-            if row == 1 || act == Act::FloorRaise { writer.flush_writer().flush().await.unwrap().expect("live rows are due"); }
+            if row == 1 || matches!(act, Act::FloorRaise | Act::Collect) { writer.flush_writer().flush().await.unwrap().expect("live rows are due"); }
         }
         let mut world = Self { cell, log, faults, handle, writer: Some(writer), receipts };
         match act {
             Act::Wake | Act::Restore => world.park().await.unwrap(),
             Act::WakeAfterHalfAPark => world.seal_without_an_object().await,
+            Act::Collect => world.raise_floor().await.unwrap(),
             Act::Flush | Act::Roll | Act::Drop | Act::Park | Act::FloorRaise => {}
         }
         world
@@ -136,7 +139,11 @@ impl World {
             Act::Park => self.park().await,
             Act::Wake | Act::WakeAfterHalfAPark => self.wake().await,
             Act::Restore => self.restore().await,
-            Act::FloorRaise => self.raise_floor().await,
+            Act::FloorRaise => {
+                self.raise_floor().await?;
+                self.seated().flush_read().collect().await.map_err(told)
+            }
+            Act::Collect => self.collect(&self.cell.faulted_passes, &self.handle).await,
         }
     }
 
@@ -212,15 +219,19 @@ impl World {
         restorer.forks().restore_cold_cut(&self.handle, to, base.version, scope, None, None).await.map(drop).map_err(told)
     }
 
-    /// Raises the restorable floor to the second row, then collects the history below it.
+    async fn collect(&self, passes: &rtdb_erasure::ErasureStorage, log: &DatabaseLog) -> Stopped {
+        rtdb_erasure::Reclamation::over(passes, self.cell.keeper_time(DATABASE)).with_retirement(&self.cell.key_retirement)
+            .collect_db(log).await.map(drop).map_err(told)
+    }
+
+    /// Raises the restorable floor to the second row.
     async fn raise_floor(&mut self) -> Stopped {
         let kept = &self.receipts[1];
         let floor = rtdb_log::restorable_floor::RestorableFloor {
             position: kept.basis.position(), time_micros: Some(kept.system_time.0),
         };
         let observed = self.handle.observe_head().await.unwrap();
-        self.handle.raise_restorable_floor(observed, floor, logkeeper_contract::Lsn(floor.position)).await.map_err(told)?;
-        self.seated().flush_read().collect().await.map_err(told)
+        self.handle.raise_restorable_floor(observed, floor, logkeeper_contract::Lsn(floor.position)).await.map(drop).map_err(told)
     }
 
     /// Ends the node that ran the act, brings its services back, and opens the database on another node. Then compares the
@@ -255,6 +266,10 @@ impl World {
         writer.apply_transaction(&put(9, 9, "after the stop")).await.unwrap_or_else(|error| panic!("{case}: {error:?}"));
         writer.flush_writer().flush().await.unwrap_or_else(|error| panic!("{case}: {error:?}"));
         assert_eq!(super::super::visible_docs(&writer).await, rows + 1, "{case}");
+        if act == Act::Collect {
+            self.collect(&self.cell.passes, &handle).await.unwrap_or_else(|error| panic!("{case}: the next pass: {error}"));
+            assert_eq!(super::super::visible_docs(&writer).await, rows + 1, "{case}: the next pass");
+        }
     }
 }
 
@@ -273,7 +288,10 @@ async fn an_act_that_stops_after_any_durable_step_loses_no_row_and_no_receipt() 
             let stopped = world.cell.faults.failures() > 0;
             assert!(stopped || ended.is_ok(), "{case}: nothing stopped it, but {ended:?}");
             world.check(act, ended.is_ok(), &case).await;
-            if !stopped { break; }
+            if !stopped {
+                assert!(step > 0 || act != Act::Collect, "the pass has nothing to collect");
+                break;
+            }
         }
         for step in 0.. {
             let case = format!("{act:?}, the log stops after {step} appends");
