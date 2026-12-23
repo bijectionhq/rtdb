@@ -9,7 +9,7 @@
 use bytes::Bytes;
 use prost::Message;
 use rtdb_typed::read::{ReadEvidence, ReadReport};
-use rtdb_value::error::{Anomaly, BusyKind, Kind};
+use rtdb_value::{ending::WriteState, error::{Anomaly, BusyKind, Kind}};
 use rtdb_adapter_api::evidence::edep;
 use tonic::{Code, Status, metadata::MetadataMap};
 
@@ -566,11 +566,10 @@ pub fn status_before_handoff(verb: Verb, error: Status) -> Status {
     }
 }
 
-/// The status that ends the call of `path` at its deadline, once its handler had the request. A call that can change
-/// something may have been handed on by then.
-pub(crate) fn status_at_deadline(path: &str, error: Anomaly) -> Status {
-    let reads = Verb::from_path(path).is_some_and(|verb| !verb.is_mutating());
-    status_from_anomaly(error, if reads { RefusalEffect::NotApplied } else { RefusalEffect::MayHaveApplied })
+/// How far the write of a call of `path` may be, once its handler had the request. A call that can change something may
+/// have been handed on by then.
+pub(crate) fn write_of(path: &str) -> WriteState {
+    if Verb::from_path(path).is_some_and(|verb| !verb.is_mutating()) { WriteState::Reads } else { WriteState::MaybeHeld }
 }
 
 /// Re-evaluate a status's `Effect` for errors raised after handing off to a verb's backend.

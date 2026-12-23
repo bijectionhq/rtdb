@@ -1,6 +1,6 @@
 //! What the combinators of an outcome keep. Every law calls the production function.
 
-use crate::outcome::*;
+use crate::{ending::*, outcome::*};
 use vstd::prelude::*;
 
 verus! {
@@ -55,6 +55,37 @@ fn private_causes_are_told_alike<T, E>(fate: Fate, left: E, right: E, first: E, 
     assert(cause_of(left) == Some(first));
     assert(cause_of(left) == cause_of(right));
     assert(fate_of(left) == fate_of(right));
+}
+
+/// Once a writer may hold the write, no stop is told as a refusal, and the call is not sent again by itself.
+fn a_stopped_write_is_never_told_as_not_applied(stop: Stop, write: WriteState, retry: Retry)
+    requires write is MaybeHeld || write is Committed,
+{
+    let ending = ended(stop, write);
+    assert(!(ending.effect is NotApplied));
+    let fate = classify(ending.effect, retry, true, false);
+    assert(fate is Unknown);
+    let turn = fate.turn();
+    assert(turn is Stop);
+}
+
+/// A call that wrote nothing is never told that it may have written.
+fn a_stopped_read_is_never_told_as_applied(stop: Stop)
+{
+    let read = ended(stop, WriteState::Reads);
+    assert(!(read.effect is MayHaveApplied));
+    let unsent = ended(stop, WriteState::NotSent);
+    assert(!(unsent.effect is MayHaveApplied));
+}
+
+/// The state of the write does not change the reason, and the reason does not change the effect.
+fn the_reason_and_the_effect_do_not_mix(stop: Stop, other: Stop, write: WriteState, later: WriteState)
+{
+    let first = ended(stop, write);
+    let second = ended(stop, later);
+    assert(first.reason == second.reason);
+    let third = ended(other, write);
+    assert(first.effect == third.effect);
 }
 
 }

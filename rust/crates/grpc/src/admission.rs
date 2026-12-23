@@ -14,7 +14,7 @@ use std::{convert::Infallible, pin::Pin, sync::Arc, task::{Context, Poll}};
 use rtdb_auth::{Authenticator, Principal, TrustRootLookup};
 use rtdb_budget::{memory::{MemoryBudget, MemoryReservation}, shares::{Share, Shares}};
 use logkeeper_contract::effects::{Tick, WallClock};
-use rtdb_value::error::{Anomaly, Overload};
+use rtdb_value::{ending::{Stop, WriteState}, error::{Anomaly, Overload}};
 use rtdb_wire::grpc::anomaly;
 use tokio::{sync::{OwnedSemaphorePermit, Semaphore}, time::{Instant, timeout_at}};
 use tokio_util::sync::CancellationToken;
@@ -28,6 +28,7 @@ use super::{
     login::{self, Credentials, LoginPlaces},
     origin::{GATEWAY_RELAY_WITNESS_HEADER, ISOLATED_WATCH_FORWARD, RequestOrigin, routed_origin_refused},
     request_body::RequestMemory,
+    status::stopped,
 };
 
 type BoxFuture<T> = Pin<Box<dyn std::future::Future<Output = T> + Send + 'static>>;
@@ -68,9 +69,13 @@ pub trait AdmittedRoutes {
         status
     }
 
-    /// The status that ends a call of `path` whose deadline passed with `error` after its handler had the request. A
-    /// write may have been handed on by then, so its status never says that it did not apply.
-    fn expired(path: &str, error: Anomaly) -> Status;
+    /// How far the write of a call of `path` may be, once its handler had the request.
+    fn write_state(path: &str) -> WriteState;
+
+    /// The status of a call that was stopped with `error`, which says what its write may have done.
+    fn stopped(error: Anomaly) -> Status {
+        anomaly(error)
+    }
 }
 
 /// One admitted call: who it is for, the connection it arrived on, and the memory and cancellation it runs under.
@@ -384,12 +389,12 @@ where
                 Err(status) => return refused(status),
             };
             let admitted = if deadline.is_some_and(|end| end <= Instant::now()) {
-                Err(anomaly(deadline::exceeded()))
+                Err(anomaly(stopped(Stop::CallDeadline, WriteState::NotSent)))
             } else {
                 let logging_in = layer.admission(request.headers(), request.extensions().get::<RequestOrigin>(), route);
                 match deadline {
                     None => logging_in.await,
-                    Some(end) => timeout_at(end, logging_in).await.unwrap_or_else(|_| Err(anomaly(deadline::exceeded()))),
+                    Some(end) => timeout_at(end, logging_in).await.unwrap_or_else(|_| Err(anomaly(stopped(Stop::CallDeadline, WriteState::NotSent)))),
                 }
             };
             let served = match admitted {
@@ -406,7 +411,8 @@ where
                 Err(status) => return refused(status),
             };
             let Some(end) = deadline else { return served.await };
-            deadline::within(end, S::expired(&path, deadline::exceeded()), served).await
+            let expired = S::stopped(stopped(Stop::CallDeadline, S::write_state(&path)));
+            deadline::within(end, expired, served).await
         })
     }
 }
@@ -465,8 +471,8 @@ mod tests {
             }
         }
 
-        fn expired(path: &str, error: Anomaly) -> Status {
-            anomaly(if path == "/t.T/Write" { error.with_prior_use_unknown() } else { error })
+        fn write_state(path: &str) -> WriteState {
+            if path == "/t.T/Write" { WriteState::MaybeHeld } else { WriteState::Reads }
         }
     }
 

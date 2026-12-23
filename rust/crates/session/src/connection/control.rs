@@ -9,7 +9,7 @@ use rtdb_plan::{Binder, ControlAccessOptions, ControlCommitMode, ControlStatemen
 use rtdb_query::{QueryAdmission, QueryContext, QueryCursor};
 use rtdb_eval::parameters::BoundParameters;
 use rtdb_tx::transaction_api::submission::UserMetadata;
-use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, logical::{LogicalType, ScalarType, TimeUnit}, timestamp::Timestamp, value::Value};
+use rtdb_value::{ending::WriteState, error::{Anomaly, AnomalyCategory, Result}, logical::{LogicalType, ScalarType, TimeUnit}, timestamp::Timestamp, value::Value};
 use {rtdb_value::id::TableRef, rtdb_columnar::copy_format::CopyFormat};
 use tokio_util::sync::CancellationToken;
 
@@ -287,12 +287,12 @@ impl Session {
 
     /// The cancellation token must descend from this session.
     pub async fn execute_control_with(&mut self, statement: &ControlStatement, arguments: &[Value], cancellation: &CancellationToken, options: ControlExecutionOptions) -> Result<ControlResult> {
-        cancellation.run_until_cancelled(self.control(statement, Parameters::Values(arguments), false, cancellation, options)).await.ok_or_else(|| cancelled_control(statement))?
+        cancellation.run_until_cancelled(self.control(statement, Parameters::Values(arguments), false, cancellation, options)).await.ok_or_else(|| cancelled().with_write(stopped_write(statement)))?
     }
 
     pub async fn execute_control_arrow_with(&mut self, statement: &ControlStatement, arguments: Option<&ControlArguments>, cancellation: &CancellationToken, options: ControlExecutionOptions) -> Result<ControlResult> {
         let parameters = arguments.map_or(Parameters::Values(&[]), ControlArguments::evaluator);
-        cancellation.run_until_cancelled(self.control(statement, parameters, true, cancellation, options)).await.ok_or_else(|| cancelled_control(statement))?
+        cancellation.run_until_cancelled(self.control(statement, parameters, true, cancellation, options)).await.ok_or_else(|| cancelled().with_write(stopped_write(statement)))?
     }
 
     pub async fn execute_control_upload(
@@ -1003,11 +1003,11 @@ fn size(left: usize, right: usize) -> Result<usize> { rtdb_value::byte_sum::Byte
 fn oversized() -> Anomaly { invalid("Control allocation size overflow") }
 fn invalid(message: impl rtdb_value::error::Wording) -> Anomaly { Anomaly::from_code(crate::errors::INVALID_TRANSACTION_OPTION, message) }
 fn cancelled() -> Anomaly { Anomaly::from_code(rtdb_query_operators::errors::QUERY_CANCELLED, "Control execution was cancelled") }
-/// The commit of a cancelled COMMIT may be with the writer.
-fn cancelled_control(statement: &ControlStatement) -> Anomaly {
+/// How far the write of a control statement may be when it is stopped: only a COMMIT hands one to a writer.
+fn stopped_write(statement: &ControlStatement) -> WriteState {
     match statement {
-        ControlStatement::Commit(_) => cancelled().with_prior_use_unknown(),
-        _ => cancelled(),
+        ControlStatement::Commit(_) => WriteState::MaybeHeld,
+        _ => WriteState::NotSent,
     }
 }
 

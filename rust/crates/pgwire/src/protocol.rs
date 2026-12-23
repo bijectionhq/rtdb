@@ -17,14 +17,14 @@ use rtdb_session::BoundSqlArguments;
 use rtdb_session::StatementOptions;
 use rtdb_session::sql_preparation::{PreparedSessionControl as PreparedControl, SqlPreparedBody};
 use rtdb_session::statement_batch::{BatchCommand, BatchExecution, BatchStatement, ExtendedParse, ExtendedStatement, PrepareChild, StatementBatch, StatementToPrepare};
-use rtdb_value::{error::{Anomaly, Result}, logical::LogicalType, value::Value};
+use rtdb_value::{ending::WriteState, error::{Anomaly, Result}, logical::LogicalType, value::Value};
 use tokio::io::AsyncWrite;
 use tokio_util::sync::CancellationToken;
 use crate::{
     ServerConfig,
     compat::{SimpleQueryMarker, normalized_simple_text, simple_query_marker},
     connection::{Startup, apply_startup, display_parameter},
-    error::{Failure, Step, cancelled, failed_transaction, protocol},
+    error::{Failure, Step, cancelled, failed_transaction, protocol, write_unsettled},
     server::CancellationSlot,
     wire::{Column, Frame, Input, Writer},
 };
@@ -994,7 +994,7 @@ impl ProtocolSession {
                     }
                     return Box::pin(self.stream_returning(portal, command, limit, writer)).await
                         .map_err(|failure| cancellation_wins(&token, failure))
-                        .map_err(|failure| if commit_dml_before_reply { after_commit(failure) } else { failure });
+                        .map_err(|failure| failure.with_write(if commit_dml_before_reply { WriteState::Committed } else { WriteState::NotSent }));
                 }
                 self.session.state_mut().execute_bound_dml(statement, portal.arguments.clone(), portal.reuse_dml_plan).await?;
                 if commit_dml_before_reply { Box::pin(self.commit()).await?; }
@@ -1381,18 +1381,11 @@ async fn write_result_rows<W: AsyncWrite + Unpin>(
     Ok(())
 }
 
-/// A failure after the portal was cancelled reports the cancellation, unless the answer could not be delivered.
+/// A failure after the portal was cancelled reports the cancellation, unless the answer could not be delivered or the
+/// refusal says that a write may have applied.
 fn cancellation_wins(token: &CancellationToken, failure: Failure) -> Failure {
     match failure {
-        Failure::Refused(_) if token.is_cancelled() => cancelled().into(),
-        failure => failure,
-    }
-}
-
-/// A failure to send the rows of a write that has committed: a refusal must not read as if nothing was written.
-fn after_commit(failure: Failure) -> Failure {
-    match failure {
-        Failure::Refused(error) => error.with_prior_use_unknown().into(),
+        Failure::Refused(error) if token.is_cancelled() && !write_unsettled(&error) => cancelled().into(),
         failure => failure,
     }
 }
@@ -1471,14 +1464,17 @@ mod tests {
         token.cancel();
         let Failure::Refused(error) = cancellation_wins(&token, refusal()) else { panic!("a cancelled portal is refused") };
         assert_eq!(error.kind, cancelled().kind);
+        let unsettled = Failure::from(Anomaly::from_code(crate::errors::POOL_CAPACITY, "pool full")).with_write(WriteState::MaybeHeld);
+        let Failure::Refused(error) = cancellation_wins(&token, unsettled) else { panic!("the refusal stays one") };
+        assert_eq!(crate::error::state(&error), "40003", "a cancellation never hides that a write may have applied");
         assert!(matches!(cancellation_wins(&token, crate::error::delivery("broken pipe")), Failure::Delivery(_)));
     }
 
     #[test]
     fn a_refusal_after_the_commit_of_a_write_leaves_its_completion_unknown() {
-        let Failure::Refused(error) = after_commit(cancelled().into()) else { panic!("the refusal stays one") };
+        let Failure::Refused(error) = Failure::from(cancelled()).with_write(WriteState::Committed) else { panic!("the refusal stays one") };
         assert_eq!(crate::error::state(&error), "40003");
-        assert!(matches!(after_commit(crate::error::delivery("broken pipe")), Failure::Delivery(_)));
+        assert!(matches!(crate::error::delivery("broken pipe").with_write(WriteState::Committed), Failure::Delivery(_)));
     }
 
     #[test]

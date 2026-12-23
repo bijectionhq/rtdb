@@ -53,6 +53,11 @@ pub const STATUS_DEADLINE_EXCEEDED: Code = Code::new(
     "rtdb.native/deadline-exceeded",
     Kind::Interrupted(InterruptedKind::DeadlineExceeded),
 );
+/// The node's statement time ended a call.
+pub const STATEMENT_TIMEOUT: Code = Code::new(
+    "rtdb.native/statement-timeout",
+    Kind::Interrupted(InterruptedKind::DeadlineExceeded),
+);
 /// A foreign gRPC status without `rtdb-error-bin`, mapped by its status code.
 pub const STATUS_CANCELLED: Code = Code::new(
     "rtdb.native/cancelled",

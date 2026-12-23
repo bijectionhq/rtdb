@@ -27,7 +27,7 @@ use rtdb_grpc::{
     admission::{Admitted, AdmittedRoutes, PublicCall, Route},
     origin::RequestOrigin,
 };
-use rtdb_value::error::Anomaly;
+use rtdb_value::{ending::WriteState, error::Anomaly};
 use tonic::{
     Request, Response, Status, Streaming,
     body::Body,
@@ -40,7 +40,7 @@ use crate::protocol::{
     RefusalEffect, Verb, anomaly_refusal, proto, requirement::require_known_features,
     status::{
         RefusalVerbExt, cancelled_status, forbidden_status, status_from_anomaly, status_from_external, status_from_refusal,
-        status_at_deadline, unauthorized_status, unsupported_status,
+        unauthorized_status, unsupported_status, write_of,
     },
     watch_bytes_refusal, watch_memory, watch_subscription_refusal,
 };
@@ -144,7 +144,9 @@ impl AdmittedRoutes for CellService {
         status_from_external(status, RefusalEffect::NotApplied)
     }
 
-    fn expired(path: &str, error: Anomaly) -> Status { status_at_deadline(path, error) }
+    fn write_state(path: &str) -> WriteState { write_of(path) }
+
+    fn stopped(error: Anomaly) -> Status { status_from_anomaly(error, RefusalEffect::NotApplied) }
 }
 
 fn pre(error: Anomaly) -> Status {

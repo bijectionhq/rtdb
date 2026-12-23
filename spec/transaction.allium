@@ -1246,6 +1246,8 @@ invariant ALapsedTurnEndsExpiredWithNoEffect {
 -- Exhausting the argument memory budget is ResourceExhausted (53000).
 -- A statement of the simple protocol that commits by itself commits before its RETURNING rows are sent; a refusal or a CancelRequest after that commit is reported 40003, because the rows are written.
 -- An Arrow COPY outside a transaction commits each batch by itself; a failure after the first committed batch keeps its reason and is reported 40003.
+-- A call that something stops is told why by what stopped it (its statement time, its deadline, a cancellation, a node stop) and what it may have done by how far its write had come.
+-- A write that a writer may hold, or of which a part has committed, is never told as NOT_APPLIED, and a call that handed no write to a writer is never told as MAY_HAVE_APPLIED (`rtdb_value::ending`).
 -- A cancellation that a frontend puts around a commit or an autocommit write, such as an operation token of the C ABI, answers MAY_HAVE_APPLIED.
 -- A CancelRequest does not interrupt a COMMIT, and a COMMIT goes on when its client closes the connection.
 -- A pgwire client whose connection ends before the reply to its COMMIT learns nothing: it takes the outcome as unknown, reads the data, or runs the same transaction again under the client key that it declared.

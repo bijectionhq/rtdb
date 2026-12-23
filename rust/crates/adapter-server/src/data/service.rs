@@ -62,7 +62,7 @@ use crate::protocol::{
     proto::{self, SubmitRequest, refusal::Reason},
     status::{
         cancelled_status, feed_effect, feed_status, forbidden_status, internal_status, read_status, status_from_anomaly,
-        RefusalVerbExt as _, status_before_handoff, status_from_external, status_from_refusal, unmet_requirement_status, unappended_write_status, unsettled_write_status, unavailable_status, unsupported_status, status_at_deadline,
+        RefusalVerbExt as _, status_before_handoff, status_from_external, status_from_refusal, unmet_requirement_status, unappended_write_status, unsettled_write_status, unavailable_status, unsupported_status, write_of,
     },
 };
 use rtdb_auth::chain::ChainAdmission;
@@ -73,7 +73,7 @@ use rtdb_database::feeds::{AdapterReadDelivery, AdapterReadGrant};
 use rtdb_database::serving::{ServingAttachment, ServingCatalog, check_attachment};
 use logkeeper_contract::effects::{Monotonic, RelayAnchor, Tick, WallClock};
 use rtdb_typed::read::ReadReport;
-use rtdb_value::{coord::{Cut, DatabaseId}, error::Anomaly, labels::{DecisionVisibility, ReaderScope}};
+use rtdb_value::{coord::{Cut, DatabaseId}, ending::WriteState, error::Anomaly, labels::{DecisionVisibility, ReaderScope}};
 use rtdb_value::cell::Cell;
 use rtdb_adapter_api::pool_relay::{FAMILY_RELAY_FEATURE, OWNER_RELAY_FEATURE};
 use tonic::{
@@ -218,7 +218,9 @@ impl AdmittedRoutes for DataService {
         }
     }
 
-    fn expired(path: &str, error: Anomaly) -> Status { status_at_deadline(path, error) }
+    fn write_state(path: &str) -> WriteState { write_of(path) }
+
+    fn stopped(error: Anomaly) -> Status { status_from_anomaly(error, RefusalEffect::NotApplied) }
 }
 
 /// A typed read or a join plan, as far as it decides where it runs.
@@ -4472,7 +4474,7 @@ mod tests {
         impl NamedService for CaptureAdmitted { const NAME: &'static str = data_paths::SERVICE; }
         impl AdmittedRoutes for CaptureAdmitted {
             fn route(_path: &str) -> Option<Route> { Some(Route::Read) }
-            fn expired(path: &str, error: Anomaly) -> Status { status_at_deadline(path, error) }
+            fn write_state(path: &str) -> WriteState { write_of(path) }
         }
         impl tower::Service<http::Request<Body>> for CaptureAdmitted {
             type Response = http::Response<Body>;

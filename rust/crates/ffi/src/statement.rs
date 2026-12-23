@@ -9,7 +9,7 @@ use rtdb_session::{
     AdmittedSqlControl, IngestDocuments, PreparedSql, PutDocuments, ResultCursor, StatementOptions, StatementRead,
     connection::{ControlExecutionOptions, ControlKind, ControlResult}, session::Session,
 };
-use rtdb_value::{error::{Anomaly, Result}, logical::LogicalType, id::TableRef};
+use rtdb_value::{ending::WriteState, error::{Anomaly, Result}, logical::LogicalType, id::TableRef};
 use tokio_util::sync::CancellationToken;
 use crate::{arrow::BoundArguments, region::EmbeddedRegion};
 
@@ -253,7 +253,7 @@ impl StatementHandle {
                     let prepared = prepared.as_ref().ok_or_else(not_prepared)?;
                     let arguments = state.bound.as_ref().map(|bound| bound.arguments.clone());
                     let write = session.state_mut().schedule_uploaded_dml(prepared, arguments, false)?;
-                    token.run_until_cancelled(write).await.ok_or_else(super::cancelled_write)??;
+                    token.run_until_cancelled(write).await.ok_or_else(|| super::cancelled_at(WriteState::MaybeHeld))??;
                     Ok(-1)
                 }
                 Source::Set(control) => {
@@ -277,7 +277,7 @@ impl StatementHandle {
                         .ok_or_else(|| super::invalid("A bulk ingest requires one Arrow page"))?;
                     let documents = IngestDocuments::from_arrow(page, statement.session.region.memory())?;
                     let write = PutDocuments::arrow(table.clone(), documents);
-                    token.run_until_cancelled(session.state_mut().put_documents(write)).await.ok_or_else(super::cancelled_write)??;
+                    token.run_until_cancelled(session.state_mut().put_documents(write)).await.ok_or_else(|| super::cancelled_at(WriteState::MaybeHeld))??;
                     Ok(count)
                 }
             }

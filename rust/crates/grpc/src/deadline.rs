@@ -12,7 +12,6 @@ use std::{convert::Infallible, future::Future, pin::Pin, task::{Context, Poll}, 
 
 use bytes::Bytes;
 use http_body::{Frame, SizeHint};
-use rtdb_value::error::Anomaly;
 use tokio::time::{Instant, Sleep, timeout_at};
 use tonic::{Status, body::Body};
 
@@ -33,11 +32,6 @@ pub(crate) fn of_request(request: &http::Request<Body>) -> Result<Option<Instant
     let Some(timeout) = timeout(request.headers())? else { return Ok(None) };
     let arrival = request.extensions().get::<Arrival>().map_or_else(Instant::now, |arrival| arrival.0);
     Ok(arrival.checked_add(timeout))
-}
-
-/// The refusal of a call that its caller no longer waits for.
-pub(crate) fn exceeded() -> Anomaly {
-    Anomaly::from_code(crate::errors::STATUS_DEADLINE_EXCEEDED, "The request deadline expired")
 }
 
 fn timeout(headers: &http::HeaderMap) -> Result<Option<Duration>, Status> {
@@ -120,6 +114,7 @@ impl http_body::Body for BoundedBody {
 #[cfg(test)]
 mod tests {
     use futures::future::poll_fn;
+    use rtdb_value::ending::{Stop, WriteState};
 
     use super::*;
 
@@ -177,7 +172,7 @@ mod tests {
         let work = std::sync::Arc::new(());
         let answer = http::Response::new(Body::new(Pending(std::sync::Arc::clone(&work))));
         let deadline = Instant::now() + Duration::from_secs(4);
-        let mut body = bounded(answer, deadline, rtdb_wire::grpc::anomaly(exceeded())).into_body();
+        let mut body = bounded(answer, deadline, rtdb_wire::grpc::anomaly(crate::status::stopped(Stop::CallDeadline, WriteState::Reads))).into_body();
         let ended = next(&mut body).await.unwrap().unwrap().into_trailers().ok().unwrap();
         assert!(Instant::now() >= deadline);
         assert_eq!(ended["grpc-status"], (tonic::Code::DeadlineExceeded as i32).to_string().as_str());

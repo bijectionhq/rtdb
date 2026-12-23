@@ -13,7 +13,7 @@ use rtdb_pg_codec::Format;
 use rtdb_scratch::{ScratchReader, ScratchRegion, ScratchWriter};
 use rtdb_columnar::copy_format::CopyFormat;
 use rtdb_session::{IngestDocuments, PutDocuments};
-use rtdb_value::{error::{Anomaly, Result}, id::TableRef};
+use rtdb_value::{ending::WriteState, error::{Anomaly, Result}, id::TableRef};
 use rtdb_value::error::{BusyKind, Kind};
 use tokio_util::sync::CancellationToken;
 use crate::error::{Step, cancelled, protocol};
@@ -281,7 +281,7 @@ impl CopyInput {
                 let autocommit = session.state().status() == TransactionStatus::Idle;
                 let ArrowCopy { table, batches, _decoder, _input } = self.arrow_reader(host.memory(), autocommit)?;
                 // Outside a transaction every batch commits by itself.
-                let mut committed = false;
+                let mut write = WriteState::NotSent;
                 let copied: Result<u64> = async {
                     let mut count = 0u64;
                     for batch in batches {
@@ -293,11 +293,11 @@ impl CopyInput {
                         let documents = IngestDocuments::from_arrow(&batch, host.memory())?;
                         let operation = PutDocuments::arrow(table.clone(), documents);
                         Self::submit(operation, session, host, cancellation).await?;
-                        committed = autocommit;
+                        if autocommit { write = WriteState::Committed; }
                     }
                     Ok(count)
                 }.await;
-                copied.map_err(|error| if committed { error.with_prior_use_unknown() } else { error })
+                copied.map_err(|error| error.with_write(write))
             }
         }
     }
@@ -372,15 +372,14 @@ impl CopyInput {
         }
         let owns_transaction = session.state().status() == TransactionStatus::Idle;
         if owns_transaction { session.state_mut().begin_with(TransactionSettings { access: Some(AccessSettings::ReadWrite(Default::default())), ..Default::default() })?; }
-        let mut committing = false;
+        let mut write = WriteState::NotSent;
         let work = async {
             session.state_mut().put_documents(operation).await?;
-            committing = owns_transaction;
-            if owns_transaction { let _sample = rtdb_observe::ExecutionSample::new(host.execution_observer(), rtdb_observe::ExecutionTimer::PgwireTransaction); if let CommitResult::Executed(tx) = session.state_mut().commit_tx(None).await? { if let Some(error) = tx.error() { return Err(error.clone()); } } }
+            if owns_transaction { write = WriteState::MaybeHeld; let _sample = rtdb_observe::ExecutionSample::new(host.execution_observer(), rtdb_observe::ExecutionTimer::PgwireTransaction); if let CommitResult::Executed(tx) = session.state_mut().commit_tx(None).await? { if let Some(error) = tx.error() { return Err(error.clone()); } } }
             Ok(())
         };
         let result = cancellation.run_until_cancelled(work).await
-            .unwrap_or_else(|| Err(if committing { cancelled().with_prior_use_unknown() } else { cancelled() }));
+            .unwrap_or_else(|| Err(cancelled().with_write(write)));
         if result.is_err() && owns_transaction { session.state_mut().rollback_tx()?; }
         result
     }

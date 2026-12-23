@@ -24,7 +24,7 @@ use rtdb_domain::tenant::TenantSelector;
 use crate::admin::installation::{InstallationAdminAction, InstallationAdminAuthority, database_id};
 use crate::cell::lifecycle::InstallationLifecycle;
 use rtdb_grpc::admission::{Admitted, AdmittedRoutes, Route};
-use rtdb_value::error::Anomaly;
+use rtdb_value::{ending::WriteState, error::Anomaly};
 use rtdb_wire::admin::v1 as proto;
 use rtdb_adapter_api::admin_paths;
 use tonic::{
@@ -36,7 +36,7 @@ use tonic_prost::ProstCodec;
 
 use crate::protocol::{
     RefusalEffect, requirement::require_known_features,
-    status::{cancelled_status, status_at_deadline, status_from_anomaly, status_from_external, unsupported_status},
+    status::{cancelled_status, status_from_anomaly, status_from_external, unsupported_status, write_of},
 };
 
 const MAX_MESSAGE_BYTES: usize = 1024 * 1024;
@@ -119,7 +119,9 @@ impl AdmittedRoutes for AdminService {
         status_from_external(status, RefusalEffect::NotApplied)
     }
 
-    fn expired(path: &str, error: Anomaly) -> Status { status_at_deadline(path, error) }
+    fn write_state(path: &str) -> WriteState { write_of(path) }
+
+    fn stopped(error: Anomaly) -> Status { status_from_anomaly(error, RefusalEffect::NotApplied) }
 }
 
 fn unimplemented() -> http::Response<Body> {

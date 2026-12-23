@@ -8,14 +8,14 @@ use std::{
 
 use rtdb_database::delivery::egress::StreamEgress;
 
-use rtdb_value::error::Anomaly;
+use rtdb_value::{ending::{Stop, WriteState}, error::Anomaly};
 use rtdb_adapter_api::pool_relay::{authorized_pool_feature, ingress_only_path};
 use rtdb_wire::grpc::anomaly;
 use tokio::time::Instant;
-use tonic::{Status, body::Body, server::NamedService};
+use tonic::{body::Body, server::NamedService};
 use tower::{Service, service_fn, util::BoxCloneSyncService};
 
-use crate::{admission::AdmittedService, deadline, egress::AnswerConnection, origin::{CellIngressConnection, routed_origin_refused, take_routed_client}, request_body::RequestMemory, server::ConnectionExtensions, status::map_status};
+use crate::{admission::AdmittedService, deadline, egress::AnswerConnection, origin::{CellIngressConnection, routed_origin_refused, take_routed_client}, request_body::RequestMemory, server::ConnectionExtensions, status::{map_status, stopped}};
 
 type HttpService = BoxCloneSyncService<http::Request<Body>, http::Response<Body>, Infallible>;
 type Response = Result<http::Response<Body>, Infallible>;
@@ -46,9 +46,9 @@ impl GrpcPathRouter {
                     Err(status) => return Ok(map_status(status).into_http()),
                 };
                 if end.is_some_and(|end| end <= Instant::now()) {
-                    return Ok(anomaly(deadline::exceeded()).into_http());
+                    return Ok(anomaly(stopped(Stop::CallDeadline, WriteState::NotSent)).into_http());
                 }
-                let expired = flight_expired(request.uri().path());
+                let expired = anomaly(stopped(Stop::CallDeadline, flight_write(request.uri().path())));
                 let served = service.call(unadmitted.meter(request, false));
                 match end {
                     None => served.await,
@@ -64,13 +64,12 @@ impl GrpcPathRouter {
     }
 }
 
-/// The status that ends a Flight call of `path` at its deadline. An upload or an action may have committed by then, and
-/// Flight SQL has no key to ask about it with.
-fn flight_expired(path: &str) -> Status {
-    let error = deadline::exceeded();
+/// How far the write of a Flight call of `path` may be, once its handler had the request. An upload or an action may
+/// have committed by then, and Flight SQL has no key to ask about it with.
+fn flight_write(path: &str) -> WriteState {
     match path.rsplit_once('/') {
-        Some((_, "DoPut" | "DoAction")) => anomaly(error.with_prior_use_unknown()),
-        _ => anomaly(error),
+        Some((_, "DoPut" | "DoAction")) => WriteState::MaybeHeld,
+        _ => WriteState::Reads,
     }
 }
 
@@ -138,6 +137,7 @@ mod tests {
     use std::sync::Mutex;
 
     use super::*;
+    use tonic::Status;
 
     fn unadmitted() -> RequestMemory {
         RequestMemory::unadmitted(&rtdb_budget::memory::MemoryBudget::new(1 << 20), 1 << 16)

@@ -23,7 +23,7 @@ use std::{
 use arrow_array::ffi::FFI_ArrowArray;
 use arrow_schema::ffi::FFI_ArrowSchema;
 use prost::Message as _;
-use rtdb_value::error::{Anomaly, Result};
+use rtdb_value::{ending::WriteState, error::{Anomaly, Result}};
 use handles::Handle;
 
 #[repr(C)]
@@ -237,9 +237,9 @@ fn closed() -> Anomaly {
 fn cancelled() -> Anomaly {
     Anomaly::from_code(crate::errors::INTERRUPTED, "Operation was cancelled")
 }
-/// The end of a cancelled operation whose write may be with the writer.
-fn cancelled_write() -> Anomaly {
-    cancelled().with_prior_use_unknown()
+/// The end of a cancelled operation whose write stood at `write`.
+fn cancelled_at(write: WriteState) -> Anomaly {
+    cancelled().with_write(write)
 }
 fn add(left: usize, right: usize) -> Result<usize> {
     left.checked_add(right).ok_or_else(|| invalid("Allocation size exceeds usize"))
@@ -649,7 +649,7 @@ unsafe extern "C" fn session_action(handle: u64, operation: u64, action: u32, er
             let session_handle = Arc::clone(&session);
             session.region.run(move || async move {
                 let mut state = session_handle.session().await?;
-                let commits = matches!(action, 1 | 3 | 5 | 6);
+                let write = if matches!(action, 1 | 3 | 5 | 6) { WriteState::MaybeHeld } else { WriteState::NotSent };
                 token
                     .run_until_cancelled(async {
                         state.state().revalidate().await?;
@@ -680,7 +680,7 @@ unsafe extern "C" fn session_action(handle: u64, operation: u64, action: u32, er
                         Ok(())
                     })
                     .await
-                    .ok_or_else(|| if commits { cancelled_write() } else { cancelled() })?
+                    .ok_or_else(|| cancelled_at(write))?
             })
         })
     }
@@ -709,7 +709,7 @@ unsafe extern "C" fn session_commit_result(
                 token
                     .run_until_cancelled(state.state_mut().commit_tx(Some(mode)))
                     .await
-                    .ok_or_else(cancelled_write)?
+                    .ok_or_else(|| cancelled_at(WriteState::MaybeHeld))?
             })?;
             *out = result.into();
             Ok(())

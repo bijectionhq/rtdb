@@ -1,9 +1,10 @@
 {
-  "summary": "One reading of an error's effect and retry advice as a fate, and the combinators that keep it. An unknown fate is never told as a refusal or as transient, a refusal is never sent again, a send that may have applied is repeated only under its key, and a client reads a private cause as a stand-in made from the fate alone.",
+  "summary": "One reading of an error's effect and retry advice as a fate, and the combinators that keep it. An unknown fate is never told as a refusal or as transient, a refusal is never sent again, a send that may have applied is repeated only under its key, and a client reads a private cause as a stand-in made from the fate alone. A stopped call is told why it ended by what stopped it, and what it may have done by how far its write had come.",
   "caller_sources": [
     "rust/crates/value/src/error.rs",
     "rust/crates/session/src/txn.rs",
-    "rust/crates/session/src/connection/write_retry.rs"
+    "rust/crates/session/src/connection/write_retry.rs",
+    "rust/crates/grpc/src/status.rs"
   ],
   "flags": [
     "--no-external-by-default",
@@ -11,6 +12,8 @@
     "silent",
     "--verify-module",
     "outcome",
+    "--verify-module",
+    "ending",
     "--verify-module",
     "laws"
   ],
@@ -30,7 +33,12 @@
     "proof::laws::a_possible_effect_is_unknown": "verification/verus/outcome/laws.rs",
     "proof::laws::an_unknown_fate_never_collapses": "verification/verus/outcome/laws.rs",
     "proof::laws::a_refusal_is_never_sent_again": "verification/verus/outcome/laws.rs",
-    "proof::laws::private_causes_are_told_alike": "verification/verus/outcome/laws.rs"
+    "proof::laws::private_causes_are_told_alike": "verification/verus/outcome/laws.rs",
+    "proof::ending::WriteState::effect": "rust/crates/value/src/ending.rs",
+    "proof::ending::ended": "rust/crates/value/src/ending.rs",
+    "proof::laws::a_stopped_write_is_never_told_as_not_applied": "verification/verus/outcome/laws.rs",
+    "proof::laws::a_stopped_read_is_never_told_as_applied": "verification/verus/outcome/laws.rs",
+    "proof::laws::the_reason_and_the_effect_do_not_mix": "verification/verus/outcome/laws.rs"
   },
   "controls": {
     "fault_read_as_refusal": {
@@ -154,6 +162,94 @@
           "file": "verification/verus/outcome/laws.rs",
           "function": "private_causes_are_told_alike",
           "category": "assertion failed"
+        }
+      ]
+    },
+    "held_write_told_as_not_applied": {
+      "defect": "A call that is stopped while a writer may hold its write says that nothing was applied.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/ending.rs",
+          "find": "            Self::Reads | Self::NotSent => OutcomeEffect::NotApplied,\n            Self::MaybeHeld | Self::Committed => OutcomeEffect::MayHaveApplied,",
+          "replace": "            Self::Reads | Self::NotSent | Self::MaybeHeld => OutcomeEffect::NotApplied,\n            Self::Committed => OutcomeEffect::MayHaveApplied,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/ending.rs",
+          "function": "effect",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "held_write_told_as_not_applied_contract": {
+      "defect": "The code and both contracts say so.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/ending.rs",
+          "find": "            Self::Reads | Self::NotSent => OutcomeEffect::NotApplied,\n            Self::MaybeHeld | Self::Committed => OutcomeEffect::MayHaveApplied,",
+          "replace": "            Self::Reads | Self::NotSent | Self::MaybeHeld => OutcomeEffect::NotApplied,\n            Self::Committed => OutcomeEffect::MayHaveApplied,"
+        },
+        {
+          "file": "rust/crates/value/src/ending.rs",
+          "find": "            out is NotApplied <==> (self is Reads || self is NotSent),\n            out is MayHaveApplied <==> (self is MaybeHeld || self is Committed),",
+          "replace": "            out is NotApplied <==> !(self is Committed),\n            out is MayHaveApplied <==> self is Committed,"
+        },
+        {
+          "file": "rust/crates/value/src/ending.rs",
+          "find": "        out.effect is MayHaveApplied <==> (write is MaybeHeld || write is Committed),",
+          "replace": "        out.effect is MayHaveApplied <==> write is Committed,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/outcome/laws.rs",
+          "function": "a_stopped_write_is_never_told_as_not_applied",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "read_told_as_applied_contract": {
+      "defect": "The code and both contracts say of a stopped read that it may have applied.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/ending.rs",
+          "find": "            Self::Reads | Self::NotSent => OutcomeEffect::NotApplied,\n            Self::MaybeHeld | Self::Committed => OutcomeEffect::MayHaveApplied,",
+          "replace": "            Self::NotSent => OutcomeEffect::NotApplied,\n            Self::Reads | Self::MaybeHeld | Self::Committed => OutcomeEffect::MayHaveApplied,"
+        },
+        {
+          "file": "rust/crates/value/src/ending.rs",
+          "find": "            out is NotApplied <==> (self is Reads || self is NotSent),\n            out is MayHaveApplied <==> (self is MaybeHeld || self is Committed),",
+          "replace": "            out is NotApplied <==> self is NotSent,\n            out is MayHaveApplied <==> !(self is NotSent),"
+        },
+        {
+          "file": "rust/crates/value/src/ending.rs",
+          "find": "        out.effect is MayHaveApplied <==> (write is MaybeHeld || write is Committed),",
+          "replace": "        out.effect is MayHaveApplied <==> !(write is NotSent),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/outcome/laws.rs",
+          "function": "a_stopped_read_is_never_told_as_applied",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "statement_time_told_as_a_cancellation": {
+      "defect": "A statement whose time ran out is told that its client cancelled it.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/ending.rs",
+          "find": "        Stop::StatementTime => StopReason::StatementTimeout,",
+          "replace": "        Stop::StatementTime => StopReason::Cancelled,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/ending.rs",
+          "function": "ended",
+          "category": "postcondition not satisfied"
         }
       ]
     }

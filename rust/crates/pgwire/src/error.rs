@@ -1,4 +1,4 @@
-use rtdb_value::error::{Anomaly, Code, IncorrectKind, InterruptedKind, Kind, UnavailableKind};
+use rtdb_value::{ending::WriteState, error::{Anomaly, Code, IncorrectKind, InterruptedKind, Kind, UnavailableKind}};
 
 pub const PROTOCOL_VIOLATION: Code = Code::new("rtdb.pgwire/protocol-violation", Kind::Incorrect(IncorrectKind::ProtocolViolation));
 pub const CONNECTION_ERROR: Code = Code::new("rtdb.pgwire/connection-error", Kind::Unavailable(UnavailableKind::Unavailable));
@@ -38,6 +38,14 @@ pub(crate) enum Failure {
 }
 
 impl Failure {
+    /// The failure of a step whose write stood at `write`. A client that gets no answer needs none.
+    pub(crate) fn with_write(self, write: WriteState) -> Self {
+        match self {
+            Self::Refused(error) => Self::Refused(error.with_write(write)),
+            Self::Delivery(failure) => Self::Delivery(failure),
+        }
+    }
+
     /// The anomaly the connection ends with, where nothing distinguishes the two any more.
     pub(crate) fn into_anomaly(self) -> Anomaly {
         match self {
@@ -65,6 +73,11 @@ pub(crate) fn delivery(cause: impl std::fmt::Display) -> Failure {
 
 pub(crate) fn cancelled() -> Anomaly {
     Anomaly::from_code(QUERY_CANCELLED, "query cancelled during execution")
+}
+
+/// Whether the client must be told that a write may have applied, whatever else is said.
+pub(crate) fn write_unsettled(error: &Anomaly) -> bool {
+    error.prior_use_unknown() || error.is(&Kind::Interrupted(InterruptedKind::CompletionUnknown))
 }
 
 /// The SQLSTATE an error reports: `40003` (statement completion unknown) for a refusal that leaves its write's outcome

@@ -35,7 +35,7 @@ use rtdb_session::key_births::{require_home, settle_origin};
 use rtdb_database::transaction::native_receipt;
 use rtdb_session::node_runtime::{Database, Node};
 use rtdb_session::{Admitted, NativeWrite, PreparedSql, ReplicaAdmission, ServiceAdmission, SharedPlans, StatementOptions, StatementAdmission};
-use rtdb_value::{error::{Anomaly, Code, Result as ValueResult}, logical::LogicalType};
+use rtdb_value::{ending::WriteState, error::{Anomaly, Code, Result as ValueResult}, logical::LogicalType};
 use rtdb_wire::session::v1::Capabilities;
 use tokio_util::sync::CancellationToken;
 use tonic::{
@@ -408,7 +408,7 @@ impl NativeService {
         // A cancelled write may already be with the writer, so its key stays unsettled.
         call.cancellation.run_until_cancelled(self.v1_transact(&call, body)).await
             .ok_or_else(|| rtdb_wire::grpc::anomaly(
-                Anomaly::from_code(rtdb_database::errors::REQUEST_CANCELLED, "The rtdb.v1 write was cancelled").with_prior_use_unknown(),
+                Anomaly::from_code(rtdb_database::errors::REQUEST_CANCELLED, "The rtdb.v1 write was cancelled").with_write(WriteState::MaybeHeld),
             ))?
             .map(Response::new)
     }
@@ -457,9 +457,9 @@ impl AdmittedRoutes for NativeService {
         status::map_status(status)
     }
 
-    /// A write may be with the writer at its deadline, so its key stays unsettled.
-    fn expired(path: &str, error: Anomaly) -> Status {
-        rtdb_wire::grpc::anomaly(if path == native_paths::TRANSACT { error.with_prior_use_unknown() } else { error })
+    /// A write may be with the writer when its call is stopped, so its key stays unsettled.
+    fn write_state(path: &str) -> WriteState {
+        if path == native_paths::TRANSACT { WriteState::MaybeHeld } else { WriteState::Reads }
     }
 }
 

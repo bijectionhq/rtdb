@@ -1,6 +1,6 @@
 //! Status helpers shared by the RTDB gRPC services.
 
-use rtdb_value::error::{Anomaly, Kind, UnsupportedKind};
+use rtdb_value::{ending::{Stop, StopReason, WriteState}, error::{Anomaly, Kind, OutcomeEffect, UnsupportedKind}};
 use rtdb_wire::grpc::{anomaly, as_status, decode_status_anomaly, detail};
 use tonic::{Code, Status};
 
@@ -57,14 +57,28 @@ pub fn map_status(status: Status) -> Status {
 }
 
 pub fn invalid(message: impl Into<String>) -> Status { Status::invalid_argument(message) }
-pub fn cancelled() -> Status {
-    anomaly(Anomaly::from_code(crate::errors::STATUS_CANCELLED, "Flight call cancelled"))
+
+/// What a call is told that `stop` ended while its write stood at `write`.
+pub fn stopped(stop: Stop, write: WriteState) -> Anomaly {
+    Anomaly::ended(stop, write, |reason| match reason {
+        StopReason::StatementTimeout => Anomaly::from_code(crate::errors::STATEMENT_TIMEOUT, "The statement time of the node ran out"),
+        StopReason::DeadlineExceeded => Anomaly::from_code(crate::errors::STATUS_DEADLINE_EXCEEDED, "The request deadline expired"),
+        StopReason::Cancelled => Anomaly::from_code(crate::errors::STATUS_CANCELLED, "The call was cancelled"),
+    })
 }
 
-/// `error` as the end of a call of which a part may have committed: it keeps its reason and says so.
-pub fn unsettled(error: Status) -> Status {
+/// The status of a cancelled call that wrote nothing.
+pub fn cancelled() -> Status {
+    anomaly(stopped(Stop::Cancel, WriteState::Reads))
+}
+
+/// `error` as the end of a call whose write stood at `write`: it keeps its reason.
+pub fn with_write(error: Status, write: WriteState) -> Status {
+    if write.effect() == OutcomeEffect::NotApplied {
+        return error;
+    }
     let error = map_status(error);
-    decode_status_anomaly(&error).map_or(error, |reason| anomaly(reason.with_prior_use_unknown()))
+    decode_status_anomaly(&error).map_or(error, |reason| anomaly(reason.with_write(write)))
 }
 
 pub fn arrow(error: impl std::fmt::Display) -> Status { Status::invalid_argument(error.to_string()) }
@@ -131,7 +145,8 @@ mod flight_tests {
         for (error, code) in [(super::cancelled(), Code::Cancelled), (tonic::Status::resource_exhausted("full"), Code::ResourceExhausted)] {
             let definite = decode_status_anomaly(&super::map_status(error.clone())).unwrap();
             assert_eq!(definite.effect(), OutcomeEffect::NotApplied);
-            let unsettled = super::unsettled(error);
+            assert_eq!(super::with_write(error.clone(), super::WriteState::NotSent).code(), code);
+            let unsettled = super::with_write(error, super::WriteState::MaybeHeld);
             assert_eq!(unsettled.code(), code);
             let reason = decode_status_anomaly(&unsettled).unwrap();
             assert_eq!(reason.kind, definite.kind);

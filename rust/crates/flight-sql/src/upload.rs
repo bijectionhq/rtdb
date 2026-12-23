@@ -4,9 +4,9 @@ use prost::Message;
 use rtdb_columnar::FundedBatch;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_session::{IngestDocuments, PutDocuments, UploadedSqlArguments};
-use rtdb_value::id::TableRef;
+use rtdb_value::{ending::WriteState, id::TableRef};
 use tonic::{Response, Status, Streaming};
-use rtdb_grpc::status::{cancelled, invalid, flight_unsupported as unsupported, unsettled};
+use rtdb_grpc::status::{cancelled, invalid, flight_unsupported as unsupported, with_write};
 use rtdb_wire::grpc::anomaly as status;
 use rtdb_grpc::arrow as wire;
 use crate::{service::{Call, Output, Service, command, result_stream}};
@@ -127,7 +127,7 @@ impl Service {
                     grant.shrink_to(retained).map_err(status)?;
                     let mut native = connection.borrow().await?;
                     // Outside a transaction every batch commits by itself.
-                    let mut committed = false;
+                    let mut write = WriteState::NotSent;
                     let ingested: Result<(), Status> = async {
                         while let Some(batch) = upload.next().await? {
                             let documents = IngestDocuments::from_flight(&batch, self.memory()).map_err(status)?;
@@ -137,18 +137,18 @@ impl Service {
                             }
                             if let Some(result) = Box::pin(native.state_mut().put_documents(operation)).await.map_err(status)? {
                                 if let Some(error) = result.error() { return Err(status(error.clone())); }
-                                committed = true;
+                                write = WriteState::Committed;
                             }
                         }
                         Ok(())
                     }.await;
-                    ingested.map_err(|error| if committed { unsettled(error) } else { error })?;
+                    ingested.map_err(|error| with_write(error, write))?;
                     Ok(update_ack())
                 }
                 _ => Err(unsupported()),
             }
         };
-        let result = call.cancellation.run_until_cancelled(work).await.ok_or_else(|| unsettled(cancelled())).and_then(|result| result).map_err(|error| call.error(error))?;
+        let result = call.cancellation.run_until_cancelled(work).await.ok_or_else(|| with_write(cancelled(), WriteState::MaybeHeld)).and_then(|result| result).map_err(|error| call.error(error))?;
         result_stream(call, result)
     }
 }

@@ -11,7 +11,7 @@ pub use kind::{
     RouteRefusal, UnavailableKind, UnsupportedKind,
 };
 pub use crate::outcome::{OutcomeEffect, Retry};
-use crate::outcome::{Fate, classify};
+use crate::{ending::{self, Ending, Stop, StopReason, WriteState}, outcome::{Fate, classify}};
 
 pub type Result<T> = std::result::Result<T, Anomaly>;
 
@@ -663,6 +663,25 @@ impl Anomaly {
         self
     }
 
+    /// The end of a call that `stop` ended while its write stood at `write`. `told` gives the front end's words.
+    pub fn ended(stop: Stop, write: WriteState, told: impl FnOnce(StopReason) -> Self) -> Self {
+        let Ending { reason, effect } = ending::ended(stop, write);
+        told(reason).with_effect(effect)
+    }
+
+    /// The error as the end of a call whose write stood at `write`: it keeps its reason.
+    pub fn with_write(self, write: WriteState) -> Self {
+        self.with_effect(write.effect())
+    }
+
+    /// Raises the effect to `effect`, and never lowers it.
+    fn with_effect(self, effect: OutcomeEffect) -> Self {
+        match effect {
+            OutcomeEffect::NotApplied => self,
+            OutcomeEffect::MayHaveApplied => self.with_prior_use_unknown(),
+        }
+    }
+
     pub fn retry_after(&self) -> Option<Duration> {
         self.diagnostics.retry_after
     }
@@ -753,6 +772,23 @@ mod tests {
             assert_eq!(decoded.prior_use_unknown(), unknown);
             assert_eq!(decoded.retry(), error.retry());
             assert_eq!(decoded.effect(), error.effect());
+        }
+    }
+
+    #[test]
+    fn the_end_of_a_call_keeps_its_reason_and_never_lowers_an_effect() {
+        const STOPPED: Code = Code::new("test/stopped", Kind::Interrupted(InterruptedKind::Cancelled));
+        let ended = |write| Anomaly::ended(Stop::Cancel, write, |reason| {
+            assert_eq!(reason, StopReason::Cancelled);
+            Anomaly::from_code(STOPPED, "stopped")
+        });
+        for write in [WriteState::Reads, WriteState::NotSent] {
+            assert_eq!(ended(write).effect(), OutcomeEffect::NotApplied);
+            assert!(ended(WriteState::Committed).with_write(write).prior_use_unknown());
+        }
+        for write in [WriteState::MaybeHeld, WriteState::Committed] {
+            assert_eq!(ended(write).code, STOPPED);
+            assert_eq!(ended(write).fate(), Fate::Unknown { recourse: crate::outcome::Recourse::Resolve });
         }
     }
 
