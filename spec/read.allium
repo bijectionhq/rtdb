@@ -258,6 +258,7 @@
 -- Row identities derived in a read use the captured table name, placement class and recorded lineage.
 -- Names no RTDB.Query item; RTDB.Query imports RTDB.Read.Snapshot, visible and names (X2'(d')).
 -- A selection disjoint from the inclusive bounds of a published file’s IID prefixes can skip that file before opening its directory.
+-- A read decides which files it opens before it opens the first one, and leaves out no file that holds a version it needs (RTDB.Read.FileReach.point_reads_the_row).
 -- Ordered lookahead consumes page results in request order and drops outstanding work on cancellation or early exit.
 -- A queued nomination keeps its decoded page reservation until consumption or drop.
 -- Reuse of decoded persisted pages never substitutes for the current cut, fork, mask, admission or erasure decisions.

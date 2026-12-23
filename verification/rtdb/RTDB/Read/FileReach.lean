@@ -18,7 +18,8 @@ fact, that it opens such a file:
 
 * `point_reads_the_row`: a point read, a range read or a count at the head skips a
   file by its date and by its IID bounds (`seek.rs` `files_at`, `reader.rs`
-  `visit_source_rows`).
+  `visit_source_rows`). Verus `file_choice::kept` gives `opens`: it keeps each
+  file that holds a version the read needs.
 * `scan_reads_the_row`: a scan also drops a page that holds no match and nothing as
   new as a match (`select_pages`).
 * `index_reads_the_row`: an index read takes its candidates from each file's

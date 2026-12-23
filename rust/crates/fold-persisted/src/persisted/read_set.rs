@@ -35,6 +35,8 @@ mod cells;
 mod charge;
 mod deadlines;
 mod feed;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod file_choice;
 mod footprint;
 mod histories;
 mod keys;

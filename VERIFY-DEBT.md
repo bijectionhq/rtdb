@@ -7746,3 +7746,5 @@ It may name a row as stale because `glue.py` certifies the function; delete such
   Checks: `cargo test --locked -p rtdb-writer --lib a_page_full_of_samples`.
 - test(tx), 2026-12-23: the test of a SQL row's writes reads a refused insert as the recorded decision that it is. Not run:
   `cargo test --locked -p rtdb-tx --lib a_sql_row_with_a_history`. What follows the refusal in this test has never run.
+- **Which files a read opens (2026-12-23, unverified).** `files_at` and the file loop of `visit_source_rows` take their files from `file_choice::kept` (area `iid_bounds`): it keeps each file with a version that the read needs. What a file says of its date, partition and last commit (`Placed`, `Written`) is read in the source, as is the live half of `visit_source_rows`.
+  Owes a build of `rtdb-fold-persisted` with its tests, `cargo test --locked -p rtdb-fold-persisted --lib persisted::read_set`, area `iid_bounds` with the three new controls (their expected functions `may_need` stand in trait impls and were not run) and the shell tests of `sealed-changes`. The index tables are owed.

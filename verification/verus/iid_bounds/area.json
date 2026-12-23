@@ -1,10 +1,11 @@
 {
-  "summary": "The bounds of a file, a branch and a page enclose the ids of their rows. What a file records encloses every row of every page added to it. The ends of a path enclose every id whose digits begin with it, and those of a branch enclose the ends of every path below it. page_placed accepts a page only when each row stands under its file's partition and between the ends of the page's path. So a read that skips a file, a branch or a page by its bounds skips no row it wants. walk reaches every leaf to which the digits of a wanted id lead through the page index of a file, and it ends, since each child comes before its parent, which the decoders check, and leaves_out leaves out no file that holds a wanted row. A page to which two leaves route is asked for every selected id that has a row in either (page_ids). Whether the ids given are those of the page's rows is read off the builder. The one trusted library specification is the value of u128::from_be_bytes (iid_native).",
+  "summary": "The bounds of a file, a branch and a page enclose the ids of their rows. What a file records encloses every row of every page added to it. The ends of a path enclose every id whose digits begin with it, and those of a branch enclose the ends of every path below it. page_placed accepts a page only when each row stands under its file's partition and between the ends of the page's path. So a read that skips a file, a branch or a page by its bounds skips no row it wants. walk reaches every leaf to which the digits of a wanted id lead through the page index of a file, and it ends, since each child comes before its parent, which the decoders check, and leaves_out leaves out no file that holds a wanted row. kept keeps every file that holds a version a read needs, by its date, its partition, its last commit and the ids. A page to which two leaves route is asked for every selected id that has a row in either (page_ids). Whether the ids given are those of the page's rows is read off the builder. The one trusted library specification is the value of u128::from_be_bytes (iid_native).",
   "caller_sources": [
     "rust/crates/format/src/metadata.rs",
     "rust/crates/format/src/metadata/iid_path.rs",
     "rust/crates/fold-persisted/src/persisted/page_reader.rs",
-    "rust/crates/fold-persisted/src/persisted/read_set/reader.rs"
+    "rust/crates/fold-persisted/src/persisted/read_set/reader.rs",
+    "rust/crates/fold-persisted/src/persisted/read_set/seek.rs"
   ],
   "flags": [
     "--no-external-by-default",
@@ -16,6 +17,8 @@
     "page_walk",
     "--verify-module",
     "page_ids",
+    "--verify-module",
+    "file_choice",
     "--rlimit",
     "40"
   ],
@@ -47,6 +50,7 @@
     "proof::laws::a_recorded_range_hides_no_row": "verification/verus/iid_bounds/laws.rs",
     "proof::page_walk::a_visit_loses_no_leaf": "rust/crates/format/src/page_walk.rs",
     "proof::page_walk::below": "rust/crates/format/src/page_walk.rs",
+    "proof::file_choice::kept": "rust/crates/fold-persisted/src/persisted/read_set/file_choice.rs",
     "proof::page_walk::leaves_out": "rust/crates/format/src/page_walk.rs",
     "proof::page_walk::walk": "rust/crates/format/src/page_walk.rs",
     "proof::iid_native::number_order": "rust/crates/format/src/iid_native.rs",
@@ -226,6 +230,57 @@
           "file": "rust/crates/format/src/page_walk.rs",
           "function": "walk",
           "category": "assertion failed"
+        }
+      ]
+    },
+    "a_file_is_opened_only_where_it_is_not_needed": {
+      "defect": "A read opens the files that it does not need and leaves out the others.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/file_choice.rs",
+          "find": "        if choice.may_need(file) {\n",
+          "replace": "        if !choice.may_need(file) {\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/file_choice.rs",
+          "function": "kept",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_file_is_left_out_for_an_earlier_commit": {
+      "defect": "A file is left out although a later commit wrote a version of it.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/file_choice.rs",
+          "find": "if last <= after { return false; }",
+          "replace": "if after <= last { return false; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/file_choice.rs",
+          "function": "may_need",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_file_is_left_out_past_the_floor": {
+      "defect": "A file that may hold a version current past the floor is left out.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/file_choice.rs",
+          "find": "if !file.stands_past(floor) { return false; }",
+          "replace": "if file.stands_past(floor) { return false; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/file_choice.rs",
+          "function": "may_need",
+          "category": "postcondition not satisfied"
         }
       ]
     },

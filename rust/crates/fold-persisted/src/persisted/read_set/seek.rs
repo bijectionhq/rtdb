@@ -5,7 +5,7 @@ use super::*;
 mod counted;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod distinct;
-use {counted::CountedBatches, distinct::distinct};
+use {counted::CountedBatches, distinct::distinct, super::file_choice::{Current, kept}};
 
 /// One range of entity ids a seek walks in their order, ascending, or descending with `reverse`, until `wanted` of its
 /// entries count, or to its end without.
@@ -531,10 +531,7 @@ pub(super) fn view_at(head: &impl ReadBasis, cut: Cut) -> Result<(Snapshot, i64,
 /// cap hides the version that closed one of its rows. A dated file does hold current versions: compaction files a row
 /// with a bounded valid time under the date that time ends by.
 pub(super) fn files_at<'s>(snapshot: &'s Snapshot, floor: Option<Timestamp>, table: &TableRef, iid: Option<Iid>) -> Result<Vec<&'s CatalogTrie>> {
-    Ok(snapshot.trie_entries(table)?.into_iter().filter(|trie| {
-        floor.is_none_or(|floor| trie.may_hold_at(floor))
-            && iid.is_none_or(|iid| rtdb_format::metadata::iid_path::path_contains(trie.key.part(), iid))
-    }).collect())
+    Ok(kept(snapshot.trie_entries(table)?, &Current { floor: floor.map(|floor| floor.0), id: iid }))
 }
 
 /// How a batch names `label`: as its digest under the lineage secret, because a batch's row and record outlive the erase of

@@ -2,8 +2,9 @@ use super::*;
 use crate::persisted::{last_below::LastBelow, page_reader::{KeyedPage, PrefetchConfig, memory_left, next_prefetched, number}, read_ahead::ReadAhead};
 use futures::stream::FuturesOrdered;
 use rtdb_catalog::rebuild_account::RebuildReason;
-use rtdb_format::{page_ids, page_walk::{Bounds, Selection, leaves_out}};
+use rtdb_format::{metadata::iid_path::{path_contains, path_range}, page_ids, page_walk::{Bounds, Selection}};
 use rtdb_value::coord::Version;
+use super::file_choice::{Placed, Wanted, Written, kept};
 
 /// Batch IIDs sort by log position. A missing lower bound can never rule a file out.
 /// The last batch row at or below `target` that a file can show, or none where it starts above that. A fork or a restore
@@ -21,7 +22,14 @@ impl Selection for EventSelection<'_> {
     fn may_want(&self, lower: &Iid, upper: &Iid) -> bool { self.meets(*lower, *upper) }
 }
 
+impl Placed for CatalogTrie {
+    fn stands_past(&self, floor: i64) -> bool { self.may_hold_at(Timestamp(floor)) }
+
+    fn has_room_for(&self, id: &Iid) -> bool { path_contains(self.key.part(), *id) }
+}
+
 /// A file as a read of selected ids judges it.
+#[derive(Clone, Copy)]
 pub(super) struct SeenFile<'a> {
     pub(super) trie: &'a CatalogTrie,
     pub(super) partition: Option<(Iid, Iid)>,
@@ -36,9 +44,13 @@ impl Bounds for SeenFile<'_> {
     fn recorded(&self) -> Option<(Iid, Iid)> { self.trie.iids.map(|prefixes| prefixes.bounds()) }
 
     fn may_hold(&self, id: &Iid) -> bool {
-        rtdb_format::metadata::iid_path::path_contains(self.trie.key.part(), *id)
+        self.trie.has_room_for(id)
             && !self.files.is_some_and(|files| self.evidence.excludes(self.pool, files, *id))
     }
+}
+
+impl Written for SeenFile<'_> {
+    fn last_commit(&self) -> Option<u64> { self.trie.written_through().map(|last| last.0) }
 }
 
 /// Reads raw events of the snapshot's live index and current files at one cut.
@@ -431,17 +443,14 @@ impl<'a> Reader<'a> {
             ).await?;
             &loaded
         };
-        for trie in self.files(table, selected.point())?.into_iter().chain(cold_tries.iter()) {
+        let files = self.files(table, selected.point())?.into_iter().chain(cold_tries.iter()).map(|trie| {
+            let partition = captured_cold.is_some().then(|| path_range(trie.key.part())).transpose()?;
+            Ok::<_, Anomaly>(SeenFile { trie, partition, evidence, pool, files: Files::of(trie) })
+        }).collect::<Result<Vec<_>>>()?;
+        let wanted = Wanted { read: &selected, points: selected.small_points(), after: written_after };
+        for SeenFile { trie, files, .. } in kept(files, &wanted) {
             let check = || if self.cancellation.is_cancelled() { Err(page_reader::point_cancelled()) } else { Ok(()) };
             check()?;
-            if written_after.is_some_and(|after| trie.written_through().is_some_and(|last| last.0 <= after)) { continue; }
-            let files = Files::of(trie);
-            let partition = match captured_cold {
-                Some(_) => Some(rtdb_format::metadata::iid_path::path_range(trie.key.part())?),
-                None => None,
-            };
-            let seen = SeenFile { trie, partition, evidence, pool, files };
-            if leaves_out(&seen, &selected, selected.small_points()) { continue; }
             let mut routed = page_reader::route_pages(self.storage, &self.memory, check, &entry.slug, trie,
                 |first, last| selected.meets(first, last)).await?;
             if captured_cold.is_some() && !routed.is_indexed() {
