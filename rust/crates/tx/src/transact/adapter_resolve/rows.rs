@@ -59,7 +59,7 @@ pub(super) fn points<'v>(view: &'v View<'_>, table: &TableRef, keys: BTreeSet<Ve
 pub(super) fn standing<'v>(view: &'v View<'_>, table: &TableRef, keys: BTreeSet<Vec<u8>>) -> Result<Vec<(Vec<u8>, &'v [StoredEvent])>> {
     all_read(keys.into_iter().map(|key| {
         let iid = view.reads.entity_iid(table, &entity_id(&key))?;
-        Ok((key, view.reads.believed(table, iid)?))
+        Ok((key, view.reads.believed(table, iid, Timestamp::MIN)?))
     }))
 }
 
