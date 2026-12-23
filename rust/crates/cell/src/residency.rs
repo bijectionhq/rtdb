@@ -2,6 +2,7 @@
 
 pub(crate) mod admission_step;
 mod entry_step;
+pub(crate) mod visit_step;
 
 use std::{collections::BTreeMap, ops::Bound::{Excluded, Unbounded}, time::Duration};
 use std::sync::{Arc, Weak};

@@ -5,8 +5,9 @@ use rtdb_identity::Standing;
 use rtdb_log::{PoolLog, log_error};
 use rtdb_store::register::Db;
 use {rtdb_value::{coord::DatabaseId, error::{Anomaly, BusyKind, Kind, Result, UnsupportedKind}}, logkeeper_contract::effects::Monotonic};
-use crate::residency::{JobInputs, JobPlan, Residency, ResidencyOverload, ServingAttachment, Usage, needs_reseal};
+use crate::residency::{Holdings, JobInputs, JobPlan, Residency, ResidencyOverload, ServingAttachment, Usage, needs_reseal};
 use crate::residency::occupancy;
+use crate::residency::visit_step::{Owed, Pauses, SeatUse, next_visit, park_at};
 use rtdb_database::attached::{LocalAttachments, AttachmentOpenPermit, AttachmentGeneration};
 use rtdb_maintenance::jobs::JobDispatcher;
 use tokio::{sync::watch::Receiver, time::Instant};
@@ -924,6 +925,16 @@ impl NodeServing {
         }
     }
 
+    /// When the seat of `tenancy` is due to park, in nanoseconds from `now` ([`park_at`]).
+    fn park_due(&self, holdings: &Holdings, tenancy: &ServingAttachment, now: Instant) -> Option<i64> {
+        let idle_for = adaptive_idle_park(self.idle_park, holdings.len(), self.admission.options().max_open);
+        let used = match tenancy.usage {
+            Usage::Serving(0) => SeatUse::Idle { since: tenancy.idle_since.map(|since| nanos_from(now, since)) },
+            Usage::Serving(_) | Usage::Parking => SeatUse::Busy,
+        };
+        park_at(used, tenancy.erase_only.is_some(), nanos(idle_for))
+    }
+
     /// Settle the idle seat or advance a concrete obligation on a serving seat, bound strictly to the `Arc<Seat>`
     /// observed when the visit began so delayed ticks never park, reschedule, or chore a newer owner's seat.
     pub(super) async fn visit(&self, db_id: DatabaseId) {
@@ -931,17 +942,8 @@ impl NodeServing {
         let now = tokio::time::Instant::from_std(self.monotonic.now().into_std());
         let (serving, usage, transient_erase, park_due) = {
             let holdings = self.residency.holdings.lock();
-            let effective_idle = adaptive_idle_park(self.idle_park, holdings.len(), self.admission.options().max_open);
             let Some((seated, tenancy)) = holdings.get(&db_id) else { return; };
-            let transient_erase = tenancy.erase_only.is_some();
-            let park_due = (tenancy.usage == Usage::Serving(0)).then(|| {
-                if transient_erase {
-                    now
-                } else {
-                    tenancy.idle_since.map_or(now, |since| since + effective_idle)
-                }
-            });
-            (Arc::clone(&seated.seat), tenancy.usage, transient_erase, park_due)
+            (Arc::clone(&seated.seat), tenancy.usage, tenancy.erase_only.is_some(), self.park_due(&holdings, tenancy, now))
         };
         if let Err(error) = self.read_standing_for(db, &serving, now).await {
             tracing::warn!(%db, code = %error.code.name, "Could not read whether a held database is quarantined");
@@ -953,7 +955,7 @@ impl NodeServing {
             self.visit_soon_for(db_id, &serving);
             return;
         }
-        if park_due.is_some_and(|due| due <= now) {
+        if park_due.is_some_and(|due| due <= 0) {
             match self.park_idle_seat(db_id, &serving, transient_erase).await {
                 Ok(true) => return,
                 Ok(false) => {}
@@ -969,22 +971,17 @@ impl NodeServing {
         let now = tokio::time::Instant::from_std(self.monotonic.now().into_std());
         let notify = {
             let mut holdings = self.residency.holdings.lock();
-            let effective_idle = adaptive_idle_park(self.idle_park, holdings.len(), self.admission.options().max_open);
             let Some((seated, tenancy)) = holdings.get(&db_id).filter(|(seated, _)| Arc::ptr_eq(&seated.seat, &serving)) else { return };
-            let maintenance_due = seated.seat.writer().status().roll_due.into_iter()
-                .chain(again.then_some(now + self.tick))
-                .min()
-                .map(|due| due.max(now + MIN_TICK));
-            let park_due = if again {
-                None
-            } else {
-                (tenancy.usage == Usage::Serving(0))
-                    .then(|| tenancy.idle_since.map_or(now, |since| since + effective_idle))
+            let owed = Owed {
+                roll: seated.seat.writer().status().roll_due.map(|at| nanos_from(now, at)),
+                again,
+                park: self.park_due(&holdings, tenancy, now),
+                standing_due: nanos_from(now, tenancy.standing_due),
+                standing_read: nanos_from(now, tenancy.standing_read),
             };
             // A seat that neither appends nor idles still finds out within a minute that its head left it.
-            let standing = tenancy.standing_due.max(tenancy.standing_read + STANDING_QUIET_EVERY).max(now + MIN_TICK);
-            let next = maintenance_due.into_iter().chain(park_due).fold(standing, Instant::min);
-            holdings.schedule(db_id, next)
+            let pauses = Pauses { again: nanos(self.tick), least: nanos(MIN_TICK), unread: nanos(STANDING_QUIET_EVERY) };
+            holdings.schedule(db_id, now + Duration::from_nanos(next_visit(owed, pauses).unsigned_abs()))
         };
         if notify {
             self.residency.rescheduled.notify_one();
@@ -1138,6 +1135,16 @@ const _: () = assert!(rtdb_effects::plaintext_hold::fits(
     SEAT_UNREAD_FOR.saturating_add(UNREAD_SEATS_EVERY).saturating_add(rtdb_cell_records::timing::ACT_TIMEOUT),
     rtdb_effects::plaintext_hold::PlaintextPlace::WriterRows,
 ));
+
+fn nanos(duration: Duration) -> i64 { i64::try_from(duration.as_nanos()).unwrap_or(i64::MAX) }
+
+/// `at` in nanoseconds from `now`, negative where it passed.
+fn nanos_from(now: Instant, at: Instant) -> i64 {
+    match at.checked_duration_since(now) {
+        Some(ahead) => nanos(ahead),
+        None => -nanos(now.saturating_duration_since(at)),
+    }
+}
 
 /// High-water open-slot utilization above which `idle_park` tightens adaptively.
 const IDLE_PARK_HIGH_WATER: f64 = 0.75;

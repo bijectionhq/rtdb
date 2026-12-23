@@ -1,0 +1,89 @@
+{
+  "summary": "When the writer tick parks a held seat and visits it next. A seat in use is never due to park, an idle one is due after its idle time, no visit comes later than a roll, a park, an unfinished chore or a head that is due to be read, beyond the least pause, and only a park follows without a pause. The idle time itself is a floating-point tightening of the configured one, and has a test only.",
+  "caller_sources": [
+    "rust/crates/cell/src/agent/residency.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::visit_step::earlier": "rust/crates/cell/src/residency/visit_step.rs",
+    "proof::visit_step::later": "rust/crates/cell/src/residency/visit_step.rs",
+    "proof::visit_step::after": "rust/crates/cell/src/residency/visit_step.rs",
+    "proof::visit_step::park_at": "rust/crates/cell/src/residency/visit_step.rs",
+    "proof::visit_step::next_visit": "rust/crates/cell/src/residency/visit_step.rs",
+    "proof::laws::a_seat_in_use_is_never_due_to_park": "verification/verus/visit_step/laws.rs",
+    "proof::laws::a_head_is_read_within_the_longest_pause": "verification/verus/visit_step/laws.rs",
+    "proof::laws::an_unfinished_chore_does_not_spin": "verification/verus/visit_step/laws.rs"
+  },
+  "controls": {
+    "a_seat_in_use_parks": {
+      "defect": "A seat on which a request runs is due to park.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/residency/visit_step.rs",
+          "find": "        SeatUse::Busy => None,",
+          "replace": "        SeatUse::Busy => Some(0),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/residency/visit_step.rs",
+          "function": "park_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_idle_seat_parks_at_once": {
+      "defect": "A seat parks as soon as its last use ends.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/residency/visit_step.rs",
+          "find": "Some(since) => Some(after(since, idle_for)),",
+          "replace": "Some(since) => Some(since),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/residency/visit_step.rs",
+          "function": "park_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_roll_is_forgotten": {
+      "defect": "A segment that is due to roll brings no visit.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/residency/visit_step.rs",
+          "find": "next = earlier(next, later(roll, pauses.least));",
+          "replace": "next = later(next, roll);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/residency/visit_step.rs",
+          "function": "next_visit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_overdue_roll_spins": {
+      "defect": "An overdue roll is retried without a pause.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/residency/visit_step.rs",
+          "find": "next = earlier(next, later(roll, pauses.least));",
+          "replace": "next = earlier(next, roll);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/residency/visit_step.rs",
+          "function": "next_visit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
