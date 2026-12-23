@@ -15,6 +15,8 @@ use crate::{
     restore_pointer::RestorePointer, token_payloads::{Generation, Page as PageToken, ScopedClaim}, witness_fence::Fence,
 };
 use crate::cold_root::{EmptyBirth, ForkBirth, ImportedBirth, OwedErase, Position};
+use crate::tree_records::{DirectoryCommitment, PageLeaf, RowLeaf, TreeRoot};
+use crate::restored_arming::RestoredArming;
 use crate::samples::{Act, Phase, Versioned, Wide};
 use vstd::prelude::*;
 
@@ -118,6 +120,17 @@ pub fn each_root_record_reads_back(position: &Position, empty: &EmptyBirth, impo
     a_written_record_reads_back(imported);
     a_written_record_reads_back(fork);
     a_written_record_reads_back(owed);
+}
+
+pub fn each_tree_record_reads_back(tree: &TreeRoot, row: &RowLeaf, page: &PageLeaf, directory: &DirectoryCommitment) {
+    a_written_record_reads_back(tree);
+    a_written_record_reads_back(row);
+    a_written_record_reads_back(page);
+    a_written_record_reads_back(directory);
+}
+
+pub fn a_restored_arming_reads_back(arming: &RestoredArming) {
+    a_written_record_reads_back(arming);
 }
 
 /// What follows a header is what was written behind it.

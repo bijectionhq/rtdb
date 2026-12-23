@@ -1,8 +1,9 @@
 pub mod armings;
+mod stored;
 
 use std::{collections::{BTreeMap, btree_map::Entry}, convert::Infallible, ops::Range};
 
-use rtdb_value::{id::TableRef, index_key::ordered_instant, timestamp::Timestamp};
+use rtdb_value::{codec::image, id::TableRef, index_key::ordered_instant, timestamp::Timestamp};
 use sha2::{Digest as _, Sha256};
 
 use serde::{Deserialize, Serialize};
@@ -330,9 +331,7 @@ impl Slots {
 pub fn restored_deadline_event_id(previous: Uuid, restore_at: u64, cap_position: u64) -> Uuid {
     let mut digest = Sha256::new();
     digest.update(b"rtdb.adapter.v1/row-deadline-restored\0");
-    digest.update(previous.as_bytes());
-    digest.update(restore_at.to_be_bytes());
-    digest.update(cap_position.to_be_bytes());
+    digest.update(image(&stored::RestoredArming { previous: previous.into_bytes(), restore_at, cap_position }));
     let bytes: [u8; 32] = digest.finalize().into();
     let mut id = [0; 16];
     id.copy_from_slice(&bytes[..16]);

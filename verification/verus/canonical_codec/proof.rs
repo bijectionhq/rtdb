@@ -34,6 +34,10 @@ pub mod census_cursor;
 pub mod answer_handle;
 #[path = "../../../rust/crates/fold-persisted/src/durable_roots/stored.rs"]
 pub mod cold_root;
+#[path = "../../../rust/crates/history/src/merkle/stored.rs"]
+pub mod tree_records;
+#[path = "../../../rust/crates/history/src/row_deadline/stored.rs"]
+pub mod restored_arming;
 #[path = "../../../rust/crates/log/src/terminal_memo/stored.rs"]
 pub mod terminal_memo;
 #[path = "../../../rust/crates/value/src/unit_digest/generation.rs"]
