@@ -89,7 +89,7 @@ impl DueRunner {
         let ceiling = self.config.escalation_ceiling;
         let bounds = self.config.clock_bounds;
         let elapsed_since = |send_tick: logkeeper_contract::effects::Tick, send_boot: Option<Duration>| {
-            claim_elapsed(
+            rtdb_value::lapse::held_for(
                 self.monotonic.now().saturating_duration_since(send_tick),
                 send_boot,
                 self.monotonic.through_suspend(),
@@ -213,30 +213,42 @@ impl DueRunner {
             FireOutcome::NotHandedOver { .. } => Some(crate::due_queue::Told::NOT_HANDED_OVER),
             _ => work.marker.kind.told(),
         };
-        // A hand-over begins with the database elsewhere, so its own outcome stands.
-        let handover = matches!(&outcome, FireOutcome::HandedOver | FireOutcome::NotHandedOver { .. });
-        let given_back = matches!(&outcome, FireOutcome::GivenBack);
-        let moved = !handover && !given_back && match self.due_place(&work.marker).await {
-            Ok(place) => place != DuePlace::Here,
-            Err(_) if matches!(&outcome, FireOutcome::Failed { .. }) => false,
-            Err(error) => return Err(error),
+        let (fired, again_at, error) = match outcome {
+            FireOutcome::Done | FireOutcome::Superseded => (Fired::Done, now, String::new()),
+            FireOutcome::HandedOver => (Fired::HandedOver, now, String::new()),
+            FireOutcome::Later { at } => (Fired::Later, at.max(now), String::new()),
+            FireOutcome::NotYet | FireOutcome::Deferred => (Fired::NotYet, now, String::new()),
+            FireOutcome::GivenBack => (Fired::GivenBack, now, String::new()),
+            FireOutcome::Rerouted => (Fired::Rerouted, now, String::new()),
+            FireOutcome::Failed { error } => (Fired::Failed, now, error),
+            FireOutcome::NotHandedOver { error } => (Fired::NotHandedOver, now, error),
         };
-        let outcome = if moved { FireOutcome::NotYet } else { outcome };
-        match outcome {
-            FireOutcome::Done | FireOutcome::Superseded | FireOutcome::HandedOver => timers.settle(&claim.work, now).await?,
-            FireOutcome::Later { at } => {
-                timers.retime_fire(&claim.work, now, at.max(now), Attempt::Succeeded).await?;
+        let handover = matches!(fired, Fired::NotHandedOver);
+        let (after, unread) = if asks_place(fired) {
+            match self.due_place(&work.marker).await {
+                Ok(DuePlace::Here) => (PlaceAfter::Here, None),
+                Ok(DuePlace::Held | DuePlace::Elsewhere(_)) => (PlaceAfter::Away, None),
+                Err(error) => (PlaceAfter::Unread, Some(error)),
             }
-            FireOutcome::NotYet | FireOutcome::Deferred => {
+        } else {
+            (PlaceAfter::Unread, None)
+        };
+        match claim_end(fired, after) {
+            ClaimEnd::Discharge => timers.settle(&claim.work, now).await?,
+            ClaimEnd::AtTime => {
+                timers.retime_fire(&claim.work, now, again_at, Attempt::Succeeded).await?;
+            }
+            ClaimEnd::AfterClaim => {
                 timers.retime_fire(&claim.work, now, now.saturating_add(millis(ceiling)), Attempt::Wait).await?;
             }
-            FireOutcome::GivenBack => {
+            ClaimEnd::AtOnce => {
                 timers.retime_fire(&claim.work, now, now, Attempt::Wait).await?;
             }
-            FireOutcome::Rerouted => {
+            ClaimEnd::AfterReview => {
                 timers.retime_fire(&claim.work, now, now.saturating_add(millis(BUCKET_REVIEW_EVERY)), Attempt::Wait).await?;
             }
-            FireOutcome::Failed { error } | FireOutcome::NotHandedOver { error } => {
+            ClaimEnd::Unsettled => return unread.map_or(Ok(()), Err),
+            ClaimEnd::BackOff => {
                 let attempts = u32::from(claim.failures) + 1;
                 let delay = self.retry_delay(attempts);
                 let escalated = crate::backoff::escalated(attempts, self.config.max_attempts);
@@ -464,24 +476,6 @@ pub(super) fn extension_required() -> Anomaly {
     Anomaly::from_code(rtdb_cell_records::errors::EXTENSION_UNSUPPORTED, "The due work requires its runtime extension")
 }
 
-/// Combines runtime monotonic elapsed time with suspend-counting boot clock elapsed time (`CLOCK_BOOTTIME` on
-/// Linux / `CLOCK_MONOTONIC` on Apple) so host/VM suspension never hides elapsed lease time. If the suspend-counting
-/// clock was present at send and later disappears or regresses, fails closed to `Duration::MAX`.
-fn claim_elapsed(
-    monotonic_elapsed: Duration,
-    send_boot: Option<Duration>,
-    now_boot: Option<Duration>,
-) -> Duration {
-    match (send_boot, now_boot) {
-        (Some(start), Some(now)) => match now.checked_sub(start) {
-            Some(boot_elapsed) => monotonic_elapsed.max(boot_elapsed),
-            None => Duration::MAX,
-        },
-        (Some(_), None) => Duration::MAX,
-        (None, _) => monotonic_elapsed,
-    }
-}
-
 /// Whether elapsed time since the send of the last confirmed claim or renewal has exhausted the safe holder lease
 /// window under `bounds`: reserves at least `max(ceiling / 2, bounds.max_ahead_us + bounds.max_behind_us)` for
 /// cross-node wall skew plus two-sided `bounds.max_rate_ppm` rate drift and timer precision. Invalid bounds or a
@@ -524,6 +518,7 @@ fn claim_lease_exhausted(
 mod tests {
     use super::*;
     use logkeeper_contract::ClockBounds;
+    use rtdb_value::lapse::held_for;
 
     #[test]
     fn a_backwards_wall_clock_jump_cannot_extend_an_expired_due_claim() {
@@ -557,12 +552,12 @@ mod tests {
     fn host_suspend_high_rate_ppm_and_wide_cross_node_skew_bound_due_claims() {
         let ceiling = Duration::from_secs(60);
         // Host suspended 35s while monotonic paused at 1s: boot clock catches the suspend.
-        let elapsed = claim_elapsed(Duration::from_secs(1), Some(Duration::from_secs(100)), Some(Duration::from_secs(135)));
+        let elapsed = held_for(Duration::from_secs(1), Some(Duration::from_secs(100)), Some(Duration::from_secs(135)));
         assert_eq!(elapsed, Duration::from_secs(35));
         assert!(claim_monotonic_exhausted(elapsed, ceiling, ClockBounds::DEFAULT));
         // Boot clock regression or disappearance after send fails closed.
-        assert_eq!(claim_elapsed(Duration::from_secs(1), Some(Duration::from_secs(100)), Some(Duration::from_secs(99))), Duration::MAX);
-        assert_eq!(claim_elapsed(Duration::from_secs(1), Some(Duration::from_secs(100)), None), Duration::MAX);
+        assert_eq!(held_for(Duration::from_secs(1), Some(Duration::from_secs(100)), Some(Duration::from_secs(99))), Duration::MAX);
+        assert_eq!(held_for(Duration::from_secs(1), Some(Duration::from_secs(100)), None), Duration::MAX);
 
         // Higher rate error (3000 ppm) tightens the monotonic lease window compared to 500 ppm.
         let high_rate = ClockBounds::new(500_000, 1_500_000, 3_000).unwrap();

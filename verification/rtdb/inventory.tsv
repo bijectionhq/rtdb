@@ -4038,6 +4038,13 @@ verification/verus/log_relief/laws.rs	-	verus	keep	r-w1-core	RTDB.Writer.LogReli
 verification/verus/log_relief/laws.rs	log_relief	verus	keep	r-w1-core	RTDB.Writer.LogRelief relief/settles/releases: the next step that releases retained log from ten facts of the load (log_relief)	design	active
 verification/verus/log_relief/proof.rs	-	verus	keep	r-w1-core	RTDB.Writer.LogRelief relief/settles/releases: the next step that releases retained log from ten facts of the load (log_relief)	design	active
 verification/verus/log_relief/proof.rs	log_relief	verus	keep	r-w1-core	RTDB.Writer.LogRelief relief/settles/releases: the next step that releases retained log from ten facts of the load (log_relief)	design	active
+rust/crates/cell-due/src/due_runner/claim_step.rs	due_claim	verus	keep	r-w1-core	How the claim on a fired due item ends (due_claim) [spec/log.allium]	design	active
+verification/verus/due_claim/area.json	-	verus	keep	r-w1-core	How the claim on a fired due item ends (due_claim) [spec/log.allium]	design	active
+verification/verus/due_claim/area.json	due_claim	verus	keep	r-w1-core	How the claim on a fired due item ends (due_claim) [spec/log.allium]	design	active
+verification/verus/due_claim/laws.rs	-	verus	keep	r-w1-core	How the claim on a fired due item ends (due_claim) [spec/log.allium]	design	active
+verification/verus/due_claim/laws.rs	due_claim	verus	keep	r-w1-core	How the claim on a fired due item ends (due_claim) [spec/log.allium]	design	active
+verification/verus/due_claim/proof.rs	-	verus	keep	r-w1-core	How the claim on a fired due item ends (due_claim) [spec/log.allium]	design	active
+verification/verus/due_claim/proof.rs	due_claim	verus	keep	r-w1-core	How the claim on a fired due item ends (due_claim) [spec/log.allium]	design	active
 rust/crates/index-witness/src/count.rs	footprint_cover	verus	keep	r-w1-core	What one signed entry adds to a sum over the keys of a footprint	design	active
 rust/crates/erasure/src/passes/erasure/line_step.rs	line_versions	verus	keep	r-w1-core	a version number means one commit on two lines exactly where both read it from one ancestor [spec/erasure.allium; rtdb-erasure passes::erasure::line_step]	design	active
 rust/crates/erasure/src/passes/erasure/plan.rs	line_versions	verus	keep	r-w1-core	a version number means one commit on two lines exactly where both read it from one ancestor [spec/erasure.allium; rtdb-erasure passes::erasure::line_step]	design	active

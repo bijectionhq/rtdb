@@ -48,11 +48,13 @@ use rtdb_cell_membership::membership::Membership;
 use rtdb_cell_records::records::{ApplyReportOutcome, ControlRecords, DueItemState};
 use crate::due_store::DueStore;
 pub use claims::DueClaims;
+use claim_step::{ClaimEnd, Fired, PlaceAfter, asks_place, claim_end};
 use director::{Director, DirectorNews, DirectorStart};
 use leave_step::{gives_back, takes_dues};
 
 #[allow(clippy::unwrap_used, reason = "Verus proves that nothing here panics.")]
 mod director;
+mod claim_step;
 mod claims;
 mod firing;
 mod leave_step;

@@ -1,0 +1,87 @@
+{
+  "summary": "How the claim on a fired due item ends, from what its act answered and where its database is by then. An item is discharged only after its act was done here or the pool that holds the database took it, and only a failure counts as one.",
+  "caller_sources": [
+    "rust/crates/cell-due/src/due_runner/firing.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::claim_step::asks_place": "rust/crates/cell-due/src/due_runner/claim_step.rs",
+    "proof::claim_step::claim_end": "rust/crates/cell-due/src/due_runner/claim_step.rs",
+    "proof::laws::a_failed_item_is_never_discharged": "verification/verus/due_claim/laws.rs",
+    "proof::laws::an_item_of_a_moved_database_ends_only_by_a_hand_over": "verification/verus/due_claim/laws.rs",
+    "proof::laws::an_unread_place_discharges_nothing": "verification/verus/due_claim/laws.rs",
+    "proof::laws::only_a_failure_backs_off": "verification/verus/due_claim/laws.rs"
+  },
+  "controls": {
+    "a_failed_item_is_discharged": {
+      "defect": "A failed act ends its due item.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/claim_step.rs",
+          "find": "(Fired::Failed, _) => ClaimEnd::BackOff,",
+          "replace": "(Fired::Failed, _) => ClaimEnd::Discharge,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/claim_step.rs",
+          "function": "claim_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_act_of_a_moved_database_ends_the_item": {
+      "defect": "An act that ran while the database moved away ends the item.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/claim_step.rs",
+          "find": "(_, PlaceAfter::Away) => ClaimEnd::AfterClaim,",
+          "replace": "(Fired::Done, PlaceAfter::Away) => ClaimEnd::Discharge,\n        (_, PlaceAfter::Away) => ClaimEnd::AfterClaim,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/claim_step.rs",
+          "function": "claim_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unread_place_counts_as_here": {
+      "defect": "An item is discharged although nobody could read where the database is.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/claim_step.rs",
+          "find": "(_, PlaceAfter::Unread) => ClaimEnd::Unsettled,",
+          "replace": "(_, PlaceAfter::Unread) => ClaimEnd::Discharge,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/claim_step.rs",
+          "function": "claim_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_place_is_not_asked": {
+      "defect": "The place of the database is not read after an act that succeeded.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/claim_step.rs",
+          "find": "!matches!(fired, Fired::HandedOver | Fired::NotHandedOver | Fired::GivenBack)",
+          "replace": "!matches!(fired, Fired::Done | Fired::HandedOver | Fired::NotHandedOver | Fired::GivenBack)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/claim_step.rs",
+          "function": "asks_place",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

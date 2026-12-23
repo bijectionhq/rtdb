@@ -1157,13 +1157,13 @@ class ControlPlaneShellTests(ShellCase):
              "if held {\n            timers.retime",
              ("if false {\n            timers.retime",)),
             ("a fenced source neither starts a due nor supersedes a pending copy",
-             "let outcome = if moved { FireOutcome::NotYet } else { outcome };",
-             ("let outcome = outcome;",)),
+             "Ok(DuePlace::Held | DuePlace::Elsewhere(_)) => (PlaceAfter::Away, None),",
+             ("Ok(DuePlace::Held | DuePlace::Elsewhere(_)) => (PlaceAfter::Here, None),",)),
             ("a fenced source neither starts a due nor supersedes a pending copy",
              "DuePlace::Held => return Ok(FireOutcome::NotYet),\n            DuePlace::Elsewhere(pool) => {",
              ("DuePlace::Held => return Ok(FireOutcome::NotYet),\n            DuePlace::Elsewhere(_) if false => {",)),
             ("a fenced source neither starts a due nor supersedes a pending copy",
-             "FireOutcome::HandedOver | FireOutcome::NotHandedOver { .. });", ("FireOutcome::HandedOver);",)),
+             "match claim_end(fired, after) {", ("match claim_end(fired, PlaceAfter::Here) {",)),
             ("the admitted route and the head's placement hold due fire outside the current pool",
              "return Ok(if moving { DuePlace::Held } else { DuePlace::Here });", ("return Ok(DuePlace::Here);",)),
             ("the admitted route and the head's placement hold due fire outside the current pool",
@@ -3092,7 +3092,7 @@ class ControlPlaneShellTests(ShellCase):
              "seat.writer().apply_lineage_masks().await?;\n        seat.writer().flush().await?;", "seat.writer().flush().await?;"),
             ("future horizons rearm above the pacing floor", "at: target.max(floor)", "at: floor"),
             ("the maintenance fire reserves before dispatch and settles its successor",
-             "timers.retime_fire(&claim.work, now, at.max(now), Attempt::Succeeded)", "timers.settle(&claim.work, now)"),
+             "timers.retime_fire(&claim.work, now, again_at, Attempt::Succeeded)", "timers.settle(&claim.work, now)"),
             ("a simultaneous rearm survives successful settlement",
              "if clearing == Clearing::Settle && entry.body.claim.as_ref().is_some_and(|claim| claim.rearmed)", "if false"),
         ):
@@ -3107,12 +3107,13 @@ class ControlPlaneShellTests(ShellCase):
     def test_a_due_is_settled_only_by_an_outcome_that_ends_it(self):
         self.check_rejected_replacements(
             "due-report", "a due is settled only after its act ran, was superseded or was handed over, and not where its database left the pool while the act ran",
-            "FireOutcome::Done | FireOutcome::Superseded | FireOutcome::HandedOver => timers.settle(",
-            ("FireOutcome::Done | FireOutcome::Superseded | FireOutcome::HandedOver | FireOutcome::NotYet => timers.settle(",),
+            "FireOutcome::NotYet | FireOutcome::Deferred => (Fired::NotYet, now, String::new()),",
+            ("FireOutcome::NotYet | FireOutcome::Deferred => (Fired::Done, now, String::new()),",),
         )
         self.check_rejected_replacements(
             "due-report", "a due is settled only after its act ran, was superseded or was handed over, and not where its database left the pool while the act ran",
-            "let outcome = if moved { FireOutcome::NotYet } else { outcome };", ("",),
+            "Ok(DuePlace::Held | DuePlace::Elsewhere(_)) => (PlaceAfter::Away, None),",
+            ("Ok(DuePlace::Held | DuePlace::Elsewhere(_)) => (PlaceAfter::Here, None),",),
         )
 
     def test_pending_decisions_precede_policy_changes(self):
@@ -3523,7 +3524,7 @@ class ControlPlaneShellTests(ShellCase):
              "(Phase::Batch, TenureNews::Outranked) => Self { phase: Phase::Ended, ..self },",
              "(Phase::Batch, TenureNews::Outranked) => Self { phase: Phase::Waiting, ..self },"),
             ("only a failed act counts toward escalation: a timed act re-fires when it asked, a deferred or not-yet one at the ceiling, and a re-routed one after a shard review",
-             "timers.retime_fire(&claim.work, now, at.max(now), Attempt::Succeeded).await?;", "timers.retime_fire(&claim.work, now, now, Attempt::Retry { now }).await?;"),
+             "timers.retime_fire(&claim.work, now, again_at, Attempt::Succeeded).await?;", "timers.retime_fire(&claim.work, now, now, Attempt::Retry { now }).await?;"),
             ("only a failed act counts toward escalation: a timed act re-fires when it asked, a deferred or not-yet one at the ceiling, and a re-routed one after a shard review",
              "timers.retime_fire(&claim.work, now, now.saturating_add(millis(ceiling)), Attempt::Wait).await?;", "timers.retime_fire(&claim.work, now, now.saturating_add(millis(ceiling)), Attempt::Retry { now }).await?;"),
             ("only a failed act counts toward escalation: a timed act re-fires when it asked, a deferred or not-yet one at the ceiling, and a re-routed one after a shard review",
