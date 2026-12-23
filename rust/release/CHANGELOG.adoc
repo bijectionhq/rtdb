@@ -1124,6 +1124,9 @@ A receipt from before this release does not cover them. A model that such an era
 The receipt of a parent also waits for a model that a fork trained before it knew of the erase. The fork erases it by its own record, before the record with which it reflects the erase.
 One such record can take up to 32 models. A build that knows only the record with one model refuses it in the same way, so replace all nodes before you go on.
 
+One maintenance pass now takes all models that must go, before it trains any, and trains up to 64 places instead of one.
+Each vector search and each typed write still reads the models of all places, so plan for some hundreds of places with more than 256 vectors in one database.
+
 The place of a row in a table with a vector index must hold no personal data. With `PLACE BY (column)` the place is the value of that column, and the index keeps it in the clear after an erase.
 
 === A held answer of the other build is read again

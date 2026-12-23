@@ -670,13 +670,7 @@ pub async fn repaired_sections_at(
     let mut resident = Vec::new();
     let overlays = snapshot.overlay_segments(&key.table).map(LiveSectionRead::Missing);
     for source in snapshot.live().sections_at(key, cut).chain(overlays) {
-        let section = match source {
-            LiveSectionRead::Held(head) => head.within(range),
-            LiveSectionRead::Missing(table) => {
-                let rows = crate::persisted::live_section_rows(snapshot, storage, repair.memory, table).await?;
-                repair.derivation.derive(key, &rows.events, &rows.histories)?.within(range)
-            }
-        };
+        let section = live_section(snapshot, storage, key, range, repair, source).await?;
         memory.charge(section.read_bytes())?;
         sections.push(section);
     }
@@ -688,6 +682,40 @@ pub async fn repaired_sections_at(
     }
     let mask = section_mask(snapshot, storage, &key.table, &files, &sections, cut, repair.memory, &mut memory).await?;
     Ok(IndexSections { sections: sections.into(), mask: Arc::new(mask), cut, _memory: vec![Arc::new(memory)], _resident: resident })
+}
+
+/// Shows `visit` each section that [`repaired_sections_at`] reads for the whole of `key`, one live segment or file at a time.
+/// So a survey of a large table holds no more than one of them. No erase mask is applied: an erased version still counts.
+pub async fn visit_sections(
+    snapshot: &Snapshot, storage: &Arc<BufferPool>, key: &SectionKey, cut: u64, repair: Repair<'_>,
+    mut visit: impl FnMut(&Section) -> Result<()> + Send,
+) -> Result<()> {
+    let range = (Vec::new(), Vec::new());
+    let files = section_files(snapshot, storage, key, repair.memory, || section_missing(&key.table)).await?;
+    let overlays = snapshot.overlay_segments(&key.table).map(LiveSectionRead::Missing);
+    for source in snapshot.live().sections_at(key, cut).chain(overlays) {
+        let mut memory = Admission::read(repair.memory)?;
+        let section = live_section(snapshot, storage, key, &range, repair, source).await?;
+        memory.charge(section.read_bytes())?;
+        visit(&section)?;
+    }
+    for trie in files.iter() {
+        let mut memory = Admission::read(repair.memory)?;
+        for run in file_sections(snapshot, storage, trie, key, repair, &range, &mut memory).await? { visit(&run.section)?; }
+    }
+    Ok(())
+}
+
+async fn live_section(
+    snapshot: &Snapshot, storage: &Arc<BufferPool>, key: &SectionKey, range: &KeyRange, repair: Repair<'_>, source: LiveSectionRead<'_>,
+) -> Result<Section> {
+    match source {
+        LiveSectionRead::Held(head) => Ok(head.within(range)),
+        LiveSectionRead::Missing(table) => {
+            let rows = crate::persisted::live_section_rows(snapshot, storage, repair.memory, table).await?;
+            Ok(repair.derivation.derive(key, &rows.events, &rows.histories)?.within(range))
+        }
+    }
 }
 
 /// A retraction can name a put from a different segment. Check the original version's

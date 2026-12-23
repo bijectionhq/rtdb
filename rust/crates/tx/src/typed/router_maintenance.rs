@@ -6,13 +6,13 @@ use std::{
 };
 
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_index::{activation_step, generation::{RouterGenerationId, RouterGenerationState, RouterScope, router_section_identity}, projection::VersionId};
-use rtdb_fold_persisted::{HeadState, erasure::masked_router_sections, index::{Repair, SectionDerivation, declarations_at, derive::version_of, repaired_sections_at, section_coverage, sql::SqlDerivation}, persisted::{ReadKey, prefetch}};
+use rtdb_index::{activation_step, generation::{RouterGeneration, RouterGenerationId, RouterGenerationState, RouterScope, router_section_identity}, projection::VersionId};
+use rtdb_fold_persisted::{HeadState, erasure::masked_router_sections, index::{Repair, SectionDerivation, declarations_at, derive::version_of, repaired_sections_at, section_coverage, sql::SqlDerivation, visit_sections}, persisted::{ReadKey, prefetch}};
 use rtdb_catalog::Admission;
 use rtdb_format::{event::{StoredEvent, StoredOperation}, vector_index_spec::{VECTOR_KIND, routing_components}};
 use rtdb_value::index_key::split_ordered_place;
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_value::{coord::{Cut, TimedCut}, error::Result, id::{Iid, TableRef}, value::Value as StoredValue};
+use rtdb_value::{coord::{Cut, TimedCut}, error::{Anomaly, Result}, id::{Iid, TableRef}, timestamp::Timestamp, value::Value as StoredValue};
 use sha2::{Digest, Sha256};
 
 use super::{cells, derive::{RowHistories, TypedDerivation, registry_definitions}, routers::{RouterCalibrationCommit, RouterChange, RouterCommit, RouterSample, RouterTraining, committed_routers, decode_generation, router_generations_table, router_models_table, router_row_id}};
@@ -20,11 +20,13 @@ use rtdb_index::{router::{invalid_record as invalid_router_record, CommittedRout
 use rtdb_typed::{index_projection::section_keys, filter::ValidSelect, model::{Defined, UNITS, Value}};
 use {rtdb_value::unit_digest::UnitDigest, crate::record_effect::whole_table};
 
-use rtdb_index::{projection::{Kind, SQL_VECTOR_EXCEPTIONS}, router::FLAT_POPULATION, section::SectionKey};
+use rtdb_index::{projection::{Kind, SQL_VECTOR_EXCEPTIONS, vector_flat_range}, router::FLAT_POPULATION, section::{EraseMask, IndexRead, SectionKey}};
 const SAMPLE_LIMIT: usize = 4096;
 /// How many models one record erases. Its decision reads each of them, some 40 kB at 1,536 dimensions and 32 B for each unit
 /// that trained it, so a record needs a few megabytes, less than one training.
 const MODELS_AT_ONCE: usize = 32;
+/// About what one more place costs a count of the places, beside its name.
+const PLACE_BYTES: u64 = 96;
 /// How long a place stays without a model after an erase took one, in microseconds. A run of erases then costs one training.
 /// Until the place is trained again its searches read the flat section, as before its first model.
 const RETRAIN_PAUSE_MICROS: u32 = 15 * 60 * 1_000_000;
@@ -55,11 +57,129 @@ impl Population {
     }
 }
 
-/// The next operation one maintenance pass can take at the captured writer basis.
-pub enum RouterMaintenance {
-    AwaitingFlush,
+/// The next step of one generation at a head.
+pub enum GenerationStep {
     Commit(RouterCommit),
-    Calibrate(CalibrationTarget),
+    Calibrate(Box<CalibrationTarget>),
+    AwaitingFlush,
+    /// It serves with a calibration of its own, or with that of another owner where its own can no longer be measured.
+    Finished,
+    /// It serves its place no more and never will, so the place needs another model.
+    Spent,
+    /// Nothing to do at this head.
+    Waits,
+}
+
+/// The training of one place at a head.
+pub enum TrainingStep {
+    Commit(RouterCommit),
+    /// The table has rows that no file holds yet.
+    AwaitingFlush,
+    /// The place needs no model.
+    Flat,
+}
+
+/// The places with a generation, as the lifecycle rows tell them. A mask of the lineage can hide a generation's model, and
+/// then it counts as gone.
+pub struct RouterPlaces {
+    /// Each generation that is neither tainted nor retired, with its phase.
+    standing: BTreeMap<RouterGenerationId, RouterGenerationState>,
+    /// When an erase last took the model of each place, as far as that model's retirement is still to come.
+    taken: BTreeMap<RouterScope, i64>,
+}
+
+impl RouterPlaces {
+    pub async fn read(head: &HeadState, buffers: &Arc<BufferPool>, memory: &Arc<MemoryBudget>) -> Result<Self> {
+        let snapshot = head.snapshot();
+        let iids = snapshot.iids(&router_models_table());
+        let masked = masked_router_sections(snapshot.lineage_erasures());
+        let mut places = Self { standing: BTreeMap::new(), taken: BTreeMap::new() };
+        for (generation, written) in lifecycles(head, buffers, memory).await? {
+            let id = generation.id();
+            match generation.state() {
+                RouterGenerationState::Tainted { .. } => {
+                    let at = places.taken.entry(id.scope.clone()).or_insert(i64::MIN);
+                    *at = (*at).max(written.0);
+                }
+                RouterGenerationState::Retired { .. } => {}
+                state => if !masked.contains(&router_section_identity(iids.of(&router_row_id(id)?))) {
+                    places.standing.insert(id.clone(), state);
+                },
+            }
+        }
+        Ok(places)
+    }
+}
+
+/// What this process has read of the active generations, so that no later pass reads their models again.
+#[derive(Default)]
+pub struct RouterProgress {
+    /// The restore under which it was read. Another one can undo a calibration, and the models are then read again.
+    restored: Option<rtdb_value::coord::Version>,
+    /// Whether each generation still serves its place.
+    read: BTreeMap<RouterGenerationId, bool>,
+}
+
+impl RouterProgress {
+    /// The generations of `places` that can have a step, the staged ones first. What is known of a generation that is gone
+    /// is forgotten.
+    pub fn unread(&mut self, head: &HeadState, places: &RouterPlaces) -> Vec<RouterGenerationId> {
+        let restored = head.meta.last_restore_marker();
+        if self.restored != restored { *self = Self { restored, read: BTreeMap::new() }; }
+        self.read.retain(|id, _| places.standing.contains_key(id));
+        let (staged, active): (Vec<_>, Vec<_>) = places.standing.iter().filter(|(id, _)| !self.read.contains_key(*id))
+            .partition(|(_, state)| **state == RouterGenerationState::Staged);
+        staged.into_iter().chain(active).map(|(id, _)| id.clone()).collect()
+    }
+
+    pub fn record(&mut self, id: RouterGenerationId, serves: bool) { self.read.insert(id, serves); }
+
+    /// The places that have a model or will have one. A generation that no pass has read yet counts as serving.
+    pub fn maintained(&self, places: &RouterPlaces) -> BTreeSet<RouterScope> {
+        places.standing.keys().filter(|id| self.read.get(*id).is_none_or(|serves| *serves)).map(|id| id.scope.clone()).collect()
+    }
+}
+
+/// The vector indexes at one head.
+struct VectorIndexes {
+    typed: TypedDerivation,
+    sql: SqlDerivation,
+}
+
+impl VectorIndexes {
+    async fn at(head: &HeadState, buffers: &Arc<BufferPool>, memory: &Arc<MemoryBudget>) -> Result<Self> {
+        let (cut, registry) = (head.cut(), cells::definitions());
+        let definitions = if head.snapshot().contains_table(&registry) {
+            let mut admission = Admission::read(memory)?;
+            let reads = prefetch(head, buffers, &BTreeSet::from([whole_table(&registry)]), cut, &mut admission).await?;
+            registry_definitions(reads.range(&registry, &[], &[])?.iter().flat_map(|(_, events)| events))?
+        } else {
+            BTreeMap::new()
+        };
+        Ok(Self {
+            typed: TypedDerivation { cut_time: cut.system_time, definitions },
+            sql: SqlDerivation::at(&head.meta, head.snapshot(), cut.basis.version(), cut.system_time, None)?,
+        })
+    }
+
+    fn projections(&self, head: &HeadState) -> Result<Vec<VectorProjection<'_>>> {
+        let mut projections = sql_vectors(head)?;
+        for defined in self.typed.definitions.values() {
+            let Some(definition) = head.meta.definition_at_version(&defined.def.table.table_ref(), head.cut().basis.version()) else { continue };
+            projections.extend(section_keys(&defined.def, definition.generation).filter_map(|(_, projection, section)| {
+                let Kind::Vector { column, dimensions, .. } = projection.kind else { return None; };
+                Some(VectorProjection { section, column, dimensions: usize::from(dimensions), image: SampleImage::Typed(defined) })
+            }));
+        }
+        Ok(projections)
+    }
+
+    fn derivation(&self, image: SampleImage<'_>) -> &dyn SectionDerivation {
+        match image {
+            SampleImage::Typed(_) => &self.typed,
+            SampleImage::Sql => &self.sql,
+        }
+    }
 }
 
 /// The generation and projection whose exact cohort the owner will hold at activation.
@@ -171,205 +291,169 @@ impl CalibrationTarget {
     }
 }
 
-pub async fn plan_router_maintenance(
-    head: &HeadState,
-    buffers: &Arc<BufferPool>,
-    memory: &Arc<MemoryBudget>,
-    cancelled: impl Fn() -> bool,
-) -> Result<Option<RouterMaintenance>> {
-    plan_router_maintenance_for(head, buffers, memory, &|_, _| true, cancelled).await
+/// The next step of the generation `id`: its activation once every file holds its section, and then the calibration at the
+/// activation cut. It loads the model of this generation and no other.
+pub async fn generation_step(
+    head: &HeadState, buffers: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, id: &RouterGenerationId,
+) -> Result<GenerationStep> {
+    let (snapshot, cut, scope) = (head.snapshot(), head.cut(), &id.scope);
+    let (lifecycle, models) = (router_generations_table(), router_models_table());
+    let row = router_row_id(id)?;
+    let (phase, model) = (snapshot.iids(&lifecycle).of(&row), snapshot.iids(&models).of(&row));
+    let keys = BTreeSet::from([
+        ReadKey::Point { table: lifecycle.clone(), iid: phase }, ReadKey::Point { table: models.clone(), iid: model },
+    ]);
+    let mut admission = Admission::read(memory)?;
+    let reads = prefetch(head, buffers, &keys, cut, &mut admission).await?;
+    let routers = committed_routers(&[reads.point(&lifecycle, phase)?], &[reads.point(&models, model)?], snapshot)?;
+    let Some(router) = routers.into_iter().next() else { return Ok(GenerationStep::Spent) };
+    // A calibration that another owner measured is a seed here: this owner measures its own (SHARD-v2 R57 section 3).
+    if router.calibrated_by(cut.basis.database_id()) { return Ok(GenerationStep::Finished); }
+    let activated_at = router.activation();
+    if activated_at.is_some_and(|at| activation_retired(head, &router, at)) {
+        return Ok(if router.calibration.is_none() { GenerationStep::Spent } else { GenerationStep::Finished });
+    }
+    let indexes = VectorIndexes::at(head, buffers, memory).await?;
+    let projections = indexes.projections(head)?;
+    let Some(projection) = projections.iter().find(|projection| projection.matches(scope)) else { return Ok(GenerationStep::Waits) };
+    let Some(activated_at) = activated_at else {
+        let missing = head.unresident([&scope.table]);
+        let resident = if missing.is_empty() { head.clone() } else { head.make_resident(&missing).await? };
+        let coverage = section_coverage(resident.snapshot(), &router.key, resident.cut().basis.position()).counts();
+        if coverage.complete() {
+            return Ok(GenerationStep::Commit(RouterCommit { basis: cut.basis, change: RouterChange::Activate { id: id.clone(), coverage } }));
+        }
+        let unflushed = [&lifecycle, &scope.table].into_iter().any(|table| snapshot.iter_segments(table).next().is_some());
+        return Ok(if unflushed { GenerationStep::AwaitingFlush } else { GenerationStep::Waits });
+    };
+    let column = projection.column.clone();
+    let typed = match projection.image {
+        SampleImage::Typed(defined) => Some(defined.clone()),
+        SampleImage::Sql => None,
+    };
+    drop(projections);
+    let source = match typed {
+        Some(definition) => CalibrationSource::Typed {
+            derivation: TypedDerivation {
+                cut_time: cut.system_time, definitions: BTreeMap::from([(definition.def.table.clone(), definition.clone())]),
+            },
+            definition,
+        },
+        None => CalibrationSource::Sql(indexes.sql),
+    };
+    Ok(GenerationStep::Calibrate(Box::new(CalibrationTarget { router, activated_at, source, column })))
 }
 
-/// [`plan_router_maintenance`] for a shard owner (SHARD-v2 ix-routers): a generation is calibrated only where `owns` says the
-/// shard owns its place under the generation's table. A shard's head also holds the generations of places it gave away (the giver keeps the rows it held), and
-/// those are calibrated by their current owner, never by the giver.
-pub async fn plan_router_maintenance_for(
-    head: &HeadState,
-    buffers: &Arc<BufferPool>,
-    memory: &Arc<MemoryBudget>,
-    owns: &(dyn Fn(&rtdb_value::id::TableRef, &[u8]) -> bool + Sync),
+/// The places that hold more vectors than a flat search reads and have no model, except `maintained`. A place whose model
+/// an erase took waits for [`RETRAIN_PAUSE_MICROS`].
+///
+/// It counts the vectors of each place one file at a time and reads no row. An erased version can still count, so
+/// [`training_step`] counts the place again. An index that cannot be counted now stops no other one, and its failure is
+/// answered beside the places.
+pub async fn untrained_places(
+    head: &HeadState, buffers: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, places: &RouterPlaces, maintained: &BTreeSet<RouterScope>,
     cancelled: impl Fn() -> bool,
-) -> Result<Option<RouterMaintenance>> {
-    let snapshot = head.snapshot();
-    let cut = head.cut();
-    let registry = cells::definitions();
-    if cancelled() { return Ok(None); }
-    let sql = sql_vectors(head)?;
-    let holds_registry = snapshot.contains_table(&registry);
-    // A model outlives the index that it was trained for, and it is erased all the same.
-    if !holds_registry && sql.is_empty() && !snapshot.contains_table(&router_generations_table()) { return Ok(None); }
-
-    let ids = outlived_models(head, buffers, memory).await?;
-    if !ids.is_empty() {
-        return Ok(Some(RouterMaintenance::Commit(RouterCommit { basis: cut.basis, change: RouterChange::Taint { ids, erase_by: None } })));
-    }
-    let mut admission = Admission::read(memory)?;
-    let lifecycle = router_generations_table();
-    let models = router_models_table();
-    let mut keys = BTreeSet::new();
-    if holds_registry { keys.insert(whole_table(&registry)); }
-    if snapshot.contains_table(&lifecycle) {
-        keys.extend([whole_table(&lifecycle), whole_table(&models)]);
-    }
-    let prefetched = prefetch(head, buffers, &keys, cut, &mut admission).await?;
-    let (routers, taken) = if keys.contains(&whole_table(&lifecycle)) {
-        let (lifecycle, models) = (prefetched.catalog_rows(&lifecycle)?, prefetched.catalog_rows(&models)?);
-        (committed_routers(&lifecycle, &models, snapshot)?, last_taken(&lifecycle)?)
-    } else {
-        (Vec::new(), BTreeMap::new())
-    };
-    let typed = TypedDerivation {
-        cut_time: cut.system_time,
-        definitions: if holds_registry {
-            registry_definitions(prefetched.range(&registry, &[], &[])?.iter().flat_map(|(_, events)| events))?
-        } else {
-            BTreeMap::new()
-        },
-    };
-    let projections: Vec<_> = typed.definitions.values().flat_map(|defined| {
-        let table = defined.def.table.table_ref();
-        head.meta.definition_at_version(&table, cut.basis.version()).into_iter().flat_map(move |definition| {
-            section_keys(&defined.def, definition.generation).filter_map(move |(_, projection, section)| {
-                let Kind::Vector { column, dimensions, .. } = projection.kind else { return None; };
-                Some(VectorProjection { section, column, dimensions: usize::from(dimensions), image: SampleImage::Typed(defined) })
-            })
-        })
-    }).chain(sql).collect();
-    let sql = SqlDerivation::at(&head.meta, snapshot, cut.basis.version(), cut.system_time, None)?;
-    let commit = |change| {
-        Some(RouterMaintenance::Commit(RouterCommit {
-            basis: cut.basis,
-            change,
-        }))
-    };
-    for router in &routers {
-        let scope = &router.generation.id().scope;
-        let Some(activated_at) = router.activation() else { continue };
-        if !owns(&scope.table, &scope.place) { continue; }
-        // A calibration another owner measured is a seed here: this owner measures its own (SHARD-v2 R57 §3).
-        if router.calibrated_by(cut.basis.database_id()) || activation_retired(head, router, activated_at)
-            || head.meta.definition_at_version(&scope.table, cut.basis.version()).map(|definition| definition.generation) != Some(scope.table_generation)
-        {
-            continue;
-        }
-        let Some(projection) = projections.iter().find(|projection| projection.matches(scope)) else { continue; };
-        let source = match projection.image {
-            SampleImage::Typed(defined) => CalibrationSource::Typed {
-                definition: defined.clone(),
-                derivation: TypedDerivation { cut_time: cut.system_time, definitions: BTreeMap::from([(defined.def.table.clone(), defined.clone())]) },
-            },
-            SampleImage::Sql => CalibrationSource::Sql(sql),
-        };
-        return Ok(Some(RouterMaintenance::Calibrate(CalibrationTarget {
-            router: router.clone(), activated_at, source, column: projection.column.clone(),
-        })));
-    }
-    if let Some(change) = activation(head, &projections, &routers, owns).await? {
-        return Ok(commit(change));
-    }
-    let mut awaiting_flush = routers
-        .iter()
-        .any(|router| router.generation.state() == RouterGenerationState::Staged)
-        && snapshot.iter_segments(&lifecycle).next().is_some();
-    let maintained: BTreeSet<_> = routers
-        .iter()
-        .filter(|router| router.calibration.is_some() || router.activation().is_none_or(|at| !activation_retired(head, router, at)))
-        .map(|router| &router.generation.id().scope)
-        .collect();
-    for projection in &projections {
-        let table = &projection.section.table;
-        let section = &projection.section;
-        let derivation: &dyn SectionDerivation = match projection.image {
-            SampleImage::Typed(_) => &typed,
-            SampleImage::Sql => &sql,
-        };
-        if cancelled() {
-            return Ok(None);
-        }
-        if snapshot.iter_segments(table).next().is_some() {
-            awaiting_flush = true;
-            continue;
-        }
-
-        let range = (Vec::new(), Vec::new());
-        let repair = Repair {
-            memory,
-            derivation,
-        };
-        let missing = head.unresident([table]);
-        let resident = if missing.is_empty() {
-            head.clone()
-        } else {
-            head.make_resident(&missing).await?
-        };
-        let held = repaired_sections_at(
-            resident.snapshot(),
-            buffers,
-            section,
-            &range,
-            cut.basis.position(),
-            repair,
-        )
-        .await?;
-        let window = ValidSelect::At(cut.system_time.0).section_window();
-        let read = held.read();
-        let entries = read
-            .scan_valid(&range, window, cut.system_time.0)
-            .filter_map(training_entry);
-        let mut entries = entries.peekable();
-        while let Some(entry) = entries.next() {
-            if cancelled() {
-                return Ok(None);
-            }
-            let (place, first) = entry?;
-            let scope = RouterScope {
-                table: table.clone(),
-                projection: section.identity,
-                table_generation: section.generation,
-                place,
-            };
-            let needs_model = owns(table, &scope.place) && !maintained.contains(&scope)
-                && activation_step::trains_again(cut.system_time.0, taken.get(&scope).copied(), RETRAIN_PAUSE_MICROS);
-            let mut population = Population::default();
-            let mut sample_memory = Admission::read(memory)?;
-            if needs_model {
-                population.add(first, SAMPLE_LIMIT, &mut sample_memory)?;
-            }
-            while let Some(entry) = entries.next_if(|entry| matches!(entry, Ok((place, _)) if place == &scope.place)) {
-                if cancelled() {
-                    return Ok(None);
-                }
-                let (_, version) = entry?;
-                if needs_model {
-                    population.add(version, SAMPLE_LIMIT, &mut sample_memory)?;
-                }
-            }
-            if population.rows <= FLAT_POPULATION {
+) -> Result<(Vec<RouterScope>, Option<Anomaly>)> {
+    let (mut untrained, mut failed) = (Vec::new(), None);
+    let indexes = VectorIndexes::at(head, buffers, memory).await?;
+    let now = head.cut().system_time.0;
+    for projection in indexes.projections(head)? {
+        if cancelled() { break; }
+        let populations = match populations(head, buffers, memory, &indexes, &projection).await {
+            Ok(populations) => populations,
+            Err(error) => {
+                failed.get_or_insert(error);
                 continue;
             }
-            if let Some(training) = train_population(
-                &resident,
-                buffers,
-                memory,
-                projection,
-                population,
-                &cancelled,
-            )
-            .await?
-            {
-                return Ok(commit(RouterChange::Stage { scope, training }));
-            }
+        };
+        let section = &projection.section;
+        for (place, rows) in populations {
+            if rows <= FLAT_POPULATION as i128 { continue; }
+            let scope = RouterScope {
+                table: section.table.clone(), projection: section.identity, table_generation: section.generation, place,
+            };
+            if maintained.contains(&scope)
+                || !activation_step::trains_again(now, places.taken.get(&scope).copied(), RETRAIN_PAUSE_MICROS) { continue; }
+            untrained.push(scope);
         }
     }
-    Ok(awaiting_flush.then_some(RouterMaintenance::AwaitingFlush))
+    Ok((untrained, failed))
+}
+
+/// How many vectors each place of `projection` holds now. Each section adds what it asserts and takes what it retracts.
+async fn populations(
+    head: &HeadState, buffers: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, indexes: &VectorIndexes, projection: &VectorProjection<'_>,
+) -> Result<BTreeMap<Vec<u8>, i128>> {
+    let (table, cut) = (&projection.section.table, head.cut());
+    let missing = head.unresident([table]);
+    let resident = if missing.is_empty() { head.clone() } else { head.make_resident(&missing).await? };
+    let (position, now) = (cut.basis.position(), cut.system_time.0);
+    let window = ValidSelect::At(now).section_window();
+    let unmasked = EraseMask::default();
+    let mut places: BTreeMap<Vec<u8>, i128> = BTreeMap::new();
+    let mut admission = Admission::read(memory)?;
+    let repair = Repair { memory, derivation: indexes.derivation(projection.image) };
+    visit_sections(resident.snapshot(), buffers, &projection.section, position, repair, |section| {
+        let read = IndexRead::new(std::slice::from_ref(section), position, &unmasked);
+        let mut rest = section.entries();
+        while let Some(first) = rest.first() {
+            let mut seen = 1;
+            if let Some(place) = training_place(&first.key)? {
+                let range = vector_flat_range(&place);
+                seen = section.in_range(&range).len().max(1);
+                let rows = read.summary_valid(&range, window, now).rows;
+                if let Some(held) = places.get_mut(&place) {
+                    *held += rows;
+                } else {
+                    admission.charge(place.len() as u64 + PLACE_BYTES)?;
+                    places.insert(place, rows);
+                }
+            }
+            rest = rest.get(seen..).unwrap_or_default();
+        }
+        Ok(())
+    }).await?;
+    Ok(places)
+}
+
+/// Trains a model for `scope` from the vectors that its place holds at `head`.
+pub async fn training_step(
+    head: &HeadState, buffers: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, scope: &RouterScope, cancelled: impl Fn() -> bool,
+) -> Result<TrainingStep> {
+    let (cut, table) = (head.cut(), &scope.table);
+    let indexes = VectorIndexes::at(head, buffers, memory).await?;
+    let projections = indexes.projections(head)?;
+    let Some(projection) = projections.iter().find(|projection| projection.matches(scope)) else { return Ok(TrainingStep::Flat) };
+    if head.snapshot().iter_segments(table).next().is_some() { return Ok(TrainingStep::AwaitingFlush); }
+    let missing = head.unresident([table]);
+    let resident = if missing.is_empty() { head.clone() } else { head.make_resident(&missing).await? };
+    let range = vector_flat_range(&scope.place);
+    let repair = Repair { memory, derivation: indexes.derivation(projection.image) };
+    let held = repaired_sections_at(resident.snapshot(), buffers, &projection.section, &range, cut.basis.position(), repair).await?;
+    let mut population = Population::default();
+    let mut sample_memory = Admission::read(memory)?;
+    let window = ValidSelect::At(cut.system_time.0).section_window();
+    for entry in held.read().scan_valid(&range, window, cut.system_time.0) {
+        if cancelled() { return Ok(TrainingStep::Flat); }
+        population.add(entry.version, SAMPLE_LIMIT, &mut sample_memory)?;
+    }
+    if population.rows <= FLAT_POPULATION { return Ok(TrainingStep::Flat); }
+    drop(held);
+    let training = train_population(&resident, buffers, memory, projection, population, &cancelled).await?;
+    Ok(training.map_or(TrainingStep::Flat, |training| {
+        TrainingStep::Commit(RouterCommit { basis: cut.basis, change: RouterChange::Stage { scope: scope.clone(), training } })
+    }))
 }
 
 /// The models that can hold a row which the history no longer keeps, [`MODELS_AT_ONCE`] of them at most.
 ///
 /// The history does not keep the state that such a model was trained at, and its table was written since or is gone. The model
-/// must not outlast the bytes of a row that was deleted or expired.
-pub async fn outlived_models(head: &HeadState, buffers: &Arc<BufferPool>, memory: &Arc<MemoryBudget>) -> Result<BTreeSet<RouterGenerationId>> {
+/// must not outlast the bytes of a row that was deleted or expired. The models of `failed` are left out.
+pub async fn outlived_models(
+    head: &HeadState, buffers: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, failed: &BTreeSet<RouterGenerationId>,
+) -> Result<BTreeSet<RouterGenerationId>> {
     standing_models(head, buffers, memory, |id| {
+        if failed.contains(id) { return false; }
         let (table, staged) = (&id.scope.table, id.staged_at);
         let stands = head.meta.table(table).is_some_and(|definition| {
             !definition.dropped && definition.generation == id.scope.table_generation
@@ -397,16 +481,10 @@ async fn standing_models(
     head: &HeadState, buffers: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, goes: impl Fn(&RouterGenerationId) -> bool,
 ) -> Result<BTreeSet<RouterGenerationId>> {
     let snapshot = head.snapshot();
-    let lifecycle = router_generations_table();
     let mut standing = BTreeSet::new();
-    if !snapshot.contains_table(&lifecycle) { return Ok(standing); }
-    let mut admission = Admission::read(memory)?;
-    let reads = prefetch(head, buffers, &BTreeSet::from([whole_table(&lifecycle)]), head.cut(), &mut admission).await?;
     let iids = snapshot.iids(&router_models_table());
     let masked = masked_router_sections(snapshot.lineage_erasures());
-    for event in reads.catalog_rows(&lifecycle)?.iter().filter_map(|history| history.first()) {
-        let StoredOperation::Put(cells) = &event.operation else { continue };
-        let generation = decode_generation(cells)?;
+    for (generation, _) in lifecycles(head, buffers, memory).await? {
         let id = generation.id();
         if matches!(generation.state(), RouterGenerationState::Tainted { .. } | RouterGenerationState::Retired { .. }) || !goes(id) {
             continue;
@@ -433,26 +511,20 @@ async fn stores_model(head: &HeadState, buffers: &Arc<BufferPool>, memory: &Arc<
     }))
 }
 
-/// When an erase last took the model of each place, as far as that model's retirement is still to come.
-fn last_taken(lifecycle: &[&[StoredEvent]]) -> Result<BTreeMap<RouterScope, i64>> {
-    let mut taken = BTreeMap::new();
-    for event in lifecycle.iter().filter_map(|history| history.first()) {
-        let StoredOperation::Put(cells) = &event.operation else { continue };
-        let generation = decode_generation(cells)?;
-        if matches!(generation.state(), RouterGenerationState::Tainted { .. }) {
-            let at = taken.entry(generation.id().scope.clone()).or_insert(i64::MIN);
-            *at = (*at).max(event.system_from.0);
-        }
-    }
-    Ok(taken)
+/// Every generation with the time of its lifecycle row. It reads no model.
+async fn lifecycles(head: &HeadState, buffers: &Arc<BufferPool>, memory: &Arc<MemoryBudget>) -> Result<Vec<(RouterGeneration, Timestamp)>> {
+    let lifecycle = router_generations_table();
+    if !head.snapshot().contains_table(&lifecycle) { return Ok(Vec::new()); }
+    let mut admission = Admission::read(memory)?;
+    let reads = prefetch(head, buffers, &BTreeSet::from([whole_table(&lifecycle)]), head.cut(), &mut admission).await?;
+    reads.catalog_rows(&lifecycle)?.iter().filter_map(|history| history.first()).filter_map(|event| match &event.operation {
+        StoredOperation::Put(cells) => Some(decode_generation(cells).map(|generation| (generation, event.system_from))),
+        _ => None,
+    }).collect()
 }
 
-/// Training groups the flat numeric cohort by its signed place prefix.
-/// SQL nulls and residual values share the flat section but have no training coordinates.
-fn training_entry(entry: &rtdb_index::section::SignedEntry) -> Option<Result<(Vec<u8>, VersionId)>> {
-    training_place(&entry.key).map(|place| place.map(|place| (place, entry.version))).transpose()
-}
-
+/// The place of an entry of the flat section, which a training groups by. SQL nulls and residual values share that section and
+/// have no training coordinates.
 fn training_place(key: &[u8]) -> Result<Option<Vec<u8>>> {
     let (place, body) = sliced_entry_key(key).and_then(split_ordered_place).ok_or_else(invalid_router_record)?;
     let generation = body.first_chunk::<8>().copied().map(u64::from_be_bytes).ok_or_else(invalid_router_record)?;
@@ -468,35 +540,6 @@ fn activation_retired(
 ) -> bool {
     router.lifecycle_time < head.catalog().fold().read_floor()
         || at < head.meta.floor_version()
-}
-
-async fn activation(
-    head: &HeadState,
-    projections: &[VectorProjection<'_>],
-    routers: &[CommittedRouter],
-    owns: &(dyn Fn(&TableRef, &[u8]) -> bool + Sync),
-) -> Result<Option<RouterChange>> {
-    for router in routers {
-        if router.generation.state() != RouterGenerationState::Staged {
-            continue;
-        }
-        let id = router.generation.id();
-        let scope = &id.scope;
-        if !owns(&scope.table, &scope.place) || !projections.iter().any(|projection| projection.matches(scope)) {
-            continue;
-        }
-        let missing = head.unresident([&scope.table]);
-        let resident = if missing.is_empty() {
-            head.clone()
-        } else {
-            head.make_resident(&missing).await?
-        };
-        let coverage = section_coverage(resident.snapshot(), &router.key, resident.cut().basis.position()).counts();
-        if coverage.complete() {
-            return Ok(Some(RouterChange::Activate { id: id.clone(), coverage }));
-        }
-    }
-    Ok(None)
 }
 
 async fn train_population(

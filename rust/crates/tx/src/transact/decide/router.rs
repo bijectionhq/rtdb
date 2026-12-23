@@ -102,7 +102,8 @@ pub(crate) fn decide_router<'v>(
         Slot::Taken(receipt) => return Ok(Decision::Answer(receipt)),
         Slot::Vacant(vacant) => vacant,
     };
-    if request.basis != view.cut.basis {
+    // An erase of models reads all that it takes here, so writes since its plan do not make it wrong.
+    if !matches!(request.change, RouterChange::Taint { .. }) && request.basis != view.cut.basis {
         return Err(Anomaly::from_code(crate::errors::REQUIREMENT_FAILED, "The router plan's basis is no longer the writer's head"));
     }
     let at = frame.position;

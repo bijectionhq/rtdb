@@ -667,6 +667,8 @@ pub struct WriterHandle {
     restorable_floor: watch::Receiver<u64>,
     /// [`Self::end`] was asked: a request sent since reaches no writer.
     ended: std::sync::atomic::AtomicBool,
+    /// Only a maintenance pass uses it.
+    router_progress: std::sync::Mutex<rtdb_tx::typed::router_maintenance::RouterProgress>,
 }
 
 /// What the loss of the region would cost one database now.
@@ -1105,6 +1107,7 @@ impl WriterHandle {
             applied,
             restorable_floor,
             ended: Default::default(),
+            router_progress: Default::default(),
         }
     }
 
@@ -1584,40 +1587,7 @@ impl rtdb_maintenance::jobs::JobWriter for WriterHandle {
         self.offer_publication(PublicationRequest::prepare(offload.publication, planned)?, Some((root, CheckpointOwner::Writer))).await
     }
 
-    async fn maintain_routers(&self, cancellation: &CancellationToken) -> Result<bool> {
-        use rtdb_tx::typed::router_maintenance::{RouterMaintenance, plan_router_maintenance};
-        if cancellation.is_cancelled() {
-            return Ok(false);
-        }
-        let Role::Writer(epoch) = self.status().role else { return Ok(false) };
-        let mut activation_pin = None;
-        loop {
-            let (head, publisher) = self.planned_head().await?;
-            let action = plan_router_maintenance(&head, &self.buffers, &self.memory, || cancellation.is_cancelled()).await?;
-            if cancellation.is_cancelled() { return Ok(false); }
-            match action {
-                Some(RouterMaintenance::AwaitingFlush) => return self.flush().await.map(|_| true),
-                Some(RouterMaintenance::Commit(request)) => {
-                    let activating = matches!(&request.change, RouterChange::Activate { .. });
-                    if activating && activation_pin.is_none() {
-                        activation_pin = Some(self.pin_read(head.cut().basis.version()).await?.0);
-                        self.commit_router(epoch.0, publisher.planned, request).await?;
-                        continue;
-                    }
-                    return self.commit_router(epoch.0, publisher.planned, request).await.map(|_| true);
-                }
-                Some(RouterMaintenance::Calibrate(target)) => {
-                    let (_pin, held) = self.pin_read(target.activation()).await?;
-                    let calibration = target.measure(&held, &self.buffers, &self.memory, &|_| true, || cancellation.is_cancelled()).await?;
-                    if let Some(calibration) = calibration {
-                        self.commit_router_calibration(epoch.0, publisher.planned, calibration).await?;
-                    }
-                    return Ok(true);
-                }
-                None => return Ok(activation_pin.is_some()),
-            }
-        }
-    }
+    async fn maintain_routers(&self, cancellation: &CancellationToken) -> Result<bool> { self.router_pass(cancellation).await }
 }
 
 /// Whether a publication first offered `waited` ago is prepared again after `error`, or what its caller reads.
@@ -1650,6 +1620,7 @@ fn send_boxed_work(slot: mpsc::Permit<'_, Submission>, work: Box<Work>) {
 }
 
 mod append;
+mod router_pass;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod submitted;
 #[cfg(test)]

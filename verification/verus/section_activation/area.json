@@ -1,5 +1,5 @@
 {
-  "summary": "When an index becomes active and from which cut on an active router serves. No preparation activates an index that some run lacks, and a router serves at no cut below its activation. A read takes the newest router that serves at its cut. An erase takes each model that its rows or units can have trained, a model from before a known erase elsewhere is found, and a place is trained again only after a pause.",
+  "summary": "When an index becomes active and from which cut on an active router serves. No preparation activates an index that some run lacks, and a router serves at no cut below its activation. A read takes the newest router that serves at its cut. An erase takes each model that its rows or units can have trained, and a place is trained again only after a pause.",
   "caller_sources": [
     "rust/crates/index/src/lifecycle.rs",
     "rust/crates/index/src/router.rs",

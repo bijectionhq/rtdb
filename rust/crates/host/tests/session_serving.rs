@@ -2509,9 +2509,9 @@ async fn typed_text_pages_resume_at_their_cut_after_the_last_tied_hit() {
     assert!(driver.adapter_read(vec![query], None, NoEvidence, &scope, &cancel, false).await.is_err());
 }
 
-/// A typed table whose place `public` holds `rows` vectors in the first quarter circle, each at its own angle, and the
-/// router that maintenance trained, activated and calibrated for them.
-async fn routed_vectors(rows: u16) -> (HostedCell, HostedDatabase) {
+/// A typed table that holds `rows` vectors at each of `places`, in the first quarter circle and each at its own angle, and the
+/// routers that maintenance trained, activated and calibrated for them.
+async fn routed_vectors(places: &[&str], rows: u16) -> (HostedCell, HostedDatabase) {
     use rtdb_typed::{model::{ColumnDef, ColumnType, F32, F64, IndexDef, IndexKind, Value}, submit::{Mutation, Term}};
 
     let clock = Arc::new(AtomicI64::new(100));
@@ -2530,9 +2530,10 @@ async fn routed_vectors(rows: u16) -> (HostedCell, HostedDatabase) {
         kind: IndexKind::Vector { column: "v".into(), filter_fields: Vec::new(), recall: Some(F64(0.9)), model: None, router: rtdb_index::projection::RouterScheme::LearnedPerPlace },
     });
     submit_typed!(&writer, epoch, 0, vec![Mutation::Define(definition)]);
-    let rows: Vec<_> = (0..rows).map(|row| {
+    let rows: Vec<_> = places.iter().flat_map(|place| (0..rows).map(move |row| (place, row))).map(|(place, row)| {
         let mut mutation = note_write(&row.to_be_bytes(), Some("routed"));
         let Mutation::Put { row: put, .. } = &mut mutation else { unreachable!() };
+        put.place = place.as_bytes().to_vec();
         put.columns.insert("v".into(), Term::Value(Value::Vector(vec![F32(1.0), F32(f32::from(row) / 256.0)])));
         mutation
     }).collect();
@@ -2555,13 +2556,33 @@ async fn routed_vectors(rows: u16) -> (HostedCell, HostedDatabase) {
 }
 
 #[tokio::test]
+async fn maintenance_trains_a_router_for_each_place_of_a_table() {
+    use rtdb_database::feeds::AdapterReadEvidence::None as NoEvidence;
+    use rtdb_typed::{model::F32, query::{Answer, Projection, Shape, VectorRoute}};
+
+    let places = ["public", "second", "third"];
+    let (_cell, driver) = routed_vectors(&places, 768).await;
+    for place in places {
+        let mut query = notes_query(Shape::Vector {
+            index: "by_v".into(), vector: vec![F32(1.0), F32(0.0)], near: None, project: Projection::All, limit: 8, after: None, within: None,
+        });
+        query.predicate.places = BTreeSet::from([place.as_bytes().to_vec()]);
+        let (read, _) = driver.adapter_read(
+            vec![query], None, NoEvidence, &ReaderScope::Unrestricted, &CancellationToken::new(), false,
+        ).await.unwrap();
+        let Answer::Nearest { served, .. } = &read.answers[0].answer else { panic!("expected vector hits") };
+        assert_eq!(served.route, VectorRoute::Router, "{place}");
+    }
+}
+
+#[tokio::test]
 async fn the_pages_of_a_routed_vector_read_continue_in_the_default_mode_and_repeat_no_row() {
     use rtdb_database::feeds::AdapterReadEvidence::None as NoEvidence;
     use rtdb_typed::{model::{F32, F64}, query::{Answer, Nearness, Projection, Shape, VectorRoute}};
 
     const ROWS: u16 = 768;
     const PAGE: u32 = 64;
-    let (_cell, driver) = routed_vectors(ROWS).await;
+    let (_cell, driver) = routed_vectors(&["public"], ROWS).await;
     let cancel = CancellationToken::new();
     let mut query = notes_query(Shape::Vector {
         index: "by_v".into(), vector: vec![F32(1.0), F32(0.0)], near: None, project: Projection::All, limit: PAGE, after: None, within: None,

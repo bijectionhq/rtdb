@@ -3383,7 +3383,11 @@ async fn a_model_goes_once_the_history_keeps_no_row_that_was_deleted_after_its_t
     writer.apply_transaction(&put(1, 1, "deleted")).await.unwrap();
     let pipeline = crate::WriterHandle::new(writer);
     let epoch = pipeline.adapter_writer().await.unwrap().epoch;
-    stage_model_without_units(&pipeline, epoch, table()).await;
+    pipeline.flush().await.unwrap();
+    for place in 0..33 {
+        let stage = model_without_units(&pipeline.applied_head().await.unwrap(), table(), vec![place]);
+        pipeline.commit_router(epoch, rtdb_fold_core::erasure::LedgerMark::empty(), stage).await.unwrap();
+    }
     cell.at(2_000_000);
     pipeline.transact(request(2, RowEffect::Delete { table: table(), ids: vec![EntityId::Integer(1)], valid: None })).await.unwrap();
     for key in 3..=4u8 {
@@ -3393,7 +3397,10 @@ async fn a_model_goes_once_the_history_keeps_no_row_that_was_deleted_after_its_t
     }
 
     assert!(pipeline.maintain_routers(&tokio_util::sync::CancellationToken::new()).await.unwrap());
-    assert_eq!(routed_tables(&cell.reader(DATABASE).await).await, [BTreeSet::new(), BTreeSet::new()]);
+    let reader = cell.reader(DATABASE).await;
+    assert_eq!(routed_tables(&reader).await, [BTreeSet::new(), BTreeSet::new()]);
+    let erases = rtdb_erase_ledger::erase_ledger::listed(reader.store.as_ref(), &reader.options.domain, DATABASE).await.unwrap();
+    assert_eq!(erases.len(), 2, "one pass takes them all, 32 to a record");
 }
 
 #[tokio::test]
