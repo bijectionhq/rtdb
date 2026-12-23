@@ -43,7 +43,7 @@ impl Footprint {
     pub fn ranges_in<'a>(&'a self, (lo, hi): &'a KeyRange) -> impl Iterator<Item = &'a KeyRange> + 'a {
         let overlaps = move |ranges: &'a [KeyRange]| {
             let start = ranges.partition_point(|(_, end)| !end.is_empty() && end <= lo);
-            ranges[start..].iter().take_while(move |(start, _)| hi.is_empty() || start < hi)
+            ranges.iter().skip(start).take_while(move |(start, _)| hi.is_empty() || start < hi)
         };
         overlaps(&self.candidates).chain(self.text.iter().flat_map(move |text| overlaps(&text.documents)))
     }
@@ -168,7 +168,7 @@ fn union(mut ranges: Vec<KeyRange>) -> Vec<KeyRange> {
 
 fn contains(ranges: &[KeyRange], key: &[u8]) -> bool {
     let at = ranges.partition_point(|(lo, _)| lo.as_slice() <= key);
-    at > 0 && (ranges[at - 1].1.is_empty() || key < ranges[at - 1].1.as_slice())
+    at.checked_sub(1).and_then(|last| ranges.get(last)).is_some_and(|(_, hi)| hi.is_empty() || key < hi.as_slice())
 }
 
 #[cfg(test)]

@@ -25,7 +25,7 @@ impl Query {
         let mut exact: Vec<_> = (0..syntax.terms.len())
             .filter(|index| !syntax.patterns.iter().any(|(pattern, _)| pattern == index))
             .collect();
-        exact.sort_unstable_by(|&left, &right| syntax.terms[left].cmp(&syntax.terms[right]));
+        exact.sort_unstable_by(|&left, &right| syntax.terms.get(left).cmp(&syntax.terms.get(right)));
         Ok(Self { analyzer, syntax, exact })
     }
 
@@ -35,8 +35,12 @@ impl Query {
 
     pub fn terms(&self) -> &[String] { &self.syntax.terms }
 
+    #[allow(clippy::indexing_slicing, reason = "An operand index of a query is below its number of terms.")]
+    fn term(&self, index: usize) -> &str { &self.syntax.terms[index] }
+
     fn phrases(&self) -> &[Vec<usize>] { &self.syntax.phrases }
 
+    #[allow(clippy::indexing_slicing, reason = "Callers pass the index of one of `terms`, and `scoring` holds one flag for each.")]
     pub fn scores_term(&self, index: usize) -> bool { self.syntax.scoring[index] }
 
     pub fn has_patterns(&self) -> bool { !self.syntax.patterns.is_empty() }
@@ -50,7 +54,7 @@ impl Query {
     /// The dictionary prefixes that can introduce a matching token.
     pub fn pattern_prefixes(&self) -> impl Iterator<Item = &str> {
         self.syntax.patterns.iter().map(|(index, pattern)| match pattern {
-            syntax::Pattern::Wildcard(_) => self.terms()[*index].split(['*', '?']).next().unwrap_or_default(),
+            syntax::Pattern::Wildcard(_) => self.term(*index).split(['*', '?']).next().unwrap_or_default(),
             syntax::Pattern::Fuzzy(..) => "",
         })
     }
@@ -86,8 +90,8 @@ impl Query {
     }
 
     pub(crate) fn exact_operand(&self, token: &str) -> Option<usize> {
-        self.exact.binary_search_by(|&index| self.syntax.terms[index].as_str().cmp(token))
-            .ok().map(|position| self.exact[position])
+        let position = self.exact.binary_search_by(|&index| self.term(index).cmp(token)).ok()?;
+        self.exact.get(position).copied()
     }
 
     fn operands(&self, token: &str, exact: Option<usize>, mut visit: impl FnMut(usize)) {
@@ -106,6 +110,7 @@ impl Query {
             || self.pattern_match(token).unwrap_or_default()
     }
 
+    #[allow(clippy::indexing_slicing, reason = "An operand index of a query is below its number of terms.")]
     pub fn term_frequencies(&self, text: &str) -> Vec<u32> {
         let mut frequencies = vec![0u32; self.terms().len()];
         self.analyzer.visit_tokens(text, |token| {
@@ -124,6 +129,7 @@ impl Query {
         self.matches_document(|visit| document.iter().for_each(|token| visit(token)))
     }
 
+    #[allow(clippy::indexing_slicing, reason = "An operand index of a query is below its number of terms.")]
     fn matches_document(&self, visit: impl FnOnce(&mut dyn FnMut(&str))) -> bool {
         let Some(expr) = &self.syntax.expr else { return false; };
         let mut frequencies = vec![0u32; self.terms().len()];

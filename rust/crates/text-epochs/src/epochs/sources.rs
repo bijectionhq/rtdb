@@ -46,7 +46,7 @@ impl Sources {
         &self, rows: &BTreeSet<rtdb_value::id::Iid>, mut observed: SourceDeltas,
     ) -> Result<SourceDeltas> {
         for version in rows.iter().flat_map(|iid| self.versions_of(iid.0)) {
-            let source = &self.0[&version];
+            let source = self.0.get(&version).ok_or_else(invalid)?;
             let Some(previous) = source.current() else { continue; };
             let (label, delta) = observed.entry(version).or_insert_with(|| (source.label, PartitionDelta::default()));
             if *label != source.label { return Err(invalid()); }

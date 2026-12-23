@@ -27,19 +27,18 @@ impl SearchSpec {
     }
 
     pub fn decode(bytes: &[u8]) -> Result<Self> {
-        if bytes.len() < 3 || bytes[0] != 1 {
+        let &[1, history, len, ref name @ ..] = bytes else {
             return Err(Anomaly::from_code(crate::errors::INVALID_SPEC, "Malformed search index specification"));
-        }
-        let history = match bytes[1] {
+        };
+        let history = match history {
             0 => false,
             1 => true,
             _ => return Err(Anomaly::from_code(crate::errors::INVALID_SPEC, "Invalid search history flag")),
         };
-        let len = usize::from(bytes[2]);
-        if bytes.len() != 3 + len {
+        if name.len() != usize::from(len) {
             return Err(Anomaly::from_code(crate::errors::INVALID_SPEC, "Truncated search analyzer specification"));
         }
-        let name = std::str::from_utf8(&bytes[3..])
+        let name = std::str::from_utf8(name)
             .map_err(|_| Anomaly::from_code(crate::errors::INVALID_SPEC, "Search analyzer name is not UTF-8"))?;
         let analyzer = Analyzer::require(name)?;
         Ok(Self { analyzer, history })

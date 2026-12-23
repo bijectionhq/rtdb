@@ -4,6 +4,7 @@ const K1: f64 = 1.2;
 const B: f64 = 0.75;
 
 /// The document length used for BM25 normalization, rounded down on the analyzer's 256-value grid.
+#[allow(clippy::indexing_slicing, reason = "The grid starts at zero, so a length between two values has a lower one.")]
 pub fn stored_length(tokens: usize) -> u32 {
     let tokens = u32::try_from(tokens).unwrap_or(u32::MAX);
     LENGTHS[LENGTHS.binary_search(&tokens).unwrap_or_else(|index| index - 1)]
@@ -66,6 +67,7 @@ impl Weights {
     }
 
     /// The contribution of one term at its index in query-term order.
+    #[allow(clippy::indexing_slicing, reason = "Callers pass the index of a term in the scoring order that these weights were built for.")]
     pub fn term_score(&self, term: usize, frequency: u32, length: u32) -> f64 {
         if frequency == 0 || self.idfs[term] == 0.0 { 0.0 } else { contribution(self.idfs[term], self.average, frequency, length) }
     }

@@ -205,11 +205,11 @@ impl PartitionDelta {
             documents: other.corpus.documents, length: other.corpus.length,
             frequencies: other.corpus.frequencies, expiries: other.expiries,
         };
-        self.counters().edit(edits, ZeroCounts::Keep, |count, delta| Ok::<_, Infallible>(count + delta)).unwrap();
+        let Ok(()) = self.counters().edit(edits, ZeroCounts::Keep, |count, delta| Ok::<_, Infallible>(count + delta));
     }
 
     fn subtract(&mut self, edits: CounterEdits<impl IntoIterator<Item = (Vec<u8>, i128)>, impl IntoIterator<Item = (i64, i128)>>) {
-        self.counters().edit(edits, ZeroCounts::Keep, |count, delta| Ok::<_, Infallible>(count - delta)).unwrap();
+        let Ok(()) = self.counters().edit(edits, ZeroCounts::Keep, |count, delta| Ok::<_, Infallible>(count - delta));
     }
 
     fn remove_zeros(&mut self) {
@@ -509,11 +509,11 @@ impl PlaceEpochs {
                 statistics.documents += n;
                 statistics.length += l;
                 let mut selected_terms = BTreeMap::new();
-                for (index, term) in terms.iter().enumerate() {
+                for ((term, labels), frequency) in terms.iter().zip(&mut frequent).zip(&mut statistics.frequencies) {
                     if let Some((version, Some(df))) = epochs.terms.get(term.as_slice()).and_then(|axis| axis.at(at)) {
                         selected_terms.insert(*term, (version, df));
-                        frequent[index].insert(label);
-                        statistics.frequencies[index] += df;
+                        labels.insert(label);
+                        *frequency += df;
                     }
                 }
                 let values = axis_values(n, l, selected_terms.iter().map(|(term, (_, df))| (*term, *df)));
@@ -791,6 +791,7 @@ impl<T: AxisValue> AxisHistory<T> {
         self.values.first_after(at)
     }
 
+    #[allow(clippy::expect_used, reason = "A history starts with a sample and pruning keeps one; `validate` refuses a decoded history without any.")]
     fn latest(&self) -> T {
         self.at(Version(u64::MAX)).expect("an axis has a publication").1
     }
@@ -884,9 +885,9 @@ impl LiveCorpus {
         Self { documents, length, terms: terms.into_iter().collect(), multiplicities }
     }
 
-    fn set_frequency(&mut self, term: Vec<u8>, previous: i128, next: i128) {
+    fn set_frequency(&mut self, term: Vec<u8>, previous: i128, next: i128) -> Result<()> {
         if previous != 0 {
-            let count = self.multiplicities[&previous];
+            let count = self.multiplicities.get(&previous).copied().ok_or_else(invalid)?;
             if count == 1 { self.multiplicities.remove(&previous); }
             else { self.multiplicities.insert(previous, count - 1); }
         }
@@ -896,6 +897,7 @@ impl LiveCorpus {
             self.multiplicities.insert(next, count + 1);
             self.terms.insert(term, next);
         }
+        Ok(())
     }
 
     fn frequency(&self, term: &[u8]) -> i128 { self.terms.get(term).copied().unwrap_or_default() }
@@ -917,24 +919,29 @@ impl CorpusEpochs {
         }
     }
 
-    fn empty(cut: SampleCut) -> Self { Self::from_corpus(cut, CorpusDelta::default()).expect("zero corpus") }
+    fn empty(cut: SampleCut) -> Self { Self::seeded(cut, CorpusDelta::default()) }
 
+    #[allow(clippy::expect_used, reason = "A history starts with a sample and pruning keeps one; `validate` refuses a decoded history without any.")]
     fn first(&self) -> Version { self.documents.values.first().expect("a corpus has document statistics") }
 
     /// Seeds a new projection or place from its complete admitted corpus.
     pub fn from_corpus(cut: impl Into<SampleCut>, corpus: CorpusDelta) -> Result<Self> {
         let cut = cut.into();
+        let result = Self::seeded(cut, corpus);
+        result.validate(cut.at)?;
+        Ok(result)
+    }
+
+    fn seeded(cut: SampleCut, corpus: CorpusDelta) -> Self {
         let terms = corpus.frequencies.iter().filter(|(_, freq)| **freq >= FREQUENT_TERM_THRESHOLD)
             .map(|(term, &freq)| (term.clone(), AxisHistory::new(cut, Some(freq)))).collect();
-        let result = Self {
+        Self {
             through: cut.at,
             live: Some(Sampled { clock: cut.clock, value: LiveCorpus::new(corpus.documents, corpus.length, corpus.frequencies) }),
             documents: AxisHistory::new(cut, corpus.documents),
             length: AxisHistory::new(cut, corpus.length),
             terms,
-        };
-        result.validate(cut.at)?;
-        Ok(result)
+        }
     }
 
     pub fn apply(&self, cut: impl Into<SampleCut>, delta: CorpusDelta, floor: Version) -> Result<Self> {
@@ -960,7 +967,7 @@ impl CorpusEpochs {
         for (term, change) in delta.frequencies {
             let previous = counts.frequency(&term);
             let live = add_count(previous, change)?;
-            if change != 0 { counts.set_frequency(term.clone(), previous, live); }
+            if change != 0 { counts.set_frequency(term.clone(), previous, live)?; }
             if let Some(axis) = next.terms.get_mut(&term) {
                 advance_frequency(axis, cut, live);
                 axis.prune(floor);

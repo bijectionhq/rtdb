@@ -76,8 +76,8 @@ impl<T: AxisValue> Node<T> {
         }
     }
 
+    #[allow(clippy::expect_used, reason = "`less` took `removed` off the smallest count below this node, so it fits both children.")]
     fn children(&self, left: &Arc<Self>, right: &Arc<Self>) -> (Arc<Self>, Arc<Self>) {
-        // The parent minimum already established that its subtraction fits both children.
         (Self::less(left, self.removed).expect("left sample minimum"),
          Self::less(right, self.removed).expect("right sample minimum"))
     }
@@ -103,7 +103,8 @@ impl<T: AxisValue> Node<T> {
     fn subtract(node: &Arc<Self>, samples: &RangeInclusive<Version>, amount: i128) -> Result<Arc<Self>> {
         if node.last < *samples.start() || node.first > *samples.end() { return Ok(Arc::clone(node)); }
         if samples.contains(&node.first) && samples.contains(&node.last) { return Self::less(node, amount); }
-        let Contents::Branch(left, right) = &node.contents else { unreachable!("partially covered branch"); };
+        // One sample has one version, so an overlap covers it.
+        let Contents::Branch(left, right) = &node.contents else { return Self::less(node, amount); };
         let (left, right) = node.children(left, right);
         Ok(Self::branch(Self::subtract(&left, samples, amount)?, Self::subtract(&right, samples, amount)?))
     }
@@ -111,7 +112,7 @@ impl<T: AxisValue> Node<T> {
     fn keep(node: &Arc<Self>, samples: &RangeInclusive<Version>) -> Option<Arc<Self>> {
         if node.last < *samples.start() || node.first > *samples.end() { return None; }
         if samples.contains(&node.first) && samples.contains(&node.last) { return Some(Arc::clone(node)); }
-        let Contents::Branch(left, right) = &node.contents else { unreachable!("partially covered branch"); };
+        let Contents::Branch(left, right) = &node.contents else { return Some(Arc::clone(node)); };
         let (left, right) = node.children(left, right);
         match (Self::keep(&left, samples), Self::keep(&right, samples)) {
             (Some(left), Some(right)) => Some(Self::branch(left, right)),
@@ -130,9 +131,9 @@ impl<T: AxisValue> Node<T> {
         }
     }
 
-    fn first_after(&self, at: Version) -> Version {
-        if at < self.first { return self.first; }
-        let Contents::Branch(left, right) = &self.contents else { unreachable!("an axis has a later sample"); };
+    fn first_after(&self, at: Version) -> Option<Version> {
+        if at < self.first { return Some(self.first); }
+        let Contents::Branch(left, right) = &self.contents else { return None; };
         if at < left.last { left.first_after(at) } else { right.first_after(at) }
     }
 
@@ -161,7 +162,7 @@ impl<T: AxisValue> Samples<T> {
     }
 
     pub(super) fn first_after(&self, at: Version) -> Option<Version> {
-        self.0.as_ref().filter(|node| at < node.last).map(|node| node.first_after(at))
+        self.0.as_ref()?.first_after(at)
     }
 
     pub(super) fn insert(&mut self, at: Version, sample: Sampled<T>) {

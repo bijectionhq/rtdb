@@ -2,6 +2,7 @@
 //! Behavioural spec: dev/doc/fts.allium.
 #![forbid(unsafe_code)]
 #![cfg_attr(not(test), deny(clippy::disallowed_types))]
+#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
 
 mod stop_words;
 pub mod errors;
@@ -10,7 +11,6 @@ pub mod score;
 pub mod spec;
 
 use std::borrow::Cow;
-use std::fmt::Write;
 use unicode_normalization::UnicodeNormalization;
 use unicode_segmentation::UnicodeSegmentation;
 
@@ -62,9 +62,8 @@ impl Language {
     }
 
     fn strip_elision(self, word: &str) -> &str {
-        let Some(apostrophe) = word.find(['\'', '\u{2019}']) else { return word; };
-        if self.elisions().binary_search(&&word[..apostrophe]).is_err() { return word; }
-        &word[apostrophe + word[apostrophe..].chars().next().map_or(0, char::len_utf8)..]
+        let Some((elision, rest)) = word.split_once(['\'', '\u{2019}']) else { return word; };
+        if self.elisions().binary_search(&elision).is_ok() { rest } else { word }
     }
 }
 
@@ -110,6 +109,7 @@ impl Analyzer {
         })
     }
 
+    #[allow(clippy::expect_used, reason = "`ANALYZERS` lists every variant with every language, so each analyzer has a name.")]
     pub fn name(self) -> &'static str {
         ANALYZERS.iter().find(|(_, known)| *known == self).map(|&(name, _)| name).expect("every analyzer is named")
     }
@@ -193,7 +193,7 @@ fn bounded_token(token: &str, output: &mut impl TokenOutput) {
             output.end_token();
             length = 0;
         }
-        output.write_char(character).unwrap();
+        output.push(character);
         length += character.len_utf8();
     }
     output.end_token();
@@ -201,15 +201,19 @@ fn bounded_token(token: &str, output: &mut impl TokenOutput) {
 
 fn simple_tokens(text: &str, mut output: impl TokenOutput) {
     let words = text.split(|character: char| !character.is_alphanumeric()).filter(|word| !word.is_empty());
+    let mut lowered = String::new();
     for word in words {
         if word.is_ascii() {
-            for token in word.as_bytes().chunks(MAX_TOKEN_BYTES) {
-                let mut lowered = [0; 256];
-                for chunk in token.chunks(lowered.len()) {
-                    for (lower, byte) in lowered.iter_mut().zip(chunk) { *lower = byte.to_ascii_lowercase(); }
-                    output.write_str(std::str::from_utf8(&lowered[..chunk.len()]).expect("ASCII word")).unwrap();
-                }
+            let mut rest = word;
+            while !rest.is_empty() {
+                // Every offset in an ASCII word is a character boundary, so only a shorter rest has no split.
+                let (token, after) = rest.split_at_checked(MAX_TOKEN_BYTES).unwrap_or((rest, ""));
+                lowered.clear();
+                lowered.push_str(token);
+                lowered.make_ascii_lowercase();
+                output.push_str(&lowered);
                 output.end_token();
+                rest = after;
             }
             continue;
         }
@@ -221,7 +225,7 @@ fn simple_tokens(text: &str, mut output: impl TokenOutput) {
                 output.end_token();
                 length = 0;
             }
-            output.write_char(character).unwrap();
+            output.push(character);
             length += character.len_utf8();
         };
         if word.contains('Σ') {
@@ -233,7 +237,11 @@ fn simple_tokens(text: &str, mut output: impl TokenOutput) {
     }
 }
 
-trait TokenOutput: Write {
+trait TokenOutput {
+    fn push_str(&mut self, text: &str);
+
+    fn push(&mut self, character: char) { self.push_str(character.encode_utf8(&mut [0; 4])); }
+
     fn end_token(&mut self);
 }
 
@@ -242,14 +250,9 @@ struct TokenVisitor<F> {
     visit: F,
 }
 
-impl<F> Write for TokenVisitor<F> {
-    fn write_str(&mut self, text: &str) -> std::fmt::Result {
-        self.token.push_str(text);
-        Ok(())
-    }
-}
-
 impl<F: FnMut(&str)> TokenOutput for TokenVisitor<F> {
+    fn push_str(&mut self, text: &str) { self.token.push_str(text); }
+
     fn end_token(&mut self) {
         (self.visit)(&self.token);
         self.token.clear();
@@ -269,11 +272,9 @@ impl TokenCount {
     pub fn is_empty(self) -> bool { self.len == 0 }
 }
 
-impl Write for TokenCount {
-    fn write_str(&mut self, _text: &str) -> std::fmt::Result { Ok(()) }
-}
-
 impl TokenOutput for &mut TokenCount {
+    fn push_str(&mut self, _text: &str) {}
+
     fn end_token(&mut self) { self.len += 1; }
 }
 
@@ -282,14 +283,9 @@ struct CountedTokens<'a, F> {
     visitor: TokenVisitor<F>,
 }
 
-impl<F> Write for CountedTokens<'_, F> {
-    fn write_str(&mut self, text: &str) -> std::fmt::Result {
-        self.count.write_str(text)?;
-        self.visitor.write_str(text)
-    }
-}
-
 impl<F: FnMut(&str)> TokenOutput for CountedTokens<'_, F> {
+    fn push_str(&mut self, text: &str) { self.visitor.push_str(text); }
+
     fn end_token(&mut self) {
         self.count.len += 1;
         self.visitor.end_token();

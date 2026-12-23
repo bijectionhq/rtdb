@@ -45,6 +45,7 @@ impl<Q> Scorer<Q> {
 
 impl Scorer {
     /// The corpus frequencies are in the order of `terms`, which includes any admitted expansions.
+    #[allow(clippy::indexing_slicing, reason = "An operand index of a query is below its number of terms.")]
     pub fn new(query: Query, terms: impl IntoIterator<Item = String>, statistics: &TextStatistics) -> Self {
         let absent = statistics.term_idf(0);
         let mut idfs: Vec<_> = (0..query.terms().len()).map(|term| {
@@ -72,6 +73,7 @@ impl Scorer {
         self.score_document(|visit| self.query().analyzer().visit_counted_tokens(text, visit).len())
     }
 
+    #[allow(clippy::indexing_slicing, reason = "An operand index of a query is below its number of terms.")]
     fn score_document(&self, visit: impl FnOnce(&mut dyn FnMut(&str)) -> usize) -> f64 {
         if self.query().has_patterns() {
             let mut matched = BTreeMap::<String, u32>::new();

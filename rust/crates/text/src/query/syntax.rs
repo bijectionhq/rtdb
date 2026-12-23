@@ -40,6 +40,7 @@ impl Expr {
         }
     }
 
+    #[allow(clippy::indexing_slicing, reason = "The parser gave this query's expression only indexes of its own terms and phrases, and the slices hold one item for each.")]
     pub(super) fn matches(&self, frequencies: &[u32], phrases: &[bool]) -> bool {
         match self {
             Self::Term(index) => frequencies[*index] != 0,
@@ -62,6 +63,7 @@ impl Expr {
         }
     }
 
+    #[allow(clippy::indexing_slicing, reason = "The parser gave this query's expression only indexes of its own terms and phrases, and the slices hold one item for each.")]
     fn mark_scoring(&self, phrases: &[Vec<usize>], positive: bool, scoring: &mut [bool]) {
         match self {
             Self::Term(index) => scoring[*index] |= positive,
@@ -137,6 +139,7 @@ impl Wildcard {
 }
 
 // Only cells within the edit-distance band can produce an admitted match.
+#[allow(clippy::indexing_slicing, reason = "The parser admits at most `MAX_PATTERN_CHARS` characters, and every column stays within the word.")]
 fn fuzzy(word: &[char], distance: usize, token: &str) -> bool {
     if token.len() > (word.len() + distance) * 4 {
         return false;
@@ -192,16 +195,18 @@ fn lex(mut text: &str) -> Result<Vec<Lexeme<'_>>> {
     let mut tokens = Vec::new();
     loop {
         text = text.trim_start();
-        let Some(first) = text.chars().next() else {
+        let mut characters = text.chars();
+        let Some(first) = characters.next() else {
             return Ok(tokens);
         };
+        let after = characters.as_str();
         require(tokens.len() < MAX_CLAUSES * 2, "Search query has too many clauses")?;
-        let (token, bytes) = match first {
-            '(' => (Lexeme::Open, 1),
-            ')' => (Lexeme::Close, 1),
+        let (token, rest) = match first {
+            '(' => (Lexeme::Open, after),
+            ')' => (Lexeme::Close, after),
             '"' => {
-                let end = text[1..].find('"').ok_or_else(|| invalid("Unclosed search phrase"))? + 1;
-                (Lexeme::Phrase(&text[1..end]), end + 1)
+                let (phrase, rest) = after.split_once('"').ok_or_else(|| invalid("Unclosed search phrase"))?;
+                (Lexeme::Phrase(phrase), rest)
             },
             _ => {
                 let end = text
@@ -209,18 +214,18 @@ fn lex(mut text: &str) -> Result<Vec<Lexeme<'_>>> {
                         character.is_whitespace() || matches!(character, '(' | ')' | '"')
                     })
                     .unwrap_or(text.len());
-                let word = &text[..end];
+                let (word, rest) = text.split_at(end);
                 let token = match word {
                     "AND" => Lexeme::And,
                     "OR" => Lexeme::Or,
                     "NOT" => Lexeme::Not,
                     _ => Lexeme::Word(word),
                 };
-                (token, end)
+                (token, rest)
             },
         };
         tokens.push(token);
-        text = &text[bytes..];
+        text = rest;
     }
 }
 
@@ -388,19 +393,21 @@ impl Parser<'_> {
         let mut rest = word;
         while !rest.is_empty() {
             let end = rest.find(['*', '?']).unwrap_or(rest.len());
-            if end > 0 {
-                let words = normalize.tokens(&rest[..end]);
+            let (fragment, tail) = rest.split_at(end);
+            if !fragment.is_empty() {
+                let words = normalize.tokens(fragment);
                 let [word] = words.as_slice() else {
                     return Err(invalid("A wildcard fragment requires one normalized word"))
                 };
                 literal = true;
                 pattern.extend(word.chars());
             }
-            if let Some(operator) = rest.as_bytes().get(end).copied().map(char::from) {
+            let mut tail = tail.chars();
+            if let Some(operator) = tail.next() {
                 if operator != '*' || pattern.last() != Some(&'*') {
                     pattern.push(operator);
                 }
-                rest = &rest[end + 1..];
+                rest = tail.as_str();
             } else {
                 break;
             }

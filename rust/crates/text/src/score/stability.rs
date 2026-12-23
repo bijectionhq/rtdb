@@ -126,9 +126,10 @@ impl TextBounds {
     }
 
     fn proves_order(&self, candidates: &[TextCandidate], prefix: usize) -> bool {
-        let Some((last, retained)) = candidates[..prefix].split_last() else { return true; };
+        let (prefix, outsiders) = candidates.split_at(prefix);
+        let Some((last, retained)) = prefix.split_last() else { return true; };
         let Some((lower, mut upper)) = self.score(last) else { return false; };
-        for outsider in &candidates[prefix..] {
+        for outsider in outsiders {
             if outsider == last { continue; }
             if self.score(outsider).is_none_or(|(_, outside)| lower <= outside) { return false; }
         }
