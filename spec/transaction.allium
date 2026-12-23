@@ -1287,6 +1287,8 @@ invariant ALapsedTurnEndsExpiredWithNoEffect {
 -- Simple COPY reports readiness immediately after that error and extended COPY waits for Sync.
 -- Pgwire Parse registrations and portals belong to the live connection.
 -- A BEGIN releases every pgwire portal whose cursor was opened before it, so no row of another snapshot is shown inside the transaction.
+-- The write that starts the implicit transaction of a pipeline releases them in the same way, because the commit at Sync judges only what the transaction read.
+-- Queries of a pipeline without a write take one snapshot each, at their Bind. No commit rests on them.
 -- Portable session state (await floors, read points, tickets) is sealed under the pool's one session-state key, staged in the storage domain's key home in both key buckets before any node seals under it, so a record sealed on one node of a pool opens on every node of that pool and on no node of another pool.
 -- Every frontend of a node that seals portable state (Flight SQL tickets, native) seals under that one key through the node's session host.
 -- Flight SQL ends a transaction via EndTransaction with an explicit Commit or Rollback.

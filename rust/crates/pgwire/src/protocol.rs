@@ -410,7 +410,7 @@ impl ProtocolSession {
         writer.ready(self.ready()).await
     }
     fn options(&self) -> StatementOptions { StatementOptions::with_search_path(self.session.state().settings().search_path().to_vec()) }
-    fn begin_implicit(&mut self, read_only: Option<bool>) -> Result<()> { if self.session.state().status() != TransactionStatus::Idle { return Ok(()); } let mut settings = rtdb_session::session::TransactionSettings::default(); settings.access = read_only.map(|read_only| if read_only { rtdb_session::session::AccessSettings::ReadOnly(Default::default()) } else { rtdb_session::session::AccessSettings::ReadWrite(Default::default()) }); self.session.state_mut().begin_with(settings)?; self.implicit = true; Ok(()) }
+    fn begin_implicit(&mut self, read_only: Option<bool>) -> Result<()> { if self.session.state().status() != TransactionStatus::Idle { return Ok(()); } let mut settings = rtdb_session::session::TransactionSettings::default(); settings.access = read_only.map(|read_only| if read_only { rtdb_session::session::AccessSettings::ReadOnly(Default::default()) } else { rtdb_session::session::AccessSettings::ReadWrite(Default::default()) }); self.session.state_mut().begin_with(settings)?; self.implicit = true; if read_only == Some(false) { self.drop_earlier_reads(); } Ok(()) }
     fn end_transaction(&mut self) { self.retired.append(&mut self.portals); self.implicit = false; self.transaction_generation = self.transaction_generation.wrapping_add(1); }
     /// Drops the portals that hold rows from before the transaction that begins. Another snapshot gave those rows, and a
     /// commit does not judge them. A portal that has read nothing stays.

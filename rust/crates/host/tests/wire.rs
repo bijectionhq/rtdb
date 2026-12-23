@@ -2305,6 +2305,31 @@ async fn a_portal_that_read_before_a_transaction_shows_no_row_inside_it() {
 }
 
 #[tokio::test]
+async fn a_portal_that_read_before_the_write_of_its_pipeline_shows_no_row_after_it() {
+    let running = Running::start(ServerConfig::default(), None).await;
+    let mut client = Client::connect(&running.server, None).await;
+    assert_eq!(tags(&client.query("INSERT INTO docs (_id, v) VALUES (1, 10)").await), b"CZ");
+    for (name, sql) in [("read", "SELECT v FROM docs"), ("write", "INSERT INTO docs (_id, v) VALUES (2, 20)")] {
+        client.parse(name, sql, &[]).await;
+        client.bind(name, name).await;
+    }
+    client.execute("write", 0).await;
+    client.execute("read", 0).await;
+    client.send(b'S', &[]).await;
+    let refused = client.through(b'Z').await;
+    assert_eq!(tags(&refused), b"1212CEZ");
+    assert_eq!(error_fields(&refused[5].1).1, "no such portal");
+    client.bind("write", "write").await;
+    client.execute("write", 0).await;
+    client.bind("read", "read").await;
+    client.execute("read", 0).await;
+    client.send(b'S', &[]).await;
+    assert_eq!(tags(&client.through(b'Z').await), b"2C2DDCZ", "a read that is bound after the write is in its transaction");
+    drop(client);
+    running.stop().await;
+}
+
+#[tokio::test]
 async fn nested_simple_prepare_reports_a_later_execute_error_in_the_normalized_message() {
     let running = Running::start(ServerConfig::default(), None).await;
     let mut client = Client::connect(&running.server, None).await;

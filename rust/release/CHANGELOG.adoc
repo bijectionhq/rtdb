@@ -357,6 +357,9 @@ It showed rows of its own older snapshot, and the commit did not check that they
 `BEGIN` now closes such a portal, and its execution is refused as `no such portal`.
 Bind it again inside the transaction.
 
+The first `INSERT`, `UPDATE` or `DELETE` of a pipeline outside a transaction closes such a portal too, because the commit at Sync did not check its rows either.
+A pipeline that binds, describes and executes each statement in turn does not change.
+
 === Other SQL answers that change
 
 Numbers:
