@@ -1746,7 +1746,7 @@ Status of every theorem here: proof written, not yet checked. Lean has not run o
 
 | Case | What the model does | Where |
 | --- | --- | --- |
-| Two groups in flight | Both requests are taken by the log before anything is applied | `GroupsInFlight.two_in_flight`, over Logkeeper `both_written` and `two_in_flight_over_logkeeper` |
+| Two groups in flight | Both requests are taken by the log before anything is applied. The witness starts from a writer that is `Ready` over an empty journal, not from its claim of the database | `GroupsInFlight.two_in_flight`, over Logkeeper `both_written` and `two_in_flight_over_logkeeper` |
 | The log ends inside a group | A group can be several keeper packets, each taken whole (`append_group_ranges`). It stays in flight until its own end is applied | `Controls.applied_inside_a_group` |
 | A group failed and nobody holds it or those behind it | They leave the flight, and the next submission goes out from the last end that stands | `Controls.absent_groups_go_again` |
 | A group may be held | The writer sends nothing until a fresh head. Then it replays through that head, so it finds the part of the burst that landed | `Controls.recovery_finds_the_first_group` |
@@ -1771,17 +1771,17 @@ Status of every theorem here: proof written, not yet checked.
 
 | What the client may rely on | Theorem | What it needs |
 | --- | --- | --- |
-| Every send of my write was answered `NOT_APPLIED`. Then no later log holds it, whatever crashes, recoveries and other writers follow | `NotTaken.not_taken_stays_out`, `key_stays_undecided` | An answer for each send. A send that is still on its way is not covered |
+| Every send of my write was answered `NOT_APPLIED`. Then no later log holds it, whatever crashes, recoveries and other writers follow | `NotTaken.not_taken_stays_out`, `key_stays_undecided` | An answer for each send. A send that is still on its way is not covered. For a send that the members refused also the premise `RefusedStaysOut` |
 | My write or my closing request was refused with a recorded cut. Then nothing under this key ever applies | `NotTaken.refused_stays_refused` | The recorded position is not given up by a declared loss |
 | After either of these I repeat the work under a new key, and it applies at most once | `NotTaken.one_payment` | The two rows above |
 
 | Where a write is told as not taken | What makes it true | Held by |
 | --- | --- | --- |
 | Refused before it is handed to the writer or to the log | Nothing was sent | **read** |
-| Each member of the log refused it | No member holds it: Logkeeper's `append_outcome` | **contract**: Verus `burst_step` (`write_state`), `writer_recovery` (`AttemptFailureKind::write_state`)<br>**missing**: a theorem of Logkeeper that such a packet stays out of the log of its segment, also after a member restarts and when its positions are used again |
+| Each member of the log refused it, or an earlier packet of the same writer, on the only attempt. Logkeeper's `WriteError::Definite` says exactly this. A timeout, a lost reply, a repeat, or one member that took it is `Unknown` | The packet is in its writer's log and never in the history: no member holds it, and no end and no quorum reaches it | **contract**: Verus `append_landing` (`settle`), `burst_step` (`write_state`), `seat_recovery` (`AttemptFailureKind::write_state`)<br>**read**: `AppendFailure::of_verified` and `ended` pass on only a `Definite` that is no equivocation<br>**premise**: `NotTaken.RefusedStaysOut`, the words of Logkeeper's `RefusedPacket.refused_stays_out` at `03710213`, which the pin does not have yet and no Lean has checked. Without it the first row above does not hold for a refused packet |
 | The segment ended below it | No later log takes it from there: Logkeeper's `settle_append` | `NotTaken.excluded_is_settled` |
 | The answer to the client | No mark of an open send, and a definite reason | Link `write_told`: `behind_error`, `WriteState::effect` |
-| An earlier send is open | The exit marks its error `prior_use_unknown` | **missing** for the exits as a whole. `RaiseFloor`, `ReleaseFeedPin`, `PinFeed`, `Handoff`, `RotateGrantRoot` and `DecideLossHolds` lost the mark until their repair, so their `NOT_APPLIED` was not covered. They carry no key: a true one speaks of that call alone |
+| An earlier send is open | The exit marks its error `prior_use_unknown` | **missing** for the exits as a whole. `RaiseFloor`, `ReleaseFeedPin`, `PinFeed`, `Handoff`, `RotateGrantRoot` and `DecideLossHolds` lost the mark until `5de00f8e03` and `14fb960bd3`. Now the writer sets it once their record can stand, and `WriteRefused` carries it to `behind_error`. They carry no key: a true `NOT_APPLIED` speaks of that call alone |
 
 `NotTaken.a_landed_send_was_open` is the other side: if a send lands, no earlier `NOT_APPLIED` about it was true.
 
@@ -3865,7 +3865,7 @@ Within a group the first row hurts most.
 | | **Wrong answers** | | | | |
 | U10 | A request sent twice under one key is applied once, and both get the first answer. | `KeptOutcome.a_decided_key_keeps_its_outcome` (Q3) | in part: `decided_once`, `receipt_step` | P1, P3, P4, T3; a root keeps the receipts of the head that it was written for | `concurrent_transactions_with_one_idempotency_key_commit_once_and_both_report_it`; no simulation oracle asserts it directly |
 | U11 | If a reply is lost, asking again gives the true outcome, and a doubt is told as a doubt. | `LostReply.lost_reply` (Q4) | in part: `fresh_cut`, `reply_inputs` | P1, P3, P4, T3 | `a_write_fenced_after_send_by_a_successor_after_silence_is_unknown_and_its_keyed_retry_applies_once`; `HostHistory.versionsHaveAuthors` |
-| U40 | If RTDB says that my write was not taken, it never appears later, and I can repeat it under a new key. | `NotTaken.not_taken_stays_out`, `NotTaken.refused_stays_refused`, `NotTaken.one_payment`, a part | in part: `burst_step`, `writer_recovery`, `refusal_effect`, link `write_told` | P1, P3; each exit marks an open send; Logkeeper keeps a packet that every member refused out of its log ([A write that was reported as not taken](#a-write-that-was-reported-as-not-taken)) | None that plays every exit |
+| U40 | If RTDB says that my write was not taken, it never appears later, and I can repeat it under a new key. | `NotTaken.not_taken_stays_out`, `NotTaken.refused_stays_refused`, `NotTaken.one_payment`, a part | in part: `burst_step`, `seat_recovery`, `refusal_effect`, link `write_told` | P1, P3; each exit marks an open send; `NotTaken.RefusedStaysOut`, Logkeeper's law of a later pin ([A write that was reported as not taken](#a-write-that-was-reported-as-not-taken)) | None that plays every exit |
 | U12 | A read shows one moment: every write up to it, and none after. | `CommittedRead.a_read_of_acknowledged_records`, `CommittedRead.nothing_else_is_shown` (Q9) | in part: `live_install`, `primary_walk`, `visible_slices`, `compaction_step` | P1, P2, P5, T1 | `HostHistory.exactCuts`, `HostHistory.currentIsOpen` |
 | U13 | A read of the present shows every write that was acknowledged before it began. | `ReadNode.a_head_read_sees_every_earlier_acknowledgement` (Q10) | in part: `replica_publication`, `fresh_cut` | P1, P3, P4, T1; a replica folds the next records of the log and nothing else | `Linearized.readsAboveFloor` in `sim.rs`; `fresh_reads_never_go_backwards_across_a_failover` |
 | U14 | Two transactions that conflict do not both commit. | `Port.guard_checks_actual_committed_slots`, `GuardAnswers.an_admitted_unchanged_guard_keeps_its_answer`, a part (Q8) | in part: `adapter_submit_judge`, `change_images`, `change_posting`, `change_reach` | P1, P6 | `HostHistory.incrementsFollow`; `typed_guard_competitor_version_accuracy_under_concurrent_writers_and_restarts` |
