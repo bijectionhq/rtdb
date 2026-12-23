@@ -1257,6 +1257,12 @@ class ControlPlaneShellTests(ShellCase):
             "record.fork_source != Some(expected_source)", ("false",),
         )
         self.check_rejected_replacements(
+            "fork-discard-fence", "a discard writes no birth record for a fork that already ended",
+            "ForkDisposition::Ended { .. } | ForkDisposition::Expired)) {\n            return Err(conflict());",
+            ("ForkDisposition::Ended { .. })) {\n            return Err(conflict());",
+             "ForkDisposition::Ended { .. } | ForkDisposition::Expired)) {"),
+        )
+        self.check_rejected_replacements(
             "fork-filter-opening", "fork filter lookup requires feed or current child read authority",
             "watch.confirm_fork_opening(&self.heads, &self.principal, id).await",
             ("Ok(())",),

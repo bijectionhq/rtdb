@@ -1788,6 +1788,24 @@ async fn discard_retires_the_unborn_child_once_and_records_the_fence() {
     ));
 }
 
+/// The disposal of an expired fork that was never born deletes its birth record and keeps its disposition.
+#[tokio::test]
+async fn a_discard_after_the_expiry_writes_no_birth_record() {
+    let (trace, acts, records, _) = harness((0, 0, Standing::default()));
+    let (cell, pool, child) = (Cell::new("c1"), Pool::new("p1"), Db(Uuid::from_u128(80)));
+    records.put_fork_disposition(&pool, child, None, &ForkDisposition::Expired).await.unwrap();
+    let target = ForkDiscardTarget {
+        parent: Db(Uuid::from_u128(79)),
+        cut: TerminalCut { position: 0, time_micros: None },
+        filtered: false,
+        feed_key: Vec::new(),
+    };
+    let refused = acts.discard_fork(child, ForkDiscard { reservation: [1; 32], decision: [2; 32] }, target).await.unwrap_err();
+    assert_eq!(refused.code, rtdb_log::errors::FORK_DISPOSITION);
+    assert!(records.named(&cell, child).await.unwrap().is_none());
+    assert!(trace.retired.lock().is_empty());
+}
+
 /// The attach chose pool `p2`, and the fork is marked while its head is still in `p1`. No Move takes a marked head and no
 /// name reaches the fork, so the mark would stand for good: the attach ends the fork instead.
 #[tokio::test]

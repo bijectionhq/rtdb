@@ -541,6 +541,11 @@ impl LifecycleActs {
             // The discard may come before any birth. An earlier preparation's record keeps its statement.
             ..NamedRecord::at_birth(None, None)
         };
+        // The disposal of a fork that ended may have deleted its birth record. No timer would end one that is written now.
+        let observed = self.records.fork_disposition(&self.pool, child).await?;
+        if matches!(&observed, Some(ended) if matches!(ended.value, ForkDisposition::Ended { .. } | ForkDisposition::Expired)) {
+            return Err(conflict());
+        }
         match self.records.create_named(&self.cell, child, &named).await? {
             CasOutcome::Applied(_) => {}
             CasOutcome::Conflict => {
@@ -554,7 +559,6 @@ impl LifecycleActs {
             }
         }
 
-        let observed = self.records.fork_disposition(&self.pool, child).await?;
         let prior = match observed.as_ref().map(|tagged| &tagged.value) {
             Some(ForkDisposition::Claimed { .. } | ForkDisposition::Attaching { .. } | ForkDisposition::Attached { .. }) => {
                 return Err(Anomaly::from_code(rtdb_cell_records::errors::FORK_ATTACH_SELECTED, "Attach owns the reserved fork"));
