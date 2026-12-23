@@ -624,7 +624,7 @@ class TransactionShellTests(ShellCase):
             ("the erase judge selects held versions by the unit posting set",
              "units.iter().filter_map(|unit| by_unit.get(unit.as_slice()))", "by_unit.values()"),
             ("hosted erase decisions recheck the posting candidates by the same membership",
-             "|carried| !carried.is_disjoint(units)", "|_| true"),
+             "if !units.is_disjoint(erased) {", "if true {"),
             ("a version's stored attachment digest is taken from its attachment cell",
              "Value::Binary(unit) => Some(UnitDigest::of(unit)), _ => None",
              "Value::Binary(_) => None, _ => None"),
@@ -652,6 +652,8 @@ class TransactionShellTests(ShellCase):
         for shell, law, original, mutants in (
             ("erased-units", "an erase by unit reads the postings of dropped tables and the rows of every generation",
              ".chain(dropped.iter().map(|name| (name, None)))", ("",)),
+            ("erased-units", "an erase by unit reads the postings of dropped tables and the rows of every generation",
+             "let within = !changed.contains(&row) &&", ("let within =",)),
             ("erased-units", "an erase by unit reads the postings of dropped tables and the rows of every generation",
              "unerased_carriers(unmasked_generation(view, &table, 0, events))", ("unerased_carriers(unmasked(view, &table, events))",)),
             ("held-image-erasure", "every file that can hold a version that a restore undid, or a row of an earlier table of the name, is searched by unit",

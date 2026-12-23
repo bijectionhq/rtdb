@@ -3,12 +3,53 @@
 use super::{*, lowering::{EngineOp, TypedBatch, erase_row, lower_onto, lowered}, part_room::{rows_to_read, units_left, versions_that_fit}};
 use rtdb_fold_persisted::persisted::{CarrierRead, Told};
 
-/// Every stored version, in every typed table, that carries one of `units` and that no erase already hides, over the
-/// rows each table's unit index names for them: the exact versions an erase by unit masks. A dropped table and an earlier
+/// What the erases of one batch find: the versions that they name, and how many more a row has than `versions` holds.
+#[derive(Default)]
+pub(super) struct UnitVersions {
+    pub versions: Vec<UnitVersion>,
+    pub beyond: BTreeMap<(TableName, Vec<u8>), usize>,
+}
+
+/// Every stored version, in every typed table, that carries a unit that `submit` erases and that no erase already hides, over
+/// the rows each table's unit index names for them: the exact versions an erase by unit masks. A dropped table and an earlier
 /// generation of a live one count, since their versions stay stored and an older instant still reads them.
-pub(super) fn unit_versions(view: &View<'_>, definitions: &BTreeMap<TableName, Defined>, units: &BTreeSet<Vec<u8>>) -> Result<Vec<UnitVersion>> {
+///
+/// A hold copies the image of each version, and a lift reads the hold of each copy, so those versions are read whole. Of any
+/// other row the erase needs the names alone. One that the batch changes itself has to be named in this record. Of the rest it
+/// takes no more versions than one record names: past that the judge leaves the row to later records
+/// ([`rtdb_typed::erase::parts`]).
+pub(super) fn unit_versions(view: &View<'_>, definitions: &BTreeMap<TableName, Defined>, submit: &adapter::Submit) -> Result<UnitVersions> {
+    use rtdb_typed::erase::parts::{ERASE_PART_BYTES, VERSION_BYTES};
+
+    let units = submit.erased_units();
     let ranges: Vec<KeyRange> = units.iter().map(|unit| index::unit_entries(unit)).collect();
-    carrying_versions(view, definitions, &ranges, |carried| !carried.is_disjoint(units))
+    let dropped = dropped_typed_tables(view, definitions);
+    let carrying = carrying_keys(view, definitions, &dropped, &ranges)?;
+    let copies = submit.erases_under_hold();
+    let whole = |name: &TableName| copies || name.is_legal_hold();
+    let (imaged, named): (Vec<_>, Vec<_>) = carrying.into_iter().partition(|(name, _, _)| whole(name));
+    let digests = std::sync::Arc::new(units.iter().map(|unit| rtdb_value::unit_digest::UnitDigest::of(unit).0).collect::<BTreeSet<_>>());
+    let changed: BTreeSet<_> = submit.rows().into_iter()
+        .chain(submit.removable().into_iter().filter_map(|(table, key)| Some((table, key?)))).collect();
+    let part = usize::try_from(ERASE_PART_BYTES / VERSION_BYTES).unwrap_or(usize::MAX).saturating_add(1);
+    let named = all_read(named.into_iter().flat_map(|(name, _, keys)| keys.into_iter().map(move |key| (name.clone(), key))).map(|row| {
+        let table = row.0.table_ref();
+        let iid = view.reads.entity_iid(&table, &entity_id(&row.1))?;
+        let within = !changed.contains(&row) && !rtdb_typed::erase::binding::is_system_table(&row.0);
+        let most = if within { part } else { usize::MAX };
+        let units = std::sync::Arc::clone(&digests);
+        Ok((row, view.reads.carriers(CarrierRead { table, iid, units, told: Told::Sought, most })?))
+    }));
+    let imaged = all_read(imaged.into_iter().map(|(name, defined, keys)| Ok((name, defined, points(view, &name.table_ref(), keys)?))));
+    let mut found = UnitVersions::default();
+    for ((table, key), carriers) in named? {
+        found.versions.extend(carriers.versions.iter().map(|(version, units)| UnitVersion {
+            table: table.clone(), key: key.clone(), version: *version, units: units.clone(), row: None, origin: version.version,
+        }));
+        if carriers.beyond != 0 { found.beyond.insert((table, key), carriers.beyond); }
+    }
+    for (name, defined, rows) in imaged? { carriers(view, name, defined, rows, &units, &mut found.versions)?; }
+    Ok(found)
 }
 
 /// Reads the protected cut's primary history using retained definitions from the typed registry.
@@ -224,23 +265,6 @@ fn dropped_typed_tables(view: &View<'_>, definitions: &BTreeMap<TableName, Defin
         .filter(|name| !definitions.contains_key(name) && dropped.contains(&Index::Units.of(name))).collect()
 }
 
-/// Every stored version, in every typed table, of the rows the `units` index entries in `ranges` name, that `carries`
-/// and that no erase already hides.
-///
-/// A drop and a new definition remove no posting, so the postings also name the rows of a dropped table and of an earlier
-/// generation. No whole table is read for them. A put of one carries no image: its definition is gone, and a hold takes the
-/// image from the evidence captured before the decision ([`retained_hold_versions`]).
-fn carrying_versions(
-    view: &View<'_>, definitions: &BTreeMap<TableName, Defined>, ranges: &[KeyRange], carries: impl Fn(&BTreeSet<Vec<u8>>) -> bool,
-) -> Result<Vec<UnitVersion>> {
-    let dropped = dropped_typed_tables(view, definitions);
-    let carrying = carrying_keys(view, definitions, &dropped, ranges)?;
-    let read = all_read(carrying.into_iter().map(|(name, defined, keys)| Ok((name, defined, points(view, &name.table_ref(), keys)?))))?;
-    let mut found = Vec::new();
-    for (name, defined, rows) in read { carriers(view, name, defined, rows, &carries, &mut found)?; }
-    Ok(found)
-}
-
 /// Each typed table, a dropped one without its definition, and the storage keys the `units` index entries in `ranges` name.
 /// Every erase by unit finds its rows here, so a database that lacks entries of inherited rows is refused before the seek.
 #[allow(clippy::type_complexity)]
@@ -257,10 +281,13 @@ fn carrying_keys<'d>(
     }))
 }
 
-/// Adds to `found` each version of the read `rows` of one table that `carries` and that no erase already hides.
+/// Adds to `found` each version of the read `rows` of one table that carries one of `erased` and that no erase already hides.
+///
+/// A put of a dropped table or an earlier generation shows no image: its definition is gone, and a hold takes the image from the
+/// evidence captured before the decision ([`retained_hold_versions`]).
 fn carriers(
     view: &View<'_>, name: &TableName, defined: Option<&Defined>, rows: Vec<(Vec<u8>, &[StoredEvent])>,
-    carries: &impl Fn(&BTreeSet<Vec<u8>>) -> bool, found: &mut Vec<UnitVersion>,
+    erased: &BTreeSet<Vec<u8>>, found: &mut Vec<UnitVersion>,
 ) -> Result<()> {
     let table = name.table_ref();
     let generation = view.meta().table(&table).map_or(0, |definition| definition.generation);
@@ -284,7 +311,7 @@ fn carriers(
                 StoredOperation::Delete(units) => (units.iter().map(<[u8]>::to_vec).collect(), None),
                 StoredOperation::Erase | StoredOperation::Redacted => continue,
             };
-            if carries(&units) {
+            if !units.is_disjoint(erased) {
                 let version = VersionAt { system_from: event.system_from, version: event.header().version().transaction_version().0, ordinal: event.header().ordinal() };
                 let origin = match &event.operation {
                     StoredOperation::Put(_) => rtdb_format::event::written_basis(&event).map_or(0, |basis| basis.position()),

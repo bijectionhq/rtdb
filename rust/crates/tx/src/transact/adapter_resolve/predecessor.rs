@@ -194,6 +194,8 @@ pub(super) struct ViewPredecessor<'view, 'reads> {
     witnesses: BTreeMap<Vec<u8>, WitnessCheck>,
     answers: BTreeMap<(Vec<u8>, [u8; 32]), WitnessCheck>,
     unit_versions: Vec<UnitVersion>,
+    /// How many more versions than `unit_versions` holds a row has that carry an erased unit.
+    unnamed_versions: BTreeMap<(TableName, Vec<u8>), usize>,
     hold_family: Option<std::sync::Arc<[adapter::FamilyHoldVersion]>>,
     /// The versions of `hold_family` and of `unit_versions` that one erase reads. A batch can hold many erases.
     family_lookup: std::sync::OnceLock<FamilyLookup>,
@@ -249,7 +251,7 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
             binding_time: Default::default(),
             binding_adoption: request.binding_adoption.clone(),
             unique_counts: BTreeMap::new(), scoped_holders: BTreeMap::new(), sought: BTreeMap::new(),
-            changes: BTreeMap::new(), indexed_guards: BTreeMap::new(), witnesses: BTreeMap::new(), answers: BTreeMap::new(), unit_versions: Vec::new(), erased: BTreeMap::new(),
+            changes: BTreeMap::new(), indexed_guards: BTreeMap::new(), witnesses: BTreeMap::new(), answers: BTreeMap::new(), unit_versions: Vec::new(), unnamed_versions: BTreeMap::new(), erased: BTreeMap::new(),
             hold_family: request.hold_family.clone(), family_lookup: Default::default(),
             coverage: BTreeMap::new(), deadlines: BTreeMap::new(),
             has_open_ancestor: !view.meta().ancestors().is_empty() && !request.closed_ancestors,
@@ -282,7 +284,9 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
         predecessor.coverage = definition_coverage(view, &predecessor.definitions, submit)?;
         predecessor.read_guards(request, submit.selection_guards(), assigned, answer_replays, submit.rows())?;
         if submit.erases() {
-            predecessor.unit_versions = erasure::unit_versions(view, &predecessor.definitions, &submit.erased_units())?;
+            let found = erasure::unit_versions(view, &predecessor.definitions, submit)?;
+            predecessor.unit_versions = found.versions;
+            predecessor.unnamed_versions = found.beyond;
             let missing_erased: BTreeSet<_> = predecessor.unit_versions.iter()
                 .map(|version| (version.table.clone(), version.key.clone()))
                 .filter(|key| predecessor.definitions.contains_key(&key.0) && !predecessor.rows.contains_key(key))
@@ -775,6 +779,10 @@ impl Predecessor for ViewPredecessor<'_, '_> {
 
     fn unit_versions(&self) -> std::result::Result<&[UnitVersion], Refusal> {
         Ok(&self.unit_versions)
+    }
+
+    fn unnamed_versions(&self, table: &TableName, key: &[u8]) -> usize {
+        self.unnamed_versions.get(&(table.clone(), key.to_vec())).copied().unwrap_or(0)
     }
 
     fn erases_in_parts(&self) -> bool { true }

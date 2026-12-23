@@ -7801,6 +7801,27 @@ async fn a_fork_whose_row_has_a_long_history_takes_writes_again_after_an_erase_o
     assert!(!adapter_rows(&fork).await.iter().any(|(id, _)| id == b"ada"));
 }
 
+/// An erase by unit reads of a row with a long history the names of its versions and none of their contents.
+#[tokio::test(start_paused = true)]
+async fn an_erase_by_unit_of_a_row_with_a_long_history_reads_only_the_names_of_its_versions() {
+    const VERSIONS: u8 = 48;
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut root, root_epoch) = writer_with_history(&cell).await;
+    let long = vec![b'x'; 512 << 10];
+    for retry in 1..=VERSIONS {
+        let written = submission(&cell, &root, retry, vec![], vec![put_in_family(b"ada", &long, &[UNIT])]);
+        assert!(matches!(submit(&mut root, root_epoch, written).await.adapter, Some(Evidence::Applied { .. })));
+        if retry % 8 == 0 { root.flush_writer().flush().await.unwrap(); }
+    }
+    root.options.memory = rtdb_budget::memory::MemoryBudget::new(64 << 20);
+    let erase = submission(&cell, &root, VERSIONS + 1, vec![], vec![erase_unit(UNIT)]);
+    assert!(matches!(submit(&mut root, root_epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
+    let whole = usize::from(VERSIONS) * long.len();
+    assert!(root.options.memory.peak_bytes() < whole, "no read held the history: {}", root.options.memory.peak_bytes());
+    assert!(!adapter_rows(&root).await.iter().any(|(id, _)| id == b"ada"));
+}
+
 /// Unrun. A fork that fails before any record of its own names a row of its parent's erase refuses every write. Each attempt
 /// tells the operator, and the due that repeats it stands until one succeeds. A parked database is not woken for it.
 #[tokio::test(start_paused = true)]

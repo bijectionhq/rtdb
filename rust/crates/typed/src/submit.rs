@@ -1322,6 +1322,11 @@ impl Submit {
     /// Whether either branch erases by unit, which reads every typed table's versions of the erased units.
     pub fn erases(&self) -> bool { self.all_ops().any(|op| matches!(op, Mutation::Erase(_))) }
 
+    /// Whether an erase of either branch copies what it ends under a hold.
+    pub fn erases_under_hold(&self) -> bool {
+        self.all_ops().any(|op| matches!(op, Mutation::Erase(erase) if erase.hold.is_some()))
+    }
+
     pub fn owner_counter_settlement(&self) -> Option<&crate::owner_counter::Settlement> {
         match (self.ops.as_slice(), &self.alternative) {
             ([Mutation::SettleOwnerCounter(settlement)], None) => Some(settlement),
@@ -1968,6 +1973,9 @@ pub trait Predecessor: crate::erase::ErasedUnits {
     /// Every stored version, in every typed table, that carries one of the submission's erased units, sought through
     /// each table's unit index.
     fn unit_versions(&self) -> Result<&[UnitVersion], Refusal>;
+    /// How many versions of a row that carry an erased unit [`Self::unit_versions`] leaves out. Only a store that
+    /// [erases in parts](Self::erases_in_parts) leaves any out, and only of a row with more than one record names.
+    fn unnamed_versions(&self, _table: &TableName, _key: &[u8]) -> usize { 0 }
     /// Whether an erase of more versions than one record names may close its units and leave versions to later records
     /// ([`crate::erase::parts`]). Only a store that writes those records by itself answers true.
     fn erases_in_parts(&self) -> bool { false }

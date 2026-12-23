@@ -37,6 +37,8 @@ pub struct Carriers {
     pub versions: BTreeMap<VersionAt, BTreeSet<Vec<u8>>>,
     /// The units of every newer version. It is empty only where `versions` holds them all.
     pub later: BTreeSet<Vec<u8>>,
+    /// How many versions those are.
+    pub beyond: usize,
     /// The bytes that the read went through, held or not.
     pub read: u64,
 }
@@ -50,6 +52,7 @@ struct Gathered<'r> {
     floor: Option<Precedence>,
     held: BTreeMap<VersionAt, (Precedence, BTreeSet<Vec<u8>>)>,
     later: BTreeSet<Vec<u8>>,
+    beyond: usize,
     /// The floor rose after a version was given up, so one that counts may be missing.
     short: bool,
     /// The bytes that `held` and `later` take.
@@ -59,7 +62,7 @@ struct Gathered<'r> {
 
 impl<'r> Gathered<'r> {
     fn above(read: &'r CarrierRead, floor: Option<Precedence>) -> Self {
-        Self { read, floor, held: BTreeMap::new(), later: BTreeSet::new(), short: false, bytes: 0, visited: 0 }
+        Self { read, floor, held: BTreeMap::new(), later: BTreeSet::new(), beyond: 0, short: false, bytes: 0, visited: 0 }
     }
 
     fn take(&mut self, event: &StoredEvent) -> Result<()> {
@@ -89,6 +92,7 @@ impl<'r> Gathered<'r> {
         let at = VersionAt { system_from: header.system_from, version: header.version().transaction_version().0, ordinal: header.ordinal() };
         self.held.insert(at, (precedence, told));
         if self.held.len() > self.read.most.max(1) && let Some((_, (_, units))) = self.held.pop_last() {
+            self.beyond += 1;
             self.bytes = self.bytes.saturating_sub(held_bytes(&units));
             for unit in units {
                 let bytes = unit_bytes(&unit);
@@ -100,7 +104,7 @@ impl<'r> Gathered<'r> {
 
     fn into_carriers(self) -> Carriers {
         let versions = self.held.into_iter().map(|(at, (_, units))| (at, units)).collect();
-        Carriers { versions, later: self.later, read: self.visited }
+        Carriers { versions, later: self.later, beyond: self.beyond, read: self.visited }
     }
 }
 
@@ -211,7 +215,7 @@ mod tests {
         let events: Vec<_> = (1..=100_000_u64).rev().map(|at| put(at, if at % 2 == 0 { &[b"gone"] } else { &[b"gone", b"other"] })).collect();
         let found = gather(&read(&[b"gone"], Told::Sought, 3), &events);
         assert_eq!(times(&found), [1, 2, 3]);
-        assert_eq!(found.later, [b"gone".to_vec()].into());
+        assert_eq!((found.later, found.beyond), ([b"gone".to_vec()].into(), 99_997));
         let sought = read(&[b"gone"], Told::Every, 3);
         assert_eq!(gather(&sought, &events).later, [b"gone".to_vec(), b"other".to_vec()].into());
         let mut gathered = Gathered::above(&sought, None);
@@ -233,7 +237,7 @@ mod tests {
             // The erase follows the put of its own time.
             events[place].position = Some(EventPosition { transaction: TxId(5), ordinal: 1 });
             let found = gather(&read(&[b"gone"], Told::Sought, 2), &events);
-            assert_eq!((times(&found), found.later.len()), (vec![6, 7], 1), "the erase is read after {place} versions");
+            assert_eq!((times(&found), found.later.len(), found.beyond), (vec![6, 7], 1, 2), "the erase is read after {place} versions");
             let all = gather(&read(&[b"gone"], Told::Sought, 4), &events);
             assert_eq!((times(&all), all.later.len()), (vec![6, 7, 8, 9], 0));
             events.remove(place);

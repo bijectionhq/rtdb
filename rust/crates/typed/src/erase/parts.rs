@@ -58,7 +58,11 @@ pub fn names_only_changed(writes: &[Write]) -> bool {
 /// `starts` are the positions in `writes` where each operation of the batch begins, and follow. `None` leaves both as they are.
 ///
 /// The rest of the batch stays whole: only the names of the rows can wait, since the closed units already hide them.
-pub fn leave<'a>(writes: &mut Vec<Write>, starts: impl IntoIterator<Item = &'a mut usize>, budget: u64) -> Option<Left> {
+/// `beyond` counts the versions of a row that its erase does not name. A row has some only where the ones that it names take more
+/// than `budget`, so such a row always leaves unless the batch changes it.
+pub fn leave<'a>(
+    writes: &mut Vec<Write>, starts: impl IntoIterator<Item = &'a mut usize>, budget: u64, beyond: impl Fn(&TableName, &[u8]) -> usize,
+) -> Option<Left> {
     if writes.iter().map(bytes).fold(0, u64::saturating_add) <= budget { return None; }
     let changed = changed(writes);
     let mut left = Left::default();
@@ -70,7 +74,7 @@ pub fn leave<'a>(writes: &mut Vec<Write>, starts: impl IntoIterator<Item = &'a m
         let Write::Erase { table, key, versions, .. } = write else { return true };
         let row = (table.clone(), key.clone());
         if changed.contains(&row) { return true; }
-        left.versions += versions.len();
+        left.versions = left.versions.saturating_add(versions.len()).saturating_add(beyond(table, key));
         left.rows.insert(row);
         taken += 1;
         false
@@ -112,14 +116,15 @@ mod tests {
     #[test]
     fn a_batch_leaves_rows_to_later_records_only_past_the_budget() {
         let whole = vec![put(b"kept"), erase(b"a", 2), erase(b"b", 1)];
+        let (none, a) = (|_: &TableName, _: &[u8]| 0, rtdb_value::place::row_key(b"p", b"a"));
         let size: u64 = whole.iter().map(bytes).sum();
         let mut writes = whole.clone();
-        assert_eq!(leave(&mut writes, [], size), None);
+        assert_eq!(leave(&mut writes, [], size, none), None);
         assert_eq!(writes, whole);
-        let left = leave(&mut writes, [], size - 1).unwrap();
-        assert_eq!((left.versions, left.rows.len()), (3, 2));
+        let left = leave(&mut writes, [], size - 1, |_, key| usize::from(key == a) * 7).unwrap();
+        assert_eq!((left.versions, left.rows.len()), (10, 2), "those that the erase of a row does not name count too");
         assert_eq!(writes, [put(b"kept")]);
-        assert_eq!(leave(&mut writes, [], 0), None, "a batch that names no row leaves none");
+        assert_eq!(leave(&mut writes, [], 0, none), None, "a batch that names no row leaves none");
     }
 
     /// The erase comes between two other operations, and the batch puts one of its rows again.
@@ -128,7 +133,7 @@ mod tests {
         let mut writes = vec![put(b"first"), erase(b"a", 1), erase(b"again", 1), erase(b"b", 1), put(b"again"), put(b"last")];
         let mut starts = [0, 1, 4, 5, 6];
         assert!(!names_only_changed(&writes));
-        let left = leave(&mut writes, &mut starts, 0).unwrap();
+        let left = leave(&mut writes, &mut starts, 0, |_, _| 0).unwrap();
         assert_eq!(writes, [put(b"first"), erase(b"again", 1), put(b"again"), put(b"last")]);
         assert_eq!(starts, [0, 1, 2, 3, 4]);
         assert!(names_only_changed(&writes));

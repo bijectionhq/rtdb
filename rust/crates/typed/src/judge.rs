@@ -2091,10 +2091,17 @@ fn materialize<'v, V: Predecessor>(
     // nothing else here changes. They also settle what those rows were charged, so a bound still counts them here.
     let mut cancelled = cancellations.cancelled;
     let left = if view.erases_in_parts() && !erasures.is_empty() {
-        crate::erase::parts::leave(&mut writes, mutation_starts.iter_mut().map(|(_, start)| start), crate::erase::parts::ERASE_PART_BYTES)
+        crate::erase::parts::leave(
+            &mut writes, mutation_starts.iter_mut().map(|(_, start)| start), crate::erase::parts::ERASE_PART_BYTES,
+            |table, key| view.unnamed_versions(table, key),
+        )
     } else {
         None
     };
+    // A row named here is named whole, or this record would leave versions that no later one is owed for.
+    if writes.iter().any(|write| matches!(write, Write::Erase { table, key, .. } if view.unnamed_versions(table, key) != 0)) {
+        return Err(Refusal::EvidenceUnavailable);
+    }
     if let Some(left) = &left {
         let dropped: BTreeSet<_> = overlay.fresh.iter().map(TableName::table_ref).collect();
         cancelled.retain(|ended| dropped.contains(&ended.address.key.table)

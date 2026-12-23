@@ -1467,7 +1467,8 @@ rule ClosedUnitsAreRemovedFromDataAndDerivedFilesByTheirLegalDeadline {
     -- An erase that would read more is refused as history-too-long: nothing applied, the request is not at fault, no repeat succeeds, and an incident names the database and the bytes.
     -- The limit ends when an erase no longer reads whole histories. The later parts of an erase, the resolutions of a family member and an erase by id no longer do.
     -- An erase by id reads what stands of its row, and of the older versions only the labels under which they were shown and the place where they stood. One mark hides them all.
-    -- The first record of an erase by unit still does, and so does an erase by id in a SQL table that is placed by a column and has a text index.
+    -- The first record of an erase by unit reads the names of versions alone, and of a row that nothing else in the batch changes no more than one record names. The later records find the rest.
+    -- Two reads stay whole: the versions of an erase under a hold, which copies their images, and an erase by id in a SQL table that is placed by a column and has a text index.
     -- The rows that an erase writes count as unpublished like any others, so a database whose limit is full flushes in the turn of the erase and then takes it, before any later write.
     when: ErasePassReached(erase)
     ensures:
