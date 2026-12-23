@@ -10,7 +10,7 @@ use futures::{StreamExt, stream};
 use logkeeper_contract::effects::WallTime;
 use logkeeper_contract::Refusal;
 use crate::protocol::proto::{self, Empty, head_evidence::Head as Kind, refusal::{GoneCause, Reason}};
-use crate::protocol::{Outcome as Reply, gone, seal_evidence::seal_evidence};
+use crate::protocol::{Outcome as Reply, Verb, gone, seal_evidence::seal_evidence, status::RefusalVerbExt as _};
 use rtdb_adapter_api::evidence::recovery_certificate::{Observation, seal_regional_head};
 use rtdb_auth::{AccessTarget, LabelCoverage, Principal, Right, TrustRootLookup};
 use rtdb_cell::head_access::{AdmittedDatabase, Binding, FootprintAudience, ForkFilterReader, ForkOpening, HeadAccess, SealedChangesReader, Served};
@@ -285,7 +285,7 @@ fn authorize_whole_name(principal: &Principal, name: Option<&str>, right: Right)
 }
 
 pub fn refused(reason: Reason) -> Kind {
-    Kind::Refusal(proto::Refusal::new(reason, crate::protocol::RefusalEffect::NotApplied))
+    Kind::Refusal(proto::Refusal::for_verb(Verb::Heads, reason, true))
 }
 
 /// What a caller that opens a database is told of it.

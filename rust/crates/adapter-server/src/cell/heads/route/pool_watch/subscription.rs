@@ -431,7 +431,7 @@ impl Subscriber {
     fn rescan(&mut self, reason: Reason) {
         self.ended = true;
         self.emit(Event::Rescan(proto::SubscriptionRescan {
-            refusal: Some(proto::Refusal::new(reason, crate::protocol::RefusalEffect::NotApplied)),
+            refusal: Some(proto::Refusal::for_verb(Verb::PoolWatch, reason, true)),
         }));
     }
 

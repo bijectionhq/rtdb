@@ -1098,7 +1098,7 @@ pub async fn retained_footprint(
     if request.databases.is_empty() {
         let outcome = match backend.footprint_right() {
             Ok(()) => Outcome::Read(proto::RetainedFootprints::default()),
-            Err(reason) => Outcome::Refusal(proto::Refusal::new(reason, crate::protocol::RefusalEffect::NotApplied)),
+            Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::RetainedFootprint, reason, true)),
         };
         return Ok(UnaryAnswer::refused(proto::RetainedFootprintReply { outcome: Some(outcome) }));
     }

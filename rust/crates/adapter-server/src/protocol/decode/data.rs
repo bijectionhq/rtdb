@@ -19,7 +19,8 @@ use tonic_prost::{ProstCodec, ProstEncoder};
 use crate::protocol::fields::{Bound, MAX_HEADS, admit_page_limit, require, require_at_most, require_pair, require_token, table};
 use crate::protocol::interests::SealedInterests;
 use crate::protocol::read_step::{ReadAsks, ReadCut, ReadFault, judge};
-use crate::protocol::status::{RefusalEffect, internal_status, status_from_external, unappended_write_status, unsupported_status};
+use crate::protocol::Verb;
+use crate::protocol::status::{RefusalEffect, RefusalVerbExt as _, internal_status, status_from_external, unappended_write_status, unsupported_status};
 use rtdb_adapter_api::data::v1 as proto;
 
 /// Borrowed only for synchronous codec work. Never retain a large frame.
@@ -849,8 +850,8 @@ impl CensusBatch<'_> {
     pub fn refused(self, reason: &proto::refusal::Reason) -> Vec<proto::LogicalCensusEntry> {
         self.0.iter().map(|query| proto::LogicalCensusEntry {
             database_id: query.database_id.clone(),
-            outcome: Some(proto::logical_census_entry::Outcome::Refusal(proto::Refusal::new(
-                reason.clone(), crate::protocol::RefusalEffect::NotApplied,
+            outcome: Some(proto::logical_census_entry::Outcome::Refusal(proto::Refusal::for_verb(
+                Verb::LogicalCensus, reason.clone(), true,
             ))),
         }).collect()
     }

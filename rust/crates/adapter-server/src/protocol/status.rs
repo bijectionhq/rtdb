@@ -266,7 +266,7 @@ pub fn indeterminate_submit(reason: Reason) -> super::SubmitResult {
 }
 
 fn anomaly_effect(error: &Anomaly, default: RefusalEffect) -> RefusalEffect {
-    if error.prior_use_unknown() { RefusalEffect::MayHaveApplied } else { default }
+    told_of(effect::behind_error(error.prior_use_unknown(), default == RefusalEffect::MayHaveApplied))
 }
 
 /// Convert an [`Anomaly`] into a `tonic::Status` preserving its gRPC code, message, and
@@ -288,7 +288,8 @@ pub fn status_from_anomaly(error: Anomaly, effect: RefusalEffect) -> Status {
 pub fn status_from_verb_anomaly(verb: Verb, error: Anomaly, after_handoff: bool) -> Status {
     let reason = reason_for_anomaly(&error);
     let effect = anomaly_effect(&error, effect_for(verb, &reason, after_handoff));
-    let error = if verb.is_order() && effect == RefusalEffect::MayHaveApplied { error.with_prior_use_unknown() } else { error };
+    let key_open = effect::detail_leaves_key_open(verb.is_order(), effect == RefusalEffect::MayHaveApplied);
+    let error = if key_open { error.with_prior_use_unknown() } else { error };
     let base = rtdb_wire::grpc::anomaly(error);
     status_with_metadata(
         base.code(),

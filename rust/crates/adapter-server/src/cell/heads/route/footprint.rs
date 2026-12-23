@@ -68,9 +68,7 @@ impl BoundHeads {
             let entry = |outcome| proto::RetainedFootprintEntry { database_id, outcome: Some(outcome) };
             match answer {
                 Ok((footprint, release)) => UnaryAnswer::cleared(Cleared::unerasable(entry(Outcome::Footprint(footprint)), NoErasable::Footprint), release),
-                Err(reason) => UnaryAnswer::refused(entry(Outcome::Refusal(proto::Refusal::new(
-                    reason, crate::protocol::RefusalEffect::NotApplied,
-                )))),
+                Err(reason) => UnaryAnswer::refused(entry(Outcome::Refusal(proto::Refusal::for_verb(Verb::RetainedFootprint, reason, true)))),
             }
         }).buffered(IN_FLIGHT).collect().await;
         UnaryAnswer::batch(entries)
@@ -230,9 +228,7 @@ impl BoundHeads {
                     let (outcome, closure) = outcome.split();
                     UnaryAnswer::cleared(closure.over(entry(outcome)), release)
                 }
-                Err(reason) => UnaryAnswer::refused(entry(Outcome::Refusal(proto::Refusal::new(
-                    reason, crate::protocol::RefusalEffect::NotApplied,
-                )))),
+                Err(reason) => UnaryAnswer::refused(entry(Outcome::Refusal(proto::Refusal::for_verb(Verb::LogicalCensus, reason, true)))),
             }
         }).buffered(IN_FLIGHT).collect().await;
         UnaryAnswer::batch(entries)

@@ -48,6 +48,24 @@ pub(crate) fn write_behind(
     }
 }
 
+/// The write behind an error. `prior_use_unknown`: the error says that an earlier use of the key cannot be excluded;
+/// `open`: the verb and the reason leave open whether the write applied. Either is enough.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is MaybeHeld == (prior_use_unknown || open),
+        out is NotSent == !(prior_use_unknown || open),
+))]
+pub(crate) fn behind_error(prior_use_unknown: bool, open: bool) -> WriteState {
+    if prior_use_unknown || open { WriteState::MaybeHeld } else { WriteState::NotSent }
+}
+
+/// Whether the error detail of a refusal has to say that prior use of the key is unknown. A caller that reads only the
+/// detail of a refused order must not take the order for undone when the refusal leaves it open.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (order && may_have_applied)))]
+pub(crate) fn detail_leaves_key_open(order: bool, may_have_applied: bool) -> bool {
+    order && may_have_applied
+}
+
 /// Whether a submit session ends after a refusal. `unbound`: its writer binding serves no later request;
 /// `may_have_applied`: the refusal leaves open whether the request applied; `retry_is_final`: no retry of it applies.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

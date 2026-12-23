@@ -2,8 +2,8 @@
 // refusal-armed pins only on a definite NOT_APPLIED). The caller, `protocol::status::effect_for`, answers
 // what `WriteState::effect` says of the state that `write_behind` gives.
 use crate::class::{number, outcome_unknown, retry_is_final, told, unbinds, Class, Told};
-use crate::effect::{ends_session, feed_write, write_behind, FeedPin};
-use crate::table::{is_keyed_write, is_mutating, order_is_open, work, Verb};
+use crate::effect::{behind_error, detail_leaves_key_open, ends_session, feed_write, write_behind, FeedPin};
+use crate::table::{is_keyed_write, is_mutating, is_order, order_is_open, work, Verb};
 use crate::outcome::OutcomeEffect;
 use vstd::prelude::*;
 
@@ -53,6 +53,23 @@ pub fn every_order_over_a_database_is_one(verb: Verb)
 pub fn an_unknown_outcome_after_handoff_may_have_applied(ended_submit: bool, keyed: bool) {
     let effect = write_behind(ended_submit, false, keyed, true, true, true).effect();
     assert(effect is MayHaveApplied);
+}
+
+/// An error that cannot exclude an earlier use of its key is never told as NOT_APPLIED, whatever the verb and the reason say.
+pub fn an_error_with_unknown_prior_use_may_have_applied(open: bool) {
+    let effect = behind_error(true, open).effect();
+    assert(effect is MayHaveApplied);
+}
+
+/// The detail of a refused order and its effect agree: an open order never has a detail that says its key is unused.
+pub fn an_open_order_says_so_in_its_detail(verb: Verb, prior_use_unknown: bool, after: bool, unknown: bool)
+    requires work(verb) is ChangesByOrder,
+{
+    let by_verb = write_behind(false, order_is_open(verb, false), is_keyed_write(verb), is_mutating(verb), after, unknown).effect();
+    let effect = behind_error(prior_use_unknown, matches!(by_verb, OutcomeEffect::MayHaveApplied)).effect();
+    let detail = detail_leaves_key_open(is_order(verb), matches!(effect, OutcomeEffect::MayHaveApplied));
+    assert(effect is MayHaveApplied);
+    assert(detail);
 }
 
 /// A verb that neither mutates nor writes under a key always refuses definitely.
