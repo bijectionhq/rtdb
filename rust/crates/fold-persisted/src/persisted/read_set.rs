@@ -30,6 +30,7 @@ use tokio_util::sync::CancellationToken;
 
 mod account;
 mod believed;
+mod carriers;
 mod cells;
 mod charge;
 mod deadlines;
@@ -50,7 +51,7 @@ mod walk;
 #[cfg(test)]
 mod tests;
 
-pub use self::{deadlines::*, feed::*, footprint::*, histories::*, keys::*, prefetch::*, scan::*, seek::*, selection::SelectedPlaces, sources::AccountedRows, charge::history_bytes};
+pub use self::{carriers::{CarrierRead, Carriers, Told}, deadlines::*, feed::*, footprint::*, histories::*, keys::*, prefetch::*, scan::*, seek::*, selection::SelectedPlaces, sources::AccountedRows};
 use self::{account::Account, cells::*, charge::*, numbered::numbered, reader::*, selection::{Filtered, Selector}, sources::Sources, walk::*};
 
 /// What a resolve reads, fetched at one cut and charged to the batch's admission until it is applied.
@@ -59,7 +60,9 @@ pub struct ReadSet {
     cut: Cut,
     points: BTreeMap<(TableRef, Iid), Vec<StoredEvent>>,
     believed: BTreeMap<(TableRef, Iid), Vec<StoredEvent>>,
+    carriers: BTreeMap<CarrierRead, Carriers>,
     ranges: BTreeMap<(TableRef, Vec<u8>, Vec<u8>), Vec<(Vec<u8>, Vec<StoredEvent>)>>,
+    keys: BTreeMap<(TableRef, Vec<u8>, Vec<u8>), Vec<Vec<u8>>>,
     seeks: BTreeMap<(TableRef, Vec<u8>, Vec<u8>), Vec<(Vec<u8>, Vec<StoredEvent>)>>,
     counts: BTreeMap<(TableRef, CountRange), u64>,
     /// The rows each count counted ([`Self::dependencies`]).
@@ -79,7 +82,7 @@ impl From<Cut> for ReadSet {
 
 impl ReadSet {
     fn new(cut: Cut) -> Self {
-        Self { cut, points: BTreeMap::new(), believed: BTreeMap::new(), ranges: BTreeMap::new(), seeks: BTreeMap::new(), counts: BTreeMap::new(), counted: BTreeMap::new(), receipts: BTreeMap::new(),
+        Self { cut, points: BTreeMap::new(), believed: BTreeMap::new(), carriers: BTreeMap::new(), ranges: BTreeMap::new(), keys: BTreeMap::new(), seeks: BTreeMap::new(), counts: BTreeMap::new(), counted: BTreeMap::new(), receipts: BTreeMap::new(),
             batch_times: BTreeMap::new(), coverages: BTreeMap::new(), settled_deadlines: BTreeMap::new(), reaction_keys: None, reaction_layouts: BTreeMap::new(), account: Account::EMPTY }
     }
 
@@ -102,7 +105,8 @@ impl ReadSet {
     ///   constraint group's shared count or a count of occupied places.
     ///
     /// It over-approximates: every read version counts, not only the one a predicate selected. Receipts are not rows of the
-    /// read, and no erase names a table definition.
+    /// read, and no erase names a table definition. A [`ReadKey::Carriers`] tells its units and no others, so the decision does
+    /// not depend on the rest, and the rows that a [`ReadKey::Keys`] leads to are reads of their own.
     pub fn dependencies(&self) -> BTreeSet<Vec<u8>> {
         let mut read = Dependencies::default();
         let (receipts, definitions) = (receipts_table(), crate::typed_definition::definitions());
@@ -112,6 +116,10 @@ impl ReadSet {
         let batches = batches_table();
         let named = |table: &TableRef| *table != receipts && *table != definitions && *table != batches && !folds.contains(table);
         for (table, iid) in self.points.keys().chain(self.believed.keys()).filter(|(table, _)| named(table)) { read.row(table, *iid); }
+        for (carried, found) in &self.carriers {
+            read.row(&carried.table, carried.iid);
+            read.units(found.versions.values().flatten().chain(&found.later).cloned());
+        }
         let histories = self.points.iter().chain(&self.believed).map(|((table, _), events)| (table, events.as_slice()))
             .chain(self.ranges.iter().chain(&self.seeks)
                 .flat_map(|((table, _, _), rows)| rows.iter().map(move |(_, events)| (table, events.as_slice()))));
@@ -144,7 +152,9 @@ impl ReadSet {
                 let row = (table.clone(), *iid);
                 self.believed.contains_key(&row) || self.points.contains_key(&row)
             }
+            ReadKey::Carriers(read) => self.carriers.contains_key(read),
             ReadKey::Range { table, lo, hi } => self.ranges.contains_key(&(table.clone(), lo.clone(), hi.clone())),
+            ReadKey::Keys { table, lo, hi } => self.keys.contains_key(&(table.clone(), lo.clone(), hi.clone())),
             ReadKey::Seek { table, lo, hi } => self.seeks.contains_key(&(table.clone(), lo.clone(), hi.clone())),
             ReadKey::Count { table, range } => self.counts.contains_key(&(table.clone(), range.clone())),
             ReadKey::Receipt { anchor, namespace, key } => slot::probe(&self.receipts, *anchor, *namespace, key).is_ok(),
@@ -160,7 +170,9 @@ impl ReadSet {
         }
         self.points.extend(other.points);
         self.believed.extend(other.believed);
+        self.carriers.extend(other.carriers);
         self.ranges.extend(other.ranges);
+        self.keys.extend(other.keys);
         self.seeks.extend(other.seeks);
         self.counts.extend(other.counts);
         self.counted.extend(other.counted);
@@ -210,6 +222,14 @@ impl ReadSet {
             (None, Some(history)) => Ok(visible::believed(history)),
             (None, None) => Err(miss()),
         }
+    }
+
+    /// The answer to `read`.
+    pub fn carriers(&self, read: &CarrierRead) -> Result<&Carriers> { self.carriers.get(read).ok_or_else(miss) }
+
+    /// The keys of [`ReadKey::Keys`] of `[lo, hi)` of `table`, ascending.
+    pub fn keys(&self, table: &TableRef, lo: &[u8], hi: &[u8]) -> Result<&[Vec<u8>]> {
+        self.keys.get(&(table.clone(), lo.to_vec(), hi.to_vec())).map(Vec::as_slice).ok_or_else(miss)
     }
 
     /// Leaves out the puts below the first version that each table shows, for a serving read. A resolve and an erasure judge them themselves.

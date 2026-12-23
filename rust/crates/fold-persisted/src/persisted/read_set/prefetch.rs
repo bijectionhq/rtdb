@@ -4,7 +4,7 @@ use super::*;
 /// cut. Charge the receipt slots and every retained event to `admission`.
 /// A read set the admission cannot grow to hold refuses before any effect: `Overloaded{UnpublishedBytes}` under a batch's admission, and as its budget does under a read's.
 /// Without an explicit valid-time bound, `Point`, `Range` and `Seek` keys read complete history (including aged
-/// historical runs), a `Believed` key reads back to the version that settles its row, while `Count` and `Receipt` keys use their own valid time; use [`prefetch_from`] when the caller
+/// historical runs), as do `Carriers` and `Keys` without holding it, a `Believed` key reads back to the version that settles its row, while `Count` and `Receipt` keys use their own valid time; use [`prefetch_from`] when the caller
 /// knows a tighter valid-time lower bound that soundly excludes aged runs.
 /// A table the keys name whose files `head`'s view does not read yet is made resident for this read alone, so a head
 /// installed from a root reads only the tables its reads name.
@@ -12,7 +12,8 @@ pub async fn prefetch(
     head: &impl ReadBasis, storage: &Arc<BufferPool>, keys: &BTreeSet<ReadKey>, basis: impl Into<ReadSet>, admission: &mut Admission,
 ) -> Result<ReadSet> {
     let set: ReadSet = basis.into();
-    let valid_from = if keys.iter().any(|key| matches!(key, ReadKey::Point { .. } | ReadKey::Believed { .. } | ReadKey::Range { .. } | ReadKey::Seek { .. })) {
+    let valid_from = if keys.iter().any(|key| matches!(key, ReadKey::Point { .. } | ReadKey::Believed { .. } | ReadKey::Carriers(_)
+        | ReadKey::Keys { .. } | ReadKey::Range { .. } | ReadKey::Seek { .. })) {
         Timestamp::MIN
     } else {
         set.cut.system_time
@@ -73,6 +74,21 @@ pub async fn prefetch_from(
                 let histories = reader.believed_histories(table, &iids, &mut |event| charge.event(event)).await?;
                 for (iid, events) in iids.into_iter().zip(histories) {
                     set.believed.insert((table.clone(), iid), events);
+                }
+            }
+            ReadKey::Carriers(read) => {
+                set.carriers.insert(read.clone(), reader.carriers(read, &mut charge).await?);
+            }
+            ReadKey::Keys { table, lo, hi } => {
+                let mut bounds = vec![(lo.as_slice(), hi.as_slice())];
+                while let Some(ReadKey::Keys { table: next, lo, hi }) = keys.peek().copied() {
+                    if next != table { break; }
+                    bounds.push((lo.as_slice(), hi.as_slice()));
+                    keys.next();
+                }
+                let found = reader.keys(table, &bounds, &mut charge).await?;
+                for ((lo, hi), found) in bounds.into_iter().zip(found) {
+                    set.keys.insert((table.clone(), lo.to_vec(), hi.to_vec()), found);
                 }
             }
             ReadKey::Range { table, lo, hi } => {

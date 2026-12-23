@@ -28,11 +28,6 @@ pub(super) fn event_bytes(event: &StoredEvent) -> Result<usize> {
     Ok(document.saturating_add(event.entity_key.as_ref().map_or(0, |key| key.len())).saturating_add(EVENT_OVERHEAD))
 }
 
-/// The bytes that reading `events` charged to its admission.
-pub fn history_bytes(events: &[StoredEvent]) -> Result<u64> {
-    events.iter().try_fold(0u64, |held, event| Ok(held.saturating_add(event_bytes(event)? as u64)))
-}
-
 pub(super) type Visit<'v> = dyn FnMut(StoredEvent) -> Result<()> + Send + 'v;
 pub(super) type ChargeEvent<'v, E = StoredEvent> = dyn FnMut(&E) -> Result<()> + Send + 'v;
 pub(super) type OpenEvent<'v, E> = dyn Fn(&EventBatch, usize, EventHeader) -> Result<Option<E>> + Send + Sync + 'v;

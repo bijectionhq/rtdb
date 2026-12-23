@@ -8,6 +8,11 @@ pub enum ReadKey {
     /// The versions of one entity that stand at the cut over all of valid time: the newest ones, down to the one that settles
     /// the row or to its newest erase. A write of the row is decided on these ([`ReadSet::believed`]).
     Believed { table: TableRef, iid: Iid },
+    /// The versions of one entity that carry an erased unit, as many as one part of an erase can name ([`ReadSet::carriers`]).
+    Carriers(CarrierRead),
+    /// The keys that a [`Self::Seek`] of the same bounds finds, without a version of them ([`ReadSet::keys`]). An index whose
+    /// entries are written again with their row is read so where only their keys count.
+    Keys { table: TableRef, lo: Vec<u8>, hi: Vec<u8> },
 
     /// Every version of the entities whose `_id` key lies in `lo..hi`; an empty `hi` leaves the range unbounded above.
     Range { table: TableRef, lo: Vec<u8>, hi: Vec<u8> },
@@ -33,6 +38,8 @@ impl ReadKey {
     pub fn table(&self) -> TableRef {
         match self {
             Self::Point { table, .. } | Self::Believed { table, .. } | Self::Range { table, .. } | Self::Seek { table, .. } | Self::Count { table, .. } | Self::Coverage { table, .. } => table.clone(),
+            Self::Keys { table, .. } => table.clone(),
+            Self::Carriers(read) => read.table.clone(),
             Self::Receipt { .. } => receipts_table(),
             Self::BatchTime { .. } => batches_table(),
         }

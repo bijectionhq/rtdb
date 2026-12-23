@@ -80,20 +80,52 @@ pub open spec fn numbered(carried: Seq<Vec<usize>>, units: usize) -> bool {
 }
 
 /// Which of a row's `units` units a version still carries once a part named the `named` oldest. `carried` holds the numbers of
-/// the units of each version, oldest first. The posting of any other unit goes with this part.
+/// the units of the oldest versions, oldest first, and `later` those of the units of every newer one, which the part read
+/// without holding the versions. The posting of any other unit goes with this part.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires named <= carried@.len(), numbered(carried@, units),
+    requires named <= carried@.len(), numbered(carried@, units), forall|at: int| 0 <= at < later@.len() ==> #[trigger] later@[at] < units,
     ensures
         out@.len() == units,
-        forall|unit: usize| unit < units ==> #[trigger] out@[unit as int] == carried_from(carried@, named as int, unit),
+        forall|unit: usize| unit < units ==> #[trigger] out@[unit as int] == (carried_from(carried@, named as int, unit) || later@.contains(unit)),
 ))]
-pub(super) fn units_left(carried: &[Vec<usize>], named: usize, units: usize) -> Vec<bool> {
+pub(super) fn units_left(carried: &[Vec<usize>], later: &[usize], named: usize, units: usize) -> Vec<bool> {
     let mut left = vec![false; units];
+    let mut told = 0usize;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            told <= later@.len(), left@.len() == units,
+            forall|at: int| 0 <= at < later@.len() ==> #[trigger] later@[at] < units,
+            forall|unit: usize| unit < units ==> #[trigger] left@[unit as int] == later@.take(told as int).contains(unit),
+        decreases later@.len() - told,
+    ))]
+    while told < later.len() {
+        let unit = later[told];
+        left[unit] = true;
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            let before = later@.take(told as int);
+            let after = later@.take(told + 1);
+            assert(after[told as int] == unit);
+            assert forall|other: usize| other < units implies #[trigger] left@[other as int] == after.contains(other) by {
+                if before.contains(other) {
+                    let seen = choose|seen: int| 0 <= seen < before.len() && before[seen] == other;
+                    assert(after[seen] == other);
+                }
+                if other != unit && after.contains(other) {
+                    let seen = choose|seen: int| 0 <= seen < after.len() && after[seen] == other;
+                    assert(before[seen] == other);
+                }
+            }
+        }
+        told += 1;
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(later@.take(later@.len() as int) =~= later@); }
     let mut at = carried.len();
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             named <= at <= carried@.len(), left@.len() == units, numbered(carried@, units),
-            forall|unit: usize| unit < units ==> #[trigger] left@[unit as int] == carried_from(carried@, at as int, unit),
+            forall|unit: usize| unit < units ==> #[trigger] left@[unit as int] == (carried_from(carried@, at as int, unit) || later@.contains(unit)),
         decreases at,
     ))]
     while at > named {
@@ -105,7 +137,7 @@ pub(super) fn units_left(carried: &[Vec<usize>], named: usize, units: usize) -> 
                 at < carried@.len(), version@ == carried@[at as int]@, next <= version@.len(),
                 left@.len() == units, numbered(carried@, units),
                 forall|unit: usize| unit < units ==> #[trigger] left@[unit as int]
-                    == (carried_from(carried@, at + 1, unit) || version@.take(next as int).contains(unit)),
+                    == (carried_from(carried@, at + 1, unit) || version@.take(next as int).contains(unit) || later@.contains(unit)),
             decreases version@.len() - next,
         ))]
         while next < version.len() {
@@ -119,7 +151,7 @@ pub(super) fn units_left(carried: &[Vec<usize>], named: usize, units: usize) -> 
                 let after = version@.take(next + 1);
                 assert(after[next as int] == unit);
                 assert forall|other: usize| other < units implies #[trigger] left@[other as int]
-                    == (carried_from(carried@, at + 1, other) || after.contains(other)) by {
+                    == (carried_from(carried@, at + 1, other) || after.contains(other) || later@.contains(other)) by {
                     if before.contains(other) {
                         let seen = choose|seen: int| 0 <= seen < before.len() && before[seen] == other;
                         assert(after[seen] == other);
@@ -135,7 +167,8 @@ pub(super) fn units_left(carried: &[Vec<usize>], named: usize, units: usize) -> 
         #[cfg(verus_keep_ghost)]
         proof! {
             assert(version@.take(version@.len() as int) =~= version@);
-            assert forall|unit: usize| unit < units implies #[trigger] left@[unit as int] == carried_from(carried@, at as int, unit) by {
+            assert forall|unit: usize| unit < units implies #[trigger] left@[unit as int]
+                == (carried_from(carried@, at as int, unit) || later@.contains(unit)) by {
                 if carried_from(carried@, at as int, unit) {
                     let holder = choose|holder: int| #![trigger carried@[holder]]
                         at <= holder < carried@.len() && carried@[holder]@.contains(unit);

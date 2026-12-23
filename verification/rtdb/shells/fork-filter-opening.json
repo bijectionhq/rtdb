@@ -173,7 +173,7 @@
         "rust/crates/tx/src/transact/adapter_resolve/erasure.rs"
       ],
       "require": {
-        "an erase by unit is refused where inherited rows lack their unit entries": "fn carrying_keys<[\\s\\S]*?\\{\\s*if !ranges\\.is_empty\\(\\) \\{ view\\.meta\\(\\)\\.require_index_rows\\(\\)\\?; \\}[\\s\\S]*?seeks\\(view, &Index::Units\\.of\\(name\\)"
+        "an erase by unit is refused where inherited rows lack their unit entries": "fn carrying_keys<[\\s\\S]*?\\{\\s*if !ranges\\.is_empty\\(\\) \\{ view\\.meta\\(\\)\\.require_index_rows\\(\\)\\?; \\}[\\s\\S]*?let units = Index::Units\\.of\\(name\\);\\s*let entries = all_read\\(ranges\\.iter\\(\\)\\.map\\(\\|\\(lo, hi\\)\\| view\\.reads\\.keys\\(&units, lo, hi\\)\\)\\)\\?;"
       }
     },
     {

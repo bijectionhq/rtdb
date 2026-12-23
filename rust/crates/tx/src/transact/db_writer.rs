@@ -20,7 +20,7 @@ use rtdb_fold_persisted::live::{TransactionBase, TransactionBuffer};
 use rtdb_fold_persisted::live::StagedWrite;
 use rtdb_catalog::TableCatalog;
 use rtdb_fold_core::erasure::LineageErasures;
-use rtdb_fold_persisted::persisted::{ReadKey, ReadSet};
+use rtdb_fold_persisted::persisted::{CarrierRead, Carriers, ReadKey, ReadSet};
 use rtdb_row_deadlines::{RowRemovals};
 use rtdb_fold_persisted::sections::{KeyedRowAddress, RowAddress as ChangeAddress, RowAddresses, RowSlot, SqlTextWriteProjections, TextEraseCorrections, TextEraseSources, TextWriteProjections, TextWriteUpdates};
 use rtdb_value::schema::Schema;
@@ -329,6 +329,18 @@ impl<'a> Reads<'a> {
     pub(crate) fn believed(&self, table: &TableRef, iid: Iid) -> Result<&[StoredEvent]> {
         self.held(row_read(table, iid))?;
         self.set.believed(table, iid)
+    }
+
+    /// The versions of a row that carry an erased unit, as many as `read` asks for.
+    pub(crate) fn carriers(&self, read: CarrierRead) -> Result<&Carriers> {
+        self.held(ReadKey::Carriers(read.clone()))?;
+        self.set.carriers(&read)
+    }
+
+    /// The keys that [`Self::seek`] of the same bounds finds.
+    pub(crate) fn keys(&self, table: &TableRef, lo: &[u8], hi: &[u8]) -> Result<&[Vec<u8>]> {
+        self.held(ReadKey::Keys { table: table.clone(), lo: lo.to_vec(), hi: hi.to_vec() })?;
+        self.set.keys(table, lo, hi)
     }
 
     pub(crate) fn range(&self, table: &TableRef, lo: &[u8], hi: &[u8]) -> Result<&[(Vec<u8>, Vec<StoredEvent>)]> {

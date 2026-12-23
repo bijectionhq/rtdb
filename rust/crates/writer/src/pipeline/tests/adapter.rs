@@ -7753,6 +7753,41 @@ async fn a_fork_without_unpublished_room_still_resolves_a_family_erase() {
     drop(full);
 }
 
+/// A fork wrote an inherited row so often that its history is longer than the node may hold. The erase of its ancestor holds
+/// it back only until its own resolution, which needs no wake, and the fork takes writes again.
+#[tokio::test(start_paused = true)]
+async fn a_fork_whose_row_has_a_long_history_takes_writes_again_after_an_erase_of_its_ancestor() {
+    use rtdb_fold_persisted::persisted::history::ForkFrom;
+
+    const VERSIONS: u8 = 48;
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut root, root_epoch) = writer_with_history(&cell).await;
+    let written = submission(&cell, &root, 1, vec![], vec![put_in_family(b"ada", b"erase", &[UNIT])]);
+    assert!(matches!(submit(&mut root, root_epoch, written).await.adapter, Some(Evidence::Applied { .. })));
+    let (mut fork, fork_epoch) = forked_writer(&cell, &mut root, CHILD, ForkFrom::Head).await;
+    let long = vec![b'x'; 512 << 10];
+    for retry in 1..=VERSIONS {
+        let again = submission(&cell, &fork, retry, vec![], vec![put_in_family(b"ada", &long, &[UNIT])]);
+        assert!(matches!(submit(&mut fork, fork_epoch, again).await.adapter, Some(Evidence::Applied { .. })));
+        if retry % 8 == 0 { fork.flush_writer().flush().await.unwrap(); }
+    }
+    end_idle_hold(&fork).await;
+    let erase = submission(&cell, &root, 3, vec![], vec![erase_unit(UNIT)]);
+    assert!(matches!(submit(&mut root, root_epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
+    let position = newest_erase(&root, DATABASE).await;
+
+    fork.options.memory = rtdb_budget::memory::MemoryBudget::new(64 << 20);
+    assert!(!put_refused(&cell, &mut fork, fork_epoch, VERSIONS + 1, b"later", b"unit/other").await);
+    let whole = usize::from(VERSIONS) * long.len();
+    assert!(fork.options.memory.peak_bytes() < whole, "no read held the history: {}", fork.options.memory.peak_bytes());
+    let resolved = resolution_of(&fork, CHILD, DATABASE, position).await.expect("the write resolved the erase first");
+    let (_, subjects) = rtdb_erase_ledger::erase_ledger::subjects(cell.store.as_ref(), &fork.options.domain, CHILD, resolved).await.unwrap();
+    let named: usize = subjects.versions_of(&adapter_table().table_ref()).into_iter().flat_map(|rows| rows.values()).map(|marks| marks.len()).sum();
+    assert_eq!(named, usize::from(VERSIONS));
+    assert!(!adapter_rows(&fork).await.iter().any(|(id, _)| id == b"ada"));
+}
+
 /// Unrun. A fork that fails before any record of its own names a row of its parent's erase refuses every write. Each attempt
 /// tells the operator, and the due that repeats it stands until one succeeds. A parked database is not woken for it.
 #[tokio::test(start_paused = true)]

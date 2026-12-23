@@ -569,7 +569,9 @@ rule MemberResolvesFamilyEraseInOrder {
     -- An issuer owes its own erase a resolution where the erase left its rows to later records (IssuerErasesInParts).
     -- The unsharded sequence orders earlier decisions before the resolution and refuses later writes carrying a closed unit.
     -- The resolution is counted in the node's memory and never waits for room under the unpublished limit, because only a flush makes that room and a flush resolves first.
-    -- A part reads about 64 MiB of histories, and the rows that it did not reach are the next part's.
+    -- A part goes through about 64 MiB of versions, and the rows that it did not reach are the next part's.
+    -- Of one row it holds only as many of the oldest versions as one record can name, and of the newer ones the units, so no length of a history holds a resolution back.
+    -- The versions that a part named are hidden from the next one by its ledger entry, so each part starts where the last one ended, also after an open.
     -- A part that named nothing yet reads on, and one that read too much at once is tried again row by row.
     -- Flush applies the resolution before freezing rows, including on park and on recovery of an open cut.
     -- Before admitting uploaded files it refreshes the family closure and uploads again under the new mask if a resolution tainted a table.
@@ -1463,7 +1465,7 @@ rule ClosedUnitsAreRemovedFromDataAndDerivedFilesByTheirLegalDeadline {
     -- Limit for now: one erase reads at most 256 MiB on any node, whatever its settings, so the replay of its record reads no more.
     -- An erase gives its reads back before its record is stored, so the recovery of its own database never waits for it.
     -- An erase that would read more is refused as history-too-long: nothing applied, the request is not at fault, no repeat succeeds, and an incident names the database and the bytes.
-    -- The limit ends when an erase no longer reads whole histories.
+    -- The limit ends when an erase no longer reads whole histories. The later parts of an erase and the resolutions of a family member no longer do.
     -- The rows that an erase writes count as unpublished like any others, so a database whose limit is full flushes in the turn of the erase and then takes it, before any later write.
     when: ErasePassReached(erase)
     ensures:

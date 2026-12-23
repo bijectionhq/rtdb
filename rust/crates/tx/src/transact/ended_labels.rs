@@ -34,6 +34,8 @@ pub(super) fn ended_labels(
     labels: &mut BTreeSet<Vec<u8>>,
 ) -> Result<()> {
     if !base.snapshot().contains_table(table) { return Ok(()); }
+    // The unknown label already counts for every scope, so a part of an erase reads no history to name the others.
+    if matches!(ended, Ended::Versions(_)) && labels.contains(UNKNOWN_LABEL) { return Ok(()); }
     let columns: BTreeSet<&str> = base.meta.visibility_columns(table)
         .chain(after.visibility(table).map(|visibility| visibility.column.as_str())).collect();
     if columns.is_empty() { return Ok(()); }

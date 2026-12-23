@@ -169,7 +169,7 @@
       ],
       "require": {
         "an erase by unit reads the postings of dropped tables and the rows of every generation": "let dropped = dropped_typed_tables\\(view, definitions\\);\\s*let carrying = carrying_keys\\(view, definitions, &dropped, ranges\\)\\?;[\\s\\S]*?let tables = definitions\\.iter\\(\\)[^;]*?\\.chain\\(dropped\\.iter\\(\\)\\.map\\(\\|name\\| \\(name, None\\)\\)\\);[\\s\\S]*?unerased_carriers\\(unmasked_generation\\(view, &table, 0, events\\)\\)",
-        "a member's resolution erases exactly its versions carrying a unit the family erase names, by digest (R5c)": "fn\\s+part_versions\\([\\s\\S]*?Names::Units\\(units\\)\\s+=>\\s+\\(definitions,\\s*dropped_typed_tables\\(view,\\s*definitions\\),\\s*units\\.iter\\(\\)\\.map\\(index::digest_entries\\)\\.collect::<Vec<KeyRange>>\\(\\)\\),[\\s\\S]*?let\\s+erased\\s+=\\s+\\|unit:\\s+&Vec<u8>\\|\\s+\\{\\s*let\\s+digest\\s+=\\s+rtdb_value::unit_digest::UnitDigest::of\\(unit\\)\\.0;\\s*match\\s+names\\s+\\{\\s*Names::Units\\(units\\)\\s+=>\\s+units\\.contains\\(&digest\\),\\s*Names::Copies\\(unit\\)\\s+=>\\s+\\*unit\\s+==\\s+digest\\s*\\}\\s*\\};[\\s\\S]*?carrying_keys\\(view,\\s*definitions,\\s*&dropped,\\s*&ranges\\)\\?[\\s\\S]*?&\\|carried:\\s+&BTreeSet<Vec<u8>>\\|\\s+carried\\.iter\\(\\)\\.any\\(erased\\),[\\s\\S]*?else\\s+\\{\\s+return\\s+Ok\\(\\(part,\\s+true\\)\\)\\s+\\};[\\s\\S]*?if\\s+!whole\\s+\\{\\s+return\\s+Ok\\(\\(part,\\s+true\\)\\);\\s+\\}"
+        "a member's resolution erases exactly its versions carrying a unit the family erase names, by digest (R5c)": "fn\\s+part_versions\\([\\s\\S]*?Names::Units\\(units\\)\\s+=>\\s+\\(definitions,\\s*dropped_typed_tables\\(view,\\s*definitions\\),\\s*units\\.iter\\(\\)\\.map\\(index::digest_entries\\)\\.collect::<Vec<KeyRange>>\\(\\)\\),[\\s\\S]*?let\\s+\\(sought,\\s*told\\)\\s+=\\s+match\\s+names\\s+\\{\\s*Names::Units\\(units\\)\\s+=>\\s+\\(units\\.clone\\(\\),\\s*Told::Sought\\),\\s*Names::Copies\\(unit\\)\\s+=>\\s+\\(\\[\\*unit\\]\\.into\\(\\),\\s*Told::Every\\),\\s*\\};\\s*let\\s+units\\s+=\\s+std::sync::Arc::new\\(sought\\);[\\s\\S]*?carrying_keys\\(view,\\s*definitions,\\s*&dropped,\\s*&ranges\\)\\?[\\s\\S]*?view\\.reads\\.carriers\\(CarrierRead\\s+\\{\\s+table,\\s+iid,\\s+units,\\s+told,\\s+most\\s+\\}\\)\\?[\\s\\S]*?left\\.take\\(key\\.len\\(\\),\\s*&carriers\\.versions,\\s*&carriers\\.later\\)\\s+else\\s+\\{\\s+return\\s+Ok\\(\\(part,\\s+true\\)\\)\\s+\\};[\\s\\S]*?if\\s+!whole\\s+\\{\\s+return\\s+Ok\\(\\(part,\\s+true\\)\\);\\s+\\}"
       }
     },
     {
@@ -376,6 +376,15 @@
       ],
       "require": {
         "a resolution lets an ancestor's erase of a posting hide only the postings of the shared history": "if\\s*self\\.shared_postings\\.contains\\(table\\)\\s*\\&\\&\\s*common\\.is_none_or\\(\\|through\\|\\s*boundary\\.version\\.0\\s*>\\s*through\\)\\s*\\{\\s*masks\\.erase_shared\\(iid,\\s*common\\.unwrap_or\\(0\\),\\s*time\\);\\s*continue;\\s*\\}[\\s\\S]*?if\\s*self\\.has_unresolved\\(\\)\\s*\\{\\s*masks\\.shared_postings\\s*=\\s*self\\.boundaries\\.keys\\(\\)\\.filter\\(\\|table\\|\\s*posts_units\\(table\\)\\)\\.cloned\\(\\)\\.collect\\(\\);\\s*masks\\.projected\\s*=\\s*None;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/persisted/read_set/carriers.rs"
+      ],
+      "require": {
+        "a part of an erase reads a row through the masks of the parts before it, so it goes on where they ended": "async\\s+fn\\s+carriers\\([\\s\\S]*?let\\s+mut\\s+gathered\\s+=\\s+Gathered::above\\(read,\\s*floor\\);\\s*(?://[^\\n]*\\s*)*self\\.visit_selected\\(&read\\.table,\\s*EventSelection::Span\\(read\\.iid,\\s*read\\.iid\\),\\s*Some\\(&columns\\),\\s*&mut\\s+\\|event\\|\\s+\\{\\s*gathered\\.take\\(&event\\)\\?;",
+        "a part of an erase learns the units of every version that it does not hold, and asks for each unit by digest": "Told::Sought\\s+=>\\s+units\\.into_iter\\(\\)\\.filter\\(sought\\)\\.collect\\(\\),\\s*Told::Every\\s+if\\s+units\\.iter\\(\\)\\.any\\(sought\\)\\s+=>\\s+units,\\s*Told::Every\\s+=>\\s+BTreeSet::new\\(\\),[\\s\\S]*?self\\.held\\.pop_last\\(\\)\\s*\\{[\\s\\S]*?if\\s+self\\.later\\.insert\\(unit\\)"
       }
     },
     {

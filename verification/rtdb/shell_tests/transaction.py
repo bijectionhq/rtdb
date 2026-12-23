@@ -667,11 +667,22 @@ class TransactionShellTests(ShellCase):
         law = "a member's resolution erases exactly its versions carrying a unit the family erase names, by digest (R5c)"
         for original, mutants in (
             ("units.iter().map(index::digest_entries).collect::<Vec<KeyRange>>()", ("Vec::new()",)),
-            ("Names::Copies(unit) => *unit == digest", ("Names::Copies(_) => true",)),
-            ("carried.iter().any(erased)", ("true", "carried.iter().all(erased)")),
+            ("Names::Copies(unit) => ([*unit].into(), Told::Every)", ("Names::Copies(_) => (BTreeSet::new(), Told::Every)",)),
+            ("&carriers.later)", ("&BTreeSet::new())",)),
             ("if !whole { return Ok((part, true)); }", ("if !whole { return Ok((part, false)); }",)),
         ):
             self.check_rejected_replacements("erased-units", law, original, mutants)
+
+    def test_a_part_of_an_erase_goes_on_where_the_last_one_ended(self):
+        for law, original, mutant in (
+            ("a part of an erase reads a row through the masks of the parts before it, so it goes on where they ended",
+             "self.visit_selected(&read.table,", "self.visit_unmasked(&read.table,"),
+            ("a part of an erase learns the units of every version that it does not hold, and asks for each unit by digest",
+             "if self.later.insert(unit)", "if self.later.remove(&unit)"),
+            ("a part of an erase learns the units of every version that it does not hold, and asks for each unit by digest",
+             "if units.iter().any(sought) => units", "if units.iter().all(sought) => units"),
+        ):
+            self.check_rejected_replacements("erased-units", law, original, (mutant,))
 
     def test_fusion_cannot_drop_one_projections_dependencies(self):
         law = "fusion carries the witnessed dependencies of every component read"

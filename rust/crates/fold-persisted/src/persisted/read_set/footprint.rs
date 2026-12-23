@@ -244,6 +244,8 @@ impl FootprintIndex {
             || reads.counts.keys().any(|(table, range)| range.valid_at().is_none() || self.table_touched_after(table, snapshot))
             || reads.coverages.keys().any(|(table, _, _)| self.table_touched_after(table, snapshot))
             || reads.points.keys().chain(reads.believed.keys()).any(|(table, iid)| self.row_touched_after(table, *iid, snapshot))
+            || reads.carriers.keys().any(|read| self.row_touched_after(&read.table, read.iid, snapshot))
+            || reads.keys.keys().any(|(table, _, _)| self.table_touched_after(table, snapshot))
     }
 
     fn table_touched_after(&self, table: &TableRef, snapshot: u64) -> bool {
@@ -296,7 +298,8 @@ impl ReadSet {
                     let Some(receipt) = self.receipts.get(&(*anchor, *namespace, key.clone())) else { continue };
                     (receipts_table(), receipt.iid)
                 }
-                ReadKey::Count { .. } | ReadKey::Coverage { .. } | ReadKey::BatchTime { .. } => continue,
+                // These are read again at the new head.
+                ReadKey::Carriers(_) | ReadKey::Keys { .. } | ReadKey::Count { .. } | ReadKey::Coverage { .. } | ReadKey::BatchTime { .. } => continue,
             };
             if let EventSelection::Entities(ids) = selected.entry(table).or_insert_with(|| EventSelection::Entities(BTreeSet::new())) {
                 ids.insert(iid);
@@ -352,7 +355,7 @@ impl ReadSet {
 impl ReadSet {
     /// The keys of this set, fetched at the speculative head of `snapshot` (the position its cut ends at), that a write
     /// staged above it may have changed: `written` is the footprint of every write staged in `(snapshot, head]`, in
-    /// position order. A point, whole or believed, is changed by a write of its entity, a range or seek (every retained version of the
+    /// position order. A point, whole or believed, and the carriers of an entity are changed by a write of it, a range or seek (every retained version of the
     /// entities in its bounds) by a put whose `_id` key lies in its bounds or a write of an entity it holds, a count by
     /// any row of its table, and a batch or cut time above `snapshot` by any write at all. A receipt, and a count taken
     /// at the cut's own time, are read at that time, which every later write advances, so any write changes them.
@@ -369,6 +372,14 @@ impl ReadSet {
         for (table, iid) in self.believed.keys() {
             if written.iter().any(|write| write.meets_row(table, *iid)) {
                 touched.insert(ReadKey::Believed { table: table.clone(), iid: *iid });
+            }
+        }
+        for read in self.carriers.keys() {
+            if written.iter().any(|write| write.meets_row(&read.table, read.iid)) { touched.insert(ReadKey::Carriers(read.clone())); }
+        }
+        for (table, lo, hi) in self.keys.keys() {
+            if written.iter().any(|write| write.meets_table(table)) {
+                touched.insert(ReadKey::Keys { table: table.clone(), lo: lo.clone(), hi: hi.clone() });
             }
         }
         for ((table, lo, hi), held) in &self.ranges {
@@ -543,6 +554,10 @@ impl ReadSet {
                     } else {
                         residual.insert(key);
                     }
+                }
+                // What they left out may count after the write.
+                ReadKey::Carriers(_) | ReadKey::Keys { .. } => {
+                    residual.insert(key);
                 }
                 // A write may add a segment or a file: the section is read again at the new head.
                 ReadKey::Count { .. } => {
