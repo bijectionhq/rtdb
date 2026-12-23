@@ -1129,6 +1129,28 @@ rust/crates/outbound/src/http_stream.rs	charge	shell	the budget decides; a refus
 rust/crates/outbound/src/http_stream.rs	chunk	shell	reads one chunk and passes it to charge; open callees: read_data (this file), charge (this file)
 rust/crates/pool-feed/src/lib.rs	current_head	shell	one observation of the head
 rust/crates/pool-feed/src/lib.rs	lookup	shell	one lookup; initial_position_from_lookup decides over its ranges; open callees: initial_position_from_lookup (this file)
+rust/crates/query/src/catalog_relation.rs	open_system_scan	shell	require_system_relation decides; then the cursor is made; open callees: require_system_relation (query/src/context/snapshot.rs)
+rust/crates/query/src/context.rs	check_cancelled	shell	check_cancellation decides; open callees: check_cancellation (this file)
+rust/crates/query/src/context.rs	create_spill	shell	creates one spill file
+rust/crates/query/src/context.rs	delivery_grant	shell	grant_delivery decides under the held view and its lease; open callees: held_view (query/src/context/snapshot.rs), with_held_view (blob/src/io_region.rs), with_lease (query/src/capture.rs)
+rust/crates/query/src/context.rs	grant_delivery	shell	the grant of the delivery decides; open callees: grant (this file)
+rust/crates/query/src/context.rs	materialize	shell	enter_reading and read_before_cutoff decide around the work; open callees: enter_reading (this file), read_before_cutoff (this file)
+rust/crates/query/src/context.rs	monotonic_now	shell	reads the clock once; open callees: effective_monotonic (this file)
+rust/crates/query/src/context.rs	reading	shell	enter_reading, read_before_cutoff and grant_delivery decide around the work; open callees: enter_reading (this file), read_before_cutoff (this file)
+rust/crates/query/src/context.rs	spill_reader	shell	opens the spilled file for reading
+rust/crates/query/src/context/admission.rs	check_cancelled	shell	check_cancellation decides; open callees: check_cancellation (query/src/context.rs)
+rust/crates/query/src/context/snapshot.rs	check_view_lease	shell	the lease's check decides, if there is a lease
+rust/crates/query/src/cursor.rs	cancel	shell	cancels the token and ends the trace
+rust/crates/query/src/cursor.rs	delivery_grant	shell	passes the call to the context
+rust/crates/query/src/cursor.rs	drop	shell	cancels the token and ends the trace
+rust/crates/query/src/cursor.rs	encode_next_batch	shell	reads one batch and encodes it; delivery_grant decides; open callees: next_batch (this file)
+rust/crates/query/src/execution.rs	check_cancelled	shell	passes the call to the context
+rust/crates/query/src/point_read/entity_history.rs	read	shell	one scan of the range; open callees: scan_range (unit-store/src/cache.rs)
+rust/crates/query/src/scan_admission.rs	admit	shell	check_deadline and try_acquire decide; open callees: check_deadline (this file), try_acquire (budget/src/traffic_lane.rs)
+rust/crates/query/src/sort.rs	check_cancelled	shell	passes the call to the context
+rust/crates/query/src/sort.rs	create_run	shell	creates one spill file
+rust/crates/query/src/sort.rs	reader	shell	opens the spilled run for reading
+rust/crates/query/src/sort.rs	write_columns	shell	writes the batch to the spill
 rust/crates/read-tiers/src/cache.rs	get_decoded	shell	takes the value of get_decoded_held; open callees: get_decoded_held (this file)
 rust/crates/read-tiers/src/cache.rs	misses	shell	one atomic load
 rust/crates/read-tiers/src/cache.rs	page_decodes	shell	one atomic load
