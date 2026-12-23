@@ -21,7 +21,7 @@ pub use crate::model::{
     AdapterSubmission, BindingRetirement, CatalogEffect, Cell, ClientAdmission, Decision, Declaration,
     Effects, FenceAdmission, FenceEnrollment, FenceGate, FencePremises, FiringRefusal, Frame, GrantedTime, Guard,
     GuardRound, GuardedWrite, LayoutRead, LiveWitness, PlacedEntity,
-    Receipt, Row, RowEffect, SideIndexDeclaration, SpanGrant, UniqueClaim, UniqueClaims, Version, When, Window,
+    Receipt, Row, RowEffect, SideIndexDeclaration, SpanGrant, Version, When, Window,
     firing_sources_retired, recorded_admission, recorded_total_bound_refusal, reservation_deferred,
     reservation_order_refusal, reservation_refused, reservation_restored, reservation_succeeded, seal_layout_read,
 };
@@ -251,7 +251,7 @@ impl GuardedWrite {
                 publication_live_until: None,
                 staged_unchanged: Default::default(), staged_absent: Default::default(), visibility,
                 witnesses: Default::default(), answers: Default::default(),
-                turn: Default::default(), unique_claims: None, closed_ancestors: false, binding_retirement: None, binding_adoption: None, hold_family: None,
+                turn: Default::default(), closed_ancestors: false, binding_retirement: None, binding_adoption: None, hold_family: None,
             }),
             request_digest: None,
             request_memory: None, client_admission_tag: None, write_admission: None, anchor: Default::default(),
@@ -578,14 +578,6 @@ impl ResolvedTransact {
         }).collect()
     }
 
-    /// Whether it changes anything other than individual rows: an erase, a placement class or its metadata.
-    pub fn has_non_row_writes(&self) -> bool {
-        !self.metadata.is_empty()
-            || self.effects.iter().any(|effect| matches!(effect, Effect::Erase { .. } | Effect::EraseIid { .. } | Effect::EraseVersions { .. }
-                | Effect::FamilyErase { .. } | Effect::RowsOwed { .. } | Effect::Place { .. }
-                | Effect::BindingPremise { .. } | Effect::LineageAttach(_)))
-    }
-
     pub fn erases(&self) -> bool { self.effects.iter().any(Effect::is_erase) }
 
     /// The most by which the ledger entry of this transaction's erase raises what its readers hold
@@ -605,13 +597,6 @@ impl ResolvedTransact {
 
     pub fn tx_key(&self) -> TxKey {
         TxKey { namespace: self.receipt_namespace, key: self.receipt.key.clone() }
-    }
-
-    pub fn immediate_clear_cut(&self) -> Option<Cut> {
-        (self.receipt.erasure.is_none()
-            && self.receipt_namespace.is_none()
-            && matches!(self.receipt.outcome, Outcome::Then | Outcome::Otherwise { .. } | Outcome::Refused { .. }))
-            .then_some(self.receipt.timed_cut())
     }
 
     pub fn receipt_namespace(&self) -> Option<[u8; 32]> { self.receipt_namespace }

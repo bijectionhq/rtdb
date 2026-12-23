@@ -220,7 +220,7 @@ enum ArgumentChunk {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum SourceArgumentLayout { Uploaded, Canonical, CanonicalRow, BuiltFromRows }
+enum SourceArgumentLayout { Uploaded, Canonical, CanonicalRow }
 
 impl ArgumentChunk {
     fn len(&self) -> usize {
@@ -363,11 +363,6 @@ impl SqlArguments {
         Self::arrow(batch, SourceArgumentLayout::CanonicalRow, memory)
     }
 
-    /// The batch must use the canonical field names and physical layouts emitted by the row encoder.
-    pub fn from_row_encoded_arrow(batch: FundedBatch, memory: &Arc<MemoryBudget>) -> Result<Self> {
-        Self::arrow(batch, SourceArgumentLayout::BuiltFromRows, memory)
-    }
-
     fn arrow(batch: FundedBatch, source_layout: SourceArgumentLayout, memory: &Arc<MemoryBudget>) -> Result<Self> {
         let admitted = ArrowArgumentTypes::translate(batch.as_record_batch().schema(), memory, |_, _, _| Ok(()))?;
         Self::arrow_with_types(batch, source_layout, admitted)
@@ -392,22 +387,6 @@ impl SqlArguments {
             for (ty, value) in types.iter_mut().zip(row) { *ty = ty.join(&value.logical_type()); }
         }
         Self::new(types, rows, memory)
-    }
-    pub fn from_packed_rows(rows: Vec<Vec<Value>>, memory: &Arc<MemoryBudget>) -> Result<Self> {
-        let mut arguments = Self::from_rows(rows, memory)?;
-        // These columns use the row encoder's exact source layout, including the null representation.
-        let batch = arguments.source_columnar_batch(memory)?;
-        arguments.chunks = Arc::new(vec![(0, Arc::new(ArgumentChunk::Arrow {
-            batch, types: Arc::clone(&arguments.types), source_layout: SourceArgumentLayout::BuiltFromRows,
-            _reservation: Arc::clone(&arguments.schema_reservation),
-        }))]);
-        Ok(arguments)
-    }
-
-    pub fn built_from_rows(&self) -> bool {
-        self.chunks.iter().any(|(_, chunk)| matches!(chunk.as_ref(), ArgumentChunk::Arrow {
-            source_layout: SourceArgumentLayout::BuiltFromRows, ..
-        }))
     }
 
     pub fn types(&self) -> &[LogicalType] { &self.types }
@@ -574,20 +553,6 @@ impl TxOp {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn packed_rows_under_memory_pressure_refuse_instead_of_keeping_rows() {
-        let rows = || (0..64).map(|id| vec![Value::I64(id), Value::Utf8(format!("label {id}"))]).collect::<Vec<_>>();
-        let mut refused = false;
-        for limit in (1 << 10..=64 << 10).step_by(1 << 10) {
-            match SqlArguments::from_packed_rows(rows(), &MemoryBudget::new(limit)) {
-                Ok(arguments) => assert!(arguments.built_from_rows(), "a {limit}-byte budget kept the rows"),
-                Err(error) => { assert_eq!(error.code.name, "rtdb/memory-budget-exceeded"); refused = true; }
-            }
-        }
-        assert!(refused, "the smallest budgets refuse the arguments");
-        assert!(SqlArguments::from_packed_rows(rows(), &MemoryBudget::new(1 << 24)).unwrap().built_from_rows());
-    }
 
     #[test]
     fn coalesced_argument_batches_continue_their_error_indices() {

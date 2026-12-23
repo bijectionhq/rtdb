@@ -89,29 +89,13 @@ pub enum PartError {
     CellMismatch,
 }
 
-/// Protected staged rows grouped by unit and exact writing cell.
-/// The attach coordinator reads the owners of these cells at its grant.
-pub struct StageUnits {
-    attachments: BTreeMap<Vec<u8>, (UnitAnchorKey, BTreeSet<Cell>)>,
-}
+/// The units that the staged rows of one part carry.
+pub struct StageUnits(BTreeSet<Vec<u8>>);
 
 impl StageUnits {
-    pub fn is_empty(&self) -> bool { self.attachments.is_empty() }
+    pub fn is_empty(&self) -> bool { self.0.is_empty() }
 
-    pub(crate) fn units(&self) -> impl Iterator<Item = &Vec<u8>> { self.attachments.keys() }
-
-    /// Each unit's anchor key beside the writing cell of each attachment.
-    pub fn anchored_registrations(&self) -> impl Iterator<Item = (UnitAnchorKey, Cell)> + '_ {
-        self.attachments.values().flat_map(|(anchor, cells)| cells.iter().map(move |cell| (*anchor, *cell)))
-    }
-
-    /// R97 routing evidence for each attached unit, including at the part custodian.
-    pub fn anchor_keys(&self) -> impl Iterator<Item = UnitAnchorKey> + '_ {
-        self.attachments.values().map(|(anchor, _)| *anchor)
-    }
-
-    /// The caller can still receive an erased-unit refusal naming one of its supplied units.
-    pub fn into_units(self) -> BTreeSet<Vec<u8>> { self.attachments.into_keys().collect() }
+    pub(crate) fn units(&self) -> impl Iterator<Item = &Vec<u8>> { self.0.iter() }
 }
 
 impl Part {
@@ -261,44 +245,27 @@ impl Part {
         }
         rtdb_typed::submit::validate_unit_ids(self.ops(), self.condition_adds()).map_err(|_| PartError::UnitIdTooShort)?;
         self.validate_cell(snapshot, scope)?;
-        let placed = PlacementClass::PlaceBy { column: KEY_PLACE_COLUMN.into() };
-        let keys = snapshot.lineage_keys();
-        let mut units: BTreeMap<_, BTreeSet<_>> = BTreeMap::new();
-        let mut collect = |table: &TableName, name: &[u8], id: &[u8], attached: &BTreeSet<Vec<u8>>| {
-            if attached.is_empty() { return Ok(()); }
-            let table = table.table_ref();
-            let key = rtdb_value::place::row_key(name, id);
-            let class = stage_class(snapshot, scope, &table, &placed);
-            let cell = crate::typed::placer::cell_for_key(keys, class, &table, &key);
-            for unit in attached { units.entry(unit.clone()).or_default().insert(cell); }
-            Ok(())
-        };
+        let mut units = BTreeSet::new();
         for op in self.ops() {
             match op {
-                Mutation::Put { table, row } => collect(table, &row.place, &row.id, &row.units)?,
-                Mutation::Delete { table, place, id, units } | Mutation::Retract { table, place, id, units, .. } =>
-                    collect(table, place, id, units)?,
-                Mutation::PutBound { table, row, .. } => {
-                    let mut attached = row.units.clone();
-                    attached.extend(op.binding_refs().iter().map(|binding| binding.intent.unit().bytes()));
-                    collect(table, &row.place, &row.id, &attached)?;
+                Mutation::Put { row, .. } => units.extend(row.units.iter().cloned()),
+                Mutation::Delete { units: carried, .. } | Mutation::Retract { units: carried, .. } => units.extend(carried.iter().cloned()),
+                Mutation::PutBound { row, .. } => {
+                    units.extend(row.units.iter().cloned());
+                    units.extend(op.binding_refs().iter().map(|binding| binding.intent.unit().bytes()));
                 }
                 Mutation::Add(add) => {
-                    let mut attached = add.units_on_create.clone();
-                    attached.extend(add.bindings.iter().map(|binding| binding.intent.unit().bytes()));
-                    collect(&add.table, &add.place, &add.id, &attached)?;
+                    units.extend(add.units_on_create.iter().cloned());
+                    units.extend(add.bindings.iter().map(|binding| binding.intent.unit().bytes()));
                 }
                 _ => {}
             }
         }
         for add in self.condition_adds() {
-            collect(&add.table, &add.place, &add.id, &add.units_on_create)?;
+            units.extend(add.units_on_create.iter().cloned());
         }
-        let attachments = units.into_iter().map(|(unit, cells)| {
-            let anchor = UnitAnchorKey::of(&unit).map_err(|_| PartError::UnitIdTooShort)?;
-            Ok((unit, (anchor, cells)))
-        }).collect::<Result<_, _>>()?;
-        Ok(StageUnits { attachments })
+        if units.iter().any(|unit| UnitAnchorKey::of(unit).is_err()) { return Err(PartError::UnitIdTooShort); }
+        Ok(StageUnits(units))
     }
 
     /// Recheck a durable part under the complete publication's catalog declarations.
@@ -589,22 +556,13 @@ mod tests {
         assert_eq!(part.validate_cell(&snapshot, PartCell::at(left)), Err(PartError::CellMismatch));
         assert_eq!(part.validate_cell(&snapshot, PartCell::at(right)), Err(PartError::CellMismatch));
         let units = part.validate_stage(&snapshot, PartCell::range(span).unwrap()).unwrap();
-        assert_eq!(units.anchor_keys().collect::<BTreeSet<_>>(), BTreeSet::from([
-            UnitAnchorKey::of(&common).unwrap(), UnitAnchorKey::of(&other).unwrap(),
-            proposed.anchor(), existing.anchor(), adopted.anchor(), attached.anchor(),
-        ]));
-        assert_eq!(units.anchored_registrations().collect::<BTreeSet<_>>(), BTreeSet::from([
-            (UnitAnchorKey::of(&common).unwrap(), left), (UnitAnchorKey::of(&common).unwrap(), right), (UnitAnchorKey::of(&other).unwrap(), right),
-            (proposed.anchor(), left), (existing.anchor(), right), (adopted.anchor(), right), (attached.anchor(), right),
-        ]));
-        assert_eq!(units.into_units(), part.new_units());
+        assert_eq!(units.units().cloned().collect::<BTreeSet<_>>(), part.new_units());
 
         let removal = Part::new(Vec::new(), vec![Mutation::Delete {
             table: removed_from, place: place.to_vec(), id: b"left".to_vec(), units: [common.clone()].into(),
         }], None).unwrap();
         let units = removal.validate_stage(&snapshot, PartCell::at(left)).unwrap();
-        assert_eq!(units.anchored_registrations().collect::<Vec<_>>(), [(UnitAnchorKey::of(&common).unwrap(), left)],
-            "a closure reaches the cell that holds only the delete");
+        assert_eq!(units.units().collect::<Vec<_>>(), [&common], "a delete names the units that it removes");
 
         let mut malformed = part;
         let Mutation::PutBound { row, .. } = &mut malformed.on_false[0] else { unreachable!() };

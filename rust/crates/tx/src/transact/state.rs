@@ -223,7 +223,6 @@ fn is_plain_adapter_submission(adapter: &AdapterSubmission) -> bool {
         && adapter.witnesses.is_empty()
         && adapter.answers.is_empty()
         && adapter.turn.attempt.is_none()
-        && adapter.unique_claims.is_none()
         && !adapter.closed_ancestors
         && adapter.binding_retirement.is_none()
         && adapter.binding_adoption.as_ref().is_none_or(|adoption| {
@@ -1392,10 +1391,6 @@ impl PreparedAppend {
             && tx.check_owner_sections().is_ok()
     }
     pub fn meta(&self) -> &Arc<DbHead> { &self.meta }
-    pub fn update_meta(&mut self, update: impl FnOnce(&Arc<DbHead>) -> Result<Arc<DbHead>>) -> Result<()> {
-        self.meta = update(&self.meta)?;
-        Ok(())
-    }
     /// The cut the record publishes at.
     pub fn cut(&self) -> Cut {
         let TransactionRecord::Tx(tx) = self.record();

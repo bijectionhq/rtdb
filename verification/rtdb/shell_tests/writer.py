@@ -2126,17 +2126,6 @@ class WriterShellTests(ShellCase):
             ("the base binding supplies the writer's own reservation book (SHARD-v2 R40 and §9)",
              "Self::BaseTurns(reply) => finish(db, status, reply, db.local_turns()),",
              ("Self::BaseTurns(reply) => finish(db, status, reply, Err(no_writer())),",)),
-            ("a table every branch writes with a range constraint, and a grouped bound no equality narrows, is the whole table, which the writer must clear (SHARD-v2 R45)",
-             "if !definition.constraints.is_empty() && visibility.require(governed, None).is_err() {",
-             ("if false && visibility.require(governed, None).is_err() {",)),
-            ("a grouped bound is refused before any hold unless the plan proves it moves no group: a row every branch puts that its equalities do not select (SHARD-v2 R45)",
-             "if !rule.equals.is_empty() && !self.puts_qualifying(&table, rule) {\n                    continue;\n                }",
-             ("if !rule.equals.is_empty() {\n                    continue;\n                }", "if true {\n                    continue;\n                }")),
-            ("a grouped bound's domain is the label its equalities fix on the governed column, else the whole table (SHARD-v2 R45)",
-             "if visibility.require(governed, fixed).is_err() {", ("if visibility.require(governed, None).is_err() && fixed.is_none() {",)),
-            ("a put qualifies for a bound by its own literal cells, in every branch of the request (SHARD-v2 R45)",
-             "qualifies(&self.then) && (self.otherwise.is_empty() || qualifies(&self.otherwise))",
-             ("qualifies(&self.then)", "qualifies(&self.then) || qualifies(&self.otherwise)")),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
         self.check_forbidden_replacements(

@@ -100,6 +100,11 @@ Between `rtdb-log` and `rtdb-reclaim-ledger` the edge does not separate modules:
 | `native bound block effects follow their durable block holder` | The same. `check_record` matches every effect of every record and takes no owner. |
 | `replay routes by the binding points of the whole request, the withheld arm included` | Replay has no route. `check_record` has one form, which checks the whole record. |
 
+| Prior law of `reservation-order` and `staged-publication` | What enforces it now |
+| --- | --- |
+| The four laws of the constraint domain read from the definitions (R45) | The check before a hold had no caller and is gone. `Candidate::check_constraints` clears every constraint that the decision moves, before the record exists. |
+| `Stage registrations are opaque digests at exact cells` | One writer admits a stage, so no coordinator receives registrations. `StageUnits` holds the units alone. |
+
 ## Receipt rows after removal of placed handoff
 
 The former `retaining_places` filter was the only source of a missing receipt row or excluded deadline edits.

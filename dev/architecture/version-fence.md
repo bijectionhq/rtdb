@@ -63,7 +63,6 @@ The names of an annex control record and a progress record digest the tag with t
 | Purge receipts, masking marks | the same envelope, 1 | `log` `terminal_register::read` |
 | Due queue, fired dues, row deadlines | the same envelope, one number for each value type | `cell-due`, `row-deadlines` |
 | Memory snapshot | `RTDBTMEM` 6, `RTDBTFUL` 6 | `typed-memory` `snapshot.rs` |
-| Unique claims | `rtdb.tx/unique-claims/v1` | `tx` `unique_claims.rs` |
 | Portable session | 1 | `session` `portable.rs` |
 | Local read cache | `RDC2` | `read-tiers` `disk_cache.rs` |
 | Aligned rows | `RTDBAF01` | `value` `aligned.rs` |

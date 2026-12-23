@@ -7,7 +7,6 @@
 use std::{collections::BTreeSet, sync::Arc};
 
 use rtdb_fold_persisted::{
-    history::DbHead,
     meta::{CountRange, GroupedCount, IndexDefinition},
     persisted::ReadKey,
 };
@@ -38,11 +37,9 @@ use crate::{
 };
 
 pub(crate) mod reaction_layout;
-pub(crate) mod unique_claims;
 
 pub use reaction_layout::{LayoutRead, seal_layout_read};
 pub(crate) use reaction_layout::{LayoutWitness, open_layout_witness};
-pub use unique_claims::{UniqueClaim, UniqueClaims};
 
 mod identity;
 mod slot_order;
@@ -250,9 +247,6 @@ pub struct AdapterSubmission {
     /// The caller's optional attempt and standing at the ordering authority.
     /// This request-local admission is outside the canonical transaction bytes. The default denotes a public writer.
     pub(crate) turn: rtdb_typed::reservation::Turn,
-    /// Every owner's exact unique-key claims at the ordered predecessor (SHARD-v2 R45), which a unique condition over a
-    /// placed table is judged over. Request-local, excluded from canonical bytes. `None` at N = 1: the head holds every claim.
-    pub(crate) unique_claims: Option<UniqueClaims>,
     /// Monotone lifecycle evidence observed by the writer, excluded from canonical request bytes.
     pub(crate) closed_ancestors: bool,
     /// The configured and durable policy extrema read by the deciding database, outside canonical request bytes.
@@ -625,12 +619,6 @@ impl GuardedWrite {
         self.adapter.as_ref().map(|adapter| adapter.visibility.read_scope())
     }
 
-    /// The authenticated answer for this exact seal and recipe, if it opened.
-    pub fn opened_answer(&self, sealed: &[u8], recipe: &[u8]) -> Option<&rtdb_typed::recorded_answer::RecordedAnswer> {
-        let key = (sealed.to_vec(), rtdb_typed::recorded_answer::recipe_digest(recipe));
-        self.adapter.as_ref()?.answers.get(&key)?.as_ref().ok()
-    }
-
     /// Records the caller's reservation turn (SHARD-v2 R40): its attempt and standing.
     pub fn with_turn(mut self, turn: rtdb_typed::reservation::Turn) -> Self {
         if let Some(adapter) = &mut self.adapter {
@@ -648,83 +636,6 @@ impl GuardedWrite {
     pub fn ticket(&self) -> Option<&rtdb_typed::reservation::Ticket> {
         self.turn()?.attempt.as_ref()
     }
-
-    fn written_by_every_branch(&self) -> BTreeSet<TableRef> {
-        fn rows(ops: &[rtdb_typed::submit::Mutation]) -> BTreeSet<TableRef> {
-            use rtdb_typed::submit::Mutation;
-            ops.iter().filter_map(|op| match op {
-                Mutation::InstantSeries(edit) => Some(edit.table.table_ref()),
-                Mutation::Delta(d) => Some(d.table.table_ref()),
-                Mutation::Put { table, .. } | Mutation::PutBound { table, .. }
-                | Mutation::Delete { table, .. } | Mutation::Retract { table, .. } => Some(table.table_ref()),
-                _ => None,
-            }).collect()
-        }
-        let mut tables: BTreeSet<TableRef> = self.then.tables().cloned().collect();
-        if !self.otherwise.is_empty() {
-            let otherwise: BTreeSet<TableRef> = self.otherwise.tables().cloned().collect();
-            tables.retain(|table| otherwise.contains(table));
-        }
-        if let Some((_, submit)) = self.adapter_submit() {
-            let mut typed = rows(&submit.ops);
-            if let Some(alternative) = &submit.alternative {
-                let other = rows(&alternative.on_false);
-                typed.retain(|table| other.contains(table));
-            }
-            tables.extend(typed);
-        }
-        tables
-    }
-
-    fn puts_qualifying(&self, table: &TableRef, rule: &GroupedCount) -> bool {
-        fn binary(row: &Row, column: &str) -> Option<Vec<u8>> {
-            match row.cells.get(column) {
-                Some(Cell::Value(Value::Binary(bytes) | Value::FixedSizeBinary(bytes))) => Some(bytes.clone()),
-                _ => None,
-            }
-        }
-        let qualifies = |effects: &Effects| effects.rows.iter().any(|effect| matches!(effect,
-            RowEffect::Put { table: put, rows, .. } if put == table
-                && rows.iter().any(|row| rule.equals.iter().all(|(column, expected)| binary(row, column).as_deref() == Some(expected.as_slice())))));
-        qualifies(&self.then) && (self.otherwise.is_empty() || qualifies(&self.otherwise))
-    }
-
-    /// Refuses [`CONSTRAINT_ABOVE_WRITER`](crate::errors::CONSTRAINT_ABOVE_WRITER) where `visibility` does not clear
-    /// a constraint domain the request's keys determine, read off the definitions `meta` holds (SHARD-v2 R45).
-    pub fn require_constraint_domains(&self, meta: &DbHead, visibility: Option<&DecisionVisibility>) -> Result<()> {
-        let visibility = visibility.or_else(|| self.adapter.as_ref().map(|adapter| &adapter.visibility));
-        let Some(visibility) = visibility.filter(|visibility| !visibility.is_unrestricted()) else { return Ok(()) };
-        let above = || Anomaly::from_code(crate::errors::CONSTRAINT_ABOVE_WRITER, "The constraint is above the writer");
-        for table in self.written_by_every_branch() {
-            let Some(definition) = meta.table(&table).filter(|definition| !definition.dropped) else { continue };
-            let label = meta.visibility(&table);
-            let governed = label.is_some();
-            if !definition.constraints.is_empty() && visibility.require(governed, None).is_err() {
-                return Err(above());
-            }
-            for rule in definition.grouped_constraints.values() {
-                if !rule.equals.is_empty() && !self.puts_qualifying(&table, rule) {
-                    continue;
-                }
-                let fixed = label.and_then(|label| rule.equals.get(&label.column)).map(Vec::as_slice);
-                if visibility.require(governed, fixed).is_err() {
-                    return Err(above());
-                }
-            }
-        }
-        Ok(())
-    }
-
-    /// Records every owner's exact unique-key claims at the decision's predecessor (SHARD-v2 R45).
-    pub fn with_unique_claims(mut self, claims: UniqueClaims) -> Self {
-        if let Some(adapter) = &mut self.adapter {
-            adapter.unique_claims = Some(claims);
-        }
-        self
-    }
-
-    /// The owners' unique-key claims at the decision's predecessor, `None` where none were assembled (N = 1).
-    pub fn unique_claims(&self) -> Option<&UniqueClaims> { self.adapter.as_ref().and_then(|adapter| adapter.unique_claims.as_ref()) }
 
     /// Whether authority must accompany this request to a decision that evaluates user-supplied conditions.
     pub fn owner_counter_settlement(&self) -> Option<&rtdb_typed::owner_counter::Settlement> {
@@ -744,14 +655,6 @@ impl GuardedWrite {
     /// It answers at the acquired basis and publishes no record.
     pub fn validates_only(&self) -> bool {
         self.adapter.is_none() && self.otherwise.is_empty() && self.then.is_empty()
-    }
-
-    /// An ordinary write, including a session write carrying its pre-resolution intent fingerprint.
-    pub fn is_row_or_catalog_write(&self) -> bool {
-        self.adapter.is_none()
-            && !self.validates_only()
-            && [&self.then, &self.otherwise].into_iter().flat_map(|branch| &branch.rows)
-                .all(|effect| matches!(effect, RowEffect::Put { .. } | RowEffect::Delete { .. }))
     }
 
     pub fn client_admission_digest(&self) -> Option<[u8; 32]> {

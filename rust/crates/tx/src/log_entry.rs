@@ -1292,13 +1292,6 @@ impl WalBatchCodec {
         }
     }
 
-    pub fn with_registry(registry: std::sync::Arc<rtdb_format::batch_ipc::SchemaRegistry>) -> Self {
-        Self {
-            registry,
-            emitted: std::sync::Arc::new(std::sync::RwLock::new(std::collections::BTreeSet::new())),
-        }
-    }
-
     pub fn with_shared_state(
         registry: std::sync::Arc<rtdb_format::batch_ipc::SchemaRegistry>,
         emitted: std::sync::Arc<std::sync::RwLock<std::collections::BTreeSet<rtdb_format::batch_ipc::SchemaId>>>,
@@ -1379,21 +1372,6 @@ impl WalBatchCodec {
     ) -> Result<(rtdb_format::FragmentBytes, Vec<rtdb_format::batch_ipc::SchemaId>)> {
         let mut out = rtdb_format::FragmentBytes::new(memory)?;
         let ids = rtdb_format::batch_ipc::encode_batch_compact_stream(batch, emitted, &self.registry, memory, &mut out)?;
-        Ok((out, ids))
-    }
-
-    /// Default self-contained compact WAL encoder: emits `COMPACT_KIND_DEF` the first time a schema
-    /// appears in the current segment/writer epoch, and `COMPACT_KIND_REF` (24-byte header + raw IPC
-    /// RecordBatch, omitting the Arrow IPC Schema message) on every subsequent batch.
-    pub fn encode_batch_default(
-        &self,
-        batch: &rtdb_columnar::ColumnBatch,
-        memory: &std::sync::Arc<rtdb_budget::memory::MemoryBudget>,
-    ) -> Result<(rtdb_format::FragmentBytes, Vec<rtdb_format::batch_ipc::SchemaId>)> {
-        let mut out = rtdb_format::FragmentBytes::new(memory)?;
-        let mut emitted = self.emitted.write()
-            .map_err(|_| Anomaly::from_code(rtdb_format::errors::FRAGMENT_ENCODE, "WAL emitted-schema lock poisoned"))?;
-        let ids = rtdb_format::batch_ipc::encode_batch_compact_stream(batch, &mut emitted, &self.registry, memory, &mut out)?;
         Ok((out, ids))
     }
 

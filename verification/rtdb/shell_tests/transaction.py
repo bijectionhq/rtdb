@@ -3012,21 +3012,16 @@ class TransactionShellTests(ShellCase):
     def test_stage_registration_keeps_the_subject_and_cell_of_each_eligible_row(self):
         shell = "staged-publication"
         for law, original, replacement in (
-            ("Stage registrations are opaque digests at exact cells",
-             "let anchor = UnitAnchorKey::of(&unit).map_err(|_| PartError::UnitIdTooShort)?;",
-             "let anchor = UnitAnchorKey::of(b\"shared unit\").map_err(|_| PartError::UnitIdTooShort)?;"),
-            ("Stage registrations are opaque digests at exact cells",
-             "let cell = crate::typed::placer::cell_for_key(keys, class, &table, &key)", "let cell = rtdb_value::cell::Cell::Home"),
             ("Stage registers newly carried units in both arms and condition creates",
              "fn ops(&self) -> impl Iterator<Item = &Mutation> {\n        self.primary.iter().chain(&self.on_false)",
              "fn ops(&self) -> impl Iterator<Item = &Mutation> {\n        self.primary.iter()"),
             ("Stage registers newly carried units in both arms and condition creates",
-             "Mutation::Put { table, row } => collect(table, &row.place, &row.id, &row.units)?,",
+             "Mutation::Put { row, .. } => units.extend(row.units.iter().cloned()),",
              "Mutation::Put { .. } => {},"),
             ("Stage registers newly carried units in both arms and condition creates",
-             "let mut attached = row.units.clone();", "let mut attached = BTreeSet::new();"),
+             "Mutation::PutBound { row, .. } => {\n                    units.extend(row.units.iter().cloned());", "Mutation::PutBound { row, .. } => {"),
             ("Stage registers newly carried units in both arms and condition creates",
-             "attached.extend(op.binding_refs().iter().map(|binding| binding.intent.unit().bytes()));", ""),
+             "units.extend(op.binding_refs().iter().map(|binding| binding.intent.unit().bytes()));", ""),
             ("the staging directory includes every sealed proposal in its protected unit set",
              "units.extend(self.stage_binding_refs().map(|(_, binding)| binding.intent.unit().bytes()));", ""),
             ("the staging directory includes every sealed proposal in its protected unit set",
@@ -3035,7 +3030,7 @@ class TransactionShellTests(ShellCase):
             ("each carrier supplies all its original references to Submit and Stage",
              "Self::PutBound { bindings, .. } | Self::Add(BoundedAdd { bindings, .. }) => bindings,", "Self::PutBound { bindings, .. } | Self::Add(BoundedAdd { bindings, .. }) => & bindings[..1],"),
             ("Stage registers newly carried units in both arms and condition creates",
-             "        for add in self.condition_adds() {\n            collect(&add.table, &add.place, &add.id, &add.units_on_create)?;\n        }\n", ""),
+             "        for add in self.condition_adds() {\n            units.extend(add.units_on_create.iter().cloned());\n        }\n", ""),
             ("Stage registers newly carried units in both arms and condition creates",
              "if self.carries_erasure() {", "if false {"),
         ):

@@ -422,34 +422,6 @@ impl TransactState {
         lookup_view(set, self.head(), |view| super::decide::resolve::retry_receipt(view, resolution).map(Slot::taken))
     }
 
-    /// The receipt read key for any closed kernel request that records a receipt in `rtdb$receipts`.
-    pub fn receipt_read_key_for(
-        request: &crate::request::Request,
-        namespace: Option<[u8; 32]>,
-    ) -> Result<Option<rtdb_fold_persisted::persisted::ReadKey>> {
-        use crate::request::Request;
-        Ok(match request {
-            Request::Write(write) => Some(Self::anchored_receipt_read_key(
-                &write.key,
-                namespace,
-                write.anchor,
-            )),
-            Request::Resolve(resolution) => {
-                let (key, _) = resolution.retry();
-                Some(Self::receipt_read_key(&key.key, key.namespace))
-            }
-            Request::Publication(_) => None,
-            Request::Router(router) => {
-                let key = router.retry()?;
-                Some(Self::receipt_read_key(&key.key, key.namespace))
-            }
-            Request::RouterCalibration(router) => {
-                let key = router.retry()?;
-                Some(Self::receipt_read_key(&key.key, key.namespace))
-            }
-        })
-    }
-
     /// Looks up a durable retry receipt for any closed kernel request.
     pub fn retry_for(
         &self,

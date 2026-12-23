@@ -700,7 +700,7 @@ fn request_value(key: Vec<u8>) -> GuardedWrite {
             publication_manifest: None, publication_intent: None, publication_settlement: None, publication_live_until: None,
             staged_unchanged: Default::default(),
             staged_absent: Default::default(),
-            witnesses: Default::default(), answers: Default::default(), turn: Default::default(), unique_claims: None, closed_ancestors: false, binding_retirement: None, binding_adoption: None, hold_family: None, submit: Submit {
+            witnesses: Default::default(), answers: Default::default(), turn: Default::default(), closed_ancestors: false, binding_retirement: None, binding_adoption: None, hold_family: None, submit: Submit {
             fence_lineage: None, blinding: None,
             database_id: [3; 32], retry_key: test_key(&[5; 16]), guards: Vec::new(),
             ops: vec![Mutation::Delete { table: TableName::new("app", "notes").unwrap(), place: b"p".to_vec(), id: b"a".to_vec(), units: Default::default() }],
@@ -1854,20 +1854,6 @@ fn every_removal_kind_of_a_typed_row_is_one_row_removal_and_nothing_else_is() ->
     Ok(())
 }
 
-#[test]
-fn an_unopened_answer_is_not_collected() {
-    let mut judged = request_value(vec![7; 16]);
-    let invalid = Anomaly::from_code(
-        rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::InvalidReadWitness).code(), "an answer that does not open",
-    );
-    let sealed = vec![9];
-    let recipe = vec![10];
-    let digest = rtdb_typed::recorded_answer::recipe_digest(&recipe);
-    judged.adapter.as_mut().unwrap().answers.insert((sealed.clone(), digest), Err(invalid));
-    assert!(judged.opened_answer(&sealed, &recipe).is_none(), "only an answer that opened is collected");
-    assert_eq!(judged.canonical_request().unwrap(), request_value(vec![7; 16]).canonical_request().unwrap());
-}
-
 /// SHARD-v2 R44: a kept event is authenticated against the sealed record that ends it and the applying head before anything
 /// settles: one naming another cut, owner, row, place, version, generation or database, or whose expiry evidence shows the row
 /// expired at the cut, is refused `rtdb.shard/kept-event-forged`. GUESSED fixture (unrun): an unplaced table lies at `Home`,
@@ -1914,55 +1900,13 @@ fn a_kept_event_naming_another_cut_owner_row_or_an_expired_row_is_refused_before
     }
 }
 
-/// SHARD-v2 R45: a writer that does not clear the whole constraint domain of a table every branch of its request writes is
-/// refused `ConstraintAboveWriter` from the definitions alone, before any hold, and so is one that puts a row into a grouped bound
-/// fixed on a label above it (a domain the request's own cells determine); an unrestricted writer, a row outside the group, and a
-/// delete (whose stored cells only the decision reads), are not. The R40 turn and the R45 claims ride outside the
-/// canonical bytes. (Unrun; fixture guessed from `request_value`, whose both branches write `public.docs`.)
 #[test]
-fn an_uncleared_constraint_domain_is_refused_from_the_definitions_alone() {
-    use rtdb_fold_persisted::meta::{BranchTable, GroupedCount};
-    use rtdb_value::labels::{DecisionVisibility, LabelScope, ReaderScope, Visibility};
-    let docs = TableRef::new("public", "docs");
-    let meta_with = |equals: std::collections::BTreeMap<String, Vec<u8>>| {
-        let rule = GroupedCount { column: "g".into(), prefix_bytes: None, equals, valid_at: None, n: 1 };
-        let definition = BranchTable {
-            grouped_constraints: [("one".to_owned(), rule)].into(), visibility: Some(Visibility { column: "label".into() }),
-            ..BranchTable::default()
-        };
-        let cut = rtdb_value::coord::TimedCut { basis: Basis::new([7; 16], 1), system_time: Timestamp(1) };
-        DbHead::genesis([7; 16]).advance(cut).unwrap().define(docs.clone(), definition, Timestamp::MIN).unwrap()
-    };
-    let low = ReaderScope::scoped(LabelScope { read: [b"low".to_vec()].into(), write: [b"low".to_vec()].into() }).for_decision();
+fn a_reservation_turn_is_outside_the_canonical_request() {
     let request = request_value(vec![7; 16]);
-    let whole = meta_with(Default::default());
-    let refused = request.require_constraint_domains(&whole, Some(&low)).unwrap_err();
-    assert_eq!(refused.code, crate::errors::CONSTRAINT_ABOVE_WRITER);
-    assert!(request.require_constraint_domains(&whole, Some(&DecisionVisibility::unrestricted())).is_ok());
-    let fixed = meta_with([("label".to_owned(), b"low".to_vec())].into());
-    assert!(request.require_constraint_domains(&fixed, Some(&low)).is_ok(), "a narrower domain is the decision's to prove");
-    let putting = |label: &[u8]| {
-        let mut request = request_value(vec![7; 16]);
-        request.otherwise = Effects::default();
-        request.then.rows = vec![RowEffect::Put { table: docs.clone(), rows: vec![Row {
-            id: EntityId::String("a".into()), valid: None,
-            cells: StructFields::from([("label".to_owned(), Cell::Value(Value::Binary(label.to_vec())))]),
-        }], if_absent: false }];
-        request
-    };
-    let high_rule = meta_with([("label".to_owned(), b"high".to_vec())].into());
-    assert_eq!(putting(b"high").require_constraint_domains(&high_rule, Some(&low)).unwrap_err().code, crate::errors::CONSTRAINT_ABOVE_WRITER,
-        "a row the plan puts into a group fixed on a label above the writer is refused before any hold");
-    assert!(putting(b"other").require_constraint_domains(&high_rule, Some(&low)).is_ok(), "a row that is not in the group moves nothing");
-    let low_rule = meta_with([("label".to_owned(), b"low".to_vec())].into());
-    assert!(putting(b"low").require_constraint_domains(&low_rule, Some(&low)).is_ok(), "a domain the writer dominates is cleared");
-    let turned = request.clone()
-        .with_turn(rtdb_typed::reservation::Turn { attempt: None })
-        .with_unique_claims(UniqueClaims::new(rtdb_value::coord::Version(3)));
-    assert_eq!(turned.canonical_request().unwrap(), request.canonical_request().unwrap(), "the turn and the claims are request-local");
-    assert!(turned.turn().is_some() && turned.unique_claims().is_some());
+    let turned = request.clone().with_turn(rtdb_typed::reservation::Turn { attempt: None });
+    assert!(turned.turn().is_some());
+    assert_eq!(turned.canonical_request().unwrap(), request.canonical_request().unwrap());
 }
-
 
 /// trust.allium `DecisionClearance`: a restricted condition may inspect only the rows the request puts, in either arm, with a
 /// label of its own cells the caller may write; every other row it names is refused before any version is read. (Unrun.)
