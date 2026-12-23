@@ -37,7 +37,7 @@ pub(super) enum IdleRoot {
 #[cfg(verus_keep_ghost)]
 verus! {
 
-pub open spec fn sound(root: NewestRoot) -> bool {
+pub(super) open spec fn sound(root: NewestRoot) -> bool {
     root.current && !root.withheld && !root.leaves_tail && !root.lapsed_turn && !root.unusable
 }
 

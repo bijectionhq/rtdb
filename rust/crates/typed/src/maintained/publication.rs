@@ -65,7 +65,7 @@ impl Standing {
 }
 
 /// The group shows the same as before.
-pub open spec fn unmoved<K, A>(step: Move<'_, K, A>, equal: spec_fn(A, A) -> bool) -> bool {
+pub(super) open spec fn unmoved<K, A>(step: Move<'_, K, A>, equal: spec_fn(A, A) -> bool) -> bool {
     match step.before {
         None => step.after is None,
         Some(before) => match step.after {
@@ -75,7 +75,7 @@ pub open spec fn unmoved<K, A>(step: Move<'_, K, A>, equal: spec_fn(A, A) -> boo
     }
 }
 
-pub open spec fn side<'a, K, A>(key: &'a K, shown: Option<&'a A>, weight: i64) -> Seq<Delta<'a, K, A>> {
+pub(super) open spec fn side<'a, K, A>(key: &'a K, shown: Option<&'a A>, weight: i64) -> Seq<Delta<'a, K, A>> {
     match shown {
         Some(shown) => seq![Delta { key, shown, weight }],
         None => Seq::empty(),
@@ -83,7 +83,7 @@ pub open spec fn side<'a, K, A>(key: &'a K, shown: Option<&'a A>, weight: i64) -
 }
 
 /// What one group tells: what it showed leaves, and then what it shows enters.
-pub open spec fn told_by<'a, K, A>(step: Move<'a, K, A>, equal: spec_fn(A, A) -> bool) -> Seq<Delta<'a, K, A>> {
+pub(super) open spec fn told_by<'a, K, A>(step: Move<'a, K, A>, equal: spec_fn(A, A) -> bool) -> Seq<Delta<'a, K, A>> {
     if unmoved(step, equal) {
         Seq::empty()
     } else {
@@ -91,7 +91,7 @@ pub open spec fn told_by<'a, K, A>(step: Move<'a, K, A>, equal: spec_fn(A, A) ->
     }
 }
 
-pub open spec fn told<'a, K, A>(moves: Seq<Move<'a, K, A>>, equal: spec_fn(A, A) -> bool) -> Seq<Delta<'a, K, A>>
+pub(super) open spec fn told<'a, K, A>(moves: Seq<Move<'a, K, A>>, equal: spec_fn(A, A) -> bool) -> Seq<Delta<'a, K, A>>
     decreases moves.len(),
 {
     if moves.len() == 0 {

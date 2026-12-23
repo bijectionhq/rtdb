@@ -28,7 +28,7 @@ verus! {
 /// No Beacon records the last two instants, so a later one always has room above it.
 pub open spec fn recordable(lower: i64) -> bool { lower < i64::MAX - 1 }
 
-pub open spec fn judged(horizon: i64, floor: i64, lower: i64, upper: i64) -> HorizonStep {
+pub(super) open spec fn judged(horizon: i64, floor: i64, lower: i64, upper: i64) -> HorizonStep {
     if !recordable(lower) {
         HorizonStep::NotDue
     } else if horizon <= lower && floor < lower {

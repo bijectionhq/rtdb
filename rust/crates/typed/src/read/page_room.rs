@@ -26,15 +26,15 @@ impl WalkCount {
     pub closed spec fn held(self) -> int { self.candidates as int }
 
     /// A walk never leaves its ranges, and never holds more than one row past the page.
-    pub open spec fn sound(self) -> bool { 0 <= self.at() <= self.ranges() && 0 <= self.held() <= self.limit() + 1 }
+    pub(super) open spec fn sound(self) -> bool { 0 <= self.at() <= self.ranges() && 0 <= self.held() <= self.limit() + 1 }
 
     /// The rows that the walk still asks for.
-    pub open spec fn room(self) -> int {
+    pub(super) open spec fn room(self) -> int {
         if self.at() < self.ranges() && self.held() <= self.limit() { self.limit() + 1 - self.held() } else { 0 }
     }
 
     /// Only the held rows and the range that is read change during a walk.
-    pub open spec fn same_page(self, other: Self) -> bool {
+    pub(super) open spec fn same_page(self, other: Self) -> bool {
         self.ranges() == other.ranges() && self.limit() == other.limit()
     }
 }

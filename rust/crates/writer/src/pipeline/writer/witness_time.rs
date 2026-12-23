@@ -32,7 +32,7 @@ verus! {
 
 /// The decision for an interval that ends before the request's `before` bound, under its retry `horizon`.
 // lean-link: cut_action
-pub open spec fn witness_horizon(horizon: Option<i64>, lower: i64, ceiling: i64) -> WitnessTime {
+pub(super) open spec fn witness_horizon(horizon: Option<i64>, lower: i64, ceiling: i64) -> WitnessTime {
     match horizon {
         None => WitnessTime::Open,
         Some(h) => if i64::MIN < lower && ceiling < h { WitnessTime::KeyedAtLower } else { WitnessTime::Refused },
@@ -41,7 +41,7 @@ pub open spec fn witness_horizon(horizon: Option<i64>, lower: i64, ceiling: i64)
 
 /// The decision for the interval `[lower, ceiling]` under the request's `before` bound and retry `horizon`.
 // lean-link: cut_action = RTDB.Writer.AppendWitness.time
-pub open spec fn witness_time(before: Option<i64>, horizon: Option<i64>, lower: i64, ceiling: i64) -> WitnessTime {
+pub(super) open spec fn witness_time(before: Option<i64>, horizon: Option<i64>, lower: i64, ceiling: i64) -> WitnessTime {
     match before {
         Some(b) => if b <= ceiling { WitnessTime::Refused } else { witness_horizon(horizon, lower, ceiling) },
         None => witness_horizon(horizon, lower, ceiling),

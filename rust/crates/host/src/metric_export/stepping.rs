@@ -66,9 +66,9 @@ pub(super) enum SteppingAct {
 #[cfg(verus_keep_ghost)]
 verus! {
     impl Stepping {
-        pub open spec fn exports(self) -> bool { self is Exporting || self is Rolling || self is Publishing }
+        pub(super) open spec fn exports(self) -> bool { self is Exporting || self is Rolling || self is Publishing }
 
-        pub open spec fn closes(self) -> bool { self is Finishing || self is Closing }
+        pub(super) open spec fn closes(self) -> bool { self is Finishing || self is Closing }
     }
 
     impl ExclusiveLaw for Stepping {

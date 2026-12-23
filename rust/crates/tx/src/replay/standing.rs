@@ -72,7 +72,7 @@ verus! {
         pub closed spec fn opened_at(self) -> u64 { self.image_cut@ }
         pub closed spec fn records(self) -> Seq<Taken> { self.taken@ }
 
-        pub open spec fn exact(self) -> bool {
+        pub(super) open spec fn exact(self) -> bool {
             &&& self.at() == reached(self.opened_at(), self.records())
             &&& self.records().len() == self.visit().applied().len()
             &&& forall|i: int| 0 <= i < self.records().len() ==>

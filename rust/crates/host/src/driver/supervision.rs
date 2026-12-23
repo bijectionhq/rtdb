@@ -67,7 +67,7 @@ pub(super) enum HostAct {
 #[cfg(verus_keep_ghost)]
 verus! {
     impl Supervising {
-        pub open spec fn runs(self) -> bool { self is Starting || self is Serving }
+        pub(super) open spec fn runs(self) -> bool { self is Starting || self is Serving }
     }
 
     impl ExclusiveLaw for Supervising {

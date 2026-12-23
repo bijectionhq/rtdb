@@ -100,7 +100,7 @@ pub(super) enum WriterAct {
 #[cfg(verus_keep_ghost)]
 verus! {
     impl Gates {
-        pub open spec fn admits(self) -> bool {
+        pub(super) open spec fn admits(self) -> bool {
             self.cut is Idle || self.cut is Beside && !self.pressure
         }
     }

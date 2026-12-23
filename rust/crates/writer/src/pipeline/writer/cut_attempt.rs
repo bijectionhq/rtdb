@@ -35,7 +35,7 @@ pub(super) enum CutIntake {
 verus! {
 
 /// The intake beside `work` at its `attempt`, counted from zero, or `None` where `limit` attempts were overtaken.
-pub open spec fn intake_of(attempt: usize, limit: usize, work: CheckpointWork) -> Option<CutIntake> {
+pub(super) open spec fn intake_of(attempt: usize, limit: usize, work: CheckpointWork) -> Option<CutIntake> {
     if attempt >= limit && !(work is Segments) {
         None
     } else if attempt + 1 == limit && work is Retention {
@@ -45,7 +45,7 @@ pub open spec fn intake_of(attempt: usize, limit: usize, work: CheckpointWork) -
     }
 }
 
-pub open spec fn closed(intake: CutIntake, finished: bool) -> bool {
+pub(super) open spec fn closed(intake: CutIntake, finished: bool) -> bool {
     finished || intake is FinalRetention
 }
 

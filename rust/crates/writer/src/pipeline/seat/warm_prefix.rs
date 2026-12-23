@@ -41,12 +41,12 @@ pub(super) struct Branch {
 verus! {
 
 /// The prefix covers the won root and holds nothing past the won log or of a later writer.
-pub open spec fn fits(warm: Warm, won: WonLog) -> bool {
+pub(super) open spec fn fits(warm: Warm, won: WonLog) -> bool {
     warm.image matches Some(image) && image <= won.opened && won.opened <= warm.head && warm.head <= won.through
         && warm.epoch <= won.epoch
 }
 
-pub open spec fn follows(branch: Branch) -> bool {
+pub(super) open spec fn follows(branch: Branch) -> bool {
     branch.replayed && !branch.owes && branch.same_depth && branch.ends_at_publication && branch.applied
 }
 

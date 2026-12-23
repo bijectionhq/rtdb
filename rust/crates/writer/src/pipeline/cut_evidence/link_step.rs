@@ -32,7 +32,7 @@ pub(super) enum Shown {
 verus! {
 
 /// The first `count` links follow each other and reach no commit at `at`.
-pub open spec fn short_of(links: Seq<Link>, count: int, at: u64) -> bool {
+pub(super) open spec fn short_of(links: Seq<Link>, count: int, at: u64) -> bool {
     forall|i: int| 0 <= i < count ==> (#[trigger] links[i]).follows && links[i].commit < at
 }
 

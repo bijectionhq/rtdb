@@ -73,7 +73,7 @@ verus! {
 
 /// The action for `kind` in `phase`.
 // lean-link: cut_action = RTDB.Writer.CutAdmission.classify
-pub open spec fn cut_action(kind: CutSubmissionKind, phase: CutPhase) -> CutAction {
+pub(super) open spec fn cut_action(kind: CutSubmissionKind, phase: CutPhase) -> CutAction {
     match kind {
         CutSubmissionKind::ShutdownOrMove => CutAction::AbortAndWithdrawWaiting,
         CutSubmissionKind::BarrierAfterCut => CutAction::DrainBeforeDispatch,
@@ -98,7 +98,7 @@ pub proof fn checkpoint_sees_no_concurrent_change(kind: CutSubmissionKind, phase
 
 /// The phase after `event` in `phase`, or `None` where the step is not one of a cut's.
 // lean-link: cut_action = RTDB.Writer.CutAdmission.next
-pub open spec fn cut_next(phase: CutPhase, event: CutEvent) -> Option<CutPhase> {
+pub(super) open spec fn cut_next(phase: CutPhase, event: CutEvent) -> Option<CutPhase> {
     match event {
         CutEvent::Begin => match phase {
             CutPhase::Idle => Some(CutPhase::Files),

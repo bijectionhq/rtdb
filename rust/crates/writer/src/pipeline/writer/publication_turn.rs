@@ -23,7 +23,7 @@ pub(super) enum Purpose {
 verus! {
 
 /// The place of a purpose among the publications that waited.
-pub open spec fn place(purpose: Purpose) -> u8 {
+pub(super) open spec fn place(purpose: Purpose) -> u8 {
     match purpose {
         Purpose::Erasure => 0,
         Purpose::RestoreIndexes => 1,
