@@ -151,7 +151,7 @@ pub fn unmaintained<'a>(next: &'a TableDef, current: &TableDef) -> impl Iterator
 /// Projections whose signed count transfers to a payload-free carry when an expired event ends.
 pub fn expiry_fold_projections(defined: &Defined, now_micros: i64) -> impl Iterator<Item = [u8; 32]> + '_ {
     maintained_keys(defined, 0, now_micros).filter_map(|(_, projection, _, section)| {
-        matches!(projection.kind, Kind::Ordered(Ordered::ExpiryFoldedTotal { .. })).then_some(section.identity)
+        folds_expired(&projection).then_some(section.identity)
     })
 }
 
@@ -160,12 +160,21 @@ pub fn expiry_group(defined: &Defined, identity: [u8; 32], now: i64, image: &Ima
     let invalid = || rtdb_value::error::Anomaly::from_code(rtdb_index::errors::CORRUPT_SECTION,
         "An expired event does not match an admitted total projection");
     let (_, projection, added, _) = maintained_keys(defined, 0, now).find(|(.., key)| key.identity == identity).ok_or_else(invalid)?;
-    if !matches!(projection.kind, Kind::Ordered(Ordered::ExpiryFoldedTotal { .. })) { return Err(invalid()); }
+    if !folds_expired(&projection) { return Err(invalid()); }
     kept_group(defined, &projection, &image.project(added))
 }
 
 pub fn keeps_on_erase(projection: &Projection) -> bool {
     matches!(projection.kind, Kind::Ordered(Ordered::KeptTotal { .. } | Ordered::ExpiryFoldedTotal { keeps_erased: true, .. }))
+}
+
+pub fn folds_expired(projection: &Projection) -> bool {
+    matches!(projection.kind, Kind::Ordered(Ordered::ExpiryFoldedTotal { .. }))
+}
+
+/// Whether `projection` goes on counting a row with this expiry after an erase at `ended_at`.
+pub fn counts_ended(projection: &Projection, expires: Option<i64>, ended_at: i64) -> bool {
+    crate::total_rule::counts_ended(folds_expired(projection), keeps_on_erase(projection), expires, ended_at)
 }
 
 pub fn groups_kept_erasures(projection: &Projection) -> bool {

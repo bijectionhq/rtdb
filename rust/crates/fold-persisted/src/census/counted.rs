@@ -54,3 +54,25 @@ pub fn census_counts(event: CensusEvent, generation: u64) -> bool {
     let stale = predates_generation(generation, event.written);
     (event.erase || !event.after_cut) && !(event.put && stale)
 }
+
+/// What the birth census of a fork takes of one event of a row that the parent erased above the fork's cut.
+#[cfg_attr(not(verus_keep_ghost), derive(Clone, Copy, Debug, PartialEq, Eq))]
+pub enum Returned {
+    Out,
+    Whole,
+    /// The slice of the event without its assertion.
+    Removal,
+}
+
+/// `row_ended` says that another erase than those of the parent above the cut ends the row through this event, and
+/// `event_ended` that one names this event. An assertion that another erase ends never comes back: the parent can have settled
+/// its count already, and the fork would settle it a second time. An erase after the cut is one that the census does not show.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Out <==> event.after_cut || (event.put && (row_ended || stale(generation, event.written))),
+    event.put && (row_ended || event_ended) ==> !(out is Whole),
+    out is Removal ==> event.put && event_ended,
+))]
+pub fn returned(event: CensusEvent, generation: u64, row_ended: bool, event_ended: bool) -> Returned {
+    if event.after_cut || !census_counts(event, generation) || (event.put && row_ended) { return Returned::Out; }
+    if event.put && event_ended { Returned::Removal } else { Returned::Whole }
+}

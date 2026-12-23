@@ -20,11 +20,11 @@ use rtdb_typed::{
     judge::StoredRows,
     model::{PLACE, Row, TableName},
     submit::{Refusal, Write},
-    index_projection::{keeps_on_erase, kept_group, maintained_keys},
+    index_projection::{counts_ended, folds_expired, keeps_on_erase, kept_group, maintained_keys},
     purge::{ErasureState, PurgeFacts},
     submit::{FamilyHoldVersion, UnitVersion, erasure_of},
 };
-use rtdb_index::{derive::ProjectableImage, kept_total::KeptTotalIdentity, projection::{Kind as ProjectionKind, Ordered}};
+use rtdb_index::{derive::ProjectableImage, kept_total::KeptTotalIdentity};
 
 use rtdb_typed::instant::{Edit, Op, Sample};
 
@@ -568,8 +568,7 @@ impl State {
     ) -> Result<()> {
         for table in self.tables.values() {
             let projections: Vec<_> = maintained_keys(&table.def, table.generation, time.0)
-                .filter(|(_, projection, _, _)| keeps_on_erase(projection)
-                    || matches!(projection.kind, ProjectionKind::Ordered(Ordered::ExpiryFoldedTotal { .. })))
+                .filter(|(_, projection, _, _)| keeps_on_erase(projection) || folds_expired(projection))
                 .collect();
             if projections.is_empty() { continue; }
             let keys: BTreeSet<_> = units.iter().flat_map(|unit| {
@@ -581,12 +580,7 @@ impl State {
                 let Some(event) = source.filter(|event| event.erased(units) && !event.erased(previous)) else { continue; };
                 let Some(image) = event.image(&table.def) else { continue; };
                 for (_, projection, added, section) in &projections {
-                    let keep = if image.row.live_at(time.0) {
-                        keeps_on_erase(projection)
-                    } else {
-                        matches!(projection.kind, ProjectionKind::Ordered(Ordered::ExpiryFoldedTotal { .. }))
-                    };
-                    if keep {
+                    if counts_ended(projection, image.row.expires, time.0) {
                         let group = kept_group(&table.def, projection, &image.project(added))?;
                         carries.admit(section.clone(), &image.row.place, image.version, group.as_ref(), time)?;
                     }

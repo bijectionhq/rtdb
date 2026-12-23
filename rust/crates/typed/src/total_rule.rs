@@ -54,6 +54,21 @@ pub(crate) fn counts(folds: bool, expires: Option<i64>, live_at: i64) -> bool {
     }
 }
 
+/// Whether a total goes on counting a row that an erase ends at `ended_at`. A row alive then stays where erased rows are kept,
+/// and one that had expired by then stays where expired rows are folded. The database that issues the erase and each fork
+/// that inherits it ask here, so their totals agree.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        expires is None || ended_at < expires->0 ==> out == keeps_erased,
+        expires is Some && expires->0 <= ended_at ==> out == folds,
+))]
+pub(crate) fn counts_ended(folds: bool, keeps_erased: bool, expires: Option<i64>, ended_at: i64) -> bool {
+    match expires {
+        Some(end) => if ended_at < end { keeps_erased } else { folds },
+        None => keeps_erased,
+    }
+}
+
 /// The valid instant that a moving total reads at `ordered_at`: as far after `start` as `ordered_at` is after `read_at`, and
 /// at most the greatest instant.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -84,6 +99,15 @@ mod tests {
         assert!(!counts(false, Some(5), 5));
         assert!(counts(false, Some(5), 4));
         assert!(counts(false, None, 9));
+    }
+
+    #[test]
+    fn an_erased_row_stays_in_a_total_by_whether_it_was_alive_at_the_erase() {
+        assert!(counts_ended(false, true, None, 5));
+        assert!(counts_ended(false, true, Some(6), 5));
+        assert!(!counts_ended(false, true, Some(5), 5));
+        assert!(counts_ended(true, false, Some(5), 5));
+        assert!(!counts_ended(true, false, Some(6), 5));
     }
 
     #[test]

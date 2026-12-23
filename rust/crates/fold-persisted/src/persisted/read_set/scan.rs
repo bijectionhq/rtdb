@@ -46,6 +46,8 @@ pub async fn count_rows_erased_after(
     head: &crate::HeadState, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, cut: Cut, parent: [u8; 16],
     census: &mut crate::census::CensusFold,
 ) -> Result<BTreeMap<TableRef, u64>> {
+    use crate::census::{Returned, returned};
+
     let mut gone = BTreeMap::new();
     let Some((others, erased)) = crate::read::masks(head).without_rows_erased_above(parent, cut.basis.position()) else { return Ok(gone) };
     let others = head.meta.source_erasures(&others).into_owned();
@@ -64,16 +66,11 @@ pub async fn count_rows_erased_after(
             let mut held = 4096_usize;
             let mut scratch = memory.reserve(held)?;
             let read = reader.visit(&table, (iid, iid), &mut |mut event| {
-                let weighed = weighed(&event, last);
-                // An erase after the cut is one that this census does not show yet.
-                if weighed.erase && weighed.after_cut { return Ok(()); }
-                if !crate::census::census_counts(weighed, generation) { return Ok(()); }
-                if matches!(event.operation, StoredOperation::Put(_)) {
-                    match hidden(&event) {
-                        Some(Slot::Erased) => return Ok(()),
-                        Some(Slot::Tombstone) => event = StoredEvent { admission: None, operation: StoredOperation::DELETE, ..event },
-                        None => {}
-                    }
+                let slot = hidden(&event);
+                match returned(weighed(&event, last), generation, slot == Some(Slot::Erased), slot == Some(Slot::Tombstone)) {
+                    Returned::Out => return Ok(()),
+                    Returned::Removal => event = StoredEvent { admission: None, operation: StoredOperation::DELETE, ..event },
+                    Returned::Whole => {}
                 }
                 held = held.saturating_add(event_bytes(&event)?);
                 grow(&mut scratch, held)?;

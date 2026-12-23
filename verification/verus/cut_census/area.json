@@ -1,5 +1,8 @@
 {
-  "summary": "Which events the census of a cut counts: none from after the cut but an erase, and no image of an earlier generation (RTDB Read.CutCensus).",
+  "summary": "Which events the census of a cut counts: none from after the cut but an erase, and no image of an earlier generation (RTDB Read.CutCensus). The birth census of a fork takes back a row that the parent erased above the cut, and none that another erase ended.",
+  "caller_sources": [
+    "rust/crates/fold-persisted/src/persisted/read_set/scan.rs"
+  ],
   "flags": [
     "--no-external-by-default",
     "--triggers-mode",
@@ -14,7 +17,8 @@
     "proof::counted::predates_generation": "rust/crates/fold-persisted/src/census/counted.rs",
     "proof::laws::a_row_of_the_defining_commit_stands": "verification/verus/cut_census/laws.rs",
     "proof::laws::a_later_commit_is_not_counted": "verification/verus/cut_census/laws.rs",
-    "proof::laws::an_erase_is_always_counted": "verification/verus/cut_census/laws.rs"
+    "proof::laws::an_erase_is_always_counted": "verification/verus/cut_census/laws.rs",
+    "proof::counted::returned": "rust/crates/fold-persisted/src/census/counted.rs"
   },
   "controls": {
     "later_commit_counted": {
@@ -126,6 +130,40 @@
           "file": "verification/verus/cut_census/laws.rs",
           "function": "an_erase_is_always_counted",
           "category": "assertion failed"
+        }
+      ]
+    },
+    "a_row_ended_by_another_erase_comes_back": {
+      "defect": "The birth census counts a row whose count the parent settled already, and the fork settles it again.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/census/counted.rs",
+          "find": " || (event.put && row_ended) { return",
+          "replace": " { let _ = row_ended; return"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/census/counted.rs",
+          "function": "returned",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_later_erase_hides_the_row": {
+      "defect": "The birth census applies the parent's erase from after the cut, so the row is lost to the fork's kept totals.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/census/counted.rs",
+          "find": "if event.after_cut || !census_counts",
+          "replace": "if !census_counts"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/census/counted.rs",
+          "function": "returned",
+          "category": "postcondition not satisfied"
         }
       ]
     }

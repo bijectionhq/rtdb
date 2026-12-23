@@ -78,7 +78,7 @@ impl HeadState {
         &self, storage: &Arc<BufferPool>, table: &TableRef, iid: Iid, erased_at: Timestamp, groups: &dyn StoredKeptGroups,
     ) -> Result<RowEvidence> {
         use rtdb_index::{kept_total::{AdmittedKeptTotal, ErasedColumns}, projection::VersionId};
-        use rtdb_typed::{index_projection::{keeps_on_erase, maintained_keys}, model::{EXPIRES, TableName}};
+        use rtdb_typed::{index_projection::{counts_ended, folds_expired, maintained_keys}, model::{EXPIRES, TableName}};
 
         use crate::typed_definition::{decode_definition, definition_id, definitions};
 
@@ -129,10 +129,9 @@ impl HeadState {
             None
         };
         // SHARD-v2 R44: every such total that the table's birth declaration admits, grouped and staged ones included.
-        let alive = deadline.is_none_or(|deadline| deadline > erased_at.0);
         let kept: Vec<_> = maintained_keys(&defined, 0, self.cut().system_time.0).filter(|(_, projection, ..)| {
-            let counts = if alive { keeps_on_erase(projection) } else { folds_expired(projection) };
-            counts && AdmittedKeptTotal::admit(projection, ErasedColumns::Except(&defined.uncovered_fields)).is_ok()
+            counts_ended(projection, deadline, erased_at.0)
+                && AdmittedKeptTotal::admit(projection, ErasedColumns::Except(&defined.uncovered_fields)).is_ok()
         }).collect();
         let projections: Vec<[u8; 32]> = kept.iter().map(|(.., key)| key.identity).collect();
         let stored = VersionId { iid: iid.0, system_from: from.0, version, ordinal };
@@ -165,7 +164,7 @@ impl HeadState {
     }
 
     fn keeps_ended_counts(&self, defined: &rtdb_typed::model::Defined) -> bool {
-        use rtdb_typed::index_projection::{keeps_on_erase, maintained_keys};
+        use rtdb_typed::index_projection::{folds_expired, keeps_on_erase, maintained_keys};
 
         maintained_keys(defined, 0, self.cut().system_time.0)
             .any(|(_, projection, ..)| keeps_on_erase(&projection) || folds_expired(&projection))
@@ -235,12 +234,6 @@ impl HeadState {
         }
         Ok(rows)
     }
-}
-
-fn folds_expired(projection: &rtdb_index::projection::Projection) -> bool {
-    use rtdb_index::projection::{Kind, Ordered};
-
-    matches!(projection.kind, Kind::Ordered(Ordered::ExpiryFoldedTotal { .. }))
 }
 
 /// About how many bytes the record of a mask takes for the evidence of one row.

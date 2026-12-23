@@ -1,7 +1,8 @@
 {
-  "summary": "What a signed total counts. A total that folds expiry counts a row after its expiry, and only at a place whose carry the reader may see. A total carries what left it exactly where it folds expiry or keeps erased rows, by group where it has a group or a sum. A moving total reads the valid instant as far after its first one as its clock moved.",
+  "summary": "What a signed total counts. A total that folds expiry counts a row after its expiry, and only at a place whose carry the reader may see. A total carries what left it exactly where it folds expiry or keeps erased rows, by group where it has a group or a sum. A moving total reads the valid instant as far after its first one as its clock moved. An erase leaves a row that was alive in the totals that keep erased rows, and one that had expired in those that fold expired rows, in the issuing database and in a fork alike.",
   "caller_sources": [
-    "rust/crates/typed/src/total_basis.rs"
+    "rust/crates/typed/src/total_basis.rs",
+    "rust/crates/typed/src/index_projection.rs"
   ],
   "flags": [
     "--no-external-by-default"
@@ -10,7 +11,8 @@
     "proof::production::carry": "rust/crates/typed/src/total_rule.rs",
     "proof::production::reaches": "rust/crates/typed/src/total_rule.rs",
     "proof::production::counts": "rust/crates/typed/src/total_rule.rs",
-    "proof::production::moved": "rust/crates/typed/src/total_rule.rs"
+    "proof::production::moved": "rust/crates/typed/src/total_rule.rs",
+    "proof::production::counts_ended": "rust/crates/typed/src/total_rule.rs"
   },
   "controls": {
     "a_hidden_carry_is_counted": {
@@ -94,6 +96,40 @@
         {
           "file": "rust/crates/typed/src/total_rule.rs",
           "function": "moved",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_expired_row_is_kept_as_an_erased_one": {
+      "defect": "An erase puts a row that had expired into a total that keeps erased rows, which did not count it any more.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/total_rule.rs",
+          "find": "if ended_at < end { keeps_erased } else { folds }",
+          "replace": "{ let _ = (end, folds, ended_at); keeps_erased }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/total_rule.rs",
+          "function": "counts_ended",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_row_is_alive_at_its_expiry": {
+      "defect": "A fork and the database that issued the erase judge a row at its expiry differently.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/total_rule.rs",
+          "find": "if ended_at < end { keeps_erased }",
+          "replace": "if ended_at <= end { keeps_erased }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/total_rule.rs",
+          "function": "counts_ended",
           "category": "postcondition not satisfied"
         }
       ]
