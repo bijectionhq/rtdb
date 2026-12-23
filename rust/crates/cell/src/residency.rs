@@ -357,6 +357,16 @@ impl Holdings {
         due
     }
 
+    /// Whether a visit of `seat` reads its head now: when that read is due, or when no writer holds the seat any more, so
+    /// that the visit releases it. A park vacates its own seat and settles it itself.
+    pub(crate) fn reads_standing(&self, id: DatabaseId, seat: &Arc<Seat>, now: Instant) -> bool {
+        self.get(&id).is_some_and(|(seated, attachment)| {
+            Arc::ptr_eq(&seated.seat, seat)
+                && (attachment.standing_due <= now
+                    || (attachment.usage != Usage::Parking && occupancy(seat).releases(seated.writer_epoch())))
+        })
+    }
+
     /// The seats whose head no read has found here since `before`.
     pub(crate) fn unread_since(&self, before: Instant) -> Vec<(DatabaseId, Arc<Seat>)> {
         self.entries.iter().filter_map(|(&db, entry)| match (&entry.state, &entry.attachment) {

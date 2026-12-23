@@ -1060,10 +1060,10 @@ impl NodeServing {
 
     /// Every [`STANDING_READ_EVERY`], before the visit parks or rolls: releases the held writer if another node
     /// quarantined its head over an incident of the writer it replaced. Appends schedule visits, so a writer that keeps
-    /// acknowledging finds the mark within that period and one tick.
+    /// acknowledging finds the mark within that period and one tick. A seat that its writer vacated, by a panic too, is
+    /// released at once ([`Holdings::reads_standing`]).
     async fn read_standing_for(&self, db: Db, expected: &Arc<Seat>, now: tokio::time::Instant) -> Result<()> {
-        let due = self.residency.holdings.lock().get(&DatabaseId::from(db.0))
-            .is_some_and(|(seated, attachment)| Arc::ptr_eq(&seated.seat, expected) && attachment.standing_due <= now);
+        let due = self.residency.holdings.lock().reads_standing(DatabaseId::from(db.0), expected, now);
         if !due { return Ok(()); }
         self.acts.release_stale(db, &DispatchBudget::standard(&self.monotonic)).await?;
         if let Some((seated, attachment)) = self.residency.holdings.lock().get_mut(&DatabaseId::from(db.0))
@@ -1254,7 +1254,7 @@ fn attach_for_test(
     use crate::residency::{Opened, Seated, TenancyState};
 
     residency.tenancy(Db(db.uuid())).swap_state(TenancyState::Held(Seated {
-        tenure: crate::lifecycle::tenure::Tenure::fixture(1),
+        tenure: crate::lifecycle::tenure::Tenure::fixture(occupancy(&seat).epoch().unwrap_or(1)),
         grant: Default::default(),
         seat: seat.clone(),
         kind: if erase_only.is_some() { SeatKind::Erasure } else { SeatKind::Serving },
@@ -1375,6 +1375,25 @@ async fn only_erases_can_hold_a_transient_seat_and_the_last_release_makes_it_due
     assert_eq!(holdings.next_due(), Some(deadline));
     assert!(holdings.leave(db, &second, now));
     assert_eq!(holdings.take_due(now), vec![db]);
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn a_visit_releases_the_seat_of_a_writer_that_panicked_without_waiting_for_the_next_head_read() {
+    let cell = crate::test_support::hosted_cell::HostedCell::new(Arc::new(|| Timestamp(10)));
+    let db = DatabaseId::from_log_number(1);
+    cell.create(db.uuid()).await;
+    let now = Instant::now();
+    let residency = Residency::new(10, 10);
+    let seat = Arc::new(Seat::new(cell.writer(db.uuid(), 1).await));
+    attach_for_test(&residency, db, Arc::clone(&seat), None, now + Duration::from_secs(60));
+    assert!(!residency.holdings.lock().reads_standing(db, &seat, now));
+
+    seat.writer().end_by_panic().await;
+
+    assert!(residency.holdings.lock().reads_standing(db, &seat, now));
+    residency.holdings.lock().get_mut(&db).unwrap().1.usage = Usage::Parking;
+    assert!(!residency.holdings.lock().reads_standing(db, &seat, now), "a park settles its own seat");
 }
 
 #[cfg(test)]

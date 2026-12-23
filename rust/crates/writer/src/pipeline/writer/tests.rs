@@ -2196,3 +2196,59 @@ async fn recovering_seat_cannot_answer_a_miss_from_the_previous_prefix() {
     assert_ne!(unavailable.code, miss.code);
     assert!(unavailable.prior_use_unknown());
 }
+
+#[tokio::test]
+async fn a_writer_whose_thread_is_refused_runs_on_its_callers_runtime() {
+    use crate::test_support::{Cell, DATABASE};
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let database = cell.writer(DATABASE, 1).await;
+    let served = database.role();
+    assert!(matches!(served, Role::Writer(_)));
+    let (input, receive) = mpsc::channel(1);
+    let (_control, controls) = mpsc::channel(1);
+    let status = Observations {
+        status: watch::channel(WriterStatus::of(&database)).0,
+        fresh: Arc::new(std::sync::Mutex::new(None)),
+        register: Arc::new(std::sync::Mutex::new(None)),
+        snapshot: watch::channel(None).0,
+    };
+    let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+
+    let actor = WriterActor::isolated(
+        runtime, Writer { database, status, input: receive, controls },
+        |_| Err(std::io::Error::other("the system has no thread left")),
+    );
+
+    assert!(matches!(actor, WriterActor::Shared(_)));
+    let (reply, role) = oneshot::channel();
+    let inspect = Submission::Inspect(Box::new(move |database| { let _ = reply.send(database.role()); }));
+    assert!(input.send(inspect).await.is_ok());
+    assert_eq!(role.await.unwrap(), served);
+}
+
+#[tokio::test]
+async fn a_writer_that_panicked_vacates_its_seat_and_wakes_its_residency() {
+    use crate::{SeatOccupancy, pipeline::tests::put, test_support::{Cell, DATABASE}};
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let writer = WriterHandle::new(cell.writer(DATABASE, 1).await);
+    let Role::Writer(epoch) = writer.status().role else { panic!("the writer serves") };
+    assert!(writer.status().occupancy.holds(epoch.0));
+    let (woken, mut wakes) = mpsc::unbounded_channel();
+    writer.on_local_progress(move || { let _ = woken.send(()); });
+
+    writer.end_by_panic().await;
+
+    wakes.recv().await.unwrap();
+    let status = writer.status();
+    assert_eq!(status.role, Role::Follower);
+    assert_eq!(status.occupancy, SeatOccupancy::Vacated);
+    assert!(status.occupancy.releases(epoch.0));
+    assert_eq!(status.failure.unwrap().code.name, crate::errors::WRITE_PIPELINE_CLOSED.name);
+    assert!(writer.bind_submit_writer().is_err());
+    let refused = writer.transact(put(1, 1, "after the panic")).await.unwrap_err();
+    assert_eq!(refused.code.name, crate::errors::WRITE_PIPELINE_CLOSED.name);
+}

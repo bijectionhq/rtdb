@@ -144,7 +144,7 @@ enum Submission {
     Write(Work),
     Control(Box<ports::WriterControl>),
     AfterCut(Box<ports::AfterCutControl>),
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     Inspect(Box<dyn FnOnce(&WriterCore) + Send>),
     Shutdown(Reply<()>),
     End(Reply<()>),
@@ -549,35 +549,43 @@ impl WriterActor {
     fn spawn(database_id: [u8; 16], writer: Writer) -> Self {
         // An isolated actor runs on a single-threaded runtime; the port still runs its frame sealing beside it.
         if !writer.database.options.monotonic.parallel() {
-            return Self::Shared(AbortOnDropHandle::new(tokio::spawn(writer.run())));
+            return Self::shared(writer);
         }
         let Ok(runtime) = tokio::runtime::Builder::new_current_thread().enable_all().build() else {
-            return Self::Shared(AbortOnDropHandle::new(tokio::spawn(writer.run())));
+            return Self::shared(writer);
         };
+        let name = format!(
+            "rtdb-writer-{:02x}{:02x}{:02x}{:02x}",
+            database_id[0], database_id[1], database_id[2], database_id[3],
+        );
+        Self::isolated(runtime, writer, |run| std::thread::Builder::new().name(name).spawn(run))
+    }
+
+    fn shared(writer: Writer) -> Self { Self::Shared(AbortOnDropHandle::new(tokio::spawn(Self::run(writer)))) }
+
+    /// Runs the actor on the thread that `start` makes, or on its caller's runtime if the system refuses that thread.
+    fn isolated(
+        runtime: tokio::runtime::Runtime, writer: Writer,
+        start: impl FnOnce(Box<dyn FnOnce() + Send>) -> std::io::Result<std::thread::JoinHandle<()>>,
+    ) -> Self {
         let cancel = CancellationToken::new();
         let thread_cancel = cancel.clone();
         let dispatch = tracing::dispatcher::get_default(Clone::clone);
         // The thread takes the writer only once it runs, so a refused thread leaves the writer here.
         let (hand_over, taken) = std::sync::mpsc::sync_channel::<(tokio::runtime::Runtime, Writer)>(1);
-        let name = format!(
-            "rtdb-writer-{:02x}{:02x}{:02x}{:02x}",
-            database_id[0], database_id[1], database_id[2], database_id[3],
-        );
-        let thread = std::thread::Builder::new()
-            .name(name)
-            .spawn(move || {
-                let Ok((runtime, writer)) = taken.recv() else { return };
-                tracing::dispatcher::with_default(&dispatch, || {
-                    runtime.block_on(async move {
-                        tokio::select! {
-                            biased;
-                            () = thread_cancel.cancelled() => {}
-                            () = writer.run() => {}
-                        }
-                    });
-                    runtime.shutdown_background();
+        let thread = start(Box::new(move || {
+            let Ok((runtime, writer)) = taken.recv() else { return };
+            tracing::dispatcher::with_default(&dispatch, || {
+                runtime.block_on(async move {
+                    tokio::select! {
+                        biased;
+                        () = thread_cancel.cancelled() => {}
+                        () = Self::run(writer) => {}
+                    }
                 });
+                runtime.shutdown_background();
             });
+        }));
         let (thread, refused) = match thread {
             Ok(thread) => (Some(thread), hand_over.send((runtime, writer)).err().map(|unsent| unsent.0)),
             Err(error) => {
@@ -587,9 +595,30 @@ impl WriterActor {
         };
         if let Some((runtime, writer)) = refused {
             runtime.shutdown_background();
-            return Self::Shared(AbortOnDropHandle::new(tokio::spawn(writer.run())));
+            return Self::shared(writer);
         }
         Self::Isolated { cancel, thread }
+    }
+
+    async fn run(writer: Writer) {
+        // Dropped after the writer, so whoever it wakes finds the status channel closed.
+        let _death = ActorDeath { on_progress: Arc::clone(&writer.database.on_progress) };
+        writer.run().await;
+    }
+}
+
+/// Wakes the residency when a panic ends the actor. The seat then reads as vacated ([`WriterHandle::status`]), and the
+/// residency's next visit releases it.
+struct ActorDeath {
+    on_progress: Arc<std::sync::Mutex<Option<Arc<dyn Fn() + Send + Sync>>>>,
+}
+
+impl Drop for ActorDeath {
+    fn drop(&mut self) {
+        if !std::thread::panicking() { return; }
+        tracing::error!("A database writer panicked; its seat is released and the next request opens another writer");
+        let notify = self.on_progress.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
+        if let Some(notify) = notify { notify(); }
     }
 }
 
@@ -679,6 +708,20 @@ impl WriterStatus {
             roll_due: seat.roll_due(),
             occupancy: seat.occupancy(),
         }
+    }
+
+    /// What is left once the actor is gone and can change nothing more: no writer holds the seat. A handoff that it had
+    /// published still redirects.
+    fn without_actor(mut self) -> Self {
+        self.role = Role::Follower;
+        self.seated_epoch = None;
+        self.seat = None;
+        self.needs_reseal = false;
+        self.roll_due = None;
+        if let super::seat::SeatOccupancy::Occupied(_) = self.occupancy {
+            self.occupancy = super::seat::SeatOccupancy::Vacated;
+        }
+        self
     }
 
     /// The segment that the writer holds.
@@ -796,12 +839,25 @@ impl WriterHandle {
         *self.on_progress.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(Arc::new(notify));
     }
 
-    pub fn status(&self) -> WriterStatus { self.status.borrow().clone() }
+    /// What the writer last published. A writer whose actor a panic ended holds no seat, whatever it published last.
+    pub fn status(&self) -> WriterStatus {
+        let status = self.status.borrow().clone();
+        if !self.actor_gone() { return status; }
+        let mut status = status.without_actor();
+        if !self.ended.load(std::sync::atomic::Ordering::Acquire) {
+            status.failure.get_or_insert_with(pipeline_closed);
+        }
+        status
+    }
+
+    /// Whether the actor is gone. It alone holds the sender of the status.
+    fn actor_gone(&self) -> bool { self.status.has_changed().is_err() }
 
     /// Evidence that `observed` names a segment owned by this writer's seat in `expected_epoch` (including in-place rolls).
     pub fn owns_observed_head(
         &self, observed: &rtdb_log::scoped_head::HeadObservation, expected_epoch: u64,
     ) -> Option<rtdb_log::scoped_head::Named> {
+        if self.actor_gone() { return None; }
         let status = self.status.borrow();
         let seat = status.seat.as_ref().filter(|seat| seat.epoch.0 == expected_epoch)?;
         seat.names_owned(observed)
@@ -811,6 +867,7 @@ impl WriterHandle {
     pub fn matches_observed_head(
         &self, observed: &rtdb_log::scoped_head::HeadObservation, expected_epoch: u64,
     ) -> Option<rtdb_log::scoped_head::Named> {
+        if self.actor_gone() { return None; }
         let status = self.status.borrow();
         let seat = status.seat.as_ref().filter(|seat| seat.epoch.0 == expected_epoch)?;
         seat.names_active(observed)
@@ -1140,6 +1197,7 @@ impl WriterHandle {
     /// Locates the ordered submit port even while there is no speculative head.
     /// Only the writer's ordered decision admits fresh work under this epoch.
     pub fn bind_submit_writer(&self) -> Result<rtdb_typed::submit::AdapterWriter> {
+        if self.actor_gone() { return Err(self.unsent()); }
         let epoch = self.status.borrow().seated_epoch.ok_or_else(no_writer)?;
         Ok(rtdb_typed::submit::AdapterWriter { db_log: LogId::of(DatabaseId(self.database_id)), epoch })
     }
@@ -1338,6 +1396,15 @@ impl WriterHandle {
             .map_err(|_| pipeline_closed())
             .unwrap();
         result.await.unwrap()
+    }
+
+    /// Ends the actor by a panic in its own turn, and waits until it is gone.
+    #[cfg(any(test, feature = "test-support"))]
+    #[allow(clippy::panic, reason = "The panic is what the test asks for.")]
+    pub async fn end_by_panic(&self) {
+        let _ = self.input.send(Submission::Inspect(Box::new(|_| panic!("a test ends this writer")))).await;
+        let mut status = self.status.clone();
+        while status.changed().await.is_ok() {}
     }
 
     /// Pause dispatch before the next FIFO drain. The callers still enter through
@@ -2198,7 +2265,7 @@ impl WriterDesk {
             }
             Submission::Control(control) => Box::pin(control.execute(database, status)).await,
             Submission::AfterCut(control) => Box::pin(control.execute(database, status)).await,
-            #[cfg(test)]
+            #[cfg(any(test, feature = "test-support"))]
             Submission::Inspect(inspect) => inspect(&*database),
             #[cfg(feature = "test-support")]
             Submission::AwaitPair(entered) => {

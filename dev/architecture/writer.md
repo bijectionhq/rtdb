@@ -666,6 +666,7 @@ Anchored receipt status reads the seated writer's fresh cut, and a forwarded era
 
 The seat this database opened has one lifecycle, `SeatPhase` (`pipeline/seat.rs`), state the writer task (an Active Object) owns and publishes after every command.
 The cell's node residency reads it only through `SeatOccupancy` in the published `WriterStatus`: `Occupied(epoch)` while a writer serves or recovers, `HandedOff` after an adapter handoff, `Vacated` otherwise.
+A panic that ends the writer's actor closes the status channel, so `WriterHandle::status` reads `Vacated` unless a handoff was published; `ActorDeath` wakes the residency, whose next visit releases the seat.
 `SeatOccupancy::holds` and `SeatOccupancy::releases` are the two residency verdicts; the cell keeps no predicate of its own over the serving role.
 Every failure on the seat withdraws the writer (to `Vacated` or `HandedOff`) or leaves it recovering with its background retry armed, so a held seat is serving, retrying, redirecting or released (`spec/writer.allium` Seat lifecycle, `RTDB.Writer.SeatRoll`).
 
