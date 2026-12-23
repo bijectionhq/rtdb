@@ -158,10 +158,23 @@ impl RestoreScopeChange {
     }
 }
 
+fn malformed_scope() -> Anomaly { invalid("A restore scope change is malformed") }
+
+/// What a recorded scope states of its epochs and its place, asked before it is written and after it is read.
+fn check_scope(predecessor_epoch: u64, successor_epoch: u64, pool: &str, cell: &str) -> Result<()> {
+    if predecessor_epoch == 0 || successor_epoch <= predecessor_epoch || pool.is_empty() || cell.is_empty() {
+        return Err(malformed_scope());
+    }
+    Ok(())
+}
+
+/// Refuses every scope that [`decode_scope`] refuses, so that no record is written that nobody can open.
 fn encode_scope(scope: &RestoreScopeChange) -> Result<proto::RestoreScopeChange> {
     use proto::restore_scope_change::Proof as RestoreProof;
-    let proof = scope.proof.as_ref().map(|proof| match proof {
+    check_scope(scope.predecessor_epoch, scope.successor_epoch, &scope.pool, &scope.cell)?;
+    let proof = match scope.proof.as_ref().ok_or_else(|| invalid("A recorded restore scope requires the proof of its cut"))? {
         RestoreCutProof::Genesis => RestoreProof::Genesis(proto::RestoreGenesis {}),
+        RestoreCutProof::Exact(exact) if exact.frame.is_empty() => return Err(malformed_scope()),
         RestoreCutProof::Exact(exact) => RestoreProof::Exact(proto::RestoredCutSeal {
             frame_digest: Some(exact.seal.frame_digest.to_vec()),
             sealed: Some(exact.seal.sealed.clone()),
@@ -169,7 +182,7 @@ fn encode_scope(scope: &RestoreScopeChange) -> Result<proto::RestoreScopeChange>
         }),
         RestoreCutProof::ForkBirth(birth) => RestoreProof::ForkBirth(birth.clone()),
         RestoreCutProof::DeclaredLoss => RestoreProof::DeclaredLoss(proto::RestoreLoss {}),
-    });
+    };
     Ok(proto::RestoreScopeChange {
         database: Some(scope.database.to_vec()),
         retry_digest: Some(scope.retry_digest.to_vec()),
@@ -178,21 +191,19 @@ fn encode_scope(scope: &RestoreScopeChange) -> Result<proto::RestoreScopeChange>
         pool: Some(scope.pool.clone()),
         cell: Some(scope.cell.clone()),
         cut_time_micros: scope.cut_time_micros,
-        proof,
+        proof: Some(proof),
         kept_database: scope.kept_database.map(|database| database.to_vec()),
     })
 }
 
 fn decode_scope(scope: proto::RestoreScopeChange) -> Result<RestoreScopeChange> {
     use proto::restore_scope_change::Proof as RestoreProof;
-    let malformed = || invalid("A restore scope change is malformed");
+    let malformed = malformed_scope;
     let predecessor_epoch = scope.predecessor_epoch.ok_or_else(malformed)?;
     let successor_epoch = scope.successor_epoch.ok_or_else(malformed)?;
     let pool = scope.pool.ok_or_else(malformed)?;
     let cell = scope.cell.ok_or_else(malformed)?;
-    if predecessor_epoch == 0 || successor_epoch <= predecessor_epoch || pool.is_empty() || cell.is_empty() {
-        return Err(malformed());
-    }
+    check_scope(predecessor_epoch, successor_epoch, &pool, &cell)?;
     let proof = match scope.proof.ok_or_else(malformed)? {
         RestoreProof::Genesis(_) => RestoreCutProof::Genesis,
         RestoreProof::Exact(exact) => RestoreCutProof::Exact(ExactRestoreCut {
@@ -283,5 +294,30 @@ mod tests {
         missing_commit.marker_commit_micros = None;
         assert!(Restored::try_decode(&missing_commit.encode_to_vec()).is_err());
         assert!(Restored { marker_commit_micros: base.cap, ..base }.encode().is_err());
+    }
+
+    #[test]
+    fn a_scope_that_nobody_can_open_is_not_written() {
+        let whole = RestoreScopeChange {
+            database: [1; 16], retry_digest: [2; 32], predecessor_epoch: 4, successor_epoch: 5, pool: "p".into(), cell: "c".into(),
+            cut_time_micros: None, proof: Some(RestoreCutProof::Genesis), kept_database: None,
+        };
+        assert_eq!(RestoreScopeChange::decode_message(&whole.encode_message().unwrap()).unwrap(), whole);
+        let frameless = ExactRestoreCut { seal: RestoredCutSeal { frame_digest: [3; 32], sealed: vec![4] }, frame: Vec::new() };
+        for broken in [
+            RestoreScopeChange { proof: None, ..whole.clone() },
+            RestoreScopeChange { proof: Some(RestoreCutProof::Exact(frameless)), ..whole.clone() },
+            RestoreScopeChange { predecessor_epoch: 0, ..whole.clone() },
+            RestoreScopeChange { successor_epoch: 4, ..whole.clone() },
+            RestoreScopeChange { pool: String::new(), ..whole.clone() },
+            RestoreScopeChange { cell: String::new(), ..whole.clone() },
+        ] {
+            assert_eq!(broken.encode_message().unwrap_err().code, crate::errors::INVALID_RESTORE);
+            let record = Restored {
+                cap: 150, marker_commit_micros: 300, position: Version(3), at: Lsn(9), root: [9; 32], kept: None,
+                scope_change: Some(broken), previous_marker: None,
+            };
+            assert!(record.encode().is_err());
+        }
     }
 }

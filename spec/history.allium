@@ -389,6 +389,7 @@
 -- A reader refuses an authenticated frame with a retired critical opening as FRAME_EXTENSION_UNSUPPORTED.
 -- That refusal releases no plaintext, punctures no key and records no writer equivocation.
 -- A restore receipt opens the signed Home frames for its surviving cut and its own marker.
+-- A restore record is refused before it is written if its scope has no proof of the cut or states epochs, a place or a frame that a reader refuses.
 -- In frame header format 10 the idle Beacon uses variant bit 0x40 on a continuing single-log Home frame and opens the lower bound carried by its signed rounds.
 -- Rounds name their segment by ID, using the frame's genesis or a single membership header per earlier segment in the opening.
 -- Each certificate is carried once in the opening and referenced by its SHA-256 digest.
