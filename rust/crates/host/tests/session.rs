@@ -148,6 +148,26 @@ async fn a_native_put_of_an_absent_row_needs_read_and_a_plain_put_only_write() {
 }
 
 #[tokio::test]
+async fn a_statement_sent_to_a_database_that_its_user_only_writes_may_not_read_rows() {
+    use rtdb_auth::{PolicyGrant, Right, RightSet};
+
+    let placed = Placed::start(local()).await;
+    placed.attach("other").await;
+    let write = RightSet::only(Right::Write);
+    let grants = [("rtdb".into(), PolicyGrant::rights(write.with(Right::Read))), ("other".into(), PolicyGrant::rights(write))].into();
+    let principal = authz::configured_principal("writer", grants, placed.node.memory()).await;
+    let mut session = placed.node.session("rtdb", principal).unwrap();
+    let to_other = || AutonomousTxOptions { database: Some("other".into()), ..Default::default() };
+    assert!(session.state_mut().execute_tx(vec![insert()], to_other()).await.unwrap().committed());
+    for sql in ["DELETE FROM docs WHERE value = 1", "INSERT INTO docs SELECT 2 AS _id, value FROM docs", "ASSERT EXISTS (SELECT 1 FROM docs)"] {
+        let refused = session.state_mut().execute_tx(vec![TxOp::sql(sql.into(), None)], to_other()).await.unwrap_err();
+        assert_eq!(refused.code, rtdb_auth::errors::DATABASE_NOT_GRANTED, "{sql}");
+    }
+    drop(session);
+    placed.stop().await;
+}
+
+#[tokio::test]
 async fn sql_execution_opens_under_its_bound_clock_without_changing_the_session_clock() {
     let (placed, mut session) = opened().await;
     let value = Value::Timestamp {

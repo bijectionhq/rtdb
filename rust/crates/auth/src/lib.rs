@@ -40,7 +40,7 @@ pub use rtdb_trust::{
     capability::{AccessTarget, Coverage, LabelCoverage},
     receipt_namespace::ReceiptNamespace,
     release::AnswerRelease,
-    rights::{Right, RightSet},
+    rights::{Right, RightSet, WritePath, WriteUse},
 };
 
 pub const CAPABILITY_CHAIN_HEADER: &str = "x-rtdb-capability-chain";

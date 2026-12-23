@@ -1,5 +1,9 @@
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
+mod write_step;
+
+pub use write_step::{WritePath, WriteUse};
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Ord, PartialOrd, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 #[repr(u8)]
@@ -41,6 +45,13 @@ impl RightSet {
         .with(Right::Write)
         .with(Right::ReadFootprint)
         .with(Right::ReadProtected);
+
+    /// Every right that a write needs on its path. Native Transact, a session and typed Submit all ask here.
+    pub fn of_write(path: WritePath, used: WriteUse) -> Self {
+        let needs = write_step::write_needs(path, used);
+        [(needs.erase, Right::Erase), (needs.write, Right::Write), (needs.read, Right::Read)]
+            .into_iter().filter_map(|(needed, right)| needed.then_some(right)).collect()
+    }
 
     pub const fn only(right: Right) -> Self {
         Self(1 << right as u8)
@@ -108,7 +119,22 @@ impl<'de> Deserialize<'de> for RightSet {
 
 #[cfg(test)]
 mod tests {
-    use super::{Right, RightSet};
+    use super::{Right, RightSet, WritePath, WriteUse};
+
+    #[test]
+    fn the_paths_differ_only_for_an_erase_alone_and_for_a_write_without_effects() {
+        let of = |path, erases, writes, reads| RightSet::of_write(path, WriteUse { erases, writes, reads });
+        let (read, write, erase) = (RightSet::only(Right::Read), RightSet::only(Right::Write), RightSet::only(Right::Erase));
+        for path in [WritePath::Native, WritePath::Session, WritePath::Typed] {
+            assert_eq!(of(path, false, true, false), write);
+            assert_eq!(of(path, false, true, true), write.union(read));
+            assert_eq!(of(path, true, true, false), write.union(erase));
+        }
+        assert_eq!(of(WritePath::Native, true, false, false), erase);
+        assert_eq!(of(WritePath::Typed, true, false, false), erase);
+        assert_eq!(of(WritePath::Session, true, false, false), erase.union(write));
+        assert_eq!(of(WritePath::Native, false, false, false), read);
+    }
 
     #[test]
     fn writer_handoff_and_database_write_are_independent_rights() {

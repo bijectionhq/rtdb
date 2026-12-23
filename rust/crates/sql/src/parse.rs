@@ -93,8 +93,8 @@ impl<'input> StatementSyntaxBatch<'input> {
         self.source
     }
 
-    pub fn uses_erasure(&self) -> bool {
-        self.statements.iter().any(|statement| statement.syntax.tree.uses_erasure())
+    pub fn row_use(&self) -> RowUse {
+        self.statements.iter().map(|statement| statement.syntax.tree.row_use()).fold(RowUse::default(), RowUse::and)
     }
 
     pub fn resolve_in(self, memory: &Arc<MemoryBudget>) -> Result<Vec<ParsedStatement<'input>>> {
@@ -212,16 +212,51 @@ pub(crate) struct StatementTree<S> {
     pub(crate) source: S,
     pub(crate) statement: ast::Statement,
     pub(crate) period_columns: BTreeSet<String>,
+    /// Whether its text has a word that a query needs to name what it reads.
+    names_source: bool,
+}
+
+/// What statements do with rows, which decides the rights that their caller needs.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct RowUse {
+    pub erases: bool,
+    /// They have an effect other than an erase.
+    pub writes: bool,
+    /// They read stored rows that their text and arguments do not give.
+    pub reads: bool,
+}
+
+impl RowUse {
+    pub fn and(self, other: Self) -> Self {
+        Self { erases: self.erases || other.erases, writes: self.writes || other.writes, reads: self.reads || other.reads }
+    }
 }
 
 impl<S> StatementTree<S> {
-    fn uses_erasure(&self) -> bool {
-        matches!(&self.statement, ast::Statement::Erase(_))
+    /// An insert that names no source gives its rows. Its own checks of a key are not a read, because every insert has them.
+    fn row_use(&self) -> RowUse {
+        let (erases, writes, reads) = match &self.statement {
+            ast::Statement::Erase(_) => (true, false, true),
+            ast::Statement::Update(_) | ast::Statement::Delete(_) | ast::Statement::Patch(_) => (false, true, true),
+            ast::Statement::Insert(_) => (false, true, self.names_source),
+            ast::Statement::Assert(_) | ast::Statement::Query(_) | ast::Statement::Explain(_) => (false, false, true),
+            ast::Statement::CreateTable(_)
+            | ast::Statement::CreateIndex(_)
+            | ast::Statement::DropIndex(_)
+            | ast::Statement::Grant(_)
+            | ast::Statement::Revoke(_)
+            | ast::Statement::AttachDatabase(_)
+            | ast::Statement::DetachDatabase(_)
+            | ast::Statement::AlterUser(_)
+            | ast::Statement::Control(_)
+            | ast::Statement::Copy(_) => (false, true, false),
+        };
+        RowUse { erases, writes, reads }
     }
 
     fn with_source<T>(self, source: T) -> StatementTree<T> {
-        let Self { statement, period_columns, .. } = self;
-        StatementTree { source, statement, period_columns }
+        let Self { statement, period_columns, names_source, .. } = self;
+        StatementTree { source, statement, period_columns, names_source }
     }
 }
 
@@ -313,9 +348,9 @@ impl<'input> ParsedStatement<'input> {
         self.parameter_count
     }
 
-    /// The same syntax check used for erasure admission of an unprepared batch.
-    pub fn uses_erasure(&self) -> bool {
-        self.tree.uses_erasure()
+    /// The same syntax check used for the admission of an unprepared batch.
+    pub fn row_use(&self) -> RowUse {
+        self.tree.row_use()
     }
 
     pub fn has_returning(&self) -> bool {
@@ -463,11 +498,13 @@ pub(super) fn parse_statement_syntax<'input>(
             _ => None,
         })
         .collect();
+    let names_source = slice.iter().any(|token| matches!(&token.kind,
+        TokenKind::Word { raw, .. } if raw.eq_ignore_ascii_case("from") || raw.eq_ignore_ascii_case("xtql")));
     let mut budget = ParseBudget::new(Arc::clone(memory));
     let parsed = parse_tokens_statement(slice.to_vec(), &mut budget)
         .map_err(|err| parse_error_to_anomaly(err, source.input))?;
     reject_role_edits(&parsed.statement)?;
-    let tree = StatementTree { source, statement: parsed.statement, period_columns };
+    let tree = StatementTree { source, statement: parsed.statement, period_columns, names_source };
     Ok(DeferredStatementSyntax { span, tree })
 }
 

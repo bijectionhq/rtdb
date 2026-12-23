@@ -2,7 +2,7 @@ use rtdb_adapter_api::status::invalid_request_status;
 use rtdb_adapter_api::typed as typed_wire;
 use rtdb_adapter_api::typed::append::{self, AppendEnvelopeError, AppendMode, binding_refs};
 use rtdb_adapter_api::typed::rows::SubmitBatch;
-use rtdb_auth::{Right, RightSet};
+use rtdb_auth::{Right, RightSet, WritePath, WriteUse};
 use rtdb_tx::publication::{Part, PartError};
 use rtdb_tx::transact::FencePremises;
 use typed_wire::{submit_cut_to_wire, submit_refusal_to_wire};
@@ -342,22 +342,13 @@ impl SubmitTransaction {
     pub fn required_rights(&self) -> RightSet {
         use tx::Mutation::{Delta, Erase, Observe, RequireUnique};
 
-        let mut rights = if tx::erases_only(&self.ops, self.alternative.as_ref()) {
-            RightSet::only(Right::Erase)
-        } else {
-            RightSet::only(Right::Write)
-        };
-        if self.ops.iter().chain(self.alternative.iter().flat_map(|branch| &branch.on_false))
-            .any(|op| matches!(op, Erase(_)))
-        {
-            rights = rights.with(Right::Erase);
-        }
-        if !self.guards.is_empty() || self.alternative.is_some()
-            || self.ops.iter().any(|op| matches!(op, Delta(_) | Observe(_) | RequireUnique(_)))
-        {
-            rights = rights.with(Right::Read);
-        }
-        rights
+        let ops = || self.ops.iter().chain(self.alternative.iter().flat_map(|branch| &branch.on_false));
+        RightSet::of_write(WritePath::Typed, WriteUse {
+            erases: ops().any(|op| matches!(op, Erase(_))),
+            writes: !tx::erases_only(&self.ops, self.alternative.as_ref()),
+            reads: !self.guards.is_empty() || self.alternative.is_some()
+                || ops().any(|op| matches!(op, Delta(_) | Observe(_) | RequireUnique(_))),
+        })
     }
 
     pub fn bind(self, db_log: LogId) -> tx::Submit {

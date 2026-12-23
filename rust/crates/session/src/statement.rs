@@ -8,7 +8,7 @@ use rtdb_observe::TraceValue;
 use rtdb_query_operators::RuntimeSchema;
 use rtdb_query::{PreparedQuery, QueryAdmission, QueryBinding, QueryContext, QueryCursor, StatementSettings};
 use crate::shared_plans::{SharedPlan, SharedPlanKey, SharedPlans};
-use rtdb_sql::{DeferredStatementSyntax, ParsedStatement, PrepareOptions, StatementKind, StatementSyntaxBatch};
+use rtdb_sql::{DeferredStatementSyntax, ParsedStatement, PrepareOptions, RowUse, StatementKind, StatementSyntaxBatch};
 use rtdb_tx::{scheduled_operation::ScheduledWrite, values::{SqlArguments, TxOp}};
 use {rtdb_value::{error::{Anomaly, BusyKind, Kind, Result}, logical::{LogicalType, ScalarType}, value::Value}, rtdb_budget::memory::MemoryBudget};
 
@@ -67,32 +67,32 @@ struct PreparedData {
 }
 enum PreparedResult {
     Query { schema: Schema, parameter_projection: bool, iid_scan_confinable: bool },
-    Dml { returning: Option<Schema>, erases: bool },
+    Dml { returning: Option<Schema>, used: RowUse },
 }
 
 /// Syntax evidence travels with the exact operations it describes, never with a connection or a plan key.
 pub(crate) struct SessionWrites<T> {
     writes: T,
-    erasure: ErasureCheck,
+    used: UseCheck,
 }
 
 #[derive(Clone, Copy)]
-enum ErasureCheck {
+enum UseCheck {
     Inspect,
-    Parsed(bool),
+    Parsed(RowUse),
 }
 
 impl<T> From<T> for SessionWrites<T> {
-    fn from(writes: T) -> Self { Self { writes, erasure: ErasureCheck::Inspect } }
+    fn from(writes: T) -> Self { Self { writes, used: UseCheck::Inspect } }
 }
 
 impl<T> SessionWrites<T> {
     pub(crate) fn into_inner(self) -> T { self.writes }
 
-    pub(crate) fn uses_erasure(&self, inspect: impl FnOnce(&T) -> Result<bool>) -> Result<bool> {
-        match self.erasure {
-            ErasureCheck::Inspect => inspect(&self.writes),
-            ErasureCheck::Parsed(erases) => Ok(erases),
+    pub(crate) fn row_use(&self, inspect: impl FnOnce(&T) -> Result<RowUse>) -> Result<RowUse> {
+        match self.used {
+            UseCheck::Inspect => inspect(&self.writes),
+            UseCheck::Parsed(used) => Ok(used),
         }
     }
 }
@@ -104,21 +104,21 @@ impl ScheduledWrite for SessionWrites<TxOp> {
     fn append_sql(&mut self, next: Self) -> Result<Option<Self>> {
         // Only argument rows of identical SQL coalesce, leaving the original source intact.
         let remainder = self.writes.append_sql(next.writes)?;
-        if remainder.is_none() && matches!(next.erasure, ErasureCheck::Inspect) {
-            self.erasure = ErasureCheck::Inspect;
+        if remainder.is_none() && matches!(next.used, UseCheck::Inspect) {
+            self.used = UseCheck::Inspect;
         }
-        Ok(remainder.map(|writes| Self { writes, erasure: next.erasure }))
+        Ok(remainder.map(|writes| Self { writes, used: next.used }))
     }
 }
 
 impl SessionWrites<TxOp> {
     pub(crate) fn single(self) -> SessionWrites<Vec<TxOp>> {
-        SessionWrites { writes: vec![self.writes], erasure: self.erasure }
+        SessionWrites { writes: vec![self.writes], used: self.used }
     }
 }
 
 impl Default for SessionWrites<Vec<TxOp>> {
-    fn default() -> Self { Self { writes: Vec::new(), erasure: ErasureCheck::Parsed(false) } }
+    fn default() -> Self { Self { writes: Vec::new(), used: UseCheck::Parsed(RowUse::default()) } }
 }
 
 impl Extend<SessionWrites<TxOp>> for SessionWrites<Vec<TxOp>> {
@@ -126,9 +126,9 @@ impl Extend<SessionWrites<TxOp>> for SessionWrites<Vec<TxOp>> {
         let operations = operations.into_iter();
         self.writes.reserve(operations.size_hint().0);
         for operation in operations {
-            self.erasure = match (self.erasure, operation.erasure) {
-                (ErasureCheck::Parsed(a), ErasureCheck::Parsed(b)) => ErasureCheck::Parsed(a || b),
-                _ => ErasureCheck::Inspect,
+            self.used = match (self.used, operation.used) {
+                (UseCheck::Parsed(a), UseCheck::Parsed(b)) => UseCheck::Parsed(a.and(b)),
+                _ => UseCheck::Inspect,
             };
             self.writes.push(operation.writes);
         }
@@ -359,7 +359,7 @@ impl PreparedSql {
         let mut cached = None;
         let result = match parsed.kind() {
             StatementKind::Dml => {
-                let erases = parsed.uses_erasure();
+                let used = parsed.row_use();
                 let returning = if dml_notices || parsed.has_returning() {
                     let prepared = parsed.bind(context.catalog, &options)?;
                     notices = prepared.notices;
@@ -373,7 +373,7 @@ impl PreparedSql {
                 } else {
                     None
                 };
-                PreparedResult::Dml { returning, erases }
+                PreparedResult::Dml { returning, used }
             }
             StatementKind::Query => {
                 if let Some(plans) = plans { plans.record_read_preparation(); }
@@ -780,10 +780,10 @@ impl PreparedSql {
     }
 
     pub(crate) fn scheduled_dml(&self, arguments: Option<SqlArguments>) -> Result<SessionWrites<TxOp>> {
-        let PreparedResult::Dml { erases, .. } = &self.data.result else { return Err(kind_error()); };
+        let PreparedResult::Dml { used, .. } = &self.data.result else { return Err(kind_error()); };
         Ok(SessionWrites {
             writes: TxOp::sql(self.data.source.clone(), arguments),
-            erasure: ErasureCheck::Parsed(*erases),
+            used: UseCheck::Parsed(*used),
         })
     }
 
@@ -1674,11 +1674,30 @@ mod shared_plan_tests {
         let read = crate::StatementRead::new(Arc::clone(&context));
         let prepared = syntax.prepare(read.binding(), StatementOptions::with_search_path(vec!["public".into()]), None).unwrap();
         let operation = prepared.scheduled_dml(None).unwrap();
-        assert!(!operation.uses_erasure(|_| panic!("reparsed at staging")).unwrap());
+        let given = RowUse { writes: true, ..RowUse::default() };
+        assert_eq!(operation.row_use(|_| panic!("reparsed at staging")).unwrap(), given);
         let mut submitted = SessionWrites::default();
         submitted.extend([operation]);
-        assert!(!submitted.uses_erasure(|_| panic!("reparsed at commit")).unwrap());
+        assert_eq!(submitted.row_use(|_| panic!("reparsed at commit")).unwrap(), given);
         assert!(matches!(submitted.into_inner().as_slice(), [TxOp::Sql { sql: text, args: None }] if text.as_str() == sql));
+    }
+
+    #[test]
+    fn a_statement_reads_rows_unless_it_gives_every_one() {
+        let memory = MemoryBudget::new(1 << 20);
+        for (sql, erases, writes, reads) in [
+            ("INSERT INTO docs (_id, v) VALUES (1, 2)", false, true, false),
+            ("INSERT INTO docs RECORDS {_id: 1, v: 'from'}", false, true, false),
+            ("INSERT INTO docs SELECT _id, v FROM other", false, true, true),
+            ("INSERT INTO docs (_id, v) VALUES (1, (SELECT max(v) FROM other))", false, true, true),
+            ("UPDATE docs SET v = 1", false, true, true),
+            ("DELETE FROM docs WHERE v = 1", false, true, true),
+            ("ERASE FROM docs WHERE _id = 1", true, false, true),
+            ("ASSERT NOT EXISTS (SELECT 1 FROM docs)", false, false, true),
+            ("CREATE TABLE docs (v BIGINT)", false, true, false),
+        ] {
+            assert_eq!(rtdb_sql::parse_syntax_in(sql, &memory).unwrap().row_use(), RowUse { erases, writes, reads }, "{sql}");
+        }
     }
 
     #[test]
@@ -1690,15 +1709,16 @@ mod shared_plan_tests {
         let erase = "ERASE FROM docs WHERE _id = 1";
         let mut batch = prepare(insert).single();
         batch.extend([prepare(erase), prepare(insert)]);
-        assert!(batch.uses_erasure(|_| panic!("reparsed prepared batch")).unwrap());
+        let all = RowUse { erases: true, writes: true, reads: true };
+        assert_eq!(batch.row_use(|_| panic!("reparsed prepared batch")).unwrap(), all);
         let mut mixed = prepare(insert).single();
         mixed.extend([SessionWrites::from(TxOp::sql(erase.into(), None)), prepare(insert)]);
         let mut inspected = false;
-        assert!(mixed.uses_erasure(|writes| {
+        assert_eq!(mixed.row_use(|writes| {
             inspected = true;
             assert!(matches!(&writes[1], TxOp::Sql { sql, .. } if sql.as_str() == erase));
-            Ok(true)
-        }).unwrap());
+            Ok(all)
+        }).unwrap(), all);
         assert!(inspected);
     }
 

@@ -10,7 +10,7 @@ use {
 };
 use tokio_util::sync::CancellationToken;
 
-use rtdb_auth::{AnswerRelease, Authorized, DatabaseTarget, LabelCoverage, Principal, Right, RightSet};
+use rtdb_auth::{AnswerRelease, Authorized, DatabaseTarget, LabelCoverage, Principal, Right, RightSet, WritePath, WriteUse};
 use rtdb_database::serving::AttachmentAccess;
 use rtdb_value::{labels::ReaderScope};
 use rtdb_domain::{names::{CellName, PoolName}};
@@ -361,17 +361,20 @@ impl Admitted<'_> {
     pub async fn transact(&self, request: NativeWrite) -> Result<NativeReceipt> {
         let ports = &self.ports;
         self.check_still_attached()?;
+        let needed = RightSet::of_write(WritePath::Native, WriteUse {
+            erases: request.uses_erasure(), writes: request.uses_other_writes(), reads: request.reads_rows(),
+        });
         let mut provenance = None;
-        if request.uses_erasure() {
+        if needed.contains(Right::Erase) {
             ports.principal.require_erasure(ports.database.name())?;
             let permit = authorize_principal(ports.principal, ports.database, Right::Erase, ports.node.now())?;
             provenance = write_provenance(ports.principal, ports.database.name(), permit)?;
         }
-        if request.uses_other_writes() {
+        if needed.contains(Right::Write) {
             let permit = authorize_principal(ports.principal, ports.database, Right::Write, ports.node.now())?;
             provenance = write_provenance(ports.principal, ports.database.name(), permit)?;
         }
-        if request.reads_rows() {
+        if needed.contains(Right::Read) {
             authorize_principal(ports.principal, ports.database, Right::Read, ports.node.now())?;
         }
         let request = request.admitted_by(provenance)?;
@@ -404,6 +407,11 @@ impl Admitted<'_> {
             ReadCoordinates::Projected(scope) => TransactionWriter::Scoped { writer, scope: scope.clone() },
         }
     }
+}
+
+/// The rights that a session's operations need, from what they do with rows. A session always needs Write.
+pub(crate) fn session_rights(used: rtdb_sql::RowUse) -> RightSet {
+    RightSet::of_write(WritePath::Session, WriteUse { erases: used.erases, writes: used.writes, reads: used.reads })
 }
 
 /// The provenance a write Permit on `database` records: a capability's chain member at its grant-root position, or

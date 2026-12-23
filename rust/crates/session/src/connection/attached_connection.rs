@@ -7,7 +7,8 @@ use rtdb_value::coord::{Cut as Basis, DatabaseId};
 use crate::portable::ReadFloor;
 use crate::statement::SessionWrites;
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, QueryAdmission, QueryContext, ReadSettings};
-use rtdb_tx::values::TxOp;
+use rtdb_sql::RowUse;
+use rtdb_tx::values::{ArrowDocumentWrite, TxOp};
 use rtdb_tx::transaction_api::submission::SubmitOptions;
 use rtdb_tx::transaction_result::{SubmittedTx, TransactionResult};
 use {
@@ -19,7 +20,7 @@ use {
 use tokio_util::sync::CancellationToken;
 
 use rtdb_auth::{AnswerRelease, Principal, Right};
-use crate::admission::{DatabaseAdmission, authorize_database_request, authorize_principal, catalog_not_admitted};
+use crate::admission::{DatabaseAdmission, authorize_database_request, authorize_principal, catalog_not_admitted, session_rights};
 use crate::{LogQueryCapture, connection::{OpenWrite, AttachedSession, SubmitClocks, WriteReadMode}, session::{QueryBasis, Session}, QueryCapture};
 use crate::txn::{ClientKey, SubmissionKey, Submitting};
 use crate::key_births::{KeyOrigin, settle_origin};
@@ -239,8 +240,12 @@ impl Node {
         self.require_writable()?;
         let monotonic = self.monotonic();
         let started = monotonic.now();
-        if operations.uses_erasure(|writes| self.operations_erase(writes))? {
+        let needed = session_rights(operations.row_use(|writes| self.row_use(writes))?);
+        if needed.contains(Right::Erase) {
             self.admit_erasure(database, principal, placement, cancellation).await?;
+        }
+        if needed.contains(Right::Read) {
+            self.admit_attached(database, Right::Read, principal, placement, cancellation).await?;
         }
         let operations = operations.into_inner();
         let (_, admission) = self.admit_attached(database, Right::Write, principal, placement, cancellation).await?;
@@ -281,16 +286,19 @@ impl Node {
         Ok(Some(SubmittedTx { database: original, tx_id: settled.tx_key().tx_id, settled: Some(settled) }))
     }
 
-    fn operations_erase(&self, operations: &[TxOp]) -> Result<bool> {
-        for operation in operations {
-            let erases = match operation {
-                TxOp::EraseDocs { .. } => true,
-                TxOp::Sql { sql, .. } => rtdb_sql::parse_syntax_in(sql, self.memory())?.uses_erasure(),
-                _ => false,
+    fn row_use(&self, operations: &[TxOp]) -> Result<RowUse> {
+        operations.iter().try_fold(RowUse::default(), |used, operation| {
+            let next = match operation {
+                TxOp::EraseDocs { .. } => RowUse { erases: true, ..RowUse::default() },
+                TxOp::Sql { sql, .. } => rtdb_sql::parse_syntax_in(sql, self.memory())?.row_use(),
+                TxOp::PatchDocs { .. } | TxOp::WriteArrowDocs { write: ArrowDocumentWrite::Patch, .. } =>
+                    RowUse { writes: true, reads: true, ..RowUse::default() },
+                TxOp::InsertDocs { .. } | TxOp::PutDocs { .. } | TxOp::PutArrowDocs { .. } | TxOp::DeleteDocs { .. }
+                | TxOp::WriteArrowDocs { write: ArrowDocumentWrite::Put | ArrowDocumentWrite::Insert, .. } =>
+                    RowUse { writes: true, ..RowUse::default() },
             };
-            if erases { return Ok(true); }
-        }
-        Ok(false)
+            Ok(used.and(next))
+        })
     }
 
     async fn admit_erasure(&self, database: &str, principal: &Principal, placement: Option<&Weak<Database>>, cancellation: &CancellationToken) -> Result<()> {
@@ -302,8 +310,10 @@ impl Node {
     /// Opens a read-write transaction on `database` at a tracked read of it ([`OpenWrite`]).
     async fn open_write(&self, database: &str, mut options: SubmitOptions, mode: WriteReadMode, principal: &Principal, placement: Option<&Weak<Database>>, cancellation: &CancellationToken) -> Result<OpenWrite> {
         self.require_writable()?;
-        self.admit_attached(database, Right::Read, principal, placement, cancellation).await?;
-        self.admit_attached(database, Right::Write, principal, placement, cancellation).await?;
+        // Its statements are not known yet, and the client can read through it.
+        for right in session_rights(RowUse { erases: false, writes: true, reads: true }).iter() {
+            self.admit_attached(database, right, principal, placement, cancellation).await?;
+        }
         let visibility = principal.decision_visibility(database);
         let database = self.writable_database(database, placement)?;
         options.user = principal.user_id().map(str::to_owned);
@@ -598,7 +608,7 @@ impl SessionPlacement {
     }
 
     pub(crate) async fn admit_staged_erasure(&self, database: &str, operation: &SessionWrites<TxOp>, cancellation: &CancellationToken) -> Result<()> {
-        if operation.uses_erasure(|write| self.node.operations_erase(std::slice::from_ref(write)))? {
+        if operation.row_use(|write| self.node.row_use(std::slice::from_ref(write)))?.erases {
             self.node.admit_erasure(database, &self.identity, Some(&self.placement()), cancellation).await?;
         }
         Ok(())

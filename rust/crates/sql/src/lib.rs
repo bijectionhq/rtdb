@@ -20,7 +20,7 @@ mod batch;
 pub mod errors;
 
 pub use parse::{
-    CachedReadSyntax, DeferredStatementSyntax, ParsedStatement, StatementKind, StatementSyntax, StatementSyntaxBatch,
+    CachedReadSyntax, DeferredStatementSyntax, ParsedStatement, RowUse, StatementKind, StatementSyntax, StatementSyntaxBatch,
     parse_in, parse_syntax_in,
 };
 pub use control::{AdmittedControl, ParsedControl, parse_admitted_control_in, parse_control_in, parse_control_syntax_in};
