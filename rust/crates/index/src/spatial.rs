@@ -12,8 +12,8 @@ use rtdb_value::{error::Result, index_key::{KeyRange, ordered_instant}};
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod leaf_range;
-use leaf_range::joined;
-pub use leaf_range::{LeafRange, uncovered};
+use leaf_range::{first_meeting, joined};
+pub use leaf_range::{LeafRange, canonical_meeting, uncovered};
 
 pub const COVERING_GEOMETRY: u8 = 0;
 /// This row requires exact evaluation even if a query's cover names no posting for it.
@@ -178,12 +178,7 @@ impl LeafRange {
     }
 
     /// The first leaf where any of `cover` meets sorted disjoint `leaves`: where a read meets a shape in leaf order.
-    pub fn first_meeting(cover: &[Self], leaves: &[Self]) -> Option<u64> {
-        cover.iter().filter_map(|cell| {
-            let at = leaves.partition_point(|range| range.last < cell.first);
-            leaves.get(at).filter(|range| range.first <= cell.last).map(|range| range.first.max(cell.first))
-        }).min()
-    }
+    pub fn first_meeting(cover: &[Self], leaves: &[Self]) -> Option<u64> { first_meeting(cover, leaves) }
 
     /// This range from the first leaf of its first leaf's face: every cell reaching into it starts there or later.
     pub fn from_face(self) -> Self {

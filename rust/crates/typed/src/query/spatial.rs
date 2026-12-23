@@ -16,7 +16,7 @@ use rtdb_value::{
     index_key::{KeyRange, ordered_bytes, successor, skip_ordered_field, split_ordered_place},
 };
 
-use rtdb_index::{derive::sliced_entry_key, spatial::{LeafRange, PointRegion, Posted, SoughtLeaves, point_leaves, shape_cover, stored_shape, uncovered}};
+use rtdb_index::{derive::sliced_entry_key, spatial::{LeafRange, PointRegion, Posted, SoughtLeaves, canonical_meeting, point_leaves, shape_cover, stored_shape, uncovered}};
 use crate::{
     index_projection::projection, seek::{ordered_tuple_key, spatial_prefixes},
     model::{ColumnType, F64, IndexKind, Row, TableDef, Value},
@@ -404,12 +404,7 @@ fn posting_meeting(entry: &SignedEntry, leaf: u64, points: &[LeafRange], leaves:
         Posted::Shape(cover) => (cover.as_slice(), leaves),
     };
     let own = cover.iter().find(|cell| cell.first == leaf).ok_or_else(corrupt)?;
-    Ok(canonical_meeting(own, cover, leaves, prior))
-}
-
-fn canonical_meeting(own: &LeafRange, cover: &[LeafRange], leaves: &[LeafRange], prior: &[LeafRange]) -> Option<u64> {
-    let at = LeafRange::first_meeting(std::slice::from_ref(own), leaves)?;
-    (LeafRange::first_meeting(cover, leaves) == Some(at) && LeafRange::first_meeting(cover, prior).is_none()).then_some(at)
+    Ok(canonical_meeting(*own, cover, leaves, prior))
 }
 
 /// An entry's place, leaf cell and row id, after `partitions` ordered partition fields.
@@ -750,12 +745,12 @@ mod tests {
         let span = |first, last| LeafRange { first, last };
         let ring = [span(7, 9), span(21, 25)];
         let cover = [span(1, 7), span(17, 23)];
-        assert_eq!(canonical_meeting(&cover[0], &cover, &ring, &[]), Some(7));
-        assert_eq!(canonical_meeting(&cover[1], &cover, &ring, &[]), None);
-        assert_eq!(canonical_meeting(&cover[1], &cover, &ring[1..], &ring[..1]), None);
+        assert_eq!(canonical_meeting(cover[0], &cover, &ring, &[]), Some(7));
+        assert_eq!(canonical_meeting(cover[1], &cover, &ring, &[]), None);
+        assert_eq!(canonical_meeting(cover[1], &cover, &ring[1..], &ring[..1]), None);
         // Same ancestor key as the first posting, but neither intersects.
         for cell in [span(1, 1), span(1, 3)] {
-            assert_eq!(canonical_meeting(&cell, &[cell], &ring, &[]), None);
+            assert_eq!(canonical_meeting(cell, &[cell], &ring, &[]), None);
         }
     }
 

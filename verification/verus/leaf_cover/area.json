@@ -1,5 +1,5 @@
 {
-  "summary": "The leaves of a distance read. A wider ring seeks exactly the leaves of its cover that no earlier ring sought, and what is recorded as sought names no leaf that no ring sought. So no point within the radius is skipped without a sign.",
+  "summary": "The leaves of a distance read. A wider ring seeks exactly the leaves of its cover that no earlier ring sought, and what is recorded as sought names no leaf that no ring sought. So no point within the radius is skipped without a sign. Of the postings of one shape exactly one fetches its row, in the first ring that meets the shape.",
   "flags": [
     "--no-external-by-default",
     "--triggers-mode",
@@ -21,7 +21,12 @@
     "proof::leaf_range::uncovered": "rust/crates/index/src/spatial/leaf_range.rs",
     "proof::leaf_range::joined": "rust/crates/index/src/spatial/leaf_range.rs",
     "proof::laws::a_wider_ring_misses_no_leaf": "verification/verus/leaf_cover/laws.rs",
-    "proof::laws::a_sought_leaf_was_in_a_ring": "verification/verus/leaf_cover/laws.rs"
+    "proof::laws::a_sought_leaf_was_in_a_ring": "verification/verus/leaf_cover/laws.rs",
+    "proof::leaf_range::first_in": "rust/crates/index/src/spatial/leaf_range.rs",
+    "proof::leaf_range::first_meeting": "rust/crates/index/src/spatial/leaf_range.rs",
+    "proof::leaf_range::canonical_meeting": "rust/crates/index/src/spatial/leaf_range.rs",
+    "proof::laws::one_posting_fetches_the_row": "verification/verus/leaf_cover/laws.rs",
+    "proof::laws::a_met_shape_is_fetched": "verification/verus/leaf_cover/laws.rs"
   },
   "controls": {
     "skip_the_leaves_after_a_ring": {
@@ -55,6 +60,40 @@
           "file": "rust/crates/index/src/spatial/leaf_range.rs",
           "function": "joined",
           "category": "assertion failed"
+        }
+      ]
+    },
+    "a_meeting_at_the_last_leaf_is_passed_over": {
+      "defect": "A cell that ends at the first leaf of a sought range counts as apart from it, and the shape under it is not fetched.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/spatial/leaf_range.rs",
+          "find": "    if low < leaves.len() && leaves[low].first <= cell.last {",
+          "replace": "    if low < leaves.len() && leaves[low].first < cell.last {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/spatial/leaf_range.rs",
+          "function": "first_in",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "an_earlier_ring_is_forgotten": {
+      "defect": "A shape that an earlier ring fetched is fetched again and stands twice in the page.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/spatial/leaf_range.rs",
+          "find": "    if first_meeting(cover, prior).is_some() { return None; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/spatial/leaf_range.rs",
+          "function": "canonical_meeting",
+          "category": "postcondition not satisfied"
         }
       ]
     }

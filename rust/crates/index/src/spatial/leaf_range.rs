@@ -1,6 +1,7 @@
 //! The leaves that a spatial read seeks: which of a wider ring it has not sought, and what it has sought together.
 //!
 //! A leaf wrongly taken as sought is never read, so a point under it is missing from the page with no sign of it.
+//! A shape has a posting for each cell of its cover, and a read fetches its row from one of them (`canonical_meeting`).
 //! `verification/verus/leaf_cover` mounts this file. Lean `RTDB.Read.JoinPages.a_settled_ring_is_the_page` states when
 //! the rings that were read decide the page.
 
@@ -37,6 +38,25 @@ pub open spec fn disjoint(ranges: Seq<LeafRange>) -> bool {
 pub open spec fn ascending(ranges: Seq<LeafRange>) -> bool {
     &&& forall|i: int| 0 <= i < ranges.len() ==> (#[trigger] ranges[i]).first <= ranges[i].last
     &&& forall|i: int, j: int| 0 <= i < j < ranges.len() ==> (#[trigger] ranges[i]).first <= (#[trigger] ranges[j]).first
+}
+
+/// A leaf that a shape's cover and the leaves of a read have in common.
+pub open spec fn common(cover: Seq<LeafRange>, leaves: Seq<LeafRange>, leaf: u64) -> bool {
+    within(cover, leaf) && within(leaves, leaf)
+}
+
+/// Whether `at` is the first common leaf, or there is none.
+pub open spec fn meets_first(cover: Seq<LeafRange>, leaves: Seq<LeafRange>, at: Option<u64>) -> bool {
+    match at {
+        Some(first) => common(cover, leaves, first)
+            && forall|leaf: u64| #[trigger] within(cover, leaf) && within(leaves, leaf) ==> first <= leaf,
+        None => forall|leaf: u64| #[trigger] within(cover, leaf) ==> !within(leaves, leaf),
+    }
+}
+
+/// Whether none of `ranges` is empty.
+pub open spec fn filled(ranges: Seq<LeafRange>) -> bool {
+    forall|i: int| 0 <= i < ranges.len() ==> (#[trigger] ranges[i]).first <= ranges[i].last
 }
 
 pub proof fn pushed(ranges: Seq<LeafRange>, range: LeafRange, leaf: u64)
@@ -271,4 +291,126 @@ pub fn joined(ranges: &[LeafRange]) -> Vec<LeafRange> {
     }
     merged.push(open);
     merged
+}
+
+/// The first leaf that `cell` and ascending disjoint `leaves` have in common.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires disjoint(leaves@), cell.first <= cell.last,
+    ensures match out {
+        Some(at) => holds(cell, at) && within(leaves@, at)
+            && forall|leaf: u64| holds(cell, leaf) && #[trigger] within(leaves@, leaf) ==> at <= leaf,
+        None => forall|leaf: u64| holds(cell, leaf) ==> !#[trigger] within(leaves@, leaf),
+    },
+))]
+fn first_in(cell: LeafRange, leaves: &[LeafRange]) -> Option<u64> {
+    let mut low = 0usize;
+    let mut high = leaves.len();
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            low <= high <= leaves@.len(),
+            disjoint(leaves@),
+            forall|i: int| 0 <= i < low ==> (#[trigger] leaves@[i]).last < cell.first,
+            forall|i: int| high <= i < leaves@.len() ==> cell.first <= (#[trigger] leaves@[i]).last,
+        decreases high - low,
+    ))]
+    while low < high {
+        let middle = low + (high - low) / 2;
+        let range = leaves[middle];
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert(range == leaves@[middle as int]);
+            assert forall|i: int| 0 <= i < middle implies (#[trigger] leaves@[i]).last < range.first by {
+                assert(leaves@[i].last < leaves@[middle as int].first);
+            }
+            assert forall|i: int| middle < i < leaves@.len() implies range.last < (#[trigger] leaves@[i]).last by {
+                assert(leaves@[middle as int].last < leaves@[i].first);
+            }
+        }
+        if range.last < cell.first { low = middle + 1; } else { high = middle; }
+    }
+    if low < leaves.len() && leaves[low].first <= cell.last {
+        let range = leaves[low];
+        let at = if range.first < cell.first { cell.first } else { range.first };
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert(holds(leaves@[low as int], at));
+            assert forall|leaf: u64| holds(cell, leaf) && #[trigger] within(leaves@, leaf) implies at <= leaf by {
+                let i = choose|i: int| 0 <= i < leaves@.len() && holds(#[trigger] leaves@[i], leaf);
+                assert(low <= i);
+                if low < i { assert(leaves@[low as int].last < leaves@[i].first); }
+            }
+        }
+        Some(at)
+    } else {
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert forall|leaf: u64| holds(cell, leaf) implies !#[trigger] within(leaves@, leaf) by {
+                if within(leaves@, leaf) {
+                    let i = choose|i: int| 0 <= i < leaves@.len() && holds(#[trigger] leaves@[i], leaf);
+                    assert(low <= i);
+                    if low < i { assert(leaves@[low as int].last < leaves@[i].first); }
+                }
+            }
+        }
+        None
+    }
+}
+
+/// The first leaf where any of `cover` meets ascending disjoint `leaves`: where a read meets a shape in leaf order.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires disjoint(leaves@), filled(cover@),
+    ensures meets_first(cover@, leaves@, out),
+))]
+pub fn first_meeting(cover: &[LeafRange], leaves: &[LeafRange]) -> Option<u64> {
+    let mut first: Option<u64> = None;
+    let mut next = 0usize;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            next <= cover@.len(),
+            disjoint(leaves@),
+            filled(cover@),
+            meets_first(cover@.take(next as int), leaves@, first),
+        decreases cover@.len() - next,
+    ))]
+    while next < cover.len() {
+        #[cfg(verus_keep_ghost)]
+        proof_decl! { let ghost before = first; }
+        let met = first_in(cover[next], leaves);
+        first = match (first, met) {
+            (Some(held), Some(at)) => Some(if at < held { at } else { held }),
+            (Some(held), None) => Some(held),
+            (None, met) => met,
+        };
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert forall|leaf: u64| #[trigger] within(cover@.take(next + 1), leaf)
+                == (within(cover@.take(next as int), leaf) || holds(cover@[next as int], leaf)) by {
+                taken(cover@, next as int, leaf);
+            }
+            assert(meets_first(cover@.take(next as int), leaves@, before));
+            assert(meets_first(cover@.take(next + 1), leaves@, first));
+        }
+        next += 1;
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(cover@.take(next as int) =~= cover@); }
+    first
+}
+
+/// Whether the posting of the cell `own` fetches the row of a shape with this cover, and at which leaf: it holds the first
+/// leaf where the cover meets `leaves`, and no `prior` ring met the cover.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires disjoint(leaves@), disjoint(prior@), filled(cover@), cover@.contains(own),
+    ensures match out {
+        Some(at) => holds(own, at) && meets_first(cover@, leaves@, Some(at)) && meets_first(cover@, prior@, None),
+        None => meets_first(cover@, leaves@, None) || !meets_first(cover@, prior@, None)
+            || exists|at: u64| #[trigger] meets_first(cover@, leaves@, Some(at)) && !holds(own, at),
+    },
+))]
+pub fn canonical_meeting(own: LeafRange, cover: &[LeafRange], leaves: &[LeafRange], prior: &[LeafRange]) -> Option<u64> {
+    if first_meeting(cover, prior).is_some() { return None; }
+    match first_meeting(cover, leaves) {
+        Some(at) if own.first <= at && at <= own.last => Some(at),
+        _ => None,
+    }
 }

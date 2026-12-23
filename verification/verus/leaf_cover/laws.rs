@@ -1,4 +1,4 @@
-use crate::leaf_range::{LeafRange, disjoint, joined, uncovered, within};
+use crate::leaf_range::{LeafRange, canonical_meeting, disjoint, filled, first_meeting, holds, joined, meets_first, uncovered, within};
 use vstd::prelude::*;
 
 verus! {
@@ -28,6 +28,65 @@ pub fn a_sought_leaf_was_in_a_ring(rings: &[LeafRange]) -> (sought: Vec<LeafRang
         forall|leaf: u64| leaf % 2 == 1 && #[trigger] within(sought@, leaf) ==> within(rings@, leaf),
 {
     joined(rings)
+}
+
+// LAW READ-SHAPE-1. No two postings of one shape fetch its row, where the cells of its cover are disjoint.
+pub fn one_posting_fetches_the_row(cover: &[LeafRange], leaves: &[LeafRange], prior: &[LeafRange], left: usize, right: usize)
+    requires
+        disjoint(cover@), filled(cover@), disjoint(leaves@), disjoint(prior@),
+        left < right < cover@.len(),
+{
+    assert(cover@.contains(cover@[left as int]) && cover@.contains(cover@[right as int]));
+    let one = canonical_meeting(cover[left], cover, leaves, prior);
+    let other = canonical_meeting(cover[right], cover, leaves, prior);
+    proof {
+        if one is Some && other is Some {
+            let (a, b) = (one->0, other->0);
+            assert(within(cover@, a) && within(cover@, b));
+            assert(a == b);
+            assert(cover@[left as int].last < cover@[right as int].first);
+            assert(false);
+        }
+    }
+}
+
+// LAW READ-SHAPE-2. A shape that has a leaf in common with a read, and none with an earlier ring, is fetched by one of its
+// postings.
+pub fn a_met_shape_is_fetched(cover: &[LeafRange], leaves: &[LeafRange], prior: &[LeafRange], leaf: Ghost<u64>) -> (at: usize)
+    requires
+        filled(cover@), disjoint(leaves@), disjoint(prior@),
+        within(cover@, leaf@), within(leaves@, leaf@),
+        meets_first(cover@, prior@, None),
+    ensures at < cover@.len(),
+{
+    let first = first_meeting(cover, leaves);
+    assert(first is Some);
+    let ghost met = first->0;
+    let mut next = 0usize;
+    while next < cover.len()
+        invariant
+            next <= cover@.len(),
+            filled(cover@), disjoint(leaves@), disjoint(prior@),
+            meets_first(cover@, prior@, None),
+            meets_first(cover@, leaves@, Some(met)),
+            forall|i: int| 0 <= i < next ==> !holds(#[trigger] cover@[i], met),
+        decreases cover@.len() - next,
+    {
+        assert(cover@.contains(cover@[next as int]));
+        if canonical_meeting(cover[next], cover, leaves, prior).is_some() { return next; }
+        proof {
+            assert(within(cover@, met) && within(leaves@, met));
+            let other = choose|other: u64| #[trigger] meets_first(cover@, leaves@, Some(other)) && !holds(cover@[next as int], other);
+            assert(within(cover@, other) && within(leaves@, other));
+            assert(other == met);
+        }
+        next += 1;
+    }
+    proof {
+        let i = choose|i: int| 0 <= i < cover@.len() && holds(#[trigger] cover@[i], met);
+        assert(false);
+    }
+    0
 }
 
 }
