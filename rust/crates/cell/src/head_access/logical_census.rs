@@ -90,7 +90,9 @@ impl HeadAccess {
         if quarantined {
             return Ok(Cleared::unerasable(census(CensusContents::WriterQuarantined), NoErasable::CensusRegister));
         }
-        let RecordedTotals { aggregate, reader, .. } = totals.expect("an admitted census asks for totals");
+        let Some(RecordedTotals { aggregate, reader, .. }) = totals else {
+            return Err(Anomaly::from_code(rtdb_cell_records::errors::STORAGE_UNAVAILABLE, "The totals of the recorded census were not read"));
+        };
         let census = census(CensusContents::Exact(aggregate));
         let Some(reader) = reader else { return Ok(Cleared::unerasable(census, NoErasable::CensusRegister)) };
         Cleared::under_recorded_masks(census, &reader, cut.position).await?.ok_or_else(|| Anomaly::from_code(

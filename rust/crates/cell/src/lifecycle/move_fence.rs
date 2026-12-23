@@ -42,8 +42,9 @@ pub(crate) fn move_id(database: Db, authority: &MoveAuthority) -> Result<Uuid> {
             digest.update(database.0.as_bytes());
             digest.update(key);
             let bytes: [u8; 32] = digest.finalize().into();
-            let (id, _) = bytes.split_first_chunk::<16>().expect("a SHA-256 digest has 32 bytes");
-            Ok(Uuid::from_bytes(*id))
+            let mut id = [0; 16];
+            id.copy_from_slice(&bytes[..16]);
+            Ok(Uuid::from_bytes(id))
         }
     }
 }

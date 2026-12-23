@@ -119,7 +119,7 @@ impl NodePresence {
     ) -> Result<Self> {
         let rank_id = options.cache.clone().unwrap_or_else(|| node.as_str().to_owned());
         let ttl = options.member_ttl.max(Duration::from_millis(100));
-        let config = MembershipConfig::new(ttl, DISPLACED_PARK_DEADLINE).expect("non-zero membership config");
+        let config = MembershipConfig::new(ttl, DISPLACED_PARK_DEADLINE)?;
         let role = MemberRole::Node {
             writer_key: writer,
             addr,

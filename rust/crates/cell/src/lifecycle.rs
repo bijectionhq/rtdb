@@ -11,6 +11,7 @@ pub mod acts;
 mod birth_deadlines;
 pub mod copy_export;
 pub mod desk;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 pub mod dispute;
 pub mod equivocation;
 mod incident;
@@ -25,6 +26,7 @@ pub mod receipt_step;
 pub mod region_recovery;
 pub mod seats;
 pub mod succession;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 pub mod tenure;
 pub(crate) mod wake_step;
 

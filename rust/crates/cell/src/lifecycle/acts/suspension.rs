@@ -94,12 +94,9 @@ impl LifecycleActs {
                 }
                 (current, view.version)
             }
-            Standing::Live { service: Service::Suspended { identity, fence, verified_through, fence_sealed, relied_on, .. }, .. } => {
+            Standing::Live { service: service @ Service::Suspended { identity, fence, verified_through, fence_sealed, relied_on, .. }, .. } => {
                 current.require_unquarantined(db)?;
-                let retired_through = match &current {
-                    Standing::Live { service, .. } => service.retired_through(),
-                    Standing::Ended(_) => unreachable!(),
-                };
+                let retired_through = service.retired_through();
                 identity.admit_resume(db, suspension, *relied_on, retired_through, fence)?;
                 if expected_cut != (TerminalCut { position: view.position, time_micros: view.time_micros }) {
                     return Err(rtdb_cell_records::standing::StandingRefusal::HeadMismatch {

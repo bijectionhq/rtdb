@@ -482,9 +482,9 @@ impl Standing {
 
     /// Total pure state transition over `Standing::Live`, refusing every event on `Standing::Ended`.
     pub fn step(&self, event: StandingEvent) -> std::result::Result<Self, StandingRefusal> {
-        let Self::Live { service, quarantine, retired_move } = self else {
-            let Self::Ended(decision) = self else { unreachable!() };
-            return Err(StandingRefusal::Ended(decision.clone()));
+        let (service, quarantine, retired_move) = match self {
+            Self::Live { service, quarantine, retired_move } => (service, quarantine, retired_move),
+            Self::Ended(decision) => return Err(StandingRefusal::Ended(decision.clone())),
         };
 
         if let Service::Resuming { selected, .. } = service

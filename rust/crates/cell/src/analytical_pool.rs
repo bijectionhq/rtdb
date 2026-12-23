@@ -156,12 +156,7 @@ impl AnalyticalPoolSnapshot {
             return Vec::new();
         }
         let selected = self.select_endpoints(database_id, slice_count);
-        if selected.is_empty() {
-            return Vec::new();
-        }
-        (0..slice_count as usize)
-            .map(|idx| selected[idx % selected.len()].uri.clone())
-            .collect()
+        selected.iter().cycle().take(slice_count as usize).map(|endpoint| endpoint.uri.clone()).collect()
     }
 }
 
@@ -303,7 +298,8 @@ fn rendezvous_hash(database_id: DatabaseId, node: NodeId) -> [u8; 32] {
 }
 
 fn hash_unit_f64(digest: &[u8; 32]) -> f64 {
-    let raw = u64::from_be_bytes(digest[..8].try_into().expect("8-byte prefix"));
+    let [a, b, c, d, e, f, g, h, ..] = *digest;
+    let raw = u64::from_be_bytes([a, b, c, d, e, f, g, h]);
     // Map to (0, 1] so zero-score ties never collapse weight differences.
     ((raw >> 11) as f64 + 1.0) / ((1u64 << 53) as f64)
 }

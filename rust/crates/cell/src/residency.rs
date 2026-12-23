@@ -121,6 +121,7 @@ pub struct Tenancy {
 impl Tenancy {
     pub const fn db(&self) -> Db { self.db }
 
+    #[allow(clippy::expect_used, reason = "Only `drop` takes the turn.")]
     pub async fn lock_turn(&self) -> tokio::sync::MutexGuard<'_, ()> {
         self.turn.as_ref().expect("live tenancy owns its turn").lock().await
     }
@@ -130,7 +131,7 @@ impl Tenancy {
     }
 
     pub fn state(&self) -> TenancyState {
-        self.holdings.lock().entries[&self.db].state.clone()
+        self.holdings.lock().entry(&self.db).state.clone()
     }
 
     pub fn held(&self) -> Option<Seated> {
@@ -142,16 +143,16 @@ impl Tenancy {
 
     /// Keeps the equivocation a closed writer reported until [`Self::settle_incident`]. The first report stands.
     pub(crate) fn owe_incident(&self, report: EquivocationReport) {
-        self.holdings.lock().entries.get_mut(&self.db).expect("tenancy handle owns the entry").incident.get_or_insert(report);
+        self.holdings.lock().entry_mut(&self.db).incident.get_or_insert(report);
     }
 
     /// The equivocation this database's closed writer reported and nobody recorded yet.
     pub(crate) fn owed_incident(&self) -> Option<EquivocationReport> {
-        self.holdings.lock().entries[&self.db].incident.clone()
+        self.holdings.lock().entry(&self.db).incident.clone()
     }
 
     pub(crate) fn settle_incident(&self) {
-        self.holdings.lock().entries.get_mut(&self.db).expect("tenancy handle owns the entry").incident = None;
+        self.holdings.lock().entry_mut(&self.db).incident = None;
     }
 }
 
@@ -159,7 +160,7 @@ impl Drop for Tenancy {
     fn drop(&mut self) {
         let mut holdings = self.holdings.lock();
         drop(self.turn.take());
-        let entry = &holdings.entries[&self.db];
+        let entry = holdings.entry(&self.db);
         if matches!(entry.state, TenancyState::Released) && entry.incident.is_none() && Arc::strong_count(&entry.turn) == 1 {
             holdings.entries.remove(&self.db);
         }
@@ -251,9 +252,17 @@ pub(crate) struct Holdings {
 }
 
 impl Holdings {
+    /// The entry of a database that a [`Tenancy`] names.
+    #[allow(clippy::expect_used, reason = "The last handle alone removes an entry, and it is gone then. An entry made up here would let a second writer be seated.")]
+    fn entry(&self, db: &Db) -> &Entry { self.entries.get(db).expect("tenancy handle owns the entry") }
+
+    /// The entry of a database that a [`Tenancy`] names.
+    #[allow(clippy::expect_used, reason = "The last handle alone removes an entry, and it is gone then. An entry made up here would let a second writer be seated.")]
+    fn entry_mut(&mut self, db: &Db) -> &mut Entry { self.entries.get_mut(db).expect("tenancy handle owns the entry") }
+
     fn swap_state(&mut self, db: Db, next: TenancyState) -> TenancyState {
         self.remove_attachment(DatabaseId::from(db.0));
-        let entry = self.entries.get_mut(&db).expect("tenancy handle owns the entry");
+        let entry = self.entry_mut(&db);
         let occupied = entry.occupies_slot();
         let previous = std::mem::replace(&mut entry.state, next);
         self.occupied += usize::from(entry.occupies_slot());
@@ -442,7 +451,7 @@ pub struct WakePermit {
 impl Drop for WakePermit {
     fn drop(&mut self) {
         let mut holdings = self.tenancy.holdings.lock();
-        let entry = holdings.entries.get_mut(&self.tenancy.db).expect("wake permit owns the entry");
+        let entry = holdings.entry_mut(&self.tenancy.db);
         entry.wakes -= 1;
         let released = !entry.occupies_slot();
         holdings.occupied -= usize::from(released);
@@ -501,13 +510,13 @@ impl Residency {
     pub fn admit_wake(&self, db: Db) -> Result<WakePermit> {
         let tenancy = self.tenancy(db);
         let mut holdings = self.holdings.lock();
-        let occupied = holdings.entries[&db].occupies_slot();
+        let occupied = holdings.entry(&db).occupies_slot();
         if let Some(short) = admission_step::refused_wake(
             occupied, holdings.occupied, self.max_held, holdings.wakes_in_flight, self.max_wakes_in_flight,
         ) {
             return Err(short.into_anomaly());
         }
-        holdings.entries.get_mut(&db).expect("wake permit owns the entry").wakes += 1;
+        holdings.entry_mut(&db).wakes += 1;
         holdings.occupied += usize::from(!occupied);
         holdings.wakes_in_flight += 1;
         Ok(WakePermit { tenancy })

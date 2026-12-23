@@ -41,6 +41,7 @@ fn fence_operation(identity: &FenceRebuildIdentity, request: &OperatorFenceReque
         OperatorFenceRequest::Rebuild { .. } | OperatorFenceRequest::Dispose { .. } => OperatorEffect::Write,
         OperatorFenceRequest::Read { .. } => OperatorEffect::Read,
     };
+    #[allow(clippy::expect_used, reason = "The variants of a request are strings, numbers and lists, which JSON always takes. A digest of nothing would let one permit pass for another request.")]
     let canonical = serde_json::to_vec(request).expect("an operator fence request always encodes");
     OperatorOperation {
         target: OperatorTarget::FenceLineage { actor: identity.actor.digest(), lineage: identity.lineage.as_str().to_owned() },

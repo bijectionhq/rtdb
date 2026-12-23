@@ -355,6 +355,7 @@ impl Dialer {
     async fn dial_with(&self, addr: &str, config: Arc<ClientConfig>) -> Result<CellChannel> {
         timeout(self.network.monotonic().as_ref(), self.timeout, async {
             let stream = dial_name(self.network.as_ref(), addr, self.timeout).await?;
+            #[allow(clippy::expect_used, reason = "The name is a constant of this program.")]
             let name = ServerName::try_from(PEER_SERVER_NAME).expect("a valid server name");
             let stream = stream.secure_client(name, config, self.timeout).await?;
             self.admission.admit(stream, Usage::Server)

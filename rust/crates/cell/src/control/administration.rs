@@ -33,6 +33,7 @@ pub(crate) fn operation(request: &Request) -> OperatorOperation {
     OperatorOperation { target, effect, request: digest(request) }
 }
 
+#[allow(clippy::expect_used, reason = "The variants of a request are strings, numbers and lists, which JSON always takes. A digest of nothing would let one permit pass for another request.")]
 fn digest(request: &Request) -> [u8; 32] {
     let canonical = serde_json::to_vec(request).expect("an admin request always encodes");
     Sha256::new_with_prefix(b"rtdb.authz/operator-request/v1\0").chain_update(canonical).finalize().into()

@@ -86,7 +86,7 @@ pub(crate) async fn start_control(sections: ControlSections, providers: ControlP
     )?);
     let (plane, appender) = ControlPlane::new(
         store, heads, cell, dialer, member_agent.instance(), &effects, legal_erasure_bound, clock_bounds,
-    );
+    )?;
     let active = match plane.open_authority_epoch().await? {
         rtdb_cell_records::records::AuthorityEpoch::Active(incarnation) => {
             tracing::info!(%incarnation, "The cell's root authority epoch is active");

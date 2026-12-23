@@ -17,8 +17,6 @@ use crate::lifecycle::region_recovery::{
 
 use super::*;
 
-/// The designated node is the one member of its pool; a pool running more than this many is not a designated pool.
-const DESIGNATED_CANDIDATES: usize = 1;
 
 /// Dials the designated recovery node: the live member of the designated pool, over the authenticated peer channel
 /// this Control's certificate opens (`peer::Request::PartnerRecovery`, which a node admits only from its Control).
@@ -33,13 +31,14 @@ impl PeerPartnerNode {
         let DispatchResolution::Live(targets) = self.plane.edge.resolve_dispatch(&self.pool, "region-recovery", budget).await else {
             return Err(node_unavailable());
         };
-        if targets.len() != DESIGNATED_CANDIDATES {
+        // The designated node is the one member of its pool.
+        let [target] = targets.as_slice() else {
             return Err(Anomaly::from_code(
                 rtdb_keys::errors::KEY_HOME, "The designated recovery pool does not run exactly one live node",
             ));
-        }
+        };
         let request = peer::Request::PartnerRecovery(request);
-        match self.plane.dialer.request_writer_peer(&targets[0], &request, budget).await? {
+        match self.plane.dialer.request_writer_peer(target, &request, budget).await? {
             Answer::PartnerRecovery(answer) => Ok(answer),
             Answer::Refused(error) => Err(error),
             _ => Err(Anomaly::from_code(rtdb_cell_records::errors::UNEXPECTED_ANSWER, "The recovery node answered another request")),

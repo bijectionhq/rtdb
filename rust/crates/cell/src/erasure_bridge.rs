@@ -345,11 +345,11 @@ impl ParkedFloorReader for OpenedParkedFloor {
 #[cfg(feature = "test-support")]
 impl DomainCollection {
     pub(crate) fn observed_live_registration(&self, db: Uuid, id: logkeeper_contract::SegmentId) {
-        *self.last_live.lock().expect("live registration observation") = Some((db, id));
+        *self.last_live.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some((db, id));
     }
 
     pub(crate) fn simulated_live_registration(&self, db: Uuid) -> Option<logkeeper_contract::SegmentId> {
-        self.last_live.lock().expect("live registration observation")
+        self.last_live.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
             .as_ref().filter(|(database, _)| *database == db).map(|(_, id)| *id)
     }
 

@@ -201,15 +201,13 @@ impl ControlPlane {
             base_cursor.probe_after_pool.as_deref(), MAX_FORK_TIME_PROBES_PER_STEP + 1,
         );
         if let Some((required_probe_policy, prior)) = probe {
-            if live_pools.is_empty() {
-                next_probe_after_pool = None;
-            } else {
+            if let Some(last_probed) = live_pools.iter().take(MAX_FORK_TIME_PROBES_PER_STEP).last() {
                 let probe_count = live_pools.len().min(MAX_FORK_TIME_PROBES_PER_STEP);
                 if live_pools.len() > probe_count {
                     if self.reclamation_leader_authority().await? != Some(authority) {
                         return Ok(false);
                     }
-                    let Some(reserved) = records.reserve_probe_window(cell, &batch, &live_pools[probe_count - 1]).await?
+                    let Some(reserved) = records.reserve_probe_window(cell, &batch, last_probed).await?
                         else { return Ok(true); };
                     observed_backlog = Some(reserved);
                 }
@@ -240,17 +238,17 @@ impl ControlPlane {
                     Some(step) => {
                         // Pin durable rotation directly before the healthy covering pool so the next
                         // step (even after restart) hits it at step 0.
-                        let prev_idx = step - 1;
-                        next_probe_after_pool = Some(live_pools[prev_idx].as_str().to_owned());
+                        next_probe_after_pool = live_pools.get(step - 1).map(|pool| pool.as_str().to_owned());
                     }
                     None => {
                         if live_pools.len() > MAX_FORK_TIME_PROBES_PER_STEP {
-                            let last_idx = probe_count - 1;
-                            next_probe_after_pool = Some(live_pools[last_idx].as_str().to_owned());
+                            next_probe_after_pool = Some(last_probed.as_str().to_owned());
                             probe_more = true;
                         }
                     }
                 }
+            } else {
+                next_probe_after_pool = None;
             }
         }
 
@@ -650,7 +648,8 @@ mod tests {
                 Duration::from_secs(60),
                 clock_bounds,
                 Arc::clone(&self.dispatcher) as Arc<dyn ActDispatcher>,
-            );
+            )
+            .unwrap();
             let bounds = plane.acquire_clock_policy().await.unwrap();
             let now = rtdb_cell_records::timing::wall_millis(self.effects.wall().as_ref());
             for pool in live_pools {

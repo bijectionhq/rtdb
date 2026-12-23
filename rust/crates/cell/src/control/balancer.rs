@@ -1,5 +1,6 @@
 //! A class owner balances placement through the ordinary, journalled pool move.
 
+#[allow(clippy::unwrap_used, reason = "Verus proves that nothing here panics.")]
 mod attach_turns;
 mod pressure;
 
@@ -380,7 +381,7 @@ impl ControlPlane {
             }
         }
         for (source, domain) in &open {
-            let source_load = &pressure[source];
+            let Some(source_load) = pressure.get(source) else { continue };
             for database in source_load.hot_databases() {
                 let Some(route) = records.read_route(cell, database).await? else { continue };
                 if route.value.pool != *source { continue; }
@@ -389,7 +390,8 @@ impl ControlPlane {
                     let PlacementCapacity::Available(weight) = self.membership().placement_capacity(pool, now) else {
                         return None;
                     };
-                    (pool != source && candidate_domain == domain && pressure[pool].accepts(source_load, database))
+                    (pool != source && candidate_domain == domain
+                        && pressure.get(pool).is_some_and(|load| load.accepts(source_load, database)))
                         .then(|| (pool.clone(), weight))
                 }).collect();
                 if let Some(destination) = placement_pool(database, candidates)

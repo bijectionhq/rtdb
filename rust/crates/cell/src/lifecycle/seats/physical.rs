@@ -14,6 +14,7 @@ use rtdb_value::{
 
 use super::{Seat, Seats};
 
+#[allow(clippy::expect_used, reason = "The name is a constant that a table name admits.")]
 fn history_table() -> TableName {
     TableName::new("app", "packed_history").expect("fixed simulation table")
 }

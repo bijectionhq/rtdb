@@ -368,7 +368,10 @@ impl LifecycleDesk {
                     window,
                 }
             }
-            LifecycleRequest::PrepareFork { .. } | LifecycleRequest::Restore { .. } => unreachable!("The desk settles this plan before dispatch"),
+            LifecycleRequest::PrepareFork { .. } | LifecycleRequest::Restore { .. }
+            | LifecycleRequest::Drop { .. } | LifecycleRequest::MovePool { .. } => {
+                return Err(Anomaly::from_code(rtdb_cell_records::errors::ACT_ANSWER, "The desk settles this request before the common dispatch"));
+            }
             LifecycleRequest::Attach { child, name, .. } => LifecycleAct::Attach { name: name.clone(), db: *child },
             LifecycleRequest::DiscardFork { db, order, target, .. } => {
                 if target.parent == *db {
@@ -390,7 +393,6 @@ impl LifecycleDesk {
                 self.policy.check(*window)?;
                 LifecycleAct::EditHistoryWindow { name: name.clone(), db: *db, window: *window }
             }
-            LifecycleRequest::Drop { .. } => unreachable!("The desk settles this plan before dispatch"),
             LifecycleRequest::Suspend { db, identity, .. } => {
                 LifecycleAct::Suspend { db: *db, identity: identity.clone() }
             }
@@ -402,7 +404,6 @@ impl LifecycleDesk {
                     },
                 }
             }
-            LifecycleRequest::MovePool { .. } => unreachable!("Move is settled at its route owner"),
             LifecycleRequest::ClearQuarantine { name, db, seal, .. } => {
                 LifecycleAct::ClearQuarantine { name: name.clone(), db: *db, seal: seal.clone() }
             }

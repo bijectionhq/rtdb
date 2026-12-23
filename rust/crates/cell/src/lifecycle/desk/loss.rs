@@ -56,8 +56,8 @@ impl LossDeclaration {
 /// of another form, such as a digest, is refused here by its own code, before anything is read or recorded. Nothing about
 /// the age of a key is refused: no loss record is ever removed, so no key of a loss expires.
 fn loss_receipt(retry_key: &[u8; 32], now_millis: i64, max_future_skew_millis: i64) -> Result<ReceiptKey> {
-    let (issued, _) = retry_key.split_first_chunk::<8>().expect("a 32-byte key has an 8-byte prefix");
-    let issued_at_millis = i64::from_be_bytes(*issued);
+    let [a, b, c, d, e, f, g, h, ..] = *retry_key;
+    let issued_at_millis = i64::from_be_bytes([a, b, c, d, e, f, g, h]);
     if issued_at_millis <= 0 || issued_at_millis > now_millis.saturating_add(max_future_skew_millis) {
         return Err(Anomaly::from_code(rtdb_cell_records::errors::LOSS_RETRY_KEY, format!(
             "The retry key of a declared loss has the wrong form, and this call declared nothing. Its first 8 bytes are the time it \

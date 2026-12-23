@@ -282,7 +282,8 @@ impl Admission {
                 drop(guard);
                 return Err(ResidencyOverload::WakesInFlight);
             }
-            let notify = Arc::clone(&guard.entry.as_ref().expect("queued waiter registered").1);
+            let Some((_, notify)) = &guard.entry else { return Err(ResidencyOverload::WakesInFlight) };
+            let notify = Arc::clone(notify);
             // A pace refills with time, not with a release: look again within a tick even if nothing notifies.
             let tick = Duration::from_millis(50).min(deadline - now);
             let _ = tokio::time::timeout(tick, notify.notified()).await;

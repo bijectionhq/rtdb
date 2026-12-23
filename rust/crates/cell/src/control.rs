@@ -395,10 +395,9 @@ impl ControlPlane {
         effects: &rtdb_effects::Effects,
         legal_erasure_bound: Duration,
         clock_bounds: logkeeper_contract::ClockBounds,
-    ) -> (Arc<Self>, RouteAppender) {
+    ) -> Result<(Arc<Self>, RouteAppender)> {
         let wall = effects.wall().clone();
-        let clock_policy_floor = ValidatedClockBounds::new(clock_bounds)
-            .expect("ControlPlane requires valid X-7 ClockBounds");
+        let clock_policy_floor = ValidatedClockBounds::new(clock_bounds)?;
         let grant_roots = rtdb_cell_records::grant_roots::GrantRoots::new(registers.clone(), cell.clone());
         let proof_clock = Arc::new(rtdb_trust::trust_roots::CapabilityProofClock::new(Arc::clone(dialer.monotonic())));
         let registers = Registers::new(registers);
@@ -424,7 +423,7 @@ impl ControlPlane {
             Arc::clone(&dispatcher),
             legal_erasure_bound,
         );
-        (Arc::new(Self {
+        Ok((Arc::new(Self {
             grant_roots,
             proof_clock,
             edge,
@@ -439,7 +438,7 @@ impl ControlPlane {
             instance,
             configured_clock_policy: clock_policy_floor,
             reclamation_turn: tokio::sync::Mutex::new(()),
-        }), appender_driver)
+        }), appender_driver))
     }
 
     /// Constructs a [`ControlPlane`] using a caller-supplied [`ActDispatcher`] (e.g., to exercise
@@ -455,10 +454,9 @@ impl ControlPlane {
         legal_erasure_bound: Duration,
         clock_bounds: logkeeper_contract::ClockBounds,
         dispatcher: Arc<dyn ActDispatcher>,
-    ) -> (Arc<Self>, RouteAppender) {
+    ) -> Result<(Arc<Self>, RouteAppender)> {
         let wall = effects.wall().clone();
-        let clock_policy_floor = ValidatedClockBounds::new(clock_bounds)
-            .expect("ControlPlane requires valid X-7 ClockBounds");
+        let clock_policy_floor = ValidatedClockBounds::new(clock_bounds)?;
         let grant_roots = rtdb_cell_records::grant_roots::GrantRoots::new(registers.clone(), cell.clone());
         let proof_clock = Arc::new(rtdb_trust::trust_roots::CapabilityProofClock::new(Arc::clone(dialer.monotonic())));
         let registers = Registers::new(registers);
@@ -480,7 +478,7 @@ impl ControlPlane {
             Arc::clone(&dispatcher),
             legal_erasure_bound,
         );
-        (Arc::new(Self {
+        Ok((Arc::new(Self {
             grant_roots,
             proof_clock,
             edge,
@@ -495,7 +493,7 @@ impl ControlPlane {
             instance,
             configured_clock_policy: clock_policy_floor,
             reclamation_turn: tokio::sync::Mutex::new(()),
-        }), appender_driver)
+        }), appender_driver))
     }
 
     /// Join the deployment before serving, and reopen any stronger prior deployment on every turn.
@@ -759,8 +757,8 @@ impl ControlPlane {
             }
             Request::RaiseStaleWorkBound { founder, expected_revision, bound_micros, retry_key } => {
                 require_founder_id(founder)?;
-                let (issued, _) = retry_key.split_first_chunk::<8>().expect("a 32-byte key has an 8-byte prefix");
-                let issued_at_millis = i64::from_be_bytes(*issued);
+                let [a, b, c, d, e, f, g, h, ..] = retry_key;
+                let issued_at_millis = i64::from_be_bytes([a, b, c, d, e, f, g, h]);
                 if issued_at_millis < 0 {
                     return Err(Anomaly::from_code(rtdb_cell_records::errors::RECEIPT_SKEW, "A founder retry key requires a nonnegative issuance time"));
                 }

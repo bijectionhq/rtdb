@@ -657,7 +657,7 @@ impl RegisterDisposer<'_> {
             let page = records.store().list(prefix.as_str(), after.as_deref(), REGISTER_DISPOSAL_PAGE_SIZE).await?;
             let complete = page.len() < REGISTER_DISPOSAL_PAGE_SIZE;
             for key in &page {
-                let (bound_pool, name) = key[prefix.as_str().len()..].split_once('/').ok_or_else(||
+                let (bound_pool, name) = key.strip_prefix(prefix.as_str()).and_then(|rest| rest.split_once('/')).ok_or_else(||
                     rtdb_value::error::Anomaly::from_code(rtdb_cell_records::errors::REGISTER_DISPOSAL, format!("Invalid database binding: {key}")))?;
                 let bound_pool = Pool::new(bound_pool);
                 if bound_pool != *pool && self.names_as_its_own(&bound_pool, name, db).await? {

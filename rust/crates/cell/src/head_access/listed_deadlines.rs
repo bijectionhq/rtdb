@@ -154,7 +154,8 @@ impl HeadAccess {
         let index = RowDeadlineIndex::new(self.registers.deadlines(), &memory, log.db.cell.as_str(), db);
         let mut standing = BTreeMap::new();
         for &at in places {
-            if let Some(slot) = index.named_slot(roots, listed[at].id()).await? && admits(&slot.row) { standing.insert(at, slot); }
+            let Some(deadline) = listed.get(at) else { return Ok(Judgement::Unjudged) };
+            if let Some(slot) = index.named_slot(roots, deadline.id()).await? && admits(&slot.row) { standing.insert(at, slot); }
         }
         if standing.is_empty() || lineage == *db.0.as_bytes() {
             return Ok(Judgement::Judged(JudgedDatabase { lineage, standing }));

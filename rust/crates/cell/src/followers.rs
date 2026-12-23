@@ -110,6 +110,7 @@ impl<T: Clone + Send + Sync + 'static> Followers<T> {
         }
     }
 
+    #[allow(clippy::expect_used, reason = "Nothing closes this semaphore, and an open without a permit would pass the limit.")]
     async fn open_permit(&self) -> tokio::sync::SemaphorePermit<'_> {
         self.permits.acquire().await.expect("the follower monitor owns its semaphore")
     }
