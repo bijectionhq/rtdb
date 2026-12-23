@@ -221,6 +221,7 @@ pub(crate) struct LossRecord {
 impl LossRecord {
     pub(crate) fn survivor(&self) -> Survivor { self.survivor }
 
+    /// The lost segment, once the loss that a head records is certified. Kept evidence.
     pub(crate) fn checked_segment(
         &self, db: &logkeeper_contract::DbRef, version: logkeeper_contract::HeadVersion,
         end: logkeeper_contract::Lsn, basis: &RootBasis, verifier: &dyn logkeeper_contract::IdentityVerifier,

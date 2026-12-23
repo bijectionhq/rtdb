@@ -80,6 +80,8 @@ pub struct HotWriter {
 
 impl HotWriter {
     /// `None` unless `head` is `log`'s database `Hot` in its own pool and its genesis's writer binding verifies.
+    /// Kept evidence: the segment can be older than the certificate that its node now has.
+    /// The advertisement that this names is judged as it stands now.
     pub fn bound(log: &rtdb_log::DatabaseLog, head: &logkeeper_contract::Versioned<logkeeper_contract::Head>) -> Option<Self> {
         let logkeeper_contract::Head::Hot { segment, writer, genesis } = &head.value else { return None };
         if head.pool != log.db.pool || genesis.db != log.db || genesis.writer != *writer

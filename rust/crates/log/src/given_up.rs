@@ -12,6 +12,7 @@ pub(crate) struct GivenUp(());
 
 impl GivenUp {
     /// The restore's own `segment` is lost: Logkeeper's rule accepts `certificate` for it.
+    /// Fresh evidence: the round that this call made.
     pub(crate) fn by_loss(
         certificate: &LossCertificate, segment: &SegmentRef, version: HeadVersion, verifier: &dyn IdentityVerifier,
     ) -> Result<Self, Refusal> {

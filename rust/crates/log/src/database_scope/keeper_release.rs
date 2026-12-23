@@ -124,6 +124,7 @@ impl OwnKeepers {
 /// segment. A store that replaced it under the same keeper says nothing about it. Silence and every refusal leave the
 /// member owing: `Holds` of a keeper that has the segment, and `Erasing` of one that dropped it and still has its records
 /// in a file.
+/// Fresh evidence, however old the segment is: a signed drop settles a duty and is always asked for.
 fn gave_up(
     answer: Option<&SegReply>, member: &Member, segment: SegmentId, issued_by_ms: u64, verifier: &dyn IdentityVerifier,
 ) -> bool {
@@ -132,6 +133,7 @@ fn gave_up(
 
 /// The same judgement over the signed drops that a `Maintenance::release` answered: a member is released only by a
 /// signed drop of its own store.
+/// Fresh evidence, as in [`gave_up`].
 fn released_by(dropped: &[SignedDrop], member: &Member, segment: SegmentId, issued_by_ms: u64, verifier: &dyn IdentityVerifier) -> bool {
     dropped.iter().any(|signed| signed.settles(member, segment, issued_by_ms, verifier))
 }
