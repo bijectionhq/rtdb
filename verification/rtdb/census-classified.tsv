@@ -1,4 +1,24 @@
 path	item	status	reason
+rust/crates/grpc/src/admission.rs	drop	shell	one cancellation
+rust/crates/grpc/src/arrow.rs	batch	shell	passes the call to the encoder, or projects the record batch
+rust/crates/grpc/src/arrow.rs	build	shell	reserves the given bound and then runs the caller's builder
+rust/crates/grpc/src/arrow.rs	declared_batch	shell	passes the call to the encoder
+rust/crates/grpc/src/arrow.rs	decode	shell	passes the frame to the decoder and gives each of its two errors its status
+rust/crates/grpc/src/arrow.rs	empty_batch	shell	passes the call to the decoder
+rust/crates/grpc/src/arrow.rs	reserved_singleton	shell	passes the call to the encoder
+rust/crates/grpc/src/arrow.rs	schema_bound	shell	passes the schema to rtdb_columnar::arguments::schema_bound
+rust/crates/grpc/src/arrow/frames.rs	encapsulate	shell	passes the frame to rtdb_format::ipc::encapsulate
+rust/crates/grpc/src/egress.rs	under	shell	takes one child token
+rust/crates/grpc/src/login.rs	admit_chain	shell	runs require_chain_key and outcome and passes both to admit_login; the three decide; open callees: require_chain_key (auth/src/lib.rs), outcome (this file), admit_login (auth/src/lib.rs)
+rust/crates/grpc/src/login.rs	configured	shell	runs outcome and passes it to admit_configured; both decide; open callees: outcome (this file), admit_configured (auth/src/lib.rs)
+rust/crates/grpc/src/request_body.rs	is_end_stream	shell	passes the call to the inner body; open callees: is_end_stream (grpc/src/egress.rs)
+rust/crates/grpc/src/request_body.rs	size_hint	shell	passes the call to the inner body; open callees: size_hint (grpc/src/egress.rs)
+rust/crates/grpc/src/server.rs	check	shell	polls the end of the connection once; an end becomes an error
+rust/crates/grpc/src/server.rs	poll_flush	shell	flushes the stream after check, which tells whether the connection ended; open callees: check (this file)
+rust/crates/grpc/src/server.rs	poll_shutdown	shell	shuts the stream down after check, which tells whether the connection ended; open callees: check (this file)
+rust/crates/grpc/src/server.rs	poll_write	shell	writes to the stream after check, which tells whether the connection ended; open callees: check (this file)
+rust/crates/grpc/src/server.rs	run	shell	passes the router to the incoming connections; open callees: serve (this file)
+rust/crates/grpc/src/server.rs	shutdown	shell	one cancellation
 rust/crates/keys/src/bucket.rs	context	shell	passes the domain and generation to encryption_context
 rust/crates/keys/src/bucket.rs	derive	shell	one HKDF call; its error becomes an envelope error; open callees: hkdf_sha256 (crypto/src/symmetric.rs)
 rust/crates/keys/src/bucket.rs	derived_key	shell	unwraps the master through unwrap_master and passes it to derive; open callees: unwrap_master (this file)
