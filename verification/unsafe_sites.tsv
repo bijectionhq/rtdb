@@ -11,7 +11,7 @@ rust/crates/ffi/src/auth.rs	block=9 fn=8	unsafe-caller	The authentication entrie
 rust/crates/ffi/src/lib.rs	block=44 fn=42 export=1	unsafe-caller	The C table itself, with the contract of `include/rtdb.h`.
 rust/crates/format/src/ipc/copy_input.rs	fn=1	unsafe-memory	Opens a file whose lent ranges the caller promises are its immutable bytes.
 rust/crates/format/src/ipc/read.rs	block=3 fn=2	unsafe-memory	Arrow buffers over the bytes of an immutable file.
-rust/crates/format/src/probe.rs	block=11 fn=1	unsafe-cpu	Prefetch and 16-byte compares, each inside a checked length.
+rust/crates/format/src/probe.rs	block=8	unsafe-cpu	Prefetch and 16-byte compares, each inside a checked length.
 rust/crates/host/src/metrics/processor.rs	block=3	unsafe-os	Reads the CPU time and the load of the host.
 rust/crates/host/src/reactors.rs	block=1	unsafe-os	Pins a reactor thread to a processor.
 rust/crates/maintenance/src/merge/input_io.rs	block=1	unsafe-memory	Lends the merge the window that its reader reads.

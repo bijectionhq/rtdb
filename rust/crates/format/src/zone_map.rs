@@ -20,6 +20,7 @@ use crate::{
     batch::EventBatch,
     event::{EncodedEvent, EventRef, StoredEvent, StoredOperation, encoded_units},
     field,
+    label_slots::{Dictionary, Slots, Stems, WIDTH},
     tag_marks::{Tag as Stem, joined, marks_of, meet, tag_mark},
     zone_skip::{Asked, PageFacts, UnitTag, decide},
 };
@@ -750,61 +751,62 @@ pub struct IndexedZoneMaps {
 /// A colon in an RTDB label has no special meaning.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum CompiledLabelLattice {
-    Compact { stems: Arc<[Stem]>, pages: Vec<u128> },
-    Overflow(Vec<Vec<Stem>>),
+    Compact { stems: Arc<Dictionary>, pages: Vec<Slots> },
+    Overflow(Vec<Stems>),
 }
 
+/// The slots of a clause are those of the dictionary beside them.
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum LabelClauseMask {
-    Compact { stems: Arc<[Stem]>, bits: u128 },
-    Overflow(Vec<Stem>),
+    Compact { stems: Arc<Dictionary>, slots: Slots },
+    Overflow(Stems),
 }
 
-fn mask(stems: &[Stem], labels: impl IntoIterator<Item = Stem>) -> u128 {
-    labels.into_iter().filter_map(|tag| stems.binary_search(&tag).ok())
-        .fold(0, |bits, index| bits | (1u128 << index))
+fn ordered(tags: impl IntoIterator<Item = Stem>) -> Stems {
+    let mut stems = Stems::new();
+    for tag in tags { stems.insert(tag); }
+    stems
 }
 
 impl CompiledLabelLattice {
-    fn new(pages: Vec<Vec<Stem>>) -> Self {
-        let mut stems = BTreeSet::new();
-        for tag in pages.iter().flatten() {
+    fn new(pages: Vec<Stems>) -> Self {
+        let mut stems = Stems::new();
+        for tag in pages.iter().flat_map(|page| page.as_slice()) {
             stems.insert(*tag);
-            if stems.len() > u128::BITS as usize {
-                return Self::Overflow(pages);
-            }
+            if stems.len() > WIDTH { break; }
         }
-        let stems: Vec<_> = stems.into_iter().collect();
-        let pages = pages.into_iter().map(|tags| mask(&stems, tags)).collect();
-        Self::Compact { stems: stems.into(), pages }
+        match Dictionary::new(stems) {
+            Some(stems) => {
+                let pages = pages.iter().map(|page| stems.slots(page.as_slice())).collect();
+                Self::Compact { stems: Arc::new(stems), pages }
+            }
+            None => Self::Overflow(pages),
+        }
     }
 
     fn compile(&self, labels: impl IntoIterator<Item = Stem>) -> LabelClauseMask {
+        let labels = ordered(labels.into_iter().collect::<BTreeSet<_>>());
         match self {
-            Self::Compact { stems, .. } => LabelClauseMask::Compact { stems: Arc::clone(stems), bits: mask(stems, labels) },
-            Self::Overflow(_) => LabelClauseMask::Overflow(labels.into_iter().collect::<BTreeSet<_>>().into_iter().collect()),
+            Self::Compact { stems, .. } => {
+                LabelClauseMask::Compact { stems: Arc::clone(stems), slots: stems.slots(labels.as_slice()) }
+            }
+            Self::Overflow(_) => LabelClauseMask::Overflow(labels),
         }
     }
 
     fn intersects(&self, page: usize, query: &LabelClauseMask) -> bool {
         match (self, query) {
-            (Self::Compact { stems, pages }, LabelClauseMask::Compact { stems: dictionary, bits }) =>
-                !Arc::ptr_eq(stems, dictionary) || pages.get(page).is_none_or(|tags| tags & bits != 0),
-            (Self::Overflow(pages), LabelClauseMask::Overflow(tags)) =>
-                pages.get(page).is_none_or(|labels| labels.iter().any(|tag| {
-                    if tags.len() <= 4 {
-                        tags.iter().any(|candidate| crate::probe::equal_tag(candidate, tag))
-                    } else {
-                        tags.binary_search(tag).is_ok()
-                    }
-                })),
+            (Self::Compact { stems, pages }, LabelClauseMask::Compact { stems: dictionary, slots }) =>
+                !Arc::ptr_eq(stems, dictionary) || pages.get(page).is_none_or(|held| held.meets(*slots)),
+            (Self::Overflow(pages), LabelClauseMask::Overflow(labels)) =>
+                pages.get(page).is_none_or(|held| held.meets(labels)),
             _ => true,
         }
     }
 
     pub(crate) fn encoded_len(&self) -> Option<usize> {
         match self {
-            Self::Compact { stems, pages } => pages.len().checked_mul(16)?.checked_add(1 + stems.len() * 32),
+            Self::Compact { stems, pages } => pages.len().checked_mul(16)?.checked_add(1 + stems.as_slice().len() * 32),
             Self::Overflow(pages) => pages.iter().try_fold(1usize, |n, tags| n.checked_add(4)?.checked_add(tags.len().checked_mul(32)?)),
         }
     }
@@ -812,15 +814,15 @@ impl CompiledLabelLattice {
     pub(crate) fn encode(&self, bytes: &mut Vec<u8>) -> Result<()> {
         match self {
             Self::Compact { stems, pages } => {
-                bytes.push(u8::try_from(stems.len()).map_err(invalid)?);
-                bytes.extend_from_slice(stems.as_flattened());
-                for bits in pages { bytes.extend_from_slice(&bits.to_le_bytes()); }
+                bytes.push(u8::try_from(stems.as_slice().len()).map_err(invalid)?);
+                bytes.extend_from_slice(stems.as_slice().as_flattened());
+                for slots in pages { bytes.extend_from_slice(&slots.bits().to_le_bytes()); }
             }
             Self::Overflow(pages) => {
                 bytes.push(129);
                 for tags in pages {
                     bytes.extend_from_slice(&u32::try_from(tags.len()).map_err(invalid)?.to_le_bytes());
-                    bytes.extend_from_slice(tags.as_flattened());
+                    bytes.extend_from_slice(tags.as_slice().as_flattened());
                 }
             }
         }
@@ -843,42 +845,29 @@ impl CompiledLabelLattice {
         fn take<'a>(rest: &mut &'a [u8], n: usize) -> Result<&'a [u8]> {
             field::take(rest, n).ok_or_else(truncated)
         }
-        fn tags(rest: &mut &[u8], n: usize) -> Result<Vec<Stem>> {
+        fn tags(rest: &mut &[u8], n: usize) -> Result<Stems> {
             let bytes = take(rest, n.checked_mul(32).ok_or_else(|| invalid("Label lattice length overflow"))?)?;
-            let tags = bytes.as_chunks::<32>().0;
-            if !tags.windows(2).all(|pair| pair[0] < pair[1]) {
-                return Err(invalid("Noncanonical label lattice"));
-            }
-            Ok(tags.to_vec())
+            Stems::admit(bytes.as_chunks::<32>().0.to_vec()).ok_or_else(|| invalid("Noncanonical label lattice"))
         }
         let width = take(rest, 1)?[0];
         match width {
             0..=128 => {
-                let stems = tags(rest, usize::from(width))?;
+                let stems = Dictionary::new(tags(rest, usize::from(width))?).ok_or_else(|| invalid("Invalid label lattice width"))?;
                 let mut pages = Vec::with_capacity(count);
                 for summary in summaries {
                     let bits = field::array(rest).map(u128::from_le_bytes).ok_or_else(truncated)?;
-                    if bits.checked_shr(u32::from(width)).unwrap_or(0) != 0 {
-                        return Err(invalid("Unknown label slot"));
-                    }
-                    let mut slots = bits;
-                    let mut bloom = 0;
-                    while slots != 0 {
-                        let tag = stems[slots.trailing_zeros() as usize];
-                        bloom = joined(bloom, tag_mark(&tag));
-                        slots &= slots - 1;
-                    }
-                    check(summary, bloom)?;
-                    pages.push(bits);
+                    let slots = stems.admit(bits).ok_or_else(|| invalid("Unknown label slot"))?;
+                    check(summary, stems.marks(slots))?;
+                    pages.push(slots);
                 }
-                Ok(Self::Compact { stems: stems.into(), pages })
+                Ok(Self::Compact { stems: Arc::new(stems), pages })
             }
             129 => {
                 let mut pages = Vec::with_capacity(count);
                 for summary in summaries {
                     let n = field::u32_le(rest).ok_or_else(truncated)?;
                     let labels = tags(rest, n as usize)?;
-                    check(summary, marks_of(&labels))?;
+                    check(summary, marks_of(labels.as_slice()))?;
                     pages.push(labels);
                 }
                 Ok(Self::Overflow(pages))
@@ -892,12 +881,12 @@ impl CompiledLabelLattice {
 pub struct IndexedPage {
     pub(crate) page: PageZoneMap,
     salt: [u8; 32],
-    tags: Vec<Stem>,
+    tags: Stems,
 }
 
 impl IndexedPage {
     pub(crate) fn conservative(salt: [u8; 32]) -> Self {
-        Self { page: PageZoneMap::conservative_all(), salt, tags: Vec::new() }
+        Self { page: PageZoneMap::conservative_all(), salt, tags: Stems::new() }
     }
 }
 
@@ -1119,7 +1108,7 @@ impl PageZoneMapBuilder {
 
     pub fn finish_indexed(mut self) -> IndexedPage {
         let labels = std::mem::take(&mut self.labels);
-        IndexedPage { salt: self.zone_map_salt, page: self.finish(), tags: labels.into_iter().collect() }
+        IndexedPage { salt: self.zone_map_salt, page: self.finish(), tags: ordered(labels) }
     }
 
     pub fn finish(self) -> PageZoneMap {
@@ -1275,7 +1264,7 @@ mod tests {
         let mut builder = PageZoneMapBuilder::new(&salt);
         builder.observe_event(&put_event(1, (0, 10), Some(b"a"), &[]), Some("label"));
         let summary = builder.finish();
-        for incomplete in [CompiledLabelLattice::new(vec![vec![]]), CompiledLabelLattice::Overflow(vec![vec![]])] {
+        for incomplete in [CompiledLabelLattice::new(vec![Stems::new()]), CompiledLabelLattice::Overflow(vec![Stems::new()])] {
             let mut bytes = Vec::new();
             incomplete.encode(&mut bytes).unwrap();
             assert!(CompiledLabelLattice::decode(&mut bytes.as_slice(), &[summary.clone()]).is_err());

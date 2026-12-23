@@ -48,6 +48,7 @@ pub mod timeline_segments;
 mod tag_marks;
 mod time_rows;
 pub mod timeseries;
+mod label_slots;
 pub mod zone_map;
 mod zone_skip;
 mod statistics;

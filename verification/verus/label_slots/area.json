@@ -1,0 +1,104 @@
+{
+  "summary": "The labels of a page directory are distinct and in order, a page's slots name exactly its labels among them, and slots that do not meet share no label.",
+  "caller_sources": [
+    "rust/crates/format/src/lib.rs",
+    "rust/crates/format/src/zone_map.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::label_slots::Stems::new": "rust/crates/format/src/label_slots.rs",
+    "proof::label_slots::Stems::admit": "rust/crates/format/src/label_slots.rs",
+    "proof::label_slots::Stems::as_slice": "rust/crates/format/src/label_slots.rs",
+    "proof::label_slots::Stems::len": "rust/crates/format/src/label_slots.rs",
+    "proof::label_slots::Stems::place": "rust/crates/format/src/label_slots.rs",
+    "proof::label_slots::Stems::find": "rust/crates/format/src/label_slots.rs",
+    "proof::label_slots::Stems::insert": "rust/crates/format/src/label_slots.rs",
+    "proof::label_slots::Stems::meets": "rust/crates/format/src/label_slots.rs",
+    "proof::label_slots::Dictionary::new": "rust/crates/format/src/label_slots.rs",
+    "proof::label_slots::Dictionary::as_slice": "rust/crates/format/src/label_slots.rs",
+    "proof::label_slots::Dictionary::slots": "rust/crates/format/src/label_slots.rs",
+    "proof::label_slots::Dictionary::admit": "rust/crates/format/src/label_slots.rs",
+    "proof::label_slots::Dictionary::marks": "rust/crates/format/src/label_slots.rs",
+    "proof::label_slots::Slots::bits": "rust/crates/format/src/label_slots.rs",
+    "proof::label_slots::Slots::meets": "rust/crates/format/src/label_slots.rs",
+    "proof::label_slots::one_place": "rust/crates/format/src/label_slots.rs",
+    "proof::label_slots::nothing_beyond": "rust/crates/format/src/label_slots.rs",
+    "proof::label_slots::a_slot_is_set": "rust/crates/format/src/label_slots.rs",
+    "proof::label_slots::no_slot_is_set": "rust/crates/format/src/label_slots.rs",
+    "proof::label_slots::slots_that_miss": "rust/crates/format/src/label_slots.rs",
+    "proof::laws::slots_that_miss_share_no_label": "verification/verus/label_slots/laws.rs",
+    "proof::laws::stored_slots_name_stored_labels": "verification/verus/label_slots/laws.rs"
+  },
+  "controls": {
+    "a_slot_without_a_label": {
+      "defect": "A stored slot past the last label is taken.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/label_slots.rs",
+          "find": "bits >> (width as u128) == 0 {",
+          "replace": "bits >> (width as u128) <= 1 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/label_slots.rs",
+          "function": "admit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "too_many_labels": {
+      "defect": "One label more than there are slots is taken.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/label_slots.rs",
+          "find": "if stems.len() <= WIDTH {",
+          "replace": "if stems.len() <= WIDTH + 1 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/label_slots.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_lone_slot_is_missed": {
+      "defect": "Slots meet only where they are the same.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/label_slots.rs",
+          "find": "self.bits & other.bits != 0 }",
+          "replace": "self.bits == other.bits }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/label_slots.rs",
+          "function": "meets",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "another_label_is_found": {
+      "defect": "The next label is taken for one that is missing.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/label_slots.rs",
+          "find": "if matches!(compare(found.as_slice(), tag.as_slice()), Ordering::Equal) { return Some(at); }",
+          "replace": "if matches!(compare(found.as_slice(), tag.as_slice()), Ordering::Greater) { return Some(at); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/label_slots.rs",
+          "function": "find",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

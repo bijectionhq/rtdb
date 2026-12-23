@@ -38,29 +38,6 @@ pub(crate) fn equal16(a: &[u8; 16], b: &[u8; 16]) -> bool {
     { a == b }
 }
 
-#[cfg(target_arch = "x86_64")]
-#[target_feature(enable = "avx2")]
-// SAFETY: the caller has seen that the processor has AVX2.
-unsafe fn equal_avx2(a: &[u8; 32], b: &[u8; 32]) -> bool {
-    use core::arch::x86_64::*;
-    // SAFETY: each array covers a complete unaligned vector.
-    let x = unsafe { _mm256_loadu_si256(a.as_ptr().cast()) };
-    // SAFETY: as above.
-    let y = unsafe { _mm256_loadu_si256(b.as_ptr().cast()) };
-    _mm256_movemask_epi8(_mm256_cmpeq_epi8(x, y)) == -1
-}
-
-#[inline]
-pub(crate) fn equal_tag(a: &[u8; 32], b: &[u8; 32]) -> bool {
-    #[cfg(target_arch = "x86_64")]
-    if std::is_x86_feature_detected!("avx2") {
-        // SAFETY: dispatch checks CPU and OS support.
-        return unsafe { equal_avx2(a, b) };
-    }
-    let (a, b) = (a.as_chunks::<16>().0, b.as_chunks::<16>().0);
-    equal16(&a[0], &b[0]) && equal16(&a[1], &b[1])
-}
-
 #[inline]
 fn contains8(values: &[[u8; 2]; 8], low: u16) -> bool {
     // SAFETY: the block holds eight consecutive two-byte values, with no alignment requirement.
@@ -128,7 +105,7 @@ mod tests {
     use rtdb_value::id::Iid;
 
     #[test]
-    fn unaligned_unsigned_prefixes_and_tags_match_scalar_order() {
+    fn unaligned_unsigned_prefixes_match_scalar_order() {
         for offset in 0..32 {
             let buffer = [0x80; 63];
             let a = buffer[offset..].first_chunk::<32>().unwrap();
@@ -136,7 +113,6 @@ mod tests {
                 for byte in [0, 0x7f, 0x80, 0x81, 255] {
                     let mut b = *a;
                     b[lane] = byte;
-                    assert_eq!(equal_tag(a, &b), a == &b);
                     let x = a.first_chunk::<16>().unwrap();
                     let y = b.first_chunk::<16>().unwrap();
                     assert_eq!(compare16(x, y), x.cmp(y));
