@@ -1054,12 +1054,12 @@ class ReclamationShellTests(ShellCase):
             "for (ring, RingWork { scopes, objects }) in rings {\n"
             "            let names = keys.recorded_objects(ring).await?;\n"
             "            let has_other_claims = collection.claims(db).await?.into_values().flatten()\n"
-            "                .any(|c| !releasing_claims.contains(&c.key) && c.ring == Some(ring));\n"
+            "                .any(|c| !releasing_claims.contains(c.key()) && c.ring == Some(ring));\n"
             "            let scopes: Vec<_> = scopes.into_iter().collect();\n"
             "            let Some(named) = names else {"
         )
         self.check_rejected_replacements("reverse-birth", law, "let has_other_claims = other_rings.contains(&ring);", (("let has_other_claims = collection.claims(db).await?.into_values().flatten()\n"
-                                                                           "                .any(|claim| !releasing_claims.contains(&claim.key) && claim.ring == Some(ring));"),))
+                                                                           "                .any(|claim| !releasing_claims.contains(claim.key()) && claim.ring == Some(ring));"),))
 
     def test_retirement_evidence_precedes_mutation_and_claim_release(self):
         self.check_rejected_replacements(
