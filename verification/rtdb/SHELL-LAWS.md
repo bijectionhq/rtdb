@@ -6669,3 +6669,10 @@ These anchors were located by source inspection at `f8a2d88a`, and `shell_gate.p
 | Prior law | Disposition | Binding and mutation controls |
 | --- | --- | --- |
 | `version-time` · a definition successor at the time floor does not evict its predecessor | RETIRED. Verus `definition_line` proves it for every line. | `line::unread` counts what an eviction takes, and no read at or after the floor, by time or by version, resolves to a definition that it counts. The control `a_definition_at_the_floor_ends_its_predecessor` replaces the mutant. |
+## The kind of a record effect
+
+| Prior law | Disposition | Binding and mutation controls |
+| --- | --- | --- |
+| `placed-row-keys` · a placed delete never masks | RETIRED. | The Verus contract of `EffectKind::erases` states it, and its control `a_placed_delete_masks` takes a placed delete for an erase. |
+| `placed-row-keys` · a placed delete commits beyond erasure | RETIRED. | The contract of `EffectKind::commits_beyond_erasure` states it, with the control `a_suspension_admits_a_placed_delete`. |
+| `suspension` · erase tallies may pass but puts are commits | RETIRED. | The same contract, with the controls `a_count_stops_an_erase` and `a_suspension_admits_a_put`. |

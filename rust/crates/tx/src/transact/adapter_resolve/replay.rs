@@ -308,10 +308,7 @@ pub(in crate::transact) fn check_record(
             let placed = |table: &TableRef| view.snapshot().placement(table).placed_by_key_place();
             let lowered = lower(writes, &closed, applied.cut.through.0, receipt.system_time, &placed)?;
             // Candidate::write may split a lowered put at the inherited table TTL.
-            let ordered_row = |effect: &Effect| matches!(effect,
-                Effect::Place { .. } | Effect::Put { .. } | Effect::Delete { .. } | Effect::DeletePlaced { .. }
-                | Effect::Erase { .. } | Effect::EraseIid { .. } | Effect::EraseVersions { .. });
-            let mut rows = tx.effects.iter().filter(|effect| ordered_row(effect));
+            let mut rows = tx.effects.iter().filter(|effect| effect.written_table().is_some());
             let next_put = |actual: Option<&Effect>, table: &TableRef, id: &EntityId, valid, mut cells: StructFields<Value>| -> Result<()> {
                 cells.insert("_id".into(), id.as_value());
                 cells.insert(SystemColumn::WrittenBasis.name().into(), Value::Binary(cut.basis.to_bytes().to_vec()));
@@ -451,7 +448,7 @@ pub(in crate::transact) fn check_record(
                 return Err(invalid_record());
             }
             // Every row effect was matched above, and an expiry fold is matched below. A record carries no other effect.
-            if tx.effects.iter().any(|effect| !ordered_row(effect) && !effect.is_tally()
+            if tx.effects.iter().any(|effect| effect.written_table().is_none() && !effect.is_tally()
                 && !matches!(effect, Effect::BindingPremise { .. } | Effect::LineageAttach(_) | Effect::RowsOwed { .. }
                     | Effect::HeldCopies { .. }))
             {

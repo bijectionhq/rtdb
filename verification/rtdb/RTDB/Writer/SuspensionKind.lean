@@ -46,7 +46,7 @@ Production correspondence (`shells/suspension.json`):
   check is the write kind`.
 - `adapter-server/src/data/adapter.rs` `submit_grant` (`submitGrant`): `a capability erases under the write right and a workload
   grant never erases`.
-- `tx/src/log_entry.rs` `effect_commits_beyond_erasure`, `erasure_derived_tables`, `effects_commit_beyond_erasure`,
+- `tx/src/log_entry.rs` `erasure_derived_tables`, `effects_commit_beyond_erasure`,
   `tx_commits_beyond_erasure`: `an erasure's own puts are classified by their origin and a client put never is`.
 - `adapter-server/src/data/service.rs` `suspended_submit_purpose` and the Serving-wake retry (`suspendedRetry`): `a suspended
   submit exchange wakes for erasure only on an erase-only first submit`; `typed/src/submit/erase_only.rs` `erases_only`
@@ -675,7 +675,7 @@ inductive Effect where
   | censusIndex
   deriving DecidableEq
 
-/-- `effect_commits_beyond_erasure`. -/
+/-- `EffectKind::commits_beyond_erasure`. -/
 def Effect.commitsBeyondErasure : Effect → Bool
   | .erase | .eraseVersions _ | .countGroup => false
   | _ => true

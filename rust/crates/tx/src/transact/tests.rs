@@ -1193,11 +1193,11 @@ fn replay_requires_exact_arm_floors_even_when_the_predecessor_dominates() -> Res
 #[test]
 fn only_erasure_effects_leave_a_suspension_unbroken() {
     let table = || TableRef::new("public", "notes");
-    assert!(!crate::log_entry::effect_commits_beyond_erasure(&Effect::Erase {
+    assert!(!Effect::commits_beyond_erasure(&Effect::Erase {
         table: table(),
         id: EntityId::Binary(vec![1]),
     }));
-    assert!(!crate::log_entry::effect_commits_beyond_erasure(&Effect::EraseVersions {
+    assert!(!Effect::commits_beyond_erasure(&Effect::EraseVersions {
         table: table(),
         id: EntityId::Binary(vec![1]),
         iid: rtdb_value::id::Iid([1; 16]),
@@ -1205,12 +1205,12 @@ fn only_erasure_effects_leave_a_suspension_unbroken() {
         ends_visible: false,
         kept_counts: Default::default(),
     }));
-    assert!(crate::log_entry::effect_commits_beyond_erasure(&Effect::Delete {
+    assert!(Effect::commits_beyond_erasure(&Effect::Delete {
         table: table(),
         id: EntityId::Binary(vec![1]),
         valid: Interval::ALL, units: Default::default(),
     }));
-    assert!(crate::log_entry::effect_commits_beyond_erasure(&Effect::DeletePlaced {
+    assert!(Effect::commits_beyond_erasure(&Effect::DeletePlaced {
         table: table(),
         id: EntityId::Binary(vec![1]),
         iid: rtdb_value::id::Iid::default(),

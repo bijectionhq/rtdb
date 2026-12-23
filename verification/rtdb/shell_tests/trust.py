@@ -589,7 +589,7 @@ class TrustShellTests(ShellCase):
             ("a commit that changes a row and signs no address of it is refused",
              "        } else if address_admitted && owes_an_address(effect) {\n            return Err(crate::errors::invalid_record());\n", ""),
             ("an address is owed for every row change that a reaction is matched with",
-             "typed_data_table(table) && rtdb_value::place::split_key(key).is_some())", "false)"),
+             "change.owes_an_address(typed_data_table(table), rtdb_value::place::split_key(key).is_some()))", "false)"),
             ("one function names the row that an effect changes, for the matcher and for the signer",
              "            Self::EraseVersions { versions, .. } if versions.is_empty() => None,\n", ""),
             ("a reaction observes the series edits of a commit beside its row effects",

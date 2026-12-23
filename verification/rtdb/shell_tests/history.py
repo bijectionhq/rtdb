@@ -1127,8 +1127,6 @@ class HistoryShellTests(ShellCase):
              "requested_at: owed.requested_at(), erased: owed.erased(), versions: &[],"),
             ("predicate-erasure", "the entry captures admission time scope and configured bound",
              "part_of: owed.part_of(), scope,", "part_of: owed.part_of(), scope: vec![database],"),
-            ("placed-row-keys", "a placed delete never masks",
-             "Effect::EraseVersions { .. } | Effect::FamilyErase { .. }\n        | Effect::RowsOwed { .. } => true,", "Effect::FamilyErase { .. }\n        | Effect::RowsOwed { .. } => true,"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
         self.check_rejected_replacements(

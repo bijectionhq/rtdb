@@ -268,7 +268,7 @@ pub(crate) fn tx_continuing_hints(tx: &crate::transact::ResolvedTransact, frame_
     Ok(ContinuingHints {
         time: committed_time(tx, frame_basis)?,
         decision: tx.decision_commitment()?,
-        masks: tx.effects().iter().any(effect_masks),
+        masks: tx.effects().iter().any(Effect::is_erase),
     })
 }
 
@@ -543,8 +543,10 @@ pub(crate) fn sections_masking(sections: &HistoryEntry) -> Result<bool> {
     if sections.any_in(SectionFamily::masks_older_cuts) {
         return Ok(true);
     }
+    // The metadata of a transaction masks nothing: a cut below the head reads the definitions in force at its own system
+    // time, and the release of a hold changes no row.
     Ok(match EntryBatch::read(sections)? {
-        Some(EntryBatch::Application(tx)) => tx.effects().iter().any(effect_masks),
+        Some(EntryBatch::Application(tx)) => tx.effects().iter().any(Effect::is_erase),
         Some(EntryBatch::Trust(_)) | None => false,
     })
 }
@@ -556,7 +558,7 @@ pub fn masking(record: &Record, facts: &dyn RecordFacts) -> Result<bool> {
     let mut masks = false;
     for transaction in record_projection(record, facts)?.transactions() {
         let TransactionRecord::Tx(tx) = TransactionRecord::from_carried(transaction.as_ref())?;
-        masks |= tx.effects().iter().any(effect_masks);
+        masks |= tx.effects().iter().any(Effect::is_erase);
     }
     Ok(masks)
 }
@@ -621,33 +623,6 @@ pub fn mixed_entry() -> Anomaly {
     Anomaly::from_code(crate::errors::MIXED_ENTRY, "A dedicated turn or shard record has incompatible log sections")
 }
 
-/// Whether an effect masks what an older cut reads. A transaction's metadata never does, and is no effect: a cut below
-/// the head reads the definitions in force at its own system time, and a hold release changes no row.
-fn effect_masks(effect: &Effect) -> bool {
-    match effect {
-        Effect::Erase { .. } | Effect::EraseIid { .. } | Effect::EraseVersions { .. } | Effect::FamilyErase { .. }
-        | Effect::RowsOwed { .. } => true,
-        Effect::Put { .. } | Effect::Delete { .. } | Effect::CountGroup { .. } | Effect::Place { .. } | Effect::DeletePlaced { .. }
-        | Effect::CensusIndex { .. } => false,
-        Effect::FoldExpired { .. } => false,
-        Effect::HeldCopies { .. } | Effect::BindingPremise { .. } | Effect::LineageAttach(_) => false,
-    }
-}
-
-/// Whether an effect commits anything beyond erasure: what no record a suspended database appends may carry, as no
-/// record's metadata may ([`tx_commits_beyond_erasure`]).
-/// A size or group tally follows the row effects of its record, an erase's included, and commits nothing of its own.
-pub(crate) fn effect_commits_beyond_erasure(effect: &Effect) -> bool {
-    match effect {
-        Effect::Erase { .. } | Effect::EraseIid { .. } | Effect::EraseVersions { .. } | Effect::FamilyErase { .. } | Effect::RowsOwed { .. }
-        | Effect::HeldCopies { .. } | Effect::CountGroup { .. } => false,
-        Effect::Put { .. } | Effect::Delete { .. } => true,
-        Effect::Place { .. } | Effect::DeletePlaced { .. } | Effect::CensusIndex { .. } => true,
-        Effect::FoldExpired { .. } => false,
-        Effect::BindingPremise { .. } | Effect::LineageAttach(_) => true,
-    }
-}
-
 /// The tables an erase-only typed submit's own lowering (`adapter_resolve::lower`) puts rows in: the change entry of each
 /// row it erases (the `Index::Changes` of every table its `EraseVersions` name), the closed-unit markers and, under a hold, its `sys.held` copies
 /// of the erased versions with their index entries. `None` unless everything `submission` applied is erasure: an applied
@@ -678,7 +653,7 @@ fn posted_changes(effects: &[Effect]) -> std::collections::BTreeSet<rtdb_value::
 }
 
 /// Whether `effects`, of the transaction that applied `submission`, commit anything beyond erasure: any effect that does
-/// ([`effect_commits_beyond_erasure`]) other than a write the erasure itself derives ([`erasure_derived_tables`]): the
+/// ([`Effect::commits_beyond_erasure`]) other than a write the erasure itself derives ([`erasure_derived_tables`]): the
 /// closed-unit markers, change entries and `sys.held` copies of an erase-only submit, the change entries of a fork's
 /// resolution and of a removal of unfinished copies, which have no submission, the copies that a record of the writer's own
 /// puts ahead of their erase, and what any of them gives back to the bounds of the rows it ends. A suspension never
@@ -715,7 +690,7 @@ pub(crate) fn effects_commit_beyond_erasure(submission: Option<&crate::transact:
         _ => false,
     };
     effects.iter().filter(|effect| !router_taint(effect)).any(|effect| {
-        effect_commits_beyond_erasure(effect) && !derives(effect)
+        effect.commits_beyond_erasure() && !derives(effect)
     })
 }
 
@@ -738,7 +713,7 @@ fn tx_commits_beyond_erasure(tx: &crate::transact::ResolvedTransact) -> bool {
     {
         return true;
     }
-    if !tx.effects().iter().any(effect_commits_beyond_erasure) {
+    if !tx.effects().iter().any(Effect::commits_beyond_erasure) {
         return false;
     }
     if tx.is_router_retirement() { return false; }
@@ -1126,10 +1101,10 @@ mod tests {
         let table = TableRef::new("public", "notes");
         let id = EntityId::Integer(1);
 
-        assert!(effect_masks(&Effect::Erase { table: table.clone(), id: id.clone() }));
-        assert!(!effect_masks(&Effect::DeletePlaced { table: table.clone(), id: id.clone(), iid: rtdb_value::id::Iid([7; 16]), valid: Interval::ALL, units: Default::default() }),
+        assert!(Effect::is_erase(&Effect::Erase { table: table.clone(), id: id.clone() }));
+        assert!(!Effect::is_erase(&Effect::DeletePlaced { table: table.clone(), id: id.clone(), iid: rtdb_value::id::Iid([7; 16]), valid: Interval::ALL, units: Default::default() }),
             "a placed delete is a row write, as a delete is");
-        assert!(!effect_masks(&Effect::Delete { table, id, valid: Interval::ALL, units: Default::default() }));
+        assert!(!Effect::is_erase(&Effect::Delete { table, id, valid: Interval::ALL, units: Default::default() }));
 
         for entry in [
             section_entry(&rtdb_fold_persisted::sections::FlushCut::Own { through_tx: Version(1), seal: [0; BATCH_SEAL_BYTES] }),

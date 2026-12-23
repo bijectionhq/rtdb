@@ -1,0 +1,161 @@
+{
+  "summary": "What an effect of a record is by its kind alone: how it changes the row that it names, whether it stages a row, erases, ends rows it does not name, is a count, or commits anything beyond erasure, and which address its commit owes.",
+  "caller_sources": [
+    "rust/crates/tx/src/transact/db_writer.rs",
+    "rust/crates/tx/src/record_effect.rs",
+    "rust/crates/tx/src/log_entry.rs",
+    "rust/crates/tx/src/transact/ended_labels.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::effect_kind::EffectKind::row_change": "rust/crates/tx/src/record_effect/kind.rs",
+    "proof::effect_kind::EffectKind::stages_row": "rust/crates/tx/src/record_effect/kind.rs",
+    "proof::effect_kind::EffectKind::erases": "rust/crates/tx/src/record_effect/kind.rs",
+    "proof::effect_kind::EffectKind::ends_unnamed_rows": "rust/crates/tx/src/record_effect/kind.rs",
+    "proof::effect_kind::EffectKind::is_tally": "rust/crates/tx/src/record_effect/kind.rs",
+    "proof::effect_kind::EffectKind::commits_beyond_erasure": "rust/crates/tx/src/record_effect/kind.rs",
+    "proof::effect_kind::RowChange::stages_event": "rust/crates/tx/src/record_effect/kind.rs",
+    "proof::effect_kind::RowChange::is_unsigned": "rust/crates/tx/src/record_effect/kind.rs",
+    "proof::effect_kind::RowChange::owes_an_address": "rust/crates/tx/src/record_effect/kind.rs"
+  },
+  "controls": {
+    "a_whole_erase_passes_unseen": {
+      "defect": "A typed row is erased whole, and no address names the change to a reaction.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/record_effect/kind.rs",
+          "find": "            Self::Row => typed,\n            Self::Slice | Self::Versions => false,",
+          "replace": "            Self::Slice | Self::Row | Self::Versions => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/record_effect/kind.rs",
+          "function": "is_unsigned",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_row_change_owes_no_address": {
+      "defect": "A commit changes a row and signs no address of it.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/record_effect/kind.rs",
+          "find": "            Self::Slice | Self::Row => typed && keyed,\n            Self::Versions => false,",
+          "replace": "            Self::Slice | Self::Row | Self::Versions => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/record_effect/kind.rs",
+          "function": "owes_an_address",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_placed_delete_masks": {
+      "defect": "A placed delete is taken for an erase.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/record_effect/kind.rs",
+          "find": "            Self::Erase | Self::EraseIid | Self::EraseVersions | Self::FamilyErase | Self::RowsOwed => true,\n            Self::Put | Self::Delete | Self::DeletePlaced | Self::CountGroup",
+          "replace": "            Self::Erase | Self::EraseIid | Self::EraseVersions | Self::FamilyErase | Self::RowsOwed\n            | Self::DeletePlaced => true,\n            Self::Put | Self::Delete | Self::CountGroup"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/record_effect/kind.rs",
+          "function": "erases",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_erase_of_versions_masks_nothing": {
+      "defect": "A cut below an erase by unit is served from a head behind it.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/record_effect/kind.rs",
+          "find": "            Self::Erase | Self::EraseIid | Self::EraseVersions | Self::FamilyErase | Self::RowsOwed => true,\n            Self::Put |",
+          "replace": "            Self::Erase | Self::EraseIid | Self::FamilyErase | Self::RowsOwed => true,\n            Self::EraseVersions | Self::Put |"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/record_effect/kind.rs",
+          "function": "erases",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_suspension_admits_a_placed_delete": {
+      "defect": "A suspended database records a delete.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/record_effect/kind.rs",
+          "find": "            | Self::HeldCopies | Self::CountGroup | Self::FoldExpired => false,\n            Self::Put | Self::Delete | Self::DeletePlaced |",
+          "replace": "            | Self::HeldCopies | Self::CountGroup | Self::FoldExpired | Self::DeletePlaced => false,\n            Self::Put | Self::Delete |"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/record_effect/kind.rs",
+          "function": "commits_beyond_erasure",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_suspension_admits_a_put": {
+      "defect": "A suspended database records a put.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/record_effect/kind.rs",
+          "find": "            | Self::HeldCopies | Self::CountGroup | Self::FoldExpired => false,\n            Self::Put |",
+          "replace": "            | Self::HeldCopies | Self::CountGroup | Self::FoldExpired | Self::Put => false,\n            "
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/record_effect/kind.rs",
+          "function": "commits_beyond_erasure",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_count_stops_an_erase": {
+      "defect": "A suspended database refuses an erase that moves a group count.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/record_effect/kind.rs",
+          "find": "            | Self::HeldCopies | Self::CountGroup | Self::FoldExpired => false,\n            Self::Put |",
+          "replace": "            | Self::HeldCopies | Self::FoldExpired => false,\n            Self::CountGroup | Self::Put |"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/record_effect/kind.rs",
+          "function": "commits_beyond_erasure",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "owed_rows_end_no_label": {
+      "defect": "An erase in parts leaves the labels of its rows out of the batch.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/record_effect/kind.rs",
+          "find": "            Self::FamilyErase | Self::RowsOwed => true,\n",
+          "replace": "            Self::FamilyErase => true,\n            Self::RowsOwed => false,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/record_effect/kind.rs",
+          "function": "ends_unnamed_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

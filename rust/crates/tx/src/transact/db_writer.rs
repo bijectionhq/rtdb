@@ -30,7 +30,7 @@ use rtdb_typed::{
     model::{Defined, TableName},
     submit::reaction::DeclaredReactionKeys,
 };
-use crate::{record_effect::{Effect, KeptCount}, typed::derive::RowHistories};
+use crate::{record_effect::{Effect, KeptCount, RowChange}, typed::derive::RowHistories};
 use super::keyed_row::{PlacedRow, PlacedWrite, note};
 use super::row_step::RowStep;
 use rtdb_fold_persisted::persisted::CountRange as CountKey;
@@ -873,7 +873,7 @@ fn stage_over(
             let receipt = rtdb_format::event::writer_change_key(table, header);
             let signed = keyed_rows.len();
             let lineage = base.snapshot().lineage_keys();
-            if let Some(key) = keyed_effect_key(effect)
+            if let Some((_, key)) = keyed_slice(effect)
                 && let Some(mut address) = keyed_address_for_key(lineage, table, key, header.iid, receipt)?
             {
                 if let Some(columns) = receipt_keys.and_then(|selected| selected.0.get(table)) {
@@ -1048,11 +1048,8 @@ fn stage_over(
 }
 
 pub(super) fn application_event_table(effect: &Effect) -> Option<&TableRef> {
-    let table = match effect {
-        Effect::Put { table, .. } | Effect::Delete { table, .. } | Effect::DeletePlaced { table, .. }
-        | Effect::Erase { table, .. } | Effect::EraseIid { table, .. } => table,
-        _ => return None,
-    };
+    if !effect.row_change().is_some_and(RowChange::stages_event) { return None; }
+    let table = effect.written_table()?;
     (!TableRef::engine_schema(&table.schema)
         && *table != receipts_table()).then_some(table)
 }
@@ -1070,7 +1067,9 @@ fn taken_rows<'a, S: TransactionBase>(
         }
         Effect::Erase { table, .. } | Effect::EraseIid { table, .. } => Some((table, staged(table)?.iid, Ended::Row)),
         Effect::EraseVersions { table, iid, versions, .. } => Some((table, *iid, Ended::Versions(versions))),
-        _ => None,
+        Effect::FamilyErase { .. } | Effect::RowsOwed { .. } | Effect::CountGroup { .. } | Effect::CensusIndex { .. }
+        | Effect::FoldExpired { .. } | Effect::Place { .. } | Effect::HeldCopies { .. } | Effect::BindingPremise { .. }
+        | Effect::LineageAttach(_) => None,
     })
 }
 
@@ -1079,12 +1078,7 @@ fn taken_rows<'a, S: TransactionBase>(
 fn addressed_event<'a, S: TransactionBase>(
     buffer: &TransactionBuffer<S>, effect: &'a Effect,
 ) -> Result<Option<(&'a TableRef, rtdb_value::time::EventHeader)>> {
-    let table = match effect {
-        Effect::Put { table, cells, .. } if matches!(cells.get("_id"), Some(Value::Binary(_))) => table,
-        Effect::Delete { table, id: EntityId::Binary(_), .. }
-        | Effect::DeletePlaced { table, id: EntityId::Binary(_), .. } => table,
-        _ => return Ok(None),
-    };
+    let Some((table, _)) = keyed_slice(effect) else { return Ok(None) };
     if TableRef::engine_schema(&table.schema) {
         return Ok(None);
     }
@@ -1096,8 +1090,8 @@ fn addressed_event<'a, S: TransactionBase>(
 /// with [`Effect::changed_row`] and judged from the signed addresses alone, so a change without one would pass both unseen.
 /// An exact erase stages no event and signs its ledger entry instead ([`keyed_exact_erase_addresses`]).
 fn owes_an_address(effect: &Effect) -> bool {
-    !matches!(effect, Effect::EraseVersions { .. })
-        && effect.changed_row().is_some_and(|(table, key)| typed_data_table(table) && rtdb_value::place::split_key(key).is_some())
+    effect.row_change().zip(effect.changed_row()).is_some_and(|(change, (table, key))|
+        change.owes_an_address(typed_data_table(table), rtdb_value::place::split_key(key).is_some()))
 }
 
 #[cfg(test)]
@@ -1123,7 +1117,7 @@ fn every_row_change_that_a_reaction_is_matched_with_signs_an_address_or_is_refus
     ];
     for change in &changes {
         assert_eq!(change.changed_row(), Some((&table, key.as_slice())), "{change:?}");
-        let staged = keyed_effect_key(change) == Some(key.as_slice());
+        let staged = keyed_slice(change) == Some((&table, key.as_slice()));
         let ledger = keyed_exact_erase_addresses(&keys, std::slice::from_ref(change)).unwrap().len() == 1;
         assert_eq!(owes_an_address(change), !ledger, "{change:?}");
         assert!(staged || ledger || erases_typed_row_whole(change), "nothing names {change:?}");
@@ -1140,12 +1134,7 @@ fn every_row_change_that_a_reaction_is_matched_with_signs_an_address_or_is_refus
 }
 
 fn erases_typed_row_whole(effect: &Effect) -> bool {
-    match effect {
-        Effect::Erase { table, .. } | Effect::EraseIid { table, .. } => typed_data_table(table),
-        Effect::Put { .. } | Effect::Delete { .. } | Effect::DeletePlaced { .. } | Effect::EraseVersions { .. }
-        | Effect::FamilyErase { .. } | Effect::RowsOwed { .. } | Effect::HeldCopies { .. } | Effect::LineageAttach(_) | Effect::BindingPremise { .. } | Effect::FoldExpired { .. }
-        | Effect::CountGroup { .. } | Effect::Place { .. } | Effect::CensusIndex { .. } => false,
-    }
+    effect.row_change().zip(effect.written_table()).is_some_and(|(change, table)| change.is_unsigned(typed_data_table(table)))
 }
 
 #[cfg(test)]
@@ -1161,10 +1150,11 @@ fn only_a_typed_row_is_never_erased_whole() {
     }
 }
 
-fn keyed_effect_key(effect: &Effect) -> Option<&[u8]> {
-    match effect {
-        Effect::Put { .. } | Effect::Delete { .. } | Effect::DeletePlaced { .. } => effect.changed_row().map(|(_, key)| key),
-        _ => None,
+/// The row whose event `effect` stages and signs the address of, by its table and storage key.
+fn keyed_slice(effect: &Effect) -> Option<(&TableRef, &[u8])> {
+    match effect.row_change()? {
+        RowChange::Slice => effect.changed_row(),
+        RowChange::Row | RowChange::Versions => None,
     }
 }
 
@@ -1275,7 +1265,7 @@ fn keyed_row_address_uses_the_logical_place_and_the_r73_row_coordinate() {
     let row = rtdb_value::place::row_key(b"input", b"x");
     let iid = Iid([5; 16]);
     let effect = Effect::Delete { table: table.clone(), id: EntityId::Binary(row.clone()), valid: Interval::ALL, units: BTreeSet::new() };
-    let position = keyed_address_for_key(&keys, &table, keyed_effect_key(&effect).unwrap(), iid, [4; 32]).unwrap().unwrap();
+    let position = keyed_address_for_key(&keys, &table, keyed_slice(&effect).unwrap().1, iid, [4; 32]).unwrap().unwrap();
     assert_eq!(position.writer_receipt, [4; 32]);
     assert_eq!(position.iid, iid);
     assert_eq!(position.row_hash, keys.row_coordinate(&table, &row));

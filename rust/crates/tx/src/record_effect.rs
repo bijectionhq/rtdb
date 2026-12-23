@@ -17,6 +17,10 @@ use rtdb_value::{
 
 use crate::erased_units::marker_table;
 
+mod kind;
+
+pub(crate) use kind::{EffectKind, RowChange};
+
 /// The kept count an ended row version contributed to an index.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct KeptCount {
@@ -113,10 +117,32 @@ impl Effect {
         }
     }
 
-    pub fn is_erase(&self) -> bool {
-        matches!(self, Self::Erase { .. } | Self::EraseIid { .. } | Self::EraseVersions { .. } | Self::FamilyErase { .. }
-            | Self::RowsOwed { .. })
+    /// What it is, apart from the rows and values that it carries.
+    pub(crate) fn kind(&self) -> EffectKind {
+        match self {
+            Self::Put { .. } => EffectKind::Put,
+            Self::Delete { .. } => EffectKind::Delete,
+            Self::DeletePlaced { .. } => EffectKind::DeletePlaced,
+            Self::Erase { .. } => EffectKind::Erase,
+            Self::EraseIid { .. } => EffectKind::EraseIid,
+            Self::EraseVersions { .. } => EffectKind::EraseVersions,
+            Self::FamilyErase { .. } => EffectKind::FamilyErase,
+            Self::RowsOwed { .. } => EffectKind::RowsOwed,
+            Self::CountGroup { .. } => EffectKind::CountGroup,
+            Self::CensusIndex { .. } => EffectKind::CensusIndex,
+            Self::FoldExpired { .. } => EffectKind::FoldExpired,
+            Self::Place { .. } => EffectKind::Place,
+            Self::HeldCopies { .. } => EffectKind::HeldCopies,
+            Self::BindingPremise { .. } => EffectKind::BindingPremise,
+            Self::LineageAttach(_) => EffectKind::LineageAttach,
+        }
     }
+
+    pub fn is_erase(&self) -> bool { self.kind().erases() }
+
+    pub(crate) fn commits_beyond_erasure(&self) -> bool { self.kind().commits_beyond_erasure() }
+
+    pub(crate) fn row_change(&self) -> Option<RowChange> { self.kind().row_change() }
 
     /// Whether this effect records a legal erase deadline, including closure of a unit with no matching row.
     pub(crate) fn records_erasure(&self) -> bool {
@@ -133,20 +159,9 @@ impl Effect {
         }
     }
 
-    /// Whether staging this effect stages one row. Every other effect stages none.
-    pub(crate) fn stages_row(&self) -> bool {
-        match self {
-            Self::Put { .. } | Self::Delete { .. } | Self::DeletePlaced { .. } | Self::Erase { .. } | Self::EraseIid { .. }
-            | Self::CountGroup { .. } => true,
-            Self::EraseVersions { .. } | Self::FamilyErase { .. } | Self::RowsOwed { .. } | Self::HeldCopies { .. } | Self::LineageAttach(_) | Self::BindingPremise { .. }
-            | Self::FoldExpired { .. } | Self::Place { .. } | Self::CensusIndex { .. } => false,
-        }
-    }
+    pub(crate) fn stages_row(&self) -> bool { self.kind().stages_row() }
 
-    /// Whether it is fold state its record's row writes moved, rather than a change of its own.
-    pub(crate) fn is_tally(&self) -> bool {
-        matches!(self, Self::CountGroup { .. } | Self::CensusIndex { .. } | Self::FoldExpired { .. })
-    }
+    pub(crate) fn is_tally(&self) -> bool { self.kind().is_tally() }
 }
 
 /// The structural epochs a committed record advances (spec/writer.allium `StructuralEpochs`), derived from what it

@@ -191,7 +191,7 @@ scope paths are modelled in `RTDB.Writer.SuspensionKind`, which replaces the ret
 
 The append backstop's record predicate below is abstract: `other` is any effect `tx/src/log_entry.rs`
 `effects_commit_beyond_erasure` counts for the record (`SuspensionKind.effectsCommitBeyondErasure`: an effect
-`effect_commits_beyond_erasure` counts that is no put into a table the record's own erase-only submit derives). -/
+`EffectKind::commits_beyond_erasure` counts that is no put into a table the record's own erase-only submit derives). -/
 
 inductive Effect where
   | erase | tally | other

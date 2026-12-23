@@ -85,7 +85,7 @@
       ],
       "require": {
         "a commit that changes a row and signs no address of it is refused": "if owes_an_address\\(effect\\) && keyed_rows\\.len\\(\\) == signed \\{ return Err\\(crate::errors::invalid_record\\(\\)\\); \\}\\s*row_slots\\.push\\([^;]*;\\s*\\} else if address_admitted && owes_an_address\\(effect\\) \\{\\s*return Err\\(crate::errors::invalid_record\\(\\)\\);\\s*\\}",
-        "an address is owed for every row change that a reaction is matched with": "!matches!\\(effect, Effect::EraseVersions \\{ \\.\\. \\}\\)\\s*&& effect\\.changed_row\\(\\)\\.is_some_and\\(\\|\\(table, key\\)\\| typed_data_table\\(table\\) && rtdb_value::place::split_key\\(key\\)\\.is_some\\(\\)\\)",
+        "an address is owed for every row change that a reaction is matched with": "effect\\.row_change\\(\\)\\.zip\\(effect\\.changed_row\\(\\)\\)\\.is_some_and\\(\\|\\(change, \\(table, key\\)\\)\\|\\s*change\\.owes_an_address\\(typed_data_table\\(table\\), rtdb_value::place::split_key\\(key\\)\\.is_some\\(\\)\\)\\)",
         "an exact erase that reached a version signs its ledger entry": "if versions\\.is_empty\\(\\) \\|\\| !seen\\.insert\\(\\(table, \\*iid\\)\\) \\{ continue; \\}"
       },
       "forbid": {}

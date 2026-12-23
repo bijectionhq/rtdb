@@ -182,7 +182,7 @@
         "rust/crates/tx/src/transact/db_writer.rs"
       ],
       "require": {
-        "no typed row is erased whole, since such an erase signs no address": "(?s)for effect in effects \\{.*?if erases_typed_row_whole\\(effect\\) \\{ return Err\\(crate::errors::invalid_record\\(\\)\\); \\}.*?match effect \\{.*?fn erases_typed_row_whole.*?Effect::Erase \\{ table, \\.\\. \\} \\| Effect::EraseIid \\{ table, \\.\\. \\} => typed_data_table\\(table\\),"
+        "no typed row is erased whole, since such an erase signs no address": "(?s)for effect in effects \\{.*?if erases_typed_row_whole\\(effect\\) \\{ return Err\\(crate::errors::invalid_record\\(\\)\\); \\}.*?match effect \\{.*?fn erases_typed_row_whole.*?effect\\.row_change\\(\\)\\.zip\\(effect\\.written_table\\(\\)\\)\\.is_some_and\\(\\|\\(change, table\\)\\| change\\.is_unsigned\\(typed_data_table\\(table\\)\\)\\)"
       }
     },
     {

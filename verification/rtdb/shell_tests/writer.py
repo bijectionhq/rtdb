@@ -3401,17 +3401,8 @@ class WriterShellTests(ShellCase):
             ("typed erases carry the serving scope into ordered admission",
              "epoch: writer.epoch.0,\n                pool:",
              "epoch: self.writer_epoch.unwrap(),\n                pool:"),
-            ("erase tallies may pass but puts are commits",
-             "| Effect::CountGroup { .. } => false,",
-             "=> false,\n            Effect::CountGroup { .. } => true,"),
-            ("erase tallies may pass but puts are commits",
-             "Effect::Put { .. } | Effect::Delete { .. } => true,",
-             "Effect::Put { .. } => false, Effect::Delete { .. } => true,"),
             ("a transaction's metadata commits beyond erasure",
              "if tx.metadata().has_non_staging_edits() || tx.custody_edep().is_some() {\n        return true;", "if false {\n        return true;"),
-            ("erase tallies may pass but puts are commits",
-             "Effect::EraseIid { .. } | Effect::EraseVersions { .. } | Effect::FamilyErase { .. } | Effect::RowsOwed { .. }\n        | Effect::HeldCopies { .. } | Effect::CountGroup { .. } => false,",
-             "Effect::EraseIid { .. } | Effect::EraseVersions { .. } | Effect::RowsOwed { .. }\n        | Effect::HeldCopies { .. } | Effect::CountGroup { .. } => false,\n        Effect::FamilyErase { .. } => true,"),
         ):
             self.check_rejected_replacements("suspension", law, original, (replacement,))
 
@@ -3502,8 +3493,8 @@ class WriterShellTests(ShellCase):
             ("Effect::HeldCopies { step: HeldCopiesStep::Written { .. }, .. } => Some(crate::record_effect::held_tables()),", ""),
             ("            _ => None,\n        }),\n    };", "            _ => Some(posted_changes(effects)),\n        }),\n    };"),
             # The defect: no put is ever derived, so the backstop refuses the erase's change entries and held copies.
-            ("effect_commits_beyond_erasure(effect) && !derives(effect)",
-             "effect_commits_beyond_erasure(effect)"),
+            ("effect.commits_beyond_erasure() && !derives(effect)",
+             "effect.commits_beyond_erasure()"),
             # A router state write is erase work only when it taints the very model this record erases.
             ("taint && matched", "taint"),
             ("taint && matched", "matched"),
