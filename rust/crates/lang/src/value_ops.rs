@@ -490,6 +490,13 @@ fn physical_digits(bit_width: u16) -> Result<usize> {
     }
 }
 
+/// The decimal with the opposite sign, or without its sign, at the same precision and scale.
+pub(crate) fn decimal_sign(value: &DecimalValue, absolute: bool) -> Result<DecimalValue> {
+    let coefficient = coefficient(value);
+    if absolute && coefficient.sign() != Sign::Minus { return Ok(value.clone()); }
+    store_coefficient(-coefficient, value.precision, value.scale, value.bit_width)
+}
+
 pub(crate) fn store_coefficient(
     value: BigInt,
     precision: i32,

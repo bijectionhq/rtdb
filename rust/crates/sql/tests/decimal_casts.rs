@@ -65,6 +65,26 @@ async fn explicit_decimal_cast_uses_half_even_rounding_and_preserves_nulls() {
 }
 
 #[tokio::test]
+async fn a_decimal_reaches_an_integer_and_its_negation_without_a_double() {
+    for (sql, expected) in [
+        ("SELECT '9007199254740993'::DECIMAL(20, 0)::BIGINT AS v", 9_007_199_254_740_993),
+        ("SELECT '0.99999999999999999'::DECIMAL(20, 17)::BIGINT AS v", 0),
+        ("SELECT '-1.99999999999999999'::DECIMAL(20, 17)::BIGINT AS v", -1),
+        ("SELECT '9223372036854775807'::DECIMAL(20, 0)::BIGINT AS v", i64::MAX),
+    ] {
+        assert_eq!(query(sql).await.unwrap().1, Value::I64(expected), "{sql}");
+    }
+    assert!(query("SELECT '9223372036854775808'::DECIMAL(20, 0)::BIGINT AS v").await.is_err());
+    for (sql, coefficient) in [
+        ("SELECT -('900719925474099.31'::DECIMAL(20, 2)) AS v", -90_071_992_547_409_931),
+        ("SELECT ABS('-900719925474099.31'::DECIMAL(20, 2)) AS v", 90_071_992_547_409_931),
+        ("SELECT ABS('900719925474099.31'::DECIMAL(20, 2)) AS v", 90_071_992_547_409_931),
+    ] {
+        assert_eq!(query(sql).await.unwrap(), (LogicalType::Scalar(ScalarType::Decimal { precision: 20, scale: 2, bit_width: 128 }), decimal(coefficient, 20, 2, 128)), "{sql}");
+    }
+}
+
+#[tokio::test]
 async fn array_decimal_casts_apply_options_and_preserve_element_nulls() {
     assert_eq!(query("SELECT ARRAY['1.245', NULL, '1.255']::DECIMAL(5,2)[]").await.unwrap(),
         (LogicalType::list(LogicalType::Scalar(ScalarType::Decimal { precision: 5, scale: 2, bit_width: 128 }).maybe()), Value::list(vec![decimal(124, 5, 2, 128), Value::Null, decimal(126, 5, 2, 128)])));

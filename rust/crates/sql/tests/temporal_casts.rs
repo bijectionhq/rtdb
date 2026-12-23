@@ -97,6 +97,8 @@ async fn duration_literals_execute_at_microsecond_precision() {
         ("SELECT DURATION 'P1DT2H' as duration", 93_600_000_000),
         ("SELECT DURATION 'P-1DT2H' as duration", -79_200_000_000),
         ("SELECT DURATION 'PT-0.123456789S'", -123_456),
+        ("SELECT CAST(2.01 AS DURATION)", 2_010_000),
+        ("SELECT CAST(-4.02 AS DURATION)", -4_020_000),
     ] {
         let value = V::Duration { value: micros, unit: U::Microsecond };
         assert_eq!(query(source, "UTC").await.unwrap(), (value.logical_type(), value), "{source}");

@@ -1,4 +1,7 @@
-use crate::{error::{Anomaly, Result}, numeric_list::NumericCell, logical::ScalarType, value::Value};
+use num_bigint::BigInt;
+use num_traits::{ToPrimitive, Zero};
+
+use crate::{decimal_text::DecimalValue, error::{Anomaly, Result}, numeric_list::NumericCell, logical::ScalarType, value::Value};
 
 pub fn integer(value: &Value) -> Option<i128> {
     match value {
@@ -76,11 +79,19 @@ pub fn parse_float(text: &str, target: &ScalarType) -> Result<NumericCell> {
     })
 }
 
-pub fn decimal_integer(number: f64) -> Result<i128> {
-    if !number.is_finite() || number < i64::MIN as f64 || number > i64::MAX as f64 {
-        return Err(overflow());
-    }
-    Ok(i128::from(number as i64))
+/// The whole part of a decimal, exact at any scale.
+pub fn decimal_integer(value: &DecimalValue) -> Result<i128> {
+    let coefficient = BigInt::from_signed_bytes_be(&value.unscaled);
+    if coefficient.is_zero() { return Ok(0); }
+    let whole = match u32::try_from(value.scale) {
+        // A coefficient of at most 256 bits has at most 77 digits, so a larger scale leaves a fraction alone.
+        Ok(scale) if scale > 77 => return Ok(0),
+        Ok(scale) => coefficient / BigInt::from(10u8).pow(scale),
+        // Thirty-nine zeros after a digit are past the 128-bit integers.
+        Err(_) if value.scale < -38 => return Err(overflow()),
+        Err(_) => coefficient * BigInt::from(10u8).pow(value.scale.unsigned_abs()),
+    };
+    whole.to_i128().ok_or_else(overflow)
 }
 
 pub fn float_integer(number: f64) -> Result<i128> {
@@ -100,10 +111,7 @@ pub fn cast_number(value: &Value, target: &ScalarType) -> Result<Value> {
                     _ => text.parse::<i128>().map_err(|_| inapplicable("integer", &[value]))?,
                 },
                 Value::Bool(value) => i128::from(*value),
-                Value::Decimal(value) => {
-                    let number = crate::decimal_float::decimal_bytes_to_f64(&value.unscaled, value.scale);
-                    decimal_integer(number)?
-                }
+                Value::Decimal(value) => i128::from(i64::try_from(decimal_integer(value)?).map_err(|_| overflow())?),
                 value => {
                     if let Some(value) = integer(value) {
                         value
@@ -122,5 +130,26 @@ pub fn cast_number(value: &Value, target: &ScalarType) -> Result<Value> {
             Ok(floating_value(number(value).ok_or_else(|| inapplicable("float", &[value]))?, target))
         }
         _ => Err(inapplicable("numeric cast", &[value])),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{decimal_integer, DecimalValue};
+
+    fn whole(coefficient: i128, scale: i32) -> Option<i128> {
+        decimal_integer(&DecimalValue { unscaled: coefficient.to_be_bytes().into(), precision: 38, scale, bit_width: 128 }).ok()
+    }
+
+    #[test]
+    fn the_whole_part_of_a_decimal_is_exact_at_any_scale() {
+        assert_eq!(whole(9_007_199_254_740_993, 0), Some(9_007_199_254_740_993));
+        assert_eq!(whole(99_999_999_999_999_999, 17), Some(0));
+        assert_eq!(whole(-19_999_999_999_999_999_999, 19), Some(-1));
+        assert_eq!(whole(7, -3), Some(7_000));
+        assert_eq!(whole(7, i32::MAX), Some(0));
+        assert_eq!(whole(7, i32::MIN), None);
+        assert_eq!(whole(0, i32::MIN), Some(0));
+        assert_eq!(whole(2, -38), None);
     }
 }

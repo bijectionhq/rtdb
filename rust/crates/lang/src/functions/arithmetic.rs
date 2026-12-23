@@ -393,6 +393,7 @@ fn eval_negate(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
         Value::I64(v) => v.checked_neg().map(Value::I64).ok_or_else(overflow),
         Value::F32(v) => Ok(Value::F32(-v)),
         Value::F64(v) => Ok(Value::F64(-v)),
+        Value::Decimal(v) => crate::value_ops::decimal_sign(v, false).map(Value::Decimal),
         _ => number(a)
             .map(|n| Value::F64(-n))
             .ok_or_else(|| type_mismatch("Negation requires numeric operand")),
@@ -413,6 +414,7 @@ fn eval_abs(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
         Value::I64(v) => v.checked_abs().map(Value::I64).ok_or_else(overflow),
         Value::F32(v) => Ok(Value::F32(v.abs())),
         Value::F64(v) => Ok(Value::F64(v.abs())),
+        Value::Decimal(v) => crate::value_ops::decimal_sign(v, true).map(Value::Decimal),
         _ => number(a)
             .map(|n| Value::F64(n.abs()))
             .ok_or_else(|| type_mismatch("ABS requires numeric operand")),
@@ -534,7 +536,9 @@ fn eval_floor(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
 
 fn round_scaled(value: f64, scale: i128) -> f64 {
     let factor = 10f64.powi(scale.clamp(-308, 308) as i32);
-    (value * factor).round() / factor
+    let scaled = value * factor;
+    // A value too large to scale has no digit at that place.
+    if scaled.is_finite() { scaled.round() / factor } else { value }
 }
 
 fn eval_round(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {

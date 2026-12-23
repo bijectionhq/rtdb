@@ -513,13 +513,7 @@ fn cast_to_i128(value: &Value) -> Result<i128> {
             }
             Ok(f.trunc() as i128)
         }
-        Value::Decimal(d) => {
-            let f = decimal_bytes_to_f64(&d.unscaled, d.scale);
-            if !f.is_finite() {
-                return Err(overflow());
-            }
-            Ok(f.trunc() as i128)
-        }
+        Value::Decimal(d) => rtdb_value::numeric::decimal_integer(d),
         Value::Utf8(s) => s
             .trim()
             .parse::<i128>()
@@ -572,8 +566,9 @@ fn cast_to_decimal(value: &Value, precision: i32, scale: i32, bit_width: u16, ro
     Ok(Value::Decimal(crate::value_ops::store_coefficient(coeff, precision, scale, bit_width)?))
 }
 
+/// The nanosecond nearest to a number of seconds, because a binary fraction such as 2.01 lies just below its decimal.
 fn duration_seconds(seconds: f64) -> Result<i128> {
-    let nanos = seconds * 1_000_000_000.0;
+    let nanos = (seconds * 1_000_000_000.0).round();
     if !nanos.is_finite() || nanos >= i128::MAX as f64 || nanos < i128::MIN as f64 {
         return Err(overflow());
     }

@@ -71,6 +71,10 @@
 
 -- A query cast to the exact type of a struct or special collection preserves its concrete representation.
 -- A timestamp cast of a date with an explicit offset resolves midnight in that offset and carries the target timezone.
+-- A decimal cast to an integer type gives its exact whole part, truncated toward zero, and overflows only when that part is out of range.
+-- The negation and ABS of a decimal are exact and keep its precision and scale.
+-- A number of seconds cast to a duration is taken to the nearest nanosecond before the unit of the duration truncates it.
+-- ROUND at a scale past the last digit of a floating value returns the value.
 -- Text-to-time, timestamp and duration casts truncate the requested fractional precision in the target unit.
 -- A timestamp taken to a coarser unit, by a cast, a period, CONTAINS or RANGE_BINS, becomes the last tick that is not after it, before 1970 too.
 -- Timestamp arithmetic applies duration offsets to elapsed time.
