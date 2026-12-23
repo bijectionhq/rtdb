@@ -997,7 +997,7 @@ theorem stored_stamps (iidOf : RTDB.Core.Iid → Nat) (table : RTDB.Core.TableRe
     exact ⟨start, rank, fun no => (no erase).elim⟩
 
 private theorem earlier_frame {frames : List (RTDB.Core.Framed V)}
-    (rises : frames.Pairwise fun a b => StampedHistory.frameTime a < StampedHistory.frameTime b ∧ a.pos < b.pos) :
+    (rises : frames.Pairwise fun a b => StampedHistory.frameTime a ≤ StampedHistory.frameTime b ∧ a.pos < b.pos) :
     ∀ f ∈ frames, ∀ g ∈ frames, StampedHistory.frameTime f < StampedHistory.frameTime g → f.pos < g.pos := by
   induction frames with
   | nil =>
@@ -1011,13 +1011,14 @@ private theorem earlier_frame {frames : List (RTDB.Core.Framed V)}
       · exact (Int.lt_irrefl _ before).elim
       · exact (below g gr).2
     · rcases List.mem_cons.mp gm with rfl | gr
-      · exact (Int.lt_irrefl _ (Int.lt_trans before (below f fr).1)).elim
+      · exact (Int.lt_irrefl _ (Int.lt_of_lt_of_le before (below f fr).1)).elim
       · exact ih later f fr g gr before
 
-/-- **A served history is ordered as a scan needs**, whatever bounds its erases have. -/
+/-- **A served history is ordered as a scan needs**, whatever bounds its erases have. The times of its batches do not fall and
+their positions rise. Two batches may share a time (`StampedHistory.served_monotone` gives more). -/
 theorem served_ordered (iidOf : RTDB.Core.Iid → Nat) (table : RTDB.Core.TableRef) {h : List (Database.Slot V)}
     (rises : (batchFrames h).Pairwise fun a b =>
-      StampedHistory.frameTime a < StampedHistory.frameTime b ∧ a.pos < b.pos) (n : Nat) :
+      StampedHistory.frameTime a ≤ StampedHistory.frameTime b ∧ a.pos < b.pos) (n : Nat) :
     ∀ a ∈ prefixEvents iidOf table h n, ∀ b ∈ prefixEvents iidOf table h n, erasesIn iidOf table h b = false →
       a.iid = b.iid → a.start < b.start → a.order < b.order := by
   have within : ∀ f ∈ batchFrames (h.take n), f ∈ batchFrames h := by
