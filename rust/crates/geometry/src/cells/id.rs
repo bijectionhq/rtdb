@@ -180,6 +180,47 @@ pub proof fn next_level(fine: u64, coarse: u64)
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl CellId {
+    /// The six face cells, in id order. Each leaf is under one of them.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        forall|k: int| 0 <= k < 6 ==> cell((#[trigger] out@[k]).id()),
+        forall|leaf: u64| leaf & 1 == 1 && leaf < 0x0300_0000_0000_0000
+            ==> exists|k: int| 0 <= k < 6 && over((#[trigger] out@[k]).id(), leaf),
+    ))]
+    pub fn faces() -> [Self; 6] {
+        let faces = [
+            Self(FACE_BIT), Self(3 * FACE_BIT), Self(5 * FACE_BIT), Self(7 * FACE_BIT), Self(9 * FACE_BIT), Self(11 * FACE_BIT),
+        ];
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            let bit = 0x0040_0000_0000_0000u64;
+            assert forall|raw: u64| raw == bit || raw == 3 * bit || raw == 5 * bit || raw == 7 * bit || raw == 9 * bit || raw == 11 * bit
+                implies #[trigger] cell(raw) && low(raw) == bit by {
+                assert(0 < raw && raw < 0x0300_0000_0000_0000u64 && raw & !sub(raw, 1) == bit && bit & 0x0055_5555_5555_5555u64 == bit)
+                    by (bit_vector)
+                    requires
+                        bit == 0x0040_0000_0000_0000u64,
+                        raw == 0x0040_0000_0000_0000u64 || raw == 0x00c0_0000_0000_0000u64 || raw == 0x0140_0000_0000_0000u64
+                            || raw == 0x01c0_0000_0000_0000u64 || raw == 0x0240_0000_0000_0000u64 || raw == 0x02c0_0000_0000_0000u64;
+            }
+            assert(faces@[0].id() == bit && faces@[1].id() == 3 * bit && faces@[2].id() == 5 * bit);
+            assert(faces@[3].id() == 7 * bit && faces@[4].id() == 9 * bit && faces@[5].id() == 11 * bit);
+            assert(cell(faces@[0].id()) && cell(faces@[1].id()) && cell(faces@[2].id()));
+            assert(cell(faces@[3].id()) && cell(faces@[4].id()) && cell(faces@[5].id()));
+            assert forall|leaf: u64| leaf & 1 == 1 && leaf < 0x0300_0000_0000_0000
+                implies exists|k: int| 0 <= k < 6 && over((#[trigger] faces@[k]).id(), leaf) by {
+                // The ids between two faces are even.
+                assert(leaf % 2 == 1) by (bit_vector) requires leaf & 1 == 1;
+                if leaf < 2 * bit { assert(over(faces@[0].id(), leaf)); }
+                else if leaf < 4 * bit { assert(over(faces@[1].id(), leaf)); }
+                else if leaf < 6 * bit { assert(over(faces@[2].id(), leaf)); }
+                else if leaf < 8 * bit { assert(over(faces@[3].id(), leaf)); }
+                else if leaf < 10 * bit { assert(over(faces@[4].id(), leaf)); }
+                else { assert(over(faces@[5].id(), leaf)); }
+            }
+        }
+        faces
+    }
+
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.id()))]
     pub fn raw(self) -> u64 { self.0 }
 

@@ -4012,6 +4012,7 @@ verification/verus/floor_raise/laws.rs	floor_raise	verus	keep	r-w1-core	When the
 verification/verus/floor_raise/proof.rs	-	verus	keep	r-w1-core	When the restorable floor may rise	design	active
 verification/verus/floor_raise/proof.rs	floor_raise	verus	keep	r-w1-core	When the restorable floor may rise	design	active
 rust/crates/geometry/src/cells/id.rs	spatial_key	verus	keep	r-w4-query	RTDB.Read.FileReach (scan_reads_the_row): the key ranges that a spatial read seeks hold a key of every shape whose cover has a leaf in common with its own	design	active
+rust/crates/geometry/src/cells/cover.rs	spatial_key	verus	keep	r-w4-query	RTDB.Read.FileReach (scan_reads_the_row): the key ranges that a spatial read seeks hold a key of every shape whose cover has a leaf in common with its own	design	active
 rust/crates/geometry/src/spatial_key.rs	spatial_key	verus	keep	r-w4-query	RTDB.Read.FileReach (scan_reads_the_row): the key ranges that a spatial read seeks hold a key of every shape whose cover has a leaf in common with its own	design	active
 verification/verus/spatial_key/area.json	-	verus	keep	r-w4-query	RTDB.Read.FileReach (scan_reads_the_row): the key ranges that a spatial read seeks hold a key of every shape whose cover has a leaf in common with its own	design	active
 verification/verus/spatial_key/area.json	spatial_key	verus	keep	r-w4-query	RTDB.Read.FileReach (scan_reads_the_row): the key ranges that a spatial read seeks hold a key of every shape whose cover has a leaf in common with its own	design	active

@@ -29,7 +29,10 @@ use crate::{
 pub const RECIPE: &str =
     "aux-sphere cube faces, quadratic st, Hilbert, 27 levels, pad 2^-40, selective cover v2";
 
+mod cover;
 mod id;
+use cover::{Frontier, Relates, refine};
+pub use cover::CellRelation;
 use id::POS_BITS;
 pub use id::{CellId, ID_BITS, MAX_LEVEL};
 
@@ -59,11 +62,6 @@ impl CellId {
             && sentinel % 2 == 0
             && sentinel <= 2 * MAX_LEVEL)
             .then_some(Self(raw))
-    }
-
-    /// The six face cells, in id order.
-    pub fn faces() -> [Self; 6] {
-        [0, 1, 2, 3, 4, 5].map(|face: u64| Self((face << POS_BITS) | (1 << (POS_BITS - 1))))
     }
 
     pub fn face(self) -> u8 {
@@ -352,20 +350,45 @@ impl Cell {
     }
 }
 
-/// How a cell stands to a cover's target.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum CellRelation {
-    /// Nothing of the target is in the cell.
-    Misses,
-    /// The target is in part of the cell, or may be.
-    Meets,
-    /// The whole cell is in the target.
-    Inside,
-}
-
 /// What a cover refines against.
 pub trait CellTarget {
     fn relate(&self, cell: &Cell, work: &mut GeometryWork) -> Result<CellRelation, GeometryRefusal>;
+}
+
+/// A target and the work that its tests are charged to.
+struct Related<'a> {
+    target: &'a dyn CellTarget,
+    work: &'a mut GeometryWork,
+}
+
+impl Relates<GeometryRefusal> for Related<'_> {
+    fn relate(&mut self, id: CellId) -> Result<CellRelation, GeometryRefusal> {
+        let target = self.target;
+        let cell = self.work.scoped(|work| Cell::new(id, work))?;
+        self.work.scoped(|work| target.relate(&cell, work))
+    }
+
+    fn chosen(&mut self, waiting: usize) -> Result<(), GeometryRefusal> {
+        self.work.charge(1 + (usize::BITS - waiting.leading_zeros()) as usize)
+    }
+}
+
+/// A min-heap on (level, id): the same unique next cell as a linear scan, at
+/// a logarithmic cost charged per selection.
+struct Coarsest(std::collections::BinaryHeap<std::cmp::Reverse<(u32, CellId)>>);
+
+impl Frontier for Coarsest {
+    fn waiting(&self) -> usize {
+        self.0.len()
+    }
+
+    fn add(&mut self, id: CellId) {
+        self.0.push(std::cmp::Reverse((id.level(), id)));
+    }
+
+    fn next(&mut self) -> Option<CellId> {
+        self.0.pop().map(|std::cmp::Reverse((_, id))| id)
+    }
 }
 
 /// A bounded cover of a target: from the six faces, every cell the target
@@ -378,19 +401,6 @@ pub fn cover(
     max_cells: usize,
     work: &mut GeometryWork,
 ) -> Result<Vec<CellId>, GeometryRefusal> {
-    let classify = |id: CellId,
-                    kept: &mut Vec<CellId>,
-                    meets: &mut Vec<CellId>,
-                    work: &mut GeometryWork|
-     -> Result<(), GeometryRefusal> {
-        let cell = work.scoped(|work| Cell::new(id, work))?;
-        match work.scoped(|work| target.relate(&cell, work))? {
-            CellRelation::Misses => {},
-            CellRelation::Meets => meets.push(id),
-            CellRelation::Inside => kept.push(id),
-        }
-        Ok(())
-    };
     if max_cells < 6 {
         return Err(crate::invalid(
             "A global cell cover needs room for six faces",
@@ -400,41 +410,8 @@ pub fn cover(
         std::mem::size_of::<CellId>() + std::mem::size_of::<std::cmp::Reverse<(u32, CellId)>>(),
     ).saturating_add((6 + 2 * 4) * std::mem::size_of::<CellId>());
     work.allocate(bytes)?;
-    let (mut kept, mut meets) = (Vec::with_capacity(max_cells), Vec::with_capacity(6));
-    for face in CellId::faces() {
-        classify(face, &mut kept, &mut meets, work)?;
-    }
-    // The frontier is a min-heap on (level, id): the same unique next cell
-    // as a linear scan, at a logarithmic cost charged per selection.
-    let mut frontier = std::collections::BinaryHeap::with_capacity(max_cells);
-    frontier.extend(meets.into_iter().map(|id| std::cmp::Reverse((id.level(), id))));
-    while let Some(std::cmp::Reverse((_, id))) = frontier.pop() {
-        work.charge(1 + (usize::BITS - frontier.len().leading_zeros()) as usize)?;
-        let Some(children) = id.children() else {
-            kept.push(id);
-            continue;
-        };
-        // A split fits only while its kept children stay within the room
-        // left; once they cannot, the parent stays and the remaining
-        // children need no classification. The decision is unchanged.
-        let room = max_cells - kept.len() - frontier.len();
-        let (mut inside, mut boundary) = (Vec::with_capacity(4), Vec::with_capacity(4));
-        let mut fits = true;
-        for child in children {
-            classify(child, &mut inside, &mut boundary, work)?;
-            if inside.len() + boundary.len() > room {
-                fits = false;
-                break;
-            }
-        }
-        if fits {
-            kept.extend(inside);
-            frontier.extend(boundary.into_iter().map(|id| std::cmp::Reverse((id.level(), id))));
-        } else {
-            // Keeping the unsplit parent preserves complete coverage.
-            kept.push(id);
-        }
-    }
+    let mut waiting = Coarsest(std::collections::BinaryHeap::with_capacity(max_cells));
+    let mut kept = refine(&mut Related { target, work }, &mut waiting, max_cells)?;
     kept.sort_unstable();
     Ok(kept)
 }

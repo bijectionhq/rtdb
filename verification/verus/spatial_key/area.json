@@ -1,5 +1,5 @@
 {
-  "summary": "A query that seeks the cells of its cover finds every shape whose cover has a leaf in common with it: the ranges hold each cell under a sought one and each cell above it. A cell's children hold every leaf of it. That a cover holds every leaf that its geometry meets is a premise.",
+  "summary": "A query that seeks the cells of its cover finds every shape whose cover has a leaf in common with it: the ranges hold each cell under a sought one and each cell above it. The refinement of a cover keeps every leaf that its target wants and at most the cells it may. That a cell which is reported as missed holds no wanted leaf is a premise.",
   "caller_sources": [
     "rust/crates/geometry/src/cells.rs",
     "rust/crates/geometry/src/spatial_index.rs"
@@ -8,21 +8,21 @@
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::cells::lowest": "rust/crates/geometry/src/cells/id.rs",
-    "proof::cells::agrees": "rust/crates/geometry/src/cells/id.rs",
-    "proof::cells::nested": "rust/crates/geometry/src/cells/id.rs",
-    "proof::cells::held_through": "rust/crates/geometry/src/cells/id.rs",
-    "proof::cells::one_of_a_level": "rust/crates/geometry/src/cells/id.rs",
-    "proof::cells::next_level": "rust/crates/geometry/src/cells/id.rs",
-    "proof::cells::quarter": "rust/crates/geometry/src/cells/id.rs",
-    "proof::cells::child_is_cell": "rust/crates/geometry/src/cells/id.rs",
-    "proof::cells::leaf_is_no_seam": "rust/crates/geometry/src/cells/id.rs",
-    "proof::cells::CellId::raw": "rust/crates/geometry/src/cells/id.rs",
-    "proof::cells::CellId::lsb": "rust/crates/geometry/src/cells/id.rs",
-    "proof::cells::CellId::range": "rust/crates/geometry/src/cells/id.rs",
-    "proof::cells::CellId::contains": "rust/crates/geometry/src/cells/id.rs",
-    "proof::cells::CellId::coarser": "rust/crates/geometry/src/cells/id.rs",
-    "proof::cells::CellId::children": "rust/crates/geometry/src/cells/id.rs",
+    "proof::cell_id::lowest": "rust/crates/geometry/src/cells/id.rs",
+    "proof::cell_id::agrees": "rust/crates/geometry/src/cells/id.rs",
+    "proof::cell_id::nested": "rust/crates/geometry/src/cells/id.rs",
+    "proof::cell_id::held_through": "rust/crates/geometry/src/cells/id.rs",
+    "proof::cell_id::one_of_a_level": "rust/crates/geometry/src/cells/id.rs",
+    "proof::cell_id::next_level": "rust/crates/geometry/src/cells/id.rs",
+    "proof::cell_id::quarter": "rust/crates/geometry/src/cells/id.rs",
+    "proof::cell_id::child_is_cell": "rust/crates/geometry/src/cells/id.rs",
+    "proof::cell_id::leaf_is_no_seam": "rust/crates/geometry/src/cells/id.rs",
+    "proof::cell_id::CellId::raw": "rust/crates/geometry/src/cells/id.rs",
+    "proof::cell_id::CellId::lsb": "rust/crates/geometry/src/cells/id.rs",
+    "proof::cell_id::CellId::range": "rust/crates/geometry/src/cells/id.rs",
+    "proof::cell_id::CellId::contains": "rust/crates/geometry/src/cells/id.rs",
+    "proof::cell_id::CellId::coarser": "rust/crates/geometry/src/cells/id.rs",
+    "proof::cell_id::CellId::children": "rust/crates/geometry/src/cells/id.rs",
     "proof::spatial_key::still_sought": "rust/crates/geometry/src/spatial_key.rs",
     "proof::spatial_key::common_cells_meet": "rust/crates/geometry/src/spatial_key.rs",
     "proof::spatial_key::append_cover_ranges": "rust/crates/geometry/src/spatial_key.rs",
@@ -31,7 +31,11 @@
     "proof::spatial_key::key_raw": "rust/crates/geometry/src/spatial_key.rs",
     "proof::spatial_key::descendants": "rust/crates/geometry/src/spatial_key.rs",
     "proof::laws::a_meeting_shape_is_sought": "verification/verus/spatial_key/laws.rs",
-    "proof::laws::classes_are_apart": "verification/verus/spatial_key/laws.rs"
+    "proof::laws::classes_are_apart": "verification/verus/spatial_key/laws.rs",
+    "proof::cell_id::CellId::faces": "rust/crates/geometry/src/cells/id.rs",
+    "proof::cell_cover::more_cover": "rust/crates/geometry/src/cells/cover.rs",
+    "proof::cell_cover::refine": "rust/crates/geometry/src/cells/cover.rs",
+    "proof::cell_cover::split": "rust/crates/geometry/src/cells/cover.rs"
   },
   "controls": {
     "an_ancestor_is_not_sought": {
@@ -99,6 +103,57 @@
           "file": "rust/crates/geometry/src/spatial_key.rs",
           "function": "key_raw",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_split_forgets_its_cells": {
+      "defect": "A cell that is not split leaves the cover.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/cells/cover.rs",
+          "find": "                kept.push(id);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/cells/cover.rs",
+          "function": "refine",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_boundary_child_is_dropped": {
+      "defect": "A child on the boundary of the target is treated as missed.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/cells/cover.rs",
+          "find": "Ok(CellRelation::Meets) => boundary.push(child),",
+          "replace": "Ok(CellRelation::Meets) => {}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/cells/cover.rs",
+          "function": "split",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_split_ignores_the_room": {
+      "defect": "A split is kept although more children stay than there is room for.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/cells/cover.rs",
+          "find": "if inside.len() + boundary.len() > room { return Ok(None); }",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/cells/cover.rs",
+          "function": "split",
+          "category": "invariant not satisfied at end of loop body"
         }
       ]
     }
