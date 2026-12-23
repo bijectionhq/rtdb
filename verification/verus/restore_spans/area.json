@@ -1,5 +1,5 @@
 {
-  "summary": "Mount production restore marks, authenticated links, interval search, successor checks and cursor advancement. Compare a compact prefix and full suffix at every eviction boundary. Inherited intervals affect occupancy but cannot reach a child above their markers. The observable quotient for an isolated receipt mask differs from a named chain predecessor. Mount the production checkpoint stack validator on arbitrary projected compact and full records. Characterize acceptance by the live writer's successor and strict-cap tests at every prefix. Compact cap timestamps survive the live marker projection exactly. Stamp a scope carrying the sealed restore, explicit count and prior history, then prove byte identity at the authentication boundary and the exact lookup. The scoped head stores one mark in two or three words. Every counted marker body reopens exactly when it is ordered and satisfies the signed predecessor and cap boundary. Check the exact aggregate cost and reject every proper suffix loss or isolated count change. Strict endpoint order signals a following instant and decoding preserves an arbitrary suffix. Prove matching worst-case byte bounds for every encoding that answers the same fixed hidden-version query in the presence of two fixed successors. For the acceptance bit on arbitrary projected restore attempts, prove the exact equivalence class of every prefix and a one-command distinguisher for every inequivalent pair. The temporary validator stores a canonical vector of disjoint nonempty intervals and a single previous link. Every prefix retains at most one span per restore with a nonempty interior. Addressable marker times alone require 2^64 - 2 states in the projected admission language. Read opened markers in the reverse direction using only unresolved positive caps and strict physical and time bounds. At every full history split, the two slices checked in reverse agree with forward admission plus physical order. Interrupt a restore between its durable record and the head's evidence at any subset of an arbitrary admitted history. Settling before each append publishes every record, and the head then hides exactly the versions some restore of the log undid. Without it the next restore's evidence is always refused. Compose settlement with writer replacement, in-place recovery and recovery from a checkpoint whose older records are gone. Reclamation at any moment compares the observed head with the fold, so an unpublished restore keeps its record. Every schedule ends with a head that reports the same undone versions as an uninterrupted one.",
+  "summary": "Mount production restore marks, authenticated links, interval search, successor checks and cursor advancement. Compare a compact prefix and full suffix at every eviction boundary. Inherited intervals affect occupancy but cannot reach a child above their markers. The observable quotient for an isolated receipt mask differs from a named chain predecessor. Mount the production checkpoint stack validator on arbitrary projected compact and full records. Characterize acceptance by the live writer's successor and strict-cap tests at every prefix. Compact cap timestamps survive the live marker projection exactly. Stamp a scope carrying the sealed restore, explicit count and prior history, then prove byte identity at the authentication boundary and the exact lookup. The scoped head stores one mark in two or three words. Every counted marker body reopens exactly when it is ordered and satisfies the signed predecessor and cap boundary. Check the exact aggregate cost and reject every proper suffix loss or isolated count change. Strict endpoint order signals a following instant and decoding preserves an arbitrary suffix. Prove matching worst-case byte bounds for every encoding that answers the same fixed hidden-version query in the presence of two fixed successors. For the acceptance bit on arbitrary projected restore attempts, prove the exact equivalence class of every prefix and a one-command distinguisher for every inequivalent pair. The temporary validator stores a canonical vector of disjoint nonempty intervals and a single previous link. Every prefix retains at most one span per restore with a nonempty interior. Addressable marker times alone require 2^64 - 2 states in the projected admission language. Read opened markers in the reverse direction using only unresolved positive caps and strict physical and time bounds. At every full history split, the two slices checked in reverse agree with forward admission plus physical order. Interrupt a restore between its durable record and the head's evidence at any subset of an arbitrary admitted history. Settling before each append publishes every record, and the head then hides exactly the versions some restore of the log undid. Without it the next restore's evidence is always refused. Compose settlement with writer replacement, in-place recovery and recovery from a checkpoint whose older records are gone. Reclamation at any moment compares the observed head with the fold, so an unpublished restore keeps its record. Every schedule ends with a head that reports the same undone versions as an uninterrupted one. `last_undo` is the highest marker of the own and the inherited restores.",
   "flags": [
     "--edition",
     "2024",
@@ -242,7 +242,9 @@
     "proof::marks::shown": "rust/crates/log/src/scoped_head/marks.rs",
     "proof::marks::same": "rust/crates/log/src/scoped_head/marks.rs",
     "proof::marks::dropped_is_covered": "rust/crates/log/src/scoped_head/marks.rs",
-    "proof::marks::covered_stays": "rust/crates/log/src/scoped_head/marks.rs"
+    "proof::marks::covered_stays": "rust/crates/log/src/scoped_head/marks.rs",
+    "proof::lookup::highest": "rust/crates/fold-persisted/src/history/restore/lookup.rs",
+    "proof::lookup::last_undo": "rust/crates/fold-persisted/src/history/restore/lookup.rs"
   },
   "controls": {
     "a_cut_at_the_cap_hides_the_restore": {
@@ -2160,6 +2162,40 @@
           "file": "rust/crates/log/src/scoped_head/revision.rs",
           "function": "room",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_last_undo_forgets_the_inherited_restore": {
+      "defect": "The restores before the birth of a database do not count.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/restore/lookup.rs",
+          "find": "Some(span) => Some(span.marker), None => None };",
+          "replace": "Some(_) => None, None => None };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/restore/lookup.rs",
+          "function": "last_undo",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_last_undo_takes_the_last_record": {
+      "defect": "The marker of the last record is taken although an earlier one is higher.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/restore/lookup.rs",
+          "find": "Some(top) => top < marker, None => true };",
+          "replace": "Some(_) => true, None => true };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/restore/lookup.rs",
+          "function": "highest",
+          "category": "invariant not satisfied at end of loop body"
         }
       ]
     }

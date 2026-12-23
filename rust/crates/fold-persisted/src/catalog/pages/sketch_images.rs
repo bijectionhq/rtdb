@@ -12,6 +12,9 @@ use rtdb_blob::key::ObjectKey;
 use {rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp}, rtdb_value::object::{ObjectName, ObjectRef, ObjectSpace}};
 use serde::{Deserialize, Serialize};
 
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod drop_list;
+
 use super::{BoundedCatalog, PageRef, PageStore, RootImage, corrupt, decode, encode, encoded, page_key};
 use rtdb_catalog::TableCatalog;
 use crate::catalog::decision::PageAllocation;
@@ -295,21 +298,14 @@ impl BoundedCatalog {
         &self, erased: &rtdb_fold_core::erasure::LineageErasures, undone: Option<rtdb_value::coord::Version>,
         earlier: impl Fn(&TableRef) -> bool,
     ) -> Vec<rtdb_format::catalog::entry::DroppedSketches> {
-        let mut drops = self.schema.sketch_drops(|table| erased.inherited_t_e(table));
-        if let Some(t_e) = erased.newest_erase().filter(|_| erased.has_closed_units()) {
-            for entry in self.schema.unnamed_sketches(t_e, undone, &earlier) {
-                match drops.iter_mut().find(|drop| drop.oid == entry.oid) {
-                    Some(drop) => drop.through = drop.through.max(t_e.0),
-                    None => drops.push(rtdb_format::catalog::entry::DroppedSketches { oid: entry.oid, through: t_e.0 }),
-                }
-            }
-        }
-        for oid in self.sketches.unreadable() {
-            if drops.iter().any(|drop| drop.oid == oid) { continue; }
-            drops.push(rtdb_format::catalog::entry::DroppedSketches { oid, through: 0 });
-        }
-        drops.sort_by_key(|drop| drop.oid);
-        drops
+        let named = self.schema.sketch_drops(|table| erased.inherited_t_e(table)).iter().map(|drop| (drop.oid, drop.through)).collect();
+        let erase = erased.newest_erase().filter(|_| erased.has_closed_units());
+        let unnamed: Vec<u32> = erase.into_iter()
+            .flat_map(|t_e| self.schema.unnamed_sketches(t_e, undone, &earlier)).map(|entry| entry.oid).collect();
+        let unreadable: Vec<u32> = self.sketches.unreadable().collect();
+        let mut drops = drop_list::sketch_drops(named, &unnamed, erase.map_or(0, |t_e| t_e.0), &unreadable);
+        drops.sort_by_key(|(oid, _)| *oid);
+        drops.into_iter().map(|(oid, through)| rtdb_format::catalog::entry::DroppedSketches { oid, through }).collect()
     }
 
     /// This image with each sketch page named since its last root stored through `store`, and named by the digest of

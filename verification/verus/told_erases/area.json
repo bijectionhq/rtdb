@@ -1,5 +1,5 @@
 {
-  "summary": "The own erases that a head accounts for. Each recorded erase stays in the list or in its closed prefix, whatever closes or joins, and a held read learns every erase above its position or is refused. An entry closes only after its legal deadline and the in-flight window of its commit. `last_effect` gives the version from which a feed names every erase: no erase of a retired ledger prefix takes effect above it.",
+  "summary": "The own erases that a head accounts for. Each recorded erase stays in the list or in its closed prefix, whatever closes or joins, and a held read learns every erase above its position or is refused. An entry closes only after its legal deadline and the in-flight window of its commit. `last_effect` gives the version from which a feed names every erase: no erase of a retired ledger prefix takes effect above it. `last_erase` is the whole decision for a head: it places the issuer, takes the last reflection and moves a version that a restore undid to that of the restore.",
   "caller_sources": [
     "rust/crates/fold-persisted/src/history/erasure.rs",
     "rust/crates/fold-persisted/src/history/snapshots.rs",
@@ -28,7 +28,9 @@
     "proof::open::OpenErases::named": "rust/crates/fold-persisted/src/history/erasure/open.rs",
     "proof::laws::the_erase_before_the_newest_is_named": "verification/verus/told_erases/laws.rs",
     "proof::open::last_effect": "rust/crates/fold-persisted/src/history/erasure/open.rs",
-    "proof::laws::no_retired_erase_takes_effect_later": "verification/verus/told_erases/laws.rs"
+    "proof::laws::no_retired_erase_takes_effect_later": "verification/verus/told_erases/laws.rs",
+    "proof::open::last_reflection": "rust/crates/fold-persisted/src/history/erasure/open.rs",
+    "proof::open::last_erase": "rust/crates/fold-persisted/src/history/erasure/open.rs"
   },
   "controls": {
     "a_reader_inside_a_joined_entry_is_given_a_part": {
@@ -282,6 +284,57 @@
         {
           "file": "rust/crates/fold-persisted/src/history/erasure/open.rs",
           "function": "newest",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_later_reflection_is_passed": {
+      "defect": "The last reflection at or below the position is taken although a later one reflected the erase, so a feed starts below the effect of an erase.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/erasure/open.rs",
+          "find": "match above { Some(at) => Some(at), None => below }",
+          "replace": "match below { Some(at) => Some(at), None => above }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/erasure/open.rs",
+          "function": "last_reflection",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_own_erase_is_placed_by_its_ancestor": {
+      "defect": "An erase of the database itself is placed as one of an ancestor.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/erasure/open.rs",
+          "find": "let shared = if own { Some(head) } else { ancestor };",
+          "replace": "let shared = ancestor;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/erasure/open.rs",
+          "function": "last_erase",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_undone_erase_keeps_its_version": {
+      "defect": "An erase at a version that a restore undid keeps that version, so a feed starts below the restore.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/erasure/open.rs",
+          "find": "if mark.is_some() { mark } else { Some(at) }",
+          "replace": "Some(at)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/erasure/open.rs",
+          "function": "last_erase",
           "category": "postcondition not satisfied"
         }
       ]

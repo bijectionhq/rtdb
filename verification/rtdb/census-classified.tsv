@@ -814,7 +814,6 @@ rust/crates/fold-persisted/src/durable_roots.rs	newest_owned_root	shell	reads th
 rust/crates/fold-persisted/src/head.rs	redefined_generations	shell	gives each redefined table its id; open callees: redefined_as_dropped (fold-persisted/src/history/definitions.rs)
 rust/crates/fold-persisted/src/history.rs	definition_history	shell	lists the definitions of one table
 rust/crates/fold-persisted/src/history/definitions.rs	dead_below	shell	passes the lines of one table to the verified rule
-rust/crates/fold-persisted/src/history/erasure.rs	last_effect_of	shell	passes its arguments and the answer of last_reflection_of to open::last_effect; open callees: last_reflection_of (this file)
 rust/crates/fold-persisted/src/history/evidence.rs	archived_frame	shell	one read of the archive
 rust/crates/fold-persisted/src/history/evidence.rs	live_frame	shell	one read of the observed frame; open callees: observed_frame (log/src/segment_log/commitment.rs), into_option_or_loss (log/src/database_scope.rs)
 rust/crates/fold-persisted/src/history/evidence.rs	segment_frame	shell	one read of the retained frame; open callees: retained_frame (log/src/segment_log/commitment.rs), into_option_or_loss (log/src/database_scope.rs)

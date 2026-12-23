@@ -63,6 +63,16 @@ pub open spec fn unpicked(history: Seq<UndoneSpan>, asked: Asked, from: int) -> 
     forall|i: int| from <= i < history.len() ==> !asked.picks(#[trigger] history[i])
 }
 
+/// No marker lies above `top`.
+pub open spec fn topped(history: Seq<UndoneSpan>, top: Option<u64>) -> bool {
+    forall|i: int| 0 <= i < history.len() ==> top is Some && (#[trigger] history[i]).marker <= top->0
+}
+
+/// A restore has this marker.
+pub open spec fn marks(history: Seq<UndoneSpan>, marker: u64) -> bool {
+    exists|i: int| 0 <= i < history.len() && (#[trigger] history[i]).marker == marker
+}
+
 /// `i` is the newest that is asked for.
 pub open spec fn chosen(history: Seq<UndoneSpan>, asked: Asked, i: int) -> bool {
     &&& 0 <= i < history.len()
@@ -210,6 +220,63 @@ pub(super) fn newest<'a, 'b, A: 'a, B: 'b, Older: Fn(&'a A) -> Named, Recent: Fn
     scan(compact, older, asked, #[cfg(verus_keep_ghost)] first)
 }
 
+/// The highest of `least` and the markers of the records.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires projects(records@, project, rows@),
+    ensures
+        topped(spans(rows@), out),
+        least is Some ==> out is Some && least->0 <= out->0,
+        out is Some ==> out == least || marks(spans(rows@), out->0),
+))]
+fn highest<'a, E: 'a, Project: Fn(&'a E) -> Named>(
+    records: &'a [E], project: Project, least: Option<u64>,
+    #[cfg(verus_keep_ghost)] rows: Ghost<Seq<Named>>,
+) -> Option<u64> {
+    let mut top = least;
+    let mut i = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            i <= records@.len(),
+            projects(records@, project, rows@),
+            forall|j: int| 0 <= j < i ==> top is Some && (#[trigger] spans(rows@)[j]).marker <= top->0,
+            least is Some ==> top is Some && least->0 <= top->0,
+            top is Some ==> top == least || marks(spans(rows@), top->0),
+        decreases records@.len() - i,
+    ))]
+    while i < records.len() {
+        let marker = project(&records[i]).1.marker.0;
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert(spans(rows@)[i as int].marker == marker);
+            assert(marks(spans(rows@), marker));
+        }
+        let higher = match top { Some(top) => top < marker, None => true };
+        if higher { top = Some(marker); }
+        i += 1;
+    }
+    top
+}
+
+/// The marker of the newest restore, here or in the history before the birth. No restore of either has a higher one.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires projects(compact@, older, first@), projects(full@, recent, last@),
+    ensures
+        topped(spans(first@), out),
+        topped(spans(last@), out),
+        inherited is Some ==> out is Some && inherited->0.marker <= out->0,
+        out is Some ==> marks(spans(first@), out->0) || marks(spans(last@), out->0)
+            || (inherited is Some && inherited->0.marker == out->0),
+))]
+pub(super) fn last_undo<'a, 'b, A: 'a, B: 'b, Older: Fn(&'a A) -> Named, Recent: Fn(&'b B) -> Named>(
+    compact: &'a [A], full: &'b [B], older: Older, recent: Recent, inherited: Option<UndoneSpan>,
+    #[cfg(verus_keep_ghost)] first: Ghost<Seq<Named>>,
+    #[cfg(verus_keep_ghost)] last: Ghost<Seq<Named>>,
+) -> Option<u64> {
+    let born = match inherited { Some(span) => Some(span.marker), None => None };
+    let evicted = highest(compact, older, born, #[cfg(verus_keep_ghost)] first);
+    highest(full, recent, evicted, #[cfg(verus_keep_ghost)] last)
+}
+
 /// Whether a restore that is asked for was done, here or in the history before the birth. The inherited ones add masks and
 /// hide none of this database's own.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -276,6 +343,18 @@ mod tests {
         assert_eq!((found(Asked::RestoredTo(7)), found(Asked::RestoredTo(2)), found(Asked::RestoredTo(3))), (Some(9), Some(5), None));
         assert_eq!(found(Asked::Within { first: 12, through: 20 }), None);
         assert_eq!(found(Asked::Within { first: 3, through: 7 }), Some(7));
+    }
+
+    #[test]
+    fn the_last_undo_is_the_highest_marker_of_the_own_and_the_inherited_restores() {
+        let last = |compact: &[RestoreLink], full: &[RestoreLink], inherited: Option<u64>| {
+            last_undo(compact, full, NAMED, NAMED, inherited.map(|marker| UndoneSpan { cap: 1, marker }))
+        };
+        assert_eq!(last(&[link(2, 5)], &[link(7, 9)], None), Some(9));
+        assert_eq!(last(&[link(2, 5)], &[], Some(4)), Some(5));
+        assert_eq!(last(&[link(2, 5)], &[link(7, 9)], Some(23)), Some(23));
+        assert_eq!(last(&[], &[], Some(3)), Some(3));
+        assert_eq!(last(&[], &[], None), None);
     }
 
     #[test]

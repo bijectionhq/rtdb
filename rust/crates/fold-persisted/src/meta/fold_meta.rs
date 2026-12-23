@@ -612,10 +612,11 @@ impl DbHead {
     /// The last version of this history at which an erase of `issuer` at or below `through` can have taken effect, or none
     /// if no such erase reached it yet. For a version that a restore undid, it is the version of the restore.
     pub fn last_erase_through(&self, issuer: [u8; 16], through: u64) -> Option<Version> {
-        let own = self.head().basis.database_id() == issuer;
-        let shared = if own { Some(self.head().basis.position()) } else { self.shared_ancestor_through(issuer) };
-        let at = self.index.erasure.last_effect_of(issuer, shared, through)?;
-        Some(Version(self.index.lineage.undone_restore(at).map_or(at, |mark| mark.at)))
+        let head = self.head().basis;
+        let undone = |at| self.index.lineage.undone_restore(at).map(|mark| mark.at);
+        self.index.erasure.last_erase_through(
+            issuer, through, head.database_id() == issuer, head.position(), self.shared_ancestor_through(issuer), undone,
+        )
     }
 
     /// The replacement this ledger entry names for a source version on the receiving history.
@@ -842,8 +843,7 @@ impl DbHead {
     /// The first version whose rows a read of `table` at `version` shows: that of its newest drop, 0 without one, and no version
     /// while the name is dropped. A restore or a fork takes the definitions of its cut, so a drop after that cut hides nothing.
     pub fn shown_from(&self, table: &TableRef, version: rtdb_value::coord::Version) -> u64 {
-        self.index.definitions.defined(table, Basis::new(self.head().basis.database_id(), version.0))
-            .map_or(0, |defined| defined.line().rows_from())
+        self.index.definitions.shown_from(table, Basis::new(self.head().basis.database_id(), version.0))
     }
 
     /// [`DbHead::shown_from`] at the head: every stored row of `table` below it belongs to an earlier table of the name.

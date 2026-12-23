@@ -59,6 +59,31 @@ pub(crate) open spec fn tells(told: Seq<(u64, i64)>, erase: u64) -> bool {
     exists|t: int| 0 <= t < told.len() && (#[trigger] told[t]).0 == erase
 }
 
+/// The reflections of one issuer, each with the position through which its erases were reflected and the version that did so.
+pub(crate) open spec fn rises(line: Seq<(u64, u64)>) -> bool {
+    forall|i: int, j: int| 0 <= i < j < line.len()
+        ==> (#[trigger] line[i]).0 < (#[trigger] line[j]).0 && line[i].1 <= line[j].1
+}
+
+/// The history first reflected the erase at `line[i]`.
+pub(crate) open spec fn reflects(line: Seq<(u64, u64)>, erase: u64, i: int) -> bool {
+    &&& 0 <= i < line.len()
+    &&& erase <= line[i].0
+    &&& forall|j: int| 0 <= j < i ==> (#[trigger] line[j]).0 < erase
+}
+
+/// `at` is the newest version at which an erase through `through` can have taken effect.
+pub(crate) open spec fn is_last_effect(shared: Option<u64>, through: u64, reflected: Option<u64>, at: Option<u64>) -> bool {
+    match shared {
+        None => at == reflected,
+        Some(shared) => if through <= shared { at == Some(through) } else {
+            &&& at is Some && shared <= at->0
+            &&& reflected is Some ==> reflected->0 <= at->0
+            &&& at == Some(shared) || at == reflected
+        },
+    }
+}
+
 impl Entry {
     pub(crate) open spec fn last(self) -> u64 {
         match self.observation { Observation::Admitted(_) => self.start, Observation::CompactedThrough(end) => end }
@@ -492,12 +517,7 @@ impl OpenErases {
 /// The last version of a history at which an erase of one issuer at or below `through` can have taken effect. The history
 /// shares the versions of the issuer through `shared`, and an erase there takes effect at its own version. A later one takes
 /// effect at a reflection, and `reflected` is that of the last of them.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out is Some <==> shared is Some || reflected is Some,
-    shared matches Some(shared) ==> (if shared < through { shared } else { through }) <= out->0,
-    (reflected is Some && (shared matches Some(shared) ==> shared < through)) ==> reflected->0 <= out->0,
-    out is Some ==> out == reflected || out == shared || out == Some(through),
-))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures is_last_effect(shared, through, reflected, out)))]
 pub(crate) fn last_effect(shared: Option<u64>, through: u64, reflected: Option<u64>) -> Option<u64> {
     let Some(shared) = shared else { return reflected; };
     if through <= shared { return Some(through); }
@@ -505,6 +525,72 @@ pub(crate) fn last_effect(shared: Option<u64>, through: u64, reflected: Option<u
         Some(reflected) if shared < reflected => Some(reflected),
         _ => Some(shared),
     }
+}
+
+/// The last version that reflected an erase of one issuer at or below `through`. `above` is the first reflection of a
+/// position at or above `through`, and `below` is the last one of a position at or below it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires
+        rises(line@),
+        above is Some ==> exists|i: int| #[trigger] reflects(line@, through@, i) && line@[i].1 == above->0,
+        above is None ==> forall|i: int| 0 <= i < line@.len() ==> (#[trigger] line@[i]).0 < through@,
+        below is Some ==> exists|i: int| 0 <= i < line@.len() && (#[trigger] line@[i]).0 <= through@ && line@[i].1 == below->0
+            && (forall|j: int| i < j < line@.len() ==> through@ < (#[trigger] line@[j]).0),
+        below is None ==> forall|i: int| 0 <= i < line@.len() ==> through@ < (#[trigger] line@[i]).0,
+    ensures
+        out is None <==> line@.len() == 0,
+        out is Some ==> exists|i: int| 0 <= i < line@.len() && (#[trigger] line@[i]).1 == out->0,
+        forall|erase: u64, i: int| erase <= through@ && #[trigger] reflects(line@, erase, i) ==> line@[i].1 <= out->0,
+))]
+pub(crate) fn last_reflection(
+    above: Option<u64>, below: Option<u64>,
+    #[cfg(verus_keep_ghost)] through: Ghost<u64>,
+    #[cfg(verus_keep_ghost)] line: Ghost<Seq<(u64, u64)>>,
+) -> Option<u64> {
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        if above is Some {
+            let k = choose|k: int| #[trigger] reflects(line@, through@, k) && line@[k].1 == above->0;
+            assert forall|erase: u64, i: int| erase <= through@ && #[trigger] reflects(line@, erase, i)
+                implies line@[i].1 <= above->0 by {
+                if k < i { assert(line@[k].0 < erase); }
+                if i < k { assert(line@[i].1 <= line@[k].1); }
+            }
+        } else if below is Some {
+            let k = choose|k: int| 0 <= k < line@.len() && (#[trigger] line@[k]).0 <= through@ && line@[k].1 == below->0
+                && (forall|j: int| k < j < line@.len() ==> through@ < (#[trigger] line@[j]).0);
+            assert forall|erase: u64, i: int| erase <= through@ && #[trigger] reflects(line@, erase, i)
+                implies line@[i].1 <= below->0 by {
+                if k < i { assert(through@ < line@[i].0); assert(line@[i].0 < through@); }
+                if i < k { assert(line@[i].1 <= line@[k].1); }
+            }
+        } else if line@.len() > 0 {
+            assert(line@[0].0 < through@);
+            assert(through@ < line@[0].0);
+        }
+    }
+    match above { Some(at) => Some(at), None => below }
+}
+
+/// The last version of a history at which an erase of one issuer at or below `through` can have taken effect, or none if no
+/// such erase reached it. The history ends at `head`. It is the issuer's `own` one, or it shares the issuer's versions through
+/// `ancestor`. For a version that a restore undid, `undone` gives the version of the restore.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires forall|at: u64| #[trigger] call_requires(undone, (at,)),
+    ensures
+        out is None <==> !own && ancestor is None && reflected is None,
+        out is Some ==> exists|at: u64, mark: Option<u64>|
+            is_last_effect(if own { Some(head) } else { ancestor }, through, reflected, Some(at))
+                && #[trigger] call_ensures(undone, (at,), mark)
+                && out == (if mark is Some { mark } else { Some(at) }),
+))]
+pub(crate) fn last_erase<Undone: Fn(u64) -> Option<u64>>(
+    own: bool, head: u64, ancestor: Option<u64>, through: u64, reflected: Option<u64>, undone: Undone,
+) -> Option<u64> {
+    let shared = if own { Some(head) } else { ancestor };
+    let Some(at) = last_effect(shared, through, reflected) else { return None; };
+    let mark = undone(at);
+    if mark.is_some() { mark } else { Some(at) }
 }
 
 #[cfg(all(test, not(verus_keep_ghost)))]
@@ -515,6 +601,17 @@ mod tests {
 
     fn recorded(erases: &[(u64, i64, i64)]) -> OpenErases {
         erases.iter().fold(OpenErases::default(), |open, &(at, now, deadline)| open.after(at, now, deadline, HOUR).unwrap())
+    }
+
+    #[test]
+    fn an_erase_takes_effect_on_the_shared_history_or_at_a_reflection_and_moves_to_the_restore_that_undid_it() {
+        let last = |own, ancestor, reflected| last_erase(own, 20, ancestor, 9, reflected, |at| (at == 12).then_some(15));
+        assert_eq!(last(true, None, None), Some(9));
+        assert_eq!(last(false, None, None), None);
+        assert_eq!(last(false, Some(4), None), Some(4));
+        assert_eq!(last(false, Some(4), Some(11)), Some(11));
+        assert_eq!(last(false, Some(4), Some(12)), Some(15));
+        assert_eq!([last_reflection(Some(7), Some(5)), last_reflection(None, Some(5)), last_reflection(None, None)], [Some(7), Some(5), None]);
     }
 
     #[test]

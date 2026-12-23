@@ -53,7 +53,7 @@
         "rust/crates/fold-persisted/src/history/definitions.rs"
       ],
       "require": {
-        "definition queries read only definitions set through their cut": "line::newest\\(history\\.as_slice\\(\\), Asked::Position\\(basis\\.position\\(\\)\\), Defined::line\\)[\\s\\S]*?line::newest\\(self\\.tables\\.get\\(table\\)\\?\\.as_slice\\(\\), Asked::Time\\(time\\.0\\), Defined::line\\)",
+        "definition queries read only definitions set through their cut": "line::newest\\(self\\.history\\(table, basis\\)\\?, Asked::Position\\(basis\\.position\\(\\)\\), Defined::line\\)[\\s\\S]*?line::newest\\(self\\.tables\\.get\\(table\\)\\?\\.as_slice\\(\\), Asked::Time\\(time\\.0\\), Defined::line\\)",
         "definition changes evict only a prefix superseded by the history floor": "let\\s+evicted\\s+=\\s+line::unread\\(&lines\\(history\\),\\s+floor\\.0\\);"
       }
     },

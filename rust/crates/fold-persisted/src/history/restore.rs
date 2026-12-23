@@ -320,6 +320,13 @@ impl Lineage {
         lookup::newest(&self.evicted_restore, &self.restores, EvictedRestore::named, Restore::named, asked)
     }
 
+    /// The marker of the newest restore of this database or of the history it was born from.
+    pub(crate) fn last_undo(&self) -> Option<u64> {
+        lookup::last_undo(
+            &self.evicted_restore, &self.restores, EvictedRestore::named, Restore::named, self.inherited_restore,
+        )
+    }
+
     /// Whether a restore that is asked for was done, in this database or in the history it was born from.
     pub(super) fn was_restored(&self, asked: Asked) -> bool {
         lookup::done(

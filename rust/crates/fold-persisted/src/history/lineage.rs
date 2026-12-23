@@ -92,11 +92,6 @@ impl Lineage {
     /// Whether a restore, of this database or of the history it was born from, undid any version.
     pub(crate) fn undid_versions(&self) -> bool { self.was_restored(Asked::ANY) || self.inherited_restore.is_some() }
 
-    /// The marker of the newest restore of this database or of the history it was born from.
-    pub(crate) fn last_undo(&self) -> Option<u64> {
-        self.restore_links().map(|link| link.span().marker).chain(self.inherited_restore.map(|span| span.marker)).max()
-    }
-
     /// Whether a file whose rows lie between `first` and `through` can hold a version that a restore undid.
     pub(crate) fn may_hold_undone(&self, first: u64, through: u64) -> bool {
         let asked = Asked::Within { first, through };
