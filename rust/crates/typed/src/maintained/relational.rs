@@ -332,10 +332,6 @@ fn right_key(row: &JoinedRow, step: &JoinStepSpec) -> Result<Option<JoinKey>, Re
     JoinKey::new(values).map(Some).map_err(|_| Refusal::InvalidPlan)
 }
 
-fn joined_row_bytes(row: &JoinedRow) -> u64 {
-    (std::mem::size_of::<JoinedRow>() as u64).saturating_add(fields_bytes(row) as u64)
-}
-
 fn composed_tuple_bytes(tuple: &ComposedTuple) -> u64 {
     tuple.relations.iter().fold(std::mem::size_of::<ComposedTuple>() as u64, |acc, slot| {
         let slot_bytes = std::mem::size_of::<Option<JoinedRow>>() as u64;
@@ -644,26 +640,6 @@ impl MaintainedRelation {
 
     pub fn is_poisoned(&self) -> bool {
         self.poisoned
-    }
-
-    /// Number of distinct join keys currently indexed on `side` of join `step`.
-    pub fn join_key_count(&self, step: usize, side: Side) -> Option<usize> {
-        self.joins.get(step).map(|join| join.key_count(side))
-    }
-
-    /// Whether join `step` currently indexes `key` on `side`.
-    pub fn has_join_key(&self, step: usize, side: Side, key: &[Value]) -> bool {
-        let Ok(join_key) = JoinKey::new(key.to_vec()) else { return false };
-        self.joins.get(step).and_then(|join| join.matches(side, &join_key)).is_some()
-    }
-
-    /// Number of distinct tuples/rows indexed under `key` on `side` of join `step`.
-    pub fn partner_count(&self, step: usize, side: Side, key: &[Value]) -> usize {
-        let Ok(join_key) = JoinKey::new(key.to_vec()) else { return 0 };
-        self.joins
-            .get(step)
-            .and_then(|join| join.matches(side, &join_key))
-            .map_or(0, BTreeMap::len)
     }
 
     /// Total retained state bytes across all join indexes, tracked partner
@@ -1669,12 +1645,6 @@ impl MaintainedTree {
         }
         self.root.relation.page(order, after, size)
     }
-}
-
-/// Conservative heap size helper for a single relation row in callers' budgets. Bijection's `store::port::maintained`
-/// re-exports it.
-pub fn relation_row_bytes(row: &JoinedRow) -> u64 {
-    joined_row_bytes(row)
 }
 
 #[cfg(test)]

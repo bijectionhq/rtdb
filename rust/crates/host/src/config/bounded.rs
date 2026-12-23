@@ -72,7 +72,6 @@ impl ParsedConfiguration {
     /// Returns the retained parser/configuration allocation bound in bytes, including environment expansions.
     pub fn allocation_bound(&self) -> usize { *self.charges.bytes.borrow() }
     pub fn warnings(&self) -> &[String] { &self.warnings }
-    pub(crate) fn configuration_mut(&mut self) -> &mut NodeConfiguration { &mut self.configuration }
 
     /// Transfers startup charges before the node allocates from its execution/cache split.
     /// Retain the returned lease until the configuration and all allocations derived from it have been dropped.

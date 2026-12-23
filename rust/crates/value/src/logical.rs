@@ -84,12 +84,6 @@ pub enum LogicalType {
 
 impl LogicalType {
 
-    /// Whether this type admits text and no non-text values besides null.
-    pub fn is_clear_search_text(&self) -> bool {
-        self.contains_scalar(&ScalarType::Utf8)
-            && self.all_legs_match(|leg| matches!(leg, Self::Scalar(ScalarType::Utf8) | Self::Null))
-    }
-
     /// True when this type is already a single unencoded leaf leg (`Null` or `Scalar`).
     pub fn is_plain_leg(&self) -> bool {
         matches!(self, Self::Null | Self::Scalar(_))

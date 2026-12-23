@@ -35,7 +35,6 @@ mod schemas {
     include!(concat!(env!("OUT_DIR"), "/schemas.rs"));
 }
 pub mod snapshot;
-pub mod table_history;
 #[cfg(test)]
 mod live_index_tests;
 #[cfg(test)]

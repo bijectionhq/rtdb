@@ -138,8 +138,6 @@ impl RowVersion {
 pub struct EventOrigin(pub [u8; 32]);
 
 impl EventOrigin {
-    pub fn new_commit() -> [u8; 16] { *uuid::Uuid::new_v4().as_bytes() }
-
     pub const WIDTH: i32 = 32;
 
     /// The event `ordinal` of the commit `commit`, whose rows the L0 trie of the tail ending at `source` holds.

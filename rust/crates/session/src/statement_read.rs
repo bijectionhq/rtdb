@@ -326,12 +326,6 @@ impl Session {
         result
     }
 
-    pub async fn capture_statement_read(
-        &mut self, cancellation: &CancellationToken,
-    ) -> Result<(QueryBasis<QueryCapture<Database>>, StatementRead)> {
-        self.capture_statement_read_at(None, None, None, None, cancellation).await
-    }
-
     /// Captures a statement read pinned to an optional exact `LogCut` (admitting scoped and
     /// unrestricted readers alike while enforcing `ReaderScope` and live erasure masks), an
     /// optional default valid-time `AS OF` timestamp or half-open valid-time range, and an
@@ -980,17 +974,6 @@ impl ResultCursor {
 
     pub fn record_consumer_error(&self) {
         self.0.record_consumer_error();
-    }
-
-    /// Wraps this result cursor in a validated [`crate::PartitionSliceSpec`] under an isolated
-    /// analytical memory budget, enforcing live erasure digest checks before each batch.
-    pub fn into_sliced(
-        self,
-        database: impl Into<String>,
-        slice: crate::PartitionSliceSpec,
-        memory: Arc<MemoryBudget>,
-    ) -> Result<crate::SlicedResultCursor> {
-        crate::SlicedResultCursor::new(self, database, slice, memory)
     }
 }
 

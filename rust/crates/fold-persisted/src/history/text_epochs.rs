@@ -38,19 +38,6 @@ impl MovedTextCorrections {
     pub fn is_empty(&self) -> bool { self.owed.is_empty() && self.settled.is_empty() }
 }
 
-/// Where an owner stands at a place whose text history or set it holds, once a handoff moved the place's anchor cell
-/// (SHARD-v2 R57 §3.1): the owner of the anchor cell, an owner of other cells of the place, or no owner of it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum TextSeat {
-    /// It owns the anchor cell: the published history is its own to keep and advance.
-    Anchor,
-    /// It owns other cells of the place only: its share is its partial, and a history or set it holds is a copy the anchor's
-    /// owner took at the handoff.
-    Share,
-    /// It owns no cell of the place: a history it holds is a copy, and its partials moved with its last cell.
-    Gone,
-}
-
 /// The text partials a head holds at the places a handoff names (SHARD-v2 R57 §3.1): each exact signed partial by projection
 /// and place, with `None` for the head's own partial and the origin of each it absorbed.
 pub type MovedTextPartials = Vec<(SectionKey, Vec<u8>, Option<PartialOrigin>, Arc<OwnerPartial>)>;

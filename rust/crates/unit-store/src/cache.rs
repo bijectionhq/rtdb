@@ -367,11 +367,6 @@ impl BufferPool {
         self.fetch(key, range, |length| self.reserve(length)).await
     }
 
-    /// As `get_range`, charging the bytes to `fallback` where the pool's budget cannot hold them.
-    pub async fn get_range_or(&self, key: &ObjectKey, range: Range<u64>, fallback: &Arc<MemoryBudget>) -> Result<CacheLease> {
-        self.fetch(key, range, |length| self.reserve(length).or_else(|_| reserve_from(fallback, length))).await
-    }
-
     pub async fn scan_length(&self, key: &ObjectKey) -> Result<u64> {
         Ok(self.store.head(key).await?.size)
     }
@@ -461,18 +456,6 @@ impl BufferPool {
         let ctx = reservation.read_context(&self.read_ctx.current());
         let store = self.store.with_read_context(&ctx);
         let bytes = store.read_object(key, ObjectRead::Sealed(expected)).await?;
-        let allocation = Arc::new(reservation.finish(bytes)?);
-        if let Some(io) = &self.io { io.transferred(length); }
-        Ok(CacheLease::new(allocation, 0..length))
-    }
-
-    /// Reopens the persisted immutable object without using a resident pool allocation.
-    pub async fn get_fresh_exact_or(&self, key: &ObjectKey, length: usize, fallback: &Arc<MemoryBudget>) -> Result<CacheLease> {
-        let reservation = self.reserve_exact_read(key, length, fallback)?;
-        self.budget.missed();
-        let ctx = reservation.read_context(&self.read_ctx.current());
-        let store = self.store.with_read_context(&ctx);
-        let bytes = store.read_object(key, ObjectRead::FreshExact(length)).await?;
         let allocation = Arc::new(reservation.finish(bytes)?);
         if let Some(io) = &self.io { io.transferred(length); }
         Ok(CacheLease::new(allocation, 0..length))

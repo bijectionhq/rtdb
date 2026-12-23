@@ -34,7 +34,6 @@
     "proof::event_revision::claim": "rust/crates/fold-persisted/src/live/event_revision.rs",
     "proof::laws::later_events_take_later_ordinals": "verification/verus/system_time/laws.rs",
     "proof::event_revision::matches_transaction": "rust/crates/fold-persisted/src/live/event_revision.rs",
-    "proof::prepared_order::shift_metadata_position": "rust/crates/fold-persisted/src/live/prepared_order.rs",
     "proof::settlement::request_only": "rust/crates/tx/src/transaction_api/settlement.rs",
     "proof::clock::latest": "rust/crates/fold-persisted/src/meta/clock.rs",
     "proof::clock::predecessor": "rust/crates/fold-persisted/src/meta/clock.rs",
@@ -2111,40 +2110,6 @@
         {
           "file": "rust/crates/fold-persisted/src/live/event_revision.rs",
           "function": "matches_transaction",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "prepared_order_foreign_transaction": {
-      "defect": "Shift the metadata position of another transaction's event.",
-      "mutate": [
-        {
-          "file": "rust/crates/fold-persisted/src/live/prepared_order.rs",
-          "find": "    if transaction != assigned {\n        return None;\n    }\n",
-          "replace": ""
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/fold-persisted/src/live/prepared_order.rs",
-          "function": "shift_metadata_position",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "prepared_order_wrapping_shift": {
-      "defect": "Wrap the shifted ordinal instead of refusing an overflow.",
-      "mutate": [
-        {
-          "file": "rust/crates/fold-persisted/src/live/prepared_order.rs",
-          "find": "Some((transaction, ordinal.checked_add(application_rows)?))",
-          "replace": "Some((transaction, ordinal.wrapping_add(application_rows)))"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/fold-persisted/src/live/prepared_order.rs",
-          "function": "shift_metadata_position",
           "category": "postcondition not satisfied"
         }
       ]

@@ -190,8 +190,6 @@ class NativeDecisions(ShellCase):
         cases = (
             ("staging retains the checked transaction order",
              "boundary::stage(predecessor, tx_key)", "boundary::stage(None, tx_key)"),
-            ("prepared effects use the same staged order",
-             "!self.order.same(prepared.order)", "false"),
             ("singleton application uses the checked position and clock",
              "self.clock.advance(staged.order)", "crate::live::boundary::opened(staged.predecessor()).advance(staged.order)"),
             ("all grouped positions come from the stored orders",

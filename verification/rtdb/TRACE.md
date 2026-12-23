@@ -1476,7 +1476,6 @@ Only an unwritten segment continuing a sealed segment owes a boundary at the suc
 The [production boundary proof](../verus/segment_boundary/laws.rs) imports the actual `TransactionKey`, `TxId` and `Timestamp` declarations.
 `StagedWrite::new` retains one checked `BatchOrder`.
 Its constructor uses `TransactionKey::advances` to require strictly increasing positions and nondecreasing times.
-`BatchOrder::same` compares the complete predecessor and assigned key before joining prepared effects.
 `TransactionKey::at_or_before` allows equality only at the same position and time.
 `TransactionKey::version` maps every nonnegative signed transaction position to the same unsigned version and rejects negative positions.
 The writer uses it when sampling an own cut, uploading files and comparing their version with the frozen batch.

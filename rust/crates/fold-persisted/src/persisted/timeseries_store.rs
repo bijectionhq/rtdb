@@ -634,42 +634,6 @@ impl PersistedTimeSeriesStore {
         Ok(added)
     }
 
-    /// Persists an Arrow [`RecordBatch`] into a native `RTDBTS03` [`TimeSeriesBlock`] at `committed_at`.
-    #[allow(clippy::too_many_arguments)]
-    pub async fn persist_record_batch(
-        &mut self,
-        storage: &Arc<BufferPool>,
-        key: ObjectKey,
-        batch: &RecordBatch,
-        ts_col: &str,
-        value_col: &str,
-        committed_at: Version,
-        unit_salt: &[u8; 32],
-        labels: &[&[u8]],
-        units: &[[u8; 32]],
-    ) -> Result<PersistedTimeSeriesBlock> {
-        let block = TimeSeriesBlock::from_record_batch(batch, ts_col, value_col)?;
-        self.persist_block(storage, key, &block, committed_at, unit_salt, labels, units).await
-    }
-
-    /// Persists a multi-column Arrow [`RecordBatch`] bundle into a native `RTDBTS03` block at `committed_at`.
-    #[allow(clippy::too_many_arguments)]
-    pub async fn persist_record_batch_bundle(
-        &mut self,
-        storage: &Arc<BufferPool>,
-        key: ObjectKey,
-        batch: &RecordBatch,
-        ts_col: &str,
-        value_cols: &[&str],
-        committed_at: Version,
-        unit_salt: &[u8; 32],
-        labels: &[&[u8]],
-        units: &[[u8; 32]],
-    ) -> Result<PersistedTimeSeriesBlock> {
-        let block = TimeSeriesBlock::from_record_batch_bundle(batch, ts_col, value_cols)?;
-        self.persist_block(storage, key, &block, committed_at, unit_salt, labels, units).await
-    }
-
     /// Salt-independent [`ZoneMapQuery`] MVCC point lookup at timestamp `t` as of `cut`.
     #[allow(clippy::too_many_arguments)]
     pub async fn point_at_query(
@@ -1728,23 +1692,6 @@ impl InstantSeriesCatalog {
     ) -> Result<InstantSeriesWriteReceipt> {
         let block = TimeSeriesBlock::from_record_batch(batch, ts_col, value_col)?;
         self.write_block_with_salt(storage, key, &block, committed_at, unit_salt, labels, units).await
-    }
-
-    /// Encodes and persists a multi-column Arrow [`RecordBatch`] measurement bundle into `RTDBTS03`.
-    #[allow(clippy::too_many_arguments)]
-    pub async fn write_record_batch_bundle(
-        &self,
-        storage: &Arc<BufferPool>,
-        key: InstantSeriesKey,
-        batch: &RecordBatch,
-        ts_col: &str,
-        value_cols: &[&str],
-        committed_at: Version,
-        labels: &[&[u8]],
-        units: &[[u8; 32]],
-    ) -> Result<InstantSeriesWriteReceipt> {
-        let block = TimeSeriesBlock::from_record_batch_bundle(batch, ts_col, value_cols)?;
-        self.write_block(storage, key, &block, committed_at, labels, units).await
     }
 
     /// O(log N) MVCC point lookup at timestamp `t` as of `cut` with O(1) per-block zone-map pruning.

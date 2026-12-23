@@ -297,15 +297,6 @@ impl LiveTable {
         }))
     }
 
-    pub fn row_of_version(&self, version: RowVersion) -> Result<Option<u32>> {
-        let (rows, range) = self.iid_rows(version.iid, None)?;
-        let Some(rows) = rows else { return Ok(None); };
-        let mut matches = range.filter(|&row| rows.headers[row].version() == version);
-        let Some(row) = matches.next() else { return Ok(None); };
-        if matches.next().is_some() { return Ok(None); }
-        let (chunk, offset) = rows.located[row];
-        Ok(self.relation.get(chunk as usize).ok_or_else(|| invalid("Live table chunk is absent"))?.0.checked_add(offset))
-    }
     pub fn append(&self, write: &TableWrite, system_time: Timestamp) -> Result<Self> {
         self.append_group(&[(write, system_time)], false)
     }

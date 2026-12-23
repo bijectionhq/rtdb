@@ -625,11 +625,6 @@ impl PoolView {
         follower_order(key, &self.followers, now, schemas)
     }
 
-    pub(crate) fn affinity_rank(&self, key: &str, now: Millis) -> Vec<Candidate> {
-        if !self.is_fresh(now) { return Vec::new(); }
-        order(key, self.clockwise(key).take(K).cloned().collect(), now, None)
-    }
-
     fn ring_start(&self, key: &str) -> usize {
         let from = ring_position(key);
         self.nodes.partition_point(|candidate| candidate.key.ring < from)

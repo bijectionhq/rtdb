@@ -85,9 +85,6 @@ impl CellRange {
     /// The exclusive end as a number of cells up to `2^64`.
     pub fn end_wide(&self) -> u128 { self.end.map_or(1 << 64, u128::from) }
 
-    /// The (place, coordinate) pair of the start, with the coordinate below `2^32`.
-    pub fn start_parts(&self) -> (u32, u32) { ((self.start >> 32) as u32, self.start as u32) }
-
     /// The canonical (place, coordinate) pair of the end: `(p, 2^32)` is `(p + 1, 0)`, and the top of the space is
     /// `(2^32, 0)`.
     pub fn end_parts(&self) -> (u64, u32) {

@@ -191,42 +191,6 @@ impl ReadTiers {
         Ok(bytes)
     }
 
-    /// Concrete reserved-read method: reads `range` from disk cache, peer, or provider,
-    /// retaining the caller's `ReadReservation` across any admitted provider I/O.
-    pub async fn read_reserved_range(
-        &self,
-        key: &ObjectKey,
-        range: Range<u64>,
-        reservation: ReadReservation,
-        ctx: &ReadContext,
-    ) -> Result<RetainedBytes> {
-        reservation.check_range(&range)?;
-        let cache_key = self.cache_key(key)?;
-        let ctx = reservation.read_context(ctx);
-        if let Some(hit) = self
-            .cache
-            .read_cached(
-                &cache_key,
-                Some(range.clone()),
-                reservation.length() as u64,
-                ctx.retained_owner().cloned(),
-            )
-            .await
-        {
-            return reservation.finish(hit);
-        }
-        if let Some(peer) = self.cache.peer_range(&cache_key, range.clone()).await {
-            return reservation.finish(peer.into_reserved_bytes());
-        }
-        let _admission = self
-            .io
-            .admit_scheduled(&ctx, range.end - range.start)
-            .await?;
-        let bytes = self.provider.read(key, Some(range), &ctx).await?;
-        self.cache.record_miss(bytes.len() as u64);
-        reservation.finish(bytes)
-    }
-
     /// Concrete reserved-read method for a whole sealed object.
     pub async fn read_reserved_object(
         &self,

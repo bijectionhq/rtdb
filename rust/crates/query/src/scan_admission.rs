@@ -35,10 +35,6 @@ impl ScanAdmissionBudget {
         }
     }
 
-    pub fn from_gate(gate: Arc<LaneConcurrencyGate>) -> Self {
-        Self { gate }
-    }
-
     pub fn with_capacity(total: usize) -> Self {
         Self::new(LaneConcurrencyLimits::from_total(total))
     }

@@ -46,17 +46,4 @@ impl proto::PublishedObjectVersion {
             key: self.key.clone()?, version: self.version.clone()?,
         })
     }
-
-    pub fn terminal_publication(&self) -> Option<rtdb_value::position::TerminalObjectPublication> {
-        if self.version.is_some() { return None; }
-        let terminal = self.terminal.as_ref()?;
-        let allocation = uuid::Uuid::from_slice(terminal.allocation.as_deref()?).ok()?;
-        if allocation.is_nil() { return None; }
-        Some(rtdb_value::position::TerminalObjectPublication {
-            namespace: rtdb_value::position::ObjectNamespace {
-                bucket: self.bucket.clone()?, endpoint: self.endpoint.clone(), region: self.region.clone(),
-            },
-            key: self.key.clone()?, allocation, etag: terminal.etag.clone()?,
-        })
-    }
 }

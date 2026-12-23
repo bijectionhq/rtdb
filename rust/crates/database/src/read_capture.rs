@@ -10,7 +10,7 @@ use super::read_selector::{ReadPoint, ReadSelector};
 use rtdb_fold_persisted::{HeadState, persisted::basis_ahead};
 use rtdb_fold_persisted::persisted::{BasisRequest, open_basis};
 use super::read_files::DatabaseFiles;
-use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, logical::LogicalType, ordered::StructFields, id::TableRef, coord::{Cut as Basis, TimedCut as Cut, Version}};
+use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, ordered::StructFields, id::TableRef, coord::{Cut as Basis, TimedCut as Cut, Version}};
 
 /// A held head from which statements load their tables at the selected cut.
 #[derive(Clone, Debug)]
@@ -263,12 +263,6 @@ impl CapturedHead {
         self.0.snapshot().contains_table(table)
     }
 
-    pub fn table_shape(&self, table: &TableRef) -> (Option<i32>, StructFields<LogicalType>) {
-        let snapshot = self.0.snapshot();
-        let oid = snapshot.table_entry(table).map(|entry| entry.oid as i32);
-        (oid, snapshot.column_types(table))
-    }
-
     /// How `table`'s rows are keyed, which places a read's predicates bound it to; a table this head cannot key is
     /// home's, so a read of it is routed to home.
     pub fn row_iids(&self, table: &TableRef) -> rtdb_value::id::RowIids {
@@ -308,10 +302,6 @@ impl CapturedHead {
         self.0.meta.raised_floor()
     }
 
-    pub fn has_label_history(&self) -> bool {
-        self.0.meta.has_visibility_history()
-    }
-
     pub async fn read(&self, cut: Cut, tables: &[TableRef]) -> Result<DatabaseRead> {
         read(&self.0, cut, tables).await
     }
@@ -320,14 +310,6 @@ impl CapturedHead {
     pub fn empty_in_memory(database: [u8; 16]) -> Self {
         let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
         Self(empty_fold(database, &store))
-    }
-
-    /// The read of `database`'s empty head at its own cut, over a fresh in-memory buffer pool.
-    pub fn empty_capture(database: [u8; 16], monotonic: Arc<dyn logkeeper_contract::effects::Monotonic>) -> DatabaseCapture {
-        let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
-        let head = empty_fold(database, &store);
-        let read = rtdb_fold_persisted::read::read(&head, None, head.cut()).unwrap();
-        DatabaseCapture::from_read(read, Arc::new(rtdb_unit_store::cache::BufferPool::new(store, 1 << 20, monotonic))).unwrap()
     }
 }
 

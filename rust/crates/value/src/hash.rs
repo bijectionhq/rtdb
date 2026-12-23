@@ -35,14 +35,6 @@ impl ValueHash {
         Self::hash_bytes(text.as_bytes(), seed)
     }
 
-    /// Deterministic pair of independent 32-bit hashes for bloom filters and sketches.
-    pub fn hash_pair(bytes: &[u8], first: u32, second: u32) -> (i32, i32) {
-        (
-            Self::hash_bytes(bytes, first) as i32,
-            Self::hash_bytes(bytes, second) as i32,
-        )
-    }
-
     /// Deterministic non-negative 32-bit OID derived from a catalog name.
     pub fn catalog_oid(parts: &[&str]) -> i32 {
         let mut h = Self::hash_bytes_64(b"rtdb.catalog.oid", 0);

@@ -47,7 +47,7 @@ mod signed_line;
 #[doc(hidden)]
 pub mod test_admission;
 mod placement_values;
-pub use placement_values::{PlaceOwner, PlacedRange};
+pub use placement_values::PlacedRange;
 mod snapshots;
 mod witness;
 mod staging;
@@ -64,7 +64,7 @@ pub use erasure::{KeptCarries, MaskedGroup, MaskedRow, SettledEvents};
 pub use staging::{StagedFoldSet, StagedUnchangedPrefix, StagingDisposition, StagingRelease, StagingPageReader, StagingPartRef,
     StagingRoot, StagingRootEdit, unit_custody_address, unit_custody_key, staging_range};
 pub use text_epochs::{
-    CorrectionKey, InheritedEraseMarks, InheritedTextErase, MaskedTextSubjects, MovedTextCorrections, TextSeat, masked_text_subjects, record_masked_text_subjects,
+    CorrectionKey, InheritedEraseMarks, InheritedTextErase, MaskedTextSubjects, MovedTextCorrections, masked_text_subjects, record_masked_text_subjects,
 };
 pub use text_sample::{HistoryCorrection, TextSamplePublished, published_digest};
 pub use structural_epochs::{
@@ -83,7 +83,7 @@ pub use fences_enrolled::FencesEnrolled;
 pub use unit_scope::{
     AnchorAttempt,
     AnchorChange, AnchorRefusal, BindingPremises, CarriedScopes, Erasing, Registration, ScopedGrantEntry, UnitAnchor, UnitScopes, path_refusal,
-    registered_place, reparent_cycle,
+    reparent_cycle,
 };
 pub(crate) use text_epochs::TextEpochs;
 pub(crate) use address_history::RowAddressHistory;
@@ -1204,12 +1204,6 @@ impl Head<HostRegisters> {
         Ok(next)
     }
 }
-
-/// The single-publisher Monitor Object for full database head generations (Pass B §3.4, TB-39).
-pub type DbHeadWatch = HeadWatch<HostRegisters>;
-
-/// The read-only handle yielding `(TimedCut, Arc<IndexHead>)` with no accessor for `rest` (Pass B Invariant 17).
-pub type DbHeadReader = HeadReader<HostRegisters>;
 
 impl<R: RegisterSet<IndexHead>> Head<R> {
     /// The head at `cut` of a database that has folded nothing into its registers.

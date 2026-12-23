@@ -194,8 +194,6 @@ impl Authorized<DatabaseTarget> {
 }
 
 impl Authorized<CopyExportTarget> {
-    pub fn observed_cell_version(&self) -> u64 { self.target.database.positions.cell }
-
     pub fn fresh_until(&self) -> Tick { self.target.database.fresh_until.tick() }
 
     /// Records the sealed export actor at the grant-root stream position that admitted the source.

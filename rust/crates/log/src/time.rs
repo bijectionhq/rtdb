@@ -54,15 +54,6 @@ impl Witnessed {
         Self::from_verified_with_policy_and_origin(lower, upper, bounds, bounds, EvidenceOrigin::Offline)
     }
 
-    pub(crate) fn from_verified_with_origin(
-        lower: Timestamp,
-        upper: Timestamp,
-        bounds: ClockBounds,
-        origin: EvidenceOrigin,
-    ) -> Result<Self> {
-        Self::from_verified_with_policy_and_origin(lower, upper, bounds, bounds, origin)
-    }
-
     pub(crate) fn from_verified_with_policy_and_origin(
         lower: Timestamp,
         upper: Timestamp,

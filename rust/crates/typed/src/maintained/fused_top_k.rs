@@ -212,8 +212,6 @@ impl<R: Clone + PartialEq> MaintainedExactFusedTopK<R> {
 
     pub fn limit(&self) -> usize { self.limit }
 
-    pub fn leg_count(&self) -> usize { self.legs.len() }
-
     pub fn all_legs_complete(&self) -> bool {
         self.poisoned.is_none() && self.legs.iter().all(|leg| leg.kind.is_complete())
     }

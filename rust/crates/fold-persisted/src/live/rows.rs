@@ -458,8 +458,6 @@ impl LiveRowLineage {
         self.revision = Some(Arc::new(LiveRowRevision { rows, parent, depth }));
     }
 
-    pub fn generation_address(&self) -> usize { Arc::as_ptr(&self.generation) as usize }
-
     pub fn proof(&self) -> LiveRowProof {
         LiveRowProof { generation: Arc::downgrade(&self.generation), revision: self.revision.as_ref().map(Arc::downgrade) }
     }

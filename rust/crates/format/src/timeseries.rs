@@ -447,15 +447,6 @@ impl RetractionBitmap {
         Ok(Self { len, bitmap })
     }
 
-    /// Builds a retraction bitmap from an arbitrary iterator of row indices.
-    pub fn from_indices(len: usize, indices: impl IntoIterator<Item = usize>) -> Self {
-        let mut bm = Self::new(len);
-        for idx in indices {
-            bm.retract_index(idx);
-        }
-        bm
-    }
-
     #[inline]
     pub const fn len(&self) -> usize {
         self.len
@@ -541,16 +532,6 @@ impl RetractionBitmap {
         }
         let before = self.bitmap.len();
         self.bitmap |= &other.bitmap;
-        Ok((self.bitmap.len() - before) as usize)
-    }
-
-    /// Bitwise OR merge of a raw [`RoaringBitmap`], validating all indices lie in `0..self.len`.
-    pub fn merge_roaring(&mut self, other: &RoaringBitmap) -> Result<usize> {
-        if other.max().is_some_and(|max_idx| (max_idx as usize) >= self.len) {
-            return Err(invalid("RetractionBitmap merge contains out-of-bounds row index"));
-        }
-        let before = self.bitmap.len();
-        self.bitmap |= other;
         Ok((self.bitmap.len() - before) as usize)
     }
 
@@ -895,16 +876,6 @@ impl TimeSeriesBlock {
         )
     }
 
-    /// Constructs a single-column [`TimeSeriesBlock`] with an explicit column name.
-    pub fn new_named(
-        timestamps: Vec<i64>,
-        name: impl Into<String>,
-        values: TimeSeriesColumn,
-        validity: Option<PackedBits>,
-    ) -> Result<Self> {
-        Self::new_bundle(timestamps, vec![(name.into(), values, validity)])
-    }
-
     /// Constructs a non-null multi-column measurement bundle sharing one timestamp stream.
     pub fn from_columns(
         timestamps: Vec<i64>,
@@ -1073,11 +1044,6 @@ impl TimeSeriesBlock {
         self.columns[0].is_valid(index)
     }
 
-    #[inline]
-    pub fn is_valid_in(&self, col_idx: usize, row_idx: usize) -> bool {
-        self.columns.get(col_idx).is_some_and(|c| c.is_valid(row_idx))
-    }
-
     /// Approximate in-memory footprint in bytes for `MemoryBudget` reservation.
     pub fn estimated_memory_bytes(&self) -> usize {
         let cols_bytes: usize = self.columns.iter().map(TimeSeriesNamedColumn::heap_bytes).sum();
@@ -1151,50 +1117,6 @@ impl TimeSeriesBlock {
     ) -> Option<Option<TimeSeriesValueRef<'_>>> {
         let idx = self.find_live_row_at(t, Some((retractions, cut)))?;
         Some(self.columns[0].is_valid(idx).then(|| self.columns[0].values.get(idx).expect("in-bounds")))
-    }
-
-    /// MVCC cut-aware point lookup for a named column in a multi-column bundle.
-    pub fn point_at_column_cut(
-        &self,
-        t: i64,
-        col_name: &str,
-        retractions: &VersionedRetractions,
-        cut: Version,
-    ) -> Option<TimeSeriesValueRef<'_>> {
-        self.point_entry_at_column_cut(t, col_name, retractions, cut).flatten()
-    }
-
-    /// MVCC cut-aware point entry lookup for a named column.
-    pub fn point_entry_at_column_cut(
-        &self,
-        t: i64,
-        col_name: &str,
-        retractions: &VersionedRetractions,
-        cut: Version,
-    ) -> Option<Option<TimeSeriesValueRef<'_>>> {
-        let col_idx = self.column_index(col_name)?;
-        let idx = self.find_live_row_at(t, Some((retractions, cut)))?;
-        let col = &self.columns[col_idx];
-        Some(col.is_valid(idx).then(|| col.values.get(idx).expect("in-bounds")))
-    }
-
-    /// MVCC cut-aware point lookup returning every column in this bundle for the live row at `t`.
-    pub fn point_bundle_at_cut(
-        &self,
-        t: i64,
-        retractions: &VersionedRetractions,
-        cut: Version,
-    ) -> Option<Vec<(&str, Option<TimeSeriesValueRef<'_>>)>> {
-        let idx = self.find_live_row_at(t, Some((retractions, cut)))?;
-        Some(
-            self.columns
-                .iter()
-                .map(|col| {
-                    let val = col.is_valid(idx).then(|| col.values.get(idx).expect("in-bounds"));
-                    (col.name.as_str(), val)
-                })
-                .collect(),
-        )
     }
 
     /// O(log N) range scan over inclusive timestamp interval `[t0, t1]`, skipping retracted rows.
@@ -1309,11 +1231,6 @@ impl TimeSeriesBlock {
         bm
     }
 
-    /// Merges a precomputed [`RetractionBitmap`] via Roaring bitwise OR.
-    pub fn merge_retractions(&mut self, mask: &RetractionBitmap) -> Result<usize> {
-        self.retractions.merge_or(mask)
-    }
-
     /// Builds a salted [`PageZoneMap`] summarizing this `valid: "instant"` block.
     pub fn to_zone_map(
         &self,
@@ -1366,12 +1283,6 @@ impl TimeSeriesBlock {
             .map(|(i, c)| (i, c.name.as_str()))
             .collect();
         self.to_record_batch_slice_columns(0, self.len(), &cols, None)
-    }
-
-    /// Exports live (non-retracted) rows of column 0 within inclusive `[t0, t1]` as an Arrow [`RecordBatch`].
-    pub fn to_record_batch_range(&self, t0: i64, t1: i64, value_col_name: &str) -> Result<RecordBatch> {
-        let rows = rows_within(&self.timestamps, t0, t1);
-        self.to_record_batch_slice_columns(rows.start, rows.end, &[(0, value_col_name)], None)
     }
 
     /// Exports live rows within inclusive `[t0, t1]` at MVCC snapshot `cut` across all columns in the bundle.

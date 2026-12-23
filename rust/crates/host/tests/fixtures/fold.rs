@@ -8,7 +8,7 @@ use rtdb_blob::key::ObjectKey;
 use {rtdb_value::coord::SpaceId, rtdb_budget::memory::MemoryBudget};
 use rtdb_database::{read_capture::CapturedHead, read_files::DatabaseFiles};
 use rtdb_value::object::published_object_key;
-use rtdb_fold_persisted::{HeadState, PartitionState, catalog::{BoundedCatalog, PageCache}, history::{Restore, DbHead}, live::{IndexBatch, LiveIndex, StagedWrite, TableWrite, TransactionBuffer}, read::{DatabaseCapture, Read}};
+use rtdb_fold_persisted::{HeadState, PartitionState, catalog::{BoundedCatalog, PageCache}, history::{Restore, DbHead}, live::{IndexBatch, LiveIndex, StagedWrite, TableWrite, TransactionBuffer}, read::Read};
 use rtdb_catalog::{CatalogEvent, TableCatalog};
 use rtdb_value::labels::Visibility;
 use rtdb_format::{
@@ -50,14 +50,6 @@ fn empty_fold(database: [u8; 16], store: &Arc<UnitStore>) -> HeadState {
 /// The empty head of `database`, born with no table, over a fresh in-memory store.
 pub fn empty_head(database: [u8; 16]) -> CapturedHead {
     empty_fold(database, &memory_store()).into()
-}
-
-/// The read of `database`'s empty head at its own cut, over a fresh buffer pool.
-pub fn empty_capture(database: [u8; 16]) -> DatabaseCapture {
-    let store = memory_store();
-    let head = empty_fold(database, &store);
-    let read = rtdb_fold_persisted::read::read(&head, None, head.cut()).unwrap();
-    DatabaseCapture::from_read(read, Arc::new(BufferPool::new(store, 1 << 20, rtdb_effects::system::monotonic()))).unwrap()
 }
 
 /// An in-memory database of committed writes with no store behind it, for statement tests that need rows.

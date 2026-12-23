@@ -382,20 +382,6 @@ impl<'a> ArrowCell<'a> {
         Ok(Some((parameters, coefficient)))
     }
 
-    pub fn zoned_micros(self) -> Option<rtdb_value::timestamp::Timestamp> {
-        let Self { field, array, row } = self.physical().ok()?;
-        if !matches!(
-            field.data_type(),
-            DataType::Timestamp(arrow_schema::TimeUnit::Microsecond, Some(_))
-        ) || array.is_null(row)
-        {
-            return None;
-        }
-        Some(rtdb_value::timestamp::Timestamp(
-            array.as_primitive::<TimestampMicrosecondType>().value(row),
-        ))
-    }
-
     pub fn is_undefined(self) -> Result<bool> {
         let cell = self.physical()?;
         Ok(cell.field.data_type() == &DataType::Null && !cell.field.is_nullable())

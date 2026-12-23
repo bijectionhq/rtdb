@@ -1,9 +1,8 @@
-use arrow_array::ArrayRef;
 use rtdb_columnar::EntityIdRef;
 use rtdb_format::event::{StoredEvent, StoredOperation};
 use rtdb_fold_persisted::snapshot::Snapshot;
 use rtdb_fold_persisted::live::TransactionBuffer;
-use rtdb_value::{error::{Anomaly, Result}, time::{EventHeader, EventOp, Interval}, id::{EntityId, Iid, TableRef}, ordered::StructFields, timestamp::Timestamp, position::TransactionKey, value::Value};
+use rtdb_value::{error::{Anomaly, Result}, time::Interval, id::{EntityId, Iid, TableRef}, timestamp::Timestamp, position::TransactionKey, value::Value};
 use rtdb_value::id::RowIids;
 
 use super::{ResolveContext, check_table, check_writer_table};
@@ -33,16 +32,6 @@ impl<'a> TransactionWrites<'a> {
         self.context.check_cancelled()?;
         check_writer_table(&table)?;
         self.buffer.append(table, event)
-    }
-
-    /// Stages a source's Arrow documents in their input order under this transaction's system time.
-    pub(super) fn append_arrow_puts(
-        &mut self, table: &TableRef, documents: arrow_array::ArrayRef, headers: &[EventHeader],
-    ) -> Result<()> {
-        self.context.check_cancelled()?;
-        check_writer_table(table)?;
-        let batch = rtdb_format::batch::owned_put_batch(documents, headers, None, &self.context.memory)?;
-        self.buffer.append_batch(table, batch)
     }
 
     /// Stages one bounded page of source deletes under this transaction's system time.
@@ -87,17 +76,6 @@ impl<'a> TransactionWrites<'a> {
     }
 
     pub(super) fn declare_table(&mut self, table: TableRef, columns: impl IntoIterator<Item = String>) -> Result<()> { check_table(&table)?; self.buffer.declare_table(table, columns) }
-
-    pub(super) fn try_stage_control_put(
-        &mut self, table: &TableRef, iid: Iid, valid_time: Interval, document: ArrayRef,
-    ) -> bool {
-        let header = EventHeader {
-            position: None, commit_position: 0, iid, system_from: self.tx_key().system_time, valid_time, op: EventOp::Put,
-        };
-        rtdb_format::batch::funded_put_batch(document, &[header], &self.context.memory)
-            .and_then(|batch| self.buffer.append_assembled_put_batch(table, batch, &StructFields::new()))
-            .is_ok()
-    }
 }
 
 /// The iid `rows` keys the row whose `_id` is `id` under (SHARD-v1 §7): its iid at `Home`, the placed iid of `id` in a

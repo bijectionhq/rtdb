@@ -106,11 +106,6 @@ pub fn anchored_receipt_id(anchor: Place, namespace: Option<[u8; 32]>, key: &[u8
     EntityId::Binary(address::encode(receipt_digest(namespace, key), anchor))
 }
 
-/// The retry key's non-empty prefix range over the ordered receipt identities.
-pub fn receipt_key_range(namespace: Option<[u8; 32]>, key: &[u8]) -> rtdb_value::index_key::KeyRange {
-    rtdb_value::index_key::prefix_range(receipt_digest(namespace, key).to_vec())
-}
-
 /// The anchor recorded in the binary receipt identity. The caller also
 /// compares the namespace and key columns against the complete request.
 pub fn receipt_anchor(id: &[u8], namespace: Option<[u8; 32]>, key: &[u8]) -> Option<Place> {

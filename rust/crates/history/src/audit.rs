@@ -178,14 +178,6 @@ impl CanonicalRowEncoder {
         self.bytes.extend_from_slice(&micros.to_be_bytes());
     }
 
-    pub fn write_vector(&mut self, values: &[f32]) {
-        self.bytes.push(VALUE_TAG_LIST);
-        self.write_u32(values.len());
-        for &value in values {
-            self.write_f32(value);
-        }
-    }
-
     pub fn write_point(&mut self, lon: f64, lat: f64) {
         self.begin_struct(2);
         self.write_column_name("lat");

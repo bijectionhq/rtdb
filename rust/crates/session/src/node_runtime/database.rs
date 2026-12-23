@@ -74,12 +74,10 @@ impl Database {
     pub fn attachment(&self) -> u64 { self.attachment }
     pub fn fragment_origin(&self) -> &rtdb_query_scan::FragmentOrigin { &self.fragment_origin }
     pub fn cache_bytes(&self) -> u64 { self.storage.pool_retained_bytes() as u64 }
-    pub fn observe_query_cpu(&self) -> Option<u64> { self.query_cpu.observe() }
     pub(crate) fn query_cpu_tracker(&self) -> Option<Arc<rtdb_query::QueryCpu>> {
         Some(Arc::clone(&self.query_cpu)).filter(|counter| counter.is_observed())
     }
     pub fn submitted_bytes(&self) -> u64 { self.submitted_bytes.load(Ordering::Relaxed) }
-    pub(crate) fn record_submission(&self, bytes: u64) { self.submitted_bytes.fetch_add(bytes, Ordering::Relaxed); }
     pub fn storage(&self) -> &DatabaseFiles { &self.storage }
     pub(crate) fn cancel(&self) {
         self.cancellation.cancel();

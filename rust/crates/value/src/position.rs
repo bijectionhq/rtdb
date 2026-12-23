@@ -83,12 +83,6 @@ impl ServingPublication {
     pub const BYTES: usize = 48;
     pub const ARCHIVE: Self = Self { origin: [0; 32], attempt: uuid::Uuid::nil() };
 
-    pub fn from_prefix(prefix: &[u8]) -> Option<Self> {
-        let origin: [u8; 32] = prefix.get(..32)?.try_into().ok()?;
-        let attempt = uuid::Uuid::from_slice(prefix.get(32..Self::BYTES)?).ok()?;
-        (attempt.is_nil() == (origin == [0; 32])).then_some(Self { origin, attempt })
-    }
-
     pub fn prefix(self) -> [u8; Self::BYTES] {
         let mut prefix = [0; Self::BYTES];
         prefix[..32].copy_from_slice(&self.origin);
@@ -110,15 +104,6 @@ pub struct TerminalObjectPublication {
 pub enum PhysicalObjectPublication {
     Version(PhysicalObjectVersion),
     Terminal(TerminalObjectPublication),
-}
-
-impl PhysicalObjectPublication {
-    pub fn into_version(self) -> Option<PhysicalObjectVersion> {
-        match self {
-            Self::Version(version) => Some(version),
-            Self::Terminal(_) => None,
-        }
-    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

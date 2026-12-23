@@ -497,10 +497,6 @@ impl HostedDatabase {
         ChangeSource { head, storage, memory: &self.memory, floor, generation: None }
     }
 
-    pub async fn replay_follower(&self) -> Result<()> {
-        self.applied_head().await.map(drop)
-    }
-
     /// The log stream number of this database when this node is its writer.
     pub async fn written_stream(&self) -> Option<u128> {
         self.handle.written_stream().await
@@ -1001,25 +997,6 @@ impl HostedDatabase {
         }).await
     }
 
-    /// Every query answered at the database's admitted cut, at or above `min_cut`: a followed database's applied head
-    /// once its replica applied the cut, waiting for it until the cut's deadline, or the writer's head. Refused
-    /// `rtdb/basis-ahead` when the head is still below the cut; never answered below it.
-    pub async fn adapter_read_at_least<'a>(
-        &self, queries: Vec<rtdb_typed::query::Query>, min_cut: MinCut, evidence: crate::feeds::AdapterReadEvidence,
-        authority: impl Into<AdapterReadAuthority<'a>>, cancellation: &CancellationToken, work: impl Into<rtdb_typed::read::ReadReport>,
-    ) -> Result<(crate::feeds::AdapterRows, Arc<dyn crate::feeds::AdapterReadDelivery>)> {
-        self.typed_read(queries, &[], TypedCut::AtLeast(min_cut), evidence, authority.into(), cancellation, work.into(), false, None).await.map(CommittedRead::into_answer)
-    }
-
-    pub async fn adapter_read_at_least_columnar<'a>(
-        &self, queries: Vec<rtdb_typed::query::Query>, min_cut: MinCut, evidence: crate::feeds::AdapterReadEvidence,
-        authority: impl Into<AdapterReadAuthority<'a>>, cancellation: &CancellationToken, work: impl Into<rtdb_typed::read::ReadReport>,
-    ) -> Result<CommittedRead> {
-        self.adapter_read_at_least_columnar_bounded(queries, min_cut, evidence, authority, cancellation, work, None, None, true)
-            .await
-            .map(CommittedReadOutcome::into_read)
-    }
-
     #[allow(clippy::too_many_arguments)]
     pub async fn adapter_read_at_least_columnar_bounded<'a>(
         &self, queries: Vec<rtdb_typed::query::Query>, min_cut: MinCut, evidence: crate::feeds::AdapterReadEvidence,
@@ -1034,15 +1011,6 @@ impl HostedDatabase {
     /// above its min cut, or at its exact position, once the replica has applied that cut, waiting for it until
     /// `until`. Refused `rtdb/basis-ahead` while the replica is still below it; never answered at the replica's own head.
     pub async fn adapter_read_replica<'a>(
-        &self, queries: Vec<rtdb_typed::query::Query>, read: ReplicaRead, until: logkeeper_contract::effects::Tick,
-        evidence: crate::feeds::AdapterReadEvidence, authority: impl Into<AdapterReadAuthority<'a>>, cancellation: &CancellationToken, work: impl Into<rtdb_typed::read::ReadReport>,
-    ) -> Result<CommittedRead> {
-        self.adapter_read_replica_mode(queries, read, until, evidence, authority.into(), cancellation, work.into(), true, None, None, true)
-            .await
-            .map(CommittedReadOutcome::into_read)
-    }
-
-    pub async fn adapter_read_replica_columnar<'a>(
         &self, queries: Vec<rtdb_typed::query::Query>, read: ReplicaRead, until: logkeeper_contract::effects::Tick,
         evidence: crate::feeds::AdapterReadEvidence, authority: impl Into<AdapterReadAuthority<'a>>, cancellation: &CancellationToken, work: impl Into<rtdb_typed::read::ReadReport>,
     ) -> Result<CommittedRead> {
@@ -1090,13 +1058,6 @@ impl HostedDatabase {
         scope: &ReaderScope, cancellation: &CancellationToken, work: impl Into<rtdb_typed::read::ReadReport>,
     ) -> Result<(crate::feeds::AdapterRows, Arc<dyn crate::feeds::AdapterReadDelivery>, rtdb_value::coord::SpeculativeGeneration, u64)> {
         self.adapter_read_speculative_mode(queries, epoch, pool, scope, cancellation, work.into(), false, None).await
-    }
-
-    pub async fn adapter_read_speculative_columnar(
-        &self, queries: Vec<rtdb_typed::query::Query>, epoch: Option<u64>, pool: Option<&str>,
-        scope: &ReaderScope, cancellation: &CancellationToken, work: impl Into<rtdb_typed::read::ReadReport>,
-    ) -> Result<(crate::feeds::AdapterRows, Arc<dyn crate::feeds::AdapterReadDelivery>, rtdb_value::coord::SpeculativeGeneration, u64)> {
-        self.adapter_read_speculative_mode(queries, epoch, pool, scope, cancellation, work.into(), true, None).await
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -2187,12 +2148,6 @@ impl HostedDatabase {
             ),
             crate::feeds::AdapterChanges::Restored { .. } | crate::feeds::AdapterChanges::Expired { .. } => None,
         })
-    }
-}
-
-impl LifecyclePort<'_> {
-    pub async fn orders_writes(&self) -> bool {
-        self.0.serve(async { Ok(self.0.is_writer().await) }).await.unwrap_or(false)
     }
 }
 

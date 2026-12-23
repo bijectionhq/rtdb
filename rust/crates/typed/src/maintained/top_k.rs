@@ -259,8 +259,6 @@ impl<S: Ord + Clone, K: Ord + Clone, R: Clone + PartialEq> MaintainedTopK<S, K, 
 
     pub fn is_poisoned(&self) -> bool { self.poisoned.is_some() }
 
-    pub fn poison_reason(&self) -> Option<RefillReason> { self.poisoned }
-
     pub fn contains_key(&self, key: &K) -> bool {
         self.poisoned.is_none() && self.window.places.contains_key(key)
     }

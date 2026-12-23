@@ -38,14 +38,6 @@ impl<'a> Operand<'a> {
             },
         }
     }
-
-    pub fn is_null_constant(&self) -> bool {
-        match self {
-            Self::Null => true,
-            Self::Constant(v) => matches!(v, Value::Null | Value::Undefined),
-            Self::Column { array, .. } => array.len() == array.null_count(),
-        }
-    }
 }
 
 /// How an overload demands its arguments before invoking its kernel.

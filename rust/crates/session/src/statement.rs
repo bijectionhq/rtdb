@@ -555,10 +555,6 @@ impl PreparedSql {
         Ok((cursor, footprint))
     }
 
-    pub async fn open_query_arrow_rows(&self, context: Arc<QueryContext>, arguments: &FundedBatch, types: &[LogicalType]) -> Result<QueryCursor> {
-        self.open_query_arrow_rows_with_claims(context, arguments, types, None).await
-    }
-
     pub(crate) async fn open_query_arrow_rows_with_claims(
         &self,
         read: impl ReadExecution,

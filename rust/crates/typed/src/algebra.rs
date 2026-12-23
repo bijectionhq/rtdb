@@ -68,12 +68,6 @@ impl std::fmt::Display for CompositionRefusal {
 impl std::error::Error for CompositionRefusal {}
 
 impl Properties {
-    /// Physical choices (`JoinStrategy`, `JoinAccess`, `ProbeAccess`, `chain::order`,
-    /// `chain::stages`, `optimizer::Choice`) must preserve every delivered property.
-    pub fn is_invariant_under_physical_choice(&self, other: &Self) -> bool {
-        self == other
-    }
-
     /// Properties of a base ordered index scan.
     pub fn index_scan(
         leading: Vec<String>,

@@ -93,7 +93,6 @@
     "proof::position::same_tx_basis": "rust/crates/value/src/position/key.rs",
     "proof::boundary::BatchOrder::previous": "rust/crates/fold-persisted/src/live/boundary.rs",
     "proof::boundary::BatchOrder::key": "rust/crates/fold-persisted/src/live/boundary.rs",
-    "proof::boundary::BatchOrder::same": "rust/crates/fold-persisted/src/live/boundary.rs",
     "proof::laws::version_not_time": "verification/verus/segment_boundary/laws.rs",
     "proof::boundary::BatchClock::group": "rust/crates/fold-persisted/src/live/boundary.rs",
     "proof::laws::tight_capacity": "verification/verus/segment_boundary/laws.rs",
@@ -1519,23 +1518,6 @@
         {
           "file": "rust/crates/fold-persisted/src/live/boundary.rs",
           "function": "stage",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "unrelated_preparation": {
-      "defect": "Install an otherwise matching preparation for a different predecessor.",
-      "mutate": [
-        {
-          "file": "rust/crates/fold-persisted/src/live/boundary.rs",
-          "find": "same_tx_basis(self.previous, other.previous) && ",
-          "replace": ""
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/fold-persisted/src/live/boundary.rs",
-          "function": "same",
           "category": "postcondition not satisfied"
         }
       ]

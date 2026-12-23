@@ -54,14 +54,6 @@ pub enum NumericCell {
 }
 
 impl NumericCell {
-    pub fn read_decimal_f32(cell: ArrowCell<'_>) -> Result<Self> {
-        let (parameters, mut coefficient) = cell.decimal_coefficient()?.ok_or_else(sum_state)?;
-        let start = coefficient.len() - usize::from(parameters.bit_width / 8);
-        let sign = if coefficient[start] & 0x80 == 0 { 0 } else { 0xff };
-        coefficient[..start].fill(sign);
-        Self::decimal_f32(coefficient, parameters.scale)
-    }
-
     fn decimal_f32(coefficient: [u8; 32], scale: i32) -> Result<Self> {
         use std::io::Write;
 
@@ -74,13 +66,6 @@ impl NumericCell {
         let len = TEXT_CAPACITY - tail.len();
         let decimal = std::str::from_utf8(&text[..len]).map_err(|_| sum_state())?;
         Ok(Self::Float32(decimal.parse().map_err(|_| sum_state())?))
-    }
-
-    pub fn read_number_arrow(cell: ArrowCell<'_>) -> Result<Self> {
-        if cell.field.data_type().is_decimal() {
-            return Ok(Self::Float64(rtdb_columnar::decimal_cell_as_f64(cell.field, cell.array, cell.row)?));
-        }
-        Self::read_arrow(cell)
     }
 
     pub fn read_arrow(cell: ArrowCell<'_>) -> Result<Self> {

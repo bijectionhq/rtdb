@@ -2658,10 +2658,6 @@ impl MaintainedRankedState {
         self.poisoned.is_some() || self.inner.is_poisoned()
     }
 
-    pub fn poison_reason(&self) -> Option<RefillReason> {
-        self.poisoned
-    }
-
     pub fn is_complete(&self) -> bool {
         !self.is_poisoned() && self.inner.is_complete()
     }

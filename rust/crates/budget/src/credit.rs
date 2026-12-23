@@ -112,12 +112,6 @@ impl Credit {
         state.reservation.bytes()
     }
 
-    /// Unused pre-fetched chunk slack currently held (`< chunk_bytes` whenever `chunk_bytes > 0`).
-    pub fn unused_bytes(&self) -> usize {
-        let state = self.inner.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        state.available
-    }
-
     /// Charges `bytes` to this credit, refilling from the backing [`MemoryBudget`] in chunks when needed.
     /// Fails before any bytes are allocated when the budget cannot admit `bytes`.
     pub fn charge(&self, bytes: usize) -> Result<()> {

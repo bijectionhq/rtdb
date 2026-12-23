@@ -37,10 +37,6 @@ use serde::{Deserialize, Serialize};
 
 use crate::errors::ANCHOR_INVALID;
 
-/// The place a row lies in as a unit's registration names it: `Home` for a row of a table no placement places, otherwise
-/// its iid place prefix.
-pub fn registered_place(cell: Cell) -> Place { cell.place() }
-
 /// The qualifier of an anchor effect. A clear can explicitly name an attemptless freeze.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum AnchorAttempt {

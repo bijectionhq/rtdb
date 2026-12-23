@@ -153,30 +153,6 @@ impl ZoneId {
         }
     }
 
-    /// Returns the standard offset at a Java Instant epoch second, excluding daylight saving.
-    /// Region inputs outside Java Instant's range return `rtdb.value/time-overflow`; fixed offsets accept every signed64 second.
-    pub fn standard_offset_at(self, epoch_second: i64) -> Result<FixedOffset> {
-        match self.kind {
-            ZoneKind::Fixed { offset,.. } => Ok(offset),
-            ZoneKind::Region(Region { rules, .. }) => {
-                if !(MIN_INSTANT_SECOND..=MAX_INSTANT_SECOND).contains(&epoch_second) { return Err(overflow()); }
-                Ok(FixedOffset(rules.standard_at(epoch_second)))
-            }
-        }
-    }
-
-    /// Returns the savings in seconds at the latest historical wall-clock transition at or before the input that has nonzero savings.
-    /// Recurring future rules are excluded, matching traversal of Java `ZoneRules.getTransitions`.
-    /// Returns zero when no such transition exists and uses the same input-range checks as `standard_offset_at`.
-    pub fn historical_daylight_savings_before(self, epoch_second: i64) -> Result<i32> {
-        let ZoneKind::Region(Region { rules, .. }) = self.kind else { return Ok(0); };
-        if !(MIN_INSTANT_SECOND..=MAX_INSTANT_SECOND).contains(&epoch_second) { return Err(overflow()); }
-        Ok(rules.transitions.iter().rev().filter(|(second,_)|*second <= epoch_second).find_map(|(second,offset)| {
-            let saving = offset - rules.standard_at(*second);
-            (saving != 0).then_some(saving)
-        }).unwrap_or(0))
-    }
-
     /// Resolves a local-clock second to its offset, preferring a valid supplied offset during overlaps.
     /// Without a preference overlaps use the earlier offset; gaps use the offset before the transition.
     pub fn offset_for_local(self, local_second: i64, preferred: Option<FixedOffset>) -> Result<FixedOffset> {
@@ -247,10 +223,6 @@ impl fmt::Display for ZoneId {
     }
 }
 
-/// Iterates the zone database's region identifiers, including its retained aliases, in lexical order.
-/// - Errors: `rtdb/tzdb-unavailable` when the zone database cannot be loaded.
-pub fn timezone_names() -> Result<impl ExactSizeIterator<Item = &'static str>> { Ok(database()?.zones.iter().map(|zone| zone.name.as_str())) }
-
 /// The version of the bundled time-zone rules.
 /// - Errors: `rtdb/tzdb-unavailable` when the zone database cannot be loaded.
 pub fn tzdb_version() -> Result<&'static str> { Ok(database()?.version.as_str()) }
@@ -273,9 +245,6 @@ fn offset_after(transitions: &[(i64, i32)], second: i64) -> Option<i32> {
 }
 
 impl Rules {
-    fn standard_at(&self, second: i64) -> i32 {
-        offset_after(&self.standards, second).unwrap_or(self.standard_initial)
-    }
     fn offset_at(&self, second: i64) -> Result<i32> {
         let Some(&(last, last_offset)) = self.transitions.last() else { return Ok(self.initial); };
         if second > last && !self.recurring.is_empty() {

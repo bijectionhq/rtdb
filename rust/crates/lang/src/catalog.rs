@@ -650,15 +650,6 @@ impl FunctionCatalog {
         self.windows.get(&id)
     }
 
-    pub fn table_fn(&self, id: TableFnId) -> Option<&TableFnDef> {
-        self.tables.get(&id)
-    }
-
-    /// Canonical display name for EXPLAIN output (Pass I M9).
-    pub fn canonical_scalar_name(&self, id: ScalarId) -> Option<&'static str> {
-        self.scalars.get(&id).and_then(|d| d.names.canonical())
-    }
-
     /// Looks up the concrete [`ComputeOverload`] for a plan-stored [`ComputeHandle`].
     pub fn compute_overload(&self, handle: ComputeHandle) -> Result<&ComputeOverload> {
         let def = self.scalars.get(&handle.scalar).ok_or_else(|| {
@@ -883,21 +874,6 @@ impl FunctionCatalogBuilder {
         for def in defs {
             self = self.register_plugin_scalar(def);
         }
-        self
-    }
-
-    pub fn add_aggregate(mut self, def: AggregateDef) -> Self {
-        self.aggregates.push(def);
-        self
-    }
-
-    pub fn add_window(mut self, def: WindowDef) -> Self {
-        self.windows.push(def);
-        self
-    }
-
-    pub fn add_table_fn(mut self, def: TableFnDef) -> Self {
-        self.tables.push(def);
         self
     }
 

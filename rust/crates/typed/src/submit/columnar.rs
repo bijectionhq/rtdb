@@ -165,21 +165,6 @@ impl ColumnarSubmitBatch {
         Some((ids.value(row), places.value(row)))
     }
 
-    /// Returns `(valid_from, valid_to)` for row `index` without allocating.
-    pub fn row_valid_time(&self, index: usize) -> Option<(Option<i64>, Option<i64>)> {
-        let (batch, row) = self.locate(index)?;
-        Some((
-            timestamp_opt(batch, self.sys.valid_from, row),
-            timestamp_opt(batch, self.sys.valid_to, row),
-        ))
-    }
-
-    /// Returns `_expires` for row `index` without allocating.
-    pub fn row_expires(&self, index: usize) -> Option<Option<i64>> {
-        let (batch, row) = self.locate(index)?;
-        Some(timestamp_opt(batch, self.sys.expires, row))
-    }
-
     /// Computes the exact [`Row::charged_bytes`] for row `index` directly over Arrow column arrays,
     /// without allocating a `Row`, `BTreeMap`, or `Value`.
     pub fn row_charged_bytes(&self, index: usize) -> Option<usize> {

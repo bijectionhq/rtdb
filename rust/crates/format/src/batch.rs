@@ -305,24 +305,7 @@ impl EventBatch {
         })
     }
 
-    pub fn put_text_column(&self, name: &str) -> PutTextColumn<'_> {
-
-        let field = self.operations().ok().and_then(|operations| {
-            let DataType::Union(fields, _) = operations.data_type() else { return None; };
-            let (id, _) = fields.iter().find(|(_, field)| field.name() == "put")?;
-            operations.child(id).as_any().downcast_ref::<StructArray>()
-        });
-        let position = field.and_then(|array| array.fields().iter().position(|field| field.name() == name));
-        let strings = field.zip(position).and_then(|(array, position)| array.column(position).as_any().downcast_ref::<StringArray>());
-        PutTextColumn { batch: self, position, strings, logical: Default::default() }
-    }
-
     pub fn arrow(&self) -> &RecordBatch { &self.batch }
-
-    /// Returns the retained allocation for the decoded put layout, if it has been read.
-    pub fn cached_put_type_bytes(&self) -> Result<usize> {
-        self.put_type.get().map_or(Ok(0), LogicalType::retained_bytes)
-    }
 
     /// Summarizes one page using authenticated history positions supplied by its caller.
     pub fn summary(
@@ -462,29 +445,6 @@ impl EventBatch {
         Ok(None)
     }
 
-    /// Validates the page headers and visits erasure rows with one operation and IID view.
-    pub fn visit_erasures(&self, mut check: impl FnMut() -> Result<()>, mut visit: impl FnMut(usize, Option<(Iid, Timestamp)>) -> Result<()>) -> Result<()> {
-        let union = self.operations()?;
-        let DataType::Union(legs, _) = union.data_type() else { return Err(invalid("Missing operation union fields")); };
-        let mut erase = None;
-        let mut valid_operations = [false; 128];
-        for (id, leg) in legs.iter() {
-            if let Ok(id) = usize::try_from(id) { valid_operations[id] = true; }
-            if leg.name() == "erase" { erase = Some(id); }
-        }
-        let iids = IidView::new(self.batch.column(self.iid).as_ref())?;
-        for (row, &id) in union.type_ids().iter().enumerate() {
-            check()?;
-            if id < 0 || !valid_operations[id as usize] {
-                return Err(invalid("Event operation type ID has no leg"));
-            }
-            let iid = iids.get(row)?;
-            Interval::new(self.timestamp(self.valid_from, row)?, self.timestamp(self.valid_to, row)?)?;
-            let erased = if Some(id) == erase { Some((iid, self.timestamp(self.system_from, row)?)) } else { None };
-            visit(row, erased)?;
-        }
-        Ok(())
-    }
     pub fn len(&self) -> usize { self.batch.num_rows() }
     pub fn is_empty(&self) -> bool { self.len() == 0 }
 

@@ -217,36 +217,6 @@ impl FundedArena {
         }
     }
 
-    /// Clones a slice into the arena, tracking drops when `T` needs drop.
-    /// The cloned values cannot borrow data that may be dropped before the arena.
-    pub fn alloc_slice_clone<T: Clone + 'static>(&self, slice: &[T]) -> Result<&[T]> {
-        if slice.is_empty() {
-            return Ok(&[]);
-        }
-        let layout = Layout::array::<T>(slice.len()).map_err(|_| arena_overflow())?;
-        let ptr = self.alloc_layout(layout)?.cast::<T>();
-        for (index, item) in slice.iter().enumerate() {
-            // SAFETY: `index < slice.len()` stays within the allocated array.
-            let slot = unsafe { ptr.as_ptr().add(index) };
-            let cloned = item.clone();
-            if needs_drop::<T>() {
-                let entry = DropEntry {
-                    ptr: slot.cast::<u8>(),
-                    drop_fn: drop_in_place_erased::<T>,
-                };
-                let mut state = self.state.borrow_mut();
-                if let Err(error) = try_push(&mut state.drops, entry) {
-                    drop(cloned);
-                    return Err(error);
-                }
-            }
-            // SAFETY: `slot` is aligned and uninitialized.
-            unsafe { slot.write(cloned) };
-        }
-        // SAFETY: all `slice.len()` elements have been initialized.
-        Ok(unsafe { std::slice::from_raw_parts(ptr.as_ptr(), slice.len()) })
-    }
-
     /// Drops all arena-allocated values in reverse order and releases all chunks back to [`Credit`].
     pub fn reset(&mut self) {
         let state = self.state.get_mut();

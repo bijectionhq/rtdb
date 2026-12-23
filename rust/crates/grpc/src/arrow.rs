@@ -43,9 +43,6 @@ impl OwnedSchema {
         Ok(Self { schema: build()?, reservation })
     }
     pub fn empty(memory: &Arc<MemoryBudget>) -> Result<Self, Status> { Self::build(8192, memory, || Ok(Schema::empty())) }
-    pub fn into_declared(self) -> rtdb_columnar::DeclaredSchema {
-        rtdb_columnar::DeclaredSchema::with_reservation(self.schema, self.reservation)
-    }
     pub fn of_fields<'a>(
         fields: impl Iterator<Item = (&'a str, &'a LogicalType)> + Clone,
         memory: &Arc<MemoryBudget>,

@@ -291,14 +291,6 @@ impl Snapshot {
         self
     }
 
-    pub fn with_primary_base(mut self, base: &Self) -> Self {
-        self.visible = Arc::new(VisibleState {
-            trie_catalog: Arc::clone(&base.visible.trie_catalog),
-            table_catalog: Arc::clone(&base.visible.table_catalog),
-            ..(*self.visible).clone()
-        });
-        self
-    }
     /// Returns the conservative installed prefix captured with this physical catalog.
     /// Callers must also bind the opened database and storage before comparing cuts across nodes.
     pub fn catalog_cut(&self) -> Option<CatalogCut> { self.catalog_publication.map(|publication| publication.cut) }
@@ -398,16 +390,6 @@ impl Snapshot {
                 position <= cap.0 || self.visible.staged_times.contains_key(&position)
             })
         })
-    }
-    /// Bounds a clone's owned overlay map, table names and segment references; immutable index buffers stay shared.
-    pub fn clone_allocation_bound(&self) -> Result<usize> {
-        let overflow = || Anomaly::from_code(crate::errors::SNAPSHOT_SIZE, "Snapshot clone metadata exceeds addressable memory");
-        let mut bytes = ByteSum::of(std::mem::size_of::<Self>());
-        for (table, segments) in self.visible.layered.iter() {
-            bytes = bytes.plus(table.schema.len()).plus(table.table.len())
-                .with(ByteSum::of(segments.len()).times(std::mem::size_of::<LayeredTable>())).plus(512);
-        }
-        bytes.get().ok_or_else(overflow)
     }
     pub fn with_read_floor(mut self, floor: Timestamp) -> Self {
         if self.visible.read_floor != floor {

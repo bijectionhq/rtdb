@@ -36,18 +36,6 @@ pub fn checked_row_page_bytes(row: &Row) -> Option<u64> {
         .checked_add(RANKED_HIT_OVERHEAD_BYTES)
 }
 
-/// Checked byte estimate for a [`RankedPosition`] (without copying any row payload).
-pub fn checked_ranked_position_bytes(position: &RankedPosition) -> Option<u64> {
-    let mut total = u64::try_from(size_of::<RankedPosition>()).ok()?;
-    total = total.checked_add(u64::try_from(position.id.len()).ok()?)?;
-    total = total.checked_add(u64::try_from(position.place.len()).ok()?)?;
-    if let Some(table) = &position.table {
-        total = total.checked_add(u64::try_from(table.schema.len()).ok()?)?;
-        total = total.checked_add(u64::try_from(table.name.len()).ok()?)?;
-    }
-    Some(total)
-}
-
 fn checked_cursor_bytes_for_position(position: &RankedPosition) -> Option<u64> {
     let header = u64::try_from(size_of::<RankedCursor>()).ok()?;
     let pos_heap = u64::try_from(position.id.len()).ok()?

@@ -301,10 +301,6 @@ impl ReplicaPushFeed {
     pub fn published_count(&self) -> u64 {
         self.published.load(Ordering::Relaxed)
     }
-
-    pub fn dropped_no_subscribers_count(&self) -> u64 {
-        self.dropped_no_subscribers.load(Ordering::Relaxed)
-    }
 }
 
 /// One follower replica's subscription to a [`ReplicaPushFeed`].

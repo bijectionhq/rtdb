@@ -19,7 +19,6 @@ use {
 };
 
 use crate::byte_sum::ByteSum;
-use crate::live::prepared_order::shift_metadata_position;
 use crate::live::coverage::Leaving;
 use crate::live::{IndexBatch, LiveRelation, LiveRowLineage, RowSource};
 use rtdb_catalog::TableMeta;

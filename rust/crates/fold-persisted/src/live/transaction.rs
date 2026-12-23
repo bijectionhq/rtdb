@@ -277,35 +277,6 @@ impl<S: TransactionBase> TransactionBuffer<S> {
     fn erase_iid(&mut self, table: &TableRef, iid: Iid) -> Result<()> {
         self.append_to(table, StoredEvent { admission: None, position: None, origin: None, commit_position: 0, entity_key: None, iid, system_from: self.tx_key.system_time, valid_time: Interval::ALL, operation: StoredOperation::Erase, recency: None }).map(drop)
     }
-    pub fn puts_metadata_unit(&self, table: &TableRef, iid: Iid, key: Option<(u8, &[u8])>) -> Result<bool> {
-        let Some(pending) = self.tables.get(table) else { return Ok(false); };
-        let matches_key = |stored: Option<&[u8]>| match (key, stored) {
-            (None, None) => true,
-            (Some((tag, payload)), Some(stored)) => stored.split_first() == Some((&tag, payload)),
-            _ => false,
-        };
-        let mut put = false;
-        for event in &pending.events {
-            if event.iid != iid || !matches_key(event.entity_key.as_deref()) { continue; }
-            match &event.operation {
-                StoredOperation::Erase => return Ok(false),
-                StoredOperation::Put(_) => put = true,
-                _ => {}
-            }
-        }
-        for PendingBatch { batch, .. } in &pending.batches {
-            for row in 0..batch.len() {
-                let header = batch.header(row)?;
-                if header.iid != iid || !matches_key(batch.view().entity_key(row)?) { continue; }
-                match header.op {
-                    EventOp::Erase => return Ok(false),
-                    EventOp::Put => put = true,
-                    _ => {}
-                }
-            }
-        }
-        Ok(put)
-    }
 
     /// The events staged so far. Each takes the next ordinal.
     pub fn staged_events(&self) -> u64 { self.next_event_ordinal }
@@ -464,25 +435,6 @@ impl<S: TransactionBase> TransactionBuffer<S> {
     /// Whether [`Self::snapshot`] contains `table`, answered without building the snapshot's transaction segments.
     pub fn contains_table(&self, table: &TableRef) -> bool { self.has_pending_table(table) || self.base.contains_table(table) }
 
-    pub fn pending_tables(&self) -> impl Iterator<Item = &TableRef> { self.tables.keys() }
-    /// The column types this transaction declares or puts into one table so far.
-    pub fn pending_put_types(&self, table: &TableRef) -> StructFields<LogicalType> {
-        let Some(pending) = self.tables.get(table) else { return StructFields::new(); };
-        let mut types = pending.declared.clone();
-        let mut join = |name: &String, ty: &LogicalType| {
-            let ty = types.get(name).map_or_else(|| ty.clone(), |prior| prior.join(ty));
-            types.insert(name.clone(), ty);
-        };
-        for event in &pending.events {
-            if let StoredOperation::Put(cells) = &event.operation {
-                for (name, value) in cells { join(name, &value.logical_type()); }
-            }
-        }
-        for run in &pending.batches {
-            for (name, ty) in run.batch.put_types() { join(name, ty); }
-        }
-        types
-    }
     pub fn snapshot(&self) -> Result<S> {
         self.snapshot_over(&self.base)
     }

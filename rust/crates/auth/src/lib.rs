@@ -488,16 +488,6 @@ impl AuthConfig {
             _ => None,
         })
     }
-
-    pub fn uses_remote_address(&self) -> bool {
-        let rules = match self {
-            Self::Disabled | Self::SingleRootUser { .. } => return false,
-            Self::InsecureLocalRoot => return true,
-            Self::UserList { rules, .. } => rules,
-            Self::OpenIdConnect(config) => &config.rules,
-        };
-        rules.iter().any(|rule| rule.remote_address.is_some())
-    }
 }
 
 /// The cell's effective configured policy, admitted only as the verified preimage of the configured revision the

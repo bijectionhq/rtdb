@@ -831,6 +831,11 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 ## Incoming
 
+- refactor: 160 functions, and the types only they used, are gone. No production code or test named them, and proofs named only two (below).
+  By reading only: a name search over RTDB, Bijection and Logkeeper, then a read of each body. Nothing was compiled.
+  Run `cargo check --locked --workspace --all-targets` first; a missed import or method call shows there.
+  `system_time` lost `prepared_order` with its two controls, and `segment_boundary` lost `BatchOrder::same` with `unrelated_preparation`; run both areas, and `native_decisions.py` and `history.py` in `verification/rtdb/shell_tests`.
+  Render `verification/rtdb/census.tsv` again; it still has a row for `live/prepared_order.rs` and `table_history.rs`.
 - feat(crate-graph): deciding crates use only approved third-party crates.
   By reading only; the check and its controls have not run, and each library was placed by its purpose without an audit of its source.
   Run `python3 -I -B tools/crate-graph/tools/test_ideal.py` and `python3 -I -B tools/crate-graph/ideal.py --check`.

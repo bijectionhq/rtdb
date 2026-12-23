@@ -36,7 +36,7 @@ pub use ranked::{
     RankedPosition, RankedWindow, ReadFootprint, TextServed, VectorRoute, VectorServed,
     checked_described_bytes, checked_footprint_bytes, checked_keyset_bytes,
     checked_projected_hit_bytes, checked_ranked_cursor_bytes, checked_ranked_page_meta_bytes,
-    checked_ranked_position_bytes, checked_row_page_bytes,
+    checked_row_page_bytes,
 };
 pub(crate) use ranked::{check_ranked_cut, fused_order};
 pub(crate) use fuse::{meets_ceiling, valid_weights};

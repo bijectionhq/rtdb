@@ -4,8 +4,7 @@
     {
       "paths": ["rust/crates/fold-persisted/src/live/state/staged.rs"],
       "require": {
-        "staging retains the checked transaction order": "let order = boundary::stage[(]predecessor, tx_key[)]\\s*[.]ok_or_else[(][^;]+[)][?];[\\s\\S]*?Ok[(]Self [{]\\s*order,\\s*tables,",
-        "prepared effects use the same staged order": "if !self[.]order[.]same[(]prepared[.]order[)] [|][|] prepared[.]tables[.]keys[(][)][.]any[(][^;]+[\\s]*[{]\\s*return Err"
+        "staging retains the checked transaction order": "let order = boundary::stage[(]predecessor, tx_key[)]\\s*[.]ok_or_else[(][^;]+[)][?];[\\s\\S]*?Ok[(]Self [{]\\s*order,\\s*tables,"
       }
     },
     {

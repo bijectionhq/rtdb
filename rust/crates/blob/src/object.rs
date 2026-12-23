@@ -92,11 +92,6 @@ impl AbortOutcome {
         matches!(self, Self::Revoked | Self::AlreadyEnded { .. })
     }
 
-    /// Whether cancellation could not confirm completion or fence a racing/delayed write.
-    pub fn is_unconfirmed(&self) -> bool {
-        matches!(self, Self::Unconfirmed)
-    }
-
     /// Returns the verified object metadata if this exact upload had already completed.
     pub fn completed(&self) -> Option<&BlobMeta> {
         match self {

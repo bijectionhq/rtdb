@@ -2,7 +2,6 @@
 
 use std::sync::Arc;
 
-use rtdb_value::object::ObjectRef;
 use rtdb_domain::cell::CellRange;
 use rtdb_value::{coord::SpaceId, error::{Anomaly, Result}, id::TableRef};
 
@@ -42,11 +41,5 @@ impl BoundedCatalog {
         copy.root.database_id = receiver;
         copy.root.split = Some(SplitSide::Receiver(moved));
         Ok((home, copy))
-    }
-
-    /// Installs a retained catalog through this catalog's store, lineage key and page cache.
-    pub async fn install_listed(&self, root: ObjectRef) -> Result<Self> {
-        let installed = Self::install(root, Arc::clone(&self.store.objects), self.store.names.clone(), Arc::clone(&self.cache), self.store.codec).await?;
-        Ok(installed.with_successors(Arc::clone(&self.successors)))
     }
 }

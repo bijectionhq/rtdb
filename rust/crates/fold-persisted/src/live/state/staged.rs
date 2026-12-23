@@ -575,41 +575,6 @@ impl StagedWrite {
         Ok(self.segments.get_or_init(|| segments))
     }
 
-    /// Attach sealed application tables to the order-assigned transaction metadata.
-    /// Both stages belong to the same assigned source transaction and durable predecessor.
-    pub fn install_prepared_generation(&mut self, prepared: Self, memory: &Arc<MemoryBudget>) -> Result<()> {
-        if !self.order.same(prepared.order) || prepared.tables.keys().any(|table| self.tables.contains_key(table)) {
-            return Err(invalid("Prepared generation differs from the ordered transaction"));
-        }
-        let effect_count = prepared.row_count()?;
-        // Index entries name their versions by event ordinal, which installing shifts: a write deriving any is staged whole.
-        if !self.index.is_empty() || !prepared.index.is_empty() {
-            return Err(invalid("A prepared generation shifts the ordinals its index entries name"));
-        }
-        self.segments.take();
-        self.shift_event_ordinals(effect_count, memory)?;
-        self.tables.extend(prepared.tables);
-        Ok(())
-    }
-
-    pub(super) fn shift_event_ordinals(&mut self, shift: u64, memory: &Arc<MemoryBudget>) -> Result<()> {
-        let original = self.tx_key().tx_id;
-        for write in self.tables.values_mut() {
-            let Some(batch) = &write.batch else { continue; };
-            if batch.is_empty() { continue; }
-            let _positions = memory.reserve(batch.len().checked_mul(32).ok_or_else(|| invalid("Event positions exceed memory"))?)?;
-            let positions = batch.headers().iter().map(|header| {
-                let event = header.position.map(|position| (position.transaction.0, position.ordinal));
-                let (transaction, ordinal) = shift_metadata_position(event, original.0, shift)
-                    .ok_or_else(|| invalid("Prepared event has another original order or exhausted its ordinal"))?;
-                Ok(EventPosition { transaction: rtdb_value::position::TxId(transaction), ordinal })
-            }).collect::<Result<Vec<_>>>()?;
-            let rebound = rtdb_format::batch::append_event_positions(batch.funded(), positions, memory)?;
-            write.batch = Some(IndexBatch::from_funded(rebound, memory)?);
-        }
-        Ok(())
-    }
-
     pub fn assign_event_origins(mut self, memory: &Arc<MemoryBudget>) -> Result<Self> {
         self.segments.take();
         let commit = rtdb_effects::entropy::random_uuid_bytes();

@@ -260,10 +260,6 @@ impl SystemCatalog {
         self.spec(id).binding(database)
     }
 
-    pub fn contains_schema(&self, schema: &str) -> bool {
-        self.entries.iter().any(|entry| entry.schema == schema)
-    }
-
     pub fn schemas(&self) -> BTreeSet<&'static str> {
         self.entries.iter().map(|entry| entry.schema).collect()
     }

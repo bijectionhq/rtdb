@@ -241,25 +241,6 @@ impl CatalogSnapshot {
         Self { default_database, databases: Arc::new(databases), transaction_scoped, restricts_schema: false, system_providers: SystemProviders::default(), fragmenter: None, fragment_origin: None, read_lease: None, read_view: Arc::default() }
     }
 
-    pub fn from_read_capture(
-        capture: &crate::ReadCapture,
-        scan_factory: fn(&Arc<BufferPool>) -> Arc<dyn rtdb_query_scan::ScanSource>,
-    ) -> Result<Self> {
-        let mut catalog = match capture {
-            crate::ReadCapture::Committed { capture, .. } => {
-                let databases = capture
-                    .databases()
-                    .map(|(name, db)| (name.to_owned(), DatabaseSnapshot::from_capture(db.clone(), scan_factory)))
-                    .collect();
-                Self::new(capture.default_database(), databases)?
-            }
-            crate::ReadCapture::Overlaid { capture, .. } => Self::overlaid(capture, scan_factory),
-        };
-        // Provider requests for this catalog's files begin only while the capture's lease admits them.
-        catalog.read_lease = capture.lease().cloned();
-        Ok(catalog)
-    }
-
     pub fn with_system_providers(mut self, providers: SystemProviders) -> Self {
         self.system_providers = providers;
         self

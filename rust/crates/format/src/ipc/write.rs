@@ -553,10 +553,6 @@ impl RowStreamEncoder {
         allocation_add(std::mem::size_of::<Self>(), frame)
     }
 
-    pub fn has_dictionaries(&self) -> bool {
-        self.dictionaries != 0
-    }
-
     /// Encodes a row's dictionary and record frames. A complete stream also needs its schema and end marker.
     pub fn encode(&self, row: &RecordBatch) -> Result<Vec<u8>> {
         let row = self.prepare(row)?;

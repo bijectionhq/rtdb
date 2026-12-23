@@ -423,9 +423,6 @@ impl HoldAdmission {
     /// Borrows the underlying [`Hold`].
     pub fn hold(&self) -> &Hold { &self.hold }
 
-    /// Mutably borrows the underlying [`Hold`] for direct resize, split or absorb transitions.
-    pub fn hold_mut(&mut self) -> &mut Hold { &mut self.hold }
-
     /// Extracts the underlying [`Hold`] with zero release and zero uncharged gap.
     pub fn into_hold(self) -> Hold { self.hold }
 

@@ -56,11 +56,6 @@ impl BatchOrder {
 
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.pair().1))]
     pub(super) fn key(self) -> TransactionKey { self.key }
-
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self == other)))]
-    pub(super) fn same(self, other: Self) -> bool {
-        same_tx_basis(self.previous, other.previous) && same_tx_basis(Some(self.key), Some(other.key))
-    }
 }
 
 /// The published version comes from the same key that replay will restore.

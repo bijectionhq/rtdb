@@ -86,11 +86,3 @@ impl PlacedRange {
     }
 }
 
-/// The shard that owns a place, under the epoch the placement map names for it. Home's epoch is its writer epoch,
-/// which the map never holds, so it is `None` there.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct PlaceOwner {
-    pub shard: u32,
-    pub epoch: Option<u64>,
-}
-

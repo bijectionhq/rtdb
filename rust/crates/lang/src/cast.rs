@@ -33,7 +33,6 @@ use serde::{Deserialize, Serialize};
 use crate::arrow_kernel::{ArrowInput, NumericInput, SignedInput, check_row, filled_column, primitive_column};
 use crate::context::EvalContext;
 use crate::kernel::Operand;
-use crate::lift::lift_unary;
 use crate::types::{CastTarget, CastTimezone, DecimalRounding};
 use crate::volatility::Volatility;
 
@@ -105,22 +104,6 @@ impl CastPlan {
     /// Applies this cast plan to one [`Value`] under `ctx`.
     pub fn apply_value(&self, value: &Value, ctx: &EvalContext<'_>) -> Result<Value> {
         apply_cast_value(value, &self.target, ctx)
-    }
-
-    /// Applies this cast plan over a batch [`Operand`] of `len` rows, returning a [`ChargedColumn`].
-    pub fn apply_column(
-        &self,
-        operand: Operand<'_>,
-        len: usize,
-        ctx: &EvalContext<'_>,
-    ) -> Result<ChargedColumn> {
-        if let Some(column) = self.try_apply_arrow(operand, len, ctx)? {
-            return Ok(column);
-        }
-        let target = &self.target;
-        lift_unary(operand, len, &self.result_type, ctx, |value, ctx| {
-            apply_cast_value(value, target, ctx)
-        })
     }
 
     /// Applies a direct Arrow cast where the physical source and SQL cast agree.

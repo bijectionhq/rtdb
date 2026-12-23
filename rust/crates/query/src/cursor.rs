@@ -481,7 +481,7 @@ fn finish_analyze_boxed(
                     context.check_cancelled()?;
                 }
             }
-            QueryInput::Rows { .. } | QueryInput::TypedRows(_) | QueryInput::Projection { .. } => return Err(invalid(crate::errors::ANALYSIS_INPUT, "Query analysis requires an execution cursor")),
+            QueryInput::Rows { .. } | QueryInput::Projection { .. } => return Err(invalid(crate::errors::ANALYSIS_INPUT, "Query analysis requires an execution cursor")),
         }
         let peak = context.memory.peak_bytes();
         let reservation = context.memory.reserve(analysis.output_bound()?)?;
@@ -720,12 +720,9 @@ fn reserve_plan(relation: &Relation, settings: &rtdb_plan::QuerySettings, memory
 
 enum QueryInput {
     Rows { input: ReportRows, offset: usize },
-    TypedRows(Box<TypedOutputPage>),
     Columns(ColumnOutput),
     Projection { batch: Option<FundedBatch>, trace: Option<crate::trace::CursorTrace> },
 }
-
-type TypedOutputPage = dyn FnMut(&Schema, &mut Option<ResultArrowSchema>, &QueryContext) -> Result<Option<FundedBatch>> + Send;
 
 struct RowBatchedColumns {
     input: rtdb_columnar::BoxBatchCursor,
@@ -829,33 +826,6 @@ impl QueryCursor {
     }
     fn from_report_rows(schema: &Schema, input: ReportRows, context: Arc<QueryContext>, sample: Option<ExecutionSample>) -> Result<Self> {
         Self::from_output(schema, QueryInput::Rows { input, offset: 0 }, context, sample)
-    }
-
-    /// Builds funded Arrow pages lazily in input order with up to `context.options.batch_rows` rows per pull.
-    /// `write_columns` must return one funded column per schema field with a value for every row of the page.
-    /// The row reservation must cover the complete retained capacity and stays charged until the input is released.
-    #[doc(hidden)]
-    pub fn from_typed_rows<R: Send + 'static>(
-        schema: Schema,
-        rows: Vec<R>,
-        context: Arc<QueryContext>,
-        reservation: Arc<MemoryReservation>,
-        write_columns: fn(&[R], &Arc<MemoryBudget>) -> Result<Vec<FundedColumn>>,
-    ) -> Result<Self> {
-        let mut retained = (rows.into_iter(), reservation);
-        let input = QueryInput::TypedRows(Box::new(move |schema, cache, context| {
-            let (rows, _) = &mut retained;
-            let count = rows.len().min(context.options.batch_rows);
-            if count == 0 {
-                return Ok(None);
-            }
-            let page = &rows.as_slice()[..count];
-            let arrow = ResultArrowSchema::cached(cache, schema, &context.memory)?;
-            let columns = write_columns(page, &context.memory)?;
-            rows.by_ref().take(count).for_each(drop);
-            arrow.funded_batch(columns, count).map(Some)
-        }));
-        Self::from_output(&schema, input, context, None)
     }
 
     fn from_output(schema: &Schema, input: QueryInput, context: Arc<QueryContext>, sample: Option<ExecutionSample>) -> Result<Self> {
@@ -968,9 +938,6 @@ impl PositionedInput {
             }
             QueryInput::Columns(output) => {
                 return output.next(schema, &mut self.result_arrow, &context.memory, emit).await;
-            }
-            QueryInput::TypedRows(next) => {
-                return next(schema, &mut self.result_arrow, context);
             }
             QueryInput::Rows { input, offset } => {
                 let limit = context.options.batch_rows;

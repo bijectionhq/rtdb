@@ -54,10 +54,6 @@ impl CommittedCapture {
         &self.default_database
     }
 
-    pub fn default_capture(&self) -> &DatabaseCapture {
-        &self.default
-    }
-
     pub fn database(&self, name: &str) -> Result<&DatabaseCapture> {
         if name == self.default_database {
             return Ok(&self.default);

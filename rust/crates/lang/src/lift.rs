@@ -65,27 +65,3 @@ pub fn eval_column_as_row(
     let field = rtdb_columnar::to_field("result", result_type)?;
     rtdb_columnar::read_execution_value_as(result_type, &field, charged.array().as_ref(), 0)
 }
-
-/// Lifts a unary fallible function over [`Operand`] into a [`ChargedColumn`].
-pub fn lift_unary<F>(
-    operand: Operand<'_>,
-    len: usize,
-    result_type: &LogicalType,
-    ctx: &EvalContext<'_>,
-    mut f: F,
-) -> Result<ChargedColumn>
-where
-    F: FnMut(&Value, &EvalContext<'_>) -> Result<Value>,
-{
-    ctx.check_cancelled()?;
-    let mut out = Vec::with_capacity(len);
-    for row in 0..len {
-        if row & 0x3ff == 0 {
-            ctx.check_cancelled()?;
-        }
-        let val = operand.read_row(row)?;
-        out.push(f(&val, ctx)?);
-    }
-    let array = rtdb_columnar::build_array(result_type, &out)?;
-    ChargedColumn::built(array, ctx.budget)
-}

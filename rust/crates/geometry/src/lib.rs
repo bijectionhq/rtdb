@@ -1649,14 +1649,6 @@ pub fn boxes_meet(x: &[f64; 4], y: &[f64; 4]) -> bool {
     x[0] <= y[2] && y[0] <= x[2] && x[1] <= y[3] && y[1] <= x[3]
 }
 
-pub fn py_min_all(values: impl Iterator<Item = f64>) -> f64 {
-    values.reduce(pmin).expect("a non-empty sequence")
-}
-
-pub fn py_max_all(values: impl Iterator<Item = f64>) -> f64 {
-    values.reduce(pmax).expect("a non-empty sequence")
-}
-
 /// Refine each conservative unordered edge pair once through the packed tree.
 pub fn meeting_pairs(
     edges: &[(Pos, Pos)],
@@ -1674,10 +1666,6 @@ pub fn meeting_pairs(
     outcome
 }
 
-pub fn edges_of(line: &[Pos]) -> Vec<(Pos, Pos)> {
-    line.windows(2).map(|w| (w[0], w[1])).collect()
-}
-
 /// The point at parameter t of segment a-b (a and b exactly at 0 and 1).
 pub fn point_along(a: Pos, b: Pos, t: f64) -> Pos {
     if t == 0.0 {
@@ -1687,10 +1675,6 @@ pub fn point_along(a: Pos, b: Pos, t: f64) -> Pos {
     } else {
         [a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])]
     }
-}
-
-pub fn ring_edges(rings: &[Vec<Pos>]) -> Vec<(Pos, Pos)> {
-    rings.iter().flat_map(|r| edges_of(r)).collect()
 }
 
 // ------------------------------------------------------------------ numerics

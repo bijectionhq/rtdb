@@ -933,9 +933,6 @@ class HistoryShellTests(ShellCase):
                                           "                event\n")),
             ("a row that a read or a rebuild judges is masked by its erasures first",
              "masked_stored_event(erased, table, event).ok_or(RebuildReason::Masked)?;", "event;"),
-            ("projected histories read needed unit attachments and return the requested projection",
-             "admitted(row.batch.view().read_event_with_put_columns(row.row, source_columns)?)?;",
-             "admitted(row.batch.view().read_event_with_put_columns(row.row, put_columns)?)?;"),
             ("SQL fetches masked attachments and uses the shared operation before temporal resolution",
              "columns.push(column.to_owned());", ""),
             ("SQL fetches masked attachments and uses the shared operation before temporal resolution",
@@ -4145,11 +4142,6 @@ class HistoryShellTests(ShellCase):
 
     def test_every_projected_reader_loads_the_unit_columns_its_mask_needs(self):
         for law, original, mutants in (
-            ("projected histories read needed unit attachments and return the requested projection",
-             ("let source_columns = with_units.as_deref().or(put_columns);\n"
-              "        let mut admitted"),
-             (("let source_columns = put_columns;\n"
-               "        let mut admitted"),)),
             ("projected histories read needed unit attachments and return the requested projection",
              ("let source_columns = with_units.as_deref().or(put_columns);\n"
               "\n"

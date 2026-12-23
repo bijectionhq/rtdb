@@ -749,10 +749,6 @@ impl Relation {
         }
         Ok(())
     }
-
-    pub fn explain_json(&self) -> Result<String> {
-        serde_json::to_string_pretty(self).map_err(|error| Anomaly::from_code(crate::errors::SERIALIZATION, error.to_string()))
-    }
 }
 
 impl TryFrom<RelationParts> for Relation {

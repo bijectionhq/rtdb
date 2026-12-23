@@ -81,12 +81,6 @@ pub fn decimal_coefficient_display(coefficient: [u8; 32], scale: i32) -> impl st
     DecimalCoefficient { coefficient, scale }
 }
 
-#[allow(clippy::expect_used, reason = "A `String` takes every write, and 77 digits hold every 256-bit coefficient.")]
-pub fn write_decimal_coefficient(out: &mut String, coefficient: [u8; 32], scale: i32) {
-    use std::fmt::Write as _;
-    write!(out, "{}", decimal_coefficient_display(coefficient, scale)).expect("writing to String");
-}
-
 struct DecimalCoefficient {
     coefficient: [u8; 32],
     scale: i32,

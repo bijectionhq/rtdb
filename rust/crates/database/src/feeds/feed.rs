@@ -45,8 +45,6 @@ pub struct Changes {
 }
 
 impl Changes {
-    pub fn read_tables(&self) -> Vec<TableRef> { self.tables.iter().cloned().collect() }
-
     pub fn require_limit(&self) -> Result<()> {
         if self.limit == 0 {
             return Err(Anomaly::from_code(crate::errors::CHANGE_LIMIT, "Changes requires a positive group limit"));

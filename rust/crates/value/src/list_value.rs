@@ -417,14 +417,6 @@ impl ListValue {
         }
     }
 
-    pub fn scalar_values(&self) -> Option<&[Value]> {
-        match &self.0 {
-            Storage::Values(values) => Some(values),
-            _ if self.is_empty() => Some(&[]),
-            _ => None,
-        }
-    }
-
     pub fn values_mut(&mut self) -> Option<&mut Vec<Value>> {
         match &mut self.0 { Storage::Values(values) => Some(values), _ => None }
     }
