@@ -7,7 +7,9 @@ use rtdb_format::{SystemColumn, event::EventRef};
 use rtdb_typed::model::{ColumnType, EXPIRES, F32, F64, TableName, UNITS, Value};
 use rtdb_value::{coord::Cut as Basis, error::Result, logical::ListKind};
 
-use super::common::{LATITUDE, LONGITUDE, decimal_value, invalid, type_mismatch};
+use rtdb_fold_persisted::typed_cell::{LATITUDE, LONGITUDE};
+
+use super::common::{decimal_value, invalid, type_mismatch};
 
 fn cell<'a>(event: &EventRef<'a>, name: &str) -> Option<ArrowCell<'a>> {
     let (field, array, row) = event.put_column(name)?;

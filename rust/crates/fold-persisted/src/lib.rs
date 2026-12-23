@@ -26,6 +26,7 @@ mod section_names;
 pub mod sections;
 pub mod side_index_stage;
 pub mod sketch;
+pub mod typed_cell;
 pub mod typed_definition;
 
 /// The `rtdb.fold` messages: rtdb-tx's outcome family carries a declared schema's column types as
