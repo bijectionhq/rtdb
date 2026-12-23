@@ -27,6 +27,7 @@ pub mod fork_list_step;
 pub mod receipt_step;
 pub mod region_recovery;
 pub mod seats;
+mod started;
 pub mod succession;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 pub mod tenure;

@@ -14,7 +14,6 @@ use crate::residency::visit_step::{Owed, Pauses, SeatUse, next_visit, park_at};
 use rtdb_database::attached::{LocalAttachments, AttachmentOpenPermit, AttachmentGeneration};
 use rtdb_maintenance::jobs::JobDispatcher;
 use tokio::{sync::watch::Receiver, time::Instant};
-use tracing::Instrument as _;
 
 #[cfg(test)]
 use rtdb_value::timestamp::Timestamp;
@@ -355,7 +354,7 @@ impl NodeServing {
         if let Some(verdict) = self.held_verdict(db_id, kind, budget).await { return verdict; }
         let node = self.me.upgrade().ok_or_else(not_held)?;
         let budget = budget.clone();
-        to_its_end(async move { node.seat_and_serve(db, kind, &budget).await }).await
+        self.acts.started().to_its_end(async move { node.seat_and_serve(db, kind, &budget).await }).await
     }
 
     /// The seat of an admitted wake and the serving region over it.
@@ -389,7 +388,7 @@ impl NodeServing {
         let node = self.me.upgrade().ok_or_else(not_held)?;
         let handed = Handed { version: handed.0, last_writer };
         let budget = budget.clone();
-        to_its_end(async move { node.take_handoff(db, handed, &budget).await }).await
+        self.acts.started().to_its_end(async move { node.take_handoff(db, handed, &budget).await }).await
     }
 
     /// Uses this node's segment keys once for `asker`, the writer of the head that `asked` names, as a takeover would:
@@ -880,7 +879,7 @@ impl NodeServing {
             return Err(Anomaly::from_code(rtdb_log::errors::HEAD_MOVED, "The parked database moved to another pool"));
         }
         let node = self.me.upgrade().ok_or_else(not_held)?;
-        to_its_end(async move { node.refresh_parked(db, expected_version).await }).await
+        self.acts.started().to_its_end(async move { node.refresh_parked(db, expected_version).await }).await
     }
 
     async fn refresh_parked(&self, db: Db, expected_version: u64) -> Result<()> {
@@ -1237,17 +1236,6 @@ async fn handed_off_writer(log: &PoolLog, db: Db, me: KeyDigest) -> Result<Optio
         Head::Hot { writer, .. } if writer != me => Some(writer),
         _ => None,
     })
-}
-
-/// Runs an act that seats a writer to its end, whether or not its caller still waits. A caller dropped between the seat
-/// and the serving region would otherwise leave a `Hot` writer that nothing serves and no idle tick parks. An abandoned
-/// act's answer, with any use it holds, is dropped here, which schedules the seat's idle park.
-async fn to_its_end<T: Send + 'static>(act: impl Future<Output = Result<T>> + Send + 'static) -> Result<T> {
-    match tokio::spawn(act.in_current_span()).await {
-        Ok(answer) => answer,
-        Err(stopped) if stopped.is_panic() => std::panic::resume_unwind(stopped.into_panic()),
-        Err(_) => Err(dispatch_unavailable()),
-    }
 }
 
 pub(super) fn not_held() -> Anomaly {

@@ -180,7 +180,7 @@ impl Handler for NodeHandler {
             // Control dispatches any act or read; a same-pool node forwards only pool-hosted acts and reads.
             Request::Act(act) if peer.scope.is_control() || live_member => {
                 let acts = self.node.acts();
-                let result = match acts.dispatch_act(act).await {
+                let result = match acts.dispatch_for_caller(act).await {
                     Ok(ActDispatch::SealTerminal(seal)) => acts.seal_peer_terminal(HostLifecycleRead::admitted(seal)).await,
                     Ok(ActDispatch::Completed(outcome)) => Ok(outcome),
                     Err(error) => Err(error),

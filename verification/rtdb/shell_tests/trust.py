@@ -971,7 +971,7 @@ class TrustShellTests(ShellCase):
             ("another host read mint or implementation in the peer handler",
              "let peer = channel.peer().clone();", "let _ = HostLifecycleRead::admitted(request.clone());"),
             ("peer dispatch through the local desk or raw terminal seal",
-             "acts.dispatch_act(act)", "acts.act(act)"),
+             "acts.dispatch_for_caller(act)", "acts.act(act)"),
             ("host read authority outside the node handler and its two consumers",
              "match acts.act(act.clone()).await", "match HostLifecycleRead::admitted(act.clone())"),
         ):

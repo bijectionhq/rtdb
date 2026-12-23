@@ -6,6 +6,8 @@
 //! (a retry after a crash between the seal and its exact report) runs only the post-seal steps and
 //! answers the outcome the head records, so the exact report lands before the request's receipt.
 
+use std::sync::Arc;
+
 use rtdb_cell_records::standing::errors::STANDING_STATE;
 use rtdb_store::register::Db;
 use rtdb_value::coord::Lsn;
@@ -27,11 +29,19 @@ pub(super) fn ended(db: Db) -> Anomaly {
 
 impl LifecycleActs {
     /// Runs one admitted [`LifecycleAct`] on the local desk's authority.
-    pub async fn act(&self, act: LifecycleAct) -> Result<LifecycleOutcome> {
-        match self.dispatch_act(act).await? {
+    pub async fn act(self: &Arc<Self>, act: LifecycleAct) -> Result<LifecycleOutcome> {
+        match self.dispatch_for_caller(act).await? {
             ActDispatch::Completed(outcome) => Ok(outcome),
             ActDispatch::SealTerminal(seal) => self.seal_terminal(seal.db, seal.evidence).await,
         }
+    }
+
+    /// [`Self::dispatch_act`] for a caller that may leave. A Resume runs to its end, because the head admits nothing else
+    /// between its first write and its last.
+    pub(crate) async fn dispatch_for_caller(self: &Arc<Self>, act: LifecycleAct) -> Result<ActDispatch> {
+        if !matches!(act, LifecycleAct::Resume { .. }) { return self.dispatch_act(act).await; }
+        let acts = Arc::clone(self);
+        self.started.to_its_end(async move { acts.dispatch_act(act).await }).await
     }
 
     /// Returns terminal work to the dispatcher before any part of that seal runs.

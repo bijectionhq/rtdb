@@ -46,6 +46,8 @@ struct Trace {
     fail_next_exact_report: Mutex<bool>,
     fail_next_hygiene: Mutex<bool>,
     terminal_cas_gate: Mutex<Option<Arc<TerminalCasGate>>>,
+    /// Holds the next seat at its write of the head.
+    seat_gate: Mutex<Option<Arc<TerminalCasGate>>>,
     /// The `(version, position)` that preparing a terminal seal parks the head at.
     parks_at: Mutex<Option<(u64, u64)>>,
     /// The exact seal of a terminal cut that the heads find.
@@ -229,8 +231,13 @@ impl HeadAuthority for Trace {
                 return Err(Anomaly::from_code(rtdb_cell_records::errors::MOVE_CONFLICT, "the move was refused"));
             }
         }
-        if matches!(&op, SealOp::End { .. }) {
-            let gate = self.terminal_cas_gate.lock().take();
+        let gates = match &op {
+            SealOp::End { .. } => Some(&self.terminal_cas_gate),
+            SealOp::Seat { .. } => Some(&self.seat_gate),
+            _ => None,
+        };
+        if let Some(gates) = gates {
+            let gate = gates.lock().take();
             if let Some(gate) = gate {
                 gate.reached.notify_one();
                 gate.proceed.notified().await;
@@ -666,7 +673,7 @@ async fn acts_executes_cover_seal_records_exact_hygiene_and_amendment_8_suspend_
     });
     let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
     let residency = Arc::new(Residency::new(8, 4));
-    let acts = LifecycleActs::new(
+    let acts = Arc::new(LifecycleActs::new(
         Cell::new("c1"),
         Pool::new("p1"),
         residency.clone(),
@@ -674,7 +681,7 @@ async fn acts_executes_cover_seal_records_exact_hygiene_and_amendment_8_suspend_
         trace.clone(),
         trace.clone(),
         rtdb_history::erasure_time::LEGAL_ERASURE_BOUND,
-    );
+    ));
     let db = Db(Uuid::from_u128(1));
     let id = SuspensionId { database_id: db.0, writer_epoch: 4, retry_key: b"k".to_vec(), began_by: rtdb_cell_records::standing::SuspensionParty::caller("owner") };
 
@@ -805,6 +812,37 @@ async fn a_wake_finishes_the_resume_that_its_caller_left() {
     }
 }
 
+/// The caller of a Resume leaves while the seat is written. The Resume ends without it, and a drain waits for that end.
+#[tokio::test]
+async fn a_resume_ends_without_its_caller() {
+    let (trace, acts, _, _) = harness((20, 10, Standing::default()));
+    let db = Db(Uuid::from_u128(2));
+    let id = SuspensionId { database_id: db.0, writer_epoch: 12, retry_key: b"suspension".to_vec(), began_by: rtdb_cell_records::standing::SuspensionParty::caller("owner") };
+    acts.suspend(db, id).await.unwrap();
+    let gate = Arc::new(TerminalCasGate::default());
+    *trace.seat_gate.lock() = Some(Arc::clone(&gate));
+    let resume = LifecycleAct::Resume {
+        db, suspension: lifts(12, b"suspension"), expected_cut: TerminalCut { position: 10, time_micros: None }, order: test_resume_order(1),
+    };
+    {
+        let asked = acts.act(resume.clone());
+        tokio::pin!(asked);
+        tokio::select! {
+            biased;
+            answer = &mut asked => panic!("the seat is held: {answer:?}"),
+            () = gate.reached.notified() => {}
+        }
+    }
+    assert!(trace.standing.lock().2.is_resuming());
+    gate.proceed.notify_one();
+    acts.started().finish().await;
+    assert!(matches!(
+        trace.standing.lock().2, Standing::Live { service: Service::Serving { resumed: Some(_), .. }, .. }
+    ));
+    let refused = acts.act(resume).await.unwrap_err();
+    assert_eq!(refused.code, crate::lifecycle::dispatch_unavailable().code, "a draining node starts no Resume");
+}
+
 #[tokio::test]
 async fn resume_refuses_a_seat_other_than_its_selected_epoch() {
     let db = Db(Uuid::from_u128(1));
@@ -832,7 +870,7 @@ async fn suspend_releases_tenancy_once_park_lands_even_if_exact_report_or_hygien
     });
     let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
     let residency = Arc::new(Residency::new(8, 4));
-    let acts = LifecycleActs::new(
+    let acts = Arc::new(LifecycleActs::new(
         Cell::new("c1"),
         Pool::new("p1"),
         residency.clone(),
@@ -840,7 +878,7 @@ async fn suspend_releases_tenancy_once_park_lands_even_if_exact_report_or_hygien
         trace.clone(),
         trace.clone(),
         rtdb_history::erasure_time::LEGAL_ERASURE_BOUND,
-    );
+    ));
     let db = Db(Uuid::from_u128(3));
     let tenancy = residency.tenancy(db);
     tenancy.swap_state(TenancyState::Parking { seat_version: 4 });
@@ -877,7 +915,7 @@ async fn suspend_releases_tenancy_once_park_lands_even_if_exact_report_or_hygien
     assert_eq!(*trace.events.lock(), vec!["cover:v5", "seal:v5", "exact:v5", "hygiene-failed"]);
 }
 
-fn harness(standing: (u64, u64, Standing)) -> (Arc<Trace>, LifecycleActs, ControlRecords, Arc<Residency>) {
+fn harness(standing: (u64, u64, Standing)) -> (Arc<Trace>, Arc<LifecycleActs>, ControlRecords, Arc<Residency>) {
     let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
     let (trace, acts, residency) = harness_for_pool(Pool::new("p1"), &records, standing);
     (trace, acts, records, residency)
@@ -885,10 +923,10 @@ fn harness(standing: (u64, u64, Standing)) -> (Arc<Trace>, LifecycleActs, Contro
 
 fn harness_for_pool(
     pool: Pool, records: &ControlRecords, standing: (u64, u64, Standing),
-) -> (Arc<Trace>, LifecycleActs, Arc<Residency>) {
+) -> (Arc<Trace>, Arc<LifecycleActs>, Arc<Residency>) {
     let trace = Arc::new(Trace { standing: Mutex::new(standing), epoch: Mutex::new(3), ..Default::default() });
     let residency = Arc::new(Residency::new(8, 4));
-    let acts = LifecycleActs::new(
+    let acts = Arc::new(LifecycleActs::new(
         Cell::new("c1"),
         pool,
         residency.clone(),
@@ -896,7 +934,7 @@ fn harness_for_pool(
         trace.clone(),
         trace.clone(),
         rtdb_history::erasure_time::LEGAL_ERASURE_BOUND,
-    );
+    ));
     (trace, acts, residency)
 }
 
@@ -1334,7 +1372,7 @@ fn quarantine_evidence(db: Db) -> QuarantineEvidenceRecord {
 }
 
 /// A harness over a database quarantined by `evidence`, recorded as the equivocation records it.
-async fn quarantined_harness(evidence: &QuarantineEvidenceRecord) -> (Arc<Trace>, LifecycleActs, ControlRecords) {
+async fn quarantined_harness(evidence: &QuarantineEvidenceRecord) -> (Arc<Trace>, Arc<LifecycleActs>, ControlRecords) {
     let quarantined = Standing::default()
         .step(StandingEvent::RecordQuarantine(Quarantine { evidence_digest: evidence.digest(), verified_through: None }))
         .unwrap();

@@ -15,6 +15,8 @@ use crate::peer::{Answer, Dialer, NodeRef, Request, Verdict};
 use super::{NodePresence, key_watch::QUESTIONS_AT_ONCE, residency::{InUse, NodeServing, WakeKind, not_held}};
 
 pub(super) const TAKEOVER_WITHIN: Duration = Duration::from_secs(30);
+/// How long a drain waits for the acts that this node started. The rest of its time belongs to the moves.
+const ACTS_END_WITHIN: Duration = Duration::from_secs(15);
 /// How long a read waits for a follower to accept its relay before it tries the next one.
 const FOLLOWER_DIAL_WITHIN: Duration = Duration::from_secs(2);
 /// How many of a database's placed followers a read tries before this node serves it itself.
@@ -339,10 +341,14 @@ impl Mover {
         }
     }
 
-    /// Drain: member `draining`, then each database moves to its `rank` successor at the drain rate; then the member
-    /// record goes. Databases left at the stop timeout fail over after `q`.
+    /// Drain: member `draining`. Then the acts that run here end, and no other starts. Then each database moves to its
+    /// `rank` successor at the drain rate, and the member record goes. Databases left at the stop timeout fail over after `q`.
     pub async fn drain(&self) {
         self.presence.begin_drain(self.residency.utilization()).await;
+        // A database that such an act seats is moved with the others.
+        if tokio::time::timeout(ACTS_END_WITHIN, self.residency.acts().started().finish()).await.is_err() {
+            tracing::warn!("Acts that this node started still run; the drain goes on beside them");
+        }
         self.move_all().await;
         self.presence.agent.withdraw().await;
         self.exit.cancel();

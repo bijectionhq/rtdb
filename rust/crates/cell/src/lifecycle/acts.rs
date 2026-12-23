@@ -36,6 +36,7 @@ use crate::peer::node::HostLifecycleRead;
 use rtdb_value::coord::{Lsn, TerminalCut, Version, WriterEpoch};
 use rtdb_cell_records::restore_points::RestorePoints;
 use crate::lifecycle::seats::{Reopening, Rolled};
+use crate::lifecycle::started::StartedActs;
 use crate::lifecycle::tenure::Permit;
 use crate::residency::{Residency, Tenancy, TenancyState};
 use rtdb_cell_records::standing::{
@@ -573,6 +574,7 @@ pub struct LifecycleActs {
     heads: Arc<dyn HeadAuthority>,
     /// `domainStorage.legalErasureBound` as configured on this node; stamps the drops this node ends itself.
     legal_erasure_bound: Duration,
+    started: StartedActs,
 }
 
 impl LifecycleActs {
@@ -585,9 +587,10 @@ impl LifecycleActs {
         heads: Arc<dyn HeadAuthority>,
         legal_erasure_bound: Duration,
     ) -> Self {
-        Self { cell, pool, residency, records, due_reporter, heads, legal_erasure_bound }
+        Self { cell, pool, residency, records, due_reporter, heads, legal_erasure_bound, started: StartedActs::default() }
     }
 
+    pub(crate) fn started(&self) -> &StartedActs { &self.started }
     pub fn residency(&self) -> &Arc<Residency> { &self.residency }
     pub fn heads(&self) -> &Arc<dyn HeadAuthority> { &self.heads }
     pub fn records(&self) -> &ControlRecords { &self.records }
