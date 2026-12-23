@@ -1,7 +1,7 @@
 //! A search for markers in stored bytes. It knows no format of RTDB: it only decompresses what looks compressed.
 //!
 //! A marker is found by any [`WINDOW`] of its bytes, so a stored form that cuts it into pieces of that length or longer
-//! does not hide it. It is searched as it is, in hex, in base64 and by its SHA-256 digest.
+//! does not hide it. It is searched as it is, in hex, in base64, as a list of numbers, and by its SHA-256 digest.
 
 use std::{collections::{BTreeSet, HashMap}, io::Read};
 
@@ -56,6 +56,8 @@ impl Needles {
         let hex: String = bytes.iter().map(|byte| format!("{byte:02x}")).collect();
         self.exact(name, hex.as_bytes());
         self.exact(name, hex.to_uppercase().as_bytes());
+        // CBOR writes a list of bytes as one number each, with a prefix from 24 on.
+        self.exact(name, &bytes.iter().flat_map(|&byte| [0x18, byte].into_iter().skip(usize::from(byte < 24))).collect::<Vec<_>>());
         for alphabet in BASE64 {
             // The digits depend on where the marker begins in a group of three bytes.
             for start in 0..3 {
@@ -89,6 +91,7 @@ impl Needles {
             if self.starts[start_of(window)] && let Some(names) = self.windows.get(window) { found.extend(names.iter().cloned()); }
         }
         if layers == 0 { return; }
+        for list in listed(bytes) { self.search(&list, layers - 1, found); }
         for (at, magic) in bytes.windows(4).enumerate() {
             let mut opened = Vec::new();
             // A frame that ends early or in error still gave what came before.
@@ -101,6 +104,23 @@ impl Needles {
             if !opened.is_empty() { self.search(&opened, layers - 1, found); }
         }
     }
+}
+
+/// The bytes that `text` writes as lists of numbers, as JSON does with a list of bytes.
+fn listed(text: &[u8]) -> Vec<Vec<u8>> {
+    let mut lists = Vec::new();
+    for run in text.split(|byte| !byte.is_ascii_digit() && *byte != b',').filter(|run| run.len() >= 2 * WINDOW - 1) {
+        let mut list = Vec::new();
+        for number in run.split(|byte| *byte == b',') {
+            match std::str::from_utf8(number).ok().and_then(|number| number.parse::<u8>().ok()) {
+                Some(byte) => list.push(byte),
+                None => lists.push(std::mem::take(&mut list)),
+            }
+        }
+        lists.push(list);
+    }
+    lists.retain(|list| list.len() >= WINDOW);
+    lists
 }
 
 fn start_of(window: &[u8]) -> usize { usize::from(u16::from_be_bytes([window[0], window[1]])) }
@@ -123,6 +143,12 @@ fn a_marker_is_found_in_every_form_that_the_search_names() {
     assert!(holds(b"cTd3OGU5cjB0MXky", "marker"));
     assert!(holds(&around(&Sha256::digest(marker)[..16]), "marker digest"), "a shortened digest");
     assert!(holds(&around(&0x3ff1_2345_6789_abcd_u64.to_le_bytes()), "number"));
+
+    let digest = Sha256::digest(marker);
+    let numbers = digest.iter().map(u8::to_string).collect::<Vec<_>>().join(",");
+    assert!(holds(format!("{{\"units\":[[1,2],[{numbers}]]}}").as_bytes(), "marker digest"), "a list in JSON");
+    let numbers: Vec<u8> = digest.iter().flat_map(|&byte| if byte < 24 { vec![byte] } else { vec![0x18, byte] }).collect();
+    assert!(holds(&around(&numbers), "marker digest"), "a list in CBOR");
 
     let packed = zstd::bulk::compress(&around(marker), 1).unwrap();
     assert!(holds(&around(&packed), "marker"));

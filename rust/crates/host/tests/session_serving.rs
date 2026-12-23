@@ -3808,6 +3808,58 @@ async fn typed_read_work_uses_the_family_erase_mask_at_a_retained_cut() {
     assert_eq!(rows[0].0.id, b"surviving");
 }
 
+/// No key protects the body of a held answer. It names the units of the rows that the answer read by a plain digest, and the
+/// places of its query as they are (`Open` under `LogicalErasure` in `spec/rtdb.allium`). The pass of an erase that reaches the
+/// answer takes the body away. If the body is sealed, the first assertion fails and that line of the spec is out of date.
+#[tokio::test]
+async fn a_held_answer_names_its_units_and_places_in_the_clear_until_an_erase_reaches_it() {
+    use rtdb_database::feeds::AdapterReadEvidence;
+    use rtdb_typed::{query::{Answer, Shape}, submit::{EraseUnits, Evidence, Mutation}};
+    use rtdb_value::unit_digest::UnitDigest;
+
+    const NAME: &[u8] = b"ann.example@mail.example";
+    const PLACE: &[u8] = b"the place of one person";
+
+    let cell = HostedCell::new(Arc::new(|| Timestamp(100)));
+    let id = Uuid::from_u128(1);
+    cell.create(id).await;
+    let writer = cell.writer(id, 1).await;
+    let epoch = writer.adapter_writer().await.unwrap().epoch;
+    let mut note = note_write(b"note", Some("text"));
+    let Mutation::Put { row, .. } = &mut note else { unreachable!() };
+    row.place = PLACE.to_vec();
+    row.units = BTreeSet::from([NAME.to_vec()]);
+    submit_typed!(&writer, epoch, 1, vec![notes_definition(), note]);
+    let driver = HostedDatabase::new(DatabaseHandle::open(Arc::new(writer)), Arc::clone(&cell.memory));
+    let cancel = CancellationToken::new();
+
+    let address = UnitDigest::of(NAME).0;
+    // A row unit is sealed, so what it gives was opened with its key.
+    let in_the_clear = async |needle: &[u8]| {
+        cell.objects_holding(needle).await.into_iter().filter(|object| !object.starts_with("~objects/")).collect::<Vec<_>>()
+    };
+    assert!(in_the_clear(&address).await.is_empty() && in_the_clear(PLACE).await.is_empty(), "no answer is held");
+
+    let mut query = notes_query(Shape::Count);
+    query.predicate.places = BTreeSet::from([PLACE.to_vec()]);
+    let (mut page, _) = driver.adapter_read(vec![query], None, AdapterReadEvidence::None, &ReaderScope::Unrestricted, &cancel, false).await.unwrap();
+    assert_eq!(page.answers[0].answer, Answer::Count(1));
+    let observation = page.recorded_answers[0].clone().unwrap();
+    page.hold_answer(&driver.read_tokens(), &observation).await.unwrap();
+    for needle in [address.as_slice(), PLACE] {
+        let held = in_the_clear(needle).await;
+        assert!(matches!(held.as_slice(), [object] if object.contains("held-answers/")), "{held:?}");
+    }
+    drop(page);
+
+    let erase = Mutation::Erase(EraseUnits { units: BTreeSet::from([NAME.to_vec()]), permit: [7; 32], hold: None, requested_at: None });
+    let erased = driver.adapter_submit(epoch, [4; 32], typed_submit(driver.database_id(), 2, vec![erase]), None,
+        DecisionVisibility::unrestricted(), &cancel).await.unwrap().0;
+    assert!(matches!(erased.adapter, Some(Evidence::Applied { .. })));
+    cell.collector().run_erasures(id).await.unwrap();
+    assert!(in_the_clear(&address).await.is_empty() && in_the_clear(PLACE).await.is_empty(), "the pass retires the answer");
+}
+
 #[tokio::test]
 async fn typed_decimal_totals_apply_overflow_after_signed_sections_and_places_are_combined() {
     use rtdb_database::feeds::AdapterReadEvidence::None as NoEvidence;

@@ -7,6 +7,10 @@
 //!
 //! Two things show that the search is not blind. Before the erase it finds every marker, and after the receipt it still finds
 //! the one of the row that is kept. One schedule leaves out a pass that a receipt needs, and the search finds what is left.
+//! Another puts the retractions of an index section back, and the search finds them.
+//!
+//! Some records hold the plain digest of a unit's name where no key protects it, for as long as they stand. [`GUESSED`] names
+//! them, and the test over it fails for a record that the list lacks and for one that is repaired.
 //!
 //! What it cannot see:
 //! - A value that is stored only in a computed form: a quantised vector, a sum, a sketch, a filter, a bit-packed or delta
@@ -15,7 +19,8 @@
 //! - A record in the files of a keeper, which is sealed. The log is read as far as its feed serves it.
 //! - The copies of row deadlines outside the database, which the cell crate clears, and the lease space of a real provider.
 //! - The memory of a process, its caches, spilled files, metrics and messages.
-//! - An answer that the server holds for a client: no session runs here.
+//! - An answer that the server holds for a client: no session runs here. The host test
+//!   `a_held_answer_names_its_units_and_places_in_the_clear_until_an_erase_reaches_it` looks at one.
 //! - A row that the unit filter of its file leaves out, which stays until a merge reads the file.
 //! - What a client, a backup or a provider that keeps old versions has.
 
@@ -47,12 +52,17 @@ const TEXTS: [&str; 17] = [
 ];
 const FORK_TEXTS: [&str; 2] = ["fork.key", "fork.value"];
 const NUMBERS: [&str; 3] = ["row.lon", "row.lat", "row.amount"];
-/// What an erase leaves by design. The ledger and the closed-unit set know an erased unit by its address digest. The key of
-/// a row is an address and no content (guarantee `LogicalErasure` of `spec/rtdb.allium`). The place, id and label of a
-/// sample are not here: an erase takes them.
-const STAYS: [&str; 9] = [
-    "unit address", "claim.unit address", "row.key", "pair.key", "gone.key", "slice.place", "slice.key", "fork.key", "claim.subject",
+/// What an erase leaves by design, and only under a key: the ledger and the closed-unit set know an erased unit by its address
+/// digest. The key of a row is not here, because it is erased content (guarantee `LogicalErasure` of `spec/rtdb.allium`).
+const STAYS: [&str; 2] = ["unit address", "claim.unit address"];
+/// The records that hold the address digest of a unit where no key protects it, each with a part of the place where it lies.
+/// Whoever reads the storage can test a guess of the unit's name there (`Open` under `LogicalErasure`). A record that is
+/// repaired leaves this list and that line.
+const GUESSED: [(&str, &str); 3] = [
+    ("the register of a legal hold", "/hold-fence"), ("the custody of a staged payload", "collection/staged-payload/"),
+    ("a root that owes an erase", OWING_ROOT),
 ];
+const OWING_ROOT: &str = "encoded root that owes an erase";
 const KEPT: &str = "kept.value";
 /// In the name of a place whose bytes a key opened.
 const UNDER: &str = "under the";
@@ -220,6 +230,13 @@ impl World {
             for name in needles.found_in(&bytes) { found.entry(name).or_default().insert(place.clone()); }
         }
         found
+    }
+
+    /// Where a marker is found that no key protects, and which.
+    async fn open_to_all(&self, needles: &Needles) -> BTreeSet<(String, String)> {
+        self.found(needles).await.into_iter()
+            .flat_map(|(name, places)| places.into_iter().map(move |place| (place, name.clone())))
+            .filter(|(place, _)| !place.contains(UNDER)).collect()
     }
 
     async fn park(&self, mut writer: WriterCore) {
@@ -503,7 +520,7 @@ async fn nothing_is_left(schedule: Schedule) {
 
     let mut after = Box::pin(world.found(&needles)).await;
     assert!(after.remove(KEPT).is_some(), "{schedule:?}: the row that is kept is gone, or the search is blind");
-    // Whoever has the bytes and no key can test no guess of a key or a unit: a plain digest of one stays under a key too.
+    // Whoever has the bytes and no key can test no guess of a unit: its address digest stays under a key.
     let open: BTreeSet<_> = after.iter().flat_map(|(name, places)| places.iter().map(move |place| (name, place)))
         .filter(|(_, place)| !place.contains(UNDER)).collect();
     assert!(open.is_empty(), "{schedule:?}: readable without a key: {open:#?}");
@@ -544,4 +561,97 @@ async fn without_the_passes_of_a_fork_its_own_row_is_found_and_no_receipt_comes(
     assert!(!Box::pin(world.settle(position, &[CHILD])).await, "the receipt would be wrong");
     let found = Box::pin(world.found(&needles)).await;
     assert!(found.contains_key("fork.value"), "the search is blind: {found:#?}");
+}
+
+/// The control for a stored piece that a purge did not repair. The retractions of an index section, which hold the key and
+/// the indexed value of versions that ended, are written back under a key that lives, after a receipt that was right.
+#[tokio::test(start_paused = true)]
+async fn an_index_section_that_was_not_repaired_is_found() {
+    use rtdb_index::section::{Section, Sign};
+    use rtdb_unit_store::{publication::UploadTag, unit_name::UnitName};
+
+    let mut written = Box::pin(write(Schedule { seed: 10, fork: None, archive: false, restore: false })).await;
+    let mut entries = section_entries(&written.world.cell, &written.root).await;
+    entries.retain(|entry| entry.sign == Sign::Minus);
+    let section = Section::new(entries).encode();
+    let held = written.needles.found_in(&section);
+    assert!(["row.key", "row.value"].iter().all(|name| held.contains(*name)), "the retractions hold no erased value: {held:?}");
+
+    let position = Box::pin(written.erase()).await;
+    let (world, needles) = park_all(written).await;
+    assert!(Box::pin(world.settle(position, &[])).await, "no receipt: {}", world.held(position).await);
+    assert!(!Box::pin(world.found(&needles)).await.contains_key("row.value"));
+
+    let writer = world.cell.writer(DATABASE, 1).await;
+    let epoch = writer.authority().unwrap().epoch;
+    let (keys, sealing) = writer.options.units.publication(UploadTag::writer(world.cell.store.clone(), DATABASE, epoch));
+    let object = rtdb_blob::key::ObjectKey::new(format!("~objects/{}/{:016x}", Uuid::from_u128(7).simple(), 1)).unwrap();
+    sealing.put_unit(&UnitName::new(object.clone()).unwrap(), &rtdb_layout::FIXED, Bytes::from(section)).await.unwrap();
+    keys.publish().await.unwrap();
+    let found = Box::pin(world.found(&needles)).await;
+    for name in ["row.key", "row.value"] {
+        let places = found.get(name).unwrap_or_else(|| panic!("the search is blind for {name}"));
+        assert!(places.iter().any(|place| place.contains(UNDER) && place.contains(object.as_str())), "{name}: {places:?}");
+    }
+}
+
+/// The name of this unit is one that a stranger can guess. Each record that lets them test the guess stands at once: a legal hold
+/// that is taken, a part that is staged and a root that a replacement in another region starts from. None is left once the
+/// unit is purged.
+#[tokio::test(start_paused = true)]
+async fn the_records_where_the_name_of_a_unit_can_be_guessed_are_known() {
+    use crate::publication::PublicationAdmission;
+    use rtdb_fold_persisted::durable_roots::{ColdRoot, newest_root};
+    use rtdb_keys::family_head::recovery::{family_state::FamilyEraseEffect, image::AppliedClosure};
+    use rtdb_tx::publication::{Part, PartCell, PartKey, PublicationId};
+
+    const NAME: &[u8] = b"ann.example@mail.example";
+
+    let world = World::open().await;
+    let (mut root, epoch) = writer_with_history(&world.cell).await;
+    let mut needles = Needles::default();
+    needles.text("unit", NAME);
+    needles.digest(STAYS[0], &UnitDigest::of(NAME).0);
+    applied(&world, &mut root, epoch, 1, vec![put_unit(b"row", b"value", NAME)]).await;
+    root.forks().retained_root(None).await.unwrap();
+    assert_eq!(Box::pin(world.open_to_all(&needles)).await, BTreeSet::new(), "a row that is stored lets nobody test a guess");
+
+    let binding = root.writes().adapter_writer().await.unwrap();
+    let id = PublicationId {
+        database: binding.db_log, principal: PRINCIPAL, key: rtdb_value::retry_identity::RetryIdentity::perpetual([81; 16]).unwrap(),
+    };
+    let part = Part::new(vec![], vec![put_unit(b"staged", b"value", NAME)], None).unwrap();
+    root.stage_publication_part(
+        PublicationAdmission { writer: binding, grant: None, request: None }, &id,
+        PartKey { cell: PartCell::HOME, name: b"part".to_vec() }, None, part, 8192,
+    ).await.unwrap();
+    let hold = adapter::Mutation::Erase(adapter::EraseUnits {
+        units: [NAME.to_vec()].into(), permit: [1; 32], requested_at: None,
+        hold: Some(adapter::Hold { id: b"legal-hold".to_vec(), at: adapter::HoldAt::Source }),
+    });
+    let hold = GuardedWrite::adapter(PRINCIPAL, submission(&world.cell, &root, 2, vec![], vec![hold]));
+    let (fence, _request, _capture) = root.prepare_family_hold(&hold).await.unwrap().unwrap();
+    // No image is imported here. The root owes what an import would let it owe, and production encodes it.
+    let mut owing = newest_root(world.cell.store.as_ref(), DATABASE).await.unwrap().unwrap();
+    owing.owed.push(AppliedClosure {
+        issuer: OTHER, position: 3,
+        erase: FamilyEraseEffect { t_e: Timestamp(5), erase_by: Timestamp(50), inflight_micros: 5, units: [UnitDigest::of(NAME).0].into() },
+    });
+    let owing = ColdRoot::Root(owing).encode().unwrap();
+
+    let mut open = Box::pin(world.open_to_all(&needles)).await;
+    open.extend(needles.found_in(&owing).into_iter().map(|name| (OWING_ROOT.to_owned(), name)));
+    let unknown: Vec<_> = open.iter()
+        .filter(|(place, name)| name != STAYS[0] || !GUESSED.iter().any(|(_, part)| place.contains(part))).collect();
+    assert!(unknown.is_empty(), "a guess can be tested in a place that the list lacks: {unknown:#?}");
+    let repaired: Vec<_> = GUESSED.iter().filter(|(_, part)| !open.iter().any(|(place, _)| place.contains(part)))
+        .map(|(record, _)| record).collect();
+    assert!(repaired.is_empty(), "no guess can be tested in {repaired:?}: take it out of the list and out of spec/rtdb.allium");
+
+    root.close_family_hold(&fence).await.unwrap();
+    applied(&world, &mut root, epoch, 3, vec![erase_unit(NAME)]).await;
+    let position = newest_erase(&root, DATABASE).await;
+    world.park(root).await;
+    assert!(Box::pin(world.settle(position, &[])).await, "no receipt: {}", world.held(position).await);
+    assert_eq!(Box::pin(world.open_to_all(&needles)).await, BTreeSet::new());
 }
