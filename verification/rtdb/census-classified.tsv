@@ -21,13 +21,38 @@ rust/crates/adapter-api/src/evidence/edep.rs	admit_page	shell	admit and check_fo
 rust/crates/adapter-api/src/evidence/reply.rs	birth_cut	shell	birth_cut_frame and admit_writer decide; open callees: birth_cut_frame (adapter-api/src/evidence/certificate.rs), required (adapter-api/src/evidence/certificate.rs), admit_writer (this file)
 rust/crates/adapter-api/src/evidence/reply.rs	inherited_cut	shell	inherited_cut_frame and admit_writer decide; open callees: inherited_cut_frame (adapter-api/src/evidence/certificate.rs), admit_writer (this file)
 rust/crates/adapter-api/src/evidence/reply.rs	inherited_page	shell	inherited_page_frame and admit_writer decide; open callees: inherited_page_frame (adapter-api/src/evidence/certificate.rs), admit_writer (this file)
+rust/crates/adapter-server/src/admin/cell_operator.rs	get	shell	reads one account for a managing home; open callees: managing (this file)
+rust/crates/adapter-server/src/admin/cell_operator.rs	list	shell	reads one page of accounts for a managing home; open callees: managing (this file), encode_record (this file)
+rust/crates/adapter-server/src/admin/operator_reads.rs	account	shell	reads one account at the desk
+rust/crates/adapter-server/src/admin/operator_reads.rs	accounts	shell	reads one page of accounts at the desk
+rust/crates/adapter-server/src/admin/operator_reads.rs	coverage	shell	hands out the recovery port
+rust/crates/adapter-server/src/admin/operator_reads.rs	fence_rebuild	shell	reads one page of the rebuild census; open callees: read_fence_rebuild (adapter-server/src/admin/cell_operator/fence_rebuild.rs)
+rust/crates/adapter-server/src/admin/operator_reads.rs	store_admission	shell	reads the store admission of the cell; open callees: store_admission (adapter-server/src/admin/operator.rs)
+rust/crates/adapter-server/src/admin/operator_reads.rs	surviving_certificate	shell	asks the recovery port for a certificate; open callees: read_surviving_certificate (adapter-server/src/admin/cell_operator.rs)
+rust/crates/adapter-server/src/cell/heads/route.rs	swap_fence_lineage	shell	passes the swap to the pool's access under the caller's namespace; open callees: swap_fence_lineage (adapter-server/src/data/service/fences.rs)
+rust/crates/adapter-server/src/cell/heads/route/owner_feed.rs	named_pin	shell	reads the keeper's witness and passes it to named_feed_hold and live_hold; open callees: live_hold (adapter-server/src/protocol/pages.rs), named_feed_hold (database/src/read_capture.rs)
+rust/crates/adapter-server/src/cell/heads/route/sealed_changes.rs	archive_pin	shell	reads the keeper's witness and passes it to named_feed_hold and live_hold; open callees: live_hold (adapter-server/src/protocol/pages.rs), named_feed_hold (database/src/read_capture.rs)
+rust/crates/adapter-server/src/cell/heads/route/sealed_changes.rs	definition	shell	reads one feed definition; open callees: read_feed_definition (database/src/feeds/definitions.rs), applied_position (database/src/feeds/adapter_changes.rs)
 rust/crates/adapter-server/src/cell/service.rs	run	shell	runs the work under the call's cancellation; a cancelled call becomes its status
+rust/crates/adapter-server/src/data/adapter.rs	certify_read_index	shell	checks the reader, then asks the attachment for a read index in its scope; open callees: capability (adapter-server/src/data/service/family_subjects.rs), refusal_of (this file)
+rust/crates/adapter-server/src/data/adapter.rs	handoff	shell	runs the checks of a change, then hands off; open callees: permit_change (this file), handoff_bound (this file)
+rust/crates/adapter-server/src/data/adapter.rs	raise_floor	shell	runs the checks of a change, then raises the floor; open callees: permit_change (this file), raise_floor_bound (this file)
+rust/crates/adapter-server/src/data/adapter.rs	release_feed_pin	shell	runs the checks of a change, then releases the caller's pin; open callees: permit_change (this file), refusal_of (this file)
+rust/crates/adapter-server/src/data/adapter.rs	unbound	shell	collects the parts of an adapter without a database
+rust/crates/adapter-server/src/data/adapter/change_feed.rs	bind_history_pin	shell	reads the caller's pin and keeps the hold that live_hold admits; open callees: attachment (adapter-server/src/data/service.rs), refusal_of (adapter-server/src/data/adapter.rs), live_hold (adapter-server/src/protocol/pages.rs)
+rust/crates/adapter-server/src/data/adapter/change_feed.rs	definition	shell	reads one feed definition; open callees: read_cut_refusal (adapter-server/src/data/adapter.rs)
 rust/crates/adapter-server/src/data/service.rs	next	shell	runs one read of the replies through run and turns an error into a status; open callees: run (this file)
 rust/crates/adapter-server/src/data/service.rs	next_until	shell	runs one read of the replies through run_until and turns an error into a status; open callees: run_until (this file)
 rust/crates/adapter-server/src/data/service.rs	relayed_reply	shell	turns an error of the reply into a status
 rust/crates/adapter-server/src/data/service.rs	run	shell	runs the work under the call's cancellation; a cancelled call becomes its status
+rust/crates/adapter-server/src/data/service/globals.rs	next_page	shell	runs changed_page until the deadline; open callees: run_until (adapter-server/src/data/service.rs), changed_page (this file)
+rust/crates/adapter-server/src/data/service/page_release.rs	attach	shell	writes the witness into the metadata, if there is one; open callees: set_relay_witness (adapter-server/src/data/service.rs)
+rust/crates/adapter-server/src/data/service/page_release.rs	ceiling_us	shell	reads the ceiling of the witness
+rust/crates/adapter-server/src/data/service/page_release.rs	check_serving	shell	runs the two serving checks in turn; open callees: check_replica_delivery (adapter-server/src/data/service.rs), check_read (adapter-server/src/data/service.rs)
+rust/crates/adapter-server/src/data/service/page_release.rs	release_page	shell	runs the serving checks around the read of the authority and hands the page over; open callees: check_replica_delivery (adapter-server/src/data/service.rs), check_read (adapter-server/src/data/service.rs)
 rust/crates/adapter-server/src/ingress.rs	forwarded_effect	shell	ingress_step::lost_may_have_applied decides; each answer names its effect
 rust/crates/adapter-server/src/ingress.rs	ingress_refusal	shell	ingress_step::key_claim decides; each claim names its status; open callees: unsettled_write_status (adapter-server/src/protocol/status.rs)
+rust/crates/adapter-server/src/protocol/interests/place.rs	kinds	shell	lists the kinds of the values of two bounds
 rust/crates/adapter-server/src/protocol/status.rs	feed_effect	shell	effect::feed_may_have_applied decides; each answer names its effect; open callees: outcome_unknown (this file)
 rust/crates/auth/src/chain.rs	admit	shell	passes the chain to the authenticator, which decides; open callees: admit_capability_chain_with_lookup (auth/src/lib.rs)
 rust/crates/auth/src/chain.rs	admit_login	shell	passes the login to the authenticator, which decides; open callees: admit_login (auth/src/lib.rs)
@@ -639,11 +664,13 @@ rust/crates/erasure/src/passes/collection.rs	reach_catalogs_in	shell	passes a ne
 rust/crates/erasure/src/passes/collection.rs	read_cut	shell	reads the register and passes it to retained_cut
 rust/crates/erasure/src/passes/collection.rs	root_registered	shell	passes the call to registered_root; open callees: registered_root (reclaim-ledger/src/collection.rs)
 rust/crates/erasure/src/passes/collection.rs	run_erasures	shell	passes the issuer to the collector; open callees: run_erasures (erasure/src/passes/erasure.rs)
+rust/crates/erasure/src/passes/collection.rs	seals_of	shell	reads the seals and drops the rest of the answer; open callees: read_seals (this file)
 rust/crates/erasure/src/passes/collection.rs	visit_catalog_objects	shell	passes a new names cache to visit_catalog_objects_with_names; open callees: visit_catalog_objects_with_names (this file)
 rust/crates/erasure/src/passes/collection/disposal_evidence.rs	verdict	shell	disposal_verdict decides over the evidence that is read; open callees: disposal_verdict (reclaim/src/disposal.rs)
 rust/crates/erasure/src/passes/collection/disposed_log.rs	retire	shell	settles the drops, the terminal segments and the releases, in that order; open callees: retire_terminal_segments (reclaim-ledger/src/collection.rs), settle_database_releases (reclaim-ledger/src/collection/keeper_release.rs)
 rust/crates/erasure/src/passes/collection/history_floor.rs	certified_collection_version	shell	certified_history_version decides
 rust/crates/erasure/src/passes/collection/history_floor.rs	collection_catalog	shell	installs the catalog of the published root; open callees: page_cache (erasure/src/storage.rs)
+rust/crates/erasure/src/passes/collector.rs	dispose	shell	calls dispose_ordered without an order; open callees: dispose_ordered (this file)
 rust/crates/erasure/src/passes/erasure.rs	erase_scope	shell	passes the call to ErasePlan::scope; open callees: scope (erasure/src/passes/erasure/plan.rs)
 rust/crates/erasure/src/passes/erasure.rs	retirement_successors	shell	passes the claims to follow_successors; open callees: follow_successors (this file)
 rust/crates/erasure/src/passes/erasure/content.rs	held_versions	shell	passes the call to held_versions_of; open callees: held_versions_of (fold-persisted/src/persisted/page_reader.rs)
@@ -689,9 +716,18 @@ rust/crates/fold-core/src/publish.rs	covers_cut	shell	publish_step::covers_cut d
 rust/crates/fold-core/src/publish.rs	erase_since_plan	shell	publish_step::erase_since_plan decides
 rust/crates/fold-core/src/publish.rs	erase_witness_covers_input	shell	publish_step::erase_witness_covers_input decides
 rust/crates/fold-core/src/temporal/basis.rs	from_floor	shell	basis_step::from_floor decides
+rust/crates/fold-persisted/src/durable_roots.rs	newest_owned_checkpoint	shell	reads the newest owned root and passes it to checkpoint_since; open callees: checkpoint_since (this file)
+rust/crates/fold-persisted/src/durable_roots.rs	newest_owned_root	shell	reads the register and the lineage and passes both to owned_roots and newest_owned; open callees: owned_roots (this file)
+rust/crates/fold-persisted/src/head.rs	redefined_generations	shell	gives each redefined table its id; open callees: redefined_as_dropped (fold-persisted/src/history/definitions.rs)
+rust/crates/fold-persisted/src/history.rs	definition_history	shell	lists the definitions of one table
+rust/crates/fold-persisted/src/history/definitions.rs	dead_below	shell	passes the lines of one table to the verified rule
 rust/crates/fold-persisted/src/history/evidence.rs	archived_frame	shell	one read of the archive
 rust/crates/fold-persisted/src/history/evidence.rs	live_frame	shell	one read of the observed frame; open callees: observed_frame (log/src/segment_log/commitment.rs), into_option_or_loss (log/src/database_scope.rs)
 rust/crates/fold-persisted/src/history/evidence.rs	segment_frame	shell	one read of the retained frame; open callees: retained_frame (log/src/segment_log/commitment.rs), into_option_or_loss (log/src/database_scope.rs)
+rust/crates/fold-persisted/src/persisted/cold_manifests.rs	entry_matches_window	shell	passes the window to matches_time_range_with_cap
+rust/crates/fold-persisted/src/persisted/read_set/reader.rs	new	shell	collects the parts of a reader; view_at picks the view; open callees: view_at (fold-persisted/src/persisted/read_set/seek.rs)
+rust/crates/fold-persisted/src/read/capture.rs	system_limit	shell	passes the caps to tighter_limit and the basis
+rust/crates/fold-persisted/src/snapshot/drops.rs	at	shell	asks shown_definition for one table
 rust/crates/grpc/src/admission.rs	drop	shell	one cancellation
 rust/crates/grpc/src/arrow.rs	batch	shell	passes the call to the encoder, or projects the record batch
 rust/crates/grpc/src/arrow.rs	build	shell	reserves the given bound and then runs the caller's builder
@@ -1259,11 +1295,13 @@ rust/crates/seal/src/record.rs	open	shell	passes the bytes to open_bytes, which 
 rust/crates/session/src/analytical.rs	encode_next_batch	shell	passes the next batch, if there is one, to the caller's encoder; open callees: next_batch (this file)
 rust/crates/session/src/capture.rs	admitted_snapshot	shell	passes the admitted read to DatabaseSnapshot::admitted
 rust/crates/session/src/connection/attached_connection.rs	admit_retained_statement	shell	revalidates and passes the read to the node, which decides
+rust/crates/session/src/connection/attached_connection.rs	authorize_attachment	shell	runs the two authority checks and hides which one refused; open callees: authorize_principal (session/src/admission.rs), authorize_provisioned (database/src/serving.rs)
 rust/crates/session/src/connection/attached_connection.rs	commit_transaction	shell	passes the call to submit with the session's identity and placement; open callees: submit (this file), placement (this file)
 rust/crates/session/src/connection/attached_connection.rs	database	shell	passes the placement to attached_database, which decides; open callees: attached_database (this file), placement (this file)
 rust/crates/session/src/connection/attached_connection.rs	database_id	shell	takes the id of the database that database gives
 rust/crates/session/src/connection/attached_connection.rs	open	shell	admitted decides; the session is built over its answer
 rust/crates/session/src/connection/attached_connection.rs	open_transaction	shell	passes the call to open_write with the session's identity and placement; open callees: open_write (this file), placement (this file)
+rust/crates/session/src/connection/attached_connection.rs	open_write	shell	checks, admits and opens one write with the caller's settings; open callees: admit_write (this file), open_placed_write (session/src/connection/placed_write.rs)
 rust/crates/session/src/connection/attached_connection.rs	placed_floor	shell	takes the floor of the database that database gives
 rust/crates/session/src/connection/attached_connection.rs	query_admission	shell	passes the call to query_admission_at_cut without a selector; open callees: query_admission_at_cut (this file)
 rust/crates/session/src/connection/attached_connection.rs	query_admission_on_attachment	shell	passes the call to query_admission_in_placement with the session's identity and placement; open callees: query_admission_in_placement (this file), placement (this file)
@@ -1277,6 +1315,7 @@ rust/crates/session/src/connection/attached_connection.rs	writable_database	shel
 rust/crates/session/src/connection/control.rs	bounded_column	shell	run_bounded_array decides; open callees: run_bounded_array (columnar/src/kernel.rs)
 rust/crates/session/src/connection/control.rs	query_admission_at	shell	check_usable decides; then the service admits the query, under the caller's cancellation; open callees: query_admission_at_cut (session/src/connection/attached_connection.rs), application_name (session/src/session/state.rs)
 rust/crates/session/src/connection/control.rs	read_context	shell	passes the call to read_context_with_valid_at without overrides
+rust/crates/session/src/connection/open_write.rs	is_settled	shell	passes two facts to the verified settled
 rust/crates/session/src/connection/placed_write.rs	open_batch_optimistic	shell	takes one optimistic read with its confirmation and opens the batch over it; open callees: write_read_optimistic (session/src/serving/multi.rs), into_read (session/src/serving/multi.rs)
 rust/crates/session/src/connection/write_retry.rs	count	shell	one atomic load
 rust/crates/session/src/inputs.rs	admit	shell	wraps the answer of ArrowArgumentTypes::for_readable_columns; open callees: for_readable_columns (tx/src/values.rs)
@@ -1311,6 +1350,7 @@ rust/crates/session/src/scoped_writer.rs	from_request	shell	wraps the answer of 
 rust/crates/session/src/serving/multi.rs	admit	shell	passes the call to admit_query; open callees: admit_query (this file)
 rust/crates/session/src/serving/multi.rs	applied_head	shell	runs the call of the hosted database under the caller's cancellation
 rust/crates/session/src/serving/multi.rs	follower	shell	passes the call to follower of the hosted database, which decides
+rust/crates/session/src/serving/multi.rs	native_tx_status	shell	asks for one status, with the anchor if there is one, until it is cancelled
 rust/crates/session/src/serving/multi.rs	query	shell	takes the read of admit and the answer of progress
 rust/crates/session/src/serving/multi.rs	transact	shell	runs the call of the hosted database under the caller's cancellation
 rust/crates/session/src/serving/multi.rs	transact_at_epoch	shell	require_writable decides; then the call of the handle runs under the caller's cancellation; open callees: require_writable (session/src/node_runtime.rs or session/src/node_runtime/database.rs)
@@ -1318,11 +1358,13 @@ rust/crates/session/src/serving/multi.rs	transact_scoped	shell	require_writable 
 rust/crates/session/src/serving/multi.rs	tx_status	shell	runs the call of the handle under the caller's cancellation; open callees: tx_status (session/src/scoped_writer.rs)
 rust/crates/session/src/serving/multi.rs	tx_status_at	shell	runs the call of the hosted database under the caller's cancellation
 rust/crates/session/src/serving/multi.rs	tx_status_scoped	shell	runs the call of the handle under the caller's cancellation
+rust/crates/session/src/serving/multi.rs	write_interrupted	shell	builds one refusal
 rust/crates/session/src/serving/viewed_query_delivery.rs	check	shell	passes the basis to check_erased_since, which decides
 rust/crates/session/src/session.rs	grant_retained_delivery	shell	admit_retained_statement decides; then the read gives its grant
 rust/crates/session/src/session.rs	query_context	shell	takes the basis of the session and passes it to the service; open callees: read_basis (session/src/session/state.rs), application_name (session/src/session/state.rs)
 rust/crates/session/src/session.rs	reopen_settled	shell	passes the database of the session to the service; open callees: reopen_settled (session/src/connection/attached_connection.rs)
 rust/crates/session/src/session/state.rs	check_usable	shell	revalidate and require_usable_transaction decide; open callees: revalidate (this file), require_usable_transaction (this file)
+rust/crates/session/src/session/state.rs	confirm_writing	shell	does what the verified confirm says; open callees: stands (this file), open_writing (this file), reopen_writing_linearizable (this file)
 rust/crates/session/src/session/state.rs	execute_bound_dml	shell	passes the call to schedule_sql_dml and runs it
 rust/crates/session/src/session/state.rs	execute_operation	shell	passes the call to execute_scheduled_operation
 rust/crates/session/src/session/state.rs	execute_scheduled_operation	shell	passes the call to execute_session_operation; open callees: execute_session_operation (this file)
@@ -1359,6 +1401,7 @@ rust/crates/session/src/statement.rs	try_open_query_arrow	shell	passes the call 
 rust/crates/session/src/statement_batch.rs	parse	shell	wraps the answer of the parser; open callees: parse_statement_batch (sql/src/batch.rs), parse_extended_statement (sql/src/batch.rs)
 rust/crates/session/src/statement_read.rs	admit_statement_read	shell	passes the session's database to admit_statement_read_for; open callees: admit_statement_read_for (this file)
 rust/crates/session/src/statement_read.rs	delivery_grant	shell	takes one grant of the statement; the guard of the context decides on it; open callees: guarded (this file)
+rust/crates/session/src/statement_read.rs	encode	shell	passes the batch to its reservation
 rust/crates/session/src/statement_read.rs	execute	shell	passes the values and the claims to open_query_with_claims; open callees: open_query_with_claims (session/src/statement.rs)
 rust/crates/session/src/statement_read.rs	grant	shell	takes one grant and has guarded decide on it; open callees: guarded (this file)
 rust/crates/session/src/statement_read.rs	limited	shell	wraps the answer of QueryCpu::limited
@@ -1436,6 +1479,9 @@ rust/crates/trust/src/trust_roots.rs	roots_rotated	shell	passes the versions to 
 rust/crates/tx/src/index_settlement.rs	needs_epoch_rows	shell	index_derive::needs_epoch_rows decides; open callees: needs_epoch_rows (tx/src/index_derive.rs)
 rust/crates/tx/src/model/reaction_layout.rs	open_layout_witness	shell	opens the sealed token; LayoutWitness::decode decides what it holds; open callees: open_read_token (unit-store/src/crypt/tokens.rs)
 rust/crates/tx/src/model/reaction_layout.rs	seal_layout_read	shell	seals the witness of the layout that was read
+rust/crates/tx/src/transact/adapter_resolve/witness.rs	erase_position	shell	asks the head for the position of one erase; open callees: erase_on_history (fold-persisted/src/meta/fold_meta.rs)
+rust/crates/tx/src/transact/candidate.rs	authorize_labels	shell	admits the labels, then records them; open callees: admit_labels (this file), affect_labels (this file)
+rust/crates/tx/src/transact/candidate.rs	history	shell	reads the stored versions and passes them to current_generation; open callees: current_generation (tx/src/transact/state.rs), stored (this file)
 rust/crates/typed-memory/src/memory.rs	change_page	shell	passes the call to read_change_page; open callees: read_change_page (this file)
 rust/crates/typed-memory/src/memory.rs	open_witness	shell	opens the sealed token; WitnessEvidence::decode decides what it holds; open callees: open (typed-memory/src/memory/purge.rs), decode (typed-memory/src/memory/decided.rs)
 rust/crates/typed-memory/src/memory.rs	seal	shell	require_live decides; then the ledger seals the database; open callees: require_live (this file), seal (typed-memory/src/memory/purge.rs)
@@ -1444,6 +1490,14 @@ rust/crates/typed-memory/src/memory/retention.rs	refuse_pin_request	shell	passes
 rust/crates/typed-memory/src/memory/retention.rs	settle_pins	shell	passes the call to settle_request; open callees: settle_request (this file)
 rust/crates/typed-memory/src/memory/snapshot.rs	export_snapshot_bytes	shell	encodes the captured snapshot
 rust/crates/typed-memory/src/memory/submissions.rs	submit_ordered_with_epochs	shell	takes the answer of submit_ordered_recording; open callees: submit_ordered_recording (this file)
+rust/crates/typed/src/bound/ledger.rs	returned	shell	stores what the verified returned answers; open callees: returned (typed/src/read/work.rs)
+rust/crates/typed/src/bound/ledger.rs	stores	shell	passes the block to the verified stored; open callees: granted (this file)
+rust/crates/typed/src/changes.rs	select_valid	shell	calls select_valid_with without shared images; open callees: select_valid_with (this file)
+rust/crates/typed/src/changes.rs	shared_selection	shell	calls select_valid_with with one map of images; open callees: select_valid_with (this file)
+rust/crates/typed/src/maintained.rs	finish	shell	calls finish_checked without a budget; open callees: finish_checked (this file)
+rust/crates/typed/src/maintained.rs	finish_with_budget	shell	calls finish_checked with the budget; open callees: finish_checked (this file)
+rust/crates/typed/src/total_basis.rs	admits_carry	shell	passes three facts to the verified admits_carry
+rust/crates/typed/src/total_basis.rs	reaches	shell	passes two facts to the verified reaches; open callees: reaches (typed/src/query/ranked.rs)
 rust/crates/unit-store/src/allocation.rs	allocate	shell	names the number that reserve gives; open callees: reserve (this file)
 rust/crates/unit-store/src/allocation.rs	fresh	shell	draws one id
 rust/crates/unit-store/src/allocation.rs	object_allocator	shell	passes the entropy to fresh
@@ -1561,17 +1615,31 @@ rust/crates/wire/src/grpc/pool.rs	target	shell	passes the pool to set_target
 rust/crates/wire/src/grpc/pool.rs	target_family_member	shell	passes both pools to set_target
 rust/crates/wire/src/grpc/pool.rs	target_owner_feed	shell	passes both pools to set_target
 rust/crates/wire/src/lib.rs	from	shell	copies the encoded cut into the message
+rust/crates/writer/src/incidents.rs	refused	shell	records one incident; the variant names its metric and code
+rust/crates/writer/src/pipeline/erasure.rs	newest_read_entry	shell	asks the read mark for this database's newest entry; open callees: read_mark (erase-ledger/src/erase_ledger.rs)
+rust/crates/writer/src/pipeline/flush.rs	settled_for_flush	shell	passes the two epochs to the verified may_cut; open callees: settled_authority (this file)
+rust/crates/writer/src/pipeline/grant.rs	in_scope	shell	adds the scope to a refusal; open callees: with_context (value/src/error.rs)
+rust/crates/writer/src/pipeline/grant.rs	retired_suspension	shell	builds one refusal
+rust/crates/writer/src/pipeline/suspension.rs	page_kept_records	shell	passes the earliest owed deadline, if there is one, to the page; open callees: earliest_owed_deadline (writer/src/pipeline/erasure.rs), keeper_time_source (writer/src/pipeline.rs)
+rust/crates/writer/src/pipeline/writer.rs	append_lineage_mask	shell	appends one beacon with the mask given; open callees: plain (writer/src/pipeline/writer/record_sections.rs), reserve_control (this file), commit_one (writer/src/pipeline/writer/append.rs)
+rust/crates/writer/src/pipeline/writer.rs	append_restore	shell	lands one beacon with the rewind given; open callees: plain (writer/src/pipeline/writer/record_sections.rs), reserve_control (this file), land (writer/src/pipeline/restore.rs or writer/src/pipeline/writer/append.rs)
+rust/crates/writer/src/pipeline/writer.rs	append_section_group	shell	wraps the entries and appends them; open callees: append_entries (this file)
+rust/crates/writer/src/pipeline/writer.rs	append_sections	shell	appends one beacon with the sections given; open callees: plain (writer/src/pipeline/writer/record_sections.rs), require_settled_epoch (this file), reserve_control (this file), commit_one (writer/src/pipeline/writer/append.rs)
 rust/crates/writer/src/pipeline/writer.rs	asks_owner_time	shell	asks_owner_time of the step decides; open callees: require_prefix (writer/src/pipeline.rs)
+rust/crates/writer/src/pipeline/writer.rs	binding_caller_end	shell	passes the two ends to tighter_limit
 rust/crates/writer/src/pipeline/writer.rs	commit_router	shell	sends one request to the writer and waits for its answer; open callees: request (this file)
 rust/crates/writer/src/pipeline/writer.rs	commit_router_calibration	shell	sends one request to the writer and waits for its answer; open callees: request (this file)
 rust/crates/writer/src/pipeline/writer.rs	committed_reaches	shell	reaches_horizon decides; open callees: require_prefix (writer/src/pipeline.rs)
 rust/crates/writer/src/pipeline/writer.rs	confirmed_head	shell	takes the head of planned_head; open callees: planned_head (this file)
 rust/crates/writer/src/pipeline/writer.rs	drain_fence_lineage	shell	sends one control to the writer and waits for its answer
+rust/crates/writer/src/pipeline/writer.rs	end	shell	marks the handle ended and sends one control; open callees: ask (writer/src/pipeline/writer/leave.rs)
 rust/crates/writer/src/pipeline/writer.rs	fence_for_move	shell	sends one control to the writer and waits for its answer
 rust/crates/writer/src/pipeline/writer.rs	flush	shell	sends one request to the writer and waits for its answer; open callees: request (this file)
 rust/crates/writer/src/pipeline/writer.rs	job_root	shell	sends one request to the writer and waits for its answer; open callees: request (this file)
+rust/crates/writer/src/pipeline/writer.rs	new	shell	wires the channels and the actor of a writer; open callees: publish (this file), spawn (this file), scope_with_limit (budget/src/memory.rs)
 rust/crates/writer/src/pipeline/writer.rs	new_pipeline	shell	passes the prefix to pipeline_from; open callees: pipeline_from (this file), require_prefix (writer/src/pipeline.rs)
 rust/crates/writer/src/pipeline/writer.rs	park	shell	sends one request to the writer and waits for its answer; open callees: request (this file)
+rust/crates/writer/src/pipeline/writer.rs	pause	shell	reads the pause of one shipment
 rust/crates/writer/src/pipeline/writer.rs	publish_derived	shell	passes the record to publish_job of the pipeline
 rust/crates/writer/src/pipeline/writer.rs	published_reaches	shell	reaches_horizon decides; open callees: published_witnessed_lo (this file)
 rust/crates/writer/src/pipeline/writer.rs	resume_fence_lineage	shell	sends one request to the writer and waits for its answer; open callees: request (this file)
@@ -1581,6 +1649,7 @@ rust/crates/writer/src/pipeline/writer.rs	settled_flush	shell	require_settled_ep
 rust/crates/writer/src/pipeline/writer.rs	shutdown	shell	sends one control to the writer and waits for its answer
 rust/crates/writer/src/pipeline/writer.rs	simulated_pair	shell	sends one request to the writer and waits for its answer; open callees: request (this file)
 rust/crates/writer/src/pipeline/writer.rs	transact_scoped	shell	passes the write and its scope to submit; open callees: submit (this file)
+rust/crates/writer/src/pipeline/writer/append.rs	room	shell	waits for room in the log, unless the writer leaves; open callees: room (writer/src/pipeline/writer/leave.rs)
 rust/crates/writer/src/pipeline/writer/ports.rs	abandon_publication	shell	sends one request to the writer and waits for its answer
 rust/crates/writer/src/pipeline/writer/ports.rs	adapter_acknowledged_cut_evidence	shell	sends one request to the writer and waits for its answer
 rust/crates/writer/src/pipeline/writer/ports.rs	adapter_cut_evidence	shell	sends one request to the writer and waits for its answer
@@ -1663,5 +1732,8 @@ rust/crates/writer/src/pipeline/writer/ports.rs	tx_status	shell	sends one reques
 rust/crates/writer/src/pipeline/writer/ports.rs	tx_status_scoped	shell	sends one request to the writer and waits for its answer
 rust/crates/writer/src/pipeline/writer/ports.rs	update_cursor_pin	shell	sends one request to the writer and waits for its answer
 rust/crates/writer/src/pipeline/writer/ports.rs	withdraw	shell	sends one request to the writer and waits for its answer
+rust/crates/writer/src/pipeline/writer/record_sections.rs	files	shell	gives each entry of the claimed files the claim's end; open callees: claimed (this file)
+rust/crates/writer/src/pipeline/writer/row_deadlines.rs	after_head_compare	shell	names the four answers of a head compare for after_compare
+rust/crates/writer/src/pipeline/writer/submission.rs	failed_behind	shell	words the refusal that tells_unknown chose; open callees: ended (this file), into_error (writer/src/pipeline/writer/append.rs), into_anomaly (writer/src/pipeline/writer.rs)
 rust/crates/writer/src/runtime.rs	flush	shell	passes the call to the handle; open callees: flush (writer/src/pipeline/flush.rs)
 rust/crates/writer/src/runtime.rs	park	shell	passes the call to the handle; open callees: park (writer/src/pipeline/flush/cut_root.rs)
