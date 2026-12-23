@@ -78,8 +78,9 @@ fn range_length(key: &ObjectKey, range: &Range<u64>, length: u64) -> Result<usiz
         .ok_or_else(|| Error::InvalidRange { key: key.to_string(), start: range.start, end: range.end, length })
 }
 
+/// Room in the budget of the caller. Its refusal says whether waiting helps, so it reaches the caller as it is.
 fn reserve_from(memory: &Arc<MemoryBudget>, bytes: usize) -> Result<Arc<MemoryReservation>> {
-    memory.reserve(bytes).map_err(|_| Error::MemoryLimit { requested: bytes, limit: memory.limit_bytes(), retained: memory.used_bytes() })
+    memory.reserve(bytes).map_err(Error::Anomaly)
 }
 
 /// Events observed through one pool view. No subtraction of shared cache totals.
@@ -614,6 +615,25 @@ mod pool_tests {
         assert_eq!(lease.as_slice(), b"first");
         drop(lease);
         assert_eq!(budget.retained_bytes(), 0, "the pool keeps nothing once the lease is dropped");
+    }
+
+    #[tokio::test]
+    async fn a_read_that_its_caller_has_no_room_for_keeps_the_reason_of_the_caller() {
+        use rtdb_budget::errors::{MEMORY_BUDGET_EXCEEDED, READ_OVER_MEMORY};
+        let store = crate::memory::writer();
+        let key = unit(&store, "object", &[7; 1000]).await;
+        let pool = BufferPool::with_budget(store, CacheBudget::new(1, rtdb_effects::system::monotonic()));
+        let ends = |refused: Error| {
+            let refused = rtdb_value::error::Anomaly::from(refused);
+            assert!(refused.is_memory_exhausted());
+            rtdb_budget::memory::end_of_read(refused, true).code
+        };
+        let small = MemoryBudget::new(100);
+        assert_eq!(ends(pool.scan_known_range(&key, 1000, 0..1000, &small).await.err().unwrap()), READ_OVER_MEMORY);
+        assert_eq!(ends(pool.get_or(&key, &small).await.err().unwrap()), READ_OVER_MEMORY);
+        let busy = MemoryBudget::new(1 << 20);
+        let _held = busy.reserve((1 << 20) - 100).unwrap();
+        assert_eq!(ends(pool.scan_known_range(&key, 1000, 0..1000, &busy).await.err().unwrap()), MEMORY_BUDGET_EXCEEDED);
     }
 
     #[test]

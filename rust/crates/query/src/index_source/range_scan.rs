@@ -32,8 +32,10 @@ impl RangeFile for PrimaryRangeFile {
         let remaining = ranges.len();
         match self.0.storage().scan_ranges(self.0.key(), opened.layout.file_size, ranges, memory) {
             Ok(pages) => Ok(Some(RangeReadBatch { remaining, pages })),
-            Err(rtdb_blob::error::Error::MemoryLimit { .. }) => Ok(None),
-            Err(error) => Err(error.into()),
+            Err(error) => {
+                let error = Anomaly::from(error);
+                if error.is_memory_exhausted() { Ok(None) } else { Err(error) }
+            }
         }
     }
 
@@ -64,8 +66,10 @@ impl RangeFile for PrimaryRangeFile {
         if remaining < 2 { return Ok(None); }
         match self.0.storage().scan_ranges(self.0.key(), layout.file_size, ranges, memory) {
             Ok(pages) => Ok(Some(RangeReadBatch { remaining, pages })),
-            Err(rtdb_blob::error::Error::MemoryLimit { .. }) => Ok(None),
-            Err(error) => Err(error.into()),
+            Err(error) => {
+                let error = Anomaly::from(error);
+                if error.is_memory_exhausted() { Ok(None) } else { Err(error) }
+            }
         }
     }
 
