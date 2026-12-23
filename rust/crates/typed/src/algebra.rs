@@ -204,6 +204,26 @@ impl Properties {
             },
         }
     }
+
+    /// Properties of a native series bucket or resampling reduction.
+    pub const fn series_window(disclosure: Disclosure, logical_limit: Option<u64>) -> Self {
+        Self {
+            order: Order::ValidTime { ascending: true },
+            identity: Identity::EntitySlice,
+            multiplicity: Multiplicity::Unique,
+            valid_time: ValidTime::Interval { closed: true },
+            disclosure,
+            dependency: Dependency::snapshot(disclosure.expiry_enforced, disclosure.erasure_unit_sensitive),
+            approximation: Approximation::Exact,
+            continuation: Continuation::None,
+            bounds: Bounds {
+                logical_limit,
+                work_charged: true,
+                workspace_charged: true,
+                reply_byte_split: false,
+            },
+        }
+    }
 }
 
 /// Where a filter is placed relative to a join boundary.
