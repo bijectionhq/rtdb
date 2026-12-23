@@ -1554,9 +1554,8 @@ impl Committed {
     pub fn retained_entries(
         &self, first: Lsn, last: Lsn,
     ) -> Option<impl ExactSizeIterator<Item = (&Record, &rtdb_history::Entry)>> {
-        let offset = |at: Lsn| usize::try_from(at.0.checked_sub(self.floor.0)?).ok();
-        let range = offset(first)?..=offset(last)?;
-        Some(self.records.get(range.clone())?.iter().zip(self.entry_sections.get(range)?))
+        let (from, end) = rows_below::resident(self.floor.0, first.0, last.0, self.records.len())?;
+        Some(self.records.get(from..end)?.iter().zip(self.entry_sections.get(from..end)?))
     }
 
     /// Records the digest of the log bytes of the record just applied at the head.

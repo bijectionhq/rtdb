@@ -1,5 +1,5 @@
 {
-  "summary": "How many retained records a floor leaves behind: rows_below counts the records below a new floor, at most all of them, so a trim removes exactly the records below it and two trims in order remove what the later one alone would. Link area retained_rows proves the count equal to Lean RTDB.Writer.RetainedRelease.Prefix.removed.",
+  "summary": "How many retained records a floor leaves behind: rows_below counts the records below a new floor, at most all of them, so a trim removes exactly the records below it and two trims in order remove what the later one alone would. resident finds a range of positions among the records, and only where every one of them is held. Link area retained_rows proves the count equal to Lean RTDB.Writer.RetainedRelease.Prefix.removed.",
   "caller_sources": [
     "rust/crates/tx/src/replay.rs"
   ],
@@ -8,11 +8,29 @@
   ],
   "required_functions": {
     "proof::rows_below::rows_below": "rust/crates/tx/src/replay/rows_below.rs",
+    "proof::rows_below::resident": "rust/crates/tx/src/replay/rows_below.rs",
     "proof::laws::a_trim_removes_exactly_the_records_below": "verification/verus/retained_rows/laws.rs",
     "proof::laws::trims_compose": "verification/verus/retained_rows/laws.rs",
     "proof::laws::a_floor_that_stays_removes_nothing": "verification/verus/retained_rows/laws.rs"
   },
   "controls": {
+    "a_range_past_the_head_is_held": {
+      "defect": "A range that runs one record past the head counts as held.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/rows_below.rs",
+          "find": "if to >= rows as u64 { return None; }",
+          "replace": "if to > rows as u64 { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/rows_below.rs",
+          "function": "resident",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_trim_takes_the_record_at_the_floor": {
       "defect": "A trim also removes the first record it should keep.",
       "mutate": [

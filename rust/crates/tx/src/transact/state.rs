@@ -2105,15 +2105,7 @@ fn taints(
     after: &DbHead, tx: &ResolvedTransact, effects: &[Effect], write: &StagedWrite, position: u64,
     keys: &rtdb_keys::lineage::LineageKeys,
 ) -> Result<(Vec<(rtdb_value::coord::Version, CatalogEvent)>, Option<OwedNotice>)> {
-    if !write.has_erases()
-        && !effects.iter().any(|effect| matches!(
-            effect,
-            Effect::EraseVersions { .. } | Effect::FamilyErase { .. } | Effect::RowsOwed { .. }
-        ) || matches!(
-            effect,
-            Effect::Put { table, .. } if table.table == "erased_units" && table.schema == "xt"
-        ))
-    {
+    if !write.has_erases() && !effects.iter().any(Effect::records_erasure) {
         return Ok((Vec::new(), None));
     }
     let at = rtdb_value::coord::Version(position);
