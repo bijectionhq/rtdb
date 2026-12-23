@@ -111,9 +111,7 @@ pub trait PoolDueWork: Send + Sync {
     /// Closes the issuer's legal-hold fences at its currently held writer.
     async fn hold_fence_close(&self, issuer: HoldFenceClose) -> Result<HoldCloseOutcome>;
     /// Runs an application-contributed [`AppDue`] entry.
-    async fn run_app_due(&self, _db: Db, _app: &AppDue) -> Result<FireOutcome> {
-        Ok(FireOutcome::Done)
-    }
+    async fn run_app_due(&self, db: Db, app: &AppDue) -> Result<FireOutcome>;
 }
 
 /// What the awake timer does with a `Hot` head another node's writer holds.
@@ -345,6 +343,26 @@ fn retirement_ready(issuer: Uuid, evidence: &rtdb_erasure::progress::EraseEviden
     evidence.covered.contains_key(&issuer) && evidence.landings_judged() && evidence.recovery_settled()
 }
 
+/// What the ledger says of the erase that a follow-up belongs to.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum LedgerSays<T> {
+    Entry(T),
+    /// The ledger that was read shows no such erase. That proves nothing about what the erase owes.
+    Unshown,
+    /// The erase was settled in whole, so it owes nothing more.
+    Retired,
+}
+
+/// Reads the answer of [`rtdb_erase_ledger::erase_ledger::written_entry`].
+pub(crate) fn ledger_says<T>(read: Result<Option<T>>) -> Result<LedgerSays<T>> {
+    match read {
+        Ok(Some(entry)) => Ok(LedgerSays::Entry(entry)),
+        Ok(None) => Ok(LedgerSays::Unshown),
+        Err(error) if error.code == rtdb_erase_ledger::errors::ERASE_RETIRED => Ok(LedgerSays::Retired),
+        Err(error) => Err(error),
+    }
+}
+
 fn scope_job_pending(what: &str) -> Anomaly {
     Anomaly::from_code(rtdb_cell_records::errors::SCOPE_JOB_PENDING, format!("A scoped-erase job waits: {what}"))
 }
@@ -438,7 +456,12 @@ impl PoolDueWork for NodePoolDueWork {
         let opener = self.databases.opener();
         let store = opener.store();
         let domain = opener.domain_name();
-        let Some(entry) = erase_ledger::written_entry(store.as_ref(), domain, issuer.0, after.position).await? else { return Ok(false) };
+        let entry = match ledger_says(erase_ledger::written_entry(store.as_ref(), domain, issuer.0, after.position).await)? {
+            LedgerSays::Entry(entry) => entry,
+            // The head decides whether this pool still has the database. If it has, the act needs the entry and waits for it.
+            LedgerSays::Unshown => return Ok(true),
+            LedgerSays::Retired => return Ok(false),
+        };
         let evidence = EraseProgressRecords::new(store.as_ref(), domain).evidence(issuer.0, after.position).await?;
         let models = erased_models(opener, issuer, after.position, &entry).await?;
         if !owed_after_erase(after, &evidence, &models) {
@@ -497,6 +520,12 @@ impl PoolDueWork for NodePoolDueWork {
         Ok(())
     }
 
+
+    /// Nothing contributes an application due to a node's databases, so one that fires is not known here and stays.
+    async fn run_app_due(&self, db: Db, app: &AppDue) -> Result<FireOutcome> {
+        Err(Anomaly::from_code(rtdb_cell_records::errors::DUE_EXECUTOR,
+            format!("No application runs the due of {db} at {}", app.at_micros)))
+    }
 
     async fn destroy_frames(&self, issuer: Db, position: u64, member: Db) -> Result<FireOutcome> {
         use rtdb_erasure::{Drive, Standing};
@@ -1441,6 +1470,14 @@ mod tests {
         assert!(owed_after_erase(&retirement, &evidence, &models), "a retirement at the erase's own version is not after it");
         evidence.router_retirements.insert(RouterRetirement { database: *owner.as_bytes(), model, retired_at: Version(10) });
         assert!(!owed_after_erase(&retirement, &evidence, &models), "the due fired again finds the witness: a no-op");
+    }
+
+    #[test]
+    fn only_a_retired_erase_says_that_nothing_is_owed() {
+        assert_eq!(ledger_says(Ok(Some(9))).unwrap(), LedgerSays::Entry(9));
+        assert_eq!(ledger_says::<u8>(Ok(None)).unwrap(), LedgerSays::Unshown);
+        assert_eq!(ledger_says::<u8>(Err(rtdb_erase_ledger::retirement::erase_retired())).unwrap(), LedgerSays::Retired);
+        assert_eq!(ledger_says::<u8>(Err(router_retirement_pending())).unwrap_err().code, router_retirement_pending().code);
     }
 
     #[test]

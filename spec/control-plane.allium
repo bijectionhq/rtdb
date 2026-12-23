@@ -250,6 +250,8 @@
 -- Over one linearizable register store, either an enrollment's admission read observes the drain and the enrollment never takes effect, or its disposal entry precedes the drain and the census reads it, so no member can join after the freeze and be missed.
 -- An observed head whose directory cannot be read refuses the census unsettled and keeps the lineage frozen; no member is omitted.
 -- Each member records its standing at the cut: routed with its pool and writer epoch, unrouted with its pool and writer epoch, unborn, or ended with its pool.
+-- The pool and the epoch come from the member's head, and only a member without a head is unborn.
+-- While a move is under way the route still names the source, and the member is drained, scanned and recorded where its head is.
 -- The census freezes before the directory is restored from it and before the recovered lineage is published, and a frozen census never takes again.
 -- Each take claims a fresh take number and writes its members under it, and only the take whose claim is still current freezes.
 -- It releases the admission only after the new lineage register exists.
@@ -2709,6 +2711,7 @@ value DueInvitation {
 -- A held Home settles a hold-close visit, and an unavailable route to Home leaves the visit due after a delay.
 -- Retired hold-close replies fail peer decoding before they can schedule another visit.
 -- Retired erase work fails queue selection before a claim or writer wake.
+-- An application due that nothing on the node runs is refused and stays armed.
 
 rule ClaimDueInvitation {
     -- Ownership hand-off neither loses nor double-fires a due.

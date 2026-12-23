@@ -400,6 +400,17 @@ impl PoolRecovery<'_> {
     }
 }
 
+/// The standing of a member by its head, which is in `pool`. While a move is under way the route still names the pool that the
+/// database leaves, and the member is born all the same.
+fn standing_of(observed: &HeadObservation, pool: Pool, routed: bool) -> MemberStanding {
+    let writer_epoch = observed.writer_epoch.0;
+    match &observed.head.value {
+        Head::End { .. } => MemberStanding::Ended { pool },
+        Head::Hot { .. } | Head::Cold(_) if routed => MemberStanding::Routed { pool, writer_epoch },
+        Head::Hot { .. } | Head::Cold(_) => MemberStanding::Unrouted { pool, writer_epoch },
+    }
+}
+
 #[cfg(test)]
 async fn writer_member(
     records: &ControlRecords, pool: &Pool, writer: [u8; 32], wall: &dyn WallClock, budget: &DispatchBudget,
@@ -412,7 +423,6 @@ async fn writer_member(
 impl FenceRebuildPools for PoolRecovery<'_> {
     async fn homes(&self) -> Result<Vec<FenceHome>> {
         let records = self.plane.desk.records();
-        let cell = self.plane.desk.cell();
         let hot: Vec<_> = self.observed_homes().await?.into_iter()
             .filter_map(|home| match &home.observed.head.value {
                 Head::Hot { genesis, .. } => Some((home.pool, home.database, home.observed.writer_epoch, genesis.writer)),
@@ -427,15 +437,8 @@ impl FenceRebuildPools for PoolRecovery<'_> {
             }
         }
         let now = rtdb_cell_records::timing::wall_millis(self.plane.wall.as_ref());
-        let mut checks = stream::iter(hot).map(|(pool, database, writer_epoch, writer)| async move {
-            let route = self.budget.run(records.read_route(cell, Db(database.uuid()))).await
-                .ok_or_else(registers_unavailable)??;
-            if route.is_none_or(|route| route.value.pool != pool) { return Ok(None); }
-            Ok::<_, Anomaly>(Some((pool, database, writer_epoch, writer)))
-        }).buffered(RECOVERY_HEAD_READS);
-        let mut homes = Vec::new();
-        while let Some(checked) = checks.next().await {
-            let Some((pool, database, writer_epoch, writer)) = checked? else { continue };
+        // The head alone says where the writer is. A route is published after a move and after a birth.
+        Ok(hot.into_iter().map(|(pool, database, writer_epoch, writer)| {
             let status = views.get(&pool).and_then(|view| view.as_ref())
                 .map_or(MemberStatus::Unknown, |view| view.by_writer_key(writer, now));
             let presence = match status {
@@ -443,9 +446,8 @@ impl FenceRebuildPools for PoolRecovery<'_> {
                 MemberStatus::Absent => FenceHomePresence::Absent,
                 MemberStatus::Unknown => FenceHomePresence::Unknown,
             };
-            homes.push(FenceHome { pool, database, writer_epoch, presence });
-        }
-        Ok(homes)
+            FenceHome { pool, database, writer_epoch, presence }
+        }).collect())
     }
 
     async fn drain(&self, home: &FenceHome, namespace: FenceNamespace, rebuild: Uuid) -> Result<Lsn> {
@@ -500,15 +502,10 @@ impl FenceRebuildPools for PoolRecovery<'_> {
     }
 
     async fn census_enrollments(&self, namespace: FenceNamespace) -> Result<Vec<FenceEnrollment>> {
-        let records = self.plane.desk.records();
-        let cell = self.plane.desk.cell();
         let candidates: Vec<_> = self.observed_homes().await?.into_iter()
             .filter(|home| !matches!(home.observed.head.value, Head::End { .. }))
             .collect();
         let mut scans = stream::iter(candidates).map(|home| async move {
-            let route = self.budget.run(records.read_route(cell, Db(home.database.uuid()))).await
-                .ok_or_else(registers_unavailable)??;
-            if route.is_some_and(|route| route.value.pool != home.pool) { return Ok(Vec::new()); }
             let mut found = Vec::new();
             let mut after = None;
             loop {
@@ -543,24 +540,12 @@ impl FenceRebuildPools for PoolRecovery<'_> {
         let mut checks = stream::iter(observed).map(|home| async move {
             let route = self.budget.run(records.read_route(cell, Db(home.database.uuid()))).await
                 .ok_or_else(registers_unavailable)??;
-            let routed = match route {
-                Some(route) if route.value.pool != home.pool => return Ok::<_, Anomaly>(None),
-                Some(_) => true,
-                None => false,
-            };
-            let (pool, writer_epoch) = (home.pool, home.observed.writer_epoch.0);
-            let standing = match home.observed.head.value {
-                Head::End { .. } => MemberStanding::Ended { pool },
-                Head::Hot { .. } | Head::Cold(_) if routed => MemberStanding::Routed { pool, writer_epoch },
-                Head::Hot { .. } | Head::Cold(_) => MemberStanding::Unrouted { pool, writer_epoch },
-            };
-            Ok(Some((home.database, standing)))
+            Ok::<_, Anomaly>((home.database, standing_of(&home.observed, home.pool, route.is_some())))
         }).buffered(RECOVERY_HEAD_READS);
         let mut standings = BTreeMap::new();
         while let Some(checked) = checks.next().await {
-            if let Some((database, standing)) = checked? && standings.insert(database, standing).is_some() {
-                return Err(invalid_record());
-            }
+            let (database, standing) = checked?;
+            if standings.insert(database, standing).is_some() { return Err(invalid_record()); }
         }
         Ok(standings)
     }
@@ -577,8 +562,26 @@ impl FenceRebuildPools for PoolRecovery<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use logkeeper_contract::{ColdImage, Cut, EMPTY_CHAIN, HeadVersion, RootBasis, Versioned};
     use rtdb_blob::{StorageRoot, memory::MemoryBlobStore};
     use rtdb_effects::deterministic::{CallFault, CallRule, DeterministicEffects, FaultPlan, Occurrence, ProcessIdentity, Seed};
+
+    /// During a move the head names the destination and the route still names the source.
+    #[test]
+    fn a_member_with_a_head_is_never_unborn() {
+        let head = Versioned {
+            pool: logkeeper_testkit::test_pool("destination"),
+            version: HeadVersion(8), annex: Default::default(),
+            value: Head::Cold(ColdImage {
+                cut: Cut { through: Lsn(7), chain: EMPTY_CHAIN, last_masking: Lsn(0) },
+                root: Default::default(), basis: RootBasis::Empty,
+            }),
+        };
+        let observed = HeadObservation::from_parts(head, rtdb_value::coord::WriterEpoch(6), HeadVersion(8), Default::default());
+        let pool = Pool::new("destination");
+        assert_eq!(standing_of(&observed, pool.clone(), true), MemberStanding::Routed { pool: pool.clone(), writer_epoch: 6 });
+        assert_eq!(standing_of(&observed, pool.clone(), false), MemberStanding::Unrouted { pool, writer_epoch: 6 });
+    }
 
     #[test]
     fn recovery_membership_reads_spend_the_same_caller_budget() {

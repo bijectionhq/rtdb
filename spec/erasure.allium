@@ -1474,6 +1474,7 @@ rule FamilyEraseCompletesInTwoPhases {
 -- The issuer arms Home router retirement for a recorded erase naming router models.
 -- A router due wakes a cold writer, and a repeated due accepts the existing witness.
 -- A missing witness leaves the due eligible, and settlement requires the issuer's confirmed retirement after the erase cut for every named model.
+-- An erase whose ledger entry the pool cannot see still owes its router retirement, and only a retired entry owes none.
 
 -- Before the first family birth in a storage domain, commission local-only history or the immutable recovery bucket by create-only put.
 -- A retry of an existing birth, descendant admission, writer move, image import and erase publication require the same recorded medium.

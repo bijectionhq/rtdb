@@ -4,6 +4,7 @@
 //! arms that in its own queue. So a pool with wrong or stolen credentials can at worst cause runs that find nothing to do.
 
 use super::*;
+use crate::node_dues::{LedgerSays, ledger_says};
 use rtdb_cell_due::asked_dues::{AskedDues, AskedFollowUp, AskedWork, WORKS_PER_REQUEST};
 use rtdb_cell_due::asked_step::{Asker, closes_hold, may_ask};
 use rtdb_cell_due::database_dues::DatabaseDue;
@@ -119,13 +120,12 @@ impl Seats {
         let issuer = Db(purpose.issuer(database));
         let unknown = || Anomaly::from_code(Kind::Busy(BusyKind::Busy).code(),
             format!("This pool's records do not show the erase of {issuer} at {position} that {database} is to follow up"));
-        let entry = match rtdb_erase_ledger::erase_ledger::written_entry(
+        let entry = match ledger_says(rtdb_erase_ledger::erase_ledger::written_entry(
             opener.store().as_ref(), opener.domain_name(), issuer.0, position,
-        ).await {
-            Ok(Some(entry)) => entry,
-            Ok(None) => return Err(unknown()),
-            Err(error) if error.code == rtdb_erase_ledger::errors::ERASE_RETIRED => return Ok(None),
-            Err(error) => return Err(error),
+        ).await)? {
+            LedgerSays::Entry(entry) => entry,
+            LedgerSays::Unshown => return Err(unknown()),
+            LedgerSays::Retired => return Ok(None),
         };
         if let AskedFollowUp::DestroyFrames { member } = purpose && member != database.0 {
             let evidence = EraseProgressRecords::new(opener.store().as_ref(), opener.domain_name()).evidence(issuer.0, position).await?;

@@ -212,6 +212,9 @@ A row can name several functions that ask one question.
 | `cell-records/src/standing/mod.rs` | `SuspensionId::admit_resume` | another epoch as `Gone` | Did the named suspension end for good? | fixed | `Gone` is said only of an epoch that a resume or a restore retired. Before, every other epoch than the standing one was `Gone`. Now it is `Suspended` with the epoch that stands. |
 | `cell/src/lifecycle/desk/operations.rs` | `execute_selected_route_move` | five refusals as a question | Must this move stay refused? | safe | The source judges its standing under the turn and records the refusal first. Otherwise the first error is returned. |
 | `cell/src/agent/key_watch.rs` | `look_at_key`, `leave_without_key` | `.is_ok()`, `Err(_)` | Can this node, or its successor, read the segment key? | safe | The seat is given up only when the successor proved that it can. |
+| `cell/src/control/fence_recovery.rs` | `homes`, `census_enrollments`, `standings` | another pool in the route as "no home" | Is this member born, and does a writer hold its fences? | fixed | Only the head says so. A move writes its head before its route, so a member in a move was recorded as unborn and its directory was left out. |
+| `cell/src/node_dues.rs` | `after_erase_owed` | absent ledger entry as "nothing owed" | Does the erase still owe a router retirement? | fixed | Only a retired entry owes none (`ledger_says`). Before, an entry that was not shown settled the due for good, and a retired one kept it for ever. |
+| `cell/src/node_dues.rs` | `run_app_due` | `Done` for work that nobody ran | Did the application's due run? | fixed | No application is mounted, so a due of one is refused and stays. |
 | `cell/src/lifecycle/region_recovery/enrollment.rs` | `check` | `Err(_) => Unreachable` | Does this cell still have the writer generation? | safe | The write is refused, and its outcome is not claimed. |
 
 ### Cell records and timers

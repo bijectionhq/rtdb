@@ -54,7 +54,7 @@ pub trait FenceRebuildPools: Send + Sync {
     /// An observed head whose directory cannot be read refuses the census unsettled; none is omitted.
     async fn census_enrollments(&self, namespace: FenceNamespace) -> Result<Vec<FenceEnrollment>>;
 
-    /// The standing of every observed head the Cell's route does not place elsewhere, by database.
+    /// The standing of every observed head, by database, in the pool that the head names.
     /// A database with no observed head is absent from the answer.
     async fn standings(&self) -> Result<BTreeMap<DatabaseId, MemberStanding>>;
 

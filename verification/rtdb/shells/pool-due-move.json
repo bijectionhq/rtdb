@@ -112,7 +112,7 @@
       ],
       "require": {
         "every refusal before the right is proved is the same one": "let asker = match self\\.asker\\(from, asked\\)\\.await \\{\\s*Ok\\(asker\\) if may_ask\\(asker\\) => asker,\\s*Ok\\(asker\\) => \\{[\\s\\S]*?return Err\\(crate::peer::unauthenticated\\(\\)\\);\\s*\\}\\s*Err\\(error\\) => \\{[\\s\\S]*?return Err\\(crate::peer::unauthenticated\\(\\)\\);\\s*\\}\\s*\\};\\s*if self\\.disposed\\(asked\\.database\\)\\.await\\? \\{ return Ok\\(\\(\\)\\); \\}",
-        "a follow-up without a written ledger entry is an error and not a finished one": "Ok\\(None\\) => return Err\\(unknown\\(\\)\\),\\s*Err\\(error\\) if error\\.code == rtdb_erase_ledger::errors::ERASE_RETIRED => return Ok\\(None\\),"
+        "a follow-up without a written ledger entry is an error and not a finished one": "LedgerSays::Unshown => return Err\\(unknown\\(\\)\\),\\s*LedgerSays::Retired => return Ok\\(None\\),"
       }
     },
     {

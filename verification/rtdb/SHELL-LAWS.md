@@ -6423,7 +6423,8 @@ The rebuild freezes a complete member census before publication, and `Operator.D
 | `tenure-fences` · the admitted operator passes the same deadline into the rebuild | **REBOUND** | Binds `ControlPlane::rebuild_fence_lineage`: the permit is admitted before the rebuild, which receives the thirty-minute budget. Mutants drop the admission or pass a standard budget. The framed lineage-derivation mutant is GONE BY DESIGN with the framed arm; the identity now comes from the census binding. |
 | `tenure-fences` · an expired directory lookup cannot turn into a partial success | **REBOUND** | Binds the same expiry check ahead of the census directory match in `census_enrollments`. |
 | `tenure-fences` · an unreadable member directory refuses the census instead of omitting the member | **ADDED, STRENGTHENED** | The old projection skipped an unreadable data log. Mutant: an unreadable page yields an empty directory. |
-| `tenure-fences` · the census reads every born head the route does not place elsewhere, routed or not | **ADDED** | Mutant: skip unrouted heads. |
+| `tenure-fences` · the census reads every head that has not ended, wherever its route points | **ADDED** | Mutant: skip the heads of another pool. |
+| `tenure-fences` · a head in another pool than its route is a born member | **ADDED** | Mutant: read a route to another pool as none. |
 | `tenure-fences` · every operator fence call is authorized for its exact lineage before any effect and re-advanced before release | **ADDED** | Mutant: release a disposal answer without advancing the permit. |
 | `tenure-fences` · an operator fence operation targets the named lineage and only a census read is a read | **ADDED** | Mutant: classify a disposal as a read. |
 | `tenure-fences` · a census disposal drops at the frozen writer epoch under a receipt key fixed by the rebuild and database | **ADDED** | Mutant: a fresh random receipt key per retry. |
