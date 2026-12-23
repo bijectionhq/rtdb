@@ -1,0 +1,68 @@
+{
+  "summary": "Which stored changes a read shows. A read holds the files of a later head, so one function hides what came after its position or its time, shows every erase and the read's own staged writes, and another one lets a read stop only at a time that the history holds.",
+  "caller_sources": [
+    "rust/crates/fold-persisted/src/snapshot/snapshot.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::read_caps::ReadCaps::admits": "rust/crates/fold-persisted/src/snapshot/read_caps.rs",
+    "proof::read_caps::ReadCaps::lowered": "rust/crates/fold-persisted/src/snapshot/read_caps.rs",
+    "proof::read_caps::check_time": "rust/crates/fold-persisted/src/snapshot/read_caps.rs",
+    "proof::laws::a_cut_hides_what_came_after_it_and_no_erase": "verification/verus/read_caps/laws.rs"
+  },
+  "controls": {
+    "an_erase_above_the_cap_is_hidden": {
+      "defect": "A read of an old cut answers a row that was erased later.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/snapshot/read_caps.rs",
+          "find": "if change.erase || (positioned && timed)",
+          "replace": "if positioned && timed"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/snapshot/read_caps.rs",
+          "function": "ReadCaps::admits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_later_cap_replaces_a_lower_one": {
+      "defect": "A second cut raises the first one.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/snapshot/read_caps.rs",
+          "find": "if held.0 < position.0 { held } else { position }",
+          "replace": "if held.0 < position.0 { position } else { held }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/snapshot/read_caps.rs",
+          "function": "ReadCaps::lowered",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_read_stops_past_the_head": {
+      "defect": "A read is admitted at a time that the head has not reached.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/snapshot/read_caps.rs",
+          "find": "if cap.0 <= head.0 { Ok(()) } else { Err(OutOfHistory::PastHead) }",
+          "replace": "Ok(())"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/snapshot/read_caps.rs",
+          "function": "check_time",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

@@ -6,6 +6,7 @@ use std::{any::Any, borrow::Cow};
 use rtdb_value::byte_sum::ByteSum;
 use crate::snapshot::hold::{ReadHolds, SnapshotMemos};
 use crate::snapshot::{ShownRows, TableDrops};
+use crate::snapshot::read_caps::{check_time, Change, OutOfHistory, ReadCaps};
 
 use {
     rtdb_value::{error::{Anomaly, Result}, logical::LogicalType, id::{StatsSeed, TableIids, TableRef}, timestamp::Timestamp, coord::Version, position::TransactionKey},
@@ -61,10 +62,9 @@ struct VisibleState {
     layered: BTreeMap<TableRef, Vec<LayeredTable>>,
     staged_times: imbl::OrdMap<u64, Timestamp>,
     basis: Option<TransactionKey>,
-    system_time_cap: Option<Timestamp>,
+    caps: ReadCaps,
     /// The time of the transaction whose own writes this snapshot layers, set before its first write.
     transaction_time: Option<Timestamp>,
-    position_cap: Option<Version>,
     /// The history floor the read law admitted this snapshot above: no cap may lower it below, and no query reads a
     /// version that ended at or below it.
     read_floor: Timestamp,
@@ -100,9 +100,8 @@ impl Clone for VisibleState {
             layered: self.layered.clone(),
             staged_times: self.staged_times.clone(),
             basis: self.basis,
-            system_time_cap: self.system_time_cap,
+            caps: self.caps,
             transaction_time: self.transaction_time,
-            position_cap: self.position_cap,
             read_floor: self.read_floor,
             lineage_keys: self.lineage_keys.clone(),
             erased: Arc::clone(&self.erased),
@@ -143,11 +142,11 @@ pub struct Snapshot {
 impl Snapshot {
     pub fn new(trie_catalog: Arc<TrieCatalog>, table_catalog: Arc<TableCatalog>, live: Arc<LiveIndex>, lineage_keys: LineageKeys) -> Self {
         let basis = live.latest_completed_tx();
-        let system_time_cap = basis.map(|key| key.system_time);
+        let caps = ReadCaps { position: None, time: basis.map(|key| key.system_time) };
         Self {
             visible: Arc::new(VisibleState {
                 trie_catalog, table_catalog, durable: live, layered: BTreeMap::new(), staged_times: imbl::OrdMap::new(),
-                basis, system_time_cap, transaction_time: None, position_cap: None, read_floor: Timestamp::MIN, lineage_keys, erased: LineageErasures::none(),
+                basis, caps, transaction_time: None, read_floor: Timestamp::MIN, lineage_keys, erased: LineageErasures::none(),
                 total_clearance: Ok(Default::default()), label_columns: Arc::default(), drops: None, remask: None, memos: SnapshotMemos::default(),
             }),
             cold_successors: Arc::new(rtdb_catalog::NoSuccessors),
@@ -341,9 +340,8 @@ impl Snapshot {
     }
 
     pub(crate) fn admits_index_version(&self, at: u64, time: Timestamp) -> bool {
-        self.visible.staged_times.contains_key(&at) ||
-            (self.visible.position_cap.is_none_or(|cap| at <= cap.0)
-                && self.visible.system_time_cap.is_none_or(|cap| time <= cap))
+        self.visible.caps.admits(Change { position: Some(at), time: Some(time), erase: false },
+            || self.visible.staged_times.contains_key(&at))
     }
 
     pub(crate) fn private_write_basis(&self, table: &TableRef) -> Option<TransactionKey> {
@@ -356,29 +354,27 @@ impl Snapshot {
         self.index_overlays(key).all(|section| section.is_some())
     }
 
-    pub fn system_time_cap(&self) -> Option<Timestamp> { self.visible.system_time_cap }
+    pub fn system_time_cap(&self) -> Option<Timestamp> { self.visible.caps.time }
 
     /// The time an open transaction decides at, where this is its own read and no earlier cap narrows it.
     /// It is later than the cut the read was admitted at, whether or not the transaction has written yet.
     pub fn transaction_time(&self) -> Option<Timestamp> {
-        self.visible.transaction_time.filter(|_| self.visible.system_time_cap == self.visible.transaction_time)
+        self.visible.transaction_time.filter(|_| self.visible.caps.time == self.visible.transaction_time)
     }
 
     pub(crate) fn with_position_cap(mut self, cap: Version) -> Self {
-        let cap = Some(self.visible.position_cap.map_or(cap, |held| held.min(cap)));
-        if self.visible.position_cap != cap {
-            self.visible = Arc::new(VisibleState { position_cap: cap, ..(*self.visible).clone() });
+        let caps = self.visible.caps.lowered(cap);
+        if self.visible.caps != caps {
+            self.visible = Arc::new(VisibleState { caps, ..(*self.visible).clone() });
         }
         self
     }
 
     /// An exact captured cut limits durable assertions; erases and this read's own overlays have separate admission.
     pub fn admits_event_position(&self, event: &rtdb_value::time::EventHeader) -> bool {
-        event.op == rtdb_value::time::EventOp::Erase || self.visible.position_cap.is_none_or(|cap| {
-            event.position.and_then(|position| u64::try_from(position.transaction.0).ok()).is_none_or(|position| {
-                position <= cap.0 || self.visible.staged_times.contains_key(&position)
-            })
-        })
+        let position = event.position.and_then(|position| u64::try_from(position.transaction.0).ok());
+        let change = Change { position, time: None, erase: event.op == rtdb_value::time::EventOp::Erase };
+        self.visible.caps.admits(change, || position.is_some_and(|position| self.visible.staged_times.contains_key(&position)))
     }
     pub fn with_read_floor(mut self, floor: Timestamp) -> Self {
         if self.visible.read_floor != floor {
@@ -423,20 +419,18 @@ impl Snapshot {
 
     /// Validate a proposed or already installed cap against this generation.
     pub fn check_system_time_cap(&self, cap: Option<Timestamp>) -> Result<()> {
-        if let Some(cap) = cap && cap < self.visible.read_floor {
-            return Err(super::history_window(self.visible.read_floor));
-        }
-        if cap.is_some_and(|cap| self.visible.basis.is_none_or(|basis| cap > basis.system_time)) {
-            return Err(Anomaly::from_code(crate::errors::FUTURE_READ_BASIS, "Query basis exceeds the captured partition head"));
-        }
-        Ok(())
+        let floor = self.visible.read_floor;
+        check_time(cap, floor, self.visible.basis.map(|basis| basis.system_time)).map_err(|out| match out {
+            OutOfHistory::BelowFloor => super::history_window(floor),
+            OutOfHistory::PastHead => Anomaly::from_code(crate::errors::FUTURE_READ_BASIS, "Query basis exceeds the captured partition head"),
+        })
     }
 
     /// Keeps this generation's catalog and live buffers. `None` leaves system time uncapped.
     pub fn with_system_time_cap(mut self, cap: Option<Timestamp>) -> Result<Self> {
         self.check_system_time_cap(cap)?;
-        if self.visible.system_time_cap != cap {
-            self.mutate_visible(|visible| { visible.system_time_cap = cap; Ok(()) })?;
+        if self.visible.caps.time != cap {
+            self.mutate_visible(|visible| { visible.caps.time = cap; Ok(()) })?;
         }
         Ok(self)
     }
@@ -623,7 +617,7 @@ impl Snapshot {
                 visible.staged_times.insert(position, tx_key.system_time);
             }
             visible.basis = Some(tx_key);
-            visible.system_time_cap = Some(tx_key.system_time);
+            visible.caps.time = Some(tx_key.system_time);
             visible.transaction_time = Some(tx_key.system_time);
             Ok(())
         })?;
@@ -662,7 +656,7 @@ impl Snapshot {
             }
             // The clock that ordered the writes gives the basis, so the two cannot part.
             visible.basis = visible.durable.latest_completed_tx();
-            visible.system_time_cap = Some(last.tx_key().system_time);
+            visible.caps.time = Some(last.tx_key().system_time);
             Ok(())
         })?;
         Ok(next)
@@ -732,7 +726,7 @@ impl Snapshot {
                     .map_err(|error| Anomaly::from_code(crate::errors::QUERY_BASIS, error.to_string()))?;
                 visible.staged_times.insert(position, tx.system_time);
                 visible.basis = Some(tx);
-                visible.system_time_cap = Some(tx.system_time);
+                visible.caps.time = Some(tx.system_time);
                 return Ok(());
             }
             // Coalesce multi-write staged suffixes into one LiveTable per touched table,
@@ -755,7 +749,7 @@ impl Snapshot {
                 }
                 visible.staged_times.insert(position, tx.system_time);
                 visible.basis = Some(tx);
-                visible.system_time_cap = Some(tx.system_time);
+                visible.caps.time = Some(tx.system_time);
             }
             for (table, (table_writes, source_writes)) in by_table {
                 let coalesced = LiveTable::new(table.clone(), rtdb_format::trie::TrieConfig::default())

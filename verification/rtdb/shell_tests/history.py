@@ -1057,8 +1057,8 @@ class HistoryShellTests(ShellCase):
              ("Some(_) | None => snapshot,",
               "Some(time) => snapshot.with_system_time_cap(Some(time))?,\n                        None => snapshot.with_system_time_cap(Some(Timestamp::MIN))?,")),
             ("Snapshot refuses a supplied time above its transaction head even for an empty fold",
-             "cap.is_some_and(|cap| self.visible.basis.is_none_or(|basis| cap > basis.system_time))",
-             ("cap.is_some_and(|cap| self.visible.basis.is_some_and(|basis| cap > basis.system_time))", "false")),
+             "check_time(cap, floor, self.visible.basis.map(|basis| basis.system_time))",
+             ("check_time(cap, floor, cap)", "check_time(None, floor, None)")),
         ):
             self.check_rejected_replacements("version-time", law, original, mutants)
 

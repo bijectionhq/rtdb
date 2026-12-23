@@ -389,7 +389,7 @@
         "rust/crates/fold-persisted/src/snapshot/snapshot.rs"
       ],
       "require": {
-        "Snapshot refuses a supplied time above its transaction head even for an empty fold": "if cap\\.is_some_and\\(\\|cap\\| self\\.visible\\.basis\\.is_none_or\\(\\|basis\\| cap > basis\\.system_time\\)\\) \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::FUTURE_READ_BASIS,"
+        "Snapshot refuses a supplied time above its transaction head even for an empty fold": "check_time\\(cap, floor, self\\.visible\\.basis\\.map\\(\\|basis\\| basis\\.system_time\\)\\)\\.map_err\\([\\s\\S]*?OutOfHistory::PastHead => Anomaly::from_code\\(crate::errors::FUTURE_READ_BASIS,"
       }
     },
     {

@@ -1,6 +1,7 @@
 mod basis;
 mod drops;
 mod hold;
+mod read_caps;
 mod snapshot;
 
 pub(crate) use drops::TableDrops;

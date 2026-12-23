@@ -343,7 +343,7 @@ class ReadShellTests(ShellCase):
             ("private segments layer over the observed base",
              "buffer.snapshot_over(base.snapshot())", "buffer.snapshot()"),
             ("even an empty segment map installs the transaction key and cap",
-             "visible.system_time_cap = Some(tx_key.system_time);", "visible.system_time_cap = None;"),
+             "visible.caps.time = Some(tx_key.system_time);", "visible.caps.time = None;"),
             ("the live batch supplies private writes and finishes against its durable claim",
              "basis: base.cut().basis,", "basis: latest.cut().basis,"),
             ("one staged batch supplies the overlay, base observation, clock and claim recorder",

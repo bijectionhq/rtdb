@@ -4030,6 +4030,13 @@ verification/verus/first_expiry/laws.rs	-	verus	keep	r-w1-core	what the first ex
 verification/verus/first_expiry/laws.rs	first_expiry	verus	keep	r-w1-core	what the first expiry of a selection says of the stored rows	design	active
 verification/verus/first_expiry/proof.rs	-	verus	keep	r-w1-core	what the first expiry of a selection says of the stored rows	design	active
 verification/verus/first_expiry/proof.rs	first_expiry	verus	keep	r-w1-core	what the first expiry of a selection says of the stored rows	design	active
+rust/crates/fold-persisted/src/snapshot/read_caps.rs	read_caps	verus	keep	r-w2-fold	which stored changes a read shows under its position and time, and where it can stop	design	active
+verification/verus/read_caps/area.json	-	verus	keep	r-w2-fold	which stored changes a read shows under its position and time, and where it can stop	design	active
+verification/verus/read_caps/area.json	read_caps	verus	keep	r-w2-fold	which stored changes a read shows under its position and time, and where it can stop	design	active
+verification/verus/read_caps/laws.rs	-	verus	keep	r-w2-fold	which stored changes a read shows under its position and time, and where it can stop	design	active
+verification/verus/read_caps/laws.rs	read_caps	verus	keep	r-w2-fold	which stored changes a read shows under its position and time, and where it can stop	design	active
+verification/verus/read_caps/proof.rs	-	verus	keep	r-w2-fold	which stored changes a read shows under its position and time, and where it can stop	design	active
+verification/verus/read_caps/proof.rs	read_caps	verus	keep	r-w2-fold	which stored changes a read shows under its position and time, and where it can stop	design	active
 rust/crates/typed/src/judge/fence/claims.rs	fence_claims	verus	keep	r-w1-core	whether every fence claim of a submission stands	design	active
 verification/verus/fence_claims/area.json	-	verus	keep	r-w1-core	whether every fence claim of a submission stands	design	active
 verification/verus/fence_claims/area.json	fence_claims	verus	keep	r-w1-core	whether every fence claim of a submission stands	design	active

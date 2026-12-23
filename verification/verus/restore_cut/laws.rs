@@ -19,7 +19,7 @@ fn a_restore_undoes_exactly_what_came_after_its_batch(
             (covers(span, (#[trigger] line[i]).0) <==> restore.position < line[i].0));
         assert(!covers(span, restore.at) && !covers(span, restore.position));
         assert(restore.commit is Some ==> forall|i: int| 0 <= i < line.len() ==>
-            (#[trigger] line[i]).1 < restore.commit->0.0);
+            (#[trigger] line[i]).1 < restore.commit->Some_0.0);
     }
 }
 
