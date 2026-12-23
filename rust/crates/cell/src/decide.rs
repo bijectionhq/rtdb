@@ -8,10 +8,8 @@ use std::collections::BTreeSet;
 use std::time::Duration;
 
 use bytes::Bytes;
-use rtdb_lineage::lineage::ChildBirth;
 use rtdb_store::register::{Db, Pool};
 use rtdb_cell_records::records::HistoryPolicy;
-use rtdb_value::coord::Version;
 use logkeeper_contract::{
     DurablePoint, EndCause, Ending, Head, HeadVersion, IdentityVerifier, KeyDigest, Lsn, Next, PoolId,
     Predecessor, Replication, RootBasis, SegmentGenesis, SegmentId, SegmentRef, Versioned,
@@ -29,6 +27,7 @@ pub use crate::lifecycle::wake_step::{Reseal, keeps_writer, reseal};
 mod continued;
 pub use continued::Continued;
 mod quiet_window;
+pub(crate) mod terminal_step;
 pub use quiet_window::QuietWindow;
 
 pub(crate) fn pool_of(id: &PoolId) -> Pool { Pool::new(id.name.as_str()) }
@@ -306,35 +305,6 @@ pub fn parked_segment(head: &Head, me: KeyDigest) -> Option<SegmentRef> {
 
 // -------------------------------------------------------------------------------------------------
 // Terminal seal (TERM-v1)
-
-/// A terminal order compares the entire time option, including an absent cut time.
-pub fn expected_time_holds(expected: Option<i64>, recorded: Option<i64>) -> bool { expected == recorded }
-
-/// What TERM-v1's successor check answers.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SuccessorFork {
-    /// A direct fork of the sealed database at the expected cut.
-    At,
-    /// Not one; `fork` is its own cut in the sealed database, position and as-of time, when it forks it at all.
-    NotAt { fork: Option<(u64, Option<i64>)> },
-    /// Its cut is not recorded in this domain: refused, retryable ([`successor_unrecorded`]).
-    Unrecorded,
-}
-
-/// The successor check over what the lineage manifests record of the successor's birth, read wherever it is placed.
-/// A fork at the expected position passes unless it read the parent as of a time before the expected head's.
-pub fn successor_fork(birth: ChildBirth, expected: Version, time_micros: Option<i64>) -> SuccessorFork {
-    match birth {
-        ChildBirth::Forked { at, as_of }
-            if Version(at) == expected && as_of.is_none_or(|as_of| time_micros.is_none_or(|time| as_of >= time)) =>
-        {
-            SuccessorFork::At
-        }
-        ChildBirth::Forked { at, as_of } => SuccessorFork::NotAt { fork: Some((at, as_of)) },
-        ChildBirth::NotForked => SuccessorFork::NotAt { fork: None },
-        ChildBirth::Unrecorded => SuccessorFork::Unrecorded,
-    }
-}
 
 pub fn successor_unrecorded(successor: Db) -> Anomaly {
     Anomaly::from_code(rtdb_cell_records::errors::TERMINAL_SUCCESSOR_UNRECORDED, format!(

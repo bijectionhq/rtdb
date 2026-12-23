@@ -10,7 +10,7 @@ use rtdb_lineage::lineage::ChildBirth;
 use rtdb_value::error::{Anomaly, Result};
 
 use super::{Seats, head_moved};
-use crate::decide::{self, SuccessorFork};
+use crate::decide::{self, terminal_step::{expected_time_holds, forks_at}};
 use rtdb_cell_records::records::TerminalSealEvidenceRecord;
 
 fn terminal_cut_at(observed: &HeadObservation, expected: Lsn) -> Option<RecordedCut> {
@@ -70,7 +70,7 @@ impl Seats {
         } else {
             reader.restore_cap_time(version).await?.map(|time| time.0)
         };
-        if !decide::expected_time_holds(evidence.cut_time_micros, recorded) {
+        if !expected_time_holds(evidence.cut_time_micros, recorded) {
             return Err(Anomaly::from_code(rtdb_log::errors::HEAD_MOVED, format!("{db}'s cut time does not match expected time")));
         }
         if !evidence.is_split() {
@@ -82,10 +82,10 @@ impl Seats {
                 successor.0,
             )
             .await?;
-            return match decide::successor_fork(birth, version, evidence.cut_time_micros) {
-                SuccessorFork::At => Ok(()),
-                SuccessorFork::NotAt { .. } => Err(Anomaly::from_code(rtdb_cell_records::errors::NOT_FORKED_AT, format!("{successor} is not a direct fork of {db} at version {}", version.0))),
-                SuccessorFork::Unrecorded => Err(decide::successor_unrecorded(successor)),
+            return match birth {
+                ChildBirth::Forked { at, as_of } if forks_at(at, as_of, version.0, evidence.cut_time_micros) => Ok(()),
+                ChildBirth::Forked { .. } | ChildBirth::NotForked => Err(Anomaly::from_code(rtdb_cell_records::errors::NOT_FORKED_AT, format!("{successor} is not a direct fork of {db} at version {}", version.0))),
+                ChildBirth::Unrecorded => Err(decide::successor_unrecorded(successor)),
             };
         }
 

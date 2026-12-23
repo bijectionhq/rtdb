@@ -434,28 +434,7 @@ async fn a_refused_resend_after_an_unknown_end_is_settled_by_the_head() {
 }
 
 #[test]
-fn the_expected_time_holds_only_when_it_is_the_time_read_absence_included() {
-    assert!(expected_time_holds(None, None), "a cut at which no batch assigned a time expects none");
-    assert!(expected_time_holds(Some(700), Some(700)));
-    assert!(!expected_time_holds(Some(700), None), "a time where none was assigned");
-    assert!(!expected_time_holds(None, Some(700)), "no time where one was assigned");
-    assert!(!expected_time_holds(Some(700), Some(701)));
-}
-
-#[test]
-fn a_successor_passes_only_as_a_direct_fork_at_the_expected_cut() {
-    let expected = Version(47);
-    let forked = |at, as_of| ChildBirth::Forked { at, as_of };
-    assert_eq!(successor_fork(forked(47, None), expected, Some(700)), SuccessorFork::At);
-    assert_eq!(successor_fork(forked(47, Some(700)), expected, Some(700)), SuccessorFork::At, "as of the expected head's own time");
-    assert_eq!(successor_fork(forked(47, Some(699)), expected, Some(700)), SuccessorFork::NotAt { fork: Some((47, Some(699))) },
-        "as of a time before the expected head's misses what it recorded last");
-    assert_eq!(successor_fork(forked(7, None), expected, Some(700)), SuccessorFork::NotAt { fork: Some((7, None)) }, "the physical terminal LSN cannot stand in for the selected version");
-    assert_eq!(successor_fork(forked(49, None), expected, Some(700)), SuccessorFork::NotAt { fork: Some((49, None)) }, "a later fork");
-    assert_eq!(successor_fork(ChildBirth::NotForked, expected, Some(700)), SuccessorFork::NotAt { fork: None });
-    assert_eq!(successor_fork(ChildBirth::Unrecorded, expected, Some(700)), SuccessorFork::Unrecorded);
-
-    assert_eq!(successor_fork(forked(47, Some(1)), expected, None), SuccessorFork::At, "no batch time for an as-of cut to miss");
+fn a_successor_with_no_recorded_cut_is_refused_for_a_retry() {
     assert_eq!(successor_unrecorded(db(2)).category(), rtdb_value::error::AnomalyCategory::Unavailable, "retryable");
     assert_eq!(successor_unrecorded(db(2)).code, rtdb_cell_records::errors::TERMINAL_SUCCESSOR_UNRECORDED);
 }

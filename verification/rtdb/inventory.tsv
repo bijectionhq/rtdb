@@ -3974,6 +3974,13 @@ verification/verus/log_relief/laws.rs	-	verus	keep	r-w1-core	RTDB.Writer.LogReli
 verification/verus/log_relief/laws.rs	log_relief	verus	keep	r-w1-core	RTDB.Writer.LogRelief relief/settles/releases: the next step that releases retained log from ten facts of the load (log_relief)	design	active
 verification/verus/log_relief/proof.rs	-	verus	keep	r-w1-core	RTDB.Writer.LogRelief relief/settles/releases: the next step that releases retained log from ten facts of the load (log_relief)	design	active
 verification/verus/log_relief/proof.rs	log_relief	verus	keep	r-w1-core	RTDB.Writer.LogRelief relief/settles/releases: the next step that releases retained log from ten facts of the load (log_relief)	design	active
+rust/crates/cell/src/decide/terminal_step.rs	terminal_step	verus	keep	r-w1-core	What a terminal seal compares before it ends a database in favour of its successor [rtdb-cell]	design	active
+verification/verus/terminal_step/area.json	-	verus	keep	r-w1-core	What a terminal seal compares before it ends a database in favour of its successor [rtdb-cell]	design	active
+verification/verus/terminal_step/area.json	terminal_step	verus	keep	r-w1-core	What a terminal seal compares before it ends a database in favour of its successor [rtdb-cell]	design	active
+verification/verus/terminal_step/laws.rs	-	verus	keep	r-w1-core	What a terminal seal compares before it ends a database in favour of its successor [rtdb-cell]	design	active
+verification/verus/terminal_step/laws.rs	terminal_step	verus	keep	r-w1-core	What a terminal seal compares before it ends a database in favour of its successor [rtdb-cell]	design	active
+verification/verus/terminal_step/proof.rs	-	verus	keep	r-w1-core	What a terminal seal compares before it ends a database in favour of its successor [rtdb-cell]	design	active
+verification/verus/terminal_step/proof.rs	terminal_step	verus	keep	r-w1-core	What a terminal seal compares before it ends a database in favour of its successor [rtdb-cell]	design	active
 rust/crates/format/src/tag_marks.rs	tag_marks	verus	keep	r-w1-core	Tag marks (no Lean rule): a page's marks are the union of its tags' marks, so a page is never skipped for a tag it holds (tag_marks)	design	active
 verification/verus/tag_marks/area.json	-	verus	keep	r-w1-core	Tag marks (no Lean rule): a page's marks are the union of its tags' marks, so a page is never skipped for a tag it holds (tag_marks)	design	active
 verification/verus/tag_marks/area.json	tag_marks	verus	keep	r-w1-core	Tag marks (no Lean rule): a page's marks are the union of its tags' marks, so a page is never skipped for a tag it holds (tag_marks)	design	active

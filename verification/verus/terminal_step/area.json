@@ -1,0 +1,68 @@
+{
+  "summary": "What a terminal seal compares before it ends a database in favour of its successor: the whole optional time of the cut, and that the successor forks the ordered position without reading it as of an earlier time. Which answer each recorded birth gets is a match over an exhaustive enum in the caller.",
+  "caller_sources": [
+    "rust/crates/cell/src/lifecycle/seats/terminal.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::terminal_step::expected_time_holds": "rust/crates/cell/src/decide/terminal_step.rs",
+    "proof::terminal_step::forks_at": "rust/crates/cell/src/decide/terminal_step.rs",
+    "proof::laws::a_passing_fork_is_at_the_ordered_position": "verification/verus/terminal_step/laws.rs",
+    "proof::laws::an_absent_time_meets_only_an_absent_time": "verification/verus/terminal_step/laws.rs"
+  },
+  "controls": {
+    "an_absent_time_meets_any": {
+      "defect": "An order without a time ends a database at a cut that has one.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/decide/terminal_step.rs",
+          "find": "(_, _) => false,",
+          "replace": "(_, _) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/decide/terminal_step.rs",
+          "function": "expected_time_holds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_earlier_as_of_passes": {
+      "defect": "A successor that misses the last batch of the cut passes.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/decide/terminal_step.rs",
+          "find": "(Some(as_of), Some(time)) => as_of >= time,",
+          "replace": "(Some(as_of), Some(time)) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/decide/terminal_step.rs",
+          "function": "forks_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_later_fork_passes": {
+      "defect": "A successor that forks a later position passes.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/decide/terminal_step.rs",
+          "find": "    at == expected && match",
+          "replace": "    at >= expected && match"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/decide/terminal_step.rs",
+          "function": "forks_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
