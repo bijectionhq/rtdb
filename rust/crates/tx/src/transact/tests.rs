@@ -2155,6 +2155,18 @@ pub(super) async fn prepare_typed(
     state: &TransactState, buffers: &Arc<rtdb_unit_store::cache::BufferPool>, request: &GuardedWrite, position: u64,
     authority: Option<WriteAuthority<'_>>,
 ) -> Result<PreparedAppend> {
+    match resolve_typed(state, buffers, request, position, authority).await? {
+        Resolved::Decided(append) => Ok(append),
+        Resolved::Answered(receipt) => panic!("expected an append, got {receipt:?}"),
+        Resolved::NeedReads(_) | Resolved::NotYet { .. } => panic!("the request has its reads and no lower time bound"),
+    }
+}
+
+/// Decides `request` with every read that it needs.
+async fn resolve_typed(
+    state: &TransactState, buffers: &Arc<rtdb_unit_store::cache::BufferPool>, request: &GuardedWrite, position: u64,
+    authority: Option<WriteAuthority<'_>>,
+) -> Result<Resolved> {
     use rtdb_fold_persisted::persisted::{ReadSet, prefetch, read_admission};
 
     let predecessor = state.cut();
@@ -2169,9 +2181,7 @@ pub(super) async fn prepare_typed(
         }?;
         match resolved {
             Resolved::NeedReads(keys) => reads.merge(prefetch(state.head(), buffers, &keys, predecessor, &mut budget).await?)?,
-            Resolved::Decided(append) => return Ok(append),
-            Resolved::Answered(receipt) => panic!("expected an append, got {receipt:?}"),
-            Resolved::NotYet { .. } => panic!("the request has no lower time bound"),
+            resolved => return Ok(resolved),
         }
     }
 }
@@ -2800,6 +2810,88 @@ async fn a_scoped_typed_submit_replays_without_its_request_local_visibility() ->
     let scoped = ReaderScope::scoped(LabelScope { read: [b"low".to_vec()].into(), write: [b"low".to_vec()].into() }).for_decision();
     let request = BoundedSeats::request(2, vec![BoundedSeats::put(1, Some(2), 0)], scoped);
     assert_eq!(seats.adopt_and_replay(&request, 2).await?.outcome, Outcome::Then);
+    Ok(())
+}
+
+/// A log can hold a batch that the judge refuses since: a row with an empty label, and a row put before the drop of its table.
+/// Every path that opens, follows, restores or forks a log checks a record by `Checked::after`, which does not judge.
+#[tokio::test]
+async fn a_recorded_batch_that_the_judge_refuses_since_still_replays() -> Result<()> {
+    use rtdb_typed::judge::BatchOutcome;
+    use rtdb_typed::model::{ColumnDef, ColumnType, TableDef, TableName, Value as Cell};
+    use rtdb_typed::submit::{Evidence, Mutation, Refusal, Term, Write, batch_digest};
+    use rtdb_value::labels::Visibility;
+
+    fn recorded(tx: &ResolvedTransact, writes: &[Write], effects: Vec<Effect>) -> ResolvedTransact {
+        use crate::family::{proto, typed};
+
+        let mut frame = proto::SubmitFrame::decode(tx.adapter_frame().unwrap()).unwrap();
+        let Some(proto::submit_frame::Outcome::Writes(applied)) = &mut frame.outcome else { panic!("an applied batch") };
+        applied.writes = writes.iter().map(typed::write).collect();
+        let bytes = frame.encode_to_vec();
+        let mut tx = tx.clone();
+        let Some(Evidence::Applied { batch_digest: digest, .. }) = &mut tx.receipt.adapter else { panic!("an applied batch") };
+        *digest = batch_digest(&bytes);
+        (tx.adapter_frame, tx.effects, tx.opened) = (Some(bytes), effects, Default::default());
+        tx
+    }
+    fn writes(tx: &ResolvedTransact) -> Vec<Write> {
+        let frame = crate::adapter::SubmitFrame::decode(tx.adapter_frame().unwrap()).unwrap();
+        let BatchOutcome::Writes { writes, .. } = frame.outcome() else { panic!("an applied batch") };
+        writes.clone()
+    }
+
+    let mut seats = BoundedSeats::new().await?;
+    let table = TableName::new("app", "notes").unwrap();
+    let column = |name: &str, ty| ColumnDef { name: name.into(), ty, nullable: true, backfill: None };
+    let governed = Mutation::DefineGoverned {
+        def: TableDef {
+            table: table.clone(),
+            columns: vec![column("label", ColumnType::Binary), column("note", ColumnType::Int64), column("amount", ColumnType::Int64)],
+            indexes: vec![], valid_mode: false.into(), expires: false, place_by: None, domain: None,
+        },
+        visibility: Visibility { column: "label".into() },
+    };
+    let typed = |key, ops| BoundedSeats::request(key, ops, DecisionVisibility::unrestricted());
+    assert_eq!(seats.adopt_and_replay(&typed(2, vec![governed]), 2).await?.outcome, Outcome::Then);
+    let put = |label: &[u8]| {
+        let Mutation::Put { mut row, .. } = BoundedSeats::put(1, None, 1) else { unreachable!() };
+        row.columns.insert("label".into(), Term::Value(Cell::Binary(label.to_vec())));
+        Mutation::Put { table: table.clone(), row }
+    };
+    let dropped = || Mutation::DropTable { table: table.clone(), permit: [7; 32] };
+    let put_record = prepare_typed(&seats.author, &seats.buffers, &typed(3, vec![put(b"team")]), 3, None).await?;
+    let drop_record = prepare_typed(&seats.author, &seats.buffers, &typed(3, vec![dropped()]), 3, None).await?;
+    let (TransactionRecord::Tx(put_tx), TransactionRecord::Tx(drop_tx)) = (put_record.record(), drop_record.record());
+
+    let (mut emptied, mut effects) = (writes(put_tx), put_tx.effects.clone());
+    let [Write::Put { row, .. }] = emptied.as_mut_slice() else { panic!("one put") };
+    row.columns.insert("label".into(), Cell::Binary(Vec::new()));
+    let mut labels = 0;
+    for effect in &mut effects {
+        if let Effect::Put { table: target, cells, .. } = effect && *target == table.table_ref() {
+            cells.insert("label".into(), Value::Binary(Vec::new()));
+            labels += 1;
+        }
+    }
+    assert_eq!(labels, 1);
+    let unlabelled = recorded(put_tx, &emptied, effects);
+
+    let both = [writes(put_tx), writes(drop_tx)].concat();
+    let rows = put_tx.effects.iter().filter(|effect| effect.written_table().is_some()).cloned();
+    let put_then_dropped = recorded(drop_tx, &both, rows.chain(drop_tx.effects.iter().cloned()).collect());
+
+    for tx in [put_tx, drop_tx, &unlabelled, &put_then_dropped] {
+        super::checked::Checked::after(seats.follower.head(), 3, tx)?;
+    }
+    let forged = recorded(put_tx, &emptied, put_tx.effects.clone());
+    assert!(super::checked::Checked::after(seats.follower.head(), 3, &forged).is_err(), "the check compares the rows with the batch");
+
+    for (ops, mutation) in [(vec![put(b"")], 0), (vec![put(b"team"), dropped()], 1)] {
+        let Resolved::Answered(refused) = resolve_typed(&seats.author, &seats.buffers, &typed(3, ops), 3, None).await?
+            else { panic!("the judge refuses it now") };
+        assert_eq!(refused.adapter, Some(Evidence::Unrecorded(Refusal::InvalidMutation { mutation })));
+    }
     Ok(())
 }
 

@@ -119,6 +119,61 @@ fn decisions() -> Vec<(&'static str, Submit)> {
     ]
 }
 
+/// A journal can hold a batch that the judge refuses since: a row without a label, a row put before the drop of its table,
+/// and another visibility for a name that was dropped. A record is installed as it was decided.
+#[test]
+fn a_batch_that_the_judge_refuses_since_still_installs() {
+    let Mutation::Define(mut def) = definition() else { panic!("a table definition") };
+    def.columns.push(ColumnDef { name: "label".into(), ty: ColumnType::Binary, nullable: true, backfill: None });
+    let governed = |column: &str| Mutation::DefineGoverned { def: def.clone(), visibility: Visibility { column: column.into() } };
+    let labelled = |id| {
+        let Mutation::Put { table, mut row } = put(id, "fox", b"unit/one") else { panic!("a put") };
+        row.columns.insert("label".into(), Term::Value(Value::Binary(b"team".to_vec())));
+        Mutation::Put { table, row }
+    };
+    let dropped = || Mutation::DropTable { table: table(), permit: [7; 32] };
+    let place = rtdb_typed::model::PLACE;
+    let request = |time, ops| Submit { retry_key: perpetual_key(time), ..submission(ops) };
+    let mut db = MemoryDatabase::create([1; 16], KEY);
+    apply(&mut db, 1, vec![governed("label")]);
+    let base = whole(&db);
+
+    // What the engine admits, turned into what it recorded before.
+    let decided = |db: &MemoryDatabase, time: u8, ops, edit: &dyn Fn(&mut Vec<Write>)| {
+        let mut record = decide_at(&mut db.fork_snapshot(), &request(time, ops), i64::from(time)).1.expect("a decision that takes a position");
+        edit(&mut record.writes);
+        DecidedSubmit::decode(&record.encode().unwrap()).unwrap()
+    };
+    let unlabelled = decided(&db, 2, vec![labelled(1)], &|writes| {
+        let [Write::Put { row, .. }] = writes.as_mut_slice() else { panic!("one put") };
+        row.columns.remove("label").unwrap();
+    });
+    db.install_decided(&unlabelled).unwrap();
+    let [Write::Put { row, .. }] = unlabelled.writes.as_slice() else { panic!("one put") };
+    let put_then_dropped = decided(&db, 3, vec![dropped()], &|writes| writes.insert(0, Write::Put { table: table(), row: row.clone() }));
+    db.install_decided(&put_then_dropped).unwrap();
+    assert!(!db.state.tables.contains_key(&table()));
+    let redeclared = decided(&db, 4, vec![governed("label")], &|writes| {
+        let [Write::Define { visibility: Some(visibility), .. }] = writes.as_mut_slice() else { panic!("one definition") };
+        visibility.column = place.into();
+    });
+    db.install_decided(&redeclared).unwrap();
+    assert_eq!(db.state.tables[&table()].visibility.as_ref().unwrap().column, place);
+
+    let mut reopened = MemoryDatabase::from_full_snapshot_bytes(KEY, &base).unwrap();
+    let journal = [unlabelled, put_then_dropped, redeclared];
+    let refusals = [
+        (request(5, vec![put(1, "fox", b"unit/one")]), Refusal::InvalidMutation { mutation: 0 }),
+        (request(5, vec![labelled(1), dropped()]), Refusal::InvalidMutation { mutation: 1 }),
+        (request(5, vec![dropped(), governed(place)]), Refusal::IncompatibleDefinition { mutation: 1, table: table() }),
+    ];
+    for (submit, refusal) in &refusals {
+        assert_eq!(reopened.submit(submit, PRINCIPAL, &DecisionVisibility::unrestricted(), Timestamp(5)), Err(refusal.clone()));
+    }
+    for record in &journal { reopened.install_decided(record).unwrap(); }
+    assert_eq!(whole(&reopened), whole(&db));
+}
+
 /// A pin whose placement the request records when it commits, and frees when it is refused.
 fn pin(db: &mut MemoryDatabase) {
     let settling = PinSettling {

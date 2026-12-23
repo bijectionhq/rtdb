@@ -77,6 +77,7 @@
         "rust/crates/typed/src/generation_floor.rs",
         "rust/crates/typed/src/instant.rs",
         "rust/crates/typed/src/model.rs",
+        "rust/crates/typed/src/model/valid_time.rs",
         "rust/crates/typed/src/submit.rs",
         "rust/crates/typed/src/submit/recorded.rs",
         "rust/crates/value/src/id.rs",
@@ -85,7 +86,7 @@
         "rust/crates/value/src/unit_digest/stored.rs"
       ],
       "positional_form": {
-        "name": "rtdb.memory/decided-submit/v2",
+        "name": "rtdb.memory/decided-submit/v3",
         "writer": "rust/crates/typed-memory/src/memory/decided.rs",
         "items": {
           "rust/crates/typed-memory/src/memory/decided.rs": [
@@ -113,10 +114,12 @@
           ],
           "rust/crates/typed/src/model.rs": [
             "Row",
-            "ValidTime",
             "Value",
             "TableName",
             "total_float"
+          ],
+          "rust/crates/typed/src/model/valid_time.rs": [
+            "ValidTime"
           ],
           "rust/crates/typed/src/generation_floor.rs": [
             "GenerationFloor"
@@ -157,7 +160,7 @@
           "TableDef",
           "Uuid"
         ],
-        "digest": "72884053a25db3c6c77c6c81946762f4cd9c020cad97a34d525e0eaaa08c649d"
+        "digest": "c289060a0da74a97cce7c54fe3ede8dced28a0a3c851ed2bbe29f66842d58004"
       }
     }
   ]
