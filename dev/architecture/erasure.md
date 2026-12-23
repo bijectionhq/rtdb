@@ -624,9 +624,11 @@ After a local resolution the mask still closes them, and the obligation stays ou
 A writer can cut a root below its own resolution: the boundary cut is the first record of a segment, and the resolution comes after it.
 That boundary root carries the debt too, by the same function.
 A root cut above the resolution owes nothing.
-A boundary root of a build before `38c0416b0d` states no debt, and neither does a child that was forked there.
+A child states the debt of the root that it is born on, and a cold fork is born on its parent's newest root, however low its cut is.
+So a child that is forked after the resolution states no debt, also at a cut below it, and never records that resolution as its own.
+The same holds for a boundary root of a build before `38c0416b0d`, which states no debt, and for a child that was forked there.
 Such a child still hides the units, because the entry of the resolution in its parent's ledger closes them for every descendant, whatever cut it was forked at.
-It never records a resolution of its own.
+An erase that its parent records later closes the units for the child in the same way, and the child resolves it itself.
 
 Two kinds of object are stored before a root names them and hold no row file.
 
@@ -1037,7 +1039,7 @@ An erase that is entered later does not end the alert, because the descendants s
 | The same, for a row that the descendant wrote itself and whose erase it had already resolved | No. That stands in its own ledger. |
 | The same, for a file that the erase job had already rewritten | No. The rows are gone. |
 | The same, for an erase that a regional import carried as a birth mask | No. The mask stands in the birth root of the imported database. |
-| The same, for a child that a build before `38c0416b0d` forked at the first cut of a later writer of the imported database | **Yes.** Its birth root states no debt, so only the ledger of the imported database hides the rows. While that ledger stands, no read shows them. |
+| The same, for a child whose birth root states no debt: one forked after the imported database resolved the erase, or by a build before `38c0416b0d` | No. The import rewrites every file and leaves out the rows of a unit that its image had erased, so no file of the family holds them. |
 
 A flush or a compaction of such a descendant can copy the rows into files of its own, and its forks inherit them.
 

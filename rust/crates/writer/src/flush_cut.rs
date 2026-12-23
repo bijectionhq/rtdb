@@ -481,7 +481,7 @@ mod tests {
         use rtdb_catalog::TableCatalog;
         use {rtdb_value::{timestamp::Timestamp, position::TransactionKey}, rtdb_value::coord::SpaceId};
 
-        let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
+        let store: Arc<UnitStore> = rtdb_unit_store::memory::writer_for(uuid::Uuid::from_bytes([1; 16]));
         let catalog = BoundedCatalog::empty(
             SpaceId([3; 32]),
             TableCatalog::default().with_system_tables().unwrap(),
@@ -625,7 +625,7 @@ mod tests {
         use rtdb_fold_persisted::history::DbHead;
         use {rtdb_value::{id::TableRef, timestamp::Timestamp, position::TransactionKey}, rtdb_value::coord::SpaceId};
 
-        let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
+        let store: Arc<UnitStore> = rtdb_unit_store::memory::writer_for(uuid::Uuid::from_bytes([1; 16]));
         let memory = MemoryBudget::new(1 << 24);
         let head = HeadState::empty(
             SpaceId([3; 32]),
