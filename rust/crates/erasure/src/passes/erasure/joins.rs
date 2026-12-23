@@ -186,6 +186,7 @@ verus! {
     }
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl ListedRoot {
     /// Whether the walk has to read this root's image: another root is none the walk may name.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == readable(*self, through)))]

@@ -98,7 +98,7 @@ impl LossRemains {
 /// pass opened the record no end is known, so everything that a log record can name stays.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out is Free <==> !lost || (record matches Some(record) && record.0),
-    lost ==> (record matches Some(record) && !record.0 ==> out == LossRemains::Kept { end: record.1 }),
+    lost ==> (record matches Some(record) ==> (!record.0 ==> out == LossRemains::Kept { end: record.1 })),
     lost && record is None ==> out == LossRemains::Kept { end: 0 },
 ))]
 pub(super) fn remains(lost: bool, record: Option<(bool, u64)>) -> LossRemains {

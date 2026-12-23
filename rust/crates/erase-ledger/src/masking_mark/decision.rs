@@ -259,6 +259,7 @@ pub fn told_through(database: DatabaseId, mark: Option<u64>, owed: Option<u64>, 
     if may_pass(mark, owed) { Some(ToldThrough { database, through }) } else { None }
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl ToldThrough {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.cut()))]
     pub fn through(self) -> u64 { self.through }
@@ -452,6 +453,7 @@ pub fn proved_mark(
     Some(ProvedMark { database: told.database(), erase, owes })
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl ProvedMark {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.mark()))]
     pub fn erase(self) -> Option<u64> { self.erase }

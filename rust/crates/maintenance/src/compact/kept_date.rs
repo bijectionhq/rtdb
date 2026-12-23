@@ -55,6 +55,7 @@ pub fn kept(capped: bool, stored: Option<i64>, source: Option<i64>, output: i64)
     if !capped && bound <= output { Some(KeptDate { bound }) } else { None }
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl KeptDate {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.at()))]
     pub fn bound(&self) -> i64 { self.bound }
