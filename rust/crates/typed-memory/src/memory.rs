@@ -834,14 +834,14 @@ struct StoredChange {
     column_coordinates: BTreeMap<String, u32>,
 }
 
-/// What a delete's change needs to be shown again once an erasure reaches it or the images it ended.
+/// What a change needs to be shown again once an erasure reaches it or the images it ended.
 #[derive(Clone, Default)]
 struct Removal {
     /// The units the delete carries. A purge clears them once one is closed.
     units: BTreeSet<UnitDigest>,
     /// Whether one of those units was closed.
     masked: bool,
-    /// Whether a predecessor slice was masked, including after purge.
+    /// Whether a predecessor slice, or the image of a put that the purge took, was masked, including after purge.
     masks_image: bool,
 }
 
@@ -2275,7 +2275,9 @@ impl StoredChange {
     /// The change under the closed units, and whether it names a masked removal to a reader of an image it ended.
     /// A masked removal is an erase of its row to an unrestricted reader, who hears the row's name from the erase too, and to a
     /// reader of an image that it ended, who otherwise would hold the row as live. To any other scoped reader it is the plain
-    /// delete over the images it reads, so that the event does not tell of a masked image.
+    /// delete over the images it reads, so that the event does not tell of a masked image. A masked put is the same to each
+    /// of them as a delete that ended what the put replaced. The erase names the label of the masked image alone, so nothing
+    /// later tells a reader of another label that the image he holds has ended.
     fn masked(
         &self, erased: &BTreeSet<UnitDigest>, unrestricted: bool, admitted: impl Fn(&Row) -> bool,
     ) -> (RowChange<&Row>, bool) {
@@ -2285,8 +2287,9 @@ impl StoredChange {
         }
         match &change.action {
             ChangeAction::Put(row) if row_erased(row, erased) => {
-                change.action = ChangeAction::Erased;
-                change.before.clear();
+                change.before.retain(|row| !row_erased(row, erased));
+                change.action = if unrestricted { ChangeAction::Erased } else { ChangeAction::Delete };
+                if unrestricted { change.before.clear(); }
             }
             ChangeAction::Delete => {
                 let masks_image = self.removal.masks_image || change.before.iter().any(|row| row_erased(row, erased));
@@ -2306,7 +2309,8 @@ impl StoredChange {
         (change, false)
     }
 
-    /// Drops what the closed units mask from the retained change and keeps how it is shown.
+    /// Drops what the closed units mask from the retained change and keeps how it is shown. A masked put stays as a delete that
+    /// masks an image, which [`Self::masked`] shows in the same way.
     fn purge(&mut self, erased: &BTreeSet<UnitDigest>, series: &purge::SeriesInstants<'_>, cut: &purge::EndedHere<'_>) {
         if let ChangeAction::InstantSeries(edit) = &mut self.change.action {
             series.forget(edit, self.series_ordinal, cut);
@@ -2316,8 +2320,9 @@ impl StoredChange {
         }
         match &self.change.action {
             ChangeAction::Put(row) if row_erased(row, erased) => {
-                self.change.action = ChangeAction::Erased;
-                self.change.before.clear();
+                self.change.action = ChangeAction::Delete;
+                self.removal.masks_image = true;
+                self.change.before.retain(|row| !row_erased(row, erased));
             }
             ChangeAction::Delete => {
                 self.removal.masks_image |= self.change.before.iter().any(|row| row_erased(row, erased));

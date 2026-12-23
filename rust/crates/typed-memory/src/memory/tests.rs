@@ -1527,6 +1527,44 @@ fn a_scoped_feed_ends_at_an_erase_only_for_a_reader_who_may_hold_the_row() {
     }
 }
 
+/// A put can take a row from one label to another, and an erase can then remove that put. The erase names the second label
+/// alone. A reader of the first one, who comes late, still learns that his row ended, and as a plain delete.
+#[test]
+fn a_reader_learns_that_a_row_left_his_label_by_a_put_that_an_erase_removed() {
+    use rtdb_value::labels::LabelScope;
+
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    let Mutation::Define(mut def) = definition() else { panic!("a table definition") };
+    def.columns.push(ColumnDef { name: "label".into(), ty: ColumnType::Binary, nullable: false, backfill: None });
+    apply(&mut db, 1, vec![Mutation::DefineGoverned { def, visibility: Visibility { column: "label".into() } }]);
+    let labelled = |label: &[u8], unit: &[u8]| {
+        let Mutation::Put { table, mut row } = put(1, "fox", unit) else { panic!("a put") };
+        row.columns.insert("label".into(), Term::Value(Value::Binary(label.to_vec())));
+        Mutation::Put { table, row }
+    };
+    let told = |db: &MemoryDatabase, label: &[u8]| {
+        let scope = ReaderScope::scoped(LabelScope { read: [label.to_vec()].into(), ..Default::default() });
+        let rows = Selection { table: table(), places: BTreeSet::new(), families: BTreeSet::new(), filter: None,
+            projection: rtdb_typed::interest::ChangeProjection::Full };
+        match db.changes(ChangeCursor::Commit(Version(2)), None, ChangeLimits::default(), &rows, &scope).unwrap() {
+            Changes::Page { groups, .. } => Some(groups.into_iter().flat_map(|group| group.events.into_iter()
+                .map(move |event| (group.at.0, event.change.action, event.change.before.len()))).collect::<Vec<_>>()),
+            Changes::Expired(_) => None,
+            Changes::Restored { .. } => panic!("no restore"),
+        }
+    };
+    apply(&mut db, 2, vec![labelled(b"first", b"unit/one")]);
+    apply(&mut db, 3, vec![labelled(b"second", b"unit/two")]);
+    let left = Some(vec![(3, ChangeAction::Delete, 1)]);
+    assert_eq!(told(&db, b"first"), left);
+    apply(&mut db, 4, vec![erase_unit(b"unit/two")]);
+    assert_eq!(told(&db, b"first"), left, "the erase changes nothing of what he is told");
+    assert_eq!(told(&db, b"second"), None, "his feed ends, because he may hold the erased row");
+    assert_eq!(told(&db, b"third"), Some(Vec::new()));
+    let reopened = MemoryDatabase::from_full_snapshot_bytes([9; 32], &db.export_full_snapshot_bytes().unwrap()).unwrap();
+    assert_eq!(told(&reopened, b"first"), left);
+}
+
 /// A definition that changes what a reader is shown is told to every reader, before the rows of its commit and on every
 /// kind of page. A page ends before a drop, so a feed reads each table that took the name under its own definition.
 #[test]

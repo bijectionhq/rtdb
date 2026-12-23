@@ -1454,7 +1454,7 @@ entity EmbeddedTypedFeedPage {
     -- Scoped SQL Changes uses the batch's version to select the declaration governing its images.
     -- The embedded feed differs from the hosted one on purpose in the lines below, and where another line of this file names one engine. Any other difference in what a follower comes to hold is a defect.
     -- An event whose own image an erase took names its row and shows no image. A hosted event page gives such a put as an erased address, and a hosted whole-commit page names the row.
-    -- A reader of the place label gets such a put as an erase of the row, followed by the other slices. The hosted feed gives him a delete of the slice.
+    -- To a reader of labels such a put is a plain delete of each image that it ended and that he reads. The hosted feed shows him no image there, and tells him by the marker of the erase, which he gets where he could read an earlier put of the row.
     -- The marker of an erase always names the row. The embedded store holds every row that it erases, so it gives no range and no event of which only a signed address is left.
     -- The rows of one commit come in the order of table, place and row identifier, and two events of one row in the order of the commit. The hosted feed keeps the order of the commit for all rows.
     -- An erase that a fork inherited ends the feed of a reader of labels only if it took a row under a label that he reads, because the fork finds the labels in its own history. The hosted feed ends for each such reader.
