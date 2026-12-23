@@ -760,6 +760,18 @@ impl ColdImage {
 }
 
 impl ColdRoot {
+    /// How far the versions of a database on this root lie above its log positions.
+    pub fn version_line(&self) -> Result<rtdb_history::frame_header::FrameCoordinates> {
+        use rtdb_history::frame_header::FrameCoordinates;
+        match self {
+            Self::Root(root) => FrameCoordinates::aligned_at(Lsn(root.root_publish.through.0), root.root_publish.frontier),
+            // A regional replacement's stream is aligned at its certified cut from its birth.
+            Self::Imported(imported) => FrameCoordinates::aligned_at(Lsn(0), imported.birth_version()),
+            Self::Fork(fork) => fork.line(),
+            Self::Empty { .. } => Ok(FrameCoordinates::default()),
+        }
+    }
+
     /// The position the root's object is named for: zero for a birth root, which its creator writes before it knows
     /// anything else of the database.
     fn object_position(&self) -> Lsn {

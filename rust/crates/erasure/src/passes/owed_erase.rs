@@ -7,6 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use logkeeper_contract::BoxFuture;
 use rtdb_erase_ledger::{erase_ledger::{self, MaskingMarks}, masking_mark::MarkStanding};
+use rtdb_history::frame_header::FrameCoordinates;
 use rtdb_lineage::lineage::{self, owed_erase::{NamedErase, OwedErase}, unread::{UnreadableProof, UnreadableRange}};
 use rtdb_log::{DatabaseLog, ended::{EndKind, LogEnded}, lost_end::LostEnd, unread::{Accounting, Asked}};
 use rtdb_reclaim::{FamilyReaders, MarkCloseAdmission, OwedFacts, OwedVerdict, owed_verdict};
@@ -105,6 +106,13 @@ fn known(relatives: &Relatives) -> FamilyReaders {
     }
 }
 
+/// The log position of the erase that the mark stands at. A mark names a version, and the End of a lost log counts log
+/// positions, which stand lower in a database that was imported from another region. `None` where the version `line` is not
+/// known, so the mark then excuses no lost record.
+fn marked_at(line: Option<FrameCoordinates>, erased_through: Option<u64>) -> Option<u64> {
+    line?.lsn(Version(erased_through?)).map(|at| at.0)
+}
+
 /// Puts on record what a declared loss may have taken from the relatives of the lost database: the erases that its ledger
 /// still describes and its mark never covered, and everything past the point that survived, which nobody can name.
 /// Every living relative is flagged, a fork that is older than the loss as well as the successor. Answers false while
@@ -127,6 +135,10 @@ pub(super) async fn record_lost_erases(storage: &crate::ErasureStorage, lost: Lo
     };
     let marks = storage.masking_marks().ok_or_else(|| kept(UnreadWait::MaskingMark))?;
     let erased_through = marks.read(database).await?.erase;
+    let line = match rtdb_fold_persisted::durable_roots::newest_readable(store, database).await? {
+        Some(Ok(root)) => Some(root.version_line()?),
+        Some(Err(_)) | None => None,
+    };
     let incident = OwedErase {
         database, end: lost.end(), erased_through, last_masking: lost.last_masking(),
         unreadable: vec![UnreadableRange {
@@ -138,7 +150,7 @@ pub(super) async fn record_lost_erases(storage: &crate::ErasureStorage, lost: Lo
     };
     if OwedErase::of(store, database).await?.is_some_and(|stored| stored == incident) { return Ok(true); }
     // The alert goes first. A stored record ends this review, so a pass that stops between the two repeats the alert.
-    if crate::overlooked::took_an_erase(!incident.named.is_empty(), lost.last_masking(), erased_through, lost.durable()) {
+    if crate::overlooked::took_an_erase(!incident.named.is_empty(), lost.last_masking(), marked_at(line, erased_through), lost.durable()) {
         ErasureIncident::OwedErase { incident: incident.clone() }.raise(storage.incidents());
     } else {
         tracing::info!(%database, relatives = ?incident.relatives, "A declared loss is recorded on the relatives, and no erase is known to be lost");
@@ -239,4 +251,18 @@ fn an_owed_erase_is_recorded_without_its_names_only_if_they_are_lost_for_good() 
     assert_eq!(still_opens(refused(crate::errors::ERASE_JOB)).unwrap(), None);
     assert_eq!(still_opens(refused(crate::errors::SEAL_UNAVAILABLE)).unwrap_err().code, crate::errors::SEAL_UNAVAILABLE);
     assert_eq!(still_opens(Ok(Some(5))).unwrap(), Some(5));
+}
+
+/// The versions of an imported database stand above its log positions, here by 100.
+#[cfg(test)]
+#[test]
+fn a_mark_of_an_imported_database_excuses_no_erase_that_was_lost_after_it() {
+    use crate::overlooked::took_an_erase;
+
+    let line = Some(FrameCoordinates::aligned(100));
+    assert_eq!(marked_at(line, Some(105)), Some(5));
+    assert!(!took_an_erase(false, 5, marked_at(line, Some(105)), Some(3)), "the mark reached the last erase");
+    assert!(took_an_erase(false, 7, marked_at(line, Some(105)), Some(3)), "an erase after the mark is lost");
+    assert!(took_an_erase(false, 5, marked_at(None, Some(105)), Some(3)), "without a line the mark says nothing");
+    assert_eq!(marked_at(line, None), None);
 }

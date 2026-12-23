@@ -1219,6 +1219,7 @@ So `Collector::settle_issuer` judges the log before it closes the mark, whatever
   The record names every owed erase whose ledger entry was written: its erase ids, its row ids and the digests of its units, all without plaintext.
   An entry that is damaged for good names its erase by position, with the refusal in `unread`, and raises `RtdbErasureLedgerShort` for itself.
   A declared loss records the unnamed range on every relative, but it raises the incident only if an erase is known to be lost.
+  The mark names a version and the End of the lost log a log position, so the mark is translated by the version line of the newest root. Without a root that opens, the mark excuses nothing and the incident is raised.
   An owed erase without an entry cannot be described any more. Its caller got no answer, and its erase id would start with a position in the lost range.
   The admin request `read_lost_erases` answers, for one living database, these records and those of disposed unread ranges.
 - If the members of the family are unknown, nobody can be flagged, and such a database is kept.

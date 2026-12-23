@@ -42,7 +42,8 @@ pub(crate) fn reaches_back(earliest: Option<i64>, t_e: i64, last_named: Option<i
 }
 
 /// Whether a declared loss is known to have taken an erase from the relatives of the lost database: its ledger `named` one
-/// past its mark, or its End knew of a masking record that neither the mark nor the point that survived reaches.
+/// past its mark, or its End knew of a masking record that neither the mark nor the point that survived reaches. All three
+/// are log positions of the lost database.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (named || last_masking > known_through(erased_through, durable)),
 ))]

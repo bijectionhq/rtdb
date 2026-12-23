@@ -272,15 +272,7 @@ fn unreadable_stream() -> Anomaly {
 }
 
 /// The line that a database on `root` goes on from.
-fn root_line(root: ColdRoot) -> Result<FrameCoordinates> {
-    match root {
-        ColdRoot::Root(root) => FrameCoordinates::aligned_at(Lsn(root.root_publish.through.0), root.root_publish.frontier),
-        // A regional replacement's stream is aligned at its certified cut from its birth.
-        ColdRoot::Imported(imported) => FrameCoordinates::aligned_at(Lsn(0), imported.birth_version()),
-        ColdRoot::Fork(fork) => fork.line(),
-        ColdRoot::Empty { .. } => Ok(FrameCoordinates::default()),
-    }.map_err(|_| unreadable_stream())
-}
+fn root_line(root: ColdRoot) -> Result<FrameCoordinates> { root.version_line().map_err(|_| unreadable_stream()) }
 
 async fn aligned_fork_stream(log: &DatabaseLog, observed: &HeadObservation, store: &UnitStore) -> Result<FrameCoordinates> {
     let head = &observed.head.value;
