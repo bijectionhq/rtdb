@@ -128,7 +128,7 @@ impl WriterCore {
     ///
     /// A seat that owes only a control row could answer too. It does not: the seat sees sealed frames, the kind it counts
     /// (`AppendKind::Other`) also covers erases and restores, and a control row can raise the retry floor.
-    pub(super) async fn current_receipts(&self) -> Result<ReceiptsNow> {
+    pub(crate) async fn current_receipts(&self) -> Result<ReceiptsNow> {
         async {
             let state = self.require_prefix()?;
             let prefix = self.prefix_at(state.head);

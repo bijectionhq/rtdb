@@ -302,6 +302,19 @@ The shorter of it and the `grpc-timeout` of the call ends the call with `DEADLIN
 A `SET statement_timeout` in a Flight SQL session changes only the limit of its commits.
 * Watches, change feeds, typed Data calls and the C ABI have no such limit.
 
+=== A key without a receipt says `MAY_HAVE_APPLIED`
+
+A write whose reply was lost can still be on its way when a client asks for its key.
+These answers used to say `NOT_APPLIED`, and a client that then wrote under a new key could apply the write twice.
+
+* `TxStatus` without a receipt (`rtdb/unknown-transaction`) says `MAY_HAVE_APPLIED`.
+* A keyed request or a SQL commit whose database name now names another database (`rtdb.error/conflict-retry-birth-rebound`) says `MAY_HAVE_APPLIED` while the original database can still take writes.
+It says `NOT_APPLIED` once the original database has been dropped or replaced and its last records show no receipt.
+* A SQL commit under a client key that ends before its key was looked up, or that fails on rows which an earlier send of the same commit wrote, says `MAY_HAVE_APPLIED` (`40003` over the PostgreSQL protocol).
+
+Send the same request again with the same key until it gives a receipt, and do not write under a new key meanwhile.
+The code of each error stays the same, except for a commit that is cancelled or times out before its lookup: it ends as completion unknown.
+
 === A snapshot before the session's own commit is not retryable
 
 A session that asks for a snapshot time or a snapshot token before a transaction that it must see is refused with `rtdb/snapshot-before-floor`.

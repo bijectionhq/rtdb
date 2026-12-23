@@ -452,7 +452,25 @@ impl DatabaseOpener {
         let head = log.head().await.map_err(rtdb_log::log_anomaly)?;
         let mut reader = self.reader_state_at_head(log, head, self.units()).await?;
         let (position, current) = reader.seat_lifecycle().confirm_fresh_read().await?;
-        Ok(ReceiptDirectory { reader, position: position.0, current })
+        Ok(ReceiptDirectory { reader, position: position.0, current, ended: false })
+    }
+
+    /// The receipts of a database whose log has ended, up to its last record, or `None` while its log can still grow.
+    /// A database that is admitted for disposal, or whose last records cannot be read, is refused.
+    pub async fn ended_receipt_directory(&self, log: rtdb_log::DatabaseLog) -> Result<Option<ReceiptDirectory>> {
+        use logkeeper_contract::{EndCause, Head};
+
+        let head = log.head().await.map_err(rtdb_log::log_anomaly)?;
+        let position = match &head.value {
+            Head::End { end, cause: EndCause::Terminal { held: None, .. } | EndCause::Split { .. }, .. } => end.0,
+            // A declared loss or an incident can have cut off records that a client was told of.
+            Head::End { .. } => return Err(rtdb_log::no_writer()),
+            Head::Cold(_) | Head::Hot { .. } => return Ok(None),
+        };
+        if head.pool != log.db.pool { return Err(rtdb_log::no_writer()); }
+        let reader = self.terminal_core(log, head, TerminalRead::EndedMember).await?;
+        let current = reader.current_receipts().await?;
+        Ok(Some(ReceiptDirectory { reader, position, current, ended: true }))
     }
 
     /// Opens a database for reads from the supplied head and its selected replay base.
@@ -669,10 +687,14 @@ pub struct ReceiptDirectory {
     reader: WriterCore,
     position: u64,
     current: crate::pipeline::receipt_evidence::ReceiptsNow,
+    ended: bool,
 }
 
 impl ReceiptDirectory {
     pub fn position(&self) -> u64 { self.position }
+
+    /// Whether the log had ended when this directory was opened, so that it holds every receipt that there will ever be.
+    pub fn ended(&self) -> bool { self.ended }
 
     pub fn anchor(&self, anchor: Option<&rtdb_tx::transaction_api::request::Anchor>) -> Result<rtdb_value::id::Place> {
         let Some(anchor) = anchor else { return Ok(rtdb_value::id::Place::Home) };

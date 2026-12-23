@@ -13,7 +13,7 @@ use rtdb_tx::values::TxOp;
 use rtdb_value::{error::{Anomaly, Result}, labels::DecisionVisibility, timestamp::Timestamp};
 use tokio_util::sync::CancellationToken;
 
-use crate::connection::{ClaimedWrite, FirstAttempt, OpenWrite, ResolveAttempt, SubmitClocks, complete_write};
+use crate::connection::{ClaimedWrite, FirstAttempt, OpenWrite, ResolveAttempt, SubmitClocks, complete_write, failed_unsent};
 use crate::txn::Submitting;
 use crate::session::QueryBasis;
 use crate::node_runtime::Database;
@@ -115,7 +115,7 @@ pub async fn submit_placed_write(
     let writer = driver.write();
     let intent = WriteIntent::new(operations, SubmitOptions { user_metadata: None, ..options });
     let memory = &database.memory;
-    let fingerprint = intent.fingerprint(memory)?;
+    let fingerprint = intent.fingerprint(memory).map_err(|error| submitting.key().unasked(error))?;
     let mut force_linearizable = open.is_some();
     let first = match open {
         Some(open) => {
@@ -126,7 +126,10 @@ pub async fn submit_placed_write(
                 }
                 finish(database.as_ref(), staged.staged, cancellation).await
             }).await;
-            admit_first_attempt(resolved, settled, cancellation)?
+            match admit_first_attempt(resolved, settled, cancellation) {
+                Ok(first) => first,
+                Err(error) => return Err(failed_unsent(&writer, submitting.key(), &namespace, error, cancellation).await),
+            }
         }
         None => {
             force_linearizable = false;

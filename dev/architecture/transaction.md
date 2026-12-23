@@ -319,7 +319,7 @@ The ledger decides once for each slot, so on its own it lets one key commit unde
 `ControlKeyBirths::bind` closes that in a cell, and `require_home` closes it on a node outside one.
 Only a client names an anchor (`TransactRequest.anchor`), and no client in this repository does.
 A retry repeats the body, the key, the anchor and the protocol; `spec/transaction.allium` lists which retries are safe.
-Both bind a client key to the named database's current birth in Control before admission through the one `rtdb_session::key_births::KeyBirths` port the host hands the session `Node` (`ControlKeyBirths`); a key bound to another birth of the name is settled from the original slot (`settle_origin`): its receipt, `RetryBirthRebound` on a complete miss, `RetryHistoryLost` when the birth ended in a declared loss and its successor inherited no receipt, or indeterminate with prior use unknown.
+Both bind a client key to the named database's current birth in Control before admission through the one `rtdb_session::key_births::KeyBirths` port the host hands the session `Node` (`ControlKeyBirths`); a key bound to another birth of the name is settled from the original slot (`settle_origin`): its receipt, `RetryBirthRebound` on a complete miss (MAY_HAVE_APPLIED while that birth can still take a write), `RetryHistoryLost` when the birth ended in a declared loss and its successor inherited no receipt, or indeterminate with prior use unknown.
 The binding also records the anchor: a request that names another one is refused `RetryAnotherPlace`, and a node outside a cell, which has no bindings, takes no anchor.
 The effective reader scope determines the projected receipt position on fresh decisions, exact retries and status, so a PublicOnly writer's raw label grant cannot advance that position.
 SQL claim validation compares recorded write and erase versions with the claim's exact cut, including writes and erases at the same system time.
@@ -963,7 +963,8 @@ A change of the withdrawing commit itself wakes nothing, because withdrawals app
 ### Native retries after a name rebind
 
 Both Native keyed entry points settle a rebound through the host's original receipt port before calling the attached writer.
-Only a complete lookup of the recorded namespace and anchor within retention can produce the definite conflict 150.
+A complete lookup of the recorded namespace and anchor within retention that finds nothing answers conflict 150.
+It is definite only where the original log has ended (`DatabaseOpener::ended_receipt_directory`), because a live writer can still decide the first send.
 A receipt replays through the ordinary Native conversion and an attachment recheck.
 Any unresolved lookup keeps prior use unknown.
 

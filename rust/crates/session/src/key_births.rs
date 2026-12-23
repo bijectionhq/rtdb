@@ -13,7 +13,7 @@ use rtdb_tx::transaction_api::request::Anchor;
 use rtdb_value::{coord::DatabaseId as Db, error::{Anomaly, ConflictKind, Kind, NotFoundKind, Result, UnavailableKind}, retry_identity::RetryIdentity};
 
 mod settle_step;
-pub use settle_step::{History, history_read};
+pub use settle_step::{History, Original, history_read};
 use settle_step::{Key, Lookup, settled};
 
 /// Where a key's original birth lies relative to the database a request names.
@@ -90,8 +90,12 @@ fn settle(read: Result<OriginalReceipt>) -> Result<Receipt> {
     Err(match settled(lookup) {
         Key::Released => Anomaly::from_code(
             Kind::Conflict(ConflictKind::RetryBirthRebound).code(),
-            "The original database has no receipt for this key and the name has been rebound",
+            "The name has been rebound, and the original database has ended without a receipt for this key; nothing was applied under it",
         ),
+        Key::Open => Anomaly::from_code(
+            Kind::Conflict(ConflictKind::RetryBirthRebound).code(),
+            "The name has been rebound, and the original database has no receipt for this key yet; this does not show the write did not apply. Ask again with the same key, and do not write under a new one",
+        ).with_prior_use_unknown(),
         Key::HistoryLost => Anomaly::from_code(
             Kind::Conflict(ConflictKind::RetryHistoryLost).code(),
             "The original database was lost and the history that survived has no receipt for this key",
@@ -117,10 +121,13 @@ mod tests {
     }
 
     #[test]
-    fn only_a_proved_rebound_miss_releases_the_key() {
+    fn only_a_miss_at_an_ended_original_releases_the_key() {
         let absent = settle(Ok(OriginalReceipt::Missed(History::Whole))).err().unwrap();
         assert_eq!(absent.kind, Kind::Conflict(ConflictKind::RetryBirthRebound));
         assert!(!absent.prior_use_unknown());
+        let open = settle(Ok(OriginalReceipt::Missed(History::SoFar))).err().unwrap();
+        assert_eq!(open.kind, Kind::Conflict(ConflictKind::RetryBirthRebound));
+        assert!(open.prior_use_unknown());
         let lost = settle(Ok(OriginalReceipt::Missed(History::Survived))).err().unwrap();
         assert_eq!(lost.kind, Kind::Conflict(ConflictKind::RetryHistoryLost));
         assert!(lost.prior_use_unknown());

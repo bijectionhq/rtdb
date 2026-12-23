@@ -219,6 +219,12 @@ impl SubmissionKey {
         matches!(self, Self::Client(_))
     }
 
+    /// A failure of the commit before its key was looked up. An earlier call can have applied the write under a client key.
+    /// A refused right keeps its effect: it refuses the same write under every key.
+    pub(crate) fn unasked(&self, error: Anomaly) -> Anomaly {
+        if self.resumable() && !matches!(error.kind, Kind::Forbidden(_)) { error.with_prior_use_unknown() } else { error }
+    }
+
     /// The key the writer's ledger slot holds this submission under, scoped to the key's kind so a client key never
     /// names a minted key, and under the same horizon, so the stored row alone shows when it may be dropped. The owner
     /// never enters the key: like a Native keyed write, a SQL submission is decided in its principal's receipt namespace (`Principal::receipt_namespace`), which the request carries as the slot's
@@ -428,10 +434,16 @@ impl Submitting {
         self.machine.admit(now, cancellation.is_cancelled())
     }
 
-    /// The key is occupied, but status did not compare the client's intent.
-    /// Until the writer compares it, failure must preserve prior uncertainty.
-    pub(crate) fn observe_occupied(&mut self) {
-        self.machine.standing.mark_uncertain();
+    /// Puts a client key in doubt until a lookup answers for it, because an earlier commit call can have sent the write.
+    /// Answers the standing before, which [`Self::missed`] restores. A receipt leaves the doubt: status did not compare
+    /// the client's intent, and only the writer does.
+    pub(crate) fn unasked(&mut self) -> Standing {
+        self.machine.standing.mark_uncertain()
+    }
+
+    /// The lookup found no receipt, so only what this call sent is open.
+    pub(crate) fn missed(&mut self, before: Standing) {
+        self.machine.standing = before;
     }
 
     /// Construct the writer future only after the cancellation branch
@@ -837,7 +849,7 @@ mod tests {
         let clean = sub.send(&cancel, never).await.unwrap_err();
         assert_eq!(clean.kind, Kind::Interrupted(InterruptedKind::Cancelled));
         assert_eq!(sub.standing(), Standing::Clean);
-        sub.observe_occupied();
+        sub.unasked();
         let prior = sub.send(&cancel, never).await.unwrap_err();
         assert_eq!(prior.kind, Kind::Interrupted(InterruptedKind::CompletionUnknown));
     }

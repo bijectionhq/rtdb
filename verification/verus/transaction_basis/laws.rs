@@ -5,7 +5,7 @@
 use crate::basis::*;
 use crate::join::*;
 use crate::outcome::Fate;
-use crate::settle_step::{Key, Lookup, history_read, settled};
+use crate::settle_step::{Key, Lookup, Original, history_read, settled};
 use crate::undecided::{Cause, follows};
 use vstd::prelude::*;
 
@@ -269,14 +269,15 @@ proof fn an_unknown_send_attests_no_taken_key(fate: Fate, cause: Cause)
 }
 
 /// A key that was first used at another birth of its name is free only after a lookup that read the whole history of that
-/// birth, from a directory at or above the first use, and found no receipt.
-fn a_key_is_released_only_by_a_miss_in_its_whole_history(lost: bool, position: u64, first_claim: u64, read: bool) {
-    let lookup = match history_read(lost, position, first_claim) {
+/// birth, from a directory at or above the first use, and found no receipt. While that birth can still take a write, no
+/// history is whole, because the first send can still be decided.
+fn a_key_is_released_only_by_a_miss_in_its_whole_history(original: Original, position: u64, first_claim: u64, read: bool) {
+    let lookup = match history_read(original, position, first_claim) {
         Some(history) if read => Lookup::Missed(history),
         _ => Lookup::Unread,
     };
     let key = settled(lookup);
-    assert((key is Released) == (read && !lost && first_claim <= position));
+    assert((key is Released) == (read && original is Ended && first_claim <= position));
 }
 
 }

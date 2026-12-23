@@ -380,7 +380,7 @@ impl Admitted<'_> {
     }
 
     /// `TxStatus` for `key`, its receipt read at the shard owning the place `anchor` names (SHARD-v1 §7), at `Home`
-    /// where it names none.
+    /// where it names none. Any other answer leaves the key open: the first send can still be on its way, or wait at the writer.
     pub async fn tx_status(
         &self,
         key: rtdb_value::retry_identity::RetryIdentity,
@@ -391,8 +391,9 @@ impl Admitted<'_> {
         let receipt = self
             .transaction_writer()
             .tx_status(&key, anchor.as_ref(), ports.cancellation)
-            .await?;
-        self.check_still_attached()?;
+            .await
+            .map_err(Anomaly::with_prior_use_unknown)?;
+        self.check_still_attached().map_err(Anomaly::with_prior_use_unknown)?;
         Ok(receipt)
     }
 

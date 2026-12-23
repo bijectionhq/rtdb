@@ -10,7 +10,7 @@ use rtdb_value::{coord::DatabaseId, labels::ReaderScope, retry_identity::RetryId
 use rtdb_writer::{DatabaseOpener, opener::ReceiptDirectory};
 use rtdb_cell::peer::control_client::ControlLifecycleClient;
 use rtdb_cell_records::records::{ControlRecords, ReceiptBirth};
-use rtdb_session::key_births::{History, KeyBirths, KeyOrigin, OriginalReceipt, another_place, history_read};
+use rtdb_session::key_births::{History, KeyBirths, KeyOrigin, Original, OriginalReceipt, another_place, history_read};
 use rtdb_store::register::{Cell, Db};
 use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
@@ -35,6 +35,15 @@ impl ControlKeyBirths {
         let route = self.records.read_route(&self.cell, database).await?.ok_or_else(unknown)?;
         if route.value.pool.as_str() != self.log.scope.pool.name.as_str() { return Err(unknown()); }
         self.opener.receipt_directory(self.log.database(database.0)).await
+    }
+
+    /// The receipts of the database that a key was first used at. One that has ended has no route any more, and its log
+    /// in this pool says so.
+    async fn original_directory(&self, database: Db) -> Result<ReceiptDirectory> {
+        match self.opener.ended_receipt_directory(self.log.database(database.0)).await? {
+            Some(ended) => Ok(ended),
+            None => self.directory(database).await,
+        }
     }
 
     async fn current(
@@ -109,8 +118,8 @@ fn unknown() -> Anomaly {
 }
 
 /// The part of the birth's history that a directory at `position` read. One older than the key's first use read none.
-fn require_history(lost: bool, position: u64, birth: &ReceiptBirth) -> Result<History> {
-    history_read(lost, position, birth.first_claim()).ok_or_else(unknown)
+fn require_history(original: Original, position: u64, birth: &ReceiptBirth) -> Result<History> {
+    history_read(original, position, birth.first_claim()).ok_or_else(unknown)
 }
 
 /// Control keys a binding by the stable actor and records the namespace that actor decides under. Both name the same
@@ -202,11 +211,12 @@ impl KeyBirths for ControlKeyBirths {
             let successor = Db(chain.successor());
             self.require_successor_access(principal, successor, &scope).await?;
             let directory = self.directory(successor).await?;
-            let history = require_history(true, directory.position(), &birth)?;
+            let history = require_history(Original::Lost, directory.position(), &birth)?;
             (history, directory.inherited(chain, key, birth.namespace(), birth.anchor(), labels).await?)
         } else {
-            let directory = self.directory(birth.database()).await?;
-            let history = require_history(false, directory.position(), &birth)?;
+            let directory = self.original_directory(birth.database()).await?;
+            let original = if directory.ended() { Original::Ended } else { Original::Live };
+            let history = require_history(original, directory.position(), &birth)?;
             (history, directory.lookup(key, birth.namespace(), birth.anchor(), labels).await?)
         };
         if self.control.original_receipt_birth(actor, key).await?.as_ref() != Some(&birth)
@@ -229,11 +239,13 @@ mod tests {
     #[test]
     fn a_stale_original_directory_cannot_prove_absence() -> Result<()> {
         let birth = ReceiptBirth::new(Db(Uuid::from_u128(1)), vec![1], 7, [1; 32], rtdb_value::id::Place::Home)?;
-        let stale = require_history(false, 6, &birth).unwrap_err();
+        let stale = require_history(Original::Live, 6, &birth).unwrap_err();
         assert!(stale.prior_use_unknown());
         assert_eq!(stale.kind, Kind::Unavailable(UnavailableKind::Unavailable));
-        assert_eq!(require_history(false, 7, &birth)?, History::Whole);
-        assert_eq!(require_history(true, 6, &birth)?, History::Survived);
+        assert_eq!(require_history(Original::Live, 7, &birth)?, History::SoFar);
+        assert!(require_history(Original::Ended, 6, &birth).is_err());
+        assert_eq!(require_history(Original::Ended, 7, &birth)?, History::Whole);
+        assert_eq!(require_history(Original::Lost, 6, &birth)?, History::Survived);
         Ok(())
     }
 

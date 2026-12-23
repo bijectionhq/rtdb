@@ -38,7 +38,7 @@ class NativeDecisions(ShellCase):
         law = "occupied status and unsettled termination use the same standing"
         for original, changed in (
             ("self.standing.settle(error, Anomaly::with_prior_use_unknown)", "error"),
-            ("fn observe_occupied(&mut self) {\n        self.machine.standing.mark_uncertain();", "fn observe_occupied(&mut self) {"),
+            ("fn unasked(&mut self) -> Standing {\n        self.machine.standing.mark_uncertain()", "fn unasked(&mut self) -> Standing {\n        self.machine.standing"),
         ):
             self.check_rejected_replacements("multi-replay", law, original, (changed,))
         law = "only a definite comparison attests a taken key, and a stopped turn sends nothing"

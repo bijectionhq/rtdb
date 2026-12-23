@@ -169,7 +169,9 @@ async fn decide(
         FirstAttempt::Read(resolved) | FirstAttempt::Unread(resolved) => resolved.ops.anchor(),
         FirstAttempt::None => Place::Home,
     };
+    let mut asked = false;
     for _ in 0..MAX_UNREAD_RE_RESOLUTIONS {
+        let before = if submitting.key().resumable() && !asked { submitting.unasked() } else { submitting.standing() };
         submitting.admit(clocks.wall, clocks.monotonic, cancellation)?;
         if submitting.key().resumable() {
             // Status names a slot, not the submitted intent. Only the writer's
@@ -180,15 +182,19 @@ async fn decide(
             let status = writer.tx_status_at(&key, *namespace, anchor, cancellation).await;
             match rtdb_tx::transact::optional_receipt(status) {
                 Ok(Some(receipt)) if receipt.key != key => return Err(wrong_receipt()),
-                Ok(Some(_)) => submitting.observe_occupied(),
-                Ok(None) => {}
+                Ok(Some(_)) => { submitting.unasked(); }
+                Ok(None) => submitting.missed(before),
                 Err(error) => return Err(error.with_prior_use_unknown()),
             }
+            asked = true;
         }
         let started = clocks.monotonic.now();
         let resolved = match std::mem::replace(&mut first, FirstAttempt::None) {
             FirstAttempt::Read(resolved) | FirstAttempt::Unread(resolved) => resolved,
-            FirstAttempt::None => fresh.resolve().await?,
+            FirstAttempt::None => match fresh.resolve().await {
+                Ok(resolved) => resolved,
+                Err(error) => return Err(failed_unsent(writer, submitting.key(), namespace, error, cancellation).await),
+            },
         };
         anchor = resolved.ops.anchor();
         let request = resolved.ops.guarded(key.clone(), resolved.claim, fingerprint, memory)?
@@ -216,6 +222,18 @@ async fn decide(
 
 fn wrong_receipt() -> Anomaly {
     Anomaly::from_code(crate::errors::SESSION_OUTCOME, "The writer answered another retry identity").with_prior_use_unknown()
+}
+
+/// The end of a write that failed before it was sent. Under a client key an earlier call can have applied the same write,
+/// and its rows can be why this one fails. The key is asked for after the failure, so a miss shows that they were not.
+pub(super) async fn failed_unsent(
+    writer: &dyn Writer, key: &crate::txn::SubmissionKey, namespace: &[u8; 32], error: Anomaly, cancellation: &CancellationToken,
+) -> Anomaly {
+    if !key.resumable() { return error; }
+    match rtdb_tx::transact::optional_receipt(writer.tx_status_at(&key.ledger_key(), *namespace, Place::Home, cancellation).await) {
+        Ok(None) => error,
+        Ok(Some(_)) | Err(_) => error.with_prior_use_unknown(),
+    }
 }
 
 /// Sends `request` under its single key until the writer decides it, resubmitting after in-doubt sends and retryable
@@ -514,6 +532,60 @@ mod tests {
             assert_eq!(answer.basis, first.basis);
         }
         assert_eq!(writer.0.lock().unwrap().applied, 1);
+    }
+
+    /// Fails as an insert does that meets the row of the earlier send, which is applied meanwhile where `applies` holds it.
+    struct MeetsItsRow<'a> {
+        writer: &'a FakeWriter,
+        applies: Option<OrderedTransaction>,
+    }
+
+    #[async_trait]
+    impl ResolveAttempt for MeetsItsRow<'_> {
+        async fn resolve(&mut self) -> Result<ClaimedWrite> {
+            if let Some(earlier) = self.applies.take() { self.writer.transact(earlier, &CancellationToken::new()).await?; }
+            Err(Anomaly::from_code(Kind::Conflict(ConflictKind::Duplicate).code(), "The row exists"))
+        }
+    }
+
+    #[tokio::test]
+    async fn a_retry_that_fails_on_the_rows_of_its_first_send_does_not_say_that_nothing_was_applied() {
+        for lands in [true, false] {
+            let writer = FakeWriter::default();
+            {
+                let mut state = writer.0.lock().unwrap();
+                state.hold_next = true;
+                state.repeat = Some(overloaded());
+                state.decisions.push_back(Outcome::Then);
+            }
+            commit(&writer, FirstAttempt::None, Some(Duration::from_millis(50))).await.err().unwrap();
+            let first = {
+                let mut state = writer.0.lock().unwrap();
+                state.repeat = None;
+                state.held.pop().unwrap()
+            };
+            let mut fresh = MeetsItsRow { writer: &writer, applies: lands.then_some(first) };
+            let error = complete_write(&writer, &mut submitting(client_key()), &ALICE, [9; 32], None, FirstAttempt::None, &mut fresh,
+                clocks(), &InteractiveConflicts::default(), &MemoryBudget::new(1 << 20), &CancellationToken::new()).await.err().unwrap();
+            assert_eq!(error.kind, Kind::Conflict(ConflictKind::Duplicate));
+            assert_eq!(error.effect(), if lands { OutcomeEffect::MayHaveApplied } else { OutcomeEffect::NotApplied });
+        }
+    }
+
+    #[tokio::test]
+    async fn a_client_key_is_in_doubt_until_it_was_looked_up() {
+        let stopped = CancellationToken::new();
+        stopped.cancel();
+        for (key, effect) in [
+            (client_key(), OutcomeEffect::MayHaveApplied),
+            (SubmissionKey::for_commit(None, now(), None), OutcomeEffect::NotApplied),
+        ] {
+            let writer = FakeWriter::default();
+            let error = complete_write(&writer, &mut submitting(key), &ALICE, [9; 32], None, FirstAttempt::None, &mut Resolutions::default(),
+                clocks(), &InteractiveConflicts::default(), &MemoryBudget::new(1 << 20), &stopped).await.err().unwrap();
+            assert_eq!(error.effect(), effect);
+            assert!(writer.0.lock().unwrap().anchors.is_empty());
+        }
     }
 
     #[tokio::test]

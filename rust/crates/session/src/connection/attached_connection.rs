@@ -246,10 +246,10 @@ impl Node {
             return Ok(original);
         }
         // The bind can wait, so the write's one Permit is minted after it.
-        let admission = self.admit_write(database, needed, principal, placement, cancellation).await?;
+        let admission = self.admit_write(database, needed, principal, placement, cancellation).await.map_err(|error| key.unasked(error))?;
         let visibility = principal.decision_visibility(database);
         let admitted = crate::admission::write_provenance(principal, database, admission)?;
-        let database = self.writable_database(database, placement)?;
+        let database = self.writable_database(database, placement).map_err(|error| key.unasked(error))?;
         let submitting = Submitting::new(key, now, commit.statement_timeout, sampled);
         let ordered = monotonic.now();
         let clocks = SubmitClocks { wall: self.clock().as_ref(), monotonic: monotonic.as_ref() };
@@ -262,13 +262,13 @@ impl Node {
 
     /// Bind-then-admit for a client key: its original birth is fixed in Control before the writer can admit anything
     /// under it, so a commit retried after the attached name was rebound is answered from the original birth (its
-    /// receipt, `RetryBirthRebound` on a complete miss, or `RetryHistoryLost` on a miss after a declared loss) or left indeterminate, and never decided afresh at the new
+    /// receipt, `RetryBirthRebound` on a complete miss, which is definite only where that birth has ended, or `RetryHistoryLost` on a miss after a declared loss) or left indeterminate, and never decided afresh at the new
     /// birth. A minted session key lives in one commit call on one attachment, which a rebind ends, so it is not bound.
     /// A node outside a cell has no bindings. Only a principal admitted to the whole write binds a key.
     async fn original_outcome(&self, key: &SubmissionKey, database: &str, needed: RightSet, principal: &Principal, placement: Option<&Weak<Database>>, cancellation: &CancellationToken) -> Result<Option<SubmittedTx>> {
         let (SubmissionKey::Client(_), Some(births)) = (key, self.key_births()) else { return Ok(None) };
-        self.admit_write(database, needed, principal, placement, cancellation).await?;
-        let database = self.writable_database(database, placement)?;
+        self.admit_write(database, needed, principal, placement, cancellation).await.map_err(|error| key.unasked(error))?;
+        let database = self.writable_database(database, placement).map_err(|error| key.unasked(error))?;
         let ledger_key = key.ledger_key();
         let origin = births.bind(principal, &ledger_key, database.database_id(), None).await?;
         let KeyOrigin::Rebound { original } = origin else { return Ok(None) };

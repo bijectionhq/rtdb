@@ -209,7 +209,8 @@ message TxStatusRequest {
   Anchor anchor = 2;
   // The database whose receipt is read.
   string database = 3;
-  // Typed retry identity whose receipt is read.
+  // Typed retry identity whose receipt is read. An answer without a receipt says MAY_HAVE_APPLIED: the write can still
+  // be on its way. Send it again under the same key, and never under a new one.
   RetryKey retry_key = 4;
 }
 

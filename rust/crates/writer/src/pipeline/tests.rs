@@ -933,6 +933,29 @@ async fn original_receipt_directory_confirms_a_remote_claim_and_replays_only_its
 }
 
 #[tokio::test]
+async fn only_a_log_that_has_ended_opens_the_last_receipt_directory() {
+    use rtdb_value::{labels::DecisionVisibility, id::Place};
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let namespace = [4; 32];
+    let visibility = DecisionVisibility::unrestricted();
+    let order = writer::TransactionOrder::Admitted(&visibility, Some(namespace));
+    let written = writer.apply_serial_transaction(&put(1, 1, "original"), order, rtdb_tx::adapter::FreshPremises::NONE).await.unwrap().into_receipt();
+    assert!(cell.storage.ended_receipt_directory(cell.logs.observer(DATABASE)).await.unwrap().is_none(), "a live log can still take a first send");
+    assert!(!cell.storage.receipt_directory(cell.logs.observer(DATABASE)).await.unwrap().ended());
+    drop(writer);
+
+    cell.end(DATABASE).await;
+    let last = cell.storage.ended_receipt_directory(cell.logs.observer(DATABASE)).await.unwrap().unwrap();
+    assert!(last.ended());
+    assert!(last.position() >= written.basis.position());
+    let key = |byte| rtdb_value::retry_identity::RetryIdentity::perpetual([byte; 16]).unwrap();
+    assert_eq!(last.lookup(&key(1), namespace, Place::Home, None).await.unwrap().unwrap().basis, written.basis);
+    assert!(last.lookup(&key(2), namespace, Place::Home, None).await.unwrap().is_none());
+}
+
+#[tokio::test]
 async fn point_reads_skip_disjoint_prefixes_and_sealed_absences_inside_the_prefix() {
     use rtdb_catalog::{Limits, UnpublishedBudget};
     use rtdb_fold_persisted::persisted::{ReadKey, prefetch};

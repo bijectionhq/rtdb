@@ -273,14 +273,31 @@
       "mutate": [
         {
           "file": "rust/crates/session/src/key_births/settle_step.rs",
-          "find": "} else if position < first_claim {",
-          "replace": "} else if false {"
+          "find": "Original::Ended => if position < first_claim {",
+          "replace": "Original::Ended => if false {"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/session/src/key_births/settle_step.rs",
           "function": "history_read",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_miss_at_a_live_database_releases_the_key": {
+      "defect": "A miss at a database that still takes writes releases a key whose first send is on its way, and the write is made twice.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/key_births/settle_step.rs",
+          "find": "        Lookup::Missed(History::SoFar) => Key::Open,",
+          "replace": "        Lookup::Missed(History::SoFar) => Key::Released,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/key_births/settle_step.rs",
+          "function": "settled",
           "category": "postcondition not satisfied"
         }
       ]

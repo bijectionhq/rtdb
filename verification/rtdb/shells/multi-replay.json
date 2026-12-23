@@ -15,7 +15,7 @@
     {
       "paths": ["rust/crates/session/src/txn.rs"],
       "require": {
-        "occupied status and unsettled termination use the same standing": "(?s)pub fn settle\\(&self, error: Anomaly\\) -> Anomaly \\{\\s*self\\.standing\\.settle\\(error, Anomaly::with_prior_use_unknown\\)\\s*\\}.*?pub\\(crate\\) fn observe_occupied\\(&mut self\\) \\{\\s*self\\.machine\\.standing\\.mark_uncertain\\(\\);\\s*\\}"
+        "occupied status and unsettled termination use the same standing": "(?s)pub fn settle\\(&self, error: Anomaly\\) -> Anomaly \\{\\s*self\\.standing\\.settle\\(error, Anomaly::with_prior_use_unknown\\)\\s*\\}.*?pub\\(crate\\) fn unasked\\(&mut self\\) -> Standing \\{\\s*self\\.machine\\.standing\\.mark_uncertain\\(\\)\\s*\\}"
       }
     },
     {
@@ -52,7 +52,7 @@
     {
       "paths": ["rust/crates/session/src/connection/write_retry.rs"],
       "require": {
-        "resumable requests stop on an uncertain status before resolution": "let status = writer\\.tx_status_at\\(&key, \\*namespace, anchor, cancellation\\)\\.await;\\s*match rtdb_tx::transact::optional_receipt\\(status\\) \\{\\s*Ok\\(Some\\(receipt\\)\\) if receipt\\.key != key => return Err\\(wrong_receipt\\(\\)\\),\\s*Ok\\(Some\\(_\\)\\) => submitting\\.observe_occupied\\(\\),\\s*Ok\\(None\\) => \\{\\}\\s*Err\\(error\\) => return Err\\(error\\.with_prior_use_unknown\\(\\)\\),\\s*\\}"
+        "resumable requests stop on an uncertain status before resolution": "let status = writer\\.tx_status_at\\(&key, \\*namespace, anchor, cancellation\\)\\.await;\\s*match rtdb_tx::transact::optional_receipt\\(status\\) \\{\\s*Ok\\(Some\\(receipt\\)\\) if receipt\\.key != key => return Err\\(wrong_receipt\\(\\)\\),\\s*Ok\\(Some\\(_\\)\\) => \\{ submitting\\.unasked\\(\\); \\}\\s*Ok\\(None\\) => submitting\\.missed\\(before\\),\\s*Err\\(error\\) => return Err\\(error\\.with_prior_use_unknown\\(\\)\\),\\s*\\}"
       }
     },
     {

@@ -400,7 +400,7 @@
         "rust/crates/session/src/admission.rs"
       ],
       "require": {
-        "an admitted receipt read checks its attachment before and after the read": "let\\s+ports\\s*=\\s*&self\\.ports;\\s*self\\.check_still_attached\\(\\)\\?;\\s*let\\s+receipt\\s*=\\s*self\\s*\\.transaction_writer\\(\\)\\s*\\.tx_status\\(\\&key,\\s*anchor\\.as_ref\\(\\),\\s*ports\\.cancellation\\)\\s*\\.await\\?;\\s*self\\.check_still_attached\\(\\)\\?;"
+        "an admitted receipt read checks its attachment before and after the read": "let\\s+ports\\s*=\\s*&self\\.ports;\\s*self\\.check_still_attached\\(\\)\\?;\\s*let\\s+receipt\\s*=\\s*self\\s*\\.transaction_writer\\(\\)\\s*\\.tx_status\\(\\&key,\\s*anchor\\.as_ref\\(\\),\\s*ports\\.cancellation\\)\\s*\\.await\\s*\\.map_err\\(Anomaly::with_prior_use_unknown\\)\\?;\\s*self\\.check_still_attached\\(\\)\\s*\\.map_err\\(Anomaly::with_prior_use_unknown\\)\\?;"
       }
     },
     {

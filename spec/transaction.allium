@@ -687,8 +687,11 @@ rule CommitTransaction {
 -- A client derives the anchor from what the retry repeats, never from a row that can have changed since. A changed anchor is refused RetryAnotherPlace and decides nothing, and the first outcome stays open until the first anchor is sent again.
 -- Native Transact and TxStatus, and a SQL commit under a client key, settle a rebound name from the original principal's recorded receipt slot.
 -- A recorded receipt replays under current disclosure rights.
--- Proven absence returns RetryBirthRebound (150), not applied, releasing the caller's key without admitting a write at the rebound name.
--- A lookup proves absence only where it read the whole history of the original birth, at a position at or above the first use of the key.
+-- A complete lookup without a receipt returns RetryBirthRebound (150), and no write is admitted at the rebound name.
+-- It says MAY_HAVE_APPLIED while the original birth can still take a write, because the first send can be on its way or wait at its writer. The caller asks again with the same key, and does not write under a new one.
+-- It says NOT_APPLIED, and releases the key, only where the log of the original birth has ended and the lookup read it to its last record, at a position at or above the first use of the key.
+-- An end by an ordinary seal or by a split counts. After a declared loss or an incident seal the log can have lost records that a client was told of, so its end releases nothing.
+-- The horizon of the key releases nothing either. The writer refuses a request whose horizon its keeper-witnessed time has reached, but it can have admitted one just before, and from the horizon on a receipt can be deleted. A lookup past the horizon is refused KeyExpired with MAY_HAVE_APPLIED.
 -- Any uncertainty about the original directory returns Unavailable with prior use unknown and preserves the caller's key.
 -- A name that moved to the successor of a declared loss is a rebound name. The checked End head of the lost birth names the successor, which answers for the history it inherited.
 -- A receipt at or below the surviving cut is answered from the successor. A key with none there returns RetryHistoryLost (162), MAY_HAVE_APPLIED, and is never decided afresh.
@@ -1152,7 +1155,7 @@ invariant ALapsedTurnEndsExpiredWithNoEffect {
 -- A session commit is decided in the ledger slot a Native keyed write uses: its key's kind-tagged ledger key under the same horizon (SubmissionKey::ledger_key), in its principal's receipt namespace, the one Native Transact uses, at Home.
 -- The namespace is its stable actor's, never a display name, grant or label set, so two actors never share a key space and one actor keeps one across grant, label and credential changes.
 -- In a cell a commit under a client key binds the key to the attached name's current birth in Control before the writer can admit anything under it, as Native Transact does (session key_births, one port for both protocols).
--- A commit whose key is bound to another birth of the name is answered from the original birth's slot: its recorded receipt, RetryBirthRebound (150) on a complete lookup that found none, RetryHistoryLost (162) when that birth ended in a declared loss and no receipt survived, or Unavailable with prior use unknown on any other failure; it is never decided at the new birth.
+-- A commit whose key is bound to another birth of the name is answered from the original birth's slot: its recorded receipt, RetryBirthRebound (150) on a complete lookup that found none (MAY_HAVE_APPLIED while that birth can still take a write), RetryHistoryLost (162) when that birth ended in a declared loss and no receipt survived, or Unavailable with prior use unknown on any other failure; it is never decided at the new birth.
 -- A minted session key lives in one commit call on one attachment, which a rebind ends, so it is never bound.
 -- A principal without a stable actor (a named development account) cannot bind a client key, and its keyed commit is refused before any effect.
 -- A session commit's receipt anchor is Home: no production resolution anchors session effects elsewhere, so the Home slot a binding names is the slot the commit decided in.
@@ -1220,11 +1223,14 @@ invariant ALapsedTurnEndsExpiredWithNoEffect {
 -- A write's reply is definite only on evidence that the log holds none of its batch; a refusal the log gave after any group of the batch committed, or an equivocation answer, reports MAY_HAVE_APPLIED (spec/writer.allium).
 -- Before resolving a resumable SQL write, only the precise unknown-transaction response without prior uncertainty counts as a selected-history miss.
 -- Pending, unavailable and unrelated not-found responses end this call with prior use unknown, without resolving or sending a write.
+-- A commit call under a client key is in doubt until its first lookup misses, because an earlier call can have sent the write. So a cancellation, a deadline or a lost placement before that lookup reports MAY_HAVE_APPLIED. A refused right keeps NOT_APPLIED.
+-- A write that fails before it is sent can have failed on the rows of its own earlier send. Under a client key the key is asked for after that failure, and only a miss keeps NOT_APPLIED.
+-- NOT_APPLIED in an answer to a send speaks for that send and for every send that the log held when the writer looked. An earlier send that is still on its way can be decided later under the same key, so a caller that has one asks with that key until it gets a receipt.
 -- A key-only status hit leaves the intent in doubt until the writer compares the fingerprint.
 -- If re-resolution fails, the session preserves that failure with prior use unknown and cannot return another intent's recorded decision.
 -- A different response key or an unavailable conflict receipt cannot supply the transaction position.
 -- A TxStatus miss (rtdb/unknown-transaction) observes that no outcome is recorded under the key in the selected history at the answering node's applied cut; it is not evidence that the keyed write did not apply.
--- Its NOT_APPLIED effect is the effect of the TxStatus read alone. A send still held by the log, a follower behind the writer, or a writer that has not yet recovered its log end can each answer a miss for a write that later applies.
+-- So it says MAY_HAVE_APPLIED, as every answer of the lookup does that is no receipt. A send still held by the log, a follower behind the writer, or a writer that has not yet recovered its log end can each answer a miss for a write that later applies.
 -- Only a Transact under the same key converts a miss into an answer: the writer decides the key after it has settled every batch its log may hold, so the held send and the retry cannot both apply. A miss never permits re-executing the operation under another key.
 -- Every change to a transaction's characteristics after its first statement, or to a failed transaction's, is refused TransactionCharacteristicsFixed (25001), and a key declared late is told apart by its own code.
 -- Making a keyed transaction read-only is refused the same way, and never drops the key.

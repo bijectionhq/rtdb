@@ -881,8 +881,8 @@ invariant AdmittedConfiguredPrincipalHasAnAccount {
 -- Control records the exact birth selected by one authenticated principal and full issued retry key before admitting a first effect.
 -- A retry resolves the original birth before interpreting the current name or deriving a candidate slot.
 -- Within that birth the existing slot survives a change in raw grant coverage.
--- Complete receipt absence at the authenticated original birth can establish a definite refusal after a name rebind.
--- Only a fresh quorum round covering the binding's first-claim position in that birth's log can establish this absence.
+-- Complete receipt absence at the authenticated original birth is a definite refusal after a name rebind only once the log of that birth has ended and was read to its end.
+-- While that log can grow, a fresh quorum round covering the binding's first-claim position shows that there is no receipt yet, and the key stays open.
 -- The directory must still cover the receipt's retention window.
 -- An older cut, an unconfirmed read or an unreadable original preserves prior use unknown.
 -- The node checks current disclosure authority at the exact original birth and rechecks the actor's binding before returning a result.
@@ -1022,7 +1022,7 @@ invariant AdmittedConfiguredPrincipalHasAnAccount {
 -- A configured or development grant is withdrawn exactly when the effective policy whose digest the grant-root stream recorded as its latest revision grants the actor no Write covering the event's labels.
 -- An edit that keeps Write coverage never withdraws a grant, and a node's unrecorded policy never decides withdrawal.
 -- A capability grant is withdrawn only by tombstone.
--- A rebind refusal established by authenticated original-birth absence and a reaction revocation refusal are definite.
+-- A rebind refusal established by authenticated absence at an original birth that has ended and a reaction revocation refusal are definite.
 
 -- Control records the new authority's stream incarnation and every old authority's complete inventory before completing the cut.
 -- An empty family includes authenticated complete scan evidence.
