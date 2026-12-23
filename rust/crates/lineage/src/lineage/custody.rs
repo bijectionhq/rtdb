@@ -8,12 +8,14 @@ use bytes::Bytes;
 use rtdb_blob::{CreateOutcome, ReplaceOutcome, Tag, object::sha256};
 use rtdb_unit_store::passthrough::{Passthrough, Register, framed, unframed};
 use rtdb_unit_store::unit_store::UnitStore;
-use rtdb_value::error::{Anomaly, BusyKind, Kind, Result};
+use rtdb_value::{codec::{image, read_image}, error::{Anomaly, BusyKind, Kind, Result}};
 use uuid::Uuid;
 
 use super::{CHILD_PAGE_SIZE, MAX_CLOSURE_MEMBERS, malformed, reach_limit};
 
-const FORMAT: u8 = 2;
+mod stored;
+
+const FORMAT: u8 = 3;
 const READS_PER_TURN: usize = 128;
 
 fn head(parent: Uuid) -> Result<Passthrough> {
@@ -33,33 +35,25 @@ struct Page {
 
 impl Page {
     fn encode(&self, parent: Uuid) -> Bytes {
-        let mut body = Vec::with_capacity(64 + 16 * self.children.len());
-        body.extend_from_slice(parent.as_bytes());
-        body.extend_from_slice(&self.ordinal.to_be_bytes());
-        body.extend_from_slice(&self.previous);
-        body.extend_from_slice(&self.floor.to_be_bytes());
-        for child in &self.children {
-            body.extend_from_slice(child.as_bytes());
-        }
-        framed(FORMAT, &body)
+        framed(FORMAT, &image(&stored::Page {
+            parent: parent.into_bytes(),
+            ordinal: self.ordinal,
+            previous: self.previous,
+            floor: self.floor,
+            children: self.children.iter().map(|child| child.into_bytes()).collect(),
+        }))
     }
 
     fn open(parent: Uuid, bytes: &[u8]) -> Result<Self> {
         let body = unframed(bytes, FORMAT, crate::errors::LINEAGE_MANIFEST_FORMAT, "A historical edge page")?;
-        let (origin, body) = body.split_first_chunk::<16>().ok_or_else(malformed)?;
-        let (ordinal, body) = body.split_first_chunk::<8>().ok_or_else(malformed)?;
-        let (previous, body) = body.split_first_chunk::<32>().ok_or_else(malformed)?;
-        let (floor, body) = body.split_first_chunk::<8>().ok_or_else(malformed)?;
-        let floor = u64::from_be_bytes(*floor);
-        let (children, rest) = body.as_chunks::<16>();
-        let ordinal = u64::from_be_bytes(*ordinal);
-        if origin != parent.as_bytes() || !rest.is_empty() || children.len() > CHILD_PAGE_SIZE
+        let stored::Page { parent: origin, ordinal, previous, floor, children } = read_image(body).map_err(|_| malformed())?;
+        if origin != parent.into_bytes() || children.len() > CHILD_PAGE_SIZE
             || (children.is_empty() && (ordinal != 0 || floor == 0))
-            || (ordinal == 0) != (*previous == [0; 32])
+            || (ordinal == 0) != (previous == [0; 32])
         {
             return Err(malformed());
         }
-        Ok(Self { floor, ordinal, previous: *previous, children: children.iter().copied().map(Uuid::from_bytes).collect() })
+        Ok(Self { floor, ordinal, previous, children: children.into_iter().map(Uuid::from_bytes).collect() })
     }
 
     fn require_cut(&self, version: u64) -> Result<()> {
@@ -233,6 +227,28 @@ mod tests {
     use super::{CHILD_PAGE_SIZE, Page, READS_PER_TURN, block, bounded_scope, head, register, scope};
     use rtdb_unit_store::memory::units;
     use uuid::Uuid;
+
+    #[test]
+    fn a_page_of_edges_has_one_form_and_every_other_is_refused() {
+        let [parent, child] = [7, 9].map(Uuid::from_u128);
+        let page = Page { floor: 5, ordinal: 1, previous: [3; 32], children: vec![child] };
+        let bytes = page.encode(parent);
+        let expected = [
+            &[super::FORMAT][..], parent.as_bytes(), &1_u64.to_be_bytes(), &[3; 32], &5_u64.to_be_bytes(),
+            &1_u64.to_be_bytes(), child.as_bytes(),
+        ].concat();
+        assert_eq!(bytes, expected);
+        let read = Page::open(parent, &bytes).unwrap();
+        assert_eq!((read.floor, read.ordinal, read.previous, read.children), (5, 1, [3; 32], vec![child]));
+        assert!(Page::open(child, &bytes).is_err(), "a page belongs to one parent");
+        for end in 0..bytes.len() { assert!(Page::open(parent, &bytes[..end]).is_err(), "{end}"); }
+        assert!(Page::open(parent, &[&bytes[..], &[0]].concat()).is_err());
+        for format in (0..=u8::MAX).filter(|format| *format != super::FORMAT) {
+            let mut other = expected.clone();
+            other[0] = format;
+            assert_eq!(Page::open(parent, &other).err().unwrap().code, crate::errors::LINEAGE_MANIFEST_FORMAT);
+        }
+    }
 
     #[tokio::test]
     async fn a_stale_append_loses_to_the_fence_and_new_branches_inherit_it() {

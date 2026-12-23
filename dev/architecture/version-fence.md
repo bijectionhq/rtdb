@@ -50,7 +50,7 @@ A database's own position in that layout is never read or replaced, so each proc
 | Recovery segment | `rtdb/recovery-segment/v1` | `log` `recovery_history/segments.rs` |
 | Terminal register, memo | 6, 1 | `log` `terminal_register.rs`, `terminal_memo.rs` |
 | Log record | `RTDB-RECORD`, frame header 10, entry schema 18 | `log` `segment_log`, `history` `frame_header.rs`, `entry/wire.rs` |
-| Seal pack, seal index | `RTDB-SEALS` 5, `RTDB-SEAL-INDEX` 2 | `log` `seal_pack/header.rs`, `reclaim-ledger` `seal_archive.rs` |
+| Seal pack, seal index | `RTDB-SEALS` 5, `RTDB-SEAL-INDEX` 3 | `log` `seal_pack/header.rs`, `reclaim-ledger` `seal_archive.rs` |
 | Restore opening, receipt, stamped head, give-up | 1, `RTDB-RESTORED` 6, `RTDB-STAMPED-HEAD` 1, `RTDB-RESTORE-GIVEN-UP` 1 | `log`, `writer` `pipeline/restore.rs` |
 | Root object | frame 2, root 23, catalog page 32, census snapshot 3 | `fold-persisted` `durable_roots`, `catalog/pages` |
 | Cold manifest | `RCM1` 4 | `catalog` `cold_manifest.rs` |
@@ -63,12 +63,12 @@ A database's own position in that layout is never read or replaced, so each proc
 | Index section, vector router | `rtdbix` 5, `RTDBROUTER` 1 | `index` `section.rs`, `router.rs` |
 | Sealed frames, sealed records | `RTDBF` 1, `RTDBR` 1 | `seal` `frames.rs`, `record.rs` |
 | Keyring, pool lineage key, key bucket | 3, `RLP1`, `rtdb/key/v1` and `rtdb/key-destroyed/v1` | `keys` |
-| Lineage manifest, historical edges, fork root | 8, 2, 2 | `lineage` `lineage.rs`, `custody.rs` |
+| Lineage manifest, historical edges, fork root | 8, 3, 2 | `lineage` `lineage.rs`, `custody.rs` |
 | Fence slot, fence lease, lost mark, owed erase, disposal | 5, 2, 1, 4, 3 | `lineage` |
 | Family birth, replaced region, destroyed region | 3, 2, 2 | `lineage` `lineage_secrets.rs` |
 | Root register | 7 | `reclaim-ledger` `collection.rs`, before the codec runs |
 | Retirement, segment retirement, keeper release, lease | 1, 5, 2, 1 | `reclaim-ledger` `collection` |
-| Staged payload custody | 2, checked before any field | `reclaim-ledger` `staged_payload.rs` |
+| Staged payload custody | 3, checked before any field | `reclaim-ledger` `staged_payload.rs` |
 | Control-plane registers | `format` of the register envelope, checked before the value | `store` `decode_envelope`, `decode_value` |
 | Purge receipts, masking marks | the same envelope, 1 | `log` `terminal_register::read` |
 | Due queue, fired dues, row deadlines | the same envelope, one number for each value type | `cell-due`, `row-deadlines` |

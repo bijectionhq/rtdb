@@ -483,7 +483,7 @@ class StorageShellTests(ShellCase):
             ("a restore version is read only behind its tag",
              'format_tag::body(RESTORE_VERSION, &pointer)', 'pointer.get(RESTORE_VERSION.len()..)'),
             ("staged payload custody checks its version before it reads a field",
-             'if *version != 2 {', 'if false {'),
+             '#[codec(tag = 3)]\n', ''),
             ("an upload token hands out its handle only behind the tag of the leaf",
              'format_tag::body(format, &self.opaque)', 'self.opaque.get(format.len()..)'),
             ("a scan fragment is decoded only behind its tag",

@@ -12,6 +12,21 @@ pub mod record_field;
 #[path = "../../../rust/crates/value/src/codec.rs"]
 pub mod codec;
 
+#[path = "../../../rust/crates/format/src/vector_index_spec/stored.rs"]
+pub mod vector_declaration;
+#[path = "../../../rust/crates/reclaim-ledger/src/collection/staged_payload/stored.rs"]
+pub mod payload_custody;
+#[path = "../../../rust/crates/reclaim-ledger/src/seal_archive/stored.rs"]
+pub mod seal_index;
+#[path = "../../../rust/crates/lineage/src/lineage/custody/stored.rs"]
+pub mod edge_page;
+#[path = "../../../rust/crates/typed/src/submit/reaction/layout/stored.rs"]
+pub mod layout_witness;
+#[path = "../../../rust/crates/typed/src/reservation/stored.rs"]
+pub mod conflict_header;
+#[path = "../../../rust/crates/typed/src/place_census/stored.rs"]
+pub mod census_cursor;
+
 pub mod samples;
 mod laws;
 

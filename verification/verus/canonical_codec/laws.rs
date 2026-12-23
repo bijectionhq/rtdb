@@ -1,5 +1,9 @@
 // What an owner of stored records relies on, for every record whose codec is derived.
 use crate::codec::{CanonicalCodec, Image, image, image_exact, image_spec, read_image};
+use crate::{
+    census_cursor::CursorHeader, conflict_header::ConflictHeader, edge_page::Page, layout_witness::Witness,
+    payload_custody::Custody, seal_index::Index, vector_declaration::Declaration,
+};
 use crate::samples::{Act, Phase, Versioned, Wide};
 use vstd::prelude::*;
 
@@ -49,6 +53,35 @@ pub fn each_form_reads_back(act: &Act, phase: &Phase, versioned: &Versioned, wid
     a_written_record_reads_back(phase);
     a_written_record_reads_back(versioned);
     a_written_record_reads_back(wide);
+}
+
+/// Each record that is stored or sealed this way has these laws.
+pub fn each_record_reads_back(
+    declaration: &Declaration, custody: &Custody, index: &Index, page: &Page, witness: &Witness,
+    header: &ConflictHeader, cursor: &CursorHeader,
+) {
+    a_written_record_reads_back(declaration);
+    a_written_record_reads_back(custody);
+    a_written_record_reads_back(index);
+    a_written_record_reads_back(page);
+    a_written_record_reads_back(witness);
+    a_written_record_reads_back(header);
+    a_written_record_reads_back(cursor);
+}
+
+/// What follows a header is what was written behind it.
+pub fn a_header_ends_where_it_was_written<T: CanonicalCodec>(header: &T, stored: &[u8], Ghost(rest): Ghost<Seq<u8>>)
+    requires header.fits(), stored@ == header.ahead(rest),
+{
+    let read = T::restore(stored);
+    assert(read is Ok);
+    match read {
+        Ok(read) => {
+            proof { header.exact(&read.0, rest, read.1@); }
+            assert(header.same(&read.0) && rest == read.1@);
+        },
+        Err(_) => {},
+    }
 }
 
 }

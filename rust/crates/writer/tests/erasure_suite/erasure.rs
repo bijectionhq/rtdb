@@ -4210,8 +4210,8 @@ async fn a_lone_dropped_database_with_a_gap_goes_only_on_a_hold_decision_and_lea
     let manifest = rtdb_blob::key::ObjectKey::new(format!(
         "{}/manifest", rtdb_reclaim_ledger::receipt_seals::prefix(storage.domain_name(), DATABASE).unwrap(),
     )).unwrap();
-    let mut empty = b"RTDB-SEAL-INDEX\x02".to_vec();
-    empty.extend_from_slice(&0_u64.to_be_bytes());
+    let mut empty = b"RTDB-SEAL-INDEX\x03".to_vec();
+    empty.extend_from_slice(&[0_u64.to_be_bytes(); 2].concat());
     cell.plant(&manifest, bytes::Bytes::from(empty)).await;
 
     let collector = Collector::over(&storage, cell.keeper_time(DATABASE));
@@ -4247,8 +4247,9 @@ async fn a_lone_dropped_database_with_a_gap_goes_only_on_a_hold_decision_and_lea
 
 /// An archive manifest that seals the inclusive generation ranges `packs`.
 fn sealing(packs: &[(u64, u64)]) -> bytes::Bytes {
-    let mut bytes = b"RTDB-SEAL-INDEX\x02".to_vec();
+    let mut bytes = b"RTDB-SEAL-INDEX\x03".to_vec();
     bytes.extend_from_slice(&0_u64.to_be_bytes());
+    bytes.extend_from_slice(&(packs.len() as u64).to_be_bytes());
     for (segment, &(first, last)) in packs.iter().enumerate() {
         bytes.extend_from_slice(&first.to_be_bytes());
         bytes.extend_from_slice(&last.to_be_bytes());

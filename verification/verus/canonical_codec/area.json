@@ -12,6 +12,20 @@
     "--verify-module",
     "codec",
     "--verify-module",
+    "vector_declaration",
+    "--verify-module",
+    "payload_custody",
+    "--verify-module",
+    "seal_index",
+    "--verify-module",
+    "edge_page",
+    "--verify-module",
+    "layout_witness",
+    "--verify-module",
+    "conflict_header",
+    "--verify-module",
+    "census_cursor",
+    "--verify-module",
     "samples",
     "--verify-module",
     "laws"
@@ -26,7 +40,9 @@
     "proof::laws::a_longer_record_is_refused": "verification/verus/canonical_codec/laws.rs",
     "proof::laws::no_two_records_share_their_bytes": "verification/verus/canonical_codec/laws.rs",
     "proof::laws::each_form_reads_back": "verification/verus/canonical_codec/laws.rs",
-    "proof::samples::a_hidden_record_reads_back": "verification/verus/canonical_codec/samples.rs"
+    "proof::samples::a_hidden_record_reads_back": "verification/verus/canonical_codec/samples.rs",
+    "proof::laws::each_record_reads_back": "verification/verus/canonical_codec/laws.rs",
+    "proof::laws::a_header_ends_where_it_was_written": "verification/verus/canonical_codec/laws.rs"
   },
   "controls": {
     "bytes_behind_a_record_are_ignored": {

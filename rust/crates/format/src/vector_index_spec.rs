@@ -1,11 +1,15 @@
 //! The persisted SQL vector declaration.
 
 use rtdb_value::{
+    codec::{image, read_image},
     error::{Anomaly, Code, IncorrectKind, Kind, Result},
     value::Value,
 };
 
 use crate::derived::KindId;
+
+mod stored;
+pub use stored::Method;
 
 pub const VECTOR_KIND: KindId = KindId::literal("vector");
 
@@ -14,11 +18,6 @@ const INVALID_SPEC: Code = Code::new(
     Kind::Incorrect(IncorrectKind::Invalid),
 );
 const METHOD: Code = Code::new("rtdb.vector/method", Kind::Incorrect(IncorrectKind::Invalid));
-
-/// How an approximate index selects candidates.
-/// IVF is the only SQL vector declaration method.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub enum Method { Ivf }
 
 impl Method {
     pub fn name(self) -> &'static str { match self { Self::Ivf => "ivf" } }
@@ -56,25 +55,17 @@ impl VectorSpec {
 
     pub fn encode(&self) -> Result<Vec<u8>> {
         self.check()?;
-        let mut out = Vec::with_capacity(14);
-        out.push(1);
-        out.push(match self.method { Method::Ivf => 1 });
-        out.extend_from_slice(&self.dimensions.to_be_bytes());
-        out.extend_from_slice(&self.recall.to_bits().to_be_bytes());
-        Ok(out)
+        Ok(image(&stored::Declaration {
+            method: self.method, dimensions: self.dimensions, recall_bits: self.recall.to_bits(),
+        }))
     }
 
     pub fn decode(bytes: &[u8]) -> Result<Self> {
-        let Ok([1, method, a, b, c, d, recall @ ..]) = <[u8; 14]>::try_from(bytes) else {
-            return Err(Anomaly::from_code(INVALID_SPEC, "Malformed vector index specification"));
+        let stored: stored::Declaration = read_image(bytes)
+            .map_err(|_| Anomaly::from_code(INVALID_SPEC, "Malformed vector index specification"))?;
+        let spec = Self {
+            dimensions: stored.dimensions, method: stored.method, recall: f64::from_bits(stored.recall_bits),
         };
-        let method = match method {
-            1 => Method::Ivf,
-            _ => return Err(Anomaly::from_code(INVALID_SPEC, "Unknown vector index method tag")),
-        };
-        let dimensions = u32::from_be_bytes([a, b, c, d]);
-        let recall = f64::from_bits(u64::from_be_bytes(recall));
-        let spec = Self { dimensions, method, recall };
         spec.check()?;
         Ok(spec)
     }
@@ -106,6 +97,15 @@ mod tests {
         let spec = VectorSpec::decode(&bytes).unwrap();
         assert_eq!(spec, VectorSpec { dimensions: 3, method: Method::Ivf, recall: 0.75 });
         assert_eq!(spec.encode().unwrap(), bytes);
+        for end in 0..bytes.len() { assert!(VectorSpec::decode(&bytes[..end]).is_err(), "{end}"); }
+        assert!(VectorSpec::decode(&[&bytes[..], &[0]].concat()).is_err());
+        for tag in (0..=u8::MAX).filter(|tag| *tag != 1) {
+            for at in 0..2 {
+                let mut unknown = bytes;
+                unknown[at] = tag;
+                assert!(VectorSpec::decode(&unknown).is_err(), "{tag} at {at}");
+            }
+        }
     }
 
     #[test]

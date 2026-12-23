@@ -3508,8 +3508,8 @@ async fn uncertify(cell: &Cell, db: Db, end: u64) {
     }
     assert!(lost > 0, "the park wrote a root through the end");
     let archive = rtdb_reclaim_ledger::receipt_seals::prefix(support::DOMAIN, db.0).unwrap();
-    let mut empty = b"RTDB-SEAL-INDEX\x02".to_vec();
-    empty.extend_from_slice(&0_u64.to_be_bytes());
+    let mut empty = b"RTDB-SEAL-INDEX\x03".to_vec();
+    empty.extend_from_slice(&[0_u64.to_be_bytes(); 2].concat());
     cell.plant(&ObjectKey::new(format!("{archive}/manifest")).unwrap(), bytes::Bytes::from(empty)).await;
 }
 

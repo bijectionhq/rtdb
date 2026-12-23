@@ -6,6 +6,7 @@ use rtdb_history::history_pin::HistoryPinState;
 use rtdb_index::{occupancy, read_token::TokenPayload, section::IndexRead};
 use rtdb_index_witness::witness::{DerivedFootprint, PlaceCensusHold, PlaceCensusPremise, PlaceCensusRangePremise, WitnessEvidence};
 use rtdb_value::{
+    codec::{CanonicalCodec, image},
     coord::{Cut, TimedCut, Version},
     error::{Anomaly, IncorrectKind, Kind, NotFoundKind, Result},
     id::TableRef,
@@ -21,6 +22,8 @@ use crate::{
     model::{MAX_KEY_BYTES, TableName},
     summary_witness::SummaryWitness,
 };
+
+mod stored;
 
 pub enum Start {
     Head,
@@ -75,26 +78,20 @@ impl Cursor {
     const HEADER_BYTES: usize = Cut::WIDTH + 8 + 32;
 
     pub fn encode(&self) -> Vec<u8> {
-        let mut bytes = Vec::with_capacity(Self::HEADER_BYTES + self.after.len());
-        bytes.extend(self.cut.basis.to_bytes());
-        bytes.extend(self.cut.system_time.0.to_be_bytes());
-        bytes.extend(self.context);
+        let mut bytes = image(&stored::CursorHeader {
+            cut: self.cut.basis.to_bytes(), system_time: self.cut.system_time.0, context: self.context,
+        });
         bytes.extend(&self.after);
         bytes
     }
 
     pub fn decode(bytes: &[u8]) -> Result<Self> {
-        let (basis, rest) = bytes.split_first_chunk::<{ Cut::WIDTH }>().ok_or_else(PageToken::invalid)?;
-        let (time, rest) = rest.split_first_chunk::<8>().ok_or_else(PageToken::invalid)?;
-        let (context, after) = rest.split_first_chunk::<32>().ok_or_else(PageToken::invalid)?;
+        let (header, after) = stored::CursorHeader::restore(bytes).map_err(|_| PageToken::invalid())?;
         if after.is_empty() || after.len() > MAX_KEY_BYTES {
             return Err(PageToken::invalid());
         }
-        let cut = TimedCut {
-            basis: Cut::from_bytes(basis)?,
-            system_time: Timestamp(i64::from_be_bytes(*time)),
-        };
-        Ok(Self { cut, context: *context, after: after.to_vec() })
+        let cut = TimedCut { basis: Cut::from_bytes(&header.cut)?, system_time: Timestamp(header.system_time) };
+        Ok(Self { cut, context: header.context, after: after.to_vec() })
     }
 }
 
@@ -358,6 +355,19 @@ mod tests {
 
     fn listed(places: &[&[u8]]) -> impl Iterator<Item = Result<Extent>> + use<> {
         places.iter().map(|place| Ok(Extent { place: place.to_vec(), first: 2, last: 2 })).collect::<Vec<_>>().into_iter()
+    }
+
+    #[test]
+    fn a_continuation_has_one_form_and_every_other_is_refused() {
+        let cut = TimedCut { basis: Cut::new([1; 16], 5), system_time: Timestamp(-10) };
+        let bytes = Cursor { cut, context: [3; 32], after: b"place".to_vec() }.encode();
+        assert_eq!(bytes, [&cut.basis.to_bytes()[..], &(-10_i64).to_be_bytes(), &[3; 32], b"place"].concat());
+        let read = Cursor::decode(&bytes).unwrap();
+        assert_eq!((read.cut, read.context, read.after.as_slice()), (cut, [3; 32], &b"place"[..]));
+        for end in 0..=Cursor::HEADER_BYTES { assert!(Cursor::decode(&bytes[..end]).is_err(), "{end}"); }
+        let longest = [&bytes[..Cursor::HEADER_BYTES], &[0; MAX_KEY_BYTES]].concat();
+        assert_eq!(Cursor::decode(&longest).unwrap().encode(), longest);
+        assert!(Cursor::decode(&[&longest[..], &[0]].concat()).is_err());
     }
 
     /// R81: a held continuation binds its enrollment and never a file inventory, so a flush or a compaction between two pages leaves

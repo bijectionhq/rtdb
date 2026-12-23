@@ -77,10 +77,10 @@
     },
     {
       "paths": [
-        "rust/crates/reclaim-ledger/src/collection/staged_payload.rs"
+        "rust/crates/reclaim-ledger/src/collection/staged_payload/stored.rs"
       ],
       "require": {
-        "staged payload custody checks its version before it reads a field": "let \\(version, bytes\\) = bytes\\.split_first\\(\\)[^;]*;\\s*if \\*version != 2 \\{ return Err\\([^;]*; \\}\\s*let Some\\(\\(epoch, bytes\\)\\)"
+        "staged payload custody checks its version before it reads a field": "#\\[derive\\(CanonicalCodec\\)\\]\\s*#\\[codec\\(tag = 3\\)\\]\\s*pub struct Custody \\{"
       }
     },
     {
