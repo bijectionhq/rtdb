@@ -13,6 +13,7 @@ pub mod big_endian;
 pub mod budget;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 pub mod byte_difference;
+pub mod bin_start;
 pub mod byte_sum;
 pub mod cell;
 pub mod admission;
@@ -22,7 +23,6 @@ pub mod canonical;
 #[cfg(feature = "arrow")]
 pub mod calendar_value;
 #[cfg(feature = "arrow")]
-pub mod bin_start;
 pub mod canonical_size;
 pub mod comparison;
 pub mod compat;
