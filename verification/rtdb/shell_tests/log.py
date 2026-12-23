@@ -1674,7 +1674,7 @@ class LogShellTests(ShellCase):
              "let log = self.loss_asker(&next.db).ok_or_else(||",
              ("let Some(asker) = self.loss_asker(&next.db) else { return Ok(()) };\n        let log = Some(asker).ok_or_else(||",)),
             ("an answer outranks the operator's statement",
-             "let statement = if owing.answered { None } else {", ("let statement = {",)),
+             "                None\n            } else {\n                destroyed.statement", ("                destroyed.statement(&owing.member).await?\n            } else {\n                destroyed.statement",)),
             ("what continues a loss is the durable point that its successor was born from",
              "        if !rtdb_log::seat::matches_loss_basis(DatabaseId::from(lost.0), durable, basis) { return None; }\n", ("",)),
         ):

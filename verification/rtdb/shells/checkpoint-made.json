@@ -237,7 +237,7 @@
         "rust/crates/log/src/unread.rs"
       ],
       "require": {
-        "an answer outranks the operator's statement": "let\\s+statement\\s+=\\s+if\\s+owing\\.answered\\s+\\{\\s+None\\s+\\}\\s+else\\s+\\{\\s+destroyed\\.statement\\(\\&owing\\.member\\)\\.await\\?\\s+\\};"
+        "an answer outranks the operator's statement": "let\\s+statement\\s+=\\s+if\\s+owing\\.answered\\s+\\{\\s+if\\s+let\\s+Ok\\(Some\\(statement\\)\\)\\s+=\\s+destroyed\\.statement\\(\\&owing\\.member\\)\\.await\\s+\\{\\s+destroyed\\.answered\\(\\&owing\\.member,\\s+\\&statement\\);\\s+\\}\\s+None\\s+\\}\\s+else\\s+\\{\\s+destroyed\\.statement\\(\\&owing\\.member\\)\\.await\\?\\s+\\};"
       }
     }
   ]

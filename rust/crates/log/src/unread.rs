@@ -557,8 +557,8 @@ impl DatabaseLog {
         };
         let mut stated = Vec::with_capacity(owing.len());
         for owing in owing {
+            // An answer decides alone, so a record that cannot be read changes nothing.
             let statement = if owing.answered {
-                // The answer decides alone, so a record that cannot be read changes nothing.
                 if let Ok(Some(statement)) = destroyed.statement(&owing.member).await {
                     destroyed.answered(&owing.member, &statement);
                 }
