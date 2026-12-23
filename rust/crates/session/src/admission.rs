@@ -28,19 +28,10 @@ pub struct Admitted<'a> {
     coordinates: ReadCoordinates,
 }
 
-pub(crate) enum DatabaseAdmission {
-    Configured(ReaderScope),
-    Capability(Authorized<DatabaseTarget>),
-}
+mod authority;
+pub(crate) use authority::DatabaseAdmission;
 
 impl DatabaseAdmission {
-    pub(crate) fn reader_scope(&self) -> &ReaderScope {
-        match self {
-            Self::Configured(scope) => scope,
-            Self::Capability(permit) => permit.reader_scope(),
-        }
-    }
-
     /// The release of one answer page of `database`, given only while that attachment is the current one of its name.
     /// Every page that this node reads from its own databases is released here.
     pub(crate) fn release_page(self, principal: &Principal, database: &Arc<Database>, node: &Node) -> Result<AnswerRelease> {

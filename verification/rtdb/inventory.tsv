@@ -3947,6 +3947,7 @@ verification/verus/reply_inputs/hashing.rs	-	verus	keep	r-w10-system	Bijection R
 verification/verus/reply_inputs/hashing.rs	reply_inputs	verus	keep	r-w10-system	Bijection ReplyInputs.shipped_noCollision: production hashes exactly the byte strings of RTDB.Transaction.ReplyHashes	design	active
 rust/crates/value/src/retry_identity/receipt.rs	reply_inputs	verus	keep	r-w10-system	Bijection ReplyInputs.shipped_noCollision: production hashes exactly the byte strings of RTDB.Transaction.ReplyHashes	design	active
 verification/rtdb/RTDB/Transaction/ReplyHashes.lean	-	lean	keep	r-w10-system	Bijection ReplyInputs.shipped_noCollision: production hashes exactly the byte strings of RTDB.Transaction.ReplyHashes	design	active
+verification/rtdb/RTDB/Transaction/WriteRights.lean	-	lean	keep	r-w1-core	RTDB.Transaction.WriteRights (WritePath, WriteUse, WriteNeeds, needs) [spec/transaction.allium; rtdb-trust]	design	active
 rust/crates/trust/src/receipt_namespace/owner.rs	reply_inputs	verus	keep	r-w10-system	Bijection ReplyInputs.shipped_noCollision and namespace_free: production hashes exactly the byte strings of RTDB.Transaction.ReplyHashes	design	active
 rust/crates/value/src/domain_hash.rs	reply_inputs	verus	keep	r-w10-system	Bijection ReplyInputs.shipped_noCollision and namespace_free: production hashes exactly the byte strings of RTDB.Transaction.ReplyHashes	design	active
 rust/crates/value/src/framing.rs	reply_inputs	verus	keep	r-w10-system	Bijection ReplyInputs.shipped_noCollision and namespace_free: production hashes exactly the byte strings of RTDB.Transaction.ReplyHashes	design	active
@@ -4053,6 +4054,14 @@ verification/verus/log_relief/laws.rs	-	verus	keep	r-w1-core	RTDB.Writer.LogReli
 verification/verus/log_relief/laws.rs	log_relief	verus	keep	r-w1-core	RTDB.Writer.LogRelief relief/settles/releases: the next step that releases retained log from ten facts of the load (log_relief)	design	active
 verification/verus/log_relief/proof.rs	-	verus	keep	r-w1-core	RTDB.Writer.LogRelief relief/settles/releases: the next step that releases retained log from ten facts of the load (log_relief)	design	active
 verification/verus/log_relief/proof.rs	log_relief	verus	keep	r-w1-core	RTDB.Writer.LogRelief relief/settles/releases: the next step that releases retained log from ten facts of the load (log_relief)	design	active
+rust/crates/database/src/serving/delivery_step.rs	answer_delivery	verus	keep	r-w1-core	RTDB.Trust: an answer leaves only while the caller keeps its access and authority, the request runs and the attachment is current	design	active
+rust/crates/session/src/admission/authority.rs	answer_delivery	verus	keep	r-w1-core	RTDB.Trust: an answer leaves only while the caller keeps its access and authority, the request runs and the attachment is current	design	active
+verification/verus/answer_delivery/area.json	-	verus	keep	r-w1-core	RTDB.Trust: an answer leaves only while the caller keeps its access and authority, the request runs and the attachment is current	design	active
+verification/verus/answer_delivery/area.json	answer_delivery	verus	keep	r-w1-core	RTDB.Trust: an answer leaves only while the caller keeps its access and authority, the request runs and the attachment is current	design	active
+verification/verus/answer_delivery/laws.rs	-	verus	keep	r-w1-core	RTDB.Trust: an answer leaves only while the caller keeps its access and authority, the request runs and the attachment is current	design	active
+verification/verus/answer_delivery/laws.rs	answer_delivery	verus	keep	r-w1-core	RTDB.Trust: an answer leaves only while the caller keeps its access and authority, the request runs and the attachment is current	design	active
+verification/verus/answer_delivery/proof.rs	-	verus	keep	r-w1-core	RTDB.Trust: an answer leaves only while the caller keeps its access and authority, the request runs and the attachment is current	design	active
+verification/verus/answer_delivery/proof.rs	answer_delivery	verus	keep	r-w1-core	RTDB.Trust: an answer leaves only while the caller keeps its access and authority, the request runs and the attachment is current	design	active
 rust/crates/cell/src/control/kek_rotation.rs	kek_rotation	verus	keep	r-w1-core	What a request to replace a KEK generation may do and which answer settles its order	design	active
 rust/crates/cell/src/control/pool_kek.rs	kek_rotation	verus	keep	r-w1-core	What a request to replace a KEK generation may do and which answer settles its order	design	active
 verification/verus/kek_rotation/area.json	-	verus	keep	r-w1-core	What a request to replace a KEK generation may do and which answer settles its order	design	active
@@ -7807,3 +7816,5 @@ rust/crates/value/src/sequence.rs	codec	verus	keep	r-w2-fold	Lemma library (no L
 rust/crates/value/src/sequence.rs	event_page	verus	keep	r-w4-query	Lemma library (no Lean rule): rank in a sequence, and the array that holds given bytes (event_page)	design	active
 rust/crates/value/src/sequence.rs	receipt_visibility	verus	keep	r-w1-core	Lemma library (no Lean rule): rank in a sequence, and the array that holds given bytes (receipt_visibility)	design	active
 rust/crates/value/src/sequence.rs	value_columns	verus	keep	r-w4-query	Lemma library (no Lean rule): rank in a sequence, and the array that holds given bytes (value_columns)	design	active
+rust/crates/database/src/serving.rs	answer_delivery	verus	keep	r-w1-core	Caller of answer_delivery: the four facts are sampled after the last wait before a page leaves	design	active
+rust/crates/session/src/admission.rs	answer_delivery	verus	keep	r-w1-core	Caller of answer_delivery: the four facts are sampled after the last wait before a page leaves	design	active

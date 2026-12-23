@@ -50,9 +50,8 @@ impl RightSet {
 
     /// Every right that a write needs on its path. Native Transact, a session and typed Submit all ask here.
     pub fn of_write(path: WritePath, used: WriteUse) -> Self {
-        let needs = write_step::write_needs(path, used);
-        [(needs.erase, Right::Erase), (needs.write, Right::Write), (needs.read, Right::Read)]
-            .into_iter().filter_map(|(needed, right)| needed.then_some(right)).collect()
+        let [erase, write, read] = [Right::Erase, Right::Write, Right::Read].map(|right| Self::only(right).0);
+        Self(write_step::needed_bits(path, used, write_step::WriteBits { erase, write, read }))
     }
 
     /// What a configured grant of these rights answers to a request that needs all of `needed`.

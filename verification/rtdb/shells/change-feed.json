@@ -326,7 +326,7 @@
         "rust/crates/database/src/serving.rs"
       ],
       "require": {
-        "shared attachment admission checks live grant, capability, cancellation, and current attachment": "(?s)pub fn check_attachment\\(.*?attachment\\.placed\\(\\)\\.authorize_provisioned\\(principal\\)\\?;\\s*check_capability\\(\\)\\?;\\s*if cancellation\\.is_cancelled\\(\\) \\{\\s*return Err\\(interrupted\\(\\)\\);\\s*\\}\\s*require_current\\(\\)\\.map_err\\("
+        "shared attachment admission checks live grant, capability, cancellation, and current attachment": "(?s)pub fn check_attachment\\(.*?let access = attachment\\.placed\\(\\)\\.authorize_provisioned\\(principal\\);\\s*delivery_step::may_leave\\(access, check_capability\\(\\), cancellation\\.is_cancelled\\(\\), require_current\\(\\)\\.is_ok\\(\\)\\)\\.map_err\\(withheld\\)"
       }
     },
     {

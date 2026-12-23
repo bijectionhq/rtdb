@@ -10,6 +10,7 @@ use vstd::prelude::*;
 /// The path by which a write reaches its database.
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+// lean-link: write_rights
 pub enum WritePath {
     /// Native Transact, which names its effects. One without effects only validates.
     Native,
@@ -22,6 +23,7 @@ pub enum WritePath {
 /// What a write does, as far as its rights depend on it.
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+// lean-link: write_rights
 pub struct WriteUse {
     /// An effect of either branch erases.
     pub erases: bool,
@@ -42,21 +44,38 @@ impl WriteUse {
 /// The rights that a write needs, all of them.
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+// lean-link: write_rights
 pub(super) struct WriteNeeds {
     pub(super) erase: bool,
     pub(super) write: bool,
     pub(super) read: bool,
 }
 
+/// The bit of each right that a write can need.
+#[derive(Clone, Copy)]
+pub(super) struct WriteBits {
+    pub(super) erase: u16,
+    pub(super) write: u16,
+    pub(super) read: u16,
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
 
+// lean-link: write_rights = RTDB.Transaction.WriteRights.needs
 pub(super) open spec fn needs(path: WritePath, used: WriteUse) -> WriteNeeds {
     WriteNeeds {
         erase: used.erases,
         write: used.writes || path is Session,
         read: used.reads || (path is Native && !used.erases && !used.writes),
     }
+}
+
+/// `held` holds every right of `asked`.
+pub(super) open spec fn holds_needs(held: u16, asked: WriteNeeds, bits: WriteBits) -> bool {
+    &&& asked.erase ==> held & bits.erase == bits.erase
+    &&& asked.write ==> held & bits.write == bits.write
+    &&& asked.read ==> held & bits.read == bits.read
 }
 
 }
@@ -70,4 +89,27 @@ pub(super) fn write_needs(path: WritePath, used: WriteUse) -> WriteNeeds {
         write: used.writes || matches!(path, WritePath::Session),
         read: used.reads || (matches!(path, WritePath::Native) && !used.erases && !used.writes),
     }
+}
+
+/// The rights that a write needs on its path, as one set: a grant holds the set exactly if it holds each of them.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures forall|held: u16| (#[trigger] (held & out)) == out <==> holds_needs(held, needs(path, used), bits),
+))]
+pub(super) fn needed_bits(path: WritePath, used: WriteUse, bits: WriteBits) -> u16 {
+    let asked = write_needs(path, used);
+    let erase = if asked.erase { bits.erase } else { 0 };
+    let write = if asked.write { bits.write } else { 0 };
+    let read = if asked.read { bits.read } else { 0 };
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert forall|held: u16| (#[trigger] (held & (erase | write | read))) == (erase | write | read)
+            <==> held & erase == erase && held & write == write && held & read == read by {
+            assert(held & (erase | write | read) == (erase | write | read)
+                <==> held & erase == erase && held & write == write && held & read == read) by (bit_vector);
+        }
+        assert forall|held: u16| #[trigger] (held & 0u16) == 0u16 by {
+            assert(held & 0u16 == 0u16) by (bit_vector);
+        }
+    }
+    erase | write | read
 }

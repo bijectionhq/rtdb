@@ -1,7 +1,7 @@
 // What the rights of a write are for, and where the paths agree.
 
-use crate::grant_step::{Grant, Told, granted, holds};
-use crate::write_step::{WritePath, WriteUse, needs};
+use crate::grant_step::{Grant, Told, grant, granted, holds};
+use crate::write_step::{WriteBits, WritePath, WriteUse, holds_needs, needed_bits, needs};
 use vstd::prelude::*;
 
 verus! {
@@ -77,6 +77,31 @@ proof fn an_open_write_covers_all_but_an_erase(used: WriteUse, open: WriteUse)
         &&& asked.read ==> held.read
     }),
 {
+}
+
+proof fn zero_holds_nothing(right: u16)
+    ensures 0u16 & right == 0u16,
+{
+    assert(0u16 & right == 0u16) by (bit_vector);
+}
+
+/// A grant admits a write exactly if it holds each right that the write needs on its path, and one that needs none is admitted
+/// by nobody.
+pub fn a_grant_admits_what_the_write_needs(held: u16, path: WritePath, used: WriteUse, bits: WriteBits, told: Told)
+    requires bits.erase != 0, bits.write != 0, bits.read != 0,
+{
+    let needed = needed_bits(path, used, bits);
+    let answer = grant(held, needed, told);
+    let ghost asked = needs(path, used);
+    proof {
+        zero_holds_nothing(needed);
+        assert(0u16 & bits.erase == 0u16) by { zero_holds_nothing(bits.erase); }
+        assert(0u16 & bits.write == 0u16) by { zero_holds_nothing(bits.write); }
+        assert(0u16 & bits.read == 0u16) by { zero_holds_nothing(bits.read); }
+        assert(held & needed == needed <==> holds_needs(held, asked, bits));
+        assert(needed == 0 <==> holds_needs(0, asked, bits));
+    }
+    assert(answer is Whole <==> (asked.erase || asked.write || asked.read) && holds_needs(held, asked, bits));
 }
 
 }

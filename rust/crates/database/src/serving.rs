@@ -1,6 +1,7 @@
 //! Kernel-facing serving for a placed database.
 
 mod access;
+mod delivery_step;
 mod family_member;
 mod feed_wait;
 mod owner_counters;
@@ -84,14 +85,16 @@ pub fn check_attachment(
     cancellation: &CancellationToken,
     require_current: impl FnOnce() -> Result<()>,
 ) -> Result<()> {
-    attachment.placed().authorize_provisioned(principal)?;
-    check_capability()?;
-    if cancellation.is_cancelled() {
-        return Err(interrupted());
+    let access = attachment.placed().authorize_provisioned(principal);
+    delivery_step::may_leave(access, check_capability(), cancellation.is_cancelled(), require_current().is_ok()).map_err(withheld)
+}
+
+fn withheld(why: delivery_step::Withheld<Anomaly>) -> Anomaly {
+    match why {
+        delivery_step::Withheld::Refused(error) => error,
+        delivery_step::Withheld::Interrupted => interrupted(),
+        delivery_step::Withheld::Replaced => Anomaly::from_code(crate::errors::UNAVAILABLE, "Database attachment changed during the request"),
     }
-    require_current().map_err(|_| {
-        Anomaly::from_code(crate::errors::UNAVAILABLE, "Database attachment changed during the request")
-    })
 }
 
 /// Rechecks the speculative answer's admitted generation, floor and committed mask.

@@ -1,0 +1,9 @@
+[
+  {
+    "name": "every_write_reads_on_the_native_path",
+    "file": "rust/crates/trust/src/rights/write_step.rs",
+    "find": "read: used.reads || (path is Native && !used.erases && !used.writes),",
+    "replace": "read: used.reads || (path is Native || !used.erases && !used.writes),",
+    "theorem": "link_needs"
+  }
+]
