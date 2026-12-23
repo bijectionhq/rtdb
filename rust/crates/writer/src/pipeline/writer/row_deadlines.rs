@@ -29,7 +29,7 @@ use uuid::Uuid;
 use super::{Append, AttemptError, Authority, WriterCore};
 use crate::acknowledged::Frame;
 use super::super::AppendAuthority;
-use append_step::{AfterCompare, AfterFailure, Compared, after_compare, after_failure};
+use append_step::{AfterCompare, AfterFailure, Compared, after_compare, after_failure, frees_position};
 use reactions::KeyedObservations;
 
 /// The row-deadline changes a record decides: the rows it removes, whose deadlines all end first
@@ -664,7 +664,7 @@ impl DeadlineWriter {
                     let busy = matches!(error, VerifiedAppendError::Write(WriteError::Definite(Refusal::Busy)));
                     let failure = DeadlineAppendFailure::from_verified(error);
                     let step = after_failure(sent, busy, matches!(failure, DeadlineAppendFailure::Unsent(_)));
-                    if matches!(step, AfterFailure::Again | AfterFailure::NotApplied) && let Some(reserved) = reserved {
+                    if frees_position(step) && let Some(reserved) = reserved {
                         reserved.cancel().await?;
                     }
                     match step {

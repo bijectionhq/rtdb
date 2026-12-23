@@ -71,6 +71,17 @@ pub(super) fn after_failure(sent: bool, busy: bool, definite: bool) -> AfterFail
     if busy && !sent { AfterFailure::Again } else { AfterFailure::NotApplied }
 }
 
+/// Whether the reservation is cancelled, after which another record may take its position. The deadline roots of a cut are
+/// read in the log at `rtdb_log` `roots_at_durable_point`, which takes a reserved position that is durable for the reserved
+/// group. So a reservation goes before its position is used again, and only where no keeper holds the group.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == !(step is Unknown)))]
+pub(super) fn frees_position(step: AfterFailure) -> bool {
+    match step {
+        AfterFailure::Again | AfterFailure::NotApplied => true,
+        AfterFailure::Unknown => false,
+    }
+}
+
 /// `end_settles` says that the end of the database leaves the caller nothing to do. It never stands for the settlement of an
 /// append that the keepers acknowledged.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == compared(answer, end_settles)))]

@@ -1,5 +1,5 @@
 {
-  "summary": "What a deadline append does after an answer. after_failure sends a group again only where nothing left for the keepers, reports it as not applied where no keeper holds it, and leaves it unknown otherwise. after_compare says how each try to replace the row deadlines of the head ends: the settlement of a reservation, the trim of old reaction cuts and the upgrade of the reaction debt. That a refusal is definite is judged by rtdb_log AppendFailure::of_verified.",
+  "summary": "What a deadline append does after an answer. after_failure sends a group again only where nothing left for the keepers, reports it as not applied where no keeper holds it, and leaves it unknown otherwise. frees_position says whether the reservation is cancelled, which it is only where no keeper holds the group. after_compare says how each try to replace the row deadlines of the head ends: the settlement of a reservation, the trim of old reaction cuts and the upgrade of the reaction debt. That a refusal is definite is judged by rtdb_log AppendFailure::of_verified.",
   "caller_sources": [
     "rust/crates/writer/src/pipeline/writer/row_deadlines.rs"
   ],
@@ -8,9 +8,11 @@
   ],
   "required_functions": {
     "proof::append_step::after_failure": "rust/crates/writer/src/pipeline/writer/row_deadlines/append_step.rs",
+    "proof::append_step::frees_position": "rust/crates/writer/src/pipeline/writer/row_deadlines/append_step.rs",
     "proof::append_step::after_compare": "rust/crates/writer/src/pipeline/writer/row_deadlines/append_step.rs",
     "proof::laws::a_sent_group_is_never_sent_again": "verification/verus/deadline_append/laws.rs",
     "proof::laws::a_group_that_a_keeper_may_hold_stays_unknown": "verification/verus/deadline_append/laws.rs",
+    "proof::laws::a_position_is_free_only_after_a_definite_refusal": "verification/verus/deadline_append/laws.rs",
     "proof::laws::an_acknowledged_append_is_settled_only_by_the_head": "verification/verus/deadline_append/laws.rs"
   },
   "controls": {
@@ -61,6 +63,23 @@
         {
           "file": "rust/crates/writer/src/pipeline/writer/row_deadlines/append_step.rs",
           "function": "after_compare",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_position_of_a_held_group_is_free": {
+      "defect": "The reservation of a group that a keeper may hold is cancelled and its position used again.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/row_deadlines/append_step.rs",
+          "find": "        AfterFailure::Unknown => false,",
+          "replace": "        AfterFailure::Unknown => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/row_deadlines/append_step.rs",
+          "function": "frees_position",
           "category": "postcondition not satisfied"
         }
       ]

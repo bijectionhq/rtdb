@@ -1,5 +1,5 @@
 // What a deadline append does after an answer (`rtdb_writer` `DeadlineWriter::append_group`, `settle_reservation`).
-use crate::append_step::{AfterCompare, AfterFailure, Compared, after_compare, after_failure};
+use crate::append_step::{AfterCompare, AfterFailure, Compared, after_compare, after_failure, frees_position};
 use vstd::prelude::*;
 
 verus! {
@@ -16,6 +16,13 @@ pub fn a_group_that_a_keeper_may_hold_stays_unknown(sent: bool, busy: bool)
 {
     let step = after_failure(sent, busy, false);
     assert(step is Unknown);
+}
+
+/// The position of a reserved group is free for another record exactly where no keeper holds the group.
+pub fn a_position_is_free_only_after_a_definite_refusal(sent: bool, busy: bool, definite: bool)
+{
+    let free = frees_position(after_failure(sent, busy, definite));
+    assert(free == definite);
 }
 
 /// The end of the database does not stand for the settlement of an append that the keepers acknowledged.
