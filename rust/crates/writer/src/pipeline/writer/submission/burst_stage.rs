@@ -190,7 +190,8 @@ impl<A, P, W, E> BurstStage<A, P, W, E> {
                 unclaimed.push_back((waiters, batch));
                 *self = Self::Ready { authority, gate };
             }
-            Ok((_, Err(error))) | Err(error) => *self = Self::Stopped { waiters, error },
+            Ok((_, Err(error))) => *self = Self::Stopped { waiters, error },
+            Err(error) => *self = Self::Stopped { waiters, error },
         }
     }
 

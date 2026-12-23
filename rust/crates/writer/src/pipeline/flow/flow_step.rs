@@ -25,6 +25,19 @@ pub open spec fn ceiled(total: int, parts: int) -> int {
     if total % parts == 0 { total / parts } else { total / parts + 1 }
 }
 
+/// Whether a cut begins before the usual size: never without a free place, and always where every place is free.
+pub open spec fn cuts_early(above: int, span: int, taken: u32, limit: u32) -> bool {
+    taken == 0 || (taken < limit && above * limit >= span * taken)
+}
+
+proof fn product_fits(bytes: int, places: int)
+    requires 0 <= bytes <= 0xffff_ffff_ffff_ffff, 0 <= places <= 0xffff_ffff,
+    ensures 0 <= bytes * places <= 0xffff_ffff_ffff_ffff * 0xffff_ffff,
+{
+    assert(0 <= bytes * places <= 0xffff_ffff_ffff_ffff * 0xffff_ffff) by (nonlinear_arith)
+        requires 0 <= bytes <= 0xffff_ffff_ffff_ffff, 0 <= places <= 0xffff_ffff;
+}
+
 } // verus!
 
 /// The estimate after one more observation. It takes a rise at once and closes a quarter of a fall.
@@ -144,6 +157,17 @@ pub(super) fn arriving(per_second: u64, nanos: u128) -> u64 {
     if bytes <= u64::MAX as u128 { bytes as u64 } else { u64::MAX }
 }
 
+/// Whether `above` of `span` bytes are at least the share that `taken` of `limit` places have.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (above * limit >= span * taken)))]
+fn reaches_share(above: u64, span: u64, taken: u32, limit: u32) -> bool {
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        product_fits(above as int, limit as int);
+        product_fits(span as int, taken as int);
+    }
+    above as u128 * limit as u128 >= span as u128 * taken as u128
+}
+
 /// Whether `live` unpublished bytes start a cut. They always do at `normal`. From `early` on they do too, but later the fewer
 /// of the `limit` places for new files are free. `debt` gives the places taken, and is asked only where it matters.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -152,23 +176,13 @@ pub(super) fn arriving(per_second: u64, nanos: u128) -> u64 {
         live >= normal ==> out,
         live < normal && (live < early || limit == 0) ==> !out,
         early <= live < normal && limit > 0 ==> exists|taken: u32| #[trigger] call_ensures(debt, (), taken)
-            && (taken == 0 ==> out) && (taken >= limit ==> !out),
+            && out == cuts_early(live - early, normal - early, taken, limit),
 ))]
 pub(super) fn cut_due<F: FnOnce() -> u32>(normal: u64, early: u64, live: u64, limit: u32, debt: F) -> bool {
     if live >= normal { return true; }
     if live < early || limit == 0 { return false; }
     let taken = debt();
+    if taken == 0 { return true; }
     if taken >= limit { return false; }
-    let span = normal - early;
-    let above = live - early;
-    #[cfg(verus_keep_ghost)]
-    proof! {
-        assert(span * taken <= 0xffff_ffff_ffff_ffff * 0xffff_ffff) by (nonlinear_arith)
-            requires 0 <= span <= 0xffff_ffff_ffff_ffff, 0 <= taken <= 0xffff_ffff;
-        assert(above * limit <= 0xffff_ffff_ffff_ffff * 0xffff_ffff) by (nonlinear_arith)
-            requires 0 <= above <= 0xffff_ffff_ffff_ffff, 0 <= limit <= 0xffff_ffff;
-        assert(above * limit >= 0) by (nonlinear_arith) requires above >= 0, limit >= 0;
-        assert(taken == 0 ==> span * taken == 0) by (nonlinear_arith);
-    }
-    above as u128 * limit as u128 >= span as u128 * taken as u128
+    reaches_share(live - early, normal - early, taken, limit)
 }

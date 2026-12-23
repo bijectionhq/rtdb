@@ -18,6 +18,8 @@
     "proof::flow_step::rated": "rust/crates/writer/src/pipeline/flow/flow_step.rs",
     "proof::flow_step::how_many": "rust/crates/writer/src/pipeline/flow/flow_step.rs",
     "proof::flow_step::arriving": "rust/crates/writer/src/pipeline/flow/flow_step.rs",
+    "proof::flow_step::reaches_share": "rust/crates/writer/src/pipeline/flow/flow_step.rs",
+    "proof::flow_step::product_fits": "rust/crates/writer/src/pipeline/flow/flow_step.rs",
     "proof::flow_step::cut_due": "rust/crates/writer/src/pipeline/flow/flow_step.rs"
   },
   "controls": {
@@ -153,6 +155,40 @@
         {
           "file": "rust/crates/writer/src/pipeline/flow/flow_step.rs",
           "function": "averaged",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_share_of_the_places_is_turned_round": {
+      "defect": "The more tables are full, the earlier a cut begins.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flow/flow_step.rs",
+          "find": "above as u128 * limit as u128 >= span as u128 * taken as u128",
+          "replace": "above as u128 * limit as u128 <= span as u128 * taken as u128"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flow/flow_step.rs",
+          "function": "reaches_share",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "free_tables_wait_for_the_usual_size": {
+      "defect": "A database whose tables hold no small file waits longer than it must before a cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flow/flow_step.rs",
+          "find": "    if taken == 0 { return true; }\n",
+          "replace": "    if taken == 0 { return false; }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flow/flow_step.rs",
+          "function": "cut_due",
           "category": "postcondition not satisfied"
         }
       ]
