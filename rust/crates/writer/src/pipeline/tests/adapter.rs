@@ -7869,7 +7869,7 @@ async fn an_erase_names_and_purges_the_rows_of_a_dropped_table_and_of_an_earlier
 async fn a_purge_finds_the_row_of_an_earlier_table_that_no_erase_entry_names() {
     use rtdb_erase_ledger::erase_ledger::{Issued, OwedEntry, Rows, written_entry};
 
-    for defined_again in [false, true] {
+    for (defined_again, merged) in [(false, false), (false, true), (true, false), (true, true)] {
         let cell = Cell::new();
         cell.create(DATABASE).await;
         let (mut root, epoch) = writer_with_history(&cell).await;
@@ -7903,8 +7903,18 @@ async fn a_purge_finds_the_row_of_an_earlier_table_that_no_erase_entry_names() {
 
         let rows = [adapter_table().table_ref()];
         assert!(stored_in(&cell, &root, &rows, UNIT).await > 0);
+        if merged {
+            root.forks().retained_root(None).await.unwrap();
+            let dropped = |writer: &WriterCore| writer.head().catalog().table_catalog().metadata(&rows[0]).unwrap().clone();
+            assert!(dropped(&root).sketches_dropped.is_some());
+            compact_all(&cell, DATABASE, &mut root).await;
+            if !defined_again {
+                assert!(dropped(&root).hlls.values().flatten().all(|register| *register == 0), "a merge sketches no value of the row");
+            }
+            root.forks().retained_root(None).await.unwrap();
+        }
         purge_newest(&cell, &root).await;
-        assert_eq!(stored_in(&cell, &root, &rows, UNIT).await, 0, "defined again: {defined_again}");
+        assert_eq!(stored_in(&cell, &root, &rows, UNIT).await, 0, "defined again: {defined_again}, merged: {merged}");
         if defined_again { assert_eq!(adapter_rows(&root).await, [(b"row".to_vec(), b"later".to_vec())]); }
     }
 }

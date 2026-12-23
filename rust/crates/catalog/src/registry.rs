@@ -770,7 +770,7 @@ mod tests {
             dropped.unnamed_sketches(Timestamp(t_e), None, |table| *table == typed).map(|entry| entry.table.clone()).collect()
         };
         assert!(redefined(10).is_empty());
-        assert_eq!(redefined(11), [docs(), typed.clone()].into(), "a rewrite can have sketched the rows of the earlier table again");
+        assert_eq!(redefined(11), [docs(), typed.clone()].into(), "the last drop covers no unit that a later erase closes");
     }
 
     #[test]

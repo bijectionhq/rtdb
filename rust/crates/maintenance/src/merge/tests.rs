@@ -494,6 +494,72 @@ async fn a_closed_unit_reads_as_erased_before_and_after_compaction() -> Result<(
     Ok(())
 }
 
+/// The mask names no row here, only the closed unit, as for a row that no ledger entry names.
+#[tokio::test]
+async fn a_merge_sketches_no_value_of_a_row_whose_unit_is_closed() -> Result<()> {
+    use rtdb_fold_core::erasure::LineageErasures;
+    use rtdb_value::{coord::Version, position::TxId, time::EventPosition, unit_digest::UnitDigest};
+
+    let memory = MemoryBudget::new(8 << 20);
+    let compactor = SegmentCompactor::new(
+        OWNER,
+        rtdb_unit_store::memory::writer(),
+        Arc::new(rtdb_fold_persisted::PartitionState::empty(rtdb_format::trie::TrieConfig::default(), rtdb_keys::memory::lineage_keys())?),
+        Arc::clone(&memory),
+        MergeConfig::default(),
+        rtdb_effects::system::monotonic(),
+    )?;
+    let units = |unit: &[u8]| Value::List(vec![Value::Binary(unit.to_vec())].into());
+    let fields = StructFields::from([
+        (UNITS_COLUMN.into(), units(b"kept").logical_type()), ("name".into(), LogicalType::Scalar(ScalarType::Utf8)),
+    ]);
+    let row = |n: u8, unit: &[u8], name: &str| StoredEvent {
+        admission: None,
+        position: Some(EventPosition { transaction: TxId(3), ordinal: u64::from(n) }),
+        origin: None, commit_position: 0, entity_key: None, iid: Iid([n; 16]),
+        system_from: Timestamp(10), valid_time: Interval::ALL, recency: None,
+        operation: StoredOperation::Put(StructFields::from([(UNITS_COLUMN.into(), units(unit)), ("name".into(), Value::Utf8(name.into()))])),
+    };
+    let rows = [row(1, b"gone", "erased"), row(2, b"kept", "left")];
+    let batch = build_event_batch(&rows, Some(fields.clone()), None)?;
+    let bytes: Arc<[u8]> = rtdb_format::ipc::write_file(batch.schema_ref(), std::slice::from_ref(&batch))?.into();
+    let plan = MergePlan {
+        tasks: vec![planner::Task { path: Vec::new(), pages: vec![planner::Page { segment: 0, page: 0, times: Default::default() }] }],
+        source_precedence: vec![0],
+    };
+    let mut erased = LineageErasures::default();
+    erased.close_units([UnitDigest::of(b"gone").0], Timestamp(100));
+    erased.read_own_through(Some(5));
+    let input = crate::job::tests::input(1, rtdb_format::trie::FileClass::Current, None);
+    assert!(input.admitted() < Version(5), "the input is tainted by the erase");
+    let data = PrimaryReader { published: false, _opening: memory.reserve(bytes.len())?, reader: EventFile::Arrow(ArrowFile::open(Arc::clone(&bytes), None)?) };
+    let mut inputs = vec![InputSegment { name: input_name(1), data, key: TrieKey::l0(Version(3))?, cap: None, owned: None, data_digest: [0; 32], rows: None }];
+    let job = CompactionJob {
+        table: TableRef::new("public", "docs"), base: Version(5), inputs: vec![input], part: Vec::new(),
+        output: TrieKey::compacted(1, None, Vec::new(), [&inputs[0].key])?, recency_mode: RecencyMode::Preserve,
+        absorbs_erase: Some(Version(5)), horizon: None, certifies_pruning: false, retry_floor: None, dropped_below: None, mask: Some(Arc::new(erased)), purge: None,
+    };
+    let schema = OutputSchema {
+        put: Some(Arc::new(fields.clone())), iid_encoding: None, recency: false,
+        include_origins: false, include_admissions: false, include_units: false, include_retry_horizons: false, positions: EventPositionLayout::Positioned, redacted_leg: false,
+    }.with_unit_redaction(&job);
+    let cancellation = CancellationToken::new();
+    let initial = MergeOutput::pending(spill_region(u64::MAX), None, &[], schema);
+    let output = compactor.merge_tasks(&job, &mut inputs, &plan, initial, None, &cancellation).await?.outputs;
+    let [current] = <[MergeOutput; 1]>::try_from(output).ok().expect("expected one current output");
+    let seed = rtdb_keys::memory::stats_seed();
+    let normalized = current.normalize(&job.table, &MergeConfig::default(), &memory, seed, &cancellation)?;
+    let written = MetadataFile::read_reader(normalized.metadata.open().map_err(crate::invalid)?)?.column_sketches()?
+        .expect("a merge sketches its output");
+    let sketch = |rows: &[StoredEvent]| -> Result<_> {
+        let batch = build_event_batch(rows, Some(fields.clone()), None)?;
+        Ok(rtdb_format::hll::from_event_batch(&batch, 0..batch.num_rows(), seed)?.remove("name"))
+    };
+    assert_eq!(written.get("name").cloned(), sketch(&rows[1..])?);
+    assert_ne!(sketch(&rows)?, sketch(&rows[1..])?);
+    Ok(())
+}
+
 #[tokio::test]
 async fn an_erasure_rewrite_recomputes_the_bounds_and_bloom_its_erased_rows_set() -> Result<()> {
     use rtdb_format::{bloom::BloomFilter, metadata::MetadataNode};
