@@ -8,7 +8,7 @@ use sha2::{Digest as _, Sha256};
 
 use crate::{
     client_write::gate::Owner,
-    filter::{Column, Compare, Filter, Keyset, OrderKey, Predicate, ValidSelect},
+    filter::{Column, Compare, Filter, Keyset, NamedPlaces, OrderKey, Predicate, ValidSelect},
     judge::own_write::OwnTable,
     model::{ColumnDef, ColumnType, IndexDef, IndexKind, PlaceBy, Row, TableDef, TableName, ValidTime, Value},
     query::{Projection, Query, Shape},
@@ -241,15 +241,10 @@ pub fn require_subject_routes(
     if label_column.is_some_and(|column| column != crate::model::PLACE) {
         return Err(ProtectedRowUnreadable);
     }
-    match scope.for_table(label_column.is_some()) {
-        RowAccess::All => Ok(()),
-        RowAccess::Labels(labels)
-            // Routes that name nothing select every place.
-            if !places.is_empty() && families.is_empty() && places.iter().all(|place| labels.contains(place)) =>
-        {
-            Ok(())
-        }
-        _ => Err(ProtectedRowUnreadable),
+    match (scope.for_table(label_column.is_some()), NamedPlaces::of(places, families, false)) {
+        (RowAccess::All, _) => Ok(()),
+        (RowAccess::Labels(labels), NamedPlaces::Listed(places)) if places.all().iter().all(|place| labels.contains(place)) => Ok(()),
+        (RowAccess::Labels(_) | RowAccess::Hidden, _) => Err(ProtectedRowUnreadable),
     }
 }
 
@@ -274,7 +269,7 @@ impl SubjectScan {
     }
 
     pub fn for_table(table: TableName, places: BTreeSet<Vec<u8>>, families: BTreeSet<Vec<u8>>, subject: Digest, through: Version) -> Option<Self> {
-        if !is_system_table(&table) || places.is_empty() && families.is_empty() { return None; }
+        if !is_system_table(&table) || matches!(NamedPlaces::of(&places, &families, false), NamedPlaces::Every) { return None; }
         let through = i64::try_from(through.0).ok()?;
         let mut filters = vec![
             Filter::Compare { column: Column::Field(SUBJECT.into()), op: Compare::Eq, value: Value::Binary(subject.to_vec()) },

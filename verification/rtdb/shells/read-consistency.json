@@ -5,7 +5,7 @@
         "rust/crates/typed/src/interest.rs"
       ],
       "require": {
-        "indexed Changes captures registry dependencies and the distinct row selection separately": "(?s)pub async fn capture<S: SectionSource>.*?predicate\\.check_read\\(&defined\\.def\\).*?read::resolve_place_set\\(source, definitions, &predicate, cut, scope, budget, None\\)\\.await\\?;\\s*let footprint = dependencies\\.into_iter\\(\\)\\.fold\\(DerivedFootprint::place_selection\\(\\), DerivedFootprint::with_membership\\);.*?let rows = \\(positioned && !places\\.is_empty\\(\\)\\)\\.then\\(\\|\\| Selection \\{.*?places, families: BTreeSet::new\\(\\), filter: predicate\\.row_filter\\(\\)\\.cloned\\(\\), projection:\\s*self\\.projection\\.clone\\(\\),.*?Ok\\(WitnessInterest \\{ evidence, rows \\}\\)"
+        "indexed Changes captures registry dependencies and the distinct row selection separately": "(?s)pub async fn capture<S: SectionSource>.*?predicate\\.check_read\\(&defined\\.def\\).*?read::resolve_place_set\\(source, definitions, &predicate, cut, scope, budget, None\\)\\.await\\?;\\s*let footprint = dependencies\\.into_iter\\(\\)\\.fold\\(DerivedFootprint::place_selection\\(\\), DerivedFootprint::with_membership\\);.*?let rows = if positioned \\{ predicate\\.at\\(places\\)\\.map\\(\\|rows\\| Selection::of\\(rows, self\\.projection\\)\\) \\} else \\{ None \\};\\s*Ok\\(WitnessInterest \\{ evidence, rows \\}\\)"
       }
     },
     {

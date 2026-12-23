@@ -124,8 +124,7 @@ impl From<Read> for Query {
 /// The canonical logical (place, id) keys of a row query on a placed table.
 pub fn point_keys(query: &Query, placed: bool) -> Option<Vec<(Vec<u8>, Vec<u8>)>> {
     let predicate = &query.predicate;
-    if !placed || predicate.table.is_legal_hold() || predicate.places.is_empty()
-        || !predicate.families.is_empty() || predicate.has_membership()
+    if !placed || predicate.table.is_legal_hold() || predicate.closed_places().is_none()
         || !matches!(query.shape, Shape::Rows { .. } | Shape::PrimaryRows { .. })
     {
         return None;
@@ -2247,8 +2246,7 @@ pub fn ordered_rows_admitted(predicate: &crate::filter::Predicate, visibility: O
     match access {
         RowAccess::All => true,
         RowAccess::Labels(labels) => visibility == Some(crate::model::PLACE)
-            && !predicate.places.is_empty() && predicate.families.is_empty() && !predicate.has_membership()
-            && predicate.places.iter().all(|place| !place.is_empty() && labels.contains(place)),
+            && predicate.closed_places().is_some_and(|places| places.iter().all(|place| !place.is_empty() && labels.contains(place))),
         RowAccess::Hidden => false,
     }
 }

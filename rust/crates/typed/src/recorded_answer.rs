@@ -11,7 +11,7 @@ use sha2::{Digest as _, Sha256};
 
 use rtdb_index::{derive::signed, projection::VersionId, read_token::{AnswerHandle, AnswerReadToken, AnswerRecipeToken, TokenPayload}, section::{SectionKey, Sign, WideSummary}, total};
 use rtdb_index_witness::witness::{DerivedFootprint, WitnessEvidence, witness_encoding};
-use crate::filter::{ValidSelect, WitnessSelection};
+use crate::filter::{NamedPlaces, ValidSelect, WitnessSelection};
 use crate::{
     filter::Keyset,
     index_projection::{Image, index_targets, section_key},
@@ -320,8 +320,7 @@ impl RecordedAnswer {
         // An index-only count can supply the complete pre-filter version set.
         // Membership, staged and legal-hold reads have additional custody inputs.
         recorded.erasure = if matches!(query.shape, Shape::Count | Shape::CompleteCount)
-            && !query.predicate.places.is_empty() && !query.predicate.has_membership()
-            && query.predicate.families.is_empty() && !query.predicate.table.is_legal_hold()
+            && query.predicate.closed_places().is_some() && !query.predicate.table.is_legal_hold()
             && query.staged.is_empty() && query.section_after.is_none()
             && let Some(erasure) = &answer.row_erasure
         {
@@ -492,14 +491,18 @@ impl RecordedAnswer {
         if let Some(places) = self.witness.footprint().membership_destinations() {
             return Ok(places);
         }
-        let mut places = predicate.places.clone();
-        if !predicate.families.is_empty() {
-            let ranges = predicate.families.iter().map(|family| seek::family_entries(family)).collect();
-            let keys = source.keys(KeyIndex::Places, &predicate.table, ranges, None, budget).await?;
-            places.extend(keys.into_iter().filter_map(|key| rtdb_value::index_key::split_ordered_place_cow(&key)
-                .filter(|(place, _)| predicate.admits_place(place))
-                .map(|(place, _)| place.into_owned())));
-        }
+        let (listed, families) = match predicate.named_places() {
+            NamedPlaces::Listed(places) => return Ok(places.all().clone()),
+            NamedPlaces::Families { listed, families } => (listed, families.all()),
+            // An answer over every place, or over members that its witness does not hold, records no set of places.
+            NamedPlaces::Every | NamedPlaces::Members => return Err(AnswerReadToken::invalid()),
+        };
+        let ranges = families.iter().map(|family| seek::family_entries(family)).collect();
+        let keys = source.keys(KeyIndex::Places, &predicate.table, ranges, None, budget).await?;
+        let mut places = listed.clone();
+        places.extend(keys.into_iter().filter_map(|key| rtdb_value::index_key::split_ordered_place_cow(&key)
+            .filter(|(place, _)| predicate.admits_place(place))
+            .map(|(place, _)| place.into_owned())));
         Ok(places)
     }
 
@@ -530,7 +533,7 @@ impl RecordedAnswer {
     }
 
     fn bounded_places(query: &Query, indexed: bool) -> bool {
-        indexed || !query.predicate.places.is_empty() && query.predicate.families.is_empty()
+        indexed || query.predicate.closed_places().is_some()
     }
 
     pub fn agrees_signed_answer(&self, answer: &Answer<crate::read::AdapterRow>) -> Result<bool> {

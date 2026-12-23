@@ -266,7 +266,7 @@
         "rust/crates/typed/src/interest.rs"
       ],
       "require": {
-        "positioned membership events read captured data destinations, never the registry place or an empty whole table": "(?s)let rows = positioned\\.then.*?match evidence\\.footprint\\(\\)\\.membership_destinations\\(\\) \\{\\s*Some\\(places\\) if places\\.is_empty\\(\\) => return None,\\s*Some\\(places\\) => \\(places, BTreeSet::new\\(\\)\\),.*?Some\\(Selection \\{ table: selection\\.table\\.clone\\(\\), places, families, filter, projection:\\s*ChangeProjection::Full \\}\\)",
+        "positioned membership events read captured data destinations, never the registry place or an empty whole table": "(?s)let rows = positioned\\.then.*?match evidence\\.footprint\\(\\)\\.membership_destinations\\(\\) \\{\\s*Some\\(places\\) => selected\\.at\\(places\\),\\s*None => Some\\(selected\\),.*?Selection::of\\(Predicate \\{ filter, \\.\\.rows \\}, ChangeProjection::Full\\)",
         "partial positioned cursors still owe rows at the invalidating commit": "self\\.rows\\.is_none\\(\\) \\|\\| position > observed \\|\\| \\(position == observed && !partial\\)"
       }
     },
@@ -291,6 +291,7 @@
         "rust/crates/typed/src/filter.rs"
       ],
       "require": {
+        "found places become a selection only when there is one, because a selection that names none takes every place": "pub fn at\\(&self, places: BTreeSet<Vec<u8>>\\) -> Option<Self> \\{\\s*\\(!places\\.is_empty\\(\\)\\)\\.then\\(\\|\\| Self \\{\\s*table: self\\.table\\.clone\\(\\), places, families: BTreeSet::new\\(\\), valid: self\\.valid, filter: self\\.row_filter\\(\\)\\.cloned\\(\\),",
         "membership interval sets reject reversed and overlapping key ranges and keep each family": "(?s)for interval in &intervals .*?let \\(lower, upper\\) = interval\\.selector\\(\\)\\.key_range\\(&\\[\\]\\)\\.ok\\(\\)\\?;\\s*if previous_upper\\.is_some_and\\(\\|previous\\| previous > lower\\) \\{ return None; \\}\\s*previous_upper = Some\\(upper\\);.*?!intervals\\.is_empty\\(\\).*?if lo >= hi \\{ return Err\\(invalid\\(.*?intervals\\.iter\\(\\)\\.map\\(move \\|interval\\| \\(interval\\.family\\.as_slice\\(\\), MembershipOperand \\{\\s*registry, selector: interval\\.selector\\(\\),"
       }
     },

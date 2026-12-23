@@ -26,6 +26,7 @@ mod leaf;
 mod mask;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod meaning;
+mod named;
 mod operand;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 pub(crate) mod places;
@@ -35,6 +36,7 @@ mod valid;
 
 pub(crate) use {kernels::Page, mask::masked};
 use meaning::{Address, may_hold};
+pub use named::{NamedPlaces, Names};
 use places::Stands;
 pub use valid::ValidSelect;
 
@@ -649,6 +651,19 @@ impl Predicate {
         places::naming(!self.places.is_empty(), !self.families.is_empty(), self.has_membership())
     }
 
+    /// The places that the predicate names, for a reader that has to act on them.
+    pub fn named_places(&self) -> NamedPlaces<'_> {
+        NamedPlaces::of(&self.places, &self.families, self.has_membership())
+    }
+
+    /// The same rows at `places` alone, which somebody found for this predicate. There is no such selection when none was
+    /// found, because a predicate that names no place takes every one.
+    pub fn at(&self, places: BTreeSet<Vec<u8>>) -> Option<Self> {
+        (!places.is_empty()).then(|| Self {
+            table: self.table.clone(), places, families: BTreeSet::new(), valid: self.valid, filter: self.row_filter().cloned(),
+        })
+    }
+
     pub fn spans_places(&self) -> bool { self.places.len() != 1 || !self.families.is_empty() }
 
     /// Whether `place` is one of the predicate's places or a member of one of its families, or the predicate selects
@@ -981,6 +996,8 @@ mod tests {
             filter: Some(Filter::Compare { column: Column::Id, op: Compare::Eq, value: Value::Id(b"a".to_vec()) }),
         };
         assert!(every.every_place());
+        assert_eq!(every.at(BTreeSet::new()), None);
+        assert!(!every.at(BTreeSet::from([b"here".to_vec()])).unwrap().admits_place(b"elsewhere"));
         assert!(every.matches(&row(b"a", b"p", 1)) && every.matches(&row(b"a", b"q\0member", 1)));
         assert_eq!(every.pinned_keys(), None, "an id pinned at every place names no closed set of keys");
         every.places.insert(b"p".to_vec());
@@ -1192,6 +1209,11 @@ impl From<&Predicate> for WitnessSelection {
 }
 
 impl WitnessSelection {
+    /// Whether the scope is every place of the table.
+    pub fn every_place(&self) -> bool {
+        matches!(NamedPlaces::of(&self.places, &self.families, false), NamedPlaces::Every)
+    }
+
     pub fn predicate(&self) -> Predicate {
         Predicate {
             table: self.table.clone(), places: self.places.clone(), families: self.families.clone(),

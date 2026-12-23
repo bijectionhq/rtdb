@@ -295,10 +295,7 @@ impl IndexedGuardBasis {
             footprint = footprint.with_membership(dependency);
         }
         let registry = WitnessEvidence::new(cut, incarnation, scope, WitnessSelection::from(predicate), footprint, cut.system_time);
-        let data = (!places.is_empty()).then(|| Predicate {
-            table: predicate.table.clone(), places, families: BTreeSet::new(), valid: predicate.valid, filter: predicate.row_filter().cloned(),
-        });
-        Ok(Self { data, registry })
+        Ok(Self { data: predicate.at(places), registry })
     }
 
     /// Folds another owner's part of the same guard at the same basis (SHARD-v2 R43, R57 §3): the destinations are the

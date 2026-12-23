@@ -9,12 +9,12 @@ use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroUsize};
 use rtdb_value::{
     error::{Anomaly, Result},
     index_key::split_ordered_place_cow,
-    place::{family_of, row_key},
+    place::row_key,
     timestamp::Timestamp,
 };
 
 use crate::{
-    filter::Predicate,
+    filter::{NamedPlaces, Predicate},
     model::Defined,
     query::{ExpiryUnknown, FirstExpiry},
     seek as index,
@@ -94,11 +94,14 @@ async fn selected_places<S: SectionSource>(
     source: &S, predicate: &Predicate, budget: &mut S::Budget,
 ) -> Result<Option<BTreeSet<Vec<u8>>>> {
     if predicate.places.len() > MAX_PLACES { return Ok(None); }
-    let mut places = predicate.places.clone();
-    let every = predicate.every_place();
-    let ranges: Vec<_> = if every { vec![index::whole_range()] }
-        else { predicate.families.iter().map(|family| index::family_entries(family)).collect() };
-    if ranges.is_empty() { return Ok(Some(places)); }
+    let (mut places, ranges) = match predicate.named_places() {
+        NamedPlaces::Listed(places) => return Ok(Some(places.all().clone())),
+        NamedPlaces::Every => (BTreeSet::new(), vec![index::whole_range()]),
+        NamedPlaces::Families { listed, families } =>
+            (listed.clone(), families.all().iter().map(|family| index::family_entries(family)).collect()),
+        // A first expiry takes no filter, and only a filter names members.
+        NamedPlaces::Members => return Ok(None),
+    };
     let keys = match source.keys(KeyIndex::Places, &predicate.table, ranges, Some(MAX_PLACES + 1), budget).await {
         Ok(keys) => keys,
         Err(error) if unbounded(&error) => return Ok(None),
@@ -106,7 +109,7 @@ async fn selected_places<S: SectionSource>(
     };
     for key in keys {
         let Some((place, _)) = split_ordered_place_cow(&key) else { continue; };
-        if every || predicate.families.contains(family_of(&place)) { places.insert(place.into_owned()); }
+        if predicate.admits_place(&place) { places.insert(place.into_owned()); }
     }
     Ok((places.len() <= MAX_PLACES).then_some(places))
 }

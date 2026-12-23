@@ -66,9 +66,7 @@ impl IndexedSelection {
         let (places, dependencies) = read::resolve_place_set(source, definitions, &predicate, cut, scope, budget, None).await?;
         let footprint = dependencies.into_iter().fold(DerivedFootprint::place_selection(), DerivedFootprint::with_membership);
         let evidence = WitnessEvidence::new(cut, incarnation, scope, WitnessSelection::from(&predicate), footprint, now);
-        let rows = (positioned && !places.is_empty()).then(|| Selection {
-            table: predicate.table.clone(), places, families: BTreeSet::new(), filter: predicate.row_filter().cloned(), projection: self.projection.clone(),
-        });
+        let rows = if positioned { predicate.at(places).map(|rows| Selection::of(rows, self.projection)) } else { None };
         Ok(WitnessInterest { evidence, rows })
     }
 
@@ -88,9 +86,7 @@ impl IndexedSelection {
         digest.update((identity.len() as u64).to_le_bytes());
         digest.update(identity);
         let (places, _) = read::resolve_place_set(source, definitions, predicate, cut, scope, budget, Some(&mut digest)).await?;
-        let rows = (!places.is_empty()).then(|| Selection {
-            table: predicate.table.clone(), places, families: BTreeSet::new(), filter: predicate.row_filter().cloned(), projection: self.projection.clone(),
-        });
+        let rows = predicate.at(places).map(|rows| Selection::of(rows, self.projection.clone()));
         Ok(RegistrySelection { digest: digest.finalize().into(), rows })
     }
 }
@@ -216,9 +212,13 @@ impl Selection {
         Predicate { table: self.table.clone(), places: self.places.clone(), families: self.families.clone(), valid: ValidSelect::All, filter: self.filter.clone() }
     }
 
+    /// The rows of a predicate. A change selection has no valid-time part, so it takes the changes of all valid time.
+    fn of(rows: Predicate, projection: ChangeProjection) -> Self {
+        Self { table: rows.table, places: rows.places, families: rows.families, filter: rows.filter, projection }
+    }
+
     pub fn literal_union(&self) -> Option<Self> {
-        let predicate = self.predicate().literal_union()?;
-        Some(Self { table: predicate.table, places: predicate.places, families: predicate.families, filter: predicate.filter, projection: self.projection.clone() })
+        Some(Self::of(self.predicate().literal_union()?, self.projection.clone()))
     }
 
     /// Whether the selection names no place and no family, and so follows every place of its table: admission grants
@@ -279,15 +279,13 @@ impl WitnessInterest {
         if evidence.footprint().live_summary().is_some_and(|(_, summary)| matches!(summary, SummaryWitness::EmptyRange { .. })) {
             return Self { evidence, rows: None };
         }
-        let selection = evidence.selection();
         let rows = positioned.then(|| {
-            let (places, families) = match evidence.footprint().membership_destinations() {
-                Some(places) if places.is_empty() => return None,
-                Some(places) => (places, BTreeSet::new()),
-                None => (selection.places.clone(), selection.families.clone()),
-            };
-            Some(Selection { table: selection.table.clone(), places, families, filter, projection: ChangeProjection::Full })
-        }).flatten();
+            let selected = evidence.selection().predicate();
+            match evidence.footprint().membership_destinations() {
+                Some(places) => selected.at(places),
+                None => Some(selected),
+            }
+        }).flatten().map(|rows| Selection::of(Predicate { filter, ..rows }, ChangeProjection::Full));
         Self { evidence, rows }
     }
 

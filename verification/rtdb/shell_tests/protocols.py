@@ -1981,7 +1981,7 @@ class ProtocolsShellTests(ShellCase):
              "DerivedFootprint::place_selection(), DerivedFootprint::with_membership",
              "DerivedFootprint::rows(places.clone(), None), DerivedFootprint::with_membership"),
             ("indexed Changes captures registry dependencies and the distinct row selection separately",
-             "(positioned && !places.is_empty())", "positioned"),
+             "if positioned { predicate.at(places)", "if true { predicate.at(places)"),
             ("indexed Changes admits the registration scope and charges retained evidence before installation",
              "adapter_indexed_interest(selection, basis, positioned, now, &admission.scope,",
              "adapter_indexed_interest(selection, basis, positioned, now, &ReaderScope::Unrestricted,"),
