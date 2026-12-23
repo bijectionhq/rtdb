@@ -339,6 +339,7 @@ impl Placed {
             then: effects.into_iter().map(Into::into).collect(),
             otherwise: Effects::default(), requires: Vec::new(), adapter: None, request_digest: None, request_memory: None, client_admission_tag: None, write_admission: None, anchor: Default::default(),
         };
+        if request.uses_erasure() { self.cell.pass_writes(); }
         self.serving(name).write().transact(request.into(), &CancellationToken::new()).await.unwrap()
     }
 

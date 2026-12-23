@@ -159,6 +159,7 @@ async fn a_label_scoped_change_page_stops_at_the_deadline_of_an_erase_that_follo
     assert_eq!(page.groups.len(), 1, "the page holds the row");
     delivery.grant().await.expect("nothing has erased the row yet");
 
+    cell.pass_writes();
     let erased = writer.transact(write(3, Effects::rows(vec![RowEffect::Erase {
         table: notes(), ids: vec![EntityId::Integer(1)], permit_digest: None,
     }])).into(), &cancellation).await.unwrap().system_time;

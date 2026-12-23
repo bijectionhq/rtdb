@@ -1672,6 +1672,7 @@ impl Node {
 
     /// Erases the `docs` entities `ids`, every version of them, as one transaction.
     pub async fn erase(&self, db: Db, ids: &[i64]) -> Result<()> {
+        pass_writes().await;
         self.transact(db, RowEffect::Erase { table: docs(), ids: ids.iter().copied().map(EntityId::Integer).collect(), permit_digest: None },
             uuid::Uuid::new_v4().into_bytes()).await.map(drop)
     }
@@ -1695,6 +1696,7 @@ impl Node {
         let database = self.server.node().catalog().database(&catalog)?;
         let writer = database.serving().placed();
         let bound = writer.adapter_submit_writer().await?;
+        pass_writes().await;
         let (receipt, _) = writer.adapter_submit(bound.epoch, [7; 32], Submit {
             fence_lineage: None, blinding: None,
             database_id: rtdb_value::coord::LogId::of(db_id).bytes(),
@@ -1910,6 +1912,10 @@ pub fn rfc3339(micros: i64) -> String {
 
 /// The wall clock in microseconds: the clock the databases stamp system time with.
 pub fn now_micros() -> i64 { chrono::Utc::now().timestamp_micros() }
+
+/// Waits until every write sent so far lies in the past for the keepers, whose clocks run with the host's, so that an erase sent
+/// next has its stamp.
+pub async fn pass_writes() { tokio::time::sleep(Duration::from_millis(1_500)).await; }
 
 /// `rows` put into `docs` as one operation.
 fn put_op(rows: &[(i64, &str)]) -> RowEffect {

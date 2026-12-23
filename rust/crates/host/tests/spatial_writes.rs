@@ -110,6 +110,7 @@ async fn a_statement_that_writes_finds_each_stored_area_that_its_spatial_conditi
     commit(&mut session, TxOp::sql(format!("DELETE FROM notes WHERE _id IN (SELECT _id FROM areas WHERE {met})"), None)).await;
     assert_eq!(read(&mut session, "SELECT _id FROM notes").await, [2]);
 
+    placed.cell.pass_writes();
     commit(&mut session, TxOp::sql(format!("ERASE FROM areas WHERE {met}"), None)).await;
     assert_eq!(read(&mut session, "SELECT DISTINCT _id FROM areas FOR ALL SYSTEM_TIME").await, [2]);
     drop(session);
@@ -120,6 +121,7 @@ async fn a_statement_that_writes_finds_each_stored_area_that_its_spatial_conditi
 async fn a_statement_with_a_bound_region_erases_each_area_that_the_region_selects() {
     let (placed, mut session) = indexed_areas().await;
     let arguments = SqlArguments::from_rows(vec![vec![Value::Binary(polygon(&INSIDE))]], placed.node.memory()).unwrap();
+    placed.cell.pass_writes();
     commit(&mut session, TxOp::sql("ERASE FROM areas WHERE SPATIAL_MATCH(shape, ?, 'intersects')".into(), Some(arguments))).await;
     assert_eq!(read(&mut session, "SELECT DISTINCT _id FROM areas FOR ALL SYSTEM_TIME").await, [2]);
     drop(session);

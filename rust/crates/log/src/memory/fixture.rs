@@ -374,6 +374,14 @@ impl KeeperCell {
         self.set_interval_locked(&mut clocks, lower, upper);
     }
 
+    /// Lets the keepers' time pass every write that a writer whose wall clock reads `wall` has sent, so that an erase sent next
+    /// has its stamp. A write takes its time ahead of the keepers by what a seat allows for their clocks, less than a second and
+    /// a half, and an erase is refused as pending until that time has passed.
+    pub fn pass_writes(&self, wall: i64) {
+        let upper = self.interval().1;
+        self.reach_time(upper.max(wall).saturating_add(2_000_000));
+    }
+
     fn set_interval_locked(&self, clocks: &mut CellClocks, lower: i64, upper: i64) {
         assert!(
             lower >= clocks.lower && upper >= clocks.upper,

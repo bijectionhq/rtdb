@@ -4307,6 +4307,7 @@ mod tests {
         // 3. Advance head with an erasure of `unit`; historical cut fails closed with StatisticsStale,
         //    governed right table at historical cut preserves DisallowedByDisclosure precedence (F07-02),
         //    and erased head fails closed on active erasure mask.
+        cell.pass_writes();
         let cut2 = apply(
             &mut client,
             db_id,

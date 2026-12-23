@@ -269,6 +269,9 @@ impl HostedCell {
         Ok(())
     }
 
+    /// Lets time pass every write sent so far, so that an erase sent next has its stamp.
+    pub fn pass_writes(&self) { self.logs.pass_writes(); }
+
     /// Moves the lease clock on by `L_KEY`, past every masking mark and keyring the cell's node holds.
     pub fn past_lease(&self) {
         self.lease.advance(L_KEY);

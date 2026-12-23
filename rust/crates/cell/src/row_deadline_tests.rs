@@ -793,6 +793,7 @@ async fn an_erase_settles_only_after(end: WakeEnd) {
         valid_from: None, valid_to: None, expires: None,
         columns: [("value".into(), Term::Value(TypedValue::Binary(b"personal".to_vec())))].into(),
     } }]).await;
+    advance(2_000_000);
     let erased = submit(4, vec![
         Mutation::Erase(EraseUnits { units: [b"unit/person".to_vec()].into(), permit: [7; 32], hold: None, requested_at: None }),
     ]).await;

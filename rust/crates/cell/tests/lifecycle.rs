@@ -818,7 +818,8 @@ async fn the_due_of_a_typed_erase_is_done_only_once_the_frames_and_images_of_its
     let registers = registers();
     let storage = Arc::new(FakeStorage::default());
     let shared = SharedLog::default();
-    let mut now = 1_000_000;
+    // The node times its writes by the host's clock.
+    let mut now = wall_millis() * 1_000;
     shared.set_time(now);
     let x = node(&registers, &storage, vec![(pool("p"), shared.as_writer(key(1)))], "x", key(1));
     let db = created(&registers, &x, "n").await;
@@ -852,6 +853,9 @@ async fn the_due_of_a_typed_erase_is_done_only_once_the_frames_and_images_of_its
         },
     ]).await;
     seat.maintenance().retained_root(None).await.expect("a root from before the erase");
+    // An erase waits until the time of the writes before it has passed.
+    now += 60_000_000;
+    shared.set_time(now);
     submit(2, vec![Mutation::Erase(EraseUnits { units: [b"unit/private".to_vec()].into(), permit: [8; 32], hold: None, requested_at: None })]).await;
     seat.maintenance().retained_root(None).await.expect("a root that reflects the erase");
 

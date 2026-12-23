@@ -2432,6 +2432,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         assert_eq!(decided.position, applied.cut.unwrap().position);
         assert!(replies.message().await.unwrap().is_none());
         let write = proto::SubmitRequest { database: "tenant".into(), ..erase(2, &[ERASED_UNIT]) };
+        cell.pass_writes();
         let request = client.request(futures::stream::iter([write]));
         let mut replies = client.client.submit(request).await.unwrap().into_inner();
         let Some(submit_reply::Outcome::Decided(decided)) = replies.message().await.unwrap().unwrap().outcome else {
@@ -3332,6 +3333,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         assert_eq!(status.code(), tonic::Code::PermissionDenied);
         assert_eq!(count_with_edep(&mut client, Some(published)).await, (2, Some(observed(41))));
 
+        cell.pass_writes();
         let submit_reply::Outcome::Applied(erased) = send(&mut client, proto::SubmitRequest {
             custody_edep: Some(90), ..erase(2, &[&erased_unit])
         }).await else { panic!("stamped erase must apply"); };
@@ -3424,6 +3426,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         };
         assert_eq!(count(&mut client, None).await, 3);
 
+        cell.pass_writes();
         let (erased_at, erasure) = match send(&mut client, erase(2, &[ERASED_UNIT])).await {
             submit_reply::Outcome::Applied(applied) => {
                 let [erasure] = applied.erasures.as_slice() else { panic!("one erasure id per erase: {applied:?}") };
@@ -3540,6 +3543,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         seat.maintenance().retained_root(None).await.unwrap();
         assert!(!cell.objects_holding(ERASED_KEY).await.is_empty(), "the search finds a key that is stored");
 
+        cell.pass_writes();
         let submit_reply::Outcome::Applied(applied) = send(&mut client, erase(2, &[ERASED_UNIT])).await
             else { panic!("the erase is recorded") };
         let [cancelled] = applied.cancelled_deadlines.as_slice() else { panic!("the erase ends one deadline: {applied:?}") };
@@ -3634,6 +3638,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         assert!(matches!(send(&mut client, define_and_put(1, &[row(b"old", PRIVATE_UNIT), row(b"keep", OTHER_UNIT)])).await,
             submit_reply::Outcome::Applied(_)));
         seat.maintenance().retained_root(None).await.unwrap();
+        cell.pass_writes();
         let submit_reply::Outcome::Applied(applied) = send(&mut client, erase(2, &[PRIVATE_UNIT])).await
             else { panic!("the erase is recorded") };
         let position = applied.cut.unwrap().position;
@@ -3735,6 +3740,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         assert_eq!(count(&mut client, None).await, 2, "the refused mixed submit never reached the writer: both rows still read");
 
         // Erasure stays recordable on a suspended database: an erase-only submit naming no writer epoch is recorded.
+        cell.pass_writes();
         let erased_at = match send(&mut client, erase(11, &[ERASED_UNIT])).await {
             submit_reply::Outcome::Applied(applied) => {
                 assert_eq!(applied.erasures.len(), 1, "one erasure id per erase: {applied:?}");
@@ -3760,6 +3766,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
             }),
             ..erase(12, &[KEPT_UNIT])
         };
+        cell.pass_writes();
         let alternative_at = match send(&mut client, alternative).await {
             submit_reply::Outcome::Applied(applied) => {
                 assert!(applied.took_alternative, "the kept row is present, so the alternative erases: {applied:?}");

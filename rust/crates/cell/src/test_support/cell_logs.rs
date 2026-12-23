@@ -95,6 +95,12 @@ impl CellLogs {
         self.keepers.set_time(micros);
     }
 
+    /// Lets time pass every write sent so far, so that an erase sent next has its stamp ([`KeeperCell::pass_writes`]). A test
+    /// about that wait does not call this.
+    pub fn pass_writes(&self) {
+        self.keepers.pass_writes(self.storage.settings().wall.now().as_micros());
+    }
+
     /// Replaces `keeper` with one that lost its media and whose clock reads `micros`, which may lie before the cell's.
     pub fn replace_keeper(&self, keeper: logkeeper_contract::KeeperId, micros: i64) {
         self.keepers.replace_keeper(keeper, micros);

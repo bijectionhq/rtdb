@@ -413,6 +413,7 @@ async fn sealed_changes_pages_exact_writes_within_hold_including_after_drop_and_
         None, DecisionVisibility::unrestricted()).await.unwrap().0.basis.position();
 
     clock.store(160, Ordering::SeqCst);
+    cell.pass_writes();
     let erase_pos = writer.adapter_submit(epoch, [4; 32], submit(7, 160, vec![erase(b"unit-erased")]),
         None, DecisionVisibility::unrestricted()).await.unwrap().0.basis.position();
 
@@ -672,6 +673,7 @@ async fn family_erasure_gates_lagging_held_and_sealed_reads() {
     assert_eq!(rows.answers[0].answer, Answer::Count(1));
 
     clock.store(300, Ordering::SeqCst);
+    cell.pass_writes();
     parent.adapter_submit(parent_epoch, [4; 32], parent_submit(4, vec![erase(b"unit-post")]), None, DecisionVisibility::unrestricted())
         .await.unwrap();
     let watch = rtdb_database::read_progress::FeedWatch::default();
@@ -721,6 +723,7 @@ async fn family_erasure_gates_lagging_held_and_sealed_reads() {
     assert_eq!(counted(&sealed_read(&authorized, count_at(child_db, post_erased_pos)).await.unwrap()), 0);
 
     clock.store(400, Ordering::SeqCst);
+    cell.pass_writes();
     let erased = parent.adapter_submit(parent_epoch, [4; 32], parent_submit(5, vec![erase(b"unit-kept")]),
         None, DecisionVisibility::unrestricted()).await.unwrap().0.basis;
     let parent = DatabaseHandle::open(Arc::new(parent));
@@ -772,6 +775,7 @@ async fn speculative_read_and_delivery_admit_the_live_family_mask_without_a_chil
     assert_eq!(before.answers[0].answer, Answer::Count(1));
 
     clock.store(300, Ordering::SeqCst);
+    cell.pass_writes();
     root.adapter_submit(root_epoch, [4; 32], submit(parent, 3, vec![erase(b"unit-own")]),
         None, DecisionVisibility::unrestricted()).await.unwrap();
 
@@ -1118,6 +1122,7 @@ async fn sealed_changes_refuses_undone_after_and_through_positions() {
     let undone_pos = undone_receipt.basis.position();
     clock.store(125, Ordering::SeqCst);
     cell.logs().set_time(125);
+    cell.pass_writes();
     writer.adapter_submit(epoch, [4; 32], submit(4, 125, b""), None, DecisionVisibility::unrestricted()).await.unwrap();
     writer.flush().await.unwrap();
 
@@ -1126,7 +1131,7 @@ async fn sealed_changes_refuses_undone_after_and_through_positions() {
     assert!(cap_pos < undone_pos && undone_pos < marker);
 
     clock.store(150, Ordering::SeqCst);
-    cell.logs().set_time(150);
+    cell.logs().reach_interval(150, 150);
     let after_restore = writer.adapter_submit(epoch, [4; 32], submit(3, 150, b"v3"), None, DecisionVisibility::unrestricted()).await.unwrap().0.basis.position();
     let parked = writer.park_cold().await.unwrap();
     assert!(matches!(writer.seal_parked(parked).await.unwrap().value, Head::Cold(_)));
@@ -1309,6 +1314,7 @@ async fn retained_place_census_on_a_fork_includes_its_inherited_cap_and_own_hist
     assert!(matches!(before.page.next, Next::Witness(_)));
 
     clock.store(140, Ordering::SeqCst);
+    cell.pass_writes();
     parent.adapter_submit(parent_epoch, [4; 32], batch(parent_id, 4, vec![erase(b"unit-old")]),
         None, DecisionVisibility::unrestricted()).await.unwrap();
     let report = rtdb_typed::read::ReadReport::default();
@@ -1579,6 +1585,7 @@ async fn family_subject_scan_finds_a_parked_child_binding_for_root_erasure() {
     assert!(expected.iter().all(|hit| hits.contains(hit)));
     assert!(hits.iter().all(|hit| hit.label() == hit.place.as_slice()));
     clock.store(130, Ordering::SeqCst);
+    cell.pass_writes();
     parent.adapter_submit(parent_epoch, [4; 32], batch(parent_id, 2, vec![
         adapter::Mutation::Erase(adapter::EraseUnits {
             units: hits.into_iter().map(|hit| hit.unit.bytes()).collect(), permit: [8; 32], hold: None,

@@ -536,7 +536,7 @@ async fn a_change_page_of_a_row_with_a_long_history_reads_only_what_stood_before
 async fn an_erase_ends_the_feed_of_a_reader_who_may_hold_the_row_and_no_other() {
     use rtdb_value::labels::LabelScope;
 
-    let (_cell, clock, writer, _) = clocked_writer().await;
+    let (cell, clock, writer, _) = clocked_writer().await;
     let cancel = CancellationToken::new();
     let mut declared = write(1, "declaration", None);
     declared.then = CatalogEffect::Declare {
@@ -560,6 +560,7 @@ async fn an_erase_ends_the_feed_of_a_reader_who_may_hold_the_row_and_no_other() 
         writer.write().transact(labelled(key, label, id).into(), &cancel).await.unwrap();
     }
     clock.advance_to(50);
+    cell.pass_writes();
     let erased = writer.write().transact(erase_note(5, 1).into(), &cancel).await.unwrap().basis;
     clock.advance_to(60);
     writer.write().transact(labelled(6, 2, 4).into(), &cancel).await.unwrap();
@@ -627,6 +628,7 @@ async fn a_forks_record_of_its_parents_erase_ends_the_feed_of_a_reader_of_a_labe
     assert!(child.feed().changes_scoped(request.clone(), &scope, &cancel).await.is_ok(), "nothing was erased yet");
 
     clock.advance_to(30);
+    cell.pass_writes();
     parent.placed().handle().transact(erase_note(3, 1).into()).await.unwrap();
     cell.past_lease();
     clock.advance_to(40);
@@ -832,8 +834,9 @@ impl HostedClock {
         Timestamp(self.wall.load(Ordering::SeqCst))
     }
 
+    /// The keepers' time may lie further on, where a test let the writes before an erase pass.
     fn advance_to(&self, micros: i64) {
-        self.logs.set_keeper_interval(micros, micros + 1);
+        self.logs.reach_interval(micros, micros + 1);
         self.wall.store(micros, Ordering::SeqCst);
     }
 
@@ -1338,6 +1341,7 @@ async fn erased_in_a_flushed_file() -> (HostedCell, Uuid, Attachment, Basis, Bas
     let written = writer.write().transact(note(1, 1, "erased").into(), &cancellation).await.unwrap().basis;
     writer.write().transact(note(2, 2, "kept").into(), &cancellation).await.unwrap();
     seat.maintenance().retained_root(None).await.unwrap();
+    cell.pass_writes();
     let erased = writer.write().transact(erase_note(3, 1).into(), &cancellation).await.unwrap().basis;
     assert!(notes_tainted(&seat).await, "the flushed file still holds the erased row");
     (cell, Uuid::from_u128(1), writer, written, erased, seat)
@@ -1388,7 +1392,7 @@ async fn a_read_before_an_erase_its_masks_do_not_hold_is_refused_while_a_file_ho
 
 #[tokio::test]
 async fn a_continuation_resumed_after_an_erase_is_refused_before_it_reads_a_row() {
-    let (_cell, clock, writer, _seat) = clocked_writer().await;
+    let (cell, clock, writer, _seat) = clocked_writer().await;
     let now = || clock.now();
     let cancellation = CancellationToken::new();
     writer.write().transact(note(1, 1, "erased").into(), &cancellation).await.unwrap();
@@ -1400,6 +1404,7 @@ async fn a_continuation_resumed_after_an_erase_is_refused_before_it_reads_a_row(
     let unerased = writer.query().admit(ReadSelector::exact(first.basis), now(), &cancellation).await.unwrap();
     unerased.require_erasure(sealed).expect("a write that erases nothing leaves the continuation's basis intact");
 
+    cell.pass_writes();
     writer.write().transact(erase_note(4, 1).into(), &cancellation).await.unwrap();
     let resumed = writer.query().admit(ReadSelector::exact(first.basis), now(), &cancellation).await.unwrap();
     assert_ne!(resumed.erasure_fingerprint(), sealed);
@@ -1424,6 +1429,7 @@ async fn a_held_prefix_survives_correction_but_rewrite_cannot_renew_its_delivery
     let latest = writer.query().admit(latest(), clock.now(), &cancel).await.unwrap();
     assert_eq!(titles(latest, &cell).await, vec![Value::Utf8("corrected".into())]);
 
+    cell.pass_writes();
     let erased = writer.write().transact(erase_note(3, 1).into(), &cancel).await.unwrap();
     rewrite_erasures(&cell, Uuid::from_u128(1), &seat).await;
     let cutoff = fixtures::lineage::erase_serve_cutoff(erased.system_time);
@@ -1447,6 +1453,7 @@ async fn a_stream_crossing_an_erases_in_flight_deadline_is_refused_and_then_re_b
     let basis = InflightBasis::of(&streaming);
     writer.placed().check_erased_since(&basis, &cancellation).await.unwrap();
 
+    cell.pass_writes();
     let t_e = writer.write().transact(erase_note(2, 1).into(), &cancellation).await.unwrap().system_time;
     let deadline = fixtures::lineage::erase_deadline(t_e);
     let cutoff = fixtures::lineage::erase_serve_cutoff(t_e);
@@ -1480,6 +1487,7 @@ async fn a_read_of_a_transactions_own_writes_is_held_to_the_in_flight_bound_of_t
     let own = rtdb_value::position::TransactionKey { tx_id: rtdb_value::position::TxId(predecessor.tx_id.0 + 1), system_time: Timestamp(predecessor.system_time.0 + 1) };
     let basis = InflightBasis::of(&fixtures::fold::with_own_writes(opened.engine_read(), own, &cell.memory));
 
+    cell.pass_writes();
     let t_e = writer.write().transact(erase_note(2, 1).into(), &cancellation).await.unwrap().system_time;
     let cutoff = fixtures::lineage::erase_serve_cutoff(t_e);
     cell.set_keeper_interval(cutoff.0 - 2, cutoff.0 - 1);
@@ -1499,6 +1507,7 @@ async fn an_erase_is_held_to_the_in_flight_bound_it_recorded_after_the_cell_rais
     writer.write().transact(note(1, 1, "erased").into(), &cancellation).await.unwrap();
     let streaming = writer.query().admit(latest(), Timestamp(10), &cancellation).await.unwrap();
     let basis = InflightBasis::of(&streaming);
+    cell.pass_writes();
     let t_e = writer.write().transact(erase_note(2, 1).into(), &cancellation).await.unwrap().system_time;
 
     let raised = cell.with_erase_inflight(fixtures::lineage::widest_erase_inflight());
@@ -1527,10 +1536,11 @@ async fn imaged_titles(driver: &Attachment) -> Result<Vec<Value>> {
 
 #[tokio::test]
 async fn a_change_page_shows_no_image_of_an_erased_row() {
-    let (_cell, _clock, writer, _) = clocked_writer().await;
+    let (cell, _clock, writer, _) = clocked_writer().await;
     let cancellation = CancellationToken::new();
     writer.write().transact(note(1, 1, "pii").into(), &cancellation).await.unwrap();
     writer.write().transact(note(2, 2, "kept").into(), &cancellation).await.unwrap();
+    cell.pass_writes();
     writer.write().transact(erase_note(3, 1).into(), &cancellation).await.unwrap();
     assert_eq!(imaged_titles(&writer).await.unwrap(), vec![Value::Utf8("kept".into())]);
 }
@@ -1556,6 +1566,7 @@ async fn a_fork_childs_read_from_before_its_parents_erase_reads_the_row_absent()
     let own = child.write().transact(note(3, 3, "own").into(), &cancellation).await.unwrap().basis;
 
     clock.advance_to(30);
+    cell.pass_writes();
     parent.placed().handle().transact(erase_note(4, 1).into()).await.unwrap();
     cell.past_lease();
     child.write().transact(note(5, 4, "later").into(), &cancellation).await.unwrap();
@@ -1590,6 +1601,7 @@ async fn a_fork_childs_change_page_shows_no_image_of_a_row_its_parent_erased_aft
     assert!(imaged_titles(&child).await.unwrap().contains(&pii), "the child's own row before the erase");
 
     clock.advance_to(30);
+    cell.pass_writes();
     parent.placed().handle().transact(erase_note(3, 1).into()).await.unwrap();
     cell.past_lease();
     let titles = imaged_titles(&child).await.unwrap();
@@ -1612,6 +1624,7 @@ async fn a_fork_childs_mirror_reads_a_row_its_parent_erased_after_the_fork_as_ab
     assert!(titles(view, &cell).await.contains(&Value::Utf8("pii".into())));
 
     clock.advance_to(30);
+    cell.pass_writes();
     parent.placed().handle().transact(erase_note(3, 1).into()).await.unwrap();
     cell.past_lease();
     assert!(child.placed().handle().mirrored_head(ReadSelector::exact(written)).await.unwrap().is_none(), "the parent's erase counts as masking past the mirror");
@@ -1671,6 +1684,7 @@ async fn a_child_whose_key_lease_ends_before_its_mark_lease_reads_a_row_its_pare
     use rtdb_unit_store::keyrings::L_KEY;
     let (cell, parent, child) = a_child_whose_key_leases_end_before_its_mark_lease().await;
     let cancellation = CancellationToken::new();
+    cell.pass_writes();
     parent.write().transact(erase_note(5, 1).into(), &cancellation).await.unwrap();
     let outcome = cell.collector().run_erasures(Uuid::from_u128(1)).await.unwrap().into_values().next().unwrap();
     assert!(outcome.punctured > 0, "the erase punctured the file the child inherits: {outcome:?}");
@@ -1708,6 +1722,7 @@ async fn a_scan_whose_file_is_deleted_mid_read_restarts_on_the_newer_root_and_re
     writer.write().transact(note(1, 1, "erased").into(), &cancellation).await.unwrap();
     writer.write().transact(note(2, 2, "kept").into(), &cancellation).await.unwrap();
     seat.maintenance().retained_root(None).await.unwrap();
+    cell.pass_writes();
     writer.write().transact(erase_note(3, 1).into(), &cancellation).await.unwrap();
     let mut stale = Some(writer.query().admit(latest(), Timestamp(10), &cancellation).await.unwrap());
     let superseded = cell.stored_units().await;
@@ -1786,6 +1801,7 @@ async fn a_transaction_whose_snapshot_an_erase_destroyed_loses_every_attempt_and
 
 /// Erases note `id` and destroys the keys of the pages that held it, as every node sees it once its leases end.
 async fn erase_and_puncture(cell: &HostedCell, writer: &Attachment, id: i64) {
+    cell.pass_writes();
     writer.write().transact(erase_note(9, id).into(), &CancellationToken::new()).await.unwrap();
     let outcome = cell.collector().run_erasures(Uuid::from_u128(1)).await.unwrap().into_values().next().unwrap();
     assert!(outcome.punctured > 0, "{outcome:?}");
@@ -1965,6 +1981,7 @@ async fn an_exact_cut_the_mirror_still_covers_is_served_from_it_however_far_the_
 async fn an_exact_read_at_an_old_cut_takes_the_confirmed_path_past_an_erase_and_reads_the_row_erased() {
     let (cell, writer, written) = superseded_writer().await;
     let mut successor = cell.writer(Uuid::from_u128(1), 2).await;
+    cell.pass_writes();
     successor.transact(erase_note(2, 1)).await.unwrap();
     successor.transact(note(3, 3, "later")).await.unwrap();
 
@@ -3850,6 +3867,7 @@ async fn typed_kept_total_keeps_the_count_after_the_erased_rows_are_flushed() {
     let units = BTreeSet::from([b"unit/unit".to_vec()]);
     erased.units.clone_from(&units);
     let before = submit_typed!(&writer, epoch, 1, vec![definition, row]).basis;
+    cell.pass_writes();
     let erase = submit_typed!(&writer, epoch, 2, vec![Mutation::Erase(EraseUnits {
         units, permit: [7; 32], hold: None,
         requested_at: None,
@@ -3904,6 +3922,7 @@ async fn typed_read_work_uses_the_family_erase_mask_at_a_retained_cut() {
     assert_eq!((before.work[0].rows_examined, before.work[0].rows_returned), (2, 2));
     drop(before);
     let request = typed_submit(driver.database_id(), 2, vec![Mutation::Erase(EraseUnits { units, permit: [7; 32], hold: None, requested_at: None })]);
+    cell.pass_writes();
     let erased = driver.adapter_submit(epoch, [4; 32], request,
         None, DecisionVisibility::unrestricted(), &cancel).await.unwrap().0;
     assert!(matches!(erased.adapter, Some(Evidence::Applied { .. })));
@@ -3961,6 +3980,7 @@ async fn a_held_answer_names_its_units_and_places_under_a_key_alone() {
     drop(page);
 
     let erase = Mutation::Erase(EraseUnits { units: BTreeSet::from([NAME.to_vec()]), permit: [7; 32], hold: None, requested_at: None });
+    cell.pass_writes();
     let erased = driver.adapter_submit(epoch, [4; 32], typed_submit(driver.database_id(), 2, vec![erase]), None,
         DecisionVisibility::unrestricted(), &cancel).await.unwrap().0;
     assert!(matches!(erased.adapter, Some(Evidence::Applied { .. })));
@@ -4305,6 +4325,7 @@ async fn a_bounded_follower_read_that_an_erase_and_its_merge_overtake_is_admitte
     let mut waiting = std::pin::pin!(follower.adapter_read_replica(vec![total()], bound, until, NoEvidence, &scope, &cancel, false));
     assert!(tokio::time::timeout(Duration::from_millis(500), &mut waiting).await.is_err(), "no write reached the cut yet");
 
+    cell.pass_writes();
     submit(4, vec![Mutation::Erase(EraseUnits { units: units.clone(), permit: [7; 32], hold: None, requested_at: None })]).await;
     let table = notes().table_ref();
     let tainted = async || {
@@ -4737,6 +4758,7 @@ async fn a_batch_never_prunes_what_a_recorded_answer_depends_on() {
         assert!(matches!(standing.adapter, Some(Evidence::Validated { .. })), "{:?}", standing.adapter);
     }
     for (erased, unit) in [(3, b"grant-unit".as_slice()), (4, b"note-unit".as_slice())] {
+        cell.pass_writes();
         submit(typed_submit(driver.database_id(), erased, vec![
             Mutation::Erase(EraseUnits { units: [unit.to_vec()].into(), permit: [5; 32], hold: None, requested_at: None }),
         ])).await.unwrap();
@@ -5041,6 +5063,7 @@ async fn a_grouped_live_erase_keeps_the_signed_amount_after_takeover() {
     assert!(matches!(submit_typed!(&writer, epoch, 2, vec![Mutation::Put { table, row }]).adapter, Some(Evidence::Applied { .. })));
     clock.store(120, Ordering::SeqCst);
     let erase = Mutation::Erase(EraseUnits { units: [b"unit/subject".to_vec()].into(), permit: [9; 32], hold: None, requested_at: None });
+    cell.pass_writes();
     assert!(matches!(submit_typed!(&writer, epoch, 3, vec![erase]).adapter, Some(Evidence::Applied { .. })));
     writer.flush().await.unwrap();
     drop(writer);
@@ -5147,6 +5170,7 @@ async fn a_family_resolution_folds_only_the_expired_child_event() {
     assert!(matches!(submit_typed!(&child, child_epoch, 11, rows).adapter, Some(Evidence::Applied { .. })));
 
     clock.advance_to(130);
+    cell.pass_writes();
     let erased = submit_typed!(parent.handle(), parent_epoch, 2, vec![Mutation::Erase(EraseUnits {
         units, permit: [9; 32], hold: None,
         requested_at: None,
@@ -5201,6 +5225,7 @@ async fn adapter_changes_order_an_exact_family_erase_at_the_child_resolution() {
     assert!(matches!(written.adapter, Some(Evidence::Applied { .. })));
 
     clock.fetch_add(10, Ordering::SeqCst);
+    cell.pass_writes();
     let erased = submit_typed!(parent.handle(), parent_epoch, 2, vec![Mutation::Erase(EraseUnits {
         units: BTreeSet::from([b"unit/subject".to_vec()]), permit: [9; 32], hold: None,
         requested_at: None,
@@ -5434,6 +5459,7 @@ async fn adapter_changes_give_no_marker_over_an_erase_the_reader_may_hold() {
     let first = submit_typed!(&writer, epoch, 1, vec![row]);
     clock.advance_by(10);
     let erase = Mutation::Erase(rtdb_typed::submit::EraseUnits { units, permit: [7; 32], hold: None, requested_at: None });
+    cell.pass_writes();
     let erased = submit_typed!(&writer, epoch, 2, vec![erase]);
 
     let seat = Seat::new(writer);
@@ -5505,6 +5531,7 @@ async fn a_series_feed_ends_at_an_erased_sample() {
     let first = submit_typed!(&writer, epoch, 1, vec![put]);
     clock.advance_by(10);
     let erase = Mutation::Erase(rtdb_typed::submit::EraseUnits { units, permit: [7; 32], hold: None, requested_at: None });
+    cell.pass_writes();
     let erased = submit_typed!(&writer, epoch, 2, vec![erase]);
 
     let seat = Seat::new(writer);
@@ -5586,6 +5613,7 @@ async fn a_series_feed_names_no_series_of_an_erased_sample() {
     assert_eq!((erased, before.len()), (0, 6));
     let (_, inside) = before[3];
     clock.advance_by(10);
+    cell.pass_writes();
     submit_typed!(writer, epoch, 3, vec![erase(b"unit/gone")]);
     // The table lost a sample since, so the vacant removal is told as the erased put is.
     let (named, erased, after) = told(defined, None).await;
@@ -5919,6 +5947,7 @@ async fn a_feed_tells_each_new_definition_before_its_rows_and_goes_on_over_a_dro
     let first_row = commit(5, vec![Mutation::Put { table, row }]).await;
     let dropped = commit(6, vec![Mutation::DropTable { table: notes(), permit: [7; 32] }]).await;
     let redefined = commit(7, vec![Mutation::Define(again), other_put]).await;
+    cell.pass_writes();
     let erased = commit(8, vec![Mutation::Erase(EraseUnits { units: unit, permit: [5; 32], hold: None, requested_at: None })]).await;
 
     let cancellation = CancellationToken::new();
@@ -6057,6 +6086,7 @@ async fn adapter_changes_of_one_place_page_by_its_own_receipts_and_equal_the_tab
     row.units.insert(b"unit/site".to_vec());
     let private = submit_typed!(seat.handle(), epoch, 12, vec![Mutation::Put { table, row }]).basis.position();
     clock.advance_by(10);
+    cell.pass_writes();
     let erased = submit_typed!(seat.handle(), epoch, 13, vec![Mutation::Erase(EraseUnits {
         units: BTreeSet::from([b"unit/site".to_vec()]), permit: [9; 32], hold: None,
         requested_at: None,
@@ -6108,6 +6138,7 @@ async fn adapter_changes_keep_the_receipted_slot_and_resend_the_survivor_at_the_
     assert!(matches!(touches[0].change, AdapterChange::Put { .. }));
 
     clock.advance_to(130);
+    cell.pass_writes();
     let erased = submit_typed!(seat.handle(), epoch, 3, vec![Mutation::Erase(EraseUnits {
         units: BTreeSet::from([b"unit/erase".to_vec()]), permit: [9; 32], hold: None,
         requested_at: None,

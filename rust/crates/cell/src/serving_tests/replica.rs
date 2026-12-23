@@ -139,6 +139,7 @@ async fn a_replica_answers_at_its_cut_before_an_erase_until_its_masks_hold_the_e
     let marks = unraised(&cell).await;
     let (_reader, _owner, replica) = follow_marks(&cell, &marks, monotonic()).await;
 
+    cell.pass_writes();
     let erased = writer.transact(erase(2, 1)).await.unwrap().basis.position();
     let (folded, _) = replica.progress().await.unwrap();
     assert_eq!(folded.position(), erased, "it folded the erase");
@@ -157,6 +158,7 @@ async fn a_replica_that_opens_over_an_erase_without_a_mask_shows_no_cut() {
     let cell = cell().await;
     let writer = cell.writer(DATABASE, 1).await;
     writer.transact(put(1, 1, 0)).await.unwrap();
+    cell.pass_writes();
     let erased = writer.transact(erase(2, 1)).await.unwrap().basis.position();
     let marks = unraised(&cell).await;
     let (_reader, _owner, replica) = follow_marks(&cell, &marks, monotonic()).await;
@@ -177,6 +179,7 @@ async fn a_replica_that_waits_for_the_mask_of_an_erase_drops_its_rows_in_ten_min
     writer.transact(put(1, 1, 0)).await.unwrap();
     let clock = Arc::new(Ahead(monotonic(), Default::default()));
     let (_reader, _owner, replica) = follow_marks(&cell, &unraised(&cell).await, Arc::clone(&clock) as Arc<dyn Monotonic>).await;
+    cell.pass_writes();
     let erased = writer.transact(erase(2, 1)).await.unwrap().basis.position();
     assert_eq!(replica.progress().await.unwrap().0.position(), erased);
 

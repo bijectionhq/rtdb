@@ -4714,6 +4714,7 @@ async fn a_family_erase_covers_idle_members_without_waking_or_resolving_them() {
     assert!(matches!(head(&node, parked).await, Head::Cold(..)));
     assert!(matches!(head(&node, suspended).await, Head::Cold(..)));
 
+    support::pass_writes().await;
     let erased = submit(writer.handle(), 2, vec![Mutation::Erase(EraseUnits {
         units: [b"unit/private".to_vec()].into(), permit: [8; 32], hold: None,
         requested_at: None,

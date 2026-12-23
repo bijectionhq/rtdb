@@ -134,6 +134,18 @@ impl CellLogs {
         self.keepers.set_time(micros);
     }
 
+    /// Moves the keepers' witnessed interval on to `[lower, upper]`, where it does not lie past it already.
+    pub fn reach_interval(&self, lower: i64, upper: i64) {
+        let now = self.keepers.interval();
+        self.keepers.set_interval(now.0.max(lower), now.1.max(upper));
+    }
+
+    /// Lets time pass every write sent so far, so that an erase sent next has its stamp ([`KeeperCell::pass_writes`]). A test
+    /// about that wait does not call this.
+    pub fn pass_writes(&self) {
+        self.keepers.pass_writes(self.storage.settings().wall.now().as_micros());
+    }
+
     /// Replaces `keeper` with one that lost its media and whose clock reads `micros`, which may lie before the cell's.
     pub fn replace_keeper(&self, keeper: logkeeper_contract::KeeperId, micros: i64) {
         self.keepers.replace_keeper(keeper, micros);

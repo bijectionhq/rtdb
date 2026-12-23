@@ -162,6 +162,7 @@ async fn logical_census_reads_a_parked_root_and_returns_new_totals_after_an_eras
     assert_eq!(fixture.log.head().await.unwrap(), before);
 
     let mut writer = fixture.cell.writer(database, 1).await;
+    fixture.cell.pass_writes();
     writer.transact(request(4, RowEffect::Erase {
         table: TableRef::new("public", "docs"), ids: vec![EntityId::Integer(2)], permit_digest: None,
     })).await.unwrap();
@@ -230,6 +231,7 @@ async fn logical_census_matches_a_recount_through_restore_register_rebuild_and_q
         table: TableRef::new("public", "docs"), ids: vec![EntityId::Integer(2)], valid: None,
     })).await.unwrap();
     writer.transact(put(5, 3, "erased")).await.unwrap();
+    fixture.cell.pass_writes();
     writer.transact(request(6, RowEffect::Erase {
         table: TableRef::new("public", "docs"), ids: vec![EntityId::Integer(3)], permit_digest: None,
     })).await.unwrap();
@@ -373,6 +375,7 @@ async fn an_awake_census_waits_for_the_writer_to_commit_an_inherited_erase() {
     let (at, root) = parent_writer.retained_root(None).await.unwrap();
     fixture.cell.logs().bear_fork(child, parent, at, root, ForkCut::Head, DEFAULT_HISTORY_WINDOW).await.unwrap();
     let child_writer = fixture.cell.writer(child, 1).await;
+    fixture.cell.pass_writes();
     parent_writer.transact(request(3, RowEffect::Erase {
         table: TableRef::new("public", "docs"), ids: vec![EntityId::Integer(2)], permit_digest: None,
     })).await.unwrap();
@@ -421,6 +424,7 @@ async fn logical_census_replaces_a_floor_raise_and_erase_during_sealing_under_th
             if version == raised.version.0 && log_cut(cut) == fence && held.scope == scope && held.retry_key == key));
 
     let mut writer = fixture.cell.writer(database, 1).await;
+    fixture.cell.pass_writes();
     writer.transact(request(3, RowEffect::Erase {
         table: TableRef::new("public", "docs"), ids: vec![EntityId::Integer(2)], permit_digest: None,
     })).await.unwrap();
@@ -727,6 +731,7 @@ async fn parent_erase_masking_a_suspended_child_advances_version_and_census_give
     assert!(!reader.pending_lineage_masks().await.unwrap(), "no ancestor erase mask is pending before the parent erases");
     drop(reader);
 
+    fixture.cell.pass_writes();
     parent_writer.transact(request(3, RowEffect::Erase {
         table: TableRef::new("public", "docs"), ids: vec![EntityId::Integer(2)], permit_digest: None,
     })).await.unwrap();

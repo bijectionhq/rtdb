@@ -2647,6 +2647,7 @@ mod tests {
                 units: [unit_id(unit)].into(), permit: [7; 32], hold: None,
                 requested_at: None,
             });
+            cell.pass_writes();
             let (outside, _) = send(6, vec![erase(3)], Vec::new()).await.unwrap();
             assert!(matches!(outside.adapter, Some(typed::Evidence::Applied { .. })));
             let (admitted, _) = send(7, Vec::new(), vec![guard()]).await.unwrap();
@@ -2656,6 +2657,7 @@ mod tests {
                 interests.admission(1).unwrap(), current_handle, Some(current_recipe), true, Arc::get_mut(&mut memory).unwrap(), &Default::default(),
             ).await.unwrap();
 
+            cell.pass_writes();
             let (inside, _) = send(8, vec![erase(1)], Vec::new()).await.unwrap();
             assert!(matches!(inside.adapter, Some(typed::Evidence::Applied { .. })));
             let (lapsed, _) = send(9, Vec::new(), vec![guard()]).await.unwrap();
@@ -2902,6 +2904,7 @@ mod tests {
             let witness = port.admit_witness(interests.admission(1).unwrap(), &sealed, false, &Default::default()).await.unwrap();
             interests.register_target(12, Target::Witnessed(witness), 1, None).unwrap();
             decide(8, put("other")).await;
+            cell.pass_writes();
             let erased = decide(9, typed::Mutation::Erase(typed::EraseUnits {
                 units: [b"unit/subject".to_vec()].into(), permit: [7; 32], hold: None, requested_at: None,
             })).await;

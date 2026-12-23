@@ -359,6 +359,7 @@ mod tests {
         assert_eq!(latest_reader.database_id(), db_id.0);
         assert_eq!(latest_read.cut().basis, later.basis);
         source.check_erased_since(&inflight).await.expect("nothing was erased after the capture");
+        cell.pass_writes();
         let erased = writer.transact(GuardedWrite {
             key: rtdb_value::retry_identity::RetryIdentity::perpetual([9; 16]).unwrap(),
             then: RowEffect::Erase {
