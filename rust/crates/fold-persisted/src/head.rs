@@ -28,12 +28,14 @@ mod frontier;
 mod rewritten;
 mod row_lookup;
 mod sketches;
+mod tail_sketches;
 
 pub use frontier::AppliedFrontier;
 pub use rewritten::Rewritten;
 pub use row_lookup::{ErasedRow, RowLookup, StoredKeptGroups};
 
 use sketches::PublishedSketches;
+use tail_sketches::{TailSketches, tail_sketches};
 
 /// Everything a writer decides against at its head: the installed rows, which are the live index over the current
 /// catalog and the catalog itself, beside the bounded non-row metadata at the same cut.
@@ -778,14 +780,11 @@ impl HeadState {
             delta = delta.fold(&metadata)?;
             erased |= live.holds_erase()?;
         }
-        // Rows the tail holds from before an erase, or from before a drop of an inherited erase's sketches, may be the
-        // erased ones, which a sketch must not take in.
-        if catalog.last_erase(table).is_some_and(|erase| erase > lo) { delta.hlls.clear(); }
         let dropped = catalog.table_catalog().metadata(table).and_then(|meta| meta.sketches_dropped);
-        if dropped.is_some_and(|drop| drop.at > lo) { delta.hlls.clear(); }
+        let sketches = tail_sketches(lo, catalog.last_erase(table), dropped.map(|drop| drop.at), erased);
+        if !matches!(sketches, TailSketches::Join) { delta.hlls.clear(); }
         // A Classic erase folds no catalog `Erase`, so its tail is where the table's sketches are dropped.
-        let registry = if erased {
-            delta.hlls.clear();
+        let registry = if matches!(sketches, TailSketches::Drop) {
             catalog.table_catalog().without_sketches(table)
         } else {
             catalog.table_catalog().as_ref().clone()

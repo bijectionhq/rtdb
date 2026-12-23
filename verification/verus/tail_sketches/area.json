@@ -1,0 +1,68 @@
+{
+  "summary": "What the rows that a flush moves into files do to the column sketches of their table. The sketches of the tail join only where every erase of the table and every drop of its sketches is at or below the tail's lower end, so no joined row can be an erased one. A tail that holds an erase of its own drops the sketches of the table.",
+  "caller_sources": [
+    "rust/crates/fold-persisted/src/head.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::tail_sketches::before_tail": "rust/crates/fold-persisted/src/head/tail_sketches.rs",
+    "proof::tail_sketches::tail_sketches": "rust/crates/fold-persisted/src/head/tail_sketches.rs",
+    "proof::laws::a_joined_row_is_newer_than_the_erase": "verification/verus/tail_sketches/laws.rs",
+    "proof::laws::a_withheld_tail_can_hold_an_erased_row": "verification/verus/tail_sketches/laws.rs"
+  },
+  "controls": {
+    "an_erase_inside_the_tail_is_passed": {
+      "defect": "Rows from before an erase inside the tail reach a sketch.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/head/tail_sketches.rs",
+          "find": "Some(at) => at.0 <= lo.0, None => true",
+          "replace": "Some(_) => true, None => true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/head/tail_sketches.rs",
+          "function": "before_tail",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_inherited_drop_is_passed": {
+      "defect": "Rows from before a drop for an inherited erase reach a sketch.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/head/tail_sketches.rs",
+          "find": "before_tail(last_erase, lo) && before_tail(dropped, lo)",
+          "replace": "before_tail(last_erase, lo)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/head/tail_sketches.rs",
+          "function": "tail_sketches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_erase_of_the_tail_keeps_the_table": {
+      "defect": "A tail that holds an erase leaves the table's sketches in place.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/head/tail_sketches.rs",
+          "find": "if holds_erase { return TailSketches::Drop; }",
+          "replace": "if holds_erase { return TailSketches::Withhold; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/head/tail_sketches.rs",
+          "function": "tail_sketches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

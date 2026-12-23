@@ -3984,6 +3984,13 @@ verification/verus/warm_prefix/laws.rs	-	verus	keep	r-w1-core	The replayed prefi
 verification/verus/warm_prefix/laws.rs	warm_prefix	verus	keep	r-w1-core	The replayed prefix that an opening writer goes on from (warm_prefix)	design	active
 verification/verus/warm_prefix/proof.rs	-	verus	keep	r-w1-core	The replayed prefix that an opening writer goes on from (warm_prefix)	design	active
 verification/verus/warm_prefix/proof.rs	warm_prefix	verus	keep	r-w1-core	The replayed prefix that an opening writer goes on from (warm_prefix)	design	active
+rust/crates/fold-persisted/src/head/tail_sketches.rs	tail_sketches	verus	keep	r-w2-fold	RTDB.Catalog: which column sketches a flush tail joins, leaves out or drops	design	active
+verification/verus/tail_sketches/area.json	-	verus	keep	r-w2-fold	RTDB.Catalog: which column sketches a flush tail joins, leaves out or drops	design	active
+verification/verus/tail_sketches/area.json	tail_sketches	verus	keep	r-w2-fold	RTDB.Catalog: which column sketches a flush tail joins, leaves out or drops	design	active
+verification/verus/tail_sketches/laws.rs	-	verus	keep	r-w2-fold	RTDB.Catalog: which column sketches a flush tail joins, leaves out or drops	design	active
+verification/verus/tail_sketches/laws.rs	tail_sketches	verus	keep	r-w2-fold	RTDB.Catalog: which column sketches a flush tail joins, leaves out or drops	design	active
+verification/verus/tail_sketches/proof.rs	-	verus	keep	r-w2-fold	RTDB.Catalog: which column sketches a flush tail joins, leaves out or drops	design	active
+verification/verus/tail_sketches/proof.rs	tail_sketches	verus	keep	r-w2-fold	RTDB.Catalog: which column sketches a flush tail joins, leaves out or drops	design	active
 rust/crates/tx/src/transact/adapter_resolve/whole_change.rs	whole_change	verus	keep	r-w4-query	RTDB.Transaction.WholeChange.counts: a restore in place is a change of every table and a definition of its own table alone [spec/transaction.allium; rtdb-tx adapter_resolve rows]	design	active
 verification/verus/whole_change/area.json	-	verus	keep	r-w4-query	RTDB.Transaction.WholeChange.counts: a restore in place is a change of every table and a definition of its own table alone [spec/transaction.allium; rtdb-tx adapter_resolve rows]	design	active
 verification/verus/whole_change/area.json	whole_change	verus	keep	r-w4-query	RTDB.Transaction.WholeChange.counts: a restore in place is a change of every table and a definition of its own table alone [spec/transaction.allium; rtdb-tx adapter_resolve rows]	design	active
