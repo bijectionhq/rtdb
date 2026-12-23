@@ -40,15 +40,17 @@ fn select_key_span(batch: &ColumnBatch, positions: Option<&[usize]>, rows: Range
         .and_then(|bytes| bytes.checked_add(256)).ok_or_else(size_error)?;
     let scratch = width.checked_mul(256).and_then(|bytes| bytes.checked_add(base)).ok_or_else(size_error)?;
     let mut reservation = memory.reserve(scratch)?;
-    let lease = Arc::get_mut(&mut reservation).expect("The key span owns its metadata");
+    let lease = crate::sole(&mut reservation)?;
     let mut metadata = base;
     let mut descriptors = 0usize;
     let mut columns = Vec::with_capacity(width);
     let mut appended = Vec::with_capacity(width);
     let mut views = Vec::with_capacity(width);
     for index in 0..width {
-        let position = positions.map_or(index, |positions| positions[index]);
-        let column = &batch.columns[position];
+        let position = positions.map_or(Some(index), |positions| positions.get(index).copied());
+        let Some((position, column)) = position.and_then(|position| Some((position, batch.columns.get(position)?))) else {
+            return Ok(None);
+        };
         let owner = batch.column_reservation(position);
         let (array, field, logical, owner, span) = match column {
             Column::Arrow { array, field, logical } => (array, field, logical, owner, rows.clone()),
@@ -83,7 +85,7 @@ fn select_key_span(batch: &ColumnBatch, positions: Option<&[usize]>, rows: Range
     drop(views);
     if backing > visible.saturating_mul(2).saturating_add(4096) {
         for (column, owner) in columns.iter_mut().zip(&mut appended) {
-            let Column::Arrow { array, field, .. } = column else { unreachable!("Key span columns have Arrow layouts") };
+            let Column::Arrow { array, field, .. } = column else { return Ok(None) };
             if !can_interleave_layout(array.as_ref(), true) { return Ok(None); }
             let Ok((compact, custody)) = compact_arrow_rows(array.as_ref(), field, 0..rows.len(), memory) else {
                 return Ok(None);

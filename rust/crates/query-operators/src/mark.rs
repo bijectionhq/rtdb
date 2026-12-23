@@ -30,8 +30,9 @@ use crate::{
 fn membership_build_key(
     batch: &ColumnBatch, position: usize, memory: &Arc<MemoryBudget>,
 ) -> Result<ColumnBatch> {
+    let column = crate::column_at(batch, position)?;
     let owner = batch.column_reservation(position);
-    let (array, field, logical, owner, rows) = match &batch.columns[position] {
+    let (array, field, logical, owner, rows) = match column {
         Column::Arrow { array, field, logical } => (array, field, logical, owner, 0..batch.len),
         Column::Selected(selection) => {
             let Some(((array, field, logical, custody), rows)) =
@@ -78,8 +79,8 @@ fn membership_key(input: &Schema, dependent: &Schema, comparison: &Expr) -> Opti
 
 pub fn batch_membership_keys(input: &Schema, dependent: &Schema, comparison: &Expr) -> Option<(usize, usize)> {
     let (probe, candidate) = membership_key(input, dependent, comparison)?;
-    let probe_type = &input.fields()[probe].data_type;
-    let candidate_type = &dependent.fields()[candidate].data_type;
+    let probe_type = &input.fields().get(probe)?.data_type;
+    let candidate_type = &dependent.fields().get(candidate)?.data_type;
     let scalar = |ty: &LogicalType| ty.legs().into_iter().all(|leg| matches!(leg, LogicalType::Null | LogicalType::Scalar(_)));
     (scalar(probe_type) && scalar(candidate_type) && rtdb_plan::validate_equality_types(probe_type, candidate_type).is_ok())
         .then_some((probe, candidate))
@@ -170,7 +171,7 @@ impl BatchMembership {
         let context = self.work.as_ref();
         let memory = context.memory();
         let (probe_key, build_key) = self.keys;
-        let schema = Schema::new(vec![build.schema().fields()[build_key].clone()])?;
+        let schema = Schema::new(vec![crate::field_at(build.schema(), build_key)?.clone()])?;
         let BatchInput { batches: mut build, shape } = Self::open(build).await?;
         let mut index = BatchKeyIndex::membership(context)?;
         let mut held = Vec::new();
@@ -181,9 +182,10 @@ impl BatchMembership {
             batch.validate_readable(context)?;
             if batch.len == 0 { continue; }
             self.facts.empty = false;
+            let column = crate::column_at(&batch, build_key)?;
             for row in 0..batch.len {
                 context.check_cancelled_at(row)?;
-                self.facts.null |= Self::is_null(&batch.columns[build_key], row, context)?;
+                self.facts.null |= Self::is_null(column, row, context)?;
             }
             let key = membership_build_key(&batch, build_key, memory)?;
             drop(batch);
@@ -203,7 +205,7 @@ impl BatchMembership {
                 writer = Some(spill);
             } else {
                 let bytes = (held.len() + 1).checked_mul(4 * std::mem::size_of::<ColumnBatch>()).ok_or_else(mark_size)?;
-                Arc::get_mut(&mut inventory).expect("Membership owns its batch inventory").grow_to(bytes)?;
+                crate::sole(&mut inventory)?.grow_to(bytes)?;
                 held.push(key);
             }
         }
@@ -267,7 +269,7 @@ impl MembershipSpill {
                 if let Some(stats) = &mut mark.spill_replay {
                     stats.start_build_partition();
                 }
-                for frame in 0..self.build.frames(self.build_partition) {
+                for frame in 0..self.build.frames(self.build_partition)? {
                     context.check_cancelled()?;
                     let batch = self.build.read(self.build_partition, frame).await?;
                     if let Some(stats) = &mut mark.spill_replay {
@@ -277,9 +279,9 @@ impl MembershipSpill {
                 }
                 self.index = Some(index);
             }
-            let index = self.index.as_mut().expect("The build partition is loaded");
+            let index = self.index.as_mut().ok_or_else(|| crate::broken("The build partition is not loaded"))?;
             let partition = self.nesting.probe_part(self.build_partition, self.probe_partition);
-            let count = self.probe.frames(partition);
+            let count = self.probe.frames(partition)?;
             let bytes = count.checked_mul(2 * std::mem::size_of::<ColumnBatch>()).and_then(|bytes| bytes.checked_add(256)).ok_or_else(mark_size)?;
             let reservation = context.memory().reserve(bytes)?;
             let mut ready = std::collections::VecDeque::with_capacity(count);
@@ -373,7 +375,7 @@ pub fn mark_keys(schema: &Schema, comparison: &Expr, probe_width: usize) -> Opti
     let position = |expr: &Expr| {
         let Expr::Column { id, .. } = expr else { return None; };
         let index = schema.position(*id)?;
-        admitted(&schema.fields()[index].data_type, false).then_some(index)
+        admitted(&schema.fields().get(index)?.data_type, false).then_some(index)
     };
     let (left, right) = (position(left)?, position(right)?);
     let (probe, build) = if left < right { (left, right) } else { (right, left) };
@@ -516,7 +518,7 @@ impl SharedBatchMark {
                 writer.write_columns(batch, Arc::clone(&schema), memory).await?;
             } else {
                 let bytes = (batches.len() + 1).checked_mul(4 * std::mem::size_of::<ColumnBatch>()).ok_or_else(mark_size)?;
-                Arc::get_mut(&mut inventory).expect("Mark owns its batch inventory").grow_to(bytes)?;
+                crate::sole(&mut inventory)?.grow_to(bytes)?;
                 batches.push(batch);
             }
         }
@@ -550,7 +552,7 @@ impl SharedBatchMark {
                     if mark == Some(true) { break; }
                 },
                 CandidatePages::Spill { width, multiple_pages, .. } => {
-                    let reader = spill.as_mut().expect("The mark opened its candidate spill");
+                    let reader = spill.as_mut().ok_or_else(|| crate::broken("Spilled candidates have no reader"))?;
                     let replay_frames = &mut self.candidate_replay_frames;
                     if first_page.is_none() {
                         reader.rewind().await?;

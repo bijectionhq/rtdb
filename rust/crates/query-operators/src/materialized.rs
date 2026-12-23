@@ -84,7 +84,7 @@ impl BufferedReplay {
                 .map(|n| n.max(1))
                 .and_then(|n| n.checked_mul(std::mem::size_of::<ColumnBatch>()))
                 .ok_or_else(materialized_size)?;
-            let lease = Arc::get_mut(&mut self.reservation).expect("Unpublished materialization owns its page reservation");
+            let lease = crate::sole(&mut self.reservation)?;
             lease.grow_to(capacity)?;
             self.pages.reserve_exact(capacity / std::mem::size_of::<ColumnBatch>() - self.pages.len());
         }
@@ -119,15 +119,18 @@ impl ReplayBinding {
     async fn replay(&self) -> Result<Replay> {
         self.context.check_cancelled()?;
         let mut state = self.state.lock().await;
-        if matches!(&*state, State::Unopened { .. }) {
-            let State::Unopened { input, schema } = std::mem::replace(&mut *state, State::Failed(cancelled())) else { unreachable!() };
-            let result = self.write(input, schema).await;
-            *state = match result { Ok(file) => State::Ready(file), Err(error) => State::Failed(error) };
-        }
+        let current = std::mem::replace(&mut *state, State::Failed(cancelled()));
+        *state = match current {
+            State::Unopened { input, schema } => match self.write(input, schema).await {
+                Ok(file) => State::Ready(file),
+                Err(error) => State::Failed(error),
+            },
+            settled => settled,
+        };
         match &*state {
             State::Ready(replay) => Ok(replay.clone()),
             State::Failed(error) => Err(error.clone()),
-            State::Unopened { .. } => unreachable!(),
+            State::Unopened { .. } => Err(crate::broken("A materialized input stayed unopened")),
         }
     }
 

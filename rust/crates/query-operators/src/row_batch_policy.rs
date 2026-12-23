@@ -26,10 +26,11 @@ impl RowBatchPolicy {
             Op::Aggregate { groups, .. } => Self { fill: true, limit: !groups.is_empty() },
             Op::ColumnTable { expr: Expr::Parameter { .. }, .. } => Self { fill: false, limit: true },
             Op::Join { kind, condition, .. } => {
-                let [left, right] = node.children() else { unreachable!("A physical join has two inputs"); };
                 let limit = matches!(kind, JoinKind::Left | JoinKind::Right | JoinKind::Full | JoinKind::Single | JoinKind::Semi | JoinKind::Anti);
                 let fill = kind != JoinKind::Cross && condition.as_ref().is_some_and(|condition| {
-                    nested || !is_scan(left) || !is_scan(right) || !direct_join(left, right, condition)
+                    let direct = matches!(node.children(), [left, right]
+                        if is_scan(left) && is_scan(right) && direct_join(left, right, condition));
+                    nested || !direct
                 });
                 Self { fill, limit }
             }
@@ -39,7 +40,7 @@ impl RowBatchPolicy {
             },
             Op::Project { expressions, .. } | Op::Rename { expressions, .. } | Op::Extend { expressions, .. } => {
                 let limit = expressions.iter().any(|named| !rtdb_eval::is_compute_expr(&named.expr));
-                Self { fill: limit && !is_scan(&node.children()[0]), limit }
+                Self { fill: limit && !node.children().first().is_some_and(|child| is_scan(child)), limit }
             }
             _ => Self::default(),
         }

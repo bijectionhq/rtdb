@@ -20,7 +20,7 @@ pub fn batch_from_packed_list(
     let base = array.get_array_memory_size().checked_sub(shared_bytes)
         .and_then(|bytes| bytes.checked_add(size_of::<Column>() + 256)).ok_or_else(size_error)?;
     let occupied = |field: &ArrowField| base.checked_add(field.size()).ok_or_else(size_error);
-    let lease = Arc::get_mut(&mut reservation).expect("A packed list page owns its reservation");
+    let lease = crate::sole(&mut reservation)?;
     let field = if field.name() == "value" {
         field
     } else {
@@ -90,7 +90,7 @@ impl<W: BatchWork + Send + 'static> BatchCursor for ListCursor<W> {
         let (column, charge, len) = match &mut self.source {
             ListSource::Values(values) => {
                 let end = self.offset.saturating_add(self.page_rows).min(values.len());
-                let slice = &values[self.offset..end];
+                let slice = values.get(self.offset..end).unwrap_or_default();
                 if slice.is_empty() { return Ok(None); }
                 let (column, charge) = pack_evaluated_column(slice, memory)?;
                 (column, charge, slice.len())
@@ -105,7 +105,7 @@ impl<W: BatchWork + Send + 'static> BatchCursor for ListCursor<W> {
             }
             ListSource::Expressions { cells, execution } => {
                 let end = self.offset.saturating_add(self.page_rows).min(cells.len());
-                let page = &cells[self.offset..end];
+                let page = cells.get(self.offset..end).unwrap_or_default();
                 if page.is_empty() { return Ok(None); }
                 let scope = AllocationScope::new(memory)?;
                 scope.reserve(checked_mul(page.len(), size_of::<Value>())?)?;

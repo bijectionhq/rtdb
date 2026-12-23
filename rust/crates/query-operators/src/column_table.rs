@@ -24,9 +24,12 @@ pub fn open_arrow(execution: &ExpressionExecution, position: usize) -> Result<Op
     let Some(parameter_type) = execution.parameters.types().get(position) else { return Ok(None); };
     let memory = execution.context.memory();
     let cell = if let Some((input, row)) = execution.parameters.arrow_input(position) {
-        let Some(owner) = input.columns()[position].sole_adopted_reservation() else { return Ok(None); };
+        let (Some(column), Some(field)) = (input.columns().get(position), input.schema().fields().get(position)) else {
+            return Ok(None);
+        };
+        let Some(owner) = column.sole_adopted_reservation() else { return Ok(None); };
         FundedArrowCell {
-            field: &input.schema().fields()[position],
+            field,
             array: input.as_record_batch().column(position),
             logical: None,
             owner,
@@ -79,7 +82,7 @@ fn list_parameter_batch(
     }
     let logical = rtdb_columnar::from_field(child)?;
     let metadata = logical.retained_bytes()?.checked_add(512).ok_or_else(rtdb_columnar::size_error)?;
-    Arc::get_mut(&mut reservation).expect("The list slice owns its metadata").shrink_to(metadata)?;
+    crate::sole(&mut reservation)?.shrink_to(metadata)?;
     let bound = array.get_array_memory_size().checked_add(4096).ok_or_else(rtdb_columnar::size_error)?;
     let holds_unused_buffers = array.to_data().get_slice_memory_size().is_ok_and(|visible| {
         array.get_buffer_memory_size() > visible.saturating_mul(2).saturating_add(4096)
@@ -104,7 +107,7 @@ pub async fn collect_list_pages<W: BatchWork + Send + 'static>(
     let mut inventory = memory.reserve(0)?;
     while let Some(batch) = input.next_batch().await? {
         rows = rows.checked_add(batch.len).ok_or_else(size_error)?;
-        let lease = Arc::get_mut(&mut inventory).expect("column table owns its page inventory");
+        let lease = crate::sole(&mut inventory)?;
         lease.grow_to(lease.bytes().checked_add(256).ok_or_else(size_error)?)?;
         pages.push(batch);
         rtdb_effects::yield_now().await;
@@ -113,8 +116,8 @@ pub async fn collect_list_pages<W: BatchWork + Send + 'static>(
     context.check_cancelled()?;
     let result = if rows == 0 {
         ColumnBatch::empty_with_width(1, memory)?
-    } else if pages.len() == 1 {
-        pages.pop().expect("One complete list page")
+    } else if pages.len() == 1 && let Some(page) = pages.pop() {
+        page
     } else {
         let (column, charge) = if let Some(output) = assemble_flat_pages(&pages, rows, context.as_ref()).await? {
             output
@@ -145,7 +148,7 @@ async fn assemble_flat_pages(
     rows: usize,
     context: &dyn BatchWork,
 ) -> Result<Option<(Column, Arc<MemoryReservation>)>> {
-    let [Column::Arrow { field, logical, .. }] = pages[0].columns.as_slice() else { return Ok(None); };
+    let Some([Column::Arrow { field, logical, .. }]) = pages.first().map(|page| page.columns.as_slice()) else { return Ok(None); };
     let ty = field.data_type();
     let width = match ty {
         DataType::Utf8 | DataType::Binary => 4,
@@ -229,7 +232,7 @@ async fn assemble_flat_pages(
 
 fn byte_span<T: ByteArrayType>(array: &dyn Array) -> usize {
     let offsets = array.as_bytes::<T>().value_offsets();
-    offsets[array.len()].as_usize() - offsets[0].as_usize()
+    offsets.first().zip(offsets.last()).map_or(0, |(start, end)| end.as_usize() - start.as_usize())
 }
 
 async fn build_spans<B: ArrayBuilder>(
@@ -240,7 +243,9 @@ async fn build_spans<B: ArrayBuilder>(
 ) -> Result<ArrayRef> {
     let mut remaining = 1024;
     for page in pages {
-        let Column::Arrow { array, .. } = &page.columns[0] else { unreachable!("compatible list page"); };
+        let Some(Column::Arrow { array, .. }) = page.columns.first() else {
+            return Err(crate::broken("A flat list page is not one Arrow column"));
+        };
         let mut start = 0;
         while start < page.len {
             let count = (page.len - start).min(remaining);

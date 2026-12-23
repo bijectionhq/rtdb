@@ -50,7 +50,7 @@ impl<W: BatchWork + Send + ?Sized> BatchCursor for CoalescingBatches<W> {
                 Some(reservation) => reservation,
                 slot => slot.insert(memory.reserve(0)?),
             };
-            Arc::get_mut(lease).expect("Coalescer owns its batch inventory").grow_to(bytes)?;
+            crate::sole(lease)?.grow_to(bytes)?;
             spans.push(0..batch.len);
             rows = rows.checked_add(batch.len).ok_or_else(size_error)?;
             sources.push(Arc::new(batch));

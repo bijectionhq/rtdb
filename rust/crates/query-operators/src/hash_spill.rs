@@ -99,9 +99,7 @@ pub(crate) async fn buffer(
         if batch.len == 0 { continue; }
         estimate = estimate.saturating_add(layout.cost(&batch, work.memory())?);
         let inventory = (buffered.pages.len() + 1).saturating_mul(2 * size_of::<ColumnBatch>());
-        if (estimate > limit && (!buffered.pages.is_empty() || batch.len >= 128)) || Arc::get_mut(&mut buffered._reservation)
-            .expect("Hash buffering owns its inventory").grow_to(inventory).is_err()
-        {
+        if (estimate > limit && (!buffered.pages.is_empty() || batch.len >= 128)) || crate::sole(&mut buffered._reservation)?.grow_to(inventory).is_err() {
             let mut writer = HashWriter::new(layout.clone(), spill, work.memory()).await?;
             while let Some(batch) = buffered.pages.pop_front() {
                 writer.append(batch, work).await?;
@@ -145,11 +143,13 @@ struct PendingFrame {
 }
 
 /// The split of the first pass. A part that stays too large splits again by the next bits.
-fn first_split() -> Split { Split::of(PARTITIONS, 0).expect("a hash has bits for the first parts") }
+fn first_split() -> Result<Split> {
+    Split::of(PARTITIONS, 0).ok_or_else(|| crate::broken("A hash has too few bits for the first parts"))
+}
 
 impl HashWriter {
     pub(crate) async fn new(layout: HashLayout, spill: &SpillAccess, memory: &Arc<MemoryBudget>) -> Result<Self> {
-        Self::split_by(layout, first_split(), spill, memory).await
+        Self::split_by(layout, first_split()?, spill, memory).await
     }
 
     async fn split_by(layout: HashLayout, split: Split, spill: &SpillAccess, memory: &Arc<MemoryBudget>) -> Result<Self> {
@@ -170,6 +170,7 @@ impl HashWriter {
         Ok(())
     }
 
+    #[allow(clippy::indexing_slicing, reason = "Each split here has `PARTITIONS` parts, and `hashes` has one for each row.")]
     pub(crate) async fn append(&mut self, batch: ColumnBatch, work: &(dyn KeyWork + Send)) -> Result<()> {
         if batch.len == 0 { return Ok(()); }
         work.check_cancelled()?;
@@ -216,7 +217,7 @@ impl HashWriter {
                 }
                 while self.pending_bytes > self.buffer_limit {
                     let (largest, _) = self.frames.iter().enumerate().max_by_key(|(_, frame)| frame.bytes)
-                        .expect("Hash spill has radix partitions");
+                        .ok_or_else(|| crate::broken("A hash spill has no partitions"))?;
                     self.flush(largest, work).await?;
                 }
             }
@@ -224,13 +225,14 @@ impl HashWriter {
         Ok(())
     }
 
+    #[allow(clippy::indexing_slicing, reason = "Partition numbers are below `PARTITIONS`.")]
     async fn flush(&mut self, index: usize, work: &(dyn KeyWork + Send)) -> Result<()> {
         let frame = &mut self.frames[index];
         if frame.rows == 0 { return Ok(()); }
         work.check_cancelled()?;
         let memory = work.memory();
-        let batch = if frame.pages.len() == 1 {
-            frame.pages.pop().expect("One pending spill page")
+        let batch = if frame.pages.len() == 1 && let Some(page) = frame.pages.pop() {
+            page
         } else {
             let width = self.layout.schema.len();
             let scratch = frame.rows * size_of::<(usize, usize)>()
@@ -249,7 +251,7 @@ impl HashWriter {
         frame.rows = 0;
         let at = self.writer.position()?;
         let estimate = self.layout.cost(&batch, memory)?;
-        let reservation = Arc::get_mut(&mut self.manifest.reservation).expect("Hash spill owns its inventory");
+        let reservation = crate::sole(&mut self.manifest.reservation)?;
         reservation.grow_to(reservation.bytes().checked_add(2 * size_of::<SpillPosition>()).ok_or_else(rtdb_columnar::size_error)?)?;
         if rtdb_effects::buggify!("query_operators::delay_partition_write") {
             rtdb_effects::yield_now().await;
@@ -287,6 +289,7 @@ struct PartitionInput {
 }
 
 impl PartitionInput {
+    #[allow(clippy::indexing_slicing, reason = "Partition numbers are below `PARTITIONS`.")]
     fn inventory(&self) -> &Inventory { &self.manifest.partitions[self.index] }
 
     fn open(self, spill: &SpillAccess, work: &dyn BatchWork) -> BoxBatchCursor {
@@ -341,10 +344,11 @@ impl<const INPUTS: usize> HashPartitions<INPUTS> {
         let capacity = PARTITIONS + (u32::BITS / HASH_RADIX_BITS - 1) as usize * (PARTITIONS - 1);
         let reservation = memory.reserve(capacity.saturating_mul(size_of::<(Split, [PartitionInput; INPUTS])>()))?;
         let mut pending = Vec::with_capacity(capacity);
-        Self::push(&mut pending, first_split(), &files);
+        Self::push(&mut pending, first_split()?, &files);
         Ok(Self { pending, layouts, spill, limit, _reservation: reservation })
     }
 
+    #[allow(clippy::indexing_slicing, reason = "Partition numbers are below `PARTITIONS`.")]
     fn push(pending: &mut Vec<(Split, [PartitionInput; INPUTS])>, split: Split, files: &[PartitionFile; INPUTS]) {
         for index in (0..PARTITIONS).rev() {
             if files.iter().all(|file| file.manifest.partitions[index].offsets.is_empty()) { continue; }
@@ -368,7 +372,8 @@ impl<const INPUTS: usize> HashPartitions<INPUTS> {
                 writer.extend(input.open(&self.spill, work), work).await?;
                 files.push(writer.finish(work).await?);
             }
-            let files = files.try_into().ok().expect("One file per input");
+            let files: [PartitionFile; INPUTS] = files.try_into()
+                .map_err(|_| crate::broken("A partition round has not one file per input"))?;
             Self::push(&mut self.pending, next, &files);
         }
         Ok(None)

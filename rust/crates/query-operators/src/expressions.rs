@@ -187,9 +187,9 @@ impl BatchCursor for BatchFilter {
                 self.execution.context.check_cancelled()?;
                 return Ok(Some(first));
             }
-            for index in 0..stages {
+            for (index, program) in self.compiled.iter().enumerate() {
                 let selection = self.execution.eval_program_selection_with_config(
-                    &self.compiled[index],
+                    program,
                     &batch,
                     self.morsel_config,
                 )?;
@@ -274,9 +274,7 @@ impl<'a> ArrowPredicate<'a> {
         };
         let program = Program::bind_builtin(expression, schema)?;
         let retained = program.retained_bytes()?.checked_add(256).ok_or_else(size_error)?;
-        Arc::get_mut(&mut reservation)
-            .expect("A fresh predicate reservation has one owner")
-            .shrink_to(retained)?;
+        crate::sole(&mut reservation)?.shrink_to(retained)?;
         Ok(ArrowPredicateAdmission::Bound(Self {
             _marker: PhantomData,
             program,
@@ -423,11 +421,11 @@ impl BatchCursor for BatchExpressions {
                 .checked_mul(size_of::<Option<Arc<MemoryReservation>>>())
                 .ok_or_else(size_error)?,
         )?;
-        let mut owners = vec![None; width];
+        let mut owners = Vec::with_capacity(width);
         let mut columns = Vec::with_capacity(width);
         for (index, program) in self.programs.iter().enumerate() {
             let (column, owner) = if index < self.passthrough {
-                batch.columns[index].duplicate_for_projection(batch.column_reservation(index), memory)?
+                crate::column_at(&batch, index)?.duplicate_for_projection(batch.column_reservation(index), memory)?
             } else {
                 let projected = match project_bound_column(program.root(), &batch, memory)? {
                     Some(projected) => projected,
@@ -441,7 +439,7 @@ impl BatchCursor for BatchExpressions {
                 projected
             };
             columns.push(column);
-            owners[index] = Some(owner);
+            owners.push(Some(owner));
         }
         let len = batch.len;
         drop(batch);
@@ -469,12 +467,13 @@ fn project_bound_column(node: &ProgramNode, batch: &ColumnBatch, memory: &Arc<Me
     let ProgramNode::Lowered(node) = node else { return Ok(None); };
     match node {
         LoweredNode::Column { index, data_type } => {
-            let Column::Arrow { logical: Some(actual), field, .. } = &batch.columns[*index] else { return Ok(None); };
+            let column = crate::column_at(batch, *index)?;
+            let Column::Arrow { logical: Some(actual), field, .. } = column else { return Ok(None); };
             let admits = actual == data_type || matches!(data_type, LogicalType::Maybe(inner) if inner.as_ref() == actual);
             if !admits || *actual == LogicalType::Nothing || !rtdb_columnar::stable_read_layout(actual, field) {
                 return Ok(None);
             }
-            batch.columns[*index].duplicate_for_projection(batch.column_reservation(*index), memory).map(Some)
+            column.duplicate_for_projection(batch.column_reservation(*index), memory).map(Some)
         }
         LoweredNode::Struct { fields, data_type } => {
             let Some(indices) = fields.iter().map(|(_, node)| match node {
@@ -503,7 +502,7 @@ fn project_struct_columns(
     if field.is_nullable() || fields.len() != indices.len() { return Ok(None); }
     let mut arrays = Vec::with_capacity(indices.len());
     for (&index, child) in indices.iter().zip(fields) {
-        let Column::Arrow { array, field, logical: Some(actual) } = &batch.columns[index] else { return Ok(None); };
+        let Column::Arrow { array, field, logical: Some(actual) } = crate::column_at(batch, index)? else { return Ok(None); };
         if actual != &rtdb_columnar::from_field(child)? || !rtdb_columnar::stable_read_layout(actual, field)
             || array.data_type() != child.data_type() || field.metadata() != child.metadata()
         {
@@ -523,7 +522,7 @@ fn project_struct_columns(
 fn project_struct_child(
     index: usize, name: &str, logical: &LogicalType, batch: &ColumnBatch, memory: &Arc<MemoryBudget>,
 ) -> Result<Option<ProjectedColumn>> {
-    let Column::Arrow { array, field: parent, logical: Some(parent_type) } = &batch.columns[index] else { return Ok(None); };
+    let Column::Arrow { array, field: parent, logical: Some(parent_type) } = crate::column_at(batch, index)? else { return Ok(None); };
     let Some(record) = array.as_any().downcast_ref::<StructArray>() else { return Ok(None); };
     if rtdb_columnar::from_field(parent)? != *parent_type { return Ok(None); }
     let Some((child_index, child_field)) = record.fields().iter().enumerate().find(|(_, field)| field.name() == name) else {
@@ -563,7 +562,7 @@ pub async fn expand_filtered_list(
     execution: &ExpressionExecution,
 ) -> Result<Option<(ColumnBatch, FilteredUnnestCounts)>> {
     let context = execution.context.as_ref();
-    let expected = &schema.fields()[position].data_type;
+    let expected = &crate::field_at(schema, position)?.data_type;
     let Some(expansion) = crate::unnest::list_expansion(batch, position, expected, context)? else {
         return Ok(None);
     };

@@ -9,8 +9,9 @@ use rtdb_value::{logical::LogicalType, error::Result};
 use crate::invalid;
 
 pub fn retain_ordered_list_span(batch: &ColumnBatch, rows: Range<usize>, memory: &Arc<MemoryBudget>) -> Result<Option<ColumnBatch>> {
+    let column = crate::column_at(batch, 0)?;
     let owner = batch.column_reservation(0);
-    let (array, field, logical, owner, rows) = match &batch.columns[0] {
+    let (array, field, logical, owner, rows) = match column {
         Column::Arrow { array, field, logical } => (array, field, logical, owner, rows),
         Column::Selected(selected) => {
             let Some(((array, field, logical, custody), span)) = selected.contiguous_source(rows) else { return Ok(None); };
@@ -64,7 +65,9 @@ pub fn collect_lists_from_rows(
         let column = finish_list(&physical, offsets, valid, Arc::clone(array), item)?;
         return Ok((column, reservation));
     }
-    let (column, charge) = gather_column_cells(|page| &sources[page], rows.map(Some), len, 0, false, memory)?;
+    #[allow(clippy::indexing_slicing, reason = "The caller picks rows only of the pages in `sources`.")]
+    let source = |page: usize| &sources[page];
+    let (column, charge) = gather_column_cells(source, rows.map(Some), len, 0, false, memory)?;
     collect_lists(&ColumnBatch::settled(vec![column], len, charge)?, offsets, valid, output, memory)
 }
 
@@ -83,9 +86,10 @@ pub fn collect_lists(
         Err(error) => return Err(error),
     } };
     let (child, item, mut reservation) = match record {
-        Some((record, reservation)) => (Arc::clone(record.column(0)), Arc::clone(&record.schema_ref().fields()[0]), reservation),
+        Some((record, reservation)) => (Arc::clone(record.column(0)), Arc::clone(record.schema_ref().fields().first()
+            .ok_or_else(|| crate::broken("A list record has no column"))?), reservation),
         None if batch.len == 0 => (arrow_array::new_empty_array(item.data_type()), Arc::clone(item), memory.reserve(item.size())?),
-        None => match &batch.columns[0] {
+        None => match crate::column_at(batch, 0)? {
             Column::Selected(selected) => selected.list_values(item.name(), memory)?,
             Column::Arrow { array, field, .. } => {
                 let bytes = array.get_array_memory_size().checked_add(field.size()).ok_or_else(size_error)?;
@@ -93,7 +97,7 @@ pub fn collect_lists(
             }
         },
     };
-    let lease = Arc::get_mut(&mut reservation).expect("The list owns its child reservation");
+    let lease = crate::sole(&mut reservation)?;
     let bytes = valid.len().checked_mul(32).and_then(|bytes| bytes.checked_add(4096)).ok_or_else(size_error)?;
     lease.grow_to(lease.bytes().checked_add(bytes).ok_or_else(size_error)?)?;
     let column = finish_list(&physical, offsets, valid, child, item)?;

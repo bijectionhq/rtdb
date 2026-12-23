@@ -170,7 +170,7 @@ impl BatchCursor for BatchPatchGaps {
         let mut spans = Vec::with_capacity(capacity);
         if let Some(batch) = &batch {
             let read_time = |position, row, upper| -> Result<Timestamp> {
-                let column: &Column = &batch.columns[position];
+                let column = crate::column_at(batch, position)?;
                 if let Some(Some((array, _, _, offset))) = column.arrow_cell(row)
                     && let Some(times) = array.as_any().downcast_ref::<TimestampMicrosecondArray>() {
                     use arrow_array::Array;
@@ -179,12 +179,13 @@ impl BatchCursor for BatchPatchGaps {
                 layout.read_time(&column.value(row)?, upper)
             };
             let read_iid = |row| {
-                if let Some(Some((array, _, Some(LogicalType::Scalar(ScalarType::FixedSizeBinary(16))), offset))) = batch.columns[iid].arrow_cell(row)
+                let ids = crate::column_at(batch, iid)?;
+                if let Some(Some((array, _, Some(LogicalType::Scalar(ScalarType::FixedSizeBinary(16))), offset))) = ids.arrow_cell(row)
                     && let Some(ids) = array.as_any().downcast_ref::<arrow_array::FixedSizeBinaryArray>() {
                     use arrow_array::Array;
                     if ids.is_valid(offset) { return Iid::from_slice(ids.value(offset)); }
                 }
-                read_iid(&batch.columns[iid].value(row)?)
+                read_iid(&ids.value(row)?)
             };
             for row in 0..batch.len {
                 context.check_cancelled_at(row)?;
@@ -205,7 +206,13 @@ impl BatchCursor for BatchPatchGaps {
         let mut output = Vec::with_capacity(layout.width);
         for position in 0..layout.width {
             context.check_cancelled()?;
-            let column = match position {
+            let column = if position == document && let Some(input) = &batch {
+                let rows = spans.iter().map(|span| span.document.map(|source| (0, source)));
+                let (column, mut charge) = gather_nullable_column_iter(|_| input, rows, position, memory)?;
+                let lease = crate::sole(&mut reservation)?;
+                lease.absorb(crate::sole(&mut charge)?)?;
+                column
+            } else { match position {
                 index if index == iid => {
                     let mut values = FixedSizeBinaryBuilder::with_capacity(spans.len(), 16);
                     for span in &spans {
@@ -217,14 +224,6 @@ impl BatchCursor for BatchPatchGaps {
                         logical: Some(LogicalType::Scalar(ScalarType::FixedSizeBinary(16))),
                     }
                 }
-                index if index == document && batch.is_some() => {
-                    let input = batch.as_ref().expect("Patch document rows come from the current input page");
-                    let rows = spans.iter().map(|span| span.document.map(|source| (0, source)));
-                    let (column, mut charge) = gather_nullable_column_iter(|_| input, rows, position, memory)?;
-                    let lease = Arc::get_mut(&mut reservation).expect("Patch output owns its reservation");
-                    lease.absorb(Arc::get_mut(&mut charge).expect("A gap gather owns its reservation"))?;
-                    column
-                }
                 index if index == valid_from => times("_valid_from", spans.iter().map(|span| span.from), false),
                 index if index == valid_to => times("_valid_to", spans.iter().map(|span| span.to), true),
                 _ => Column::Arrow {
@@ -232,7 +231,7 @@ impl BatchCursor for BatchPatchGaps {
                     field: Arc::new(arrow_schema::Field::new("null", arrow_schema::DataType::Null, true)),
                     logical: Some(LogicalType::Null),
                 },
-            };
+            } };
             output.push(column);
         }
         context.check_cancelled()?;

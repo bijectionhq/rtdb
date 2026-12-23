@@ -98,6 +98,7 @@ impl SpillFile {
         blocking(move || file.reader_blocking(memory, cancellation)).await.map(|reader| SpillReader(Some(reader)))
     }
 
+    #[allow(clippy::expect_used, reason = "Only `Drop` takes the scratch file.")]
     fn scratch(&self) -> &ScratchFile { self.file.as_ref().expect("a live spill file owns its scratch") }
 
     fn reader_blocking(self: &Arc<Self>, memory: Arc<MemoryBudget>, cancellation: [CancellationToken; 2]) -> Result<BlockingReader> {
@@ -307,7 +308,7 @@ fn reassemble_fragments(mut sources: Vec<ColumnBatch>, width: usize, memory: &Ar
     let outside_source = || invalid(crate::errors::COLUMN_GATHER, "Row position is outside its source batch");
     if sources.is_empty() { return Err(invalid(crate::errors::INVALID_SPILL, "Spilled page has no Arrow fragments")); }
     if sources.iter().any(|source| source.columns.len() < width) { return Err(outside_source()); }
-    if sources.len() == 1 { return Ok(sources.pop().expect("One spill fragment remains")); }
+    if sources.len() == 1 && let Some(source) = sources.pop() { return Ok(source); }
 
     let rows = sources.iter().try_fold(0usize, |rows, source| {
         rows.checked_add(source.len).ok_or_else(|| invalid(crate::errors::INVALID_SPILL, "Spilled page row count overflow"))
@@ -318,7 +319,7 @@ fn reassemble_fragments(mut sources: Vec<ColumnBatch>, width: usize, memory: &Ar
     let mut expansion = None;
     let bytes = width.checked_mul(size_of::<Column>()).and_then(|bytes| bytes.checked_add(256)).ok_or_else(size_error)?;
     let mut reservation = memory.reserve(bytes)?;
-    let lease = Arc::get_mut(&mut reservation).expect("The spill page owns its metadata");
+    let lease = crate::sole(&mut reservation)?;
     let mut columns = Vec::with_capacity(width);
     for position in 0..width {
         let vectors = nonempty.clone().map(|source| spill_fragment_vector(source, position));
@@ -334,7 +335,7 @@ fn reassemble_fragments(mut sources: Vec<ColumnBatch>, width: usize, memory: &Ar
             };
             let layout = vector.map(|(_, field, logical, _)| (field, logical));
             keep_spans |= *first_layout.get_or_insert(layout) != layout
-                || matches!(&source.columns[position], Column::Selected(_));
+                || matches!(source.columns.get(position), Some(Column::Selected(_)));
             if let Some((array, _, logical, _)) = vector {
                 keep_spans |= nested_layout(array.data_type()) || array.data_type() == &DataType::Null;
                 bytes = bytes.checked_add(logical.as_ref().map_or(Ok(0), LogicalType::retained_bytes)?)
@@ -342,23 +343,24 @@ fn reassemble_fragments(mut sources: Vec<ColumnBatch>, width: usize, memory: &Ar
             }
         }
         if compatible && keep_spans {
-            if expansion.is_none() {
+            let expansion = if let Some(expansion) = &expansion { expansion.clone() } else {
                 let span_bytes = count.checked_mul(size_of::<usize>())
                     .and_then(|bytes| bytes.checked_add(256)).ok_or_else(size_error)?;
                 let reservation = memory.reserve(span_bytes)?;
                 let mut end = 0;
                 let ends = nonempty.clone().map(|source| { end += source.len; end }).collect();
-                expansion = Some(RowExpansion::PageSpans(Arc::new(PageSpans::new(ends, reservation))));
-            }
+                expansion.insert(RowExpansion::PageSpans(Arc::new(PageSpans::new(ends, reservation)))).clone()
+            };
             lease.grow_to(lease.bytes().checked_add(bytes).ok_or_else(size_error)?)?;
             let mut vectors_out = Vec::with_capacity(count);
-            vectors_out.extend(vectors.map(|vector| {
-                vector.expect("The spill fragment has a full vector").map(|(array, field, logical, owner)| {
+            for vector in vectors {
+                let Some(vector) = vector else { return Err(crate::broken("A spill fragment has no full vector")); };
+                vectors_out.push(vector.map(|(array, field, logical, owner)| {
                     (Arc::clone(array), Arc::clone(field), logical.clone(), Some(Arc::clone(owner)))
-                })
-            }));
+                }));
+            }
             let cells = SelectedRows::Expanded {
-                expansion: expansion.as_ref().expect("The spill page owns its spans").clone(),
+                expansion,
                 rows: 0..rows,
                 input: None,
             };
@@ -367,7 +369,9 @@ fn reassemble_fragments(mut sources: Vec<ColumnBatch>, width: usize, memory: &Ar
             let cells = sources.iter().enumerate().flat_map(|(index, source)| {
                 (0..source.len).map(move |row| Some((index, row)))
             });
-            let (column, _scratch) = gather_column_cells(|index| &sources[index], cells, rows, position, false, memory)?;
+            #[allow(clippy::indexing_slicing, reason = "`cells` numbers the pages of `sources`.")]
+            let source = |index: usize| &sources[index];
+            let (column, _scratch) = gather_column_cells(source, cells, rows, position, false, memory)?;
             lease.grow_to(lease.bytes().checked_add(column.retained_bytes()?).ok_or_else(size_error)?)?;
             columns.push(column);
         }
@@ -376,8 +380,9 @@ fn reassemble_fragments(mut sources: Vec<ColumnBatch>, width: usize, memory: &Ar
 }
 
 fn spill_fragment_vector(batch: &ColumnBatch, position: usize) -> Option<Option<FragmentVector<'_>>> {
+    let column = batch.columns.get(position)?;
     let owner = batch.column_reservation(position);
-    match &batch.columns[position] {
+    match column {
         Column::Arrow { array, field, logical } if array.len() == batch.len => {
             let absent = array.data_type() == &DataType::Null && field.is_nullable() && logical.as_ref() != Some(&LogicalType::Nothing);
             Some((!absent).then_some((array, field, logical, owner)))
@@ -507,7 +512,7 @@ impl BlockingReader {
         let data_bytes = batch.get_array_memory_size();
         let _total = data_bytes.checked_add(schema).ok_or_else(overflow)?;
         let schema_reservation = self.memory.reserve(schema)?;
-        let lease = Arc::get_mut(&mut reservation).expect("The spill decoder owns its reservation");
+        let lease = crate::sole(&mut reservation)?;
         if data_bytes > lease.bytes() { lease.grow_to(data_bytes)?; } else { lease.shrink_to(data_bytes)?; }
         Ok(Some(FundedBatch::admit_transport(batch, reservation, None)?.with_schema_reservation(schema_reservation)))
     }
@@ -548,7 +553,7 @@ impl BlockingReader {
         let size = bytes.get(..8).and_then(|prefix| prefix.try_into().ok())
             .map(u64::from_le_bytes).and_then(|size| usize::try_from(size).ok()).ok_or_else(type_error)?;
         let offset = size.checked_add(8).filter(|size| *size <= bytes.len()).ok_or_else(type_error)?;
-        let message = arrow_ipc::root_as_message(&bytes[8..offset]).map_err(ipc_error)?;
+        let message = arrow_ipc::root_as_message(bytes.get(8..offset).ok_or_else(type_error)?).map_err(ipc_error)?;
         let metadata = message.header_as_record_batch().ok_or_else(type_error)?;
         let body = bytes.slice(offset);
         if message.bodyLength() as u64 != body.len() as u64 { return Err(type_error()); }

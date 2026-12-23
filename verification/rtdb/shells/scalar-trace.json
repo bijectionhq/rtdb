@@ -42,7 +42,7 @@
     {
       "paths": ["rust/crates/query-operators/src/expressions.rs"],
       "require": {
-        "the serial consumer selects the current batch with the complete compiled stage": "impl BatchCursor for BatchFilter[\\s\\S]*?eval_program_selection_with_config\\(\\s*&self.compiled\\[index\\],\\s*&batch,[\\s\\S]*?batch.select_predicate\\(&selection,"
+        "the serial consumer selects the current batch with the complete compiled stage": "impl BatchCursor for BatchFilter[\\s\\S]*?for \\(index, program\\) in self\\.compiled\\.iter\\(\\)\\.enumerate\\(\\) \\{[\\s\\S]*?eval_program_selection_with_config\\(\\s*program,\\s*&batch,[\\s\\S]*?batch.select_predicate\\(&selection,"
       }
     },
     {
@@ -54,7 +54,7 @@
     {
       "paths": ["rust/crates/query-operators/src/vectorized_filter.rs"],
       "require": {
-        "serial selection transfers the words and grows only the shortfall": "let\\s*words\\s*=\\s*rows\\.passing\\(Definite::IsTrue\\);[^;]*?let\\s*lease\\s*=\\s*Arc::get_mut\\(&mut\\s*reservation\\)\\.expect\\(\"Truth\\s*words\\s*own\\s*their\\s*reservation\"\\);\\s*let\\s*bound\\s*=\\s*PredicateSelection::bitmap_bound\\(len\\);\\s*if\\s*bound\\s*>\\s*lease\\.bytes\\(\\)\\s*&&\\s*let\\s*Err\\(error\\)\\s*=\\s*lease\\.grow_to\\(bound\\)\\s*\\{\\s*if\\s*error\\.is\\(&rtdb_value::error::Kind::Busy\\(rtdb_value::error::BusyKind::ResourceExhausted\\)\\)\\s*\\{\\s*return\\s*Ok\\(None\\);\\s*\\}\\s*return\\s*Err\\(error\\);\\s*\\}\\s*let\\s*bits\\s*=\\s*BooleanBuffer::new\\(Buffer::from_vec\\(words\\),\\s*0,\\s*len\\);\\s*PredicateSelection::settled\\(bits,\\s*reservation\\)\\.map\\(Some\\)"
+        "serial selection transfers the words and grows only the shortfall": "let\\s*words\\s*=\\s*rows\\.passing\\(Definite::IsTrue\\);[^;]*?let\\s*lease\\s*=\\s*crate::sole\\(&mut\\s*reservation\\)\\?;\\s*let\\s*bound\\s*=\\s*PredicateSelection::bitmap_bound\\(len\\);\\s*if\\s*bound\\s*>\\s*lease\\.bytes\\(\\)\\s*&&\\s*let\\s*Err\\(error\\)\\s*=\\s*lease\\.grow_to\\(bound\\)\\s*\\{\\s*if\\s*error\\.is\\(&rtdb_value::error::Kind::Busy\\(rtdb_value::error::BusyKind::ResourceExhausted\\)\\)\\s*\\{\\s*return\\s*Ok\\(None\\);\\s*\\}\\s*return\\s*Err\\(error\\);\\s*\\}\\s*let\\s*bits\\s*=\\s*BooleanBuffer::new\\(Buffer::from_vec\\(words\\),\\s*0,\\s*len\\);\\s*PredicateSelection::settled\\(bits,\\s*reservation\\)\\.map\\(Some\\)"
       }
     },
     {

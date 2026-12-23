@@ -57,6 +57,7 @@ pub(crate) struct FlatJoinIndex {
 impl FlatJoinIndex {
     /// `None` when there is no build row, when the build key is not one flat column of one kind, or when the budget does
     /// not hold the index. The caller then takes the general one.
+    #[allow(clippy::indexing_slicing, reason = "The ordinals are rows that `try_build` numbered, so `positions`, `links` and `ends` hold each of them.")]
     pub(crate) fn try_build(batches: &[ColumnBatch], key: usize, rows: usize, work: &dyn BatchWork) -> Result<Option<Self>> {
         let mut kinds = batches.iter().filter(|batch| batch.len > 0).map(|batch| {
             KeyColumn::bind(batch.columns.get(key)?, batch.len)?.0
@@ -85,7 +86,9 @@ impl FlatJoinIndex {
         // The last row so far of each key, at the key's first row.
         let mut ends = vec![LAST; rows];
         for (page, batch) in batches.iter().enumerate().filter(|(_, batch)| batch.len > 0) {
-            let (_, column) = KeyColumn::bind(&batch.columns[key], batch.len).expect("verified build key");
+            let Some((_, column)) = batch.columns.get(key).and_then(|column| KeyColumn::bind(column, batch.len)) else {
+                return Ok(None);
+            };
             for row in 0..batch.len {
                 let ordinal = index.positions.len();
                 work.check_cancelled_at(ordinal)?;
@@ -123,18 +126,20 @@ impl FlatJoinIndex {
                 let hash = vacancy.hash();
                 slots.store(vacancy, HashedPlace { hash, place: first });
             }
-            (FirstRows::Words(_), _) => unreachable!("verified build key"),
+            (FirstRows::Words(_), _) => return Err(crate::broken("A build key has another kind than its index")),
         }
         Ok(Some(ordinal))
     }
 
     #[inline]
+    #[allow(clippy::unreachable, reason = "The key kind of the index chooses its slots, and `bind` admits only probe columns of that kind.")]
     fn find_word(&self, word: u64) -> std::result::Result<Place, Vacancy> {
         let FirstRows::Words(slots) = &self.firsts else { unreachable!("verified build key") };
         slots.find(slot_hash(word_hash(word)), |key| key.word == word).map(|key| key.first)
     }
 
     #[inline]
+    #[allow(clippy::unreachable, reason = "The key kind of the index chooses its slots, and `bind` admits only probe columns of that kind.")]
     fn find_bytes(&self, batches: &[ColumnBatch], bytes: &[u8]) -> std::result::Result<Place, Vacancy> {
         let FirstRows::Bytes(slots) = &self.firsts else { unreachable!("verified build key") };
         let hash = slot_hash(bytes_hash(bytes));
@@ -143,6 +148,7 @@ impl FlatJoinIndex {
 
     /// The text or binary key of build row `ordinal`, whose column was bound when the index was built.
     #[inline]
+    #[allow(clippy::indexing_slicing, clippy::unreachable, reason = "`try_build` bound the Arrow key column of each page that `position` names.")]
     fn held_bytes<'b>(&self, batches: &'b [ColumnBatch], ordinal: Place) -> &'b [u8] {
         let (page, row) = self.position(ordinal.number());
         let Column::Arrow { array, .. } = &batches[page].columns[self.key] else { unreachable!("verified build key") };
@@ -150,6 +156,7 @@ impl FlatJoinIndex {
     }
 
     #[inline]
+    #[allow(clippy::indexing_slicing, reason = "The ordinals are rows that `try_build` numbered, so `positions`, `links` and `ends` hold each of them.")]
     fn position(&self, ordinal: usize) -> (usize, usize) {
         let (page, row) = self.positions[ordinal];
         (page as usize, row as usize)
@@ -171,7 +178,9 @@ pub(crate) struct BoundProbe<'a> {
 }
 
 impl<'a> BoundProbe<'a> {
-    pub(crate) fn batches(self) -> &'a [ColumnBatch] { self.batches }
+    /// A page of the build side, by its place in the positions of the index.
+    #[allow(clippy::indexing_slicing, reason = "The positions of the index name only its own pages.")]
+    pub(crate) fn page(self, page: usize) -> &'a ColumnBatch { &self.batches[page] }
 
     /// The key column of the probe batch.
     pub(crate) fn column(self) -> KeyColumn<'a> { self.column }
@@ -207,10 +216,12 @@ pub(crate) struct EqualRows<'a> {
 
 impl<'a> EqualRows<'a> {
     /// How many there are, at least one.
+    #[allow(clippy::indexing_slicing, reason = "The ordinals are rows that `try_build` numbered, so `positions`, `links` and `ends` hold each of them.")]
     pub(crate) fn count(self) -> usize { self.index.links[self.first.number()].count as usize }
 
     /// Their numbers and positions in input order.
     #[inline]
+    #[allow(clippy::indexing_slicing, reason = "The ordinals are rows that `try_build` numbered, so `positions`, `links` and `ends` hold each of them.")]
     pub(crate) fn rows(self) -> impl Iterator<Item = (usize, (usize, usize))> + use<'a> {
         let index = self.index;
         std::iter::successors(Some(self.first.number()), move |&row| {

@@ -210,10 +210,10 @@ impl ThetaTests {
             let operand = match expr {
                 Expr::Column { id, .. } => {
                     if let Some(position) = build.position(*id) {
-                        (ThetaOperand::Build(position), &build.fields()[position].data_type)
+                        (ThetaOperand::Build(position), &build.fields().get(position)?.data_type)
                     } else {
                         let position = probe.position(*id)?;
-                        (ThetaOperand::Probe(position), &probe.fields()[position].data_type)
+                        (ThetaOperand::Probe(position), &probe.fields().get(position)?.data_type)
                     }
                 }
                 Expr::Literal(value) => {
@@ -274,15 +274,15 @@ impl ThetaTests {
     fn theta_value<'a>(operand: &'a ThetaOperand, kind: ThetaKind,
         build: (&'a ColumnBatch, usize), probe: (&'a ColumnBatch, usize),
         shape: [BatchShape; 2], memory: &Arc<MemoryBudget>) -> Result<Option<ThetaValue<'a>>> {
-        let (column, row, side) = match operand {
+        let (column, row, shape) = match operand {
             ThetaOperand::Literal(value) => return Ok(value.as_ref().map(ThetaValue::borrowed)),
-            ThetaOperand::Build(position) => (&build.0.columns[*position], build.1, 0),
-            ThetaOperand::Probe(position) => (&probe.0.columns[*position], probe.1, 1),
+            ThetaOperand::Build(position) => (crate::column_at(build.0, *position)?, build.1, shape[0]),
+            ThetaOperand::Probe(position) => (crate::column_at(probe.0, *position)?, probe.1, shape[1]),
         };
         if let Some(value) = kind.arrow(column, row) { return Ok(value); }
 
         let charge = memory.reserve(column.bound(row)?)?;
-        let value = column.execution_value(row, shape[side].admits_dates())?;
+        let value = column.execution_value(row, shape.admits_dates())?;
         match value {
             Value::Null | Value::Undefined => Ok(None),
             Value::Utf8(value) if kind == ThetaKind::Text => Ok(Some(ThetaValue::Text { value: Cow::Owned(value), _charge: Some(charge) })),
@@ -316,7 +316,7 @@ impl ThetaTests {
                 BinaryOp::LtEq => order.is_le(),
                 BinaryOp::Gt => order.is_gt(),
                 BinaryOp::GtEq => order.is_ge(),
-                _ => unreachable!("The comparison was checked"),
+                _ => return Err(crate::broken("A residual test has no comparison")),
             };
             if !accepted { return Ok(false); }
         }

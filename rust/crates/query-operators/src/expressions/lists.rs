@@ -19,11 +19,12 @@ fn numeric_item(expr: &Expr, schema: &Schema, batch: &ColumnBatch) -> bool {
             let admitted = |field, logical: Option<&LogicalType>| logical.is_some_and(|ty|
                 primitive_numeric(ty) && stable_read_layout(ty, field))
                 && rtdb_value::list_value::ListValue::supports_numeric_arrow(field);
-            primitive_numeric(&schema.fields()[position].data_type) && match &batch.columns[position] {
-                Column::Arrow { field, logical, .. } => admitted(field, logical.as_ref()),
-                Column::Selected(selected) => selected.sources.iter().flatten()
-                    .all(|(_, field, logical, _)| admitted(field, logical.as_ref())),
-            }
+            schema.fields().get(position).is_some_and(|field| primitive_numeric(&field.data_type))
+                && batch.columns.get(position).is_some_and(|column| match column {
+                    Column::Arrow { field, logical, .. } => admitted(field, logical.as_ref()),
+                    Column::Selected(selected) => selected.sources.iter().flatten()
+                        .all(|(_, field, logical, _)| admitted(field, logical.as_ref())),
+                })
         }),
         Expr::Binary { op: BinaryOp::Add | BinaryOp::Subtract | BinaryOp::Multiply |
             BinaryOp::Divide | BinaryOp::Modulo, left, right } => {
@@ -70,7 +71,7 @@ pub async fn numeric_constructor(
     let field = Arc::new(Field::new("value", array.data_type().clone(), false));
     let column = Column::Arrow { array, field, logical: Some(logical) };
     let bytes = owned_projection_bytes(&column)?;
-    let reservation = Arc::get_mut(&mut owner).expect("The list constructor owns its reservation");
+    let reservation = crate::sole(&mut owner)?;
     if bytes <= reservation.bytes() { reservation.shrink_to(bytes)?; } else { reservation.grow_to(bytes)?; }
     Ok(Some((column, owner)))
 }

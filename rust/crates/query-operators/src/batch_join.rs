@@ -85,7 +85,7 @@ impl PeriodProbe {
         let Ok(reservation) = context.memory().reserve(bytes) else { return Ok(None); };
         let mut ranges = Vec::with_capacity(table.rows);
         for batch in &table.batches {
-            let ranges_column = &batch.columns[period];
+            let ranges_column = crate::column_at(batch, period)?;
             for row in 0..batch.len {
                 context.check_cancelled_at(ranges.len())?;
                 let Some(bounds) = periods::bounds(ranges_column, row) else { return Ok(None); };
@@ -98,7 +98,7 @@ impl PeriodProbe {
     fn matching_rows(&self, probe: &ColumnBatch, row: usize, table: &Table, context: &dyn KeyWork,
         mut accept: impl FnMut(usize, (usize, usize)) -> Result<ControlFlow<()>>,
     ) -> Result<Option<bool>> {
-        let Some(point) = periods::timestamp_ticks(&probe.columns[self.point], row) else { return Ok(None); };
+        let Some(point) = periods::timestamp_ticks(crate::column_at(probe, self.point)?, row) else { return Ok(None); };
         let Some(point) = point else { return Ok(Some(false)); };
         let mut matched = false;
         for (ordinal, bounds) in self.ranges.iter().enumerate() {
@@ -159,7 +159,7 @@ impl rtdb_eval::RowInput for JoinRow<'_> {
 
 impl Residual {
     pub fn new(layout: &JoinLayout, memory: &Arc<MemoryBudget>) -> Result<Self> {
-        let [expression] = &layout.comparisons[layout.left.key_count()..] else {
+        let Some([expression]) = layout.comparisons.get(layout.left.key_count()..) else {
             return Err(invalid(crate::errors::JOIN_KEY, "A residual join requires one predicate"));
         };
         let bytes = rtdb_plan::schema_allocation_bound(&layout.theta_schema)?
@@ -170,10 +170,10 @@ impl Residual {
         let mut fields = Vec::with_capacity(columns.len());
         for id in columns {
             if let Some(position) = layout.left.schema.position(id) {
-                fields.push(layout.left.schema.fields()[position].clone());
+                fields.push(crate::field_at(&layout.left.schema, position)?.clone());
                 sides.push((true, position));
             } else if let Some(position) = layout.right.schema.position(id) {
-                fields.push(layout.right.schema.fields()[position].clone());
+                fields.push(crate::field_at(&layout.right.schema, position)?.clone());
                 sides.push((false, position));
             } else {
                 return Err(invalid(crate::errors::JOIN_KEY, "A join predicate column is absent"));
@@ -194,8 +194,8 @@ impl Residual {
         let [Expr::Column { id: period, .. }, Expr::Column { id: point, .. }] = args.as_slice() else { return None; };
         let period = self.schema.position(*period)?;
         let point = self.schema.position(*point)?;
-        (periods::is_period(&self.schema.fields()[period].data_type)
-            && periods::is_zoned_micros(&self.schema.fields()[point].data_type)).then_some((period, point))
+        (periods::is_period(&self.schema.fields().get(period)?.data_type)
+            && periods::is_zoned_micros(&self.schema.fields().get(point)?.data_type)).then_some((period, point))
     }
 }
 
@@ -268,6 +268,12 @@ struct HashedProbe<'a> {
     _reservation: Arc<MemoryReservation>,
 }
 
+impl HashedProbe<'_> {
+    fn hash(&self, row: usize) -> Result<u32> {
+        self.hashes.get(row).copied().ok_or_else(|| crate::broken("A probe row has no hash"))
+    }
+}
+
 #[derive(Clone, Copy)]
 enum ProbeCandidates<'a> {
     BuildOrder,
@@ -291,16 +297,21 @@ fn key_family(column: &Column) -> Option<KeyFamily> {
 }
 
 impl Table {
+    #[allow(clippy::indexing_slicing, reason = "The first start is 0, so some page starts at or before each row.")]
     fn position(&self, ordinal: usize) -> (usize, usize) {
         let batch = self.starts.partition_point(|&start| start <= ordinal) - 1;
         (batch, ordinal - self.starts[batch])
     }
 
-    fn general_index(&self) -> &HashIndex {
-        let TableIndex::General(index) = &self.index else {
-            unreachable!("General join probe requires a HashIndex");
-        };
-        index
+    /// The page of a row that `position` or the index placed.
+    #[allow(clippy::indexing_slicing, reason = "`position` and the index name only pages of the table.")]
+    fn page(&self, page: usize) -> &ColumnBatch { &self.batches[page] }
+
+    fn general_index(&self) -> Result<&HashIndex> {
+        match &self.index {
+            TableIndex::General(index) => Ok(index),
+            _ => Err(crate::broken("A general join probe has no hash index")),
+        }
     }
 }
 
@@ -326,7 +337,7 @@ impl DiskJoin {
             self.ready = None;
             if self.build_partition == self.build.count() { return Ok(None); }
             if self.probe_partition == self.nesting.turns() {
-                let table = self.table.take().expect("The completed partition has a build table");
+                let table = self.table.take().ok_or_else(|| crate::broken("The completed partition has no build table"))?;
                 self.build_partition += 1;
                 self.probe_partition = 0;
                 if let Some(unmatched) = spec.unmatched_build(&table)? { return Ok(Some(unmatched)); }
@@ -335,7 +346,7 @@ impl DiskJoin {
             let inventory = |frames: usize| frames.checked_mul(2 * std::mem::size_of::<ColumnBatch>())
                 .and_then(|bytes| bytes.checked_add(256)).ok_or_else(size_error);
             if self.table.is_none() {
-                let count = self.build.frames(self.build_partition);
+                let count = self.build.frames(self.build_partition)?;
                 let reservation = memory.reserve(inventory(count)?)?;
                 let mut batches = Vec::with_capacity(count);
                 let mut rows = 0usize;
@@ -359,9 +370,9 @@ impl DiskJoin {
                 }
                 self.table = Some(table);
             }
-            let table = self.table.as_mut().expect("The build partition is loaded");
+            let table = self.table.as_mut().ok_or_else(|| crate::broken("The build partition is not loaded"))?;
             let partition = self.nesting.probe_part(self.build_partition, self.probe_partition);
-            let count = self.probe.frames(partition);
+            let count = self.probe.frames(partition)?;
             let reservation = memory.reserve(inventory(count)?)?;
             let mut ready = VecDeque::with_capacity(count);
             let mut rows = 0usize;
@@ -461,7 +472,8 @@ impl Spec {
     }
     fn cell(&self, column: &Column, row: usize, side: usize) -> Result<Value> {
         let mut value = column.value(row)?;
-        if self.shape[side].admits_dates() { value.admit_expression_dates()?; }
+        let shape = if side == 0 { self.shape[0] } else { self.shape[1] };
+        if shape.admits_dates() { value.admit_expression_dates()?; }
         Ok(value)
     }
 
@@ -478,7 +490,7 @@ impl Spec {
             rows = rows.checked_add(batch.len).ok_or_else(size_error)?;
             let bytes = batches.len().checked_add(1).and_then(|count| count.checked_mul(4 * std::mem::size_of::<ColumnBatch>()))
                 .and_then(|bytes| bytes.checked_add(256)).ok_or_else(size_error)?;
-            Arc::get_mut(&mut inventory).expect("The join owns its batch inventory").grow_to(bytes)?;
+            crate::sole(&mut inventory)?.grow_to(bytes)?;
             batches.push(batch);
             if i64::try_from(rows).map_or(true, |rows| rows > threshold) {
                 drop(inventory);
@@ -526,11 +538,10 @@ impl Spec {
             starts.push(offset);
             offset = offset.checked_add(batch.len).ok_or_else(size_error)?;
         }
-        let index = if self.build_keys.len() == 1
-            && self.probe_keys.len() == 1
+        let index = if let ([build_key], [_]) = (self.build_keys.as_slice(), self.probe_keys.as_slice())
             && self.theta.is_empty()
             && self.residual.is_none()
-            && let Some(flat) = FlatJoinIndex::try_build(&batches, self.build_keys[0], rows, context)?
+            && let Some(flat) = FlatJoinIndex::try_build(&batches, *build_key, rows, context)?
         {
             TableIndex::Flat(flat)
         } else {
@@ -550,7 +561,8 @@ impl Spec {
                 && let Some(keys) = KeyColumns::projection(batch, &self.build_keys).bind_typed(context)? {
                 let start = hashes.len();
                 hashes.resize(start.checked_add(batch.len).ok_or_else(size_error)?, 0);
-                keys.hash_into(&mut hashes[start..], context, self.hash)?;
+                let page = hashes.get_mut(start..).ok_or_else(|| crate::broken("A build page has no hashes"))?;
+                keys.hash_into(page, context, self.hash)?;
             } else {
                 for row in 0..batch.len {
                     context.check_cancelled_at(row)?;
@@ -583,23 +595,25 @@ impl Spec {
     }
 
     fn anti_probe_compatible(&self, table: &Table, probe: &ColumnBatch) -> bool {
-        let Some(layout) = table.anti_key_layout else { return false; };
-        let build = &table.batches[layout];
+        let Some(build) = table.anti_key_layout.and_then(|layout| table.batches.get(layout)) else { return false; };
         self.build_keys.iter().zip(&self.probe_keys).all(|(&left, &right)| {
-            match (key_family(&build.columns[left]), probe.columns.get(right).and_then(key_family)) {
+            match (build.columns.get(left).and_then(key_family), probe.columns.get(right).and_then(key_family)) {
                 (Some(left), Some(right)) => join_sides::shares_buckets(left, right),
                 _ => false,
             }
         })
     }
 
-    fn anti_probe_hash(&self, probe: &ColumnBatch, row: usize) -> Option<u32> {
-        self.probe_keys.iter().try_fold(0, |hash, &position| {
-            match probe.columns[position].arrow_cell(row).and_then(ScalarKey::read).expect("An admitted anti key has a scalar reader") {
-                ScalarKey::Null => None,
-                key => Some(combine_cell_hash(hash, self.hash.scalar(key) as i32)),
+    fn anti_probe_hash(&self, probe: &ColumnBatch, row: usize) -> Result<Option<u32>> {
+        let mut hash = 0;
+        for &position in &self.probe_keys {
+            match crate::column_at(probe, position)?.arrow_cell(row).and_then(ScalarKey::read) {
+                Some(ScalarKey::Null) => return Ok(None),
+                Some(key) => hash = combine_cell_hash(hash, self.hash.scalar(key) as i32),
+                None => return Err(crate::broken("An admitted anti key has no scalar reader")),
             }
-        })
+        }
+        Ok(Some(hash))
     }
 
     async fn spill_arrow(
@@ -635,8 +649,8 @@ impl Spec {
     }
 
     fn key<'a>(&'a self, batch: &'a ColumnBatch, row: usize, side: usize) -> Result<Key<'a>> {
-        let positions = if side == 0 { &self.build_keys } else { &self.probe_keys };
-        Key::for_columns(batch, row, self.shape[side], positions, self.work.as_ref())
+        let (positions, shape) = if side == 0 { (&self.build_keys, self.shape[0]) } else { (&self.probe_keys, self.shape[1]) };
+        Key::for_columns(batch, row, shape, positions, self.work.as_ref())
     }
 
     fn hash_probe<'a>(&'a self, probe: &'a ColumnBatch) -> Result<Option<HashedProbe<'a>>> {
@@ -651,7 +665,7 @@ impl Spec {
 
     fn hashed_probe_key<'a>(&'a self, probe: &'a ColumnBatch, row: usize, hashed: Option<&'a HashedProbe<'_>>) -> Result<(u32, Key<'a>)> {
         if let Some(hashed) = hashed {
-            Ok((hashed.hashes[row], hashed.keys.key(row, self.shape[1])))
+            Ok((hashed.hash(row)?, hashed.keys.key(row, self.shape[1])))
         } else {
             let key = self.key(probe, row, 1)?;
             Ok((key.hash(self.hash)?, key))
@@ -663,9 +677,10 @@ impl Spec {
         probe.validate_readable(context)?;
         if let TableIndex::Flat(flat) = &table.index {
             if probe.len == 0 { return Ok(Vec::new()); }
-            if let Some(bound) = flat.bind(&table.batches, &probe, self.probe_keys[0]) {
+            if let Some(bound) = self.probe_keys.first().and_then(|&key| flat.bind(&table.batches, &probe, key)) {
                 let unmatched = table.unmatched.as_ref().map(|(flags, _)| flags.as_slice());
                 // Each way to read the key gets a loop of its own.
+                #[allow(clippy::indexing_slicing, reason = "`bind` admits a key column only with a value for each probe row.")]
                 let joined = match bound.column() {
                     KeyColumn::I64(keys, None) =>
                         self.probe_flat(bound, unmatched, &probe, |row| bound.find_word(keys[row] as u64)),
@@ -713,7 +728,7 @@ impl Spec {
             InnerMatches::Count(rows) => Ok(vec![ColumnBatch::settled(Vec::new(), rows, context.memory().reserve(256)?)?]),
             InnerMatches::Positions { build, probe: runs } => {
                 self.gather_matches(build.rows.len(), Some((&probe, runs)), |position| {
-                    gather_column_rows(|batch| &table.batches[batch], &build.rows, position, context.memory())
+                    gather_column_rows(|batch| table.page(batch), &build.rows, position, context.memory())
                 }).map(|b| b.into_iter().collect())
             }
         }
@@ -735,16 +750,16 @@ impl Spec {
         for row in 0..probe.len {
             context.check_cancelled_at(row)?;
             let (hash, probe_key) = match hashed {
-                Some(hashed) => (hashed.hashes[row], None),
+                Some(hashed) => (hashed.hash(row)?, None),
                 None => {
                     let (hash, key) = self.hashed_probe_key(probe, row, None)?;
                     (hash, Some(key))
                 }
             };
-            for (candidate, ordinal) in table.general_index().candidates(hash).enumerate() {
+            for (candidate, ordinal) in table.general_index()?.candidates(hash).enumerate() {
                 context.check_cancelled_at(candidate)?;
                 let (batch, offset) = table.position(ordinal);
-                let Some(keys) = self.residual_keys(&table.batches[batch], offset, probe, row, probe_key.as_ref(), &equality)? else { continue; };
+                let Some(keys) = self.residual_keys(table.page(batch), offset, probe, row, probe_key.as_ref(), &equality)? else { continue; };
                 candidates.push(ResidualCandidate { build: (batch, offset), probe: row, known_key: keys }, memory)?;
             }
             drop(probe_key);
@@ -766,17 +781,17 @@ impl Spec {
         } else {
             let bytes = residual.sides.len().checked_mul(size_of::<Column>()).and_then(|bytes| bytes.checked_add(256)).ok_or_else(size_error)?;
             let mut reservation = memory.reserve(bytes)?;
-            let lease = Arc::get_mut(&mut reservation).expect("The candidate page owns its reservation");
+            let lease = crate::sole(&mut reservation)?;
             let mut columns = Vec::with_capacity(residual.sides.len());
             for &(on_build, position) in &residual.sides {
                 let (column, mut charge) = if on_build {
                     let rows = candidates.iter().map(|candidate| candidate.build);
-                    gather_column_rows_iter(|batch| &table.batches[batch], rows, position, memory)?
+                    gather_column_rows_iter(|batch| table.page(batch), rows, position, memory)?
                 } else {
                     let rows = candidates.iter().map(|candidate| (0, candidate.probe));
                     gather_column_rows_iter(|_| probe, rows, position, memory)?
                 };
-                lease.absorb(Arc::get_mut(&mut charge).expect("The gather owns its reservation"))?;
+                lease.absorb(crate::sole(&mut charge)?)?;
                 columns.push(column);
             }
             let pairs_batch = ColumnBatch::settled(columns, candidates.len(), reservation)?;
@@ -830,12 +845,12 @@ impl Spec {
             ProbeCandidates::HashBuckets(hashed) => {
                 let (hash, probe_key) = self.hashed_probe_key(probe, row, hashed)?;
                 key = Some(probe_key);
-                Some(table.general_index().candidates(hash))
+                Some(table.general_index()?.candidates(hash))
             }
             ProbeCandidates::AntiHashBuckets => {
                 context.check_cancelled()?;
-                let Some(hash) = self.anti_probe_hash(probe, row) else { return Ok(false); };
-                Some(table.general_index().candidates(hash))
+                let Some(hash) = self.anti_probe_hash(probe, row)? else { return Ok(false); };
+                Some(table.general_index()?.candidates(hash))
             }
         };
         let mut all = 0..table.rows;
@@ -844,7 +859,7 @@ impl Spec {
         for (candidate, ordinal) in candidates.enumerate() {
             context.check_cancelled_at(candidate + checked_before_probe)?;
             let (batch, offset) = table.position(ordinal);
-            let build = &table.batches[batch];
+            let build = table.page(batch);
             let accepted = if let Some(residual) = residual {
                 self.matches_residual(residual, build, offset, probe, row, key.as_ref(), equality).await?
             } else if self.theta.requires_residual_keys() {
@@ -852,8 +867,10 @@ impl Spec {
                 if keys == Some(false) { continue; }
                 self.theta.matches((build, offset), (probe, row), self.shape, context.memory())? && keys == Some(true)
             } else {
-                if key.is_none() { key = Some(self.key(probe, row, 1)?); }
-                let probe_key = key.as_ref().expect("The probe key has been read");
+                let probe_key = match &mut key {
+                    Some(key) => &*key,
+                    empty => &*empty.insert(self.key(probe, row, 1)?),
+                };
                 let build_key = self.key(build, offset, 0)?;
                 self.equal_keys(&build_key, probe_key, Some(equality))? && self.theta.matches((build, offset), (probe, row), self.shape, context.memory())?
             };
@@ -895,7 +912,7 @@ impl Spec {
         let nulls = NullEquality::Unknown;
         let mut keys = Some(true);
         for (index, ((&left, &right), &build_first)) in self.build_keys.iter().zip(&self.probe_keys).zip(&self.order).enumerate() {
-            let (left, right) = (&build.columns[left], &probe.columns[right]);
+            let (left, right) = (crate::column_at(build, left)?, crate::column_at(probe, right)?);
             let equal = if let Some(typed) = direct_key_equal(left, build_row, right, probe_row, nulls) {
                 typed
             } else {
@@ -943,7 +960,9 @@ impl Spec {
             let mut accept = |ordinal: usize, position| {
                 if matched_once && self.kind == JoinKind::Single { return Err(crate::cardinality_violation()); }
                 matched_once = true;
-                if let Some((unmatched, _)) = &mut unmatched { *unmatched[ordinal].get_mut() = 0; }
+                if let Some((unmatched, _)) = &mut unmatched {
+                    *unmatched.get_mut(ordinal).ok_or_else(unflagged)?.get_mut() = 0;
+                }
                 build.push_outer(Some(position), context.memory())?;
                 Ok(ControlFlow::Continue(()))
             };
@@ -961,7 +980,7 @@ impl Spec {
         drop(periods);
         table.unmatched = unmatched;
         self.gather_matches(build.rows.len(), Some((probe, runs)), |position| {
-            gather_nullable_column(|batch| &table.batches[batch], &build.rows, position, context.memory())
+            gather_nullable_column(|batch| table.page(batch), &build.rows, position, context.memory())
         })
     }
 
@@ -974,7 +993,7 @@ impl Spec {
             if flag.load(Ordering::Relaxed) != 0 { build.push_outer(Some(table.position(ordinal)), context.memory())?; }
         }
         self.gather_matches(build.rows.len(), None, |position| {
-            gather_nullable_column(|batch| &table.batches[batch], &build.rows, position, context.memory())
+            gather_nullable_column(|batch| table.page(batch), &build.rows, position, context.memory())
         })
     }
 
@@ -990,10 +1009,10 @@ impl Spec {
         for row in 0..probe.len {
             context.check_cancelled_at(row)?;
             let (hash, probe_key) = self.hashed_probe_key(probe, row, hashed)?;
-            for (candidate, ordinal) in table.general_index().candidates(hash).enumerate() {
+            for (candidate, ordinal) in table.general_index()?.candidates(hash).enumerate() {
                 context.check_cancelled_at(candidate)?;
                 let (batch_index, build_row) = table.position(ordinal);
-                let build_key = self.key(&table.batches[batch_index], build_row, 0)?;
+                let build_key = self.key(table.page(batch_index), build_row, 0)?;
                 if self.equal_keys(&build_key, &probe_key, None)? {
                     matches.push((batch_index, build_row), context.memory())?;
                 }
@@ -1025,7 +1044,7 @@ impl Spec {
             JoinKind::Semi | JoinKind::Anti => self.probe_flat_members(bound, probe, find),
             JoinKind::Left | JoinKind::Right | JoinKind::Full | JoinKind::Single =>
                 self.probe_flat_outer(bound, unmatched, probe, find).map(Some),
-            _ => unreachable!("JoinKind::Cross does not use BatchJoin"),
+            _ => Err(crate::broken("A cross join has no key index")),
         }
     }
 
@@ -1059,7 +1078,7 @@ impl Spec {
                 runs.end_row(row, build.rows.len(), memory)?;
             }
             gather_matches_with(widths, swapped, work, build.rows.len(), Some((probe, runs)), |position| {
-                gather_column_rows(|batch| &bound.batches()[batch], &build.rows, position, memory)
+                gather_column_rows(|batch| bound.page(batch), &build.rows, position, memory)
             })
         })?;
         Ok(outputs.into_iter().flatten().collect())
@@ -1107,8 +1126,9 @@ impl Spec {
                     if single && found.count() > 1 { return Err(crate::cardinality_violation()); }
                     for (ordinal, position) in found.rows() {
                         // Morsels share the flags, so one that is already clear is not written again.
-                        if let Some(flags) = unmatched && flags[ordinal].load(Ordering::Relaxed) != 0 {
-                            flags[ordinal].store(0, Ordering::Relaxed);
+                        if let Some(flags) = unmatched {
+                            let flag = flags.get(ordinal).ok_or_else(unflagged)?;
+                            if flag.load(Ordering::Relaxed) != 0 { flag.store(0, Ordering::Relaxed); }
                         }
                         build.push_outer(Some(position), memory)?;
                     }
@@ -1117,7 +1137,7 @@ impl Spec {
                 runs.end_row(row, build.rows.len(), memory)?;
             }
             gather_matches_with(widths, swapped, work, build.rows.len(), Some((probe, runs)), |position| {
-                gather_nullable_column(|batch| &bound.batches()[batch], &build.rows, position, memory)
+                gather_nullable_column(|batch| bound.page(batch), &build.rows, position, memory)
             })
         })?;
         Ok(outputs.into_iter().flatten().collect())
@@ -1262,6 +1282,8 @@ impl BatchCursor for BatchJoin {
     }
 }
 
+fn unflagged() -> rtdb_value::error::Anomaly { crate::broken("A build row has no match flag") }
+
 fn gather_matches_with(
     widths: [usize; 2],
     swapped: bool,
@@ -1276,7 +1298,7 @@ fn gather_matches_with(
     let width = widths[0].checked_add(widths[1]).ok_or_else(size_error)?;
     let bound = width.checked_mul(std::mem::size_of::<Column>()).and_then(|bytes| bytes.checked_add(256)).ok_or_else(size_error)?;
     let mut reservation = memory.reserve(bound)?;
-    let lease = Arc::get_mut(&mut reservation).expect("The join owns its output reservation");
+    let lease = crate::sole(&mut reservation)?;
     let mut columns = Vec::with_capacity(width);
     for side in if swapped { [1, 0] } else { [0, 1] } {
         if side == 1 {
@@ -1285,7 +1307,7 @@ fn gather_matches_with(
             for position in 0..widths[0] {
                 let (column, mut charge) = gather_build(position)?;
                 let bytes = column.retained_bytes()?;
-                let charge = Arc::get_mut(&mut charge).expect("The gather owns its output reservation");
+                let charge = crate::sole(&mut charge)?;
                 if bytes <= charge.bytes() { charge.shrink_to(bytes)?; } else { charge.grow_to(bytes)?; }
                 lease.absorb(charge)?;
                 columns.push(column);

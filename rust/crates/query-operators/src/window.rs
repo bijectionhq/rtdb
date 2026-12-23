@@ -90,12 +90,14 @@ impl BatchWindow {
             let entry = 3 * size_of::<ColumnBatch>() + 2 * size_of::<usize>();
             let storage = batches.len().checked_add(1usize).and_then(|count| count.checked_mul(entry))
                 .and_then(|bytes| bytes.checked_add(256)).ok_or_else(window_size)?;
-            let mut admit = || Arc::get_mut(&mut inventory).expect("Window owns the batch inventory reservation").grow_to(storage);
+            let mut admit = || crate::sole(&mut inventory)?.grow_to(storage);
             if let Some((proof, _)) = &ordered_input {
                 let page_rows = context.options().batch_rows;
                 // A short page can be the tail; another page would change the ordinary sort's pull boundaries.
                 if short_page || batch.len > page_rows || !proof.admits(&batch) || admit().is_err() {
-                    let (_, sort) = ordered_input.take().expect("Window has an upstream order candidate");
+                    let Some((_, sort)) = ordered_input.take() else {
+                        return Err(crate::broken("A window lost its upstream order"));
+                    };
                     let replay = ReplayWindowInput { prefix: batches.into_iter(), pending: Some(batch), tail: input,
                         inventory: Some(std::mem::replace(&mut inventory, memory.reserve(256)?)) };
                     input = sort.open(Box::new(replay), Arc::clone(&self.work))?;
@@ -134,7 +136,7 @@ impl BatchWindow {
                     if previous == Some(group) { continue; }
                     let bound = partitions.len().checked_add(1).and_then(|len| len.checked_mul(4 * size_of::<usize>()))
                         .and_then(|bytes| bytes.checked_add(256)).ok_or_else(window_size)?;
-                    Arc::get_mut(&mut partition_storage).expect("Window owns the partition boundaries").grow_to(bound)?;
+                    crate::sole(&mut partition_storage)?.grow_to(bound)?;
                     partitions.push(start + row);
                     previous = Some(group);
                 }
@@ -142,7 +144,7 @@ impl BatchWindow {
         }
         let group = |index: usize| {
             let next = partitions.partition_point(|&start| start <= index);
-            let lower = if next == 0 { 0 } else { partitions[next - 1] };
+            let lower = next.checked_sub(1).and_then(|previous| partitions.get(previous)).copied().unwrap_or(0);
             (lower, partitions.get(next).copied().unwrap_or(total))
         };
 
@@ -159,10 +161,9 @@ impl BatchWindow {
                     WindowFunction::Lead { column, offset } | WindowFunction::Lag { column, offset } => {
                         let position = self.schema.position(column).ok_or_else(|| invalid(crate::errors::WINDOW_COLUMN, "Window value column is absent"))?;
                         let single_source = shifted_span(expression.function, start, batch.len, offset, group).and_then(|span| {
-                            let source = offsets.partition_point(|&start| start <= span.start) - 1;
-                            let base = offsets[source];
-                            (span.end - base <= batches[source].len)
-                                .then(|| (&batches[source], span.start - base..span.end - base))
+                            let page = offsets.partition_point(|&start| start <= span.start).checked_sub(1)?;
+                            let (source, &base) = batches.get(page).zip(offsets.get(page))?;
+                            (span.end - base <= source.len).then(|| (source, span.start - base..span.end - base))
                         });
                         if let Some((source, rows)) = single_source {
                             for row in 0..batch.len {
@@ -170,7 +171,7 @@ impl BatchWindow {
                             }
                             let suffix = match lend_column_span(source, position, rows.clone(), memory)? {
                                 Some(lent) => Some(lent),
-                                None => pack_shifted_text_span(&source.columns[position], rows, memory)?,
+                                None => pack_shifted_text_span(crate::column_at(source, position)?, rows, memory)?,
                             };
                             if let Some(suffix) = suffix {
                                 suffixes.push(suffix);
@@ -190,13 +191,16 @@ impl BatchWindow {
                             let index = start + row;
                             let (lower, upper) = group(index);
                             refuse_offset(expression.function, index as u64, offset)?;
+                            #[allow(clippy::indexing_slicing, reason = "The first offset is 0, so some page starts at or before each target.")]
                             let cell = target(expression.function, lower, upper, index, offset).map(|target| {
                                 let batch = offsets.partition_point(|&start| start <= target) - 1;
                                 (batch, target - offsets[batch])
                             });
                             cells.push(cell);
                         }
-                        gather_nullable_column(|index| &batches[index], &cells, position, memory)?
+                        #[allow(clippy::indexing_slicing, reason = "`cells` names pages by their place in `offsets`, which has one for each page.")]
+                        let source = |index: usize| &batches[index];
+                        gather_nullable_column(source, &cells, position, memory)?
                     }
                 };
                 suffixes.push(suffix);
@@ -290,10 +294,10 @@ impl WindowPartitions {
         let positions = partition_by.iter().map(|&column| schema.position(column).ok_or_else(|| invalid(crate::errors::WINDOW_COLUMN, "Window partition column is absent")))
             .collect::<Result<Vec<_>>>()?;
         let keys = Schema::new(positions.iter().enumerate().map(|(index, &position)| {
-            let mut field = schema.fields()[position].clone();
+            let mut field = crate::field_at(schema, position)?.clone();
             field.id = ColumnId(index as u32);
-            field
-        }).collect())?;
+            Ok(field)
+        }).collect::<Result<_>>()?)?;
         Ok(Self { positions, keys, index: BatchKeyIndex::groups(context)? })
     }
 
@@ -357,6 +361,7 @@ fn shifted_span(function: WindowFunction, start: usize, len: usize, offset: u64,
     Some(first as usize..end as usize)
 }
 
+#[allow(clippy::indexing_slicing, reason = "The pages counted off `offsets` all exist: it starts at 0 and has one start for each page.")]
 fn shifted_runs<'a>(
     function: WindowFunction,
     output: Range<usize>,

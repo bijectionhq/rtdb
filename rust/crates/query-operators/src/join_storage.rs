@@ -12,6 +12,7 @@ pub(crate) fn partition_count(blocks: usize,minimum: usize) -> Result<usize> {
 enum Slot { Empty,Occupied { hash: u32,row: usize } }
 pub(crate) struct HashIndex { slots: Vec<Slot>,mask: usize,_reservation: Arc<MemoryReservation> }
 impl HashIndex {
+    #[allow(clippy::indexing_slicing, reason = "`mask` keeps every slot number below the size of both tables.")]
     pub(crate) fn new(hashes: &[u32],memory: &Arc<MemoryBudget>) -> Result<Self> {
         if hashes.len() > i32::MAX as usize { return Err(size_error()); }
         let expected = (hashes.len() as f64 / 0.6) as u64;
@@ -38,6 +39,7 @@ impl HashIndex {
 pub(crate) struct Candidates<'a> { index: &'a HashIndex,next: usize,hash: u32,done: bool }
 impl Iterator for Candidates<'_> {
     type Item = usize;
+    #[allow(clippy::indexing_slicing, reason = "`mask` keeps every slot number below the size of the table.")]
     fn next(&mut self) -> Option<usize> {
         if self.done { return None; }
         loop {

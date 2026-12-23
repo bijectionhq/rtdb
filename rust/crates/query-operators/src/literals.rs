@@ -12,9 +12,9 @@ use rtdb_columnar::{ColumnBatch, pack_scalar_values, scalar_result_type, size_er
 pub fn supports_literal_rows(rows: &[Vec<Expr>]) -> bool {
     let Some(first) = rows.first() else { return true; };
     rows.iter().all(|row| row.len() == first.len() && row.iter().all(|expression| literal_cell(expression).is_some()))
-        && (0..first.len()).all(|position| scalar_result_type(rows.iter().map(|row| {
-            literal_cell(&row[position]).expect("The row contains only literal cells")
-        })).is_some())
+        && (0..first.len()).all(|position| {
+            scalar_result_type(rows.iter().filter_map(|row| row.get(position).and_then(literal_cell))).is_some()
+        })
 }
 
 pub fn materialize_literal_rows(rows: &[Vec<Expr>], context: &dyn BatchWork) -> Result<Option<ColumnBatch>> {
@@ -23,13 +23,14 @@ pub fn materialize_literal_rows(rows: &[Vec<Expr>], context: &dyn BatchWork) -> 
     let mut batch = ColumnBatch::settled(vec![], rows.len(), memory.reserve(256)?)?;
     for position in 0..first.len() {
         context.check_cancelled()?;
-        let cells = rows.iter().map(|row| literal_cell(&row[position]).expect("The row contains only literal cells"));
+        let cells = rows.iter().map(|row| row.get(position).and_then(literal_cell)
+            .ok_or_else(|| invalid(crate::errors::COLUMN_LITERAL, "A literal table has a row without a literal cell")));
         let bytes = rows.len().checked_mul(std::mem::size_of::<Value>()).ok_or_else(size_error)?;
         let bytes = cells.clone().try_fold(bytes, |bytes, value| {
-            bytes.checked_add(value.retained_bytes()?).ok_or_else(size_error)
+            bytes.checked_add(value?.retained_bytes()?).ok_or_else(size_error)
         })?;
         let scratch = memory.reserve(bytes)?;
-        let values = cells.cloned().collect::<Vec<_>>();
+        let values = cells.map(|value| value.cloned()).collect::<Result<Vec<_>>>()?;
         let ty = scalar_result_type(values.iter()).ok_or_else(|| invalid(crate::errors::COLUMN_LITERAL, "An admitted literal column has mixed types"))?;
         let (column, charge) = pack_scalar_values(&values, ty, memory)?;
         drop((values, scratch));
@@ -78,22 +79,23 @@ pub async fn materialize_columns(
             if rows.len() == 1
                 && let Expr::Parameter { index, .. } = expression
                 && let Some((source, row)) = execution.parameters.arrow_input(*index)
+                && let Some(array) = source.as_record_batch().columns().get(*index)
+                && let Some(field) = source.schema().fields().get(*index)
+                && let Some(adopted) = source.columns().get(*index)
             {
-                let array = source.as_record_batch().column(*index);
-                let field = &source.schema().fields()[*index];
                 if field.metadata().is_empty() && array.data_type() == field.data_type() && array.is_valid(row)
                     && matches!(field.data_type(), DataType::Boolean | DataType::Int8 | DataType::Int16
                         | DataType::Int32 | DataType::Int64 | DataType::Float32 | DataType::Float64 | DataType::Utf8 | DataType::Binary)
                     && let Ok(logical) = rtdb_columnar::from_field(field)
                     && &logical == invocation.result_type()
-                    && let Some(owner) = source.columns()[*index].sole_adopted_reservation()
+                    && let Some(owner) = adopted.sole_adopted_reservation()
                 {
                     *bound = Some(FundedArrowCell { array, field, logical: None, owner, row });
                     continue;
                 }
             }
             let value = execution.evaluate_invocation(&scope, &invocation, &[]).await?;
-            let lease = Arc::get_mut(reservation).expect("table evaluation owns its column");
+            let lease = crate::sole(reservation)?;
             lease.grow_to(lease.bytes().checked_add(value.retained_bytes()?).ok_or_else(size)?)?;
             column.push(value);
         }
@@ -124,8 +126,8 @@ fn bound_table_cell<'a>(expression: &Expr, execution: &'a ExpressionExecution) -
 
     let Expr::Parameter { index, .. } = expression else { return None; };
     let (source, row) = execution.parameters.arrow_input(*index)?;
-    let array = source.as_record_batch().column(*index);
-    let field = source.schema().field(*index);
+    let array = source.as_record_batch().columns().get(*index)?;
+    let field = source.schema().fields().get(*index)?;
     (field.data_type() == array.data_type() && field.metadata().is_empty()
         && (array.is_valid(row) || field.is_nullable())
         && matches!(array.data_type(), DataType::Boolean | DataType::Int8 | DataType::Int16
@@ -139,7 +141,7 @@ pub fn bound_values_nulls(rows: &[Vec<Expr>], position: usize, execution: &Expre
     use arrow_schema::DataType;
 
     let cell = |row: &[Expr]| row.get(position).and_then(|expr| bound_table_cell(expr, execution));
-    let Some((first, _)) = cell(&rows[0]) else { return Ok(None); };
+    let Some((first, _)) = rows.first().and_then(|row| cell(row)) else { return Ok(None); };
     let mut remaining = i32::MAX as usize;
     let mut nulls = 0;
     for (index, row) in rows.iter().enumerate() {
@@ -169,8 +171,11 @@ pub fn pack_bound_values_column(
     use arrow_schema::{DataType, Field};
     use rtdb_columnar::Column;
 
-    let picks = rows.iter().map(|row| bound_table_cell(&row[position], execution).expect("Admitted Arrow parameter"));
-    let (first, _) = picks.clone().next().expect("A bound VALUES column has rows");
+    let cell = |row: &Vec<Expr>| row.get(position).and_then(|expression| bound_table_cell(expression, execution));
+    let first = rows.first().and_then(cell).filter(|_| rows.iter().all(|row| cell(row).is_some()));
+    let Some((first, _)) = first else {
+        return Err(invalid(crate::errors::COLUMN_LITERAL, "A bound VALUES column has a cell that is not an Arrow parameter"));
+    };
     let data_type = if nulls == rows.len() { DataType::Null } else { first.data_type().clone() };
     let field = Arc::new(Field::new("value", data_type, nulls != 0));
     let logical = rtdb_columnar::from_field(&field)?;
@@ -180,14 +185,14 @@ pub fn pack_bound_values_column(
             let reservation = memory.reserve(256)?;
             (arrow_array::new_null_array(&DataType::Null, rows.len()), reservation)
         }
-        DataType::Utf8 => rtdb_columnar::pack_utf8_cells(picks.map(|(array, row)| {
-            array.is_valid(row).then(|| array.as_string::<i32>().value(row))
+        DataType::Utf8 => rtdb_columnar::pack_utf8_cells(rows.iter().map(|row| {
+            cell(row).and_then(|(array, row)| array.is_valid(row).then(|| array.as_string::<i32>().value(row)))
         }), memory)?,
         _ => {
             let mut bound = 512usize;
             let mut arrays = Vec::with_capacity(rows.len());
             let mut positions = Vec::with_capacity(rows.len());
-            for (index, (array, row)) in picks.enumerate() {
+            for (index, (array, row)) in rows.iter().filter_map(cell).enumerate() {
                 execution.context.check_cancelled_at(index)?;
                 let cell = rtdb_columnar::estimate_copy_cell_bytes(&field, array.as_ref(), row)?;
                 bound = bound.checked_add(cell.checked_mul(4).ok_or_else(rtdb_columnar::size_error)?)
@@ -198,7 +203,7 @@ pub fn pack_bound_values_column(
             let mut reservation = memory.reserve(bound)?;
             let array = rtdb_columnar::copy_selected_cells(&arrays, &positions)?;
             let actual = array.get_array_memory_size();
-            let lease = Arc::get_mut(&mut reservation).expect("bound values column owns its reservation");
+            let lease = crate::sole(&mut reservation)?;
             if actual > lease.bytes() { lease.grow_to(actual)?; } else { lease.shrink_to(actual)?; }
             (array, reservation)
         }
@@ -213,9 +218,10 @@ fn materialize_bound_rows(rows: &[Vec<Expr>], width: usize, execution: &Expressi
     use rtdb_columnar::{Column, ColumnBatch};
 
     let cell = |expression: &Expr| bound_table_cell(expression, execution);
+    let Some(leading) = rows.first() else { return Ok(None); };
     for (index, row) in rows.iter().enumerate() {
         execution.context.check_cancelled_at(index)?;
-        if row.len() != width || row.iter().zip(&rows[0]).any(|(expression, first)| {
+        if row.len() != width || row.iter().zip(leading).any(|(expression, first)| {
             cell(expression).zip(cell(first)).is_none_or(|((array, _), (first, _))| array.data_type() != first.data_type())
         }) {
             return Ok(None);
@@ -230,14 +236,15 @@ fn materialize_bound_rows(rows: &[Vec<Expr>], width: usize, execution: &Expressi
         let scope = execution.scope()?;
         for expression in row {
             let invocation = execution.prepare_expression(expression, &input, &scope)?;
-            let Expr::Parameter { index, .. } = expression else { unreachable!("Admitted Arrow parameter"); };
-            if invocation.result_type() != &execution.parameters.types()[*index] { return Ok(None); }
+            let Expr::Parameter { index, .. } = expression else { return Ok(None); };
+            if Some(invocation.result_type()) != execution.parameters.types().get(*index) { return Ok(None); }
         }
     }
 
     let mut output = ColumnBatch::settled(Vec::new(), rows.len(), memory.reserve(256)?)?;
     for position in 0..width {
-        let picks = || rows.iter().map(|row| cell(&row[position]).expect("Admitted Arrow parameter"));
+        // The loop above admitted each cell, so this skips none.
+        let picks = || rows.iter().filter_map(|row| row.get(position).and_then(cell));
         let mut payload = 0usize;
         let mut nulls = 0;
         for (index, (array, row)) in picks().enumerate() {

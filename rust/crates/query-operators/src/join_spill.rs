@@ -299,7 +299,9 @@ impl SpilledBlocks {
                 let _scratch = context.memory().reserve(batch.len.checked_mul(size_of::<u32>()).ok_or_else(size_error)?)?;
                 let mut hashes = vec![0; batch.len];
                 keys.hash_into(&mut hashes, context, hashing)?;
-                return partition_rows(batch.len, split, partitions, context, |row| Ok(hashes[row]));
+                return partition_rows(batch.len, split, partitions, context, |row| {
+                    hashes.get(row).copied().ok_or_else(|| crate::broken("A shuffled row has no hash"))
+                });
             }
             partition_rows(batch.len, split, partitions, context, |row| {
                 hash_join_row(batch, row, positions, shape, hashing, context)
@@ -346,7 +348,7 @@ impl SpilledBlocks {
                 } else {
                     writer.write_columns(selected, Arc::clone(&self.schema.logical), memory).await?;
                 }
-                let lease = Arc::get_mut(&mut reservation).expect("The shuffle owns its frame inventory");
+                let lease = crate::sole(&mut reservation)?;
                 lease.grow_to(lease.bytes().checked_add(4 * size_of::<SpillPosition>()).ok_or_else(size_error)?)?;
                 offsets.push(at);
             }
@@ -361,7 +363,9 @@ fn partition_rows(
 ) -> Result<()> {
     for row in 0..rows {
         context.check_cancelled_at(row)?;
-        partitions[split.part(hash(row)?)].push((0, row));
+        partitions.get_mut(split.part(hash(row)?))
+            .ok_or_else(|| invalid(crate::errors::JOIN_SPILL, "Join spill partition is absent"))?
+            .push((0, row));
     }
     Ok(())
 }
@@ -383,7 +387,10 @@ impl Partitions {
             .ok_or_else(|| invalid(crate::errors::JOIN_PARTITIONS, "Join inputs are split by different hash bits"))
     }
 
-    pub fn frames(&self, partition: usize) -> usize { self.offsets[partition].len() }
+    pub fn frames(&self, partition: usize) -> Result<usize> {
+        self.offsets.get(partition).map(Vec::len)
+            .ok_or_else(|| invalid(crate::errors::JOIN_SPILL, "Join spill partition is absent"))
+    }
 
     pub async fn read(&mut self, partition: usize, frame: usize) -> Result<ColumnBatch> {
         let offset = self.offsets.get(partition).and_then(|frames| frames.get(frame))

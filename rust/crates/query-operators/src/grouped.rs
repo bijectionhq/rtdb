@@ -48,7 +48,7 @@ impl<'a> Rows<'a> {
     pub fn columns(batch: &'a ColumnBatch, positions: &[usize], shape: BatchShape, work: &'a impl BatchWork) -> Result<Self> {
         if batch.len != 0 {
             for &position in positions {
-                Self::validate_column(&batch.columns[position], batch.len, work)?;
+                Self::validate_column(crate::column_at(batch, position)?, batch.len, work)?;
             }
         }
         Ok(Self { batch, shape, memory: work.memory() })
@@ -103,7 +103,7 @@ impl<'a> Rows<'a> {
                     .and_then(|len| len.checked_mul(4 * (size_of::<(Layout, CellReadCheck<'_>)>() + 1)))
                     .ok_or_else(|| invalid(crate::errors::AGGREGATE_SIZE, "Read check inventory exceeds addressable memory"))?;
                 match &mut reservation {
-                    Some(reservation) => Arc::get_mut(reservation).expect("Read checks own their reservation").grow_to(bytes)?,
+                    Some(reservation) => crate::sole(reservation)?.grow_to(bytes)?,
                     None => reservation = Some(work.memory().reserve(bytes)?),
                 }
                 additional.insert(layout, check);
@@ -115,7 +115,7 @@ impl<'a> Rows<'a> {
     pub fn len(&self) -> usize { self.batch.len }
 
     fn numeric_cell(&self, row: usize, position: Option<usize>) -> Option<NumericCell> {
-        let Some((array, field, _, row)) = self.batch.columns[position?].arrow_cell(row)? else {
+        let Some((array, field, _, row)) = self.batch.columns.get(position?)?.arrow_cell(row)? else {
             return Some(NumericCell::Null);
         };
         NumericSpan::selected(field, array, row..row + 1)?.get(0)
@@ -123,7 +123,7 @@ impl<'a> Rows<'a> {
 
     pub fn value(&self, row: usize, position: Option<usize>) -> Result<AggregateCell<'a>> {
         let Some(position) = position else { return Ok(AggregateCell::Borrowed(&Value::Null)); };
-        let column = &self.batch.columns[position];
+        let column = crate::column_at(self.batch, position)?;
         let inline = match column.arrow_cell(row) {
             Some(None) => true,
             Some(Some((array, _, logical, _))) => {
@@ -149,7 +149,7 @@ impl<'a> Rows<'a> {
         &self, row: usize, position: Option<usize>, output: &LogicalType, state: &mut ScalarAccumulator,
         minimum: bool, memory: &Arc<MemoryBudget>,
     ) -> Option<Result<()>> {
-        let Some((array, field, logical, row)) = self.batch.columns[position?].arrow_cell(row)? else {
+        let Some((array, field, logical, row)) = self.batch.columns.get(position?)?.arrow_cell(row)? else {
             return Some(Ok(()));
         };
         let logical = logical?;
@@ -181,7 +181,7 @@ impl<'a> Rows<'a> {
 
     fn is_null(&self, row: usize, position: Option<usize>) -> Result<bool> {
         if let Some(position) = position
-            && let Some(is_null) = self.batch.columns[position].null_at(row)
+            && let Some(is_null) = self.batch.columns.get(position).and_then(|column| column.null_at(row))
         {
             return Ok(is_null);
         }
@@ -204,11 +204,11 @@ pub enum GroupMapping<'a> {
 
 impl<'a> GroupMapping<'a> {
     pub fn iter(self) -> impl Iterator<Item = usize> + Clone + 'a {
-        let (len, ordinals) = match self {
-            Self::Global(len) => (len, None),
-            Self::Grouped(ordinals) => (ordinals.len(), Some(ordinals)),
+        let (global, ordinals) = match self {
+            Self::Global(len) => (len, Default::default()),
+            Self::Grouped(ordinals) => (0, ordinals),
         };
-        (0..len).map(move |row| ordinals.map_or(0, |groups| groups[row] as usize))
+        std::iter::repeat_n(0, global).chain(ordinals.iter().map(|&group| group as usize))
     }
 }
 
@@ -244,6 +244,10 @@ impl<T: Default> GroupStates<T> {
     }
 }
 
+pub(crate) fn state_at<T>(states: &mut [T], group: usize) -> Result<&mut T> {
+    states.get_mut(group).ok_or_else(|| invalid(crate::errors::AGGREGATE_GROUP, "An aggregate group has no state"))
+}
+
 pub type ScalarGroups = GroupStates<ScalarAccumulator>;
 
 impl ScalarGroups {
@@ -271,7 +275,7 @@ impl ScalarGroups {
                 for (row, (value, group)) in inputs.into_iter().zip(mapping.iter()).enumerate() {
                     work.check_cancelled()?;
                     if selected(row) && let Some(value) = value {
-                        self.values[group].add_square(value, &self.state)?;
+                        state_at(&mut self.values, group)?.add_square(value, &self.state)?;
                     }
                 }
                 self.count_page(page, mapping, selected, argument, work)?;
@@ -283,7 +287,7 @@ impl ScalarGroups {
                 for (row, group) in mapping.iter().enumerate() {
                     work.check_cancelled_at(row)?;
                     if selected(row) {
-                        let state = &mut self.values[group];
+                        let state = state_at(&mut self.values, group)?;
                         if let Some(result) = page.inline_extremum(row, argument, output, state, minimum, &self.state) {
                             result?;
                         } else {
@@ -299,7 +303,7 @@ impl ScalarGroups {
                 for (row, group) in mapping.iter().enumerate() {
                     work.check_cancelled_at(row)?;
                     if !selected(row) { continue; }
-                    let state = &mut self.values[group];
+                    let state = state_at(&mut self.values, group)?;
                     let value = page.value(row, argument)?;
                     match value.as_ref() {
                         Value::Null | Value::Undefined => (),
@@ -310,7 +314,7 @@ impl ScalarGroups {
                     }
                 }
             }
-            _ => unreachable!(),
+            _ => return Err(crate::broken("A scalar state cannot hold this aggregate")),
         }
         Ok(())
     }
@@ -323,7 +327,7 @@ impl ScalarGroups {
         for (index, group) in mapping.iter().enumerate() {
             work.check_cancelled_at(index)?;
             if !selected(index) { continue; }
-            let state = &mut self.values[group];
+            let state = state_at(&mut self.values, group)?;
             match page.numeric_cell(index, argument) {
                 Some(NumericCell::Decimal(coefficient, parameters)) => {
                     if let Some(result) = summer.add_decimal_float(state, coefficient, parameters.scale, &self.state) {
@@ -351,7 +355,7 @@ impl ScalarGroups {
             work.check_cancelled_at(row)?;
             if !selected(row) { continue; }
             if count_is_present(page, row, argument)? {
-                let state = &mut self.values[group];
+                let state = state_at(&mut self.values, group)?;
                 state.count = state.count.wrapping_add(1);
             }
         }

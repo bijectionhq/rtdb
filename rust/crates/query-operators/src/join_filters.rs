@@ -36,7 +36,7 @@ impl IidEntries {
         if len == 0 || len.is_power_of_two() {
             let bytes = (len * 2).max(1).min(self.limit) * (256 + size_of::<Iid>());
             if let Some(reservation) = &mut self.reservation {
-                Arc::get_mut(reservation).expect("The IID builder owns its reservation").grow_to(bytes)?;
+                crate::sole(reservation)?.grow_to(bytes)?;
             } else {
                 self.reservation = Some(memory.reserve(bytes)?);
             }
@@ -49,8 +49,7 @@ impl IidEntries {
         let Self { values, mut reservation, .. } = self;
         let values: Box<[Iid]> = values.into_iter().collect();
         if let Some(reservation) = &mut reservation {
-            Arc::get_mut(reservation).expect("The IID builder owns its reservation")
-                .shrink_to(std::mem::size_of_val(values.as_ref()))?;
+            crate::sole(reservation)?.shrink_to(std::mem::size_of_val(values.as_ref()))?;
         }
         Ok(ExactIids { values, _reservation: reservation })
     }
@@ -254,7 +253,7 @@ impl Pushdowns {
     }
     pub fn sorted_iid_probe(&self, schema: &[Field], canonical_entity_iids: bool, lower: Iid) -> Option<SortedIidProbe<'_>> {
         let iids = self.iid_candidates(schema, canonical_entity_iids)?;
-        Some(SortedIidProbe(&iids[iids.partition_point(|iid| *iid < lower)..]))
+        iids.get(iids.partition_point(|iid| *iid < lower)..).map(SortedIidProbe)
     }
     fn iid_candidates(&self, schema: &[Field], canonical_entity_iids: bool) -> Option<&[Iid]> {
         self.iid_filter(schema, canonical_entity_iids).filter(|iids| !iids.is_empty())
@@ -340,7 +339,7 @@ impl RecordedIntegers {
         if self.keys.len().is_multiple_of(Self::CHARGE_STEP) {
             let bytes = (self.keys.len() + Self::CHARGE_STEP).checked_mul(2 * size_of::<(i64, i32, i32)>()).ok_or_else(size_error)?;
             match &mut self.charge {
-                Some(charge) => Arc::get_mut(charge).expect("The recorded keys own their charge").grow_to(bytes)?,
+                Some(charge) => crate::sole(charge)?.grow_to(bytes)?,
                 None => self.charge = Some(memory.reserve(bytes)?),
             }
         }
@@ -354,6 +353,7 @@ const DENSE_ROWS: i64 = 16 * 1024;
 const DENSE_WORDS: usize = (1usize << rtdb_format::bloom::BLOOM_BITS) / 64;
 enum Pending { Sorted(Vec<u32>), Dense(Vec<u64>) }
 impl Key {
+    #[allow(clippy::indexing_slicing, reason = "The dense words hold a bit for each Bloom position.")]
     fn add(&mut self, positions: [u32; rtdb_format::bloom::BLOOM_K as usize]) {
         match &mut self.pending {
             Pending::Sorted(pending) => {
@@ -502,7 +502,8 @@ fn decimal_bloom_hashes(column: &Column, row: usize, seed: StatsSeed, scope: &rt
     let Ok(Some((_, bytes))) = cell.decimal_coefficient() else { return Ok(None); };
     scope.reserve(column.bound(row)?)?;
     let width = usize::from(*bit_width / 8);
-    let key = ScalarKey::Float(rtdb_value::decimal_float::decimal_bytes_to_f64(&bytes[bytes.len() - width..], *scale));
+    let Some(stored) = bytes.len().checked_sub(width).and_then(|start| bytes.get(start..)) else { return Ok(None) };
+    let key = ScalarKey::Float(rtdb_value::decimal_float::decimal_bytes_to_f64(stored, *scale));
     Ok(Some(key.bloom_hashes(seed)))
 }
 

@@ -43,14 +43,16 @@ impl<W> CrossBatchJoin<W> {
 impl<W: BatchWork + Send> BatchCursor for CrossBatchJoin<W> {
     async fn next_batch(&mut self) -> Result<Option<ColumnBatch>> {
         self.work.check_cancelled()?;
-        if matches!(self.state,State::Pending { .. }) {
-            let State::Pending { mut left,right } = std::mem::replace(&mut self.state,State::Done) else { unreachable!() };
+        let state = std::mem::replace(&mut self.state,State::Done);
+        if let State::Pending { mut left,right } = state {
             let mut pages = LeftPages::new(self.work.memory())?;
             while let Some(page) = poll_nested_batch(left.as_mut()).await? {
                 self.work.check_cancelled()?;
                 pages.push(page,self.work.memory())?;
             }
             self.state = State::Ready { left: pages,right,current: None,next_left: 0 };
+        } else {
+            self.state = state;
         }
         let State::Ready { left,right,current,next_left } = &mut self.state else { return Ok(None); };
         if current.is_none() || *next_left == left.pages.len() {
@@ -71,9 +73,9 @@ pub(crate) fn cross_batch(left: &ColumnBatch, right: &ColumnBatch, rows: usize, 
     if rows == 0 { return ColumnBatch::empty_with_width(width, memory); }
     let mut output = ColumnBatch::with_column_capacity(rows, width, memory)?;
     for (batch, expansion) in [(left, RowExpansion::RepeatEach(right.len)), (right, RowExpansion::RepeatPage(right.len))] {
-        for position in 0..batch.columns.len() {
+        for (position, column) in batch.columns.iter().enumerate() {
             context.check_cancelled()?;
-            let (column, custody) = expanded_column(&batch.columns[position], batch.column_reservation(position), &expansion, rows, memory)?;
+            let (column, custody) = expanded_column(column, batch.column_reservation(position), &expansion, rows, memory)?;
             output.append_column(column, custody, memory)?;
         }
     }

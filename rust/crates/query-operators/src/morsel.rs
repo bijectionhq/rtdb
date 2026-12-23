@@ -181,7 +181,7 @@ pub(crate) fn slice_arrow_batch_readonly(
     let reservation = memory.reserve(meta_bytes)?;
     let mut columns = Vec::with_capacity(width);
     for col in &batch.columns {
-        let Column::Arrow { array, field, logical } = col else { unreachable!() };
+        let Column::Arrow { array, field, logical } = col else { return Ok(None) };
         columns.push(Column::Arrow {
             array: array.slice(range.start, range.len()),
             field: Arc::clone(field),
@@ -207,7 +207,7 @@ pub(crate) fn slice_arrow_batch_for_filter(
     let mut columns = Vec::with_capacity(width);
     let mut slice_bytes = width.saturating_mul(size_of::<Column>()).saturating_add(256);
     for col in &batch.columns {
-        let Column::Arrow { array, field, logical } = col else { unreachable!() };
+        let Column::Arrow { array, field, logical } = col else { return Ok(None) };
         let sliced = array.slice(range.start, range.len());
         let visible = sliced.to_data().get_slice_memory_size().unwrap_or(0);
         slice_bytes = slice_bytes.saturating_add(visible);
@@ -317,15 +317,15 @@ where
                 break;
             }
             let idx = cursor.fetch_add(1, Ordering::Relaxed);
-            if idx >= total {
+            let Some(morsel) = morsels.get(idx) else {
                 break;
-            }
+            };
             if let Err(err) = check_cancelled() {
                 aborted.store(true, Ordering::Release);
                 record_earliest_error(&first_error, idx, err);
                 break;
             }
-            match process(idx, &morsels[idx], &aborted) {
+            match process(idx, morsel, &aborted) {
                 Ok(val) => local.push((idx, val)),
                 Err(err) => {
                     let was_aborted = aborted.swap(true, Ordering::AcqRel);
@@ -371,10 +371,10 @@ where
     let mut slots: Vec<Option<Out>> = (0..total).map(|_| None).collect();
     for local in worker_outputs {
         for (idx, val) in local {
-            slots[idx] = Some(val);
+            *slots.get_mut(idx).ok_or_else(|| crate::broken("A morsel result has no slot"))? = Some(val);
         }
     }
-    Ok(slots.into_iter().map(|s| s.expect("every morsel completed")).collect())
+    slots.into_iter().map(|slot| slot.ok_or_else(|| crate::broken("A morsel has no result"))).collect()
 }
 
 /// Executes work-stealing morsels across scoped workers where each worker
@@ -434,15 +434,15 @@ where
                 break;
             }
             let idx = cursor.fetch_add(1, Ordering::Relaxed);
-            if idx >= total {
+            let Some(morsel) = morsels.get(idx) else {
                 break;
-            }
+            };
             if let Err(err) = check_cancelled() {
                 aborted.store(true, Ordering::Release);
                 record_earliest_error(&first_error, idx, err);
                 return None;
             }
-            match step(&mut state, idx, &morsels[idx], &aborted) {
+            match step(&mut state, idx, morsel, &aborted) {
                 Ok(MorselOutcome::Done(())) => {
                     touched = true;
                 }

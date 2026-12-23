@@ -46,6 +46,7 @@ trait Keys {
 #[derive(Default)]
 struct Integers(Vec<i64>);
 
+#[allow(clippy::indexing_slicing, reason = "Every group number is below the number of pushed keys.")]
 impl Keys for Integers {
     type Key<'k> = i64;
     type Cell = Place;
@@ -76,6 +77,7 @@ impl Default for Texts {
     fn default() -> Self { Self { bytes: Vec::new(), offsets: vec![0] } }
 }
 
+#[allow(clippy::indexing_slicing, reason = "Every group number is below the number of pushed keys.")]
 impl Keys for Texts {
     type Key<'k> = &'k [u8];
     type Cell = HashedPlace;
@@ -125,6 +127,7 @@ impl KeyStore {
     }
 
     #[inline]
+    #[allow(clippy::indexing_slicing, reason = "Every group number is below the number of pushed keys.")]
     fn cell(&self, group: usize) -> KeyCell<'_> {
         match self {
             Self::Integers { cells, present } if present[group] => KeyCell::I64(cells.key(group)),
@@ -154,7 +157,7 @@ impl KeyStore {
                 cells.push(None)?;
                 present.push(false);
             }
-            _ => unreachable!("a key column is bound by its kind"),
+            _ => return Err(crate::broken("A group key has another kind than its column")),
         }
         Ok(())
     }
@@ -208,6 +211,7 @@ enum RowKey<'k> {
 
 impl<'k> RowKey<'k> {
     #[inline]
+    #[allow(clippy::indexing_slicing, reason = "The keys of one table all have its key columns.")]
     fn cell(self, column: usize) -> KeyCell<'k> {
         match self {
             Self::Batch(columns, row) => columns[column].cell(row),
@@ -245,7 +249,7 @@ impl Keys for Rows {
     fn hash_of(&self, cell: HashedPlace) -> u32 { cell.hash }
     fn key(&self, group: usize) -> RowKey<'_> { RowKey::Held(&self.0, group) }
     fn push(&mut self, key: Option<RowKey<'_>>) -> Result<()> {
-        let key = key.expect("a key of several columns is never NULL as a whole");
+        let key = key.ok_or_else(|| crate::broken("A key of several columns is NULL as a whole"))?;
         self.0.iter_mut().enumerate().try_for_each(|(column, held)| held.push(key.cell(column)))
     }
     fn retained_bytes(&self) -> usize { self.0.iter().map(KeyStore::retained_bytes).fold(0, usize::saturating_add) }
@@ -340,6 +344,7 @@ struct BoolGroups {
     keys: Vec<Option<bool>>,
 }
 
+#[allow(clippy::indexing_slicing, reason = "The three slots are false, true and NULL.")]
 impl Numbering for BoolGroups {
     type Key<'k> = Option<bool>;
     type Free = ();
@@ -423,7 +428,7 @@ impl GroupTable {
 
     pub(crate) fn sync_reservation(&mut self) -> Result<()> {
         let bytes = self.retained_bytes();
-        let lease = Arc::get_mut(&mut self.reservation).expect("group table owns its reservation");
+        let lease = crate::sole(&mut self.reservation)?;
         if bytes > lease.bytes() {
             lease.grow_to(bytes)?;
         }
@@ -444,6 +449,7 @@ impl GroupTable {
     }
 
     /// The number here of group `group` of a table with the same key kinds.
+    #[allow(clippy::indexing_slicing, reason = "A merge names only groups that `source` has.")]
     pub(crate) fn insert_from_table(&mut self, source: &Self, group: usize) -> Result<usize> {
         let memory = &self.memory;
         match (&mut self.groups, &source.groups) {
@@ -451,12 +457,13 @@ impl GroupTable {
             (KeyGroups::Bools(groups), KeyGroups::Bools(source)) => groups.place(source.keys[group], memory),
             (KeyGroups::Texts(groups), KeyGroups::Texts(source)) => groups.place(source.key(group), memory),
             (KeyGroups::Rows(groups), KeyGroups::Rows(source)) => groups.place(source.key(group), memory),
-            _ => unreachable!("tables of one grouping have the same key kinds"),
+            _ => Err(crate::broken("Two tables of one grouping have different key kinds")),
         }
     }
 
     /// Finds the group of every row and tells it to `admit(row, group, is_new)`. A new key becomes a group only where
     /// `admit` answers true. `Ok(false)` says that the batch has another layout and that nothing was admitted.
+    #[allow(clippy::indexing_slicing, reason = "`bind` admits a column only with a value for each row of the batch.")]
     pub(crate) fn try_admit_batch(
         &mut self,
         batch: &ColumnBatch,
@@ -489,7 +496,7 @@ impl GroupTable {
             (KeyGroups::Texts(groups), &[_]) => admit_rows(groups, rows, |_| None, memory, work, admit)?,
             (KeyGroups::Rows(groups), columns) =>
                 admit_rows(groups, rows, |row| Some(RowKey::Batch(columns, row)), memory, work, admit)?,
-            _ => unreachable!("a table of one key binds one column"),
+            _ => return Err(crate::broken("A table of one key bound several columns")),
         }
         self.sync_reservation()?;
         Ok(true)

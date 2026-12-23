@@ -31,7 +31,7 @@ impl InputOrder {
     pub(super) fn admits(&self, batch: &ColumnBatch) -> bool {
         self.keys
             .iter()
-            .all(|&(position, key)| match &batch.columns[position] {
+            .all(|&(position, key)| batch.columns.get(position).is_some_and(|column| match column {
                 Column::Arrow {
                     array,
                     field,
@@ -46,7 +46,7 @@ impl InputOrder {
                             && admits_field(key, field, logical)
                     })
                 }
-            })
+            }))
     }
 }
 

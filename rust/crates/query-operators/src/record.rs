@@ -43,12 +43,12 @@ fn physical_record(batch: &ColumnBatch, schema: &rtdb_plan::Schema, memory: &Arc
         if !logical.as_ref().is_some_and(|logical| *logical != LogicalType::Nothing && stable_read_layout(logical, &field)) {
             return Ok(None);
         }
-        let lease = Arc::get_mut(&mut reservation).expect("The record owns its reservation");
+        let lease = crate::sole(&mut reservation)?;
         let bytes = match custody {
             RecordCustody::Borrowed => {
                 // The caller holds the input batch for the lifetime of the borrowed record.
                 if let Some(mut scratch) = scratch {
-                    lease.absorb(Arc::get_mut(&mut scratch).expect("A newly packed vector owns its reservation"))?;
+                    lease.absorb(crate::sole(&mut scratch)?)?;
                 }
                 field.size()
             }

@@ -28,7 +28,7 @@ use rtdb_value::{error::Result, logical::LogicalType};
 use crate::invalid;
 
 fn admit(reservation: &mut Arc<MemoryReservation>, bytes: usize) -> Result<()> {
-    let lease = Arc::get_mut(reservation).expect("Apply owns its construction reservation");
+    let lease = crate::sole(reservation)?;
     lease.grow_to(lease.bytes().checked_add(bytes).ok_or_else(size_error)?)
 }
 
@@ -43,7 +43,7 @@ pub fn document_batch(
     let (fields, arrays, fallback) = match document_fields(batch, positions, schema, &mut reservation, memory)? {
         Some((fields, arrays)) => (fields.into(), arrays, None),
         None => {
-            Arc::get_mut(&mut reservation).expect("Apply owns its document reservation").shrink_to(base)?;
+            crate::sole(&mut reservation)?.shrink_to(base)?;
             let projection = rtdb_columnar::gather::project_columns(batch, positions, rtdb_columnar::gather::SelectionCustody::Copy, memory)?;
             let output = crate::result::column_batch(schema, memory, projection)?;
             (output.as_record_batch().schema_ref().fields().clone(), output.as_record_batch().columns().to_vec(), output.schema_reservation().cloned())
@@ -75,8 +75,9 @@ fn document_fields(
     let mut arrays = Vec::with_capacity(positions.len());
     let mut all_declared_layouts = None;
     for (&position, output) in positions.iter().zip(schema.fields()) {
+        let column = crate::column_at(batch, position)?;
         let owner = batch.column_reservation(position);
-        let (array, field, logical, custody) = match &batch.columns[position] {
+        let (array, field, logical, custody) = match column {
             Column::Arrow { array, field, logical } => {
                 (Arc::clone(array), Arc::clone(field), logical.clone(), Arc::clone(owner))
             }
@@ -99,7 +100,8 @@ fn document_fields(
         let compatible = match logical.as_ref() {
             Some(ty) => *ty != LogicalType::Nothing && stable_read_layout(ty, &field),
             None => *all_declared_layouts.get_or_insert_with(|| positions.iter().zip(schema.fields()).all(|(&position, output)| {
-                let (array, field, logical, mut rows) = match &batch.columns[position] {
+                let Some(column) = batch.columns.get(position) else { return false; };
+                let (array, field, logical, mut rows) = match column {
                     Column::Arrow { array, field, logical } if array.len() == batch.len => (array, field, logical, 0..batch.len),
                     Column::Selected(selected) => {
                         let Some(((array, field, logical, _), rows)) = selected.contiguous_source(0..batch.len)
@@ -149,7 +151,7 @@ impl BatchFilteredUnnestPlan {
         for (_, expr) in arguments {
             let Expr::Column { id, data_type } = expr else { return Ok(None); };
             let Some(position) = input.schema().position(*id) else { return Ok(None); };
-            let actual = &input.schema().fields()[position].data_type;
+            let actual = &crate::field_at(input.schema(), position)?.data_type;
             if data_type.join(actual) != *data_type { return Ok(None); }
             if *id != list.id { scalar_arguments.push(position); }
         }
@@ -200,7 +202,8 @@ impl rtdb_columnar::BatchCursor for BatchFilteredUnnest {
             let Some(batch) = rtdb_columnar::poll_nested_batch(self.input.as_mut()).await? else { return Ok(None); };
             batch.validate_readable(context)?;
             if batch.len == 0 { continue; }
-            if plan.scalar_arguments.iter().all(|&pos| crate::unnest::compatible_unnest_argument(&batch, pos, &plan.schema.fields()[pos].data_type))
+            if plan.scalar_arguments.iter().all(|&pos| plan.schema.fields().get(pos)
+                    .is_some_and(|field| crate::unnest::compatible_unnest_argument(&batch, pos, &field.data_type)))
                 && let Some((output, counts)) = crate::expressions::expand_filtered_list(&batch, plan.list, &plan.schema, &plan.predicate, plan.ordinality.as_deref(), expressions).await?
             {
                 if let Some(total) = &mut self.counts {
@@ -303,7 +306,7 @@ impl CompletedApplies {
 
     fn lookup(&mut self, key: Option<i64>) -> Option<std::ops::Range<usize>> {
         let index = self.spans.iter().position(|(previous, _)| *previous == key)?;
-        let entry = self.spans.remove(index).expect("The completed key is cached");
+        let entry = self.spans.remove(index)?;
         let spans = entry.1.clone();
         self.spans.push_back(entry);
         Some(spans)
@@ -395,7 +398,8 @@ impl BatchApplyPlan {
         let _fields = memory.reserve(width)?;
         let order: BTreeMap<_, _> = fields.iter().enumerate().map(|(index, field)| (field.name.as_str(), index)).collect();
         let positions = order.values().copied().collect::<Vec<_>>();
-        let schema = Schema::new(positions.iter().map(|&position| fields[position].clone()).collect())?;
+        let schema = Schema::new(positions.iter().map(|&position| crate::field_at(self.dependent.schema(), position).cloned())
+            .collect::<Result<_>>()?)?;
         let mut pages = ApplyPages::new(memory)?;
         let mut list = if many {
             let bytes = batch.len.checked_mul(32).and_then(|bytes| bytes.checked_add(4096))
@@ -533,7 +537,7 @@ impl rtdb_columnar::BatchCursor for BatchApply {
                     ApplyKind::Semi | ApplyKind::Anti => selected.push(first.is_some() == (plan.kind == ApplyKind::Semi)),
                     ApplyKind::Exists => marks.push(Some(first.is_some())),
                     ApplyKind::Mark => marks.push(apply_batch_mark(&mut cursor, first, context).await?),
-                    _ => unreachable!("The apply mode was checked"),
+                    _ => return Err(crate::broken("A joining apply reached the marking path")),
                 }
             }
             let mut batch = Arc::try_unwrap(batch).map_err(|_| invalid(crate::errors::APPLY_INPUT, "Apply input remains borrowed"))?;

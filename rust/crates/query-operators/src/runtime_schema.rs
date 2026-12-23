@@ -149,19 +149,20 @@ fn relation_types_at(physical: &Arc<PhysicalNode>, emitter: &Emitter<'_>) -> Res
         children.push(runtime);
         Ok::<_, rtdb_value::error::Anomaly>(schema)
     };
+    let second = || physical.children().get(1)
+        .ok_or_else(|| invalid(crate::errors::RUNTIME_PLAN, "Runtime relation child is absent"));
+    let literal_schema = |pages: &[Vec<Vec<Expr>>]| {
+        Schema::new(physical.schema().fields().iter().enumerate().map(|(index, field)| {
+            let cells = pages.iter().flatten().map(|row| row.get(index)
+                .ok_or_else(|| invalid(crate::errors::RUNTIME_PLAN, "A literal row is shorter than its schema"))).collect::<Result<Vec<_>>>()?;
+            let types = cells.iter().map(|cell| type_of(cell, &Schema::default())).collect::<Result<Vec<_>>>()?;
+            Ok(if cells.iter().map(|cell| cell.data_type()).eq(types.iter().cloned()) { field.clone() } else { field_type(field, L::join_all(&types)) })
+        }).collect::<Result<_>>()?)
+    };
     let schema = match physical.operator() {
         Op::ArrowLiteralPages { .. } => physical.schema().clone(),
-        Op::Values { .. } | Op::LiteralPages { .. } => {
-            let pages = match physical.operator() {
-                Op::Values { rows } => std::slice::from_ref(rows),
-                Op::LiteralPages { pages } => pages.as_slice(),
-                _ => unreachable!(),
-            };
-            Schema::new(physical.schema().fields().iter().enumerate().map(|(index, field)| {
-                let types = pages.iter().flatten().map(|row| type_of(&row[index], &Schema::default())).collect::<Result<Vec<_>>>()?;
-                Ok(if pages.iter().flatten().map(|row| row[index].data_type()).eq(types.iter().cloned()) { field.clone() } else { field_type(field, L::join_all(&types)) })
-            }).collect::<Result<_>>()?)?
-        }
+        Op::Values { rows } => literal_schema(std::slice::from_ref(rows))?,
+        Op::LiteralPages { pages } => literal_schema(pages)?,
         Op::Scan { scan, .. } => {
             let schema = Schema::new(scan.columns.iter().map(|field| match emitter.mode {
                 EmissionMode::ArrowFields => field.clone(),
@@ -273,7 +274,7 @@ fn relation_types_at(physical: &Arc<PhysicalNode>, emitter: &Emitter<'_>) -> Res
             let mut bound = emitter.parameters.clone();
             for (index, expr) in arguments { bound.insert(*index, type_of(expr, &input)?); }
             let mut scopes = emitter.outer.to_vec(); scopes.push(input.clone());
-            let dependent_types = relation_types(&physical.children()[1], &Emitter { parameters: &bound, outer: &scopes, ..*emitter })?;
+            let dependent_types = relation_types(second()?, &Emitter { parameters: &bound, outer: &scopes, ..*emitter })?;
             let comparison_schema = input.concat(dependent_types.schema())?;
             for predicate in condition.iter().chain([comparison]) { type_of(predicate, &comparison_schema)?; }
             children.push(dependent_types);
@@ -284,7 +285,7 @@ fn relation_types_at(physical: &Arc<PhysicalNode>, emitter: &Emitter<'_>) -> Res
             let mut bound = emitter.parameters.clone();
             for (index, expr) in arguments { bound.insert(*index, type_of(expr, &input)?); }
             let mut scopes = emitter.outer.to_vec(); scopes.push(input.clone());
-            let dependent_types = relation_types(&physical.children()[1], &Emitter { parameters: &bound, outer: &scopes, ..*emitter })?;
+            let dependent_types = relation_types(second()?, &Emitter { parameters: &bound, outer: &scopes, ..*emitter })?;
             let dependent = dependent_types.schema().clone();
             children.push(dependent_types);
             kind.result_schema(&input,&dependent,output.as_ref())?
@@ -296,7 +297,7 @@ fn relation_types_at(physical: &Arc<PhysicalNode>, emitter: &Emitter<'_>) -> Res
             EmittedNode::Aggregate { input: Arc::clone(input), types: aggregates },
         [input] => EmittedNode::Unary(Arc::clone(input)),
         [left, right] => EmittedNode::Binary(Arc::clone(left), Arc::clone(right)),
-        _ => unreachable!("a physical node has at most two inputs"),
+        _ => return Err(invalid(crate::errors::RUNTIME_PLAN, "A physical node has more than two inputs")),
     };
     Ok(Arc::new(EmittedRelation { physical: Arc::clone(physical), output: Arc::new(RuntimeSchema { schema, _reservation: Arc::clone(emitter.reservation) }), node,
         operators: Default::default() }))
@@ -364,8 +365,8 @@ fn expression_type_at(expr: &Expr, input: &Schema, emitter: &Emitter<'_>) -> Res
                 return Ok(return_type.clone());
             }
             let types = args.iter().map(child).collect::<Result<Vec<_>>>()?;
-            if matches!(id, NullEq | DistinctFrom | Nullif) && types.len() == 2 {
-                rtdb_plan::validate_equality_types(&types[0], &types[1])?;
+            if matches!(id, NullEq | DistinctFrom | Nullif) && let [left, right] = types.as_slice() {
+                rtdb_plan::validate_equality_types(left, right)?;
             }
             if args.iter().map(Expr::data_type).eq(types.iter().cloned()) { return Ok(return_type.clone()); }
             let nullable_call = !matches!(id, Patch | Coalesce | Nullif | Period | Set | Str | StringToArray
@@ -373,7 +374,9 @@ fn expression_type_at(expr: &Expr, input: &Schema, emitter: &Emitter<'_>) -> Res
                 | CompareNullsFirst | CompareNullsLast | Boolean | NullEq | StrictEq | BooleanPred | NumberPred
                 | IntegerPred | FloatPred | StringPred | KeywordPred | UuidPred | ListPred | SetPred | MapPred);
             if nullable_call && types.contains(&L::Null) { L::Null }
-            else if id == Nullif { types[0].clone().maybe() }
+            else if id == Nullif {
+                types.first().ok_or_else(|| invalid(crate::errors::RUNTIME_PLAN, "NULLIF has no arguments"))?.clone().maybe()
+            }
             else {
                 scalar_result_type(id, &types)?
             }

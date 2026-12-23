@@ -16,13 +16,39 @@ fn invalid(code: rtdb_value::error::Code, message: impl std::fmt::Display) -> rt
     rtdb_value::error::Anomaly::from_code(code, message.to_string())
 }
 
+/// The state of an operator that its own construction rules out.
+fn broken(message: impl std::fmt::Display) -> rtdb_value::error::Anomaly {
+    invalid(rtdb_value::errors::QUERY_EXECUTION_FAILED, message)
+}
+
+/// The lease of a reservation that only its operator holds.
+fn sole(reservation: &mut std::sync::Arc<rtdb_budget::memory::MemoryReservation>)
+    -> rtdb_value::error::Result<&mut rtdb_budget::memory::MemoryReservation> {
+    std::sync::Arc::get_mut(reservation).ok_or_else(|| {
+        invalid(rtdb_columnar::errors::SHARED_ALLOCATION_RESERVATION, "An operator shares a reservation that it must change")
+    })
+}
+
+/// A column of an operator's input page.
+fn column_at(batch: &rtdb_columnar::ColumnBatch, position: usize) -> rtdb_value::error::Result<&rtdb_columnar::Column> {
+    batch.columns.get(position)
+        .ok_or_else(|| invalid(errors::ROW_WIDTH, format_args!("An operator page has no column {position}")))
+}
+
+fn field_at(schema: &rtdb_plan::Schema, position: usize) -> rtdb_value::error::Result<&rtdb_plan::Field> {
+    schema.fields().get(position)
+        .ok_or_else(|| invalid(errors::RUNTIME_COLUMN, format_args!("An operator schema has no column {position}")))
+}
+
 pub mod spill;
 mod hash_spill;
 mod hash_split;
 pub mod expression_execution;
 pub mod expressions;
 pub mod morsel;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod truth_rows;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod slot_table;
 mod flat_keys;
 mod group_table;

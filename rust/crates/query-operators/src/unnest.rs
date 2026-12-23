@@ -31,7 +31,7 @@ impl UnnestExpansion {
 
 pub fn expand_list(batch: &ColumnBatch, position: usize, ordinality: Option<&str>, outer: bool, context: &dyn BatchWork)
     -> Result<Option<ColumnBatch>> {
-    expand_list_column(batch, (&batch.columns[position], batch.column_reservation(position)), ordinality, outer, context)
+    expand_list_column(batch, (crate::column_at(batch, position)?, batch.column_reservation(position)), ordinality, outer, context)
 }
 
 pub(crate) fn expand_list_column(batch: &ColumnBatch, list: (&Column, &Arc<MemoryReservation>), ordinality: Option<&str>, outer: bool,
@@ -50,7 +50,7 @@ pub(crate) fn expand_list_column(batch: &ColumnBatch, list: (&Column, &Arc<Memor
 
 pub(crate) fn list_expansion(batch: &ColumnBatch, position: usize, expected: &LogicalType,
     context: &dyn BatchWork) -> Result<Option<UnnestExpansion>> {
-    list_column_expansion(batch.len, (&batch.columns[position], batch.column_reservation(position)), ListInput::Bound(expected), context)
+    list_column_expansion(batch.len, (crate::column_at(batch, position)?, batch.column_reservation(position)), ListInput::Bound(expected), context)
 }
 
 enum ListInput<'a> {
@@ -86,15 +86,14 @@ fn list_column_expansion(len: usize, (list, list_owner): (&Column, &Arc<MemoryRe
             None => (0, 0, 0),
             Some((array, field, logical, offset, custody)) => {
                 if skip_empty_variable_lists && array.as_any().downcast_ref::<ListArray>().is_some_and(|list| {
-                    let offsets = list.value_offsets();
-                    offsets[offset] == offsets[offset + 1]
+                    matches!(list.value_offsets().get(offset..), Some([start, end, ..]) if start == end)
                 }) {
                     if outer { runs.push(row, None, narrow_ordinality, memory)?; }
                     continue;
                 }
                 let layout = (Arc::as_ptr(field), logical.map(std::ptr::from_ref));
                 if !layouts.contains(&layout) {
-                    let lease = Arc::get_mut(&mut selection).expect("Unnest owns the selection reservation");
+                    let lease = crate::sole(&mut selection)?;
                     let bytes = field.size().checked_mul(8).and_then(|bytes| bytes.checked_add(512)).ok_or_else(size_error)?;
                     lease.grow_to(lease.bytes().checked_add(bytes).ok_or_else(size_error)?)?;
                     let inferred = if logical.is_none() && expected.is_some() { rtdb_columnar::from_field(field).ok() } else { None };
@@ -122,9 +121,10 @@ fn list_column_expansion(len: usize, (list, list_owner): (&Column, &Arc<MemoryRe
                         DataType::List(field) => {
                             use arrow_array::cast::AsArray;
                             let list = array.as_list::<i32>();
-                            let offsets = list.value_offsets();
-                            let start = offsets[offset] as usize;
-                            (field, list.values(), start, offsets[offset + 1] as usize - start)
+                            let Some(&[start, end, ..]) = list.value_offsets().get(offset..) else {
+                                return Err(crate::broken("A list row lies outside its array"));
+                            };
+                            (field, list.values(), start as usize, end as usize - start as usize)
                         }
                         DataType::FixedSizeList(field, width) => {
                             let list = array.as_any().downcast_ref::<FixedSizeListArray>().ok_or_else(|| {
@@ -149,7 +149,7 @@ fn list_column_expansion(len: usize, (list, list_owner): (&Column, &Arc<MemoryRe
                     let source = if let Some(&source) = inputs.get(&key) {
                         source
                     } else {
-                        let lease = Arc::get_mut(&mut selection).expect("Unnest owns the selection reservation");
+                        let lease = crate::sole(&mut selection)?;
                         let bytes = field.size().checked_mul(8).and_then(|bytes| bytes.checked_add(512)).ok_or_else(size_error)?;
                         lease.grow_to(lease.bytes().checked_add(bytes).ok_or_else(size_error)?)?;
                         let source = sources.len();
@@ -179,9 +179,10 @@ pub fn compatible_unnest_argument(batch: &ColumnBatch, position: usize, expected
             expected.join(actual) == *expected && stable_read_layout(actual, field)
         })
     };
-    match &batch.columns[position] {
-        Column::Arrow { field, logical, .. } => admits(field, logical.as_ref()),
-        Column::Selected(column) => column.sources.iter().flatten().all(|(_, field, logical, _)| admits(field, logical.as_ref())),
+    match batch.columns.get(position) {
+        Some(Column::Arrow { field, logical, .. }) => admits(field, logical.as_ref()),
+        Some(Column::Selected(column)) => column.sources.iter().flatten().all(|(_, field, logical, _)| admits(field, logical.as_ref())),
+        None => false,
     }
 }
 
@@ -267,11 +268,13 @@ pub fn expand_evaluated_lists(batch: &ColumnBatch, runs: UnnestRows, children: &
     if runs.len() == 0 { return Ok(None); }
     let memory = context.memory();
     let runs = Arc::new(runs);
-    let (elements, custody) = if children.iter().all(|child| matches!(&child.columns[0], Column::Arrow { .. })) {
+    let list_page = || crate::broken("An evaluated list page is not one Arrow column");
+    let arrow_child = |child: &ColumnBatch| matches!(child.columns.first(), Some(Column::Arrow { .. }));
+    let (elements, custody) = if children.iter().all(arrow_child) {
         let bytes = (children.len() + 1).checked_mul(size_of::<Option<StoredVector>>())
             .and_then(|bytes| bytes.checked_add(512)).ok_or_else(size_error)?;
         let bytes = children.iter().try_fold(bytes, |bytes, child| {
-            let Column::Arrow { logical, .. } = &child.columns[0] else { unreachable!() };
+            let Some(Column::Arrow { logical, .. }) = child.columns.first() else { return Err(list_page()) };
             bytes.checked_add(logical.as_ref().map_or(Ok(0), LogicalType::retained_bytes)?).ok_or_else(size_error)
         })?;
         let custody = memory.reserve(bytes)?;
@@ -279,12 +282,13 @@ pub fn expand_evaluated_lists(batch: &ColumnBatch, runs: UnnestRows, children: &
         sources.push(None);
         for (index, child) in children.iter().enumerate() {
             context.check_cancelled_at(index)?;
-            let Column::Arrow { array, field, logical } = &child.columns[0] else { unreachable!() };
+            let Some(Column::Arrow { array, field, logical }) = child.columns.first() else { return Err(list_page()) };
             sources.push(expansion_source(array, field, logical, child.column_reservation(0)));
         }
         let cells = SelectedRows::Expanded { expansion: RowExpansion::UnnestChildren(Arc::clone(&runs)), rows: 0..runs.len(), input: None };
         (Column::Selected(SelectedColumn { sources: Arc::new(sources), cells }), custody)
     } else {
+        #[allow(clippy::indexing_slicing, reason = "The runs number the evaluated list pages from 1, and a page has one column.")]
         let cells = runs.runs().flat_map(|group| {
             let child = group.child.map(|(source, start)| {
                 let child = &children[source - 1];

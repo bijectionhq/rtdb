@@ -125,6 +125,7 @@ impl<'a> KeyColumn<'a> {
     }
 
     #[inline]
+    #[allow(clippy::indexing_slicing, reason = "`bind` admits a column only with a value for each row of its page.")]
     pub(crate) fn cell(self, row: usize) -> KeyCell<'a> {
         match self {
             Self::Nulls => KeyCell::Null,

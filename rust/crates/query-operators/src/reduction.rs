@@ -64,7 +64,7 @@ impl NumericCell {
         write!(tail, "{}", rtdb_value::decimal_arrow::decimal_coefficient_display(coefficient, scale))
             .map_err(|_| sum_state())?;
         let len = TEXT_CAPACITY - tail.len();
-        let decimal = std::str::from_utf8(&text[..len]).map_err(|_| sum_state())?;
+        let decimal = text.get(..len).and_then(|text| std::str::from_utf8(text).ok()).ok_or_else(sum_state)?;
         Ok(Self::Float32(decimal.parse().map_err(|_| sum_state())?))
     }
 

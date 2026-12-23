@@ -89,10 +89,10 @@ impl<'a> ScalarColumn<'a> {
 
     pub fn read(self, row: usize) -> ScalarKey<'a> {
         let mut value = ScalarKey::Null;
-        self.visit(std::iter::once(Some(row)), |key| {
+        let Ok(()) = self.visit(std::iter::once(Some(row)), |key| {
             value = key;
             Ok::<_, Infallible>(())
-        }).unwrap();
+        });
         value
     }
 

@@ -39,8 +39,8 @@ impl RowNumberLimit {
 
 type NumericKey = (bool, u64);
 
-fn bind_numeric_batch<'a>(order: WindowNumericOrderColumn, batch: &'a ColumnBatch) -> NumericKeyReader<'a> {
-    let column = &batch.columns[order.position];
+fn bind_numeric_batch<'a>(order: WindowNumericOrderColumn, batch: &'a ColumnBatch) -> Option<NumericKeyReader<'a>> {
+    let column = batch.columns.get(order.position)?;
     let flat = match column {
         Column::Arrow { array, field, logical } => {
             let inferred = logical.is_none().then(|| rtdb_columnar::from_field(field).ok()).flatten();
@@ -48,7 +48,7 @@ fn bind_numeric_batch<'a>(order: WindowNumericOrderColumn, batch: &'a ColumnBatc
         }
         _ => None,
     };
-    NumericKeyReader { order, column, flat }
+    Some(NumericKeyReader { order, column, flat })
 }
 
 fn encode_numeric_key(order: WindowNumericOrderColumn, value: ScalarKey<'_>) -> Option<NumericKey> {
@@ -81,10 +81,10 @@ impl NumericKeyReader<'_> {
     }
 }
 
-fn row_key<const N: usize>(readers: &[NumericKeyReader<'_>; N], row: usize) -> Option<[NumericKey; N]> {
+fn row_key<const N: usize>(readers: &[Option<NumericKeyReader<'_>>; N], row: usize) -> Option<[NumericKey; N]> {
     let mut keys = [(false, 0); N];
     for (key, reader) in keys.iter_mut().zip(readers) {
-        *key = reader.key(row)?;
+        *key = reader.as_ref()?.key(row)?;
     }
     Some(keys)
 }
@@ -152,7 +152,7 @@ impl TopKWindow {
                     admit(&mut inventory, 2 * size_of::<BinaryHeap<Candidate<N>>>(), self.options.memory_bytes)?;
                     groups.push(BinaryHeap::new());
                 }
-                let heap = &mut groups[group];
+                let heap = groups.get_mut(group).ok_or_else(|| crate::broken("A window row has no partition"))?;
                 let order = (key, seen + row);
                 if heap.len() < self.limit.count {
                     if heap.len() == heap.capacity() {
@@ -193,7 +193,9 @@ impl TopKWindow {
             let sources = page.iter().map(|(_, candidate)| candidate.batch.as_ref()).collect::<Vec<_>>();
             let picks = page.iter().enumerate().map(|(index, (_, candidate))| (index, candidate.row)).collect::<Vec<_>>();
             let mut batch = gather_rows(&sources, &picks, &self.positions, GatherCustody::Compact, context.memory())?;
-            let (rank, reservation) = ordinal_column_by(page.len(), &self.rank_name, context, |row| page[row].0 as i64 + 1)?;
+            #[allow(clippy::indexing_slicing, reason = "`ordinal_column_by` asks only for rows below `page.len()`.")]
+            let ordinal = |row: usize| page[row].0 as i64 + 1;
+            let (rank, reservation) = ordinal_column_by(page.len(), &self.rank_name, context, ordinal)?;
             batch.append_column(rank, reservation, context.memory())?;
             admit(&mut output_inventory, 2 * size_of::<ColumnBatch>(), self.options.memory_bytes)?;
             output.push_back(batch);
@@ -209,7 +211,7 @@ fn admit(reservation: &mut Arc<MemoryReservation>, bytes: usize, memory_bytes: u
     if total > memory_bytes {
         return Err(rtdb_value::error::Anomaly::from_code(crate::errors::WINDOW_TOP_K_SIZE, "Window top-k exceeds the sort memory limit"));
     }
-    Arc::get_mut(reservation).expect("Window top-k owns its inventory").grow_to(total)
+    crate::sole(reservation)?.grow_to(total)
 }
 
 struct Candidate<const N: usize> {
@@ -236,8 +238,8 @@ impl<const N: usize> Ord for Candidate<N> {
 impl BatchCursor for TopKWindow {
     async fn next_batch(&mut self) -> Result<Option<ColumnBatch>> {
         self.context.check_cancelled()?;
-        if matches!(self.state, State::Pending { .. }) {
-            let State::Pending { input, partitions, reopen } = std::mem::replace(&mut self.state, State::Finished) else { unreachable!() };
+        let state = std::mem::replace(&mut self.state, State::Finished);
+        if let State::Pending { input, partitions, reopen } = state {
             let selected = match self.limit.order {
                 WindowNumericOrder::Single(order) => self.select(input, partitions, order).await,
                 WindowNumericOrder::Pair(order) => self.select(input, partitions, order).await,
@@ -252,12 +254,14 @@ impl BatchCursor for TopKWindow {
                 Err(error) if error.is(&Kind::Busy(BusyKind::ResourceExhausted)) => State::Ordinary(reopen().await?),
                 Err(error) => return Err(error),
             };
+        } else {
+            self.state = state;
         }
         match &mut self.state {
             State::Selected { batches, .. } => Ok(batches.pop_front()),
             State::Ordinary(window) => poll_nested_batch(window.as_mut()).await,
             State::Finished => Ok(None),
-            State::Pending { .. } => unreachable!(),
+            State::Pending { .. } => Err(crate::broken("A window selection did not run")),
         }
     }
 }

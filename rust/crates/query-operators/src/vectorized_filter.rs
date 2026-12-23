@@ -128,7 +128,7 @@ fn try_eval_predicate_selection_serial(
     let words = rows.passing(Definite::IsTrue);
     // Buffer::from_vec moves the same words. Transfer their existing charge before exposing any selection to the
     // caller.
-    let lease = Arc::get_mut(&mut reservation).expect("Truth words own their reservation");
+    let lease = crate::sole(&mut reservation)?;
     let bound = PredicateSelection::bitmap_bound(len);
     if bound > lease.bytes() && let Err(error) = lease.grow_to(bound) {
         if error.is(&rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ResourceExhausted)) {
@@ -264,14 +264,14 @@ pub(crate) fn try_filter_batch_parallel(
             let Some(mut current) = slice_arrow_batch_for_filter(batch, range.clone(), memory)? else {
                 return Ok(None);
             };
-            let mut stage_counts = vec![0usize; stage_count];
+            let mut stage_counts = Vec::with_capacity(stage_count);
             let mut pass_through = true;
-            for (stage_idx, program) in programs.iter().enumerate() {
+            for program in programs {
                 let Some(selection) = try_eval_predicate_selection_serial(program, &current, execution)? else {
                     return Ok(None);
                 };
                 let kept = selection.count();
-                stage_counts[stage_idx] = kept;
+                stage_counts.push(kept);
                 if kept == 0 {
                     return Ok(Some((None, stage_counts)));
                 }
@@ -371,6 +371,7 @@ fn scan(len: usize, execution: &ExpressionExecution, test: impl Fn(usize) -> boo
 }
 
 /// The rows whose cell passes `test`. The cells of a word are one slice, so that the loop over them has no other exit.
+#[allow(clippy::indexing_slicing, reason = "`decided_words` asks only for ranges below the count that it is given.")]
 fn scan_cells<C: Copy>(cells: &[C], execution: &ExpressionExecution, test: impl Fn(C) -> bool) -> Result<Vec<u64>> {
     let pack = |start: usize, end: usize| {
         let cells = &cells[start..end];
@@ -379,6 +380,7 @@ fn scan_cells<C: Copy>(cells: &[C], execution: &ExpressionExecution, test: impl 
     decided_words(cells.len(), pack, || execution.context.check_cancelled())
 }
 
+#[allow(clippy::indexing_slicing, reason = "`decided_words` asks only for ranges below the count that it is given.")]
 fn scan_pairs<C: Copy>(
     left: &[C], right: &[C], execution: &ExpressionExecution, test: impl Fn(C, C) -> bool,
 ) -> Result<Vec<u64>> {
