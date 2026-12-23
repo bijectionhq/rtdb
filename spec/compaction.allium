@@ -227,6 +227,8 @@ rule ExecuteAndPublishCompaction {
     -- A put masked directly by a closed attachment becomes a payload-free redaction over its original valid-time slice.
     -- The rewrite retains a position or origin the event already carries and persists a content-derived origin when both are absent.
     -- Merge keeps erase markers until all older inputs are rewritten.
+    -- An erase goes only behind a newer erase of its entity, which hides the same versions in the files that the merge did not read.
+    -- A version goes by the horizon only from a merge that takes every live file of its table, so no unread file holds its retraction or a version that it hides.
     -- Historical outputs record run-end encoded IIDs and recency bounds while current outputs stay plain.
     -- The encoder takes known absent cells from the page layout and funds typed null padding before allocating the output.
     when: CompactionCompleted(compactor, job, answers_preserved)

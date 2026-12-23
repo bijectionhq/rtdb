@@ -1838,7 +1838,7 @@ class HistoryShellTests(ShellCase):
              "first_read.and_then(|first| meta.as_ref()?.dead_below(table, first))",
              "meta.as_ref().and_then(|meta| meta.dead_below(table, Timestamp::MAX))"),
             ("fold-subfolds", "a merge judges a row behind a drop by its recorded version, before the rows of one time meet",
-             "header.position.is_some() && header.transaction_version() < below", "header.transaction_version() <= below"),
+             "header.position.is_some() && header.version().transaction_version() < below", "header.version().transaction_version() <= below"),
             ("fold-subfolds", "no offload takes a file with rows that a drop hides",
              "hidden.is_some_and(|below| file.first < below)", "false"),
             ("fold-subfolds", "the output of a rewrite past a drop starts at the bound",

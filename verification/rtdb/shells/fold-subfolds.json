@@ -125,7 +125,7 @@
         "rust/crates/maintenance/src/job.rs"
       ],
       "require": {
-        "a job leaves out the rows of a dropped table only below what the head hides at the planning horizon": "let dead_below = first_read\\.and_then\\(\\|first\\| meta\\.as_ref\\(\\)\\?\\.dead_below\\(table, first\\)\\)[\\s\\S]*?plan_dropped_table_jobs\\([\\s\\S]*?job\\.dropped_below = job\\.names\\(\\)\\.any\\(\\|name\\| older\\.contains\\(&name\\)\\)\\.then_some\\(below\\);[\\s\\S]*?const DROPPED_TABLE_REWRITES_PER_PLAN: usize = 4;[\\s\\S]*?file\\.first < below && !taken\\.contains[\\s\\S]*?take\\(DROPPED_TABLE_REWRITES_PER_PLAN\\)"
+        "a job leaves out the rows of a dropped table only below what the head hides at the planning horizon": "let dead_below = first_read\\.and_then\\(\\|first\\| meta\\.as_ref\\(\\)\\?\\.dead_below\\(table, first\\)\\)[\\s\\S]*?plan_dropped_table_jobs\\([\\s\\S]*?let has_older = job\\.names\\(\\)\\.any\\(\\|name\\| older\\.contains\\(&name\\)\\);\\s*job\\.dropped_below = has_older\\.then_some\\(below\\);[\\s\\S]*?const DROPPED_TABLE_REWRITES_PER_PLAN: usize = 4;[\\s\\S]*?file\\.first < below && !taken\\.contains[\\s\\S]*?take\\(DROPPED_TABLE_REWRITES_PER_PLAN\\)"
       }
     },
     {
@@ -133,7 +133,7 @@
         "rust/crates/maintenance/src/merge.rs"
       ],
       "require": {
-        "a merge judges a row behind a drop by its recorded version, before the rows of one time meet": "Found::Generation \\{ dead: header\\.position\\.is_some\\(\\) && header\\.transaction_version\\(\\) < below \\}\\)\\s*\\}\\);\\s*\\}\\s*if input\\.key\\.level\\(\\) == 0 && needs_same_time_resolution"
+        "a merge judges a row behind a drop by its recorded version, before the rows of one time meet": "Found::Generation \\{ dead: header\\.position\\.is_some\\(\\) && header\\.version\\(\\)\\.transaction_version\\(\\) < below \\}\\)\\s*\\}\\);\\s*\\}\\s*if input\\.key\\.level\\(\\) == 0 && needs_same_time_resolution"
       }
     },
     {

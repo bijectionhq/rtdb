@@ -373,6 +373,27 @@ mod tests {
     }
 
     #[test]
+    fn a_retraction_in_a_file_that_the_merge_did_not_read_changes_no_masked_read() {
+        use rtdb_fold_core::erasure::EraseMark;
+        use rtdb_index::section::{EraseMask, IndexRead};
+
+        let table = rtdb_value::id::TableRef::new("public", "docs");
+        let key = SectionKey { table: table.clone(), identity: [7; 32], generation: 0 };
+        let mut mask = LineageErasures::default();
+        mask.erase_through(&table, Iid([1; 16]), EraseMark { time: Timestamp(10), version: 10, ordinal: u64::MAX });
+        let read = Section::new(vec![entry(1, 10, 10, Sign::Plus), entry(1, 20, 20, Sign::Plus)]);
+        let unread = Section::new(vec![entry(1, 10, 20, Sign::Minus)]);
+        let merged = unerased(&read, &key, &mask).unwrap();
+        let rows = |file: &Section, masks: &EraseMask| {
+            let sections = [file.clone(), unread.clone()];
+            IndexRead::new(&sections, 30, masks).count(&(Vec::new(), Vec::new()), None).0
+        };
+        let masks = EraseMask::new([entry(1, 10, 10, Sign::Plus).version]);
+        assert_eq!((rows(&read, &masks), rows(&merged, &masks)), (1, 1));
+        assert_eq!(rows(&merged, &EraseMask::default()), 0, "a mask older than the merge counts the retraction alone");
+    }
+
+    #[test]
     fn each_entry_goes_with_the_output_holding_the_event_that_wrote_it() {
         let outputs = [written(&[(1, 10, 10, 0)]), written(&[(1, 20, 20, 0), (2, 30, 30, 0)])];
         assert_eq!(carrier(&entry(1, 10, 10, Sign::Plus), &outputs, 1), 0, "an assertion goes with its version");

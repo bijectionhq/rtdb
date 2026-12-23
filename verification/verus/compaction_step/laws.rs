@@ -3,7 +3,7 @@ use crate::coord::DatabaseId;
 use crate::decision_step::{Key, KeyAdvance, advance, before};
 use crate::fate_step::{all_closed, date_holds, end_of, CellsSeen};
 use crate::floor_step::{CatalogFloor, trailing};
-use crate::horizon_step::cell_closed_by_horizon;
+use crate::horizon_step::{cell_closed_by_horizon, horizon_of_whole};
 use crate::mask_step::{Slot, grown, reads};
 use crate::page_statement::{defined_by, keeps_newest, newest};
 use crate::rebuild_account::{RebuildAccount, RebuildScope, RebuildTally, excused, left_out};
@@ -40,6 +40,23 @@ pub proof fn a_closed_cell_is_never_read(lower: int, upper: int, system_to: int,
     requires cell_closed_by_horizon(lower, upper, system_to, horizon), horizon < system,
     ensures !(lower <= valid < upper && system < system_to),
 {
+}
+
+/// A merge with a horizon leaves no live file unread. `taken` are the files it takes, which its planner chose among the
+/// `live` ones of the table. So no other file holds half of a pair that it leaves out.
+fn a_merge_with_a_horizon_reads_every_file(
+    horizon: Option<i64>, inputs: usize, files: usize, Ghost(taken): Ghost<Set<nat>>, Ghost(live): Ghost<Set<nat>>,
+)
+    requires taken.subset_of(live), taken.len() == inputs, live.len() == files,
+{
+    let out = horizon_of_whole(horizon, inputs, files);
+    proof {
+        if out is Some {
+            vstd::set_lib::lemma_subset_equality(taken, live);
+            assert(forall|file: nat| #[trigger] live.contains(file) ==> taken.contains(file));
+        }
+    }
+    assert(out is Some ==> live.subset_of(taken));
 }
 
 /// A publication that passes its bounds drops no cell a read may still find current: `kept` is at or below the time of every

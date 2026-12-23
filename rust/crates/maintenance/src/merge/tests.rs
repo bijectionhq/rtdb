@@ -787,6 +787,17 @@ async fn an_erase_marker_above_the_horizon_survives_a_rewrite_of_its_newer_file_
     Ok(())
 }
 
+#[tokio::test]
+async fn an_erase_goes_only_behind_a_newer_one_that_hides_the_same_rows_of_an_unread_file() -> Result<()> {
+    let read = versions(&[(30, StoredOperation::Erase), (20, StoredOperation::Erase)]);
+    let merged = merged_under(&read, None).await?;
+    assert_eq!(merged, read[..1]);
+    let unread = versions(&[(10, StoredOperation::DELETE)]);
+    let joined: Vec<_> = merged.into_iter().chain(unread).collect();
+    assert_eq!(merged_under(&joined, None).await?, read[..1], "the older file's version stays hidden");
+    Ok(())
+}
+
 #[test]
 fn default_compaction_spill_has_no_fixed_disk_quota() {
     let previous_limit = 16 * 1024 * 1024 * 1024;

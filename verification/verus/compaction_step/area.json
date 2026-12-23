@@ -1,5 +1,5 @@
 {
-  "summary": "The ordered compaction predicates reject duplicate and inverted keys, elide erase markers only through an admitted bound, and send retained erase markers to the current file. A row keeps its source's date only from a source no cap covers. A rewrite settles an input only when every row it read is kept or left out for a granted reason, and a publication retires a file, or the tail of a flush, only from the evidence that its files record every row kept. A record closes only when each source does and its files record what was kept, so where the catalog's own counts agree with it, the files record the rows the catalog held, those a split added and none left out. A merge leaves a version out only when no read from the horizon on finds it current, keeps the newest version of every instant, and dates a kept one by a time that passes all its cells. A version behind an erase is left out and the erase stays. A row of one time loses an instant only to a newer row of that time. One function decides the fate of a row at each step of a rewrite and counts it, so the counts are those of the fates, and a row goes only for a reason that was found of it. Over all the questions of a merge, every row is written in merge order or left out for a reason that one of its own answers gives, and outputs of as many rows as were kept hold each of them. A rebuild of a whole state counts each row of every file and of the live index it reads, and its new file is accepted only when each source was read whole, each row left out has a reason that such a rebuild may have, and the file holds as many rows as were kept. A masked version reads alike under every later mask, and a rewrite publishes only where the ledgers count exactly what it applied. A publication takes its place only where its horizon is at or below every time still read and it was planned after the last restore. The history floor rises or stays with every record and every image, so no rewrite of the files a catalog holds dropped a version from its floor on.",
+  "summary": "The ordered compaction predicates reject duplicate and inverted keys, elide erase markers only through an admitted bound, and send retained erase markers to the current file. A row keeps its source's date only from a source no cap covers. A rewrite settles an input only when every row it read is kept or left out for a granted reason, and a publication retires a file, or the tail of a flush, only from the evidence that its files record every row kept. A record closes only when each source does and its files record what was kept, so where the catalog's own counts agree with it, the files record the rows the catalog held, those a split added and none left out. A merge leaves a version out only when no read from the horizon on finds it current, keeps the newest version of every instant, and dates a kept one by a time that passes all its cells. A version behind an erase is left out and the erase stays. A row of one time loses an instant only to a newer row of that time. One function decides the fate of a row at each step of a rewrite and counts it, so the counts are those of the fates, and a row goes only for a reason that was found of it. Over all the questions of a merge, every row is written in merge order or left out for a reason that one of its own answers gives, and outputs of as many rows as were kept hold each of them. A rebuild of a whole state counts each row of every file and of the live index it reads, and its new file is accepted only when each source was read whole, each row left out has a reason that such a rebuild may have, and the file holds as many rows as were kept. A masked version reads alike under every later mask, and a rewrite publishes only where the ledgers count exactly what it applied. A publication takes its place only where its horizon is at or below every time still read and it was planned after the last restore. The history floor rises or stays with every record and every image, so no rewrite of the files a catalog holds dropped a version from its floor on. Only a merge that takes every live file of its table has a horizon, so no unread file holds half of a pair that it leaves out.",
   "flags": [
     "--no-external-by-default",
     "--verify-module",
@@ -37,7 +37,9 @@
     "proof::decision_step::retains_cell": "rust/crates/maintenance/src/compact/decision_step.rs",
     "proof::decision_step::emission": "rust/crates/maintenance/src/compact/decision_step.rs",
     "proof::horizon_step::system_cell_closed": "rust/crates/maintenance/src/compact/horizon_step.rs",
+    "proof::horizon_step::horizon_of_whole": "rust/crates/maintenance/src/compact/horizon_step.rs",
     "proof::laws::a_closed_cell_is_never_read": "verification/verus/compaction_step/laws.rs",
+    "proof::laws::a_merge_with_a_horizon_reads_every_file": "verification/verus/compaction_step/laws.rs",
     "proof::kept_date::kept": "rust/crates/maintenance/src/compact/kept_date.rs",
     "proof::kept_date::KeptDate::bound": "rust/crates/maintenance/src/compact/kept_date.rs",
     "proof::laws::strict_key_is_total": "verification/verus/compaction_step/laws.rs",
@@ -168,6 +170,23 @@
         {
           "file": "rust/crates/maintenance/src/compact/horizon_step.rs",
           "function": "system_cell_closed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_part_of_the_files_is_pruned": {
+      "defect": "A merge that leaves a file of its table unread still drops superseded versions, so a retraction is lost while the unread file holds the row that it hides.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/compact/horizon_step.rs",
+          "find": "    if taken == live { horizon }",
+          "replace": "    if taken <= live { horizon }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/compact/horizon_step.rs",
+          "function": "horizon_of_whole",
           "category": "postcondition not satisfied"
         }
       ]

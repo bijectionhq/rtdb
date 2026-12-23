@@ -638,7 +638,7 @@ fn table_jobs(
         }
     }
     for job in &mut jobs {
-        job.horizon = horizon.filter(|_| job.inputs.len() == tries.files().len());
+        job.horizon = crate::compact::horizon_step::horizon_of_whole(horizon, job.inputs.len(), tries.files().len());
     }
     Ok(jobs)
 }
