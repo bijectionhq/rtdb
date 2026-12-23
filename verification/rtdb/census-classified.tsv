@@ -1846,7 +1846,6 @@ rust/crates/reclaim-ledger/src/collection.rs	retire_lost_segments	shell	passes t
 rust/crates/reclaim-ledger/src/collection.rs	retirements	shell	collects the stream of retirement_records; open callees: retirement_records (this file)
 rust/crates/reclaim-ledger/src/collection.rs	settle_pre_barrier_drop	shell	passes the call to settle_observed_tombstone; open callees: settle_observed_tombstone (this file)
 rust/crates/reclaim-ledger/src/collection.rs	settle_segment_drops	shell	passes the call to finish_segment_drops; open callees: finish_segment_drops (this file)
-rust/crates/reclaim-ledger/src/collection.rs	stage_boundary	shell	passes the stage to edit_roots, which decides; open callees: edit_roots (this file)
 rust/crates/reclaim-ledger/src/collection.rs	withdraw_root_register	shell	one delete of the register; open callees: delete_missing_ok (unit-store/src/passthrough.rs)
 rust/crates/reclaim-ledger/src/collection.rs	write_disposal_settled	shell	one write of the completion; open callees: write_disposal_completion (this file), database (this file)
 rust/crates/reclaim-ledger/src/collection.rs	write_final_retirement	shell	one put of the record
@@ -2404,7 +2403,7 @@ rust/crates/writer/src/pipeline.rs	counted_head	shell	passes the call on with it
 rust/crates/writer/src/pipeline.rs	history_window	shell	passes the call on with its own arguments; open callees: require_prefix (this file)
 rust/crates/writer/src/pipeline.rs	masked	shell	passes the call on with its own arguments
 rust/crates/writer/src/pipeline.rs	pinned_floor_time	shell	passes the call on with its own arguments; open callees: floor_time (writer/src/pipeline/read_pins.rs)
-rust/crates/writer/src/pipeline.rs	read_head	shell	passes the call on with its own arguments
+rust/crates/writer/src/pipeline.rs	read_head	shell	masks the head and hands the masks of the answer to for_readers; open callees: masked (writer/src/pipeline/erasure.rs)
 rust/crates/writer/src/pipeline.rs	retained_floor	shell	gives back what it holds; open callees: prefix (writer/src/pipeline/seat.rs)
 rust/crates/writer/src/pipeline.rs	retained_log_bytes	shell	gives back what it holds; open callees: prefix (writer/src/pipeline/seat.rs)
 rust/crates/writer/src/pipeline.rs	watch_applied	shell	passes the call on with its own arguments
