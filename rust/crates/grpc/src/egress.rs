@@ -155,8 +155,10 @@ impl http_body::Body for EgressBody {
         Poll::Ready(frame)
     }
 
+    /// A body that was taken from here is not a finished one: its client has to be told that rows are missing, and a gRPC
+    /// client can read a stream that ends without its status as a whole answer.
     fn is_end_stream(&self) -> bool {
-        self.ended || held(&self.answer).body.as_ref().is_none_or(Body::is_end_stream)
+        self.ended || held(&self.answer).body.as_ref().is_some_and(Body::is_end_stream)
     }
 
     fn size_hint(&self) -> SizeHint {
@@ -248,6 +250,7 @@ mod tests {
 
             tokio::time::sleep(2 * WATCHED_EVERY + Duration::from_secs(1)).await;
             assert!(cursor.upgrade().is_none(), "the answer left while its client pulled nothing");
+            assert!(!http_body::Body::is_end_stream(&body), "a dropped answer is no whole one");
             assert!(!connection.ended().is_cancelled());
             tokio::time::sleep(UNSENT + WATCHED_EVERY).await;
             assert!(connection.ended().is_cancelled(), "what HTTP/2 had taken left with the connection");

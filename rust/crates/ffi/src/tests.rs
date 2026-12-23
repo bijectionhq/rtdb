@@ -632,7 +632,7 @@ fn adbc_system_table_endpoints_keep_declared_schema_and_conformed_null_buffers()
 }
 
 #[test]
-fn c_cursor_export_failure_retires_the_advanced_result() {
+fn a_c_cursor_whose_batch_was_lost_answers_its_error_and_never_the_end() {
     let mut native = Native::open_ephemeral();
     let operation = native.operation();
     let statement = handles::statement(native.statement("SELECT series.v FROM GENERATE_SERIES(1, 2049) AS series(v)")).unwrap();
@@ -650,8 +650,10 @@ fn c_cursor_export_failure_retires_the_advanced_result() {
         },
         |_| panic!("failed export reached publication"),
     );
-    assert!(refused.is_err());
-    assert!(cursor.deliver(Ok, std::convert::identity).unwrap().is_none());
+    let lost = refused.err().unwrap().code;
+    for _ in 0..2 {
+        assert_eq!(cursor.deliver(Ok, std::convert::identity).err().unwrap().code, lost, "the first rows are missing, so this is no end");
+    }
     assert!(!token.is_cancelled());
 }
 

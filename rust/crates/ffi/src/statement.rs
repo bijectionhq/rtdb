@@ -347,13 +347,23 @@ impl CursorHandle {
         accept: impl FnOnce(T) -> U,
     ) -> Result<Option<U>> {
         let _pull = self.pull.lock();
+        // The rows of a failed pull are lost, so the cursor ends with its error. Asked again, it answers that and not the end
+        // of the rows.
+        self.pull_next(prepare, accept).inspect_err(|error| CursorState::end(&self.state, error.clone()))
+    }
+
+    fn pull_next<T, U>(
+        self: &Arc<Self>,
+        prepare: impl FnOnce(DeclaredBatch) -> Result<T>,
+        accept: impl FnOnce(T) -> U,
+    ) -> Result<Option<U>> {
         let positioned = {
             if self.token.is_cancelled() {
                 CursorState::end(&self.state, super::cancelled());
             }
             self.state.lock().as_mut().map_err(|ended| ended.clone())?.positioned.take()
         };
-        let Some(mut cursor) = positioned else { return Ok(None); };
+        let Some(mut cursor) = positioned else { return Err(self.ended()); };
         let cursor_handle = Arc::clone(self);
         let (batch, positioned) = self.region.run(move || async move {
             let batch = cursor_handle.token.run_until_cancelled(cursor.next_batch()).await.ok_or_else(|| cursor_handle.ended())??;

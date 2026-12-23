@@ -411,6 +411,13 @@ It now does what `SET TRANSACTION TIME ZONE` does: the zone holds until the tran
 It is refused outside a transaction, and after the first query or write of one.
 Use `SET TIME ZONE` for the session.
 
+=== An answer that was cut off no longer reads as a whole one
+
+Three places could end an answer in order although rows were missing.
+Over gRPC and Flight SQL, an answer that the server dropped at the moment it handed on a frame could close its stream without a status, which some clients, those built on Rust's tonic among them, take for a complete answer. The stream is now always reset.
+In the C ABI, a cursor whose call had failed said at the next call that there were no more rows. It now answers the same error again: a result is complete only when `cursor_next` succeeds with `has_batch` 0.
+A pool watch whose task failed ended without a reason. It is now refused as unavailable.
+
 === Late row deadlines are told
 
 `rtdb_row_due_late_oldest_age_seconds` says how long the oldest reaction wake, row deadline or row expiry is past its time, and `rtdb_due_shards_idle_seconds` whether a node works on the due items that it owns.

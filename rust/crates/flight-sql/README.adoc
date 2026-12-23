@@ -121,6 +121,8 @@ The reference's run tickets for `SHOW CLOCK_TIME`, `SHOW SNAPSHOT_TOKEN`, `SHOW 
 The ticket names that transaction only through its handle masked with a keystream derived from the ticket key, the session and a per-ticket nonce.
 Flight SQL opens a columnar query cursor where the operators can provide Arrow batches.
 An index-covered ordered point read streams typed results from the posting leaves under the ticket's captured basis.
+A `DoGet` answer is whole only if its stream ends with `grpc-status: 0`. `FlightInfo` does not know the number of rows and says -1, so a client that does not check the status cannot see that rows are missing.
+A stream that the server drops, because its client took nothing for 30 seconds or an erase had to go, is reset and has no status.
 Query streams retain their cursor, connection, session lease, cancellation scope, and Arrow allocation owners through completion or cancellation.
 
 GetFlightInfo issues DML and SET once.

@@ -168,6 +168,8 @@ typedef struct RtdbAbi {
     int32_t (*statement_update)(RtdbHandle statement, RtdbHandle operation, int64_t *affected, RtdbHandle *error);
 
     int32_t (*cursor_schema)(RtdbHandle cursor, struct ArrowSchema *out, RtdbHandle *error);
+    /* A result is complete only when a call succeeds with *has_batch == 0. A cursor that failed once has lost rows: every
+     * later call answers the same error, never the end. */
     int32_t (*cursor_next)(RtdbHandle cursor, struct ArrowArray *array, struct ArrowSchema *schema, uint32_t *has_batch, RtdbHandle *error);
     int32_t (*cursor_next_array)(RtdbHandle cursor, struct ArrowArray *array, uint32_t *has_batch, RtdbHandle *error);
     int32_t (*cursor_consumer_error)(RtdbHandle cursor, RtdbHandle *error);

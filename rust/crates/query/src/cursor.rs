@@ -314,7 +314,7 @@ impl PreparedQuery {
         let context = Arc::clone(&context).under_span(parent);
         let trace = crate::trace::CursorTrace::new(&context, "output", "query.cursor.output", true);
         let sample = Some(ExecutionSample::new(context.tracing.observer.clone(), ExecutionTimer::Query));
-        Ok(Some(QueryCursor { schema, runtime_schema, positioned: Some(PositionedInput::new(QueryInput::Projection { batch: Some(projected), trace: operator_trace })), context,
+        Ok(Some(QueryCursor { schema, runtime_schema, position: Position::At(PositionedInput::new(QueryInput::Projection { batch: Some(projected), trace: operator_trace })), context,
             sample, trace, query_span, plan_reservation: self._plan_reservation.clone() }))
     }
 
@@ -457,7 +457,7 @@ impl PreparedQuery {
             ).await;
         }
         let trace = crate::trace::CursorTrace::new(&context, "output", "query.cursor.output", true);
-        Ok(QueryCursor { schema, runtime_schema: runtime_schema.output(), positioned: Some(PositionedInput::new(input)), context, sample, trace, query_span, plan_reservation: self._plan_reservation.clone() })
+        Ok(QueryCursor { schema, runtime_schema: runtime_schema.output(), position: Position::At(PositionedInput::new(input)), context, sample, trace, query_span, plan_reservation: self._plan_reservation.clone() })
     }
 }
 
@@ -809,7 +809,7 @@ fn row_bytes(values: &[Value], capacity: usize) -> Result<usize> {
     })
 }
 
-pub struct QueryCursor { schema: Arc<RuntimeSchema>, runtime_schema: Arc<RuntimeSchema>, positioned: Option<PositionedInput>, context: Arc<QueryContext>, sample: Option<ExecutionSample>, trace: Option<crate::trace::CursorTrace>, query_span: Option<crate::trace::QueryTrace>, plan_reservation: Option<Arc<MemoryReservation>> }
+pub struct QueryCursor { schema: Arc<RuntimeSchema>, runtime_schema: Arc<RuntimeSchema>, position: Position, context: Arc<QueryContext>, sample: Option<ExecutionSample>, trace: Option<crate::trace::CursorTrace>, query_span: Option<crate::trace::QueryTrace>, plan_reservation: Option<Arc<MemoryReservation>> }
 impl QueryCursor {
     /// The caller reserves before allocating rows; the reservation must cover their complete retained capacities.
     /// The returned cursor owns the rows and a child cancellation scope; its parent context stays usable after cancellation.
@@ -831,7 +831,7 @@ impl QueryCursor {
     fn from_output(schema: &Schema, input: QueryInput, context: Arc<QueryContext>, sample: Option<ExecutionSample>) -> Result<Self> {
         let runtime_schema = RuntimeSchema::fixed(schema, &context.memory)?;
         let sample = sample.or_else(|| Some(ExecutionSample::new(context.tracing.observer.clone(), ExecutionTimer::Query)));
-        Ok(Self { schema: Arc::clone(&runtime_schema), runtime_schema, positioned: Some(PositionedInput::new(input)), context: context.execution_child(), sample, trace: None, query_span: None, plan_reservation: None })
+        Ok(Self { schema: Arc::clone(&runtime_schema), runtime_schema, position: Position::At(PositionedInput::new(input)), context: context.execution_child(), sample, trace: None, query_span: None, plan_reservation: None })
     }
     pub fn schema(&self) -> &Schema { self.schema.schema() }
     pub fn context(&self) -> &Arc<QueryContext> { &self.context }
@@ -881,9 +881,16 @@ impl QueryCursor {
         let schema = self.runtime_schema.schema();
         let mut consumed = None;
         let pull = async {
-            // From the first consuming poll, this future owns the position until successful settlement.
-            let Some(input) = self.positioned.take() else { return Ok(None); };
-            let input = consumed.insert(input);
+            // From the first consuming poll, this future owns the position until successful settlement. One that is dropped
+            // or fails leaves a cursor without its rows, which is not one that has given them all.
+            let input = match std::mem::replace(&mut self.position, Position::Lost(cancelled())) {
+                Position::At(input) => consumed.insert(input),
+                Position::Complete => {
+                    self.position = Position::Complete;
+                    return Ok(None);
+                }
+                Position::Lost(error) => return Err(error),
+            };
             let mut pull = std::pin::pin!(input.pull(schema, &retention, emit));
             let pulled = match counter {
                 Some(counter) => owner.run_until_cancelled(token.run_until_cancelled(crate::query_cpu::measure(counter, pull.as_mut()))).await,
@@ -902,12 +909,13 @@ impl QueryCursor {
                 if let (Some(trace), Some(started)) = (&mut self.trace, started) {
                     trace.completed(started, batch.as_ref().map(|batch| batch.num_rows()));
                 }
-                if batch.is_some() {
-                    self.positioned = consumed;
-                }
+                self.position = match consumed {
+                    Some(input) if batch.is_some() => Position::At(input),
+                    _ => Position::Complete,
+                };
                 Ok(batch)
             }
-            Err(error) => { self.release_input(); self.record_error(); Err(error) }
+            Err(error) => { self.position = Position::Lost(error.clone()); self.record_error(); Err(error) }
         }
     }
     fn record_error(&self) { if let Some(observer) = &self.context.tracing.observer { observer.record_error(ExecutionError::Query); } }
@@ -915,13 +923,21 @@ impl QueryCursor {
     /// Do not call this for `next_batch` failures, which the cursor already records.
     pub fn record_consumer_error(&self) { self.record_error(); }
     fn release_input(&mut self) {
-        self.positioned = None;
+        if matches!(self.position, Position::At(_)) { self.position = Position::Lost(cancelled()); }
     }
     fn finish_trace(&mut self) {
         self.release_input();
         self.trace = None;
         self.query_span = None;
     }
+}
+
+/// Where a cursor stands in its result. The end of the rows and the loss of them are told apart, so a caller that asks a
+/// failed cursor again never takes the rows it has for all of them.
+enum Position {
+    At(PositionedInput),
+    Complete,
+    Lost(Anomaly),
 }
 
 struct PositionedInput {
@@ -1263,8 +1279,12 @@ mod tests {
         let pages = Box::new(Pages(pages.into_iter()));
         let input = QueryInput::Columns(ColumnOutput { input: pages, limit: usize::MAX, pending: None });
         let mut cursor = QueryCursor {
-            schema: Arc::clone(&runtime), runtime_schema: runtime, positioned: Some(PositionedInput::new(input)),
+            schema: Arc::clone(&runtime), runtime_schema: runtime, position: Position::At(PositionedInput::new(input)),
             context: context.execution_child(), sample: None, trace: None, query_span: None, plan_reservation: None,
+        };
+        let position_of = |cursor: &QueryCursor| match &cursor.position {
+            Position::At(input) => input.result_arrow.as_ref().unwrap().reservation().clone(),
+            _ => panic!("the cursor has rows left"),
         };
         let first = cursor.next_batch().await?.unwrap();
         let second = cursor.next_batch().await?.unwrap();
@@ -1272,13 +1292,49 @@ mod tests {
         assert_eq!(second.as_record_batch().num_rows(), 3);
         assert_eq!(first.as_record_batch().num_columns(), 0);
         assert!(Arc::ptr_eq(first.as_record_batch().schema_ref(), second.as_record_batch().schema_ref()));
-        let charge = Arc::downgrade(cursor.positioned.as_ref().unwrap().result_arrow.as_ref().unwrap().reservation());
+        let charge = Arc::downgrade(&position_of(&cursor));
         let sliced = second.slice(1, 1)?;
         drop((cursor, first, second));
         assert!(charge.upgrade().is_some());
         assert!(sliced.owns_schema());
         drop(sliced);
         assert!(charge.upgrade().is_none());
+        Ok(())
+    }
+
+    /// A pull that fails, and one that its caller drops, leave rows behind.
+    #[tokio::test]
+    async fn a_cursor_that_lost_its_rows_never_says_that_it_gave_them_all() -> Result<()> {
+        struct Failing(Option<ColumnBatch>, bool);
+        #[async_trait]
+        impl BatchCursor for Failing {
+            async fn next_batch(&mut self) -> Result<Option<ColumnBatch>> {
+                if let Some(batch) = self.0.take() { return Ok(Some(batch)); }
+                if self.1 { return Err(invalid(crate::errors::ROW_WIDTH, "The page is damaged")); }
+                std::future::pending().await
+            }
+        }
+
+        let memory = MemoryBudget::new(1 << 20);
+        let context = QueryContext::new(empty_catalog()?, Arc::clone(&memory), Timestamp(10), "UTC", rtdb_value::labels::ReaderScope::Unrestricted, crate::QueryOptions::default(),
+            &tokio_util::sync::CancellationToken::new())?;
+        for fails in [true, false] {
+            let runtime = RuntimeSchema::fixed(&Schema::new(vec![])?, &memory)?;
+            let page = ColumnBatch::settled(vec![], 2, memory.reserve(256)?)?;
+            let input = QueryInput::Columns(ColumnOutput { input: Box::new(Failing(Some(page), fails)), limit: usize::MAX, pending: None });
+            let mut cursor = QueryCursor {
+                schema: Arc::clone(&runtime), runtime_schema: runtime, position: Position::At(PositionedInput::new(input)),
+                context: context.execution_child(), sample: None, trace: None, query_span: None, plan_reservation: None,
+            };
+            assert_eq!(cursor.next_batch().await?.unwrap().num_rows(), 2);
+            let lost = if fails {
+                cursor.next_batch().await.unwrap_err().code
+            } else {
+                assert!(futures::poll!(std::pin::pin!(cursor.next_batch())).is_pending());
+                cancelled().code
+            };
+            for _ in 0..2 { assert_eq!(cursor.next_batch().await.unwrap_err().code, lost); }
+        }
         Ok(())
     }
 }

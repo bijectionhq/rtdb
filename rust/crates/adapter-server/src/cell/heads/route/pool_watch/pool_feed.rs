@@ -184,11 +184,33 @@ impl PoolWatch {
             }
         });
 
-        Ok(stream::unfold((rx, cancel_on_drop), |(mut rx, guard)| async move {
-            rx.recv().await.map(|item| (item, (rx, guard)))
-        })
-        .boxed())
+        Ok(until_refused(rx, cancel_on_drop))
     }
+}
+
+/// The pages of a feed up to the refusal that ends it. A watch has no end of its own, so a feed that stops without a
+/// reason, as one whose task failed does, is refused too: its reader would else take what it has for all there is.
+fn until_refused<T: Send + 'static>(
+    pages: mpsc::Receiver<Reply<T>>, running: tokio_util::sync::DropGuard,
+) -> stream::BoxStream<'static, Reply<T>> {
+    stream::unfold(Some((pages, running)), |feed| async move {
+        let (mut pages, running) = feed?;
+        Some(match pages.recv().await {
+            Some(Ok(page)) => (Ok(page), Some((pages, running))),
+            Some(Err(reason)) => (Err(reason), None),
+            None => (Err(Reason::Unavailable(Empty {})), None),
+        })
+    }).boxed()
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn a_feed_that_stops_without_a_reason_is_refused() {
+    let (pages, received) = mpsc::channel(4);
+    pages.send(Ok(1)).await.unwrap();
+    drop(pages);
+    let told: Vec<Reply<u8>> = until_refused(received, CancellationToken::new().drop_guard()).collect().await;
+    assert_eq!(told, [Ok(1), Err(Reason::Unavailable(Empty {}))]);
 }
 
 /// Reads the head of every database a pool feed has delivered, was resumed with or was asked for by id, once every
