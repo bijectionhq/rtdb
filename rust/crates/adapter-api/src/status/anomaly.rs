@@ -417,6 +417,9 @@ pub fn absent_reason(missing: NotFoundKind) -> Reason {
 pub fn reason_for_anomaly(error: &Anomaly) -> Reason {
     let fallback = match error.kind {
         Kind::Busy(kind) => return busy_refusal(kind, error.diagnostic_code()),
+        // The same request can succeed later, such as a read whose lease ended. Called invalid, it would never be asked again.
+        Kind::Conflict(_) if matches!(error.kind.retry(), rtdb_value::error::Retry::Later) =>
+            Reason::Busy(Busy { code: error.diagnostic_code().to_owned() }),
         Kind::Incorrect(_) | Kind::Conflict(_) => Reason::InvalidRequest(Empty {}),
         Kind::Forbidden(_) => Reason::Forbidden(Empty {}),
         Kind::NotFound(missing) => absent_reason(missing),
@@ -455,6 +458,12 @@ mod tests {
         assert!(matches!(reason(Kind::Unavailable(UnavailableKind::SegmentExpired)), Reason::Unavailable(_)));
         assert!(matches!(reason(Kind::Conflict(ConflictKind::GenerationBelowFloor)),
             Reason::GenerationBelowFloor(floor) if floor == Default::default()));
+        // Unrun.
+        for later in [ConflictKind::ReadExpired, ConflictKind::OptimisticConflict, ConflictKind::SerializationFailure] {
+            let code = Kind::Conflict(later.clone()).name().to_owned();
+            assert_eq!(reason(Kind::Conflict(later)), Reason::Busy(Busy { code }));
+        }
+        assert!(matches!(reason(Kind::Conflict(ConflictKind::Conflict)), Reason::InvalidRequest(_)));
         for class in [AnomalyLimit::MemoryBudget, AnomalyLimit::Configuration, AnomalyLimit::Program,
             AnomalyLimit::MessageSize, AnomalyLimit::RequestSize, AnomalyLimit::QuerySpill, AnomalyLimit::KeySize,
             AnomalyLimit::RowCount, AnomalyLimit::RecordSize, AnomalyLimit::BatchSize, AnomalyLimit::RowDeadlines,

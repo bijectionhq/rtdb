@@ -111,8 +111,8 @@ impl ErasureWork<'_> {
     /// Writes the copies of `plan` ahead of `request` and answers the request that closes them.
     ///
     /// The versions were captured before the first copy, under the family's fence, so no copy is made from a read that a
-    /// later record could change. Every attempt writes a preparation of its own. The caller asked first for whatever can
-    /// refuse the erase.
+    /// later record could change. Every attempt writes a preparation of its own. The caller judged the erase and asked for
+    /// its room first.
     pub(in crate::pipeline) async fn write_held_copies(&mut self, request: GuardedWrite, plan: HeldCopiesPlan) -> Result<GuardedWrite> {
         let member = *self.database.options.database.as_bytes();
         let HeldCopiesPlan { mark, copied, .. } = plan;

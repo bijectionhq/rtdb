@@ -481,6 +481,7 @@ fn busy_refusals_keep_their_code_or_dedicated_arm_in_hosted_replies_and_grpc() {
         generic(AnomalyCode::new("rtdb.shard/merge-folding", Kind::Busy(BusyKind::Busy))),
         generic(AnomalyCode::new("rtdb.shard/floor-untaken", Kind::Busy(BusyKind::Busy))),
         generic(rtdb_budget::errors::MEMORY_BUDGET_EXCEEDED),
+        generic(rtdb_fold_persisted::errors::HELD_COPIES_LATER),
         (rtdb_writer::errors::STAGING_EXHAUSTED, Reason::StagingExhausted(Empty {})),
         (rtdb_catalog::errors::ERASURE_BEHIND, Reason::ErasureBehind(Empty {})),
         (rtdb_erasure::errors::ERASE_STAGING_HELD, Reason::EraseStagingHeld(Empty {})),

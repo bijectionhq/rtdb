@@ -1570,9 +1570,13 @@ impl WriterCore {
     }
 
     /// Writes the held copies of `request` ahead of it where one record does not carry them, and answers the request that
-    /// closes them. Everything that can refuse the erase is asked before the first copy: its guards and holds, whether its
-    /// record fits an append, and room in the ledger for the record and for the removal of every copy, should the record not
-    /// follow. So an erase that is refused for want of room writes nothing, however often it is repeated.
+    /// closes them. Its guards and holds, the size of its record, and room in the ledger for the record and for the removal of
+    /// every copy are asked before the first copy. So an erase that is refused for want of room writes nothing, however often
+    /// it is repeated.
+    ///
+    /// The closing record can still be refused for what that judgement does not see: staging that is settled with the commit,
+    /// which adds to the record, and a time limit that ends while the copies are written. Both are safe. Nothing is erased
+    /// then, and the copies are removed.
     async fn write_held_copies(
         &mut self, request: GuardedWrite, order: TransactionOrder<'_>, premises: rtdb_tx::adapter::FreshPremises<'_>,
     ) -> Result<GuardedWrite> {
