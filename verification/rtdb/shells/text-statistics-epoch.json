@@ -73,7 +73,7 @@
         "rust/crates/tx/src/transact/db_writer.rs"
       ],
       "require": {
-        "only an author judges a definition of a text index, over the rows that its record leaves without counts": "if matches!\\(text_writes, RecordTextWrites::Author\\) && authors_local_writes \\{\\s*crate::index_settlement::require_definitions_countable\\(metadata\\.defines\\(\\), &write, histories, base, &meta\\)\\?;\\s*\\}",
+        "only an author judges a definition of a text index, over the rows that are there": "if matches!\\(text_writes, RecordTextWrites::Author\\) && authors_local_writes \\{\\s*crate::index_settlement::require_definitions_countable\\(metadata\\.defines\\(\\), &write, histories, base, &meta\\)\\?;\\s*\\}",
         "the ordered writer authors numeric source evidence and validates the replayed retirement selection": "(?s)retiring = crate::text_erase::plan\\(base, &write, effects\\)\\?;.*?let authored_erase = \\(!retiring\\.is_empty\\(\\)\\)\\.then\\(\\|\\| before\\.prepare_text_erase\\(cut, retiring\\)\\)\\.transpose\\(\\)\\?;.*?if let Some\\(evidence\\) = foldable\\.as_ref\\(\\)\\.or\\(evidence\\) \\{\\s*if text_erase\\.is_some_and\\(TextEraseCorrections::has_sources\\) \\{.*?planned\\.get\\(place\\)\\.is_none_or\\(\\|expected\\| expected\\.retired != edit\\.retired\\)"
       }
     },

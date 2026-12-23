@@ -313,8 +313,9 @@ rule ReadTotal {
 -- Its next write at a place seeds the checkpoint from that place's rows.
 -- Where the counts of these rows alone fit no log record, the author refuses the write as `rtdb/log-record-too-large` and names the table and the index.
 -- So a definition or a stage that begins a text projection over rows whose counts would not fit is refused the same way, and nothing is recorded.
--- That judgement counts the rows of the predecessor at every place that the record leaves without a checkpoint, for each maintained text projection of the table, and leaves 1 MiB of the record for the write that comes first.
--- The places that the record itself writes have a checkpoint by then, and their counts are in the record.
+-- That judgement counts the rows of the predecessor and leaves 1 MiB of the record for the write that comes first.
+-- For a SQL text projection that the definition begins it takes every place. For every other maintained text projection of the table it takes the places that the record leaves without a checkpoint.
+-- The record of a SQL definition counts the rows that stand at its commit, and the rows that begin later are left for one write.
 -- A row that begins at a later valid time counts as if it had begun, because the first write can come after that time.
 -- No row is added to a place without a checkpoint before the write that counts it, so a definition that passes stays countable.
 -- The end of a text projection reads no row and needs no counts, so an index can always be dropped.

@@ -428,7 +428,8 @@ pub(crate) fn uncounted_rows(
                 signed(target, (position, at.system_time.0), &version.image, Sign::Plus, &version.remaining, true, &mut entries);
             }
             for (place, sources) in text_source_deltas(position, at.system_time.0, &entries, &labels, snapshot, &target.key)? {
-                crate::index_derive::add_uncounted(&mut uncounted, meta, &target.key, place, column, sources, room)?;
+                if crate::index_derive::counts_held(meta, &target.key, &place, column) { continue; }
+                crate::index_derive::add_uncounted(&mut uncounted, &target.key, place, sources, room)?;
             }
             entries.clear();
         }

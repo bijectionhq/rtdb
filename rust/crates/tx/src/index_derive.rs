@@ -334,12 +334,15 @@ fn rows_after_write(
     Ok(rows)
 }
 
-/// The counts that later writes record of the rows that `table` has now, for each place and SQL text index without counts.
+/// The counts that later writes record of the rows that `table` has now, for each place and SQL text index without counts,
+/// and for every place of an index in `begun`. The record that begins an index can count the rows itself, but a row that begins
+/// later is not in these counts.
 ///
 /// A row that begins at a later valid time is counted as it is then, because the write can come then. `room` ends the count
 /// early where it is too large for any record.
 pub(crate) fn uncounted_rows(
-    table: &TableRef, histories: &dyn RowHistories, snapshot: &Snapshot, meta: &DbHead, at: u64, time: i64, room: &mut RecordRoom,
+    table: &TableRef, begun: &BTreeSet<SectionKey>, histories: &dyn RowHistories, snapshot: &Snapshot, meta: &DbHead, at: u64, time: i64,
+    room: &mut RecordRoom,
 ) -> Result<UncountedRows> {
     let mut uncounted = UncountedRows::new();
     let Some(definition) = meta.table(table).filter(|definition| !definition.dropped && snapshot.contains_table(table)) else {
@@ -356,19 +359,23 @@ pub(crate) fn uncounted_rows(
         for (target, &time) in targets.iter().flat_map(|target| times.iter().map(move |time| (target, time))) {
             let entries = sql::current_text_entries(target, class, history, at, time)?;
             for (place, sources) in sql_source_deltas(at, time, &entries, &labels, snapshot, &target.key)? {
-                add_uncounted(&mut uncounted, meta, &target.key, place, column, sources, room)?;
+                if !begun.contains(&target.key) && counts_held(meta, &target.key, &place, column) { continue; }
+                add_uncounted(&mut uncounted, &target.key, place, sources, room)?;
             }
         }
     }
     Ok(uncounted)
 }
 
-/// Adds the counts `sources` of one row, unless counts of the place are held. Of two counts of one version it keeps the larger.
+/// Whether `meta` holds counts of `place`, so that no later write counts all its rows.
+pub(crate) fn counts_held(meta: &DbHead, key: &SectionKey, place: &[u8], visibility: Option<&str>) -> bool {
+    meta.current_text_checkpoint(key, place, visibility).is_some() || meta.holds_text_partials(key, place)
+}
+
+/// Adds the counts `sources` of one row. Of two counts of one version it keeps the larger.
 pub(crate) fn add_uncounted(
-    uncounted: &mut UncountedRows, meta: &DbHead, key: &SectionKey, place: Vec<u8>, visibility: Option<&str>,
-    sources: SourceDeltas, room: &mut RecordRoom,
+    uncounted: &mut UncountedRows, key: &SectionKey, place: Vec<u8>, sources: SourceDeltas, room: &mut RecordRoom,
 ) -> Result<()> {
-    if meta.current_text_checkpoint(key, &place, visibility).is_some() || meta.holds_text_partials(key, &place) { return Ok(()); }
     let held = uncounted.entry(key.clone()).or_default().entry(place).or_default();
     for (version, counted) in sources {
         let terms = counted.1.corpus.frequencies.len();

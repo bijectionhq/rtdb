@@ -1136,11 +1136,12 @@ fn stage_over(
         RecordTextWrites::Author if !authored.is_empty() || !sql.is_empty() => Some(TextWriteUpdates::new(cut, authored, sql)?),
         RecordTextWrites::Author => None,
     };
-    if let (RecordTextWrites::Author, Some(updates)) = (text_writes, &sections.text_writes) {
-        crate::index_settlement::require_counts_fit(updates, &write, histories, &meta)?;
-    }
+    // The definition is judged first. The other refusal tells the caller to drop an index that was there before.
     if matches!(text_writes, RecordTextWrites::Author) && authors_local_writes {
         crate::index_settlement::require_definitions_countable(metadata.defines(), &write, histories, base, &meta)?;
+    }
+    if let (RecordTextWrites::Author, Some(updates)) = (text_writes, &sections.text_writes) {
+        crate::index_settlement::require_counts_fit(updates, &write, histories, &meta)?;
     }
     if address_admitted {
         for (table, key, versions, mut routes) in keyed_exact_erase_addresses(keys, effects)? {

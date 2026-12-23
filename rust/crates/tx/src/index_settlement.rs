@@ -160,17 +160,20 @@ pub(crate) const FIRST_WRITE_BYTES: usize = 1024 * 1024;
 /// Refuses a definition that begins a text index over rows whose counts no later write could record.
 ///
 /// The first write to a place without counts records those of every row there. No row is added before that write, so what is
-/// judged here is what it has to record, and [`FIRST_WRITE_BYTES`] is left for the write itself. Text indexes of the table that
-/// were defined earlier and hold no counts yet are judged with it, because one write counts them all. Only an author asks.
+/// judged here is what it has to record, and [`FIRST_WRITE_BYTES`] is left for the write itself. The record of a SQL definition
+/// counts the rows that stand now, and is judged all the same: the rows that begin later are left for one write.
+/// Text indexes of the table that were defined earlier and hold no counts yet are judged with it, because one write counts them
+/// all. Only an author asks.
 pub(crate) fn require_definitions_countable(
     defines: &[(TableRef, BranchTable)], write: &StagedWrite, histories: &dyn RowHistories, base: &HeadState, meta: &DbHead,
 ) -> Result<()> {
     let (cut, time) = (meta.head(), write.tx_key().system_time.0);
     let baseline = base.cut();
     for (table, definition) in defines {
-        if sql::begun_text_sections(base.meta.table(table), definition, time).is_empty() { continue; }
+        let begun = sql::begun_text_sections(base.meta.table(table), definition, time);
+        if begun.is_empty() { continue; }
         let mut room = RecordRoom::whole();
-        let counted = index_derive::uncounted_rows(table, histories, base.snapshot(), meta, cut.basis.position(), time, &mut room);
+        let counted = index_derive::uncounted_rows(table, &begun, histories, base.snapshot(), meta, cut.basis.position(), time, &mut room);
         require_countable(table, counted, write, histories, meta, |rows| TextWriteUpdates::new(cut, BTreeMap::new(),
             edits(rows, SqlTextWriteEdit::Initialize)))?;
     }

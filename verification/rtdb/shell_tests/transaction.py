@@ -545,7 +545,7 @@ class TransactionShellTests(ShellCase):
 
     def test_an_author_judges_a_text_index_definition(self):
         self.check_rejected_replacements(
-            "text-statistics-epoch", "only an author judges a definition of a text index, over the rows that its record leaves without counts",
+            "text-statistics-epoch", "only an author judges a definition of a text index, over the rows that are there",
             "if matches!(text_writes, RecordTextWrites::Author) && authors_local_writes {\n        crate::index_settlement::require_definitions_countable(metadata.defines(), &write, histories, base, &meta)?;",
             ("if authors_local_writes {\n        crate::index_settlement::require_definitions_countable(metadata.defines(), &write, histories, base, &meta)?;",
              "if matches!(text_writes, RecordTextWrites::Author) && authors_local_writes {\n        crate::index_settlement::require_definitions_countable(metadata.defines(), &write, histories, base, before)?;"),
