@@ -2265,10 +2265,10 @@ async fn a_capability_caller_gets_the_sealed_head_of_an_imported_database_with_i
         assert!(matches!(head.head, Some(Kind::Awake(_))), "{:?}", head.head);
         head
     };
-    let (signer, control) = (PoolSigner::new(1, &[1; 32]).slot(), PoolSigner::new(1, &[9; 32]).slot());
+    let signer = PoolSigner::new(1, &[1; 32]).slot();
     let verify = |head: &proto::HeadEvidence, challenge| {
         let asked = Asked { challenge, now: Timestamp(watch.wall.now().as_micros()), max_age_micros: 60_000_000, max_ahead_micros: 60_000_000 };
-        verify_regional_head(head, "cell", "pool", &signer, control.key(), &asked)
+        verify_regional_head(head, "cell", "pool", &signer, &asked)
     };
 
     let before = watch.wall.now().as_micros();

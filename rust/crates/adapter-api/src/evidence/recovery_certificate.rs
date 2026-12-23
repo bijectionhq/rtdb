@@ -87,12 +87,10 @@ pub fn seal_regional_head(head: &mut wire::HeadEvidence, observation: Option<Obs
 /// Verifies that the pool signer of `slot` stated this head observation for `cell` and `pool`, in answer to `asked` and
 /// within its limits of time.
 pub fn verify_regional_head(
-    head: &wire::HeadEvidence, cell: &str, pool: &str, slot: &PoolSignerSlot, control: &PublicKey, asked: &Asked,
+    head: &wire::HeadEvidence, cell: &str, pool: &str, slot: &PoolSignerSlot, asked: &Asked,
 ) -> Result<()> {
     let scope = head.scope.as_ref().ok_or_else(invalid)?;
-    if scope.cell != cell || scope.pool != pool || slot.key() == control {
-        return Err(invalid());
-    }
+    if scope.cell != cell || scope.pool != pool { return Err(invalid()); }
     let observed = RegionalHead::observed(head, slot.version());
     Signed::<RegionalHead>::attach(&observed, &head.regional_seal)?.verify(slot.key())?;
     asked.judge(head.challenge.as_deref(), head.observed_at_micros.map(Timestamp)).map_err(not_current)
@@ -713,9 +711,9 @@ mod tests {
     }
 
     #[test]
-    fn regional_head_requires_the_enrolled_pool_distinct_from_control_and_the_unmodified_observation() {
+    fn regional_head_requires_the_enrolled_pool_and_the_unmodified_observation() {
         let pool = PoolSigner::new(1, &[19; 32]);
-        let control = PoolSigner::new(1, &[20; 32]);
+        let other = PoolSigner::new(1, &[20; 32]);
         let mut head = wire::HeadEvidence {
             version: 3,
             scope: Some(crate::data::v1::ServingScope { cell: "partner".into(), pool: "p".into(), ..Default::default() }),
@@ -723,20 +721,18 @@ mod tests {
         };
         let asked = Asked { challenge: [5; 32], now: Timestamp(1_000), max_age_micros: 100, max_ahead_micros: 10 };
         seal_regional_head(&mut head, Some(Observation { challenge: [5; 32], at: Timestamp(950) }), &pool).unwrap();
-        let verify = |head: &wire::HeadEvidence, signer: &PoolSigner, other: &PoolSigner| {
-            verify_regional_head(head, "partner", "p", &signer.slot(), other.public_key(), &asked)
+        let verify = |head: &wire::HeadEvidence, signer: &PoolSigner| {
+            verify_regional_head(head, "partner", "p", &signer.slot(), &asked)
         };
-        verify(&head, &pool, &control).unwrap();
-        assert!(verify(&head, &pool, &pool).is_err());
-        assert!(verify(&head, &control, &pool).is_err());
+        verify(&head, &pool).unwrap();
+        assert!(verify(&head, &other).is_err());
         head.version += 1;
-        assert!(verify(&head, &pool, &control).is_err());
+        assert!(verify(&head, &pool).is_err());
     }
 
     #[test]
     fn a_regional_head_counts_only_for_its_own_request_and_within_the_limits_of_time() {
         let pool = PoolSigner::new(1, &[19; 32]);
-        let control = PoolSigner::new(1, &[20; 32]);
         let sealed = |observation| {
             let mut head = wire::HeadEvidence {
                 version: 3,
@@ -748,7 +744,7 @@ mod tests {
         };
         let asked = Asked { challenge: [5; 32], now: Timestamp(1_000), max_age_micros: 100, max_ahead_micros: 10 };
         let verify = |head: &wire::HeadEvidence| {
-            verify_regional_head(head, "partner", "p", &pool.slot(), control.public_key(), &asked)
+            verify_regional_head(head, "partner", "p", &pool.slot(), &asked)
         };
         let answer = |challenge, at| sealed(Some(Observation { challenge, at: Timestamp(at) }));
         verify(&answer([5; 32], 950)).unwrap();

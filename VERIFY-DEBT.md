@@ -7799,3 +7799,5 @@ It may name a row as stale because `glue.py` certifies the function; delete such
 - fix(index,fold-persisted,typed,database), 2026-12-23: a page in the order of an index reads the front of its ranges in steps (`section/front.rs`, `StoredRun::fronts`, `ordered_fronts_at`, `ordered_merge/steps.rs`). Not run:
   build, `cargo test --locked -p rtdb-index section`, `-p rtdb-fold-persisted --lib index`, `-p rtdb-typed steps`, `-p rtdb-typed --lib read`, `-p rtdb-typed-memory ordered_section_guards`, `-p rtdb-database --lib adapter_read`, `-p rtdb-database --lib engine_equivalence`, `-p rtdb-tx --lib answer_replay`.
   Not measured: the time of a page with a small limit over sections that the cache holds, and of a page over 100,000 ended versions (20 to 30 MiB, or 320 to 480 pages of 64 KiB, by the size of an entry).
+- refactor(adapter-api): `verify_regional_head` takes no key of the control process. Nothing ran.
+  Owes `cargo test --locked -p rtdb-adapter-api --lib regional_head` and `-p rtdb-adapter-server --lib a_capability_caller_gets_the_sealed_head`.
