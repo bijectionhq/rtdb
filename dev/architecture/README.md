@@ -64,7 +64,7 @@ External connectors submit data through RTDB's transaction surface and own upstr
 [How a write session waits for memory](memory-wait-proposal.md) is a proposal, and nothing in it is built.
 [How much memory one SQL transaction may take](transaction-memory-proposal.md) is a proposal, and nothing in it is built.
 [A signed statement of how a database ended](signed-end-proposal.md) is approved, and `Cell/DatabaseEnd` serves it. Its parts on "disposal settled" and on the digests in heads are proposals.
-[The open questions on SQL numbers and casts](sql-numbers-proposal.md) is a proposal, and nothing in it is built.
+[SQL numbers and casts](sql-numbers-proposal.md) records nine decided rules with their commits, and three questions that are still open.
 [Which readers an erase tells](erase-labels-proposal.md) is a proposal, and nothing in it is built.
 [Which stored formats to change before the first data](format-changes-before-first-data.md) is a proposal, and nothing in it is built.
 
