@@ -2047,35 +2047,92 @@ async fn a_filtered_child_of_part_of_a_place_names_no_row_it_lacks() {
     }
 }
 
+/// The labels that each batch of `database` names, by its position.
+async fn batch_labels(database: &WriterCore) -> std::collections::BTreeMap<u64, BTreeSet<Vec<u8>>> {
+    use rtdb_fold_core::temporal::time_map::{BATCH_LABELS, batch_pos, batches_table};
+    use rtdb_format::event::StoredOperation;
+
+    let (head, memory) = (database.head(), rtdb_budget::memory::MemoryBudget::new(64 << 20));
+    let cut = head.cut();
+    let rows = rtdb_fold_persisted::persisted::whole_rows_at_cut(
+        &head, &database.buffers, &memory, &batches_table(), cut.basis.position(), cut.system_time,
+    ).await.unwrap().rows;
+    rows.ordered_events().unwrap().into_iter().map(|row| {
+        let event = row.source.event().unwrap();
+        let StoredOperation::Put(cells) = &event.operation else { panic!("a batch time is a put") };
+        let Some(Value::Set(labels)) = cells.get(BATCH_LABELS) else { panic!("a batch time has labels") };
+        let labels = labels.iter().map(|label| match label {
+            Value::Binary(label) => label.clone(),
+            other => panic!("a label is bytes: {other:?}"),
+        }).collect();
+        (batch_pos(event.iid).unwrap(), labels)
+    }).collect()
+}
+
+/// transaction.allium: an erase by `_id` removes the row that a dropped table of the name stored there, so that row's label
+/// must admit the caller, and the batch names it. (Unrun.)
+#[tokio::test]
+async fn an_erase_by_id_answers_for_the_labels_of_the_dropped_table_of_its_name() {
+    use rtdb_tx::transact::{Declaration, WriteAuthority};
+    use rtdb_value::{labels::{LabelScope, ReaderScope, Visibility}, logical::{LogicalType, ScalarType}};
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let secret = TableRef::new("public", "secret");
+    let (high, low) = (b"high".to_vec(), b"low".to_vec());
+    let declare = |key: u8, change| request(key, CatalogEffect::Declare { table: secret.clone(), change });
+    let labelled = |key: u8, label: &[u8]| request(key, RowEffect::Put { table: secret.clone(), rows: vec![Row {
+        id: EntityId::Integer(1), valid: None,
+        cells: StructFields::from([("label".to_owned(), TxCell::Value(Value::Binary(label.to_vec())))]),
+    }], if_absent: false });
+    let erase = |key: u8| request(key, RowEffect::Erase { table: secret.clone(), ids: vec![EntityId::Integer(1)], permit_digest: None });
+    async fn erased_as(writer: &mut WriterCore, request: &GuardedWrite, labels: &[Vec<u8>]) -> Outcome {
+        let labels: BTreeSet<_> = labels.iter().cloned().collect();
+        let scope = LabelScope { read: labels.clone(), write: labels };
+        let visibility = ReaderScope::scoped(scope.clone()).for_decision();
+        let order = TransactionOrder::Scoped(WriteAuthority { receipt_namespace: [9; 32], labels: Some(&scope) }, &visibility);
+        writer.apply_serial_transaction(request, order, rtdb_tx::adapter::FreshPremises::NONE).await.unwrap().into_receipt().outcome
+    }
+    let refused = |outcome: Outcome| match outcome {
+        Outcome::Refused { error } => assert_eq!(error.code, rtdb_tx::errors::WRITE_SCOPE),
+        other => panic!("the erase removes a row that its caller may not write, got {other:?}"),
+    };
+
+    for (at, written) in [
+        declare(1, Declaration::Visibility(Visibility { column: "label".into() })), labelled(2, &high), declare(3, Declaration::Drop),
+    ].iter().enumerate() {
+        cell.at(1_000 * (at as i64 + 1));
+        assert_eq!(writer.apply_transaction(written).await.unwrap().outcome, Outcome::Then);
+    }
+    cell.at(4_000);
+    refused(erased_as(&mut writer, &erase(4), &[low.clone()]).await);
+    let columns = StructFields::from([
+        ("_id".to_owned(), LogicalType::Scalar(ScalarType::I64)), ("label".to_owned(), LogicalType::Scalar(ScalarType::Binary)),
+    ]);
+    for (at, written) in [declare(5, Declaration::Schema(columns)), labelled(6, &low)].iter().enumerate() {
+        cell.at(1_000 * (at as i64 + 5));
+        assert_eq!(writer.apply_transaction(written).await.unwrap().outcome, Outcome::Then);
+    }
+    cell.at(7_000);
+    refused(erased_as(&mut writer, &erase(7), &[low.clone()]).await);
+    cell.at(8_000);
+    assert_eq!(erased_as(&mut writer, &erase(8), &[low.clone(), high.clone()]).await, Outcome::Then);
+    let (_, named) = batch_labels(&writer).await.pop_last().unwrap();
+    assert_eq!(named, BTreeSet::from([high, low]));
+}
+
 /// A batch time names the label of every row its batch wrote, and here the label is the row's place. A filtered child keeps
 /// when each batch was and names no place its filter excludes, neither in the batch's row nor in a basis counted from it.
 #[tokio::test]
 async fn a_filtered_fork_names_no_label_of_a_row_it_leaves_out() {
-    use rtdb_fold_core::temporal::time_map::{BATCH_LABELS, batch_pos, batches_table};
     use rtdb_fold_persisted::{
         durable_roots::put_birth_root, meta::DEFAULT_HISTORY_WINDOW,
-        persisted::{history::ForkFrom, projected_basis, whole_rows_at_cut},
+        persisted::{history::ForkFrom, projected_basis},
     };
-    use rtdb_format::event::StoredOperation;
     use rtdb_history::fork_filter::ForkFilter;
     use rtdb_value::{coord::TimedCut, labels::{LabelScope, Visibility}};
-    use std::collections::{BTreeMap, BTreeSet};
-
-    async fn labels(database: &WriterCore) -> BTreeMap<u64, BTreeSet<Vec<u8>>> {
-        let (head, memory) = (database.head(), rtdb_budget::memory::MemoryBudget::new(64 << 20));
-        let cut = head.cut();
-        let rows = whole_rows_at_cut(&head, &database.buffers, &memory, &batches_table(), cut.basis.position(), cut.system_time).await.unwrap().rows;
-        rows.ordered_events().unwrap().into_iter().map(|row| {
-            let event = row.source.event().unwrap();
-            let StoredOperation::Put(cells) = &event.operation else { panic!("a batch time is a put") };
-            let Some(Value::Set(labels)) = cells.get(BATCH_LABELS) else { panic!("a batch time has labels") };
-            let labels = labels.iter().map(|label| match label {
-                Value::Binary(label) => label.clone(),
-                other => panic!("a label is bytes: {other:?}"),
-            }).collect();
-            (batch_pos(event.iid).unwrap(), labels)
-        }).collect()
-    }
+    use std::collections::BTreeSet;
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -2103,7 +2160,7 @@ async fn a_filtered_fork_names_no_label_of_a_row_it_leaves_out() {
     let at = |receipt: &Receipt| receipt.basis.position();
     let cut = TimedCut { basis: ended.basis, system_time: ended.system_time };
     let (kept, dropped) = (family_place(b"left/a"), family_place(b"right/a"));
-    let held = labels(&parent).await;
+    let held = batch_labels(&parent).await;
     assert_eq!(held[&at(&both)], BTreeSet::from([kept.clone(), dropped.clone()]));
     assert_eq!(held[&at(&excluded)], BTreeSet::from([family_place(b"right/b")]));
     assert_eq!(held[&at(&ended)], BTreeSet::from([kept.clone(), dropped.clone()]), "a delete names the label it ends");
@@ -2117,7 +2174,7 @@ async fn a_filtered_fork_names_no_label_of_a_row_it_leaves_out() {
     cell.logs.observer(CHILD).adopt_fork(birth.root, birth.basis).await.unwrap();
 
     let child = cell.reader(CHILD).await;
-    let named = labels(&child).await;
+    let named = batch_labels(&child).await;
     assert_eq!(named.keys().collect::<Vec<_>>(), held.keys().collect::<Vec<_>>(), "every batch time is kept");
     assert_eq!(named[&at(&both)], BTreeSet::from([kept.clone()]));
     assert!(named[&at(&excluded)].is_empty());

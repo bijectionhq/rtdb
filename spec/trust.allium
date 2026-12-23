@@ -579,6 +579,8 @@ rule TypedWriteStaysInTheWriteScope {
     -- A write of a row in a table that declares no label asks for no write label here. A native write under a label scope is refused there.
     -- A missing or empty label is refused to a caller whose write labels are listed.
     -- A native write asks the same of each stored version that it replaces, ends or erases, and one that changes no row is refused to such a caller.
+    -- An erase by _id also removes the versions that a dropped table of the name stored at the key, so it asks the same of their labels.
+    -- Those labels do not count as mixed in a table of a single label per transaction, since no reader of the table sees them.
     when: TypedWriteDecided(write, scope)
     requires: write.table.governed
         and not scope.writes_every_label

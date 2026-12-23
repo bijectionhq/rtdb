@@ -20,7 +20,8 @@ use crate::typed::derive::RowHistories;
 pub(super) enum Ended<'a> {
     /// What the row shows over one interval, which a put or a delete replaces.
     Slice(Interval),
-    /// Every retained version, which an erase of the row removes. A reader may still hold any of them.
+    /// Every retained version, of an earlier generation too, which an erase of the row removes. A reader may still hold any
+    /// of them.
     Row,
     /// The versions an erase by unit names.
     Versions(&'a [EraseMark]),
@@ -35,10 +36,10 @@ pub(super) fn ended_labels(
     let columns: BTreeSet<&str> = base.meta.visibility_columns(table)
         .chain(after.visibility(table).map(|visibility| visibility.column.as_str())).collect();
     if columns.is_empty() { return Ok(()); }
-    // An erase by unit also names versions of an earlier generation, which a reader at an older instant still holds.
+    // An erase also removes versions of an earlier generation, which a reader at an older instant still holds.
     let generation = match ended {
-        Ended::Versions(_) => 0,
-        Ended::Slice(_) | Ended::Row => base.meta.table(table).map_or(0, |definition| definition.generation),
+        Ended::Row | Ended::Versions(_) => 0,
+        Ended::Slice(_) => base.meta.table(table).map_or(0, |definition| definition.generation),
     };
     let erasures = base.snapshot().lineage_erasures();
     let slot = |event: &StoredEvent| {

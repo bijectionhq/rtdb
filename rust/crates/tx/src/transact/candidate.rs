@@ -119,14 +119,7 @@ impl Rows for Candidate<'_> {
     fn head(&self) -> Cut { self.cut }
 
     fn history(&self, table: &TableRef, id: &EntityId) -> Result<Vec<Version>> {
-        let own = self.own.get(table).and_then(|rows| rows.get(id));
-        let prior = if own.is_some_and(|own| own.erased) { Vec::new() } else { self.view.reads.history(table, id)? };
-        let history = match own {
-            Some(own) => own.versions.iter().rev().map(|version| version.materialize(self)).chain(prior.into_iter().map(Ok))
-                .collect::<Result<Vec<_>>>()?,
-            None => prior,
-        };
-        Ok(current_generation(&self.meta, table, history))
+        Ok(current_generation(&self.meta, table, self.stored(table, id)?))
     }
 
     fn row(&self, table: &TableRef, id: &EntityId, at: Timestamp) -> Result<Option<Version>> {
@@ -694,12 +687,16 @@ impl<'a> Candidate<'a> {
         Ok(())
     }
 
-    /// Erases `id`'s row of `table`, keyed already, once its visibility labels authorize it.
+    /// Erases `id`'s row of `table`, keyed already, once its visibility labels authorize it. The erase also removes what
+    /// an earlier table of the name stored there, so those labels must admit it too. They do not count as mixed labels.
     fn erase_entity(&mut self, table: &TableRef, id: &EntityId, definition: &BranchTable) -> Result<()> {
         if let Some(visibility) = &definition.visibility {
-            let labels = self.history(table, id)?.iter()
-                .filter_map(|version| Some(visibility.label(version.cells.as_ref()?).map(<[u8]>::to_vec))).collect();
-            self.authorize_labels(definition, labels)?;
+            let labels = |history: Vec<Version>| history.iter()
+                .filter_map(|version| Some(visibility.label(version.cells.as_ref()?).map(<[u8]>::to_vec)))
+                .collect::<BTreeSet<_>>();
+            self.admit_labels(&labels(self.stored(table, id)?))?;
+            let current = labels(self.history(table, id)?);
+            self.affect_labels(definition, current)?;
         }
         self.erase(table, id)
     }
@@ -748,9 +745,14 @@ impl<'a> Candidate<'a> {
         self.authorize_labels(definition, labels)
     }
 
+    fn authorize_labels(&mut self, definition: &BranchTable, labels: BTreeSet<Option<Vec<u8>>>) -> Result<()> {
+        self.admit_labels(&labels)?;
+        self.affect_labels(definition, labels)
+    }
+
     /// Admits a change of rows with `labels`, `None` for a stored row that states none. A scoped writer that changes no row
     /// gets the refusal of a row that it may not change, so the answer does not tell whether the row is there.
-    fn authorize_labels(&mut self, definition: &BranchTable, labels: BTreeSet<Option<Vec<u8>>>) -> Result<()> {
+    fn admit_labels(&self, labels: &BTreeSet<Option<Vec<u8>>>) -> Result<()> {
         use rtdb_typed::judge::write_gate;
 
         let every = self.scope.is_none();
@@ -759,6 +761,11 @@ impl<'a> Candidate<'a> {
         if !every && labels.is_empty() || !labels.iter().all(may_change) {
             return Err(write_scope_error());
         }
+        Ok(())
+    }
+
+    /// Counts `labels` as changed by this decision, which a table of a single label per transaction limits to one.
+    fn affect_labels(&mut self, definition: &BranchTable, labels: BTreeSet<Option<Vec<u8>>>) -> Result<()> {
         self.affected_labels.extend(labels.into_iter().flatten());
         self.single_label |= definition.single_label_per_tx;
         if self.single_label && self.affected_labels.len() > 1 {
@@ -798,6 +805,16 @@ impl<'a> Candidate<'a> {
             return Err(write_scope_error());
         }
         Ok(definition)
+    }
+
+    /// Every stored version of `id`'s row of `table`, newest first, those of an earlier table of the name too.
+    fn stored(&self, table: &TableRef, id: &EntityId) -> Result<Vec<Version>> {
+        let own = self.own.get(table).and_then(|rows| rows.get(id));
+        let prior = if own.is_some_and(|own| own.erased) { Vec::new() } else { self.view.reads.history(table, id)? };
+        match own {
+            Some(own) => own.versions.iter().rev().map(|version| version.materialize(self)).chain(prior.into_iter().map(Ok)).collect(),
+            None => Ok(prior),
+        }
     }
 
     fn write_definition(&self, table: &TableRef) -> Result<BranchTable> {
