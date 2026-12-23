@@ -10,8 +10,8 @@
   {
     "name": "full_join_extends_nothing",
     "file": "rust/crates/plan/src/join_push.rs",
-    "find": "        Preserved::Right => left,\n        Preserved::Both => true,\n    }\n}\n\n}",
-    "replace": "        Preserved::Right => left,\n        Preserved::Both => false,\n    }\n}\n\n}",
+    "find": "        Preserved::Right => left,\n        Preserved::Both => true,\n    }\n}\n\npub open spec fn preserved_of(kind: JoinKind) -> Preserved {",
+    "replace": "        Preserved::Right => left,\n        Preserved::Both => false,\n    }\n}\n\npub open spec fn preserved_of(kind: JoinKind) -> Preserved {",
     "theorem": "link_null_extends",
     "also_fails": ["link_pushes_into"]
   },
