@@ -538,6 +538,47 @@ rust/crates/deploy/src/providers/registers.rs	register_spaces	shell	builds the c
 rust/crates/deploy/src/providers/registers.rs	s3	shell	takes the scope of the bucket and passes it to controls
 rust/crates/deploy/src/secret.rs	from_process	shell	reads the environment of the process
 rust/crates/deploy/src/secret.rs	get	shell	one lookup
+rust/crates/erasure/src/passes/collection.rs	admit_reach_entries	shell	passes the limit to admit_entries, which decides; open callees: admit_entries (this file)
+rust/crates/erasure/src/passes/collection.rs	collect	shell	passes the head to collect_confirmed; open callees: collect_confirmed (this file)
+rust/crates/erasure/src/passes/collection.rs	dispose_pass	shell	passes the call to collect_disposal; open callees: collect_disposal (this file)
+rust/crates/erasure/src/passes/collection.rs	fork_uploads_in_flight	shell	has_writers of the staging area decides
+rust/crates/erasure/src/passes/collection.rs	incoming	shell	passes the call to the probes, which read the birth catalog once; open callees: incoming_birth_catalog (lineage/src/lineage.rs)
+rust/crates/erasure/src/passes/collection.rs	outgoing_page	shell	passes the call to the probes, which read one page of births; open callees: live_birth_catalogs_page (lineage/src/lineage.rs)
+rust/crates/erasure/src/passes/collection.rs	page_unfinished_drop	shell	passes the call to the collector; open callees: page_unfinished_drop (erasure/src/passes/collector.rs)
+rust/crates/erasure/src/passes/collection.rs	page_unread_suspension	shell	passes the call to raise_if_suspended_segment_late; open callees: raise_if_suspended_segment_late (erasure/src/passes/erasure.rs)
+rust/crates/erasure/src/passes/collection.rs	reach	shell	passes the call to reach_catalogs_in
+rust/crates/erasure/src/passes/collection.rs	reach_catalogs_in	shell	passes a new cache to reach_catalogs_with_cache; open callees: page_cache (erasure/src/storage.rs), reach_catalogs_with_cache (this file)
+rust/crates/erasure/src/passes/collection.rs	read_cut	shell	reads the register and passes it to retained_cut
+rust/crates/erasure/src/passes/collection.rs	root_registered	shell	passes the call to registered_root; open callees: registered_root (reclaim-ledger/src/collection.rs)
+rust/crates/erasure/src/passes/collection.rs	run_erasures	shell	passes the issuer to the collector; open callees: run_erasures (erasure/src/passes/erasure.rs)
+rust/crates/erasure/src/passes/collection.rs	visit_catalog_objects	shell	passes a new names cache to visit_catalog_objects_with_names; open callees: visit_catalog_objects_with_names (this file)
+rust/crates/erasure/src/passes/collection/disposal_evidence.rs	verdict	shell	disposal_verdict decides over the evidence that is read; open callees: disposal_verdict (reclaim/src/disposal.rs)
+rust/crates/erasure/src/passes/collection/disposed_log.rs	retire	shell	settles the drops, the terminal segments and the releases, in that order; open callees: retire_terminal_segments (reclaim-ledger/src/collection.rs), settle_database_releases (reclaim-ledger/src/collection/keeper_release.rs)
+rust/crates/erasure/src/passes/collection/history_floor.rs	certified_collection_version	shell	certified_history_version decides
+rust/crates/erasure/src/passes/collection/history_floor.rs	collection_catalog	shell	installs the catalog of the published root; open callees: page_cache (erasure/src/storage.rs)
+rust/crates/erasure/src/passes/erasure.rs	erase_scope	shell	passes the call to ErasePlan::scope; open callees: scope (erasure/src/passes/erasure/plan.rs)
+rust/crates/erasure/src/passes/erasure.rs	retirement_successors	shell	passes the claims to follow_successors; open callees: follow_successors (this file)
+rust/crates/erasure/src/passes/erasure/content.rs	held_versions	shell	passes the call to held_versions_of; open callees: held_versions_of (fold-persisted/src/persisted/page_reader.rs)
+rust/crates/erasure/src/passes/erasure/content.rs	pages	shell	passes the call to erased_pages_of; open callees: erased_pages_of (fold-persisted/src/persisted/page_reader.rs)
+rust/crates/erasure/src/passes/erasure/frames.rs	record	shell	passes the fact to record_progress; open callees: record_progress (this file)
+rust/crates/erasure/src/passes/erasure/images.rs	review_images	shell	passes the call to review_member_images; open callees: review_member_images (this file)
+rust/crates/erasure/src/passes/erasure/images.rs	root_catalog	shell	installs the catalog of the root
+rust/crates/erasure/src/passes/erasure/images.rs	root_image	shell	opens the head of root_catalog
+rust/crates/erasure/src/passes/erasure/patch.rs	put_metadata_patch	shell	one put of the encoded patch; open callees: put_unit (unit-store/src/unit_store.rs)
+rust/crates/erasure/src/passes/erasure/plan.rs	held_artefacts	shell	footprint decides the reach; held takes it; open callees: footprint (erasure/src/footprint.rs), held (this file)
+rust/crates/erasure/src/passes/erasure/plan.rs	incoming	shell	passes the call to the probes
+rust/crates/erasure/src/passes/erasure/plan.rs	losses	shell	passes the call to links_of; open callees: links_of (lineage/src/lineage.rs)
+rust/crates/erasure/src/passes/erasure/plan.rs	outgoing_page	shell	passes the call to the probes
+rust/crates/erasure/src/passes/erasure/plan.rs	shares	shell	passes the call to the probes; open callees: shares (erasure/src/passes/collection.rs)
+rust/crates/erasure/src/progress.rs	read_all	shell	takes the values of open_records; open callees: open_records (this file), into_values (value/src/list_value.rs)
+rust/crates/erasure/src/progress.rs	write	shell	one put of the record under its digest; open callees: put_unit (unit-store/src/unit_store.rs)
+rust/crates/erasure/src/settlement.rs	audit_owed	shell	audit_owed of the evidence decides; open callees: evidence (erasure/src/progress.rs), audit_owed (erasure/src/progress.rs)
+rust/crates/erasure/src/storage.rs	disposed	shell	passes the call to is_disposed; open callees: is_disposed (reclaim-ledger/src/collection.rs)
+rust/crates/erasure/src/storage.rs	lineage_keys	shell	reads the keys of the database
+rust/crates/erasure/src/storage.rs	object_names	shell	takes the names of lineage_keys
+rust/crates/erasure/src/storage.rs	open_head	shell	reads the head image with the codec's inventory; open callees: head_image_with (fold-persisted/src/catalog/pages/root.rs)
+rust/crates/erasure/src/storage.rs	parked_retention_floor	shell	passes the call to the parked floor, which decides
+rust/crates/erasure/src/storage.rs	retains_terminal_root	shell	passes the call to the parked floor, which decides
 rust/crates/grpc/src/admission.rs	drop	shell	one cancellation
 rust/crates/grpc/src/arrow.rs	batch	shell	passes the call to the encoder, or projects the record batch
 rust/crates/grpc/src/arrow.rs	build	shell	reserves the given bound and then runs the caller's builder
