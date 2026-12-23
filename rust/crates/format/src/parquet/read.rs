@@ -23,6 +23,7 @@ use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_columnar::FundedBatch;
 use rtdb_value::error::Result;
 
+use super::tail::{TAIL_BYTES, footer_place};
 use super::{
     PARQUET_MAGIC, allocation_add, allocation_mul, invalid, pages::row_group_column_spans,
     read_error, schema::EventParquetSchema,
@@ -228,25 +229,16 @@ fn inspect_reader<R: Read + Seek + ?Sized>(
     }
 
     reader.seek(SeekFrom::Start(file_length - 8)).map_err(read_error)?;
-    let mut tail = [0u8; 8];
+    let mut tail = [0u8; TAIL_BYTES];
     reader.read_exact(&mut tail).map_err(read_error)?;
-    if &tail[4..] != PARQUET_MAGIC {
-        return Err(invalid("Parquet file has no trailing PAR1 magic"));
-    }
-    let footer_len = u64::from(u32::from_le_bytes(tail[..4].try_into().map_err(invalid)?));
-    let footer_start = file_length
-        .checked_sub(8 + footer_len)
-        .ok_or_else(|| invalid("Parquet footer exceeds its file"))?;
-    if footer_start < 4 {
-        return Err(invalid("Parquet footer overlaps the leading PAR1 header"));
-    }
-    let footer_usize = usize::try_from(footer_len).map_err(invalid)?;
+    let footer = footer_place(file_length, tail).map_err(invalid)?;
+    let footer_usize = usize::try_from(footer.end - footer.start).map_err(invalid)?;
     let footer_charge = reserve(allocation_add(footer_usize, 4096)?)?;
-    reader.seek(SeekFrom::Start(footer_start)).map_err(read_error)?;
+    reader.seek(SeekFrom::Start(footer.start)).map_err(read_error)?;
     let mut footer_bytes = vec![0u8; footer_usize];
     reader.read_exact(&mut footer_bytes).map_err(read_error)?;
 
-    let layout = decode_layout(&footer_bytes, file_length, footer_start)?;
+    let layout = decode_layout(&footer_bytes, file_length, footer.start)?;
     Ok((layout, footer_charge))
 }
 
@@ -261,20 +253,11 @@ fn inspect_bytes<T>(
     if &bytes[..4] != PARQUET_MAGIC {
         return Err(invalid("Parquet file has no leading PAR1 magic"));
     }
-    let tail = &bytes[bytes.len() - 8..];
-    if &tail[4..] != PARQUET_MAGIC {
-        return Err(invalid("Parquet file has no trailing PAR1 magic"));
-    }
-    let footer_len = u64::from(u32::from_le_bytes(tail[..4].try_into().map_err(invalid)?));
-    let footer_start = file_length
-        .checked_sub(8 + footer_len)
-        .ok_or_else(|| invalid("Parquet footer exceeds its file"))?;
-    if footer_start < 4 {
-        return Err(invalid("Parquet footer overlaps the leading PAR1 header"));
-    }
-    let footer_bytes = &bytes[footer_start as usize..bytes.len() - 8];
+    let tail: [u8; TAIL_BYTES] = bytes[bytes.len() - TAIL_BYTES..].try_into().map_err(invalid)?;
+    let footer = footer_place(file_length, tail).map_err(invalid)?;
+    let footer_bytes = &bytes[footer.start as usize..footer.end as usize];
     let charge = reserve(allocation_add(footer_bytes.len(), 4096)?)?;
-    let layout = decode_layout(footer_bytes, file_length, footer_start)?;
+    let layout = decode_layout(footer_bytes, file_length, footer.start)?;
     Ok((layout, charge))
 }
 

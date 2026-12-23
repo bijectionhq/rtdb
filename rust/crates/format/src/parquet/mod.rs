@@ -5,6 +5,7 @@
 
 pub mod pages;
 mod read;
+mod tail;
 pub(crate) mod schema;
 mod write;
 
@@ -154,6 +155,16 @@ impl ParquetWriteOptions {
 impl Default for ParquetWriteOptions {
     fn default() -> Self {
         Self::indexed_cold()
+    }
+}
+
+impl std::fmt::Display for tail::TailFault {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Magic => "Parquet file has no trailing PAR1 magic",
+            Self::Exceeds => "Parquet footer exceeds its file",
+            Self::Overlaps => "Parquet footer overlaps the leading PAR1 header",
+        })
     }
 }
 

@@ -23,6 +23,7 @@ use rtdb_value::error::{Anomaly, Result};
 use rtdb_value::extension::{EXTENSION_METADATA_KEY, EXTENSION_NAME_KEY};
 
 use super::invalid;
+use crate::packed_bits::last_byte_mask;
 
 const VERSION: i16 = arrow_ipc::MetadataVersion::V5.0;
 pub(super) const FILE_MAGIC: &[u8; 6] = b"ARROW1";
@@ -284,13 +285,6 @@ pub(super) fn message(
     let root = table.finish();
     builder.finish(root, None);
     builder.finished_data().to_vec()
-}
-
-fn bitmap_tail_mask(rows: usize) -> u8 {
-    match rows % 8 {
-        0 => 0xff,
-        tail => (1u8 << tail) - 1,
-    }
 }
 
 fn write_masked_tail(out: &mut impl Write, bitmap: &[u8], tail_mask: u8) -> io::Result<()> {
@@ -579,7 +573,7 @@ enum Part {
 
 impl Part {
     fn bitmap(bytes: Buffer, rows: usize) -> Self {
-        let tail_mask = bitmap_tail_mask(rows);
+        let tail_mask = last_byte_mask(rows);
         if bytes.last().is_some_and(|byte| byte & !tail_mask != 0) {
             Self::Bitmap { bytes, tail_mask }
         } else {

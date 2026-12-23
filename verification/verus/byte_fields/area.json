@@ -15,7 +15,8 @@
     "rust/crates/format/src/cow_page.rs",
     "rust/crates/format/src/ipc/admission.rs",
     "rust/crates/format/src/ipc/nulls.rs",
-    "rust/crates/format/src/ipc/projection.rs"
+    "rust/crates/format/src/ipc/projection.rs",
+    "rust/crates/format/src/parquet/schema.rs"
   ],
   "flags": [
     "--no-external-by-default"

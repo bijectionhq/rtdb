@@ -68,6 +68,27 @@ proof fn empty_tail(word: u64, kept: u64, j: u64)
 
 }
 
+/// The bits of a bitmap's last byte that belong to `len` packed bits. All of them where the bits fill it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    forall|k: u8| k < 8 ==> (#[trigger] (out >> k) & 1u8 == 1u8 <==> (len % 8 == 0 || k < len % 8)),
+))]
+pub fn last_byte_mask(len: usize) -> u8 {
+    let kept = (len % 8) as u8;
+    if kept == 0 {
+        #[cfg(verus_keep_ghost)]
+        proof! { assert(forall|k: u8| k < 8 ==> #[trigger] (0xffu8 >> k) & 1u8 == 1u8) by (bit_vector); }
+        return 0xff;
+    }
+    let dropped = 8 - kept;
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(add(kept, dropped) == 8u8);
+        assert(forall|k: u8| k < 8 ==> (#[trigger] ((0xffu8 >> dropped) >> k) & 1u8 == 1u8 <==> k < kept)) by (bit_vector)
+            requires 0u8 < kept, kept < 8u8, add(kept, dropped) == 8u8;
+    }
+    0xffu8 >> dropped
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == needed(len as int)))]
 fn words_for(len: usize) -> usize {
     if len % 64 == 0 { len / 64 } else { len / 64 + 1 }
@@ -212,6 +233,11 @@ impl PackedBits {
 #[cfg(test)]
 mod tests {
     use super::PackedBits;
+
+    #[test]
+    fn the_last_byte_keeps_only_its_own_bits() {
+        assert_eq!([0, 1, 7, 8, 11].map(super::last_byte_mask), [0xff, 0b1, 0b111_1111, 0xff, 0b111]);
+    }
 
     #[test]
     fn marks_are_kept_apart_across_words() {

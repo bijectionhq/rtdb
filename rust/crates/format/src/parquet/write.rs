@@ -31,6 +31,7 @@ use crate::event::{
     EVENT_POSITION_FIELD, RETRY_HORIZON_FIELD, WRITE_ADMISSION_FIELD,
 };
 
+use super::tail::{TAIL_BYTES, footer_place};
 use super::{
     PARQUET_MAGIC, PHYSICAL_OP_FIELD, ParquetWriteOptions, RTDB_LOGICAL_SCHEMA_META_KEY,
     allocation_add, allocation_mul, invalid,
@@ -567,14 +568,8 @@ pub fn write_redacted_row_group_padded(
     if metadata.num_row_groups() != 1 {
         return Err(invalid("Expected single Row Group from redacted batch encoding"));
     }
-    let footer_len = u64::from(u32::from_le_bytes(
-        standalone[standalone.len() - 8..standalone.len() - 4]
-            .try_into()
-            .map_err(invalid)?,
-    ));
-    let footer_start = (standalone.len() as u64)
-        .checked_sub(8 + footer_len)
-        .ok_or_else(|| invalid("Encoded redacted Parquet footer exceeds buffer"))?;
+    let tail: [u8; TAIL_BYTES] = standalone[standalone.len() - TAIL_BYTES..].try_into().map_err(invalid)?;
+    let footer_start = footer_place(standalone.len() as u64, tail).map_err(invalid)?.start;
     let spans = row_group_column_spans(&metadata, footer_start)?;
     let (rg_start, rg_end, _) = spans[0];
     if rg_start != 4 {

@@ -1,0 +1,52 @@
+{
+  "summary": "A Parquet footer has a place only where the file ends in its magic and the footer it names lies between the two magics.",
+  "caller_sources": [
+    "rust/crates/format/src/parquet/mod.rs",
+    "rust/crates/format/src/parquet/read.rs",
+    "rust/crates/format/src/parquet/pages.rs",
+    "rust/crates/format/src/parquet/write.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::tail::footer_place": "rust/crates/format/src/parquet/tail.rs",
+    "proof::laws::a_footer_is_cut_from_its_file": "verification/verus/parquet_tail/laws.rs"
+  },
+  "controls": {
+    "a_footer_covers_the_magic": {
+      "defect": "A footer may cover the last byte of the magic that opens the file.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/parquet/tail.rs",
+          "find": "if start < 4 {",
+          "replace": "if start < 3 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/parquet/tail.rs",
+          "function": "footer_place",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_magic_byte_is_ignored": {
+      "defect": "The last byte of the closing magic is not read.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/parquet/tail.rs",
+          "find": " || tail[7] != 0x31",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/parquet/tail.rs",
+          "function": "footer_place",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

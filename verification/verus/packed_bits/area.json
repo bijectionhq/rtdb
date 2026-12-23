@@ -3,7 +3,9 @@
   "caller_sources": [
     "rust/crates/format/src/lib.rs",
     "rust/crates/format/src/timeseries.rs",
-    "rust/crates/format/src/trie/bloom.rs"
+    "rust/crates/format/src/trie/bloom.rs",
+    "rust/crates/format/src/ipc/canonical.rs",
+    "rust/crates/format/src/ipc/nulls.rs"
   ],
   "flags": [
     "--no-external-by-default"
@@ -17,7 +19,8 @@
     "proof::packed_bits::PackedBits::holds": "rust/crates/format/src/packed_bits.rs",
     "proof::packed_bits::PackedBits::all": "rust/crates/format/src/packed_bits.rs",
     "proof::laws::a_mark_is_found": "verification/verus/packed_bits/laws.rs",
-    "proof::laws::nothing_is_held_past_the_end": "verification/verus/packed_bits/laws.rs"
+    "proof::laws::nothing_is_held_past_the_end": "verification/verus/packed_bits/laws.rs",
+    "proof::packed_bits::last_byte_mask": "rust/crates/format/src/packed_bits.rs"
   },
   "controls": {
     "the_tail_is_kept": {
@@ -67,6 +70,23 @@
         {
           "file": "rust/crates/format/src/packed_bits.rs",
           "function": "mark",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_full_last_byte_loses_a_bit": {
+      "defect": "The mask of a full last byte drops its highest bit.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/packed_bits.rs",
+          "find": "        return 0xff;",
+          "replace": "        return 0x7f;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/packed_bits.rs",
+          "function": "last_byte_mask",
           "category": "postcondition not satisfied"
         }
       ]

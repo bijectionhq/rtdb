@@ -16,7 +16,7 @@ use parquet::file::metadata::ParquetMetaDataReader;
 use rtdb_layout::{Chunk, ChunkOf, PageLayout, Paging, ReadSeek, errors::PAGE_LAYOUT};
 use rtdb_value::error::{Anomaly, Result};
 
-use super::PARQUET_MAGIC;
+use super::{PARQUET_MAGIC, tail::footer_place};
 
 /// Cuts a Parquet file at its header, Row-Group column chunks, and footer boundaries.
 pub struct ParquetFile;
@@ -147,20 +147,12 @@ fn parquet_pages(reader: &mut dyn ReadSeek, length: u64) -> Result<PageLayout> {
     let tail: [u8; 8] = read_at(reader, length - 8, 8)?
         .try_into()
         .map_err(|_| invalid("Parquet tail"))?;
-    if &tail[4..] != PARQUET_MAGIC {
-        return Err(invalid("Parquet file has no trailing PAR1 magic"));
-    }
-    let footer_length = u64::from(u32::from_le_bytes(tail[..4].try_into().map_err(invalid)?));
-    let footer_start = length
-        .checked_sub(8 + footer_length)
-        .ok_or_else(|| invalid("Parquet footer exceeds its file"))?;
-    if footer_start < 4 {
-        return Err(invalid("Parquet footer overlaps the leading PAR1 header"));
-    }
+    let footer = footer_place(length, tail).map_err(invalid)?;
+    let footer_start = footer.start;
     let footer_bytes = read_at(
         reader,
         footer_start,
-        usize::try_from(footer_length).map_err(invalid)?,
+        usize::try_from(footer.end - footer.start).map_err(invalid)?,
     )?;
     let metadata = ParquetMetaDataReader::decode_metadata(&footer_bytes).map_err(invalid)?;
 

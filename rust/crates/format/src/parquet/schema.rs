@@ -35,6 +35,7 @@ use rtdb_columnar::IidView;
 use rtdb_value::error::Result;
 
 use crate::batch::EventBatch;
+use crate::field;
 
 use super::{
     OP_DELETE, OP_ERASE, OP_PUT, OP_REDACTED, PHYSICAL_EMPTY_STRUCT_FIELD, PHYSICAL_OP_FIELD,
@@ -661,6 +662,10 @@ fn expand_run_end_array(array: &ArrayRef) -> Result<ArrayRef> {
     arrow_select::take::take(values.as_ref(), &idx_array, None).map_err(invalid)
 }
 
+fn interval_field<const N: usize>(bytes: &mut &[u8]) -> Result<[u8; N]> {
+    field::array(bytes).ok_or_else(|| invalid("Interval binary value is shorter than its fields"))
+}
+
 fn logical_array_to_physical(logical_field: &Field, array: &ArrayRef) -> Result<ArrayRef> {
     if matches!(array.data_type(), DataType::RunEndEncoded(_, _)) {
         let expanded = expand_run_end_array(array)?;
@@ -889,9 +894,9 @@ fn physical_array_to_logical(logical_field: &Field, array: &ArrayRef) -> Result<
                 if src.is_null(row) {
                     values.push(IntervalDayTime::ZERO);
                 } else {
-                    let bytes = src.value(row);
-                    let days = i32::from_le_bytes(bytes[0..4].try_into().map_err(invalid)?);
-                    let milliseconds = i32::from_le_bytes(bytes[4..8].try_into().map_err(invalid)?);
+                    let mut bytes = src.value(row);
+                    let days = interval_field(&mut bytes).map(i32::from_le_bytes)?;
+                    let milliseconds = interval_field(&mut bytes).map(i32::from_le_bytes)?;
                     values.push(IntervalDayTime::new(days, milliseconds));
                 }
             }
@@ -913,11 +918,10 @@ fn physical_array_to_logical(logical_field: &Field, array: &ArrayRef) -> Result<
                 if src.is_null(row) {
                     values.push(IntervalMonthDayNano::ZERO);
                 } else {
-                    let bytes = src.value(row);
-                    let months = i32::from_le_bytes(bytes[0..4].try_into().map_err(invalid)?);
-                    let days = i32::from_le_bytes(bytes[4..8].try_into().map_err(invalid)?);
-                    let nanoseconds =
-                        i64::from_le_bytes(bytes[8..16].try_into().map_err(invalid)?);
+                    let mut bytes = src.value(row);
+                    let months = interval_field(&mut bytes).map(i32::from_le_bytes)?;
+                    let days = interval_field(&mut bytes).map(i32::from_le_bytes)?;
+                    let nanoseconds = interval_field(&mut bytes).map(i64::from_le_bytes)?;
                     values.push(IntervalMonthDayNano::new(months, days, nanoseconds));
                 }
             }

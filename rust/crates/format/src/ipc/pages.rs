@@ -62,8 +62,7 @@ fn arrow_pages(reader: &mut dyn ReadSeek, length: u64) -> Result<PageLayout> {
     if length < 2 * 8 + 10 { return Err(invalid("Arrow file shorter than its magic and footer length")); }
     if &read_at(reader, 0, 6)?[..] != ARROW_MAGIC { return Err(invalid("Arrow file has no leading magic")); }
     let tail: [u8; 10] = read_at(reader, length - 10, 10)?.try_into().map_err(|_| invalid("Arrow tail"))?;
-    if &tail[4..] != ARROW_MAGIC { return Err(invalid("Arrow file has no trailing magic")); }
-    let footer_length = u64::try_from(i32::from_le_bytes(tail[..4].try_into().map_err(invalid)?)).map_err(invalid)?;
+    let footer_length = arrow_ipc::reader::read_footer_length(tail).map_err(invalid)? as u64;
     let footer_start = length.checked_sub(10 + footer_length).ok_or_else(|| invalid("Arrow footer exceeds its file"))?;
     let footer_bytes = read_at(reader, footer_start, usize::try_from(footer_length).map_err(invalid)?)?;
     let footer = arrow_ipc::root_as_footer(&footer_bytes).map_err(invalid)?;

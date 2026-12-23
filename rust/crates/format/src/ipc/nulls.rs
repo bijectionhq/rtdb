@@ -4,6 +4,7 @@ use arrow_schema::{DataType, Schema, UnionMode};
 use rtdb_value::error::Result;
 use super::invalid;
 use crate::field::{self, Misfit};
+use crate::packed_bits::last_byte_mask;
 
 #[cfg(test)]
 mod tests;
@@ -135,7 +136,7 @@ impl NullCounts<'_> {
         let required = whole.checked_add(usize::from(remainder != 0)).ok_or_else(|| invalid("Arrow validity length overflow"))?;
         if bits.len() < required { return Err(invalid("Arrow validity bitmap is shorter than its field")); }
         let mut valid = bits[..whole].iter().map(|byte| byte.count_ones() as usize).sum::<usize>();
-        if remainder != 0 { valid += (bits[whole] & ((1u8 << remainder) - 1)).count_ones() as usize; }
+        if remainder != 0 { valid += (bits[whole] & last_byte_mask(length)).count_ones() as usize; }
         Ok(length - valid)
     }
 }
