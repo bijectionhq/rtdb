@@ -5,7 +5,7 @@
 //! append, and the follower replays the entry from the predecessor's head and must reach the same rows and the same head.
 //! A second follower reads each record as a build with another text analyzer wrote it, which names the statistics of a text index
 //! by another identity. It must reach the same rows, and then it takes over as the writer.
-//! A series has a table of its own kind, so its own tests cover it.
+//! The settlement of an owner counter needs a counter that has closed, so its own tests cover it.
 //!
 //! The seeded test runs many batches, and a failure names its seed. `RTDB_PAIRS_SEED=<n>` repeats that one:
 //! `RTDB_PAIRS_SEED=<n> cargo test --locked -p rtdb-tx a_seeded_run_of_batches -- --nocapture`.
@@ -15,15 +15,21 @@
 mod batches;
 
 use super::*;
-use batches::{Batch, Batches, Feature, PLACE, possible};
+use batches::{Batch, Batches, FENCE, Feature, Needs, PLACE, possible};
 use rtdb_typed::{
     erase::binding::{self, AdoptionBirth, AdoptionEvidence, DescendantBindingProbe},
-    submit::{BoundSeedPage, ExpiryEntry, LedgerRow, Lineage, Mutation, SWEEP_PRINCIPAL, Submit, Write},
+    fence::{FenceActor, FenceIssuer, FenceLineageName, FenceNamespace, FenceRegister},
+    submit::{Alternative, BoundSeedPage, ExpiryEntry, LedgerRow, Lineage, Mutation, SWEEP_PRINCIPAL, Submit, Write},
 };
 use rtdb_fold_persisted::sections::{TextEraseCorrections, TextWriteUpdates};
 use rtdb_history::admission::SchemaAdmitted;
 use rtdb_index::section::SectionKey;
 use rtdb_value::{place::row_key, schema::Schema};
+
+/// Who raises the fence and adds to the counter.
+const ACTOR: FenceActor = FenceActor::new([5; 32]);
+
+fn fence_lineage() -> FenceLineageName { FenceLineageName::new("pairs").unwrap() }
 
 /// The evidence that the writer reads from the descendant that `ops` name: it holds each unit, bound after its birth.
 fn descendant_evidence(ops: &[Mutation]) -> AdoptionEvidence {
@@ -45,6 +51,11 @@ fn followers(batch: Batch) -> &'static [Batch] {
         Batch::Bind | Batch::BindAdd => &[Batch::Rebind, Batch::Unbind],
         Batch::Attach => &[Batch::Adopt, Batch::Unbind],
         Batch::Hold => &[Batch::Lift],
+        Batch::Samples => &[Batch::Samples, Batch::EraseSamples, Batch::Samples],
+        Batch::Global => &[Batch::Global],
+        Batch::CloseGeneration => &[Batch::CloseGeneration],
+        Batch::Fence => &[Batch::Fence],
+        Batch::Count => &[Batch::Count],
         _ => &[],
     }
 }
@@ -90,10 +101,17 @@ impl Pairs {
         &mut self.batches
     }
 
-    fn submission(&mut self, ops: Vec<Mutation>) -> GuardedWrite {
+    fn submission(&mut self, ops: Vec<Mutation>) -> GuardedWrite { self.conditional(ops, None) }
+
+    fn conditional(&mut self, ops: Vec<Mutation>, alternative: Option<Alternative>) -> GuardedWrite {
         self.requests += 1;
         let holds = ops.iter().any(|op| matches!(op, Mutation::Erase(erase) if erase.hold.is_some()));
-        let request = BoundedSeats::request(self.requests, ops, DecisionVisibility::unrestricted());
+        let submit = Submit {
+            fence_lineage: ops.iter().any(|op| matches!(op, Mutation::Fence(_))).then(fence_lineage), blinding: None,
+            database_id: rtdb_value::coord::LogId::of(BoundedSeats::DATABASE).bytes(), retry_key: test_key(&[self.requests; 16]),
+            guards: Vec::new(), ops, alternative, within: None,
+        };
+        let request = GuardedWrite::adapter_admitted([8; 32], submit, DecisionVisibility::unrestricted()).with_fence_actor(Some(ACTOR));
         // The writer captures the versions of the whole family, and this family has one member.
         if holds { request.with_hold_family(Vec::new()) } else { request }
     }
@@ -182,14 +200,19 @@ impl Pairs {
         let meta = DbHead::genesis(BoundedSeats::DATABASE.0)
             .admit_schemas(SchemaAdmitted::from_single(TextEraseCorrections::NAME, TextEraseCorrections::ID), &inventory)?
             .admit_schemas(SchemaAdmitted::from_single(TextWriteUpdates::NAME, TextWriteUpdates::ID), &inventory)?;
+        let mut fences = FenceRegister::default();
+        let issuer = FenceIssuer { store_epoch: 0, generation: std::num::NonZeroU64::MIN, lineage: FENCE.lineage };
+        fences.mark_enrolled(FenceNamespace::of_lineage(ACTOR, &fence_lineage()), FENCE.lineage.ledger, issuer).unwrap();
+        fences.clear_claim_enrollments();
+        let meta = meta.with_fence_floors(fences);
         let seats = BoundedSeats::opened(meta, false).await?;
         let other = TransactState::new(seats.author.head().clone(), rtdb_budget::memory::MemoryBudget::new(4 << 20));
         let mut pairs = Self {
             seats, batches: Batches::over(run, on, Self::QUARTER), position: 1, requests: 1, ledger: Default::default(),
             other, other_build: true,
         };
-        let request = pairs.submission(Batches::define_bindings());
-        assert!(pairs.decide(&request).await?.is_some(), "the bindings have their tables");
+        let request = pairs.submission(Batches::define_shared());
+        assert!(pairs.decide(&request).await?.is_some(), "the bindings and the series have their tables");
         let subject = crate::typed::placer::place_row(pairs.seats.author.head(), &binding::table(), &Batches::subject_key())?;
         let rtdb_value::cell::Cell::At(cell) = subject else { panic!("a binding has a cell") };
         pairs.batches.cell = cell;
@@ -252,8 +275,9 @@ impl Pairs {
     /// One batch with all that follows from it. Answers whether it applied.
     async fn run(&mut self, batch: Batch) -> Result<bool> {
         let ops = self.next().ops(batch);
-        let evidence = batch.asks_a_descendant().then(|| descendant_evidence(&ops));
-        let mut request = self.submission(ops);
+        let evidence = (batch.needs() == Needs::Descendant).then(|| descendant_evidence(&ops));
+        let alternative = self.batches.alternative(batch);
+        let mut request = self.conditional(ops, alternative);
         if let Some(evidence) = evidence { request = request.with_binding_adoption(evidence); }
         let Some(writes) = self.decide(&request).await? else { return Ok(false) };
         self.batches.applied(batch);

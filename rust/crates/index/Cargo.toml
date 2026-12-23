@@ -7,7 +7,7 @@ license.workspace = true
 publish.workspace = true
 
 [features]
-# `projection::OtherBuild`, for deterministic simulation. No production build enables it.
+# `projection::OtherBuild`, for deterministic simulation and tests. No production build enables it.
 sim = []
 token-sealing = ["dep:rtdb-seal", "dep:zeroize"]
 

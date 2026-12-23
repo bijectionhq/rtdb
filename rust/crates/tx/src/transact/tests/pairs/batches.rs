@@ -8,19 +8,26 @@ use std::collections::BTreeSet;
 
 use rtdb_typed::{
     erase::{binding::{self, BindingIntent, BindingRef, BoundUnit}, hold_unit},
-    model::{ColumnDef, ColumnType, IndexDef, IndexKind, OnExpire, PlaceBy, TableDef, TableName, TextAnalyzer, TotalBound, Value},
+    fence::{FenceKey, FenceLineage, FenceValue, FenceWrite},
+    instant,
+    model::{ColumnDef, ColumnType, IndexDef, IndexKind, OnExpire, PlaceBy, TableDef, TableName, TextAnalyzer, TotalBound, ValidMode, Value},
+    owner_counter,
     submit::{
-        BoundDebit, BoundDebits, BoundDisposition, BoundGroup, BoundedAdd, EraseUnits, FieldDelta, Hold, HoldAt, Key, Mutation, PutRow,
-        RowDeadlineAddress, RowDeadlineEdit, Term,
+        Alternative, BoundDebit, BoundDebits, BoundDisposition, BoundGroup, BoundedAdd, BoundedAddGroup, Condition, EraseUnits, FieldDelta,
+        Hold, HoldAt, Key, Mutation, PutRow, RowDeadlineAddress, RowDeadlineEdit, Term,
     },
 };
-use rtdb_value::{coord::DatabaseId, labels::Visibility, place::row_key};
+use rtdb_value::{coord::DatabaseId, labels::Visibility, place::row_key, unit_digest::GenerationUnit};
 
 pub(super) const PLACE: &[u8] = b"home";
 /// The database that holds an attached unit, for the harness that has evidence of one.
 const DESCENDANT: DatabaseId = DatabaseId([3; 16]);
 const UNIT: &[u8] = b"unit/subject-of-the-pairs";
 const HOLD: &[u8] = b"hold/pairs";
+/// The unit of the samples, which only [`Batch::EraseSamples`] closes.
+const SAMPLED: &[u8] = b"unit/samples-of-the-pairs";
+/// The fence that [`Batch::Fence`] raises, in the ledger that the harness enrolls.
+pub(super) const FENCE: FenceKey = FenceKey { lineage: FenceLineage::first(DatabaseId([7; 16])), slot: 1 };
 const SUBJECT: [u8; 32] = [42; 32];
 const SUBJECTS: &[u8] = b"subjects";
 
@@ -82,17 +89,49 @@ pub(super) enum Batch {
     /// An erase under a hold, which keeps a copy of what it erases, and the erase that lifts the hold.
     Hold,
     Lift,
+    /// Adds that decide which branch runs: they fit, or they do not and the alternative puts a row.
+    AddIf,
+    AddUnless,
+    /// A named global, beside a row.
+    Global,
+    /// Samples of a series and the removal of one, beside a row, and the erase of what stands.
+    Samples,
+    EraseSamples,
+    /// The erase of one generation of a protection, which raises its floor.
+    CloseGeneration,
+    /// A raise of a fence, and an add to a counter of its actor. Each stands beside a row.
+    Fence,
+    Count,
+}
+
+/// What a decision needs that the batch does not carry.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum Needs {
+    Nothing,
+    /// The evidence of a descendant.
+    Descendant,
+    /// An authenticated actor.
+    Actor,
 }
 
 impl Batch {
-    pub(super) const ALL: [Self; 23] = [
+    pub(super) const ALL: [Self; 31] = [
         Self::Put, Self::PutTwice, Self::Delete, Self::DeleteThenPut, Self::Retract, Self::Add, Self::Delta, Self::Erase,
         Self::EraseThenPut, Self::Drop, Self::DropThenDefine, Self::EndBound, Self::StageBound, Self::StageText, Self::Arm, Self::Bind,
-        Self::BindAdd, Self::Rebind, Self::Unbind, Self::Attach, Self::Adopt, Self::Hold, Self::Lift,
+        Self::BindAdd, Self::Rebind, Self::Unbind, Self::Attach, Self::Adopt, Self::Hold, Self::Lift, Self::AddIf, Self::AddUnless,
+        Self::Global, Self::Samples, Self::EraseSamples, Self::CloseGeneration, Self::Fence, Self::Count,
     ];
 
-    /// Whether the decision needs the evidence of a descendant.
-    pub(super) fn asks_a_descendant(self) -> bool { matches!(self, Self::Attach | Self::Adopt) }
+    pub(super) fn needs(self) -> Needs {
+        match self {
+            Self::Attach | Self::Adopt => Needs::Descendant,
+            Self::Fence | Self::Count => Needs::Actor,
+            Self::Put | Self::PutTwice | Self::Delete | Self::DeleteThenPut | Self::Retract | Self::Add | Self::Delta | Self::Erase
+            | Self::EraseThenPut | Self::Drop | Self::DropThenDefine | Self::EndBound | Self::StageBound | Self::StageText | Self::Arm
+            | Self::Bind | Self::BindAdd | Self::Rebind | Self::Unbind | Self::Hold | Self::Lift | Self::AddIf | Self::AddUnless
+            | Self::Global | Self::Samples | Self::EraseSamples | Self::CloseGeneration => Needs::Nothing,
+        }
+    }
 }
 
 /// What the records so far left of the subject's unit.
@@ -117,6 +156,11 @@ pub(super) struct Batches {
     minted: u8,
     /// Whether an erase closed the unit of the rows, so no row can carry it again.
     closed: bool,
+    /// The same of the samples.
+    samples_closed: bool,
+    /// The value of the fence, and how many generations are closed.
+    raised: u64,
+    generations: u64,
     drawn: Vec<Batch>,
 }
 
@@ -131,7 +175,7 @@ impl Batches {
     pub(super) fn over(run: String, on: BTreeSet<Feature>, quarter: i64) -> Self {
         Self {
             run, on, now: 0, quarter, defined: false, expiries: BTreeSet::new(), cell: 0, subject: Subject::Vacant, minted: 0,
-            closed: false, drawn: Vec::new(),
+            closed: false, samples_closed: false, raised: 0, generations: 0, drawn: Vec::new(),
         }
     }
 
@@ -185,10 +229,32 @@ impl Batches {
     /// Defines the table.
     pub(super) fn define(&self) -> Vec<Mutation> { vec![Mutation::Define(self.definition(self.has(Feature::Bound)))] }
 
-    /// Defines the tables of the bindings, once for a database.
-    pub(super) fn define_bindings() -> Vec<Mutation> {
+    /// Defines the tables of the bindings and of the series, once for a database.
+    pub(super) fn define_shared() -> Vec<Mutation> {
+        let binary = |name: &str| ColumnDef { name: name.into(), ty: ColumnType::Binary, nullable: false, backfill: None };
+        let series = Mutation::Define(TableDef {
+            table: Self::series(), columns: vec![binary("value"), binary("label")], indexes: Vec::new(), valid_mode: ValidMode::Instant,
+            expires: true, place_by: None, domain: None,
+        });
         [binding::definition(), binding::attachment_definition()].into_iter()
-            .map(|def| Mutation::DefineGoverned { def, visibility: Visibility { column: rtdb_typed::model::PLACE.into() } }).collect()
+            .map(|def| Mutation::DefineGoverned { def, visibility: Visibility { column: rtdb_typed::model::PLACE.into() } })
+            .chain([series]).collect()
+    }
+
+    fn series() -> TableName { TableName::new("app", "samples").unwrap() }
+
+    fn sample(&self, op: instant::Op) -> Mutation {
+        Mutation::InstantSeries(instant::Edit {
+            table: Self::series(), place: PLACE.to_vec(), series_id: b"pairs".to_vec(), op, key_payload: Vec::new(), label: PLACE.to_vec(),
+        })
+    }
+
+    fn put_sample(&self, at_micros: i64) -> Mutation {
+        let units = if self.samples_closed { Default::default() } else { [SAMPLED.to_vec()].into() };
+        self.sample(instant::Op::Put(instant::Sample {
+            at_micros, accepted_micros: None, expires_after_micros: None, expires_micros: None,
+            value: at_micros.to_be_bytes().to_vec(), label: PLACE.to_vec(), units,
+        }))
     }
 
     /// The key of the subject in the table of the live bindings.
@@ -272,8 +338,22 @@ impl Batches {
             Batch::Unbind => !matches!(self.subject, Subject::Vacant),
             Batch::Adopt => matches!(self.subject, Subject::Attached(_)),
             Batch::Put | Batch::PutTwice | Batch::Delete | Batch::DeleteThenPut | Batch::Add | Batch::Delta | Batch::Erase
-            | Batch::EraseThenPut | Batch::Drop | Batch::DropThenDefine | Batch::Arm | Batch::Hold | Batch::Lift => true,
+            | Batch::EraseThenPut | Batch::Drop | Batch::DropThenDefine | Batch::Arm | Batch::Hold | Batch::Lift | Batch::AddIf
+            | Batch::AddUnless | Batch::Global | Batch::Samples | Batch::EraseSamples | Batch::CloseGeneration | Batch::Fence
+            | Batch::Count => true,
         }
+    }
+
+    /// The condition of `batch` and what runs where it is false.
+    pub(super) fn alternative(&mut self, batch: Batch) -> Option<Alternative> {
+        if !matches!(batch, Batch::AddIf | Batch::AddUnless) { return None; }
+        let Mutation::Add(mut add) = self.add(2, Vec::new()) else { unreachable!("an add") };
+        // No batch brings an amount near this one.
+        if batch == Batch::AddUnless { (add.min, add.max) = (1_000_000, 1_000_000); }
+        Some(Alternative {
+            condition: Condition::Adds(BoundedAddGroup::new(vec![add]).expect("one add that refuses an overflow")),
+            on_false: vec![self.put(2, 3, 3, false)],
+        })
     }
 
     pub(super) fn ops(&mut self, batch: Batch) -> Vec<Mutation> {
@@ -320,6 +400,32 @@ impl Batches {
             Batch::Adopt => { let unit = bound(); self.put_bound(BindingIntent::Adopt { unit, descendant: DESCENDANT }) }
             Batch::Hold => vec![Self::erase(UNIT.to_vec(), Some(Hold { id: HOLD.to_vec(), at: HoldAt::Source }))],
             Batch::Lift => vec![Self::erase(hold_unit(HOLD), None)],
+            Batch::AddIf | Batch::AddUnless => vec![self.put(1, 2, 3, false)],
+            Batch::Global => {
+                let value_digest = [self.drawn.len() as u8; 32];
+                vec![Mutation::SetGlobal { key: b"pairs".to_vec(), value_digest }, self.put(2, 3, 3, false)]
+            }
+            Batch::Samples => vec![
+                self.put_sample(self.now), self.put_sample(self.now + 1),
+                self.sample(instant::Op::Span { from: self.now, to: Some(self.now + 1) }), self.put(2, 3, 3, false),
+            ],
+            Batch::EraseSamples => vec![Self::erase(SAMPLED.to_vec(), None)],
+            Batch::CloseGeneration => {
+                vec![Self::erase(GenerationUnit { protection: SUBJECT, generation: self.generations }.to_unit(), None)]
+            }
+            Batch::Fence => vec![
+                Mutation::Fence(FenceWrite::Raise {
+                    key: FENCE, value: FenceValue::at(self.raised + 1).expect("a value above zero"), issued_under: None,
+                }),
+                self.put(2, 3, 3, false),
+            ],
+            Batch::Count => {
+                // The window ends after every run, so each add goes to one counter.
+                let window_end_micros = i64::MAX / 2;
+                let key = owner_counter::Key { window_end_micros, scope: b"pairs".to_vec() };
+                let add = owner_counter::Add { key, close_at_micros: window_end_micros + 1, amount: 2 };
+                vec![Mutation::AddOwnerCounter(add), self.put(2, 3, 3, false)]
+            }
         }
     }
 
@@ -332,9 +438,12 @@ impl Batches {
             Batch::Attach => { self.subject = Subject::Attached(self.offered()); self.minted += 1; }
             Batch::Adopt => if let Subject::Attached(unit) = self.subject { self.subject = Subject::Live(unit); },
             Batch::Unbind => self.subject = Subject::Vacant,
+            Batch::EraseSamples => self.samples_closed = true,
+            Batch::Fence => self.raised += 1,
+            Batch::CloseGeneration => self.generations += 1,
             Batch::Put | Batch::PutTwice | Batch::Delete | Batch::DeleteThenPut | Batch::Retract | Batch::Add | Batch::Delta
             | Batch::DropThenDefine | Batch::EndBound | Batch::StageBound | Batch::StageText | Batch::Arm | Batch::Rebind
-            | Batch::Lift => {}
+            | Batch::Lift | Batch::AddIf | Batch::AddUnless | Batch::Global | Batch::Samples | Batch::Count => {}
         }
     }
 }

@@ -1053,6 +1053,70 @@ async fn inherited_text_erase_replays_at_the_mask_entry_without_advancing_the_ro
     assert_eq!(documents(&replayed), 1);
 }
 
+/// A build with another text analyzer writes a fork and records a mask that corrects the statistics it holds. This build
+/// opens the same log. In the second log it counted the place under its own name, at the erase of rows that nothing had
+/// counted, so the mask corrects numbers that it never saw.
+#[tokio::test(start_paused = true)]
+async fn a_lineage_mask_of_a_build_with_another_analyzer_replays_to_the_same_rows() {
+    use rtdb_fold_persisted::{head::HeadState, persisted::history::ForkFrom};
+    use rtdb_typed::model::{ColumnDef, ColumnType, IndexDef, IndexKind, Value as CellValue};
+
+    let mut definition = adapter_definition();
+    definition.columns.push(ColumnDef { name: "text".into(), ty: ColumnType::Utf8, nullable: true, backfill: None });
+    definition.indexes.push(IndexDef {
+        name: "text".into(),
+        kind: IndexKind::Text { column: "text".into(), analyzer: Default::default(), filter_fields: Vec::new() },
+    });
+    let document = |id: &[u8]| {
+        let adapter::Mutation::Put { table, mut row } = put_unit(id, b"row", id) else { unreachable!() };
+        row.columns.insert("text".into(), adapter::Term::Value(CellValue::Utf8("fox".into())));
+        adapter::Mutation::Put { table, row }
+    };
+    let counted = |head: &HeadState| {
+        let generation = head.meta.table(&definition.table.table_ref()).unwrap().generation;
+        let key = rtdb_typed::index_projection::section_key(&definition, "text", generation).unwrap();
+        (key.clone(), move |head: &HeadState| head.meta.text_epochs(&key, ADAPTER_PLACE)
+            .map(|epochs| epochs.statistics(head.cut().basis.version(), &[]).unwrap().1.documents))
+    };
+    for (first, unseen) in [(document(b"child-only"), false), (erase_unit(b"kept"), true)] {
+        let other_build = rtdb_index::projection::OtherBuild::enter();
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let mut parent = cell.writer(DATABASE, 1).await;
+        let epoch = parent.writes().adapter_writer().await.unwrap().epoch;
+        cell.at(1_000);
+        let write = submission(&cell, &parent, 1, vec![], vec![
+            adapter::Mutation::Define(definition.clone()), document(b"gone"), document(b"kept"), document(b"stays"),
+        ]);
+        assert!(matches!(submit(&mut parent, epoch, write).await.adapter, Some(Evidence::Applied { .. })));
+        let (mut child, child_epoch) = forked_writer(&cell, &mut parent, CHILD, ForkFrom::Head).await;
+        cell.at(1_500);
+        let write = submission(&cell, &child, 2, vec![], vec![first]);
+        assert!(matches!(submit(&mut child, child_epoch, write).await.adapter, Some(Evidence::Applied { .. })));
+        end_idle_hold(&child).await;
+        cell.at(2_000);
+        let erase = submission(&cell, &parent, 42, vec![], vec![erase_unit(b"gone")]);
+        assert!(matches!(submit(&mut parent, epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
+        while child.apply_lineage_masks().await.unwrap() {}
+        let written = child.head();
+        let (other, by_other) = counted(&written);
+        assert!(by_other(&written).is_some(), "the mask corrects a count that its build holds");
+        let rows = stored_rows(&child).await;
+        drop(other_build);
+
+        let reader = cell.reader(CHILD).await;
+        let replayed = reader.head();
+        let (own, by_own) = counted(&replayed);
+        assert_ne!(own, other);
+        assert_eq!(replayed.cut(), written.cut());
+        assert_eq!(stored_rows(&reader).await, rows);
+        let ancestor = DATABASE.into_bytes();
+        assert_eq!(replayed.meta.applied_erase_mask(ancestor), written.meta.applied_erase_mask(ancestor));
+        assert_eq!(by_other(&replayed), if unseen { None } else { by_other(&written) });
+        assert_eq!(by_own(&replayed), None, "this build's next writer counts the rows");
+    }
+}
+
 #[tokio::test]
 async fn row_expiry_sweep_preserves_the_text_epoch_inside_the_drift_box() {
     use rtdb_typed::model::{ColumnDef, ColumnType, IndexDef, IndexKind, Value as CellValue};

@@ -11,7 +11,8 @@
 //   erases, row deadlines and the cancelled ones, fences, generation floors, the owner counter, instant series, the writes of
 //   unit bindings, and the pages of the seed, the sweep, the reclamation and the index expiry.
 // The batches of `transact/tests/pairs.rs`, which the model simulation shares, reach puts, adds, erases, holds, bindings, row
-// deadlines and folds. They make no global, fence, generation floor, owner counter, instant series or condition add.
+// deadlines, folds, globals, condition adds, instant series and generation floors. The pairs alone also raise fences and add to owner
+// counters, which need an actor. No batch settles an owner counter.
 use crate::gate::{may_touch, Act, Caller, Owner};
 use crate::licence::{licensed, ruling, By, Change, Occasion};
 use crate::own_write::{Ended, OwnTable, Span};
