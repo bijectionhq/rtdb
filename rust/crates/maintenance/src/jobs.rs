@@ -189,12 +189,17 @@ pub struct JobRequest {
     /// drops every version their erases name, and the writer refuses the result once any of them holds a newer entry.
     pub ledger: LedgerMark,
     /// What the writer's plan did with the files a rewrite could not account for. The worker plans the same way, and so
-    /// finds the same job.
+    /// finds the same job. A writer of a build that holds nothing back names none.
+    #[serde(default)]
     pub held: HeldKeys,
 }
 
 /// The refused files a compaction was planned around, by store key.
+///
+/// Nodes and workers of two builds meet during an upgrade. A list that the writer's build does not know is empty, which
+/// is how that writer planned, and a worker passes over a list that its own build does not know.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct HeldKeys {
     /// The files no job takes.
     pub withheld: Vec<String>,
@@ -568,6 +573,19 @@ use std::sync::Mutex;
             SectionKey { table: TableRef::new("public", "docs"), identity: [3; 32], generation: 1 }, "l01-rc-b00".into());
         assert_eq!(serde_json::from_slice::<JobRequest>(&serde_json::to_vec(&sections).unwrap()).unwrap(), sections);
         assert_eq!(sections.affinity(), request("a").affinity());
+    }
+
+    #[test]
+    fn a_worker_reads_the_request_of_a_writer_of_another_build() {
+        let mut planned = request("output");
+        planned.held.withheld = vec!["held".into()];
+        let mut wire = serde_json::to_value(&planned).unwrap();
+        wire["held"].as_object_mut().unwrap().remove("warm");
+        assert_eq!(serde_json::from_value::<JobRequest>(wire.clone()).unwrap(), planned);
+        wire["held"]["later"] = serde_json::json!(["run"]);
+        assert_eq!(serde_json::from_value::<JobRequest>(wire.clone()).unwrap(), planned);
+        wire.as_object_mut().unwrap().remove("held");
+        assert_eq!(serde_json::from_value::<JobRequest>(wire).unwrap(), request("output"));
     }
 
     #[test]

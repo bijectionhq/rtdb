@@ -169,6 +169,7 @@ rule PlanAvailableJob {
     -- The same incident then names the table, once a minute until the hour ends, whatever its files are named since.
     -- A combination that no build can merge is tried again after each hour, so the table's pruning waits and its files and read cost grow until a new build.
     -- The request carries the files left out, the files that wait for a trial, the files that do not graduate and whether the table is apart, so the worker plans the same job.
+    -- A list that a request does not hold is empty, because the writer's build planned without it, so a worker serves a writer of an earlier build during an upgrade.
     -- Roll-ups and current splits go past a file left out, as they go past a tainted file without a mask, and such a job has no horizon.
     -- A historical window never spans a file left out, and a pruning rewrite of its table waits.
     -- A roll-up that later takes such a file takes an epoch above its planning base when an earlier roll-up ended at the same position.
