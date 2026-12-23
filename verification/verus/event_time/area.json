@@ -19,7 +19,6 @@
     "proof::interval::TemporalBounds::intersects": "rust/crates/value/src/time/interval.rs",
     "proof::interval::TemporalBounds::admit_fragment": "rust/crates/value/src/time/interval.rs",
     "proof::event_position::EventPosition::coordinates": "rust/crates/value/src/time/event_position.rs",
-    "proof::event_position::EventPosition::transaction_of": "rust/crates/value/src/time/event_position.rs",
     "proof::event_position::EventPosition::written_in": "rust/crates/value/src/time/event_position.rs",
     "proof::origin_bytes::encode": "rust/crates/value/src/time/origin_bytes.rs",
     "proof::origin_bytes::ordinal": "rust/crates/value/src/time/origin_bytes.rs",
@@ -186,23 +185,6 @@
         {
           "file": "rust/crates/value/src/time/event_position.rs",
           "function": "coordinates",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "eventposition_transaction_of_confuses_some_at": {
-      "defect": "`transaction_of` answers `None` where it must answer `Some(at.transaction.0)` for `Some(at)`.",
-      "mutate": [
-        {
-          "file": "rust/crates/value/src/time/event_position.rs",
-          "find": "Some(at) => Some(at.transaction.0),\n            None => None,",
-          "replace": "Some(at) => None,\n            None => None,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/value/src/time/event_position.rs",
-          "function": "transaction_of",
           "category": "postcondition not satisfied"
         }
       ]

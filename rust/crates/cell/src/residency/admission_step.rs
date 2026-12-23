@@ -143,9 +143,10 @@ pub fn turn(held_for_another: bool, waiting: bool, queued: usize, max_queued: us
     if queued >= max_queued { Turn::Refuse } else { Turn::Join }
 }
 
-/// Whether the node has the memory and the slot of one more open database.
+/// Whether the node has the memory and the slot of one more open database: with it open, memory is left and no more are open
+/// than may be.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (memory_available > memory_per_open && open < max_open),
+    ensures out <==> memory_available - memory_per_open > 0 && open + 1 <= max_open,
 ))]
 pub fn has_room(memory_available: u64, memory_per_open: u64, open: usize, max_open: usize) -> bool {
     memory_available > memory_per_open && open < max_open

@@ -115,7 +115,11 @@ impl Line {
         match self.set { Some(set) => set < floor, None => false }
     }
 
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self.position <= position)))]
+    /// Whether a read at `position` has reached this definition. It resolves to no other.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out == Asked::Position(position).has_reached(self),
+        forall|lines: Seq<Line>, k: int| #[trigger] shown_to(lines, position, k) && lines[k] == self ==> out,
+    ))]
     pub(crate) fn reached_by(self, position: u64) -> bool {
         self.position <= position
     }

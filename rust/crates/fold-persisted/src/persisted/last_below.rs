@@ -55,9 +55,10 @@ impl<T> LastBelow<T> {
     ))]
     pub(crate) fn take(&mut self, key: u128, row: T) { self.best = Some((key, row)); }
 
-    /// What the caller keeps of the last row.
+    /// The last row, or nothing where every key is still wanted.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        out == match self.best { Some((_, row)) => Some(row), None => None },
+        out matches Some(row) ==> (self.best matches Some(held) && held.1 == row),
+        out is None ==> forall|key: u128| #[trigger] self.beats(key),
     ))]
     pub(crate) fn into_row(self) -> Option<T> {
         match self.best { Some((_, row)) => Some(row), None => None }

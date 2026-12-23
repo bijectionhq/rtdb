@@ -142,7 +142,8 @@ impl ForkCap {
 
     /// The last version at or below `through` whose rows the cut holds.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        out == if through <= self.position { through } else { self.position },
+        out <= through,
+        forall|at: u64| at <= through ==> (#[trigger] self.admits(self.system_time, at) <==> at <= out),
     ))]
     pub fn last_version(self, through: u64) -> u64 {
         if through <= self.position { through } else { self.position }

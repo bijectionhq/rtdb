@@ -124,7 +124,7 @@ impl RowVersion {
 
     /// The transaction version, or zero when the source has no recorded transaction.
     pub fn transaction_version(self) -> Version {
-        Version(event_order::transaction_version(EventPosition::transaction_of(self.position)))
+        Version(event_order::transaction_version(self.position.map(|at| at.transaction.0)))
     }
 
     /// Its order among the events of its system time: the position's ordinal, or the commit position of an event

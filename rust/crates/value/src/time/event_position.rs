@@ -32,17 +32,6 @@ impl EventPosition {
         }
     }
 
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        out == match position { Some(at) => Some(at.transaction.0), None => None },
-    ))]
-    #[allow(clippy::manual_map)] // The contract needs the explicit match.
-    pub(super) fn transaction_of(position: Option<Self>) -> Option<i64> {
-        match position {
-            Some(at) => Some(at.transaction.0),
-            None => None,
-        }
-    }
-
     /// Whether the transaction of `key` wrote the event at `position` and `system_from`. Tied transactions share a
     /// system time, so only the position tells one from its twin, and an unpositioned event names no writer.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures

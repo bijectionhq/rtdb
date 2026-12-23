@@ -113,8 +113,12 @@ pub fn pin_stays(after: Option<u64>, time: Timestamp, position: u64, cap: Timest
     }
 }
 
-/// Whether a scoped hold outlives a restore to `position`. A `foreign` basis is a version of another line.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (foreign || basis <= position)))]
+/// Whether a scoped hold outlives a restore to `position`. A `foreign` basis is a version of another line, which the restore
+/// does not touch. A hold on this line outlives it as a cursor pin at its basis does.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    foreign ==> out,
+    !foreign ==> forall|time: Timestamp, cap: Timestamp| out == #[trigger] within(Some(basis), time, position, cap),
+))]
 pub fn hold_stays(foreign: bool, basis: u64, position: u64) -> bool { foreign || basis <= position }
 
 #[cfg(test)]
