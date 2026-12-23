@@ -1,12 +1,21 @@
 //! The node checks database authority independently of Control's operator check.
+#[cfg(feature = "servers")]
 use std::sync::Arc;
+#[cfg(feature = "servers")]
 use http::HeaderMap;
+#[cfg(feature = "servers")]
 use rtdb_auth::{Authenticator, Method as AuthMethod, Principal};
+#[cfg(feature = "servers")]
 use rtdb_grpc::login::{self, Credentials};
+#[cfg(feature = "servers")]
 use rtdb_session::admission::check_attachment;
-use rtdb_value::error::{Anomaly, Result};
+#[cfg(feature = "servers")]
+use rtdb_value::error::Anomaly;
+use rtdb_value::error::Result;
+#[cfg(feature = "servers")]
 use tokio_util::sync::CancellationToken;
 
+#[cfg(feature = "servers")]
 async fn authenticate(auth: &Authenticator, headers: &HeaderMap, peer: Option<&str>) -> Option<Arc<Principal>> {
     if login::capability_chain(headers).ok()?.is_some() {
         return None;
@@ -39,6 +48,7 @@ pub(crate) fn merge_config(
     })
 }
 
+#[cfg(feature = "servers")]
 pub(crate) struct Maintenance {
     pub seats: Arc<rtdb_cell::lifecycle::seats::Seats>,
     pub server: crate::runtime::ServerHandle,
@@ -46,6 +56,7 @@ pub(crate) struct Maintenance {
     pub cold_tier_policy: Option<rtdb_maintenance::ColdTierPolicy>,
 }
 
+#[cfg(feature = "servers")]
 impl Maintenance {
     #[allow(dead_code)]
     pub(crate) fn cold_tier_policy(&self) -> Option<rtdb_maintenance::ColdTierPolicy> {
@@ -53,6 +64,7 @@ impl Maintenance {
     }
 }
 
+#[cfg(feature = "servers")]
 #[async_trait::async_trait]
 impl rtdb_adapter_server::admin::maintenance::NodeMaintenance for Maintenance {
     fn request_drain(&self) -> Result<()> {

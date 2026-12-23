@@ -437,7 +437,7 @@ Flight SQL and pgwire obtain SQL control classifications, result schemas and cur
 
 ## 10. Roots
 
-**Crates.** `rtdb-acceptance`, `rtdb-conformance`, `rtdb-deploy`, `rtdb-ffi`, `rtdb-host`, `rtdb-identity-issuer`, `rtdb-cli` (the `rtdb` binary).
+**Crates.** `rtdb-acceptance`, `rtdb-conformance`, `rtdb-deploy`, `rtdb-ffi`, `rtdb-host`, `rtdb-identity-issuer`, `rtdb-sim`, `rtdb-cli` (the `rtdb` binary).
 
 **Owns.** Roots select concrete implementations, assemble processes and provide operator and compatibility tools.
 
@@ -456,6 +456,7 @@ Flight SQL and pgwire obtain SQL control classifications, result schemas and cur
   Memory media sit behind `rtdb-host`'s `memory` feature (over `rtdb-log/memory`, the in-process keeper set on Logkeeper's production `KeeperStore`), which only `rtdb-ffi` and tests enable; their virtual-clock keepers (`MemoryMedia::simulated`, over `rtdb-log/sim` and `logkeeper-keeper/sim`) sit behind its `sim` feature, which only deterministic simulation and tests enable.
   No production build (the `rtdb` binary, `rtdb-ffi`) enables a `sim`, `test-support`, `test-fixtures`, `buggify` or `deterministic` feature, nor depends on `logkeeper-testkit` or `rtdb-typed-memory`.
 - `rtdb-identity-issuer` launches the certificate issuer with its configured identity providers and reads the create-only PoolDomain record from `rtdb-identity::issuer_records` for data-pool certificates.
+- `rtdb-sim` hosts the lean distributed CoW multiverse simulation harness (`sim_tree`) over `rtdb-host` without client-facing HTTP/gRPC/FlightSQL servers (`default-features = false, features = ["sim", "test-support"]`). No production build links it.
 - `rtdb-host::metrics` installs concrete observers and exposes their measurements to process exporters.
 - `rtdb-cli` (the `rtdb` binary) runs the process its configuration document names (`rtdb run --config FILE`) and the operator verbs.
 
@@ -463,7 +464,7 @@ Flight SQL and pgwire obtain SQL control classifications, result schemas and cur
 The only incoming edges to Roots are the exceptions below.
 
 **Allowed dependencies.** Process roots can assemble parts from every lower layer, including concrete providers.
-- `rtdb-cli`, `rtdb-ffi`, `rtdb-deploy` and the bench workspace's `rtdb-filesystem-observer` may use `rtdb-host` for shared process startup and teardown.
+- `rtdb-cli`, `rtdb-ffi`, `rtdb-deploy`, `rtdb-sim` and the bench workspace's `rtdb-filesystem-observer` may use `rtdb-host` for shared process startup and teardown.
 - The `rtdb-acceptance` test harness may use other Roots through dev-dependencies to exercise real assembly.
 - A crate's dev-dependency on itself is not an edge: it only turns on the crate's own features (such as `test-support`) for its integration tests, which Cargo builds without `cfg(test)`, so the checker exempts exactly that self dev-dependency and nothing else.
 

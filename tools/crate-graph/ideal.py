@@ -25,14 +25,14 @@ BANDS = {
     'Control plane': 'cell-records cell-membership cell-due cell pool-feed',
     'Data plane': 'auth session',
     'Protocols': 'adapter-api adapter-server flight-sql grpc native-api pgwire xtdb-wire',
-    'Roots': 'acceptance conformance deploy ffi host identity-issuer cli',
+    'Roots': 'acceptance conformance deploy ffi host identity-issuer sim cli',
 }
 MAP = {f'rtdb-{crate}': band for band, crates in BANDS.items() for crate in crates.split()}
 BAND_RANK = {band: number for number, band in enumerate(BANDS)}
 
 BACKENDS = {'azure', 'gcs', 's3', 'store-fs'}
 TEST_SUPPORT = set()
-TEST_ROOTS = {'acceptance'}
+TEST_ROOTS = {'acceptance', 'sim'}
 UPWARD_TEST_USES = set()
 PLUGINS = {'sql-indexes'}
 QUERY_CORE = set(BANDS['Query engine'].split()) - {'sql', 'xtql', 'resolve'} - PLUGINS
@@ -97,6 +97,7 @@ USES = {
     'native-api': 'grpc keys tx',
     'deploy': 'host',
     'ffi': 'deploy host',
+    'sim': 'host',
     'cli': 'deploy host',
 }
 USES = {crate: set(deps.split()) for crate, deps in USES.items()}

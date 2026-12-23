@@ -16,10 +16,15 @@ use rtdb_cell_due::due_store::DueStore;
 use rtdb_identity::{NodeIdentity, Standing, network_caps::{self, CachePeer, JobClient, MemberContext, MemberRoute}};
 use crate::driver::{Addresses, HostDriver, Supervision};
 use crate::handle::{HostHandle, NodeParts};
-use crate::providers::{DomainMedia, IngressProviders, Keys, NodeProviders, OpenedObjects, StorageMedia};
+#[cfg(feature = "servers")]
+use crate::providers::IngressProviders;
+use crate::providers::{DomainMedia, Keys, NodeProviders, OpenedObjects, StorageMedia};
 use crate::database_runtime::{self, Installation};
-use crate::spec::{IngressSections, NodeSections};
+#[cfg(feature = "servers")]
+use crate::spec::IngressSections;
+use crate::spec::NodeSections;
 use crate::logkeeper_logs::LogkeeperLogs;
+#[cfg(feature = "servers")]
 use crate::read_demand::{PoolReadDemand, ReadPlace, register_pool_read_demand};
 use crate::{HostedOptions, ServerDriver, config::{NodeConfiguration, PeerCacheSettings}};
 use rtdb_read_tiers::DiskCache;
@@ -35,22 +40,37 @@ use {rtdb_value::error::{Anomaly, Result}, rtdb_keys::lineage::LineageSecrets};
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 
-use rtdb_cell::agent::{Agent, AgentOptions, AgentParts, mover::{AdapterOrigin, AdapterWriter}, pool_acts::PoolActs, residency::WakeKind};
+#[cfg(feature = "servers")]
+use rtdb_cell::agent::mover::{AdapterOrigin, AdapterWriter};
+#[cfg(feature = "servers")]
+use rtdb_cell::agent::residency::WakeKind;
+use rtdb_cell::agent::{Agent, AgentOptions, AgentParts, pool_acts::PoolActs};
+#[cfg(feature = "servers")]
 use rtdb_cell::lifecycle::desk::LifecycleDesk;
+#[cfg(feature = "servers")]
 use rtdb_adapter_server::cell::{
     heads::{collaborators::CellHeadsCollaborators, route::{NodeHeads, PoolWatch}},
     lifecycle::PoolLifecycle,
 };
+#[cfg(feature = "servers")]
 use rtdb_cell_membership::routing::CellRouter;
 use rtdb_cell_membership::membership::{Membership, MembershipClient};
+#[cfg(feature = "servers")]
 use rtdb_cell::edge::front::{Front, GrpcIngress, PgwireIngress};
+#[cfg(feature = "servers")]
 use rtdb_cell::edge::ingress::Splice;
+#[cfg(feature = "servers")]
 use rtdb_cell::head_access::{RemoteIdleBeacon, SealedChangesReader};
 use rtdb_cell::peer::{Dialer, advertised, idle_owner::IdleOwnerProtocol};
+#[cfg(feature = "servers")]
 use rtdb_cell::pool_reads::HomeRoute;
-use rtdb_cell::peer::node::{AdapterIngress, NodeHandler};
+#[cfg(feature = "servers")]
+use rtdb_cell::peer::node::AdapterIngress;
+use rtdb_cell::peer::node::NodeHandler;
 use rtdb_cell::peer::pool_dues::{AskedWindows, PeerPoolDues};
-use rtdb_net::{NetAddress, NetStream, Network};
+#[cfg(feature = "servers")]
+use rtdb_net::{NetAddress, NetStream};
+use rtdb_net::Network;
 use rtdb_cell::zone_peers;
 
 /// How long a node's drain may take: inside ECS's `stopTimeout = 90` (SPEC §5.5).
@@ -454,6 +474,7 @@ struct NodeSettings {
     follower_read_target: std::num::NonZeroU32,
 }
 
+#[cfg(feature = "servers")]
 struct PoolAdapter {
     pool: String,
     memory: Arc<MemoryBudget>,
@@ -465,12 +486,14 @@ struct PoolAdapter {
     wall: Arc<dyn logkeeper_contract::effects::WallClock>,
 }
 
+#[cfg(feature = "servers")]
 impl std::fmt::Debug for PoolAdapter {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter.debug_struct("PoolAdapter").field("pool", &self.pool).finish_non_exhaustive()
     }
 }
 
+#[cfg(feature = "servers")]
 impl PoolAdapter {
     fn agent(&self) -> Result<Arc<Agent>> {
         self.agent.get().and_then(std::sync::Weak::upgrade)
@@ -478,6 +501,7 @@ impl PoolAdapter {
     }
 }
 
+#[cfg(feature = "servers")]
 #[async_trait::async_trait]
 impl rtdb_adapter_server::data::adapter::AdapterIngress for PoolAdapter {
     fn pool(&self) -> &str { &self.pool }
@@ -563,6 +587,7 @@ impl rtdb_adapter_server::data::adapter::AdapterIngress for PoolAdapter {
     }
 }
 
+#[cfg(feature = "servers")]
 #[async_trait::async_trait]
 impl rtdb_adapter_server::data::adapter::FamilyMemberRouting for PoolAdapter {
     async fn member_read_skew(&self, member: rtdb_value::coord::DatabaseId) -> Result<Option<std::time::Duration>> {
@@ -638,6 +663,7 @@ impl rtdb_adapter_server::data::adapter::FamilyMemberRouting for PoolAdapter {
     }
 }
 
+#[cfg(feature = "servers")]
 #[async_trait::async_trait]
 impl rtdb_adapter_server::data::adapter::ReadIndexRouting for PoolAdapter {
     fn has_read_followers(&self) -> bool {
@@ -660,6 +686,7 @@ impl rtdb_adapter_server::data::adapter::ReadIndexRouting for PoolAdapter {
 
 /// The serving attachment of `db_id`'s followed handle for the bounded read `read`, scoped to the capabilities of
 /// `pool` that cover its birth feed key.
+#[cfg(feature = "servers")]
 pub(crate) async fn followed_attachment(
     reads: &rtdb_cell::pool_reads::PoolReads, db_id: rtdb_value::coord::DatabaseId,
     read: &rtdb_database::ReplicaRead, pool: &str, memory: &Arc<MemoryBudget>,
@@ -673,7 +700,9 @@ pub(crate) async fn followed_attachment(
     ))
 }
 
+#[cfg(feature = "servers")]
 struct PoolPgwire(rtdb_pgwire::ServerHandle);
+#[cfg(feature = "servers")]
 impl PgwireIngress for PoolPgwire {
     fn client(&self, stream: NetStream) -> Result<()> {
         self.0.serve_connection(stream)
@@ -681,8 +710,10 @@ impl PgwireIngress for PoolPgwire {
 }
 
 /// The node's gRPC listener, as its client front, its peer relay and the cell ingress reach it.
+#[cfg(feature = "servers")]
 pub(crate) struct PoolGrpc(pub(crate) rtdb_grpc::server::ServerHandle);
 
+#[cfg(feature = "servers")]
 impl GrpcIngress for PoolGrpc {
     fn client(&self, stream: NetStream) -> Result<()> {
         let peer = stream.peer_addr().as_tcp();
@@ -691,6 +722,7 @@ impl GrpcIngress for PoolGrpc {
     }
 }
 
+#[cfg(feature = "servers")]
 impl AdapterIngress for PoolGrpc {
     fn peer(&self, stream: rtdb_net::NetStream, proof: rtdb_crypto::ConnectionProof, remote: Option<SocketAddr>) -> Result<()> {
         self.0.accept_pool_relay(stream, proof, remote)
@@ -698,6 +730,32 @@ impl AdapterIngress for PoolGrpc {
 
     fn accept_cell_ingress(&self, stream: NetStream, pool: rtdb_domain::names::PoolName) -> Result<()> {
         self.0.accept_cell_ingress(stream, pool)
+    }
+}
+
+#[cfg(not(feature = "servers"))]
+struct CellTrustRoots {
+    cell: String,
+    roots: Arc<rtdb_trust::trust_roots::TrustRootFreshness>,
+}
+
+#[cfg(not(feature = "servers"))]
+#[async_trait::async_trait]
+impl rtdb_auth::TrustRootLookup for CellTrustRoots {
+    async fn roots_for(
+        &self, cell: &str, versions: rtdb_trust::capability::RootVersions,
+    ) -> Result<Arc<rtdb_trust::trust_roots::TrustRootFreshness>> {
+        if cell != self.cell {
+            return Err(rtdb_trust::trust_roots::unavailable());
+        }
+        self.roots.for_version(versions).await
+    }
+
+    fn configured_position(&self, cell: &str, digest: &[u8; 32]) -> Result<rtdb_domain::admission::AuthorityPosition> {
+        if cell != self.cell {
+            return Err(rtdb_trust::trust_roots::unavailable());
+        }
+        self.roots.observed()?.configured_position(digest)
     }
 }
 
@@ -727,14 +785,28 @@ pub(crate) async fn start_node(sections: NodeSections, providers: NodeProviders,
     let runtime = database_runtime::install();
     let region = region_recovery.as_ref().map(|recovery| Arc::clone(&recovery.writer));
     let enrollment = region.clone().map(|region| region as Arc<dyn rtdb_log::database_scope::CellWriteFence>);
+    #[cfg(feature = "servers")]
+    let revision = rtdb_adapter_server::verbs::capabilities().revision;
+    #[cfg(not(feature = "servers"))]
+    let revision = option_env!("RTDB_REVISION").unwrap_or_default().to_owned();
     let admission = Arc::new(rtdb_cell::store_admission::StoreAdmission::new(
-        registers.control_records(), cell.clone(), rtdb_adapter_server::verbs::capabilities().revision,
+        registers.control_records(), cell.clone(), revision,
         Arc::clone(effects.monotonic()), enrollment,
     ));
     let stateless_analytical = configuration.is_stateless_analytical_reader();
+    #[cfg(feature = "servers")]
     let readers = stateless_analytical.then(|| {
         crate::follower::served_by_pool(&network, &identity, &effects, records.clone(), &cell, &pool)
     }).transpose()?;
+    #[cfg(not(feature = "servers"))]
+    let readers: Option<Arc<rtdb_cell::peer::served_claims::ServedByPool>> = if stateless_analytical {
+        return Err(Anomaly::from_code(
+            crate::errors::NOT_SERVING,
+            "Stateless analytical reader nodes require the rtdb-host `servers` feature",
+        ));
+    } else {
+        None
+    };
     let logs = LogkeeperLogs::over(&identity, &domain.storage.domain, log, heads, records, limits, scale, keeper_verifier, segment_keys,
         Arc::clone(&domain.storage.key_home.home), domain.storage.recovery_history.clone(),
         Some(admission.clone() as Arc<dyn rtdb_log::database_scope::CellWriteFence>),
@@ -782,7 +854,15 @@ pub(crate) async fn start_node(sections: NodeSections, providers: NodeProviders,
         pool_limits, pool_class, follower_read_target,
     };
     let (handle, mut driver) = if stateless_analytical {
-        stateless_analytical_node(settings, domain, supervision).await?
+        #[cfg(feature = "servers")]
+        { stateless_analytical_node(settings, domain, supervision).await? }
+        #[cfg(not(feature = "servers"))]
+        {
+            return Err(Anomaly::from_code(
+                crate::errors::NOT_SERVING,
+                "Stateless analytical reader nodes require the rtdb-host `servers` feature",
+            ));
+        }
     } else {
         // Followers and stateless readers share the log constructor but
         // never own regional key repair.
@@ -870,10 +950,12 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
         rtdb_cell_records::timing::wall_millis(effects.wall().as_ref()),
         "grpc+tls",
     );
+    #[cfg(feature = "servers")]
     let pool_envelope = rtdb_cell_membership::pool_envelope::PoolEnvelopeSource::new(
         pool.clone(), settings.pool_limits, Arc::clone(&membership), Arc::clone(effects.wall()),
     );
     let lifecycle_acts = Arc::new(PoolActs::new(settings.network.clone(), &settings.identity, Arc::clone(effects.wall()))?);
+    #[cfg(feature = "servers")]
     let desk = Arc::new(LifecycleDesk::new(
         &effects,
         rtdb_store::register::Cell::new(settings.identity.scope().cell.to_string()),
@@ -883,14 +965,18 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
         lifecycle_acts.clone(),
         storage_configuration.domain_storage.legal_erasure_bound,
     ));
+    #[cfg(feature = "servers")]
     let demand = Arc::new(PoolReadDemand::new(effects.monotonic().now(), settings.follower_read_target, settings.agent.admission.max_open));
+    #[cfg(feature = "servers")]
     let qos = rtdb_budget::qos::SharedQosGovernor::new(
         rtdb_budget::qos::ResourceCapacities::for_memory(settings.memory.limit_bytes() as u64),
     );
+    #[cfg(feature = "servers")]
     let adapter = Arc::new(PoolAdapter {
         pool: pool.as_str().to_owned(), memory: Arc::clone(&settings.memory), qos, agent: Default::default(), demand: Arc::clone(&demand),
         monotonic: Arc::clone(effects.monotonic()), wall: Arc::clone(effects.wall()),
     });
+    #[cfg(feature = "servers")]
     let successor = Arc::new(rtdb_cell::handoff::HandToSuccessor::new(
         settings.network.clone(), &settings.identity, Arc::clone(&membership), Arc::clone(effects.wall()),
     )?);
@@ -899,11 +985,17 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
         rtdb_cell::peer::Dialer::new(settings.network.clone(), settings.identity.clone(), rtdb_cell_records::timing::ACT_TIMEOUT, Arc::clone(effects.wall()))?,
         Arc::clone(effects.wall()),
     ));
+    #[cfg(feature = "servers")]
     let lifecycle = Arc::new(PoolLifecycle::with_replication(
         desk, pool.clone(), Arc::clone(effects.wall()), control_lifecycle.clone(), settings.runtime.frame_facts(),
         settings.own_log.verifier.replication(),
     ));
-    settings.configuration = settings.configuration.with_adapter_lifecycle(lifecycle.clone());
+    #[cfg(feature = "servers")]
+    {
+        settings.configuration = settings.configuration.with_adapter_lifecycle(lifecycle.clone());
+    }
+    #[cfg(not(feature = "servers"))]
+    let _ = (settings.pool_limits, settings.history_policy, settings.follower_read_target, &settings.access, &settings.client_tls, settings.client);
     let session_state = session_state_keyring(&domain.session_state).await?;
     let key_home = domain.storage.key_home.clone();
     let opened = domain.storage.opened.clone();
@@ -949,6 +1041,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
                 // SHARD-v2 R59: the cell's per-database quota, as the node is configured, backstops the U its databases open under;
                 // a node configured otherwise starts nothing. Each database's writer open checks it again (`open_writer`).
                 rtdb_log::backstop(own_log.limits.quota_bytes, opener.settings().limits.unpublished_bytes)?;
+                #[cfg(feature = "servers")]
                 let demand_registration = (
                     register_pool_read_demand(metrics, &cell, &pool, Arc::clone(&demand))?,
                     own_log.append_capacity().map(|capacity| {
@@ -959,15 +1052,24 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
                     crate::metrics::register_root_sizes(metrics, Arc::clone(opener.root_sizes()))?,
                     own_log.wall_gap().map(|gap| crate::metrics::register_wall_gap(metrics, Arc::clone(gap))).transpose()?,
                 );
+                #[cfg(not(feature = "servers"))]
+                let demand_registration = (
+                    own_log.append_capacity().map(|capacity| {
+                        crate::logkeeper_logs::register_append_metrics(metrics, &cell, &pool, Arc::clone(capacity))
+                    }).transpose()?,
+                    crate::metrics::register_writer_key(metrics, Arc::clone(&settings.log_client))?,
+                    crate::metrics::register_destroyed_store_answers(metrics)?,
+                    own_log.wall_gap().map(|gap| crate::metrics::register_wall_gap(metrics, Arc::clone(gap))).transpose()?,
+                );
+                #[cfg(feature = "servers")]
                 let seal_history = rtdb_cell_records::seal_history::SealHistory::new(
                     opener.buffers().object_store().clone(), opener.domain_name().into(),
                 );
+                #[cfg(feature = "servers")]
                 let footprint_inventory = rtdb_cell::head_access::FootprintInventory::new(opener.clone());
+                #[cfg(feature = "servers")]
                 let fork_filter_reader = rtdb_cell::head_access::ForkFilterReader::new(pool.clone(), opener.clone());
                 let databases = rtdb_cell::databases::writer_databases(opener, collection, jobs, Arc::clone(&membership));
-                let route = Arc::new(HomeRoute::new(pool.clone(), own_log.clone(), settings.registers.control_records(), Arc::clone(effects.wall())));
-                let dial = Dialer::new(settings.network.clone(), settings.identity.clone(), Duration::from_secs(10), Arc::clone(effects.wall()))?;
-                let beacon = Arc::new(RemoteIdleBeacon::new(route, dial));
                 // The node's one cut-view opener: retained-history reads, family member reads and every other one-off read
                 // share its floor, mask admission and `views-full` bound (`CutView` CV0, CV4).
                 let views = rtdb_cell::cut_views::CutViews::new(
@@ -976,22 +1078,39 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
                     usize::try_from(databases.opener().settings().cache_bytes).unwrap_or(usize::MAX),
                     settings.agent.admission.max_open,
                 );
-                let reader = SealedChangesReader::new(views.clone()).with_idle_beacon(beacon);
-                let heads = NodeHeads::new(settings.access, settings.runtime.frame_facts(), CellHeadsCollaborators {
-                    pool_watch: Some(PoolWatch::new(
-                        pool.to_string(), Arc::clone(effects.monotonic()), Arc::clone(effects.wall()), roots.freshness(),
-                    )),
-                    seal_history: Some(seal_history),
-                    fork_filter_reader: Some(fork_filter_reader),
-                    sealed_changes_reader: Some(reader),
-                    footprint_inventory: Some(footprint_inventory),
-                    pool_envelope: Some(pool_envelope),
-                    incidents: Some(incidents),
-                    census_client_roots: configuration.census_client_roots.clone(),
-                });
-                configuration.adapter_heads = Some(Arc::clone(&heads));
-                configuration.cell_trust = Some(crate::config::CellTrust { realm, roots: heads.clone() });
+                #[cfg(feature = "servers")]
+                let heads = {
+                    let route = Arc::new(HomeRoute::new(pool.clone(), own_log.clone(), settings.registers.control_records(), Arc::clone(effects.wall())));
+                    let dial = Dialer::new(settings.network.clone(), settings.identity.clone(), Duration::from_secs(10), Arc::clone(effects.wall()))?;
+                    let beacon = Arc::new(RemoteIdleBeacon::new(route, dial));
+                    let reader = SealedChangesReader::new(views.clone()).with_idle_beacon(beacon);
+                    let heads = NodeHeads::new(settings.access, settings.runtime.frame_facts(), CellHeadsCollaborators {
+                        pool_watch: Some(PoolWatch::new(
+                            pool.to_string(), Arc::clone(effects.monotonic()), Arc::clone(effects.wall()), roots.freshness(),
+                        )),
+                        seal_history: Some(seal_history),
+                        fork_filter_reader: Some(fork_filter_reader),
+                        sealed_changes_reader: Some(reader),
+                        footprint_inventory: Some(footprint_inventory),
+                        pool_envelope: Some(pool_envelope),
+                        incidents: Some(incidents),
+                        census_client_roots: configuration.census_client_roots.clone(),
+                    });
+                    configuration.adapter_heads = Some(Arc::clone(&heads));
+                    configuration.cell_trust = Some(crate::config::CellTrust { realm, roots: heads.clone() });
+                    heads
+                };
+                #[cfg(not(feature = "servers"))]
+                let heads = {
+                    let trust_roots = roots.freshness();
+                    configuration.cell_trust = Some(crate::config::CellTrust {
+                        realm: realm.clone(),
+                        roots: Arc::new(CellTrustRoots { cell: realm.as_str().to_owned(), roots: Arc::clone(&trust_roots) }),
+                    });
+                    trust_roots
+                };
                 let placed = HostedOptions {
+                    #[cfg(feature = "servers")]
                     pool_data: Some(rtdb_adapter_server::data::service::PoolData {
                         ingress: adapter.clone(), heads: Arc::clone(&heads), successor: Some(successor),
                     }),
@@ -1007,10 +1126,13 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
                 Ok((placed, (heads, databases, roots, demand_registration, (units, families), cold_tier_policy, views)))
             },
         )).await?;
+    #[cfg(feature = "servers")]
     let pgwire = server.pgwire().map(|handle| Arc::new(PoolPgwire(handle.clone())) as Arc<dyn PgwireIngress>);
+    #[cfg(feature = "servers")]
     let grpc = server.grpc().map(|handle| Arc::new(PoolGrpc(handle.clone())));
     let peer = settings.network.bind(settings.peer.into()).await?;
     let peer_address = peer.local_addr();
+    #[cfg(feature = "servers")]
     let client = if pgwire.is_some() || grpc.is_some() {
         let client_bind = match peer_address.as_memory() {
             Some(name) => NetAddress::memory(format!("{name}-client")),
@@ -1020,10 +1142,18 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
     } else {
         None
     };
+    #[cfg(feature = "servers")]
     let local = match &settings.local {
         Some(local) => Some(crate::local_listener::bind(local, &server, &settings.network, &storage_configuration, effects.monotonic()).await?),
         None => None,
     };
+    #[cfg(not(feature = "servers"))]
+    if settings.local.is_some() {
+        return Err(Anomaly::from_code(
+            crate::errors::NOT_SERVING,
+            "Local plaintext listeners require the rtdb-host `servers` feature",
+        ));
+    }
     let addr = advertised(&peer_address, settings.advertise_host.as_deref())?;
     let registers = settings.registers.clone();
     let Supervision { mut driver, commands, lifecycle: host_lifecycle } = supervision;
@@ -1033,6 +1163,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
         let cancellation = cancellation.clone();
         driver.spawn(async move { roots.follow(cancellation).await; Ok(()) });
     }
+    #[cfg(feature = "servers")]
     {
         let routes = heads.route_view_follower();
         let clock = Arc::clone(effects.monotonic());
@@ -1052,8 +1183,11 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
     // The disk cache's lifetime orders this node in `rank`, and the zone's peers read its cache over mTLS.
     let mut agent_options = settings.agent;
     let mut member_routes = Vec::new();
-    agent_options.client = client.as_ref()
-        .map(|client| advertised(&client.local_addr(), settings.advertise_host.as_deref())).transpose()?;
+    #[cfg(feature = "servers")]
+    {
+        agent_options.client = client.as_ref()
+            .map(|client| advertised(&client.local_addr(), settings.advertise_host.as_deref())).transpose()?;
+    }
     if let (Some(cache), Some(root)) = (server.disk_cache().cloned(), cache_root) {
         let lifetime = zone_peers::cache_lifetime(&root, effects.entropy().as_ref())?;
         agent_options.cache = Some(lifetime.as_uuid().hyphenated().to_string());
@@ -1069,7 +1203,13 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
         }
     }
     let attachments = server.node().clone();
-    let read_clock = Arc::clone(effects.monotonic());
+    #[cfg(feature = "servers")]
+    let read_placement = {
+        let read_clock = Arc::clone(effects.monotonic());
+        Some(Arc::new(move || demand.placement(read_clock.now())) as Arc<dyn Fn() -> rtdb_cell_records::records::ReadPlacement + Send + Sync>)
+    };
+    #[cfg(not(feature = "servers"))]
+    let read_placement = None;
     let agent = Agent::new(AgentParts {
         network: settings.network.clone(),
         job_client: network_caps::bind(JobClient, &settings.network, &MemberContext {
@@ -1082,19 +1222,30 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
         attachments: Arc::new(attachments), addr: addr.clone(), standing: settings.standing,
         store_admitted: settings.store_admitted,
         options: agent_options,
-        read_placement: Some(Arc::new(move || demand.placement(read_clock.now()))),
+        read_placement,
         views,
     }).await?;
+    #[cfg(feature = "servers")]
     let _ = adapter.agent.set(Arc::downgrade(&agent));
     agent.bind_pool_acts(&lifecycle_acts);
-    heads.access().install_owner_time_seats(agent.seats());
-    heads.access().install_pool_reads(agent.residency().reads());
+    #[cfg(feature = "servers")]
+    {
+        heads.access().install_owner_time_seats(agent.seats());
+        heads.access().install_pool_reads(agent.residency().reads());
+    }
     {
         let (registers, pool, node) = (registers.clone(), agent.pool().clone(), rtdb_store::register::NodeId::new(agent.node_id()));
+        #[cfg(feature = "servers")]
         let addresses = Addresses {
             operator: None, peer: Some(peer_address), client: client.as_ref().map(|client| client.local_addr()),
             local_pgwire: local.as_ref().and_then(|local| local.pgwire_address()),
             local_grpc: local.as_ref().and_then(|local| local.grpc_address()),
+            node: Some(agent.node_id().to_owned()), ..Addresses::default()
+        };
+        #[cfg(not(feature = "servers"))]
+        let addresses = Addresses {
+            operator: None, peer: Some(peer_address), client: None,
+            local_pgwire: None, local_grpc: None,
             node: Some(agent.node_id().to_owned()), ..Addresses::default()
         };
         let monotonic = Arc::clone(effects.monotonic());
@@ -1127,10 +1278,12 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
     driver.spawn(server_driver.run());
     { let agent = Arc::clone(&agent); let cancellation = cancellation.clone(); driver.watch(async move { agent.watch(cancellation).await }); }
     { let agent = Arc::clone(&agent); let cancellation = cancellation.clone(); driver.spawn(async move { agent.run(cancellation).await; Ok(()) }); }
+    #[cfg(feature = "servers")]
     if let Some(client) = client {
         let front = Arc::new(Front { pool: pool.as_str().to_owned(), tls: settings.client_tls, pgwire, grpc: grpc.clone().map(|grpc| grpc as Arc<dyn GrpcIngress>) });
         driver.spawn(rtdb_cell::edge::front::serve(client, front, effects.monotonic().clone(), cancellation.clone()));
     }
+    #[cfg(feature = "servers")]
     if let Some(local) = local {
         for accept in local.serve(Arc::clone(server.node().memory()), cancellation.clone()) { driver.spawn(accept); }
     }
@@ -1175,8 +1328,16 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
         }
         _ => (None, None),
     };
-    let heads = Arc::clone(&heads);
-    let roots_rotated = Arc::new(move |version| heads.roots_rotated(version));
+    #[cfg(feature = "servers")]
+    let roots_rotated = {
+        let heads = Arc::clone(&heads);
+        Arc::new(move |version| heads.roots_rotated(version))
+    };
+    #[cfg(not(feature = "servers"))]
+    let roots_rotated = {
+        let _ = (&heads, cold_tier_policy);
+        Arc::new(|_: u64| {})
+    };
     {
         let directory = Arc::clone(&analytical_directory);
         let membership = Arc::clone(&membership);
@@ -1204,6 +1365,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
         node: agent.clone(), records: registers.control_records(), wall: Arc::clone(effects.wall()),
         extension_protocols: vec![
             Arc::new(IdleOwnerProtocol::new(Arc::clone(&agent))),
+            #[cfg(feature = "servers")]
             Arc::new(rtdb_adapter_server::admin::maintenance::Maintenance {
                 agent: Arc::clone(&agent),
                 host: Arc::new(crate::maintenance::Maintenance {
@@ -1213,7 +1375,11 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
             }),
         ],
         member_routes,
-        grpc: grpc.map(|grpc| grpc as Arc<dyn AdapterIngress>), roots_rotated, membership, partner, images,
+        #[cfg(feature = "servers")]
+        grpc: grpc.map(|grpc| grpc as Arc<dyn AdapterIngress>),
+        #[cfg(not(feature = "servers"))]
+        grpc: None,
+        roots_rotated, membership, partner, images,
         served: settings.own_log.clone(),
         pool_keks: settings.pool_keks,
         asked: AskedWindows::new(Arc::clone(effects.monotonic())),
@@ -1238,7 +1404,12 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
         crate::metrics::register_pending_retirements(server.metric_registry(), Arc::clone(agent.pending_retirements()))?,
         crate::metrics::register_untaken_jobs(server.metric_registry(), Arc::clone(agent.untaken_jobs()))?,
     ));
-    let handle = HostHandle::new(commands, host_lifecycle, Some(NodeParts { server, agent, lifecycle, registers }));
+    let handle = HostHandle::new(commands, host_lifecycle, Some(NodeParts {
+        server, agent,
+        #[cfg(feature = "servers")]
+        lifecycle,
+        registers,
+    }));
     Ok((handle, driver))
 }
 
@@ -1247,6 +1418,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
 /// from a cut view `views` opens for that read alone, so the reader keeps no followed database and runs no replica
 /// task. The view's permit is held through delivery of the reply stream, so the reader's views stay within
 /// `admission.max_open`.
+#[cfg(feature = "servers")]
 struct StatelessAnalyticalAdapter {
     node: rtdb_store::register::NodeId,
     pool: String,
@@ -1254,6 +1426,7 @@ struct StatelessAnalyticalAdapter {
     views: std::sync::OnceLock<rtdb_cell::cut_views::CutViews>,
 }
 
+#[cfg(feature = "servers")]
 impl StatelessAnalyticalAdapter {
     fn new(
         node: rtdb_store::register::NodeId,
@@ -1266,6 +1439,7 @@ impl StatelessAnalyticalAdapter {
 
 /// Passive Object bridging `rtdb-session::StatelessAnalyticalPort` onto `CutViews`
 /// and `PoolReads` for disaggregated `StatelessReader` Flight SQL nodes.
+#[cfg(feature = "servers")]
 struct PoolStatelessAnalyticalPort {
     cell: rtdb_domain::names::CellName,
     pool: rtdb_domain::names::PoolName,
@@ -1275,6 +1449,7 @@ struct PoolStatelessAnalyticalPort {
     wall: Arc<dyn logkeeper_contract::effects::WallClock>,
 }
 
+#[cfg(feature = "servers")]
 impl std::fmt::Debug for PoolStatelessAnalyticalPort {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter
@@ -1285,6 +1460,7 @@ impl std::fmt::Debug for PoolStatelessAnalyticalPort {
     }
 }
 
+#[cfg(feature = "servers")]
 #[async_trait::async_trait]
 impl rtdb_session::StatelessAnalyticalPort for PoolStatelessAnalyticalPort {
     async fn admit_database(
@@ -1381,12 +1557,14 @@ impl rtdb_session::StatelessAnalyticalPort for PoolStatelessAnalyticalPort {
     }
 }
 
+#[cfg(feature = "servers")]
 impl std::fmt::Debug for StatelessAnalyticalAdapter {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter.debug_struct("StatelessAnalyticalAdapter").field("pool", &self.pool).finish_non_exhaustive()
     }
 }
 
+#[cfg(feature = "servers")]
 #[async_trait::async_trait]
 impl rtdb_adapter_server::data::adapter::AdapterIngress for StatelessAnalyticalAdapter {
     fn pool(&self) -> &str { &self.pool }
@@ -1442,6 +1620,7 @@ impl rtdb_adapter_server::data::adapter::AdapterIngress for StatelessAnalyticalA
 /// opens the node in `ServingRole::StatelessAnalytical`, configures `FlightTransport` in `StatelessReader` mode
 /// under an isolated analytical `MemoryBudget` + `rtdb-read-tiers` cache, and starts zero writer tenures,
 /// zero Logkeeper write seats, and zero compaction or reclaim loops.
+#[cfg(feature = "servers")]
 async fn stateless_analytical_node(
     mut settings: NodeSettings, domain: DomainMedia, supervision: Supervision,
 ) -> Result<(HostHandle, HostDriver)> {
@@ -1685,6 +1864,7 @@ const DEFAULT_FOLLOWER_READ_TARGET: std::num::NonZeroU32 = std::num::NonZeroU32:
 const MEMBERSHIP_POLL: Duration = Duration::from_millis(100);
 
 /// The edge runs one client listener and one cell membership subscription.
+#[cfg(feature = "servers")]
 pub(crate) async fn start_ingress(sections: IngressSections, providers: IngressProviders, supervision: Supervision) -> Result<(HostHandle, HostDriver)> {
     let IngressSections { cell, listen, options } = sections;
     let IngressProviders { effects, identity, certification, clients, registers: store, network } = providers;
@@ -1795,7 +1975,7 @@ pub(crate) fn join(peer: PeerCache<'_>, cancellation: CancellationToken, driver:
     Ok(Some(crate::peer_cache_server::peer_cache_route(endpoint.acceptor, peer.cache, peers)))
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "servers"))]
 mod tests {
     use super::*;
     use crate::assemble::assemble;

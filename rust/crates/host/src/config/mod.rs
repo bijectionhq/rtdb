@@ -197,8 +197,11 @@ pub struct NodeConfiguration {
     pub pgwire: Option<PgwireSettings>,
     /// The gRPC services, absent only for an ingest configuration, which serves nothing.
     pub grpc: Option<GrpcSettings>,
+    #[cfg(feature = "servers")]
     pub(crate) installation_admin: Option<std::sync::Arc<dyn rtdb_adapter_server::admin::installation::InstallationAdminAuthority>>,
+    #[cfg(feature = "servers")]
     pub(crate) adapter_lifecycle: Option<std::sync::Arc<rtdb_adapter_server::cell::lifecycle::PoolLifecycle>>,
+    #[cfg(feature = "servers")]
     pub(crate) adapter_heads: Option<std::sync::Arc<rtdb_adapter_server::cell::heads::route::NodeHeads>>,
     pub(crate) cell_trust: Option<CellTrust>,
     pub remotes: BTreeMap<String, RemoteConfig>,
@@ -244,6 +247,7 @@ impl std::fmt::Debug for NodeConfiguration {
 
 impl NodeConfiguration {
     /// Mounts the pool's lifecycle route on the ordinary Flight listener.
+    #[cfg(feature = "servers")]
     pub fn with_adapter_lifecycle(mut self, route: std::sync::Arc<rtdb_adapter_server::cell::lifecycle::PoolLifecycle>) -> Self {
         self.adapter_lifecycle = Some(route);
         self
@@ -256,6 +260,7 @@ impl NodeConfiguration {
     }
 
     /// Serves the adapter's batched head read on the ordinary Flight listener through `route`.
+    #[cfg(feature = "servers")]
     pub fn with_adapter_heads(mut self, route: std::sync::Arc<rtdb_adapter_server::cell::heads::route::NodeHeads>) -> Self {
         self.adapter_heads = Some(route);
         self
@@ -303,8 +308,11 @@ impl NodeConfiguration {
         let apple_sync = apple_sync(environment)?;
         let configuration = if ingest {
             Self { playground: false, pgwire: None, grpc: None,
+                #[cfg(feature = "servers")]
                 installation_admin: None,
+                #[cfg(feature = "servers")]
                 adapter_lifecycle: None,
+                #[cfg(feature = "servers")]
                 adapter_heads: None,
                 cell_trust: None,
                 remotes, memory_cache, disk_cache, peer_cache,
@@ -325,9 +333,12 @@ impl NodeConfiguration {
             let garbage = garbage(fields.take("garbageCollector"))?;
             let search = search(fields.take("search"))?;
             let auth = fields.take("authn").map(|value| authentication::decode(value, environment)).transpose()?.unwrap_or_else(|| authentication::default_auth(environment));
+            #[cfg(feature = "servers")]
             let installation_admin = authentication::installation_administrators(
                 fields.sequence("installationAdminPrincipals")?, fields.sequence("installationCreatePrincipals")?,
             )?;
+            #[cfg(not(feature = "servers"))]
+            let _ = (fields.sequence("installationAdminPrincipals")?, fields.sequence("installationCreatePrincipals")?);
             let tracing = tracing(fields.take("tracer"))?;
             let modules = fields.sequence("modules")?.unwrap_or_default().into_iter().map(module).collect::<Result<_>>()?;
             let read_only_databases = fields.boolean("readOnlyDatabases")?.unwrap_or(false);
@@ -339,8 +350,11 @@ impl NodeConfiguration {
             let census_client_roots = fields.sequence("censusClientRoots")?.unwrap_or_default().iter()
                 .map(|value| rtdb_domain::names::RootId::try_from(scalar_string(value, "censusClientRoots")?)).collect::<Result<_>>()?;
             let config = Self { playground: false, pgwire, grpc,
+                #[cfg(feature = "servers")]
                 installation_admin,
+                #[cfg(feature = "servers")]
                 adapter_lifecycle: None,
+                #[cfg(feature = "servers")]
                 adapter_heads: None,
                 cell_trust: None,
                 remotes, memory_cache, disk_cache, peer_cache, default_timezone, statement_timeout, indexer, compactor, garbage, search, auth, tracing, modules, cloudwatch: None, read_only_databases, default_v1_serving, default_erasure, key_vaults, query_spill_limit_bytes, skipped_databases, census_client_roots, node_id, join_build_rows, generate_series_end_exclusive,

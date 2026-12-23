@@ -598,7 +598,7 @@ impl MemoryMedia {
     }
 }
 
-#[cfg(any(test, feature = "test-support"))]
+#[cfg(all(feature = "servers", any(test, feature = "test-support")))]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, reason = "Only simulations and tests link it.")]
 pub mod family_ingress;
 

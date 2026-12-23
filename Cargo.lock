@@ -5404,6 +5404,39 @@ dependencies = [
 ]
 
 [[package]]
+name = "rtdb-sim"
+version = "0.1.0"
+dependencies = [
+ "logkeeper-contract",
+ "mimalloc",
+ "rtdb-auth",
+ "rtdb-blob",
+ "rtdb-budget",
+ "rtdb-cell",
+ "rtdb-cell-records",
+ "rtdb-columnar",
+ "rtdb-domain",
+ "rtdb-effects",
+ "rtdb-history",
+ "rtdb-host",
+ "rtdb-identity",
+ "rtdb-keys",
+ "rtdb-log",
+ "rtdb-net",
+ "rtdb-session",
+ "rtdb-store",
+ "rtdb-tx",
+ "rtdb-typed",
+ "rtdb-typed-memory",
+ "rtdb-value",
+ "rustls",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "uuid",
+]
+
+[[package]]
 name = "rtdb-sql"
 version = "0.1.0"
 dependencies = [

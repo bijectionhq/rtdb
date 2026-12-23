@@ -34,7 +34,7 @@
    "run": "cargo test --locked -p rtdb-host --test sim_model",
    "note": "Restarts, forks, a cold tier and typed guards, on calm disks."},
   {"name": "sim_tree",
-   "files": ["rust/crates/host/tests/sim_tree.rs"],
+   "files": ["rust/crates/sim/tests/sim_tree.rs"],
    "run": "python3 dev/run-dst-fleet.py --buggify --sim-seeds 0 --model-seeds 0 --wire-seeds 0 --tree-seeds 4",
    "note": "Forks a live cell and gives each branch one more fault."},
   {"name": "sim_wire_pgwire",

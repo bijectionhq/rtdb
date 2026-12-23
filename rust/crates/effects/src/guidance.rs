@@ -1,7 +1,7 @@
 //! Zero-dependency coverage guidance, numeric extremity tracking, surgical fault mutators,
 //! branch lineage shrinking, and frontier corpus persistence for Antithesis-style multiverse DST.
 //!
-//! Shared across both `rtdb-typed-memory` (`vopr_tree`) and `rtdb-host` (`sim_tree`) without
+//! Shared across both `rtdb-typed-memory` (`vopr_tree`) and `rtdb-sim` (`sim_tree`) without
 //! introducing any crate-graph edges beyond Foundation (`rtdb-effects`).
 //!
 //! When the opt-in `sancov` Cargo feature is enabled together with LLVM's `sancov-module` pass

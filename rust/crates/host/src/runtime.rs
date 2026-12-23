@@ -14,10 +14,13 @@ use crate::config::NodeConfiguration;
 /// What a node placed by an outside authority needs beyond its configuration.
 #[derive(Default)]
 pub struct HostedOptions {
+    #[cfg(feature = "servers")]
     pub flight_peer: Option<Arc<dyn rtdb_flight_sql::FlightPeerVerifier>>,
     /// The hosted native enrollment authority for database births, installations and replica instances.
+    #[cfg(feature = "servers")]
     pub exact_replicas: Option<Arc<dyn rtdb_native_api::grpc::ExactReplicaResolver>>,
     /// A pool member's data routes; absent, the data service serves this node's catalog only.
+    #[cfg(feature = "servers")]
     pub pool_data: Option<rtdb_adapter_server::data::service::PoolData>,
     pub control_lifecycle: Option<Arc<rtdb_cell::peer::control_client::ControlLifecycleClient>>,
     pub recovery_coverage: Option<Arc<dyn rtdb_keys::family_head::recovery::cell::CellCoverageRead>>,
@@ -32,12 +35,14 @@ pub struct HostedOptions {
 
 /// Dynamic [`rtdb_flight_sql::AnalyticalEndpointRouter`] backed by a live
 /// [`rtdb_cell::analytical_pool::AnalyticalReaderDirectory`] plus optional static fallback URIs.
+#[cfg(feature = "servers")]
 #[derive(Clone)]
 pub(crate) struct LiveAnalyticalRouter {
     directory: Arc<rtdb_cell::analytical_pool::AnalyticalReaderDirectory>,
     static_endpoints: Vec<String>,
 }
 
+#[cfg(feature = "servers")]
 impl std::fmt::Debug for LiveAnalyticalRouter {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter
@@ -48,6 +53,7 @@ impl std::fmt::Debug for LiveAnalyticalRouter {
     }
 }
 
+#[cfg(feature = "servers")]
 impl LiveAnalyticalRouter {
     pub(crate) fn new(
         directory: Arc<rtdb_cell::analytical_pool::AnalyticalReaderDirectory>,
@@ -57,6 +63,7 @@ impl LiveAnalyticalRouter {
     }
 }
 
+#[cfg(feature = "servers")]
 impl rtdb_flight_sql::AnalyticalEndpointRouter for LiveAnalyticalRouter {
     fn assign_slice_uris(&self, database_id: rtdb_value::coord::DatabaseId, slice_count: u32) -> Vec<String> {
         if slice_count == 0 {
@@ -98,12 +105,18 @@ pub struct ServerHandle {
     node: Node,
     auth: Arc<Authenticator>,
     metrics: Arc<Registry>,
+    #[cfg(feature = "servers")]
     pgwire: Option<rtdb_pgwire::ServerHandle>,
+    #[cfg(feature = "servers")]
     grpc: Option<rtdb_grpc::server::ServerHandle>,
+    #[cfg(feature = "servers")]
     pub(crate) grpc_router: Option<Arc<rtdb_grpc::router::GrpcPathRouter>>,
+    #[cfg(feature = "servers")]
     flight: Option<rtdb_flight_sql::ServerHandle>,
+    #[cfg(feature = "servers")]
     flight_transport: Option<rtdb_flight_sql::FlightTransport>,
     analytical_directory: Option<Arc<rtdb_cell::analytical_pool::AnalyticalReaderDirectory>>,
+    #[cfg(feature = "servers")]
     analytical_router: Option<Arc<dyn rtdb_flight_sql::AnalyticalEndpointRouter>>,
     cancellation: CancellationToken,
     disk_cache: Option<Arc<rtdb_read_tiers::DiskCache>>,
@@ -116,20 +129,25 @@ impl ServerHandle {
     pub fn metrics(&self) -> &impl rtdb_observe::CatalogMetrics { self.metrics.as_ref() }
     pub(crate) fn metric_registry(&self) -> &Arc<Registry> { &self.metrics }
     /// The node's gRPC services, absent only for an ingest configuration.
+    #[cfg(feature = "servers")]
     pub fn grpc(&self) -> Option<&rtdb_grpc::server::ServerHandle> { self.grpc.as_ref() }
     /// The Flight SQL service mounted beside the gRPC services, absent when `flightSql` is null.
+    #[cfg(feature = "servers")]
     pub fn flight(&self) -> Option<&rtdb_flight_sql::ServerHandle> { self.flight.as_ref() }
+    #[cfg(feature = "servers")]
     #[allow(dead_code)]
     pub(crate) fn flight_transport(&self) -> Option<&rtdb_flight_sql::FlightTransport> { self.flight_transport.as_ref() }
     #[allow(dead_code)]
     pub(crate) fn analytical_directory(&self) -> Option<&Arc<rtdb_cell::analytical_pool::AnalyticalReaderDirectory>> {
         self.analytical_directory.as_ref()
     }
+    #[cfg(feature = "servers")]
     #[allow(dead_code)]
     pub(crate) fn analytical_router(&self) -> Option<&Arc<dyn rtdb_flight_sql::AnalyticalEndpointRouter>> {
         self.analytical_router.as_ref()
     }
     /// The pgwire service, absent when the process serves no pgwire.
+    #[cfg(feature = "servers")]
     pub fn pgwire(&self) -> Option<&rtdb_pgwire::ServerHandle> { self.pgwire.as_ref() }
     pub fn shutdown(&self) { self.cancellation.cancel(); }
 }
@@ -137,8 +155,11 @@ impl ServerHandle {
 pub struct ServerDriver {
     handle: ServerHandle,
     node: NodeDriver,
+    #[cfg(feature = "servers")]
     pgwire: Option<(rtdb_pgwire::ServerHandle, rtdb_pgwire::ServerDriver)>,
+    #[cfg(feature = "servers")]
     grpc: Option<(rtdb_grpc::server::ServerHandle, rtdb_grpc::server::ServerDriver, rtdb_grpc::router::GrpcPathRouter)>,
+    #[cfg(feature = "servers")]
     flight: Option<(rtdb_flight_sql::ServerHandle, rtdb_flight_sql::ServerDriver)>,
     registrations: Vec<crate::metrics::MetricRegistration>,
     second_key_bucket: Option<Arc<crate::SecondKeyBucket>>,
@@ -278,8 +299,11 @@ impl ServerDriver {
             }
         };
         let HostedOptions {
+            #[cfg(feature = "servers")]
             flight_peer,
+            #[cfg(feature = "servers")]
             exact_replicas,
+            #[cfg(feature = "servers")]
             pool_data,
             control_lifecycle,
             recovery_coverage,
@@ -288,6 +312,8 @@ impl ServerDriver {
             analytical_directory,
             stateless_analytical,
         } = placed;
+        #[cfg(not(feature = "servers"))]
+        let _ = (&control_lifecycle, &recovery_coverage, &session_state, execution_memory_bytes);
         let mut services = NodeServices { execution_observer: Some(metrics.clone()), tracer,
             ..crate::node_assembly::local_services(&effects, metrics.clone()) };
         if !config.search.enabled {
@@ -307,6 +333,7 @@ impl ServerDriver {
             None => node,
         };
         let cancellation = CancellationToken::new();
+        #[cfg(feature = "servers")]
         let listeners = async {
         registrations.push(metrics.register_provider(node.metrics_provider()?, crate::metrics::MetricScope::Process)?);
         if let Some((handle, _)) = &tracing {
@@ -417,6 +444,7 @@ impl ServerDriver {
         }
         Ok::<_, Anomaly>((pgwire, grpc, flight, flight_transport, analytical_router))
         }.await;
+        #[cfg(feature = "servers")]
         let (pgwire, grpc, flight, flight_transport, analytical_router) = match listeners {
             Ok(listeners) => listeners,
             Err(error) => {
@@ -425,12 +453,50 @@ impl ServerDriver {
                 return match closed { Ok(()) => Err(error), Err(close) => Err(error.with_context("resource-close-error", close.to_string().into())) };
             }
         };
+        #[cfg(not(feature = "servers"))]
+        let node = {
+            if config.pgwire.is_some() || config.grpc.is_some() {
+                let _ = driver.close_without_run().await;
+                if let Some(cache) = &disk_cache { cache.close_and_wait().await; }
+                return Err(Anomaly::from_code(
+                    crate::errors::NOT_SERVING,
+                    "pgwire and gRPC listeners require the rtdb-host `servers` feature",
+                ));
+            }
+            let setup = (|| -> Result<()> {
+                registrations.push(metrics.register_provider(node.metrics_provider()?, crate::metrics::MetricScope::Process)?);
+                if let Some((handle, _)) = &tracing {
+                    registrations.push(metrics.register_trace_stats(Arc::clone(handle.recorder()))?);
+                }
+                if let Some(crate::NodeKeyHome { home, second }) = &key_home {
+                    registrations.push(crate::metrics::register_key_home(&metrics, Arc::clone(home))?);
+                    registrations.extend(crate::metrics::register_second_key_bucket(&metrics, second)?);
+                }
+                Ok(())
+            })();
+            if let Err(error) = setup {
+                let closed = driver.close_without_run().await;
+                if let Some(cache) = &disk_cache { cache.close_and_wait().await; }
+                return match closed { Ok(()) => Err(error), Err(close) => Err(error.with_context("resource-close-error", close.to_string().into())) };
+            }
+            match key_births {
+                Some(births) => node.with_key_births(births),
+                None => node,
+            }
+        };
         let handle = ServerHandle {
+            #[cfg(feature = "servers")]
             grpc_router: grpc.as_ref().map(|(_, _, router)| Arc::new(router.clone())),
-            grpc: grpc.as_ref().map(|(handle, _, _)| handle.clone()), flight: flight.as_ref().map(|(handle, _)| handle.clone()),
+            #[cfg(feature = "servers")]
+            grpc: grpc.as_ref().map(|(handle, _, _)| handle.clone()),
+            #[cfg(feature = "servers")]
+            flight: flight.as_ref().map(|(handle, _)| handle.clone()),
+            #[cfg(feature = "servers")]
             flight_transport,
             analytical_directory,
+            #[cfg(feature = "servers")]
             analytical_router,
+            #[cfg(feature = "servers")]
             pgwire: pgwire.as_ref().map(|(handle, _)| handle.clone()),
             node, auth, metrics, cancellation, disk_cache,
         };
@@ -439,13 +505,23 @@ impl ServerDriver {
         let exporters = Exporters { tracing: trace_exporter, metrics: metrics_exporter, _ended: ended.clone().drop_guard() };
         let exports = Exports { tracing, metrics, ended };
         let second_key_bucket = key_home.map(|home| home.second);
-        Ok(((handle.clone(), Self { handle, node: driver, pgwire, grpc, flight, registrations, second_key_bucket, exports, exporters: Some(exporters) }), placement))
+        Ok(((handle.clone(), Self {
+            handle, node: driver,
+            #[cfg(feature = "servers")]
+            pgwire,
+            #[cfg(feature = "servers")]
+            grpc,
+            #[cfg(feature = "servers")]
+            flight,
+            registrations, second_key_bucket, exports, exporters: Some(exporters),
+        }), placement))
     }
 
     /// Releases services and drains an unstarted node's resources without starting its workers.
     pub async fn close_without_run(self) -> Result<()> {
         self.handle.shutdown();
-        drop(self.pgwire); drop(self.grpc); drop(self.flight);
+        #[cfg(feature = "servers")]
+        { drop(self.pgwire); drop(self.grpc); drop(self.flight); }
         self.exports.close();
         let closed = self.node.close_without_run().await;
         if let Some(cache) = &self.handle.disk_cache { cache.close_and_wait().await; }
@@ -469,9 +545,12 @@ impl ServerDriver {
         let mut probes = JoinSet::new();
         if let Some(second) = self.second_key_bucket { probes.spawn(crate::second_key_bucket::probe(second)); }
         let mut node = tokio::spawn(self.node.run());
-        let mut listeners = JoinSet::new();
+        let mut listeners: JoinSet<Result<()>> = JoinSet::new();
+        #[cfg(feature = "servers")]
         let pgwire = self.pgwire.map(|(handle, driver)| { listeners.spawn(driver.run()); handle });
+        #[cfg(feature = "servers")]
         let grpc = self.grpc.map(|(handle, driver, router)| { listeners.spawn(driver.run(router)); handle });
+        #[cfg(feature = "servers")]
         let flight = self.flight.map(|(handle, driver)| { listeners.spawn(driver.run()); handle });
         enum Exit { Requested, Node(std::result::Result<Result<()>, JoinError>), Listener(Option<std::result::Result<Result<()>, JoinError>>) }
         let exit = tokio::select! {
@@ -486,9 +565,12 @@ impl ServerDriver {
             Exit::Node(result) => joined(result).err().or_else(|| Some(unexpected("node"))),
             Exit::Listener(result) => result.and_then(|result| joined(result).err()).or_else(|| Some(unexpected("listener"))),
         };
-        if let Some(listener) = pgwire { listener.shutdown(); }
-        if let Some(listener) = grpc { listener.shutdown(); }
-        if let Some(service) = flight { service.shutdown(); }
+        #[cfg(feature = "servers")]
+        {
+            if let Some(listener) = pgwire { listener.shutdown(); }
+            if let Some(listener) = grpc { listener.shutdown(); }
+            if let Some(service) = flight { service.shutdown(); }
+        }
         while let Some(result) = listeners.join_next().await { remember(&mut failure, joined(result)); }
         self.handle.node.shutdown();
         if !node_finished { remember(&mut failure, joined(node.await)); }
@@ -507,7 +589,7 @@ fn joined(result: std::result::Result<Result<()>, JoinError>) -> Result<()> { re
 fn unexpected(component: &str) -> Anomaly { Anomaly::from_code(crate::errors::COMPONENT_STOPPED, format!("Server {component} stopped before shutdown was requested")) }
 fn remember(first: &mut Option<Anomaly>, result: Result<()>) { if let Err(error) = result { if first.is_none() && error.category() != AnomalyCategory::Interrupted { *first = Some(error); } } }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "servers"))]
 mod tests {
     use super::*;
     use rtdb_cell::analytical_pool::{AnalyticalReaderDirectory, AnalyticalReaderEndpoint};

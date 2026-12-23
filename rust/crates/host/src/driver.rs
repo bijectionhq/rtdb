@@ -114,6 +114,7 @@ pub(crate) enum Command {
 
 /// Active Object: one process's supervisor. Run once; it writes [`HostLifecycle`] and nothing else does.
 pub struct HostDriver {
+    #[cfg(feature = "servers")]
     pub(crate) probe: Option<(crate::health::HealthHandle, crate::health::HealthDriver)>,
     status: watch::Sender<HostStatus>,
     commands: mpsc::UnboundedReceiver<Command>,
@@ -150,7 +151,9 @@ impl HostDriver {
         let (status, lifecycle) = watch::channel(HostStatus::Starting);
         let (commands, receiver) = mpsc::unbounded_channel();
         let driver = Self {
-            probe: None, status, commands: receiver, components: JoinSet::new(), added: Vec::new(), cancellation: CancellationToken::new(), exit: CancellationToken::new(), entered: CancellationToken::new(), enters: false, ready: Box::pin(std::future::pending()),
+            #[cfg(feature = "servers")]
+            probe: None,
+            status, commands: receiver, components: JoinSet::new(), added: Vec::new(), cancellation: CancellationToken::new(), exit: CancellationToken::new(), entered: CancellationToken::new(), enters: false, ready: Box::pin(std::future::pending()),
             drain: None, drain_within: Duration::ZERO, stop_within: STOP_WITHIN, stop: None, after_stop: None, held: Vec::new(),
         };
         Supervision { driver, commands, lifecycle: HostLifecycle(lifecycle) }
@@ -163,10 +166,13 @@ impl HostDriver {
 
     /// The serving roles publish probe accept totals through their process registry.
     pub(crate) fn register_probe(&mut self, server: &crate::ServerHandle) -> Result<()> {
+        #[cfg(feature = "servers")]
         if let Some((_, probe)) = &self.probe {
             let registration = server.metric_registry().register_accept("probe", std::sync::Arc::clone(probe.accept_metrics()))?;
             self.hold(registration);
         }
+        #[cfg(not(feature = "servers"))]
+        let _ = server;
         Ok(())
     }
 
@@ -249,7 +255,12 @@ impl HostDriver {
     pub fn run(self) -> impl Future<Output = Result<()>> + Send {
         async move {
             if !self.enters { self.entered.cancel(); }
-            let mut desk = HostDesk { host: self, probe: None, failure: None };
+            let mut desk = HostDesk {
+                host: self,
+                #[cfg(feature = "servers")]
+                probe: None,
+                failure: None,
+            };
             let stopped = drive_exclusive(Supervising::Starting, &mut desk, &mut ()).await;
             let HostDesk { mut host, failure, .. } = desk;
             // A failure while the components stop makes any other exit a failed one.
@@ -318,6 +329,7 @@ enum HostNews {
 struct HostDesk {
     host: HostDriver,
     /// The probe's handle, once the process serves.
+    #[cfg(feature = "servers")]
     probe: Option<crate::health::HealthHandle>,
     /// The first failure.
     failure: Option<Anomaly>,
@@ -352,11 +364,14 @@ impl Desk<Supervising, HostNews> for HostDesk {
     fn hear(&mut self, news: HostNews) -> HostEvent {
         match news {
             HostNews::Ready(Ok(mut addresses)) => {
+                #[cfg(feature = "servers")]
                 if let Some((handle, listener)) = self.host.probe.take() {
                     addresses.probe = Some(handle.address().clone());
                     self.host.spawn(listener.run());
                     self.probe = Some(handle);
                 }
+                #[cfg(not(feature = "servers"))]
+                let _ = &mut addresses;
                 self.host.status.send_replace(HostStatus::Serving(addresses));
                 HostEvent::Ready
             }
@@ -375,6 +390,7 @@ impl Desk<Supervising, HostNews> for HostDesk {
     async fn carry_out(&mut self, act: HostAct) -> HostEvent {
         match act {
             HostAct::Drain => {
+                #[cfg(feature = "servers")]
                 if let Some(listener) = &self.probe { listener.shutdown(); }
                 self.host.status.send_replace(HostStatus::Draining);
                 if self.host.entered.is_cancelled() && let Some(drain) = self.host.drain.take() {
