@@ -339,6 +339,7 @@ impl WriterControl {
             Self::EraseInflight { held, restore, reply } => {
                 let result = async {
                     db.refresh_current().await?;
+                    db.require_unended().await?;
                     let head = db.applied_head()?;
                     let own = head.erases_since(held, restore)?;
                     let erasure = db.erasure();

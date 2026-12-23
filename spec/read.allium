@@ -2293,6 +2293,9 @@ entity CutView {
     -- The floor is decided first: a cut below the floor refuses CutRetired even when it is also above the captured head, as it can be for a recorded or ended head below a floor raised since.
     -- A commit acknowledged before the open is covered: Logkeeper acknowledges an append only once it is durable in the segment, and the seat replays to the segment end the observation names.
     -- Every row is masked by the captured family masks, and delivery rechecks the floor and masks, refusing CutRetired or ErasedSinceBasis.
+    -- Delivery also reads the head register, and an answer of a database that has ended since is refused as gone.
+    -- A drop destroys the keys of the database, and rows that a view or a follower already opened would otherwise leave after them.
+    -- A held read that is not delivered is judged every 10 seconds and is dropped at most 30 seconds after the last judgement that served it.
     -- A view counts against its opener's bound of open views until it is dropped, whatever its selector; one more refuses `rtdb.analytical/views-full` (Busy) and never queues.
     -- A caller that derived its read from a head version opens the view at exactly that version, so a commit after its observation neither moves nor refuses the view.
     -- A Flight statement holds its view, and so its permit, until its last batch has been delivered or its stream is dropped.

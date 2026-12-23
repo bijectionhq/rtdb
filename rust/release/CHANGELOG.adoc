@@ -511,6 +511,13 @@ A pipeline without `BEGIN` that was idle before its Sync lost its writes at that
 Over Flight SQL and the native interface, a query outside a transaction that an erase overtook before its first row was refused.
 The server now runs it once more, as it already did over the PostgreSQL protocol.
 
+=== A dropped database gives no further rows
+
+* A query over a parked database that was still being delivered when the database was dropped went on to its end.
+It could then deliver rows after the keys of the database were destroyed.
+Each delivery now checks that the database has not ended, and the query fails as gone.
+A database with a running writer already did this.
+
 === Lost work is told before anything else succeeds
 
 * A write in a transaction of Flight SQL or the C ABI that was cancelled half way left the transaction open.

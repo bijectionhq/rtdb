@@ -3311,6 +3311,10 @@ class HistoryShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             shell, "the actor resolves each missed erase at its recorded in-flight bound",
+            "db.require_unended().await?;", ("",),
+        )
+        self.check_rejected_replacements(
+            shell, "the actor resolves each missed erase at its recorded in-flight bound",
             "erasure.recorded_deadline(position, admitted).await?",
             ("current.deadline(admitted)", "erasure.recorded_deadline(position + 1, admitted).await?"),
         )

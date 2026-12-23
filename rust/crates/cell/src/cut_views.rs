@@ -232,6 +232,29 @@ mod tests {
     use uuid::Uuid;
 
     #[tokio::test]
+    async fn an_answer_read_from_a_parked_database_does_not_leave_after_its_drop() {
+        use crate::test_support::{cell_logs::CellLogs, hosted_cell::HostedCell};
+
+        let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
+        let id = Uuid::from_u128(0x702);
+        cell.create(id).await;
+        let writer = cell.writer(id, 1).await;
+        let parked = writer.park_cold().await.unwrap();
+        writer.seal_parked(parked).await.unwrap();
+
+        let memory = MemoryBudget::new(4 << 20);
+        let pool = Pool::new(CellLogs::scope().pool.name.as_str());
+        let views = CutViews::new(pool, cell.logs().observer_pool(), cell.storage().clone(), memory, 2 << 20, 1);
+        let BasisRead { source, inflight, permit: _permit, .. } =
+            views.open_at_basis(DatabaseId::from(id), None, ReaderScope::Unrestricted).await.unwrap();
+        source.check_erased_since(&inflight).await.expect("a parked database is served");
+
+        cell.logs().end(id).await.unwrap();
+        let refused = source.check_erased_since(&inflight).await.expect_err("the drop ends every answer of the view");
+        assert!(refused.is_gone(), "{refused:?}");
+    }
+
+    #[tokio::test]
     async fn cut_views_open_without_a_writer_seat_or_replica_and_refuse_writes() {
         use crate::test_support::{cell_logs::CellLogs, hosted_cell::HostedCell};
         use rtdb_tx::transact::{Cell as TxCell, Effects, GuardedWrite, Row, RowEffect, Window};

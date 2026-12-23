@@ -220,6 +220,21 @@ impl WriterCore {
         ReceiptsNow::of_settled(through, self.prefix_at(state.head)).ok_or_else(rtdb_log::no_writer)
     }
 
+    /// Refuses an answer of a database that has ended. A drop destroys the keys of the database, and rows that a reader
+    /// already opened would outlive them.
+    ///
+    /// Behind a segment the refresh itself finds the log fenced by the end. A reader of a parked database has no segment, and
+    /// the end keeps the root and the position it reads at, so only the head register tells.
+    pub(super) async fn require_unended(&self) -> Result<()> {
+        if self.db_log.seat().is_some() { return Ok(()); }
+        let register = self.seat.register.as_ref().ok_or_else(rtdb_log::no_writer)?;
+        match register.head().await.map_err(rtdb_log::log_anomaly)?.value {
+            Head::Cold(_) | Head::Hot { .. } => Ok(()),
+            Head::End { cause: logkeeper_contract::EndCause::Split { .. }, .. } => Err(Anomaly::ended()),
+            Head::End { .. } => Err(Anomaly::gone("The database has ended")),
+        }
+    }
+
     pub(super) async fn catch_up(&mut self, end: Lsn) -> Result<()> {
         self.replay(Some(end)).await.map(drop)
     }
