@@ -5,6 +5,7 @@
 //! append, and the follower replays the entry from the predecessor's head and must reach the same rows and the same head.
 //! A second follower reads each record as a build with another text analyzer wrote it, which names the statistics of a text index
 //! by another identity. It must reach the same rows, and then it takes over as the writer.
+//! An erase by unit stages no event, so each state takes the masks of its ledger entry before the next record, as a writer does.
 //! The settlement of an owner counter needs a counter that has closed, so its own tests cover it.
 //!
 //! The seeded test runs many batches, and a failure names its seed. `RTDB_PAIRS_SEED=<n>` repeats that one:
@@ -66,6 +67,8 @@ struct Pairs {
     /// The follower of the other build's log, and whether that log goes on.
     other: TransactState,
     other_build: bool,
+    /// What the erases so far hide.
+    masks: rtdb_fold_core::erasure::LineageErasures,
     /// What the last request that wrote nothing was answered.
     answered: Option<Evidence>,
 }
@@ -199,6 +202,7 @@ impl Pairs {
         let states = [("author", &self.seats.author), ("follower", &self.seats.follower)];
         let receipt = self.done("the author's fold and its replay", at, Some(&record), &states, folded);
         self.position = at;
+        self.mask(&record);
         let rtdb_typed::judge::BatchOutcome::Writes { writes, .. } = frame.outcome() else {
             self.answered = receipt.adapter;
             return Ok(None);
@@ -210,6 +214,23 @@ impl Pairs {
             _ => None,
         }));
         Ok(Some(writes.clone()))
+    }
+
+    /// Hides what `record` erased from the next decision and the next replay of every state.
+    fn mask(&mut self, record: &ResolvedTransact) {
+        let closed = crate::record_effect::closed_by(record.effects());
+        let erased = record.effects().iter().any(|effect| matches!(effect, Effect::EraseVersions { .. }));
+        if closed.is_empty() && !erased { return; }
+        let time = record.receipt.system_time;
+        self.masks.close_units(closed.into_iter().map(|unit| unit.0), time);
+        for effect in record.effects() {
+            let Effect::EraseVersions { table, iid, versions, .. } = effect else { continue };
+            for version in versions { self.masks.erase_version(table, *iid, *version, (time, record.receipt.basis.position())); }
+        }
+        let masks = Arc::new(self.masks.clone());
+        for state in [&mut self.seats.author, &mut self.seats.follower, &mut self.other] {
+            *state = TransactState::new(state.head().with_lineage_erasures(Arc::clone(&masks)), Arc::clone(state.memory()));
+        }
     }
 
     /// The other follower stages the rows of `append` from its record as the other build wrote it.
@@ -279,7 +300,7 @@ impl Pairs {
         let other = TransactState::new(seats.author.head().clone(), rtdb_budget::memory::MemoryBudget::new(4 << 20));
         let mut pairs = Self {
             seats, batches: Batches::over(run, on, Self::QUARTER), position: 1, requests: 1, ledger: Default::default(),
-            other, other_build: true, answered: None,
+            other, other_build: true, masks: Default::default(), answered: None,
         };
         let request = pairs.submission(Batches::define_shared());
         assert!(pairs.decide(&request).await?.is_some(), "the bindings and the series have their tables");
@@ -375,6 +396,20 @@ async fn what_the_judge_writes_over_two_features_the_check_admits_and_a_replay_r
             }
         }
     }
+    Ok(())
+}
+
+/// Row 2 has text before it is bound, and the erase of its unit takes the bound version alone. The next put of the row takes back
+/// neither version's text a second time.
+#[tokio::test]
+async fn a_row_with_text_is_put_again_after_the_unit_of_its_last_version_is_erased() -> Result<()> {
+    let mut pairs = Pairs::opened("a row put again".into(), BTreeSet::from([Feature::Units, Feature::Text])).await?;
+    for batch in [Batch::Put, Batch::Bind, Batch::Unbind, Batch::Put] {
+        assert!(pairs.run(batch).await?, "{batch:?} applies: {:?}", pairs.answered);
+    }
+    let (table, meta) = (Batches::table().table_ref(), &pairs.seats.author.head().meta);
+    let counted: Vec<_> = meta.text_checkpoints_at(&table, PLACE).map(|(_, epochs)| epochs.counted().rows).collect();
+    assert!(!counted.is_empty() && counted.iter().all(|rows| *rows == 2), "each index counts both rows once: {counted:?}");
     Ok(())
 }
 
