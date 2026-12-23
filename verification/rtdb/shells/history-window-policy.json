@@ -1,0 +1,23 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/cell-records/src/records.rs"
+      ],
+      "require": {
+        "a requested history window is refused exactly where the verified bounds refuse it": "pub\\s+fn\\s+check\\(\\&self,\\s+window:\\s+Duration\\)\\s+\\->\\s+Result<\\(\\)>\\s+\\{\\s+if\\s+!history_window::window_admitted\\(\\s+DEFAULT_MAX_RETRY_WINDOW\\.as_nanos\\(\\),\\s+self\\.max_window\\.as_nanos\\(\\),\\s+window\\.as_nanos\\(\\),\\s+\\)\\s+\\{\\s+return\\s+Err\\([\\s\\S]{0,500}?\\)\\)\\);\\s*\\}\\s*Ok\\(\\(\\)\\)\\s*\\}",
+        "a fork takes no window that the policy did not check": "pub fn asked\\([^{]*?\\->\\s+Result<Option<Duration>>\\s+\\{\\s+if\\s+let\\s+Some\\(window\\)\\s+=\\s+asked\\s+\\{\\s+self\\.check\\(window\\)\\?;\\s+\\}\\s+Ok\\(asked\\)\\s+\\}",
+        "a new database takes a checked window or the default": "pub fn resolve\\([^{]*?\\->\\s+Result<Duration>\\s+\\{\\s+match\\s+asked\\s+\\{\\s+Some\\(window\\)\\s+=>\\s+\\{\\s+self\\.check\\(window\\)\\?;\\s+Ok\\(window\\)\\s+\\}\\s+None\\s+=>\\s+Ok\\(self\\.default_window\\),\\s+\\}\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/desk/admission.rs"
+      ],
+      "require": {
+        "a new database keeps the resolved window": "LifecycleRequest::Create \\{[^}]*\\} => \\{\\s*ceilings\\.require_within\\(audience\\)\\?;\\s*let\\s+window\\s+=\\s+self\\.policy\\.resolve\\(\\*history_window\\)\\?;",
+        "an edited history window is checked before its act": "LifecycleRequest::EditHistoryWindow \\{[^}]*\\} => \\{\\s*self\\.policy\\.check\\(\\*window\\)\\?;\\s*LifecycleAct::EditHistoryWindow\\s+\\{\\s+name:\\s+name\\.clone\\(\\),\\s+db:\\s+\\*db,\\s+window:\\s+\\*window\\s+\\}"
+      }
+    }
+  ]
+}

@@ -11,7 +11,11 @@
     "--verify-module",
     "kind",
     "--verify-module",
-    "expiry"
+    "expiry",
+    "--verify-module",
+    "leaf",
+    "--verify-module",
+    "value_order"
   ],
   "caller_sources": [
     "rust/crates/typed/src/filter.rs",
@@ -21,7 +25,8 @@
     "rust/crates/typed/src/index_projection.rs",
     "rust/crates/typed/src/seek.rs",
     "rust/crates/typed/src/changes.rs",
-    "rust/crates/typed/src/filter/operand.rs"
+    "rust/crates/typed/src/filter/operand.rs",
+    "rust/crates/typed/src/query/tuple_expr.rs"
   ],
   "required_functions": {
     "proof::expiry::a_test_follows_the_instants": "verification/verus/filter_meaning/expiry.rs",
@@ -29,6 +34,11 @@
     "proof::expiry::a_live_term_keeps_what_lives": "verification/verus/filter_meaning/expiry.rs",
     "proof::expiry::a_window_keeps_what_ends_in_it": "verification/verus/filter_meaning/expiry.rs",
     "proof::expiry::two": "verification/verus/filter_meaning/expiry.rs",
+    "proof::leaf::ties": "verification/verus/filter_meaning/leaf.rs",
+    "proof::leaf::compare": "verification/verus/filter_meaning/leaf.rs",
+    "proof::value_order::rank": "rust/crates/typed/src/query/tuple_expr/value_order.rs",
+    "proof::value_order::numbers": "rust/crates/typed/src/query/tuple_expr/value_order.rs",
+    "proof::value_order::compare_values": "rust/crates/typed/src/query/tuple_expr/value_order.rs",
     "proof::meaning::one_more": "rust/crates/typed/src/filter/meaning.rs",
     "proof::meaning::connectives": "rust/crates/typed/src/filter/meaning.rs",
     "proof::meaning::a_true_test_names_its_id": "rust/crates/typed/src/filter/meaning.rs",
@@ -62,6 +72,57 @@
     "proof::kind::fielded": "rust/crates/typed/src/filter/kind.rs"
   },
   "controls": {
+    "two_instants_tie": {
+      "defect": "Two instants compare as equal, so a row that ends later passes no test of its expiry.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/tuple_expr/value_order.rs",
+          "find": "(Value::Timestamp(left), Value::Timestamp(right)) => numbers(*left, *right),",
+          "replace": "(Value::Timestamp(left), Value::Timestamp(_)) => numbers(*left, *left),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/tuple_expr/value_order.rs",
+          "function": "compare_values",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_decimal_has_its_own_rank": {
+      "defect": "A decimal ranks above every integer, so no integer equals or exceeds it.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/tuple_expr/value_order.rs",
+          "find": "Value::Int64(_) | Value::Decimal { .. } => 2,",
+          "replace": "Value::Int64(_) => 2,\n        Value::Decimal { .. } => 3,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/tuple_expr/value_order.rs",
+          "function": "rank",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_later_number_comes_first": {
+      "defect": "The order of two numbers is reversed.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/tuple_expr/value_order.rs",
+          "find": "if left < right { Ordering::Less } else if left == right { Ordering::Equal } else { Ordering::Greater }",
+          "replace": "if left > right { Ordering::Less } else if left == right { Ordering::Equal } else { Ordering::Greater }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/tuple_expr/value_order.rs",
+          "function": "numbers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_row_lives_at_its_own_end": {
       "defect": "A strict comparison holds of equal operands, so a row lives at the instant at which it ends.",
       "mutate": [

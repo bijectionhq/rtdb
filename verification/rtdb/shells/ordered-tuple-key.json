@@ -30,7 +30,7 @@
         "rust/crates/typed/src/query/tuple_expr.rs"
       ],
       "require": {
-        "two indexed values compare as the scalars of their keys": "pub fn compare_values\\((?:(?!\\n\\}\\n)[\\s\\S])*?_ => match \\(left\\.ordered_scalar\\(\\), right\\.ordered_scalar\\(\\)\\) \\{\\s*\\(Some\\(left\\), Some\\(right\\)\\) => rtdb_value::index_key::compare_scalars\\(left, right\\),\\s*_ => left\\.cmp\\(right\\),"
+        "two indexed values compare as the scalars of their keys": "fn alike\\((?:(?!\\n\\}\\n)[\\s\\S])*?_ => match \\(left\\.ordered_scalar\\(\\), right\\.ordered_scalar\\(\\)\\) \\{\\s*\\(Some\\(left\\), Some\\(right\\)\\) => rtdb_value::index_key::compare_scalars\\(left, right\\),\\s*_ => left\\.cmp\\(right\\),"
       }
     }
   ]

@@ -4274,3 +4274,20 @@ class HistoryShellTests(ShellCase):
                "            &mut decoded,"),)),
         ):
             self.check_rejected_replacements("captured-erasure", law, original, mutants)
+
+    def test_history_window_policy(self):
+        for law, original, mutant in (
+            ('a requested history window is refused exactly where the verified bounds refuse it',
+             "if !history_window::window_admitted(", "if history_window::window_admitted("),
+            ('a fork takes no window that the policy did not check',
+             "self.check(window)?;\n        }\n        Ok(asked)", "}\n        Ok(asked)"),
+            ('a new database takes a checked window or the default',
+             "None => Ok(self.default_window),", "None => Ok(self.max_window),"),
+            ('a new database takes a checked window or the default',
+             "self.check(window)?;\n                Ok(window)", "Ok(window)"),
+            ('a new database keeps the resolved window',
+             "self.policy.resolve(*history_window)?", "history_window.unwrap_or_default()"),
+            ('an edited history window is checked before its act',
+             "self.policy.check(*window)?;\n", ""),
+        ):
+            self.check_rejected_replacements("history-window-policy", law, original, (mutant,))

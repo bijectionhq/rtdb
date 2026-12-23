@@ -11,6 +11,10 @@ pub mod term;
 pub mod seek { pub use crate::term; }
 
 pub mod leaf;
+use leaf::alike;
+
+#[path = "../../../rust/crates/typed/src/query/tuple_expr/value_order.rs"]
+pub mod value_order;
 
 pub mod kernels;
 
@@ -49,8 +53,23 @@ pub mod model {
     use vstd::prelude::*;
 
     verus! {
-    /// `Scalar` stands for every value that is neither null, a timestamp, an id nor a list.
-    pub enum Value { Null, Scalar(u64), Timestamp(i64), Id(Vec<u8>), List(Vec<Value>) }
+    /// The number that a variant holds stands for a payload that no proof reads.
+    pub enum Value {
+        Null,
+        Bool(bool),
+        Int64(i64),
+        Float64(u64),
+        Decimal { scale: u8, unscaled: i128 },
+        Utf8(u64),
+        Binary(u64),
+        Timestamp(i64),
+        Id(Vec<u8>),
+        Vector(u64),
+        List(Vec<Value>),
+        Struct(u64),
+        Point { at: u64 },
+        Geometry(u64),
+    }
     }
 }
 

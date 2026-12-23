@@ -5,7 +5,6 @@
 
 use vstd::prelude::*;
 use crate::filter::{Column, Compare, Filter};
-use crate::leaf;
 use crate::meaning::{connectives, one_is, one_more, truth};
 use crate::model::Value;
 use crate::term::satisfies;
@@ -25,7 +24,6 @@ pub proof fn a_test_follows_the_instants(filter: Filter, op: Compare, at: i64, r
     requires tests(filter, op, at), ends(row, end),
     ensures truth(filter, row) == match end { Some(end) => Some(satisfies((op, at), end)), None => None::<bool> },
 {
-    if let Some(end) = end { leaf::instants(end, at); }
 }
 
 pub proof fn only_a_missing_expiry_is_null(row: spec_fn(Column) -> Value, end: Option<i64>)

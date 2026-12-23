@@ -1,5 +1,6 @@
-//! The specification that stands for `filter/leaf.rs`. The order of two values, a prefix and a keyset position have no
-//! definition here: the proof holds for any order whose ties are as [`ties`] states. That a reader shows one value for a column is the premise of `read`.
+//! The specification that stands for `filter/leaf.rs` and for the order of two values of one rank (`tuple_expr::alike`).
+//! That order, a prefix and a keyset position have no definition here: the proof holds for any order whose ties are as
+//! [`alike_ties`] states. That a reader shows one value for a column is the premise of `read`.
 
 use std::cmp::Ordering;
 
@@ -7,7 +8,8 @@ use vstd::prelude::*;
 use crate::filter::{Column, Keyset, OrderKey};
 use crate::meaning::{holds_value, null};
 use crate::model::Value;
-use crate::term::ordered;
+pub use crate::value_order::order;
+use crate::value_order::compare_values;
 
 verus! {
 
@@ -28,18 +30,24 @@ impl Cell for Value {
 /// The row that a reader shows.
 pub uninterp spec fn shown<V, R>(read: R) -> spec_fn(Column) -> Value;
 
-pub uninterp spec fn order(left: Value, right: Value) -> Ordering;
+/// What `tuple_expr::alike` answers.
+pub uninterp spec fn settled(left: Value, right: Value) -> Ordering;
+
+/// A tie is mutual, and two ids tie only where their bytes are the same.
+pub axiom fn alike_ties(left: Value, right: Value)
+    ensures
+        (settled(left, right) == Ordering::Equal) == (settled(right, left) == Ordering::Equal),
+        settled(left, right) == Ordering::Equal ==> (left matches Value::Id(a) ==> (right matches Value::Id(b) ==> a@ == b@));
 
 /// A tie is mutual. A null ties with a null alone, and two ids tie only where their bytes are the same.
-pub axiom fn ties(left: Value, right: Value)
+pub proof fn ties(left: Value, right: Value)
     ensures
         (order(left, right) == Ordering::Equal) == (order(right, left) == Ordering::Equal),
         order(left, right) == Ordering::Equal ==> null(left) == null(right),
-        order(left, right) == Ordering::Equal ==> (left matches Value::Id(a) ==> (right matches Value::Id(b) ==> a@ == b@));
-
-/// The canonical order of two timestamps is the order of their instants. `compare_values` has no contract that says so.
-pub axiom fn instants(left: i64, right: i64)
-    ensures order(Value::Timestamp(left), Value::Timestamp(right)) == ordered(left, right);
+        order(left, right) == Ordering::Equal ==> (left matches Value::Id(a) ==> (right matches Value::Id(b) ==> a@ == b@)),
+{
+    alike_ties(left, right);
+}
 
 pub uninterp spec fn prefixed(value: Value, prefix: Value) -> bool;
 
@@ -52,9 +60,15 @@ pub fn read<V: Cell, R: Fn(&Column) -> V>(reader: &R, column: &Column) -> (out: 
     reader(column)
 }
 
-#[verifier::external_body]
 pub fn compare(left: &Value, right: &Value) -> (out: Ordering)
     ensures out == order(*left, *right),
+{
+    compare_values(left, right)
+}
+
+#[verifier::external_body]
+pub fn alike(left: &Value, right: &Value) -> (out: Ordering)
+    ensures out == settled(*left, *right),
 {
     unimplemented!()
 }
