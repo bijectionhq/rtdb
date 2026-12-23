@@ -239,14 +239,9 @@ impl Entry {
     /// A descendant in an originating unit erase needs its family claim or disposal.
     /// Coverage alone does not establish that the member's staging was clear.
     pub fn discharged_by(&self, issuer: [u8; 16], settlement: &rtdb_typed::purge::DurableSettlement) -> bool {
-        use rtdb_typed::purge::MemberDischarge;
         let members: Vec<finished::Member> = self.scope.iter().map(|db| finished::Member {
             issuer: *db == issuer,
-            evidence: settlement.members.get(&rtdb_value::coord::DatabaseId(*db)).map(|discharge| match discharge {
-                MemberDischarge::CoveredThrough(_) => finished::Evidence::Covered,
-                MemberDischarge::RewrittenAt(_) | MemberDischarge::ClearAt(_) => finished::Evidence::Claimed,
-                MemberDischarge::Disposed { .. } => finished::Evidence::Disposed,
-            }),
+            evidence: settlement.members.get(&rtdb_value::coord::DatabaseId(*db)).map(evidence_of),
         }).collect();
         finished::is_discharged(finished::needs_claims(self.units.len(), self.resolves.len()), &members)
     }
@@ -259,6 +254,17 @@ impl Entry {
         EraseInflight::recorded(Duration::from_micros(self.inflight_micros))
     }
 
+}
+
+/// Of which kind the evidence of a member's discharge is. A new kind of discharge has to be placed here.
+fn evidence_of(discharge: &rtdb_typed::purge::MemberDischarge) -> finished::Evidence {
+    use rtdb_typed::purge::MemberDischarge;
+    match discharge {
+        MemberDischarge::CoveredThrough(_) => finished::Evidence::Covered,
+        MemberDischarge::RewrittenAt(_) => finished::Evidence::Claimed,
+        MemberDischarge::ClearAt(_) => finished::Evidence::Claimed,
+        MemberDischarge::Disposed { .. } => finished::Evidence::Disposed,
+    }
 }
 
 /// Up to [`LEDGER_PAGE_SUBJECTS`] of one table's erased `iid`s, ascending, every one above the page before, each with
@@ -2013,6 +2019,21 @@ fn gap(issuer: Uuid, position: u64) -> Anomaly {
 #[cfg(test)]
 mod tests {
 
+
+    #[test]
+    fn each_kind_of_discharge_is_evidence_of_its_own_kind() {
+        use rtdb_typed::purge::MemberDischarge;
+        for (discharge, evidence, clears_what_a_descendant_staged) in [
+            (MemberDischarge::CoveredThrough(9), finished::Evidence::Covered, false),
+            (MemberDischarge::RewrittenAt(9), finished::Evidence::Claimed, true),
+            (MemberDischarge::ClearAt(9), finished::Evidence::Claimed, true),
+            (MemberDischarge::Disposed { at: 9, end: 4 }, finished::Evidence::Disposed, true),
+        ] {
+            assert_eq!(evidence_of(&discharge), evidence);
+            let member = finished::Member { issuer: false, evidence: Some(evidence) };
+            assert_eq!(finished::is_discharged(true, &[member]), clears_what_a_descendant_staged, "{discharge:?}");
+        }
+    }
 
     #[test]
     fn a_family_mask_digest_binds_each_exact_generation_and_subject_coordinate() {
