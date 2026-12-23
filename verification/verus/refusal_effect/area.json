@@ -1,11 +1,13 @@
 {
-  "summary": "A refusal answers MAY_HAVE_APPLIED exactly for an ended Submit basis, a keyed write refused before hand-off and an unknown backend outcome after hand-off on a mutating verb, so a definite NOT_APPLIED, on which the pin register frees a request's pins, is never answered for an attempt that may have applied (RTDB Core.PinSettlement).",
+  "summary": "A refusal answers MAY_HAVE_APPLIED exactly for an ended Submit basis, a keyed write refused before hand-off and an unknown backend outcome after hand-off on a mutating verb, so a definite NOT_APPLIED, on which the pin register frees a request's pins, is never answered for an attempt that may have applied (RTDB Core.PinSettlement). One table says of every verb whether it reads, changes state or writes under a retry key, and it names each verb.",
   "flags": [
     "--no-external-by-default",
     "--triggers-mode",
     "silent",
     "--verify-module",
     "effect",
+    "--verify-module",
+    "table",
     "--verify-module",
     "laws"
   ],
@@ -15,7 +17,13 @@
     "proof::laws::an_ended_submit_may_have_applied_at_every_boundary": "verification/verus/refusal_effect/laws.rs",
     "proof::laws::an_unknown_outcome_after_handoff_may_have_applied": "verification/verus/refusal_effect/laws.rs",
     "proof::laws::a_read_refusal_is_definite": "verification/verus/refusal_effect/laws.rs",
-    "proof::laws::a_definite_reason_after_handoff_is_not_applied": "verification/verus/refusal_effect/laws.rs"
+    "proof::laws::a_definite_reason_after_handoff_is_not_applied": "verification/verus/refusal_effect/laws.rs",
+    "proof::table::work": "rust/crates/adapter-server/src/protocol/verb/table.rs",
+    "proof::table::is_keyed_write": "rust/crates/adapter-server/src/protocol/verb/table.rs",
+    "proof::table::is_mutating": "rust/crates/adapter-server/src/protocol/verb/table.rs",
+    "proof::laws::a_keyed_write_is_a_change": "verification/verus/refusal_effect/laws.rs",
+    "proof::laws::before_handoff_only_a_keyed_write_is_open": "verification/verus/refusal_effect/laws.rs",
+    "proof::laws::a_lost_change_is_never_settled": "verification/verus/refusal_effect/laws.rs"
   },
   "controls": {
     "keyed_write_settled_before_handoff": {
@@ -86,6 +94,40 @@
           "file": "verification/verus/refusal_effect/laws.rs",
           "function": "a_definite_reason_after_handoff_is_not_applied",
           "category": "assertion failed"
+        }
+      ]
+    },
+    "a_publication_part_has_no_key": {
+      "defect": "A publication of pages is a change without a retry key.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/verb/table.rs",
+          "find": "pub(crate) fn work(verb: Verb) -> Work {\n    match verb {\n        Verb::Submit | Verb::Publish | Verb::PublishPages => Work::ChangesUnderKey,",
+          "replace": "pub(crate) fn work(verb: Verb) -> Work {\n    match verb {\n        Verb::PublishPages => Work::Changes,\n        Verb::Submit | Verb::Publish => Work::ChangesUnderKey,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/verb/table.rs",
+          "function": "work",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_keyed_write_reads": {
+      "defect": "A keyed write counts as a read, so a lost one answers NOT_APPLIED.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/verb/table.rs",
+          "find": "        Work::Changes | Work::ChangesUnderKey => true,\n        Work::Reads => false,",
+          "replace": "        Work::Changes => true,\n        Work::Reads | Work::ChangesUnderKey => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/verb/table.rs",
+          "function": "is_mutating",
+          "category": "postcondition not satisfied"
         }
       ]
     }

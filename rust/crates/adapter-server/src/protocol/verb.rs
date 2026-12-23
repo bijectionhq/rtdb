@@ -1,12 +1,12 @@
 //! RPCs whose refusal effects use the shared verb policy.
 
+mod table;
+
+pub use table::Verb;
+
+/// The names of the verbs. A test build does not compile while a verb is absent here.
 macro_rules! verbs {
     ($($name:ident),+ $(,)?) => {
-        #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-        pub enum Verb {
-            $($name),+
-        }
-
         impl Verb {
             pub(crate) fn from_method(method: &str) -> Option<Self> {
                 match method { $(stringify!($name) => Some(Self::$name),)+ _ => None }
@@ -129,48 +129,8 @@ impl Verb {
 
     /// Whether this verb orders a write under the caller's retry key. The effect of its refusal covers every attempt
     /// under that key, so only a writer that compared the key's receipt can answer NOT_APPLIED.
-    pub fn is_keyed_write(self) -> bool {
-        matches!(self, Self::Submit | Self::Publish | Self::PublishPages)
-    }
+    pub fn is_keyed_write(self) -> bool { table::is_keyed_write(self) }
 
     /// Whether this verb can mutate durable state.
-    pub fn is_mutating(self) -> bool {
-        matches!(
-            self,
-            Self::Submit
-                | Self::AdmitPublicationPart
-                | Self::Publish
-                | Self::Abandon
-                | Self::PinFeed
-                | Self::ReleaseFeedPin
-                | Self::RaiseFloor
-                | Self::Handoff
-                | Self::RetirePool
-                | Self::RotateGrantRoot
-                | Self::Create
-                | Self::Drop
-                | Self::Fork
-                | Self::DiscardFork
-                | Self::Attach
-                | Self::Restore
-                | Self::SealTerminal
-                | Self::Suspend
-                | Self::PublishPages
-                | Self::SwapFenceLineage
-                | Self::FenceRegionLoss
-                | Self::ImportRegionLoss
-                | Self::RecordDestroyedRegion
-                | Self::RebuildFenceRegisters
-                | Self::DisposeFenceRebuildMember
-                | Self::SetCellAccount
-                | Self::CreateInstallation
-                | Self::DeleteInstallation
-                | Self::RegisterGrantRoot
-                | Self::RemoveGrantRoot
-                | Self::WidenGrantRoot
-                | Self::RevokePrincipal
-                | Self::Resume
-                | Self::DecideLossHolds
-        )
-    }
+    pub fn is_mutating(self) -> bool { table::is_mutating(self) }
 }

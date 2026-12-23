@@ -2,6 +2,7 @@
 // refusal-armed pins only on a definite NOT_APPLIED). The caller, `protocol::status::effect_for`, answers
 // MAY_HAVE_APPLIED exactly when `may_have_applied` holds.
 use crate::effect::may_have_applied;
+use crate::table::{is_keyed_write, is_mutating, work_of, Verb};
 use vstd::prelude::*;
 
 verus! {
@@ -34,6 +35,27 @@ pub fn a_read_refusal_is_definite(after: bool, unknown: bool) {
 pub fn a_definite_reason_after_handoff_is_not_applied(keyed: bool, mutating: bool) {
     let effect = may_have_applied(false, keyed, mutating, true, false);
     assert(!effect);
+}
+
+/// A keyed write changes state, so its refusal after hand-off is judged by its reason.
+pub fn a_keyed_write_is_a_change(verb: Verb) {
+    let keyed = is_keyed_write(verb);
+    let changes = is_mutating(verb);
+    assert(keyed ==> changes);
+}
+
+/// Before hand-off, only the two publications and a Submit leave open whether an attempt applied.
+pub fn before_handoff_only_a_keyed_write_is_open(verb: Verb, unknown: bool) {
+    let effect = may_have_applied(false, is_keyed_write(verb), is_mutating(verb), false, unknown);
+    assert(effect == (verb is Submit || verb is Publish || verb is PublishPages));
+}
+
+/// A verb that changes state never answers an unknown outcome as NOT_APPLIED.
+pub fn a_lost_change_is_never_settled(verb: Verb)
+    requires !(work_of(verb) is Reads),
+{
+    let effect = may_have_applied(false, is_keyed_write(verb), is_mutating(verb), true, true);
+    assert(effect);
 }
 
 }
