@@ -340,14 +340,12 @@ impl SubmitTransaction {
     pub fn retry_key(&self) -> &rtdb_value::retry_identity::RetryIdentity { &self.retry_key }
 
     pub fn required_rights(&self) -> RightSet {
-        use tx::Mutation::{Delta, Erase, Observe, RequireUnique};
-
         let ops = || self.ops.iter().chain(self.alternative.iter().flat_map(|branch| &branch.on_false));
         RightSet::of_write(WritePath::Typed, WriteUse {
-            erases: ops().any(|op| matches!(op, Erase(_))),
+            erases: ops().any(|op| matches!(op, tx::Mutation::Erase(_))),
             writes: !tx::erases_only(&self.ops, self.alternative.as_ref()),
             reads: !self.guards.is_empty() || self.alternative.is_some()
-                || ops().any(|op| matches!(op, Delta(_) | Observe(_) | RequireUnique(_))),
+                || ops().any(tx::Mutation::reads_rows),
         })
     }
 

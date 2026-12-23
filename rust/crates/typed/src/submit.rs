@@ -457,6 +457,11 @@ pub enum Mutation {
 }
 
 impl Mutation {
+    /// Whether its answer tells the caller about stored rows that the request does not give. Such an operation needs Read.
+    pub fn reads_rows(&self) -> bool {
+        matches!(self, Self::Delta(_) | Self::Observe(_) | Self::RequireUnique(_))
+    }
+
     /// Binding references in their original order within the carrier.
     pub fn binding_refs(&self) -> &[crate::erase::binding::BindingRef] {
         match self {

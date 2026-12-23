@@ -63,7 +63,7 @@
         "rust/crates/adapter-server/src/data/adapter/publication.rs"
       ],
       "require": {
-        "Publish uses the authenticated principal's current decision visibility (P11)": "let \\(visibility, write_admission\\) = self\\.submit_admission\\(RightSet::only\\(Right::Write\\), tag\\)\\.map_err\\(publish_refusal\\)\\?;[\\s\\S]+?\\.adapter_publish\\([\\s\\S]+?id, manifest, terminal\\.as_ref\\(\\), within, visibility, turn,"
+        "Publish uses the authenticated principal's current decision visibility (P11)": "let \\(visibility, write_admission\\) = self\\.submit_admission\\(part_rights\\(terminal\\.as_ref\\(\\)\\), tag\\)\\.map_err\\(publish_refusal\\)\\?;[\\s\\S]+?\\.adapter_publish\\([\\s\\S]+?id, manifest, terminal\\.as_ref\\(\\), within, visibility, turn,"
       }
     },
     {

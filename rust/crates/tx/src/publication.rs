@@ -213,8 +213,9 @@ impl Part {
         })
     }
 
-    pub fn carries_delta(&self) -> bool {
-        self.ops().any(|op| matches!(op, Mutation::Delta(_)))
+    /// Whether the answer to its publication tells the caller about stored rows, as a typed submission's does.
+    pub fn reads_rows(&self) -> bool {
+        !self.guards.is_empty() || self.condition.is_some() || self.ops().any(Mutation::reads_rows)
     }
 
     pub fn carries_erasure(&self) -> bool {

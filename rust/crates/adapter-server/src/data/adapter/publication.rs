@@ -5,7 +5,7 @@ use std::{collections::BTreeMap, sync::Arc};
 use bytes::Bytes;
 use prost::Message as _;
 use rtdb_adapter_api::status::invalid_request_status;
-use rtdb_auth::{Right, RightSet};
+use rtdb_auth::{RightSet, WritePath, WriteUse};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_tx::{anchors::StageBindingLocation, publication::{Part, PartCell, PartKey, PublicationId, StageLease}};
 use rtdb_typed::erase::binding::BindingRef;
@@ -148,6 +148,11 @@ fn stage_body(target: &PublicationTarget, part: proto::PublicationPart, wire_byt
     Ok(part)
 }
 
+/// The rights of a typed write with these parts. A part carries no erase.
+fn part_rights(part: Option<&Part>) -> RightSet {
+    RightSet::of_write(WritePath::Typed, WriteUse { erases: false, writes: true, reads: part.is_some_and(Part::reads_rows) })
+}
+
 fn publication_terminal(
     mut terminal: Option<proto::PublicationPart>, expectations: Vec<proto::ExpectGlobal>, incarnation: Option<FenceIncarnation>,
 ) -> Option<proto::PublicationPart> {
@@ -191,10 +196,7 @@ impl WriteCall {
         let (writer, id) = self.publication_binding(Verb::AdmitPublicationPart, &target).await?;
         let lease = request.lease_until_micros.map(|until| StageLease::Requested { until: Timestamp(until) });
         let part = stage_body(&target, body, wire_bytes)?.with_stage_lease(lease);
-        if part.carries_delta() {
-            self.authorize_submit(RightSet::only(Right::Write).with(Right::Read))
-                .map_err(|reason| refusal(Verb::AdmitPublicationPart, reason, false))?;
-        }
+        self.authorize_submit(part_rights(Some(&part))).map_err(|reason| refusal(Verb::AdmitPublicationPart, reason, false))?;
         self.admit_writer_guard(part.all_guards().filter_map(|guard| guard.predicate()).any(|predicate| predicate.every_place()))
             .map_err(|reason| refusal(Verb::AdmitPublicationPart, reason, false))?;
         let bindings = part.stage_binding_refs().map(|(location, binding)| (location, binding.clone())).collect();
@@ -234,7 +236,7 @@ impl WriteCall {
             // Authenticate the grant's pool against the serving writer.
             self.publish_scope(writer.epoch.0).await?;
         }
-        let (visibility, write_admission) = self.submit_admission(RightSet::only(Right::Write), tag).map_err(publish_refusal)?;
+        let (visibility, write_admission) = self.submit_admission(part_rights(terminal.as_ref()), tag).map_err(publish_refusal)?;
         Ok(PublishOrder {
             epoch, manifest, within, turn, reserve_dedicated_turn_before, custody_edep, terminal, writer, id,
             visibility, write_admission,
@@ -490,6 +492,31 @@ mod tests {
         assert!(rtdb_adapter_api::typed::append::framing(&proto::SubmitRequest {
             alternative: Some(continuation), ..Default::default()
         }, 256, rtdb_adapter_api::typed::append::AppendMode::Submission).is_err());
+    }
+
+    #[test]
+    fn a_part_whose_answer_tells_about_stored_rows_needs_read() {
+        use rtdb_auth::Right;
+        use rtdb_typed::submit::{Condition, GlobalRef, Guard, Mutation, UniqueCondition};
+        use rtdb_value::coord::Version;
+
+        let guard = Guard::Global { record: GlobalRef::Named(b"selector".to_vec()), generation: Version(7) };
+        let unique = UniqueCondition {
+            table: rtdb_typed::model::TableName::new("app", "orders").unwrap(), index: "by_id".into(), place: b"home".to_vec(), values: Vec::new(),
+        };
+        let write = RightSet::only(Right::Write);
+        let part = |guards, primary, condition, on_false| part_rights(Some(&Part::fragment(guards, primary, condition, on_false).unwrap()));
+        let global = Mutation::SetGlobal { key: b"selector".to_vec(), value_digest: [3; 32] };
+        assert_eq!(part_rights(None), write);
+        assert_eq!(part(vec![], vec![global.clone()], None, vec![global]), write);
+        for rights in [
+            part(vec![guard.clone()], vec![], None, vec![]),
+            part(vec![], vec![Mutation::Observe(guard)], None, vec![]),
+            part(vec![], vec![], None, vec![Mutation::RequireUnique(unique.clone())]),
+            part(vec![], vec![], Some(Condition::RequireUnique(unique)), vec![]),
+        ] {
+            assert_eq!(rights, write.with(Right::Read));
+        }
     }
 
     #[test]

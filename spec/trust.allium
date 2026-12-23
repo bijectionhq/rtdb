@@ -857,6 +857,7 @@ invariant AdmittedConfiguredPrincipalHasAnAccount {
 -- A write also requires Read exactly when its resolution reads stored rows that its caller did not supply, because its answer then tells the caller about those rows.
 -- Those are a guard, a put only of an absent row, a condition on a unique tuple, an observation named among the effects, and a delta, which requires a live row.
 -- A put of given values, a delete or an erase of given identities, and a bounded add require no Read, although a table's own limits can refuse them.
+-- A staged part and the terminal part of a publication require the same rights as a typed Submit of their operations.
 -- An SQL statement reads stored rows unless it is an insert that names no source, so an update, a delete, an erase, a patch, an assertion and an insert from a query require Read, and an insert of given values does not.
 -- An insert's checks of a key, a type and a default are not counted, because every insert has them.
 -- Native Transact, a session's submission and typed Submit take the rights of a write from one table, and an effect other than an erase needs the same rights on each.
