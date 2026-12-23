@@ -107,7 +107,11 @@ That proof is the audience in the birth record: the account, or the key of the f
 | `WatchSession`, `PoolWatch`: what they tell of a database | Readers | Audience of each database | Nothing |
 | `PoolWatch`, `FeedPosition`, `PoolHeadReplay`: positions, horizons and full pages without a match | Readers of the pool | None is named. The grant covers the pool | **Marked.** That the pool commits, and how fast its feed grows |
 | `ArmedDeadlines` | Readers | Audience of each deadline | **Marked.** A continuation can name a time at which the pool has a deadline of somebody |
-| `RouteChanges`, `RouteSnapshot` | Readers of the whole cell | The grant for the whole cell alone | **Marked, by design.** Id, name, pool and generation of every database. This grant is for the operator of the cell only |
+| `RouteChanges`, `RouteSnapshot` | Readers of the whole cell | The grant for the whole cell alone | **Marked, by design.** Id, pool and generation of every database, without its name. The sentences below say who holds the grant |
+
+A grant to read whose coverage and pool ceiling are both the whole cell learns from the route journal the id, pool and route generation of every database of the cell, when each was born, moved and ended, and which pools drain or closed, but no name and no content.
+Any grant that the pool admits, also one over a single database, learns from the pool envelope the limits, the free capacity and the number of live and draining nodes of its own pool, and how many appends and submits a second one writer of it manages, which shows the load of all tenants together and names none.
+In Bijection at `347068d1870b` only an Agent (`Scope::RouteFeed`) and an Usher (`Scope::Route`) are assigned a grant that opens the journal, and every process that serves a database holds one that opens the envelope.
 
 A configured account in the audience whose grant does not cover the name hears `Unauthorized`, where a stranger hears that the id is unknown.
 Only an account in the audience can see that difference.

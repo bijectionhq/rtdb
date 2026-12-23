@@ -75,6 +75,7 @@ impl AttachmentAccess {
         AttachmentAccess::Restricted { realm, identities, .. } =>
             out == (principal matches Some(member) && identities.holds(realm, member)),
     }))]
+    #[allow(clippy::manual_map)] // The proof takes no closure.
     pub fn admits(&self, principal: Option<TenantMember<'_>>) -> bool {
         match self {
             Self::Open => admits(Admission::Everyone, None),
