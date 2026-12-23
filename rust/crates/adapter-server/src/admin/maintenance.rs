@@ -1,7 +1,7 @@
 //! Only a registered Control process dispatches maintenance to a node.
 //! The operator connection ends at Control and never reaches this protocol.
 use std::sync::Arc;
-use rtdb_adapter_api::{maintenance::v1 as proto, status::invalid_request_status};
+use rtdb_adapter_api::{maintenance::v1 as proto, status::invalid_request_status, whole_stream::WholeAnswers};
 use rtdb_cell::{agent::Agent, control::ControlPlane, peer::{self, ExtensionProtocol, MAINTENANCE_ALPN}};
 use rtdb_identity::{Certified, PoolAddress, network_caps::CellChannel};
 use rtdb_trust::operator::Permit;
@@ -33,7 +33,7 @@ impl ExtensionProtocol for Maintenance {
         let control = channel.peer().clone();
         if !own.is_data() || !self.agent.admits_control(&control).await? { return Err(peer::unauthenticated()); }
         let stream = Connection(channel.into_stream(), control);
-        tonic::transport::Server::builder().max_concurrent_streams(1).add_service(self.clone())
+        tonic::transport::Server::builder().max_concurrent_streams(1).add_service(WholeAnswers::of(self.clone()))
             .serve_with_incoming(tokio_stream::once(Ok::<_, std::io::Error>(stream))).await
             .map_err(|error| rtdb_value::error::Anomaly::from_code(rtdb_cell_records::errors::ACT_OUTCOME, error.to_string()))
     }
@@ -87,7 +87,7 @@ pub(super) async fn dispatch(
     plane: &ControlPlane, permit: &Permit, action: proto::work::Action, authorization: Option<MetadataValue<Ascii>>,
 ) -> Result<proto::Result, Status> {
     let stream = plane.maintenance_channel(permit).await.map_err(rtdb_wire::grpc::anomaly)?;
-    let mut client = tonic::client::Grpc::new(channel(stream.into_stream()).await.map_err(rtdb_wire::grpc::anomaly)?);
+    let mut client = tonic::client::Grpc::new(WholeAnswers::of(channel(stream.into_stream()).await.map_err(rtdb_wire::grpc::anomaly)?));
     client.ready().await.map_err(|_| rtdb_grpc::status::unavailable("Maintenance channel unavailable"))?;
     let mut request = Request::new(proto::Work { action: Some(action) });
     if let Some(value) = authorization { request.metadata_mut().insert("authorization", value); }

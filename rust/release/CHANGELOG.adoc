@@ -438,6 +438,15 @@ Over gRPC and Flight SQL, an answer that the server dropped at the moment it han
 In the C ABI, a cursor whose call had failed said at the next call that there were no more rows. It now answers the same error again: a result is complete only when `cursor_next` succeeds with `has_batch` 0.
 A pool watch whose task failed ended without a reason. It is now refused as unavailable.
 
+Every gRPC and Flight SQL answer, also one that the cell ingress hands on, now ends its stream with an error if the answer's status did not come, whatever the reason.
+The Rust clients `DataClient`, `CellClient`, `AdminClient`, `OperatorClient` and `NativeClient` answer `UNAVAILABLE` for an answer that ends without its status. Before, they gave what had arrived as a complete answer. Take the new client also where the servers are older.
+
+=== A cancelled upload no longer runs with the rows that had arrived
+
+A Flight SQL client that cancelled a `DoPut` in the middle, or stopped while it sent one, could have its statement run with the part of its arguments that had arrived.
+Such a request is now refused, and nothing of it runs.
+A bulk ingest outside a transaction still commits each batch as it comes, so the batches before the cut stay.
+
 === Late row deadlines are told
 
 `rtdb_row_due_late_oldest_age_seconds` says how long the oldest reaction wake, row deadline or row expiry is past its time, and `rtdb_due_shards_idle_seconds` whether a node works on the due items that it owns.

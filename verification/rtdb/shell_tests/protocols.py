@@ -273,7 +273,7 @@ class ProtocolsShellTests(ShellCase):
             ("the operator listener performs mutual TLS before constructing the actor",
              'admission.accept(stream, Duration::from_secs(10)).await', ('unchecked',)),
             ("the operator server registers one operator service",
-             '.add_service(OperatorService { roots, cell: CellOperatorService { plane, home, recovery } })', ('unchecked',)),
+             '.add_service(WholeAnswers::of(OperatorService { roots, cell: CellOperatorService { plane, home, recovery } }))', ('unchecked',)),
             ("Get dispatches through the same lifecycle desk as Set",
              "self.plane.desk().get_cell_account(home, account).await", ("Ok(None)",)),
             ("List dispatches through the same lifecycle desk as Set",
@@ -2601,3 +2601,30 @@ class ProtocolsShellTests(ShellCase):
              "    WatchFrame::Refusal(proto::Refusal::for_verb(Verb::WatchSession, reason, true))\n"
              "}",),
         )
+
+    def test_whole_stream_mutants(self):
+        for law, original, mutant in (
+            ("every client of the services reads whole answers",
+             "                Self { inner: Grpc::new(WholeAnswers::of(inner)) }", "                Self { inner: Grpc::new(inner) }"),
+            ("the native client reads whole answers",
+             "Self { inner: Grpc::new(WholeAnswers::of(inner)) }", "Self { inner: Grpc::new(inner) }"),
+            ("every answer of a listener ends in order only after its status",
+             "whole_answer(response).map(|body| {", "response.map(|body| {"),
+            ("the listener takes a request for whole only where its client ended it",
+             "arrived(whole_request(request))", "arrived(request)"),
+            ("the cell ingress hands on only whole requests and answers",
+             "whole_request(request.map(Body::new))", "request.map(Body::new)"),
+            ("the cell ingress hands on only whole requests and answers",
+             "Ok(rtdb_grpc::egress::fenced(response, fence, connection))", "Ok(response)"),
+            ("the bodies decide by the verified steps",
+             "answer_step(this.read, part)", "(this.read, Given::Part)"),
+        ):
+            self.check_rejected_replacements("whole-stream", law, original, (mutant,))
+        for law, original, mutant in (
+            ("no gRPC client reads an answer without the check of its end",
+             "Grpc::new(WholeAnswers::of(channel(stream.into_stream()).await.map_err(rtdb_wire::grpc::anomaly)?))",
+             "Grpc::new(channel(stream.into_stream()).await.map_err(rtdb_wire::grpc::anomaly)?)"),
+            ("no other place serves gRPC without the check of the end of its answers",
+             ".add_service(WholeAnswers::of(self.clone()))", ".add_service(self.clone())"),
+        ):
+            self.check_forbidden_replacements("whole-stream", law, original, (mutant,))

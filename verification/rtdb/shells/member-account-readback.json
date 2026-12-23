@@ -14,7 +14,7 @@
       ],
       "require": {
         "the operator listener performs mutual TLS before constructing the actor": "(?s)admission\\.accept\\(stream, Duration::from_secs\\(10\\)\\)\\.await.*?Ok\\(\\(stream, certified\\)\\).*?actor: OperatorActor::from_handshake\\(\\&certified\\)",
-        "the operator server registers one operator service": "(?s)\\.add_service\\(OperatorService \\{ roots, cell: CellOperatorService \\{ plane, home, recovery \\} \\}\\)",
+        "the operator server registers one operator service": "(?s)\\.add_service\\(WholeAnswers::of\\(OperatorService \\{ roots, cell: CellOperatorService \\{ plane, home, recovery \\} \\}\\)\\)",
         "the operator actor comes from the admitted handshake": "(?s)actor: OperatorActor::from_handshake\\(\\&certified\\)"
       }
     },

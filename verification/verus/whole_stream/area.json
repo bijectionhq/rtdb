@@ -1,0 +1,113 @@
+{
+  "summary": "When the end of a gRPC stream is the end of what its sender had to say. An answer ends in order only after its status (`an_answer_that_ends_in_order_told_its_status`), and a request only where its client ended it. `whole_answer` and `whole_request` feed the steps with the parts of the HTTP/2 body. Premises, read in the pinned sources and not proved: tonic hands on what these bodies answer, and hyper's `is_end_stream` holds only after END_STREAM.",
+  "caller_sources": [
+    "rust/crates/adapter-api/src/whole_stream.rs",
+    "rust/crates/adapter-api/src/client.rs",
+    "rust/crates/native-api/src/grpc/client.rs",
+    "rust/crates/grpc/src/egress.rs",
+    "rust/crates/grpc/src/server.rs",
+    "rust/crates/adapter-server/src/ingress.rs",
+    "rust/crates/adapter-server/src/admin/root_admin.rs",
+    "rust/crates/adapter-server/src/admin/maintenance.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::step::answer_opens": "rust/crates/adapter-api/src/whole_stream/step.rs",
+    "proof::step::answer_step": "rust/crates/adapter-api/src/whole_stream/step.rs",
+    "proof::step::request_step": "rust/crates/adapter-api/src/whole_stream/step.rs",
+    "proof::laws::an_answer_that_ends_in_order_told_its_status": "verification/verus/whole_stream/laws.rs",
+    "proof::laws::a_whole_answer_ends_in_order": "verification/verus/whole_stream/laws.rs",
+    "proof::laws::a_failed_answer_is_told_once": "verification/verus/whole_stream/laws.rs",
+    "proof::laws::a_request_ends_where_its_client_said": "verification/verus/whole_stream/laws.rs",
+    "proof::laws::a_cancelled_request_is_cut": "verification/verus/whole_stream/laws.rs"
+  },
+  "controls": {
+    "an_answer_ends_without_its_status": {
+      "defect": "An answer that stops without its status ends in order.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/whole_stream/step.rs",
+          "find": "(AnswerRead::Open, AnswerPart::Ended) => (AnswerRead::Over, Given::Cut),",
+          "replace": "(AnswerRead::Open, AnswerPart::Ended) => (AnswerRead::Over, Given::End),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/whole_stream/step.rs",
+          "function": "answer_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "trailers_without_a_status_end_an_answer": {
+      "defect": "Trailers without a status pass for the status.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/whole_stream/step.rs",
+          "find": "(AnswerRead::Open, AnswerPart::Trailers { status: false }) => (AnswerRead::Over, Given::Cut),",
+          "replace": "(AnswerRead::Open, AnswerPart::Trailers { status: false }) => (AnswerRead::Told, Given::Part),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/whole_stream/step.rs",
+          "function": "answer_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_head_without_a_status_is_told": {
+      "defect": "An answer counts as told although its head carries no status.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/whole_stream/step.rs",
+          "find": "if status_in_head { AnswerRead::Told } else { AnswerRead::Open }\n}",
+          "replace": "AnswerRead::Told\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/whole_stream/step.rs",
+          "function": "answer_opens",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_cancelled_request_is_whole": {
+      "defect": "A request that its client cancelled passes for one that ended.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/whole_stream/step.rs",
+          "find": "        RequestPart::Ended { said: true } => Given::End,\n        RequestPart::Cancelled | RequestPart::Ended { said: false } => Given::Cut,",
+          "replace": "        RequestPart::Cancelled | RequestPart::Ended { said: true } => Given::End,\n        RequestPart::Ended { said: false } => Given::Cut,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/whole_stream/step.rs",
+          "function": "request_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_request_that_stopped_is_whole": {
+      "defect": "A request whose transport stopped passes for one that ended.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/whole_stream/step.rs",
+          "find": "        RequestPart::Ended { said: true } => Given::End,\n        RequestPart::Cancelled | RequestPart::Ended { said: false } => Given::Cut,",
+          "replace": "        RequestPart::Ended { .. } => Given::End,\n        RequestPart::Cancelled => Given::Cut,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/whole_stream/step.rs",
+          "function": "request_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

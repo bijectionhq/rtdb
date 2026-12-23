@@ -592,6 +592,7 @@ verification/rtdb/shells/ordered-principal-revocations.json	-	shell	keep	eg-w8-a
 verification/rtdb/shells/ordered-stage-time.json	-	shell	keep	r-w5-compaction	Stage work and section requests use the same timed projection admission [rtdb-maintenance]	design	active
 verification/rtdb/shells/page-exclusion.json	-	shell	keep	r-w4-query	a page is skipped only when no row on it can satisfy the predicate, and an unknown bound excludes nothing [rtdb-format, rtdb-query-scan, rtdb-query-operators]	design	active
 verification/rtdb/shells/peer-io-lifetime.json	-	shell	keep	r-w6-tenure	Peer work stays within both the admitted tick and wall cutoff [rtdb-net]	design	active
+verification/rtdb/shells/whole-stream.json	-	shell	keep	r-w11-adapter	A gRPC stream that was cut off never reads as a whole one [rtdb-adapter-api, rtdb-grpc, rtdb-native-api, rtdb-adapter-server]	design	active
 verification/rtdb/shells/persisted-carrier-freeze.json	-	shell	keep	r-w2-fold	A frozen Stage advances time without changing its logical root [rtdb-tx]	design	active
 verification/rtdb/shells/plaintext-egress.json	-	shell	keep	r-w3-reclaim	Logs, spans and panic output carry no text that can quote a row [rtdb-host, rtdb-writer, rtdb-cell, rtdb-pgwire, rtdb-query]	design	active
 verification/rtdb/shells/public-health.json	-	shell	keep	eg-multi-serve	The public health listener receives only its probe shutdown scope [rtdb-host]	design	active
@@ -4100,6 +4101,13 @@ verification/verus/expiry_invitation/laws.rs	-	verus	keep	r-w1-core	one row expi
 verification/verus/expiry_invitation/laws.rs	expiry_invitation	verus	keep	r-w1-core	one row expiry due stands before the first expiring row of an open database is durable, and a fire keeps it	design	active
 verification/verus/expiry_invitation/proof.rs	-	verus	keep	r-w1-core	one row expiry due stands before the first expiring row of an open database is durable, and a fire keeps it	design	active
 verification/verus/expiry_invitation/proof.rs	expiry_invitation	verus	keep	r-w1-core	one row expiry due stands before the first expiring row of an open database is durable, and a fire keeps it	design	active
+rust/crates/adapter-api/src/whole_stream/step.rs	whole_stream	verus	keep	r-w11-adapter	When the end of a gRPC stream is the end of a whole one [spec/transaction.allium; rtdb-adapter-api]	design	active
+verification/verus/whole_stream/area.json	-	verus	keep	r-w11-adapter	When the end of a gRPC stream is the end of a whole one [spec/transaction.allium; rtdb-adapter-api]	design	active
+verification/verus/whole_stream/area.json	whole_stream	verus	keep	r-w11-adapter	When the end of a gRPC stream is the end of a whole one [spec/transaction.allium; rtdb-adapter-api]	design	active
+verification/verus/whole_stream/laws.rs	-	verus	keep	r-w11-adapter	When the end of a gRPC stream is the end of a whole one [spec/transaction.allium; rtdb-adapter-api]	design	active
+verification/verus/whole_stream/laws.rs	whole_stream	verus	keep	r-w11-adapter	When the end of a gRPC stream is the end of a whole one [spec/transaction.allium; rtdb-adapter-api]	design	active
+verification/verus/whole_stream/proof.rs	-	verus	keep	r-w11-adapter	When the end of a gRPC stream is the end of a whole one [spec/transaction.allium; rtdb-adapter-api]	design	active
+verification/verus/whole_stream/proof.rs	whole_stream	verus	keep	r-w11-adapter	When the end of a gRPC stream is the end of a whole one [spec/transaction.allium; rtdb-adapter-api]	design	active
 rust/crates/tx/src/text_place_step.rs	text_place_step	verus	keep	r-w4-query	spec/index.allium text checkpoints: one step decides what a record does to the counts of a place, for both engines	design	active
 verification/verus/text_place_step/area.json	-	verus	keep	r-w4-query	spec/index.allium text checkpoints: one step decides what a record does to the counts of a place, for both engines	design	active
 verification/verus/text_place_step/area.json	text_place_step	verus	keep	r-w4-query	spec/index.allium text checkpoints: one step decides what a record does to the counts of a place, for both engines	design	active

@@ -20,6 +20,7 @@ use rtdb_identity::ingress::{ClientPoolTrust, IngressClient};
 use rtdb_net::NetStream;
 use rtdb_value::{error::{Anomaly, Result}};
 use rtdb_domain::{names::PoolName};
+use rtdb_adapter_api::whole_stream::whole_request;
 use rtdb_adapter_api::pool_relay::{FAMILY_RELAY_FEATURE, authorized_pool_feature, ingress_only_path};
 use rtdb_wire::grpc::pool::take_target;
 use tokio::sync::OnceCell;
@@ -104,10 +105,11 @@ impl RoutedIngress {
         let connection = rtdb_grpc::egress::AnswerConnection::default();
         let ended = connection.ended().clone();
         // HTTP/2 can poll each forwarding path on a separate task; each forwarded call is fenced by its own egress.
-        let service = service_fn(move |request| -> BoxFuture<'static, std::result::Result<http::Response<Body>, Infallible>> {
+        let service = service_fn(move |request: http::Request<Incoming>| -> BoxFuture<'static, std::result::Result<http::Response<Body>, Infallible>> {
             let (ingress, client, hint, fence) = (self.clone(), client.clone(), hint.clone(), Arc::new(StreamEgress::default()));
             let connection = connection.clone();
             Box::pin(async move {
+                let request = whole_request(request.map(Body::new));
                 let verb = Verb::from_path(request.uri().path());
                 let sent = Arc::new(AtomicBool::new(false));
                 let response = ingress.forward(request, client, hint, remote, Arc::clone(&fence), Arc::clone(&sent)).await;
@@ -130,7 +132,7 @@ impl RoutedIngress {
     }
 
     fn forward(
-        self: Arc<Self>, mut request: http::Request<Incoming>, client: Arc<IngressClient>, hint: Arc<str>,
+        self: Arc<Self>, mut request: http::Request<Body>, client: Arc<IngressClient>, hint: Arc<str>,
         remote: Option<SocketAddr>, fence: Arc<StreamEgress>, sent: Arc<AtomicBool>,
     ) -> BoxFuture<'static, std::result::Result<http::Response<Body>, Status>> {
         Box::pin(async move {
@@ -149,18 +151,18 @@ impl RoutedIngress {
                 request.headers_mut().insert(GATEWAY_RELAY_WITNESS_HEADER, http::HeaderValue::from_static("forward"));
             }
             if family {
-                return Ok(self.forward_family(request.map(Body::new), client, hint, remote, pool, fence, report_deadline).await);
+                return Ok(self.forward_family(request, client, hint, remote, pool, fence, report_deadline).await);
             }
             if authorized_pool_feature(request.uri().path()) == Some(FAMILY_RELAY_FEATURE) {
-                return Ok(self.forward_member_exchange(request.map(Body::new), pool, hint, fence, report_deadline).await);
+                return Ok(self.forward_member_exchange(request, pool, hint, fence, report_deadline).await);
             }
             let mut channel = Arc::clone(&self).channel(pool, hint, watch).await?;
             if request.uri().path() == rtdb_adapter_api::data_paths::CHANGES {
-                return Ok(self.forward_changes(request.map(Body::new), channel, report_deadline).await);
+                return Ok(self.forward_changes(request, channel, report_deadline).await);
             }
             let after_handoff = forwarded_effect(request.uri().path());
             let anchor = RelayAnchor::sample(self.effects.monotonic());
-            let mut response = Self::send(&mut channel.channel, request.map(Body::new), after_handoff, &sent).await?;
+            let mut response = Self::send(&mut channel.channel, request, after_handoff, &sent).await?;
             self.admit_answer(&mut response, bounded, &channel.peer, &fence, &anchor, after_handoff)?;
             if !report_deadline {
                 response.headers_mut().remove(GATEWAY_RELAY_WITNESS_HEADER);

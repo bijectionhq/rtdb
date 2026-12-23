@@ -1754,3 +1754,76 @@ fn an_erase_that_runs_out_during_a_long_flight_statement_cancels_it_and_fails_it
         running.stop().await;
     });
 }
+
+/// A client that opens an answer larger than HTTP/2 takes at once and does not read it. Once an erase has run out the node
+/// drops the rest, and what the client then reads ends in an error: Flight SQL has no other mark of a whole answer.
+#[test]
+fn an_erase_that_runs_out_while_a_flight_client_does_not_read_ends_its_answer_with_an_error() {
+    // More than the 2 MiB that the client's HTTP/2 stream takes unread, and no two titles alike.
+    const NOTES: i64 = 6_000;
+    const TITLE: usize = 1 << 10;
+    on_virtual_time(|effects| async move {
+        let (running, _) = long_reads(effects).await;
+        let mut eraser = Client::connect(&running.server, None).await;
+        let ids: Vec<i64> = (10..10 + NOTES).collect();
+        let schema = Arc::new(Schema::new(vec![Field::new("_id", DataType::Int64, false), Field::new("title", DataType::Utf8, false)]));
+        for part in ids.chunks(500) {
+            let titles = StringArray::from_iter_values(part.iter().map(|id| format!("{id:0TITLE$}")));
+            let batch = RecordBatch::try_new(Arc::clone(&schema), vec![Arc::new(Int64Array::from(part.to_vec())), Arc::new(titles)]).unwrap();
+            let ingest = CommandStatementIngest { table: "notes".into(), ..Default::default() };
+            eraser.upload(ingest, vec![batch]).await;
+        }
+
+        let mut client = Client::connect(&running.server, None).await;
+        let info = client.info("SELECT _id, title FROM notes", None).await;
+        let request = client.request(info.endpoint[0].ticket.clone().unwrap());
+        let mut answer = client.client.do_get(request).await.unwrap().into_inner();
+        assert!(answer.message().await.unwrap().is_some(), "the answer has begun");
+
+        eraser.update("ERASE FROM notes WHERE _id = 1", None).await;
+        let erased = running.seat(DEFAULT_DATABASE).maintenance().applied_head().await.unwrap().cut().system_time;
+        let cutoff = fixtures::lineage::erase_serve_cutoff(erased).0;
+        running.cell.set_keeper_interval(cutoff, cutoff + 1);
+        tokio::time::sleep(rtdb_grpc::egress::UNPULLED + rtdb_grpc::egress::UNSENT + Duration::from_secs(10)).await;
+
+        let mut taken = 0;
+        let end = loop {
+            match answer.message().await {
+                Ok(Some(data)) => taken += data.data_body.len(),
+                Ok(None) => break None,
+                Err(cut) => break Some(cut),
+            }
+        };
+        assert!(taken < NOTES as usize * TITLE, "the rest of the answer was dropped");
+        assert!(end.is_some(), "a cut answer never ends in order");
+
+        let mut again = Client::connect(&running.server, None).await;
+        assert_eq!(integer(&again.query("SELECT count(*) FROM notes").await[0], 0, 0), NOTES + 1);
+        drop((client, eraser, again));
+        running.stop().await;
+    });
+}
+
+/// The rows of a prepared statement's upload whose client leaves in the middle are no arguments, however many had arrived.
+#[test]
+fn an_upload_that_its_client_cancels_writes_nothing() {
+    on_virtual_time(|effects| async move {
+        let (running, _) = long_reads(effects).await;
+        let mut client = Client::connect(&running.server, None).await;
+        let prepared = client.prepare("INSERT INTO notes (_id, title) VALUES (?, 'uploaded')", None).await;
+        let command = CommandPreparedStatementUpdate { prepared_statement_handle: prepared.prepared_statement_handle.clone() };
+        let batches = vec![arguments(vec![3, 4])];
+        let mut data = arrow_flight::utils::batches_to_flight_data(batches[0].schema().as_ref(), batches).unwrap();
+        data[0].flight_descriptor = Some(FlightDescriptor::new_cmd(command.as_any().encode_to_vec()));
+        let request = client.request(futures::stream::iter(data).chain(futures::stream::pending()));
+        let upload = tokio::time::timeout(Duration::from_secs(5), client.client.do_put(request)).await;
+        assert!(upload.is_err(), "the server waits for the rest of the upload");
+
+        tokio::time::sleep(Duration::from_secs(5)).await;
+        assert_eq!(integer(&client.query("SELECT count(*) FROM notes").await[0], 0, 0), 2);
+        client.upload(CommandPreparedStatementUpdate { prepared_statement_handle: prepared.prepared_statement_handle }, vec![arguments(vec![3, 4])]).await;
+        assert_eq!(integer(&client.query("SELECT count(*) FROM notes").await[0], 0, 0), 4);
+        drop(client);
+        running.stop().await;
+    });
+}

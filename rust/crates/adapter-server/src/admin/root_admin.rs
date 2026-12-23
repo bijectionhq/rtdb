@@ -6,7 +6,7 @@ use logkeeper_contract::effects::WallClock;
 use rtdb_identity::{OperatorAdmission, OperatorIdentity};
 use rtdb_net::{BoundListener, NetStream, Network};
 use rtdb_trust::operator::OperatorActor;
-use rtdb_adapter_api::{operator::v1 as proto, OperatorClient};
+use rtdb_adapter_api::{operator::v1 as proto, whole_stream::WholeAnswers, OperatorClient};
 use rtdb_cell::control::ControlPlane;
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio_util::sync::CancellationToken;
@@ -185,7 +185,7 @@ pub async fn serve_operator(
         .http2_max_header_list_size(8192)
         .max_concurrent_streams(16)
         .concurrency_limit_per_connection(16)
-        .add_service(OperatorService { roots, cell: CellOperatorService { plane, home, recovery } })
+        .add_service(WholeAnswers::of(OperatorService { roots, cell: CellOperatorService { plane, home, recovery } }))
         .serve_with_incoming_shutdown(incoming, cancellation.cancelled_owned())
         .await.map_err(transport_error)
 }

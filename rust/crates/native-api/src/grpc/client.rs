@@ -2,8 +2,9 @@
 //! any `GrpcService` (a `tonic` channel, or an in-process service in tests).
 //!
 //! `authorization` and the capability chain (`x-rtdb-capability-chain`) stay request metadata; the database is the
-//! typed `database` field of each request.
+//! typed `database` field of each request. An answer that ends without its gRPC status is an error, never a whole one.
 
+use rtdb_adapter_api::whole_stream::WholeAnswers;
 use rtdb_wire::session::v1::Capabilities;
 use tonic::{
     IntoRequest, Response, Status,
@@ -20,7 +21,7 @@ use crate::grpc::native_paths;
 /// The client of `rtdb.v1.Rtdb`: native SQL reads, transactions, receipt reads and the change feed.
 #[derive(Clone, Debug)]
 pub struct NativeClient<T> {
-    inner: Grpc<T>,
+    inner: Grpc<WholeAnswers<T>>,
 }
 
 impl<T> NativeClient<T>
@@ -31,7 +32,7 @@ where
     <T::ResponseBody as Body>::Error: Into<StdError> + Send,
 {
     pub fn new(inner: T) -> Self {
-        Self { inner: Grpc::new(inner) }
+        Self { inner: Grpc::new(WholeAnswers::of(inner)) }
     }
 
     /// Limits the size of a decoded reply message.

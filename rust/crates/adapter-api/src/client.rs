@@ -8,6 +8,7 @@
 //! or an in-process service in tests).
 //! The capability chain (`x-rtdb-capability-chain`) and `authorization` stay request metadata; the current
 //! database name and the writer epoch are typed request fields.
+//! An answer that ends without its gRPC status is an error here (`whole_stream`), never the end of a whole one.
 
 use tonic::{
     IntoRequest, IntoStreamingRequest, Response, Status,
@@ -20,7 +21,7 @@ use crate::evidence::retired_wire::CheckedReplyCodec;
 use rtdb_wire::admin::v1 as admin;
 use tonic_prost::ProstCodec;
 
-use crate::{cell::v1 as cell, data::v1 as data, operator::v1 as operator};
+use crate::{cell::v1 as cell, data::v1 as data, operator::v1 as operator, whole_stream::WholeAnswers};
 
 /// gRPC paths of `rtdb.data.v1.Data`.
 pub mod data_paths {
@@ -161,7 +162,7 @@ macro_rules! client {
         $(#[$doc])*
         #[derive(Clone)]
         pub struct $client<T> {
-            inner: Grpc<T>,
+            inner: Grpc<WholeAnswers<T>>,
         }
 
         impl<T: std::fmt::Debug> std::fmt::Debug for $client<T> {
@@ -178,7 +179,7 @@ macro_rules! client {
             <T::ResponseBody as Body>::Error: Into<StdError> + Send,
         {
             pub fn new(inner: T) -> Self {
-                Self { inner: Grpc::new(inner) }
+                Self { inner: Grpc::new(WholeAnswers::of(inner)) }
             }
 
             fn reply_codec<W, R>(&self) -> $codec<W, R> {

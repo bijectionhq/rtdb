@@ -1,0 +1,78 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/adapter-api/src/client.rs"
+      ],
+      "require": {
+        "every client of the services reads whole answers": "inner: Grpc<WholeAnswers<T>>,[\\s\\S]*?Self \\{ inner: Grpc::new\\(WholeAnswers::of\\(inner\\)\\) \\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/native-api/src/grpc/client.rs"
+      ],
+      "require": {
+        "the native client reads whole answers": "inner: Grpc<WholeAnswers<T>>,[\\s\\S]*?Self \\{ inner: Grpc::new\\(WholeAnswers::of\\(inner\\)\\) \\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/grpc/src/egress.rs"
+      ],
+      "require": {
+        "every answer of a listener ends in order only after its status": "pub fn fenced\\([^{]*\\{\\s*whole_answer\\(response\\)\\.map\\(\\|body\\| \\{\\s*let body = Body::new\\(body\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/grpc/src/server.rs"
+      ],
+      "require": {
+        "the listener takes a request for whole only where its client ended it": "= \\|request\\| arrived\\(whole_request\\(request\\)\\);[\\s\\S]*?\\.layer\\(MapRequestLayer::new\\(mark\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/ingress.rs"
+      ],
+      "require": {
+        "the cell ingress hands on only whole requests and answers": "let request = whole_request\\(request\\.map\\(Body::new\\)\\);[\\s\\S]*?ingress\\.forward\\(request,[\\s\\S]*?Ok\\(rtdb_grpc::egress::fenced\\(response, fence, connection\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-api/src/whole_stream.rs"
+      ],
+      "require": {
+        "the bodies decide by the verified steps": "let \\(read, given\\) = answer_step\\(this\\.read, part\\);[\\s\\S]*?match request_step\\(part\\) \\{"
+      }
+    },
+    {
+      "note": "The beacon asks for one message and serves one: such an answer is whole once its message is.",
+      "paths": [
+        "rust/crates/*/src/**/*.rs"
+      ],
+      "exclude": [
+        "rust/crates/cell/src/head_access/remote_idle_beacon.rs",
+        "rust/crates/grpc/src/client.rs"
+      ],
+      "forbid": {
+        "no gRPC client reads an answer without the check of its end": "(?:\\bclient::Grpc::new|\\bclient::(?:\\{[^}]*\\bGrpc\\b[^}]*\\}|Grpc\\b)[\\s\\S]*?\\bGrpc::new)\\((?!WholeAnswers::of\\()|\\bFlightServiceClient\\b"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/*/src/**/*.rs"
+      ],
+      "exclude": [
+        "rust/crates/cell/src/peer/idle_owner.rs",
+        "rust/crates/grpc/src/server.rs",
+        "rust/crates/adapter-server/src/ingress.rs"
+      ],
+      "forbid": {
+        "no other place serves gRPC without the check of the end of its answers": "\\.add_service\\((?!WholeAnswers::of\\()|\\.add_routes\\(|\\bhttp2::Builder::new\\("
+      }
+    }
+  ]
+}

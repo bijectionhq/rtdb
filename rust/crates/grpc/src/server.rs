@@ -8,6 +8,7 @@ use std::{
 };
 
 use futures::StreamExt as _;
+use rtdb_adapter_api::whole_stream::whole_request;
 use rtdb_auth::ListenerAuth;
 use rtdb_crypto::ConnectionProof;
 use rtdb_net::{NetStream, listen::Listening};
@@ -152,7 +153,7 @@ where
     }
 
     async fn serve(self, router: GrpcPathRouter) -> Result<()> {
-        let mark: fn(http::Request<Body>) -> http::Request<Body> = arrived;
+        let mark: fn(http::Request<Body>) -> http::Request<Body> = |request| arrived(whole_request(request));
         let mut http = tonic::transport::Server::builder().http2_max_header_list_size(8192)
             .http2_keepalive_interval(Some(KEEPALIVE)).http2_keepalive_timeout(Some(KEEPALIVE_ANSWER))
             .layer(MapRequestLayer::new(mark));

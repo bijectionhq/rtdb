@@ -377,6 +377,7 @@
  },
  "names": {
   "error.code": [
+   "rtdb.adapter/answer-cut",
    "rtdb.adapter/clock-refused",
    "rtdb.adapter/cut-evidence",
    "rtdb.adapter/cut-retired",
@@ -393,6 +394,7 @@
    "rtdb.adapter/ordered-summary",
    "rtdb.adapter/purge-seal",
    "rtdb.adapter/replay",
+   "rtdb.adapter/request-cut",
    "rtdb.adapter/row-deadline-edit",
    "rtdb.adapter/row-deadline-frame",
    "rtdb.adapter/row-deadline-limit",

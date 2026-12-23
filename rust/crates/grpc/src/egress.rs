@@ -15,6 +15,7 @@ use std::{
 
 use bytes::Bytes;
 use http_body::{Frame, SizeHint};
+use rtdb_adapter_api::whole_stream::whole_answer;
 use rtdb_database::delivery::egress::{EgressGate, StreamEgress};
 use rtdb_value::error::Anomaly;
 use tokio::time::Instant;
@@ -51,9 +52,11 @@ impl AnswerConnection {
 
 /// `response` with its body fenced by `egress`: each frame enters its HTTP/2 stream only while every answer the call
 /// admitted is still live, and the body ends the stream with an error once one lapses. A client that stops reading
-/// loses the body, and then `connection`.
+/// loses the body, and then `connection`. A body that stops without the answer's status ends its stream with an error too,
+/// whatever stopped it: each answer of a listener leaves here.
 pub fn fenced(response: http::Response<Body>, egress: Arc<StreamEgress>, connection: AnswerConnection) -> http::Response<Body> {
-    response.map(|body| {
+    whole_answer(response).map(|body| {
+        let body = Body::new(body);
         // A client that opens its stream without a window never pulls the first frame.
         let answer = Arc::new(Mutex::new(Answer { body: Some(body), unpulled: Some(Instant::now()) }));
         let _watch = AbortOnDropHandle::new(tokio::spawn(drop_unread(Arc::clone(&answer), Arc::clone(&egress), connection)));
@@ -199,6 +202,25 @@ mod tests {
             assert!(first_frame(&mut lapsing).await.is_none(), "a lapsed stream ends");
             let frame = first_frame(&mut other).await.unwrap().unwrap();
             assert_eq!(frame.into_data().unwrap(), Bytes::from_static(b"page"));
+        });
+    }
+
+    #[test]
+    fn a_body_that_stops_without_its_status_ends_its_stream_with_an_error() {
+        let det = DeterministicEffects::new(Seed(17), FaultPlan::empty()).unwrap();
+        det.block_on(async {
+            for page in [Body::empty(), Body::new(String::from("page"))] {
+                let mut body = fenced(http::Response::new(page), Arc::new(StreamEgress::default()), AnswerConnection::default()).into_body();
+                loop {
+                    assert!(!http_body::Body::is_end_stream(&body), "HTTP/2 would end the stream in order");
+                    match first_frame(&mut body).await.unwrap() {
+                        Ok(frame) => assert!(frame.is_data()),
+                        Err(cut) => { assert_eq!(cut.code(), tonic::Code::Unavailable); break; }
+                    }
+                }
+            }
+            let told = fenced(Status::not_found("no such table").into_http(), Arc::new(StreamEgress::default()), AnswerConnection::default());
+            assert!(http_body::Body::is_end_stream(told.body()), "a refusal ends with its head");
         });
     }
 

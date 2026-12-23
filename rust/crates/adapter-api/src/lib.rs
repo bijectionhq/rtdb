@@ -124,6 +124,7 @@ pub mod pool_relay;
 pub mod requirement;
 pub mod status;
 pub mod typed;
+pub mod whole_stream;
 
 pub use client::{AdminClient, CellClient, DataClient, OperatorClient, operator_paths, admin_paths, cell_paths, data_paths};
 
