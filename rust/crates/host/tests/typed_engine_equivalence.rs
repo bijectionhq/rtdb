@@ -210,3 +210,8 @@ fn primary_rows_empty_window_and_system_from_parity() {
 fn an_erase_tells_nothing_of_a_place_without_a_grant() {
     engine_equivalence::an_erase_tells_nothing_of_a_place_without_a_grant::<Embedded>();
 }
+
+#[test]
+fn an_at_least_read_never_answers_a_cut_that_a_restore_undid() {
+    engine_equivalence::an_at_least_read_never_answers_a_cut_that_a_restore_undid::<Embedded>();
+}

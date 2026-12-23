@@ -880,8 +880,8 @@ mod accelerator_tests {
             assert_eq!(part.snapshot().system_time_cap(), Some(Timestamp(80)));
             assert_eq!(narrowed.basis(), db.basis());
             assert_eq!(narrowed.system_limit(part.snapshot().system_time_cap()), Some(Timestamp(80)));
-            part.cut().require_floor(at.basis)?;
-            assert!(part.cut().require_floor(rtdb_value::coord::Cut::new([0; 16], 2)).is_err());
+            part.read().require_floor(at.basis)?;
+            assert!(part.read().require_floor(rtdb_value::coord::Cut::new([0; 16], 2)).is_err());
         }
         Ok(())
     }

@@ -501,6 +501,7 @@ message ReadRequest {
   oneof selector {
     uint64 at = 2;
     // The least applied cut the read may see, potentially served by a follower.
+    // A cut that a restore undid is refused Undone, however far the head has moved.
     uint64 min_cut = 12;
     // The live seat's published speculative head. No durable cut evidence is available.
     Empty speculative = 15;

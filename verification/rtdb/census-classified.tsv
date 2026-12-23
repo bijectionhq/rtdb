@@ -1936,7 +1936,6 @@ rust/crates/session/src/connection/attached_connection.rs	lost_placement	shell	p
 rust/crates/session/src/connection/attached_connection.rs	open	shell	admitted decides; the session is built over its answer
 rust/crates/session/src/connection/attached_connection.rs	open_transaction	shell	passes the call to open_write with the session's identity and placement; open callees: open_write (this file), placement (this file)
 rust/crates/session/src/connection/attached_connection.rs	placed_floor	shell	takes the floor of the database that database gives
-rust/crates/session/src/connection/attached_connection.rs	query_admission	shell	passes the call to query_admission_at_cut without a selector; open callees: query_admission_at_cut (this file)
 rust/crates/session/src/connection/attached_connection.rs	query_admission_on_attachment	shell	passes the call to query_admission_in_placement with the session's identity and placement; open callees: query_admission_in_placement (this file), placement (this file)
 rust/crates/session/src/connection/attached_connection.rs	query_instant	shell	gives back what it holds
 rust/crates/session/src/connection/attached_connection.rs	rebind	shell	passes the database to admitted, which decides

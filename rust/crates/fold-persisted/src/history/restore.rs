@@ -14,7 +14,7 @@ use rtdb_history::basis::RestoreLink;
 use rtdb_history::lineage::RestoreMark;
 use rtdb_history::lineage::restore::RestoreScopeChange;
 
-use rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp};
+use rtdb_value::{cut_selection::{FloorHeld, floor_held}, error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp};
 use serde::{Deserialize, Serialize};
 use rtdb_history::lineage::fork_pins::PinnedRoot;
 
@@ -422,6 +422,23 @@ impl DbHead {
         }
         Ok(())
     }
+
+    /// The refusal of the newest restore that undid `position`, in this database or in the history it was born from.
+    pub fn undone_in_history(&self, position: u64) -> Option<Anomaly> {
+        if let Err(undone) = self.check_not_undone(position) { return Some(undone); }
+        self.index.lineage.inherited_undone.iter().find(|span| span.contains(position))
+            .map(|span| Anomaly::cut_undone(self.index.cut.basis.database_id(), span.marker, span.cap, None))
+    }
+
+    /// The refusal of a read that must see `floor`, where a restore undid it. It names the floor as well as the restore.
+    pub fn undone_floor(&self, floor: u64) -> Option<Anomaly> {
+        self.undone_in_history(floor).map(|undone| undone.with_context("floor", floor.into()))
+    }
+
+    /// What a read at `resolved` answers to a caller that must see `floor`, where this history has applied `head`.
+    pub fn floor_held(&self, head: u64, resolved: u64, floor: u64) -> FloorHeld<Anomaly> {
+        floor_held(self.undone_floor(floor), head, resolved, floor)
+    }
 }
 
 
@@ -488,6 +505,19 @@ mod tests {
             assert_eq!(restored.lineage().feed_restore(after), Some(mark), "a cursor at {after} rebuilds from the cap");
         }
         assert_eq!(restored.lineage().feed_restore(10), None, "a cursor at the record has crossed it");
+        Ok(())
+    }
+
+    #[test]
+    fn a_floor_inside_a_restore_is_refused_with_its_marker_and_cap() -> Result<()> {
+        let restored = at(9, 900).restored(restore(300))?;
+        let judged = |floor| restored.floor_held(20, 20, floor);
+        for floor in 4..10 {
+            let undone = Anomaly::cut_undone([1; 16], 10, 3, Some(300)).with_context("floor", floor.into());
+            assert_eq!(judged(floor), FloorHeld::Undone(undone), "a floor at {floor}");
+        }
+        for floor in [3, 10, 20] { assert_eq!(judged(floor), FloorHeld::Held, "a floor at {floor}"); }
+        assert_eq!(judged(21), FloorHeld::HeadBehind);
         Ok(())
     }
 

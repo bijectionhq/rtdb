@@ -146,6 +146,9 @@ impl ReadFloor {
         self.versions.get(database_id).map(|version| Basis::new(*database_id, version.0))
     }
 
+    /// Drops the floor of `database_id`.
+    pub(crate) fn forget(&mut self, database_id: &[u8; 16]) { self.versions.remove(database_id); }
+
     pub fn advance(&mut self, basis: Basis) {
         let held = self.versions.get(&basis.database_id()).map(|version| version.0);
         if let Some(version) = raised(held, Some(basis.version().0)) {

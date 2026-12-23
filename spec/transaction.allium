@@ -1293,6 +1293,9 @@ invariant ALapsedTurnEndsExpiredWithNoEffect {
 -- Restoration joins versions by maximum only inside the same key and reconstructs each basis with that key.
 -- Legacy SQL and Flight await tokens project the floor through current attachment names.
 -- A transaction-local await floor overrides the session floor for the life of that read transaction.
+-- A read whose floor a restore undid is refused Undone, which tells the client that its commit is gone.
+-- The session then lets go of its own floor in that database, so its next read sees the restored history. A floor that a read-only transaction names for itself stays, and the transaction is refused until it ends.
+-- A Flight SQL transaction takes the floor of its connection, which is checked against the restores first.
 -- Preparation and reading inside an open write project the session floor by the staged attachment's database identity.
 -- Both held and private SQL admission require exactly one Home partition and compare its durable position with the projected floor.
 -- A foreign or ahead floor is refused even if the private transaction key has reached that position.

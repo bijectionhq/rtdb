@@ -4,20 +4,20 @@ use std::time::Duration;
 
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_plan::AccessMode;
-use rtdb_value::coord::Cut;
+use rtdb_value::{coord::Cut, cut_selection::FloorHeld};
 use rtdb_value::instant_text::Instant;
 use rtdb_tx::{scheduled_operation::ScheduledWrite, values::{SqlArguments, TxOp}};
 use rtdb_tx::transaction_api::submission::{SubmitOptions, UserMetadata};
 use rtdb_tx::transaction_result::{SubmittedTx, TransactionResult};
-use rtdb_value::{error::{Anomaly, Result}, position::{TimeBasis, TransactionKey}, timestamp::Timestamp, value::Value};
+use rtdb_value::{error::{Anomaly, ConflictKind, Kind, Result}, position::{TimeBasis, TransactionKey}, timestamp::Timestamp, value::Value};
 use crate::statement::SessionWrites;
 use crate::txn::{CHARACTERISTICS_FIXED, ClientKey, KEYED_READ_ONLY, LATE_KEY, basis::{Asks, Confirm, Declares, ReadAt, Rows, Shape, Stage, Stands, Zone, accept, confirm, moves_zone, read_at, rows, shape, stage}};
 use crate::portable::{ReadFloor, SessionImage};
 use crate::settings::{is_identity, HeldSettings, SessionClock, SessionSettings, SessionSettingsHandle, ToldSettings};
 use crate::statement_time::StatementTime;
 use crate::sql_preparation::{SqlPreparation, SqlPreparationImage, SqlPreparedBody};
-use rtdb_database::read_progress::InflightBasis;
-use rtdb_query::HeldJudgement;
+use rtdb_database::{read_progress::InflightBasis, read_selector::ReadSelector};
+use rtdb_query::{HeldJudgement, QueryAdmission};
 use crate::{QueryCapture, capture::{HeldTransactionRead, HeldWatch}, node_runtime::Database, connection::{CommitKey, OpenWrite, SessionPlacement, WriteReadMode}, session::{AccessSettings, AutonomousTxOptions, CommitMode, CommitResult, OptionUpdate, TransactionSettings, TransactionStatus}};
 use tokio_util::sync::CancellationToken;
 
@@ -209,13 +209,21 @@ impl RetainedBasis {
 /// Refuses a statement whose session asks for more than the snapshot of its open transaction holds. The snapshot stays as
 /// it is, so only a new transaction can answer, as after a serialization failure.
 fn require_seen(basis: QueryBasis<QueryCapture<Database>>) -> Result<QueryBasis<QueryCapture<Database>>> {
-    match (&basis.capture, basis.await_floor) {
-        (Some(capture), Some(floor)) if capture.cut().require_floor(floor).is_err() => Err(Anomaly::from_code(
+    let (Some(capture), Some(floor)) = (&basis.capture, basis.await_floor) else { return Ok(basis) };
+    match capture.floor_held(floor) {
+        FloorHeld::Held => Ok(basis),
+        FloorHeld::Undone(undone) => Err(undone),
+        FloorHeld::HeadBehind | FloorHeld::AskedBefore => Err(Anomaly::from_code(
             crate::errors::SERIALIZATION_FAILURE,
             "The snapshot of this transaction is older than the await token of the session. Roll the transaction back and start it again",
         )),
-        _ => Ok(basis),
     }
+}
+
+/// Whether `refusal` says that a restore undid `floor`. A refusal of a snapshot that the statement names carries no floor.
+fn names_undone(refusal: &Anomaly, floor: Cut) -> bool {
+    refusal.is(&Kind::Conflict(ConflictKind::CutUndone))
+        && refusal.context.get("floor").and_then(|value| value.as_u64()) == Some(floor.position())
 }
 
 /// A session's settings and transaction, owned by its [`super::Session`] and served by its [`SessionPlacement`].
@@ -355,6 +363,34 @@ impl SessionState {
     pub fn effective_await_token(&self) -> Result<Option<String>> {
         self.service.require_progress_authority()?;
         self.effective_read_floor().map_or(Ok(None), |floor| self.service.encode_await_token(floor))
+    }
+    /// The floor that another session of the same client starts from.
+    pub async fn handed_read_floor(&mut self) -> Result<Option<ReadFloor>> {
+        let Some(floor) = self.effective_read_floor().cloned() else { return Ok(None) };
+        let kept = self.service.check_floor_kept(&floor, &self.work).await;
+        self.told_undone_floor(kept)?;
+        Ok(Some(floor))
+    }
+    /// Admits a query of the session at `basis`, against `database` or else the session's own.
+    pub(crate) async fn query_admission(
+        &mut self, database: Option<&str>, basis: &QueryBasis<QueryCapture<Database>>, selector: Option<ReadSelector>,
+        cancellation: &CancellationToken,
+    ) -> Result<QueryAdmission> {
+        let database = database.unwrap_or_else(|| self.database());
+        let admission = self.service.query_admission_at_cut(database, basis, selector, self.application_name(), cancellation).await;
+        self.told_undone_floor(admission)
+    }
+    /// Lets go of the session's floor in its database once `read` was refused because a restore undid it. The client is told
+    /// of the restore once, and its next read sees the restored history.
+    fn told_undone_floor<T>(&mut self, read: Result<T>) -> Result<T> {
+        let Err(refusal) = &read else { return read };
+        let Some(held) = &self.read_floor else { return read };
+        let floor = self.service.placed_floor(&held.value).ok().flatten();
+        let Some(floor) = floor.filter(|floor| names_undone(refusal, *floor)) else { return read };
+        let mut kept = held.value.clone();
+        kept.forget(&floor.database_id());
+        self.read_floor = (!kept.is_empty()).then(|| HeldReadFloor::charge(kept, self.service.memory())).transpose()?;
+        read
     }
     /// What the writer decided of the last transaction that this session sent.
     pub fn last_submitted(&self) -> Option<&TransactionResult> { self.last_submitted.as_ref() }
@@ -691,6 +727,11 @@ impl SessionState {
                 }
             }
         };
+        if let (Some(capture), Some(floor)) = (&capture, await_floor)
+            && let FloorHeld::Undone(undone) = capture.floor_held(floor)
+        {
+            return Err(undone);
+        }
         let resume_token = options.snapshot_token.as_ref().map(|token| token.to_string());
         let current_time = match explicit_clock {
             Some(pinned) => rtdb_lang::StatementInstant::pinned(pinned).as_instant(),
@@ -710,6 +751,10 @@ impl SessionState {
         require_seen(QueryBasis { await_floor, timezone, ..basis.clone() })
     }
     pub async fn read_basis(&mut self) -> Result<QueryBasis<QueryCapture<Database>>> {
+        let basis = self.opened_read_basis().await;
+        self.told_undone_floor(basis)
+    }
+    async fn opened_read_basis(&mut self) -> Result<QueryBasis<QueryCapture<Database>>> {
         self.revalidate().await?;
         self.require_usable_transaction()?;
         let at = read_at(self.txn.stands(), self.auto_commit);
@@ -731,7 +776,11 @@ impl SessionState {
         }
         Ok(basis)
     }
-    pub async fn prepare_basis(&self) -> Result<QueryBasis<QueryCapture<Database>>> {
+    pub async fn prepare_basis(&mut self) -> Result<QueryBasis<QueryCapture<Database>>> {
+        let basis = self.opened_prepare_basis().await;
+        self.told_undone_floor(basis)
+    }
+    async fn opened_prepare_basis(&self) -> Result<QueryBasis<QueryCapture<Database>>> {
         self.revalidate().await?;
         self.require_usable_transaction()?;
         let options = match &self.txn {
@@ -745,6 +794,10 @@ impl SessionState {
         self.pin_mode(&options, true).await
     }
     pub async fn unchecked_read_basis(&mut self) -> Result<QueryBasis<QueryCapture<Database>>> {
+        let basis = self.opened_unchecked_basis().await;
+        self.told_undone_floor(basis)
+    }
+    async fn opened_unchecked_basis(&mut self) -> Result<QueryBasis<QueryCapture<Database>>> {
         if self.txn.is_read_only() {
             self.read_basis().await
         } else {

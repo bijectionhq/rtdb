@@ -2119,6 +2119,8 @@ entity FollowedRead {
     -- The number of selectors in an explicit read predicate has no independent limit.
     -- A read naming the least cut it must see (min_cut) is answered at the follower's admitted cut, its applied head
     -- once that head is at or above min_cut, and never below it.
+    -- A least cut that a restore undid is refused Undone with the marker and the cap of the newest such restore, whatever the position of the head.
+    -- The cap and the marker themselves stand, and a fork judges by the restores of the history that it was born from as well.
     -- A read naming an exact position is answered at exactly that position once the replica has applied it.
     -- Native exact-replica queries enter Session on the resolver's verified database birth and current enrollment before opening a selector or continuation.
     -- Until the exact replica offers projected History openings, only all-label unrestricted authority may open a native raw selector and receive its cut.
@@ -2193,6 +2195,8 @@ entity FollowedRead {
     -- min_cut is the least cut for at_least and the exact position for exact.
     consistency: ReadConsistency
     min_cut: Integer
+    -- A restore of this history undid min_cut: it lies strictly between the cap and the marker.
+    min_cut_undone: Boolean
     scope_read_a_seat: Boolean
     applied_cut: Integer
     answered_cut: Integer?
@@ -2213,6 +2217,11 @@ entity FollowedRead {
 
     invariant NeverBelowTheMinCut {
         (answered_cut != null and consistency == at_least) implies (answered_cut >= min_cut and answered_cut == applied_cut)
+    }
+
+    invariant UndoneMinCutNeverAnswered {
+        -- The record of a restore lies above all that it undid, so the position of the head alone does not show the loss.
+        min_cut_undone implies answered_cut == null
     }
 
     invariant ExactOnlyOnceApplied {

@@ -200,6 +200,14 @@ impl<A> QueryCapture<A> {
         }
     }
 
+    /// Whether the read answers a session that must see `floor`.
+    pub fn floor_held(&self, floor: rtdb_value::coord::Cut) -> rtdb_value::cut_selection::FloorHeld<Anomaly> {
+        match self {
+            Self::Log(log) => log.read.floor_held(floor),
+            Self::Transaction(tx) => tx.capture.read().floor_held(floor),
+        }
+    }
+
     /// The clock floor of a held read: its cut's system time.
     pub fn clock_floor(&self) -> Option<rtdb_value::instant_text::Instant> {
         match self {

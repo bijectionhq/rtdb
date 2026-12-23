@@ -194,7 +194,7 @@ impl Node {
                 return Err(invalid("SQL snapshot token does not match the admitted database cut"));
             }
             if let Some(floor) = basis.await_floor {
-                partition.cut().require_floor(floor)?;
+                partition.read().require_floor(floor)?;
             }
             let snapshot_token = match (read.zip(history), keyring) {
                 (Some((read, history)), Some(keyring)) if unrestricted && system_reader.is_some() => {
@@ -470,14 +470,6 @@ impl SessionPlacement {
 
     pub(crate) fn shared_plans(&self) -> &Arc<crate::SharedPlans> { self.node.shared_plans() }
 
-    pub(crate) async fn query_context(&self, database: &str, basis: &QueryBasis<QueryCapture<Database>>, application_name: &str, cancellation: &CancellationToken) -> Result<Arc<QueryContext>> {
-        self.query_admission(database, basis, application_name, cancellation).await?.open(Default::default())
-    }
-
-    pub(crate) async fn query_admission(&self, database: &str, basis: &QueryBasis<QueryCapture<Database>>, application_name: &str, cancellation: &CancellationToken) -> Result<QueryAdmission> {
-        self.query_admission_at_cut(database, basis, None, application_name, cancellation).await
-    }
-
     pub(crate) async fn inspection_context(&self, database: &str, basis: &QueryBasis<QueryCapture<Database>>, application_name: &str, cancellation: &CancellationToken) -> Result<Arc<QueryContext>> {
         let linearizable = basis.capture.is_none() && basis.resume_token.is_none();
         self.query_admission_at_cut(database, basis, linearizable.then(ReadSelector::linearizable), application_name, cancellation).await?.open(Default::default())
@@ -582,6 +574,14 @@ impl SessionPlacement {
     /// A fresh read of a writer-decided database confirms its writer's head, which holds every write it acknowledged.
     pub(crate) fn placed_floor(&self, floor: &ReadFloor) -> Result<Option<Basis>> {
         Ok(floor.basis_for(&self.database()?.database_id()))
+    }
+
+    /// Refuses `floor` with the restore that undid it, where the applied head of the session's database shows one.
+    pub(crate) async fn check_floor_kept(&self, floor: &ReadFloor, cancellation: &CancellationToken) -> Result<()> {
+        let database = self.database()?;
+        let Some(floor) = floor.basis_for(&database.database_id()) else { return Ok(()) };
+        let head = database.serving().query().applied_head(cancellation).await?;
+        head.undone_floor(floor.position()).map_or(Ok(()), Err)
     }
 
     pub(crate) fn admit_await_floor(&self, floor: Option<&ReadFloor>) -> Result<()> {

@@ -146,7 +146,7 @@ theorem a_token_above_the_log_is_never_answered {log : List Entry} {node : Node 
     obtain ⟨cut, _, enough, _, within, _⟩ := a_read_answers_as_the_writer follows served
     exact absurd (Nat.le_trans enough within) (Nat.not_le_of_lt above)
 
-/-- The writer's own check (`MinCut::admits_cut`, link `link_cut_ahead_spec`) refuses exactly the tokens above its head.
+/-- The writer's own check (`MinCut::admits`, link `link_cut_ahead_spec`) refuses exactly the tokens above its head.
 Versions may stand for positions on both sides, since an offset keeps their order. -/
 theorem the_writer_refuses_a_token_above_its_head (offset head token : Nat) :
     CutView.ahead (head + offset) (token + offset) = true ↔ head < token := by

@@ -13,7 +13,7 @@ use super::DatabaseHandle;
 use super::delivery::cleared::Cleared;
 use super::read_progress::{self, InflightBasis};
 
-use rtdb_value::cut_selection;
+use rtdb_value::cut_selection::{self, FloorHeld};
 
 
 /// The least cut a read must see, and until when a followed database may take to apply it.
@@ -24,14 +24,15 @@ pub struct MinCut {
 }
 
 impl MinCut {
-    /// Refuses `rtdb/basis-ahead` unless `head` is at or above the cut ([`cut_selection::cut_ahead`]).
-    pub fn admits(&self, head: &CapturedHead) -> Result<()> { self.admits_cut(head.cut().basis) }
-
-    fn admits_cut(&self, head: Basis) -> Result<()> {
-        if cut_selection::cut_ahead(head.position(), self.position) {
-            return Err(basis_ahead(self.position));
+    /// Whether an answer at `head` holds the cut ([`cut_selection::floor_held`]). A cut that a restore undid is refused with
+    /// that restore, and one above the head with `rtdb/basis-ahead`.
+    pub fn admits(&self, head: &CapturedHead) -> Result<()> {
+        let applied = head.fold().applied_version().0;
+        match head.fold().meta.floor_held(applied, applied, self.position) {
+            FloorHeld::Held => Ok(()),
+            FloorHeld::Undone(undone) => Err(undone),
+            FloorHeld::HeadBehind | FloorHeld::AskedBefore => Err(basis_ahead(self.position)),
         }
-        Ok(())
     }
 }
 
@@ -203,7 +204,7 @@ impl DatabaseHandle {
             return followed.replica.admitted(min_cut, until).await.map(UnopenedHead::from);
         }
         let head = self.applied_head().await?;
-        MinCut { position: min_cut, until }.admits_cut(head.cut().basis)?;
+        if cut_selection::cut_ahead(head.applied_version().0, min_cut) { return Err(basis_ahead(min_cut)); }
         Ok(head)
     }
 

@@ -11,6 +11,7 @@ use rtdb_database::{
 };
 use rtdb_tx::transact::Receipt;
 use rtdb_value::{
+    cut_selection::FloorHeld,
     error::{Anomaly, Result},
     labels::ReaderScope, timestamp::Timestamp,
 };
@@ -136,9 +137,10 @@ impl Attachment {
                     return Ok(None);
                 };
                 if let Some(floor) = at.floor {
-                    let cut = admitted.cut().basis;
-                    if floor.order(cut).is_none_or(std::cmp::Ordering::is_gt) {
-                        return Ok(None);
+                    match admitted.floor_held(floor) {
+                        FloorHeld::Held => {}
+                        FloorHeld::Undone(undone) => return Err(undone),
+                        FloorHeld::HeadBehind | FloorHeld::AskedBefore => return Ok(None),
                     }
                 }
                 tracing::debug!(target: "rtdb::session::commit", local_prepare_cut = true,

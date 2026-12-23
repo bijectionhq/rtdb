@@ -47,8 +47,7 @@ pub async fn source_cut(
     match scoped_cut(head, storage, memory, scope, projected).await? {
         ScopedCut::At(cut) => Ok(cut),
         ScopedCut::Undone(cut) => {
-            head.check_not_undone(cut.basis.position())?;
-            Err(unknown_number())
+            Err(head.meta.undone_in_history(cut.basis.position()).unwrap_or_else(unknown_number))
         }
     }
 }

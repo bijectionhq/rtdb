@@ -14,6 +14,7 @@ use rtdb_fold_core::temporal::basis::Basis as TemporalBasis;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{
     coord::TimedCut as Cut,
+    cut_selection::FloorHeld,
     error::{Anomaly, Result},
     id::{StatsSeed, TableRef},
     position::TransactionKey,
@@ -21,7 +22,7 @@ use rtdb_value::{
 };
 
 use super::partition_share::PartitionShare;
-use super::{Read, ReadCut, check_erasure_pending, check_read_floor, read_prefix};
+use super::{Read, ReadCut, check_erasure_pending, check_read_floor, read_prefix, session_floor};
 use crate::HeadState;
 use crate::history::DbHead;
 use crate::snapshot::Snapshot;
@@ -245,6 +246,8 @@ impl AdmittedCut {
     pub fn cut(&self) -> ReadCut {
         ReadCut::answered_by(&self.head, self.selected, self.basis.cut())
     }
+
+    pub fn floor_held(&self, floor: rtdb_value::coord::Cut) -> FloorHeld<Anomaly> { session_floor(&self.head, self.cut(), floor) }
 
     pub fn basis(&self) -> TemporalBasis {
         self.basis

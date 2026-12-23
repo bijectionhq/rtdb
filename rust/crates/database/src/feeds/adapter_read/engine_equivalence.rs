@@ -335,6 +335,17 @@ impl<R: Reference> InMemoryHostedHarness<R> {
         embedded
     }
 
+    /// The cut at which the hosted engine answers a reader that must see `position`.
+    async fn at_least(&self, position: u64) -> Result<u64> {
+        let min_cut = crate::MinCut { position, until: logkeeper_contract::effects::Tick::from_std(std::time::Instant::now()) };
+        let outcome = self.hosted.adapter_read_at_least_columnar_bounded(
+            vec![scan(9, None, false)], min_cut, AdapterReadEvidence::None, &ReaderScope::Unrestricted, &CancellationToken::new(),
+            false, None, None, false,
+        ).await?;
+        let CommittedReadOutcome::Read(read) = outcome else { panic!("unconditional read") };
+        Ok(read.rows.cut.basis.position())
+    }
+
     /// Reads one page of one reader on both engines, which must answer alike.
     async fn page_as(
         &self, scope: &ReaderScope, query: Query, at: Option<u64>, record: bool,
@@ -695,6 +706,32 @@ fn put_labelled(id: u32, seq: i64, label: &[u8]) -> Mutation {
 }
 
 fn table() -> TableName { TableName::new("app", "records").unwrap() }
+
+/// A second restore goes further back than the first and undoes it.
+pub fn an_at_least_read_never_answers_a_cut_that_a_restore_undid<R: Reference>() {
+    run(R::create(*ID.as_bytes()), async |mut pair| {
+        pair.submit(vec![define(false)], vec![]).await;
+        let mut cuts = Vec::new();
+        for id in 1..=3 {
+            pair.submit(vec![put(id, i64::from(id), None)], vec![]).await;
+            cuts.push(pair.embedded.cut().basis.position());
+        }
+        for cap in [cuts[1], cuts[0]] {
+            let marker = pair.restore(cap).await;
+            for position in cap..=marker {
+                if position == cap || position == marker {
+                    assert!(pair.at_least(position).await.unwrap() >= position, "{position} stands");
+                    continue;
+                }
+                let refusal = pair.at_least(position).await.unwrap_err();
+                assert_eq!(refusal.code.name, rtdb_value::error::CUT_UNDONE, "{position} is undone");
+                let named = |key| refusal.context.get(key).and_then(|value| value.as_u64());
+                assert_eq!((named("cap-position"), named("restored-marker")), (Some(cap), Some(marker)));
+            }
+            pair.submit(vec![put(9, 9, None)], vec![]).await;
+        }
+    });
+}
 
 fn define(valid_time: bool) -> Mutation {
     Mutation::Define(TableDef {

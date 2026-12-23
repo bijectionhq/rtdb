@@ -251,6 +251,8 @@ class LogShellTests(ShellCase):
             ("a version strictly inside a kept or evicted restore's undone interval is undone, newest first, and the last marker chains",
              "self.newest(Asked::Undone(position))",
              "self.newest(Asked::Undone(0))"),
+            ("a floor is judged against the restores of this history and of the one it was born from",
+             "floor_held(self.undone_floor(floor), head, resolved, floor)", "floor_held(None, head, resolved, floor)"),
             ("a birth inherits the newest restore that its cut reaches, else the one its parent inherited",
              ".or(self.inherited_restore)",
              ""),

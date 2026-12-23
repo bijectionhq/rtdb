@@ -276,7 +276,7 @@ impl Session {
         cancellation.run_until_cancelled(async {
             let basis = self.state.read_basis().await?;
             let claims = basis.capture.as_ref().and_then(QueryCapture::claim_reads).cloned();
-            let read = self.state.service.query_admission(database, &basis, self.state.application_name(), cancellation).await?;
+            let read = self.state.query_admission(Some(database), &basis, None, cancellation).await?;
             Ok(StatementAdmission { read, claims })
         }).await.ok_or_else(|| Anomaly::from_code(rtdb_query_operators::errors::QUERY_CANCELLED, "Read admission was cancelled"))?
     }

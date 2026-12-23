@@ -905,6 +905,36 @@ async fn awaited_writes_merge_await_tokens_across_database_changes() {
 }
 
 #[tokio::test]
+async fn a_session_whose_commit_a_restore_undid_is_told_once_and_then_reads_the_restored_history() {
+    let (placed, mut session) = opened().await;
+    let state = session.state_mut();
+    state.execute_operation(insert()).await.unwrap();
+    let kept = state.last_submitted().unwrap().tx_key().system_time;
+    let standing = state.effective_read_floor().cloned();
+    state.execute_operation(TxOp::sql("INSERT INTO docs (_id, value) VALUES (2, 2)".into(), None)).await.unwrap();
+    let undone = state.effective_read_floor().cloned();
+    placed.seat("rtdb").maintenance().restore_to(kept).await.unwrap();
+
+    let refusal = session.query_sql("SELECT _id FROM docs", vec![]).await.err().unwrap();
+    assert_eq!(refusal.code.name, rtdb_value::error::CUT_UNDONE);
+    assert_eq!(session.state().effective_read_floor(), None);
+    assert_eq!(ids(&mut session, "docs").await, [Value::I64(1)]);
+
+    session.state_mut().set_read_floor(undone.clone()).unwrap();
+    assert_eq!(session.state_mut().prepare_basis().await.unwrap_err().code.name, rtdb_value::error::CUT_UNDONE);
+    assert!(session.state_mut().prepare_basis().await.is_ok());
+    session.state_mut().set_read_floor(undone).unwrap();
+    assert_eq!(session.state_mut().handed_read_floor().await.unwrap_err().code.name, rtdb_value::error::CUT_UNDONE);
+    assert_eq!(session.state_mut().handed_read_floor().await.unwrap(), None);
+
+    session.state_mut().set_read_floor(standing.clone()).unwrap();
+    assert_eq!(ids(&mut session, "docs").await, [Value::I64(1)]);
+    assert_eq!(session.state().effective_read_floor().cloned(), standing, "the restored cut itself stands");
+    drop(session);
+    placed.stop().await;
+}
+
+#[tokio::test]
 async fn a_commit_mode_override_selects_submission_or_execution() {
     let (placed, mut session) = opened().await;
     let state = session.state_mut();

@@ -21,7 +21,7 @@
         "rust/crates/fold-persisted/src/read.rs"
       ],
       "require": {
-        "the session floor names the same database and a covered durable position": "if floor\\.database_id\\(\\) != self\\.basis\\.database_id\\(\\)\\s*\\|\\| rtdb_value::cut_selection::cut_ahead\\(self\\.basis\\.position\\(\\), floor\\.position\\(\\)\\)\\s*\\{\\s*return Err\\(crate::persisted::basis_ahead\\(\\)\\);",
+        "the session floor names the same database and a covered durable position": "if floor\\.database_id\\(\\) != cut\\.basis\\.database_id\\(\\) \\{ return FloorHeld::HeadBehind; \\}\\s*head\\.meta\\.floor_held\\(cut\\.basis\\.position\\(\\), cut\\.basis\\.position\\(\\), floor\\.position\\(\\)\\)",
         "private segments layer over the observed base": "let snapshot = buffer\\.snapshot_over\\(base\\.snapshot\\(\\)\\)\\?;\\s*Ok\\(Read \\{ head: base\\.head\\.clone\\(\\)\\.with_snapshot\\(snapshot\\), cut: base\\.cut \\}\\)"
       }
     },
@@ -30,7 +30,8 @@
         "rust/crates/session/src/session/state.rs"
       ],
       "require": {
-        "write preparation and execution both project the session floor": "(?s)pub async fn prepare_basis\\(&self\\).*?require_seen\\(open\\.prepare_basis\\(self\\.effective_timezone\\(\\)\\.to_owned\\(\\), self\\.effective_read_floor\\(\\)\\)\\?\\).*?pub async fn unchecked_read_basis.*?require_seen\\(open\\.prepare_basis\\(self\\.effective_timezone\\(\\)\\.to_owned\\(\\), self\\.effective_read_floor\\(\\)\\)\\?\\).*?async fn read_in_transaction.*?require_seen\\(open\\.read_basis\\(timezone, self\\.read_floor\\.as_deref\\(\\)\\.map\\(\\|floor\\| &floor\\.value\\)\\)\\?\\)"
+        "the session lets go of the floor that a refusal names as undone, and of no other": "(?s)refusal\\.is\\(&Kind::Conflict\\(ConflictKind::CutUndone\\)\\)\\s*&& refusal\\.context\\.get\\(\"floor\"\\).*?== Some\\(floor\\.position\\(\\)\\).*?fn told_undone_floor<T>.*?kept\\.forget\\(&floor\\.database_id\\(\\)\\);",
+        "write preparation and execution both project the session floor": "(?s)async fn opened_prepare_basis\\(&self\\).*?require_seen\\(open\\.prepare_basis\\(self\\.effective_timezone\\(\\)\\.to_owned\\(\\), self\\.effective_read_floor\\(\\)\\)\\?\\).*?async fn opened_unchecked_basis.*?require_seen\\(open\\.prepare_basis\\(self\\.effective_timezone\\(\\)\\.to_owned\\(\\), self\\.effective_read_floor\\(\\)\\)\\?\\).*?async fn read_in_transaction.*?require_seen\\(open\\.read_basis\\(timezone, self\\.read_floor\\.as_deref\\(\\)\\.map\\(\\|floor\\| &floor\\.value\\)\\)\\?\\)"
       }
     },
     {
@@ -71,7 +72,7 @@
         "rust/crates/session/src/connection/attached_connection.rs"
       ],
       "require": {
-        "both session paths check their sole durable partition before token issuance": "(?s)let \\[partition\\] = snapshot\\.partitions\\(\\) else \\{\\s*return Err\\(Anomaly::from_code\\(rtdb_query::errors::NO_PARTITION,.*?if let Some\\(floor\\) = basis\\.await_floor \\{\\s*partition\\.cut\\(\\)\\.require_floor\\(floor\\)\\?;\\s*\\}\\s*let snapshot_token = match",
+        "both session paths check their sole durable partition before token issuance": "(?s)let \\[partition\\] = snapshot\\.partitions\\(\\) else \\{\\s*return Err\\(Anomaly::from_code\\(rtdb_query::errors::NO_PARTITION,.*?if let Some\\(floor\\) = basis\\.await_floor \\{\\s*partition\\.read\\(\\)\\.require_floor\\(floor\\)\\?;\\s*\\}\\s*let snapshot_token = match",
         "the guard is built from the attachment admitted for this replay": "(?s)let \\(held, authority\\) = self\\.admit_attached\\(database, Right::Read, principal, placement, cancellation\\)\\.await\\?;.*?HeldQueryDelivery::new\\(\\s*self\\.monotonic\\(\\), Arc::clone\\(self\\.catalog\\(\\)\\), &held, inflight,\\s*\\).*?crate::open_captured_context\\(\\s*&held, held\\.storage\\(\\), basis\\.capture\\.as_ref\\(\\),"
       }
     },

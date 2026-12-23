@@ -18,7 +18,7 @@ pub use capture::{AdmittedCut, CapturePins, DatabaseCapture, HeldOwner, OwnerPin
 
 use std::{ops::Deref, sync::Arc};
 
-use rtdb_value::{coord::{Cut, TimedCut, Version}, error::{Anomaly, Result}, id::TableRef, order_time::OrderTime, timestamp::Timestamp};
+use rtdb_value::{coord::{Cut, TimedCut, Version}, cut_selection::FloorHeld, error::{Anomaly, Result}, id::TableRef, order_time::OrderTime, timestamp::Timestamp};
 
 use crate::HeadState;
 use crate::live::TransactionBuffer;
@@ -66,16 +66,6 @@ impl ReadCut {
     /// The same answer under the position that a label projection names for it.
     pub fn projected_at(self, basis: Cut) -> Self { Self { basis, ..self } }
 
-    /// Session progress is measured on the durable prefix even for a private overlay.
-    pub fn require_floor(self, floor: Cut) -> Result<()> {
-        if floor.database_id() != self.basis.database_id()
-            || rtdb_value::cut_selection::cut_ahead(self.basis.position(), floor.position())
-        {
-            return Err(crate::persisted::basis_ahead());
-        }
-        Ok(())
-    }
-
     pub fn timed(self) -> Option<TimedCut> {
         self.recorded_time.map(|system_time| TimedCut { basis: self.basis, system_time })
     }
@@ -84,6 +74,13 @@ impl ReadCut {
     pub fn row_fold(head: &HeadState, cut: TimedCut) -> Self {
         Self::answered_by(head, cut.basis, (cut.system_time != Timestamp::MIN).then_some(cut.system_time))
     }
+}
+
+/// What the read of `head` at `cut` answers to a session that must see `floor`.
+/// Session progress is measured on the durable prefix even for a private overlay. A floor of another database is ahead.
+fn session_floor(head: &HeadState, cut: ReadCut, floor: Cut) -> FloorHeld<Anomaly> {
+    if floor.database_id() != cut.basis.database_id() { return FloorHeld::HeadBehind; }
+    head.meta.floor_held(cut.basis.position(), cut.basis.position(), floor.position())
 }
 
 /// The row prefix made visible by a selected log cut.
@@ -262,6 +259,16 @@ pub fn published_text_statistics_at_clock(
 impl Read {
     pub fn cut(&self) -> ReadCut { self.cut }
 
+    pub fn floor_held(&self, floor: Cut) -> FloorHeld<Anomaly> { session_floor(&self.head, self.cut, floor) }
+
+    pub fn require_floor(&self, floor: Cut) -> Result<()> {
+        match self.floor_held(floor) {
+            FloorHeld::Held => Ok(()),
+            FloorHeld::Undone(undone) => Err(undone),
+            FloorHeld::HeadBehind | FloorHeld::AskedBefore => Err(crate::persisted::basis_ahead()),
+        }
+    }
+
     /// The filtered head a resolver decides against.
     pub fn head(&self) -> &HeadState { &self.head }
 
@@ -422,9 +429,9 @@ mod tests {
         assert!(populated.snapshot().has_overlays());
         for private in [empty, populated] {
             assert_eq!(private.cut(), base.cut());
-            private.cut().require_floor(base.cut().basis)?;
-            assert_eq!(private.cut().require_floor(Basis::new([7; 16], 1)).unwrap_err().code, crate::errors::BASIS_AHEAD);
-            assert_eq!(private.cut().require_floor(Basis::new([8; 16], 0)).unwrap_err().code, crate::errors::BASIS_AHEAD);
+            private.require_floor(base.cut().basis)?;
+            assert_eq!(private.require_floor(Basis::new([7; 16], 1)).unwrap_err().code, crate::errors::BASIS_AHEAD);
+            assert_eq!(private.require_floor(Basis::new([8; 16], 0)).unwrap_err().code, crate::errors::BASIS_AHEAD);
             assert_eq!(private.erase_head(), base.erase_head());
             assert!(Arc::ptr_eq(&private.erase_masks(), &base.erase_masks()));
             assert!(private.erase_masks().closes(&[1; 32]));
