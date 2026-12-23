@@ -55,7 +55,9 @@ pub struct RowVisibility {
 }
 
 impl RowVisibility {
-    pub fn for_partition(snapshot: &Snapshot, table: &TableRef, visibility: &ReadVisibility) -> Self {
+    /// The visibility by label alone. It shows expired rows and the rows of a dropped table, so no scan reads under it.
+    #[cfg(test)]
+    pub(crate) fn for_partition(snapshot: &Snapshot, table: &TableRef, visibility: &ReadVisibility) -> Self {
         Self { column: snapshot.label_column(table).map(str::to_owned), visibility: visibility.clone(), live_at: None, shown: ShownRows::ALL }
     }
 
@@ -66,7 +68,8 @@ impl RowVisibility {
         Self {
             live_at: expiry_instant(snapshot, scan, bounds),
             shown: if scan.includes_expired { ShownRows::ALL } else { snapshot.shown_rows(table, last_instant(bounds)) },
-            ..Self::for_partition(snapshot, table, visibility)
+            column: snapshot.label_column(table).map(str::to_owned),
+            visibility: visibility.clone(),
         }
     }
 
