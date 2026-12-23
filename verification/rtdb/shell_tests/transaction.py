@@ -4545,7 +4545,7 @@ class TransactionShellTests(ShellCase):
             ("if at < db.retention.floor {", "if false {"),
             ("table.rows.range::<Vec<u8>, _>(lo..hi).flat_map(|(_, events)| table.visible(events, |event| event.erased(erased)))",
              "table.rows.range::<Vec<u8>, _>(lo..hi).flat_map(|(_, events)| table.visible(events, |_| false))"),
-            ("db.match_witness(&basis.registry, Use::Unchanged, scope, cut.system_time, false)",
+            ("db.match_witness(&basis.registry, Use::Unchanged, scope, cut.system_time, false, erased)",
              "Ok(None)"),
         ):
             self.check_rejected_replacements("adapter-judge-step", law, original, (mutant,))

@@ -2549,6 +2549,7 @@ invariant UnchangedMeansTheSameAnswer {
     -- Time alone can end an answer, with no write and no sweep: a row expires, or the instant of a moving total enters or leaves a valid slice or reaches a kept count.
     -- So each such answer names the first instant at which that can happen. Before it the clock changes nothing. From it on, a guard evaluates the query anew, and a live witness is judged again.
     -- The named instant can be too early, which costs an evaluation. It is never too late.
+    -- It is taken from the rows as they stand at the judged cut: a row put since the read can end before every row that the read saw, though its commit changed nothing.
     -- A total over a fixed window takes the earliest expiry among the rows that it counts. A caller that fixes the clock of its total reads at that clock at every time, so nothing expires for it.
     -- A moving total takes the earliest start, end or expiry over each valid slice in its group, and the next kept count. A row with several valid slices has one index entry for each, and each names its own instant.
     -- A total declared with on_expire Fold has no such instant. It counts a row before and after the expiry, its table has no valid slices, and it reads all of valid time. The ordered removal of the row is a commit, and its kept count joins at the same cut.

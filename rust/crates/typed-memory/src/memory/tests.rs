@@ -4064,10 +4064,10 @@ fn empty_ordered_guards_retain_their_bounds_and_replay_short_projected_pages() {
     assert!(db.open_recorded_answer(&ten.sealed, &eleven.recipe, &BTreeSet::new()).is_err());
     assert_eq!(judge(&mut db, 2, &ten, &ReaderScope::PublicOnly, Vec::new()), Err(Refusal::InvalidReadWitness));
     apply(&mut db, 3, vec![row(2, 12, "outside", None)]);
-    assert_eq!(db.match_witness(a.witness(), Use::Unchanged, &scope, Timestamp(3), false).unwrap(), None);
+    assert_eq!(db.match_witness(a.witness(), Use::Unchanged, &scope, Timestamp(3), false, &BTreeSet::new()).unwrap(), None);
     apply(&mut db, 4, vec![row(1, 10, "first", None)]);
-    assert_eq!(db.match_witness(a.witness(), Use::Unchanged, &scope, Timestamp(4), false).unwrap(), Some(Version(db.head)));
-    assert_eq!(db.match_witness(b.witness(), Use::Unchanged, &scope, Timestamp(4), false).unwrap(), None);
+    assert_eq!(db.match_witness(a.witness(), Use::Unchanged, &scope, Timestamp(4), false, &BTreeSet::new()).unwrap(), Some(Version(db.head)));
+    assert_eq!(db.match_witness(b.witness(), Use::Unchanged, &scope, Timestamp(4), false, &BTreeSet::new()).unwrap(), None);
     let (short, _, _) = capture(&db, 10, &[1]);
     let _ = capture(&db, 11, &[]);
     let write = || vec![row(4, 12, "receipt", None)];
@@ -9976,6 +9976,86 @@ fn a_sealed_text_interest_ignores_score_drift_and_invalidates_on_a_new_hit() {
 
     apply(&mut db, 4, vec![put(103, "fox", b"unit/one")]);
     assert_eq!(db.witness_changes(&registration, &scope, Timestamp(4)).unwrap(), Some(Version(db.cut().basis.position())));
+}
+
+/// The row expires at 50 and no sweep removes it. Every reader from 50 on gets another answer.
+#[test]
+fn a_witness_ends_when_a_row_of_its_answer_expires_without_a_sweep() {
+    use rtdb_typed::filter::{Column, Compare, Filter, OrderKey};
+
+    let scope = ReaderScope::Unrestricted;
+    let body = Column::Field("body".into());
+    let shapes = [
+        Shape::Rows {
+            project: Projection::All, order: vec![OrderKey { column: Column::Field("n".into()), descending: false }],
+            limit: 3, after: None,
+        },
+        Shape::Count,
+        Shape::LiveMin { index: "ordered".into(), column: "n".into() },
+    ];
+    for shape in shapes {
+        let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+        let Mutation::Define(mut def) = definition() else { unreachable!() };
+        def.expires = true;
+        def.columns.push(ColumnDef { name: "n".into(), ty: ColumnType::Int64, nullable: false, backfill: None });
+        def.indexes.push(IndexDef { name: "ordered".into(), kind: IndexKind::Ordered { columns: vec!["body".into(), "n".into()] } });
+        apply(&mut db, 1, vec![Mutation::Define(def)]);
+        let row = |id, body, n, expires: Option<i64>| {
+            let Mutation::Put { table, mut row } = put(id, body, b"unit/one") else { unreachable!() };
+            row.columns.insert("n".into(), Term::Value(Value::Int64(n)));
+            row.expires = expires.map(Instant::At);
+            Mutation::Put { table, row }
+        };
+        apply(&mut db, 10, vec![row(1, "fox", 4, Some(50)), row(2, "fox", 7, None), row(3, "owl", 1, Some(20))]);
+        let mut query = Query { shape, ..text() };
+        query.predicate.filter = Some(Filter::Compare { column: body.clone(), op: Compare::Eq, value: Value::Utf8("fox".into()) });
+        let read = complete(db.read(std::slice::from_ref(&query), None, &scope, 1 << 20, Timestamp(10), None)).unwrap();
+        let sealed = read.witnesses[0].clone().unwrap();
+        let watch = db.register_witness(&sealed, &scope).unwrap();
+        let guarded = |db: &mut MemoryDatabase, time: u8| db.submit(&Submit {
+            fence_lineage: None, blinding: None,
+            database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(time), ops: Vec::new(),
+            guards: vec![Guard::Witnessed { sealed: sealed.clone() }], alternative: None, within: None,
+        }, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(i64::from(time)));
+
+        assert_eq!(db.witness_verdict(&watch, &scope, Timestamp(49)).unwrap(),
+            WitnessVerdict::Stable { recheck_at: Some(Timestamp(50)) }, "{:?}", query.shape);
+        assert!(matches!(guarded(&mut db, 49), Ok(Evidence::Validated { .. })), "{:?}", query.shape);
+        assert_eq!(db.witness_changes(&watch, &scope, Timestamp(50)).unwrap(), Some(Version(db.head)), "{:?}", query.shape);
+        assert!(matches!(guarded(&mut db, 50), Err(Refusal::AssertFailed { guard: 0, .. })), "{:?}", query.shape);
+    }
+}
+
+/// Document 2 is no hit. It is put again with the same text and an expiry, which changes no statistic. Its expiry does.
+#[test]
+fn a_text_guard_sees_the_expiry_of_a_document_put_again_since_the_read() {
+    let scope = ReaderScope::Unrestricted;
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    let Mutation::Define(mut def) = definition() else { unreachable!() };
+    def.expires = true;
+    apply(&mut db, 1, vec![Mutation::Define(def)]);
+    apply(&mut db, 10, vec![put(1, "fox", b"unit/one"), put(2, "owl wren", b"unit/one")]);
+    let read = complete(db.read(&[text()], None, &scope, 1 << 20, Timestamp(10), None)).unwrap();
+    let before = hits(&db, None);
+    let Mutation::Put { table: name, mut row } = put(2, "owl wren", b"unit/one") else { unreachable!() };
+    row.expires = Some(Instant::At(50));
+    apply(&mut db, 40, vec![Mutation::Put { table: name, row }]);
+
+    let guards = [
+        Guard::Witnessed { sealed: read.witnesses[0].clone().unwrap() },
+        read.recorded_answers[0].clone().unwrap().guard(),
+    ];
+    for (key, guard) in guards.into_iter().enumerate() {
+        let mut guarded = |time: i64, key: usize| db.submit(&Submit {
+            fence_lineage: None, blinding: None,
+            database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(100 + key as u8), ops: Vec::new(),
+            guards: vec![guard.clone()], alternative: None, within: None,
+        }, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(time));
+        assert!(matches!(guarded(45, 2 * key), Ok(Evidence::Validated { .. })), "{key}");
+        assert!(matches!(guarded(60, 2 * key + 1), Err(Refusal::AssertFailed { guard: 0, .. })), "{key}");
+    }
+    apply(&mut db, 61, vec![Mutation::Delete { table: table(), place: b"one".to_vec(), id: vec![2], units: Default::default() }]);
+    assert_ne!(hits(&db, None), before, "the answer of a reader who does not count the expired document");
 }
 
 /// Document 2 expires at 10 and no sweep has removed it. A reader at 10 gets the scores of a database that never held it,

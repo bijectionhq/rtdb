@@ -48,7 +48,7 @@ use rtdb_typed::{
 };
 
 use rtdb_index::{derive::{Asserted, ProjectableImage, derive_event}, kept_total::{KeptGroup, KeptTotalIdentity}, projection::VersionId, read_token::{AnswerHandle, AnswerReadToken, AnswerRecipeToken, DerivedReadToken, TokenPayload, TokenSealer}, section::{HeadSection, IndexDelta, Section, SectionKey}};
-use rtdb_index_witness::{footprint::{Effect, Use}, touch::{Asked, touches}, witness::{KeptCount, ReadPlaces, SummaryClock, WitnessEvidence}};
+use rtdb_index_witness::{footprint::{Effect, Use}, touch::{Asked, touches}, witness::{DerivedMatcher, KeptCount, ReadPlaces, SummaryClock, WitnessEvidence}};
 
 #[macro_use]
 mod snapshot;
@@ -1782,7 +1782,8 @@ impl MemoryDatabase {
     pub fn witness_verdict(&self, registration: &RegisteredWitness, scope: &ReaderScope, now: Timestamp) -> Result<WitnessVerdict> {
         let witness = &registration.0.evidence;
         witness.check_context(self.id, self.state.incarnation, scope)?;
-        self.judge_witness(witness, Use::Live, scope, now, false)
+        let erased = self.erasures.lock().expect("memory erase ledger").closed_units(DatabaseId(self.id));
+        self.judge_witness(witness, Use::Live, scope, now, false, &erased)
     }
 
     pub fn positioned_witness_changes(
@@ -1807,14 +1808,14 @@ impl MemoryDatabase {
 
     fn match_witness(
         &self, witness: &WitnessEvidence<WitnessSelection, SummaryWitness>, use_as: Use, scope: &ReaderScope, now: Timestamp,
-        aggregate_page: bool,
+        aggregate_page: bool, erased: &BTreeSet<UnitDigest>,
     ) -> Result<Option<Version>> {
-        self.judge_witness(witness, use_as, scope, now, aggregate_page).map(WitnessVerdict::invalidated)
+        self.judge_witness(witness, use_as, scope, now, aggregate_page, erased).map(WitnessVerdict::invalidated)
     }
 
     fn judge_witness(
         &self, witness: &WitnessEvidence<WitnessSelection, SummaryWitness>, use_as: Use, scope: &ReaderScope, now: Timestamp,
-        aggregate_page: bool,
+        aggregate_page: bool, erased: &BTreeSet<UnitDigest>,
     ) -> Result<WitnessVerdict> {
         let since = witness.cut().basis.position();
         let basis = self.retained(since).map_err(|_| DerivedReadToken::invalid())?;
@@ -1828,7 +1829,7 @@ impl MemoryDatabase {
         let time = witness.footprint().total_time();
         let row_scope = witness.footprint().row_scope();
         let valid = if aggregate_page || time.is_some_and(|time| time.frame.moving_valid_time) { ValidSelect::All } else { selection.valid };
-        let mut clock = if use_as == Use::Live { self.summary_clock(witness, basis, scope) } else { None };
+        let mut clock = if use_as == Use::Live { self.summary_clock(witness, basis, scope, erased) } else { None };
         let total = basis.tables.get(&selection.table).and_then(|table| {
             let label = table.visibility.as_ref().map(|label| label.column.as_str());
             TotalBasis::of_witness(witness, &predicate, &table.def.def, table.generation, scope.for_table(label.is_some()), label)
@@ -1909,14 +1910,53 @@ impl MemoryDatabase {
             }
             return Ok(WitnessVerdict::Stable { recheck_at: clock.next().into_iter().chain(grouped_admission).min() });
         }
-        let boundary = time.and_then(|time| time.recheck_at).or_else(|| row_scope.and_then(|(_, expiry)| expiry));
+        let boundary = match (time, row_scope) {
+            (Some(time), _) => time.recheck_at,
+            (None, Some((_, expiry))) => expiry,
+            (None, None) => {
+                // A guard asks only whether an instant up to `now` ended the answer.
+                let until = (use_as == Use::Unchanged).then_some(now);
+                self.first_expiry(witness, &mut matcher, valid, scope, until, erased)
+            }
+        };
         Ok(match boundary {
             Some(boundary) if boundary <= now => WitnessVerdict::Invalidated(Version(self.head)),
             recheck_at => WitnessVerdict::Stable { recheck_at },
         })
     }
 
-    fn summary_clock(&self, witness: &WitnessEvidence<WitnessSelection, SummaryWitness>, basis: &State, scope: &ReaderScope) -> Option<SummaryClock> {
+    /// The first instant, up to `until`, at which the end of a row by time alone changes the answer of `witness`.
+    /// `matcher` holds the commits up to the head. The rows are those of the head: one put since the witness can end
+    /// before every row that the read saw.
+    fn first_expiry(
+        &self, witness: &WitnessEvidence<WitnessSelection, SummaryWitness>, matcher: &mut DerivedMatcher<SummaryWitness>,
+        valid: ValidSelect, scope: &ReaderScope, until: Option<Timestamp>, erased: &BTreeSet<UnitDigest>,
+    ) -> Option<Timestamp> {
+        let selection = witness.selection();
+        let table = self.state.tables.get(&selection.table)?;
+        let predicate = selection.predicate();
+        // A member of a registry can lie outside the named places. The footprint holds the ranges of its place.
+        let members = witness.footprint().memberships().next().is_some();
+        let access = scope.for_table(table.visibility.is_some());
+        let label = table.visibility.as_ref().map(|label| label.column.as_str());
+        let from = (witness.cut().system_time.0.saturating_add(1), Vec::new());
+        self.state.expiries_by_table.get(&selection.table)?.range(from..)
+            .take_while(|(expiry, _)| until.is_none_or(|until| *expiry <= until.0))
+            .find_map(|(expiry, key)| {
+                table.visible(table.rows.get(key)?, |event| event.erased(erased))
+                    .filter(|(row, _)| row.expires == Some(*expiry)
+                        && (members || predicate.admits_place(&row.place)) && valid.admits(&row.valid)
+                        && access.admits(label.and_then(|column| row.visibility_label(column))))
+                    .find_map(|(row, _)| rtdb_typed::witness_expiry::ends_answer(
+                        witness.footprint(), matcher, &table.def, table.generation, row.into_owned(), self.head,
+                    ))
+            })
+    }
+
+    fn summary_clock(
+        &self, witness: &WitnessEvidence<WitnessSelection, SummaryWitness>, basis: &State, scope: &ReaderScope,
+        erased: &BTreeSet<UnitDigest>,
+    ) -> Option<SummaryClock> {
         let footprint = witness.footprint();
         let section = footprint.summary_section()?;
         let selection = witness.selection();
@@ -1928,7 +1968,6 @@ impl MemoryDatabase {
         let time = footprint.total_time();
         let start = time.map_or(cut.system_time, |time| time.frame.live_at);
         let moving = time.is_some_and(|time| time.frame.moving_valid_time);
-        let erased = self.erasures.lock().expect("memory erase ledger").closed_units(DatabaseId(self.id));
         let mut slices = Vec::new();
         let keys: BTreeSet<_> = if moving {
             footprint.summary_places().flat_map(|place| {
@@ -1942,7 +1981,7 @@ impl MemoryDatabase {
         };
         for key in keys {
             let Some(events) = table.rows.get(key) else { continue; };
-            for (row, event) in table.visible(events, |event| event.erased(&erased)) {
+            for (row, event) in table.visible(events, |event| event.erased(erased)) {
                 if row.live_at(start.0) && access.admits(label.and_then(|column| row.visibility_label(column))) {
                     rtdb_typed::index_projection::summary_slice(&target, row.into_owned(), event.version, cut, &mut slices);
                 }

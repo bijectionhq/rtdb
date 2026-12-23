@@ -114,7 +114,7 @@ impl<'a> PredecessorView<'a> {
             Ok((members, dependency))
         }).map_err(|_| IndexedGuardError::InvalidPredicate)?;
         let registry_changed = if since.is_some() {
-            db.match_witness(&basis.registry, Use::Unchanged, scope, cut.system_time, false)
+            db.match_witness(&basis.registry, Use::Unchanged, scope, cut.system_time, false, erased)
                 .map_err(|_| IndexedGuardError::History(ChangeError::Unavailable))?
         } else { None };
         Ok(IndexedGuardSelection { data: basis.data, registry_changed })
@@ -583,7 +583,7 @@ impl Predecessor for PredecessorView<'_> {
             self.note_fold(&witness.selection().table);
             return self.judge_place_census_range(&witness, premise).map_err(|_| Refusal::InvalidReadWitness);
         }
-        self.db.match_witness(&witness, Use::Unchanged, self.scope, time, false).map_err(|_| Refusal::InvalidReadWitness)
+        self.db.match_witness(&witness, Use::Unchanged, self.scope, time, false, self.erased).map_err(|_| Refusal::InvalidReadWitness)
     }
     fn answer_conflict(&self, sealed: &[u8], recipe: &[u8], time: Timestamp) -> Result<Option<Version>, Refusal> {
         let invalid = |_| Refusal::InvalidReadWitness;
@@ -627,7 +627,7 @@ impl Predecessor for PredecessorView<'_> {
                 }))
         });
         let possible = answer.staged_expired_at(time, access, label)
-            || self.db.match_witness(witness, Use::Unchanged, self.scope, answer.clock_at_ordering(time), answer.is_aggregate_page()).map_err(invalid)?.is_some()
+            || self.db.match_witness(witness, Use::Unchanged, self.scope, answer.clock_at_ordering(time), answer.is_aggregate_page(), self.erased).map_err(invalid)?.is_some()
             || membership_erased
             || (!self.erased.is_empty() || !is_total && table.def.def.expires) && before.tables.get(name).is_some_and(|table| {
                 table.rows.values().flat_map(EventList::iter).any(|event| event.row().is_some_and(|row| {
