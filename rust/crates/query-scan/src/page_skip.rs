@@ -21,9 +21,9 @@ pub enum SkipTest<T> {
 
 /// What a page's summary says to the test of one column.
 pub struct Seen<C> {
-    /// The page has a summary. A page without one says nothing.
+    /// The page has a summary that speaks to the test. A page without one says nothing.
     pub summarized: bool,
-    /// The summary of the column. Where a summarized page has none, each of its rows has null there.
+    /// The summary of the column. Where a summarized page has none, no row of it has what the test looks for.
     pub column: Option<C>,
     /// The column holds no value but null.
     pub empty: bool,
@@ -103,6 +103,17 @@ pub open spec fn refuted<T, C, E, S: Fn(&T) -> Seen<C>, M: Fn(&T, C) -> Result<b
     }
 }
 
+}
+
+/// Whether the counts of a page say that each of its `rows` has a value in a column that holds `values` of them.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (rows is Some && values is Some && rows->0 <= values->0),
+))]
+pub fn holds_every_row(rows: Option<i64>, values: Option<i64>) -> bool {
+    match (rows, values) {
+        (Some(rows), Some(values)) => rows <= values,
+        _ => false,
+    }
 }
 
 /// The conjunction of `tests`, without the parts that decide nothing. The parts come in no particular order.

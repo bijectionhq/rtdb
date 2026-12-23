@@ -104,6 +104,43 @@ pub(crate) fn shows_backfill(expr: &Expr) -> bool {
     }
 }
 
+/// The test of the stored cells that every row passes whose shown cell passes `predicate`, a comparison of one backfilled
+/// output of `expressions` with constants: the stored cell passes it, or the row has none and the backfill passes it. The
+/// scan can skip pages by it, and `predicate` stays above to decide.
+pub(crate) fn beneath_backfill(predicate: &Expr, expressions: &[NamedExpr]) -> Option<Expr> {
+    if !compares_with_constants(predicate) { return None; }
+    let columns = predicate.referenced_columns();
+    let (Some(id), 1) = (columns.first(), columns.len()) else { return None };
+    let shown = &expressions.iter().find(|named| named.field.id == *id)?.expr;
+    if !shows_backfill(shown) { return None; }
+    let (stored, value) = match shown {
+        Expr::Coalesce(items) => (items.first()?, items.last()?),
+        Expr::Case { branches, otherwise } => (otherwise.as_ref(), &branches.first()?.1),
+        _ => return None,
+    };
+    let of = |cell: &Expr| {
+        let mut test = predicate.clone();
+        test.rewrite(&mut |expr| if matches!(expr, Expr::Column { id: column, .. } if *column == *id) { *expr = cell.clone(); });
+        test
+    };
+    let missing = Expr::binary(BinaryOp::And, Expr::unary(UnaryOp::IsNull, stored.clone()), of(value));
+    // A column that no version stores yet has no cell to compare.
+    if stored.data_type() == LogicalType::Null { return Some(missing); }
+    Some(Expr::binary(BinaryOp::Or, of(stored), missing))
+}
+
+fn compares_with_constants(predicate: &Expr) -> bool {
+    let column = |expr: &Expr| matches!(expr, Expr::Column { .. });
+    let constant = |expr: &Expr| matches!(expr, Expr::Literal(_) | Expr::Parameter { .. });
+    match predicate {
+        Expr::Binary { op: BinaryOp::Or, left, right } => compares_with_constants(left) && compares_with_constants(right),
+        Expr::Binary { op: BinaryOp::Eq | BinaryOp::Lt | BinaryOp::LtEq | BinaryOp::Gt | BinaryOp::GtEq, left, right } =>
+            column(left) && constant(right) || constant(left) && column(right),
+        Expr::In { expr, values, negated: false } => column(expr) && values.iter().all(constant),
+        _ => false,
+    }
+}
+
 /// Whether a filter or a row bound over a projection of `expressions` answers the same beneath it: each output is a copy
 /// of an input or shows a backfill, so that none fails for a row that the filter leaves out.
 pub(crate) fn passes_rows(expressions: &[NamedExpr]) -> bool {
@@ -278,6 +315,28 @@ mod tests {
             assert!(relation.schema().fields()[0].data_type.nullable());
             assert!(passes_rows(expressions));
         }
+    }
+
+    #[test]
+    fn a_comparison_of_a_backfilled_column_tests_the_stored_cell_and_the_backfill_of_a_missing_one() {
+        for required in [true, false] {
+            let relation = shown(table(required, Some(INT.maybe())), &["a", "late"]);
+            let RelationNode::Project { input, expressions } = relation.node() else { panic!("{relation:?}") };
+            let equals = |cell: Expr, value| Expr::binary(BinaryOp::Eq, cell, Expr::Literal(Value::I64(value)));
+            let late = expressions[1].field.expression();
+            let stored = input.schema().fields()[1].expression();
+            let expected = Expr::binary(BinaryOp::Or, equals(stored.clone(), 7), Expr::binary(
+                BinaryOp::And, Expr::unary(UnaryOp::IsNull, stored), equals(Expr::Literal(Value::I64(7)), 7),
+            ));
+            assert_eq!(beneath_backfill(&equals(late.clone(), 7), expressions), Some(expected));
+            assert_eq!(beneath_backfill(&equals(expressions[0].field.expression(), 7), expressions), None);
+            assert_eq!(beneath_backfill(&Expr::unary(UnaryOp::IsNull, late.clone()), expressions), None);
+            assert_eq!(beneath_backfill(&equals(Expr::binary(BinaryOp::Divide, Expr::Literal(Value::I64(1)), late), 7), expressions), None);
+        }
+        let relation = shown(table(true, None), &["late"]);
+        let RelationNode::Project { expressions, .. } = relation.node() else { panic!("{relation:?}") };
+        let late = Expr::binary(BinaryOp::Eq, expressions[0].field.expression(), Expr::Literal(Value::I64(7)));
+        assert!(matches!(beneath_backfill(&late, expressions), Some(Expr::Binary { op: BinaryOp::And, .. })));
     }
 
     #[test]

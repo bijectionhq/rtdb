@@ -35,8 +35,11 @@ A name that a dropped table stored with another type keeps both types, because t
 
 ## What it costs
 
-A filter on a backfilled column reads every page of the table's range, because no page statistic knows the rule.
-EXPLAIN lists such columns of a scan under `backfilled-without-page-pruning`.
+A comparison of a backfilled column with constants puts a weaker test into the scan (`beneath_backfill`): the stored cell passes, or it is missing and the backfill passes.
+The scan skips a page by it where no stored value passes and the backfill fails, or where the page counts as many values as rows (`holds_every_row`).
+The comparison itself stays above the projection and decides.
+Any other test of such a column, and a join on it, reads every page of the table's range.
+EXPLAIN lists such columns of a scan under `backfilled`.
 Other columns keep their page tests.
 
 ## What is open

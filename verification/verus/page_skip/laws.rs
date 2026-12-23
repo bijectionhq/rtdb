@@ -8,7 +8,7 @@ verus! {
 pub ghost struct Meaning<T, R> {
     /// The row satisfies the comparison.
     pub accepts: spec_fn(T, R) -> bool,
-    /// The row has a value other than null in the compared column.
+    /// The row has what the test looks for in its column: a value other than null, or for a test of a missing value none.
     pub valued: spec_fn(T, R) -> bool,
 }
 
@@ -87,9 +87,43 @@ fn a_built_test_keeps_its_rows<T, R>(parts: Vec<SkipTest<T>>, meaning: Ghost<Mea
     out
 }
 
+/// The rows that have a value in a column.
+pub open spec fn values(rows: Seq<bool>) -> int
+    decreases rows.len(),
+{
+    if rows.len() == 0 { 0 } else { values(rows.drop_last()) + if rows.last() { 1int } else { 0 } }
+}
+
+proof fn as_many_values_as_rows_leave_none_out(rows: Seq<bool>)
+    ensures
+        0 <= values(rows) <= rows.len(),
+        values(rows) == rows.len() ==> forall|i: int| 0 <= i < rows.len() ==> #[trigger] rows[i],
+    decreases rows.len(),
+{
+    if rows.len() > 0 {
+        let rest = rows.drop_last();
+        as_many_values_as_rows_leave_none_out(rest);
+        if values(rows) == rows.len() {
+            assert forall|i: int| 0 <= i < rows.len() implies #[trigger] rows[i] by { if i < rest.len() { assert(rest[i]); } }
+        }
+    }
+}
+
+/// A page whose counts are those of its rows is skipped for a missing value only where no row lacks one.
+pub fn a_page_without_a_missing_value(rows: Option<i64>, count: Option<i64>, page: Ghost<Seq<bool>>) -> (out: bool)
+    requires
+        rows matches Some(rows) ==> rows as int == page@.len() as int,
+        count matches Some(count) ==> count as int == values(page@),
+    ensures out ==> forall|i: int| 0 <= i < page@.len() ==> #[trigger] page@[i],
+{
+    proof { as_many_values_as_rows_leave_none_out(page@); }
+    holds_every_row(rows, count)
+}
+
 /// A page that a scan skips because of the query's own predicate has no row that satisfies it.
 ///
-/// The page answers for its summary: a column without a summary, or with an empty one, is null in every row, and where the
+/// The page answers for its summary: a column without a summary, or with an empty one, is null in every row, a test of a
+/// missing value says so only by `a_page_without_a_missing_value`, and where the
 /// tested kind is refuted and nothing lies beside it, no row satisfies the comparison. A comparison with null is not
 /// satisfied. For bytes the last is `key_bound::an_accepted_value_keeps_its_page` over `a_page_encloses_its_keys`, and for
 /// numbers and times it is the premise DOUBLE-SCALE at `PageTest::numeric`.

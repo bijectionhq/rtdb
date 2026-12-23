@@ -345,6 +345,9 @@ async fn sql_and_xtql_show_the_backfill_of_a_typed_column_from_its_definition_on
         for (sql, expected) in [
             ("SELECT n FROM app.notes WHERE late = 7 ORDER BY n", vec![[Some(1)], [Some(2)]]),
             ("SELECT n FROM app.notes WHERE late IS NULL", vec![]),
+            ("SELECT n FROM app.notes WHERE late = 1", vec![[Some(3)]]),
+            ("SELECT n FROM app.notes WHERE late IN (2, 8)", vec![]),
+            ("SELECT n FROM app.notes WHERE soft > 8 ORDER BY n", vec![[Some(1)], [Some(2)]]),
             ("SELECT n FROM app.notes WHERE soft IS NULL", vec![[Some(3)]]),
             ("SELECT n FROM app.notes WHERE n >= 2 AND soft = 9", vec![[Some(2)]]),
             ("SELECT CAST(SUM(late) AS BIGINT) FROM app.notes", vec![[Some(15)]]),

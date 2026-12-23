@@ -3,7 +3,7 @@ use crate::{AggregateFunction, BinaryOp, ColumnId, Expr, JoinBuildReason, JoinKi
 use rtdb_value::{logical::{LogicalType, ScalarType}, error::{Anomaly, Result}, value::Value};
 
 use crate::{Ids, PhysicalNode, Scan, ScanPath, decorrelate, with_children};
-use crate::{backfill::passes_rows, equal_columns, join_push, row_need};
+use crate::{backfill::{beneath_backfill, passes_rows}, equal_columns, join_push, row_need};
 
 pub fn prepare(relation: Arc<Relation>, decorrelates: bool) -> Result<Arc<Relation>> {
     let mut ids = Ids::after(&relation)?;
@@ -626,7 +626,13 @@ fn select_at(input: Arc<Relation>, predicate: Expr) -> Result<Arc<Relation>> {
                         replacements.insert(*id, (*source, data_type.clone()));
                     }
                     None if retains_child_fields && child.schema().get(*id).is_some() => {}
-                    _ => return filter(input, predicate),
+                    _ => return match beneath_backfill(&predicate, expressions) {
+                        Some(weaker) => {
+                            let selected = select(Arc::clone(child), weaker)?;
+                            filter(with_children(&input, |_| Ok(Arc::clone(&selected)))?, predicate)
+                        }
+                        None => filter(input, predicate),
+                    },
                 }
             }
             let selected = select(Arc::clone(child), replace(predicate, &replacements))?;

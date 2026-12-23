@@ -12,11 +12,31 @@
     "proof::laws::a_refuted_test_fails": "verification/verus/page_skip/laws.rs",
     "proof::laws::a_skipped_page_has_no_match": "verification/verus/page_skip/laws.rs",
     "proof::page_skip::one_more": "rust/crates/query-scan/src/page_skip.rs",
+    "proof::page_skip::holds_every_row": "rust/crates/query-scan/src/page_skip.rs",
+    "proof::laws::as_many_values_as_rows_leave_none_out": "verification/verus/page_skip/laws.rs",
+    "proof::laws::a_page_without_a_missing_value": "verification/verus/page_skip/laws.rs",
     "proof::page_skip::all": "rust/crates/query-scan/src/page_skip.rs",
     "proof::page_skip::any": "rust/crates/query-scan/src/page_skip.rs",
     "proof::laws::a_built_test_keeps_its_rows": "verification/verus/page_skip/laws.rs"
   },
   "controls": {
+    "a_page_with_a_missing_value_is_said_to_have_none": {
+      "defect": "A page is skipped for a missing value though one of its rows lacks one.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-scan/src/page_skip.rs",
+          "find": "(Some(rows), Some(values)) => rows <= values,",
+          "replace": "(Some(rows), Some(values)) => rows >= values,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-scan/src/page_skip.rs",
+          "function": "holds_every_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_page_without_a_summary_is_skipped": {
       "defect": "A page that says nothing of its columns is skipped.",
       "mutate": [

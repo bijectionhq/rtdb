@@ -430,7 +430,8 @@ A required column of this kind is never null and is described as such.
 A statement at an older cut shows no backfill that was defined after the cut.
 A `FOR SYSTEM_TIME` that reaches back before a drop of the table shows no backfill in the rows of the dropped table: a column that they do not store is null.
 If a table of the name stored a column with another type, reading the column so is refused with `rtdb.query/dropped-column-type`; take a cut before the drop instead.
-A filter on such a column skips no page; `EXPLAIN` lists the columns under `backfilled-without-page-pruning`.
+A comparison of such a column with constants skips a page where no stored value passes it, unless the backfill passes it and a row of the page has no stored value.
+Any other test of it skips no page. `EXPLAIN` lists the columns under `backfilled`.
 
 == Inline XTQL
 
