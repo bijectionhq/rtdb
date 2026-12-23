@@ -216,6 +216,7 @@
         "rust/crates/maintenance/src/merge.rs"
       ],
       "require": {
+        "a merge deals each row it keeps to one output and writes every row it dealt": "(?s)while let Some\\(\\(stream, row\\)\\) = heap\\.next\\(\\) \\{.*?let found = step\\.visit\\(event, .*?let \\(counted, fate\\) = judge\\(\\*tally, &found\\);\\s*\\*tally = counted;\\s*let Fate::Kept\\(until\\) = fate else \\{ continue \\};.*?dealt = dealt\\.with\\(target, event\\);\\s*\\}.*?for \\(index, events\\) in dealt\\.into_outputs\\(\\) \\{\\s*outputs\\.get_mut\\(index\\)\\.ok_or_else\\(unplaced\\)\\?\\.write\\(&events, ",
         "a fork rewrite clips file assertions using the inherited cap": "if let Some\\(cap\\) = input\\.cap \\{\\s*events = events\\.into_iter\\(\\)\\.filter_map\\(\\|event\\| \\{\\s*let erase = event\\.op == EventOp::Erase;\\s*let clipped = cap\\.clip_page_event\\(event\\);\\s*stays\\(Found::Cap \\{ erase, shown: clipped\\.is_some\\(\\) \\}\\)\\.then_some\\(clipped\\)\\.flatten\\(\\)\\s*\\}\\)\\.collect\\(\\);"
       }
     },

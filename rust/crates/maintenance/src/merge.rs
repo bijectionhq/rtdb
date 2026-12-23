@@ -1,3 +1,5 @@
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod dealt;
 mod input_io;
 pub(crate) mod layout;
 mod planner;
@@ -24,6 +26,7 @@ use rtdb_catalog::account::{Accounted, Grants, Tally};
 use crate::compact::{key::same_time_key, row_fate::{Fate, Found, judge}, step::{MergeStep, needs_same_time_resolution, resolve_same_time}};
 pub use crate::compact::route::{RecencyPartition, recency_partition};
 pub(crate) use input_io::{PrimaryData, RETAINED_INPUT_METADATA_BYTES, open_metadata, primary_data_budget};
+use dealt::Dealt;
 use input_io::{InputMetadata, InputSegment, decoded_bound};
 use schema::{OutputSchema, merged_put_schema};
 
@@ -562,8 +565,8 @@ impl SegmentCompactor {
             let mut heap = planner::RowHeap::new(&rows)?;
             let mut step = MergeStep::new(job.horizon);
             let mut whole = MergeStep::new(None);
-            let mut buckets: BTreeMap<usize, Vec<PageEvent>> = BTreeMap::new();
-            let mut bucket_charges = Vec::new();
+            let mut dealt = Dealt::none();
+            let mut row_charges = Vec::new();
             while let Some((stream, row)) = heap.next() {
                 let event = rows.get(stream).and_then(|page| page.events.get(row)).ok_or_else(unplaced)?;
                 let segment = task.pages.get(stream).ok_or_else(unplaced)?.segment;
@@ -602,7 +605,7 @@ impl SegmentCompactor {
                         index
                     }
                 } else { 0 };
-                bucket_charges.push(self.memory.reserve(row_bytes(event)?.checked_mul(2).ok_or_else(|| crate::invalid("Output row allocation overflow"))?)?);
+                row_charges.push(self.memory.reserve(row_bytes(event)?.checked_mul(2).ok_or_else(|| crate::invalid("Output row allocation overflow"))?)?);
                 let mut event = event.clone();
                 let output = outputs.get_mut(target).ok_or_else(unplaced)?;
                 event.recency = match (output.schema.recency, job.recency_mode) {
@@ -617,16 +620,16 @@ impl SegmentCompactor {
                 if let Some(written) = &mut output.written {
                     written.insert(&event)?;
                 }
-                buckets.entry(target).or_default().push(event);
+                dealt = dealt.with(target, event);
             }
             drop(step);
             drop(whole);
             if let Some(projections) = rebuild {
                 let (outside, later) = outside.as_mut()
                     .map(|(held, later)| (std::mem::take(&mut held.histories), std::mem::take(later))).unwrap_or_default();
-                self.write_indexed_pages(projections, &job.table, &mut outputs, buckets, outside, later, &task.path, cancellation).await?;
+                self.write_indexed_pages(projections, &job.table, &mut outputs, dealt, outside, later, &task.path, cancellation).await?;
             } else {
-                for (index, events) in buckets {
+                for (index, events) in dealt.into_outputs() {
                     outputs.get_mut(index).ok_or_else(unplaced)?.write(&events, task.path.clone(), &self.config, &self.memory, cancellation)?;
                 }
             }
@@ -665,15 +668,16 @@ impl SegmentCompactor {
     #[expect(clippy::too_many_arguments, reason = "one task's rows, the outputs they go to and the histories they derive from")]
     async fn write_indexed_pages(
         &self, projections: &OutputProjections<'_>, table: &rtdb_value::id::TableRef, outputs: &mut [MergeOutput],
-        buckets: BTreeMap<usize, Vec<PageEvent>>,
+        dealt: Dealt<PageEvent>,
         mut outside: BTreeMap<rtdb_value::id::Iid, Vec<rtdb_format::event::StoredEvent>>,
         later: BTreeMap<rtdb_value::id::Iid, Vec<rtdb_format::event::StoredEvent>>,
         path: &[u8], cancellation: &CancellationToken,
     ) -> Result<()> {
         let mut histories = BTreeMap::<_, Vec<_>>::new();
-        let mut output_events = Vec::with_capacity(buckets.len());
-        let mut charges = Vec::with_capacity(buckets.len());
-        for (index, events) in buckets {
+        let dealt = dealt.into_outputs();
+        let mut output_events = Vec::with_capacity(dealt.len());
+        let mut charges = Vec::with_capacity(dealt.len());
+        for (index, events) in dealt {
             let charge = event_reservation(&self.memory, &events, 2)?;
             let page_memory = self.memory.scope();
             let output = outputs.get_mut(index).ok_or_else(unplaced)?;

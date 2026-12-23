@@ -1864,6 +1864,8 @@ class HistoryShellTests(ShellCase):
              "self.leaves(erase, header.system_from,", "self.leaves(false, header.system_from,"),
             (shell, "a fork caps signed section edits at their own commit version",
              "cap.includes(Timestamp(entry.time), Some(entry.at))", "entry.time <= cap.system_time.0"),
+            (shell, "a merge deals each row it keeps to one output and writes every row it dealt",
+             "in dealt.into_outputs() {\n                    outputs", "in dealt.into_outputs().into_iter().skip(1) {\n                    outputs"),
             (shell, "a fork rewrite clips file assertions using the inherited cap",
              "let clipped = cap.clip_page_event(event);", "let clipped = (!cap.hides(&event.header())).then_some(event);"),
             (shell, "a fork by time records its resolved version in the birth image",

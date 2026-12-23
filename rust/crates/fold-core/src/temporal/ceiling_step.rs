@@ -155,6 +155,24 @@ pub(crate) fn clip_cell(
     (lower, upper)
 }
 
+/// The part of one cell within the span `query`, with the time that ends it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires
+        bounds@.len() == ceilings@.len() + 1, cell < ceilings@.len(), query.0.0 <= query.1.0,
+        bounds@[cell as int].0 <= bounds@[cell + 1].0, bounds@[cell as int].0 <= query.1.0, query.0.0 <= bounds@[cell + 1].0,
+    ensures
+        out.0.0 <= out.1.0,
+        out.0.0 == if bounds@[cell as int].0 > query.0.0 { bounds@[cell as int].0 } else { query.0.0 },
+        out.1.0 == if bounds@[cell + 1].0 < query.1.0 { bounds@[cell + 1].0 } else { query.1.0 },
+        out.2 == ceilings@[cell as int],
+))]
+pub(crate) fn cell_in(
+    bounds: &[Timestamp], ceilings: &[Timestamp], cell: usize, query: (Timestamp, Timestamp),
+) -> (Timestamp, Timestamp, Timestamp) {
+    let (lower, upper) = clip_cell((bounds[cell], bounds[cell + 1]), query);
+    (lower, upper, ceilings[cell])
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(
     requires start <= end <= old(values)@.len(),
     ensures
@@ -603,7 +621,7 @@ verus! {
         }
     }
 
-    proof fn point_cell(bounds: Seq<Timestamp>, point: i64, low: int, high: int) -> (cell: int)
+    pub(crate) proof fn point_cell(bounds: Seq<Timestamp>, point: i64, low: int, high: int) -> (cell: int)
         requires 0 <= low < high < bounds.len(), bounds[low].0 <= point < bounds[high].0
         ensures covers(bounds, cell, point)
         decreases high - low

@@ -57,6 +57,7 @@
       "paths": ["rust/crates/fold-core/src/temporal/mod.rs"],
       "require": {
         "a basis erase retires the ceiling after classification and advances the cursor": "(?s)let step = self\\.state\\.classify\\(header\\)\\?;\\s*if self\\.state\\.basis\\.is_some\\(\\) && step\\.applies && header\\.op == EventOp::Erase \\{\\s*self\\.retire\\(\\);\\s*self\\.state\\.advance\\(header, step\\);\\s*return Ok\\(None\\);",
+        "a visit shows what the newer events left before it takes the event": "(?s)self\\.pending = \\(!header\\.valid_time\\.is_empty\\(\\)\\)\\.then_some\\(\\(header\\.system_from, header\\.valid_time\\)\\);\\s*return result\\.map\\(Some\\);.*?ceiling\\.ceiling\\.apply_event\\(system_from, interval\\);.*?let result = visitor\\(PolygonView::new\\(valid, system, header\\.valid_time\\)\\);\\s*let entity = self\\.state\\.advance\\(header, step\\);.*?admitted\\.ceiling\\.apply_event\\(header\\.system_from, header\\.valid_time\\);",
         "only an applied erase masks later steps of the same entity": "(?s)erased = same_entity && entity\\.erased;.*?let is_erase = header\\.op == EventOp::Erase;.*?match basis\\.admit\\(header\\.system_from, is_erase, erased\\) \\{\\s*Admission::Skip => false,\\s*Admission::Apply => true,.*?entity\\.erased \\|= step\\.applies && header\\.op == EventOp::Erase;"
       }
     },

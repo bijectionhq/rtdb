@@ -19,6 +19,7 @@
     "proof::ceiling::overwrite": "rust/crates/fold-core/src/temporal/ceiling_step.rs",
     "proof::ceiling::cell_window": "rust/crates/fold-core/src/temporal/ceiling_step.rs",
     "proof::ceiling::clip_cell": "rust/crates/fold-core/src/temporal/ceiling_step.rs",
+    "proof::ceiling::cell_in": "rust/crates/fold-core/src/temporal/ceiling_step.rs",
     "proof::representation::retain_uncovered": "rust/crates/fold-core/src/temporal/repr/steps.rs",
     "proof::representation::join_connected": "rust/crates/fold-core/src/temporal/repr/steps.rs",
     "proof::laws::later_erasure_applies_only_through_the_admission_head": "verification/verus/temporal/laws.rs",
@@ -615,6 +616,23 @@
         {
           "file": "rust/crates/fold-core/src/temporal/repr/steps.rs",
           "function": "join_connected",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_part_ends_with_the_next_bound": {
+      "defect": "A part of a cell carries a valid-time bound in place of the time that ends it.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/temporal/ceiling_step.rs",
+          "find": "(lower, upper, ceilings[cell])",
+          "replace": "(lower, upper, bounds[cell])"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/temporal/ceiling_step.rs",
+          "function": "cell_in",
           "category": "postcondition not satisfied"
         }
       ]

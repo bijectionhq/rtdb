@@ -457,7 +457,7 @@ fn a_same_time_row_goes_only_without_a_part(
 
 /// A merged row is left out only behind an erase, or when it is no erase and every cell of it is closed. `behind` is what
 /// the walk of the entity says: it met an erase before this row.
-fn a_merged_row_goes_only_where_no_read_finds_it(
+pub(crate) fn a_merged_row_goes_only_where_no_read_finds_it(
     cells: &[(i64, i64, i64)], last_prunable: Option<i64>, behind: bool, erase: bool, same_time_erase: bool,
     placed: Option<i64>, tally: Tally,
 ) -> (out: Fate)
@@ -496,11 +496,12 @@ pub(crate) open spec fn kept_by(fates: spec_fn(int) -> Fate) -> spec_fn(int) -> 
 
 /// A rewrite keeps every row that a read of its outputs can show. `fates` are what [`judge`] gave the versions of one key in
 /// the merge, and each left out has what the law above gives. An erase that no newer one covers is kept too.
+/// `visit_cells::a_merge_keeps_what_a_read_can_show` has no premise on `cells` left.
 ///
 /// The rows that went before the merge have their own facts. A cap, the cells of another file, a passed retry horizon and
 /// the lineage's mask hide a row from every read, whatever else the files hold. For the rows of one time see
 /// `a_same_time_row_goes_only_where_a_newer_one_decides`.
-proof fn a_rewrite_keeps_every_row(
+pub(crate) proof fn a_rewrite_keeps_every_row(
     versions: Seq<(i64, i64, bool, u64)>, times: Seq<i64>, cells: spec_fn(int) -> Seq<(i64, i64, i64)>,
     fates: spec_fn(int) -> Fate, last_prunable: Option<i64>, cut: u64, from: int, to: int,
 )

@@ -8,6 +8,7 @@
 //! question of a row in turn until one decides, and writes a row where it is kept, is read in the source.
 
 use crate::account::Tally;
+use crate::dealt::Dealt;
 use crate::row_fate::{excuses, fits, judge, keeps, Fate, Found};
 use vstd::prelude::*;
 
@@ -281,6 +282,90 @@ fn every_row_is_written_or_left_for_a_true_reason(rows: &[Vec<Found>]) -> (out: 
         }
     }
     out
+}
+
+/// Each kept row of the first `n` is in the output it was meant for and in no other, and no output holds another row. An output
+/// holds its rows in merge order, so it holds none twice.
+pub(crate) open spec fn holds_exactly_the_kept(dealt: Dealt<usize>, fates: Seq<Fate>, outputs: Seq<usize>, n: int) -> bool {
+    &&& forall|output: int, row: usize| #[trigger] dealt.of(output).contains(row)
+            <==> row < n && fates[row as int] is Kept && outputs[row as int] == output
+    &&& forall|output: int, i: int, j: int| 0 <= i < j < dealt.of(output).len()
+            ==> #[trigger] dealt.of(output)[i] < #[trigger] dealt.of(output)[j]
+}
+
+proof fn one_more_row_is_dealt(before: Dealt<usize>, after: Dealt<usize>, fates: Seq<Fate>, outputs: Seq<usize>, row: usize, out: Fate)
+    requires
+        holds_exactly_the_kept(before, fates, outputs, row as int), fates.len() == row, row < outputs.len(),
+        out is Kept ==> forall|output: int| #[trigger] after.of(output)
+            == if output == outputs[row as int] { before.of(output).push(row) } else { before.of(output) },
+        !(out is Kept) ==> after == before,
+    ensures holds_exactly_the_kept(after, fates.push(out), outputs, row + 1),
+{
+    let all = fates.push(out);
+    assert forall|output: int, one: usize| #[trigger] after.of(output).contains(one)
+        <==> one < row + 1 && all[one as int] is Kept && outputs[one as int] == output by {
+        let held = before.of(output);
+        assert(held.contains(one) <==> one < row && fates[one as int] is Kept && outputs[one as int] == output);
+        if out is Kept && output == outputs[row as int] {
+            let longer = held.push(row);
+            assert(longer[held.len() as int] == row);
+            if held.contains(one) {
+                let i = choose|i: int| 0 <= i < held.len() && held[i] == one;
+                assert(longer[i] == one);
+            }
+            if longer.contains(one) && one != row {
+                let i = choose|i: int| 0 <= i < longer.len() && longer[i] == one;
+                assert(held[i] == one);
+            }
+        }
+    }
+    assert forall|output: int, i: int, j: int| 0 <= i < j < after.of(output).len()
+        implies #[trigger] after.of(output)[i] < #[trigger] after.of(output)[j] by {
+        let held = before.of(output);
+        if j == held.len() {
+            assert(held.contains(held[i]));
+        } else {
+            assert(held[i] < held[j]);
+        }
+    }
+}
+
+/// The outputs of a merge hold exactly the rows whose fate is [`Fate::Kept`]. `outputs` is the output that each row would go
+/// to, by its date.
+///
+/// Read in the source: `merge_tasks` deals a row where its fate is `Kept` and nowhere else, and writes every row dealt to the
+/// pages of its output. A row lost there leaves the counts open (`every_row_is_written_or_left_for_a_true_reason`).
+fn the_outputs_hold_exactly_the_kept_rows(rows: &[Vec<Found>], outputs: &[usize]) -> (out: (Dealt<usize>, Vec<Fate>))
+    requires outputs@.len() == rows@.len(), forall|r: int| 0 <= r < rows@.len() ==> decidable(#[trigger] rows@[r]@),
+    ensures
+        out.1@.len() == rows@.len(),
+        forall|r: int| 0 <= r < rows@.len() ==> ends(rows@[r]@, #[trigger] out.1@[r]),
+        holds_exactly_the_kept(out.0, out.1@, outputs@, rows@.len() as int),
+{
+    let mut dealt: Dealt<usize> = Dealt::none();
+    let mut fates: Vec<Fate> = Vec::new();
+    let mut row: usize = 0;
+    while row < rows.len()
+        invariant
+            row <= rows@.len(), outputs@.len() == rows@.len(), fates@.len() == row,
+            forall|r: int| 0 <= r < rows@.len() ==> decidable(#[trigger] rows@[r]@),
+            forall|r: int| 0 <= r < row ==> ends(rows@[r]@, #[trigger] fates@[r]),
+            holds_exactly_the_kept(dealt, fates@, outputs@, row as int),
+        decreases rows@.len() - row,
+    {
+        let tally = Tally {
+            read: 0, split: 0, kept: 0, capped: 0, unowned: 0, overwritten: 0, expired: 0, masked: 0, marked: 0, superseded: 0,
+            dropped: 0,
+        };
+        let (_, out) = asked(&rows[row], tally);
+        let ghost before = dealt;
+        let kept = match &out { Fate::Kept(_) => true, _ => false };
+        if kept { dealt = dealt.with(outputs[row], row); }
+        proof { one_more_row_is_dealt(before, dealt, fates@, outputs@, row, out); }
+        fates.push(out);
+        row += 1;
+    }
+    (dealt, fates)
 }
 
 }

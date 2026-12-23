@@ -15,6 +15,14 @@ pub mod time {
 
 #[path = "../../../rust/crates/value/src/timestamp.rs"]
 mod timestamp;
+pub use timestamp::Timestamp;
+#[path = "../../../rust/crates/value/src/algebra/cut.rs"]
+pub mod algebra_cut;
+pub mod algebra { pub use crate::algebra_cut as cut; }
+#[path = "../../../rust/crates/fold-core/src/temporal/event_step.rs"]
+mod event_step;
+#[path = "../../../rust/crates/fold-core/src/temporal/ceiling_step.rs"]
+mod ceiling_step;
 #[path = "../../../rust/crates/value/src/coord/line.rs"]
 mod line;
 #[path = "../../../rust/crates/value/src/coord/cut.rs"]
@@ -59,7 +67,11 @@ mod floor_step;
 #[path = "../../../rust/crates/fold-persisted/src/catalog/pages/publication_step.rs"]
 mod publication_step;
 
+#[path = "../../../rust/crates/maintenance/src/merge/dealt.rs"]
+mod dealt;
+
 mod laws;
 mod merge_order;
+mod visit_cells;
 
 fn main() {}

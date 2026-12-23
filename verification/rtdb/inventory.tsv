@@ -115,7 +115,9 @@ rust/crates/fold-core/src/ready.rs	fold	verus	retire	r-w2-fold	moved to verifica
 rust/crates/fold-core/src/select.rs	fold	verus	retire	r-w2-fold	classic replication stub retired in rtdb-fold-endgame: production replay orders through log/src/segment_log/replay_order.rs and recovery opens the newest published root object	design	retired
 rust/crates/fold-core/src/temporal/basis_step.rs	temporal	verus	keep	r-w4-temporal	RTDB.Core.Temporal / RTDB.Repr.Temporal	design	active
 rust/crates/fold-core/src/temporal/ceiling_step.rs	temporal	verus	keep	r-w4-temporal	RTDB.Core.Temporal / RTDB.Repr.Temporal	design	active
+rust/crates/fold-core/src/temporal/ceiling_step.rs	compaction_step	verus	keep	r-w4-temporal	RTDB.Core.Temporal: the ceiling that a visit shows an event	design	active
 rust/crates/fold-core/src/temporal/event_step.rs	temporal	verus	keep	r-w4-temporal	RTDB.Core.Temporal / RTDB.Repr.Temporal	design	active
+rust/crates/fold-core/src/temporal/event_step.rs	compaction_step	verus	keep	r-w4-temporal	RTDB.Core.Temporal: whether a visit takes an event	design	active
 rust/crates/fold-core/src/temporal/event_step.rs	temporal_admission	verus	merge	r-w4-temporal	temporal	design	retired
 rust/crates/fold-core/src/temporal/label_project.rs	label_projection	verus	keep	r-w4-query	RTDB.Read.Visibility scoped winning version (d1824f2539); moved into fold-core::temporal after deleting fold-persisted/src/meta/visibility.rs	design	active
 rust/crates/fold-core/src/temporal/order_step.rs	temporal	verus	keep	r-w4-temporal	RTDB.Core.Temporal / RTDB.Repr.Temporal	design	active
@@ -247,6 +249,7 @@ rust/crates/catalog/src/account.rs	compaction_step	verus	keep	r-w5-compaction	RT
 rust/crates/catalog/src/rebuild_account.rs	compaction_step	verus	keep	r-w5-compaction	RTDB.Repr.Account (the counts of a rebuild; its balance is this file's own spec): a rebuilt root holds each row its sources record or left it out for a reason [spec/writer.allium]	design	active
 rust/crates/maintenance/src/compact/kept_date.rs	compaction_step	verus	keep	r-w5-compaction	RTDB.Repr.Merge	design	active
 rust/crates/maintenance/src/merge/row_heap.rs	compaction_heap	verus	keep	r-w5-compaction	RTDB.Repr	design	active
+rust/crates/maintenance/src/merge/dealt.rs	compaction_step	verus	keep	r-w5-compaction	RTDB.Repr.Account (nothing_lost): each row a merge keeps is in the one output it was dealt to	design	active
 rust/crates/maintenance/src/retention.rs	catalog_reclamation	verus	merge	r-w3-reclaim	reclaim_kernel	design	retired
 rust/crates/maintenance/src/retention.rs	reclaim_kernel	verus	retire	r-w3-storage	block retention laws GC-1-GROUP and GC-2-LATEST lost with maintenance/src/retention.rs at 116a1d18f0; reachability collection has no block horizon	design	retired
 rust/crates/multi/src/admin/holder_handoff.rs	holder_handoff	verus	retire	eg-multi-route	historical activation epoch check at 57fd618d5f (Draft 4 switches to a versioned head handoff at 2efe059672)	design	retired
@@ -797,6 +800,8 @@ verification/verus/compaction_step/merge_order.rs	-	verus	keep	r-w5-compaction	R
 verification/verus/compaction_step/merge_order.rs	compaction_step	verus	keep	r-w5-compaction	RTDB.Repr.Account (nothing_lost, every_place_is_written_or_left): over every question of a merge, each row is written in merge order or left out for a reason found of it (link compaction_step a_rewrite_loses_nothing)	design	active
 verification/verus/compaction_step/proof.rs	-	verus	keep	r-w5-compaction	RTDB.Repr.Merge	design	active
 verification/verus/compaction_step/proof.rs	compaction_step	verus	keep	r-w5-compaction	RTDB.Repr.Merge	design	active
+verification/verus/compaction_step/visit_cells.rs	-	verus	keep	r-w5-compaction	RTDB.Read.Removal (KeepsShown): the cells of a version tell when a newer one ended each instant, so a merge keeps what a read can show	design	active
+verification/verus/compaction_step/visit_cells.rs	compaction_step	verus	keep	r-w5-compaction	RTDB.Read.Removal (KeepsShown): the cells of a version tell when a newer one ended each instant, so a merge keeps what a read can show	design	active
 verification/verus/contributor_page/area.json	-	verus	keep	r-w4-query	RTDB.Read.Contributors.Cursor (follows_strict, through_iff, progress_iff, spend_iff, measured_error_iff, measured_fill, greedy_iff, greedy_minimum, drain_exact, redeemed)	design	active
 verification/verus/contributor_page/area.json	contributor_page	verus	keep	r-w4-query	RTDB.Read.Contributors.Cursor (follows_strict, through_iff, progress_iff, spend_iff, measured_error_iff, measured_fill, greedy_iff, greedy_minimum, drain_exact, redeemed)	design	active
 verification/verus/contributor_page/proof.rs	-	verus	keep	r-w4-query	RTDB.Read.Contributors.Cursor (follows_strict, through_iff, progress_iff, spend_iff, measured_error_iff, measured_fill, greedy_iff, greedy_minimum, drain_exact, redeemed)	design	active
@@ -7624,6 +7629,7 @@ rust/crates/value/src/algebra/cut.rs	stepped_line	verus	keep	r-w2-fold	Shared in
 rust/crates/value/src/algebra/cut.rs	time_rows	verus	keep	r-w1-core	Rows of a time range (no Lean rule): a range read of an ascending timestamp column takes exactly the rows in the inclusive range (time_rows)	inferred	active
 rust/crates/value/src/algebra/cut.rs	undone_versions	verus	keep	r-w2-fold	Shared input of undone_versions: the bisection of a slice at the place where a test stops holding	inferred	active
 rust/crates/value/src/algebra/cut.rs	value_line	verus	keep	r-w2-fold	Shared input of value_line: the bisection of a slice at the place where a test stops holding	inferred	active
+rust/crates/value/src/algebra/cut.rs	compaction_step	verus	keep	r-w4-query	RTDB.Algebra.Cut: the bisection that finds the cells an interval meets	design	active
 rust/crates/value/src/algebra/heap.rs	top_rows	verus	keep	r-w4-query	Shared input of top_rows: the binary heap over the heads of ordered runs	inferred	active
 rust/crates/value/src/algebra/join.rs	label_slots	verus	keep	r-w1-core	Shared input of label_slots: the join that raises what stands until it covers what was asked	inferred	active
 rust/crates/value/src/algebra/join.rs	page_facts	verus	keep	r-w1-core	Shared input of page_facts: the join that raises what stands until it covers what was asked	inferred	active
