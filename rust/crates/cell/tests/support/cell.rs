@@ -937,6 +937,7 @@ fn node_with_logs<L>(
         registers: registers.clone(),
         executor,
         ownership: Arc::new(EveryShard),
+        claims: Arc::default(),
     }));
     Node { acts, seats, due_runner, log, handle }
 }

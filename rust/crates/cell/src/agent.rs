@@ -8,7 +8,6 @@ pub mod residency;
 
 use std::sync::{
     Arc, OnceLock, Weak,
-    atomic::{AtomicBool, Ordering},
 };
 use std::time::Duration;
 
@@ -29,7 +28,7 @@ use tokio_util::sync::CancellationToken;
 use crate::{databases::{MemberWorkers, WriterDatabases}, node_dues::{ControlRegisterDisposal, NodeDueExecutor, NodeDueParts, NodePoolDueWork}, peer::NodeRef};
 use crate::passes::{Due, Job, Ticked, every, run_job, stopped_by};
 use crate::lifecycle::{Timing, acts::LifecycleActs, node_heads::NodeHeads, pool_heads::PoolHeads, seats::{Seats, SeatsParts}};
-use rtdb_cell_due::{due_runner::{DueRunner, DueRunnerConfig, DueRunnerParts}, due_store::DueStore};
+use rtdb_cell_due::{due_runner::{DueClaims, DueRunner, DueRunnerConfig, DueRunnerParts}, due_store::DueStore};
 use rtdb_cell_membership::{dispatch::DispatchBudget, membership::{self, HomeWriter, HotWriter, Membership, MembershipClient, NamedWriter, WriterPeer, agent::{DisplacedDrain, MembershipAgent, MembershipConfig, PresenceState}}, rank::MemberKey};
 use rtdb_cell_records::{records::MemberRole, registers::ring_position};
 use rtdb_maintenance::jobs::JobDispatcher;
@@ -59,13 +58,13 @@ const KEY_BIRTHS_LATE: Duration = Duration::from_secs(3_600);
 /// Hook handed to [`MembershipAgent`] so a foreign-tag `Displaced` transition immediately stops
 /// node admission and parks every held database within the bounded deadline (Pass C §3.3, T25a).
 struct NodeDisplacedDrain {
-    draining: Arc<AtomicBool>,
+    due_claims: Arc<DueClaims>,
     residency: OnceLock<Weak<NodeServing>>,
 }
 
 impl NodeDisplacedDrain {
-    fn new(draining: Arc<AtomicBool>) -> Self {
-        Self { draining, residency: OnceLock::new() }
+    fn new(due_claims: Arc<DueClaims>) -> Self {
+        Self { due_claims, residency: OnceLock::new() }
     }
 
     fn bind_residency(&self, residency: Weak<NodeServing>) {
@@ -76,7 +75,7 @@ impl NodeDisplacedDrain {
 #[async_trait]
 impl DisplacedDrain for NodeDisplacedDrain {
     async fn stop_admitting_and_park_all(&self, _deadline: Duration) {
-        self.draining.store(true, Ordering::Release);
+        self.due_claims.close();
         let Some(residency) = self.residency.get().and_then(Weak::upgrade) else { return };
         const PAGE: usize = 32;
         let mut cursor = None;
@@ -105,7 +104,8 @@ pub(super) struct NodePresence {
     agent: Arc<MembershipAgent>,
     drain: Arc<NodeDisplacedDrain>,
     ttl: Duration,
-    draining: Arc<AtomicBool>,
+    /// Closed once the node drains.
+    due_claims: Arc<DueClaims>,
 }
 
 impl NodePresence {
@@ -129,8 +129,8 @@ impl NodePresence {
             schemas,
             draining: false,
         };
-        let draining = Arc::new(AtomicBool::new(false));
-        let drain = Arc::new(NodeDisplacedDrain::new(Arc::clone(&draining)));
+        let due_claims = Arc::new(DueClaims::default());
+        let drain = Arc::new(NodeDisplacedDrain::new(Arc::clone(&due_claims)));
         let agent = Arc::new(MembershipAgent::new(
             entropy,
             Arc::clone(&wall),
@@ -143,7 +143,7 @@ impl NodePresence {
             registers.control_records(),
             Arc::clone(&drain) as Arc<dyn DisplacedDrain>,
         )?.with_opened(opened).with_append_capacity(append_capacity).with_read_placement(read_placement));
-        Ok(Self { wall, pool, node, rank_id, membership, registers, agent, drain, ttl, draining })
+        Ok(Self { wall, pool, node, rank_id, membership, registers, agent, drain, ttl, due_claims })
     }
 
     pub(super) fn bind_residency(&self, residency: Weak<NodeServing>) {
@@ -153,7 +153,9 @@ impl NodePresence {
     pub(super) fn node(&self) -> &MemberNode { &self.node }
 
     pub(super) fn membership(&self) -> &Arc<Membership> { &self.membership }
-    pub(super) fn is_draining(&self) -> bool { self.draining.load(Ordering::Acquire) }
+    pub(super) fn is_draining(&self) -> bool { self.due_claims.closed() }
+    /// The claims of this node's due runner.
+    pub(super) fn due_claims(&self) -> &Arc<DueClaims> { &self.due_claims }
 
     pub(super) fn key(&self) -> MemberKey {
         MemberKey { ring: ring_position(&self.rank_id), node: self.node.clone() }
@@ -176,7 +178,7 @@ impl NodePresence {
     }
 
     pub(super) async fn begin_drain(&self, utilization: f64) {
-        self.draining.store(true, Ordering::Release);
+        self.due_claims.close();
         if let Err(error) = self.publish(utilization).await {
             tracing::warn!(code = %error.code.name, "Could not mark the member draining; moving anyway");
         }
@@ -472,6 +474,7 @@ impl Agent {
             registers: registers.clone(),
             executor,
             ownership,
+            claims: Arc::clone(presence.due_claims()),
         }));
         let agent = Arc::new(Self {
             residency,
@@ -673,10 +676,10 @@ mod tests {
 
     #[tokio::test]
     async fn displaced_drain_marks_node_draining() {
-        let draining = Arc::new(AtomicBool::new(false));
-        let drain = NodeDisplacedDrain::new(Arc::clone(&draining));
-        assert!(!draining.load(Ordering::Acquire));
+        let due_claims = Arc::new(DueClaims::default());
+        let drain = NodeDisplacedDrain::new(Arc::clone(&due_claims));
+        assert!(!due_claims.closed());
         drain.stop_admitting_and_park_all(Duration::from_secs(5)).await;
-        assert!(draining.load(Ordering::Acquire));
+        assert!(due_claims.closed());
     }
 }

@@ -57,6 +57,7 @@ fn runner_with(exec: Arc<MockExecutor>, config: DueRunnerConfig, owner: Arc<Owne
         registers: registers.clone(),
         executor: exec,
         ownership: owner,
+        claims: Arc::default(),
     });
     (registers, runner)
 }
@@ -393,7 +394,7 @@ async fn a_shard_hand_off_mid_fire_neither_double_fires_nor_loses_the_due() {
         config: DueRunnerConfig::standard(logkeeper_contract::ClockBounds::DEFAULT).unwrap(),
         registers: registers.clone(),
         executor: exec.clone(),
-        ownership: Arc::new(Owner(Mutex::new(true))),
+        ownership: Arc::new(Owner(Mutex::new(true))), claims: Arc::default(),
     });
     let db = Db(Uuid::from_u128(77));
     let marker = DueMarker::of_db(Pool::new("p"), 0, DueKind::Collect, db);
@@ -454,6 +455,79 @@ async fn a_runner_that_stops_mid_fire_leaves_the_due_to_the_next_owner_at_its_cl
     old.fire_work(&next, false).await.unwrap();
     assert_eq!(*exec.purposes.lock(), vec![db, db]);
     assert!(registers.timers().markers_of(&Pool::new("p"), &db.to_string()).await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_node_that_drains_claims_nothing_and_leaves_the_due_free() {
+    let exec = Arc::new(MockExecutor::default());
+    let (registers, runner) = runner(exec.clone());
+    let db = Db(Uuid::from_u128(90));
+    let marker = DueMarker::of_db(Pool::new("p"), 0, DueKind::Collect, db);
+    registers.timers().arm_in_pool(&marker, "n", None).await.unwrap();
+    let work = registers.timers().due(&Pool::new("p"), &marker.prefix(), 0, 8).await.unwrap().pop().unwrap();
+
+    assert!(runner.takes("shard", 0));
+    runner.claims.close();
+    assert!(!runner.takes("shard", 0), "the node ranks first and still gives the shard up");
+    runner.fire_work(&work, false).await.unwrap();
+    assert!(exec.purposes.lock().is_empty());
+    assert_eq!(registers.timers().markers_of(&Pool::new("p"), &db.to_string()).await.unwrap(), vec![marker]);
+    runner.claims.ended().await;
+}
+
+#[tokio::test]
+async fn a_drain_gives_back_a_claim_whose_act_does_not_end() {
+    let exec = Arc::new(MockExecutor::default());
+    let (registers, runner) = runner(exec.clone());
+    let db = Db(Uuid::from_u128(91));
+    let marker = DueMarker::of_db(Pool::new("p"), 0, DueKind::Collect, db);
+    registers.timers().arm_in_pool(&marker, "n", None).await.unwrap();
+    let work = registers.timers().due(&Pool::new("p"), &marker.prefix(), 0, 8).await.unwrap().pop().unwrap();
+
+    let gate = exec.gate.acquire().await.unwrap();
+    let firing = runner.fire_work(&work, false);
+    tokio::pin!(firing);
+    tokio::select! {
+        biased;
+        _ = &mut firing => panic!("the held fire finished early"),
+        _ = async { while exec.purposes.lock().is_empty() { tokio::task::yield_now().await; } } => {}
+    }
+    runner.claims.close();
+    assert!(futures::poll!(std::pin::pin!(runner.claims.ended())).is_pending(), "the drain waits for the claim");
+    let (fired, ()) = tokio::join!(firing, runner.claims.give_back());
+    fired.unwrap();
+    drop(gate);
+
+    let free = registers.timers().markers_of(&Pool::new("p"), &db.to_string()).await.unwrap().pop().unwrap();
+    assert!(free.at <= rtdb_cell_records::timing::wall_millis(rtdb_effects::system::wall().as_ref()), "another node finds it due at once");
+    assert_eq!(counted(&runner), 0);
+}
+
+#[tokio::test]
+async fn an_act_that_fails_because_its_node_drains_is_given_back_and_not_counted() {
+    let exec = Arc::new(MockExecutor::default());
+    *exec.outcome.lock() = FireOutcome::Failed { error: "draining".into() };
+    let (registers, runner) = runner(exec.clone());
+    let db = Db(Uuid::from_u128(92));
+    let marker = DueMarker::of_db(Pool::new("p"), 0, DueKind::Collect, db);
+    registers.timers().arm_in_pool(&marker, "n", None).await.unwrap();
+    let work = registers.timers().due(&Pool::new("p"), &marker.prefix(), 0, 8).await.unwrap().pop().unwrap();
+
+    let gate = exec.gate.acquire().await.unwrap();
+    let firing = runner.fire_work(&work, false);
+    tokio::pin!(firing);
+    tokio::select! {
+        biased;
+        _ = &mut firing => panic!("the held fire finished early"),
+        _ = async { while exec.purposes.lock().is_empty() { tokio::task::yield_now().await; } } => {}
+    }
+    runner.claims.close();
+    drop(gate);
+    firing.await.unwrap();
+
+    let free = registers.timers().markers_of(&Pool::new("p"), &db.to_string()).await.unwrap().pop().unwrap();
+    assert!(free.at <= rtdb_cell_records::timing::wall_millis(rtdb_effects::system::wall().as_ref()));
+    assert_eq!(counted(&runner), 0);
 }
 
 #[tokio::test]
@@ -662,7 +736,7 @@ async fn consumed_collect_and_interrupted_archive_claim_leave_exact_work_on_rest
     let restarted = DueRunner::new(DueRunnerParts {
         cell: Cell::new("cell"), pool: pool.clone(), node: NodeId::new("next"), registers: registers.clone(),
         monotonic: rtdb_effects::system::monotonic(), wall: rtdb_effects::system::wall(),
-        config: DueRunnerConfig::standard(logkeeper_contract::ClockBounds::DEFAULT).unwrap(), executor: exec.clone(), ownership: Arc::new(Owner(Mutex::new(true))),
+        config: DueRunnerConfig::standard(logkeeper_contract::ClockBounds::DEFAULT).unwrap(), executor: exec.clone(), ownership: Arc::new(Owner(Mutex::new(true))), claims: Arc::default(),
     });
     let mut recovered = Vec::new();
     for bucket in DueBucket::roots() {
@@ -1003,7 +1077,7 @@ async fn a_due_that_fails_for_an_hour_without_a_success_counts_as_overdue() {
             cell: Cell::new("cell"), pool: Pool::new("p"), node: NodeId::new("n"), registers: registers.clone(),
             monotonic: rtdb_effects::system::monotonic(), wall: wall.clone(),
             config: DueRunnerConfig::standard(logkeeper_contract::ClockBounds::DEFAULT).unwrap(),
-            executor: exec.clone(), ownership: Arc::new(Owner(Mutex::new(true))),
+            executor: exec.clone(), ownership: Arc::new(Owner(Mutex::new(true))), claims: Arc::default(),
         });
         let mut marker = DueMarker::of_db(Pool::new("p"), 0, kind, Db(Uuid::from_u128(98)));
         registers.timers().arm_in_pool(&marker, "n", None).await.unwrap();
@@ -1043,7 +1117,7 @@ async fn an_unbound_database_that_cannot_end_tells_after_a_day_and_then_once_a_w
         cell: Cell::new("cell"), pool: Pool::new("p"), node: NodeId::new("n"), registers: registers.clone(),
         monotonic: rtdb_effects::system::monotonic(), wall: wall.clone(),
         config: DueRunnerConfig::standard(logkeeper_contract::ClockBounds::DEFAULT).unwrap(),
-        executor: exec.clone(), ownership: Arc::new(Owner(Mutex::new(true))),
+        executor: exec.clone(), ownership: Arc::new(Owner(Mutex::new(true))), claims: Arc::default(),
     });
     *exec.outcome.lock() = FireOutcome::Failed { error: "outage".into() };
     let mut marker = DueMarker::of_db(Pool::new("p"), start, DueKind::Unbound, Db(Uuid::from_u128(99)));
@@ -1979,7 +2053,7 @@ async fn a_due_that_its_databases_pool_refuses_fails_and_is_told_whatever_its_ki
             cell, pool: here.clone(), node: NodeId::new("n"), registers: registers.clone(),
             monotonic: rtdb_effects::system::monotonic(), wall: wall.clone(),
             config: DueRunnerConfig::standard(logkeeper_contract::ClockBounds::DEFAULT).unwrap(),
-            executor: exec.clone(), ownership: Arc::new(Owner(Mutex::new(true))),
+            executor: exec.clone(), ownership: Arc::new(Owner(Mutex::new(true))), claims: Arc::default(),
         });
         let after = crate::due::AfterErase::router_retirement(db.0, 0x2a);
         let (mut marker, body) = match kind {

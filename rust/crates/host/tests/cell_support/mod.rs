@@ -1411,6 +1411,7 @@ impl Node {
                     | FireOutcome::Later { .. }
                     | FireOutcome::Deferred
                     | FireOutcome::Rerouted
+                    | FireOutcome::GivenBack
                     | FireOutcome::Failed { .. }
                     | FireOutcome::NotHandedOver { .. } => {}
                 }

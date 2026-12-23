@@ -281,7 +281,7 @@ impl ShardDesk<'_> {
     }
 
     fn ranks_first(&self, now: Millis) -> bool {
-        self.runner.ownership.owns(&self.family.rank_key, now)
+        self.runner.takes(&self.family.rank_key, now)
     }
 
     fn next_review(&self) -> Instant {

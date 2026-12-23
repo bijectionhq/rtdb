@@ -76,6 +76,7 @@ impl DueRunner {
     /// A timely confirmed renewal moves the successor one ceiling ahead.
     /// An outstanding renewal suspends polling of the act.
     /// Retirement or exhaustion of the measured lease budget returns None without settlement.
+    /// A drain that wants the claim back stops the act and settles.
     /// Dropping the act releases its local permits but cannot recall a sent request.
     async fn run_claimed(
         &self,
@@ -111,6 +112,7 @@ impl DueRunner {
                     };
                     return Some((outcome, held));
                 }
+                () = self.claims.asked_back() => return Some((FireOutcome::GivenBack, held)),
                 () = self.monotonic.sleep(ceiling / 4) => {
                     let send_tick = self.monotonic.now();
                     let send_boot = self.monotonic.through_suspend();
@@ -193,6 +195,7 @@ impl DueRunner {
         if rtdb_effects::buggify!("cell_due.runner.yield_before_claim", 100_000) {
             rtdb_effects::yield_now().await;
         }
+        let Some(_counted) = self.claims.take() else { return Ok(()) };
         let Some(claim) = timers.retime(work, now.saturating_add(millis(ceiling)), Attempt::Claim { by: &self.node }).await? else {
             return Ok(());
         };
@@ -204,13 +207,16 @@ impl DueRunner {
         };
         let claim = crate::due_queue::Retimed { work: held, ..claim };
         let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
+        let failed = matches!(&outcome, FireOutcome::Failed { .. } | FireOutcome::NotHandedOver { .. });
+        let outcome = if gives_back(self.claims.closed(), failed) { FireOutcome::GivenBack } else { outcome };
         let told = match &outcome {
             FireOutcome::NotHandedOver { .. } => Some(crate::due_queue::Told::NOT_HANDED_OVER),
             _ => work.marker.kind.told(),
         };
         // A hand-over begins with the database elsewhere, so its own outcome stands.
         let handover = matches!(&outcome, FireOutcome::HandedOver | FireOutcome::NotHandedOver { .. });
-        let moved = !handover && match self.due_place(&work.marker).await {
+        let given_back = matches!(&outcome, FireOutcome::GivenBack);
+        let moved = !handover && !given_back && match self.due_place(&work.marker).await {
             Ok(place) => place != DuePlace::Here,
             Err(_) if matches!(&outcome, FireOutcome::Failed { .. }) => false,
             Err(error) => return Err(error),
@@ -223,6 +229,9 @@ impl DueRunner {
             }
             FireOutcome::NotYet | FireOutcome::Deferred => {
                 timers.retime_fire(&claim.work, now, now.saturating_add(millis(ceiling)), Attempt::Wait).await?;
+            }
+            FireOutcome::GivenBack => {
+                timers.retime_fire(&claim.work, now, now, Attempt::Wait).await?;
             }
             FireOutcome::Rerouted => {
                 timers.retime_fire(&claim.work, now, now.saturating_add(millis(BUCKET_REVIEW_EVERY)), Attempt::Wait).await?;

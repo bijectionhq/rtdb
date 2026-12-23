@@ -1,0 +1,52 @@
+{
+  "summary": "What a node that drains does with due items. takes_dues says whether it still takes one, and gives_back whether a failed act returns its claim at once and counts no failure. An item that is given back is not taken by the same node again.",
+  "caller_sources": [
+    "rust/crates/cell-due/src/due_runner.rs",
+    "rust/crates/cell-due/src/due_runner/firing.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::leave_step::takes_dues": "rust/crates/cell-due/src/due_runner/leave_step.rs",
+    "proof::leave_step::gives_back": "rust/crates/cell-due/src/due_runner/leave_step.rs",
+    "proof::laws::an_item_given_back_is_taken_by_another_node": "verification/verus/due_leave/laws.rs",
+    "proof::laws::a_node_that_stays_counts_each_failure": "verification/verus/due_leave/laws.rs"
+  },
+  "controls": {
+    "a_draining_node_takes_dues": {
+      "defect": "A node that drains takes a due item.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/leave_step.rs",
+          "find": "    ranks && !leaving",
+          "replace": "    ranks"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/leave_step.rs",
+          "function": "takes_dues",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_failure_of_a_staying_node_is_not_counted": {
+      "defect": "A node that stays gives a failed item back, so its failures never count.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/leave_step.rs",
+          "find": "    leaving && failed",
+          "replace": "    failed"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/leave_step.rs",
+          "function": "gives_back",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

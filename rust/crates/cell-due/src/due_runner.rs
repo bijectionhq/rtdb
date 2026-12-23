@@ -10,6 +10,7 @@
 //!   acquires it, by paging that shard's own summary and queue, never by relisting the pool, and it
 //!   asks whether it still ranks first for a shard before each fire from it, ending the shard's tenure
 //!   when it does not (a fire already claimed runs to its end under its claim),
+//! - no shard once the node drains: a claim that it holds then ends with its act or is given back ([`DueClaims`]),
 //! - firing each invitation under a claim (one CAS retiring its generation), so a shard hand-off
 //!   neither loses nor double-fires a due, with bounded wake concurrency and T34 backoff ->
 //!   `Escalated` at a required non-zero ceiling,
@@ -46,11 +47,15 @@ use crate::due_queue::{Attempt, DueKind, DueMarker, QueueScan, DueBucket, DueWor
 use rtdb_cell_membership::membership::Membership;
 use rtdb_cell_records::records::{ApplyReportOutcome, ControlRecords, DueItemState};
 use crate::due_store::DueStore;
+pub use claims::DueClaims;
 use director::{Director, DirectorNews, DirectorStart};
+use leave_step::{gives_back, takes_dues};
 
 #[allow(clippy::unwrap_used, reason = "Verus proves that nothing here panics.")]
 mod director;
+mod claims;
 mod firing;
+mod leave_step;
 mod ranges;
 pub mod row_deadlines;
 mod tenure;
@@ -305,6 +310,9 @@ pub enum FireOutcome {
     /// The act belongs to the shard's next owner (a control replica's membership view ranks another node first during
     /// churn): re-checked after a shard review, and not a failure.
     Rerouted,
+    /// The node drains and stopped the act, or the act failed because the node drains. The item is due at once for the
+    /// shard's next owner, and it is no failure.
+    GivenBack,
     /// Transient/outage failure: advances T34 backoff toward `Escalated`.
     Failed { error: String },
 }
@@ -490,6 +498,8 @@ pub struct DueRunnerParts {
     pub registers: DueStore,
     pub executor: Arc<dyn DueExecutor>,
     pub ownership: Arc<dyn ShardOwnership>,
+    /// Closed when the node drains.
+    pub claims: Arc<DueClaims>,
 }
 
 /// One `DueRunner` Active Object per node (Pass C §1.5, §2, §3.3).
@@ -503,6 +513,7 @@ pub struct DueRunner {
     registers: DueStore,
     executor: Arc<dyn DueExecutor>,
     ownership: Arc<dyn ShardOwnership>,
+    claims: Arc<DueClaims>,
     wake_permits: Arc<Semaphore>,
     director: Arc<Semaphore>,
     capacity: Arc<Semaphore>,
@@ -681,7 +692,7 @@ impl DirectorDesk<'_> {
         match shards {
             Ok(shards) => {
                 let now = rtdb_cell_records::timing::wall_millis(runner.wall.as_ref());
-                Some(shards.into_iter().filter(|(shard, _)| runner.ownership.owns(&shard.rank_key(&runner.pool), now)).collect())
+                Some(shards.into_iter().filter(|(shard, _)| runner.takes(&shard.rank_key(&runner.pool), now)).collect())
             }
             Err(error) => {
                 tracing::warn!(code = %error.code.name, "Could not read the due queue's shards");
@@ -707,7 +718,7 @@ impl DirectorDesk<'_> {
     async fn serve(&self, shard: &DueBucket, grant: BucketGrant, slot: Slot, hints: Rotation) -> Rotation {
         let runner = self.runner;
         let now = rtdb_cell_records::timing::wall_millis(runner.wall.as_ref());
-        if !runner.ownership.owns(&shard.rank_key(&runner.pool), now) { return hints; }
+        if !runner.takes(&shard.rank_key(&runner.pool), now) { return hints; }
         let lease = Arc::new(WorkerLease { _director: Arc::clone(&self.director), _slot: slot });
         let mut worker = JoinSet::new();
         worker.spawn(Arc::clone(runner).serve_bucket(
@@ -729,7 +740,7 @@ impl DirectorDesk<'_> {
 
 impl DueRunner {
     pub fn new(parts: DueRunnerParts) -> Self {
-        let DueRunnerParts { cell, pool, node, monotonic, wall, config, registers, executor, ownership } = parts;
+        let DueRunnerParts { cell, pool, node, monotonic, wall, config, registers, executor, ownership, claims } = parts;
         let wake_permits = Arc::new(Semaphore::new(config.max_wake_concurrency));
         Self {
             cell,
@@ -741,6 +752,7 @@ impl DueRunner {
             registers,
             executor,
             ownership,
+            claims,
             wake_permits,
             director: Arc::new(Semaphore::new(1)),
             capacity: Arc::clone(&WORKERS),
@@ -754,6 +766,11 @@ impl DueRunner {
 
     /// This runner's failed-attempt counters, by due kind.
     pub fn failures(&self) -> &TimerFailureCounters { &self.failures }
+
+    /// Whether this node still takes due items of the shard with this rank key.
+    fn takes(&self, rank_key: &str, now: Millis) -> bool {
+        takes_dues(self.ownership.owns(rank_key, now), self.claims.closed())
+    }
 
     fn records(&self) -> ControlRecords { self.registers.control_records() }
 

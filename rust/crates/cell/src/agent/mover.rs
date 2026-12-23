@@ -1,4 +1,4 @@
-use std::{cmp::Reverse, net::SocketAddr, sync::Arc, time::Duration};
+use std::{cmp::Reverse, collections::BTreeSet, net::SocketAddr, sync::Arc, time::Duration};
 
 use futures::{StreamExt, channel::mpsc};
 use rtdb_identity::{NodeIdentity, Standing};
@@ -15,8 +15,10 @@ use crate::peer::{Answer, Dialer, NodeRef, Request, Verdict};
 use super::{NodePresence, key_watch::QUESTIONS_AT_ONCE, residency::{InUse, NodeServing, WakeKind, not_held}};
 
 pub(super) const TAKEOVER_WITHIN: Duration = Duration::from_secs(30);
-/// How long a drain waits for the acts that this node started. The rest of its time belongs to the moves.
+/// How long a drain waits for the acts that this node started and for the dues that it claimed.
 const ACTS_END_WITHIN: Duration = Duration::from_secs(15);
+/// How long it then waits until the dues whose acts still run are given back.
+const CLAIMS_BACK_WITHIN: Duration = Duration::from_secs(5);
 /// How long a read waits for a follower to accept its relay before it tries the next one.
 const FOLLOWER_DIAL_WITHIN: Duration = Duration::from_secs(2);
 /// How many of a database's placed followers a read tries before this node serves it itself.
@@ -343,17 +345,28 @@ impl Mover {
         }
     }
 
-    /// Drain: member `draining`. Then the acts that run here end, and no other starts. Then each database moves to its
-    /// `rank` successor at the drain rate, and the member record goes. Databases left at the stop timeout fail over after `q`.
+    /// Drain: member `draining`. From then on the node claims no due and starts no act. Each database moves to its `rank`
+    /// successor at the drain rate, while the acts that run here end, and the member record goes. Databases left at the stop
+    /// timeout fail over after `q`.
     pub async fn drain(&self) {
         self.presence.begin_drain(self.residency.utilization()).await;
-        // A database that such an act seats is moved with the others.
-        if tokio::time::timeout(ACTS_END_WITHIN, self.residency.acts().started().finish()).await.is_err() {
-            tracing::warn!("Acts that this node started still run; the drain goes on beside them");
-        }
-        self.move_all().await;
+        let mut stuck = BTreeSet::new();
+        tokio::join!(self.end_acts(), self.move_all(&mut stuck));
+        // What such an act seated meanwhile moves as well.
+        self.move_all(&mut stuck).await;
         self.presence.agent.withdraw().await;
         self.exit.cancel();
+    }
+
+    /// Waits for the acts and the claimed dues of this node. A due whose act does not end is given back, so that another node
+    /// finds it at once and not when its claim runs out.
+    async fn end_acts(&self) {
+        let (started, dues) = (self.residency.acts().started(), self.presence.due_claims());
+        if tokio::time::timeout(ACTS_END_WITHIN, async { tokio::join!(started.finish(), dues.ended()) }).await.is_ok() { return; }
+        tracing::warn!("Acts that this node started still run; the drain goes on beside them");
+        if tokio::time::timeout(CLAIMS_BACK_WITHIN, dues.give_back()).await.is_err() {
+            tracing::warn!("Dues that this node claimed are not given back; another node takes them once their claims run out");
+        }
     }
 
     pub(super) fn successor(&self, db_id: DatabaseId) -> Option<WriterPeer> {
@@ -363,9 +376,9 @@ impl Mover {
         self.presence.membership().handoff_successor(seats.cell(), seats.pool(), &key, self.presence.node(), now)
     }
 
-    /// Moves every database. One that stays because this node cannot use its keys is tried once more beside the others, so
-    /// it holds none of them up.
-    async fn move_all(&self) {
+    /// Moves every database that is not in `stuck`, and adds those whose move fails. One that stays because this node cannot
+    /// use its keys is tried once more beside the others, so it holds none of them up.
+    async fn move_all(&self, stuck: &mut BTreeSet<DatabaseId>) {
         let (stayed, mut again) = mpsc::unbounded();
         let retry = async {
             let mut running = futures::stream::FuturesUnordered::new();
@@ -380,7 +393,7 @@ impl Mover {
             }
             while running.next().await.is_some() {}
         };
-        tokio::join!(self.move_held(stayed), retry);
+        tokio::join!(self.move_held(stayed, stuck), retry);
     }
 
     /// `refused` is why the ordinary move of `db_id` failed.
@@ -406,7 +419,7 @@ impl Mover {
     }
 
     /// Moves the held databases one after the other at the drain rate, and sends on each whose move failed before its fence.
-    async fn move_held(&self, stayed: mpsc::UnboundedSender<(DatabaseId, Anomaly)>) {
+    async fn move_held(&self, stayed: mpsc::UnboundedSender<(DatabaseId, Anomaly)>, stuck: &mut BTreeSet<DatabaseId>) {
         const PAGE: usize = 32;
         let mut cursor = None;
         loop {
@@ -414,12 +427,14 @@ impl Mover {
             let Some(last) = prioritize_move_page(&mut page) else { return };
             cursor = Some(last);
             for (db_id, _) in page {
+                if stuck.contains(&db_id) { continue; }
                 let budget = &DispatchBudget::within(self.dialer.monotonic(), TAKEOVER_WITHIN);
                 let moved = match self.successor(db_id) {
                     Some(candidate) => self.hand_over(db_id, &candidate, budget).await,
                     None => self.residency.park(db_id).await,
                 };
                 if let Err(error) = moved {
+                    stuck.insert(db_id);
                     if self.residency.key_seat(db_id).is_none() {
                         self.left_behind(db_id, &error);
                     } else if let Err(unsent) = stayed.unbounded_send((db_id, error)) {
@@ -480,7 +495,7 @@ pub(super) async fn watch_standing(mover: &Mover, cancellation: CancellationToke
             Standing::Serving { .. } | Standing::Overdue { .. } => {}
             Standing::Expiring { .. } => {
                 tracing::error!("The node certificate is due to expire unrenewed; handing off every holding");
-                mover.move_all().await;
+                mover.move_all(&mut BTreeSet::new()).await;
             }
             Standing::Expired => {
                 tracing::error!("The node certificate expired; the node exits");

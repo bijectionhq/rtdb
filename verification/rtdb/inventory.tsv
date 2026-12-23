@@ -4085,6 +4085,13 @@ verification/verus/timeline_overwrite/laws.rs	-	verus	keep	r-w2-fold	what the ce
 verification/verus/timeline_overwrite/laws.rs	timeline_overwrite	verus	keep	r-w2-fold	what the census counts of a key at each valid time after an erase or a recount	design	active
 verification/verus/timeline_overwrite/proof.rs	-	verus	keep	r-w2-fold	what the census counts of a key at each valid time after an erase or a recount	design	active
 verification/verus/timeline_overwrite/proof.rs	timeline_overwrite	verus	keep	r-w2-fold	what the census counts of a key at each valid time after an erase or a recount	design	active
+rust/crates/cell-due/src/due_runner/leave_step.rs	due_leave	verus	keep	r-w1-core	What a node that drains does with due items (due_leave) [spec/log.allium]	design	active
+verification/verus/due_leave/area.json	-	verus	keep	r-w1-core	What a node that drains does with due items (due_leave) [spec/log.allium]	design	active
+verification/verus/due_leave/area.json	due_leave	verus	keep	r-w1-core	What a node that drains does with due items (due_leave) [spec/log.allium]	design	active
+verification/verus/due_leave/laws.rs	-	verus	keep	r-w1-core	What a node that drains does with due items (due_leave) [spec/log.allium]	design	active
+verification/verus/due_leave/laws.rs	due_leave	verus	keep	r-w1-core	What a node that drains does with due items (due_leave) [spec/log.allium]	design	active
+verification/verus/due_leave/proof.rs	-	verus	keep	r-w1-core	What a node that drains does with due items (due_leave) [spec/log.allium]	design	active
+verification/verus/due_leave/proof.rs	due_leave	verus	keep	r-w1-core	What a node that drains does with due items (due_leave) [spec/log.allium]	design	active
 rust/crates/writer/src/pipeline/fences.rs	fence_premise	verus	keep	r-w1-core	What a fence write needs of the cell's register, and that the writer enrolls whatever the decision enrolls (fence_premise)	design	active
 verification/verus/fence_premise/laws.rs	-	verus	keep	r-w1-core	What a fence write needs of the cell's register, and that the writer enrolls whatever the decision enrolls (fence_premise)	design	active
 verification/verus/fence_premise/laws.rs	fence_premise	verus	keep	r-w1-core	What a fence write needs of the cell's register, and that the writer enrolls whatever the decision enrolls (fence_premise)	design	active

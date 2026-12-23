@@ -3408,7 +3408,7 @@ class ControlPlaneShellTests(ShellCase):
             ("an invitation fires only under a claim that retires its generation, and its act runs to its end under a claim it renews",
              "Attempt::Claim { by: &self.node })", "Attempt::Claim { by: &NodeId::new(\"elsewhere\") })"),
             ("a directory read answers only the shards that the node ranks first for",
-             ".filter(|(shard, _)| runner.ownership.owns(&shard.rank_key(&runner.pool), now))", ".filter(|(shard, _)| !shard.as_str().is_empty())"),
+             ".filter(|(shard, _)| runner.takes(&shard.rank_key(&runner.pool), now))", ".filter(|(shard, _)| !shard.as_str().is_empty())"),
             ("a node holds only the shards it ranks first for, reconciles a shard from that shard alone when it acquires it, and fires from it only while it still ranks first",
              "let ranks = self.ranks_first(now);", "let ranks = true;"),
             ("a node holds only the shards it ranks first for, reconciles a shard from that shard alone when it acquires it, and fires from it only while it still ranks first",

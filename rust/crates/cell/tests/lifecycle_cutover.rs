@@ -1706,6 +1706,7 @@ fn due_harness_recording(
         registers,
         executor: executor.clone(),
         ownership: Arc::new(EveryShard),
+        claims: Arc::default(),
     }));
     (records, heads, acts, work, executor, runner)
 }

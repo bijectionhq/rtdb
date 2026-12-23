@@ -374,7 +374,9 @@ Such a database opens again without a step of the operator.
 A database that the timer of a row expiry or of a failover woke had a writer that nothing served until a client came.
 It did not park when idle, and a node that stopped left it to the failover, which waits for the silence of the old writer.
 Such a writer is served at once now, parks when idle and moves with the others.
-A node that stops first ends the wakes, handoffs and Resumes that it started, for at most 15 seconds, and starts no others.
+A node that stops ends the wakes, handoffs and Resumes that it started, for at most 15 seconds and beside the moves of its databases, and starts no others.
+It claims no due item any more. One that it still works on after 15 seconds goes back to the pool at once.
+Before, such an item stood still until its claim ran out, for up to a minute.
 
 === No way back for a fork after a table was dropped and defined in one commit
 
