@@ -159,3 +159,17 @@ async fn the_sign_of_an_unsigned_argument_is_an_integer() {
     }
     assert_eq!(answer("-?", vec![Value::U64(1 << 63)]).await.unwrap_err().code, rtdb_value::errors::OVERFLOW_ERROR);
 }
+
+#[tokio::test]
+async fn an_infinity_is_written_as_the_word_that_reads_back() {
+    let text = |text: &str| Value::Utf8(text.into());
+    for (expression, expected) in [
+        ("CAST('Infinity'::DOUBLE AS TEXT)", "Infinity"), ("CAST('-Infinity'::REAL AS VARCHAR)", "-Infinity"),
+        ("CAST('NaN'::DOUBLE AS TEXT)", "NaN"), ("CAST(0.5::DOUBLE AS TEXT)", "0.5"), ("CONCAT('x', '-Infinity'::DOUBLE)", "x-Infinity"),
+        ("FORMAT('%s %L', 'Infinity'::DOUBLE, 'Infinity'::REAL)", "Infinity 'Infinity'"),
+    ] {
+        assert_eq!(answer(expression, vec![]).await.unwrap(), text(expected), "{expression}");
+    }
+    assert_eq!(answer("(SELECT ARRAY_AGG(CAST(v AS TEXT) ORDER BY i) FROM (VALUES (1, 'Infinity'::DOUBLE), (2, 0.5::DOUBLE), (3, '-Infinity'::DOUBLE)) AS t(i, v))", vec![]).await.unwrap(),
+        Value::list(vec![text("Infinity"), text("0.5"), text("-Infinity")]));
+}

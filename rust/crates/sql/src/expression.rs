@@ -641,7 +641,7 @@ impl ExpressionBinder<'_, '_> {
                                 .into_iter()
                                 .map(|arg| {
                                     Ok(Expr::Coalesce(vec![
-                                        call(B::Str, vec![arg])?,
+                                        call(B::SqlStr, vec![arg])?,
                                         Expr::Literal(Value::Utf8(String::new())),
                                     ]))
                                 })
@@ -1401,6 +1401,8 @@ fn sql_rule(id: B) -> B {
         B::Acos => B::SqlAcos,
         B::Replace => B::SqlReplace,
         B::DateBin => B::SqlDateBin,
+        B::Format => B::SqlFormat,
+        B::Str => B::SqlStr,
         id => id,
     }
 }

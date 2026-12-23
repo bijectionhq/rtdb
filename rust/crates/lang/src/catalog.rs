@@ -60,7 +60,7 @@ pub enum ScalarId {
     // String & regex
     Concat, Length, OctetLength, Lower, Upper, Trim, Ltrim, Rtrim,
     Substring, Overlay, DefaultOverlayLength, Position, OctetPosition, Replace, SqlReplace, SqlOverlay, Reverse, SplitPart, StringToArray,
-    Format, QuoteIdent, ParseIdent, Like, Ilike, LikeRegex, RegexpReplace, Str,
+    Format, QuoteIdent, ParseIdent, Like, Ilike, LikeRegex, RegexpReplace, Str, SqlFormat, SqlStr,
     // Temporal
     CurrentTimestamp, CurrentDate, CurrentTime, CurrentTimezone,
     LocalDate, LocalTime, LocalTimestamp,
@@ -144,6 +144,7 @@ impl ScalarId {
             S::SplitPart => "split_part", S::StringToArray => "string_to_array",
             S::Format => "format", S::QuoteIdent => "quote_ident", S::ParseIdent => "parse_ident",
             S::Like => "like", S::Ilike => "ilike", S::LikeRegex => "like_regex", S::RegexpReplace => "regexp_replace", S::Str => "str",
+            S::SqlFormat => "_sql_format", S::SqlStr => "_sql_str",
             S::CurrentTimestamp => "current_timestamp", S::CurrentDate => "current_date", S::CurrentTime => "current_time",
             S::CurrentTimezone => "current_timezone", S::LocalDate => "local_date", S::LocalTime => "local_time", S::LocalTimestamp => "local_timestamp",
             S::DateTrunc => "date_trunc", S::DateBin => "date_bin", S::SqlDateBin => "_sql_date_bin",

@@ -99,6 +99,18 @@ pub fn str_values(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
     Ok(Value::Utf8(out))
 }
 
+/// The arguments with each infinity as the text that SQL gives it.
+fn sql_infinities(args: &[Value]) -> std::borrow::Cow<'_, [Value]> {
+    if args.iter().all(|value| crate::cast::sql_infinity_text(value).is_none()) {
+        return args.into();
+    }
+    args.iter().map(|value| crate::cast::sql_infinity_text(value).map_or_else(|| value.clone(), Value::Utf8)).collect()
+}
+
+fn eval_sql_str(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> { str_values(&sql_infinities(args), ctx) }
+
+fn eval_sql_format(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> { eval_format(&sql_infinities(args), ctx) }
+
 fn append_str_list(view: rtdb_value::list_value::ListView<'_>, out: &mut String, ctx: &EvalContext<'_>) -> Result<()> {
     if let Some(text) = crate::value_ops::float_list_text(view, 0..view.len()) {
         ctx.reserve(text.len())?;
@@ -727,6 +739,24 @@ pub fn defs() -> Vec<FunctionDef> {
             ]),
         },
         FunctionDef {
+            id: ScalarId::SqlStr,
+            names: Nameable::SyntaxOnly,
+            body: Body::Compute(vec![
+                ComputeOverload {
+                    params: Params::fixed([TypePattern::Oid]),
+                    result: ResultRule::Fixed(LogicalType::Scalar(ScalarType::Utf8)),
+                    kernel: Kernel::Elementwise(eval_sql_str),
+                    volatility: Volatility::Stable,
+                },
+                ComputeOverload {
+                    params: Params::Variadic { min: 0, pattern: TypePattern::Any },
+                    result: ResultRule::Fixed(LogicalType::Scalar(ScalarType::Utf8)),
+                    kernel: Kernel::Elementwise(eval_sql_str),
+                    volatility: Volatility::Stable,
+                },
+            ]),
+        },
+        FunctionDef {
             id: ScalarId::Length,
             names: Nameable::with_aliases("length", &["char_length", "character_length"]),
             body: Body::Compute(vec![ComputeOverload {
@@ -987,6 +1017,16 @@ pub fn defs() -> Vec<FunctionDef> {
                 params: Params::Variadic { min: 1, pattern: TypePattern::Any },
                 result: ResultRule::Derived(|args| utf8_nullable().derive(std::slice::from_ref(super::operand(args, 0)?))),
                 kernel: Kernel::Elementwise(eval_format),
+                volatility: Volatility::Immutable,
+            }]),
+        },
+        FunctionDef {
+            id: ScalarId::SqlFormat,
+            names: Nameable::SyntaxOnly,
+            body: Body::Compute(vec![ComputeOverload {
+                params: Params::Variadic { min: 1, pattern: TypePattern::Any },
+                result: ResultRule::Derived(|args| utf8_nullable().derive(std::slice::from_ref(super::operand(args, 0)?))),
+                kernel: Kernel::Elementwise(eval_sql_format),
                 volatility: Volatility::Immutable,
             }]),
         },

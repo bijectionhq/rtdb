@@ -420,6 +420,8 @@ pub enum CastTarget {
     SqlInteger(SqlInteger),
     /// REAL as the target of an SQL cast. A value outside its range is refused, where XTQL gives an infinity or zero.
     SqlReal,
+    /// Text as the target of an SQL cast. An infinity is `Infinity` or `-Infinity`, where XTQL writes `inf` or `-inf`.
+    SqlText,
     /// A temporal target of an SQL cast with its `n` digits of a second. They apply to every source, where XTQL applies
     /// them to a text alone.
     SqlTemporal { target: Box<CastTarget>, digits: u32 },
@@ -478,6 +480,7 @@ impl CastTarget {
             LogicalType::Scalar(ScalarType::I32) => Self::SqlInteger(SqlInteger::I32),
             LogicalType::Scalar(ScalarType::I64) => Self::SqlInteger(SqlInteger::I64),
             LogicalType::Scalar(ScalarType::F32) => Self::SqlReal,
+            LogicalType::Scalar(ScalarType::Utf8) => Self::SqlText,
             LogicalType::List { kind: ListKind::List, element } => Self::List(Box::new(Self::sql(*element))),
             other => Self::fixed(other),
         }
@@ -569,7 +572,7 @@ impl CastTarget {
                 scale: *scale,
                 bit_width: *bit_width,
             }),
-            Self::Varchar { .. } | Self::Char { .. } => LogicalType::Scalar(ScalarType::Utf8),
+            Self::Varchar { .. } | Self::Char { .. } | Self::SqlText => LogicalType::Scalar(ScalarType::Utf8),
             Self::Timestamp { unit, timezone, .. } => LogicalType::Scalar(ScalarType::Timestamp {
                 unit: *unit,
                 timezone: match timezone {

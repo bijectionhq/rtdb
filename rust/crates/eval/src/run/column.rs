@@ -1037,6 +1037,7 @@ fn cast_widening(
     let target = match &plan.target {
         CastTarget::Logical(target) => target.clone(),
         CastTarget::SqlInteger(integer) => LogicalType::Scalar(integer.scalar_type()),
+        CastTarget::SqlText => LogicalType::Scalar(ScalarType::Utf8),
         _ => return Ok(None),
     };
     let safe = matches!(
