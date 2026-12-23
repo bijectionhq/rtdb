@@ -58,6 +58,17 @@ rust/crates/blob/src/spaces.rs	remove_register_tagged	shell	one conditional dele
 rust/crates/blob/src/spaces.rs	replace	shell	one conditional replace of the qualified key; open callees: replace (blob/src/memory.rs or blob/src/store.rs)
 rust/crates/blob/src/spaces.rs	reserve	shell	one conditional create of the marker
 rust/crates/blob/src/spaces.rs	stage	shell	qualifies the key and passes the payload to the store
+rust/crates/budget/src/fair.rs	admit	shell	passes the call to admit_tenant, which decides; open callees: admit_tenant (this file)
+rust/crates/budget/src/fair.rs	drop	shell	passes the call to deregister_handle; open callees: deregister_handle (this file)
+rust/crates/budget/src/fair.rs	release	shell	passes the call to release_tenant; open callees: release_tenant (this file)
+rust/crates/budget/src/fair.rs	reserve	shell	passes the call to the budget; open callees: reserve (budget/src/allocation.rs)
+rust/crates/budget/src/fair.rs	try_reserve	shell	passes the call to the budget; open callees: try_reserve (budget/src/memory.rs)
+rust/crates/budget/src/memory.rs	drop	shell	gives the bytes back to the budget; open callees: release (this file)
+rust/crates/budget/src/memory.rs	peak_bytes	shell	one atomic load
+rust/crates/budget/src/memory.rs	refused_count	shell	one atomic load
+rust/crates/budget/src/memory.rs	reserve	shell	admit decides; the lease holds what it admitted; open callees: admit (this file)
+rust/crates/budget/src/memory.rs	used_bytes	shell	one atomic load
+rust/crates/budget/src/qos.rs	drop	shell	gives the lease back to the governor; open callees: release (this file)
 rust/crates/cell-due/src/due_queue.rs	arm	shell	passes the call to arm_named without a name; open callees: arm_named (this file)
 rust/crates/cell-due/src/due_queue.rs	cas_env	shell	one compare-and-set of the encoded value
 rust/crates/cell-due/src/due_queue.rs	next_generation	shell	draws one id
@@ -203,7 +214,6 @@ rust/crates/cell/src/erasure_bridge.rs	dispose	shell	passes the call to dispose_
 rust/crates/cell/src/erasure_bridge.rs	followed_successors	shell	passes the call to the reach
 rust/crates/cell/src/erasure_bridge.rs	history_writer_needed	shell	passes the call to the reach
 rust/crates/cell/src/erasure_bridge.rs	page_unfinished_drop	shell	passes the call to the reach; open callees: page_unfinished_drop (cell/src/disposal.rs)
-rust/crates/cell/src/erasure_bridge.rs	page_unread_suspension	shell	passes the call to the reach
 rust/crates/cell/src/erasure_bridge.rs	retention_floor	shell	passes the call to the floor
 rust/crates/cell/src/erasure_bridge.rs	successors_through	shell	passes the call to the reach
 rust/crates/cell/src/fence_rebuild.rs	take_census	shell	reads the two lists and the standings and passes them to census_of; open callees: indexed_enrollments (cell-records/src/fences.rs), census_enrollments (cell/src/control/fence_recovery.rs), standings (cell/src/control/fence_recovery.rs), census_of (this file)
@@ -561,7 +571,6 @@ rust/crates/erasure/src/passes/collection.rs	fork_uploads_in_flight	shell	has_wr
 rust/crates/erasure/src/passes/collection.rs	incoming	shell	passes the call to the probes, which read the birth catalog once; open callees: incoming_birth_catalog (lineage/src/lineage.rs)
 rust/crates/erasure/src/passes/collection.rs	outgoing_page	shell	passes the call to the probes, which read one page of births; open callees: live_birth_catalogs_page (lineage/src/lineage.rs)
 rust/crates/erasure/src/passes/collection.rs	page_unfinished_drop	shell	passes the call to the collector; open callees: page_unfinished_drop (erasure/src/passes/collector.rs)
-rust/crates/erasure/src/passes/collection.rs	page_unread_suspension	shell	passes the call to raise_if_suspended_segment_late; open callees: raise_if_suspended_segment_late (erasure/src/passes/erasure.rs)
 rust/crates/erasure/src/passes/collection.rs	reach	shell	passes the call to reach_catalogs_in
 rust/crates/erasure/src/passes/collection.rs	reach_catalogs_in	shell	passes a new cache to reach_catalogs_with_cache; open callees: page_cache (erasure/src/storage.rs), reach_catalogs_with_cache (this file)
 rust/crates/erasure/src/passes/collection.rs	read_cut	shell	reads the register and passes it to retained_cut
