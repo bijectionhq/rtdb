@@ -1,6 +1,7 @@
 use super::*;
 use crate::live::boundary::{AdvanceError, BatchClock};
 use crate::live::install;
+use crate::index::section_status;
 
 fn invalid_order(error: AdvanceError) -> Anomaly {
     invalid(match error {
@@ -102,7 +103,14 @@ impl LiveSegment {
     }
 
     pub(super) fn covers(&self, key: &rtdb_index::section::SectionKey) -> bool {
-        !self.meets_generation(key) || self.complete_section(key).is_some()
+        section_status::segment_covers(self.last_rows_at.get(&key.table).copied(), self.complete_section(key).is_some(), key.generation)
+    }
+
+    /// Whether `key`'s section is complete once this segment takes a write of its table at `position`.
+    fn marked(&self, key: &rtdb_index::section::SectionKey, indexed: bool, position: u64) -> bool {
+        section_status::marked(
+            self.last_rows_at.get(&key.table).copied(), self.complete_section(key).is_some(), indexed, position, key.generation,
+        )
     }
 
     /// This segment followed by `newer`, as one segment: the rows, sections and spans of both, in apply order. A merged
@@ -352,15 +360,15 @@ impl LiveIndex {
         }
         for (key, section) in self.active.sections.iter().filter(|(key, section)| {
             section.complete
-                && at >= key.generation
                 && staged.tables.get(&key.table).is_some_and(|write| write.row_count() > 0)
                 && !staged.index.contains_key(*key)
+                && !self.active.marked(key, false, at)
         }) {
             next.active.sections.insert(key.clone(), LiveSection { entries: section.entries.clone(), complete: false });
         }
         for (key, delta) in &staged.index {
             let entries = self.active.sections.get(key).map(|section| section.entries.clone()).unwrap_or_default();
-            let complete = self.active.covers(key);
+            let complete = self.active.marked(key, true, at);
             next.active.sections.insert(key.clone(), LiveSection { entries: entries.applied(delta), complete });
         }
         next.active.rows = next.active.rows.checked_add(staged.row_count()?).ok_or_else(|| invalid("Live row count overflow"))?;
@@ -411,31 +419,29 @@ impl LiveIndex {
                     for (key, section) in self.active.sections.iter() {
                         let is_complete = section_complete.get(key).copied().unwrap_or(section.complete);
                         if is_complete
-                            && at >= key.generation
                             && staged.tables.get(&key.table).is_some_and(|write| write.row_count() > 0)
                             && !staged.index.contains_key(key)
+                            && !section_status::marked(running_last_rows_at.get(&key.table).copied(), is_complete, false, at, key.generation)
                         {
                             section_complete.insert(key.clone(), false);
                         }
                     }
                     for (key, complete) in section_complete.iter_mut() {
                         if *complete
-                            && at >= key.generation
                             && staged.tables.get(&key.table).is_some_and(|write| write.row_count() > 0)
                             && !staged.index.contains_key(key)
+                            && !section_status::marked(running_last_rows_at.get(&key.table).copied(), *complete, false, at, key.generation)
                         {
                             *complete = false;
                         }
                     }
                 }
                 for (key, delta) in &staged.index {
-                    let complete = match section_complete.get(key) {
-                        Some(&c) => c,
-                        None => match self.active.sections.get(key) {
-                            Some(section) => section.complete,
-                            None => !running_last_rows_at.get(&key.table).is_some_and(|last| *last >= key.generation),
-                        },
-                    };
+                    let held = section_complete.get(key).copied()
+                        .unwrap_or_else(|| self.active.complete_section(key).is_some());
+                    let complete = section_status::marked(
+                        running_last_rows_at.get(&key.table).copied(), held, true, at, key.generation,
+                    );
                     section_complete.insert(key.clone(), complete);
                     section_deltas.entry(key.clone()).or_default().extend(delta.iter().cloned());
                 }

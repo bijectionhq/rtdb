@@ -1,4 +1,4 @@
-use crate::production::{SectionStatus, section_status};
+use crate::production::{SectionStatus, marked, section_status, segment_covers};
 use vstd::prelude::*;
 
 verus! {
@@ -21,6 +21,34 @@ pub fn a_run_reaching_the_generation_is_missing(last: u64, generation: u64)
 {
     let out = section_status(false, Some(last), generation);
     assert(out is Missing);
+}
+
+// LAW S2: once a write of the generation did not derive the section, no later write makes it complete.
+pub fn a_gap_stays_a_gap(last: Option<u64>, complete: bool, missed: u64, next: u64, indexed: bool, generation: u64)
+    requires generation <= missed, generation <= next,
+{
+    let gap = marked(last, complete, false, missed, generation);
+    assert(!gap);
+    let after = marked(Some(missed), gap, indexed, next, generation);
+    assert(!after);
+}
+
+// LAW S2: a segment without a row of the generation gets a complete section from the first write that derives it.
+pub fn the_first_indexed_write_of_a_generation_is_complete(last: u64, position: u64, generation: u64)
+    requires last < generation,
+{
+    let first = marked(Some(last), false, true, position, generation);
+    assert(first);
+}
+
+// LAW S2: where the later of two segments has a row of the generation and no complete section, their merge answers for none.
+pub fn a_merged_segment_has_no_gap(older: Option<u64>, held: bool, last: u64, generation: u64)
+    requires generation <= last,
+{
+    let first = segment_covers(older, held, generation);
+    let second = segment_covers(Some(last), false, generation);
+    let merged = first && second;
+    assert(!merged);
 }
 
 }

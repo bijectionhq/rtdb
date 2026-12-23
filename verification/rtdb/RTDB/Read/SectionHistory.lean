@@ -65,11 +65,12 @@ def Segment.below (generation : Nat) (segment : Segment Version) : Bool :=
   | none => true
   | some last => decide (last < generation)
 
-/-- `LiveSegment::covers`. -/
+/-- `LiveSegment::covers`. Link area `section_status` proves the Rust `segment_covers` equal to it. -/
 def Segment.covers (generation : Nat) (segment : Segment Version) : Bool :=
   segment.below generation || segment.complete
 
-/-- `LiveIndex::apply`. -/
+/-- `LiveIndex::apply` and each write of `apply_group`. Link area `section_status` proves the Rust mark `marked` equal to
+`complete`. -/
 def Segment.step (generation : Nat) (segment : Segment Version) (wrote : Wrote Version) : Segment Version :=
   if wrote.indexed then ⟨some wrote.position, segment.entries ++ wrote.derives, segment.covers generation⟩
   else ⟨some wrote.position, segment.entries, segment.complete && decide (wrote.position < generation)⟩

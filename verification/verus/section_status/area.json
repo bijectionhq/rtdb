@@ -1,5 +1,5 @@
 {
-  "summary": "One section rule for hot files and cold runs: advertised, predates on a known earlier bound, otherwise missing (fail closed).",
+  "summary": "One section rule for hot files and cold runs: advertised, predates on a known earlier bound, otherwise missing (fail closed). The mark of a live segment's section follows the same rule: a write that did not derive it leaves a gap that no later write closes.",
   "flags": [
     "--no-external-by-default",
     "--verify-module",
@@ -11,7 +11,12 @@
     "proof::production::section_status": "rust/crates/fold-persisted/src/index/section_status.rs",
     "proof::laws::an_unknown_bound_is_missing": "verification/verus/section_status/laws.rs",
     "proof::laws::an_advertised_run_carries_the_section": "verification/verus/section_status/laws.rs",
-    "proof::laws::a_run_reaching_the_generation_is_missing": "verification/verus/section_status/laws.rs"
+    "proof::laws::a_run_reaching_the_generation_is_missing": "verification/verus/section_status/laws.rs",
+    "proof::production::segment_covers": "rust/crates/fold-persisted/src/index/section_status.rs",
+    "proof::production::marked": "rust/crates/fold-persisted/src/index/section_status.rs",
+    "proof::laws::a_gap_stays_a_gap": "verification/verus/section_status/laws.rs",
+    "proof::laws::the_first_indexed_write_of_a_generation_is_complete": "verification/verus/section_status/laws.rs",
+    "proof::laws::a_merged_segment_has_no_gap": "verification/verus/section_status/laws.rs"
   },
   "controls": {
     "unknown_bound_predates": {
@@ -30,6 +35,44 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_gap_is_closed_by_the_next_write": {
+      "defect": "A write that did not derive the section leaves the segment complete, so a flush publishes a section without its rows.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/index/section_status.rs",
+          "find": "generation) } else { complete && position < generation }",
+          "replace": "generation) } else { complete }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/index/section_status.rs",
+          "function": "marked",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_row_of_the_generation_owes_nothing": {
+      "defect": "A segment with a row at the generation answers for a section that it does not have.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/index/section_status.rs",
+          "find": "        Some(last) => complete || last < generation,",
+          "replace": "        Some(last) => complete || last <= generation,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/index/section_status.rs",
+          "function": "segment_covers",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
-  }
+  },
+  "caller_sources": [
+    "rust/crates/fold-persisted/src/index.rs",
+    "rust/crates/fold-persisted/src/live/state/index.rs"
+  ]
 }

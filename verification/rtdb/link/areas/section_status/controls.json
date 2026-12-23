@@ -2,8 +2,8 @@
   {
     "name": "unknown_bound_predates",
     "file": "rust/crates/fold-persisted/src/index/section_status.rs",
-    "find": "            Some(last) => if last < generation { SectionStatus::Predates } else { SectionStatus::Missing },\n            None => SectionStatus::Missing,\n        }\n    }\n}\n\n}",
-    "replace": "            Some(last) => if last < generation { SectionStatus::Predates } else { SectionStatus::Missing },\n            None => SectionStatus::Predates,\n        }\n    }\n}\n\n}",
+    "find": "            Some(last) => if last < generation { SectionStatus::Predates } else { SectionStatus::Missing },\n            None => SectionStatus::Missing,\n        }\n    }\n}\n\n// lean-link: section_status = RTDB.Read.SectionHistory.Segment.covers",
+    "replace": "            Some(last) => if last < generation { SectionStatus::Predates } else { SectionStatus::Missing },\n            None => SectionStatus::Predates,\n        }\n    }\n}\n\n// lean-link: section_status = RTDB.Read.SectionHistory.Segment.covers",
     "theorem": "link_section_status_spec"
   },
   {
@@ -12,5 +12,19 @@
     "find": "pub open spec fn section_status_spec(advertised: bool, last_written: Option<u64>, generation: u64) -> SectionStatus {\n    if advertised {\n        SectionStatus::Advertised\n    } else {\n        match last_written {\n            Some(last) => if last < generation",
     "replace": "pub open spec fn section_status_spec(advertised: bool, last_written: Option<u64>, generation: u64) -> SectionStatus {\n    if advertised {\n        SectionStatus::Advertised\n    } else {\n        match last_written {\n            Some(last) => if last <= generation",
     "theorem": "link_section_status_spec"
+  },
+  {
+    "name": "a_row_at_the_generation_owes_nothing",
+    "file": "rust/crates/fold-persisted/src/index/section_status.rs",
+    "find": "    complete || match last_written {\n        Some(last) => last < generation,",
+    "replace": "    complete || match last_written {\n        Some(last) => last <= generation,",
+    "theorem": "link_segment_covers_spec"
+  },
+  {
+    "name": "a_write_without_the_section_leaves_no_gap",
+    "file": "rust/crates/fold-persisted/src/index/section_status.rs",
+    "find": "        || (!indexed && complete && position < generation)",
+    "replace": "        || (!indexed && complete)",
+    "theorem": "link_marked_spec"
   }
 ]
