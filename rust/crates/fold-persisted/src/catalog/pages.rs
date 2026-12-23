@@ -71,6 +71,7 @@ mod census_pages;
 mod census_shape;
 mod kept_page;
 mod masks;
+mod section_sizes;
 mod sketch_images;
 mod tables;
 
@@ -83,6 +84,7 @@ use sketch_images::{SketchImages, TopSketch};
 #[cfg(any(test, feature = "test-support"))]
 use sketch_images::SketchPage;
 use masks::MaskPage;
+pub use section_sizes::{RootPage, RootSection, SectionSizes};
 pub use tables::PublicationPages;
 use tables::{Scalars, TableBody, TableSlot, TopTable, TopTables};
 

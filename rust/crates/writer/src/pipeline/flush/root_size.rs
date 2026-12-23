@@ -1,57 +1,98 @@
-//! Tells an operator that the pages of a root grow towards the size from which no database opens, while it still opens.
+//! Tells an operator how large the sections of a root are, and which of them to act on long before no root can be stored.
 
 use std::sync::Arc;
 
-use rtdb_fold_persisted::{catalog::{BoundedCatalog, roots::ROOT_PAGE_BYTES}, errors::ROOT_PAGE_UNREADABLE};
+use rtdb_fold_persisted::{
+    catalog::{BoundedCatalog, RootPage, RootSection, SectionSizes, roots::ROOT_PAGE_BYTES},
+    errors::ROOT_PAGE_UNREADABLE,
+};
 use rtdb_observe::{Incident, IncidentSink};
 use rtdb_value::{error::Result, object::ObjectRef};
 
 use super::WriterCore;
-use crate::incidents::ROOT_PAGE_LARGE_TOTAL;
+use crate::{incidents::ROOT_PAGE_LARGE_TOTAL, root_sizes::DatabaseRootSizes};
 
-/// A page above it is told with each root. The whole of it is in the memory of each node that opens the database.
+/// A page above it is told with each root, and so are the registers beside the pages. All of it is in the memory of each node
+/// that opens the database.
 const TOLD_FROM: usize = ROOT_PAGE_BYTES / 8;
 
 /// Passive: whom a writer tells about the size of its roots.
 pub(super) struct RootSize {
     database: uuid::Uuid,
     incidents: Arc<dyn IncidentSink>,
+    sizes: Arc<DatabaseRootSizes>,
 }
 
 impl RootSize {
     pub(super) fn of(database: &WriterCore) -> Self {
-        Self { database: database.options.database, incidents: Arc::clone(&database.options.incidents) }
+        let options = &database.options;
+        Self { database: options.database, incidents: Arc::clone(&options.incidents), sizes: Arc::clone(&options.root_sizes) }
     }
 
-    /// Tells of the root that `written` stored or refused, and gives it back.
-    pub(super) fn told(&self, written: Result<(ObjectRef, BoundedCatalog)>) -> Result<(ObjectRef, BoundedCatalog)> {
-        let detail = match &written {
-            Ok((_, catalog)) => growing(catalog.largest_state_page()),
-            Err(error) if error.code == ROOT_PAGE_UNREADABLE => Some(format!(
-                "{error}. No new root is stored. The database opens from its last root and its log, and it takes writes until its \
-                 unpublished rows fill their limit")),
-            Err(_) => None,
-        };
-        if let Some(detail) = detail {
-            tracing::warn!(metric = ROOT_PAGE_LARGE_TOTAL, database = %self.database, %detail, "A page of the root of a database is large");
+    /// Tells of the root that `written` stored from `image` or refused, and gives it back.
+    pub(super) fn told(&self, image: &BoundedCatalog, written: Result<(ObjectRef, BoundedCatalog)>) -> Result<(ObjectRef, BoundedCatalog)> {
+        let sizes = image.section_sizes();
+        let refused = written.as_ref().err().filter(|error| error.code == ROOT_PAGE_UNREADABLE).map(|error| format!(
+            "{error}. No new root is stored. The database opens from its last root and its log, and it takes writes until its \
+             unpublished rows fill their limit."));
+        let detail = refused.into_iter().chain(growing(&sizes)).collect::<Vec<_>>().join(" ");
+        self.sizes.set(sizes);
+        if !detail.is_empty() {
+            tracing::warn!(metric = ROOT_PAGE_LARGE_TOTAL, database = %self.database, %detail, "The root of a database is large");
             self.incidents.record(Incident::new(ROOT_PAGE_LARGE_TOTAL, ROOT_PAGE_UNREADABLE.name, detail).with_database(self.database.to_string()));
         }
         written
     }
 }
 
-fn growing(bytes: usize) -> Option<String> {
-    (bytes > TOLD_FROM).then(|| format!("A page of the root holds {bytes} bytes. Above {ROOT_PAGE_BYTES} no root is stored any more"))
+/// One statement for each large part of a root, with its largest section and what makes that smaller.
+fn growing(sizes: &SectionSizes) -> impl Iterator<Item = String> {
+    RootPage::ALL.into_iter().filter_map(move |page| {
+        let bytes = sizes.on(page);
+        let (section, most) = sizes.largest_on(page).filter(|_| bytes > TOLD_FROM)?;
+        let part = match page {
+            RootPage::Schema => format!("The schema page of the root holds {bytes} bytes. Above {ROOT_PAGE_BYTES} no root is stored any more"),
+            RootPage::Statistics => format!("The statistics page of the root holds {bytes} bytes. Above {ROOT_PAGE_BYTES} no root is stored any more"),
+            RootPage::Registers => format!("The registers of the root hold {bytes} bytes, which each node that opens the database keeps in memory"),
+        };
+        Some(format!("{part}. The largest section is {} with {most} bytes. {}", section.name(), remedy(section)))
+    })
+}
+
+fn remedy(section: RootSection) -> &'static str {
+    match section {
+        RootSection::RowAddresses | RootSection::OwnerCounters => "Raise the history floor (RaiseFloor).",
+        RootSection::TextCounts => "Drop the text indexes of the tables whose rows change most. A raise of the history floor does not help.",
+        RootSection::InstantSeries => "Erase units whose samples may go, or remove samples and raise the history floor (RaiseFloor).",
+        RootSection::Globals => "Nothing makes it smaller. Set globals less often.",
+        RootSection::Erases => "Raise the history floor (RaiseFloor). A part of it stays for good.",
+        RootSection::Definitions | RootSection::Tables | RootSection::Statistics => "Drop tables that nobody needs.",
+        RootSection::Retention => "Release pins, holds and forks that nobody needs.",
+        RootSection::Other => "Nothing that an operator does makes it smaller. Report it to the developers of RTDB.",
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    fn told(sizes: impl IntoIterator<Item = (RootSection, usize)>) -> Vec<String> { growing(&SectionSizes::fixture(sizes)).collect() }
+
     #[test]
     fn a_page_is_told_long_before_it_is_refused() {
-        assert!(growing(TOLD_FROM).is_none());
-        assert!(growing(TOLD_FROM + 1).is_some());
-        assert!(growing(ROOT_PAGE_BYTES).is_some());
+        assert!(told([(RootSection::RowAddresses, TOLD_FROM)]).is_empty());
+        assert_eq!(told([(RootSection::RowAddresses, TOLD_FROM + 1)]).len(), 1);
+        assert_eq!(told([(RootSection::RowAddresses, TOLD_FROM), (RootSection::Definitions, 1)]).len(), 1);
+    }
+
+    #[test]
+    fn a_large_root_names_the_largest_section_of_each_part_and_what_helps() {
+        let told = told([
+            (RootSection::RowAddresses, TOLD_FROM), (RootSection::InstantSeries, TOLD_FROM - 1), (RootSection::TextCounts, 3 * TOLD_FROM),
+            (RootSection::Globals, 1),
+        ]);
+        let [page, registers] = told.as_slice() else { panic!("{told:?}") };
+        assert!(page.contains("row_addresses") && page.contains("RaiseFloor") && !page.contains("text_counts"), "{page}");
+        assert!(registers.contains("text_counts") && registers.contains("Drop the text indexes"), "{registers}");
     }
 }

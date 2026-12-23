@@ -179,7 +179,7 @@ impl RootImage {
         catalog: &BoundedCatalog, since: &BoundedCatalog, through: Lsn, publication: &Publication, size: &root_size::RootSize,
     ) -> Result<Self> {
         let through = rtdb_value::coord::Lsn(through.0);
-        let written = size.told(write_root(catalog, since, through, &publication.store).await)?;
+        let written = size.told(catalog, write_root(catalog, since, through, &publication.store).await)?;
         Self::written(written, through, publication).await
     }
 

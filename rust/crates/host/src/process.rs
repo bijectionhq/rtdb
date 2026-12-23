@@ -956,6 +956,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
                     }).transpose()?,
                     crate::metrics::register_writer_key(metrics, Arc::clone(&settings.log_client))?,
                     crate::metrics::register_destroyed_store_answers(metrics)?,
+                    crate::metrics::register_root_sizes(metrics, Arc::clone(opener.root_sizes()))?,
                     own_log.wall_gap().map(|gap| crate::metrics::register_wall_gap(metrics, Arc::clone(gap))).transpose()?,
                 );
                 let seal_history = rtdb_cell_records::seal_history::SealHistory::new(

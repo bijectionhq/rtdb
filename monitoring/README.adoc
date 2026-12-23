@@ -123,6 +123,9 @@ Host CPU is unavailable on systems without Linux `/proc/stat`.
 |`keyhome_secondary_repair_stuck_total`
 |Repairs of a corrupt secondary key-home copy that were refused and await an operator, on a hosted node.
 
+|`rtdb_root_section_bytes`
+|The bytes of each section of a root, by the label `section`, in the database of this node where that section is largest. Only databases that are open to write here count, each with its newest root. No label names a database or a table. The names are `row_addresses`, `text_counts`, `instant_series`, `globals`, `owner_counters`, `erases`, `definitions`, `retention`, `tables`, `statistics` and `other`, and `rtdb_root_page_large_total` below says what makes each smaller. The deadlines of rows and the state of keyed reactions are not among them, because they lie on pages of their own.
+
 |`rtdb_key_home_secondary_silent_seconds`
 |The time since the key bucket in the recovery region last answered this node. The node asks it every 15 seconds. While it is silent no new key is confirmed, and writes stop at the next new key. A refused condition counts as an answer. `RtdbKeyHomeSecondarySilent` alerts on it.
 
@@ -407,8 +410,17 @@ What to do: before somebody forks or restores this database to write there, plan
 |`RtdbTextCountsOutgrown`
 
 |`rtdb_root_page_large_total`
-|A page of the root of a database is larger than 60 MiB. Counted with each root, about once a minute while the database takes writes, and also when a root is refused because of it. The database works, but each node that opens it holds the whole page in memory, and above 480 MiB no root is stored any more. The count goes on then. The database opens from its last root and its log, and it takes writes until its unpublished rows fill their limit. After that it refuses every write, erases included.
-What makes the page grow: the addresses of the changed rows of each commit since the history floor, and each sample and edit of an instant series. What to do: raise the history floor (`RaiseFloor`) as far as the restores and feeds of the database allow, or move series with many samples to an ordinary table. New samples are refused with `LIMIT_KIND_SERIES_BYTES` once the series take 64 MiB, so series alone do not reach the 480 MiB. A raise needs no room for rows, so it also works after the database refuses writes, and once it answers the database takes writes again. A pin, a hold, a fork or a waiting reaction can keep the raise back, and its answer names what does. Samples of a series go at once with an erase of their units, and after a removal when the history floor passes it. A table of instant series cannot be dropped. The log line names the database and the bytes.
+|A part of the root of a database is larger than 60 MiB. Counted with each root, about once a minute while the database takes writes, and also when a root is refused because of it. The log line names the database, the part, its largest section with its bytes, and what makes that section smaller.
+Each node that opens the database holds all of it in memory. The schema page and the statistics page have a hard limit besides: above 480 MiB no root is stored any more. The count goes on then. The database opens from its last root and its log, and it takes writes until its unpublished rows fill their limit. After that it refuses every write, erases included. The registers beside the pages have no such limit.
+What to do, by section:
+`row_addresses`, the addresses of the changed rows of each commit since the history floor: raise the history floor (`RaiseFloor`) as far as the restores and feeds of the database allow. A raise needs no room for rows, so it also works after the database refuses writes, and once it answers the database takes writes again. A pin, a hold, a fork or a waiting reaction can keep the raise back, and its answer names what does.
+`instant_series`, each sample and edit of a series: erase units whose samples may go, which frees them at once, or remove samples and raise the history floor. New samples are refused with `LIMIT_KIND_SERIES_BYTES` once the series take 64 MiB, so series alone do not reach the 480 MiB. A table of instant series cannot be dropped. Move series with many samples to an ordinary table.
+`text_counts`, the counts of the text indexes, which each version of an indexed row adds to: drop the text indexes of the tables whose rows change most. A raise does not help.
+`owner_counters`: raise the history floor. `erases`: the same, and a part of it stays for good.
+`globals`: nothing makes it smaller, so set globals less often.
+`retention`, which is pins, holds, forks, restores and the summaries of archived files: release those that nobody needs.
+`definitions`, `tables` and `statistics`: drop tables that nobody needs.
+`other`: report it to the developers.
 |`RtdbRootPageLarge`
 |===
 

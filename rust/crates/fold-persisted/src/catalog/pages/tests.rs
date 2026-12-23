@@ -1713,6 +1713,8 @@ async fn a_census_update_rewrites_only_its_continuation_path() -> Result<()> {
     assert!(first.write_delta(&empty, Lsn(1))?.pages.len() > 256);
     let root = written(&first, &empty, &store).await;
     let reopened = BoundedCatalog::install(root, store.clone(), keys, cache, &crate::BaseHead).await?;
+    assert!(first.section_sizes().on(RootPage::Registers) > 0);
+    assert_eq!(reopened.section_sizes(), first.section_sizes(), "an opener counts what the writer counted");
     let mut meta = reopened.head_image_with(&crate::BaseHead, &crate::catalog::roots::base_inventory())?.unwrap();
     assert_eq!(meta.census_aggregate().ungrouped().live_keys, 4096);
 

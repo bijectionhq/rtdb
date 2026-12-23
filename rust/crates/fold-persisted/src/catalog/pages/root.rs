@@ -16,7 +16,7 @@ use serde::Serialize;
 use super::{
     BoundedCatalog, CatalogDelta, ColumnTypes, FoldImage, LeafPage, head, PAGE_FORMAT, PageCache,
     PageRef, PageStore, SchemaPage, SchemaTable, SketchImages, StatsPage, StatsTable, TablePage, encode_table,
-    masks::MaskPage,
+    masks::MaskPage, section_sizes::SectionSizes,
     TopMeta, TopPage, TopSalt, decode_table,
     census_pages::CensusPages, corrupt, decode, decode_schema, encode, encode_schema, encoded, encode_top, root_name, sha256,
     TopTail, tables::{TableBody, TopTables},
@@ -75,6 +75,8 @@ pub(super) struct RootImage {
     pub(super) census: CensusPages,
     pub(super) schema_page: SchemaImage,
     pub(super) stats_page: StatsImage,
+    /// What the head's register snapshots take, by section. It is stored nowhere, and an opener counts it again.
+    registers: SectionSizes,
 }
 
 impl RootImage {
@@ -86,6 +88,7 @@ impl RootImage {
         Self {
             database_id, salt, version_line: database_id, at: Version(0), next_page: 0, fold: FoldImage::default(),
             head: HeadImage::default(), census: CensusPages::default(), schema_page: SchemaImage::default(), stats_page: StatsImage::default(),
+            registers: SectionSizes::default(),
         }
     }
 
@@ -169,11 +172,13 @@ impl RootImage {
     }
 
     fn record_head_snapshots(&mut self, head: &DbHead, schema: &TableCatalog, snapshots: Entry) -> Result<()> {
+        let sizes = SectionSizes::of(snapshots.sections());
         let (valueless, named) = snapshots.split(IndexHead::NAMED_SNAPSHOTS);
         if valueless.is_empty() {
             return Err(corrupt("A head checkpoint requires top-page registers"));
         }
         let named = named.encode()?;
+        self.registers = sizes;
         if *self.schema_page.registers != named {
             self.schema_page.registers = Arc::new(named);
         }
@@ -234,6 +239,7 @@ pub(super) struct CheckedTop {
     page: SchemaPage,
     schema_page: SchemaImage,
     head: HeadImage,
+    registers: SectionSizes,
     weight: usize,
 }
 
@@ -278,7 +284,8 @@ impl PageStore {
         }
         top.require_distinct_table_oids()?;
         weight = weight.saturating_add(schema_page.bytes.len());
-        Ok(CheckedTop { top, page, schema_page, head, weight })
+        let registers = SectionSizes::of(sections.iter().flat_map(Entry::sections));
+        Ok(CheckedTop { top, page, schema_page, head, registers, weight })
     }
 }
 
@@ -335,7 +342,7 @@ impl InstalledImage {
     }
 
     pub(super) async fn read(store: &PageStore, root: PageRef) -> Result<(Self, usize)> {
-        let CheckedTop { top, page, schema_page, head, mut weight } = store.checked_top(root).await?;
+        let CheckedTop { top, page, schema_page, head, registers, mut weight } = store.checked_top(root).await?;
         let frontier = top.tail.frontier.map(Version);
         let stats_ref = top.stats;
         let (stats_bytes, counted) = match stats_ref {
@@ -362,7 +369,7 @@ impl InstalledImage {
         let census = CensusPages::read(store, top.census, &mut weight).await?;
         let image = RootImage {
             database_id: SpaceId(root.name.space.bytes()), salt: top.salt, version_line: SpaceId(top.version_line), at: Version(top.at), next_page: top.next_page, fold: FoldImage { frontier, ..top.fold },
-            head, census, schema_page, stats_page,
+            head, census, schema_page, stats_page, registers,
         };
         Ok((Self { root: image, schema: Arc::new(schema), tables, sketches }, weight))
     }
@@ -707,8 +714,12 @@ impl BoundedCatalog {
         }
     }
 
-    /// The larger of the two pages that hold what grows with the state of the database and are not split.
-    pub fn largest_state_page(&self) -> usize { self.root.schema_page.bytes.len().max(self.root.stats_page.bytes.len()) }
+    /// What this image takes in its root, by section, without the pages of its files, its sketches and its census rows.
+    pub fn section_sizes(&self) -> SectionSizes {
+        let schema = &self.root.schema_page;
+        self.root.registers.clone()
+            .with_catalog(schema.bytes.len().saturating_sub(schema.registers.len()), self.root.stats_page.bytes.len())
+    }
 
     /// The pages named since `since`, ending with the top page named for the transaction cut `through` an `RootPublish`
     /// will name. A flush's own `Publish` records lie above its cut, so `at()` may exceed `through`.

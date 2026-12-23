@@ -178,6 +178,7 @@ pub struct DatabaseOpener {
     page_cache: Arc<rtdb_fold_persisted::catalog::PageCache>,
     parent_roots: Arc<rtdb_fold_persisted::durable_roots::ParentRoots>,
     incidents: Arc<dyn rtdb_observe::IncidentSink>,
+    root_sizes: Arc<crate::root_sizes::RootSizes>,
     reclaim: Arc<dyn DomainReclaim>,
     ports: PoolPorts,
     replication: logkeeper_contract::Replication,
@@ -200,7 +201,7 @@ impl DatabaseOpener {
         let page_cache = crate::page_cache(settings.cache_bytes, &settings.memory, &settings.monotonic);
         let fair_memory = rtdb_budget::fair::FairMemoryPool::new(Arc::clone(&settings.memory));
         parent_roots.read_objects(Arc::clone(&store))?;
-        Ok(Self { interpreters, domain, units, store, keys, settings, fair_memory, buffers, page_cache, parent_roots, incidents, reclaim, ports, replication })
+        Ok(Self { interpreters, domain, units, store, keys, settings, fair_memory, buffers, page_cache, parent_roots, incidents, root_sizes: Arc::default(), reclaim, ports, replication })
     }
 
     /// The multi-tenant fair-share memory pool backing every database opened by this opener.
@@ -248,6 +249,9 @@ impl DatabaseOpener {
     pub fn incidents(&self) -> &Arc<dyn rtdb_observe::IncidentSink> {
         &self.incidents
     }
+
+    /// The sizes of the newest roots that the databases of this opener wrote.
+    pub fn root_sizes(&self) -> &Arc<crate::root_sizes::RootSizes> { &self.root_sizes }
 
     /// The domain's roots, as Logkeeper's `RootFetch` reads them: from the domain's units, and those its databases
     /// remembered.
@@ -386,6 +390,7 @@ impl DatabaseOpener {
             equivocations: self.ports.equivocations.clone(),
             destroyed_stores: Arc::clone(&self.ports.destroyed_stores),
             incidents: Arc::clone(&self.incidents),
+            root_sizes: Arc::new(self.root_sizes.enter()),
             parent_roots: Arc::clone(&self.parent_roots),
             domain_objects: Arc::clone(&self.store),
             record_keys: self.record_keys(),

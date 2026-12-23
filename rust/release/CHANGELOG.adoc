@@ -1012,6 +1012,8 @@ Azure and Google Cloud give back at most 512 MiB in one read. A database whose p
 A root with a page above 480 MiB is now refused before it is stored, and the database stays open from its last root and its log.
 A page above 60 MiB is counted by `rtdb_root_page_large_total`, and the new alert `RtdbRootPageLarge` tells an operator. `monitoring/README.adoc` says what to do.
 `RaiseFloor` makes room, also in a database that already refuses writes because of the limit.
+The alert names the largest section of the root and what makes it smaller. It now also tells of the parts that have no such limit and only fill the memory of each node, above all the counts of text indexes.
+The new series `rtdb_root_section_bytes` shows the size of each section, in the database of the node where it is largest.
 
 === Instant series hold at most 64 MiB of a database
 

@@ -89,7 +89,7 @@
         "rust/crates/writer/src/opener.rs"
       ],
       "require": {
-        "a second store binding refuses the opener": "parent_roots\\.read_objects\\(Arc::clone\\(&store\\)\\)\\?;\\s*Ok\\(Self \\{ interpreters, domain, units, store, keys, settings, fair_memory, buffers, page_cache, parent_roots, incidents, reclaim, ports, replication \\}\\)"
+        "a second store binding refuses the opener": "parent_roots\\.read_objects\\(Arc::clone\\(&store\\)\\)\\?;\\s*Ok\\(Self \\{ interpreters, domain, units, store, keys, settings, fair_memory, buffers, page_cache, parent_roots, incidents, root_sizes: Arc::default\\(\\), reclaim, ports, replication \\}\\)"
       }
     },
     {

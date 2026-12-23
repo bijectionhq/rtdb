@@ -16,6 +16,7 @@ pub mod parked_floor;
 mod retention;
 pub mod policy;
 pub mod publication;
+pub mod root_sizes;
 pub mod runtime;
 mod pipeline;
 pub mod speculation;
