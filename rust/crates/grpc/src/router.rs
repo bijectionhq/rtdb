@@ -10,10 +10,12 @@ use rtdb_database::delivery::egress::StreamEgress;
 
 use rtdb_value::error::Anomaly;
 use rtdb_adapter_api::pool_relay::{authorized_pool_feature, ingress_only_path};
-use tonic::{body::Body, server::NamedService};
-use tower::{Service, ServiceExt as _, util::BoxCloneSyncService};
+use rtdb_wire::grpc::anomaly;
+use tokio::time::Instant;
+use tonic::{Status, body::Body, server::NamedService};
+use tower::{Service, service_fn, util::BoxCloneSyncService};
 
-use crate::{admission::AdmittedService, egress::AnswerConnection, origin::{CellIngressConnection, routed_origin_refused, take_routed_client}, request_body::RequestMemory, server::ConnectionExtensions};
+use crate::{admission::AdmittedService, deadline, egress::AnswerConnection, origin::{CellIngressConnection, routed_origin_refused, take_routed_client}, request_body::RequestMemory, server::ConnectionExtensions, status::map_status};
 
 type HttpService = BoxCloneSyncService<http::Request<Body>, http::Response<Body>, Infallible>;
 type Response = Result<http::Response<Body>, Infallible>;
@@ -29,19 +31,46 @@ impl GrpcPathRouter {
     }
 
     /// Register the Flight service, which performs admission inside its session protocol: a request's message arrives
-    /// before that, charged to `unadmitted`.
+    /// before that, charged to `unadmitted`. Its calls end at their deadline here.
     pub fn register_flight<S>(&mut self, service: S, unadmitted: RequestMemory)
     where
         S: Service<http::Request<Body>, Response = http::Response<Body>, Error = Infallible>
             + NamedService + Clone + Send + Sync + 'static,
         S::Future: Send + 'static,
     {
-        let metered = service.map_request(move |request: http::Request<Body>| unadmitted.meter(request, false));
-        self.insert(S::NAME, BoxCloneSyncService::new(metered));
+        let timed = service_fn(move |request: http::Request<Body>| {
+            let (mut service, unadmitted) = (service.clone(), unadmitted.clone());
+            async move {
+                let end = match deadline::of_request(&request) {
+                    Ok(end) => end,
+                    Err(status) => return Ok(map_status(status).into_http()),
+                };
+                if end.is_some_and(|end| end <= Instant::now()) {
+                    return Ok(anomaly(deadline::exceeded()).into_http());
+                }
+                let expired = flight_expired(request.uri().path());
+                let served = service.call(unadmitted.meter(request, false));
+                match end {
+                    None => served.await,
+                    Some(end) => deadline::within(end, expired, served).await,
+                }
+            }
+        });
+        self.insert(S::NAME, BoxCloneSyncService::new(timed));
     }
 
     fn insert(&mut self, name: &'static str, service: HttpService) {
         assert!(self.services.insert(name, service).is_none(), "duplicate gRPC service {name}");
+    }
+}
+
+/// The status that ends a Flight call of `path` at its deadline. An upload or an action may have committed by then, and
+/// Flight SQL has no key to ask about it with.
+fn flight_expired(path: &str) -> Status {
+    let error = deadline::exceeded();
+    match path.rsplit_once('/') {
+        Some((_, "DoPut" | "DoAction")) => anomaly(error.with_prior_use_unknown()),
+        _ => anomaly(error),
     }
 }
 
@@ -86,7 +115,7 @@ where
                 Box::pin(async move { call.await.map(|response| crate::egress::fenced(response, egress, connection)) })
             }
             None => Box::pin(async {
-                let status = rtdb_wire::grpc::anomaly(Anomaly::from_code(
+                let status = anomaly(Anomaly::from_code(
                     crate::errors::SERVICE_ABSENT,
                     "Requested gRPC service is not assembled on this listener",
                 ));
@@ -98,7 +127,7 @@ where
 
 /// The answer egress of the call being served, which the router gives every call it dispatches.
 pub fn require_egress(extensions: &http::Extensions) -> Result<&Arc<StreamEgress>, tonic::Status> {
-    extensions.get().ok_or_else(|| rtdb_wire::grpc::anomaly(Anomaly::from_code(
+    extensions.get().ok_or_else(|| anomaly(Anomaly::from_code(
         crate::errors::MISSING_EGRESS,
         "The request has no answer-egress fence",
     )))
@@ -182,6 +211,58 @@ mod tests {
         for (index, egress) in egresses.iter().enumerate() {
             assert!(egresses[..index].iter().all(|earlier| !Arc::ptr_eq(earlier, egress)), "each call has its own egress");
         }
+    }
+
+    /// Never answers a call.
+    #[derive(Clone)]
+    struct Hanging;
+
+    impl NamedService for Hanging {
+        const NAME: &'static str = FlightProbe::NAME;
+    }
+
+    impl Service<http::Request<Body>> for Hanging {
+        type Response = http::Response<Body>;
+        type Error = Infallible;
+        type Future = std::future::Pending<Response>;
+
+        fn poll_ready(&mut self, _: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
+            Poll::Ready(Ok(()))
+        }
+
+        fn call(&mut self, _: http::Request<Body>) -> Self::Future {
+            std::future::pending()
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_flight_call_ends_at_its_deadline_and_an_upload_or_action_may_have_applied() {
+        use rtdb_value::error::{InterruptedKind, Kind, OutcomeEffect::{MayHaveApplied, NotApplied}};
+
+        let mut router = GrpcPathRouter::default();
+        router.register_flight(Hanging, unadmitted());
+        for (method, timeout, effect) in [
+            ("DoPut", "4S", MayHaveApplied), ("DoAction", "4S", MayHaveApplied), ("DoGet", "4S", NotApplied),
+            ("GetFlightInfo", "4S", NotApplied), ("DoPut", "0S", NotApplied),
+        ] {
+            let request = http::Request::builder()
+                .uri(format!("/{}/{method}", Hanging::NAME))
+                .header(deadline::GRPC_TIMEOUT_HEADER, timeout)
+                .body(Body::empty())
+                .unwrap();
+            let status = Status::from_header_map(router.call(request).await.unwrap().headers()).unwrap();
+            assert_eq!(status.code(), tonic::Code::DeadlineExceeded, "{method} {timeout}");
+            let error = rtdb_wire::grpc::decode_status_anomaly(&status).unwrap();
+            assert_eq!(error.kind, Kind::Interrupted(InterruptedKind::DeadlineExceeded));
+            assert_eq!(error.effect(), effect, "{method} {timeout}");
+        }
+        let malformed = http::Request::builder()
+            .uri(format!("/{}/DoPut", Hanging::NAME))
+            .header(deadline::GRPC_TIMEOUT_HEADER, "5x")
+            .body(Body::empty())
+            .unwrap();
+        let status = Status::from_header_map(router.call(malformed).await.unwrap().headers()).unwrap();
+        assert_eq!(status.code(), tonic::Code::InvalidArgument);
     }
 
     #[tokio::test]

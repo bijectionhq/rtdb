@@ -1,19 +1,19 @@
 //! When the caller of a gRPC call stops waiting for it, as its `grpc-timeout` states.
 //!
-//! The timeout counts from the arrival of the request head. The admission in front of every service reads it once and
-//! ends the call there: the handler or the answer stream is dropped, and with it the call's admission, whose
-//! cancellation reaches the work it started elsewhere.
+//! The timeout counts from the arrival of the request head. What stands in front of a service reads it once and ends
+//! the call there: the handler or the answer stream is dropped, and with it the call's admission, whose cancellation
+//! reaches the work it started elsewhere. The admission does it for the services behind it, and the router for Flight.
 //!
 //! tonic runs a timer of its own around the wait for the response head, and answers a bare `CANCELLED`, which does not
 //! say whether a write was handed on. [`arrived`] marks a request before tonic starts that timer, and tonic polls the
 //! call before its timer, so the call's own answer comes first.
 
-use std::{future::Future, pin::Pin, task::{Context, Poll}, time::Duration};
+use std::{convert::Infallible, future::Future, pin::Pin, task::{Context, Poll}, time::Duration};
 
 use bytes::Bytes;
 use http_body::{Frame, SizeHint};
 use rtdb_value::error::Anomaly;
-use tokio::time::{Instant, Sleep};
+use tokio::time::{Instant, Sleep, timeout_at};
 use tonic::{Status, body::Body};
 
 pub const GRPC_TIMEOUT_HEADER: &str = "grpc-timeout";
@@ -66,8 +66,18 @@ fn parsed(raw: &[u8]) -> Option<Duration> {
     }
 }
 
+/// The answer of `served`; `expired` takes the place of it, or of what is left of its stream, at `deadline`.
+pub(crate) async fn within(
+    deadline: Instant, expired: Status, served: impl Future<Output = Result<http::Response<Body>, Infallible>>,
+) -> Result<http::Response<Body>, Infallible> {
+    match timeout_at(deadline, served).await {
+        Ok(answer) => answer.map(|response| bounded(response, deadline, expired)),
+        Err(_) => Ok(expired.into_http()),
+    }
+}
+
 /// `response`, whose stream ends with `expired` at `deadline` and drops what it still had to send.
-pub(crate) fn bounded(response: http::Response<Body>, deadline: Instant, expired: Status) -> http::Response<Body> {
+fn bounded(response: http::Response<Body>, deadline: Instant, expired: Status) -> http::Response<Body> {
     response.map(|body| Body::new(BoundedBody {
         open: Some((body, expired)), timer: Box::pin(tokio::time::sleep_until(deadline)),
     }))

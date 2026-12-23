@@ -265,6 +265,10 @@
 -- A call that ends at its deadline answers DEADLINE_EXCEEDED with its typed error, before the transport can answer a bare CANCELLED.
 -- A call that can change something and ends at its deadline inside its service answers MAY_HAVE_APPLIED: a native Transact whose deadline passes leaves its retry key unsettled, and the caller asks TxStatus with the key or sends the same request again.
 -- The deadline ends only the caller's wait for a write that the writer has already taken, which can still apply.
+-- A Flight SQL call ends at its deadline in the same way; a DoPut or a DoAction that ends there inside the service answers MAY_HAVE_APPLIED, and every other Flight method NOT_APPLIED.
+-- Flight SQL has no key to ask with, so its client learns the outcome of such a write only by reading.
+-- A DoPut or a DoAction that a stopping service interrupts answers the typed CANCELLED with MAY_HAVE_APPLIED, and an answer that is already known is sent instead of a cancellation.
+-- A Flight bulk load outside a transaction commits each batch by itself; a failure after the first committed batch keeps its reason and answers MAY_HAVE_APPLIED.
 -- A stream ends with the deadline of its call, wherever it is served or relayed, and so does a read that one member asks of another for a call.
 -- A Data RPC judges each name in x-rtdb-require in every process that relays or serves it, before that process does the work.
 -- A Cell, installation or Maintenance call that names a feature which the serving process does not have is refused by that name before it is read, and so is one that names an admission.served-revision set.

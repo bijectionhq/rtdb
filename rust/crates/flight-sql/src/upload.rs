@@ -6,7 +6,7 @@ use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_session::{IngestDocuments, PutDocuments, UploadedSqlArguments};
 use rtdb_value::id::TableRef;
 use tonic::{Response, Status, Streaming};
-use rtdb_grpc::status::{cancelled, invalid, flight_unsupported as unsupported};
+use rtdb_grpc::status::{cancelled, invalid, flight_unsupported as unsupported, unsettled};
 use rtdb_wire::grpc::anomaly as status;
 use rtdb_grpc::arrow as wire;
 use crate::{service::{Call, Output, Service, command, result_stream}};
@@ -126,24 +126,29 @@ impl Service {
                     drop(transaction_id);
                     grant.shrink_to(retained).map_err(status)?;
                     let mut native = connection.borrow().await?;
-                    while let Some(batch) = upload.next().await? {
-                        let documents = IngestDocuments::from_flight(&batch, self.memory()).map_err(status)?;
-                        let operation = PutDocuments::arrow(table.clone(), documents);
-                        if rtdb_effects::buggify!("flight_sql::delay_ingest_batch") {
-                            rtdb_effects::yield_now().await;
+                    // Outside a transaction every batch commits by itself.
+                    let mut committed = false;
+                    let ingested: Result<(), Status> = async {
+                        while let Some(batch) = upload.next().await? {
+                            let documents = IngestDocuments::from_flight(&batch, self.memory()).map_err(status)?;
+                            let operation = PutDocuments::arrow(table.clone(), documents);
+                            if rtdb_effects::buggify!("flight_sql::delay_ingest_batch") {
+                                rtdb_effects::yield_now().await;
+                            }
+                            if let Some(result) = Box::pin(native.state_mut().put_documents(operation)).await.map_err(status)? {
+                                if let Some(error) = result.error() { return Err(status(error.clone())); }
+                                committed = true;
+                            }
                         }
-                        if let Some(result) = Box::pin(native.state_mut().put_documents(operation)).await.map_err(status)?
-                            && let Some(error) = result.error()
-                        {
-                            return Err(status(error.clone()));
-                        }
-                    }
+                        Ok(())
+                    }.await;
+                    ingested.map_err(|error| if committed { unsettled(error) } else { error })?;
                     Ok(update_ack())
                 }
                 _ => Err(unsupported()),
             }
         };
-        let result = call.cancellation.run_until_cancelled(work).await.ok_or_else(cancelled).and_then(|result| result).map_err(|error| call.error(error))?;
+        let result = call.cancellation.run_until_cancelled(work).await.ok_or_else(|| unsettled(cancelled())).and_then(|result| result).map_err(|error| call.error(error))?;
         result_stream(call, result)
     }
 }

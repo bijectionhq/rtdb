@@ -6,7 +6,8 @@
 //! A [`Route::Public`] path answers public verification material: it reads no credential and logs no caller in, and its
 //! handler finds a [`PublicCall`] instead, which carries no principal.
 //! A service is reachable on the listener only as an [`AdmittedService`], which only [`AdmissionLayer::admit`] builds,
-//! so no gRPC service is served un-admitted. Flight SQL keeps its own session admission and is not wrapped.
+//! so no gRPC service is served un-admitted. Flight SQL keeps its own session admission and is not wrapped;
+//! the router ends its calls at their deadline.
 
 use std::{convert::Infallible, pin::Pin, sync::Arc, task::{Context, Poll}};
 
@@ -405,11 +406,7 @@ where
                 Err(status) => return refused(status),
             };
             let Some(end) = deadline else { return served.await };
-            let expired = S::expired(&path, deadline::exceeded());
-            match timeout_at(end, served).await {
-                Ok(answer) => answer.map(|response| deadline::bounded(response, end, expired)),
-                Err(_) => Ok(expired.into_http()),
-            }
+            deadline::within(end, S::expired(&path, deadline::exceeded()), served).await
         })
     }
 }

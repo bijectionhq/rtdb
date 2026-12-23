@@ -6,7 +6,7 @@ use bytes::Bytes;
 use prost::Message;
 use tonic::{Response, Status};
 use uuid::Uuid;
-use rtdb_grpc::status::{arrow, cancelled, invalid, flight_unsupported as unsupported};
+use rtdb_grpc::status::{arrow, cancelled, invalid, flight_unsupported as unsupported, unsettled};
 use rtdb_wire::grpc::anomaly as status;
 use rtdb_grpc::arrow as wire;
 use crate::{protocol, service::{CLOSE_SESSION, Call, Output, Service, found, action_result_stream}, state::{ConnectionResource, Prepared, PreparedScope, Transaction}};
@@ -117,7 +117,7 @@ impl Service {
             }
         });
         let replies = call.cancellation.run_until_cancelled(work).await
-            .ok_or_else(cancelled).and_then(|result| result).map_err(|error| call.error(error))?;
+            .ok_or_else(|| unsettled(cancelled())).and_then(|result| result).map_err(|error| call.error(error))?;
         self.publish();
         action_result_stream(call, replies)
     }

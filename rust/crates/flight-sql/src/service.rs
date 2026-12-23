@@ -548,7 +548,7 @@ fn session_error(bearer: bool, message: impl Into<String>) -> Status { if bearer
 pub(crate) fn command(bytes: &[u8]) -> Result<Command, Status> { Command::try_from(Any::decode(bytes).map_err(arrow)?).map_err(arrow) }
 pub(crate) fn result_stream<T: Send + 'static>(call: Call, values: Vec<Result<T, Status>>) -> Result<Response<Output<T>>, Status> {
     let headers = call.response(())?.metadata().clone();
-    let stream: Output<T> = Box::pin(async_stream::stream! { let _call = call; for value in values { if _call.cancellation.is_cancelled() { yield Err(cancelled()); break; } yield value; } });
+    let stream: Output<T> = Box::pin(async_stream::stream! { let _call = call; for value in values { yield value; } });
     let mut response = Response::new(stream); *response.metadata_mut() = headers; Ok(response)
 }
 
@@ -564,9 +564,8 @@ pub(crate) fn action_result_stream(
         move |(call, mut values, stopped)| async move {
             if stopped { return None; }
             let value = values.next()?;
-            let result = if call.cancellation.is_cancelled() { Err(cancelled()) } else { value };
-            let stop = result.is_err();
-            Some((result, (call, values, stop)))
+            let stop = value.is_err();
+            Some((value, (call, values, stop)))
         },
     ));
     let mut response = Response::new(stream);

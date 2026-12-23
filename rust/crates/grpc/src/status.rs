@@ -1,7 +1,7 @@
 //! Status helpers shared by the RTDB gRPC services.
 
 use rtdb_value::error::{Anomaly, Kind, UnsupportedKind};
-use rtdb_wire::grpc::{anomaly, as_status, detail};
+use rtdb_wire::grpc::{anomaly, as_status, decode_status_anomaly, detail};
 use tonic::{Code, Status};
 
 pub fn incorrect(message: &str) -> Status {
@@ -57,7 +57,16 @@ pub fn map_status(status: Status) -> Status {
 }
 
 pub fn invalid(message: impl Into<String>) -> Status { Status::invalid_argument(message) }
-pub fn cancelled() -> Status { Status::cancelled("Flight call cancelled") }
+pub fn cancelled() -> Status {
+    anomaly(Anomaly::from_code(crate::errors::STATUS_CANCELLED, "Flight call cancelled"))
+}
+
+/// `error` as the end of a call of which a part may have committed: it keeps its reason and says so.
+pub fn unsettled(error: Status) -> Status {
+    let error = map_status(error);
+    decode_status_anomaly(&error).map_or(error, |reason| anomaly(reason.with_prior_use_unknown()))
+}
+
 pub fn arrow(error: impl std::fmt::Display) -> Status { Status::invalid_argument(error.to_string()) }
 pub fn flight_unsupported() -> Status { Status::unimplemented("Flight operation is not supported") }
 
@@ -114,6 +123,21 @@ mod flight_tests {
 
     use rtdb_value::error::Anomaly;
     use rtdb_wire::grpc::{anomaly, decode_status_anomaly};
+
+    #[test]
+    fn an_unsettled_status_keeps_its_reason_and_may_have_applied() {
+        use rtdb_value::error::OutcomeEffect;
+
+        for (error, code) in [(super::cancelled(), Code::Cancelled), (tonic::Status::resource_exhausted("full"), Code::ResourceExhausted)] {
+            let definite = decode_status_anomaly(&super::map_status(error.clone())).unwrap();
+            assert_eq!(definite.effect(), OutcomeEffect::NotApplied);
+            let unsettled = super::unsettled(error);
+            assert_eq!(unsettled.code(), code);
+            let reason = decode_status_anomaly(&unsettled).unwrap();
+            assert_eq!(reason.kind, definite.kind);
+            assert_eq!(reason.effect(), OutcomeEffect::MayHaveApplied);
+        }
+    }
 
     #[test]
     fn a_flight_error_is_the_typed_rtdb_error_with_its_kind_status_and_no_xtdb_projection() {

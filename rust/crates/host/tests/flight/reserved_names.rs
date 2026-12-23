@@ -134,3 +134,26 @@ async fn a_flight_statement_prepared_update_or_bulk_load_writes_no_owned_table()
     still_decided(&mut client, &first).await;
     running.stop().await;
 }
+
+#[tokio::test]
+async fn a_bulk_load_that_fails_after_a_batch_has_committed_may_have_applied() {
+    use rtdb_value::error::OutcomeEffect;
+
+    let running = Running::start(None, FlightTransport::default()).await;
+    let mut client = V1::connect(&running.server, None).await;
+    let batch = |id: Option<i64>| {
+        let ids: arrow_array::ArrayRef = Arc::new(Int64Array::from(vec![id]));
+        RecordBatch::try_from_iter_with_nullable([("_id", ids, true)]).unwrap()
+    };
+    let ingest = || CommandStatementIngest { table: "docs".into(), ..Default::default() };
+    for (batches, effect) in [
+        (vec![batch(None)], OutcomeEffect::NotApplied),
+        (vec![batch(Some(1)), batch(None)], OutcomeEffect::MayHaveApplied),
+    ] {
+        let status = put(&mut client, ingest(), batches).await.unwrap_err();
+        let error = rtdb_wire::grpc::decode_status_anomaly(&rtdb_grpc::status::map_status(status)).unwrap();
+        assert_eq!(error.effect(), effect, "{error:?}");
+    }
+    assert_eq!(integer(&client.query("SELECT _id FROM docs").await[0], 0, 0), 1);
+    running.stop().await;
+}
