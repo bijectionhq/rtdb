@@ -5,7 +5,7 @@ use std::{collections::BTreeMap, sync::Arc};
 use rtdb_columnar::{ArrowCell, ColumnReader};
 use rtdb_budget::memory::MemoryBudget;
 use {
-    rtdb_value::{id::{EntityId, TableRef}, timestamp::Timestamp, value::Value, coord::Cut as Basis},
+    rtdb_value::{error::Anomaly, id::{EntityId, TableRef}, timestamp::Timestamp, value::Value, coord::Cut as Basis},
     rtdb_tx::valid_time::{ValidTime, ValidTimeBound},
     rtdb_keys::claims::Claim,
     rtdb_tx::transaction_api::{NativeOutcome, NativeReceipt, request::{Anchor, Branch, Cell, CountRange, Declaration, GroupedCount, Guard, HistoryAccess, ClientWrite, Row, RowWrite, Version, When, Window}},
@@ -414,11 +414,12 @@ fn basis(basis: proto::Basis) -> Result<Basis, Status> {
 
 /// The reply for `receipt`, carrying the write admission committed with its events exactly as the writer recorded it.
 /// The reply names the key as the client sent it, since the ledger holds only its digest.
+/// The receipt is decided, so an error that keeps it from the client leaves the key unsettled.
 pub fn receipt(issued: &ClientKey, receipt: NativeReceipt) -> Result<proto::Receipt, Status> {
     use proto::receipt::Outcome;
     let write_admission = receipt.admission.as_ref()
         .map(|admission| rtdb_wire::admission::decode_write_admission(admission.encoded()))
-        .transpose().map_err(rtdb_wire::grpc::anomaly)?;
+        .transpose().map_err(untold)?;
     Ok(proto::Receipt {
         write_admission,
         key: issued.as_bytes().to_vec(),
@@ -431,7 +432,9 @@ pub fn receipt(issued: &ClientKey, receipt: NativeReceipt) -> Result<proto::Rece
                     .into_iter()
                     .map(u32::try_from)
                     .collect::<Result<_, _>>()
-                    .map_err(|_| Status::internal("A failed guard's index does not fit in the wire frame"))?,
+                    .map_err(|_| untold(Anomaly::from_code(
+                        crate::errors::RECEIPT_FRAME, "A failed guard's index does not fit in the wire frame",
+                    )))?,
             }),
             NativeOutcome::Refused(anomaly) => Outcome::Refused(rtdb_wire::grpc::detail(anomaly)),
         }),
@@ -446,6 +449,10 @@ pub fn receipt(issued: &ClientKey, receipt: NativeReceipt) -> Result<proto::Rece
             at_micros: deadline.armed.at_micros,
         }).collect(),
     })
+}
+
+fn untold(error: Anomaly) -> Status {
+    rtdb_wire::grpc::anomaly(error.with_prior_use_unknown())
 }
 
 /// The shortest and longest canonical ledger retry identity a transaction may carry.
@@ -468,7 +475,7 @@ pub fn require_main_source(layer: proto::Layer) -> Result<(), Status> {
     if layer == proto::Layer::Merged {
         Ok(())
     } else {
-        Err(rtdb_wire::grpc::anomaly(rtdb_value::error::Anomaly::from_code(crate::errors::BRANCHES_RETIRED, "Named branches have been retired; only the merged layer is supported")))
+        Err(rtdb_wire::grpc::anomaly(Anomaly::from_code(crate::errors::BRANCHES_RETIRED, "Named branches have been retired; only the merged layer is supported")))
     }
 }
 
@@ -501,6 +508,27 @@ mod tests {
         cells.insert("_id".into(), wire(Arc::new(Int64Array::from(vec![1]))));
         cells.insert("title".into(), wire(Arc::new(Int64Array::from(vec![7]))));
         decode_row(proto::Row { cells: cells.into_iter().collect() }, &MemoryBudget::new(1 << 20))
+    }
+
+    #[test]
+    fn a_decided_receipt_that_cannot_be_encoded_leaves_its_key_unsettled() {
+        use rtdb_tx::transaction_api::{NativeOutcome, NativeReceipt};
+        use rtdb_value::{coord::Cut, error::OutcomeEffect};
+
+        let issued = ClientKey::until(Timestamp::MAX, b"order-7-nonce-16").unwrap();
+        let decided = |outcome, admission| NativeReceipt {
+            key: issued.native_ledger_key(), basis: Cut::new([2; 16], 9), system_time: Timestamp(10), outcome,
+            replayed: false, unreadable_by: None, cancelled_deadlines: Vec::new(), admission,
+        };
+        let damaged = rtdb_format::event::EventAdmission::from_encoded(&[0xFF]).unwrap();
+        for undelivered in [
+            decided(NativeOutcome::Then, Some(damaged)),
+            decided(NativeOutcome::Otherwise { failed: vec![usize::MAX] }, None),
+        ] {
+            let status = receipt(&issued, undelivered).unwrap_err();
+            let told = rtdb_wire::grpc::decode_status_anomaly(&status).expect("a typed error");
+            assert_eq!(told.effect(), OutcomeEffect::MayHaveApplied, "{}", told.code.name);
+        }
     }
 
     #[test]

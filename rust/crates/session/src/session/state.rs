@@ -317,7 +317,9 @@ impl SessionState {
     }
     /// Ends the open transaction without its commit, and puts back the settings of before it. The await floor stays: it
     /// only asks later reads to be as new as something that was committed.
-    fn abandon(&mut self) {
+    /// It raises no error of its own, so after a failed commit the caller tells the error of that commit. A cancelled
+    /// session refuses [`Self::rollback_tx`], and that refusal says nothing about a write that may be held.
+    pub fn abandon(&mut self) {
         if let Some(scope) = self.txn.scope() { self.settings = Arc::clone(&scope.before); }
         self.txn = TxnState::Idle;
     }

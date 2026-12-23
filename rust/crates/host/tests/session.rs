@@ -269,6 +269,26 @@ async fn a_failed_transaction_refuses_work_until_rollback_and_close_ends_the_ses
 }
 
 #[tokio::test]
+async fn a_failed_write_of_a_cancelled_session_ends_without_a_rollback_error_in_its_place() {
+    let (placed, mut session) = opened().await;
+    let state = session.state_mut();
+    let before = state.effective_timezone().to_owned();
+    state.begin().unwrap();
+    state.set_timezone("Europe/Paris").unwrap();
+    state.execute_operation(insert()).await.unwrap();
+    state.cancellation().cancel();
+    let refused = state.rollback_tx().unwrap_err();
+    assert_eq!(refused.code.name, "rtdb.session/connection-cancelled");
+    assert_eq!(refused.effect(), rtdb_value::error::OutcomeEffect::NotApplied);
+    assert_ne!(state.status(), TransactionStatus::Idle);
+    state.abandon();
+    assert_eq!(state.status(), TransactionStatus::Idle);
+    assert_eq!(state.effective_timezone(), before);
+    drop(session);
+    placed.stop().await;
+}
+
+#[tokio::test]
 async fn manual_commit_and_rollback_are_refused_in_autocommit_and_session_characteristics_apply_to_begin() {
     let (placed, mut session) = opened().await;
     let state = session.state_mut();

@@ -422,7 +422,7 @@ class WriterShellTests(ShellCase):
             ("a pending key and a lookup that stopped leave the outcome of the write unknown",
              "is waiting for a terminal record\",\n    ).with_prior_use_unknown()", "is waiting for a terminal record\",\n    )"),
             ("a pending key and a lookup that stopped leave the outcome of the write unknown",
-             "Kind::Busy(_) | Kind::Interrupted(_) | Kind::Route(_))", "Kind::Interrupted(_) | Kind::Route(_))"),
+             "if looked_up || error.effect()", "if true || error.effect()"),
             ("pending identity includes the receipt namespace and key",
              "writer.pipeline.is_deciding(&TxKey { namespace, key: key.clone() })",
              "writer.pipeline.is_deciding(&TxKey { namespace: None, key: key.clone() })"),

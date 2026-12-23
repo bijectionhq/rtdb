@@ -31,7 +31,7 @@ use rtdb_tx::{
 };
 use rtdb_value::{
     coord::{Cut as Basis, SpeculativeGeneration, TimedCut as Cut, Version},
-    error::{Anomaly, Kind, Result},
+    error::{Anomaly, ConflictKind, Kind, OutcomeEffect, Result},
     timestamp::Timestamp,
 };
 
@@ -905,10 +905,13 @@ pub(crate) fn pending_error() -> Anomaly {
     ).with_prior_use_unknown()
 }
 
-/// The failure of a status whose lookup did not end. A refusal that the key's row decided keeps its meaning. One that
-/// stopped the lookup, such as a full memory budget, says nothing about the key's write, which may stand.
+/// The answer of a status that is no receipt. A miss, and a row of another transaction under the key, keep their
+/// meaning. Any other error stopped the lookup, such as a full memory budget or a read that expired. It says nothing
+/// about the key's write, which may stand.
 pub(crate) fn unread_status(error: Anomaly) -> Anomaly {
-    if matches!(error.kind, Kind::Busy(_) | Kind::Interrupted(_) | Kind::Route(_)) { error.with_prior_use_unknown() } else { error }
+    let looked_up = error.code == rtdb_tx::errors::UNKNOWN_TRANSACTION
+        || matches!(error.kind, Kind::Conflict(ConflictKind::KeyConflict));
+    if looked_up || error.effect() == OutcomeEffect::MayHaveApplied { error } else { error.with_prior_use_unknown() }
 }
 
 #[cfg(test)]
@@ -935,6 +938,25 @@ mod tests {
             rtdb_keys::memory::lineage_keys(),
         );
         SpeculativeHead::new(TransactState::new(head, MemoryBudget::new(1 << 24)), 8, rtdb_effects::system::entropy().as_ref()).unwrap()
+    }
+
+    #[test]
+    fn a_status_lookup_that_did_not_end_never_says_that_nothing_applied() {
+        use rtdb_value::error::{BusyKind, IncorrectKind, InterruptedKind, LimitKind, RouteRefusal};
+
+        for kind in [
+            Kind::Busy(BusyKind::ResourceExhausted), Kind::Interrupted(InterruptedKind::Cancelled),
+            Kind::Route(RouteRefusal::NoWriter), Kind::Conflict(ConflictKind::ReadExpired),
+            Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::RequestSize)),
+        ] {
+            let stopped = Anomaly::from_code(kind.code(), "stopped");
+            assert_eq!(stopped.effect(), OutcomeEffect::NotApplied);
+            assert_eq!(unread_status(stopped).effect(), OutcomeEffect::MayHaveApplied, "{kind:?}");
+        }
+        for code in [rtdb_tx::errors::UNKNOWN_TRANSACTION, rtdb_tx::errors::IDEMPOTENCY_KEY, Kind::Conflict(ConflictKind::RetryHistoryLost).code()] {
+            let answered = Anomaly::from_code(code, "answered");
+            assert_eq!(unread_status(answered.clone()), answered);
+        }
     }
 
     #[test]

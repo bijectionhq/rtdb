@@ -1344,7 +1344,8 @@ impl ProtocolSession {
             Err(Failure::Delivery(failure)) => Err(failure.into()),
             Err(Failure::Refused(error)) => {
                 if self.implicit {
-                    self.rollback()?;
+                    self.session.state_mut().abandon();
+                    self.end_transaction();
                 } else {
                     self.session.state_mut().fail_transaction();
                 }

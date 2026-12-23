@@ -383,7 +383,7 @@ impl CopyInput {
         };
         let result = cancellation.run_until_cancelled(work).await
             .unwrap_or_else(|| Err(cancelled().with_write(write)));
-        if result.is_err() && owns_transaction { session.state_mut().rollback_tx()?; }
+        if result.is_err() && owns_transaction { session.state_mut().abandon(); }
         result
     }
 }

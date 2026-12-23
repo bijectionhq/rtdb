@@ -313,7 +313,7 @@ impl Session {
         }.await;
         if result.is_err() {
             if autocommit {
-                self.state.rollback_tx()?;
+                self.state.abandon();
             } else {
                 self.state.fail_transaction();
             }

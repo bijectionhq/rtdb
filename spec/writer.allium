@@ -824,7 +824,8 @@ rule GroupCommitQueuedWrites {
     -- The evidence is true at the moment it was taken, which is after the request arrived, and only the requests it was taken for may use it. Nothing extends it, and a prefix that has moved since opens nothing.
     -- Every status, at any anchor and with any match, reports a key this writer is still deciding as pending and not as missing.
     -- A pending answer has effect MAY_HAVE_APPLIED, because the log can hold the record before its acknowledgement arrives.
-    -- So has a status whose lookup stopped (Busy, Interrupted, Route) or whose receipt was found and could not be projected.
+    -- So has a status whose lookup stopped, whatever stopped it, or whose receipt was found and could not be projected.
+    -- Only a miss and a row of another transaction under the key are answers of the lookup itself.
     -- A miss needs the same evidence before it answers. A status or an original-birth lookup reports a key unrecorded only from evidence of the prefix it read.
     -- A write whose lookup missed is settled by its append, which the log takes only right after the applied prefix. A decision that appends nothing is a refusal, and it says not applied only with the evidence. Without it the refusal keeps its reason and reports prior use unknown (RTDB.System.Multi.SuccessionTokens.never_absent, unseen).
     -- A guard-only request records nothing, so its refusal needs no evidence.
