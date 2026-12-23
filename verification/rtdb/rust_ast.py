@@ -834,7 +834,11 @@ def parse_pattern(c: Cursor):
                 continue
             while inner.take("ref") or inner.take("mut"):
                 pass
-            name = inner.ident() if inner.kind() == IDENT else inner.t[inner.i][1]
+            if inner.kind() == LIT:
+                name = inner.t[inner.i][1]
+                inner.i += 1
+            else:
+                name = inner.ident()  # an attribute, `@` or `|` is not read here
             parts.append((name, parse_pattern(inner) if inner.take(":") else ("bind", name)))
             inner.take(",")
         return ("fields", tuple(path), tuple(parts))

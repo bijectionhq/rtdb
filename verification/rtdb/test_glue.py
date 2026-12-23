@@ -226,6 +226,10 @@ class Accepted(unittest.TestCase):
         row = certified(PRELUDE + "\nimpl Shell {\n" + function + "\n}\n")["f"]
         self.assertEqual(row["status"], "glue", f"{function}: {row.get('reason')}")
 
+    def test_a_struct_pattern_it_cannot_read_ends(self):
+        for pattern in ("Inner { #[cfg(test)] count, state: _ }", "Inner { count: n @ 1, .. }", "Inner { count: 1 | 2, .. }"):
+            self.reject("fn f(&self, n: u64) -> u64 { let %s = self.inner; checked(n) }" % pattern, "outside the mechanical grammar")
+
     def test_projection_and_construction(self):
         self.accept("fn f(&self) -> u64 { self.inner.count }")
         self.accept("fn f(&self) -> &Inner { &self.shared }")
