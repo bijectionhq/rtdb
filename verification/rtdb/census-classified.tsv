@@ -1267,8 +1267,8 @@ rust/crates/session/src/connection/attached_connection.rs	query_admission	shell	
 rust/crates/session/src/connection/attached_connection.rs	query_admission_on_attachment	shell	passes the call to query_admission_in_placement with the session's identity and placement; open callees: query_admission_in_placement (this file), placement (this file)
 rust/crates/session/src/connection/attached_connection.rs	rebind	shell	passes the database to admitted, which decides
 rust/crates/session/src/connection/attached_connection.rs	require_progress_authority	shell	require_unrestricted_read decides; open callees: require_unrestricted_read (auth/src/lib.rs), reader_scope (session/src/admission.rs)
-rust/crates/session/src/connection/attached_connection.rs	require_writable	shell	require_writable of the node and of the database decide; open callees: require_writable (session/src/node_runtime.rs or session/src/node_runtime/database.rs)
-rust/crates/session/src/connection/attached_connection.rs	revalidate	shell	check_open and Principal::revalidate decide; open callees: check_open (this file), revalidate (session/src/session/state.rs)
+rust/crates/session/src/connection/attached_connection.rs	require_writable	shell	require_writable of the node and of the database decide
+rust/crates/session/src/connection/attached_connection.rs	revalidate	shell	check_open and Principal::revalidate decide; open callees: check_open (this file)
 rust/crates/session/src/connection/attached_connection.rs	visible_databases	shell	names the one database that database gives
 rust/crates/session/src/connection/attached_connection.rs	wire_query_context	shell	admits the statement through admit_wire_statement and opens its read; open callees: admit_wire_statement (this file)
 rust/crates/session/src/connection/attached_connection.rs	writable_database	shell	attached_database and require_writable decide; open callees: attached_database (this file)
@@ -1562,3 +1562,107 @@ rust/crates/wire/src/grpc/pool.rs	target	shell	passes the pool to set_target
 rust/crates/wire/src/grpc/pool.rs	target_family_member	shell	passes both pools to set_target
 rust/crates/wire/src/grpc/pool.rs	target_owner_feed	shell	passes both pools to set_target
 rust/crates/wire/src/lib.rs	from	shell	copies the encoded cut into the message
+rust/crates/writer/src/pipeline/writer.rs	asks_owner_time	shell	asks_owner_time of the step decides; open callees: require_prefix (writer/src/pipeline.rs)
+rust/crates/writer/src/pipeline/writer.rs	commit_router	shell	sends one request to the writer and waits for its answer; open callees: request (this file)
+rust/crates/writer/src/pipeline/writer.rs	commit_router_calibration	shell	sends one request to the writer and waits for its answer; open callees: request (this file)
+rust/crates/writer/src/pipeline/writer.rs	committed_reaches	shell	reaches_horizon decides; open callees: require_prefix (writer/src/pipeline.rs)
+rust/crates/writer/src/pipeline/writer.rs	confirmed_head	shell	takes the head of planned_head; open callees: planned_head (this file)
+rust/crates/writer/src/pipeline/writer.rs	drain_fence_lineage	shell	sends one control to the writer and waits for its answer
+rust/crates/writer/src/pipeline/writer.rs	fence_for_move	shell	sends one control to the writer and waits for its answer
+rust/crates/writer/src/pipeline/writer.rs	flush	shell	sends one request to the writer and waits for its answer; open callees: request (this file)
+rust/crates/writer/src/pipeline/writer.rs	job_root	shell	sends one request to the writer and waits for its answer; open callees: request (this file)
+rust/crates/writer/src/pipeline/writer.rs	new_pipeline	shell	passes the prefix to pipeline_from; open callees: pipeline_from (this file), require_prefix (writer/src/pipeline.rs)
+rust/crates/writer/src/pipeline/writer.rs	park	shell	sends one request to the writer and waits for its answer; open callees: request (this file)
+rust/crates/writer/src/pipeline/writer.rs	publish_derived	shell	passes the record to publish_job of the pipeline
+rust/crates/writer/src/pipeline/writer.rs	published_reaches	shell	reaches_horizon decides; open callees: published_witnessed_lo (this file)
+rust/crates/writer/src/pipeline/writer.rs	resume_fence_lineage	shell	sends one request to the writer and waits for its answer; open callees: request (this file)
+rust/crates/writer/src/pipeline/writer.rs	retirement_owners	shell	sends one request to the writer and waits for its answer; open callees: request (this file)
+rust/crates/writer/src/pipeline/writer.rs	sample_under	shell	takes one idle time; require_settled_epoch decides; open callees: sample_idle_time (log/src/segment_log.rs), require_settled_epoch (this file)
+rust/crates/writer/src/pipeline/writer.rs	settled_flush	shell	require_settled_epoch decides; open callees: require_settled_epoch (this file)
+rust/crates/writer/src/pipeline/writer.rs	shutdown	shell	sends one control to the writer and waits for its answer
+rust/crates/writer/src/pipeline/writer.rs	simulated_pair	shell	sends one request to the writer and waits for its answer; open callees: request (this file)
+rust/crates/writer/src/pipeline/writer.rs	transact_scoped	shell	passes the write and its scope to submit; open callees: submit (this file)
+rust/crates/writer/src/pipeline/writer/ports.rs	abandon_publication	shell	sends one request to the writer and waits for its answer
+rust/crates/writer/src/pipeline/writer/ports.rs	adapter_acknowledged_cut_evidence	shell	sends one request to the writer and waits for its answer
+rust/crates/writer/src/pipeline/writer/ports.rs	adapter_cut_evidence	shell	sends one request to the writer and waits for its answer
+rust/crates/writer/src/pipeline/writer/ports.rs	adapter_handoff	shell	sends one request to the writer and waits for its answer
+rust/crates/writer/src/pipeline/writer/ports.rs	adapter_tip_seal	shell	sends one request to the writer and waits for its answer
+rust/crates/writer/src/pipeline/writer/ports.rs	adapter_writer	shell	sends one request to the writer and waits for its answer
+rust/crates/writer/src/pipeline/writer/ports.rs	anchored_receipt	shell	sends one request to the writer and waits for its answer
+rust/crates/writer/src/pipeline/writer/ports.rs	applied_head	shell	sends one request to the writer and waits for its answer
+rust/crates/writer/src/pipeline/writer/ports.rs	apply_lineage_masks	shell	sends one request to the writer and waits for its answer
+rust/crates/writer/src/pipeline/writer/ports.rs	assign_follower	shell	sends one request to the writer and waits for its answer
+rust/crates/writer/src/pipeline/writer/ports.rs	authenticated_head_meta	shell	sends one request to the writer and waits for its answer
+rust/crates/writer/src/pipeline/writer/ports.rs	base_turns	shell	sends one request to the writer and waits for its answer
+rust/crates/writer/src/pipeline/writer/ports.rs	call_after_cut	shell	passes the control to request; open callees: request (writer/src/pipeline/writer.rs)
+rust/crates/writer/src/pipeline/writer/ports.rs	call_control	shell	passes the control to request; open callees: request (writer/src/pipeline/writer.rs)
+rust/crates/writer/src/pipeline/writer/ports.rs	cold_fork_point	shell	sends one request to the writer and waits for its answer
+rust/crates/writer/src/pipeline/writer/ports.rs	drop_parked_history	shell	sends one request to the writer and waits for its answer
+rust/crates/writer/src/pipeline/writer/ports.rs	due_report	shell	sends one request to the writer and waits for its answer
+rust/crates/writer/src/pipeline/writer/ports.rs	edit_census_register	shell	sends one request to the writer and waits for its answer
+rust/crates/writer/src/pipeline/writer/ports.rs	erase_inflight	shell	sends one request to the writer and waits for its answer
+rust/crates/writer/src/pipeline/writer/ports.rs	erase_site	shell	sends one request to the writer and waits for its answer
+rust/crates/writer/src/pipeline/writer/ports.rs	exact_seal	shell	sends one request to the writer and waits for its answer
+rust/crates/writer/src/pipeline/writer/ports.rs	filtered_birth	shell	sends one request to the writer and waits for its answer
+rust/crates/writer/src/pipeline/writer/ports.rs	fork_image	shell	sends one request to the writer and waits for its answer
+rust/crates/writer/src/pipeline/writer/ports.rs	fork_lost	shell	sends one request to the writer and waits for its answer
+rust/crates/writer/src/pipeline/writer/ports.rs	fork_point	shell	sends one request to the writer and waits for its answer
+rust/crates/writer/src/pipeline/writer/ports.rs	fork_root	shell	sends one request to the writer and waits for its answer
+rust/crates/writer/src/pipeline/writer/ports.rs	give_up_lost_restore	shell	sends one request to the writer and waits for its answer
+rust/crates/writer/src/pipeline/writer/ports.rs	history_floor	shell	sends one request to the writer and waits for its answer
+rust/crates/writer/src/pipeline/writer/ports.rs	job_root	shell	sends one request to the writer and waits for its answer; open callees: job_root (writer/src/pipeline/flush.rs)
+rust/crates/writer/src/pipeline/writer/ports.rs	keeper_time	shell	sends one request to the writer and waits for its answer
+rust/crates/writer/src/pipeline/writer/ports.rs	load_birth_root	shell	sends one request to the writer and waits for its answer
+rust/crates/writer/src/pipeline/writer/ports.rs	load_newest_root	shell	sends one request to the writer and waits for its answer
+rust/crates/writer/src/pipeline/writer/ports.rs	lookup_reaction_layout	shell	sends one request to the writer and waits for its answer
+rust/crates/writer/src/pipeline/writer/ports.rs	maintain_routers	shell	passes the call to the handle; open callees: maintain_routers (writer/src/pipeline/writer.rs)
+rust/crates/writer/src/pipeline/writer/ports.rs	observe_head	shell	sends one request to the writer and waits for its answer
+rust/crates/writer/src/pipeline/writer/ports.rs	open_reaction_lane	shell	sends one request to the writer and waits for its answer
+rust/crates/writer/src/pipeline/writer/ports.rs	open_writer	shell	sends one request to the writer and waits for its answer
+rust/crates/writer/src/pipeline/writer/ports.rs	open_writer_with_grant	shell	sends one request to the writer and waits for its answer
+rust/crates/writer/src/pipeline/writer/ports.rs	park_cold_with	shell	sends one request to the writer and waits for its answer
+rust/crates/writer/src/pipeline/writer/ports.rs	pending_lineage_masks	shell	sends one request to the writer and waits for its answer
+rust/crates/writer/src/pipeline/writer/ports.rs	pin_feed	shell	sends one request to the writer and waits for its answer
+rust/crates/writer/src/pipeline/writer/ports.rs	pin_read	shell	sends one request to the writer and waits for its answer
+rust/crates/writer/src/pipeline/writer/ports.rs	pin_time	shell	sends one request to the writer and waits for its answer
+rust/crates/writer/src/pipeline/writer/ports.rs	raise_floor	shell	sends one request to the writer and waits for its answer
+rust/crates/writer/src/pipeline/writer/ports.rs	reaction_lane_for_firing	shell	sends one request to the writer and waits for its answer
+rust/crates/writer/src/pipeline/writer/ports.rs	read_fresh	shell	sends one request to the writer and waits for its answer
+rust/crates/writer/src/pipeline/writer/ports.rs	reclaim_keys	shell	sends one request to the writer and waits for its answer
+rust/crates/writer/src/pipeline/writer/ports.rs	recorded_census_at	shell	sends one request to the writer and waits for its answer
+rust/crates/writer/src/pipeline/writer/ports.rs	recorded_restore	shell	sends one request to the writer and waits for its answer
+rust/crates/writer/src/pipeline/writer/ports.rs	recorded_stamped_head	shell	sends one request to the writer and waits for its answer
+rust/crates/writer/src/pipeline/writer/ports.rs	redeem_reservation_conflict	shell	sends one request to the writer and waits for its answer
+rust/crates/writer/src/pipeline/writer/ports.rs	refresh	shell	sends one request to the writer and waits for its answer
+rust/crates/writer/src/pipeline/writer/ports.rs	refuse_pin_request	shell	sends one request to the writer and waits for its answer
+rust/crates/writer/src/pipeline/writer/ports.rs	release_pin	shell	sends one request to the writer and waits for its answer
+rust/crates/writer/src/pipeline/writer/ports.rs	reopen_adapter_frame	shell	sends one request to the writer and waits for its answer
+rust/crates/writer/src/pipeline/writer/ports.rs	replace_damaged_root	shell	sends one request to the writer and waits for its answer
+rust/crates/writer/src/pipeline/writer/ports.rs	replayed_head	shell	sends one request to the writer and waits for its answer
+rust/crates/writer/src/pipeline/writer/ports.rs	require_declared_key_history	shell	sends one request to the writer and waits for its answer
+rust/crates/writer/src/pipeline/writer/ports.rs	require_scope_in_pool	shell	sends one request to the writer and waits for its answer
+rust/crates/writer/src/pipeline/writer/ports.rs	resolve_restore_time	shell	sends one request to the writer and waits for its answer
+rust/crates/writer/src/pipeline/writer/ports.rs	restore_cap_time	shell	sends one request to the writer and waits for its answer
+rust/crates/writer/src/pipeline/writer/ports.rs	restore_cold	shell	sends one request to the writer and waits for its answer
+rust/crates/writer/src/pipeline/writer/ports.rs	restore_cold_cut	shell	sends one request to the writer and waits for its answer
+rust/crates/writer/src/pipeline/writer/ports.rs	restore_points	shell	sends one request to the writer and waits for its answer
+rust/crates/writer/src/pipeline/writer/ports.rs	restore_to	shell	sends one request to the writer and waits for its answer
+rust/crates/writer/src/pipeline/writer/ports.rs	restrict	shell	sends one request to the writer and waits for its answer
+rust/crates/writer/src/pipeline/writer/ports.rs	retained_root	shell	sends one request to the writer and waits for its answer
+rust/crates/writer/src/pipeline/writer/ports.rs	retention_floor	shell	sends one request to the writer and waits for its answer
+rust/crates/writer/src/pipeline/writer/ports.rs	retirement_owners	shell	sends one request to the writer and waits for its answer; open callees: retirement_owners (writer/src/pipeline/flush.rs)
+rust/crates/writer/src/pipeline/writer/ports.rs	roll	shell	sends one request to the writer and waits for its answer
+rust/crates/writer/src/pipeline/writer/ports.rs	seal_parked_under	shell	sends one request to the writer and waits for its answer
+rust/crates/writer/src/pipeline/writer/ports.rs	seat_grant	shell	sends one request to the writer and waits for its answer
+rust/crates/writer/src/pipeline/writer/ports.rs	set_history_window	shell	sends one request to the writer and waits for its answer
+rust/crates/writer/src/pipeline/writer/ports.rs	settle_standing_restore	shell	sends one request to the writer and waits for its answer
+rust/crates/writer/src/pipeline/writer/ports.rs	settled_head	shell	sends one request to the writer and waits for its answer
+rust/crates/writer/src/pipeline/writer/ports.rs	shared_birth	shell	sends one request to the writer and waits for its answer
+rust/crates/writer/src/pipeline/writer/ports.rs	take_equivocation	shell	sends one request to the writer and waits for its answer
+rust/crates/writer/src/pipeline/writer/ports.rs	tenure	shell	sends one request to the writer and waits for its answer
+rust/crates/writer/src/pipeline/writer/ports.rs	tx_status	shell	sends one request to the writer and waits for its answer
+rust/crates/writer/src/pipeline/writer/ports.rs	tx_status_scoped	shell	sends one request to the writer and waits for its answer
+rust/crates/writer/src/pipeline/writer/ports.rs	update_cursor_pin	shell	sends one request to the writer and waits for its answer
+rust/crates/writer/src/pipeline/writer/ports.rs	withdraw	shell	sends one request to the writer and waits for its answer
+rust/crates/writer/src/runtime.rs	flush	shell	passes the call to the handle; open callees: flush (writer/src/pipeline/flush.rs)
+rust/crates/writer/src/runtime.rs	park	shell	passes the call to the handle; open callees: park (writer/src/pipeline/flush/cut_root.rs)
