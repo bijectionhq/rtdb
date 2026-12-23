@@ -3997,6 +3997,13 @@ verification/verus/packet_turn/laws.rs	-	verus	keep	r-w1-core	RTDB.Env packet tu
 verification/verus/packet_turn/laws.rs	packet_turn	verus	keep	r-w1-core	RTDB.Env packet turn: a fold stands only on a packet whose records are applied and that continues its chain [spec/transaction.allium; rtdb-tx]	design	active
 verification/verus/packet_turn/proof.rs	-	verus	keep	r-w1-core	RTDB.Env packet turn: a fold stands only on a packet whose records are applied and that continues its chain [spec/transaction.allium; rtdb-tx]	design	active
 verification/verus/packet_turn/proof.rs	packet_turn	verus	keep	r-w1-core	RTDB.Env packet turn: a fold stands only on a packet whose records are applied and that continues its chain [spec/transaction.allium; rtdb-tx]	design	active
+rust/crates/query-operators/src/sort/stable.rs	stable_order	verus	keep	r-w4-query	RTDB.Query.Relational order: a sort gives every row once in the order of the keys, and rows of equal keys keep their order	design	active
+verification/verus/stable_order/area.json	-	verus	keep	r-w4-query	RTDB.Query.Relational order: a sort gives every row once in the order of the keys, and rows of equal keys keep their order	design	active
+verification/verus/stable_order/area.json	stable_order	verus	keep	r-w4-query	RTDB.Query.Relational order: a sort gives every row once in the order of the keys, and rows of equal keys keep their order	design	active
+verification/verus/stable_order/laws.rs	-	verus	keep	r-w4-query	RTDB.Query.Relational order: a sort gives every row once in the order of the keys, and rows of equal keys keep their order	design	active
+verification/verus/stable_order/laws.rs	stable_order	verus	keep	r-w4-query	RTDB.Query.Relational order: a sort gives every row once in the order of the keys, and rows of equal keys keep their order	design	active
+verification/verus/stable_order/proof.rs	-	verus	keep	r-w4-query	RTDB.Query.Relational order: a sort gives every row once in the order of the keys, and rows of equal keys keep their order	design	active
+verification/verus/stable_order/proof.rs	stable_order	verus	keep	r-w4-query	RTDB.Query.Relational order: a sort gives every row once in the order of the keys, and rows of equal keys keep their order	design	active
 rust/crates/writer/src/pipeline/flush/drop_scope.rs	drop_scope	verus	keep	r-w1-core	Which log segments a writer may let go, and which it holds back (drop_scope)	design	active
 verification/verus/drop_scope/area.json	-	verus	keep	r-w1-core	Which log segments a writer may let go, and which it holds back (drop_scope)	design	active
 verification/verus/drop_scope/area.json	drop_scope	verus	keep	r-w1-core	Which log segments a writer may let go, and which it holds back (drop_scope)	design	active

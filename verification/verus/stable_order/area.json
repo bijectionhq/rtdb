@@ -1,0 +1,74 @@
+{
+  "summary": "The sort of a block's rows and of ordinals by their keys gives every row once, in the order of the keys, and rows of equal keys keep their order. That the keys stand in one total order is a premise.",
+  "caller_sources": [
+    "rust/crates/query-operators/src/sort/mod.rs",
+    "rust/crates/query-operators/src/sort/batches.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::stable::chained": "rust/crates/query-operators/src/sort/stable.rs",
+    "proof::stable::kept": "rust/crates/query-operators/src/sort/stable.rs",
+    "proof::stable::merge_takes": "rust/crates/query-operators/src/sort/stable.rs",
+    "proof::stable::merge_ends": "rust/crates/query-operators/src/sort/stable.rs",
+    "proof::stable::stable_order": "rust/crates/query-operators/src/sort/stable.rs",
+    "proof::stable::sort": "rust/crates/query-operators/src/sort/stable.rs",
+    "proof::stable::merge": "rust/crates/query-operators/src/sort/stable.rs",
+    "proof::laws::rows_are_sorted_and_stable": "verification/verus/stable_order/laws.rs",
+    "proof::laws::every_row_comes_out_once": "verification/verus/stable_order/laws.rs"
+  },
+  "controls": {
+    "a_tie_takes_the_right_row": {
+      "defect": "The merge takes the row of the right run unless its key stands after that of the left one, so rows of equal keys change their order.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/sort/stable.rs",
+          "find": "ranks.stands_after(scratch[left], rows[right]) { Ok(stands) => stands,",
+          "replace": "ranks.stands_after(rows[right], scratch[left]) { Ok(stands) => !stands,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/sort/stable.rs",
+          "function": "merge",
+          "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "a_merge_ends_with_the_right_run": {
+      "defect": "The merge ends when the right run is read, so rows of the left run are lost.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/sort/stable.rs",
+          "find": "    while left < mid {",
+          "replace": "    while left < mid && right < to {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/sort/stable.rs",
+          "function": "merge",
+          "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "a_half_is_not_sorted": {
+      "defect": "The right half is sorted without its first row.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/sort/stable.rs",
+          "find": "sort(rows, scratch, mid, to, ranks)",
+          "replace": "sort(rows, scratch, mid + 1, to, ranks)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/sort/stable.rs",
+          "function": "sort",
+          "category": "precondition not satisfied"
+        }
+      ]
+    }
+  }
+}

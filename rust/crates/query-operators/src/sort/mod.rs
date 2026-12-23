@@ -10,6 +10,8 @@ use rtdb_value::{
 mod batches;
 mod bound_cutoff;
 mod flat_order;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod stable;
 mod top_k;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod top_rows;
@@ -28,62 +30,13 @@ pub(crate) fn sort_scratch_bytes(len: usize) -> Result<usize> {
     len.checked_mul(std::mem::size_of::<usize>()).ok_or_else(sort_size_error)
 }
 
-/// Stable fallible merge sort over indices under a total order.
-pub(crate) fn stable_sort(
-    values: &mut [usize],
-    mut compare: impl FnMut(usize, usize) -> Result<Ordering>,
-) -> Result<()> {
-    if values.len() < 2 {
-        return Ok(());
-    }
-    let mut scratch = vec![0usize; values.len()];
-    merge_sort(values, &mut scratch, &mut compare)
+/// Rows `0..len` in a stable order. The first refused comparison ends the sort.
+pub(crate) fn stable_sort(len: usize, mut compare: impl FnMut(usize, usize) -> Result<Ordering>) -> Result<Vec<usize>> {
+    stable::stable_order(len, &mut compare)
 }
 
-fn merge_sort(
-    values: &mut [usize],
-    scratch: &mut [usize],
-    compare: &mut impl FnMut(usize, usize) -> Result<Ordering>,
-) -> Result<()> {
-    let len = values.len();
-    if len < 2 {
-        return Ok(());
-    }
-    let mid = len / 2;
-    let (left, right) = values.split_at_mut(mid);
-    let (left_scratch, right_scratch) = scratch.split_at_mut(mid);
-    merge_sort(left, left_scratch, compare)?;
-    merge_sort(right, right_scratch, compare)?;
-    let mut output = scratch.iter_mut();
-    merge_ordinals(left.iter().copied().map(Ok), right.iter().copied().map(Ok), compare, |ordinal| {
-        *output.next().ok_or_else(|| crate::broken("A merge writes more ordinals than it read"))? = ordinal;
-        Ok(())
-    })?;
-    values.copy_from_slice(scratch);
-    Ok(())
-}
-
-fn merge_ordinals(
-    mut left: impl Iterator<Item = Result<usize>>,
-    mut right: impl Iterator<Item = Result<usize>>,
-    compare: &mut impl FnMut(usize, usize) -> Result<Ordering>,
-    mut write: impl FnMut(usize) -> Result<()>,
-) -> Result<()> {
-    let mut left_head = left.next().transpose()?;
-    let mut right_head = right.next().transpose()?;
-    while let (Some(a), Some(b)) = (left_head, right_head) {
-        if compare(a, b)? == Ordering::Greater {
-            write(b)?;
-            right_head = right.next().transpose()?;
-        } else {
-            write(a)?;
-            left_head = left.next().transpose()?;
-        }
-    }
-    for ordinal in left_head.into_iter().map(Ok).chain(left).chain(right_head.into_iter().map(Ok)).chain(right) {
-        write(ordinal?)?;
-    }
-    Ok(())
+impl<F: FnMut(usize, usize) -> Result<Ordering>> stable::Ranks<rtdb_value::error::Anomaly> for F {
+    fn stands_after(&mut self, left: usize, right: usize) -> Result<bool> { Ok(self(left, right)? == Ordering::Greater) }
 }
 
 pub struct Indices { pub values: Vec<usize>, _reservation: Arc<MemoryReservation> }
@@ -91,13 +44,11 @@ pub fn sort_ordinals(len: usize, context: &dyn BatchWork, mut compare: impl FnMu
     let scratch = sort_scratch_bytes(len)?;
     let bytes = len.checked_mul(std::mem::size_of::<usize>()).and_then(|size|size.checked_add(scratch)).and_then(|size|size.checked_add(256)).ok_or_else(sort_size_error)?;
     let reservation = context.memory().reserve(bytes)?;
-    let mut indices: Vec<_> = (0..len).collect();
     let compare = |left: usize,right: usize| {
         context.check_cancelled()?;
         compare(left,right)
     };
-    stable_sort(&mut indices, compare)?;
-    Ok(Indices { values: indices,_reservation: reservation })
+    Ok(Indices { values: stable_sort(len, compare)?, _reservation: reservation })
 }
 
 enum KeyObservation {
@@ -185,10 +136,9 @@ mod tests {
 
     #[test]
     fn ordinal_merge_compares_the_right_half_first_and_keeps_stable_ties() {
-        let mut ordinals = [0, 1, 2];
         let mut compared = Vec::new();
         let keys = [0, 1, 1];
-        stable_sort(&mut ordinals, |left, right| {
+        let ordinals = stable_sort(3, |left, right| {
             compared.push((left, right));
             Ok(keys[left].cmp(&keys[right]))
         }).unwrap();
@@ -198,9 +148,8 @@ mod tests {
 
     #[test]
     fn ordinal_merge_stops_at_the_first_comparison_refusal() {
-        let mut ordinals = [0, 1, 2];
         let mut compared = Vec::new();
-        let refused = stable_sort(&mut ordinals, |left, right| {
+        let refused = stable_sort(3, |left, right| {
             compared.push((left, right));
             Err(sort_size_error())
         }).unwrap_err();

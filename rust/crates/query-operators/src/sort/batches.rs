@@ -510,8 +510,7 @@ impl Block {
                 comparison_key(batch, row, plan, key_columns, shape)
             })
         };
-        let mut order: Vec<_> = (0..len).collect();
-        stable_sort(&mut order, compare)?;
+        let mut order = stable_sort(len, compare)?;
         order.truncate(limit);
 
         let Self { mut batches, positions, mut scratch, .. } = self;
