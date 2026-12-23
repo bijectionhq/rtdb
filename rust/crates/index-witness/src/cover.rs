@@ -394,6 +394,58 @@ proof fn behind(all: Seq<(Vec<u8>, Vec<u8>)>)
 
 }
 
+/// Whether the list holds open ranges in ascending order, with a gap between two of them.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == separated(ranges@)))]
+pub(crate) fn is_separated(ranges: &[Range]) -> bool {
+    let mut next = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            next <= ranges@.len(),
+            separated(ranges@.take(next as int)),
+        decreases ranges@.len() - next,
+    ))]
+    while next < ranges.len() {
+        let range = &ranges[next];
+        #[cfg(verus_keep_ghost)]
+        proof! { lex::order(range.0@, range.0@); }
+        if !KeySpan::of(range).is_open() {
+            #[cfg(verus_keep_ghost)]
+            proof! { assert(!open(ranges@[next as int])); }
+            return false;
+        }
+        if next > 0 {
+            let last = &ranges[next - 1];
+            if last.1.len() == 0 || !below(last.1.as_slice(), range.0.as_slice()) {
+                #[cfg(verus_keep_ghost)]
+                proof! { assert(!ahead(ranges@[next - 1], ranges@[next as int])); }
+                return false;
+            }
+        }
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            let before = ranges@.take(next as int);
+            let after = ranges@.take(next + 1);
+            assert forall|i: int| 0 <= i < after.len() implies open(#[trigger] after[i]) by {
+                if i < next { assert(before[i] == after[i]); }
+            }
+            assert forall|i: int, j: int| 0 <= i < j < after.len() implies ahead(#[trigger] after[i], #[trigger] after[j]) by {
+                assert(before[i] == after[i]);
+                if j < next {
+                    assert(before[j] == after[j]);
+                } else if i < next - 1 {
+                    assert(before[next - 1] == after[next - 1]);
+                    assert(ahead(before[i], before[next - 1]));
+                    ahead_of_all(after[i], after[next - 1], after[j]);
+                }
+            }
+        }
+        next += 1;
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(ranges@.take(next as int) =~= ranges@); }
+    true
+}
+
 /// Whether `outer` holds every key of `inner`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out ==> forall|key: Seq<u8>| #[trigger] lies_in(*inner, key) ==> lies_in(*outer, key),
@@ -545,6 +597,7 @@ mod tests {
                 for third in &ranges {
                     let input = vec![first.clone(), second.clone(), third.clone()];
                     let exact = merged(descending(input.clone()));
+                    assert!(is_separated(&exact));
                     let pairs = paired(exact.iter().rev().cloned().collect(), |_, _| true);
                     assert!(pairs.len() == exact.len().div_ceil(2));
                     for key in keys {

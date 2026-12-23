@@ -1,6 +1,7 @@
 {
-  "summary": "The key ranges of a footprint as one ascending list. The union of the ranges that a read used holds exactly their keys. A step to fewer ranges, for a witness that is too large, may add keys and loses none. The question whether a changed key lies in the footprint is answered over the whole list by one bisection. The ranges that can share a key with a place are one run of the list.",
+  "summary": "The key ranges of a footprint as one ascending list. The union of the ranges that a read used holds exactly their keys. A step to fewer ranges, for a witness that is too large, may add keys and loses none. The question whether a changed key lies in the footprint is answered over the whole list by one bisection. The ranges that can share a key with a place are one run of the list. A stored list is taken as it is only if it is in the form that the lookup reads, and any other list is joined again.",
   "caller_sources": [
+    "rust/crates/index-witness/src/spans.rs",
     "rust/crates/index-witness/src/footprint.rs"
   ],
   "flags": [
@@ -15,7 +16,9 @@
     "proof::laws::a_key_that_was_not_read_is_not_found": "verification/verus/footprint_cover/laws.rs",
     "proof::laws::a_smaller_footprint_finds_no_less": "verification/verus/footprint_cover/laws.rs",
     "proof::cover::sharing": "rust/crates/index-witness/src/cover.rs",
-    "proof::laws::a_held_key_of_a_place_is_registered": "verification/verus/footprint_cover/laws.rs"
+    "proof::laws::a_held_key_of_a_place_is_registered": "verification/verus/footprint_cover/laws.rs",
+    "proof::cover::is_separated": "rust/crates/index-witness/src/cover.rs",
+    "proof::laws::a_stored_list_is_read_right": "verification/verus/footprint_cover/laws.rs"
   },
   "controls": {
     "a_union_keeps_the_nearer_end": {
@@ -117,6 +120,23 @@
           "file": "rust/crates/index-witness/src/cover.rs",
           "function": "sharing",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "two_ranges_that_meet_pass": {
+      "defect": "A stored list with an unbounded range before another one is taken as it is, and the lookup misses keys.",
+      "mutate": [
+        {
+          "file": "rust/crates/index-witness/src/cover.rs",
+          "find": "if last.1.len() == 0 || !below(last.1.as_slice(), range.0.as_slice()) {",
+          "replace": "if !below(last.1.as_slice(), range.0.as_slice()) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index-witness/src/cover.rs",
+          "function": "is_separated",
+          "category": "assertion failed"
         }
       ]
     }

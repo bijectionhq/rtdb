@@ -1,6 +1,6 @@
 //! Laws of the ranges of a footprint, over the functions that build, widen and ask it.
 
-use crate::{cover::{contains, covers, descending, merged, paired, reversed, separated, sharing}, span::lies_in};
+use crate::{cover::{contains, covers, descending, is_separated, merged, paired, reversed, separated, sharing}, span::lies_in};
 use vstd::prelude::*;
 
 verus! {
@@ -46,6 +46,15 @@ fn a_held_key_of_a_place_is_registered(ranges: &[Range], place: &Range, at: Ghos
 {
     let (first, end) = sharing(ranges, place);
     assert(first <= at@ < end);
+}
+
+/// READ-COVER-5: a stored list that is taken as it is finds exactly the keys of its ranges.
+fn a_stored_list_is_read_right(ranges: &[Range], key: &[u8])
+{
+    if is_separated(ranges) {
+        let found = contains(ranges, key);
+        assert(found == covers(ranges@, key@));
+    }
 }
 
 }

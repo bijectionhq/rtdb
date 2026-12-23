@@ -6,19 +6,19 @@ use rtdb_text::score::stability::{TextStability, TextStatistics};
 use rtdb_value::index_key::{KeyRange, ordered_place, prefix_range, split_ordered_place};
 use serde::{Deserialize, Serialize};
 
-use crate::cover::{contains, encloses, merged, paired, sharing};
+use crate::{cover::encloses, spans::Spans};
 use rtdb_index::section::{Sign, SignedEntry};
 
 /// A read's candidate key ranges and, for text, the ranges supplying its corpus statistics.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Footprint {
-    candidates: Vec<KeyRange>,
+    candidates: Spans,
     text: Option<TextFootprint>,
 }
 
 impl Footprint {
     pub fn keys(candidates: Vec<KeyRange>) -> Self {
-        Self { candidates: union(candidates), text: None }
+        Self { candidates: candidates.into(), text: None }
     }
 
     /// Each frequency axis consists of the same term's posting ranges across all selected partitions.
@@ -29,29 +29,25 @@ impl Footprint {
         assert_eq!(terms.len(), stability.center().frequencies.len());
         candidates.extend(terms.iter().flatten().cloned());
         Self {
-            candidates: union(candidates),
-            text: Some(TextFootprint { documents: union(documents), terms: terms.into_iter().map(union).collect(), stability }),
+            candidates: candidates.into(),
+            text: Some(TextFootprint { documents: documents.into(), terms: terms.into_iter().map(Spans::from).collect(), stability }),
         }
     }
 
     /// All ranges whose writes can matter, for indexing subscriptions and loading retained evidence.
     pub fn ranges(&self) -> impl Iterator<Item = &KeyRange> {
-        self.candidates.iter().chain(self.text.iter().flat_map(|text| &text.documents))
+        self.candidates.iter().chain(self.text.iter().flat_map(|text| text.documents.iter()))
     }
 
-    pub(crate) fn contains_candidate(&self, key: &[u8]) -> bool { contains(&self.candidates, key) }
+    pub(crate) fn contains_candidate(&self, key: &[u8]) -> bool { self.candidates.contains(key) }
 
     pub fn ranges_in<'a>(&'a self, range: &'a KeyRange) -> impl Iterator<Item = &'a KeyRange> + 'a {
-        let overlaps = move |ranges: &'a [KeyRange]| {
-            let (start, end) = sharing(ranges, range);
-            ranges.iter().take(end).skip(start)
-        };
-        overlaps(&self.candidates).chain(self.text.iter().flat_map(move |text| overlaps(&text.documents)))
+        self.candidates.sharing(range).chain(self.text.iter().flat_map(move |text| text.documents.sharing(range)))
     }
 
     /// Merge one pair per adjacent pair in a place, without crossing a place boundary.
     pub(crate) fn merge_neighbours(&mut self) -> bool {
-        let joined = paired(self.candidates.iter().rev().cloned().collect(), |range, next| {
+        let joined = self.candidates.paired(|range, next| {
             containing_place(range).is_some_and(|place| Some(place) == containing_place(next))
         });
         if joined.len() == self.candidates.len() { return false; }
@@ -62,7 +58,7 @@ impl Footprint {
     /// Drop candidate suffixes after the intermediate covers have been tried.
     /// The ranges and axes used to compute text statistics keep their exact meaning.
     pub(crate) fn cover_places(&mut self) -> bool {
-        let covered = union(self.candidates.iter().map(|range| containing_place(range).unwrap_or_else(|| range.clone())).collect());
+        let covered = Spans::from(self.candidates.iter().map(|range| containing_place(range).unwrap_or_else(|| range.clone())).collect::<Vec<_>>());
         if covered == self.candidates { return false; }
         self.candidates = covered;
         true
@@ -82,8 +78,8 @@ fn containing_place(range: &KeyRange) -> Option<KeyRange> {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 struct TextFootprint {
-    documents: Vec<KeyRange>,
-    terms: Vec<Vec<KeyRange>>,
+    documents: Spans,
+    terms: Vec<Spans>,
     stability: TextStability,
 }
 
@@ -122,15 +118,15 @@ impl Matcher {
         let before = self.statistics.clone();
         let mut candidate = false;
         for entry in entries {
-            candidate |= contains(&self.footprint.candidates, &entry.key) && residual(entry);
+            candidate |= self.footprint.candidates.contains(&entry.key) && residual(entry);
             if let (Some(text), Some(statistics)) = (&self.footprint.text, &mut self.statistics) {
                 let sign = match entry.sign { Sign::Plus => 1, Sign::Minus => -1 };
-                if contains(&text.documents, &entry.key) {
+                if text.documents.contains(&entry.key) {
                     statistics.documents += sign * i128::from(entry.summary.rows);
                     statistics.length += sign * i128::from(entry.summary.length);
                 }
                 for (ranges, frequency) in text.terms.iter().zip(&mut statistics.frequencies) {
-                    if contains(ranges, &entry.key) { *frequency += sign * i128::from(entry.summary.rows); }
+                    if ranges.contains(&entry.key) { *frequency += sign * i128::from(entry.summary.rows); }
                 }
             }
         }
@@ -141,11 +137,6 @@ impl Matcher {
         };
         if candidate || drifted { Effect::Recheck } else { Effect::Stable }
     }
-}
-
-fn union(mut ranges: Vec<KeyRange>) -> Vec<KeyRange> {
-    ranges.sort_unstable_by(|left, right| right.cmp(left));
-    merged(ranges)
 }
 
 #[cfg(test)]
