@@ -713,8 +713,6 @@ rust/crates/flight-sql/src/service.rs	sweep	shell	sweeps the three tables and pu
 rust/crates/flight-sql/src/sessions.rs	close	shell	passes the call to close_resources; open callees: close_resources (this file)
 rust/crates/flight-sql/src/sessions.rs	drop	shell	passes the call to close_resources; open callees: close_resources (this file)
 rust/crates/fold-core/src/publish.rs	covers_cut	shell	publish_step::covers_cut decides
-rust/crates/fold-core/src/publish.rs	erase_since_plan	shell	publish_step::erase_since_plan decides
-rust/crates/fold-core/src/publish.rs	erase_witness_covers_input	shell	publish_step::erase_witness_covers_input decides
 rust/crates/fold-core/src/temporal/basis.rs	from_floor	shell	basis_step::from_floor decides
 rust/crates/fold-persisted/src/durable_roots.rs	newest_owned_checkpoint	shell	reads the newest owned root and passes it to checkpoint_since; open callees: checkpoint_since (this file)
 rust/crates/fold-persisted/src/durable_roots.rs	newest_owned_root	shell	reads the register and the lineage and passes both to owned_roots and newest_owned; open callees: owned_roots (this file)
