@@ -1,0 +1,51 @@
+{
+  "summary": "What a page of the log says where it ends early. It releases a prefix of its rows, stops before the first one that did not open, and tells a first row whose key is gone as trimmed (release, a_short_page_hides_no_row). A caller that waits after a cursor reads \"nothing more\" only from an empty page whose commit evidence ends at or below the cursor (after, a_committed_record_is_never_quiet). That another quorum may show a lower commit is Logkeeper K7: the wait then asks again.",
+  "caller_sources": [
+    "rust/crates/log/src/segment_log.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::page_step::release": "rust/crates/log/src/segment_log/page_step.rs",
+    "proof::page_step::after": "rust/crates/log/src/segment_log/page_step.rs",
+    "proof::laws::a_short_page_hides_no_row": "verification/verus/page_end/laws.rs",
+    "proof::laws::a_committed_record_is_never_quiet": "verification/verus/page_end/laws.rs"
+  },
+  "controls": {
+    "a_gone_first_row_ends_the_page_quietly": {
+      "defect": "A page whose first row is gone is empty, so the reader never learns that records below its cursor went.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/page_step.rs",
+          "find": "Row::Gone => if first { Step::Trimmed } else { Step::Stop }",
+          "replace": "Row::Gone => Step::Stop"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/page_step.rs",
+          "function": "release",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unread_commit_is_quiet": {
+      "defect": "An empty page reads as \"nothing more\" although its quorum shows a later commit.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/page_step.rs",
+          "find": "    } else if head > applied {\n        After::Unread\n",
+          "replace": "    } else if head > applied {\n        After::Quiet(applied)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/page_step.rs",
+          "function": "after",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

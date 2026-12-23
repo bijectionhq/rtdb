@@ -220,6 +220,7 @@ mod drop_step;
 mod entry;
 pub use entry::Entry;
 mod packet;
+mod page_step;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod prepared;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
@@ -970,16 +971,24 @@ impl SegmentLog {
         let mut ends = Vec::with_capacity(page.records.len());
         for &(at, ref record) in &page.records {
             let batch = page.packet(at).ok_or(SegmentLogError::Corrupted)?;
-            let bytes = match self.open_frame_for(at, record, segment, batch, purpose).await {
-                Ok(Some(bytes)) => bytes,
-                Ok(None) if records.is_empty() => return Err(SegmentLogError::Trimmed { base: Lsn(at.0.saturating_add(1)) }),
-                Ok(None) => break,
-                Err(SegmentLogError::Extension { .. }) if !records.is_empty() => break,
-                Err(SegmentLogError::Unavailable) if !records.is_empty() => break,
-                Err(error) => return Err(error),
+            let opened = self.open_frame_for(at, record, segment, batch, purpose).await;
+            let row = match &opened {
+                Ok(Some(_)) => page_step::Row::Open,
+                Ok(None) => page_step::Row::Gone,
+                Err(SegmentLogError::Extension { .. } | SegmentLogError::Unavailable) => page_step::Row::Held,
+                Err(_) => page_step::Row::Faulty,
             };
-            records.push((at, bytes));
-            ends.push(ConsumedTo::of(&page, batch, at));
+            match (page_step::release(records.is_empty(), row), opened) {
+                (page_step::Step::Take, Ok(Some(bytes))) => {
+                    records.push((at, bytes));
+                    ends.push(ConsumedTo::of(&page, batch, at));
+                }
+                (page_step::Step::Stop, _) => break,
+                (page_step::Step::Trimmed, _) => return Err(SegmentLogError::Trimmed { base: Lsn(at.0.saturating_add(1)) }),
+                (page_step::Step::Take | page_step::Step::Refuse, opened) => {
+                    return Err(opened.err().unwrap_or(SegmentLogError::Corrupted));
+                }
+            }
         }
         let tail = (records.len() == page.records.len()).then_some(tail);
         Ok(Page { floor, head: page.committed, active, records, ends, tail })
@@ -1021,12 +1030,15 @@ impl SegmentLog {
     }
 
     /// The highest position the log holds committed, read by one page after `applied`: past `applied` when a record
-    /// follows it. A reader below the retained floor also has a record to apply.
+    /// follows it. A reader below the retained floor also has a record to apply. A page that shows a commit past `applied`
+    /// and holds no record of it is no answer, and refuses.
     async fn committed_after(&self, applied: Lsn) -> Result<Lsn> {
         let from = next(applied)?;
         match self.page(None, from, 1, commitment::OpeningPurpose::Read).await {
-            Ok(page) if page.records.is_empty() => Ok(page.head.min(applied)),
-            Ok(page) => Ok(page.head.max(from)),
+            Ok(page) => match page_step::after(applied.0, page.head.0, page.records.is_empty()) {
+                page_step::After::Quiet(seen) | page_step::After::News(seen) => Ok(Lsn(seen)),
+                page_step::After::Unread => Err(segment_log_error(SegmentLogError::Unavailable)),
+            },
             Err(SegmentLogError::Trimmed { .. }) => Ok(from),
             Err(error) => Err(segment_log_error(error)),
         }

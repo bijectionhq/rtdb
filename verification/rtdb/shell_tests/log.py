@@ -700,8 +700,8 @@ class LogShellTests(ShellCase):
               "                    return Err(SegmentLogError::Extension { at, kind: ExtensionKind::Frame });\n"
               "                }",)),
             ("frame opening and page reads stop on an uninstalled refusal before recording a verified frame",
-             "Err(SegmentLogError::Extension { .. }) if !records.is_empty() => break,",
-             ("Err(SegmentLogError::Extension { .. }) if !records.is_empty() => {\n"
+             "(page_step::Step::Stop, _) => break,",
+             ("(page_step::Step::Stop, _) => {\n"
               "                        self.verified_frames.insert((segment.id, at));\n"
               "                        break;\n"
               "                    }",)),
