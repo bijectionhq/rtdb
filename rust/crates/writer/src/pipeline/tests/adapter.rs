@@ -512,6 +512,48 @@ async fn a_fence_write_needs_write_over_every_label() {
 }
 
 #[tokio::test]
+async fn a_global_and_a_counter_settlement_need_read_and_write_over_every_label() {
+    use rtdb_typed::owner_counter::{Address, Key, Outcome, Settlement, Tenure};
+    use rtdb_value::{coord::{DatabaseId, Version}, labels::{ReaderScope, WriteLabels}};
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
+    let global = || adapter::Mutation::SetGlobal { key: b"release".to_vec(), value_digest: [8; 32] };
+    let settle = || adapter::Mutation::SettleOwnerCounter(Settlement {
+        serving_owner: HOME_OWNER,
+        address: Address {
+            tenure: Tenure { database: DatabaseId::from_uuid(DATABASE), owner: HOME_OWNER, epoch },
+            actor: FENCE_ACTOR, key: Key { window_end_micros: 10, scope: b"meter".to_vec() },
+        },
+        revision: Version(1), outcome: Outcome::Retire,
+    });
+    let every = DecisionVisibility::unrestricted;
+    let reads = || every().with_write_labels(WriteLabels::Only([b"team".to_vec()].into()));
+    let writes = || ReaderScope::PublicOnly.for_decision().with_write_labels(WriteLabels::All);
+
+    let first = submission(&cell, &writer, 1, vec![], vec![global()]);
+    let applied = writer.writes().adapter_submit(epoch, PRINCIPAL, first.clone(), every()).await.unwrap();
+    assert!(matches!(applied.adapter, Some(Evidence::Applied { .. })));
+    let head = writer.state().head;
+
+    for (retry, (op, visibility)) in (2..).zip([(global(), reads()), (global(), writes()), (settle(), reads()), (settle(), writes())]) {
+        let request = submission(&cell, &writer, retry, vec![], vec![op]);
+        let refused = writer.writes().adapter_submit(epoch, PRINCIPAL, request, visibility).await.unwrap();
+        assert_eq!(refused.adapter, Some(Evidence::Unrecorded(Refusal::Unauthorized)), "retry {retry}");
+    }
+    let unnamed = submission(&cell, &writer, 6, vec![], vec![settle()]);
+    let unnamed = writer.writes().adapter_submit(epoch, PRINCIPAL, unnamed, every()).await.unwrap();
+    assert_eq!(unnamed.adapter, Some(Evidence::Unrecorded(Refusal::InvalidMutation { mutation: 0 })), "a settlement names its incarnation");
+
+    let replayed = writer.writes().adapter_submit(epoch, PRINCIPAL, first, reads()).await.unwrap();
+    assert!(replayed.replayed, "a retained receipt answers its retry under a narrower grant");
+    assert_eq!(replayed.adapter, applied.adapter);
+    assert_eq!(writer.state().head, head);
+}
+
+#[tokio::test]
 async fn a_recorded_fence_publish_keeps_its_original_refusal_after_abandon() {
     use std::{num::NonZeroU64, sync::Mutex};
     use crate::publication::PublicationAdmission;

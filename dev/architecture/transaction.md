@@ -846,7 +846,7 @@ A part can carry both its local condition adds and false-arm mutations.
 A part whose condition lives elsewhere in the manifest can supply its false-arm mutations in an Alternative with no condition.
 A staged SetGlobal belongs to a Home part and remains inert until Publish.
 The single-owner writer folds selected global edits with the selected row effects and the receipt in one transaction at the publication version.
-The ordinary SetGlobal authority check applies to the publisher.
+The ordinary SetGlobal authority check applies to the publisher: unrestricted Read and Write over every label.
 The `typed.named-global-changes` capability selects the Home subscription at every shard count.
 A subscriber names the keys and can resume after a complete version in the same incarnation.
 The writer sends generations in committed version order, using key order inside a commit.

@@ -540,7 +540,7 @@ pub fn unchanged_guards_distinguish_disjoint_writes_from_conflicts<R: Reference>
 /// Each engine reads the predecessor by its own means, and one judge decides over what they answer.
 pub fn callers_limited_to_labels_get_one_decision<R: Reference>() {
     use rtdb_typed::{instant::{Edit, Op, Sample}, model::{IndexDef, IndexKind, PLACE as BY_PLACE, ValidMode}, submit::UniqueCondition};
-    use rtdb_value::labels::{LabelScope, Visibility};
+    use rtdb_value::labels::{LabelScope, Visibility, WriteLabels};
 
     const FOREVER: i64 = 1 << 50;
     const OTHER: &[u8] = b"two";
@@ -551,6 +551,7 @@ pub fn callers_limited_to_labels_get_one_decision<R: Reference>() {
         };
         let (one, two, both) = (caller(&[PLACE]), caller(&[OTHER]), caller(&[PLACE, OTHER]));
         let every = DecisionVisibility::unrestricted();
+        let reads_every = every.clone().with_write_labels(WriteLabels::Only([PLACE.to_vec()].into()));
         let governed = |def: TableDef, column: &str| Mutation::DefineGoverned { def, visibility: Visibility { column: column.into() } };
         let Mutation::Define(mut records) = define(true) else { unreachable!() };
         records.indexes = vec![IndexDef { name: "by_seq".into(), kind: IndexKind::Ordered { columns: vec!["seq".into()] } }];
@@ -593,6 +594,7 @@ pub fn callers_limited_to_labels_get_one_decision<R: Reference>() {
             (&one, vec![drop()], Some(protected())),
             (&one, vec![retract(1)], None),
             (&one, vec![global()], Some(Refusal::Unauthorized)),
+            (&reads_every, vec![global()], Some(Refusal::Unauthorized)),
             (&every, vec![global()], None),
             (&one, vec![sample(PLACE, 10)], None),
             (&one, vec![sample(OTHER, 20)], Some(protected())),

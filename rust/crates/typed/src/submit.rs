@@ -1330,10 +1330,16 @@ impl Submit {
         self.all_ops().any(|op| matches!(op, Mutation::SetGlobal { .. }))
     }
 
-    /// Whether the caller may set the named globals of the submission. A global has no label, so it takes a read scope
-    /// over every row.
+    /// Whether the caller may set the named globals of the submission. A global has no label and the guards of every writer
+    /// can name it, so it takes Read and Write over every label.
     pub fn admits_global_writes(&self, visibility: &rtdb_value::labels::DecisionVisibility) -> bool {
-        !self.sets_global() || *visibility.read_scope() == rtdb_value::labels::ReaderScope::Unrestricted
+        !self.sets_global() || visibility.covers_every_label()
+    }
+
+    /// Whether the caller may settle the owner counters of the submission. A settlement ends the counter of any actor, and
+    /// only a reader of every label learns that actor, so it takes Read and Write over every label.
+    pub fn admits_counter_settlement(&self, visibility: &rtdb_value::labels::DecisionVisibility) -> bool {
+        !self.all_ops().any(|op| matches!(op, Mutation::SettleOwnerCounter(_))) || visibility.covers_every_label()
     }
 
     pub fn has_fence_writes(&self) -> bool {

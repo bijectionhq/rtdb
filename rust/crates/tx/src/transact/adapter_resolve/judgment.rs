@@ -103,17 +103,14 @@ pub(in crate::transact) fn resolve_adapter<'v>(view: &View<'v>, vacant: Vacant<'
         ));
     }
     let visibility = &adapter.visibility;
-    if !submit.admits_global_writes(visibility) {
+    // The refusal comes before any global or counter is read, so it tells nothing of one.
+    if !submit.admits_global_writes(visibility) || !submit.admits_counter_settlement(visibility) {
         return Ok(Decision::Answer(answer(&request.key, view.cut, Evidence::Unrecorded(Refusal::Unauthorized))));
     }
-    if submit.all_ops().any(|op| matches!(op, adapter::Mutation::SettleOwnerCounter(_)))
-        && (!visibility.is_unrestricted() || adapter.publication_manifest.is_some()
-            || adapter.fences.expected_incarnation.is_none())
+    if let Some(mutation) = submit.ops.iter().position(|op| matches!(op, adapter::Mutation::SettleOwnerCounter(_)))
+        && (adapter.publication_manifest.is_some() || adapter.fences.expected_incarnation.is_none())
     {
-        return Err(Anomaly::from_code(
-            rtdb_value::error::Kind::Forbidden(rtdb_value::error::ForbiddenKind::PermissionDenied).code(),
-            "Owner counter settlement requires unrestricted authority and the current incarnation",
-        ));
+        return Ok(Decision::Answer(answer(&request.key, view.cut, Evidence::Unrecorded(Refusal::InvalidMutation { mutation }))));
     }
     let assignment = match GrantedTime::at_head(view.cut, now, time) {
         Ok(assigned) => Ok(assigned),

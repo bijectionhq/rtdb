@@ -5091,6 +5091,8 @@ class ControlPlaneShellTests(ShellCase):
         for law, original in (
             ("a fence write needs Write over every label before any fence is read", "!submit.admits_fence_writes(&adapter.visibility)"),
             ("a caller without the right to fence reaches no register", "!request.admits_fence_writes()"),
+            ("a global and a counter settlement need every label before the submit judge", "!submit.admits_global_writes(visibility)"),
+            ("a global and a counter settlement need every label before the submit judge", "!submit.admits_counter_settlement(visibility)"),
         ):
             self.check_rejected_replacements("tenure-fences", law, original, ("false",))
         self.check_rejected_replacements(

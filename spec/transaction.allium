@@ -2111,7 +2111,8 @@ rule RefuseIncompatibleDefinition {
 -- The PostgreSQL wire protocol reports GlobalChanged as SQLSTATE 55000, object_not_in_prerequisite_state.
 -- A selected SetGlobal on Home installs the decision version as the key's generation.
 -- A refused or unselected SetGlobal installs no generation.
--- A SetGlobal in either arm needs unrestricted read authority, and a caller without it is refused Unauthorized before any row is read.
+-- A SetGlobal in either arm needs unrestricted read authority and Write over every label, because a global has no label and the guards of every writer can name it.
+-- A caller without them is refused Unauthorized before any row is read.
 -- Only a fresh decision asks this, so a retained receipt answers its retry under a narrower grant.
 -- For an applied adapter arm replay derives per-protection maxima from that arm's exact erase units.
 -- Neither the application entry nor its owner share stores this map.
@@ -2164,6 +2165,9 @@ rule RefuseIncompatibleDefinition {
 -- A counter's first wake is owed by its append and a retry wakes at its ordered deadline.
 --
 -- A settlement is its own decision and requires the exact pending revision and current incarnation.
+-- A settlement needs unrestricted read authority and Write over every label, because it ends the counter of any actor.
+-- A caller without them is refused Unauthorized before any counter is read, and a retained receipt still answers its retry.
+-- A settlement that names no incarnation, or that a publication carries, is refused InvalidMutation and applies nothing.
 -- A settlement that names a different revision of an existing pending counter is an invalid request and applies nothing.
 -- It retires one counter, re-arms its immutable amount, or parks the amount with a cause.
 -- A failed settlement leaves its counter discoverable and does not change any other counter.

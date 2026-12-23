@@ -1993,12 +1993,16 @@ mod tests {
     }
 
     async fn configured_for_orders(user: &str, rights: RightSet, memory: &Arc<MemoryBudget>) -> Arc<Principal> {
+        granted_on_orders(user, PolicyGrant::rights(rights), memory).await
+    }
+
+    async fn granted_on_orders(user: &str, grant: PolicyGrant, memory: &Arc<MemoryBudget>) -> Arc<Principal> {
         let auth = Authenticator::open(AuthConfig::UserList {
             users: [(user.to_owned(), rtdb_auth::LocalAccount::new(PasswordHash::BCrypt("$2y$04$bZE2x3EFl5/PyaiWqtN86.5/DQFsDWoUnWAyEPpiT6oJDUpWxzhq.".into()), rtdb_auth::AccountIncarnation::new([1; 16]).unwrap()))].into(),
             rules: vec![MethodRule::any(Method::Password)],
             grants: [(user.to_owned(), [
                 ("*".to_owned(), PolicyGrant::rights(RightSet::NONE)),
-                ("orders".to_owned(), PolicyGrant::rights(rights)),
+                ("orders".to_owned(), grant),
             ].into())].into(),
         }, Arc::clone(memory), rtdb_effects::system::monotonic(), None).await.unwrap();
         auth.verify_password(user, "fixture-password").await.unwrap()
@@ -3196,6 +3200,52 @@ mod tests {
             define(&writer).await;
             let chained = proto::InterestAuthority { capability_chain: bytes::Bytes::from_static(b"chain"), writer_epoch: None };
             assert!(matches!(feed(&writer).await.admit_authority(&chained).await.err(), Some(Reason::Unauthorized(_))));
+        }
+
+        /// A swap seals the ledger before it, so a writer of some labels is refused by the typed reason for a missing right.
+        #[tokio::test]
+        async fn a_lineage_swap_needs_write_over_every_label_of_its_next_ledger() {
+            use rtdb_database::{attached::{AttachmentGeneration, LocalAttachment}, serving::AttachmentAccess};
+            use rtdb_value::labels::LabelScope;
+
+            struct Orders {
+                generation: Arc<AttachmentGeneration>,
+                placed: HostedDatabase,
+            }
+            impl LocalAttachment for Orders {
+                fn name(&self) -> &str { "orders" }
+                fn attachment_generation(&self) -> &Arc<AttachmentGeneration> { &self.generation }
+                fn cancel(&self) {}
+            }
+            impl ServingAttachment for Orders {
+                fn placed(&self) -> &HostedDatabase { &self.placed }
+            }
+
+            let registers = DueStore::in_memory();
+            let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
+            let (_, epoch, seat) = writer(&cell, &registers).await;
+            let orders: Arc<dyn ServingAttachment> = Arc::new(Orders {
+                generation: Arc::new(AttachmentGeneration { database: DATABASE, writer_epoch: epoch }),
+                placed: HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory))
+                    .with_attachment_access(AttachmentAccess::Open),
+            });
+            let write = RightSet::only(Right::Write);
+            let every_read = write.with(Right::Read).with(Right::ReadProtected);
+            let team = || LabelScope { read: [b"team".to_vec()].into(), write: [b"team".to_vec()].into() };
+            for (grant, admitted) in [
+                (PolicyGrant::rights(write), true),
+                (PolicyGrant::rights(every_read), true),
+                (PolicyGrant::scoped(write, team()), false),
+                (PolicyGrant::scoped(every_read, team()), false),
+            ] {
+                let principal = granted_on_orders("swapper", grant, &cell.memory).await;
+                let call = Call::unbound(rtdb_effects::system::monotonic(), rtdb_effects::system::wall(),
+                    principal, CancellationToken::new(), None)
+                    .bind_writer(Arc::clone(&orders), WriterVerb::SwapFenceLineage).unwrap();
+                call.permit_change().unwrap();
+                let expected = if admitted { Ok(()) } else { Err(Reason::Forbidden(proto::Empty {})) };
+                assert_eq!(call.permit_lineage_swap(), expected);
+            }
         }
 
         #[tokio::test]
