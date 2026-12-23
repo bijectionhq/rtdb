@@ -75,6 +75,10 @@ Between `rtdb-log` and `rtdb-reclaim-ledger` the edge does not separate modules:
 | `nothing else makes a published checkpoint` | The fields of `PublishedCheckpoint` are private to `durable_roots/publication/published.rs`, which holds only its two reads of the root register and its accessors. |
 | `one comparison makes what continues a loss` | The fields of `Continued` are private to `cell/src/decide/continued.rs`, where `Continued::of` compares and makes. It is no longer `Clone`. |
 
+| Prior law of `lifecycle-receipts` | What enforces it now |
+| --- | --- |
+| The part of `hosted database lifecycle checks the verb in trust before dispatch` that names the access of each verb, and the four mutants of it | Verus `cell_call_access` over `needed` and `gate` in `cell/lifecycle/verb_step.rs`. The law still binds the calls and their order. |
+
 | Prior law of `complete-listing`, `retirement-gate`, `authz-read-release` and `seal-evidence` | What enforces it now |
 | --- | --- |
 | `the evidence of a deletion is not copied` | Two `compile_fail` doctests on `Unneeded`: it is moved once, and it has no `clone`. |

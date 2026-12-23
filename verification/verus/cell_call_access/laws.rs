@@ -1,0 +1,73 @@
+use vstd::prelude::*;
+
+use crate::access_step::{admits, admitted, lifecycle_admits, lifecycle_admitted, AccessVerb, Reach};
+use crate::call_step::{audience, carriage, to_capability, CellCall};
+use crate::verb_step::{copies, gate, needed, Verb};
+
+verus! {
+
+/// A capability that may not read learns only the limits of its pool.
+pub fn a_capability_without_read_gets_only_the_envelope(call: CellCall) {
+    let out = to_capability(call, false);
+    assert(out is Served ==> call is PoolEnvelope);
+}
+
+/// The chain of restores is for a configured principal, and no right of a capability opens it.
+pub fn no_capability_reads_a_restore_chain(reads: bool) {
+    let out = to_capability(CellCall::RestoreChain, reads);
+    assert(out is Refused);
+}
+
+/// Every other call asks for a credential.
+pub fn only_the_root_set_and_its_rotation_are_public(call: CellCall) {
+    let out = carriage(call);
+    assert(out is Public ==> call is GrantRoots || call is RotateGrantRoot);
+}
+
+/// The check of the directory never serves a lifecycle order, which its own route judges.
+pub fn a_lifecycle_order_is_not_judged_as_a_read(call: CellCall, reads: bool)
+    requires audience(call) is Lifecycle,
+{
+    let out = to_capability(call, reads);
+    assert(out is Refused);
+}
+
+/// Without a further check, a verb is served only under its access and over what the grant covers. The one further check is
+/// for a copy, under the access of a fork.
+pub fn a_served_verb_has_its_access(verb: Verb, reach: Reach, bits: u8) {
+    if let Some(access) = needed(verb) {
+        let covers = lifecycle_admits(reach, bits, access);
+        let holds = admits(bits, access);
+        let out = gate(verb, covers, holds);
+        assert(out is Admitted ==> lifecycle_admitted(reach, bits, access));
+        assert(out is AtParent ==> copies(verb) && access is Fork && admitted(bits, access));
+    }
+}
+
+/// Read and Write together order nothing of a database.
+pub fn a_reader_and_writer_orders_nothing(verb: Verb, reach: Reach) {
+    if let Some(access) = needed(verb) {
+        assert(3u8 & 4u8 == 0 && 3u8 & 8u8 == 0) by (bit_vector);
+        let covers = lifecycle_admits(reach, 3, access);
+        let holds = admits(3, access);
+        let out = gate(verb, covers, holds);
+        assert(out is Refused);
+    }
+}
+
+/// Who may drop a database may list the forks that outlive it.
+pub fn who_drops_a_database_lists_its_forks(reach: Reach, bits: u8) {
+    if let (Some(list), Some(end)) = (needed(Verb::ListForks), needed(Verb::Drop)) {
+        let lists = lifecycle_admits(reach, bits, list);
+        let ends = lifecycle_admits(reach, bits, end);
+        assert(lists == ends);
+    }
+}
+
+/// Nobody seals a database for good without naming the children that take its rows.
+pub fn nobody_seals_a_terminal_without_children() {
+    let access = needed(Verb::SealTerminal);
+    assert(access is None);
+}
+
+}

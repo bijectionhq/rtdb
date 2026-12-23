@@ -48,6 +48,9 @@ use crate::protocol::{
 };
 use crate::cell::heads::route::{BoundHeads, NodeHeads};
 use crate::cell::lifecycle::{BoundLifecycle, PoolLifecycle};
+use call_step::{Carriage, CellCall, ToCapability, carriage, to_capability};
+
+mod call_step;
 
 /// The largest request or reply message the service decodes or encodes.
 pub const MAX_MESSAGE_BYTES: usize = crate::protocol::change_feed::MAX_GRPC_MESSAGE_BYTES;
@@ -90,21 +93,53 @@ impl NamedService for CellService {
     const NAME: &'static str = cell_paths::SERVICE;
 }
 
+/// The call that a gRPC path names.
+fn cell_call(path: &str) -> Option<CellCall> {
+    Some(match path {
+        cell_paths::WATCH_SESSION => CellCall::WatchSession,
+        cell_paths::HEADS => CellCall::Heads,
+        cell_paths::SEALS_AFTER => CellCall::SealsAfter,
+        cell_paths::RESTORE_CHAIN => CellCall::RestoreChain,
+        cell_paths::FORK_FILTER_OPENING => CellCall::ForkFilterOpening,
+        cell_paths::GRANT_ROOTS => CellCall::GrantRoots,
+        cell_paths::ROTATE_GRANT_ROOT => CellCall::RotateGrantRoot,
+        cell_paths::FEED_POSITION => CellCall::FeedPosition,
+        cell_paths::POOL_WATCH => CellCall::PoolWatch,
+        cell_paths::POOL_HEAD_REPLAY => CellCall::PoolHeadReplay,
+        cell_paths::ARMED_DEADLINES => CellCall::ArmedDeadlines,
+        cell_paths::PENDING_OWNER_COUNTER_WAKES => CellCall::PendingOwnerCounterWakes,
+        cell_paths::FIRED_DEADLINES => CellCall::FiredDeadlines,
+        cell_paths::SERVING_SCOPE => CellCall::ServingScope,
+        cell_paths::WRITER_CONTINUATION => CellCall::WriterContinuation,
+        cell_paths::ROUTE => CellCall::Route,
+        cell_paths::ROUTE_CHANGES => CellCall::RouteChanges,
+        cell_paths::ROUTE_SNAPSHOT => CellCall::RouteSnapshot,
+        cell_paths::POOL_ENVELOPE => CellCall::PoolEnvelope,
+        cell_paths::CONFIRM_SCOPES => CellCall::ConfirmScopes,
+        cell_paths::CREATE => CellCall::Create,
+        cell_paths::DROP => CellCall::Drop,
+        cell_paths::FORK => CellCall::Fork,
+        cell_paths::DISCARD_FORK => CellCall::DiscardFork,
+        cell_paths::ATTACH => CellCall::Attach,
+        cell_paths::RESTORE => CellCall::Restore,
+        cell_paths::SEAL_TERMINAL => CellCall::SealTerminal,
+        cell_paths::SUSPEND => CellCall::Suspend,
+        cell_paths::READ_SUSPENSION => CellCall::ReadSuspension,
+        cell_paths::LIST_FORKS => CellCall::ListForks,
+        cell_paths::RESUME => CellCall::Resume,
+        cell_paths::READ_LOSS_HOLDS => CellCall::ReadLossHolds,
+        cell_paths::DECIDE_LOSS_HOLDS => CellCall::DecideLossHolds,
+        _ => return None,
+    })
+}
+
 impl AdmittedRoutes for CellService {
     fn route(path: &str) -> Option<Route> {
-        match path {
-            cell_paths::WATCH_SESSION => Some(Route::Watch),
-            cell_paths::GRANT_ROOTS => Some(Route::Public),
-            cell_paths::ROTATE_GRANT_ROOT => Some(Route::Public),
-            cell_paths::HEADS | cell_paths::SEALS_AFTER | cell_paths::RESTORE_CHAIN | cell_paths::FORK_FILTER_OPENING
-            | cell_paths::FEED_POSITION | cell_paths::POOL_WATCH | cell_paths::POOL_HEAD_REPLAY
-            | cell_paths::ARMED_DEADLINES | cell_paths::PENDING_OWNER_COUNTER_WAKES | cell_paths::FIRED_DEADLINES | cell_paths::SERVING_SCOPE | cell_paths::WRITER_CONTINUATION | cell_paths::ROUTE | cell_paths::ROUTE_CHANGES | cell_paths::ROUTE_SNAPSHOT | cell_paths::POOL_ENVELOPE | cell_paths::CONFIRM_SCOPES | cell_paths::CREATE
-            | cell_paths::DROP
-            | cell_paths::FORK | cell_paths::DISCARD_FORK | cell_paths::ATTACH | cell_paths::RESTORE
-            | cell_paths::SEAL_TERMINAL | cell_paths::SUSPEND | cell_paths::READ_SUSPENSION | cell_paths::LIST_FORKS | cell_paths::RESUME
-            | cell_paths::READ_LOSS_HOLDS | cell_paths::DECIDE_LOSS_HOLDS => Some(Route::Ordinary),
-            _ => None,
-        }
+        Some(match carriage(cell_call(path)?) {
+            Carriage::Watch => Route::Watch,
+            Carriage::Public => Route::Public,
+            Carriage::Ordinary => Route::Ordinary,
+        })
     }
 
     fn refusal(_path: &str, status: Status) -> Status {
@@ -137,22 +172,13 @@ fn lifecycle_effect(verb: Verb) -> RefusalEffect {
     if verb.is_mutating() { RefusalEffect::MayHaveApplied } else { RefusalEffect::NotApplied }
 }
 
-/// The directory and watch entry points use Read except for the pool envelope, which any capability of the cell may
-/// read. Configured principals are authorized by the directory routes.
-fn capability_admits(admitted: &Admitted, verb: Verb) -> Result<(), Status> {
+/// What the call asks of a capability, before the request is read. The directory routes check a configured principal.
+fn capability_admits(admitted: &Admitted, call: CellCall) -> Result<(), Status> {
     let Some(capability) = admitted.principal().capability() else { return Ok(()) };
-    match verb {
-        Verb::PoolEnvelope => Ok(()),
-        Verb::PoolWatch | Verb::PoolHeadReplay | Verb::ArmedDeadlines | Verb::PendingOwnerCounterWakes | Verb::FiredDeadlines | Verb::FeedPosition | Verb::WatchSession | Verb::SealsAfter
-        | Verb::ForkFilterOpening | Verb::ConfirmScopes | Verb::ServingScope | Verb::WriterContinuation | Verb::Route | Verb::RouteChanges | Verb::RouteSnapshot
-        | Verb::Heads => {
-            if capability.rights().contains(Right::Read) {
-                Ok(())
-            } else {
-                Err(forbidden_status("The capability does not grant read access"))
-            }
-        }
-        _ => Err(forbidden_status("The capability does not admit this cell call")),
+    match to_capability(call, capability.rights().contains(Right::Read)) {
+        ToCapability::Served => Ok(()),
+        ToCapability::NeedsRead => Err(forbidden_status("The capability does not grant read access")),
+        ToCapability::Refused => Err(forbidden_status("The capability does not admit this cell call")),
     }
 }
 
@@ -191,7 +217,7 @@ impl CellService {
     /// The heads of up to 1024 databases, read from their directory head registers.
     async fn heads(&self, request: Request<proto::HeadsRequest>) -> Result<Response<proto::HeadsReply>, Status> {
         let admitted = Admitted::of(&request)?;
-        capability_admits(&admitted, Verb::Heads)?;
+        capability_admits(&admitted, CellCall::Heads)?;
         let body = request.into_inner();
         let _charged = charge(admitted.memory(), body.encoded_len(), 32)?;
         let backend = self.directory(&admitted, body.writer_epoch)?;
@@ -201,7 +227,7 @@ impl CellService {
     /// The seals of one database after a cut.
     async fn seals_after(&self, request: Request<proto::SealsAfterRequest>) -> Result<Response<proto::SealsAfterReply>, Status> {
         let admitted = Admitted::of(&request)?;
-        capability_admits(&admitted, Verb::SealsAfter)?;
+        capability_admits(&admitted, CellCall::SealsAfter)?;
         let body = request.into_inner();
         let _charged = charge(admitted.memory(), body.encoded_len(), 32)?;
         let backend = self.directory(&admitted, body.writer_epoch)?;
@@ -211,7 +237,7 @@ impl CellService {
     /// One page of a database's authenticated restore chain.
     async fn restore_chain(&self, request: Request<proto::RestoreChainRequest>) -> Result<Response<proto::RestoreChainReply>, Status> {
         let admitted = Admitted::of(&request)?;
-        capability_admits(&admitted, Verb::RestoreChain)?;
+        capability_admits(&admitted, CellCall::RestoreChain)?;
         let body = request.into_inner();
         let _charged = charge(admitted.memory(), body.encoded_len(), 32)?;
         let backend = self.directory(&admitted, body.writer_epoch)?;
@@ -221,7 +247,7 @@ impl CellService {
     /// The opening of a fork's filter.
     async fn fork_filter_opening(&self, request: Request<proto::ForkFilterOpeningRequest>) -> Result<Response<proto::ForkFilterOpeningReply>, Status> {
         let admitted = Admitted::of(&request)?;
-        capability_admits(&admitted, Verb::ForkFilterOpening)?;
+        capability_admits(&admitted, CellCall::ForkFilterOpening)?;
         let body = request.into_inner();
         let _charged = charge(admitted.memory(), body.encoded_len(), 32)?;
         let backend = self.directory(&admitted, body.writer_epoch)?;
@@ -231,7 +257,7 @@ impl CellService {
     /// The pool feed's current position over the requested intervals.
     async fn feed_position(&self, request: Request<proto::FeedPositionRequest>) -> Result<Response<proto::FeedPositionReply>, Status> {
         let admitted = Admitted::of(&request)?;
-        capability_admits(&admitted, Verb::FeedPosition)?;
+        capability_admits(&admitted, CellCall::FeedPosition)?;
         let body = request.into_inner();
         let _charged = charge(admitted.memory(), body.encoded_len(), 32)?;
         let backend = self.directory(&admitted, body.writer_epoch)?;
@@ -241,7 +267,7 @@ impl CellService {
     /// One poll of the pool feed.
     async fn pool_watch(&self, request: Request<proto::PoolWatchRequest>) -> Result<Response<proto::PoolWatchReply>, Status> {
         let admitted = Admitted::of(&request)?;
-        capability_admits(&admitted, Verb::PoolWatch)?;
+        capability_admits(&admitted, CellCall::PoolWatch)?;
         let body = request.into_inner();
         let _charged = charge(admitted.memory(), body.encoded_len(), 32)?;
         let backend = self.directory(&admitted, body.writer_epoch)?;
@@ -251,7 +277,7 @@ impl CellService {
     /// One page of a replay of the pool's retained head transitions.
     async fn pool_head_replay(&self, request: Request<proto::PoolHeadReplayRequest>) -> Result<Response<proto::PoolHeadReplayReply>, Status> {
         let admitted = Admitted::of(&request)?;
-        capability_admits(&admitted, Verb::PoolHeadReplay)?;
+        capability_admits(&admitted, CellCall::PoolHeadReplay)?;
         let body = request.into_inner();
         let _charged = charge(admitted.memory(), body.encoded_len(), 32)?;
         let backend = self.directory(&admitted, body.writer_epoch)?;
@@ -261,7 +287,7 @@ impl CellService {
     /// One page of the pool's armed row deadlines.
     async fn armed_deadlines(&self, request: Request<proto::ArmedDeadlinesRequest>) -> Result<Response<proto::ArmedDeadlinesReply>, Status> {
         let admitted = Admitted::of(&request)?;
-        capability_admits(&admitted, Verb::ArmedDeadlines)?;
+        capability_admits(&admitted, CellCall::ArmedDeadlines)?;
         let body = request.into_inner();
         let _charged = charge(admitted.memory(), body.encoded_len(), 32)?;
         let backend = self.directory(&admitted, body.writer_epoch)?;
@@ -272,7 +298,7 @@ impl CellService {
         &self, request: Request<proto::PendingOwnerCounterWakesRequest>,
     ) -> Result<Response<proto::PendingOwnerCounterWakesPage>, Status> {
         let admitted = Admitted::of(&request)?;
-        capability_admits(&admitted, Verb::PendingOwnerCounterWakes)?;
+        capability_admits(&admitted, CellCall::PendingOwnerCounterWakes)?;
         let body = request.into_inner();
         if body.writer_epoch == 0 || body.continuation.len() > rtdb_database::read_tokens::MAX_OWNER_COUNTER_CURSOR_BYTES {
             return Err(rtdb_adapter_api::status::invalid_request_status("Invalid owner counter wake scope or cursor"));
@@ -288,7 +314,7 @@ impl CellService {
     /// One page of the pool's fired, unclaimed row deadlines.
     async fn fired_deadlines(&self, request: Request<proto::FiredDeadlinesRequest>) -> Result<Response<proto::FiredDeadlinesReply>, Status> {
         let admitted = Admitted::of(&request)?;
-        capability_admits(&admitted, Verb::FiredDeadlines)?;
+        capability_admits(&admitted, CellCall::FiredDeadlines)?;
         let body = request.into_inner();
         let _charged = charge(admitted.memory(), body.encoded_len(), 32)?;
         let backend = self.directory(&admitted, body.writer_epoch)?;
@@ -298,7 +324,7 @@ impl CellService {
     /// One database's serving scope.
     async fn serving_scope(&self, request: Request<proto::ServingScopeRequest>) -> Result<Response<proto::ServingScopeReply>, Status> {
         let admitted = Admitted::of(&request)?;
-        capability_admits(&admitted, Verb::ServingScope)?;
+        capability_admits(&admitted, CellCall::ServingScope)?;
         let body = request.into_inner();
         let _charged = charge(admitted.memory(), body.encoded_len(), 32)?;
         let backend = self.directory(&admitted, body.writer_epoch)?;
@@ -311,7 +337,7 @@ impl CellService {
         &self, request: Request<proto::WriterContinuationRequest>,
     ) -> Result<Response<proto::WriterContinuationReply>, Status> {
         let admitted = Admitted::of(&request)?;
-        capability_admits(&admitted, Verb::WriterContinuation)?;
+        capability_admits(&admitted, CellCall::WriterContinuation)?;
         let body = request.into_inner();
         let _charged = charge(admitted.memory(), body.encoded_len(), 32)?;
         let backend = self.directory(&admitted, None)?;
@@ -321,7 +347,7 @@ impl CellService {
     /// Where one database lives: its pool and route generation, from the cell's route register.
     async fn database_route(&self, request: Request<proto::RouteRequest>) -> Result<Response<proto::RouteReply>, Status> {
         let admitted = Admitted::of(&request)?;
-        capability_admits(&admitted, Verb::Route)?;
+        capability_admits(&admitted, CellCall::Route)?;
         let body = request.into_inner();
         let _charged = charge(admitted.memory(), body.encoded_len(), 32)?;
         let backend = self.directory(&admitted, None)?;
@@ -331,7 +357,7 @@ impl CellService {
     /// The serving pool's limits and headroom, under any capability of the cell; bound to no writer epoch.
     async fn pool_envelope(&self, request: Request<proto::PoolEnvelopeRequest>) -> Result<Response<proto::PoolEnvelopeReply>, Status> {
         let admitted = Admitted::of(&request)?;
-        capability_admits(&admitted, Verb::PoolEnvelope)?;
+        capability_admits(&admitted, CellCall::PoolEnvelope)?;
         let body = request.into_inner();
         let _charged = charge(admitted.memory(), body.encoded_len(), 32)?;
         let backend = self.directory(&admitted, None)?;
@@ -341,7 +367,7 @@ impl CellService {
     /// One pool's route changes after an exclusive pool-local cursor, under Read on the cell.
     async fn route_changes(&self, request: Request<proto::RouteChangesRequest>) -> Result<Response<proto::RouteChangesReply>, Status> {
         let admitted = Admitted::of(&request)?;
-        capability_admits(&admitted, Verb::RouteChanges)?;
+        capability_admits(&admitted, CellCall::RouteChanges)?;
         let body = request.into_inner();
         let _charged = charge(admitted.memory(), body.encoded_len(), 32)?;
         let backend = self.directory(&admitted, None)?;
@@ -351,7 +377,7 @@ impl CellService {
     /// One page of routes in the selected pool, under Read on the cell.
     async fn route_snapshot(&self, request: Request<proto::RouteSnapshotRequest>) -> Result<Response<proto::RouteSnapshotReply>, Status> {
         let admitted = Admitted::of(&request)?;
-        capability_admits(&admitted, Verb::RouteSnapshot)?;
+        capability_admits(&admitted, CellCall::RouteSnapshot)?;
         let body = request.into_inner();
         let _charged = charge(admitted.memory(), body.encoded_len(), 32)?;
         let backend = self.directory(&admitted, None)?;
@@ -361,7 +387,7 @@ impl CellService {
     /// Up to 1024 databases' serving scopes.
     async fn confirm_scopes(&self, request: Request<proto::ConfirmScopesRequest>) -> Result<Response<proto::ConfirmScopesReply>, Status> {
         let admitted = Admitted::of(&request)?;
-        capability_admits(&admitted, Verb::ConfirmScopes)?;
+        capability_admits(&admitted, CellCall::ConfirmScopes)?;
         let body = request.into_inner();
         let _charged = charge(admitted.memory(), body.encoded_len(), 32)?;
         let backend = self.directory(&admitted, body.writer_epoch)?;
@@ -436,7 +462,7 @@ impl CellService {
         &self, request: Request<Streaming<proto::WatchSessionRequest>>,
     ) -> Result<Response<Replies<proto::WatchSessionReply>>, Status> {
         let admitted = Admitted::of(&request)?;
-        capability_admits(&admitted, Verb::WatchSession)?;
+        capability_admits(&admitted, CellCall::WatchSession)?;
         let route = Arc::clone(self.0.routes.heads.as_ref()
             .ok_or_else(|| unsupported_status("cell.watch", "The watch session is not served on this listener"))?);
         let memory = watch_memory(admitted.memory());
@@ -554,79 +580,81 @@ impl CellService {
         if let Err(status) = refuse_served_revision(request.headers()) {
             return Box::pin(async move { Ok(status.into_http()) });
         }
+        let Some(call) = cell_call(request.uri().path()) else {
+            return Box::pin(async move { Ok(unimplemented()) });
+        };
         let service = self.clone();
-        match request.uri().path() {
-            cell_paths::WATCH_SESSION => streaming_route!(
+        match call {
+            CellCall::WatchSession => streaming_route!(
                 streaming, request, move |request: Request<Streaming<proto::WatchSessionRequest>>| async move { service.watch_session(request).await },
                 ProstCodec::default(), Some(crate::protocol::watch::MAX_WATCH_COMMAND_BYTES), Some(MAX_MESSAGE_BYTES)
             ),
-            cell_paths::HEADS => unary_route!(service, request, heads, proto::HeadsRequest, proto::HeadsReply),
-            cell_paths::SEALS_AFTER => unary_route!(service, request, seals_after, proto::SealsAfterRequest, proto::SealsAfterReply),
-            cell_paths::RESTORE_CHAIN => {
+            CellCall::Heads => unary_route!(service, request, heads, proto::HeadsRequest, proto::HeadsReply),
+            CellCall::SealsAfter => unary_route!(service, request, seals_after, proto::SealsAfterRequest, proto::SealsAfterReply),
+            CellCall::RestoreChain => {
                 unary_route!(service, request, restore_chain, proto::RestoreChainRequest, proto::RestoreChainReply)
             }
-            cell_paths::FORK_FILTER_OPENING => {
+            CellCall::ForkFilterOpening => {
                 unary_route!(service, request, fork_filter_opening, proto::ForkFilterOpeningRequest, proto::ForkFilterOpeningReply)
             }
-            cell_paths::GRANT_ROOTS => unary_route!(service, request, grant_roots, proto::GrantRootsRequest, proto::GrantRootsReply),
-            cell_paths::ROTATE_GRANT_ROOT => unary_route!(service, request, rotate_grant_root, proto::RotateGrantRootRequest, proto::RotateGrantRootReply),
-            cell_paths::FEED_POSITION => {
+            CellCall::GrantRoots => unary_route!(service, request, grant_roots, proto::GrantRootsRequest, proto::GrantRootsReply),
+            CellCall::RotateGrantRoot => unary_route!(service, request, rotate_grant_root, proto::RotateGrantRootRequest, proto::RotateGrantRootReply),
+            CellCall::FeedPosition => {
                 unary_route!(service, request, feed_position, proto::FeedPositionRequest, proto::FeedPositionReply)
             }
-            cell_paths::POOL_WATCH => unary_route!(service, request, pool_watch, proto::PoolWatchRequest, proto::PoolWatchReply),
-            cell_paths::POOL_HEAD_REPLAY => {
+            CellCall::PoolWatch => unary_route!(service, request, pool_watch, proto::PoolWatchRequest, proto::PoolWatchReply),
+            CellCall::PoolHeadReplay => {
                 unary_route!(service, request, pool_head_replay, proto::PoolHeadReplayRequest, proto::PoolHeadReplayReply)
             }
-            cell_paths::ARMED_DEADLINES => {
+            CellCall::ArmedDeadlines => {
                 unary_route!(service, request, armed_deadlines, proto::ArmedDeadlinesRequest, proto::ArmedDeadlinesReply)
             }
-            cell_paths::PENDING_OWNER_COUNTER_WAKES => unary_route!(
+            CellCall::PendingOwnerCounterWakes => unary_route!(
                 service, request, pending_owner_counter_wakes, proto::PendingOwnerCounterWakesRequest, proto::PendingOwnerCounterWakesPage
             ),
-            cell_paths::FIRED_DEADLINES => {
+            CellCall::FiredDeadlines => {
                 unary_route!(service, request, fired_deadlines, proto::FiredDeadlinesRequest, proto::FiredDeadlinesReply)
             }
-            cell_paths::SERVING_SCOPE => {
+            CellCall::ServingScope => {
                 unary_route!(service, request, serving_scope, proto::ServingScopeRequest, proto::ServingScopeReply)
             }
-            cell_paths::WRITER_CONTINUATION => unary_route!(
+            CellCall::WriterContinuation => unary_route!(
                 service, request, writer_continuation, proto::WriterContinuationRequest, proto::WriterContinuationReply
             ),
-            cell_paths::ROUTE => unary_route!(service, request, database_route, proto::RouteRequest, proto::RouteReply),
-            cell_paths::ROUTE_CHANGES => {
+            CellCall::Route => unary_route!(service, request, database_route, proto::RouteRequest, proto::RouteReply),
+            CellCall::RouteChanges => {
                 unary_route!(service, request, route_changes, proto::RouteChangesRequest, proto::RouteChangesReply)
             }
-            cell_paths::ROUTE_SNAPSHOT => {
+            CellCall::RouteSnapshot => {
                 unary_route!(service, request, route_snapshot, proto::RouteSnapshotRequest, proto::RouteSnapshotReply)
             }
-            cell_paths::POOL_ENVELOPE => {
+            CellCall::PoolEnvelope => {
                 unary_route!(service, request, pool_envelope, proto::PoolEnvelopeRequest, proto::PoolEnvelopeReply)
             }
-            cell_paths::CONFIRM_SCOPES => {
+            CellCall::ConfirmScopes => {
                 unary_route!(service, request, confirm_scopes, proto::ConfirmScopesRequest, proto::ConfirmScopesReply)
             }
-            cell_paths::CREATE => unary_route!(service, request, create, proto::CreateRequest, proto::CreateReply, crate::protocol::decode::data::CheckedRequestCodec::default()),
-            cell_paths::DROP => unary_route!(service, request, drop_database, proto::DropRequest, proto::DropReply),
-            cell_paths::FORK => unary_route!(service, request, fork, proto::ForkRequest, proto::ForkReply, crate::protocol::decode::data::CheckedRequestCodec::default()),
-            cell_paths::DISCARD_FORK => unary_route!(service, request, discard_fork, proto::ForkRequest, proto::ForkDiscardReply, crate::protocol::decode::data::CheckedRequestCodec::default()),
-            cell_paths::ATTACH => unary_route!(service, request, attach, proto::AttachRequest, proto::AttachReply),
-            cell_paths::RESTORE => unary_route!(service, request, restore, proto::RestoreRequest, proto::RestoreReply, crate::protocol::decode::data::CheckedRequestCodec::default()),
-            cell_paths::SEAL_TERMINAL => {
+            CellCall::Create => unary_route!(service, request, create, proto::CreateRequest, proto::CreateReply, crate::protocol::decode::data::CheckedRequestCodec::default()),
+            CellCall::Drop => unary_route!(service, request, drop_database, proto::DropRequest, proto::DropReply),
+            CellCall::Fork => unary_route!(service, request, fork, proto::ForkRequest, proto::ForkReply, crate::protocol::decode::data::CheckedRequestCodec::default()),
+            CellCall::DiscardFork => unary_route!(service, request, discard_fork, proto::ForkRequest, proto::ForkDiscardReply, crate::protocol::decode::data::CheckedRequestCodec::default()),
+            CellCall::Attach => unary_route!(service, request, attach, proto::AttachRequest, proto::AttachReply),
+            CellCall::Restore => unary_route!(service, request, restore, proto::RestoreRequest, proto::RestoreReply, crate::protocol::decode::data::CheckedRequestCodec::default()),
+            CellCall::SealTerminal => {
                 unary_route!(service, request, seal_terminal, proto::SealTerminalRequest, proto::SealTerminalReply)
             }
-            cell_paths::SUSPEND => unary_route!(service, request, suspend, proto::SuspendRequest, proto::SuspendReply),
-            cell_paths::READ_SUSPENSION => {
+            CellCall::Suspend => unary_route!(service, request, suspend, proto::SuspendRequest, proto::SuspendReply),
+            CellCall::ReadSuspension => {
                 unary_route!(service, request, read_suspension, proto::ReadSuspensionRequest, proto::ReadSuspensionReply)
             }
-            cell_paths::LIST_FORKS => unary_route!(service, request, list_forks, proto::ListForksRequest, proto::ListForksReply),
-            cell_paths::RESUME => unary_route!(service, request, resume, proto::ResumeRequest, proto::ResumeReply),
-            cell_paths::READ_LOSS_HOLDS => {
+            CellCall::ListForks => unary_route!(service, request, list_forks, proto::ListForksRequest, proto::ListForksReply),
+            CellCall::Resume => unary_route!(service, request, resume, proto::ResumeRequest, proto::ResumeReply),
+            CellCall::ReadLossHolds => {
                 unary_route!(service, request, read_loss_holds, proto::ReadLossHoldsRequest, proto::LossHoldsReply)
             }
-            cell_paths::DECIDE_LOSS_HOLDS => {
+            CellCall::DecideLossHolds => {
                 unary_route!(service, request, decide_loss_holds, proto::DecideLossHoldsRequest, proto::LossHoldsReply)
             }
-            _ => Box::pin(async move { Ok(unimplemented()) }),
         }
     }
 }

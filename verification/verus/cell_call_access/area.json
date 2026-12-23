@@ -1,0 +1,147 @@
+{
+  "summary": "Who gets which call of the Cell service. A capability without Read gets only the envelope of its pool, none gets the chain of restores, and only the public root set and its rotation need no credential. A hosted lifecycle verb is served without a further check only under its access and over what the grant covers, and Read with Write orders nothing. The checks take only facts of the caller, so a refusal tells of no database. That each handler asks the table for its own call, and that a copy under Shape alone is checked at its parent, is read from the source.",
+  "caller_sources": [
+    "rust/crates/adapter-server/src/cell/service.rs",
+    "rust/crates/adapter-server/src/cell/lifecycle.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::call_step::open_to": "rust/crates/adapter-server/src/cell/service/call_step.rs",
+    "proof::call_step::carriage": "rust/crates/adapter-server/src/cell/service/call_step.rs",
+    "proof::call_step::to_capability": "rust/crates/adapter-server/src/cell/service/call_step.rs",
+    "proof::verb_step::needed": "rust/crates/adapter-server/src/cell/lifecycle/verb_step.rs",
+    "proof::verb_step::gate": "rust/crates/adapter-server/src/cell/lifecycle/verb_step.rs",
+    "proof::verb_step::copies_to_fresh_audience": "rust/crates/adapter-server/src/cell/lifecycle/verb_step.rs",
+    "proof::laws::a_capability_without_read_gets_only_the_envelope": "verification/verus/cell_call_access/laws.rs",
+    "proof::laws::no_capability_reads_a_restore_chain": "verification/verus/cell_call_access/laws.rs",
+    "proof::laws::only_the_root_set_and_its_rotation_are_public": "verification/verus/cell_call_access/laws.rs",
+    "proof::laws::a_lifecycle_order_is_not_judged_as_a_read": "verification/verus/cell_call_access/laws.rs",
+    "proof::laws::a_served_verb_has_its_access": "verification/verus/cell_call_access/laws.rs",
+    "proof::laws::a_reader_and_writer_orders_nothing": "verification/verus/cell_call_access/laws.rs",
+    "proof::laws::who_drops_a_database_lists_its_forks": "verification/verus/cell_call_access/laws.rs",
+    "proof::laws::nobody_seals_a_terminal_without_children": "verification/verus/cell_call_access/laws.rs"
+  },
+  "controls": {
+    "a_capability_reads_a_restore_chain": {
+      "defect": "Any capability is served what asks for Read.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/service/call_step.rs",
+          "find": "if reads { ToCapability::Served } else { ToCapability::NeedsRead }",
+          "replace": "ToCapability::Served"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/service/call_step.rs",
+          "function": "to_capability",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_heads_are_public": {
+      "defect": "The heads of databases are read without a credential.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/service/call_step.rs",
+          "find": "        (_, OpenTo::Anybody) => Carriage::Public,",
+          "replace": "        (_, OpenTo::Anybody | OpenTo::Readers) => Carriage::Public,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/service/call_step.rs",
+          "function": "carriage",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_drop_is_admitted_like_a_copy": {
+      "defect": "A grant that only shapes gets a Drop past the first check.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/lifecycle/verb_step.rs",
+          "find": "        Verb::Fork | Verb::DiscardFork | Verb::CopyAttach => if holds",
+          "replace": "        Verb::Fork | Verb::DiscardFork | Verb::CopyAttach | Verb::Drop => if holds"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/lifecycle/verb_step.rs",
+          "function": "gate",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_shaper_suspends": {
+      "defect": "A suspension asks for the access of a fork.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/lifecycle/verb_step.rs",
+          "find": "        Verb::Suspend => Some(AccessVerb::Suspend),\n        // The list",
+          "replace": "        Verb::Suspend => Some(AccessVerb::Fork),\n        // The list"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/lifecycle/verb_step.rs",
+          "function": "needed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_shaper_lists_the_forks": {
+      "defect": "The read of a suspension and the list of forks ask for the access of a fork.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/lifecycle/verb_step.rs",
+          "find": "        Verb::ReadSuspension | Verb::ListForks => Some(AccessVerb::ReadSuspension),\n        Verb::Resume => Some(AccessVerb::Resume),\n        // A Drop",
+          "replace": "        Verb::ReadSuspension | Verb::ListForks => Some(AccessVerb::Fork),\n        Verb::Resume => Some(AccessVerb::Resume),\n        // A Drop"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/lifecycle/verb_step.rs",
+          "function": "needed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_shaper_resumes": {
+      "defect": "The end of a suspension asks for the access of a fork.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/lifecycle/verb_step.rs",
+          "find": "        Verb::Resume => Some(AccessVerb::Resume),\n        // A Drop",
+          "replace": "        Verb::Resume => Some(AccessVerb::Fork),\n        // A Drop"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/lifecycle/verb_step.rs",
+          "function": "needed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_restricted_reader_copies": {
+      "defect": "A caller that sees only some rows gives all of them to another audience.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/lifecycle/verb_step.rs",
+          "find": "    grant.reads && grant.every_row && grant.exports && grant.export_access\n}",
+          "replace": "    grant.reads && grant.exports && grant.export_access\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/lifecycle/verb_step.rs",
+          "function": "copies_to_fresh_audience",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

@@ -149,7 +149,7 @@ class ProtocolsShellTests(ShellCase):
             ("the two Attach dispositions are mutually exclusive",
              "request.tenant_disposition.is_none() || request.fresh_tenant_disposition.is_none()", "true"),
             ("first attachment requires explicit Export before resolving a fresh source",
-             "!capability.held_rights().contains(rtdb_auth::Right::Export)", "!capability.held_rights().contains(rtdb_auth::Right::Read)"),
+             "exports: capability.held_rights().contains(rtdb_auth::Right::Export)", "exports: capability.held_rights().contains(rtdb_auth::Right::Read)"),
             ("Control verifies the source route and signed chain before admitting Export",
              "current.admit(&chain, subject_key, now)", "current.admit_unchecked(&chain, subject_key, now)"),
             ("Control admits the relayed chain only for the key whose consent names exactly this publication",
@@ -271,8 +271,8 @@ class ProtocolsShellTests(ShellCase):
             self.check_rejected_replacements(shell, law, original, mutants)
         for path in ("SET_CELL_ACCOUNT", "GET_CELL_ACCOUNT", "LIST_CELL_ACCOUNTS"):
             self.check_forbidden_replacements(shell, "the pool cell service never routes cell account operations",
-                "cell_paths::GRANT_ROOTS => Some(Route::Public)",
-                (f"cell_paths::GRANT_ROOTS | cell_paths::{path} => Some(Route::Public)",))
+                "cell_paths::GRANT_ROOTS => CellCall::GrantRoots,",
+                (f"cell_paths::GRANT_ROOTS | cell_paths::{path} => CellCall::GrantRoots,",))
 
     def test_feed_hold_renewal_cannot_ignore_the_requested_deadline(self):
         self.check_rejected_replacements(
@@ -472,8 +472,8 @@ class ProtocolsShellTests(ShellCase):
             self.check_rejected_replacements(shell, law, original, replacements)
         self.check_rejected_replacements(
             shell, "the grant root set is public verification material: its route reads no credential and its handler no principal",
-            "cell_paths::GRANT_ROOTS => Some(Route::Public),",
-            ("cell_paths::GRANT_ROOTS => Some(Route::Ordinary),",))
+            "cell_paths::GRANT_ROOTS => CellCall::GrantRoots,",
+            ("cell_paths::GRANT_ROOTS => CellCall::Heads,",))
         grant_roots = (
             "async fn grant_roots(&self, request: Request<proto::GrantRootsRequest>) -> Result<Response<proto::GrantRootsReply>, Status> {"
             "\n        let call = PublicCall::of(&request)?;\n        let body"
@@ -481,7 +481,7 @@ class ProtocolsShellTests(ShellCase):
         self.check_rejected_replacements(
             shell, "the grant root set is public verification material: its route reads no credential and its handler no principal",
             grant_roots,
-            (grant_roots.replace("PublicCall::of(&request)?;", "Admitted::of(&request)?;\n        capability_admits(&call, Verb::GrantRoots)?;"),))
+            (grant_roots.replace("PublicCall::of(&request)?;", "Admitted::of(&request)?;\n        capability_admits(&call, CellCall::GrantRoots)?;"),))
         self.check_rejected_replacements(
             shell, "grant roots passes the decoded pool to the public directory",
             "heads.grant_roots(&pool)", ('heads.grant_roots(&rtdb_cell::records::Pool::new("other"))',))

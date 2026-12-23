@@ -1,8 +1,11 @@
 mod hosted;
 mod loss_holds;
+mod verb_step;
 
 use hosted::LifecycleApi;
 pub(crate) use loss_holds::{LossHoldsOrder, LossHoldsQuestion};
+pub use verb_step::Verb;
+use verb_step::{FreshCopy, Gate, copies_to_fresh_audience, gate, needed};
 use crate::protocol::decode::cell::{hold_decision, DecodedAttach, DecodedCreate, DecodedDrop, DecodedFork, DecodedListForks, DecodedReadSuspension, DecodedRestore, DecodedResume, DecodedSealTerminal, DecodedSuspend};
 
 use std::{fmt, sync::Arc};
@@ -13,29 +16,12 @@ use rtdb_cell::lifecycle::desk::{CallerScope, LifecycleDesk};
 use rtdb_cell_records::records::Pool;
 use logkeeper_contract::effects::WallClock;
 use rtdb_wire::admin::v1 as admin;
-use rtdb_trust::{access::AccessVerb, trust_roots::AdmittedCapability};
+use rtdb_trust::trust_roots::AdmittedCapability;
 use rtdb_value::error::{Anomaly, BusyKind, IncorrectKind, Kind, NotFoundKind, Result};
 
 use crate::protocol::proto::refusal::Reason;
 use crate::protocol::proto::{self, Empty};
 use crate::protocol::{Outcome as Reply, SuspensionRead, lifecycle::{refusal, unavailable}};
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Verb {
-    Create,
-    Drop,
-    Fork,
-    DiscardFork,
-    Attach,
-    CopyAttach,
-    Restore,
-    SealTerminal,
-    Split,
-    Suspend,
-    ReadSuspension,
-    ListForks,
-    Resume,
-}
 
 /// A lifecycle request mapped onto `LifecycleRequest` or `LifecycleRead` by [`LifecycleApi`].
 #[derive(Clone, Debug, PartialEq)]
@@ -114,54 +100,35 @@ impl BoundLifecycle {
         self.api.replication
     }
 
-    fn admit(&self, verb: Verb) -> Reply<()> {
-        let needed = match verb {
-            Verb::Create => AccessVerb::Create,
-            Verb::Fork | Verb::DiscardFork | Verb::Attach | Verb::CopyAttach => AccessVerb::Fork,
-            Verb::Restore => AccessVerb::Restore,
-            Verb::Drop => AccessVerb::Drop,
-            Verb::Split => AccessVerb::Split,
-            Verb::Suspend => AccessVerb::Suspend,
-            Verb::ReadSuspension => AccessVerb::ReadSuspension,
-            // The list serves the Drop of the parent, as the read of its suspension does.
-            Verb::ListForks => AccessVerb::ReadSuspension,
-            Verb::Resume => AccessVerb::Resume,
-            // Refused to every caller. A Drop ends a database and carries the decision about its legal holds, and this order
-            // carries none.
-            Verb::SealTerminal => return Err(Reason::Forbidden(Empty {})),
-        };
-        let Some(capability) = &self.capability else {
-            return Ok(());
-        };
-        match capability.admits_lifecycle(needed, self.wall.now()) {
-            Ok(true) => Ok(()),
-            // Shape alone copies a database that the grant covers, under the Export right. `run` checks that right at the parent
-            // which the fork names. Only Control can resolve the prepared parent of a fresh Attach.
-            Ok(false) if matches!(verb, Verb::Fork | Verb::DiscardFork | Verb::CopyAttach)
-                && capability.access().is_some_and(|access| access.admits(needed)) => Ok(()),
-            // This tells of the grant alone. The caller may have lost Recover after it gave the order, so it says nothing about
-            // an earlier attempt.
-            Ok(false) => Err(Reason::Forbidden(Empty {})),
-            Err(error) => Err(refusal(&error)),
+    /// Tells of the grant alone. The caller may have lost its access after it gave the order, so a refusal says nothing about an
+    /// earlier attempt, nor about any database.
+    fn admit(&self, verb: Verb) -> Reply<Gate> {
+        let Some(access) = needed(verb) else { return Err(Reason::Forbidden(Empty {})) };
+        let Some(capability) = &self.capability else { return Ok(Gate::Admitted) };
+        let covers = capability.admits_lifecycle(access, self.wall.now()).map_err(|error| refusal(&error))?;
+        let holds = capability.access().is_some_and(|held| held.admits(access));
+        match gate(verb, covers, holds) {
+            Gate::Refused => Err(Reason::Forbidden(Empty {})),
+            admitted => Ok(admitted),
         }
     }
 
     async fn run(&self, request: Request) -> Reply<Done> {
-        self.admit(request.verb())?;
+        let gate = self.admit(request.verb())?;
         if let Some(capability) = &self.capability {
-            if let Request::Fork(fork) | Request::DiscardFork(fork) = &request {
-                if !capability.admits_lifecycle(AccessVerb::Fork, self.wall.now()).map_err(|error| refusal(&error))? {
-                    self.api.authorize_copy_parent(capability, &self.creator, fork.parent).await?;
-                }
+            // Only Control can resolve the prepared parent of a fresh Attach.
+            if let (Gate::AtParent, Request::Fork(fork) | Request::DiscardFork(fork)) = (gate, &request) {
+                self.api.authorize_copy_parent(capability, &self.creator, fork.parent).await?;
             }
-            // A fresh audience is given rows that it could not read, so the caller reads all of them and exports them. An
-            // inherited audience only narrows the one of the source, and the answer names no row, so `admit` is enough for it.
+            // An inherited audience only narrows the one of the source, and the answer names no row, so `admit` is enough for it.
             if matches!(&request, Request::Attach(request) if matches!(&request.audience, crate::protocol::decode::cell::AttachAudience::Fresh { .. }))
-                && (!capability.rights().contains(rtdb_auth::Right::Read)
-                    || capability.reader_scope() != rtdb_value::labels::ReaderScope::Unrestricted
+                && !copies_to_fresh_audience(FreshCopy {
+                    reads: capability.rights().contains(rtdb_auth::Right::Read),
+                    every_row: capability.reader_scope() == rtdb_value::labels::ReaderScope::Unrestricted,
                     // Control decides a birth-gated Export at the exact source birth.
-                    || !capability.held_rights().contains(rtdb_auth::Right::Export)
-                    || !capability.access().is_some_and(rtdb_trust::access::Access::admits_copy_export))
+                    exports: capability.held_rights().contains(rtdb_auth::Right::Export),
+                    export_access: capability.access().is_some_and(rtdb_trust::access::Access::admits_copy_export),
+                })
             {
                 return Err(Reason::Forbidden(Empty {}));
             }
@@ -181,7 +148,7 @@ impl BoundLifecycle {
 
     pub fn refuse_decoding(&self, verb: Verb, error: &Anomaly) -> Reason {
         match self.admit(verb) {
-            Ok(()) => refusal(error),
+            Ok(_) => refusal(error),
             Err(reason) => reason,
         }
     }

@@ -556,8 +556,8 @@ class WriterShellTests(ShellCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
         self.check_forbidden_replacements(shell, "the pool cell service never routes the reservation limit edit",
-            "cell_paths::GRANT_ROOTS => Some(Route::Public)",
-            ("cell_paths::GRANT_ROOTS | cell_paths::SET_RESERVATION_LIMITS => Some(Route::Public)",))
+            "cell_paths::GRANT_ROOTS => CellCall::GrantRoots,",
+            ("cell_paths::GRANT_ROOTS | cell_paths::SET_RESERVATION_LIMITS => CellCall::GrantRoots,",))
 
     def test_placed_append_requires_verified_origin_and_current_authority(self):
         law = "the placed append updates the witness at the acknowledged end and checks that end"
