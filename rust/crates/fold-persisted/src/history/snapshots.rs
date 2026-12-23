@@ -36,7 +36,7 @@ use rtdb_value::labels::Visibility;
 use rtdb_history::history_pin::HistoryPinState;
 
 use super::erasure::open::{Entry as OpenEntry, Observation, OpenErases};
-use super::lineage::EvictedRestore;
+use super::lineage::{Caps, EvictedRestore};
 use super::{DeclaredSchema, Definitions, Erasure, HeadWitness, HeldScope, Lineage, Restore, Retention, TableSchema};
 
 /// The cut of an index head: the last transaction it folded. A root image records it beside the register snapshots,
