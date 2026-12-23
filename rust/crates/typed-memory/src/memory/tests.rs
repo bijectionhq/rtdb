@@ -9623,6 +9623,45 @@ fn a_new_place_ends_an_answer_over_every_place() {
 }
 
 #[test]
+fn each_page_operator_reaches_a_row_at_a_place_that_no_request_names() {
+    use rtdb_typed::read::operator_cases;
+
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    let def = operator_cases::definition(table());
+    apply(&mut db, 1, vec![Mutation::Define(def.clone())]);
+    let row = |id: u8, place: &[u8], expires| {
+        let Mutation::Put { table, mut row } = put(id, "fox", operator_cases::UNIT) else { unreachable!() };
+        row.place = place.to_vec();
+        row.expires = Some(Instant::At(expires));
+        for column in ["n", "unindexed"] { row.columns.insert(column.into(), Term::Value(Value::Int64(i64::from(id)))); }
+        Mutation::Put { table, row }
+    };
+    apply(&mut db, 2, vec![row(1, b"one", 900)]);
+    // The later place holds the row that expires first.
+    apply(&mut db, 3, vec![row(2, b"two", 800)]);
+    let answer = |query: &Query| {
+        let read = complete(db.read(std::slice::from_ref(query), None, &ReaderScope::Unrestricted, 1 << 20, Timestamp(4), None)).unwrap();
+        // The footprint of a ranked page names the places in another way, so only its rows are compared.
+        match &read.result.answers[0].answer {
+            Answer::Ranked(page) => format!("{:?}", page.rows),
+            answer => format!("{answer:?}"),
+        }
+    };
+    for case in operator_cases::cases(&def) {
+        assert_eq!(case.selected, Some(case.operator), "{:?}", case.query.shape);
+        let every = answer(&case.query);
+        if case.query.is_describe() { continue; }
+        let at = |places: &[&[u8]]| {
+            let mut query = case.query.clone();
+            query.predicate.places = places.iter().map(|place| place.to_vec()).collect();
+            answer(&query)
+        };
+        assert_eq!(every, at(&[b"one", b"two"]), "{}", case.operator);
+        assert_ne!(every, at(&[b"one"]), "{}", case.operator);
+    }
+}
+
+#[test]
 fn inherited_grouped_carries_use_the_ancestor_clock_and_survive_purge() {
     let mut root = MemoryDatabase::create([1; 16], [9; 32]);
     let Mutation::Define(mut def) = definition() else { unreachable!() };

@@ -68,6 +68,8 @@ mod empty_range;
 mod first_expiry;
 mod held;
 mod minimum;
+#[cfg(any(test, feature = "test-support"))]
+pub mod operator_cases;
 mod page_cuts;
 mod page_room;
 mod primary;
@@ -2119,6 +2121,7 @@ impl<'a> PageOperator<'a> {
 
     /// Whether a read of every place opens each place by its name, so that the places have to be found first. The other
     /// operators open the whole table or a whole index in one range, find places for themselves, or open nothing.
+    /// `operator_cases` holds a read of each operator, and a store tests that it reaches a row at each place.
     fn opens_found_places(&self) -> bool {
         match self {
             Self::Section | Self::Ordered(OrderedQuery::Rows(_)) => true,

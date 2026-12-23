@@ -25,6 +25,7 @@ sha2.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+rtdb-typed = { workspace = true, features = ["test-support"] }
 rtdb-domain.workspace = true
 bytes.workspace = true
 rtdb-geometry.workspace = true
