@@ -110,6 +110,8 @@ rule ChainUsesTheInstalledRoot {
     -- A removed or replaced definition cannot admit an older chain under its former version.
     -- The first link satisfies the installed root rule and ceiling.
     -- Each later link is signed by the prior delegate and can only narrow coverage, rights, access and expiry.
+    -- So whatever the leaf admits, each link above it admits too, however many links the chain has.
+    -- A key range narrows another only if one range of the wider grant holds all of it: two adjacent ranges do not cover a range that crosses them.
     when: ChainVerifiedAgainstRoots(chain, roots, connection, now, monotonic_now)
     requires: chain.cell == roots.cell_roots.cell and monotonic_now < roots.fresh_until
     -- fresh_until is one refresh window after the root read began, less the time the host was suspended since (effects/src/lib.rs HeldSince), because a root removed during a suspend must stop admitting at the wake.

@@ -104,11 +104,6 @@ impl Access {
         self.0 & other.0 == other.0
     }
 
-    /// Whether a child link's `self` is never wider than its parent's.
-    pub const fn is_subset_of(self, parent: Self) -> bool {
-        parent.contains(self)
-    }
-
     /// Whether this access admits `verb`.
     /// Read admits reads and feeds; Write admits appends; Shape admits splits, forks and feeds of a range;
     /// Recover admits lifecycle Create, Fork, Restore and Drop, and the suspension that serves the last two.
@@ -198,8 +193,8 @@ mod tests {
             let others = Access::from_bits(Access::KNOWN_BITS & !Access::RECOVER.bits()).unwrap();
             assert!(!others.admits(verb), "no other access stops or wakes a database: {verb:?}");
         }
-        assert!(Access::READ.is_subset_of(Access::READ.union(Access::WRITE)));
-        assert!(!Access::READ.union(Access::WRITE).is_subset_of(Access::READ));
+        assert!(Access::READ.union(Access::WRITE).contains(Access::READ));
+        assert!(!Access::READ.contains(Access::READ.union(Access::WRITE)));
     }
 
     #[test]

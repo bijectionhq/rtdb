@@ -993,3 +993,38 @@ fn only_whole_cell_coverage_admits_the_cell_wide_route_read() {
     assert!(!Coverage::KeyRanges { ranges: vec![KeyRange::bounded(Vec::new(), vec![0xff; 32]).unwrap()] }.admits(AccessTarget::Cell));
     assert!(!Coverage::Database { id: [1; 16], birth_key: key, labels: LabelCoverage::All }.admits(AccessTarget::Cell));
 }
+
+#[test]
+fn a_grant_reaches_a_target_and_covers_a_grant_by_one_rule() {
+    let range = |start: &[u8], end: Option<&[u8]>| KeyRange::new(start.to_vec(), end.map(<[u8]>::to_vec)).unwrap();
+    let labels = |names: &[&[u8]]| LabelCoverage::Only(LabelScope {
+        read: names.iter().map(|name| name.to_vec()).collect(), write: Default::default(),
+    });
+    let database = |id: u8, key: &[u8], labels: LabelCoverage| Coverage::Database { id: [id; 16], birth_key: key.to_vec(), labels };
+    let two = Coverage::KeyRanges { ranges: vec![range(b"b", Some(b"d")), range(b"d", Some(b"f"))] };
+    let all = || LabelCoverage::All;
+    for (outer, inner, covered) in [
+        (Coverage::Cell, two.clone(), true),
+        (two.clone(), Coverage::Cell, false),
+        (two.clone(), Coverage::KeyRanges { ranges: vec![range(b"d", Some(b"e"))] }, true),
+        (two.clone(), Coverage::KeyRanges { ranges: vec![range(b"c", Some(b"e"))] }, false),
+        (two.clone(), Coverage::KeyRanges { ranges: vec![range(b"e", None)] }, false),
+        (two.clone(), database(1, b"d", labels(&[b"x"])), true),
+        (two.clone(), database(1, b"f", all()), false),
+        (database(1, b"d", all()), two, false),
+        (database(1, b"d", all()), database(1, b"d", labels(&[b"x"])), true),
+        (database(1, b"d", labels(&[b"x"])), database(1, b"d", all()), false),
+        (database(1, b"d", labels(&[b"x"])), database(1, b"d", labels(&[b"x", b"y"])), false),
+        (database(1, b"d", all()), database(2, b"d", all()), false),
+        (database(1, b"d", all()), database(1, b"e", all()), false),
+    ] {
+        assert_eq!(outer.contains(&inner), covered, "{outer:?} {inner:?}");
+        let target = match &inner {
+            Coverage::Cell => AccessTarget::Pool,
+            Coverage::KeyRanges { ranges } => AccessTarget::Feed(ranges),
+            Coverage::Database { id, birth_key, labels } => AccessTarget::Database { id: *id, birth_key, labels },
+        };
+        assert_eq!(outer.admits(target), covered, "{outer:?} {inner:?}");
+    }
+    assert!(!database(1, b"d", labels(&[b"x"])).admits(AccessTarget::FeedOf { id: [1; 16], birth_key: b"d" }));
+}

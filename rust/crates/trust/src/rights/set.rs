@@ -91,6 +91,18 @@ impl RightSet {
     pub closed spec fn covers(self, needed: Self) -> bool { self.0 & needed.0 == needed.0 }
 }
 
+impl RightSet {
+    /// A set that covers another holds each right of it.
+    pub(crate) proof fn covered_holds(self, needed: Self, right: Right)
+        requires self.covers(needed), needed.holds(right),
+        ensures self.holds(right),
+    {
+        let (held, wanted, at) = (self.0, needed.0, right.place());
+        assert(held & (1u16 << at) == 1u16 << at) by (bit_vector)
+            requires held & wanted == wanted, wanted & (1u16 << at) == 1u16 << at, at < 16u16;
+    }
+}
+
 proof fn joined(held: u16, more: u16, at: u16)
     requires at < 16,
     ensures

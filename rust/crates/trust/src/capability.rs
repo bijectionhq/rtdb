@@ -25,6 +25,14 @@ use crate::{
     rotation::Rotation,
 };
 
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod narrowing;
+pub use narrowing::{DUE_TICKET_MICROS, MAX_LEAF_MICROS};
+use narrowing::{Extent, Issuer, Passed};
+
+/// The coverage of labels that a cell-wide or a range grant has.
+static EVERY_LABEL: LabelCoverage = LabelCoverage::All;
+
 /// The read half of the registers one pool's nodes admit under: the cell's grant roots and the pool's own signer.
 pub trait RootRegisterRead: Send + Sync {
     fn current(&self) -> impl Future<Output = Result<PoolRoots>> + Send;
@@ -35,9 +43,6 @@ pub trait SignerCustody: Send + Sync {
     fn open(&self, version: u64) -> impl Future<Output = Result<PoolSigner>> + Send;
 }
 
-pub const DUE_TICKET_MICROS: i64 = 30_000_000;
-/// The longest a chain's leaf may live past the instant it is admitted: a leaf is minted per use.
-pub const MAX_LEAF_MICROS: i64 = 300_000_000;
 pub const MAX_DELEGATIONS: usize = 7;
 pub const MAX_LINKS: usize = MAX_DELEGATIONS + 1;
 pub const MAX_COVERAGE_RANGES: usize = 16;
@@ -134,19 +139,21 @@ impl Coverage {
     }
 
     pub fn contains(&self, narrower: &Self) -> bool {
-        match (self, narrower) {
-            (Self::Cell, _) => true,
-            (Self::KeyRanges { ranges }, Self::KeyRanges { ranges: inner }) => {
-                inner.iter().all(|range| ranges.iter().any(|outer| outer.covers(range)))
-            }
-            (Self::KeyRanges { ranges }, Self::Database { birth_key, .. }) => {
-                ranges.iter().any(|range| range.contains(birth_key))
-            }
-            (
-                Self::Database { id, birth_key, labels },
-                Self::Database { id: inner_id, birth_key: inner_key, labels: inner_labels },
-            ) => id == inner_id && birth_key == inner_key && labels.contains(inner_labels),
-            _ => false,
+        narrowing::covers(self.extent(), narrower.extent()) && self.labels().contains(narrower.labels())
+    }
+
+    fn extent(&self) -> Extent<'_> {
+        match self {
+            Self::Cell => Extent::Cell,
+            Self::KeyRanges { ranges } => Extent::Ranges(ranges),
+            Self::Database { id, birth_key, .. } => Extent::Database { id, birth_key },
+        }
+    }
+
+    fn labels(&self) -> &LabelCoverage {
+        match self {
+            Self::Cell | Self::KeyRanges { .. } => &EVERY_LABEL,
+            Self::Database { labels, .. } => labels,
         }
     }
 
@@ -159,26 +166,7 @@ impl Coverage {
     }
 
     pub fn admits(&self, target: AccessTarget<'_>) -> bool {
-        match target {
-            AccessTarget::Pool | AccessTarget::Cell => matches!(self, Self::Cell),
-            AccessTarget::Feed(requested) => match self {
-                Self::Cell => true,
-                Self::KeyRanges { ranges } => {
-                    requested.iter().all(|range| ranges.iter().any(|outer| outer.covers(range)))
-                }
-                Self::Database { .. } => false,
-            },
-            AccessTarget::Database { id, birth_key, labels } => match self {
-                Self::Cell => true,
-                Self::KeyRanges { ranges } => ranges.iter().any(|range| range.contains(birth_key)),
-                Self::Database { id: cid, birth_key: ck, labels: cl } => {
-                    *cid == id && ck.as_slice() == birth_key && cl.contains(labels)
-                }
-            },
-            AccessTarget::FeedOf { id, birth_key } => {
-                self.admits(AccessTarget::Database { id, birth_key, labels: &LabelCoverage::All })
-            }
-        }
+        narrowing::covers(self.extent(), target.extent()) && self.labels().contains(target.labels())
     }
 }
 
@@ -193,6 +181,24 @@ pub enum AccessTarget<'a> {
     Database { id: [u8; 16], birth_key: &'a [u8], labels: &'a LabelCoverage },
     /// One database's changes delivered by a pool feed: covered as the database is, admitted to feed rights.
     FeedOf { id: [u8; 16], birth_key: &'a [u8] },
+}
+
+impl AccessTarget<'_> {
+    /// What a grant must reach to admit this target.
+    fn extent(&self) -> Extent<'_> {
+        match self {
+            Self::Pool | Self::Cell => Extent::Cell,
+            Self::Feed(ranges) => Extent::Ranges(ranges),
+            Self::Database { id, birth_key, .. } | Self::FeedOf { id, birth_key } => Extent::Database { id, birth_key },
+        }
+    }
+
+    fn labels(&self) -> &LabelCoverage {
+        match self {
+            Self::Pool | Self::Cell | Self::Feed(_) | Self::FeedOf { .. } => &EVERY_LABEL,
+            Self::Database { labels, .. } => labels,
+        }
+    }
 }
 
 /// A root's signature rule over the links and rotations it signs: one key under `Single`, or any `k` distinct keys of
@@ -1004,6 +1010,10 @@ pub struct Leaf {
 }
 
 impl Leaf {
+    fn passed(&self) -> Passed {
+        Passed { rights: self.rights, access: self.access.map(Access::bits), expires_at: self.expires_at.0 }
+    }
+
     /// A cell-wide lifecycle grant must expressly name pool retirement.
     pub fn admits_pool_retirement(&self, pool: &PoolName) -> bool {
         self.pool_ceiling.admits(pool) && self.coverage.admits(AccessTarget::Cell)
@@ -1134,10 +1144,7 @@ impl Coordinates {
             || link.parent_digest != parent.digest
             || !parent.pool_ceiling.contains(&link.pool_ceiling)
             || !parent.coverage.contains(&link.coverage)
-            || !link.rights.is_subset_of(parent.rights)
-            || link.expires_at.0 > parent.expiry
-            || link.expires_at.0 <= now.0
-            || !access_narrows(self.assigned(), parent.access, link.access)
+            || !narrowing::delegation_stands(self.assigned(), parent.passed, link.passed(), now.0)
         {
             return Err(invalid_capability());
         }
@@ -1189,9 +1196,7 @@ struct Parent<'a> {
     digest: [u8; 32],
     pool_ceiling: &'a PoolCeiling,
     coverage: &'a Coverage,
-    rights: RightSet,
-    expiry: i64,
-    access: Option<Access>,
+    passed: Passed,
 }
 
 /// The rights a chain under the assignment root may carry beyond its ceiling. Each applies at a database only where
@@ -1203,7 +1208,7 @@ impl<'a> Parent<'a> {
     /// The root as a parent: under the assignment root a link may also carry the birth-gated rights.
     fn root(ceiling: &'a RootCeiling, assigned: bool) -> Self {
         let rights = if assigned { ceiling.rights.union(BIRTH_GATED) } else { ceiling.rights };
-        Self { digest: [0; 32], pool_ceiling: &ceiling.pool_ceiling, coverage: &ceiling.coverage, rights, expiry: i64::MAX, access: None }
+        Self { digest: [0; 32], pool_ceiling: &ceiling.pool_ceiling, coverage: &ceiling.coverage, passed: Passed { rights, access: None, expires_at: i64::MAX } }
     }
 
     fn delegation(link: &'a Delegation) -> Self {
@@ -1211,9 +1216,7 @@ impl<'a> Parent<'a> {
             digest: Chain::link_digest(link),
             pool_ceiling: &link.pool_ceiling,
             coverage: &link.coverage,
-            rights: link.rights,
-            expiry: link.expires_at.0,
-            access: link.access,
+            passed: link.passed(),
         }
     }
 }
@@ -1495,6 +1498,13 @@ impl Chain {
             }
         };
 
+        let issuer = match self.root() {
+            RootRef::Operator(_) => Issuer::Operator,
+            RootRef::PoolSigner { .. } => Issuer::PoolSigner {
+                direct: self.delegation_count() == 0,
+                one_database: matches!(leaf.coverage, Coverage::Database { .. }),
+            },
+        };
         if leaf.cell != *self.cell()
             || leaf.root != *self.root()
             || leaf.root_version != self.root_version()
@@ -1502,19 +1512,7 @@ impl Chain {
             || leaf.subject_key != proved_key
             || !parent.pool_ceiling.contains(&leaf.pool_ceiling)
             || !parent.coverage.contains(&leaf.coverage)
-            || !leaf.rights.is_subset_of(parent.rights)
-            || leaf.expires_at.0 > parent.expiry
-            || leaf.expires_at.0 <= now.0
-            || leaf.expires_at.0.saturating_sub(now.0) > MAX_LEAF_MICROS
-            || !access_narrows(self.coordinates.assigned(), parent.access, leaf.access)
-        {
-            return Err(invalid_capability());
-        }
-
-        if matches!(self.root(), RootRef::PoolSigner { .. })
-            && (self.delegation_count() != 0
-                || !matches!(leaf.coverage, Coverage::Database { .. })
-                || leaf.expires_at.0.saturating_sub(now.0) > DUE_TICKET_MICROS)
+            || !narrowing::leaf_stands(self.coordinates.assigned(), parent.passed, leaf.passed(), now.0, issuer)
         {
             return Err(invalid_capability());
         }
@@ -1532,17 +1530,6 @@ fn check_chain_size(len: usize) -> Result<()> {
         return Err(invalid_capability());
     }
     Ok(())
-}
-
-/// Whether a link's access fits its chain: present on every link under the assignment root and never wider than
-/// its parent's, absent under every other root.
-fn access_narrows(assigned: bool, parent: Option<Access>, link: Option<Access>) -> bool {
-    match (assigned, parent, link) {
-        (false, _, None) => true,
-        (false, _, Some(_)) | (true, _, None) => false,
-        (true, None, Some(_)) => true,
-        (true, Some(parent), Some(link)) => link.is_subset_of(parent),
-    }
 }
 
 pub trait Attestable: Sized {

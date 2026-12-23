@@ -240,6 +240,8 @@ A leafless `Prefix` carries one to seven delegations under a cell root as `[cell
 A link's `parent_digest` is SHA-256 of the parent's signing domain, a zero byte and its deterministic CBOR content, so it does not depend on how many signatures the parent carries.
 A leaf binds the SHA-256 of the client key's DER SubjectPublicKeyInfo, and a chain presented on a connection that proved another key, or none, is refused.
 A leaf admits only while it expires within `MAX_LEAF_MICROS` (5 minutes) of the admitting node's clock, so authority is the cell root, then delegations bound to the live tenure, then a per-use leaf.
+`capability/narrowing.rs` decides whether a link narrows its parent and whether a leaf admits a target, with one function for both, because a target is the coverage that it needs.
+The Verus area `capability_narrowing` states that a leaf admits nothing that a link above it does not admit, for a chain of any length.
 A link names its cell and signs a logical pool ceiling in signing domains `capability-delegation/v3` and `capability-leaf/v3`.
 The ceiling encodes cell-wide coverage as `[0]` and a nonempty sorted unique pool name set as `[1, [name, ...]]`.
 A child can preserve or narrow its signed ceiling, and a leaf is verified under the roots of the logical pool where it will be used.
