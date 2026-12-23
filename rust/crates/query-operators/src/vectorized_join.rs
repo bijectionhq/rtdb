@@ -13,19 +13,8 @@ use rtdb_columnar::{BatchWork, Column, ColumnBatch};
 use rtdb_value::error::Result;
 
 use crate::flat_keys::{HashedPlace, KeyCell, KeyColumn, KeyKind, Place};
+use crate::row_chains::{Chains, Row};
 use crate::slot_table::{SlotTable, Vacancy, bytes_hash, size_for, slot_hash, word_hash};
-
-/// No further row has the key.
-const LAST: u32 = u32::MAX;
-
-/// What the index keeps for a build row.
-#[derive(Clone, Copy)]
-struct Link {
-    /// The next row with the same key.
-    next: u32,
-    /// How many rows have the key, at its first row only.
-    count: u32,
-}
 
 /// A key that is a word, and its first build row.
 #[derive(Clone, Copy)]
@@ -49,7 +38,8 @@ pub(crate) struct FlatJoinIndex {
     kind: KeyKind,
     key: usize,
     positions: Vec<(u32, u32)>,
-    links: Vec<Link>,
+    /// Each row keeps how many rows have its key, at the first of them only.
+    rows: Chains<u32>,
     firsts: FirstRows,
     _reservation: Arc<MemoryReservation>,
 }
@@ -57,7 +47,7 @@ pub(crate) struct FlatJoinIndex {
 impl FlatJoinIndex {
     /// `None` when there is no build row, when the build key is not one flat column of one kind, or when the budget does
     /// not hold the index. The caller then takes the general one.
-    #[allow(clippy::indexing_slicing, reason = "The ordinals are rows that `try_build` numbered, so `positions`, `links` and `ends` hold each of them.")]
+    #[allow(clippy::indexing_slicing, reason = "The ordinals are rows that `try_build` numbered, so `positions`, `rows` and `ends` hold each of them.")]
     pub(crate) fn try_build(batches: &[ColumnBatch], key: usize, rows: usize, work: &dyn BatchWork) -> Result<Option<Self>> {
         let mut kinds = batches.iter().filter(|batch| batch.len > 0).map(|batch| {
             KeyColumn::bind(batch.columns.get(key)?, batch.len)?.0
@@ -68,7 +58,7 @@ impl FlatJoinIndex {
         let Some(size) = size_for(rows as u32) else { return Ok(None) };
         let is_bytes = matches!(kind, KeyKind::Utf8 | KeyKind::Binary);
         let slot = if is_bytes { size_of::<Option<HashedPlace>>() } else { size_of::<Option<WordKey>>() };
-        let Some(bytes) = rows.checked_mul(size_of::<(u32, u32)>() + size_of::<Link>())
+        let Some(bytes) = rows.checked_mul(size_of::<(u32, u32)>() + size_of::<Row<u32>>())
             .and_then(|bytes| bytes.checked_add(size.checked_mul(slot)?))
             .and_then(|bytes| bytes.checked_add(256)) else { return Ok(None) };
         let memory = work.memory();
@@ -79,12 +69,13 @@ impl FlatJoinIndex {
             kind,
             key,
             positions: Vec::with_capacity(rows),
-            links: Vec::with_capacity(rows),
+            rows: Chains::new(),
             firsts: if is_bytes { FirstRows::Bytes(SlotTable::sized(size)) } else { FirstRows::Words(SlotTable::sized(size)) },
             _reservation: reservation,
         };
+        index.rows.reserve(rows);
         // The last row so far of each key, at the key's first row.
-        let mut ends = vec![LAST; rows];
+        let mut ends = vec![0u32; rows];
         for (page, batch) in batches.iter().enumerate().filter(|(_, batch)| batch.len > 0) {
             let Some((_, column)) = batch.columns.get(key).and_then(|column| KeyColumn::bind(column, batch.len)) else {
                 return Ok(None);
@@ -94,11 +85,13 @@ impl FlatJoinIndex {
                 work.check_cancelled_at(ordinal)?;
                 index.positions.push((page as u32, row as u32));
                 let cell = column.cell(row);
-                index.links.push(Link { next: LAST, count: u32::from(cell != KeyCell::Null) });
-                let Some(first) = index.first_of(batches, cell, ordinal)? else { continue };
+                let first = index.first_of(batches, cell, ordinal)?;
+                let behind = first.filter(|&first| first != ordinal).map(|first| ends[first] as usize);
+                index.rows.append(behind, u32::from(first == Some(ordinal))).ok_or_else(crate::batch_join::size_error)?;
+                let Some(first) = first else { continue };
                 if first != ordinal {
-                    index.links[ends[first] as usize].next = ordinal as u32;
-                    index.links[first].count += 1;
+                    let count = index.rows.item(first) + 1;
+                    index.rows.keep(first, count);
                 }
                 ends[first] = ordinal as u32;
             }
@@ -156,7 +149,7 @@ impl FlatJoinIndex {
     }
 
     #[inline]
-    #[allow(clippy::indexing_slicing, reason = "The ordinals are rows that `try_build` numbered, so `positions`, `links` and `ends` hold each of them.")]
+    #[allow(clippy::indexing_slicing, reason = "The ordinals are rows that `try_build` numbered, so `positions`, `rows` and `ends` hold each of them.")]
     fn position(&self, ordinal: usize) -> (usize, usize) {
         let (page, row) = self.positions[ordinal];
         (page as usize, row as usize)
@@ -216,16 +209,13 @@ pub(crate) struct EqualRows<'a> {
 
 impl<'a> EqualRows<'a> {
     /// How many there are, at least one.
-    #[allow(clippy::indexing_slicing, reason = "The ordinals are rows that `try_build` numbered, so `positions`, `links` and `ends` hold each of them.")]
-    pub(crate) fn count(self) -> usize { self.index.links[self.first.number()].count as usize }
+    pub(crate) fn count(self) -> usize { self.index.rows.item(self.first.number()) as usize }
 
     /// Their numbers and positions in input order.
     #[inline]
-    #[allow(clippy::indexing_slicing, reason = "The ordinals are rows that `try_build` numbered, so `positions`, `links` and `ends` hold each of them.")]
     pub(crate) fn rows(self) -> impl Iterator<Item = (usize, (usize, usize))> + use<'a> {
         let index = self.index;
-        std::iter::successors(Some(self.first.number()), move |&row| {
-            Some(index.links[row].next).filter(|&next| next != LAST).map(|next| next as usize)
-        }).map(move |row| (row, index.position(row)))
+        std::iter::successors(Some(self.first.number()), move |&row| index.rows.after(row))
+            .map(move |row| (row, index.position(row)))
     }
 }

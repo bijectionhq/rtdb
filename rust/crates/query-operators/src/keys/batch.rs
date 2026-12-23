@@ -14,6 +14,7 @@ use {
 
 use rtdb_columnar::{Column, ColumnBatch, FloatVector, nonnull};
 use crate::{ScalarColumn, ScalarKey, plain_key_metadata};
+use crate::row_chains::{Chains, Row};
 use super::{KeyWork, NullEquality, combine_cell_hash};
 use super::selection::{compact_group_key_columns, select_keys};
 use rtdb_columnar::gather::{GatherCustody, gather_rows, SelectionCustody, project_columns};
@@ -568,80 +569,39 @@ impl<'a> Key<'a> {
 struct Position {
     batch: usize,
     row: usize,
-    next: usize,
     consumed: bool,
 }
 
-#[derive(Default)]
+/// The first and the last position of one bucket.
+#[derive(Clone, Copy)]
+struct Run {
+    first: usize,
+    last: usize,
+}
+
 struct Positions {
-    rows: Vec<Position>,
-    // Each chain's last position links back to its first.
-    tails: HashMap<u64, usize>,
+    rows: Chains<Position>,
+    runs: HashMap<u64, Run>,
+}
+
+impl Default for Positions {
+    fn default() -> Self { Self { rows: Chains::new(), runs: HashMap::new() } }
 }
 
 impl Positions {
     fn allocation_bound(rows: usize) -> Result<usize> {
-        rows.checked_mul(4 * size_of::<Position>() + 4 * (size_of::<(u64, usize)>() + 1))
+        rows.checked_mul(4 * size_of::<Row<Position>>() + 4 * (size_of::<(u64, Run)>() + 1))
             .and_then(|bytes| bytes.checked_add(512))
             .ok_or_else(size_error)
     }
 
-    fn push(&mut self, bucket: u64, batch: usize, row: usize) {
-        let index = self.rows.len();
-        self.rows.push(Position { batch, row, next: index, consumed: false });
-        self.link(bucket, index);
-    }
-
-    #[allow(clippy::indexing_slicing, reason = "Chain links and tails are places in `rows`, which never shrinks below them.")]
-    fn link(&mut self, bucket: u64, index: usize) {
-        use std::collections::hash_map::Entry;
-        match self.tails.entry(bucket) {
-            Entry::Occupied(mut entry) => {
-                let tail = entry.get_mut();
-                self.rows[index].next = self.rows[*tail].next;
-                self.rows[*tail].next = index;
-                *tail = index;
-            }
-            Entry::Vacant(entry) => {
-                self.rows[index].next = index;
-                entry.insert(index);
-            }
-        }
-    }
-
-    #[allow(clippy::indexing_slicing, reason = "Chain links and tails are places in `rows`, which never shrinks below them.")]
-    fn build_page(&mut self, page: usize, len: usize, mut hash: impl FnMut(usize) -> Result<u32>) -> Result<()> {
-        let start = self.rows.len();
-        let end = start.checked_add(len).ok_or_else(size_error)?;
-        // During growth, keep the prior allocation so a failed hash can also roll back the capacity charge.
-        let mut grown = (end > self.rows.capacity()).then(|| {
-            let mut rows = Vec::with_capacity(end.max(self.rows.capacity().saturating_mul(2)));
-            rows.extend_from_slice(&self.rows);
-            rows
-        });
-        let rows = grown.as_mut().unwrap_or(&mut self.rows);
-        // The unlinked suffix carries its hashes until every row in the page has validated.
-        for row in 0..len {
-            let hash = match hash(row) {
-                Ok(hash) => hash,
-                Err(error) => {
-                    rows.truncate(start);
-                    return Err(error);
-                }
-            };
-            rows.push(Position { batch: page, row, next: hash as usize, consumed: false });
-        }
-        if let Some(grown) = grown {
-            self.rows = grown;
-        }
-        for index in start..end {
-            let hash = self.rows[index].next as u32;
-            self.link(u64::from(hash), index);
-        }
+    fn push(&mut self, bucket: u64, batch: usize, row: usize) -> Result<()> {
+        let behind = self.runs.get(&bucket).map(|run| run.last);
+        let index = self.rows.append(behind, Position { batch, row, consumed: false }).ok_or_else(size_error)?;
+        self.runs.entry(bucket).and_modify(|run| run.last = index).or_insert(Run { first: index, last: index });
         Ok(())
     }
 
-    #[allow(clippy::indexing_slicing, reason = "Chain links and tails are places in `rows`, which never shrinks below them.")]
     fn find(
         &mut self,
         bucket: u64,
@@ -649,24 +609,21 @@ impl Positions {
         context: &dyn KeyWork,
         mut equal: impl FnMut(usize, Position) -> Result<bool>,
     ) -> Result<Option<usize>> {
-        let Some(&tail) = self.tails.get(&bucket) else { return Ok(None); };
-        let mut index = self.rows[tail].next;
+        let mut next = self.runs.get(&bucket).map(|run| run.first);
         let mut checked = 0usize;
-        loop {
+        while let Some(index) = next {
             context.check_cancelled_at(checked)?;
             checked += 1;
-            let position = self.rows[index];
+            let position = self.rows.item(index);
             if (!all || !position.consumed) && equal(index, position)? {
                 if all {
-                    self.rows[index].consumed = true;
+                    self.rows.keep(index, Position { consumed: true, ..position });
                 }
                 return Ok(Some(index));
             }
-            if index == tail {
-                return Ok(None);
-            }
-            index = position.next;
+            next = self.rows.after(index);
         }
+        Ok(None)
     }
 }
 
@@ -845,10 +802,11 @@ impl BatchKeyIndex {
         if self.len() == 0 {
             return Ok(None);
         }
-        let Self { batches, positions: Positions { rows: positions, tails }, mut reservation, decoded, .. } = self;
-        drop((tails, decoded));
+        let Self { batches, positions: Positions { rows: positions, runs }, mut reservation, decoded, .. } = self;
+        drop((runs, decoded));
+        let positions = positions.into_rows();
         let batch_bytes = batches.capacity().checked_mul(size_of::<(ColumnBatch, BatchShape)>()).ok_or_else(size_error)?;
-        let retained = positions.capacity().checked_mul(size_of::<Position>())
+        let retained = positions.capacity().checked_mul(size_of::<Row<Position>>())
             .and_then(|bytes| bytes.checked_add(batch_bytes))
             .ok_or_else(size_error)?;
         let lease = crate::sole(&mut reservation)?;
@@ -868,7 +826,7 @@ impl BatchKeyIndex {
             })
             .ok_or_else(size_error)?;
         let _scratch = context.memory().reserve(bytes)?;
-        let rows: Vec<_> = positions.iter().map(|position| (position.batch, position.row)).collect();
+        let rows: Vec<_> = positions.iter().map(|position| (position.item.batch, position.item.row)).collect();
         drop(positions);
         lease.shrink_to(batch_bytes)?;
         let sources: Vec<_> = batches.iter().map(|(batch, _)| batch).collect();
@@ -898,9 +856,10 @@ impl BatchKeyIndex {
 
     fn append(&mut self, batch: ColumnBatch, shape: BatchShape, hashes: &[u32]) -> Result<()> {
         self.reserve_page(hashes.len())?;
+        self.positions.rows.reserve(hashes.len());
         let page = self.push_page(batch, shape);
         for (row, &hash) in hashes.iter().enumerate() {
-            self.positions.push(u64::from(hash), page, row);
+            self.positions.push(u64::from(hash), page, row)?;
         }
         Ok(())
     }
@@ -915,23 +874,16 @@ impl BatchKeyIndex {
             return Ok(());
         }
         context.check_cancelled()?;
-        let previous_charge = self.reservation.bytes();
-        self.reserve_page(batch.len)?;
-        let page = self.batches.len();
-        let hashing = self.hashing;
-        let built = self.positions.build_page(page, batch.len, |row| {
+        // Every row is hashed before the index changes, so a row that fails leaves the index as it was.
+        let _scratch = context.memory().reserve(batch.len.checked_mul(size_of::<u32>()).ok_or_else(size_error)?)?;
+        let mut hashes = Vec::with_capacity(batch.len);
+        for row in 0..batch.len {
             if row != 0 {
                 context.check_cancelled_at(row)?;
             }
-            Key::bind(&batch, row, shape, context, hashing, true).map(|(hash, _)| hash)
-        });
-        if let Err(error) = built {
-            // A charge that cannot shrink stays too high, so the budget still holds; the build error is the answer.
-            let _ = crate::sole(&mut self.reservation).and_then(|lease| lease.shrink_to(previous_charge));
-            return Err(error);
+            hashes.push(Key::bind(&batch, row, shape, context, self.hashing, true)?.0);
         }
-        self.push_page(batch, shape);
-        Ok(())
+        self.append(batch, shape, &hashes)
     }
 
     pub fn matches(
@@ -1027,34 +979,36 @@ impl BatchKeyIndex {
                 page
             }
         };
-        self.positions.push(bucket, page, row);
+        self.positions.push(bucket, page, row)?;
         Ok(true)
     }
 
     pub fn finish_distinct_argument(&mut self, retained_source: Option<(usize, usize)>, context: &dyn KeyWork) -> Result<()> {
         let Some((page, start)) = retained_source else { return Ok(()); };
-        let (Some((source, _)), Some(positions)) = (self.batches.get_mut(page), self.positions.rows.get_mut(start..)) else {
+        let positions = &mut self.positions.rows;
+        let (Some((source, _)), Some(count)) = (self.batches.get_mut(page), positions.len().checked_sub(start)) else {
             return Err(absent_page());
         };
-        if positions.len() > source.len / 2 || source.columns.first().and_then(TypedKeyColumn::bind).is_none() {
+        if count > source.len / 2 || source.columns.first().and_then(TypedKeyColumn::bind).is_none() {
             return Ok(());
         }
-        let bytes = positions.len().checked_mul(size_of::<(usize, usize)>()).ok_or_else(size_error)?;
+        let bytes = count.checked_mul(size_of::<(usize, usize)>()).ok_or_else(size_error)?;
         let _scratch = match context.memory().reserve(bytes) {
             Ok(scratch) => scratch,
             Err(error) if error.is(&rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ResourceExhausted)) => return Ok(()),
             Err(error) => return Err(error),
         };
-        let mut picks = Vec::with_capacity(positions.len());
-        for (index, position) in positions.iter().enumerate() {
+        let mut picks = Vec::with_capacity(count);
+        for index in 0..count {
             context.check_cancelled_at(index)?;
-            picks.push((0, position.row));
+            picks.push((0, positions.item(start + index).row));
         }
         match select_keys(source, &picks, context.memory()) {
             Ok(keys) => {
                 *source = keys;
-                for (row, position) in positions.iter_mut().enumerate() {
-                    position.row = row;
+                for row in 0..count {
+                    let position = positions.item(start + row);
+                    positions.keep(start + row, Position { row, ..position });
                 }
                 Ok(())
             }
@@ -1170,7 +1124,7 @@ impl BatchKeyIndex {
                     crate::sole(&mut scratch)?.grow_to(key_bytes)?;
                     admitted = next;
                 }
-                current.push(u64::from(hash), 0, row);
+                current.push(u64::from(hash), 0, row)?;
                 if typed.is_some() {
                     // Compact first-seen hashes into the already visited prefix.
                     *hashes.get_mut(first_seen).ok_or_else(absent_hash)? = hash;
@@ -1179,11 +1133,11 @@ impl BatchKeyIndex {
                 }
             }
         }
-        if current.rows.is_empty() {
+        if current.rows.len() == 0 {
             return Ok(());
         }
-        let picks: Vec<_> = current.rows.iter().map(|position| (0, position.row)).collect();
-        drop((current, current_decoded));
+        let picks: Vec<_> = current.rows.into_rows().iter().map(|position| (0, position.item.row)).collect();
+        drop((current.runs, current_decoded));
         let remaining = picks.len().checked_mul(size_of::<(usize, usize)>())
             .and_then(|picks| picks.checked_add(bytes)).ok_or_else(size_error)?;
         crate::sole(&mut scratch)?.shrink_to(remaining)?;
@@ -2171,7 +2125,6 @@ mod tests {
                 index.build(page(vec![Value::I64(3)]), BatchShape::Native, &context).unwrap();
             }
             let before = index.len();
-            assert_eq!(index.positions.rows.capacity() - before >= 3, spare);
             assert!(index.matches(&probe, 0, BatchShape::Native, true, &context).unwrap());
             let bytes = context.memory.used_bytes();
             let rejected = page(vec![Value::I64(1), Value::I64(2), Value::I64(3)]);

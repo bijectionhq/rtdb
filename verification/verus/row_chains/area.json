@@ -1,0 +1,94 @@
+{
+  "summary": "The rows of one key in an index: a walk from the first one ends, and it meets every row appended behind it once, in input order, and no other row.",
+  "caller_sources": [
+    "rust/crates/query-operators/src/join_storage.rs",
+    "rust/crates/query-operators/src/keys/batch.rs",
+    "rust/crates/query-operators/src/vectorized_join.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::row_chains::a_walk_is_not_empty": "rust/crates/query-operators/src/row_chains.rs",
+    "proof::row_chains::a_walk_grows_at_its_end": "rust/crates/query-operators/src/row_chains.rs",
+    "proof::row_chains::an_item_moves_no_link": "rust/crates/query-operators/src/row_chains.rs",
+    "proof::row_chains::Chains::new": "rust/crates/query-operators/src/row_chains.rs",
+    "proof::row_chains::Chains::reserve": "rust/crates/query-operators/src/row_chains.rs",
+    "proof::row_chains::Chains::len": "rust/crates/query-operators/src/row_chains.rs",
+    "proof::row_chains::Chains::append": "rust/crates/query-operators/src/row_chains.rs",
+    "proof::row_chains::Chains::after": "rust/crates/query-operators/src/row_chains.rs",
+    "proof::row_chains::Chains::item": "rust/crates/query-operators/src/row_chains.rs",
+    "proof::row_chains::Chains::keep": "rust/crates/query-operators/src/row_chains.rs",
+    "proof::row_chains::Chains::into_rows": "rust/crates/query-operators/src/row_chains.rs"
+  },
+  "controls": {
+    "an_appended_row_is_not_linked": {
+      "defect": "A row behind another is stored and no walk reaches it.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/row_chains.rs",
+          "find": "            self.rows[last] = Row { item: held, next: row as u32 };",
+          "replace": "            self.rows[last] = Row { item: held, next: END };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/row_chains.rs",
+          "function": "append",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_row_leads_to_itself": {
+      "defect": "The row behind is linked to itself, so a walk never ends.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/row_chains.rs",
+          "find": "next: row as u32 };",
+          "replace": "next: last as u32 };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/row_chains.rs",
+          "function": "append",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_linked_row_is_the_last": {
+      "defect": "A walk stops at its first row.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/row_chains.rs",
+          "find": "if next == END { None } else",
+          "replace": "if next != END { None } else"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/row_chains.rs",
+          "function": "after",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_kept_item_cuts_its_chain": {
+      "defect": "Changing an item drops the link.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/row_chains.rs",
+          "find": "        self.rows[row] = Row { item, next };",
+          "replace": "        self.rows[row] = Row { item, next: END };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/row_chains.rs",
+          "function": "keep",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

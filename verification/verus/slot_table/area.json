@@ -2,6 +2,7 @@
   "summary": "The hash table behind GROUP BY and equi-joins over flat keys: a search answers with a stored cell that its owner accepts, or it proves that no cell under the hash is accepted, and growth keeps every cell.",
   "caller_sources": [
     "rust/crates/query-operators/src/group_table.rs",
+    "rust/crates/query-operators/src/join_storage.rs",
     "rust/crates/query-operators/src/vectorized_join.rs"
   ],
   "flags": [

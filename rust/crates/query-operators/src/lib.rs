@@ -8,6 +8,8 @@ pub use batch_input::{BatchInput, BatchShape};
 mod compiled;
 mod runtime_schema;
 mod row_batch_policy;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod row_chains;
 
 pub use compiled::{CompiledQuery, OperatorTemplate, Operators, Predicates, Projections, StackedFilters};
 pub use row_batch_policy::RowBatchPolicy;

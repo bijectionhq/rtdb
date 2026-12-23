@@ -1,4 +1,8 @@
-use std::sync::Arc;
+use std::{mem::size_of, sync::Arc};
+
+use crate::flat_keys::{HashedPlace, Place};
+use crate::row_chains::{Chains, Row};
+use crate::slot_table::{SlotTable, size_for, slot_hash, word_hash};
 use {rtdb_budget::memory::{MemoryBudget, MemoryReservation}, rtdb_value::error::Result};
 
 pub(crate) fn partition_count(blocks: usize,minimum: usize) -> Result<usize> {
@@ -8,49 +12,50 @@ pub(crate) fn partition_count(blocks: usize,minimum: usize) -> Result<usize> {
     Ok(count.max(minimum as i32) as usize)
 }
 
-#[derive(Clone,Copy)]
-enum Slot { Empty,Occupied { hash: u32,row: usize } }
-pub(crate) struct HashIndex { slots: Vec<Slot>,mask: usize,_reservation: Arc<MemoryReservation> }
-impl HashIndex {
-    #[allow(clippy::indexing_slicing, reason = "`mask` keeps every slot number below the size of both tables.")]
-    pub(crate) fn new(hashes: &[u32],memory: &Arc<MemoryBudget>) -> Result<Self> {
-        if hashes.len() > i32::MAX as usize { return Err(size_error()); }
-        let expected = (hashes.len() as f64 / 0.6) as u64;
-        let capacity = 1usize.checked_shl(u64::BITS - expected.leading_zeros()).ok_or_else(size_error)?;
-        let reservation = memory.reserve(capacity.checked_mul(std::mem::size_of::<Slot>()).and_then(|bytes|bytes.checked_add(256)).ok_or_else(size_error)?)?;
-        let _temporary = memory.reserve(capacity.checked_mul(std::mem::size_of::<usize>()).ok_or_else(size_error)?)?;
-        let mut slots = vec![Slot::Empty;capacity];let mask = capacity - 1;
-        let mut skip = (0..capacity).collect::<Vec<_>>();
-        for (row,hash) in hashes.iter().enumerate() {
-            let masked = *hash as usize & mask;
-            let mut index = skip[masked];
-            while matches!(slots[index],Slot::Occupied { .. }) {
-                let next = (index + 1) & mask;
-                skip[index] = skip[next];
-                index = skip[next];
-            }
-            skip[masked] = skip[(index + 1) & mask];
-            slots[index] = Slot::Occupied { hash: *hash,row };
-        }
-        Ok(Self { slots,mask,_reservation: reservation })
-    }
-    pub(crate) fn candidates(&self,hash: u32) -> Candidates<'_> { Candidates { index: self,next: hash as usize & self.mask,hash,done: false } }
+/// The rows of a join side by the hash of their keys.
+pub(crate) struct HashIndex {
+    firsts: SlotTable<HashedPlace>,
+    rows: Chains<()>,
+    _reservation: Arc<MemoryReservation>,
 }
-pub(crate) struct Candidates<'a> { index: &'a HashIndex,next: usize,hash: u32,done: bool }
-impl Iterator for Candidates<'_> {
-    type Item = usize;
-    #[allow(clippy::indexing_slicing, reason = "`mask` keeps every slot number below the size of the table.")]
-    fn next(&mut self) -> Option<usize> {
-        if self.done { return None; }
-        loop {
-            match self.index.slots[self.next] {
-                Slot::Empty => { self.done = true;return None; }
-                Slot::Occupied { hash,row } => {
-                    self.next = (self.next + 1) & self.index.mask;
-                    if hash == self.hash { return Some(row); }
+
+/// The rows of one spilled part share the low bits of their hashes, so the slot is chosen by a mix of all bits.
+fn slot_of(hash: u32) -> u32 { slot_hash(word_hash(u64::from(hash))) }
+
+impl HashIndex {
+    #[allow(clippy::indexing_slicing, reason = "`ends` has a place for each row, and every place names a row.")]
+    pub(crate) fn new(hashes: &[u32], memory: &Arc<MemoryBudget>) -> Result<Self> {
+        if hashes.len() > i32::MAX as usize { return Err(size_error()); }
+        let size = size_for(hashes.len() as u32).ok_or_else(size_error)?;
+        let bytes = size.checked_mul(size_of::<Option<HashedPlace>>())
+            .and_then(|slots| hashes.len().checked_mul(size_of::<Row<()>>())?.checked_add(slots))
+            .and_then(|bytes| bytes.checked_add(256))
+            .ok_or_else(size_error)?;
+        let reservation = memory.reserve(bytes)?;
+        let _temporary = memory.reserve(hashes.len().checked_mul(size_of::<u32>()).ok_or_else(size_error)?)?;
+        let mut firsts = SlotTable::sized(size);
+        let mut rows = Chains::new();
+        rows.reserve(hashes.len());
+        // The last row so far of each hash, at the hash's first row.
+        let mut ends = vec![0u32; hashes.len()];
+        for (row, &hash) in hashes.iter().enumerate() {
+            let (first, behind) = match firsts.find(slot_of(hash), |held: HashedPlace| held.hash == hash) {
+                Ok(held) => (held.place.number(), Some(ends[held.place.number()] as usize)),
+                Err(vacancy) => {
+                    firsts.store(vacancy, HashedPlace { hash, place: Place::new(row).ok_or_else(size_error)? });
+                    (row, None)
                 }
-            }
+            };
+            rows.append(behind, ()).ok_or_else(size_error)?;
+            ends[first] = row as u32;
         }
+        Ok(Self { firsts, rows, _reservation: reservation })
+    }
+
+    /// The rows with this hash, in input order.
+    pub(crate) fn candidates(&self, hash: u32) -> impl Iterator<Item = usize> + '_ {
+        let first = self.firsts.find(slot_of(hash), |held: HashedPlace| held.hash == hash).ok();
+        std::iter::successors(first.map(|held| held.place.number()), move |&row| self.rows.after(row))
     }
 }
 
