@@ -24,10 +24,13 @@ control	rust/crates/cell/src/residency/visit_step.rs	owed	after		No negative con
 control	rust/crates/columnar/src/builders/bit_run.rs	owed	Filled::none		No negative control breaks the promise yet.
 control	rust/crates/columnar/src/run_ends.rs	owed	RunEnds::new		No negative control breaks the promise yet.
 control	rust/crates/columnar/src/union_places.rs	owed	UnionPlaces::new		No negative control breaks the promise yet.
+control	rust/crates/database/src/attached/tenant_access.rs	owed	TenantAccess::audience TenantAccess::restricted TenantAccess::stored		No negative control breaks the promise yet.
 control	rust/crates/database/src/feeds/page_start.rs	owed	PageStart::of		No negative control breaks the promise yet.
 control	rust/crates/database/src/head_source.rs	owed	Source::followed		No negative control breaks the promise yet.
+control	rust/crates/database/src/read/bound.rs	owed	ReplicaRead::cut ReplicaRead::from_read_index		No negative control breaks the promise yet.
 control	rust/crates/database/src/read_progress/watched.rs	owed	Gaps::look		No negative control breaks the promise yet.
 control	rust/crates/database/src/read_selector.rs	owed	ReadSelector::as_of ReadSelector::exact_basis ReadSelector::latest ReadSelector::with_floor		No negative control breaks the promise yet.
+control	rust/crates/database/src/serving/access.rs	owed	AttachmentAccess::audience AttachmentAccess::contains_audience AttachmentAccess::default AttachmentAccess::is_hidden		No negative control breaks the promise yet.
 control	rust/crates/database/src/view_cache/turns.rs	owed	Turns::idle Turns::land		No negative control breaks the promise yet.
 control	rust/crates/effects/src/actor/contract.rs	owed	every_run_keeps_the_invariant		No negative control breaks the promise yet.
 control	rust/crates/effects/src/actor/exclusive.rs	owed	every_turn_keeps_the_invariant		No negative control breaks the promise yet.
@@ -184,9 +187,12 @@ control	rust/crates/reclaim-ledger/src/root_history/publication.rs	owed	past pos
 control	rust/crates/reclaim/src/kernel_step.rs	owed	is_visited latest_publication		No negative control breaks the promise yet.
 control	rust/crates/reclaim/src/unneeded.rs	owed	Unneeded::database Unneeded::object		No negative control breaks the promise yet.
 control	rust/crates/seal/src/chunk_nonce.rs	owed	ChunkNonces::new chunk_nonce		No negative control breaks the promise yet.
+control	rust/crates/session/src/capture/kind.rs	owed	QueryCapture::claim_reads		No negative control breaks the promise yet.
 control	rust/crates/session/src/session/state/phase.rs	owed	TxnState::scope TxnState::stands		No negative control breaks the promise yet.
 control	rust/crates/session/src/settings/clock.rs	owed	SessionClock::fixed		No negative control breaks the promise yet.
 control	rust/crates/session/src/shared_plan_entries.rs	owed	evict_oldest		No negative control breaks the promise yet.
+control	rust/crates/session/src/statement/prepared_result.rs	owed	PreparedResult::confines_iid_scan PreparedResult::projects_parameters PreparedResult::row_use		No negative control breaks the promise yet.
+control	rust/crates/session/src/statement_time/limit.rs	owed	Limit::end		No negative control breaks the promise yet.
 control	rust/crates/session/src/txn/budget.rs	owed	Budget::end		No negative control breaks the promise yet.
 control	rust/crates/session/src/txn/characteristics.rs	owed	TxnCharacteristics::read_only TxnCharacteristics::read_write		No negative control breaks the promise yet.
 control	rust/crates/session/src/txn/submission_key.rs	owed	SubmissionKey::identity		No negative control breaks the promise yet.
@@ -218,6 +224,7 @@ control	rust/crates/typed/src/bound/scope.rs	owed	put_tag		No negative control b
 control	rust/crates/typed/src/bound/timeline/span.rs	owed	Span::one		No negative control breaks the promise yet.
 control	rust/crates/typed/src/changes/coverage.rs	owed	Coverage::reach		No negative control breaks the promise yet.
 control	rust/crates/typed/src/changes/window_step.rs	owed	earliest_start edges first_holder meeting		No negative control breaks the promise yet.
+control	rust/crates/typed/src/changes/writer_cursor.rs	owed	WriterChangeCursor::commit WriterChangeCursor::event WriterChangeCursor::last_receipt WriterChangeCursor::receipt WriterChangeCursor::version		No negative control breaks the promise yet.
 control	rust/crates/typed/src/count_contributors/frame.rs	owed	Frame::counting Frame::into_bytes Frame::keeping		No negative control breaks the promise yet.
 control	rust/crates/typed/src/fence/mark.rs	owed	raised		No negative control breaks the promise yet.
 control	rust/crates/typed/src/filter/mask.rs	owed	joined		No negative control breaks the promise yet.
@@ -316,6 +323,7 @@ control	verification/verus/adapter_submit_judge/laws.rs	owed	a_condition_is_the_
 control	verification/verus/anomaly_kind/laws.rs	owed	the_fate_of_a_kind		No negative control breaks the promise yet.
 control	verification/verus/append_landing/laws.rs	owed	a_current_seat_speaks_for_its_groups		No negative control breaks the promise yet.
 control	verification/verus/attach_turns/laws.rs	owed	no_run_scans_a_pool_twice_at_a_time		No negative control breaks the promise yet.
+control	verification/verus/attachment_access/proof.rs	owed	TenantSelectors::admits TenantSelectors::contains_audience		No negative control breaks the promise yet.
 control	verification/verus/basis_selection/laws.rs	owed	an_admitted_version_stays_open both_ends_of_a_restore_open		No negative control breaks the promise yet.
 control	verification/verus/bit_run/laws.rs	owed	a_run_reads_back flags_read_back		No negative control breaks the promise yet.
 control	verification/verus/block_dates/laws.rs	owed	a_block_shows_its_samples_from_the_version_that_wrote_them a_later_block_holds_only_later_samples a_mask_hides_only_what_its_block_shows a_merged_repeat_hides_what_one_of_the_two_hides all_fit no_cut_shows_two_samples_of_one_start		No negative control breaks the promise yet.
@@ -440,6 +448,7 @@ control	verification/verus/section_blocks/laws.rs	owed	a_block_bounds_its_entrie
 control	verification/verus/section_status/laws.rs	owed	a_manifest_that_answers_has_no_missing_run		No negative control breaks the promise yet.
 control	verification/verus/segment_boundary/laws.rs	owed	a_group_is_stamped		No negative control breaks the promise yet.
 control	verification/verus/served_settling/laws.rs	owed	a_failed_pass_waits		No negative control breaks the promise yet.
+control	verification/verus/session_values/proof.rs	owed	Duration::is_zero Tick::checked_add Tick::saturating_duration_since		No negative control breaks the promise yet.
 control	verification/verus/settled_run/laws.rs	owed	a_packed_block_is_within_the_limits_or_one_block a_run_ends_only_at_a_limit end_run no_version_of_a_sample_is_lost_or_doubled		No negative control breaks the promise yet.
 control	verification/verus/shared_plans/laws.rs	owed	a_hit_is_the_entry_of_an_equal_key a_replayed_plan_saw_every_recorded_answer admitting_keeps_one_bounded_entry_per_key eviction_releases_the_oldest_entry using_a_plan_keeps_every_entry		No negative control breaks the promise yet.
 control	verification/verus/slot_table/laws.rs	owed	a_stored_cell_is_found growth_forgets_nothing		No negative control breaks the promise yet.

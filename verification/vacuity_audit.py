@@ -27,7 +27,9 @@ sources, compiles nothing and looks for five ways in which a green proof is holl
 which is debt. A `trust` row needs a basis, `document#text`, and the text must stand in that
 document. `--check` refuses a finding without a row, a row whose basis is gone
 and an accepted item that is no longer found. An owed item that is no longer
-found was paid: `--prune` drops it.
+found was paid: `--prune` drops it. `--owe` writes the owed `control` rows anew, so
+a function that lands without a control shows as debt in the diff. Every other
+hazard is judged by hand.
 
 What it cannot see: it reads text, so a clause that is trivially true for a
 reason of arithmetic or of a definition in another file passes. Whether an
@@ -1097,6 +1099,18 @@ def refusals(findings, rows, root=ROOT):
     return refused, paid
 
 
+def owe(findings, rows):
+    """The rows with each `control` finding that none of them accepts or explains in its own words owed."""
+    plain = "No negative control breaks the promise yet."
+    kept = [row for row in rows if row["hazard"] != "control" or row["verdict"] == "accepted" or row["reason"] != plain]
+    explained = {(row["path"], item) for row in kept if row["hazard"] == "control" for item in row["items"].split(" ")}
+    owed = defaultdict(set)
+    for hazard, path, item, _, _ in findings:
+        if hazard == "control" and (path, spelled(item)) not in explained:
+            owed[path].add(spelled(item))
+    return kept + [dict(zip(COLUMNS, ("control", path, "owed", " ".join(sorted(items)), "", plain))) for path, items in owed.items()]
+
+
 def crate(path):
     """The crate, proof area or Lean package that a file belongs to."""
     parts = path.split("/")
@@ -1123,11 +1137,17 @@ def main():
     parser.add_argument("--check", action="store_true", help="refuse a finding that the register does not explain")
     parser.add_argument("--json", action="store_true", help="print every finding with its verdict")
     parser.add_argument("--prune", action="store_true", help="drop the owed items that are no longer found")
+    parser.add_argument("--owe", action="store_true", help="write the owed `control` rows anew")
     parser.add_argument("--hazard", choices=HAZARDS, action="append", help="with --json, --summary or --by-crate: only this one")
     parser.add_argument("--path", default="", help="with --json, --summary or --by-crate: only files under this prefix")
     arguments = parser.parse_args()
     findings, promised = scan()
     rows = register(REGISTER.read_text(encoding="utf-8")) if REGISTER.is_file() else []
+    if arguments.owe:
+        rows = owe(findings, rows)
+        REGISTER.write_text(render(rows), encoding="utf-8")
+        if not (arguments.check or arguments.prune):
+            return 0
     if arguments.check or arguments.prune:
         refused, paid = refusals(findings, rows)
         if arguments.prune and paid:

@@ -237,6 +237,12 @@ class Register(unittest.TestCase):
             with self.subTest(rows):
                 self.assertTrue(self.refused(*rows)[0])
 
+    def test_owing_adds_controls_alone_and_keeps_what_was_judged(self):
+        judged = ("control", PATH, "accepted", "f", "", "the law of its caller breaks")
+        gone = ("control", "crates/b.rs", "owed", "h", "", "No negative control breaks the promise yet.")
+        rows = audit.owe(self.findings, [dict(zip(audit.COLUMNS, row)) for row in (judged, gone)])
+        self.assertEqual([(row["path"], row["verdict"], row["items"]) for row in rows], [(PATH, "accepted", "f"), (PATH, "owed", "g")])
+
     def test_an_accepted_item_must_stand_and_an_owed_one_may_be_paid(self):
         owed = ("control", PATH, "owed", "f", "", "no control yet")
         self.assertEqual(self.refused(owed, findings=[]), ([], [("control", PATH, "f")]))
