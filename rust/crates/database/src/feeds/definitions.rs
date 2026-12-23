@@ -12,7 +12,7 @@ use rtdb_typed::{changes::{PutOrigin, WriterChangeCursor}, model::{Defined, Tabl
 use rtdb_value::{coord::Version, error::Result, id::EntityId, labels::ReaderScope};
 
 use super::{adapter_changes::{AdapterChange, AdapterChangesRequest, AdapterTouch, charge_touch}, page_start::PageStart};
-use crate::{read_capture::CapturedHead, read_files::{DatabaseFiles, ReadBudget}};
+use crate::{read_capture::CapturedHead, read_files::{DatabaseFiles, ReadBudget}, retained_batches::recorded_position};
 
 /// What a page that starts after a cursor reads the rows of one table under.
 pub struct FeedDefinition {
