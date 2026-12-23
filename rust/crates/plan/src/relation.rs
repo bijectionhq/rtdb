@@ -132,16 +132,14 @@ pub fn unnest_element_type(ty: &LogicalType) -> LogicalType {
 pub struct MaterializedBinding { pub name: String, pub relation: Arc<Relation> }
 
 pub use crate::join_push::JoinKind;
+use crate::join_push::extends_side;
 
 impl JoinKind {
-    fn result_schema(self, left: &Schema, right: &Schema) -> Result<Schema> {
-        match self {
-            Self::Semi | Self::Anti => Ok(left.clone()),
-            Self::Left | Self::Single => left.concat(&right.nullable()?),
-            Self::Right => left.nullable()?.concat(right),
-            Self::Full => left.nullable()?.concat(&right.nullable()?),
-            Self::Inner | Self::Cross => left.concat(right),
-        }
+    /// The columns this join emits, nullable on a side that it extends with NULL.
+    pub fn result_schema(self, left: &Schema, right: &Schema) -> Result<Schema> {
+        if matches!(self, Self::Semi | Self::Anti) { return Ok(left.clone()); }
+        let side = |schema: &Schema, is_left| if extends_side(self, is_left) { schema.nullable() } else { Ok(schema.clone()) };
+        side(left, true)?.concat(&side(right, false)?)
     }
 }
 

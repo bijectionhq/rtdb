@@ -2,7 +2,7 @@ use rtdb_plan::EmissionMode;
 use std::{collections::BTreeMap, sync::Arc};
 
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_plan::{BinaryOp, ColumnId, Expr, Field, JoinKind, PhysicalNode, PhysicalOperator as Op, Relation, RelationNode, Schema, UnaryOp};
+use rtdb_plan::{BinaryOp, ColumnId, Expr, Field, PhysicalNode, PhysicalOperator as Op, Relation, RelationNode, Schema, UnaryOp};
 use rtdb_value::{logical::{LogicalType as L, ScalarType}, error::Result};
 
 use crate::invalid;
@@ -213,13 +213,7 @@ fn relation_types_at(physical: &Arc<PhysicalNode>, emitter: &Emitter<'_>) -> Res
         Op::Join { kind, condition, .. } => {
             let (left, right) = (child()?, child()?);
             if let Some(condition) = condition { type_of(condition, &left.concat(&right)?)?; }
-            match kind {
-                JoinKind::Semi | JoinKind::Anti => left,
-                JoinKind::Left | JoinKind::Single => left.concat(&right.nullable()?)?,
-                JoinKind::Right => left.nullable()?.concat(&right)?,
-                JoinKind::Full => left.nullable()?.concat(&right.nullable()?)?,
-                _ => left.concat(&right)?,
-            }
+            kind.result_schema(&left, &right)?
         }
         Op::Set { .. } => {
             let (left, right) = (child()?, child()?);

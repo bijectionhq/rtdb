@@ -7,7 +7,7 @@ use std::{future::Future, pin::Pin, sync::Arc, sync::atomic::{AtomicU8, Ordering
 
 use rtdb_columnar::{BatchWork, JoinPositions, ProbeRuns};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_plan::{BinaryOp, Expr, JoinKind};
+use rtdb_plan::{BinaryOp, Expr, JoinKind, extends_side};
 use rtdb_value::{logical::{LogicalType, ScalarType}, error::Result, value::Value};
 
 use {
@@ -19,7 +19,7 @@ use crate::flat_keys::KeyColumn;
 use crate::hash_split::{Step, Walk};
 use crate::invalid;
 use crate::join_key::JoinLayout;
-use crate::join_sides::{self, KeyFamily, Kept};
+use crate::join_sides::{self, KeyFamily};
 use crate::join_spill::{BlockWriter, Partitions, ReplayStats};
 use crate::join_storage::HashIndex;
 use crate::morsel::{MorselConfig, ScopedMorselWork, run_morsels_ordered};
@@ -461,11 +461,14 @@ impl BatchJoin {
 }
 
 impl Spec {
+    /// The build side is the left one unless the inputs are swapped. The join keeps the probe side whole when it extends
+    /// the build side with NULL.
     fn preserves_probe(&self) -> bool {
-        preserves_probe(self.kind, !self.swapped)
+        extends_side(self.kind, !self.swapped)
     }
+    /// It keeps the build side whole when it extends the probe side.
     fn tracks_build(&self) -> bool {
-        tracks_build(self.kind, !self.swapped)
+        extends_side(self.kind, self.swapped)
     }
     fn cell(&self, column: &Column, row: usize, side: usize) -> Result<Value> {
         let mut value = column.value(row)?;
@@ -1397,24 +1400,4 @@ fn slicing_a_skewed_probe_run_retains_its_selected_source_and_null_positions() {
     assert!(run_owner.upgrade().is_none());
     assert!(source_lease.upgrade().is_none());
     assert_eq!(memory.used_bytes(), 0);
-}
-
-
-/// The side a join kind keeps whole (`join_sides`).
-fn kept(kind: JoinKind) -> Kept {
-    match kind {
-        JoinKind::Left => Kept::Left,
-        JoinKind::Right => Kept::Right,
-        JoinKind::Full => Kept::Both,
-        JoinKind::Single => Kept::Probe,
-        JoinKind::Inner | JoinKind::Semi | JoinKind::Anti | JoinKind::Cross => Kept::Neither,
-    }
-}
-
-fn tracks_build(kind: JoinKind, build_left: bool) -> bool {
-    join_sides::tracks_build(kept(kind), build_left)
-}
-
-fn preserves_probe(kind: JoinKind, build_left: bool) -> bool {
-    join_sides::keeps_probe(kept(kind), build_left)
 }

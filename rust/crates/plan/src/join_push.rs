@@ -155,6 +155,18 @@ pub fn condition_keeps(kind: JoinKind) -> Preserved {
     }
 }
 
+/// Whether a join of this kind extends the left side (`left`) or the right side with NULL. A hash join built from the
+/// left keeps its unmatched probe rows exactly when `extends_side(kind, true)`, and its unmatched build rows when
+/// `extends_side(kind, false)`; built from the right, the other way round (Lean `Semantics.hash_join_is_kept`). The
+/// output columns of an extended side are nullable.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == null_extended(preserved_of(kind), left),
+))]
+// lean-link: join_push = RTDB.Query.OuterJoin.JoinKind.extendsSide
+pub fn extends_side(kind: JoinKind, left: bool) -> bool {
+    null_extends(preserved(kind), left)
+}
+
 /// Whether a selection that reads only the left side's columns (`left`) or only the right side's moves below a join of
 /// this kind. A semi or anti join emits no right column, so no selection above it reads one.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -231,6 +243,17 @@ mod tests {
         assert!(!condition_pushes_into(Preserved::Left, true) && condition_pushes_into(Preserved::Left, false));
         assert!(condition_pushes_into(Preserved::Right, true) && !condition_pushes_into(Preserved::Right, false));
         assert!(!condition_pushes_into(Preserved::Both, true) && !condition_pushes_into(Preserved::Both, false));
+    }
+
+    #[test]
+    fn each_join_kind_extends_the_side_opposite_one_it_keeps() {
+        use JoinKind::{Anti, Cross, Full, Inner, Left, Right, Semi, Single};
+        for (kind, extended) in [
+            (Inner, (false, false)), (Cross, (false, false)), (Semi, (false, false)), (Anti, (false, false)),
+            (Left, (false, true)), (Single, (false, true)), (Right, (true, false)), (Full, (true, true)),
+        ] {
+            assert_eq!((extends_side(kind, true), extends_side(kind, false)), extended, "{kind:?}");
+        }
     }
 
     #[test]

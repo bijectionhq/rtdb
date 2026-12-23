@@ -53,7 +53,7 @@ mod row_estimate;
 mod row_need;
 pub mod errors;
 
-pub use join_push::condition_moves;
+pub use join_push::{condition_moves, extends_side};
 pub use decorrelate::{decorrelate, filtered_left_unnest_source};
 pub use optimize::{TableStatistics, prepare, prepare_with_statistics};
 pub use rewrite::{Ids, with_children};

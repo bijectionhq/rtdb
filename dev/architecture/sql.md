@@ -18,6 +18,7 @@ The row-at-a-time fold `Operators.groupBy` has the groups of the denotation `gro
 A `WHERE` conjunct on one side of a join moves below it exactly when `join_push::pushes_into` says so (`where_left_moves_iff`, `where_right_moves_iff`).
 An `ON` conjunct moves into a side exactly when `join_push::condition_pushes_into` says so (`on_left_moves_iff`, `on_right_moves_iff`): the join must not keep that side whole.
 `optimize.rs` asks both by join kind (`join_push::selection_moves`, `join_push::condition_moves`), and `Semantics.selection_on_left`, `selection_on_right`, `condition_on_left` and `condition_on_right` prove every move they allow.
+`join_push::extends_side` says which side a join kind extends with NULL: the output columns of that side are nullable, and a hash join keeps the rows of the other one (`Semantics.hash_join_is_joined`, for either build side).
 A single-row join takes no conjunct, because its build must not evaluate rows past the second match.
 `RTDB.Query.IndexBounds` proves that a covering index scan, rechecked and then cut, is the ordered page, and that the early stop of `bound_cutoff::precedes` keeps every row of the page.
 A comparison's key range answers it exactly for a present bound of the column's family (`range_exact`), and a scan of exact ranges is cut without a recheck (`range_page`).

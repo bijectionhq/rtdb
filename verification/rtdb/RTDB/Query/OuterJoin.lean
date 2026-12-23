@@ -51,35 +51,10 @@ theorem unmatched_left_row_is_null_extended {Left Right : Type} (on : Left → R
 /-! ## The hash join's null extension
 
 A hash join probes one side against a table built from the other. It keeps a probe row by extending it with NULL when
-nothing matched it (`extendsProbe`), and a build row by tracking whether a probe row matched it (`tracksBuild`).
-Which of the two a kept side is depends on which side was built (`keepsProbe`).
-One probe row's output is `matchFor` (`probe_output_is_match`), so a left join probed from the left is `leftJoin`
-(`left_probe_is_left_join`). Rust: `rtdb-query-operators` `join_sides` (Verus area and link area `join_sides`). -/
-
-/-- The side a join keeps whole. A single-row join keeps its probe side, which holds the outer rows. -/
-inductive Kept where
-  | neither
-  | left
-  | right
-  | both
-  | probe
-  deriving DecidableEq
-
-/-- Whether the probe side is kept, for a table built from the left side or from the right. -/
-def keepsProbe : Kept → Bool → Bool
-  | .neither, _ => false
-  | .left, buildLeft => !buildLeft
-  | .right, buildLeft => buildLeft
-  | .both, _ => true
-  | .probe, _ => true
-
-/-- Whether the build side is kept, so the join tracks which build rows a probe row matched. -/
-def tracksBuild : Kept → Bool → Bool
-  | .neither, _ => false
-  | .left, buildLeft => buildLeft
-  | .right, buildLeft => !buildLeft
-  | .both, _ => true
-  | .probe, _ => false
+nothing matched it (`extendsProbe`), and a build row by tracking whether a probe row matched it. Which sides are kept is
+`JoinKind.extendsSide`. One kept probe row's output is `matchFor` (`probe_output_is_match`), and
+`Semantics.hash_join_is_kept` proves the whole join for either build side.
+Rust: `rtdb-query-operators` `join_sides` (Verus area and link area `join_sides`). -/
 
 /-- A probe row is extended with NULL when its side is kept and no build row matched it. -/
 def extendsProbe (keeps matched : Bool) : Bool := keeps && !matched
@@ -102,18 +77,6 @@ theorem probe_output_is_match {Left Right : Type} (on : Left → Right → Truth
 theorem unkept_probe_output {Left Right : Type} (on : Left → Right → Truth) (row : Left) (build : List Right) :
     probeOutput false on row build = (build.filter fun item => accepts (on row item)).map some := by
   simp [probeOutput, extendsProbe]
-
-/-- A left join probed from its left side, with the table built from the right, is `leftJoin`. -/
-theorem left_probe_is_left_join {Left Right : Type} (on : Left → Right → Truth) (left : List Left) (right : List Right) :
-    left.flatMap (fun row => (probeOutput (keepsProbe .left false) on row right).map (fun matched => (row, matched))) =
-      leftJoin on left right := by
-  have kept : keepsProbe .left false = true := rfl
-  rw [kept]
-  unfold leftJoin
-  simp only [probe_output_is_match]
-
-/-- A left join built from its left side keeps the left rows by tracking them, not by extending probe rows. -/
-theorem left_build_tracks_left : tracksBuild .left true = true ∧ keepsProbe .left true = false := ⟨rfl, rfl⟩
 
 /-! ## Semi and anti joins
 
@@ -392,6 +355,10 @@ def JoinKind.conditionKeeps : JoinKind → Preserved
   | .anti => .left
   | kind => kind.preserved
 
+/-- Whether a join of this kind extends the left side (`true`) or the right side with NULL.
+Rust `join_push::extends_side`; `Semantics.hash_join_is_kept` reads from it which rows a hash join keeps. -/
+def JoinKind.extendsSide (kind : JoinKind) (isLeft : Bool) : Bool := nullExtends kind.preserved isLeft
+
 /-- Whether a selection on the left side (`true`) or on the right side moves below a join of this kind.
 Rust `join_push::selection_moves`; `Semantics.selection_on_left` and `selection_on_right` prove the moves sound. -/
 def JoinKind.selectionMoves (kind : JoinKind) (left : Bool) : Bool := pushesInto kind.preserved left
@@ -610,7 +577,6 @@ theorem left_join_carries {Left Right : Type} (on : Left → Right → Truth) (r
 #print axioms unpreserved_side_on_filters_before_left_join
 #print axioms moving_nullable_side_where_can_create_a_row
 #print axioms probe_output_is_match
-#print axioms left_probe_is_left_join
 #print axioms pushes_into_left
 #print axioms select_pushes_into_carried
 #print axioms left_join_carries
