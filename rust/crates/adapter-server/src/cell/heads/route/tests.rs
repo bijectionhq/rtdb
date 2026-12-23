@@ -1316,7 +1316,7 @@ async fn directory_refusals(bound: &BoundHeads, database: DatabaseId) -> [Reason
 
 #[tokio::test]
 async fn the_end_of_a_disposed_database_is_told_only_to_a_grant_that_names_its_id_and_birth_key() {
-    use rtdb_cell_records::records::{DatabaseEnd, EndedDatabase};
+    use rtdb_cell_records::records::{DatabaseEnd, EndedAt, EndedDatabase};
     use rtdb_history::lineage::BirthStatement;
     use rtdb_trust::capability::{Coverage, LabelCoverage};
 
@@ -1327,7 +1327,7 @@ async fn the_end_of_a_disposed_database_is_told_only_to_a_grant_that_names_its_i
     let gone_db = Db(Uuid::from_u128(77));
     let birth = NamedRecord { feed_key: b"birth-key".to_vec(), ..NamedRecord::new("orders", BirthStatement::new([0x5a; 32]).unwrap()) };
     registers.control_records()
-        .record_end(&Cell::new(fixture.heads.access.cell()), gone_db, &EndedDatabase::of(gone_db, &birth, DatabaseEnd::Dropped)).await.unwrap();
+        .record_end(&Cell::new(fixture.heads.access.cell()), gone_db, &EndedDatabase::of(gone_db, &birth, DatabaseEnd::Dropped, EndedAt::default())).await.unwrap();
 
     let named = |id: [u8; 16], birth_key: &[u8]| Coverage::Database { id, birth_key: birth_key.to_vec(), labels: LabelCoverage::All };
     let asked = DatabaseId(gone_db.0.into_bytes());
@@ -1351,7 +1351,7 @@ async fn the_end_of_a_disposed_database_is_told_only_to_a_grant_that_names_its_i
 #[tokio::test]
 async fn while_the_birth_record_stands_every_grant_that_could_read_a_database_hears_how_it_ended() {
     use logkeeper_contract::{Ending, LossEvidence};
-    use rtdb_cell_records::records::{DatabaseEnd, EndedDatabase};
+    use rtdb_cell_records::records::{DatabaseEnd, EndedAt, EndedDatabase};
     use rtdb_trust::capability::{Coverage, LabelCoverage};
     use rtdb_value::key_range::KeyRange;
 
@@ -1448,7 +1448,7 @@ async fn while_the_birth_record_stands_every_grant_that_could_read_a_database_he
     // Disposal leaves no audience. The grant that names the closed database and its birth key hears the end from then on.
     let cell = Cell::new(fixture.heads.access.cell());
     let birth = names.named(&cell, closed).await.unwrap().unwrap().value;
-    names.record_end(&cell, closed, &EndedDatabase::of(closed, &birth, DatabaseEnd::Dropped)).await.unwrap();
+    names.record_end(&cell, closed, &EndedDatabase::of(closed, &birth, DatabaseEnd::Dropped, EndedAt::default())).await.unwrap();
     names.forget_named(&cell, closed).await.unwrap();
     let told = Err(gone(GoneCause::Dropped));
     assert_eq!(ask(named(closed.0, closed.0.as_bytes()), read, closed.0).await, (told.clone(), told));

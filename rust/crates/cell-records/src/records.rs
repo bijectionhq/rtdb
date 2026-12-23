@@ -79,7 +79,7 @@ pub use pool_kek::{OperatorRequest, PoolKekOrder};
 mod store_admission;
 pub use store_admission::{STORE_ADMISSION_TERM_MICROS, StoreAdmissionEdit, StoreAdmissionRecord};
 pub use drop::{DropHolds, DropOrigin, DropRecord, FenceTold, HoldDecision, HoldStatement, MAX_DROP_CALLER_LABEL_BYTES};
-pub use ended::{DatabaseEnd, EndedDatabase, UnbornBirth};
+pub use ended::{DatabaseEnd, EndedAt, EndedDatabase, UnbornBirth};
 pub use fork::{DiscardedBirth, ENDED_ATTACH_KEPT_MILLIS, ForkDiscard, ForkDiscardFence, ForkDiscardTarget, ForkDisposition};
 pub use loss::{LostHome, LossCut, LossRecord, LossStage, SurvivingCut, UndoneInterval};
 pub use quarantine::{QuarantineBound, QuarantineEvidenceRecord, QuarantineRecord, QuarantineStatus};

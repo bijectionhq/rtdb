@@ -3020,7 +3020,7 @@ class ControlPlaneShellTests(ShellCase):
             self.check_rejected_replacements(shell, proof, original, (replacement,))
         for law, original, replacement in (
             ("disposal records the end of a database before its birth record goes",
-             "records.record_end(cell, db, &rtdb_cell_records::records::EndedDatabase::of(db, birth, end)).await?;", ""),
+             "records.record_end(cell, db, &rtdb_cell_records::records::EndedDatabase::of(db, birth, end, at)).await?;", ""),
             ("disposal records an unborn end for its caller before the birth record goes",
              "records.record_unborn(cell, db, &unborn).await?;", ""),
             ("the kept end holds a digest of the birth key and no name", "birth_key: [u8; 32],", "birth_key: Vec<u8>,"),

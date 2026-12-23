@@ -3155,6 +3155,7 @@ rule DisposeRegistersOnlyForTheClaimingShardOwner {
     -- A decided End whose terminal register and cell-scope binding are already gone was disposed by an earlier request, which forgets them last, and a repeated request does nothing.
     -- Before the cell-scope binding goes, the control replica records how the database ended, in a create-only record that nothing deletes.
     -- The record holds ids, a digest of the birth key and the end, and no name, label or key.
+    -- It also holds the version of the head with the End, the last position, the deadline of a drop and when it was written, by the clock of the control replica. A record from before that was kept says nothing of them.
     -- Its end is told only to a grant that names the id and the key it was born with, and every other caller gets the answer of an unknown database.
     -- A head, seal history or sealed read that refuses the grant of such a caller tells the same end as a route question.
     -- Until the birth record goes, route and scope questions tell the end to every grant that could read the database, and to nobody else.

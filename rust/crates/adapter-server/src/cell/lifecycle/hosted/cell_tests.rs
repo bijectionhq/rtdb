@@ -865,7 +865,7 @@ async fn a_discard_says_that_its_fork_has_a_filter_and_never_which() {
 #[tokio::test]
 async fn the_end_of_a_fork_is_told_to_whoever_forked_it_and_to_nobody_else() {
     use crate::protocol::decode::cell::DecodedFork;
-    use rtdb_cell_records::records::{DatabaseEnd, EndedDatabase, ForkRetryKey, ForkSource, LossRecord, NamedRecord};
+    use rtdb_cell_records::records::{DatabaseEnd, EndedAt, EndedDatabase, ForkRetryKey, ForkSource, LossRecord, NamedRecord};
     use rtdb_database::attached::TenantAccess;
     use rtdb_domain::tenant::TenantSelectors;
     use rtdb_trust::{access::Access, capability::Coverage, rights::{Right, RightSet}};
@@ -885,7 +885,7 @@ async fn the_end_of_a_fork_is_told_to_whoever_forked_it_and_to_nobody_else() {
     let (standing, disposed, foreign, unknown) = (id(11), id(12), id(13), id(14));
     records.create_named(&cell, standing, &birth(Some(own))).await.unwrap();
     for (child, parent) in [(disposed, own), (foreign, other)] {
-        records.record_end(&cell, child, &EndedDatabase::of(child, &birth(Some(parent)), DatabaseEnd::Dropped)).await.unwrap();
+        records.record_end(&cell, child, &EndedDatabase::of(child, &birth(Some(parent)), DatabaseEnd::Dropped, EndedAt::default())).await.unwrap();
     }
     let replay = |child| DecodedFork {
         custody_edep: None, statement: None, audience: None, purpose: rtdb_history::lineage::ForkPurpose::Branch, child, parent: own, cut,

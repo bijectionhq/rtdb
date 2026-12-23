@@ -857,7 +857,7 @@ async fn a_refused_fork_is_final_only_when_nothing_can_bear_its_child_any_more()
 #[tokio::test]
 async fn a_spent_id_of_another_origin_is_taken_and_an_id_that_nothing_names_is_spent() {
     use rtdb_cell_records::errors::{CLAIMED_ID_TAKEN, FORK_ID_SPENT};
-    use rtdb_cell_records::records::{DatabaseEnd, EndedDatabase, ForkSource};
+    use rtdb_cell_records::records::{DatabaseEnd, EndedAt, EndedDatabase, ForkSource};
 
     let (cell, pool) = (Cell::new("c1"), Pool::new("p1"));
     let caller = CallerScope::Pool { principal: "alice".into(), pool: pool.clone() };
@@ -874,7 +874,7 @@ async fn a_spent_id_of_another_origin_is_taken_and_an_id_that_nothing_names_is_s
             };
             match kept {
                 "record" => { records.create_named(&cell, child, &birth).await.unwrap(); }
-                "end" => { records.record_end(&cell, child, &EndedDatabase::of(child, &birth, DatabaseEnd::Dropped)).await.unwrap(); }
+                "end" => { records.record_end(&cell, child, &EndedDatabase::of(child, &birth, DatabaseEnd::Dropped, EndedAt::default())).await.unwrap(); }
                 _ => { heads.signed_sources.lock().insert(child, origin); }
             }
             heads.heads.lock().insert(child, (4, 9, 1, Standing::Ended(TerminalDecision::Dropped { end_position: 9 })));

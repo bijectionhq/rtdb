@@ -27,6 +27,23 @@ impl DatabaseEnd {
     }
 }
 
+/// Where and when a database ended. Register disposal knows it from the head and from the order that its End selected, and
+/// nothing else tells it once those are gone.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EndedAt {
+    /// The version of the head that holds the End.
+    pub head_version: u64,
+    /// The last position of the database.
+    pub position: u64,
+    /// By when the data of a dropped database is unreadable ([`DropRecord::unreadable_by_micros`]). `None` where the End is
+    /// no ordered or expired drop.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unreadable_by_micros: Option<i64>,
+    /// When the control process recorded the end, by its own clock. The database had ended by then.
+    pub recorded_at_millis: i64,
+}
+
 /// The end of a disposed database (`ControlFamily::EndedDatabase`). Register disposal writes it before it deletes the birth
 /// record, and nothing changes or deletes it, so an owner who asks late still learns the end. A later end of a child or of a
 /// successor is in the record of that one. A lost database keeps its birth record, so none is written for it. The record
@@ -39,12 +56,18 @@ pub struct EndedDatabase {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub forked_from: Option<Db>,
     pub end: DatabaseEnd,
+    /// `None` in a record that was written before this was kept. Nothing can add it later.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub at: Option<EndedAt>,
 }
 
 impl EndedDatabase {
-    pub fn of(db: Db, birth: &NamedRecord, end: DatabaseEnd) -> Self {
+    pub fn of(db: Db, birth: &NamedRecord, end: DatabaseEnd, at: EndedAt) -> Self {
         let birth_key = rtdb_log::feed_key::at_birth(&birth.feed_key, db.0);
-        Self { birth_key: birth_key_digest(db, &birth_key), forked_from: birth.fork_source.as_ref().map(|source| source.parent), end }
+        Self {
+            birth_key: birth_key_digest(db, &birth_key), forked_from: birth.fork_source.as_ref().map(|source| source.parent), end,
+            at: Some(at),
+        }
     }
 
     /// Whether `db` was born with `birth_key`.
@@ -156,9 +179,10 @@ mod tests {
             fork_source: Some(ForkSource { parent, cut: rtdb_value::coord::TerminalCut { position: 7, time_micros: None } }),
             ..NamedRecord::new("orders", BirthStatement::new([0x5a; 32]).unwrap())
         };
-        let ended = EndedDatabase::of(db, &birth, DatabaseEnd::Dropped);
+        let at = EndedAt { head_version: 4, position: 9, unreadable_by_micros: Some(70), recorded_at_millis: 80 };
+        let ended = EndedDatabase::of(db, &birth, DatabaseEnd::Dropped, at);
         records.record_end(&cell, db, &ended).await.unwrap();
-        records.record_end(&cell, db, &EndedDatabase::of(db, &birth, DatabaseEnd::Ended)).await.unwrap();
+        records.record_end(&cell, db, &EndedDatabase::of(db, &birth, DatabaseEnd::Ended, EndedAt::default())).await.unwrap();
         assert_eq!(records.ended(&cell, db).await.unwrap(), Some(ended.clone()));
         assert_eq!((ended.forked_from, ended.end.clone()), (Some(parent), DatabaseEnd::Dropped));
         assert!(ended.was_born_with(db, b"customer-key"));
@@ -168,7 +192,16 @@ mod tests {
         assert_eq!(records.create_named(&cell, db, &birth).await.unwrap_err().code, crate::errors::PLANNED_ENDED, "a spent id takes no second birth record");
         assert!(records.named(&cell, db).await.unwrap().is_none());
         // A birth without a feed key has its id for one.
-        let plain = EndedDatabase::of(db, &NamedRecord { feed_key: Vec::new(), ..birth }, DatabaseEnd::Dropped);
+        let plain = EndedDatabase::of(db, &NamedRecord { feed_key: Vec::new(), ..birth }, DatabaseEnd::Dropped, at);
         assert!(plain.was_born_with(db, db.0.as_bytes()));
+    }
+
+    #[test]
+    fn a_record_without_the_place_of_its_end_still_reads_and_writes_the_same_bytes() {
+        let digest = serde_json::to_string(&[7_u8; 32]).unwrap();
+        let old = format!(r#"{{"birth_key":{digest},"end":"dropped"}}"#);
+        let read: EndedDatabase = serde_json::from_str(&old).unwrap();
+        assert_eq!((read.end.clone(), read.at), (DatabaseEnd::Dropped, None));
+        assert_eq!(serde_json::to_string(&read).unwrap(), old);
     }
 }
