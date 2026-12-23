@@ -177,6 +177,7 @@ fn all_reasons() -> Vec<Reason> {
             feature: "test.feature".into(),
         }),
         Reason::PinConflict(Empty {}),
+        Reason::FeedPinLapsed(Empty {}),
         Reason::NameTaken(refusal::NameTaken {
             name: "orders".into(),
         }),

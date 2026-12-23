@@ -530,16 +530,18 @@ fn oversized_row_page(page: &proto::RowChangePage) -> Reason {
     row_item_bytes_refusal(receipt, event.interest, MAX_GRPC_MESSAGE_BYTES)
 }
 
-pub fn feed_pin_refusal(database: DatabaseId, error: &rtdb_value::error::Anomaly) -> Reason {
-    if error.is(&rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::CutRetired)) {
-        let position = error.context.get("position").and_then(|position| position.as_u64()).unwrap_or(0);
-        return cursor_expired(proto::Cut { database_id: to_wire(database), position, time_micros: None }, MissedRestores::Unread);
+/// The live hold that a pinned feed reads under, or why the page is refused.
+pub fn live_hold(
+    database: DatabaseId, hold: rtdb_database::read_capture::FeedHold,
+) -> Result<rtdb_index_witness::witness::PlaceCensusHold, Reason> {
+    use rtdb_database::read_capture::FeedHold;
+    match hold {
+        FeedHold::Live(hold) => Ok(hold),
+        FeedHold::Lapsed => Err(Reason::FeedPinLapsed(proto::Empty {})),
+        FeedHold::Before { floor } => Err(cursor_expired(
+            proto::Cut { database_id: to_wire(database), position: floor, time_micros: None }, MissedRestores::Unread,
+        )),
     }
-    crate::protocol::anomaly_refusal(error).unwrap_or(Reason::Unavailable(proto::Empty {}))
-}
-
-pub fn feed_pin_replaced(database: DatabaseId, from: u64) -> Reason {
-    cursor_expired(proto::Cut { database_id: to_wire(database), position: from, time_micros: None }, MissedRestores::Unread)
 }
 
 pub(crate) fn restore_marker(restore: rtdb_database::feeds::ExpiredRestore) -> proto::ChangesRestored {

@@ -161,6 +161,7 @@ message ChangesOpen {
   // Inclusive final version, strictly greater than after. Presence requests evidence.
   optional uint64 through = 11;
   // A named PinFeed hold of the opener, already admitted through the selected history.
+  // Refuses FeedPinLapsed once the hold ended or was replaced, and CursorExpired for a cursor before the hold.
   optional uint64 pin_id = 12;
   reserved 13;
   reserved "reuse_certificates";
@@ -589,6 +590,7 @@ message SealedChangesRequest {
   // The request has no writer epoch.
   OwnerScope owner_scope = 12;
   // A named PinFeed hold of the caller, checked before and after each page read.
+  // Refuses FeedPinLapsed once the hold ended or was replaced, and CursorExpired for a cursor before the hold.
   optional uint64 pin_id = 13;
 }
 

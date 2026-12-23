@@ -13,7 +13,7 @@
         "rust/crates/adapter-server/src/data/adapter/change_feed.rs"
       ],
       "require": {
-        "R112 bind the opener and recheck the same pin around each live page": "principal_pin_name\\(&self\\.opened\\.principal, id\\)[\\s\\S]*?if held != \\*expected[\\s\\S]*?self\\.require_history_pin\\(request\\.after\\)\\.await\\?;[\\s\\S]*?self\\.opened\\.poll_changes\\(request, head\\.as_ref\\(\\)\\)\\.await;[\\s\\S]*?self\\.require_history_pin\\(request\\.after\\)\\.await\\?;\\s*page\\.transpose\\(\\)\\.map"
+        "R112 bind the opener and recheck the same pin around each live page": "principal_pin_name\\(&self\\.opened\\.principal, id\\)[\\s\\S]*?if crate::protocol::pages::live_hold\\(self\\.database_id\\(\\), held\\)\\? != \\*expected \\{\\s*return Err\\(Reason::FeedPinLapsed\\(proto::Empty \\{\\}\\)\\);[\\s\\S]*?self\\.require_history_pin\\(request\\.after\\)\\.await\\?;[\\s\\S]*?self\\.opened\\.poll_changes\\(request, head\\.as_ref\\(\\)\\)\\.await;[\\s\\S]*?self\\.require_history_pin\\(request\\.after\\)\\.await\\?;\\s*page\\.transpose\\(\\)\\.map"
       }
     },
     {

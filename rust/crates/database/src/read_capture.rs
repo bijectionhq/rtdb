@@ -48,19 +48,27 @@ impl CapturedHead {
     pub fn state(&self) -> &HeadState { &self.0 }
 }
 
+/// The named hold of a feed, as one page finds it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum FeedHold {
+    Live(rtdb_index_witness::witness::PlaceCensusHold),
+    /// The name has no live hold. That says nothing of the cursor, so the reader takes a new hold there.
+    Lapsed,
+    /// The cursor lies before `floor`, where the hold or the retained history starts.
+    Before { floor: u64 },
+}
+
 fn resolve_feed_hold(
     name: &str, pin: Option<rtdb_history::history_pin::HistoryPinState>, after: u64,
     witnessed: rtdb_value::timestamp::Timestamp, floor: u64,
-) -> Result<rtdb_index_witness::witness::PlaceCensusHold> {
-    let expired = |floor: u64| Anomaly::from_code(rtdb_fold_persisted::errors::CUT_RETIRED, "The feed needs its live named history hold")
-        .with_context("position", floor.into());
+) -> FeedHold {
+    if after < floor { return FeedHold::Before { floor }; }
     let live = pin.filter(|pin| pin.holds(Some(witnessed)));
-    let hold = rtdb_typed::place_census::named_hold(name.to_owned(), live, rtdb_value::coord::Version(floor))
-        .map_err(|_| expired(floor))?;
-    if after < hold.from.0 {
-        return Err(expired(hold.from.0));
+    match rtdb_typed::place_census::named_hold(name.to_owned(), live, rtdb_value::coord::Version(floor)) {
+        Err(_) => FeedHold::Lapsed,
+        Ok(hold) if after < hold.from.0 => FeedHold::Before { floor: hold.from.0 },
+        Ok(hold) => FeedHold::Live(hold),
     }
-    Ok(hold)
 }
 
 #[cfg(test)]
@@ -71,11 +79,17 @@ fn a_feed_hold_requires_its_cut_and_the_same_live_enrollment() {
 
     let pin = HistoryPinState { time: Timestamp(10), expires: Timestamp(20), at: Some(5), after: Some(3), cursor_started: None, class: rtdb_history::history_pin::PinClass::Read, settling: None, account: None };
     let resolve = |pin, cursor, seen| resolve_feed_hold("reader", pin, cursor, Timestamp(seen), 2);
-    let hold = resolve(Some(pin), 3, 19).unwrap();
-    assert_eq!(resolve(Some(HistoryPinState { expires: Timestamp(25), ..pin }), 4, 20).unwrap(), hold);
-    assert_ne!(resolve(Some(HistoryPinState { at: Some(7), ..pin }), 4, 19).unwrap(), hold);
-    for failure in [resolve(None, 3, 19), resolve(Some(pin), 2, 19), resolve(Some(pin), 3, 20)] {
-        assert_eq!(failure.unwrap_err().code, rtdb_fold_persisted::errors::CUT_RETIRED);
+    let hold = resolve(Some(pin), 3, 19);
+    assert!(matches!(hold, FeedHold::Live(_)));
+    assert_eq!(resolve(Some(HistoryPinState { expires: Timestamp(25), ..pin }), 4, 20), hold);
+    let replaced = resolve(Some(HistoryPinState { at: Some(7), ..pin }), 4, 19);
+    assert!(matches!(replaced, FeedHold::Live(_)) && replaced != hold);
+    for lapsed in [resolve(None, 3, 19), resolve(Some(pin), 3, 20), resolve(None, 2, 19)] {
+        assert_eq!(lapsed, FeedHold::Lapsed, "no floor stands for a hold that is gone");
+    }
+    assert_eq!(resolve(Some(pin), 2, 19), FeedHold::Before { floor: 3 });
+    for pin in [None, Some(pin)] {
+        assert_eq!(resolve(pin, 1, 19), FeedHold::Before { floor: 2 }, "a new hold cannot reach the cursor either");
     }
 }
 
@@ -119,7 +133,7 @@ impl UnopenedHead {
 
     pub fn named_feed_hold(
         &self, name: &str, after: u64, witnessed: rtdb_value::timestamp::Timestamp,
-    ) -> Result<rtdb_index_witness::witness::PlaceCensusHold> {
+    ) -> FeedHold {
         self.0.named_feed_hold(name, after, witnessed)
     }
 
@@ -241,7 +255,7 @@ impl CapturedHead {
     /// Resolves the same named history hold as a place census, using this page's keeper time.
     pub fn named_feed_hold(
         &self, name: &str, after: u64, witnessed: rtdb_value::timestamp::Timestamp,
-    ) -> Result<rtdb_index_witness::witness::PlaceCensusHold> {
+    ) -> FeedHold {
         let pin = self.0.meta.pin(name).filter(|pin| pin.time >= self.history_floor());
         resolve_feed_hold(name, pin, after, witnessed, self.floor_version().0)
     }

@@ -14,8 +14,7 @@ use rtdb_value::timestamp::Timestamp;
 
 use crate::protocol::principal::principal_pin_name;
 use crate::protocol::decode::data::SealedChangeRange;
-use crate::protocol::pages::{OpenedEnd, TypedChangeSource, TypedChangesRead, cursor_expired, feed_pin_refusal, feed_pin_replaced,
-    project_typed_changes};
+use crate::protocol::pages::{OpenedEnd, TypedChangeSource, TypedChangesRead, cursor_expired, live_hold, project_typed_changes};
 use crate::protocol::{RowChangeResponse, SealedChangeResponse, interests::InterestIndex};
 
 use super::*;
@@ -67,7 +66,7 @@ impl BoundHeads {
         let name = principal_pin_name(&self.principal, id);
         let database = uuid::Uuid::from_bytes(request.database.0);
         let time = self.heads.access.feed_pin_witness(pool, database).await.map_err(|error| refusal(&error))?;
-        home.named_feed_hold(&name, request.after, time).map(Some).map_err(|error| feed_pin_refusal(request.database, &error))
+        live_hold(request.database, home.named_feed_hold(&name, request.after, time)).map(Some)
     }
 
     pub(super) async fn sealed_changes_read(
@@ -189,7 +188,7 @@ impl BoundHeads {
         if let Some(expected) = pin
             && self.archive_pin(request, &pool, sealed.head()).await?.as_ref() != Some(&expected)
         {
-            return Err(feed_pin_replaced(database, expected.from.0));
+            return Err(Reason::FeedPinLapsed(Empty {}));
         }
         let release = self.sealed_read_release(id).await?;
         Ok((response, interests, release))
@@ -239,7 +238,7 @@ impl BoundHeads {
         if let Some(expected) = pin {
             let current = self.heads.access.open_owner_archive(reader, pool, id).await.map_err(sealed_error())?;
             if self.archive_pin(request, pool, current.home()).await?.as_ref() != Some(&expected) {
-                return Err(feed_pin_replaced(request.database, expected.from.0));
+                return Err(Reason::FeedPinLapsed(Empty {}));
             }
         }
         let release = self.sealed_read_release(id).await?;

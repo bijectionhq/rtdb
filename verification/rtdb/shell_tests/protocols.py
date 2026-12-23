@@ -2411,6 +2411,8 @@ class ProtocolsShellTests(ShellCase):
              "let live = pin.filter(|pin| pin.holds(Some(witnessed)));", ("let live = pin;",)),
             ("R112 bind the opener and recheck the same pin around each live page",
              "self.require_history_pin(request.after).await?;\n        page.transpose().map", ("page.transpose().map",)),
+            ("R112 bind the opener and recheck the same pin around each live page",
+             "return Err(Reason::FeedPinLapsed(proto::Empty {}));", ("return Ok(());",)),
             ("R112 check the same pin on a freshly opened Home before releasing an owner archive page",
              "self.archive_pin(request, pool, current.home()).await?", ("self.archive_pin(request, pool, home).await?",)),
         ):

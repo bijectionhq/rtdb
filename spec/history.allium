@@ -749,7 +749,8 @@ entity FeedPin {
     -- A successor uses the folded register and its own authority.
     -- R112 live and sealed change requests can name the reader's admitted pin and start at or above its pinned cursor.
     -- The page checks the same enrollment before and after the read under a keeper-witnessed lower bound.
-    -- A released, replaced or expired enrollment refuses CursorExpired.
+    -- A released, replaced or expired enrollment refuses FeedPinLapsed, which names no floor: the cursor may still be readable, and the reader takes a new pin there.
+    -- A cursor before the pinned cursor, or before the retained history, refuses CursorExpired with the start of that pin or history as the floor, which lies after the cursor.
     database: DatabaseId
     after: LogPosition
     -- The pin is live and its database is not disposed.

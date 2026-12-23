@@ -778,6 +778,10 @@ message Refusal {
     // Told only to a caller that reaches the database of that birth. Every other caller gets forbidden, as for a grant that
     // creates nothing. Choose another id, or repeat the request that reserved this one, under any retry key.
     Empty database_id_taken = 167;
+    // The feed named a pin, and the caller holds no live pin of that id, or another enrollment took its place since the
+    // feed opened. It says nothing of the cursor, which may still be readable. Take a new pin at the cursor and open the
+    // feed again under it. Taking the pin is refused if the history no longer reaches the cursor.
+    Empty feed_pin_lapsed = 168;
   }
   reserved 139;
   reserved "edep_floor_unwitnessed";

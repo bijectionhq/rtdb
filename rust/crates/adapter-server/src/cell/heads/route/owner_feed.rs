@@ -24,7 +24,7 @@ use crate::protocol::{
     ChangeFeedPort, FeedPage, FeedRead, RowChangeResponse, SealedChangeResponse, database::to_wire,
     decode::data::{DecodedOwnerScope, DecodedSealedChanges},
     interests::{Admission, InterestId, InterestIndex, WatchedWitness},
-    pages::{TypedChangesRead, cursor_expired, feed_pin_refusal, feed_pin_replaced},
+    pages::{TypedChangesRead, cursor_expired, live_hold},
     change_feed::WitnessAdvances,
 };
 
@@ -166,7 +166,7 @@ impl OwnerSnapshot {
     ) -> Reply<PlaceCensusHold> {
         let witnessed = heads.access.feed_pin_witness(self.seat.pool.name.as_str(), self.seat.database)
             .await.map_err(|error| refusal(&error))?;
-        self.head.named_feed_hold(name, after, witnessed).map_err(|error| feed_pin_refusal(database, &error))
+        live_hold(database, self.head.named_feed_hold(name, after, witnessed))
     }
 
     fn selection(&self, scope: &DecodedOwnerScope) -> Reply<rtdb_history::certificate::Selection> {
@@ -262,7 +262,7 @@ impl OwnerFeedPort {
         if let Some(expected) = &self.pin {
             let held = snapshot.named_pin(&self.heads, self.authority.database(), &expected.name, after).await?;
             if held != *expected {
-                return Err(feed_pin_replaced(self.authority.database(), expected.from.0));
+                return Err(Reason::FeedPinLapsed(Empty {}));
             }
         }
         Ok(snapshot)
