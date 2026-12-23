@@ -392,12 +392,7 @@ pub(crate) async fn apply_startup<W: AsyncWrite + Unpin>(
             }
             _ => session.state_mut().set_parameter(key, Some(value.clone()))?,
         }
-        writer
-            .parameter(
-                display_parameter(key),
-                if key == "standard_conforming_strings" { "on" } else { value },
-            )
-            .await?;
+        writer.parameter(display_parameter(key), wire_value(key, value)).await?;
     }
     Ok(())
 }
@@ -409,6 +404,11 @@ pub(crate) fn display_parameter(key: &str) -> &str {
         "intervalstyle" => "IntervalStyle",
         key => key,
     }
+}
+
+/// The value of a setting as a client is told it. Strings always conform, whatever a client set.
+pub(crate) fn wire_value<'a>(key: &str, value: &'a str) -> &'a str {
+    if key == "standard_conforming_strings" { "on" } else { value }
 }
 
 fn client_credentials(value: &str) -> Result<(&str, &str)> {

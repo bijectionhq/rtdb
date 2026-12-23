@@ -6,6 +6,7 @@ use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_session::host::SessionHost;
 use rtdb_session::{connection::{ControlExecutionOptions, ControlResult}, session::Session, HeldWatch, PreparedSql, ResultCursor, StatementAdmission, StatementBinding, StatementRead};
 use rtdb_session::session::TransactionStatus;
+use rtdb_session::settings::ToldSettings;
 use rtdb_session::restart::{ReadRestarts, after_delivery};
 mod row_codec;
 use row_codec::{DataRow, decode_transit_argument, write_cell};
@@ -24,7 +25,7 @@ use tokio_util::sync::CancellationToken;
 use crate::{
     ServerConfig,
     compat::{SimpleQueryMarker, normalized_simple_text, simple_query_marker},
-    connection::{Startup, apply_startup, display_parameter},
+    connection::{Startup, apply_startup, display_parameter, wire_value},
     error::{Failure, Step, cancelled, protocol, write_unsettled},
     server::CancellationSlot,
     wire::{Column, Frame, Input, Writer},
@@ -352,10 +353,14 @@ pub(crate) struct ProtocolSession {
     /// The time of the statement under way. In the extended protocol it starts with the first message of the statement and
     /// ends with its Execute, and a COPY keeps it until its last row.
     time: Option<StatementTime>,
+    /// The settings that the client knows. A setting also changes without a `SET`: the end of a transaction puts back the
+    /// ones it began with.
+    told: ToldSettings,
 }
 impl ProtocolSession {
     pub fn new(session: Session, host: SessionHost, config: Arc<ServerConfig>, startup: Startup, cancellations: Arc<CancellationSlot>) -> Self {
-        Self { session, host, config, startup, cancellations, extended: false, skip_until_sync: false, implicit: false, transaction_generation: 0,
+        let told = session.state().told();
+        Self { session, told, host, config, startup, cancellations, extended: false, skip_until_sync: false, implicit: false, transaction_generation: 0,
             statements: BTreeMap::new(), portals: BTreeMap::new(), retired: BTreeMap::new(), copy: CopyMode::Idle, environment_cache: None,
             parsed_sql: ParsedSqlCache::new(ParsedSqlCache::DEFAULT_CAPACITY), time: None }
     }
@@ -411,7 +416,16 @@ impl ProtocolSession {
     }
     fn ready(&self) -> u8 { match self.session.state().status() { TransactionStatus::Idle => b'I', TransactionStatus::Failed => b'E', _ => b'T' } }
     async fn report_ready<W: AsyncWrite + Unpin>(&mut self, writer: &mut Writer<W>) -> Step<()> {
+        self.tell_settings(None, writer).await?;
         writer.ready(self.ready()).await
+    }
+    /// Tells the client each setting that is no longer the one it knows, but `answered`, which its own statement answers.
+    async fn tell_settings<W: AsyncWrite + Unpin>(&mut self, answered: Option<&str>, writer: &mut Writer<W>) -> Step<()> {
+        for (name, value) in self.session.state().untold(&self.told) {
+            if answered != Some(name.as_str()) { writer.parameter(display_parameter(&name), wire_value(&name, &value)).await?; }
+        }
+        self.told = self.session.state().told();
+        Ok(())
     }
     fn options(&self) -> StatementOptions { StatementOptions::with_search_path(self.session.state().settings().search_path().to_vec()) }
     fn begin_implicit(&mut self, read_only: Option<bool>) -> Result<()> { if self.session.state().status() != TransactionStatus::Idle { return Ok(()); } let mut settings = rtdb_session::session::TransactionSettings::default(); settings.access = read_only.map(|read_only| if read_only { rtdb_session::session::AccessSettings::ReadOnly(Default::default()) } else { rtdb_session::session::AccessSettings::ReadWrite(Default::default()) }); self.session.state_mut().begin_with(settings)?; self.implicit = true; if read_only == Some(false) { self.drop_earlier_reads(); } Ok(()) }
@@ -1058,11 +1072,15 @@ impl ProtocolSession {
                             self.implicit = false;
                             self.drop_earlier_reads();
                         }
-                        if let Some((name, value)) = parameter_status { writer.parameter(display_parameter(&name), if name == "standard_conforming_strings" { "on" } else { &value }).await?; }
+                        if let Some((name, value)) = parameter_status {
+                            self.tell_settings(Some(&name.to_ascii_lowercase()), writer).await?;
+                            writer.parameter(display_parameter(&name), wire_value(&name, &value)).await?;
+                        }
                         if matches!(statement.kind(), ControlKind::DiscardAll) {
                             self.end_transaction();
                             self.statements.clear();
                             apply_startup(&mut self.session, &self.startup.parameters, writer).await?;
+                            self.told = self.session.state().told();
                         }
                         if matches!(statement.kind(), ControlKind::SetRole) { return Ok(()); }
                         writer.string(b'C', &tag).await

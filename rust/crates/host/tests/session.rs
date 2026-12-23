@@ -304,6 +304,52 @@ async fn a_transaction_timezone_reverts_while_a_session_timezone_commits() {
 }
 
 #[tokio::test]
+async fn every_end_of_a_transaction_but_its_commit_puts_back_all_settings() {
+    let (placed, mut session) = opened().await;
+    let state = session.state_mut();
+    state.set_parameter("datestyle", Some("ISO".into())).unwrap();
+    let before = state.settings().clone();
+    let change = |state: &mut rtdb_session::session::SessionState| {
+        state.set_timezone("Europe/Paris").unwrap();
+        state.set_application_name("inside").unwrap();
+        state.set_session_characteristics(Some(AccessMode::ReadOnly)).unwrap();
+        for (name, value) in [("search_path", "app"), ("statement_timeout", "5s"), ("datestyle", "German"), ("custom.tenant", "7")] {
+            state.set_parameter(name, Some(value.into())).unwrap();
+        }
+    };
+
+    state.begin().unwrap();
+    change(state);
+    assert_eq!(state.effective_timezone(), "Europe/Paris");
+    state.rollback_tx().unwrap();
+    assert_eq!(state.settings(), &before, "a rollback");
+
+    state.begin().unwrap();
+    change(state);
+    state.fail_transaction();
+    assert!(state.commit_tx(None).await.is_err());
+    assert_eq!(state.settings(), &before, "a COMMIT of a failed transaction");
+
+    state.begin_with(read_write()).unwrap();
+    state.set_parameter("custom.tenant", Some("7".into())).unwrap();
+    let _ = state.execute_operation(failing_assertion()).await;
+    assert!(state.commit_tx(None).await.and_then(CommitResult::applied).is_err());
+    assert_eq!(state.settings(), &before, "a commit that its writer refuses");
+
+    state.begin_with(read_write()).unwrap();
+    state.set_parameter("custom.tenant", Some("7".into())).unwrap();
+    state.execute_operation(insert()).await.unwrap();
+    state.commit_tx(None).await.unwrap().applied().unwrap();
+    assert_eq!(state.settings().user_guc("custom.tenant"), Some("7"));
+    state.begin().unwrap();
+    change(state);
+    state.commit_tx(None).await.unwrap();
+    assert_eq!((state.settings().timezone(), state.settings().show("statement_timeout").as_deref()), ("Europe/Paris", Some("5s")));
+    drop(session);
+    placed.stop().await;
+}
+
+#[tokio::test]
 async fn the_session_timezone_echo_normalizes_fixed_offsets_and_zero() {
     let (placed, mut session) = opened().await;
     let state = session.state_mut();

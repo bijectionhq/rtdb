@@ -161,6 +161,13 @@ pub enum TransactionStatus { Idle, Pending, Reading, Writing, Failed }
 #[derive(Clone, Debug)]
 pub enum CommitResult { NoTransaction, Submitted(SubmittedTx), Executed(TransactionResult) }
 impl CommitResult {
+    /// Whether the writer committed a transaction.
+    pub fn committed(&self) -> bool {
+        match self {
+            Self::NoTransaction => false,
+            Self::Executed(tx) | Self::Submitted(SubmittedTx { result: tx, .. }) => tx.committed(),
+        }
+    }
     /// The result of a commit that was not aborted. An aborted one is an error, also where no reason was kept, and also
     /// where the caller did not ask to wait for the outcome.
     pub fn applied(self) -> Result<Self> {

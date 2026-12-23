@@ -290,6 +290,9 @@ Compaction of `rtdb$receipts` then drops expired bounded rows (`CompactionJob::r
 Derived digest identities pass through `RetryIdentity::perpetual_digest` or `RetryIdentity::derived`, which preserves lifetime class and horizon without mutating or masking digest bits.
 The loop returns the erase-invalidated decision and physical-removal throttle to the caller for re-planning or backoff, and returns a staging hold for retry through receipt status.
 A session's settings are one `rtdb_session::settings::SessionSettings` value held by `SessionState` and replaced whole (charged to the node's memory budget before the old value is released) by every `SET`, `RESET`, `DISCARD ALL` and `rtdb.session.v1.Settings` message: typed database, time zone, search path, default access mode, `statement_timeout` (defaulted by the node's `statementTimeout`), pinned clock and application name, and opaque user GUCs; no name is reserved.
+The open transaction holds the one value it began with (`Scope::before` in `session/state.rs`), and `SessionState::abandon` puts it back at every end but a commit that is known to have applied.
+`SessionState::commit_tx` puts it back before it sends, so a commit whose future is dropped keeps no setting.
+A pgwire session keeps the value it last told its client (`ToldSettings`) and tells the difference before ReadyForQuery.
 The commit's statement deadline is `SessionSettings::statement_timeout`, carried to the writer call in `CommitKey`.
 There it bounds how long an undecided commit is sent again.
 In pgwire it also ends the statement: `SessionState::begin_statement` starts a `StatementTime`, which cancels the token `SessionState::work` when it runs out and waits for the statement to end by itself.

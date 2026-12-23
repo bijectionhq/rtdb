@@ -1421,7 +1421,6 @@ rust/crates/session/src/session/state.rs	execute_operation	shell	passes the call
 rust/crates/session/src/session/state.rs	execute_scheduled_operation	shell	passes the call to execute_session_operation; open callees: execute_session_operation (this file)
 rust/crates/session/src/session/state.rs	held_read_judged_until	shell	takes the time of the held read, if there is one; open callees: held_read (this file)
 rust/crates/session/src/session/state.rs	put_documents	shell	passes the call to execute_operation
-rust/crates/session/src/session/state.rs	replace_timezone	shell	with_timezone and replace_settings decide; open callees: replace_settings (this file)
 rust/crates/session/src/session/state.rs	schedule_sql_dml	shell	scheduled_dml decides the operation; execute_session_operation runs it; open callees: execute_session_operation (this file)
 rust/crates/session/src/session/state.rs	schedule_uploaded_dml	shell	passes the call to schedule_sql_dml
 rust/crates/session/src/session/state.rs	set_application_name	shell	replace_settings decides whether the new settings hold; open callees: replace_settings (this file)

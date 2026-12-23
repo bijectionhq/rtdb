@@ -136,6 +136,17 @@ impl SessionSettings {
         }
     }
 
+    /// The settings with another value than in `earlier`, by the name and the text of [`Self::show`]. One that has no value
+    /// any more is left out, because there is none to name.
+    pub(crate) fn changed_from(&self, earlier: &Self) -> Vec<(String, String)> {
+        TYPED.into_iter().chain(self.user_gucs.keys().map(String::as_str))
+            .filter_map(|name| {
+                let value = self.show(name)?;
+                (earlier.show(name).as_ref() != Some(&value)).then(|| (name.to_owned(), value))
+            })
+            .collect()
+    }
+
     /// `DISCARD ALL`: every setting returns to `initial` except the database and the application name.
     pub fn discarded(&self, initial: &Self) -> Self {
         Self { database: self.database.clone(), application_name: self.application_name.clone(), ..initial.clone() }
@@ -212,6 +223,9 @@ impl HeldSettings {
         Ok(Arc::new(Self { settings, _reservation: reservation }))
     }
 }
+
+/// The settings a front end last told its client ([`crate::session::SessionState::told`]), with the memory they retain.
+pub struct ToldSettings(pub(crate) Arc<HeldSettings>);
 
 /// Weak identity of a session's settings; stops matching as soon as any setting is replaced.
 #[derive(Clone)]
@@ -333,6 +347,15 @@ mod tests {
         assert_eq!(set.show("statement_timeout").as_deref(), Some("0"));
         let reset = set.set("statement_timeout", None, &initial).unwrap().set("extra_float_digits", None, &initial).unwrap();
         assert_eq!(reset, initial);
+    }
+
+    #[test]
+    fn a_change_is_told_by_name_and_shown_value_and_a_setting_without_a_value_is_not() {
+        let earlier = initial().set("datestyle", Some("ISO"), &initial()).unwrap().set("gone", Some("1"), &initial()).unwrap();
+        assert!(earlier.changed_from(&earlier).is_empty());
+        let now = earlier.clone().set("statement_timeout", Some("5s"), &initial()).unwrap()
+            .set("datestyle", Some("German"), &initial()).unwrap().set("gone", None, &initial()).unwrap();
+        assert_eq!(now.changed_from(&earlier), [("statement_timeout".into(), "5s".into()), ("datestyle".into(), "German".into())]);
     }
 
     #[test]

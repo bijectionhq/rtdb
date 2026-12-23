@@ -382,6 +382,13 @@ It now does what `SET TRANSACTION TIME ZONE` does: the zone holds until the tran
 It is refused outside a transaction, and after the first query or write of one.
 Use `SET TIME ZONE` for the session.
 
+=== A rollback puts back every setting
+
+A `SET` inside a transaction kept its value after `ROLLBACK`, except for the time zone, so the next user of a pooled connection ran with it.
+Every setting now returns to its value before `BEGIN`: after `ROLLBACK`, after `COMMIT` of a failed transaction, and after a `COMMIT` that fails or whose outcome is unknown.
+A PostgreSQL client receives a `ParameterStatus` for each setting that returned.
+A token set with `SET AWAIT_TOKEN` stays, so that the transaction can be started again with it.
+
 === `COMMIT` of a failed transaction ends it
 
 `COMMIT` in a failed transaction is still an error with the code `rtdb.session/tx-failed`, and nothing is written.

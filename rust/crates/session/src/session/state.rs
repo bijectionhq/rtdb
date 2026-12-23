@@ -13,7 +13,7 @@ use rtdb_value::{error::{Anomaly, Result}, position::{TimeBasis, TransactionKey}
 use crate::statement::SessionWrites;
 use crate::txn::{CHARACTERISTICS_FIXED, ClientKey, KEYED_READ_ONLY, LATE_KEY, basis::{Asks, Confirm, Declares, ReadAt, Rows, Shape, Stage, Stands, Zone, accept, confirm, moves_zone, read_at, rows, shape, stage}};
 use crate::portable::{ReadFloor, SessionImage};
-use crate::settings::{HeldSettings, SessionClock, SessionSettings, SessionSettingsHandle};
+use crate::settings::{HeldSettings, SessionClock, SessionSettings, SessionSettingsHandle, ToldSettings};
 use crate::statement_time::StatementTime;
 use crate::sql_preparation::{SqlPreparation, SqlPreparationImage, SqlPreparedBody};
 use rtdb_database::read_progress::InflightBasis;
@@ -129,12 +129,13 @@ impl<O: ScheduledWrite> DmlBuffer<O> {
     fn is_empty(&self) -> bool { self.operations.is_empty() }
 }
 
-/// A transaction's time zone and the session time zone its commit keeps: `SET TIME ZONE` inside a transaction moves
-/// both, a transaction's own `TIME ZONE` characteristic only the first.
+/// What an open transaction holds of the settings of its session. A `SET` inside the transaction replaces the settings of
+/// the session, and every end of the transaction but its commit puts back the ones it began with.
 #[derive(Clone)]
-struct Zones { timezone: RetainedText, session: RetainedText }
-impl Zones {
-    fn of(timezone: &RetainedText) -> Self { Self { timezone: timezone.clone(), session: timezone.clone() } }
+struct Scope {
+    before: Arc<HeldSettings>,
+    /// The transaction's own `TIME ZONE` characteristic, which its commit does not keep.
+    timezone: Option<RetainedText>,
 }
 
 /// How a read transaction reads: its access not yet declared (its first statement fixes it: a read pins it, a write
@@ -146,18 +147,18 @@ enum ReadPin {
 }
 
 /// An open transaction that has not written.
-pub struct ReadTxn { pin: ReadPin, zones: Zones }
+pub struct ReadTxn { pin: ReadPin, scope: Scope }
 
 /// An open read-write transaction: its client retry key, fixed before its first statement (Pass N §3.1), its buffered
 /// writes, and, once its first statement ran where the service resolves statements as they run, its open resolution.
-pub struct WriteTxn { key: Option<ClientKey>, buffer: DmlBuffer<SessionWrites<TxOp>>, options: WriteOptions, open: Option<OpenWrite>, zones: Zones }
+pub struct WriteTxn { key: Option<ClientKey>, buffer: DmlBuffer<SessionWrites<TxOp>>, options: WriteOptions, open: Option<OpenWrite>, scope: Scope }
 impl WriteTxn {
     /// The client retry key the transaction was declared with.
     pub fn key(&self) -> Option<&ClientKey> { self.key.as_ref() }
 }
 
 /// A transaction a statement failed in: it refuses work until it is rolled back, and holds no reads or writes.
-pub struct FailedTxn { zones: Zones }
+pub struct FailedTxn { scope: Scope }
 
 /// A session's transaction, swapped whole (Pass N §3.1): exactly one phase, `Failed` a phase of its own, and no closed
 /// state (a closed session's token is cancelled).
@@ -171,21 +172,21 @@ pub enum TxnState {
 }
 
 impl TxnState {
-    fn writing(zones: Zones) -> Self {
-        Self::Writing(WriteTxn { key: None, buffer: DmlBuffer::default(), options: WriteOptions::default(), open: None, zones })
+    fn writing(scope: Scope) -> Self {
+        Self::Writing(WriteTxn { key: None, buffer: DmlBuffer::default(), options: WriteOptions::default(), open: None, scope })
     }
-    fn reading(pin: ReadPin, zones: Zones) -> Self { Self::Reading(ReadTxn { pin, zones }) }
+    fn reading(pin: ReadPin, scope: Scope) -> Self { Self::Reading(ReadTxn { pin, scope }) }
     pub fn is_open(&self) -> bool { !matches!(self, Self::Idle) }
-    fn zones(&self) -> Option<&Zones> {
+    fn scope(&self) -> Option<&Scope> {
         match self {
             Self::Idle => None,
-            Self::Reading(ReadTxn { zones, .. }) | Self::Writing(WriteTxn { zones, .. }) | Self::Failed(FailedTxn { zones }) => Some(zones),
+            Self::Reading(ReadTxn { scope, .. }) | Self::Writing(WriteTxn { scope, .. }) | Self::Failed(FailedTxn { scope }) => Some(scope),
         }
     }
-    fn zones_mut(&mut self) -> Option<&mut Zones> {
+    fn scope_mut(&mut self) -> Option<&mut Scope> {
         match self {
             Self::Idle => None,
-            Self::Reading(ReadTxn { zones, .. }) | Self::Writing(WriteTxn { zones, .. }) | Self::Failed(FailedTxn { zones }) => Some(zones),
+            Self::Reading(ReadTxn { scope, .. }) | Self::Writing(WriteTxn { scope, .. }) | Self::Failed(FailedTxn { scope }) => Some(scope),
         }
     }
     fn await_floor(&self) -> Option<&HeldReadFloor> {
@@ -207,14 +208,14 @@ impl TxnState {
             Self::Failed(_) => Stands::Failed,
         }
     }
-    /// Moves the zone of an open transaction and the one that its commit keeps.
-    fn move_zone(&mut self, timezone: RetainedText) {
-        if let Some(zones) = self.zones_mut() { *zones = Zones::of(&timezone); }
+    /// Puts an open transaction in the zone of its session.
+    fn follow_session_zone(&mut self) {
+        if let Some(scope) = self.scope_mut() { scope.timezone = None; }
     }
     /// Fails an open transaction, releasing its reads and writes.
     fn fail(&mut self) {
-        if let Some(zones) = self.zones().cloned() {
-            *self = Self::Failed(FailedTxn { zones });
+        if let Some(scope) = self.scope().cloned() {
+            *self = Self::Failed(FailedTxn { scope });
         }
     }
 }
@@ -310,9 +311,22 @@ impl SessionState {
         }
         Ok(())
     }
-    /// The session's time zone as a retained text, for a transaction it opens.
-    fn session_zones(&self) -> Result<Zones> {
-        Ok(Zones::of(&RetainedText::new(self.settings().timezone().to_owned(), self.service.memory())?))
+    /// What the open transaction holds of the settings, or what one that begins now takes.
+    fn scope(&self) -> Scope {
+        self.txn.scope().cloned().unwrap_or_else(|| Scope { before: Arc::clone(&self.settings), timezone: None })
+    }
+    /// Ends the open transaction without its commit, and puts back the settings of before it. The await floor stays: it
+    /// only asks later reads to be as new as something that was committed.
+    fn abandon(&mut self) {
+        if let Some(scope) = self.txn.scope() { self.settings = Arc::clone(&scope.before); }
+        self.txn = TxnState::Idle;
+    }
+    /// The settings of now, as a front end tells them to its client.
+    pub fn told(&self) -> ToldSettings { ToldSettings(Arc::clone(&self.settings)) }
+    /// The settings that differ from those the client was `told`.
+    pub fn untold(&self, told: &ToldSettings) -> Vec<(String, String)> {
+        if Arc::ptr_eq(&told.0, &self.settings) { return Vec::new(); }
+        self.settings().changed_from(&told.0.settings)
     }
     fn ensure_open(&self) -> Result<()> {
         if self.cancellation.is_cancelled() { return Err(Anomaly::from_code(crate::errors::CONNECTION_CANCELLED, "Connection was cancelled")); }
@@ -348,8 +362,8 @@ impl SessionState {
     }
     pub fn user(&self) -> Option<&str> { self.service.user() }
     pub fn auto_commit(&self) -> bool { self.auto_commit }
-    pub fn effective_timezone(&self) -> &str { self.txn.zones().map_or(self.settings().timezone(), |zones| &zones.timezone) }
-    pub fn session_timezone(&self) -> &str { self.txn.zones().map_or(self.settings().timezone(), |zones| &zones.session) }
+    pub fn effective_timezone(&self) -> &str { self.txn.scope().and_then(|scope| scope.timezone.as_ref()).map_or(self.settings().timezone(), |timezone| timezone) }
+    pub fn session_timezone(&self) -> &str { self.settings().timezone() }
     pub fn effective_read_floor(&self) -> Option<&ReadFloor> {
         self.txn.await_floor().or(self.read_floor.as_deref()).map(|floor| &floor.value)
     }
@@ -421,8 +435,8 @@ impl SessionState {
         self.clock().fixed()
     }
 
-    /// `SET name = value`, or `RESET name` with `None` ([`SessionSettings::set`]); the time zone keeps its
-    /// transaction scoping ([`Self::set_timezone`]).
+    /// `SET name = value`, or `RESET name` with `None` ([`SessionSettings::set`]). A transaction may refuse the time zone
+    /// ([`Self::set_timezone`]).
     pub fn set_parameter(&mut self, name: &str, value: Option<String>) -> Result<()> {
         if name == "timezone" {
             let timezone = value.unwrap_or_else(|| self.initial.settings.timezone().to_owned());
@@ -440,15 +454,15 @@ impl SessionState {
         if next.clock() != self.clock() && self.txn.is_open() {
             return Err(Anomaly::from_code(crate::errors::CLOCK_TIME_IN_TRANSACTION, "SET CLOCK_TIME requires an idle session"));
         }
-        let zone = match (moves_zone(self.txn.stands()), named_zone) {
-            (Zone::Session, _) => return self.replace_settings(next),
-            (Zone::Fixed, true) => return Err(fixed_timezone()),
-            (Zone::Transaction, true) => Some(RetainedText::new(next.timezone().to_owned(), self.service.memory())?),
-            (Zone::Fixed | Zone::Transaction, false) => None,
-        };
-        let next = next.with_timezone(self.settings().timezone())?;
-        self.replace_settings(next)?;
-        if let Some(zone) = zone { self.txn.move_zone(zone); }
+        if named_zone { self.replace_zoned(next) } else { self.replace_settings(next) }
+    }
+    /// Replaces the settings by some that name their time zone, which an open transaction then follows.
+    fn replace_zoned(&mut self, next: SessionSettings) -> Result<()> {
+        match moves_zone(self.txn.stands()) {
+            Zone::Fixed => return Err(fixed_timezone()),
+            Zone::Session | Zone::Transaction => self.replace_settings(next)?,
+        }
+        self.txn.follow_session_zone();
         Ok(())
     }
     pub fn install_sql_preparation(&mut self, name: String, source: String, body: SqlPreparedBody) -> Result<()> {
@@ -512,11 +526,11 @@ impl SessionState {
     }
     pub fn begin(&mut self) -> Result<()> {
         self.check_begin()?;
-        let zones = self.session_zones()?;
+        let scope = self.scope();
         self.txn = match (self.clock(), self.settings().default_access()) {
-            (SessionClock::Fixed(_), _) | (SessionClock::Live, Some(AccessMode::ReadOnly)) => TxnState::reading(ReadPin::Declared(ReadOptions::default()), zones),
-            (SessionClock::Live, Some(AccessMode::ReadWrite)) => TxnState::writing(zones),
-            (SessionClock::Live, None) => TxnState::reading(ReadPin::Undeclared, zones),
+            (SessionClock::Fixed(_), _) | (SessionClock::Live, Some(AccessMode::ReadOnly)) => TxnState::reading(ReadPin::Declared(ReadOptions::default()), scope),
+            (SessionClock::Live, Some(AccessMode::ReadWrite)) => TxnState::writing(scope),
+            (SessionClock::Live, None) => TxnState::reading(ReadPin::Undeclared, scope),
         };
         Ok(())
     }
@@ -527,7 +541,7 @@ impl SessionState {
     }
     pub fn begin_with(&mut self, settings: TransactionSettings) -> Result<()> {
         self.begin()?;
-        if let Err(error) = self.set_transaction(settings) { self.txn = TxnState::Idle; return Err(error); }
+        if let Err(error) = self.set_transaction(settings) { self.abandon(); return Err(error); }
         Ok(())
     }
     pub fn set_transaction(&mut self, settings: TransactionSettings) -> Result<()> {
@@ -548,9 +562,12 @@ impl SessionState {
         };
         if let Some((code, message)) = refused { return Err(Anomaly::from_code(code, message)); }
         let memory = Arc::clone(self.service.memory());
-        let zones = match self.txn.zones() { Some(zones) => zones.clone(), None => self.session_zones()? };
-        let timezone = rtdb_lang::normalize_timezone(&settings.timezone.apply(&Some(zones.timezone.to_string())).unwrap_or_else(|| zones.session.to_string()))?;
-        let zones = Zones { timezone: RetainedText::new(timezone, &memory)?, session: zones.session };
+        let mut scope = self.scope();
+        match &settings.timezone {
+            OptionUpdate::Unchanged => {}
+            OptionUpdate::Clear => scope.timezone = None,
+            OptionUpdate::Set(timezone) => scope.timezone = Some(RetainedText::new(rtdb_lang::normalize_timezone(timezone)?, &memory)?),
+        }
         let next = match &settings.access {
             None => None,
             Some(AccessSettings::ReadOnly(settings)) => {
@@ -562,46 +579,31 @@ impl SessionState {
                 };
                 let options = ReadOptions { snapshot_token: update_text(&settings.snapshot_token, &old.snapshot_token, &memory)?, snapshot_time: settings.snapshot_time.apply(&old.snapshot_time),
                     clock_time: settings.clock_time.apply(&old.clock_time), await_floor };
-                Some(TxnState::reading(ReadPin::Declared(options), zones.clone()))
+                Some(TxnState::reading(ReadPin::Declared(options), scope.clone()))
             }
             Some(AccessSettings::ReadWrite(settings)) => {
                 let (old, key) = match &self.txn { TxnState::Writing(tx) => (tx.options.clone(), tx.key.clone()), _ => (WriteOptions::default(), None) };
                 Some(TxnState::Writing(WriteTxn { key: settings.key.clone().or(key), buffer: DmlBuffer::default(), options: WriteOptions {
                     system_time: settings.system_time.apply(&old.system_time), user_metadata: settings.user_metadata.apply(&old.user_metadata),
                     asynchronous: settings.asynchronous.apply(&Some(old.asynchronous)).unwrap_or(false),
-                }, open: None, zones: zones.clone() }))
+                }, open: None, scope: scope.clone() }))
             }
         };
         match next {
             Some(next) => self.txn = next,
-            None => match self.txn.zones_mut() {
-                Some(current) => *current = zones,
-                None => self.txn = TxnState::reading(ReadPin::Undeclared, zones),
+            None => match self.txn.scope_mut() {
+                Some(current) => *current = scope,
+                None => self.txn = TxnState::reading(ReadPin::Undeclared, scope),
             },
         }
         Ok(())
     }
-    /// `SET TIME ZONE`: inside a transaction it moves the transaction's zone and the zone its commit keeps (a rollback
-    /// drops both); outside one it replaces the session's settings.
+    /// `SET TIME ZONE`, which also ends a zone of its own that the open transaction had. Refused once the transaction has
+    /// staged writes, which were resolved in the zone that stands.
     pub fn set_timezone(&mut self, timezone: impl Into<String>) -> Result<()> {
         self.ensure_open()?;
-        let timezone = rtdb_lang::normalize_timezone(&timezone.into())?;
-        match moves_zone(self.txn.stands()) {
-            Zone::Fixed => Err(fixed_timezone()),
-            Zone::Transaction => {
-                self.txn.move_zone(RetainedText::new(timezone, self.service.memory())?);
-                Ok(())
-            }
-            Zone::Session => {
-                let next = self.settings().clone().with_timezone(&timezone)?;
-                self.replace_settings(next)
-            }
-        }
-    }
-    /// Keeps the session time zone a finished transaction committed.
-    fn replace_timezone(&mut self, timezone: RetainedText) -> Result<()> {
-        let next = self.settings().clone().with_timezone(&timezone)?;
-        self.replace_settings(next)
+        let next = self.settings().clone().with_timezone(&timezone.into())?;
+        self.replace_zoned(next)
     }
     /// Fails the open transaction, releasing its reads and buffered writes; it refuses work until it is rolled back.
     pub fn fail_transaction(&mut self) { self.txn.fail(); }
@@ -628,7 +630,7 @@ impl SessionState {
         };
         if refused { self.txn.fail(); }
     }
-    pub fn rollback_tx(&mut self) -> Result<()> { self.ensure_open()?; self.txn = TxnState::Idle; Ok(()) }
+    pub fn rollback_tx(&mut self) -> Result<()> { self.ensure_open()?; self.abandon(); Ok(()) }
     pub fn rollback(&mut self) -> Result<()> {
         if self.auto_commit { return Err(Anomaly::from_code(crate::errors::ROLLBACK_IN_AUTOCOMMIT, "Cannot rollback when autoCommit is enabled")); }
         self.rollback_tx()
@@ -703,8 +705,8 @@ impl SessionState {
         self.require_usable_transaction()?;
         let at = read_at(self.txn.stands(), self.auto_commit);
         if at == ReadAt::Staged { return self.read_in_transaction().await; }
-        if let TxnState::Reading(ReadTxn { pin: ReadPin::Pinned { basis, .. }, zones }) = &self.txn {
-            return self.at_pinned(&basis.basis, zones.timezone.to_string());
+        if let TxnState::Reading(ReadTxn { pin: ReadPin::Pinned { basis, .. }, .. }) = &self.txn {
+            return self.at_pinned(&basis.basis, self.effective_timezone().to_owned());
         }
         let options = match &self.txn { TxnState::Reading(ReadTxn { pin: ReadPin::Declared(options), .. }) => options.clone(), _ => ReadOptions::default() };
         let judgement = HeldJudgement::new(self.service.monotonic());
@@ -712,7 +714,7 @@ impl SessionState {
         if at == ReadAt::Fixed {
             let retained = RetainedBasis::copy(&basis, judgement, self.service.memory())?;
             if !self.txn.is_open() {
-                self.txn = TxnState::reading(ReadPin::Pinned { basis: retained, await_floor: None }, self.session_zones()?);
+                self.txn = TxnState::reading(ReadPin::Pinned { basis: retained, await_floor: None }, self.scope());
             } else if let TxnState::Reading(tx) = &mut self.txn {
                 tx.pin = ReadPin::Pinned { basis: retained, await_floor: options.await_floor };
             }
@@ -805,7 +807,7 @@ impl SessionState {
         self.require_live_clock()?;
         if self.auto_commit && !self.txn.is_open() {
             let options = SubmitOptions { default_tz: self.settings().timezone().to_owned(), ..SubmitOptions::default() };
-            let result = self.submit_to(self.database().to_owned(), operation.single(), options, CommitMode::Sync, None, None).await?.applied()?;
+            let result = self.submit_to(self.database().to_owned(), operation.single(), options, CommitMode::Sync, None, self.commit_key(None)).await?.applied()?;
             let CommitResult::Executed(result) = result else { return Err(Anomaly::from_code(crate::errors::COMMIT_MODE, "Synchronous submission returned no transaction result")); };
             return Ok(Some(result));
         }
@@ -836,10 +838,7 @@ impl SessionState {
         &mut self, operation: SessionWrites<TxOp>, returning: bool,
     ) -> Result<Option<rtdb_tx::resolution::ReturnedRows>> {
         match stage(self.txn.stands()) {
-            Stage::Begins => {
-                let zones = match self.txn.zones() { Some(zones) => zones.clone(), None => self.session_zones()? };
-                self.txn = TxnState::writing(zones);
-            }
+            Stage::Begins => self.txn = TxnState::writing(self.scope()),
             Stage::Continues => {}
             Stage::ReadOnly => return Err(Anomaly::from_code(crate::errors::READ_ONLY_TX, "Cannot write in a read-only transaction")),
         }
@@ -896,8 +895,8 @@ impl SessionState {
     /// run.
     async fn open_writing(&mut self, mode: WriteReadMode) -> Result<()> {
         let options = match &self.txn {
-            TxnState::Writing(WriteTxn { buffer, options, open: None, zones, .. }) if buffer.is_empty() => SubmitOptions {
-                default_tz: zones.timezone.to_string(), system_time: options.system_time, user: self.service.user().map(str::to_owned), user_metadata: None,
+            TxnState::Writing(WriteTxn { buffer, options, open: None, .. }) if buffer.is_empty() => SubmitOptions {
+                default_tz: self.effective_timezone().to_owned(), system_time: options.system_time, user: self.service.user().map(str::to_owned), user_metadata: None,
             },
             _ => return Ok(()),
         };
@@ -918,9 +917,9 @@ impl SessionState {
     }
     async fn reopen_writing_linearizable(&mut self) -> Result<()> {
         let (options, ops) = match &self.txn {
-            TxnState::Writing(WriteTxn { buffer, options, zones, .. }) => {
+            TxnState::Writing(WriteTxn { buffer, options, .. }) => {
                 let submit_options = SubmitOptions {
-                    default_tz: zones.timezone.to_string(),
+                    default_tz: self.effective_timezone().to_owned(),
                     system_time: options.system_time,
                     user: self.service.user().map(str::to_owned),
                     user_metadata: None,
@@ -945,17 +944,20 @@ impl SessionState {
     /// A read inside a read-write transaction, at the snapshot its first statement read with its writes so far.
     async fn read_in_transaction(&mut self) -> Result<QueryBasis<QueryCapture<Database>>> {
         self.confirm_writing().await?;
+        let timezone = self.effective_timezone().to_owned();
         let TxnState::Writing(tx) = &mut self.txn else {
             return Err(Anomaly::from_code(crate::errors::TRANSACTION_STATE, "A transaction read has no open transaction"));
         };
-        let timezone = tx.zones.timezone.to_string();
         let Some(open) = &mut tx.open else {
             return Err(Anomaly::from_code(crate::errors::QUERIES_IN_READ_WRITE_TX, "This read cannot be captured in a write transaction"));
         };
         require_seen(open.read_basis(timezone, self.read_floor.as_deref().map(|floor| &floor.value))?)
     }
-    /// Submits `operations` to `database`'s writer under the transaction's client `key`, or a key minted for the call.
-    async fn submit_to(&mut self, database: String, operations: SessionWrites<Vec<TxOp>>, mut options: SubmitOptions, mode: CommitMode, open: Option<OpenWrite>, key: Option<ClientKey>) -> Result<CommitResult> {
+    /// What a commit is sent under: the transaction's client `key`, or a key minted for the call, and the
+    /// `statement_timeout` that is set now.
+    fn commit_key(&self, key: Option<ClientKey>) -> CommitKey { CommitKey { key, statement_timeout: self.settings().statement_timeout() } }
+    /// Submits `operations` to `database`'s writer.
+    async fn submit_to(&mut self, database: String, operations: SessionWrites<Vec<TxOp>>, mut options: SubmitOptions, mode: CommitMode, open: Option<OpenWrite>, commit: CommitKey) -> Result<CommitResult> {
         let observer = self.service.execution_observer();
         let _sample = rtdb_observe::ExecutionSample::new(observer.clone(), match mode { CommitMode::Async => rtdb_observe::ExecutionTimer::TxSubmit, CommitMode::Sync => rtdb_observe::ExecutionTimer::TxExecute });
         self.revalidate().await?;
@@ -967,7 +969,6 @@ impl SessionState {
         self.watch.submits();
         options.user = self.service.user().map(str::to_owned);
         if options.default_tz.is_empty() { options.default_tz = self.settings().timezone().to_owned(); }
-        let commit = CommitKey { key, statement_timeout: self.settings().statement_timeout() };
         let submitted = match open {
             Some(open) => self.service.commit_transaction(&database, open, operations, options, commit, &self.work).await,
             None => self.service.submit_scheduled(&database, operations, options, commit, &self.work).await,
@@ -1002,8 +1003,9 @@ impl SessionState {
         if self.txn.is_open() { return Err(Anomaly::from_code(crate::errors::TX_ALREADY_IN_PROGRESS, "Cannot submit a transaction while another is in progress on this connection - commit or roll back first")); }
         let timezone = rtdb_lang::normalize_timezone(options.default_timezone.as_deref().unwrap_or(self.settings().timezone()))?;
         let database = options.database.unwrap_or_else(|| self.database().to_owned());
+        let commit = self.commit_key(None);
         rtdb_budget::future::boxed_with(self, |this| this.submit_to(database, operations.into(),
-            SubmitOptions { default_tz: timezone, system_time: options.system_time, user: None, user_metadata: options.user_metadata }, mode, None, None)).await
+            SubmitOptions { default_tz: timezone, system_time: options.system_time, user: None, user_metadata: options.user_metadata }, mode, None, commit)).await
     }
     pub async fn submit_tx(&mut self, operations: Vec<TxOp>, options: AutonomousTxOptions) -> Result<SubmittedTx> {
         match self.autonomous(operations, options, CommitMode::Async).await? {
@@ -1018,26 +1020,30 @@ impl SessionState {
         }
     }
 
-    /// Ends the transaction. A failed one is rolled back, and the caller is told that nothing was committed.
+    /// Ends the transaction. A failed one is rolled back, and the caller is told that nothing was committed. The settings that
+    /// the transaction made stay only if its writer says that it committed.
     pub async fn commit_tx(&mut self, mode: Option<CommitMode>) -> Result<CommitResult> {
         self.revalidate().await?;
-        let WriteTxn { key, buffer, options, open, zones } = match std::mem::take(&mut self.txn) {
-            TxnState::Idle => return Ok(CommitResult::NoTransaction),
-            TxnState::Failed(_) => return Err(Anomaly::from_code(crate::errors::TX_FAILED, "The transaction had failed, so COMMIT rolled it back")),
-            TxnState::Reading(ReadTxn { zones, .. }) => {
-                self.replace_timezone(zones.session)?;
-                return Ok(CommitResult::NoTransaction);
+        let timezone = self.effective_timezone().to_owned();
+        let WriteTxn { key, buffer, options, open, scope } = match std::mem::take(&mut self.txn) {
+            TxnState::Idle | TxnState::Reading(_) => return Ok(CommitResult::NoTransaction),
+            TxnState::Failed(FailedTxn { scope }) => {
+                self.settings = scope.before;
+                return Err(Anomaly::from_code(crate::errors::TX_FAILED, "The transaction had failed, so COMMIT rolled it back"));
             }
             TxnState::Writing(tx) => tx,
         };
-        self.replace_timezone(zones.session)?;
+        let commit = self.commit_key(key);
+        // They stand until the writer has decided, so a commit that is stopped here keeps nothing either.
+        let settings = std::mem::replace(&mut self.settings, scope.before);
         let mode = mode.unwrap_or(if options.asynchronous { CommitMode::Async } else { CommitMode::Sync });
         let (operations, reservations): (SessionWrites<Vec<TxOp>>, Vec<_>) = buffer.operations.into_iter().map(|entry| (entry.operation, entry._reservation)).unzip();
         let result = self.submit_to(self.database().to_owned(), operations, SubmitOptions {
-            default_tz: zones.timezone.to_string(), system_time: options.system_time,
+            default_tz: timezone, system_time: options.system_time,
             user: None, user_metadata: options.user_metadata,
-        }, mode, open, key).await;
+        }, mode, open, commit).await;
         drop(reservations);
+        if result.as_ref().is_ok_and(CommitResult::committed) { self.settings = settings; }
         result
     }
     pub async fn commit(&mut self) -> Result<CommitResult> {

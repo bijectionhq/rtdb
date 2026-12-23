@@ -318,7 +318,7 @@ async fn a_cancel_request_stops_a_large_sorted_query() {
 async fn a_statement_timeout_ends_the_statement_and_not_the_session() {
     let running = Running::start(ServerConfig::default(), None).await;
     let mut client = Client::connect(&running.server, None).await;
-    assert_eq!(tags(&client.query("SET statement_timeout = '500ms'").await), b"CZ");
+    assert_eq!(tags(&client.query("SET statement_timeout = '500ms'").await), b"SCZ");
     let simple = client.query(WAITING).await;
     client.parse("", WAITING, &[]).await;
     client.bind("", "").await;
@@ -335,7 +335,7 @@ async fn a_statement_timeout_ends_the_statement_and_not_the_session() {
     assert_eq!(waiting.last().unwrap().1, b"E", "the transaction has failed");
     assert_eq!(tags(&client.query("ROLLBACK").await), b"CZ");
 
-    assert_eq!(tags(&client.query("SET statement_timeout = 0").await), b"CZ");
+    assert_eq!(tags(&client.query("SET statement_timeout = 0").await), b"SCZ");
     assert_eq!(rows(&client.query("SELECT 1 AS one").await), [vec![Some(b"1".to_vec())]]);
     drop(client);
     running.stop().await;
@@ -1671,7 +1671,7 @@ async fn simple_batch_binds_each_statement_and_continues_after_reached_errors() 
         "SET TIME ZONE 'America/New_York'; PREPARE p AS SELECT unknown_combo(); SELECT 7",
     ] {
         let frames = client.query(source).await;
-        assert_eq!(tags(&frames), b"SCETDCZ", "{source}");
+        assert_eq!(tags(&frames), b"SCETDCSZ", "{source}");
         assert_eq!(rows(&frames), [vec![Some(b"7".to_vec())]]);
         assert_eq!(rows(&client.query("SHOW TIME ZONE").await), [vec![Some(b"UTC".to_vec())]]);
     }
@@ -2300,6 +2300,30 @@ async fn a_portal_that_read_before_a_transaction_shows_no_row_inside_it() {
     assert_eq!(tags(&refused), b"EZ");
     assert_eq!(error_fields(&refused[0].1).1, "no such portal");
     assert_eq!(client.query("ROLLBACK").await.last().unwrap().1, b"I");
+    drop(client);
+    running.stop().await;
+}
+
+#[tokio::test]
+async fn a_rolled_back_setting_does_not_reach_the_next_user_of_the_connection() {
+    let running = Running::start(ServerConfig::default(), None).await;
+    let mut client = Client::connect(&running.server, None).await;
+    assert_eq!(tags(&client.query("SET application_name = 'before'").await), b"SCZ");
+    for (statement, end, answer) in [(None, "ROLLBACK", b"CSZ".as_slice()), (Some("SELECT * FROM never_written"), "COMMIT", b"ESZ".as_slice())] {
+        client.query("BEGIN").await;
+        assert_eq!(tags(&client.query("SET application_name = 'inside'").await), b"SCZ");
+        assert_eq!(rows(&client.query("SHOW application_name").await), [vec![Some(b"inside".to_vec())]]);
+        if let Some(statement) = statement { assert_eq!(client.query(statement).await.last().unwrap().1, b"E"); }
+        let ended = client.query(end).await;
+        assert_eq!(tags(&ended), answer, "{end}");
+        let told = ended.iter().find(|frame| frame.0 == b'S').unwrap();
+        assert_eq!(told.1, b"application_name\0before\0", "the client is told what stands");
+        assert_eq!(rows(&client.query("SHOW application_name").await), [vec![Some(b"before".to_vec())]]);
+    }
+    client.query("BEGIN").await;
+    client.query("SET application_name = 'inside'").await;
+    assert_eq!(tags(&client.query("COMMIT").await), b"CZ");
+    assert_eq!(rows(&client.query("SHOW application_name").await), [vec![Some(b"inside".to_vec())]]);
     drop(client);
     running.stop().await;
 }

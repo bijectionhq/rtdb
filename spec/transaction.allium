@@ -1239,6 +1239,9 @@ invariant ALapsedTurnEndsExpiredWithNoEffect {
 -- A COMMIT of a failed transaction is refused rtdb.session/tx-failed, and it ends the transaction as a ROLLBACK does.
 -- SHOW latest_submitted_tx names the decision of the last transaction that the session sent, also where the client did not ask to wait for it.
 -- A session's settings are one typed value, replaced whole by every SET, RESET and DISCARD ALL: its database, time zone, search path, default access mode, statement timeout, pinned clock and application name, with every other name a client sets an opaque user setting.
+-- An open transaction keeps the settings that it began with. Its ROLLBACK, a COMMIT after it failed, a commit that its writer refuses, and a commit that is stopped or whose outcome is unknown all put them back, every setting alike; only a commit that is known to have applied keeps those that the transaction made.
+-- The await token and the definitions of SQL PREPARE are no settings: they outlive a rollback. There is no savepoint.
+-- A pgwire client is told each setting that such an end put back, before the server is ready for its next query.
 -- SET LOCAL TIME ZONE is SET TRANSACTION TIME ZONE: it needs an open transaction that has not read or written, and the end of the transaction restores the zone of the session. No other setting takes LOCAL.
 -- A session keeps the rights of its authenticated principal. SET ROLE name, and a role or session_authorization setting other than none or default, are refused Unsupported on every front end, because a client that gives rights up must not go on with all of them.
 -- A typed settings message that names a typed setting among its user settings, or carries a clock or a timeout that is no valid instant or duration, is refused whole.
