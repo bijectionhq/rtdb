@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use arrow_array::{Array, ArrayRef, StructArray, cast::AsArray};
 use arrow_schema::{DataType, Field, UnionMode};
-use rtdb_budget::credit::{Credit, try_funded_vec_with_capacity, try_push};
+use rtdb_budget::credit::{Credit, try_funded_vec_with_capacity};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_value::{error::{Anomaly, Result}, logical::LogicalType, ordered::{OrderedSet, StructFields}, value::Value};
 
@@ -18,9 +18,8 @@ use crate::{ArrowCell, copy_funded_column_refs, from_field, struct_field_cell, t
 pub enum DocumentPage<'a> {
     /// Submitted rows.
     Rows(RowDocuments<'a>),
-    /// An Arrow document column whose columns `types` declares, in the order `columns` names them; `submitted` holds the
-    /// rows it was built from, where it was built from submitted rows.
-    Arrow { array: &'a StructArray, columns: &'a [String], types: &'a StructFields<LogicalType>, submitted: Option<RowDocuments<'a>> },
+    /// An Arrow document column whose columns `types` declares, in the order `columns` names them.
+    Arrow { array: &'a StructArray, columns: &'a [String], types: &'a StructFields<LogicalType> },
 }
 
 /// Submitted document rows, their columns in first-seen order, with the types a decoded layout declares for them.
@@ -35,7 +34,7 @@ impl<'a> DocumentPage<'a> {
     fn columns(&self) -> &'a [String] {
         match self {
             Self::Rows(documents) => documents.columns,
-            Self::Arrow { columns, submitted, .. } => submitted.map_or(*columns, |rows| rows.columns),
+            Self::Arrow { columns, .. } => *columns,
         }
     }
     fn len(&self) -> usize {
@@ -56,30 +55,18 @@ pub fn contains_fixed_size_list(layout: &DataType) -> bool {
 
 /// One Arrow document column of `pages`, `length` rows in all: Arrow pages keep their layouts where they align, and
 /// submitted rows are copied into canonical columns.
-pub fn document_struct(mut lists: Vec<DocumentPage<'_>>, length: usize, memory: &Arc<MemoryBudget>) -> Result<ArrayRef> {
-    let all_submitted = lists.len() > 1 && lists.iter().all(|list| {
-        matches!(list, DocumentPage::Arrow { submitted: Some(_), .. })
-    });
-    if !all_submitted {
-        if lists.len() > 1 {
-            for list in &mut lists {
-                if let DocumentPage::Arrow { submitted: Some(rows), .. } = *list {
-                    *list = DocumentPage::Rows(rows);
-                }
-            }
-        }
-        let arrow = lists.iter().map(|list| match list {
-            DocumentPage::Arrow { array, .. } => Some(*array),
-            DocumentPage::Rows(_) => None,
-        }).collect::<Option<Vec<_>>>();
-        if let Some(pages) = arrow
-            && let Some(structs) = arrow_document_struct(&pages, length, memory)? {
-            return Ok(structs);
-        }
-        if lists.iter().any(|list| matches!(list, DocumentPage::Arrow { .. }))
-            && let Some(structs) = mixed_document_struct(&lists, length, memory)? {
-            return Ok(structs);
-        }
+pub fn document_struct(lists: Vec<DocumentPage<'_>>, length: usize, memory: &Arc<MemoryBudget>) -> Result<ArrayRef> {
+    let arrow = lists.iter().map(|list| match list {
+        DocumentPage::Arrow { array, .. } => Some(*array),
+        DocumentPage::Rows(_) => None,
+    }).collect::<Option<Vec<_>>>();
+    if let Some(pages) = arrow
+        && let Some(structs) = arrow_document_struct(&pages, length, memory)? {
+        return Ok(structs);
+    }
+    if lists.iter().any(|list| matches!(list, DocumentPage::Arrow { .. }))
+        && let Some(structs) = mixed_document_struct(&lists, length, memory)? {
+        return Ok(structs);
     }
     canonical_document_struct(&lists, length, memory)
 }
@@ -469,19 +456,15 @@ pub fn canonical_document_struct(
         let mut cells = Vec::with_capacity(length);
         for list in lists {
             let start = cells.len();
-            let submitted = match list {
-                DocumentPage::Rows(documents) => Some(*documents),
-                DocumentPage::Arrow { submitted, .. } => *submitted,
-            };
-            match (submitted, list) {
-                (Some(documents), _) => {
+            match list {
+                DocumentPage::Rows(documents) => {
                     if let Some(declared) = documents.declared.and_then(|columns| columns.get(name))
                         && ty != *declared {
                         ty = ty.join(declared);
                     }
                     cells.extend(documents.rows.iter().map(|row| row.get(name).map(|value| DocumentCell::Value(Cow::Borrowed(value)))));
                 }
-                (None, DocumentPage::Arrow { array: page, types, .. }) => {
+                DocumentPage::Arrow { array: page, types, .. } => {
                     if let Some((field, array)) = document_column(page, name) {
                         let declared = types.get(name).ok_or_else(|| invalid("Document column has no logical type"))?;
                         if &ty != declared {
@@ -494,7 +477,6 @@ pub fn canonical_document_struct(
                         cells.extend(std::iter::repeat_with(|| None).take(list.len()));
                     }
                 }
-                (None, DocumentPage::Rows(_)) => return Err(invalid("Row documents retain their submitted layout")),
             }
             for cell in cells.iter().skip(start).flatten() {
                 let actual = cell.observed_type(memory)?;
@@ -503,14 +485,6 @@ pub fn canonical_document_struct(
             }
         }
         if present < length || present == 0 { ty = ty.maybe(); }
-        if struct_backfill_depth(&ty) == 0
-            && let Ok(field) = to_field(name, &ty)
-            && let Ok(Some((array, _writer))) = coalesce_submitted_numeric_lists(lists, &field, memory)
-            && let Ok(column) = bounded_column(memory, array.get_array_memory_size(), || Ok(array)) {
-            columns.push(column);
-            schema.push(Arc::new(field));
-            continue;
-        }
         let cells = cells.iter().map(Option::as_ref).collect::<Vec<_>>();
         let (field, column) = canonical_cells(name, ty, &cells, memory)?;
         schema.push(field);
@@ -590,56 +564,6 @@ fn gather_document_column(
     Ok(Some((array, scratch)))
 }
 
-
-
-
-fn coalesce_submitted_numeric_lists(
-    lists: &[DocumentPage<'_>], field: &Field, memory: &Arc<MemoryBudget>,
-) -> Result<Option<(ArrayRef, Arc<MemoryReservation>)>> {
-    let DataType::List(element) = field.data_type() else { return Ok(None); };
-    if lists.len() < 2 || !field.metadata().is_empty()
-        || !rtdb_value::list_value::ListValue::supports_numeric_arrow(element) {
-        return Ok(None);
-    }
-    fn submitted_page<'a>(list: &DocumentPage<'a>) -> Option<&'a StructArray> {
-        match *list {
-            DocumentPage::Arrow { array, submitted: Some(_), .. } => Some(array),
-            _ => None,
-        }
-    }
-    let Some(pages) = lists.iter().map(submitted_page).collect::<Option<Vec<_>>>() else { return Ok(None); };
-    from_field(field)?;
-    let bound = pages.iter().try_fold(4096usize, |bytes, page| {
-        bytes.checked_add(document_column_bound(page, field)?).ok_or_else(overflow)
-    })?;
-    let mut reservation = memory.reserve(bound)?;
-    let columns = pages.iter().map(|page| align_document_column(page, field, None, &mut Vec::new()))
-        .collect::<Result<Vec<_>>>()?;
-    let counts = columns.iter().try_fold((0usize, 0i32), |(rows, children), column| {
-        if column.data_type() != field.data_type() { return None; }
-        let offsets = column.as_list::<i32>().value_offsets();
-        Some((rows.checked_add(column.len())?, children.checked_add(offsets.last()? - offsets.first()?)?))
-    });
-    let Some((rows, _)) = counts else { return Ok(None); };
-    let credit = Credit::new(memory);
-    let mut inputs = try_funded_vec_with_capacity(columns.len(), credit.allocator())?;
-    inputs.extend(columns.iter().map(|column| column.as_ref()));
-    let mut picks = try_funded_vec_with_capacity(rows, credit.allocator())?;
-    for (page, column) in inputs.iter().enumerate() {
-        for row in 0..column.len() {
-            try_push(&mut picks, (page, row))?;
-        }
-    }
-    let selection_bound = crate::kernel::interleave_arrays_bound(&inputs, &picks)?;
-    let selection = memory.reserve(selection_bound)?;
-    let array = crate::copy_selected_cells(&inputs, &picks)?;
-    drop(picks);
-    drop(inputs);
-    drop(columns);
-    drop(selection);
-    sole_charge(&mut reservation)?.shrink_to(array.get_array_memory_size())?;
-    Ok(Some((array, reservation)))
-}
 
 /// One row of a document column as the reference's struct writers see it.
 #[derive(Clone, Copy)]
@@ -746,7 +670,7 @@ mod tests {
         let columns = ["alias".to_owned()];
         let rows = [StructFields::from([("alias".to_owned(), Value::I64(7))])];
         let pages = [
-            DocumentPage::Arrow { array: &array, columns: &columns, types: &types, submitted: None },
+            DocumentPage::Arrow { array: &array, columns: &columns, types: &types },
             DocumentPage::Rows(RowDocuments { columns: &columns, rows: &rows, declared: None }),
         ];
         assert!(mixed_document_struct(&pages, 2, &memory).unwrap().is_none());

@@ -120,7 +120,6 @@ impl IntentDigest {
         &mut self, verb: IntentVerb, table: &TableRef, valid_from: Option<Timestamp>, valid_to: Option<Timestamp>,
         documents: &ArrowDocuments, memory: &Arc<MemoryBudget>,
     ) -> Result<()> {
-        if let Some(rows) = documents.submitted_rows() { return self.rows(verb, table, valid_from, valid_to, rows); }
         self.put(&(verb, table, valid_from, valid_to, documents.row_count()))?;
         // One row is read at a time, so the digest holds no more than one decoded document.
         (0..documents.row_count()).try_for_each(|row| match documents.document_at(row, memory)?.rows() {
@@ -234,7 +233,7 @@ mod tests {
         let rows = Documents::new(vec![StructFields::from([
             ("_id".to_owned(), Value::I64(1)), ("v".to_owned(), Value::Utf8("x".into())),
         ])], &memory).unwrap();
-        let arrow = ArrowDocuments::from_submitted_rows(&rows, &memory).expect("rows with ids shape as Arrow documents");
+        let arrow = ArrowDocuments::from_rows(&rows, &memory).unwrap();
         let intent = |operation| WriteIntent::new(vec![operation], SubmitOptions::default()).fingerprint(&memory).unwrap();
         let put = intent(TxOp::PutDocs { table: table.clone(), documents: rows.clone(), valid_from: None, valid_to: None });
 

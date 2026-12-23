@@ -237,16 +237,7 @@ pub struct ArrowDocuments {
     array: StructArray,
     layout: Arc<DecodedDocumentLayout>,
     source_bytes: Option<usize>,
-    input: DocumentInput,
 }
-
-#[derive(Clone, Debug)]
-enum DocumentInput {
-    Arrow,
-    SubmittedRows(Documents),
-}
-
-
 
 #[derive(Clone, Copy)]
 pub enum IngestMode { External, Mutation }
@@ -254,25 +245,6 @@ pub enum IngestMode { External, Mutation }
 impl ArrowDocuments {
     pub fn from_batch(batch: &FundedBatch, memory: &Arc<MemoryBudget>) -> Result<Option<Self>> {
         Self::from_record_batch(batch.as_record_batch(), memory)
-    }
-
-    pub fn from_submitted_rows(documents: &Documents, memory: &Arc<MemoryBudget>) -> Option<Self> {
-        // The row writer reports invalid or missing IDs using the original document.
-        if documents.rows().is_empty() || documents.rows().iter().any(|row| {
-            !row.get("_id").is_some_and(|id| id.entity_id().is_ok())
-        }) {
-            return None;
-        }
-        Self::from_rows(documents, memory).ok().map(|arrow| {
-            Self { input: DocumentInput::SubmittedRows(documents.clone()), ..arrow }
-        })
-    }
-
-    pub fn submitted_rows(&self) -> Option<&Documents> {
-        match &self.input {
-            DocumentInput::SubmittedRows(rows) => Some(rows),
-            _ => None,
-        }
     }
 
     /// Validates an upload and prepares its Arrow document columns for source storage.
@@ -290,7 +262,7 @@ impl ArrowDocuments {
             let fields = Fields::from(Vec::<Arc<arrow_schema::Field>>::new());
             let layout = DecodedDocumentLayout::new(&fields, memory)?;
             let array = StructArray::new_empty_fields(0, None);
-            return Ok(Self { array, layout, source_bytes: None, input: DocumentInput::Arrow });
+            return Ok(Self { array, layout, source_bytes: None });
         };
         if let Some(documents) = Self::from_canonical_ingest_pages(pages, IngestMode::External, memory)? {
             return Ok(documents);
@@ -409,7 +381,7 @@ impl ArrowDocuments {
         let layout = DecodedDocumentLayout::new(&fields, memory)?;
         let array = StructArray::try_new_with_length(fields, columns, None, batch.num_rows())
             .map_err(|error| Anomaly::from_code(crate::errors::DOCUMENT_SCHEMA, error.to_string()))?;
-        Ok(Some(Self { array, layout, source_bytes: None, input: DocumentInput::Arrow }))
+        Ok(Some(Self { array, layout, source_bytes: None }))
     }
 
     pub(crate) fn from_source(array: &StructArray, layout: Arc<DecodedDocumentLayout>, source_bytes: usize, memory: &Arc<MemoryBudget>) -> Result<Option<Self>> {
@@ -425,7 +397,7 @@ impl ArrowDocuments {
                 crate::validate_readable_column(field, column.as_ref(), logical, memory)?;
             }
         }
-        Ok(Some(Self { array: array.clone(), layout, source_bytes: Some(source_bytes), input: DocumentInput::Arrow }))
+        Ok(Some(Self { array: array.clone(), layout, source_bytes: Some(source_bytes) }))
     }
 
     pub fn patch_parameter(&self, iids: &[rtdb_value::id::Iid], memory: &Arc<MemoryBudget>) -> Result<FundedBatch> {
@@ -462,7 +434,7 @@ impl ArrowDocuments {
             return Ok(None);
         }
         let layout = DecodedDocumentLayout::new(batch.schema_ref().fields(), memory)?;
-        Ok(Some(Self { array: StructArray::from(batch.clone()), layout, source_bytes: None, input: DocumentInput::Arrow }))
+        Ok(Some(Self { array: StructArray::from(batch.clone()), layout, source_bytes: None }))
     }
 
 
@@ -501,10 +473,7 @@ impl ArrowDocuments {
 
     /// The documents as a page of the document normaliser.
     fn page(&self) -> DocumentPage<'_> {
-        DocumentPage::Arrow {
-            array: &self.array, columns: &self.layout.columns, types: &self.layout.types,
-            submitted: self.submitted_rows().map(Documents::page),
-        }
+        DocumentPage::Arrow { array: &self.array, columns: &self.layout.columns, types: &self.layout.types }
     }
 
 
