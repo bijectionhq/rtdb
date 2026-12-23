@@ -27,7 +27,10 @@ use rtdb_typed::{
 use rtdb_index::{derive::ProjectableImage, kept_total::KeptTotalIdentity, projection::{Kind as ProjectionKind, Ordered}};
 
 use super::erase_turn::{EraseTurn, erase_turn};
-use super::{Shared, CarryBook, Effects, ErasedAddresses, Event, EventList, Folded, MemoryDatabase, Result, State, StoredChange, Table, row_erased, version_at};
+use super::{
+    CarryBook, Effects, ErasedAddresses, Event, EventList, Folded, MemoryDatabase, Result, Shared,
+    State, StoredChange, Table, ancestry, row_erased, version_at,
+};
 
 #[derive(Clone, Default)]
 pub(super) struct Family {
