@@ -1,7 +1,7 @@
 //! Restartable delta-of-delta pages. Differences live in Z/(2^64), so
 //! even a jump between signed extrema is reversible at full width.
 use crate::{
-    series_pack::{ROWS, code_rows, open, pack, packed, rows_of, seal},
+    series_pack::{ROWS, begin, code_rows, open, pack, packed, rows_of, seal},
     time_rows::rows_within,
     timeseries::damaged,
 };
@@ -19,8 +19,7 @@ pub struct DodBlock;
 
 impl DodBlock {
     pub fn encode(timestamps: &[i64]) -> Vec<u8> {
-        let mut out = MAGIC.to_vec();
-        out.extend_from_slice(&(timestamps.len() as u64).to_le_bytes());
+        let mut out = begin(MAGIC, timestamps.len() as u64);
         let mut entries = Vec::with_capacity(timestamps.len().div_ceil(ROWS));
         let mut data = Vec::new();
         for page in timestamps.chunks(ROWS) {

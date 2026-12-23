@@ -26,7 +26,8 @@ pub const MAX_EXPONENT: u8 = 18;
 const APART: usize = 10;
 
 /// How a page stores its values.
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Copy, Debug, PartialEq, Eq))]
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
 pub enum Encoding { Decimal, Xor, Raw }
 
 /// What a decimal page stores.
@@ -55,6 +56,8 @@ pub enum Misread {
     Length,
     /// A row stored apart is none of the page, or has a code.
     Row,
+    /// Bytes follow the last page.
+    Spare,
 }
 
 #[cfg(verus_keep_ghost)]

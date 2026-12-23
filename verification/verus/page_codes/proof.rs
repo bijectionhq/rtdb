@@ -18,6 +18,9 @@ mod code_frame;
 #[path = "../../../rust/crates/format/src/series_pack/float_frame.rs"]
 mod float_frame;
 
+#[path = "../../../rust/crates/format/src/series_pack/stream.rs"]
+mod stream;
+
 #[path = "../../../rust/crates/format/src/field.rs"]
 mod field;
 
