@@ -214,6 +214,7 @@ impl OrderedCandidates {
 
     pub(crate) fn len(&self) -> usize { self.keys.len() }
 
+    /// A row stands at the first of its keys, whatever their order here (Lean `IndexBounds.the_kept_key_is_least`).
     /// Only a new nomination supplies an additional distinct rank witness.
     pub(crate) fn insert(&mut self, iid: Iid, key: OwnedOrderKey, key_bytes: u64) -> Result<bool> {
         match self.keys.entry(iid) {

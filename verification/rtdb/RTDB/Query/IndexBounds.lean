@@ -11,7 +11,8 @@ set_option autoImplicit false
 * An index scan may nominate more rows than its predicate admits, never fewer (`Covers`). Rechecking the predicate over
   the nominations then gives the answer (`recheck`, `nominated`), and a page may be skipped when none of its rows is
   admitted (`skipped_pages`). A comparison's own range is one such scan (`claim_covers`). An ordered scan may read that
-  range alone and still place every admitted row (`a_range_ranks_every_admitted_row`); a range narrower than the
+  range alone and still place every admitted row (`a_range_ranks_every_admitted_row`), because it keeps the first of a
+  row's keys (`the_kept_key_is_least`, Rust `OrderedCandidates::insert`); a range narrower than the
   comparison loses rows (`a_narrower_range_loses_a_row`). Rust `OrderedClaimProvider` gives an ordered claim this range.
 * A sort by a total order turns equal bags into equal sequences (`sort_same`). An index scan already in that order
   replaces the sort, under a `LIMIT` too (`ordered_index_page`).
@@ -142,20 +143,77 @@ theorem claim_covers {κ : Type} (cmp : κ → κ → Ordering) (op : RangeCompa
     rw [answers k]
     exact h
 
-/-- An ordered index with several entries of one row reads only the range of one conjunct and places the row by its least
-entry there (`least`). A row version that the whole predicate admits is then in the range, and its row is placed no
-later than that version's own key, so an early stop cannot pass it over. -/
-theorem a_range_ranks_every_admitted_row {κ ι : Type} (cmp : κ → κ → Ordering) (op : RangeComparison) (bound : κ)
-    (value : Row → Option κ) (iid : Row → ι) (inRange : Option κ → Bool)
+/-- The key an index keeps for a row when it meets one more entry of it: the new key only if it comes strictly first. Rust
+`OrderedCandidates::insert`. -/
+def placed {κ : Type} (cmp : κ → κ → Ordering) (held : Option κ) (next : κ) : Option κ :=
+  match held with
+  | none => some next
+  | some prior =>
+    match cmp next prior with
+    | .lt => some next
+    | _ => some prior
+
+/-- One more entry leaves a key that comes no later than the entry and no later than the key before it. -/
+theorem placed_first {κ : Type} (cmp : κ → κ → Ordering) [Std.TransCmp cmp] (held : Option κ) (next : κ) :
+    ∃ kept, placed cmp held next = some kept ∧ (cmp kept next).isLE = true ∧
+      ∀ prior, held = some prior → (cmp kept prior).isLE = true := by
+  cases held with
+  | none => exact ⟨next, rfl, Std.ReflCmp.isLE_rfl, fun _ found => nomatch found⟩
+  | some prior =>
+    cases order : cmp next prior with
+    | lt =>
+      refine ⟨next, by simp only [placed, order], Std.ReflCmp.isLE_rfl, fun other found => ?_⟩
+      rw [← Option.some.inj found]
+      exact Ordering.isLE_of_eq_lt order
+    | eq =>
+      refine ⟨prior, by simp only [placed, order], ?_, fun other found => ?_⟩
+      · exact Ordering.isLE_of_eq_eq (Std.OrientedCmp.eq_comm.1 order)
+      · rw [← Option.some.inj found]
+        exact Std.ReflCmp.isLE_rfl
+    | gt =>
+      refine ⟨prior, by simp only [placed, order], ?_, fun other found => ?_⟩
+      · exact Ordering.isLE_of_eq_lt (Std.OrientedCmp.lt_of_gt order)
+      · rw [← Option.some.inj found]
+        exact Std.ReflCmp.isLE_rfl
+
+/-- The key that stands after every entry comes no later than each of them, in whatever order they are met. -/
+theorem the_kept_key_is_least {κ : Type} (cmp : κ → κ → Ordering) [Std.TransCmp cmp] (keys : List κ) :
+    ∀ held : Option κ,
+      (∀ prior, held = some prior → ∃ kept, keys.foldl (placed cmp) held = some kept ∧ (cmp kept prior).isLE = true) ∧
+        ∀ key ∈ keys, ∃ kept, keys.foldl (placed cmp) held = some kept ∧ (cmp kept key).isLE = true := by
+  induction keys with
+  | nil => exact fun held => ⟨fun prior found => ⟨prior, found, Std.ReflCmp.isLE_rfl⟩, fun key mem => nomatch mem⟩
+  | cons next rest later =>
+    intro held
+    obtain ⟨middle, stands, beside, before⟩ := placed_first cmp held next
+    obtain ⟨kept, found, first⟩ := (later (placed cmp held next)).1 middle stands
+    refine ⟨fun prior isPrior => ⟨kept, found, Std.TransCmp.isLE_trans first (before prior isPrior)⟩, fun key mem => ?_⟩
+    cases List.mem_cons.mp mem with
+    | inl here =>
+      rw [here]
+      exact ⟨kept, found, Std.TransCmp.isLE_trans first beside⟩
+    | inr there => exact (later (placed cmp held next)).2 key there
+
+/-- The place of row `i` in an ordered index that reads the entries in `inRange`. -/
+def placeIn {κ ι : Type} [DecidableEq ι] (cmp : κ → κ → Ordering) (value : Row → Option κ) (iid : Row → ι)
+    (inRange : Option κ → Bool) (entries : List Row) (i : ι) : Option κ :=
+  ((entries.filter fun e => inRange (value e) && decide (iid e = i)).filterMap value).foldl (placed cmp) none
+
+/-- An ordered index with several entries of one row reads only the range of one conjunct. A row version that the whole
+predicate admits is in the range, and its row is placed no later than that version's own key, so an early stop cannot pass
+it over. -/
+theorem a_range_ranks_every_admitted_row {κ ι : Type} [DecidableEq ι] (cmp : κ → κ → Ordering) [Std.TransCmp cmp]
+    (op : RangeComparison) (bound : κ) (value : Row → Option κ) (iid : Row → ι) (inRange : Option κ → Bool)
     (answers : ∀ v, inRange (some v) = op.toComparison.holds (cmp v bound)) (q : Row → Truth) (rows : List Row)
-    (first : ι → κ)
-    (least : ∀ e ∈ rows, inRange (value e) = true → ∀ k, value e = some k → (cmp (first (iid e)) k).isLE = true)
     (r : Row) (mem : r ∈ rows)
     (h : admits (conj (compared cmp op.toComparison (value r) (some bound)) (q r)) = true) :
-    inRange (value r) = true ∧ ∀ k, value r = some k → (cmp (first (iid r)) k).isLE = true := by
+    inRange (value r) = true ∧
+      ∀ k, value r = some k → ∃ place, placeIn cmp value iid inRange rows (iid r) = some place ∧ (cmp place k).isLE = true := by
   have held : inRange (value r) = true :=
     covers_conjunct q (claim_covers cmp op bound value inRange answers) r h
-  exact ⟨held, least r mem held⟩
+  refine ⟨held, fun k isKey => (the_kept_key_is_least cmp _ none).2 k ?_⟩
+  refine List.mem_filterMap.mpr ⟨r, List.mem_filter.mpr ⟨mem, ?_⟩, isKey⟩
+  exact Bool.and_eq_true_iff.mpr ⟨held, decide_eq_true rfl⟩
 
 /-- A range narrower than its predicate, `>` for `>=`, loses the row at the bound. -/
 theorem a_narrower_range_loses_a_row :
@@ -451,6 +509,7 @@ end Sorting
 
 #print axioms sorted_trans
 #print axioms claim_covers
+#print axioms the_kept_key_is_least
 #print axioms a_range_ranks_every_admitted_row
 #print axioms a_narrower_range_loses_a_row
 #print axioms recheck
