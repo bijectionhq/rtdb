@@ -1446,6 +1446,8 @@ rule FailSessionTransaction {
 -- An absent lower valid-time bound is resolved by the judge, while an explicit minimum timestamp is a literal bound.
 -- A row of a native Put that names an end of valid time and no start is refused as an invalid argument, since SQL gives such a row the time of its statement and the least instant would give it all of the past. One that names neither holds from the time of its transaction.
 -- A put on an application typed table without valid time covers every valid instant of its row at the put's system-time cut.
+-- A row of a bound begins at its commit instead, and its delete ends it from its commit on.
+-- The newest version alone says what a row of a table without valid time is, so an ended row does not come back and any number of moves leaves one row.
 -- An expiry sweep is writer-internal and has no client submit encoding.
 
 enum Overflow {

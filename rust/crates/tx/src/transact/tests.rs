@@ -2651,6 +2651,21 @@ async fn an_erase_redacts_the_receipt_of_an_arm_a_bound_denied() -> Result<()> {
     Ok(())
 }
 
+#[tokio::test]
+async fn a_bound_is_charged_any_number_of_times() -> Result<()> {
+    for period in [false, true] {
+        let mut seats = BoundedSeats::over(period).await?;
+        let put = |id| if period { BoundedSeats::put_over(id, 1, 1_000..2_000, &[]) } else { BoundedSeats::put(id, Some(1), 0) };
+        for key in 2..=6 {
+            let charge = BoundedSeats::request(key, vec![put(key)], DecisionVisibility::unrestricted());
+            assert_eq!(seats.adopt_and_replay(&charge, u64::from(key)).await?.outcome, Outcome::Then, "charge {key}");
+        }
+        let over = BoundedSeats::request(7, vec![put(7)], DecisionVisibility::unrestricted());
+        assert!(matches!(seats.adopt_and_replay(&over, 7).await?.outcome, Outcome::Refused { .. }));
+    }
+    Ok(())
+}
+
 /// A resolution refunds a `Period` bound for every slice of the rows it erases, whatever instant the slice holds at: one already
 /// past, and the parts of a future one that a later write left standing. It refunds the write between those parts nothing.
 #[tokio::test]
