@@ -101,16 +101,16 @@ jobs:
         run: |
           rustup toolchain install 1.100.0 --profile minimal
           sudo apt-get update
-          sudo apt-get install -y protobuf-compiler
+          sudo apt-get install -y protobuf-compiler mold
       - name: Check resolved crate boundaries
         run: python3 -I -B tools/crate-graph/ideal.py --check
         env:
           RUSTUP_TOOLCHAIN: '1.100.0'
       # Includes deterministic cost-counter gates (`rtdb-host` alloc_and_io_budgets and `rtdb-writer` future_size_tests).
       - name: Test every workspace crate
-        run: cargo +1.100.0 test --locked --workspace --no-fail-fast
+        run: mold -run cargo +1.100.0 test --locked --workspace --no-fail-fast
       - name: Verify allocation & I/O budget gate single-threaded
-        run: cargo +1.100.0 test --locked -p rtdb-host --test alloc_and_io_budgets -- --test-threads=1
+        run: mold -run cargo +1.100.0 test --locked -p rtdb-host --test alloc_and_io_budgets -- --test-threads=1
       - name: Report sccache stats
         if: always()
         run: sccache --show-stats || true
@@ -118,8 +118,12 @@ jobs:
   typed-wasi:
     name: Typed engine on WASI
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v5
+      - uses: ./.github/actions/setup-sccache
       - run: rustup toolchain install 1.100.0 --profile minimal --target wasm32-wasip1
       - run: cargo +1.100.0 build --locked -p rtdb-typed --target wasm32-wasip1
       - name: Build the embedded backend on WASI
@@ -134,6 +138,9 @@ jobs:
           tar -xf "$sdk_archive" -C "$sdk_path" --strip-components=1
           CC_wasm32_wasip1="$sdk_path/bin/clang" AR_wasm32_wasip1="$sdk_path/bin/llvm-ar" \
             cargo +1.100.0 build --locked -p rtdb-typed-memory --target wasm32-wasip1
+      - name: Report sccache stats
+        if: always()
+        run: sccache --show-stats || true
 
   simulation:
     name: Deterministic simulation
@@ -145,10 +152,13 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v5
       - uses: ./.github/actions/setup-sccache
-      - run: rustup toolchain install 1.100.0 --profile minimal
+      - name: Set up Rust and mold
+        run: |
+          rustup toolchain install 1.100.0 --profile minimal
+          sudo apt-get update && sudo apt-get install -y mold
       - name: Run the simulations
         run: |
-          cargo +1.100.0 test --locked -p rtdb-host --test sim --test cell_media
+          mold -run cargo +1.100.0 test --locked -p rtdb-host --test sim --test cell_media
       - name: Report sccache stats
         if: always()
         run: sccache --show-stats || true
@@ -165,10 +175,10 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v5
       - uses: ./.github/actions/setup-sccache
-      - name: Set up Rust and protobuf
+      - name: Set up Rust, protobuf, and mold
         run: |
           rustup toolchain install 1.100.0 --profile minimal
-          sudo apt-get update && sudo apt-get install -y protobuf-compiler
+          sudo apt-get update && sudo apt-get install -y protobuf-compiler mold
       - name: Run the sharded fleet
         run: python3 dev/run-dst-fleet.py --profile dst --shards 4 --workers 4 --buggify --regression-corpus
       - name: Report sccache stats
@@ -179,6 +189,9 @@ jobs:
     name: Driver acceptance (${{ matrix.case }})
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
     strategy:
       fail-fast: false
       matrix:
@@ -196,6 +209,7 @@ jobs:
           - { driver: rust, case: client/rust/flight-sql, databases: 4, target: flight_sql_test, fixture: flight }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v5
+      - uses: ./.github/actions/setup-sccache
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         if: matrix.driver == 'js'
         with:
@@ -218,9 +232,9 @@ jobs:
           FIXTURE: ${{ matrix.fixture || 'pgwire' }}
         run: |
           rustup toolchain install 1.100.0 --profile minimal
-          sudo apt-get update && sudo apt-get install -y protobuf-compiler
-          cargo +1.100.0 build --locked -p rtdb-acceptance
-          cargo +1.100.0 build --locked -p rtdb-host --example "acceptance_${FIXTURE}"
+          sudo apt-get update && sudo apt-get install -y protobuf-compiler mold
+          mold -run cargo +1.100.0 build --locked -p rtdb-acceptance
+          mold -run cargo +1.100.0 build --locked -p rtdb-host --example "acceptance_${FIXTURE}"
       - name: Install JavaScript driver fixture dependencies
         if: matrix.driver == 'js'
         run: |
@@ -285,6 +299,9 @@ jobs:
             export PG_PORT="$(cat "$ready")"
           fi
           target/debug/rtdb-acceptance --run --case "$ACCEPTANCE_CASE"
+      - name: Report sccache stats
+        if: always()
+        run: sccache --show-stats || true
 
   # The rtdb-acceptance tiers beyond the driver contracts: the SQL corpus and the bitemporal history cases, each case
   # against a fresh pgwire fixture, and the recovery lifecycle cases, which SIGKILL and restart `rtdb run`.
@@ -292,6 +309,9 @@ jobs:
     name: Acceptance (${{ matrix.tier }})
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    permissions:
+      contents: read
+      id-token: write
     strategy:
       fail-fast: false
       matrix:
@@ -301,22 +321,23 @@ jobs:
           - { tier: recovery-lifecycle, packages: -p rtdb-acceptance -p rtdb-cli, launch: --rtdb target/debug/rtdb --logkeeper target/recovery-keeper/bin/logkeeper }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v5
+      - uses: ./.github/actions/setup-sccache
       - name: Build the acceptance runner and what the tier launches
         env:
           PACKAGES: ${{ matrix.packages }}
         run: |
           rustup toolchain install 1.100.0 --profile minimal
-          sudo apt-get update && sudo apt-get install -y protobuf-compiler
+          sudo apt-get update && sudo apt-get install -y protobuf-compiler mold
           # shellcheck disable=SC2086 # PACKAGES is a word list of -p flags.
-          cargo +1.100.0 build --locked $PACKAGES
+          mold -run cargo +1.100.0 build --locked $PACKAGES
       - name: Build the SQL fixture
         if: matrix.tier != 'recovery-lifecycle'
-        run: cargo +1.100.0 build --locked -p rtdb-host --example acceptance_pgwire
+        run: mold -run cargo +1.100.0 build --locked -p rtdb-host --example acceptance_pgwire
       - name: Install the keeper pinned by RTDB
         if: matrix.tier == 'recovery-lifecycle'
         run: |
           revision=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["workspace"]["dependencies"]["logkeeper"]["rev"])')
-          cargo +1.100.0 install --locked --debug --git https://github.com/bijectionhq/logkeeper.git \
+          mold -run cargo +1.100.0 install --locked --debug --git https://github.com/bijectionhq/logkeeper.git \
             --rev "$revision" --root target/recovery-keeper logkeeper-server
       - name: Run the tier
         env:
@@ -325,18 +346,31 @@ jobs:
         run: |
           # shellcheck disable=SC2086 # LAUNCH is a flag and its path.
           target/debug/rtdb-acceptance --run --tier "$TIER" $LAUNCH
+      - name: Report sccache stats
+        if: always()
+        run: sccache --show-stats || true
 
   binary:
     name: Release binary
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    permissions:
+      contents: read
+      id-token: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v5
-      - run: rustup toolchain install 1.100.0 --profile minimal
+      - uses: ./.github/actions/setup-sccache
+      - name: Set up Rust and mold
+        run: |
+          rustup toolchain install 1.100.0 --profile minimal
+          sudo apt-get update && sudo apt-get install -y mold
       - name: Build rtdb
         run: |
-          cargo +1.100.0 build --release --locked -p rtdb-cli
+          mold -run cargo +1.100.0 build --release --locked -p rtdb-cli
           target/release/rtdb --build-info
+      - name: Report sccache stats
+        if: always()
+        run: sccache --show-stats || true
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: rtdb

@@ -164,9 +164,9 @@ tempfile = "3"
 thiserror = "2"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "fs", "io-util", "net", "signal"] }
 tokio-util = { version = "0.7", features = ["rt"] }
-aws-config = { version = "=1.13.0", default-features = false, features = ["rt-tokio", "sso"] }
-aws-sdk-s3 = { version = "=1.155.0", default-features = false, features = ["http-1x", "rt-tokio"] }
-aws-sdk-dynamodb = { version = "=1.140.0", default-features = false, features = ["rt-tokio"] }
+aws-config = { version = "=1.15.0", default-features = false, features = ["rt-tokio", "sso"] }
+aws-sdk-s3 = { version = "=1.166.0", default-features = false, features = ["http-1x", "rt-tokio"] }
+aws-sdk-dynamodb = { version = "=1.144.0", default-features = false, features = ["rt-tokio"] }
 uuid = { version = "1", features = ["serde", "v4"] }
 url = "2"
 zeroize = "=1.9.1"
