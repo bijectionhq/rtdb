@@ -1,5 +1,5 @@
 {
-  "summary": "Which versions of a range a line cannot name, and why. The stated loss ends at the last version that the line does not name: it names every later one and none before it. The firing gate gives up exactly this loss and the keyed feed states it.",
+  "summary": "Which versions of a range a line cannot name, and why. The stated loss ends at the last version that the line does not name: it names every later one and none before it. The firing gate gives up exactly this loss and the keyed feed states it. A lane that owes nothing goes on from a later version only over versions without an event that is told and wakes nobody.",
   "caller_sources": [
     "rust/crates/fold-persisted/src/history/named_line.rs"
   ],
@@ -8,7 +8,9 @@
   ],
   "required_functions": {
     "proof::named_step::Line::lost": "rust/crates/fold-persisted/src/history/named_line/named_step.rs",
-    "proof::laws::a_stated_loss_is_given_up_once": "verification/verus/named_step/laws.rs"
+    "proof::unwoken_step::Unwoken::lets_on": "rust/crates/fold-persisted/src/history/named_line/unwoken_step.rs",
+    "proof::laws::a_stated_loss_is_given_up_once": "verification/verus/named_step/laws.rs",
+    "proof::laws::a_lane_that_was_let_on_twice_passed_nothing": "verification/verus/named_step/laws.rs"
   },
   "controls": {
     "a_version_below_the_floor_counts_as_named": {
@@ -41,6 +43,40 @@
         {
           "file": "rust/crates/fold-persisted/src/history/named_line/named_step.rs",
           "function": "Line::lost",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_event_at_the_version_a_lane_goes_on_from_is_passed": {
+      "defect": "A lane goes on from the very version of a drop or an erase and never hears of it.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/named_line/unwoken_step.rs",
+          "find": "at <= through { return false; }",
+          "replace": "at < through { return false; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/named_line/unwoken_step.rs",
+          "function": "Unwoken::lets_on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_lane_goes_on_where_the_head_let_events_go": {
+      "defect": "A ledger retired the erase that a lane has yet to hear of, and the lane goes on in silence.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/named_line/unwoken_step.rs",
+          "find": "if after < self.known_from { return false; }",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/named_line/unwoken_step.rs",
+          "function": "Unwoken::lets_on",
           "category": "postcondition not satisfied"
         }
       ]

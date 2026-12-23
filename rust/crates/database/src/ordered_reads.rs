@@ -207,17 +207,9 @@ impl<'a> RangeErasures<'a> {
         })
     }
 
-    /// The version of each erase that `asked` takes, if it closed its units there and left its rows to later records, and can
-    /// have taken a row of the table. Once every row is named, the names say whether it did.
+    /// The closings that may reach the table ([`rtdb_fold_persisted::history::DbHead::closings_reaching`]).
     pub fn closings(&self, asked: impl Fn(u64) -> bool) -> impl Iterator<Item = u64> {
-        self.masks.closings().filter_map(move |(issuer, at, resolved)| {
-            // On another line the rows are named by the record that reflects the erase, and it has no version before that.
-            if !self.order.contains_origin(Basis::new(issuer, at)) || !asked(at) { return None; }
-            let names = resolved.is_some_and(|last| {
-                self.boundaries(Iid::MIN..=Iid::MAX).any(|(_, named, _)| at < named && named <= last.0)
-            });
-            rtdb_typed::changes::reaches_table(resolved.is_some(), names).then_some(at)
-        })
+        self.order.closings_reaching(&self.masks, self.table, asked)
     }
 
     /// The receiving version and whether a surviving image must follow the erase notification.

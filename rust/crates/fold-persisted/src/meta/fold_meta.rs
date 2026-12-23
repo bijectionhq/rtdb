@@ -609,6 +609,26 @@ impl DbHead {
         self.index.erasure.reflected_erase_at(issuer, position)
     }
 
+    /// The versions whose records reflected an erase of an ancestor, from the history floor up.
+    pub(crate) fn reflections(&self) -> impl Iterator<Item = Version> + '_ { self.index.erasure.reflections() }
+
+    /// The version of each erase that `asked` takes, if it closed its units there and left its rows to later records, and can
+    /// have taken a row of `table`. Once every row is named, the names say whether it did.
+    pub fn closings_reaching(
+        &self, masks: &rtdb_fold_core::erasure::LineageErasures, table: &TableRef, asked: impl Fn(u64) -> bool,
+    ) -> impl Iterator<Item = u64> {
+        masks.closings().filter_map(move |(issuer, at, resolved)| {
+            // On another line the rows are named by the record that reflects the erase, and it has no version before that.
+            if !self.contains_origin(Basis::new(issuer, at)) || !asked(at) { return None; }
+            let names = resolved.is_some_and(|last| {
+                masks.boundaries(table).into_iter().flat_map(|entries| entries.values()).flat_map(|boundaries| boundaries.iter())
+                    .filter_map(|boundary| self.erase_on_history(boundary.issuer, boundary.version.0))
+                    .any(|named| at < named.0 && named <= last)
+            });
+            rtdb_typed::changes::reaches_table(resolved.is_some(), names).then_some(at)
+        })
+    }
+
     /// The last version of this history at which an erase of `issuer` at or below `through` can have taken effect, or none
     /// if no such erase reached it yet. For a version that a restore undid, it is the version of the restore.
     pub fn last_erase_through(&self, issuer: [u8; 16], through: u64) -> Option<Version> {

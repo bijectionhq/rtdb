@@ -451,6 +451,9 @@ impl Erasure {
     /// The last version whose record reflected an issuer's erase.
     pub(crate) fn last_reflection(&self) -> Option<Version> { self.applied_lineage_erases.values().max().copied() }
 
+    /// The versions whose records reflected an issuer's erase, as [`Self::compact_reflections`] keeps them.
+    pub(crate) fn reflections(&self) -> impl Iterator<Item = Version> + '_ { self.applied_lineage_erases.values().copied() }
+
     /// The receiving version that first reflected the issuer's erase.
     pub(crate) fn reflected_erase_at(&self, issuer: [u8; 16], position: u64) -> Option<Version> {
         self.applied_lineage_erases.range((issuer, position)..=(issuer, u64::MAX)).next()

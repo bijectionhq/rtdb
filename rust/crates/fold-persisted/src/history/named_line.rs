@@ -4,12 +4,15 @@
 //! the same range has to give up.
 
 mod named_step;
+mod unwoken_step;
 
 use rtdb_typed::changes::{LeftOut, LossReason, LostHistory, WriterChangeCursor};
-use rtdb_value::coord::Version;
+use rtdb_value::{coord::Version, id::TableRef};
 
 use super::DbHead;
+use crate::HeadState;
 use named_step::{Line, Unnamed};
+use unwoken_step::Unwoken;
 
 /// Where a line can name every change from, and why it cannot below that.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -35,6 +38,23 @@ impl DbHead {
     /// those without an ordered raise.
     pub fn series_line(&self) -> NamedLine {
         NamedLine { floor: self.floor_version().max(self.instant_series().retained_floor()), ..self.named_line() }
+    }
+}
+
+impl HeadState {
+    /// Whether an event of `table` in `(after, through]` is told to its lanes and wakes none of them, as far as this head can
+    /// tell. A lane without a wake that consumed `after` goes on from `through` only where this is false.
+    ///
+    /// Such events are a definition and a drop, an erase that left the names of its rows to later records, and the record that
+    /// reflects an ancestor's erase. None of them has a place that the head keeps, so each counts for every place of the table.
+    /// The definition in force at the history floor stays with its version, so the newest one of the range is always held.
+    pub fn told_without_wake(&self, table: &TableRef, after: Version, through: Version) -> bool {
+        let events = self.meta.index().definition_history(table).map(|(at, _)| at.0)
+            .chain(self.meta.closings_reaching(self.snapshot().lineage_erasures(), table, |_| true))
+            .chain(self.meta.reflections().map(|at| at.0))
+            .collect::<Vec<_>>();
+        let known_from = self.erases_named_from().map_or(0, |at| at.0);
+        !Unwoken { events: &events, known_from }.lets_on(after.0, through.0)
     }
 }
 
@@ -106,6 +126,14 @@ mod tests {
                 Some(lost) => LeftOut::Lost(lost),
             };
             assert_eq!(line.left_out(after, Version(through)), stated, "a page states the loss that its firing gives up");
+        }
+    }
+
+    #[test]
+    fn a_lane_goes_on_only_over_versions_without_an_event_that_wakes_nobody() {
+        let head = Unwoken { events: &[7, 3], known_from: 2 };
+        for (after, through, passes) in [(3, 6, true), (2, 3, false), (2, 2, true), (6, 7, false), (7, 9, true), (4, 9, false), (1, 1, false)] {
+            assert_eq!(head.lets_on(after, through), passes, "({after}, {through}]");
         }
     }
 
