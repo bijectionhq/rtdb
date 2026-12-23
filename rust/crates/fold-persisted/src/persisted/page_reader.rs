@@ -949,7 +949,7 @@ impl PageReader {
         };
         let tail = file_size.checked_sub(TAIL_BYTES as u64).ok_or_else(|| invalid(crate::errors::FILE_SIZE, TailFault::Short))?;
         let trailer = self.read_range(tail..file_size, memory).await?;
-        let trailer = trailer.as_slice().try_into().map_err(|_| invalid(crate::errors::FILE_SIZE, "Arrow footer trailer is truncated"))?;
+        let trailer: [u8; TAIL_BYTES] = trailer.as_slice().try_into().map_err(|_| invalid(crate::errors::FILE_SIZE, "Arrow footer trailer is truncated"))?;
         let footer = footer_place(file_size, trailer).map_err(|error| invalid(crate::errors::FILE_SIZE, error))?;
         let bytes = self.read_range(footer.clone(), memory).await?;
         let length = bytes.as_slice().len();

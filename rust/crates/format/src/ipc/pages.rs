@@ -62,7 +62,7 @@ fn read_at(reader: &mut dyn ReadSeek, at: u64, length: usize) -> Result<Vec<u8>>
 fn arrow_pages(reader: &mut dyn ReadSeek, length: u64) -> Result<PageLayout> {
     if length < 2 * 8 + 10 { return Err(invalid("Arrow file shorter than its magic and footer length")); }
     if &read_at(reader, 0, 6)?[..] != ARROW_MAGIC { return Err(invalid("Arrow file has no leading magic")); }
-    let tail = read_at(reader, length - TAIL_BYTES as u64, TAIL_BYTES)?.try_into().map_err(|_| invalid("Arrow tail"))?;
+    let tail: [u8; TAIL_BYTES] = read_at(reader, length - TAIL_BYTES as u64, TAIL_BYTES)?.try_into().map_err(|_| invalid("Arrow tail"))?;
     let std::ops::Range { start: footer_start, end: footer_end } = footer_place(length, tail).map_err(invalid)?;
     let footer_bytes = read_at(reader, footer_start, usize::try_from(footer_end - footer_start).map_err(invalid)?)?;
     let footer = arrow_ipc::root_as_footer(&footer_bytes).map_err(invalid)?;

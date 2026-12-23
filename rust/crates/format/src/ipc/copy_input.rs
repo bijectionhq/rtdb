@@ -13,6 +13,8 @@ use super::{
     read::{ArrowFile, MessagePrefix, read_message_prefix, stream_batch_header, validate_decimal_metadata},
 };
 
+use crate::arrow_tail::{TAIL_BYTES, footer_place};
+
 const BASE: usize = 65_536;
 
 /// Keep framing refusals, malformed metadata/read errors and pass-through

@@ -1,4 +1,4 @@
-use std::{io::{Read, Seek, SeekFrom}, sync::Arc};
+use std::{io::{Read, Seek, SeekFrom}, ops::Range, sync::Arc};
 
 use arrow_buffer::Buffer;
 use base64::{Engine, engine::general_purpose::STANDARD};
@@ -12,6 +12,7 @@ use rtdb_value::{logical::TimeUnit, timestamp::Timestamp, value::Value};
 use {rtdb_value::error::{Anomaly, Result}, rtdb_columnar::frame_digest::{FRAME_DIGEST_LEN as DIGEST_LEN, frame_digest}};
 
 use crate::{
+    arrow_tail::{TAIL_BYTES, TailFault, footer_in, footer_place},
     batch::EventBatch,
     event::{StoredEvent, StoredOperation, written_basis},
     field,
@@ -391,7 +392,7 @@ impl PageDirectory {
 
     fn from_footer(
         footer_start: u64, footer: Vec<u8>, charge: Arc<MemoryReservation>,
-        mut digest_frame: impl FnMut(std::ops::Range<u64>) -> Result<[u8; DIGEST_LEN]>,
+        mut digest_frame: impl FnMut(Range<u64>) -> Result<[u8; DIGEST_LEN]>,
     ) -> Result<Self> {
         let decoder = decoder(&footer, footer_start)?;
         let mut digests = Vec::with_capacity(decoder.page_count());
@@ -841,7 +842,7 @@ mod tests {
     use rtdb_budget::memory::MemoryBudget;
 
     use super::PageDirectory;
-    use crate::ipc::write_file;
+    use crate::{arrow_tail::footer_in, ipc::write_file};
 
     #[test]
     fn published_directory_detects_changed_frame_bytes() {
