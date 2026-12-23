@@ -26,7 +26,7 @@ say that they do. The law is `Holds`: each row of the files is an event, and an 
 * `held_point_reads`, `held_scan_reads`: a point read of any files that hold the history and whose records describe it shows
   what the history shows, and so does a scan, of all entities or of some, whose pages `select_step.rs` `select` chose.
   `catalog_point_reads` and `catalog_scan_reads` say so of a catalog, and `recovered_point_reads` after a recovery.
-* `held_with_tail`, `served_head`: a catalog and the pages of the tail that was replayed over it are such files.
+* `held_with_tail`, `served_head`, `replayed_head`: a catalog and the pages of the tail that was replayed over it are such files.
 * `prefix_grows`, `flush_window`: along a served history, each flush adds the events of its window.
 
 ## What stays an assumption
@@ -37,7 +37,7 @@ say that they do. The law is `Holds`: each row of the files is an event, and an 
 | `merge.law` | Link `compaction_step`: `a_merge_stands_for_its_inputs`, from the conclusions of Verus `a_merged_row_goes_only_where_no_read_finds_it` and `every_row_is_written_or_left_for_a_true_reason`. Read: that the cells of a version tell what replaced it (`cells_tell_ahead`), which is the polygon calculator, and that the merge visits the versions of an entity newest first. |
 | `merge.pages` | Link `compaction_step`: `a_dated_page_bounds_its_rows`, for a date from the cells. Verus `kept_date::kept` for a copied one. |
 | `fork.late` | The horizon is at or below the time of every fork edge and restore point: pins and holds. |
-| `served_head.cut` | Read: the live index of a head holds the events after the checkpoint, and its leaves cut them (Verus `trie_insert`). |
+| `served_head.cut` | `LiveLeaves.cuts`, from one insert for each frame (`replayed_head`). Verus `trie_insert` proves an insert. Read: the index is empty at the checkpoint, and each frame after it is inserted once, with its rows of the table. |
 | `decoded` | A record opens to the pages that were written under it (`PageBytes.read`). |
 
 A row without a position in a level-0 file may be split by the newer rows of its own time (`same_time_step.rs`). The rows of a
@@ -919,6 +919,44 @@ theorem served_head (iidOf : RTDB.Core.Iid → Nat) (table : RTDB.Core.TableRef)
         Described (prefixEvents iidOf table h m) top f ∧ Unmarked (erasesIn iidOf table h) f := by
   rw [prefix_grows iidOf table h later]
   exact held_with_tail run.holds run.records cut fun e _ marks => erases_span_all_time iidOf table h e marks
+
+/-- The leaves of the live index of a head that replayed `frames` over an empty index, one insert for each frame.
+`grown` is what Verus `trie_insert` proves of an insert and of the leaves that a walk lists: the old rows and the new ones. -/
+inductive LiveLeaves (iidOf : RTDB.Core.Iid → Nat) (table : RTDB.Core.TableRef) :
+    List (RTDB.Core.Framed V) → List (List Event) → Prop where
+  | empty : LiveLeaves iidOf table [] []
+  | insert {frames : List (RTDB.Core.Framed V)} {runs next : List (List Event)} (f : RTDB.Core.Framed V)
+      (before : LiveLeaves iidOf table frames runs)
+      (grown : ∀ x, (∃ run ∈ next, x ∈ run) ↔ (∃ run ∈ runs, x ∈ run) ∨ x ∈ storedOf iidOf table f) :
+      LiveLeaves iidOf table (frames ++ [f]) next
+
+/-- The leaves cut the events of the frames that were replayed. -/
+theorem LiveLeaves.cuts {iidOf : RTDB.Core.Iid → Nat} {table : RTDB.Core.TableRef} {frames : List (RTDB.Core.Framed V)}
+    {runs : List (List Event)} (live : LiveLeaves iidOf table frames runs) :
+    Cuts runs (frames.flatMap (storedOf iidOf table)) := by
+  induction live with
+  | empty =>
+    intro x
+    constructor
+    · intro member
+      cases member
+    · rintro ⟨_, member, _⟩
+      cases member
+  | insert f _ grown ih =>
+    intro x
+    rw [grown x, List.flatMap_append, List.mem_append, ← ih x, List.flatMap_cons, List.flatMap_nil, List.append_nil]
+
+/-- **What a serving head reads, from the frames that it replayed**: `served_head`, where each frame of the window `(n, m]`
+was inserted once into an index that was empty at `n`. -/
+theorem replayed_head (iidOf : RTDB.Core.Iid → Nat) (table : RTDB.Core.TableRef) {h : List (Database.Slot V)} {n m : Nat}
+    (later : n ≤ m) {top floor : Int} {put : Pages} {catalog : TableCat} {runs : List (List Event)}
+    (run : Catalogued (erasesIn iidOf table h) top put floor (prefixEvents iidOf table h n) catalog)
+    (live : LiveLeaves iidOf table (batchFrames ((h.take m).drop n)) runs) :
+    Holds (erasesIn iidOf table h) floor (prefixEvents iidOf table h m)
+        (rowsOf (catalog.live.flatMap put ++ tailPages (erasesIn iidOf table h) runs)) ∧
+      ∀ f ∈ catalog.live.flatMap put ++ tailPages (erasesIn iidOf table h) runs,
+        Described (prefixEvents iidOf table h m) top f ∧ Unmarked (erasesIn iidOf table h) f :=
+  served_head iidOf table later run live.cuts
 
 theorem eraseRank_low (bound position ordinal : Nat) : (eraseRank bound position ordinal).position ≤ position := by
   unfold eraseRank

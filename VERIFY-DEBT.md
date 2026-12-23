@@ -5353,3 +5353,6 @@ It may name a row as stale because `glue.py` certifies the function; delete such
   The measure is the number of visits that the waiting nodes still cost, and it falls because each child comes before its parent.
   That both decoders check that order is read, not proved.
   Nothing was run. Owed: the Verus area `iid_bounds` with its new control.
+- `verify(read)` takes the pages of a serving head from the frames that it replayed (`CatalogHistory.replayed_head`).
+  What is assumed is now one insert, which Verus `trie_insert` proves, and that a head inserts each frame after the checkpoint once.
+  Nothing was run. Owed: a Lean build of the module, and the rendered index tables.
