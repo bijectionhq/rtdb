@@ -762,8 +762,14 @@ impl RegisterDisposer<'_> {
     /// Whether `pool` still binds `name` to `db` as a database it holds (bound, or dropped there), rather than one that
     /// moved on from it or whose disposal there already began.
     async fn names_as_its_own(&self, pool: &Pool, name: &str, db: Db) -> Result<bool> {
-        Ok(self.0.control_records().name(pool, name).await?.is_some_and(|observed| matches!(observed.value,
-            rtdb_cell_records::records::NameRecord::Bound { db: bound, .. } | rtdb_cell_records::records::NameRecord::Dropped { db: bound } if bound == db)))
+        use rtdb_cell_records::{ended_name::{NameHeld, still_names}, records::NameRecord};
+        Ok(still_names(match self.0.control_records().name(pool, name).await?.map(|observed| observed.value) {
+            None => NameHeld::Unrecorded,
+            Some(NameRecord::Bound { db: bound, .. }) => NameHeld::Bound { ours: bound == db },
+            Some(NameRecord::Dropped { db: bound }) => NameHeld::Dropped { ours: bound == db },
+            Some(NameRecord::Moved { .. }) => NameHeld::Moved,
+            Some(NameRecord::Retiring { .. }) => NameHeld::Retiring,
+        }))
     }
 
     async fn forget_disposed_timers(&self, pool: &Pool, db: Db) -> Result<()> {

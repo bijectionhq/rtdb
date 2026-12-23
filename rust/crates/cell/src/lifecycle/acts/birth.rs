@@ -14,6 +14,7 @@ use rtdb_cell_membership::outcome::Outcome;
 use rtdb_cell_due::due::{Disposition, EndDisposition};
 use rtdb_history::fork_filter::admit_fork_filter;
 use crate::lifecycle::desk::{GenesisDatabase, IdClaim};
+use rtdb_cell_records::ended_name::{BoundHead, NameNext, name_next};
 use rtdb_cell_records::name::DatabaseName;
 use rtdb_history::lineage::{BirthStatement, DatabaseClass};
 use rtdb_cell_records::records::{DiscardedBirth, ForkDiscard, ForkDiscardFence, ForkDiscardTarget, ForkDisposition, ForkSource, LifecycleOutcome, NamedRecord, Rebuildable, RouteClaim};
@@ -21,6 +22,7 @@ use crate::lifecycle::pool_heads::RetireOutcome;
 use crate::seat::SeatKind;
 use crate::residency::Tenancy;
 use rtdb_cell_records::standing::{Standing, StandingEvent, TerminalDecision};
+use rtdb_cell_records::told_end::{EndKind, read_end};
 use super::verbs::{ended, quarantined_during};
 
 pub(super) fn birth_conflict(db: Db) -> Anomaly {
@@ -30,6 +32,19 @@ pub(super) fn birth_conflict(db: Db) -> Anomaly {
 pub(super) fn fork_id_spent(child: Db) -> Anomaly {
     Anomaly::from_code(rtdb_cell_records::errors::FORK_ID_SPENT,
         format!("{child} is spent: no fork exists under this id and none ever will; fork under another id"))
+}
+
+/// What the head of a database says of the name that was just bound to it.
+fn bound_head(standing: Option<&Standing>) -> BoundHead<Db> {
+    let (kind, successor) = match standing {
+        None => return BoundHead::Absent,
+        Some(Standing::Live { .. }) => return BoundHead::Living,
+        Some(Standing::Ended(TerminalDecision::Dropped { .. })) => (EndKind::Terminal { named: false }, None),
+        Some(Standing::Ended(TerminalDecision::Sealed { .. })) => (EndKind::Terminal { named: true }, None),
+        Some(Standing::Ended(TerminalDecision::Split { .. })) => (EndKind::Split, None),
+        Some(Standing::Ended(TerminalDecision::Lost { successor, .. })) => (EndKind::Lost { succeeded: true }, Some(Db(*successor))),
+    };
+    BoundHead::Ended { end: read_end(kind), successor }
 }
 
 /// What a create births: its history window, class and census register.
@@ -138,30 +153,28 @@ impl LifecycleActs {
         Ok(born)
     }
 
-    /// Takes `name` from `db`, which ended before this birth or attach saw its head again. Only a drop frees the name for
-    /// another database. A declared loss passes it to its successor, and a sealed database keeps it until its drop. The caller
-    /// holds the turn of `db`.
-    async fn release_ended_name(&self, db: Db, name: &str, standing: Option<Standing>) -> Result<()> {
-        match standing {
-            // Without a head nothing was ever born under this id.
-            None | Some(Standing::Ended(TerminalDecision::Dropped { .. })) => self.records.drop_name(&self.pool, name, db).await,
-            Some(Standing::Ended(TerminalDecision::Lost { successor, .. })) => {
-                let successor = Db(successor);
+    /// Whether `db` lives by the head that was read after it took `name`. An ended one gives the name up as [`name_next`]
+    /// says. The caller holds the turn of `db`.
+    async fn keeps_bound_name(&self, db: Db, name: &str, standing: Option<&Standing>) -> Result<bool> {
+        match name_next(bound_head(standing)) {
+            NameNext::Serves => return Ok(true),
+            NameNext::Keep => {}
+            NameNext::Free => self.records.drop_name(&self.pool, name, db).await?,
+            NameNext::PassOn(successor) => {
                 let cut = rtdb_cell_records::records::LossRecord::decided(successor, self.heads.surviving_cut(successor).await?);
                 self.write_name(super::NameWrite::Succeed {
                     name: DatabaseName::parse(name)?, lost: db, successor, loss_cut: Some(cut),
-                }).await
+                }).await?;
             }
-            Some(Standing::Ended(TerminalDecision::Sealed { .. } | TerminalDecision::Split { .. }) | Standing::Live { .. }) => Ok(()),
         }
+        Ok(false)
     }
 
     /// Binds `name` to the born `db` and claims its route. Success is never reported on a database that ended meanwhile.
     async fn bind_born(&self, db: Db, name: &str) -> Result<()> {
         self.records.bind_name(&self.cell, &self.pool, name, db, RouteClaim::Claim).await?;
-        let live_head = self.heads.head_view(db).await?;
-        if live_head.as_ref().is_none_or(|head| head.standing.is_ended()) {
-            self.release_ended_name(db, name, live_head.map(|head| head.standing)).await?;
+        let head = self.heads.head_view(db).await?;
+        if !self.keeps_bound_name(db, name, head.as_ref().map(|head| &head.standing)).await? {
             return Err(Anomaly::from_code(
                 rtdb_cell_records::errors::LIFECYCLE_CONFLICT,
                 format!("{db}: the birth ended before its name bound; retry"),
@@ -512,10 +525,12 @@ impl LifecycleActs {
             self.records.publish_unnamed_route(&self.cell, &self.pool, db).await?;
         }
         let after = self.heads.head_for_attach(db).await?;
-        if after.as_ref().is_none_or(|head| head.standing.is_ended()) {
-            if let Some(name) = name {
-                self.release_ended_name(db, name.as_str(), after.map(|head| head.standing)).await?;
-            }
+        let standing = after.as_ref().map(|head| &head.standing);
+        let lives = match name {
+            Some(name) => self.keeps_bound_name(db, name.as_str(), standing).await?,
+            None => standing.is_some_and(|standing| !standing.is_ended()),
+        };
+        if !lives {
             return Err(Anomaly::from_code(rtdb_cell_records::errors::LIFECYCLE_CONFLICT, format!("{db}: the fork ended before publication; retry")));
         }
         let birth_bytes = self.heads.fork_birth(db).await?.unwrap_or_default();

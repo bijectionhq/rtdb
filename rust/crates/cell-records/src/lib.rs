@@ -6,6 +6,7 @@
 #[cfg(test)]
 mod cyclic_inventory;
 mod departure;
+pub mod ended_name;
 pub mod errors;
 pub mod extension;
 pub mod fences;

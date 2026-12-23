@@ -1,0 +1,72 @@
+{
+  "summary": "What becomes of the name of a database that ended: free only with a proof of a drop or without a birth, passed on after a loss, kept otherwise. Premise: `told_end` reads the End, and a birth and an attach bind the name before they read the head.",
+  "caller_sources": [
+    "rust/crates/cell/src/lifecycle/acts/birth.rs",
+    "rust/crates/cell/src/disposal.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::ended_name::name_next": "rust/crates/cell-records/src/ended_name.rs",
+    "proof::ended_name::still_names": "rust/crates/cell-records/src/ended_name.rs",
+    "proof::laws::only_a_drop_frees_the_name": "verification/verus/ended_name/laws.rs",
+    "proof::laws::a_drop_frees_the_name": "verification/verus/ended_name/laws.rs",
+    "proof::laws::a_loss_passes_the_name_on": "verification/verus/ended_name/laws.rs",
+    "proof::laws::an_ended_database_never_serves": "verification/verus/ended_name/laws.rs",
+    "proof::laws::a_pool_that_binds_it_holds_the_disposal_back": "verification/verus/ended_name/laws.rs"
+  },
+  "controls": {
+    "every_end_frees_the_name": {
+      "defect": "A sealed or lost database gives its name to the next create, although others carry it on.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/ended_name.rs",
+          "find": "BoundHead::Ended { .. } => NameNext::Keep,",
+          "replace": "BoundHead::Ended { .. } => NameNext::Free,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/ended_name.rs",
+          "function": "name_next",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_ended_database_serves": {
+      "defect": "A birth that ended before its name was bound is reported as a success.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/ended_name.rs",
+          "find": "BoundHead::Ended { end: EndRead::Dropped, .. } => NameNext::Free,",
+          "replace": "BoundHead::Ended { end: EndRead::Dropped, .. } => NameNext::Serves,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/ended_name.rs",
+          "function": "name_next",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_dropped_name_is_no_claim": {
+      "defect": "A pool whose disposal of the database has yet to begin counts as left.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/ended_name.rs",
+          "find": "NameHeld::Bound { ours } | NameHeld::Dropped { ours } => ours,",
+          "replace": "NameHeld::Bound { ours } => ours,\n        NameHeld::Dropped { .. } => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/ended_name.rs",
+          "function": "still_names",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
