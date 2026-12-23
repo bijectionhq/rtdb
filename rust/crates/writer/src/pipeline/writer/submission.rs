@@ -1,7 +1,7 @@
 //! Orders queued submissions, stages distinct requests and settles exact append groups.
 
 use super::*;
-use rtdb_value::retry_identity::RetryIdentity;
+use rtdb_value::{outcome::OutcomeEffect, retry_identity::RetryIdentity};
 use super::stages::{Published, queue};
 #[cfg(test)]
 use super::stages::{reply, sparse};
@@ -10,7 +10,7 @@ use super::submission_time::{BurstTime, FrontierEvent};
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod burst_step;
 mod receipt_span;
-use burst_step::{Ended, SendGate, holds_none, may_send, sends_again, tells_unknown};
+use burst_step::{Ended, SendGate, holds_none, may_send, sends_again, write_state};
 use receipt_span::Examined;
 
 pub(super) type Staged = queue::Staged<Work, Append>;
@@ -1026,7 +1026,10 @@ fn ended(failed: &AppendFailed) -> Ended {
 /// The reply to a write whose batch was in flight behind one that failed (Logkeeper API-v1 §5.4): withdrawn when no
 /// member holds its batch, and unknown, never refused, when one may.
 fn failed_behind(failed: AppendFailed) -> Anomaly {
-    if tells_unknown(ended(&failed)) { interrupted(failed.into_error().into_anomaly()) } else { withdrawn() }
+    match write_state(ended(&failed)).effect() {
+        OutcomeEffect::NotApplied => withdrawn(),
+        OutcomeEffect::MayHaveApplied => interrupted(failed.into_error().into_anomaly()),
+    }
 }
 
 /// A discarded speculative decision whose append definitely did not land.

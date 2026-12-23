@@ -1,5 +1,5 @@
 {
-  "summary": "How a writer settles a failed write on its seat before it reads its prefix again. It goes on only from a head read after the last step that could change the log, a deadline reservation needs a roll first, a fence ends the writer, and the recovery asks for at most five steps.",
+  "summary": "How a writer settles a failed write on its seat before it reads its prefix again. It goes on only from a head read after the last step that could change the log, a deadline reservation needs a roll first, a fence ends the writer, and the recovery asks for at most five steps. What the caller is told of its batch is the effect of the one rule `WriteState::effect`: unknown exactly while the log may hold it.",
   "caller_sources": [
     "rust/crates/writer/src/pipeline/writer/recovery.rs"
   ],
@@ -11,7 +11,9 @@
     "proof::machine::SeatRecoveryMachine::advance": "rust/crates/writer/src/pipeline/writer/recovery/machine.rs",
     "proof::failure::AttemptFailureKind::resets_locally": "rust/crates/writer/src/pipeline/writer/recovery/failure.rs",
     "proof::failure::AttemptFailureKind::recovery_cause": "rust/crates/writer/src/pipeline/writer/recovery/failure.rs",
-    "proof::laws::a_recovery_ends_and_goes_on_from_a_settled_head": "verification/verus/seat_recovery/laws.rs"
+    "proof::laws::a_recovery_ends_and_goes_on_from_a_settled_head": "verification/verus/seat_recovery/laws.rs",
+    "proof::failure::AttemptFailureKind::write_state": "rust/crates/writer/src/pipeline/writer/recovery/failure.rs",
+    "proof::laws::a_batch_the_log_may_hold_is_never_told_as_refused": "verification/verus/seat_recovery/laws.rs"
   },
   "controls": {
     "a_reservation_goes_on_without_a_roll": {
@@ -129,6 +131,23 @@
         {
           "file": "rust/crates/writer/src/pipeline/writer/recovery/failure.rs",
           "function": "recovery_cause",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_reservation_that_may_stand_is_told_as_refused": {
+      "defect": "A write whose deadline reservation the head may hold is told that nothing was written.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/failure.rs",
+          "find": "            Self::Unsent | Self::Expired | Self::Absent => WriteState::NotSent,\n            Self::Indefinite | Self::MayHold | Self::Reserving => WriteState::MaybeHeld,",
+          "replace": "            Self::Unsent | Self::Expired | Self::Absent | Self::Reserving => WriteState::NotSent,\n            Self::Indefinite | Self::MayHold => WriteState::MaybeHeld,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/failure.rs",
+          "function": "write_state",
           "category": "postcondition not satisfied"
         }
       ]

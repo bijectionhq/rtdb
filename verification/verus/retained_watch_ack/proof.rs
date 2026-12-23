@@ -173,6 +173,10 @@ use answer::Answer;
 #[path = "../../../rust/crates/writer/src/pipeline/seat/recovery_cause.rs"]
 mod recovery_cause;
 use recovery_cause::RecoveryCause;
+#[path = "../../../rust/crates/value/src/outcome.rs"]
+pub mod outcome;
+#[path = "../../../rust/crates/value/src/ending.rs"]
+pub mod ending;
 #[path = "../../../rust/crates/writer/src/pipeline/writer/recovery/failure.rs"]
 mod failure;
 #[path = "../../../rust/crates/writer/src/pipeline/seat/occupancy.rs"]
@@ -1054,7 +1058,7 @@ fn stored_receipts_are_this_historys(origin: coord::Cut, end: &answer::Acknowled
 /// Every failed attempt is answered in exactly one way, and a batch the log may hold is never answered as refused.
 fn failed_append_answers(kind: failure::AttemptFailureKind) {
     let refused = kind.is_definite();
-    let unknown = kind.answers_unknown();
+    let unknown = matches!(kind.write_state().effect(), outcome::OutcomeEffect::MayHaveApplied);
     assert(refused == !unknown);
     assert(kind is Indefinite || kind is MayHold || kind is Reserving ==> unknown && !refused);
 }

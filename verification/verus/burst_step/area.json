@@ -9,12 +9,12 @@
   "required_functions": {
     "proof::burst_step::SendGate::after_landing": "rust/crates/writer/src/pipeline/writer/submission/burst_step.rs",
     "proof::burst_step::may_send": "rust/crates/writer/src/pipeline/writer/submission/burst_step.rs",
-    "proof::burst_step::tells_unknown": "rust/crates/writer/src/pipeline/writer/submission/burst_step.rs",
+    "proof::burst_step::write_state": "rust/crates/writer/src/pipeline/writer/submission/burst_step.rs",
     "proof::burst_step::holds_none": "rust/crates/writer/src/pipeline/writer/submission/burst_step.rs",
     "proof::burst_step::sends_again": "rust/crates/writer/src/pipeline/writer/submission/burst_step.rs",
     "proof::laws::a_row_that_goes_again_is_held_nowhere": "verification/verus/burst_step/laws.rs",
     "proof::laws::one_group_that_may_be_held_ends_the_burst": "verification/verus/burst_step/laws.rs",
-    "proof::laws::a_row_told_as_unwritten_is_held_nowhere": "verification/verus/burst_step/laws.rs"
+    "proof::laws::a_group_told_as_unwritten_is_held_nowhere": "verification/verus/burst_step/laws.rs"
   },
   "controls": {
     "a_refused_claim_goes_after_one_landing": {
@@ -124,14 +124,14 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/submission/burst_step.rs",
-          "find": "        Ended::MayHold => true,",
-          "replace": "        Ended::MayHold => false,"
+          "find": "        Ended::MayHold => WriteState::MaybeHeld,",
+          "replace": "        Ended::MayHold => WriteState::NotSent,"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/submission/burst_step.rs",
-          "function": "tells_unknown",
+          "function": "write_state",
           "category": "postcondition not satisfied"
         }
       ]

@@ -5,6 +5,8 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+use rtdb_value::{ending::WriteState, outcome::OutcomeEffect};
+
 use super::RecoveryCause;
 
 /// How a failed attempt left its batch, before the mapped anomaly or the seat's stand is read.
@@ -46,19 +48,22 @@ verus! {
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl AttemptFailureKind {
-    /// Whether the caller may be told that nothing of the batch was appended.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == !self.may_hold()))]
-    pub(super) fn is_definite(self) -> bool {
+    /// How far the batch came. Its effect is what the caller is told. The kind of the error that stopped the attempt has
+    /// no say: a refusal it names, pressure included, is about a later step and not about this batch.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out is MaybeHeld <==> self.may_hold(),
+        out is NotSent <==> !self.may_hold(),
+    ))]
+    pub(super) fn write_state(self) -> WriteState {
         match self {
-            Self::Unsent | Self::Expired | Self::Absent => true,
-            Self::Indefinite | Self::MayHold | Self::Reserving => false,
+            Self::Unsent | Self::Expired | Self::Absent => WriteState::NotSent,
+            Self::Indefinite | Self::MayHold | Self::Reserving => WriteState::MaybeHeld,
         }
     }
 
-    /// Whether the caller is answered with an unknown outcome. The kind of the error that stopped the attempt has no
-    /// say: a refusal it names, pressure included, is about a later step and not about this batch.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.may_hold()))]
-    pub(super) fn answers_unknown(self) -> bool { !self.is_definite() }
+    /// Whether the caller may be told that nothing of the batch was appended.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == !self.may_hold()))]
+    pub(super) fn is_definite(self) -> bool { matches!(self.write_state().effect(), OutcomeEffect::NotApplied) }
 
     /// Whether the writer drops the batch and goes on without a recovery. Only a batch that was never sent allows that, and
     /// only while nothing else on the seat is unknown or fenced and the writer serves at its prefix.

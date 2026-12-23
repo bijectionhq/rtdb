@@ -3,7 +3,7 @@
 //! [`ended`] is the one place that decides what such a call is told. What stopped it gives the reason, and how far its
 //! write had come gives the effect, so a client that may have written is never told that it did not.
 //!
-//! `verification/verus/outcome` mounts this file.
+//! `verification/verus/{outcome,seat_recovery,burst_step,retained_watch_ack}` mount this file.
 
 #![allow(unexpected_cfgs)]
 
@@ -32,7 +32,8 @@ pub enum Stop {
 pub enum WriteState {
     /// The call writes nothing.
     Reads,
-    /// Nothing was handed to a writer.
+    /// No writer holds it, and none will: nothing was handed over, or all of it was refused for certain. A lost reply or
+    /// a timeout is no refusal.
     NotSent,
     /// A writer may hold it.
     MaybeHeld,

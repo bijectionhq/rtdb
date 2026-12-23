@@ -1,9 +1,19 @@
 // The recovery of a writer over any answers that its steps can get.
 use crate::RecoveryCause;
+use crate::{failure::AttemptFailureKind, outcome::{Retry, classify}};
 use crate::machine::{SeatRecoveryMachine, SeatRecoveryStep, StandFlags, StepOutcome, asks, settles};
 use vstd::prelude::*;
 
 verus! {
+
+/// A batch that the log may hold is read as an unknown fate, whatever the error advises about a retry, so no client is told
+/// a refusal or sends it again without its key. A batch that it cannot hold is told as not applied.
+fn a_batch_the_log_may_hold_is_never_told_as_refused(kind: AttemptFailureKind, retry: Retry) {
+    let effect = kind.write_state().effect();
+    let fate = classify(effect, retry, false, false);
+    assert(kind is Indefinite || kind is MayHold || kind is Reserving ==> fate is Unknown);
+    assert(kind is Unsent || kind is Expired || kind is Absent ==> effect is NotApplied);
+}
 
 /// The recovery asks for at most five steps. It goes on for a seated writer whose reservation or unknown append is open
 /// only after an answer that settled it, and only from the head that the last answer read.

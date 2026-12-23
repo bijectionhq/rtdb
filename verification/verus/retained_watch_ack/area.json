@@ -125,7 +125,7 @@
     "proof::unappended_waits": "verification/verus/retained_watch_ack/proof.rs",
     "proof::failed_append_answers": "verification/verus/retained_watch_ack/proof.rs",
     "proof::failure::AttemptFailureKind::is_definite": "rust/crates/writer/src/pipeline/writer/recovery/failure.rs",
-    "proof::failure::AttemptFailureKind::answers_unknown": "rust/crates/writer/src/pipeline/writer/recovery/failure.rs",
+    "proof::failure::AttemptFailureKind::write_state": "rust/crates/writer/src/pipeline/writer/recovery/failure.rs",
     "proof::acknowledge_step": "verification/verus/retained_watch_ack/proof.rs",
     "proof::acked_monotone": "verification/verus/retained_watch_ack/proof.rs",
     "proof::acked_frozen": "verification/verus/retained_watch_ack/proof.rs",
@@ -4736,14 +4736,14 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/recovery/failure.rs",
-          "find": "            Self::Unsent | Self::Expired | Self::Absent => true,\n            Self::Indefinite | Self::MayHold | Self::Reserving => false,",
-          "replace": "            Self::Unsent | Self::Expired | Self::Absent | Self::Indefinite => true,\n            Self::MayHold | Self::Reserving => false,"
+          "find": "            Self::Unsent | Self::Expired | Self::Absent => WriteState::NotSent,\n            Self::Indefinite | Self::MayHold | Self::Reserving => WriteState::MaybeHeld,",
+          "replace": "            Self::Unsent | Self::Expired | Self::Absent | Self::Indefinite => WriteState::NotSent,\n            Self::MayHold | Self::Reserving => WriteState::MaybeHeld,"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/recovery/failure.rs",
-          "function": "is_definite",
+          "function": "write_state",
           "category": "postcondition not satisfied"
         }
       ]
@@ -4759,7 +4759,7 @@
       "expect": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/recovery/failure.rs",
-          "function": "is_definite",
+          "function": "write_state",
           "category": "postcondition not satisfied"
         },
         {

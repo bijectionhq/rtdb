@@ -8,6 +8,8 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+use rtdb_value::ending::WriteState;
+
 /// A full seat can accept another claim after one landing. A refusal may reflect
 /// a failed predecessor, so drain the entire suffix before trying that claim again.
 #[derive(Clone, Copy)]
@@ -72,13 +74,15 @@ pub(super) fn may_send(gate: Option<SendGate>, in_flight: usize, depth: usize, h
     open && (depth == 0 || in_flight < depth) && !held
 }
 
-/// Whether the writes of a group that ended so are told that their outcome is unknown. Every other one is told that nothing
-/// of it was written, so no write of a group that may be held is told that.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (end is MayHold)))]
-pub(super) fn tells_unknown(end: Ended) -> bool {
+/// How far the writes of a group that ended so came. Its effect is what they are told.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is MaybeHeld <==> end is MayHold,
+    out is NotSent <==> !(end is MayHold),
+))]
+pub(super) fn write_state(end: Ended) -> WriteState {
     match end {
-        Ended::Absent | Ended::Spent => false,
-        Ended::MayHold => true,
+        Ended::Absent | Ended::Spent => WriteState::NotSent,
+        Ended::MayHold => WriteState::MaybeHeld,
     }
 }
 

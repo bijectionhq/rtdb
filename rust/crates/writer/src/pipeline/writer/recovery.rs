@@ -11,6 +11,7 @@ use super::*;
 use super::super::quarantine::WriterEquivocation;
 use super::super::seat::RecoveryCause;
 use failure::{AttemptFailureKind, LocalResetContext};
+use rtdb_value::{ending::WriteState, outcome::OutcomeEffect};
 use machine::{RollOutcome, SeatRecoveryMachine, SeatRecoveryStep, StandFlags, StepOutcome};
 
 /// A durable decision can reserve a slot beyond the last log frame.
@@ -94,7 +95,8 @@ enum RecoveryDispositionKind {
 struct FailureDisposition {
     kind: RecoveryDispositionKind,
     note_flush_pressure: bool,
-    wrap_interrupted: bool,
+    /// How far the batch came: its effect is what the caller is told.
+    write: WriteState,
 }
 
 impl FailureDisposition {
@@ -104,7 +106,7 @@ impl FailureDisposition {
             return Self {
                 kind: RecoveryDispositionKind::WithdrawQuarantined,
                 note_flush_pressure: false,
-                wrap_interrupted: false,
+                write: failure.write_state(),
             };
         }
         let flush_pressure = anomaly_kind == &Kind::Busy(BusyKind::FlushPressure);
@@ -118,7 +120,7 @@ impl FailureDisposition {
         Self {
             kind,
             note_flush_pressure,
-            wrap_interrupted: failure.answers_unknown(),
+            write: failure.write_state(),
         }
     }
 
@@ -226,7 +228,10 @@ impl Writes<'_> {
                 seat.witnessed.discard_carried_above(acknowledged);
             }
         }
-        if disposition.wrap_interrupted { interrupted(anomaly) } else { anomaly }
+        match disposition.write.effect() {
+            OutcomeEffect::NotApplied => anomaly,
+            OutcomeEffect::MayHaveApplied => interrupted(anomaly),
+        }
     }
 
     /// A durable record's evidence is unfinished. The writer decides and flushes nothing until recovery finishes it.
@@ -620,13 +625,24 @@ mod tests {
             };
             let kind = super::super::super::segment_log_error(refusal.clone()).kind;
             let disposition = FailureDisposition::classify(held, &kind, ctx);
-            assert!(disposition.wrap_interrupted, "{refusal:?} after a committed group is answered as unknown");
+            assert_eq!(disposition.write, WriteState::MaybeHeld, "{refusal:?} after a committed group is answered as unknown");
             assert_eq!(disposition.kind, RecoveryDispositionKind::Recover(RecoveryCause::Other), "{refusal:?} never resets locally");
             assert!(unsent.is_definite(), "{refusal:?} with nothing held stays definite");
         }
         let anomaly = || super::super::order_error("The group was not prepared");
         assert!(AttemptFailureKind::of(&AttemptError::Local(anomaly())).is_definite(), "nothing was sent");
-        assert!(AttemptFailureKind::of(&AttemptError::Local(anomaly()).unresolved()).answers_unknown());
+        let failures = [
+            AttemptError::BeforeAppend(anomaly()),
+            AttemptError::Local(anomaly()),
+            AttemptError::Unresolved(anomaly()),
+            AttemptError::SegmentLog(SegmentLogError::Refused),
+            AttemptError::MayHold(SegmentLogError::Refused),
+            AttemptError::Reserving(anomaly()),
+        ];
+        for failure in failures {
+            let named = format!("{failure:?}");
+            assert_eq!(AttemptFailureKind::of(&failure.unresolved()).write_state(), WriteState::MaybeHeld, "{named}");
+        }
     }
 
     #[tokio::test]
@@ -681,7 +697,7 @@ mod tests {
                     if failure.is_definite() && anomaly_kind == &Kind::Conflict(ConflictKind::Quarantined) {
                         assert_eq!(d.kind, RecoveryDispositionKind::WithdrawQuarantined);
                         assert!(!d.note_flush_pressure);
-                        assert!(!d.wrap_interrupted);
+                        assert_eq!(d.write, WriteState::NotSent);
                         continue;
                     }
 
@@ -707,10 +723,10 @@ mod tests {
                         assert_eq!(d.kind, RecoveryDispositionKind::Recover(failure.recovery_cause()));
                     }
 
-                    // Interrupted wrapping: a batch the log may hold always wraps, whatever refusal the error names.
-                    let expected_wrap = matches!(failure,
+                    // A batch the log may hold is never told as refused, whatever refusal the error names.
+                    let held = matches!(failure,
                         AttemptFailureKind::Indefinite | AttemptFailureKind::MayHold | AttemptFailureKind::Reserving);
-                    assert_eq!(d.wrap_interrupted, expected_wrap);
+                    assert_eq!(d.write, if held { WriteState::MaybeHeld } else { WriteState::NotSent });
 
                     // Mode after resume fallback.
                     assert_eq!(d.cause_after_resume(failure, true), None);
