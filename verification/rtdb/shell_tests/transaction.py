@@ -3232,9 +3232,6 @@ class TransactionShellTests(ShellCase):
         for law, original, replacement in (
             ("a removal ends every slot on its rows before the record's own edits arm theirs (SHARD-v2 R12)",
              "index.removed(roots, &self.removals)", "index.removed(roots, &Default::default())"),
-            ("an in-memory ledger ends the slots a removal names, then applies the frame's own edits (SHARD-v2 R12)",
-             "let removed = edits.removals.removes(&RowAddress { table: table.clone(), row_key: row_key.clone() });",
-             "let removed = false;"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
@@ -3243,9 +3240,6 @@ class TransactionShellTests(ShellCase):
             ("a participant's copy and a coordinator's Xact settle the share they carry, which holds the rows their shard owns alone (SHARD-v2 R12)",
              "    let TransactionRecord::Tx(tx) = TransactionRecord::from_carried(carried)?;\n    Ok(Some(tx))",
              "    let TransactionRecord::Tx(tx) = TransactionRecord::from_carried(&[])?;\n    Ok(Some(tx))"),
-            ("Home deadline settlement uses the transaction from its own frame",
-             "let Some(tx) = rtdb_tx::log_entry::frame_transaction(&projection, sections)? else { return Ok(None) };\n        Self::of_frame_transaction(&tx, staged)",
-             "return Ok(None);"),
         ):
             self.check_rejected_replacements("row-settle", law, original, (replacement,))
 

@@ -5,8 +5,7 @@
         "rust/crates/writer/src/pipeline/writer/row_deadlines.rs"
       ],
       "require": {
-        "a receiver's adoption of moved expiries only adds, so a handoff repeated after the giver's release loses nothing (SHARD-v2 R69)": "pub fn adopting\\(deadlines: impl IntoIterator<Item = ExpiryDeadline>\\) -> Self \\{\\s*Self::staged\\(deadlines\\.into_iter\\(\\)\\.map\\(\\|deadline\\|\\s*\\(deadline,\\s*true\\)\\)\\.collect\\(\\),\\s*0\\)",
-        "a shard frame's edits take the owner's staged delta with the frame's own removals and sweep (SHARD-v2 R69)": "let\\s+automatic\\s*=\\s*AutomaticExpiryEdits::of_transaction\\(tx,\\s*staged\\.entries\\.clone\\(\\),\\s*staged\\.restore\\)\\?;"
+        "a shard frame's edits take the owner's staged delta with the frame's own removals and sweep (SHARD-v2 R69)": "let\\s+automatic\\s*=\\s*AutomaticExpiryEdits::of_transaction\\(tx,\\s*write\\.automatic_expiries\\.clone\\(\\),\\s*restore\\)\\?;"
       }
     },
     {

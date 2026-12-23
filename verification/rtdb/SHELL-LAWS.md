@@ -6781,3 +6781,13 @@ No writer changes an anchor and no head holds one. `effect_of` in `rtdb-tx` refu
 | `restore-chain` / A definition is set by a cap iff it has no time or one at or below the cap | `Line::set_by`, `Line::reached_by` and `newest` in the Verus area `definition_line`. The shell keeps the place of each definition on its line. |
 | `fold-subfolds` / materialization retires only caps covered through its position | The contract of `Caps::clear` in the Verus area `settled_values`. |
 | `cell-aligned` / a Place range boundary is a whole 64-bit cell, and a Prefixes range is the cells its prefixes name | The contracts of `PlacedRange::bounds` and `PlacedRange::holds` in the Verus area `settled_values`. |
+
+## The in-memory row deadlines of the writer
+
+`MemoryDeadlines` was a second implementation of the row deadlines that only its own tests called. The writer stages every edit through `RowDeadlineIndex`.
+
+| Prior law | What enforces it now |
+| --- | --- |
+| `row-settle`: an in-memory ledger ends the slots a removal names, then applies the frame's own edits. | Retired. The law over `DeadlineEdits::stage` beside it stays. |
+| `row-settle`: Home deadline settlement uses the transaction from its own frame. | Retired. `DeadlineEdits::of_frame` had no caller but a test. The writer reads the staged transaction of the append. |
+| `shard-sweep`: a receiver's adoption of moved expiries only adds. | Retired. No owner hands its expiries to another one. |
