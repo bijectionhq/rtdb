@@ -530,6 +530,7 @@ pub mod keeper_rounds {
     use rtdb_value::error::Result;
 
     /// The round one exact keeper answers at `at`: floor `earliest_end_us` and ceiling `latest_begin_us` are both `at`.
+    #[allow(clippy::expect_used, reason = "Test support: one exact keeper always gives a valid round.")]
     pub fn round_at(at: i64) -> OnlineBounds {
         let exact = ClockBounds { max_behind_us: 0, max_ahead_us: 0, max_rate_ppm: 0 };
         logkeeper_contract::quorum_online_bounds(&[at], 0, 0, exact).expect("one exact keeper is a valid round")
