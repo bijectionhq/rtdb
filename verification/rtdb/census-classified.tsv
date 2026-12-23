@@ -681,6 +681,32 @@ rust/crates/host/src/runtime.rs	shutdown	shell	one cancellation
 rust/crates/host/src/tracing.rs	close	shell	closes the recorder and cancels the drain; open callees: close (host/src/runtime.rs)
 rust/crates/host/src/tracing.rs	drop	shell	passes the call to close
 rust/crates/host/src/tracing.rs	export	shell	encodes one batch and passes it to otlp::send; open callees: encode_batch (host/src/metrics/trace.rs)
+rust/crates/identity/src/certificate.rs	new	shell	parse_certificate decides whether the leaf is a certificate; open callees: parse_certificate (this file), leaf (this file)
+rust/crates/identity/src/issuer_records/accounts.rs	current	shell	one read of the account
+rust/crates/identity/src/key.rs	from_pkcs8	shell	KeyPair::try_from decides; the pair is then taken over; open callees: from_pair (this file), try_from (identity/src/subject.rs)
+rust/crates/identity/src/local.rs	obtain	shell	passes the key to issue; open callees: issue (this file)
+rust/crates/identity/src/local.rs	renew	shell	passes the key to issue; open callees: issue (this file)
+rust/crates/identity/src/local.rs	verify	shell	Trust::verify decides; open callees: verify (identity/src/port.rs)
+rust/crates/identity/src/network_caps/cell.rs	check_live	shell	check_peer_lifetime decides; open callees: check_peer_lifetime (net/src/lib.rs)
+rust/crates/identity/src/network_caps/cell.rs	peer_addr	shell	passes the call to the inner stream
+rust/crates/identity/src/network_caps/cell.rs	poll_flush	shell	passes the call to the inner stream
+rust/crates/identity/src/network_caps/cell.rs	poll_read	shell	passes the call to the inner stream
+rust/crates/identity/src/network_caps/cell.rs	poll_shutdown	shell	passes the call to the inner stream
+rust/crates/identity/src/network_caps/cell.rs	poll_write	shell	passes the call to the inner stream
+rust/crates/identity/src/network_caps/gossip.rs	check_live	shell	check_peer_lifetime decides; open callees: check_peer_lifetime (net/src/lib.rs)
+rust/crates/identity/src/network_caps/members.rs	check_live	shell	check_peer_lifetime decides; open callees: check_peer_lifetime (net/src/lib.rs)
+rust/crates/identity/src/network_caps/members.rs	peer_addr	shell	passes the call to the inner stream
+rust/crates/identity/src/network_caps/members.rs	poll_flush	shell	passes the call to the inner stream
+rust/crates/identity/src/network_caps/members.rs	poll_read	shell	passes the call to the inner stream
+rust/crates/identity/src/network_caps/members.rs	poll_shutdown	shell	passes the call to the inner stream
+rust/crates/identity/src/network_caps/members.rs	poll_write	shell	passes the call to the inner stream
+rust/crates/identity/src/network_caps/mod.rs	bind	shell	passes the call to the role's issue
+rust/crates/identity/src/node.rs	obtain	shell	generates one key and obtains its certificate through the port; open callees: generate (identity/src/key.rs), obtain (identity/src/port.rs)
+rust/crates/identity/src/node.rs	peer	shell	Trust::verify decides
+rust/crates/identity/src/operator.rs	verify	shell	Trust::validate and OperatorSubject::parse decide; open callees: validate (identity/src/trust.rs), leaf (identity/src/certificate.rs), parse (this file), from_spki (crypto/src/sign.rs), parse_certificate (identity/src/certificate.rs)
+rust/crates/identity/src/trust.rs	certified	shell	parse_leaf decides; open callees: parse_leaf (identity/src/certificate.rs)
+rust/crates/identity/src/trust.rs	named	shell	certified decides; open callees: leaf (identity/src/certificate.rs)
+rust/crates/identity/src/trust.rs	verify	shell	validate and certified decide; open callees: validate (this file), leaf (identity/src/certificate.rs)
 rust/crates/keys/src/bucket.rs	context	shell	passes the domain and generation to encryption_context
 rust/crates/keys/src/bucket.rs	derive	shell	one HKDF call; its error becomes an envelope error; open callees: hkdf_sha256 (crypto/src/symmetric.rs)
 rust/crates/keys/src/bucket.rs	derived_key	shell	unwraps the master through unwrap_master and passes it to derive; open callees: unwrap_master (this file)
