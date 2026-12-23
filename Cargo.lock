@@ -4877,6 +4877,7 @@ dependencies = [
  "rtdb-keys",
  "rtdb-layout",
  "rtdb-lineage",
+ "rtdb-observe",
  "rtdb-read-tiers",
  "rtdb-reclaim-ledger",
  "rtdb-scratch",

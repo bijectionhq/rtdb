@@ -48,6 +48,7 @@ tempfile.workspace = true
 rtdb-reclaim-ledger = { workspace = true, features = ["test-support"] }
 rtdb-effects = { workspace = true, features = ["deterministic"] }
 rtdb-read-tiers.workspace = true
+rtdb-observe.workspace = true
 arrow-ipc.workspace = true
 
 [lints]

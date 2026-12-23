@@ -46,6 +46,9 @@
 -- A merge and a derived build hold each page of an Arrow input to the digest its published page directory records, and refuse an input without a directory.
 -- They hold every other input, a Parquet file or a metadata object, to the digest its catalog entry records of its stored bytes, and refuse an input without one.
 -- An input too large to keep in memory is hashed while it is copied to scratch, and nothing reads the copy before the digest matches.
+-- A merge or a derived build that finds an input unlike its record, or a page that does not decode, stops before it publishes anything, so no output lacks the rows of a damaged page.
+-- Its inputs stay live, and reads go on from them as before. The error is a corrupt object that names the file, and the node raises rtdb_stored_object_damaged_total for the file once.
+-- The next pass plans the job again and it is refused again, until the bytes of the file are restored.
 -- Scheduling supplies no evidence for a horizon, lease or erasure.
 -- The submitting task prepares a built publication and may pin its catalog page before it queues the job.
 -- The writer decides using the current table and horizon and rechecks the ledger before append.

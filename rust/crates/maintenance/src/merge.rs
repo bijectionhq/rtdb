@@ -14,7 +14,7 @@ use rtdb_columnar::FundedBatch;
 use rtdb_fold_persisted::{PartitionValue, index::Maintained, snapshot::Snapshot};
 use rtdb_format::{batch::EventBatch, event::{EncodedEvent, EventPositionLayout, PageEvent}, ipc::ArrowFileWriter};
 use rtdb_scratch::{ScratchFile as SpilledFile, ScratchRegion as SpillRegion, ScratchWriter as SpillWriter};
-use rtdb_unit_store::{HeldView, ReadContext, unit_store::UnitStore};
+use rtdb_unit_store::{HeldView, ReadContext, damaged::StoredKind, unit_store::UnitStore};
 use rtdb_value::{calendar::CivilDate, coord::DatabaseId, error::{BusyKind, Kind, Result}, id::StatsSeed, time::EventOp, timestamp::Timestamp};
 use logkeeper_contract::effects::{Monotonic, run_offloaded};
 use tokio_util::sync::CancellationToken;
@@ -280,11 +280,14 @@ impl SegmentCompactor {
             let data_key = input.trie().data_key();
             let meta_key = input.trie().metadata_key();
             let (data_object, metadata_object) = (input.trie().data_object(), input.metadata_object());
+            let damaged = self.store.damaged_objects();
+            let of_data = |error| damaged.found(&data_key, StoredKind::DataFile, error);
+            let of_metadata = |error| damaged.found(&meta_key, StoredKind::Metadata, error);
             // An input this node's cache lacks may come whole from a zone peer before the reads below.
             if let Some(expected) = &data_object {
-                self.store.prefetch_sealed(&data_key, expected).await?;
+                self.store.prefetch_sealed(&data_key, expected).await.map_err(|error| of_data(error.into()))?;
             }
-            self.store.prefetch_sealed(&meta_key, &metadata_object).await?;
+            self.store.prefetch_sealed(&meta_key, &metadata_object).await.map_err(|error| of_metadata(error.into()))?;
             let data_size = u64::try_from(input.trie().data_file_size)
                 .map_err(|_| crate::invalid("A compaction input has no data length"))?;
             let metadata_size = match metadata_object.length {
@@ -293,16 +296,16 @@ impl SegmentCompactor {
                 None => self.store.head(&meta_key).await?.size,
             };
             let data = PrimaryData::cached(&self.store, &data_key, data_object.as_ref(), spill,
-                data_size, &self.memory, retained_data, cancellation, &self.monotonic).await?;
+                data_size, &self.memory, retained_data, cancellation, &self.monotonic).await.map_err(of_data)?;
             let opened = open_metadata(&self.store, &meta_key, &metadata_object, spill,
-                metadata_size, &self.memory, retained_metadata, cancellation, None).await?;
+                metadata_size, &self.memory, retained_metadata, cancellation, None).await.map_err(of_metadata)?;
             let memory = Arc::clone(&self.memory);
             let token = cancellation.clone();
-            let mut data = run_offloaded(self.monotonic.as_ref(), move || data.read(&memory, &token, Ok)).await?;
-            data.hold_to(&opened, &self.memory).map_err(|error| error.with_context("key", meta_key.to_string().into()))?;
+            let mut data = run_offloaded(self.monotonic.as_ref(), move || data.read(&memory, &token, Ok)).await.map_err(of_data)?;
+            data.hold_to(&opened, &self.memory).map_err(of_data)?;
             metadata.push(opened);
             inputs.push(InputSegment {
-                name: input.name(), key, data, cap: input.cap(), owned: input.trie().owned.clone(), data_digest: input.data_digest(),
+                name: input.name(), data_key, key, data, cap: input.cap(), owned: input.trie().owned.clone(), data_digest: input.data_digest(),
                 rows: input.recorded_rows(),
             });
         }
@@ -387,9 +390,10 @@ impl SegmentCompactor {
         positions: EventPositionLayout, charges: &mut Vec<Arc<MemoryReservation>>, tally: &mut Tally,
     ) -> Result<Vec<PageEvent>> {
         let page = place.page;
-        let batch = read_event_page(&mut input.data.reader, page, &self.memory)?;
+        let damaged = |error| self.store.damaged_objects().found(&input.data_key, StoredKind::DataFile, error);
+        let batch = read_event_page(&mut input.data.reader, page, &self.memory).map_err(damaged)?;
         let _decoded = self.memory.reserve(decoded_bound(batch.as_record_batch())?)?;
-        let mut events = EventBatch::new(batch.as_record_batch().clone())?.page_events()?;
+        let mut events = EventBatch::new(batch.as_record_batch().clone()).and_then(|batch| batch.page_events()).map_err(damaged)?;
         // The task of another path takes the page's other rows.
         events.retain(|event| planner::matches_path(event.iid, path));
         *tally = tally.reading(events.len() as u64);

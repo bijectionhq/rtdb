@@ -27,7 +27,7 @@ use rtdb_format::{
 };
 use rtdb_format::trie::proto::ArtefactRecord;
 use rtdb_scratch::{ScratchFile, ScratchRegion};
-use rtdb_unit_store::{HeldView, ReadContext};
+use rtdb_unit_store::{HeldView, ReadContext, damaged::StoredKind};
 use rtdb_value::{
     error::{Anomaly, AnomalyCategory, Result},
     id::TableRef,
@@ -320,9 +320,10 @@ async fn stage_owner_history(
     let catalog_entry = snapshot.trie_catalog().trie(&job.table, trie_key)
         .ok_or_else(|| crate::invalid("The intrinsic history job's trie is absent from its capture"))?;
     let key = catalog_entry.data_key();
+    let of_data = |error| store.damaged_objects().found(&key, StoredKind::DataFile, error);
     let expected = catalog_entry.data_object();
     if let Some(expected) = &expected {
-        store.prefetch_sealed(&key, expected).await?;
+        store.prefetch_sealed(&key, expected).await.map_err(|error| of_data(error.into()))?;
     }
     let size = match expected.and_then(|expected| expected.length) {
         Some(length) => length,
@@ -341,16 +342,16 @@ async fn stage_owner_history(
     let metadata = open_metadata(
         store, &metadata_key, &metadata_object, &spill, metadata_size, memory,
         &memory.scope_with_limit(RETAINED_INPUT_METADATA_BYTES.min(memory.limit_bytes() / 8)), cancellation, None,
-    ).await?;
+    ).await.map_err(|error| store.damaged_objects().found(&metadata_key, StoredKind::Metadata, error))?;
     let input = PrimaryData::cached(
         store, &key, expected.as_ref(), &spill, size,
         memory, &primary_data_budget(memory), cancellation, monotonic,
-    ).await?;
+    ).await.map_err(of_data)?;
     let mem = Arc::clone(memory);
     let token = cancellation.clone();
     let work = move || {
         input.read(&mem, &token, |mut input| {
-            input.hold_to(&metadata, &mem).map_err(|error| error.with_context("key", metadata_key.to_string().into()))?;
+            input.hold_to(&metadata, &mem)?;
             let pages = (0..input.reader.page_count()).map(|page| {
                 if token.is_cancelled() { return Err(crate::closed()); }
                 Ok((u32::try_from(page).map_err(crate::invalid)?, read_event_page(&mut input.reader, page, &mem)?))
@@ -362,7 +363,8 @@ async fn stage_owner_history(
             Ok((file, receipt.encode()))
         })
     };
-    run_offloaded(monotonic.as_ref(), work).await
+    // All that the build reads is the data file.
+    run_offloaded(monotonic.as_ref(), work).await.map_err(of_data)
 }
 
 /// Builds intrinsic history and publishes through the same pinned owner view.

@@ -8,7 +8,7 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_value::error::Result;
 use tokio_util::sync::CancellationToken;
 use rtdb_store::ExpectedObject;
-use rtdb_blob::key::ObjectKey;
+use rtdb_blob::{error::Error, key::ObjectKey};
 use rtdb_blob::read_reservation::{ReadReservation, RetainedBytes};
 
 // The codes are persisted names, kept from when these reads lived in rtdb-maintenance.
@@ -73,7 +73,9 @@ pub async fn download_to(
     if cancellation.is_cancelled() { return Err(closed()); }
     if let Some(expected) = sealed {
         let mut stream = store.published_stream(key, expected).await?;
-        if stream.plaintext_length() != size { return Err(invalid("An input's length differs from its catalog entry's")); }
+        if stream.plaintext_length() != size { return Err(Error::CorruptUnit {
+            key: key.to_string(), reason: "The input's length differs from its catalog entry's".into(),
+        }.into()); }
         loop {
             let _part = memory.reserve(stream.part_allocation()?)?;
             let Some(bytes) = stream.next().await? else { return Ok(()) };
