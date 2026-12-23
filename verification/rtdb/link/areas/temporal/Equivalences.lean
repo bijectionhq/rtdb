@@ -46,14 +46,14 @@ theorem link_query_clock (observed cut : Int) :
 
 theorem link_recency_bound_step (previous validFrom validTo systemTo : Int) :
     recency_bound_step previous validFrom validTo systemTo =
-      let best := RTDB.Repr.Temporal.extendBound previous ⟨validFrom, validTo, systemTo⟩
+      let best := RTDB.Repr.Recency.extendBound previous ⟨validFrom, validTo, systemTo⟩
       (best, decide (best ≥ validFrom)) := by
   by_cases validFirst : validTo < systemTo
   · by_cases preserves : validTo < previous <;>
-      simp [recency_bound_step, RTDB.Repr.Temporal.extendBound, validFirst, preserves,
+      simp [recency_bound_step, RTDB.Repr.Recency.extendBound, validFirst, preserves,
         Int.min_eq_left (Int.le_of_lt validFirst), Int.max_eq_left, Int.max_eq_right, Int.le_of_lt, Int.not_lt.mp]
   · by_cases preserves : systemTo < previous <;>
-      simp [recency_bound_step, RTDB.Repr.Temporal.extendBound, validFirst, preserves,
+      simp [recency_bound_step, RTDB.Repr.Recency.extendBound, validFirst, preserves,
         Int.min_eq_right (Int.not_lt.mp validFirst), Int.max_eq_left, Int.max_eq_right, Int.le_of_lt, Int.not_lt.mp]
 
 theorem link_step (time previous : Int) (ordinal previousOrdinal : Nat) :

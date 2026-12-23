@@ -81,11 +81,8 @@ theorem step_sound {s : State} (kept : sound s = true) {act : Act} (made : act �
   exact of_decide_eq_true (List.all_eq_true.mp (of_everyState all s) act made) kept
 
 theorem run_sound {s : State} (kept : sound s = true) (acts : List Act) (made : ∀ act ∈ acts, act ∈ production) :
-    sound (run s acts) = true := by
-  induction acts generalizing s with
-  | nil => exact kept
-  | cons act rest ih =>
-    exact ih (step_sound kept (made act (by simp))) fun later among => made later (by simp [among])
+    sound (run s acts) = true :=
+  List.foldlRecOn (motive := fun s => sound s = true) acts step kept fun _ held act among => step_sound held (made act among)
 
 theorem start_sound : sound start = true := by decide +kernel
 

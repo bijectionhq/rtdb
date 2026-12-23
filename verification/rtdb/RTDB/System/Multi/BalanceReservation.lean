@@ -78,22 +78,15 @@ theorem of_everyState {p : State → Bool} (all : everyState p = true) (s : Stat
   exact all slot (by cases slot <;> simp) closed (by cases closed <;> simp) work (by cases work <;> simp)
     earlier (by cases earlier <;> simp) sent (by cases sent <;> simp)
 
-theorem of_everyStep {acts : List Act} {p : State → Act → Bool}
-    (all : (everyState fun s => acts.all fun act => p s act) = true) (s : State) (act : Act) (among : act ∈ acts) :
-    p s act = true :=
-  List.all_eq_true.mp (of_everyState all s) act among
-
 def acts : List Act := [.send, .land, .close, .drop, .admit, .cancel, .stop, .recover]
 
 theorem step_sound {s : State} (kept : sound s = true) (act : Act) : sound (step s act) = true := by
   have all : (everyState fun s => acts.all fun act => decide (sound s = true → sound (step s act) = true)) = true := by
     decide +kernel
-  exact of_decide_eq_true (of_everyStep all s act (by cases act <;> simp [acts])) kept
+  exact of_decide_eq_true (List.all_eq_true.mp (of_everyState all s) act (by cases act <;> simp [acts])) kept
 
-theorem run_sound {s : State} (kept : sound s = true) (steps : List Act) : sound (run s steps) = true := by
-  induction steps generalizing s with
-  | nil => exact kept
-  | cons act rest ih => exact ih (step_sound kept act)
+theorem run_sound {s : State} (kept : sound s = true) (steps : List Act) : sound (run s steps) = true :=
+  List.foldlRecOn (motive := fun s => sound s = true) steps step kept fun _ held act _ => step_sound held act
 
 theorem start_sound : sound start = true := by decide +kernel
 
@@ -122,7 +115,8 @@ theorem a_recovered_reservation_never_returns {steps : List Act} (held : (run st
   induction later generalizing s with
   | nil => exact began.1
   | cons act rest ih =>
-    exact ih _ (of_decide_eq_true (of_everyStep kept s act (by cases act <;> simp [acts])) began.1 began.2)
+    exact ih _ (of_decide_eq_true (List.all_eq_true.mp (of_everyState kept s) act (by cases act <;> simp [acts]))
+      began.1 began.2)
 
 /-- The run that strands a reservation, and what one pass of the recovery makes of it. -/
 def stranding : List Act := [.send, .close, .drop, .land, .stop]
@@ -141,7 +135,8 @@ theorem a_stranded_reservation_waits_for_the_recovery (later : List Act) (alone 
   | nil => rfl
   | cons act rest ih =>
     have same : step ⟨.reserved, true, false, false, false⟩ act = ⟨.reserved, true, false, false, false⟩ :=
-      of_decide_eq_true (of_everyStep kept _ act (by cases act <;> simp [acts])) (fun is => alone (by simp [is])) rfl
+      of_decide_eq_true (List.all_eq_true.mp (of_everyState kept _) act (by cases act <;> simp [acts]))
+        (fun is => alone (by simp [is])) rfl
     show (run (step _ act) rest).slot = .reserved
     rw [same]
     exact ih fun among => alone (by simp [among])

@@ -28,10 +28,6 @@ theorem overwrite_same_time_adjacent {lo pivot hi time : Int} (ordered : lo ≤ 
   by_cases left : (Span.mk lo pivot).mem t <;> by_cases right : (Span.mk pivot hi).mem t <;>
     simp [left, right]
 
-theorem clip_exact {cell window : Span} {point : Int} :
-    (cell.inter window).mem point ↔ cell.mem point ∧ window.mem point :=
-  Span.mem_inter
-
 theorem initial_sound {t : Int} (addressable : RTDB.Core.Addressable t) :
     t < initial t := addressable.2
 

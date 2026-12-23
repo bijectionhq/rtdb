@@ -1926,7 +1926,7 @@ verification/rtdb/RTDB/Repr/Summary.lean	-	lean	keep	r-w2-fold	RTDB.Repr.Summary
 verification/rtdb/RTDB/Repr/Temporal/Coverage.lean	-	lean	keep	r-w4-temporal	RTDB.Repr.Temporal.Coverage (completed_coordinate_iff, completed_point_iff) [spec/history.allium; rtdb-fold-core]	design	active
 verification/rtdb/RTDB/Repr/Temporal/Normalize.lean	-	lean	keep	r-w4-temporal	RTDB.Repr.Temporal.Normalize (batch_normal_form) [spec/history.allium; rtdb-fold-core]	design	active
 verification/rtdb/RTDB/Repr/Temporal/PointCell.lean	-	lean	keep	r-w4-temporal	RTDB.Repr.Temporal.PointCell (first_admitted_cover_iff, completed_point_first_cover) [spec/history.allium; rtdb-fold-core]	design	active
-verification/rtdb/RTDB/Repr/Temporal/Recency.lean	-	lean	keep	r-w4-temporal	RTDB.Repr.Temporal.Recency (bounded_valid_ends_cannot_raise_recency, ordered_recency_shortcut_refines_full_fold) [spec/history.allium; rtdb-fold-core]	design	active
+verification/rtdb/RTDB/Repr/Temporal/Recency.lean	-	lean	keep	r-w4-temporal	RTDB.Repr.Temporal.Recency (recency_bound, canonical_row_recency) [spec/history.allium; rtdb-fold-core]	design	active
 verification/rtdb/RTDB/Repr/Temporal/Rectangles.lean	-	lean	keep	r-w4-temporal	RTDB.Repr.Temporal.Rectangles (projection_meets, nonempty_iff_contains) [spec/history.allium; rtdb-fold-core]	design	active
 verification/rtdb/RTDB/Repr/Temporal/TimeMap.lean	-	lean	keep	r-w4-temporal	RTDB.Repr.Temporal.TimeMap (find_agree, time_lookup_exact) [spec/history.allium; rtdb-fold-core]	design	active
 verification/rtdb/RTDB/Repr/Temporal.lean	-	lean	keep	r-w2-fold	RTDB.Repr.Temporal import composition [spec/catalog.allium; rtdb-fold-persisted]	design	active
