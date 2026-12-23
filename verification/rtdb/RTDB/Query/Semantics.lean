@@ -1716,6 +1716,22 @@ def slice (offset : Nat) (fetch : Option Nat) (rows : List α) : List α :=
   | none => rows.drop offset
   | some count => (rows.drop offset).take count
 
+/-- The slice of a page and the rows after it: the page's own slice, then the slice of the rest by what the page leaves of
+the offset and the count. Rust `RowSlice::take` steps through its pages so (Verus area `row_slice`, whose spec states
+the same law over sequences; the two are matched by reading). -/
+theorem slice_append (offset : Nat) (fetch : Option Nat) (page rest : List α) :
+    slice offset fetch (page ++ rest) =
+      slice offset fetch page ++
+        slice (offset - page.length) (fetch.map fun count => count - (page.length - offset)) rest := by
+  cases fetch with
+  | none =>
+    show (page ++ rest).drop offset = page.drop offset ++ rest.drop (offset - page.length)
+    rw [List.drop_append]
+  | some count =>
+    show ((page ++ rest).drop offset).take count =
+      (page.drop offset).take count ++ (rest.drop (offset - page.length)).take (count - (page.length - offset))
+    rw [List.drop_append, List.take_append, List.length_drop]
+
 /-- A projection moves past a slice, which is why a slice reaches a sort below one (`optimize.rs` `fuse_bounds`). -/
 theorem slice_map (f : α → β) (offset : Nat) (fetch : Option Nat) (rows : List α) :
     slice offset fetch (rows.map f) = (slice offset fetch rows).map f := by
@@ -2027,6 +2043,7 @@ end KeyFilter
 #print axioms distinct_is_dropped
 #print axioms a_sort_is_dropped
 #print axioms a_limit_is_dropped
+#print axioms slice_append
 #print axioms Enough.select
 #print axioms filter_beneath
 #print axioms filter_beneath_selection

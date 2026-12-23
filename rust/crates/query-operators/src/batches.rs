@@ -1,4 +1,4 @@
-use crate::{BatchInput, BatchShape, join_sides};
+use crate::{BatchInput, BatchShape, join_sides, row_slice::RowSlice};
 use std::sync::Arc;
 
 use async_trait::async_trait;
@@ -26,14 +26,13 @@ impl BatchUnion {
 
 pub struct BatchLimit {
     input: Option<BoxBatchCursor>,
-    offset: u64,
-    remaining: Option<u64>,
+    slice: RowSlice,
     context: Arc<dyn BatchWork + Send>,
 }
 
 impl BatchLimit {
     pub fn new(input: BoxBatchCursor, offset: u64, remaining: Option<u64>, context: Arc<dyn BatchWork + Send>) -> Self {
-        Self { input: Some(input), offset, remaining, context }
+        Self { input: Some(input), slice: RowSlice::new(offset, remaining), context }
     }
 }
 
@@ -42,22 +41,18 @@ impl BatchCursor for BatchLimit {
     async fn next_batch(&mut self) -> Result<Option<ColumnBatch>> {
         loop {
             self.context.check_cancelled()?;
-            if self.remaining == Some(0) && self.offset == 0 { self.input = None; }
+            if self.slice.is_done() { self.input = None; }
             let Some(input) = &mut self.input else { return Ok(None); };
-            if self.offset > 0 {
-                self.offset -= input.skip_complete_pages(self.offset)?;
-                if self.offset == 0 && self.remaining == Some(0) { self.input = None; return Ok(None); }
+            if self.slice.offset() > 0 {
+                let skipped = input.skip_complete_pages(self.slice.offset())?;
+                if !self.slice.pass(skipped) { return Err(crate::broken("An input skipped rows past the offset")); }
+                if self.slice.is_done() { self.input = None; return Ok(None); }
             }
             let Some(batch) = poll_nested_batch(input.as_mut()).await? else { self.input = None; return Ok(None); };
-            let skipped = self.offset.min(batch.len as u64) as usize;
-            self.offset -= skipped as u64;
-            let count = self.remaining.unwrap_or(u64::MAX).min((batch.len - skipped) as u64) as usize;
+            let (start, count) = self.slice.take(batch.len);
             if count == 0 { continue; }
-            if let Some(remaining) = &mut self.remaining {
-                *remaining -= count as u64;
-                if *remaining == 0 { self.input = None; }
-            }
-            return batch.slice(skipped, count, self.context.memory()).map(Some);
+            if self.slice.is_done() { self.input = None; }
+            return batch.slice(start, count, self.context.memory()).map(Some);
         }
     }
 }

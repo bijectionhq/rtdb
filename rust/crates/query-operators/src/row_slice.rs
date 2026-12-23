@@ -1,0 +1,166 @@
+//! The rows that `LIMIT` and `OFFSET` keep, page by page.
+//!
+//! [`RowSlice::take`] names the rows of one page that belong to the slice and moves the bounds past the page. The parts
+//! taken from the pages, in order, are the slice of all rows (`a_page_and_the_rest`, Lean `RTDB.Query.Semantics.slice`
+//! and `slice_append`). `verification/verus/row_slice` mounts this file.
+
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+/// What is left to pass over and to keep of the rows that are not read yet.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub struct RowSlice {
+    offset: u64,
+    fetch: Option<u64>,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+impl RowSlice {
+    pub closed spec fn bounds(self) -> (u64, Option<u64>) { (self.offset, self.fetch) }
+
+    /// Where the slice of `len` rows starts.
+    pub closed spec fn start(self, len: nat) -> nat {
+        if self.offset <= len { self.offset as nat } else { len }
+    }
+
+    /// How many of `len` rows the slice keeps.
+    pub closed spec fn count(self, len: nat) -> nat {
+        let left = (len - self.start(len)) as nat;
+        match self.fetch {
+            Some(fetch) => if fetch <= left { fetch as nat } else { left },
+            None => left,
+        }
+    }
+
+    /// The bounds past `len` rows.
+    pub closed spec fn after(self, len: nat) -> Self {
+        RowSlice {
+            offset: if self.offset <= len { 0 } else { (self.offset - len) as u64 },
+            fetch: match self.fetch {
+                Some(fetch) => Some((fetch - self.count(len)) as u64),
+                None => None,
+            },
+        }
+    }
+
+    pub closed spec fn done(self) -> bool { self.offset == 0 && self.fetch == Some(0u64) }
+
+    /// The rows that the slice keeps. Lean `RTDB.Query.Semantics.slice`.
+    pub open spec fn of<T>(self, rows: Seq<T>) -> Seq<T> {
+        rows.subrange(self.start(rows.len()) as int, (self.start(rows.len()) + self.count(rows.len())) as int)
+    }
+
+    /// The slice of a page and the rows after it is the part of the page, then the slice of the rest by the bounds past
+    /// the page. Lean `RTDB.Query.Semantics.slice_append`.
+    pub proof fn a_page_and_the_rest<T>(self, page: Seq<T>, rest: Seq<T>)
+        ensures self.of(page + rest) == self.of(page) + self.after(page.len()).of(rest),
+    {
+        let (whole, first, second) = (self.of(page + rest), self.of(page), self.after(page.len()).of(rest));
+        assert(whole.len() == first.len() + second.len());
+        assert forall|at: int| 0 <= at < whole.len() implies whole[at] == #[trigger] (first + second)[at] by {}
+        assert(whole =~= first + second);
+    }
+
+    /// A finished slice keeps none of the rows that are not read yet, so its input can close.
+    pub proof fn a_finished_slice_keeps_nothing<T>(self, rest: Seq<T>)
+        requires self.done(),
+        ensures self.of(rest) == Seq::<T>::empty(),
+    {
+        assert(self.of(rest) =~= Seq::<T>::empty());
+    }
+}
+
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl RowSlice {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.bounds() == (offset, fetch)))]
+    pub fn new(offset: u64, fetch: Option<u64>) -> Self { Self { offset, fetch } }
+
+    /// How many rows still come before the slice.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.bounds().0))]
+    pub fn offset(self) -> u64 { self.offset }
+
+    /// Whether no further row has to be read. A slice of no rows still reads those before it, for their errors.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.done()))]
+    pub fn is_done(self) -> bool {
+        match self.fetch {
+            Some(fetch) => self.offset == 0 && fetch == 0,
+            None => false,
+        }
+    }
+
+    /// Moves past `rows` rows that the input left out unread. `false`, and no move, when some of them belong to the slice.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures
+            out == (rows <= old(self).bounds().0),
+            out ==> *final(self) == old(self).after(rows as nat) && old(self).count(rows as nat) == 0,
+            !out ==> *final(self) == *old(self),
+    ))]
+    pub fn pass(&mut self, rows: u64) -> bool {
+        if rows > self.offset { return false; }
+        self.offset = self.offset - rows;
+        true
+    }
+
+    /// Takes the slice's part of the next page of `len` rows: where it starts and how many rows it has.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures
+            out.0 == old(self).start(len as nat), out.1 == old(self).count(len as nat), out.0 + out.1 <= len,
+            *final(self) == old(self).after(len as nat),
+    ))]
+    pub fn take(&mut self, len: usize) -> (usize, usize) {
+        let start = if self.offset < len as u64 { self.offset as usize } else { len };
+        let left = len - start;
+        let count = match self.fetch {
+            Some(fetch) => if fetch < left as u64 { fetch as usize } else { left },
+            None => left,
+        };
+        self.offset = self.offset - start as u64;
+        self.fetch = match self.fetch {
+            Some(fetch) => Some(fetch - count as u64),
+            None => None,
+        };
+        (start, count)
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_parts_of_the_pages_are_the_slice_of_all_rows() {
+        let rows: Vec<u64> = (0..7).collect();
+        for offset in 0..9 {
+            for fetch in (0..9).map(Some).chain([None]) {
+                for page in 1..=8 {
+                    let mut slice = RowSlice::new(offset, fetch);
+                    let mut kept = Vec::new();
+                    for rows in rows.chunks(page) {
+                        let (start, count) = slice.take(rows.len());
+                        kept.extend_from_slice(&rows[start..start + count]);
+                    }
+                    let whole: Vec<u64> = rows.iter().copied().skip(offset as usize).take(fetch.map_or(usize::MAX, |count| count as usize)).collect();
+                    assert_eq!(kept, whole, "offset {offset}, fetch {fetch:?}, pages of {page}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn only_rows_before_the_slice_are_passed_unread() {
+        let mut slice = RowSlice::new(3, Some(1));
+        assert!(!slice.pass(4));
+        assert_eq!(slice, RowSlice::new(3, Some(1)));
+        assert!(slice.pass(3) && !slice.is_done());
+        assert_eq!(slice.take(2), (0, 1));
+        assert!(slice.is_done());
+        assert!(!RowSlice::new(1, Some(0)).is_done());
+    }
+}
