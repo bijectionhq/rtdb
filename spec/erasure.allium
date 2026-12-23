@@ -237,6 +237,10 @@ entity EraseStatusAnswer {
 
 rule EraseByUnit {
     -- An erase by unit is issued only by a database with no open fork ancestor.
+    -- Its request carries a 32-byte permit digest: the client's own reference to the approval that it acted on.
+    -- RTDB records the digest with the request, so an auditor can match the erase to that approval, and never judges it.
+    -- It is not the Permit that admitted the write, whose provenance the batch records on every path (trust.allium).
+    -- A native or SQL erase takes no such reference from its client, and the log keeps only a commitment to its request, so it records no digest.
     -- A database with any open ancestor refuses InvalidMutation.
     -- Ending or disposing the last open ancestor admits the fork to issue erases that reach its own descendants.
     -- It finds the rows it reaches through each table's unit index, and every version of them that carries an erased unit.
