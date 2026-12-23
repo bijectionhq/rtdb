@@ -1,6 +1,6 @@
 path	item	status	reason
 rust/crates/keys/src/bucket.rs	context	shell	passes the domain and generation to encryption_context
-rust/crates/keys/src/bucket.rs	derive	shell	one HKDF call; its error becomes an envelope error
+rust/crates/keys/src/bucket.rs	derive	shell	one HKDF call; its error becomes an envelope error; open callees: hkdf_sha256 (crypto/src/symmetric.rs)
 rust/crates/keys/src/bucket.rs	derived_key	shell	unwraps the master through unwrap_master and passes it to derive; open callees: unwrap_master (this file)
 rust/crates/keys/src/bucket.rs	master	shell	passes the call to unwrap_master; open callees: unwrap_master (this file)
 rust/crates/keys/src/bucket.rs	object	shell	passes the domain and generation to object_name
@@ -36,7 +36,7 @@ rust/crates/keys/src/family_head/recovery/buckets.rs	destroy	shell	passes the ex
 rust/crates/keys/src/family_head/recovery/cell.rs	admit_reader	shell	passes the expiry and the time to reader_live, which decides; open callees: reader_live (this file)
 rust/crates/keys/src/family_head/recovery/cell.rs	keep_after	shell	takes one clock round and passes it to admit_reader, which decides
 rust/crates/keys/src/family_head/recovery/cell.rs	reader_live	shell	IrreversibleDeadline::judge of Logkeeper decides; each verdict keeps its own answer
-rust/crates/keys/src/family_head/recovery/cell.rs	sign	shell	signs the binding after check, which decides; open callees: check (this file)
+rust/crates/keys/src/family_head/recovery/cell.rs	sign	shell	signs the binding after check, which decides; open callees: check (this file), into_detached (crypto/src/signed.rs)
 rust/crates/keys/src/family_head/recovery/custody.rs	create	shell	passes the sealed bytes to the medium of the bucket and region; open callees: medium (this file)
 rust/crates/keys/src/family_head/recovery/custody.rs	read_sealed	shell	reads one object from the medium of the bucket and region; open callees: medium (this file), require (keys/src/family_head/recovery/family_state.rs)
 rust/crates/keys/src/family_head/recovery/custody.rs	registration	shell	passes the body and the locator to canonical
@@ -103,14 +103,14 @@ rust/crates/keys/src/keyrings/lineage_secrets.rs	delete	shell	clears the lease u
 rust/crates/keys/src/keyrings/lineage_secrets.rs	open	shell	opens the reader of the primary region and the key home
 rust/crates/keys/src/keyrings/lineage_secrets.rs	revoke_custody	shell	passes one retirement to the key home; open callees: commit (keys/src/family_head.rs), hex (keys/src/bucket.rs)
 rust/crates/keys/src/keyrings/page.rs	chunk_key	shell	passes the page key and the column to expand
-rust/crates/keys/src/keyrings/page.rs	expand	shell	one HKDF call
+rust/crates/keys/src/keyrings/page.rs	expand	shell	one HKDF call; open callees: hkdf_sha256 (crypto/src/symmetric.rs)
 rust/crates/keys/src/lineage.rs	change_column_coordinate	shell	passes the call to RowIidKey
 rust/crates/keys/src/lineage.rs	change_place	shell	passes the call to RowIidKey
 rust/crates/keys/src/lineage.rs	change_range	shell	passes the call to RowIidKey
 rust/crates/keys/src/lineage.rs	derive	shell	derives each subkey through lineage_subkey
-rust/crates/keys/src/lineage.rs	derive_stats_seed	shell	passes one subkey to StatsSeed::from_subkey
+rust/crates/keys/src/lineage.rs	derive_stats_seed	shell	passes one subkey to StatsSeed::from_subkey; open callees: from_subkey (value/src/id.rs)
 rust/crates/keys/src/lineage.rs	eq	shell	one constant-time comparison
-rust/crates/keys/src/lineage.rs	lineage_subkey	shell	one HKDF call
+rust/crates/keys/src/lineage.rs	lineage_subkey	shell	one HKDF call; open callees: hkdf_sha256 (crypto/src/symmetric.rs)
 rust/crates/keys/src/lineage.rs	name	shell	one HMAC call
 rust/crates/keys/src/lineage.rs	place	shell	passes the call to LineageIdKeys; open callees: place_prefix (this file)
 rust/crates/keys/src/lineage.rs	place_of	shell	passes the call to LineageIdKeys; open callees: place_of (keys/src/family_head/recovery/replaced.rs)
@@ -124,6 +124,36 @@ rust/crates/keys/src/pool_lineage.rs	open	shell	builds the wrapping and hands it
 rust/crates/keys/src/service.rs	for_provider	shell	shares the service with the retirement that destroys its keys; open callees: destroy (keys/src/family_head/recovery/destroyed.rs)
 rust/crates/keys/src/service.rs	for_service	shell	passes the service and its destroy call to for_provider; open callees: destroy_key (keys/src/memory.rs)
 rust/crates/keys/src/service.rs	wrap_with_key	shell	one Record::seal call
+rust/crates/native-api/src/grpc/client.rs	capabilities	shell	one unary call of the client
+rust/crates/native-api/src/grpc/client.rs	changes	shell	one streaming call of the client
+rust/crates/native-api/src/grpc/client.rs	max_decoding_message_size	shell	passes the limit to the tonic client
+rust/crates/native-api/src/grpc/client.rs	max_encoding_message_size	shell	passes the limit to the tonic client
+rust/crates/native-api/src/grpc/client.rs	query	shell	one streaming call of the client
+rust/crates/native-api/src/grpc/client.rs	ready	shell	waits for the connection through tonic and names its error
+rust/crates/native-api/src/grpc/client.rs	transact	shell	one unary call of the client
+rust/crates/native-api/src/grpc/client.rs	tx_status	shell	one unary call of the client
+rust/crates/native-api/src/grpc/query.rs	check_query_delivery	shell	admits the attachment through admit_attached and passes the basis to check_query_delivery of rtdb-session; both decide
+rust/crates/native-api/src/grpc/replica.rs	admit_sql	shell	passes the call to the query service
+rust/crates/native-api/src/grpc/replica.rs	capability_scope	shell	passes the call to the placed read
+rust/crates/native-api/src/grpc/replica.rs	check_read_delivery	shell	passes the call to the placed read, which decides
+rust/crates/native-api/src/grpc/replica.rs	clear_erased_since	shell	passes the call to the placed read, which decides
+rust/crates/native-api/src/grpc/replica.rs	read_tokens	shell	passes the call to the placed read
+rust/crates/native-api/src/grpc/session_service.rs	admit_attached	shell	passes the caller and the right to admit_database, which decides
+rust/crates/native-api/src/grpc/session_service.rs	changes	shell	builds the call and passes the body to v1_changes
+rust/crates/native-api/src/grpc/session_service.rs	changes_ipc	shell	puts the encapsulated frame into one message
+rust/crates/native-api/src/grpc/session_service.rs	check_attachment	shell	rtdb_session::check_attachment decides
+rust/crates/native-api/src/grpc/session_service.rs	handoff	shell	passes the grant, the release and the cutoff to EgressGate::admit, which decides
+rust/crates/native-api/src/grpc/session_service.rs	query	shell	builds the call and passes the body to v1_query; open callees: v1_query (native-api/src/grpc/query.rs)
+rust/crates/native-api/src/grpc/session_service.rs	query_ipc	shell	puts the encapsulated frame into one message
+rust/crates/native-api/src/grpc/session_service.rs	refusal	shell	passes the status to status::map_status; open callees: map_status (grpc/src/status.rs)
+rust/crates/native-api/src/grpc/session_service.rs	retain_request_bytes	shell	passes the bytes and the reservation to retain
+rust/crates/native-api/src/grpc/session_service.rs	transact	shell	builds the call and runs v1_transact under it; open callees: run (this file), v1_transact (this file)
+rust/crates/native-api/src/grpc/session_service.rs	tx_status	shell	builds the call and runs v1_tx_status under it; open callees: run (this file), v1_tx_status (this file)
+rust/crates/native-api/src/grpc/session_service.rs	wire_attachment	shell	passes the principal and the right to resolve_and_check, which decides; open callees: resolve_and_check (session/src/admission.rs)
+rust/crates/native-api/src/grpc/session_service.rs	wire_database	shell	checks the layer with require_main_source and passes the call to wire_attachment; open callees: require_main_source (native-api/src/transact.rs)
+rust/crates/native-api/src/transact.rs	basis	shell	Basis::from_bytes decides
+rust/crates/native-api/src/transact.rs	scalar_value	shell	one rtdb_columnar::read_value call
+rust/crates/native-api/src/transact.rs	table	shell	TableRef::parse decides
 rust/crates/net/src/lib.rs	member_address_refusal	shell	gives each error of logkeeper_proto::member_address its code
 rust/crates/net/src/lib.rs	poll_peer_expiry	shell	polls the expiry of the stream, if there is one; open callees: poll (this file)
 rust/crates/net/src/lib.rs	require_member_address	shell	logkeeper_proto::member_address decides; its error gets a code
@@ -157,7 +187,7 @@ rust/crates/s3/src/key_bucket.rs	context	shell	copies the encryption context int
 rust/crates/s3/src/lib.rs	open	shell	passes the call to blob_store::open_provider
 rust/crates/s3/src/lib.rs	open_retirement	shell	passes the call to blob_store::open_retirement
 rust/crates/s3/src/witness_registers.rs	get	shell	one consistent GetItem; decode_item decides what the item holds; open callees: decode_item (this file)
-rust/crates/store-fs/src/blob_store.rs	held	shell	takes the shared file lock of a holder, or builds the store from its parts; open callees: lock_file (this file)
+rust/crates/store-fs/src/blob_store.rs	held	shell	takes the shared file lock of a holder, or builds the store from its parts; open callees: lock_file (this file), from_probe (blob/src/namespace.rs)
 rust/crates/store-fs/src/blob_store.rs	lock	shell	takes the process mutex and then one exclusive file lock
 rust/crates/store-fs/src/blob_store.rs	open	shell	opens the lock file or probes the root, and passes the result on; open callees: open_probed (this file), from_probed (blob/src/spaces.rs), lock_file (this file)
 rust/crates/store-fs/src/blob_store.rs	prepare_stage	shell	writes one stage file and syncs it before it is handed on; open callees: write_stage (this file)
