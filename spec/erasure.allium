@@ -664,6 +664,7 @@ rule FamilyReadAdmitsCommittedErase {
 -- A SQL change page then leaves over many frames, so each frame judges the closure and the in-flight deadlines again (HeldQueryDelivery), for a label scoped caller as for an unscoped one.
 -- A Flight statement on an analytical reader node reads a cut view that never advances, so each of its frames makes the same judgment through the view it was captured from (ViewedQueryDelivery).
 -- The fold holds up to 1024 open deadline entries in position order.
+-- An entry closes at a later erase once its legal deadline passed and work that was in flight at its commit has ended (EraseInflight::MAX after the commit), whichever is later.
 -- On overflow the last entry keeps the earliest legal deadline and the last absorbed erase position instead of one admission time.
 -- Closure covers that entire span and restoration requires disjoint advancing entries with their exact observation kind.
 -- A basis below a closed or compacted endpoint refuses ErasedSinceBasis before any partial admission list can authorize delivery.

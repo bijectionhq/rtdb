@@ -44,11 +44,12 @@ impl Due {
     }
 
     /// Whether the erase is still named at `now`: until its deadline passed, and for as long as work that was in flight when
-    /// it committed may be answered. The deadline of an erase that was asked for long ago can lie before its commit.
+    /// it committed may be answered. The deadline of an erase that was asked for long ago can lie before that work ends, or
+    /// before the commit itself.
     fn open(self, now: Timestamp) -> bool {
         const INFLIGHT: i64 = rtdb_fold_core::erasure::EraseInflight::MAX.as_micros() as i64;
         self.deadline >= now
-            || matches!(self.observation, Observation::Admitted(at) if self.deadline < at && at.0.saturating_add(INFLIGHT) >= now.0)
+            || matches!(self.observation, Observation::Admitted(at) if at.0.saturating_add(INFLIGHT) >= now.0)
     }
 }
 
@@ -843,10 +844,11 @@ mod tests {
         }
         assert!(restored.erases_above(held + 3)?.is_empty());
         assert_eq!(restored.erase_by(held + 3), EraseBy::Due(Timestamp(4900)));
-        restored.record(cut(6000), Timestamp(7000));
+        let day = i64::try_from(rtdb_fold_core::erasure::EraseInflight::MAX.as_micros()).unwrap();
+        restored.record(Cut { basis: Basis::new(INC, 6000), system_time: Timestamp(2 * day) }, Timestamp(3 * day));
         assert_eq!(restored.closed_through, Some(held + 3));
         assert!(restored.erases_above(held).is_err());
-        assert_eq!(restored.erases_above(held + 3)?, vec![(6000, Timestamp(6000))]);
+        assert_eq!(restored.erases_above(held + 3)?, vec![(6000, Timestamp(2 * day))]);
         Ok(())
     }
 
@@ -860,6 +862,17 @@ mod tests {
         let soon = erase(&late, 9, 100 + day);
         assert_eq!(soon.erasure().erase_by(5), EraseBy::Due(Timestamp(-7)));
         assert_eq!(soon.erasure().erases_above(4).unwrap(), vec![(5, Timestamp(100)), (9, Timestamp(100 + day))]);
+        assert_eq!(erase(&soon, 11, 101 + day).erasure().erase_by(5), EraseBy::Passed);
+    }
+
+    /// A deadline soon after the commit passes while work that was opened before the erase may still be answered.
+    #[test]
+    fn an_erase_nearly_late_at_its_commit_stays_named_as_long() {
+        let day = i64::try_from(rtdb_fold_core::erasure::EraseInflight::MAX.as_micros()).unwrap();
+        let at = |position, micros| Cut { basis: Basis::new(INC, position), system_time: Timestamp(micros) };
+        let nearly = DbHead::genesis(INC).advance(at(5, 100)).unwrap().record_erase(Timestamp(200)).unwrap();
+        let soon = erase(&nearly, 9, 300);
+        assert_eq!(soon.erasure().erases_above(4).unwrap(), vec![(5, Timestamp(100)), (9, Timestamp(300))]);
         assert_eq!(erase(&soon, 11, 101 + day).erasure().erase_by(5), EraseBy::Passed);
     }
 
