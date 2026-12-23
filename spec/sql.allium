@@ -77,6 +77,9 @@
 -- EXP and POWER also refuse a result other than zero that a DOUBLE holds only as zero. XTQL answers NaN, an infinity or zero in these cases.
 -- SQL REPLACE finds an empty text nowhere, so the text stays as it is. XTQL finds it between all characters.
 -- SQL OVERLAY is the text before the start, the new text, and the old text from start plus length on, so a negative length repeats characters. A start below one is refused.
+-- SQL DATE_BIN gives the last instant at or before the source that lies a whole number of strides from the origin, before the origin too. A day of the stride is 24 hours.
+-- It refuses a stride that is not above zero or that names months. The bins of XTQL are counted toward the origin, so an instant before the origin gets the bin after it.
+-- EXTRACT of SECOND and EPOCH gives a decimal in SQL with six digits after the point, or nine for a timestamp of nanoseconds. XTQL cuts the fraction off.
 -- EXTRACT of TIMEZONE_HOUR and TIMEZONE_MINUTE is refused in SQL for a date and a local timestamp, which have no offset.
 
 -- A query cast to the exact type of a struct or special collection preserves its concrete representation.

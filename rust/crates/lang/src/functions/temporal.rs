@@ -4,8 +4,10 @@
 //! and `CURRENT_TIMEZONE` are `Volatility::Stable`, reading `ctx.statement_instant` and `ctx.timezone`.
 
 use rtdb_value::{
+    bin_start::bin_start,
     calendar::{CivilDate, CivilDateTime, DateUnit, age::{Age, Apart, age}},
     cut_tick::{Cut, cut_tick},
+    decimal_text::DecimalValue,
     division::{self, Refusal},
     error::{Anomaly, Result},
     errors::OVERFLOW_ERROR,
@@ -17,7 +19,7 @@ use rtdb_value::{
 
 use crate::catalog::{Body, ComputeOverload, FunctionDef, Nameable, Params, ResultRule, ScalarId, TypePattern};
 use crate::context::EvalContext;
-use crate::kernel::Kernel;
+use crate::kernel::{Kernel, RowFn};
 use crate::volatility::Volatility;
 
 fn is_null(v: &Value) -> bool {
@@ -115,6 +117,85 @@ fn to_civil_datetime(value: &Value, zone: ZoneId) -> Result<(CivilDateTime, Opti
             }
         }
         _ => Err(time_err("Expected date or timestamp value")),
+    }
+}
+
+/// The digits of a second that a value of this type holds.
+fn fraction_digits(ty: &LogicalType) -> i32 {
+    match ty {
+        LogicalType::Scalar(ScalarType::Timestamp { unit: TimeUnit::Millisecond, .. }) => 3,
+        LogicalType::Scalar(ScalarType::Timestamp { unit: TimeUnit::Microsecond, .. }) => 6,
+        LogicalType::Scalar(ScalarType::Timestamp { unit: TimeUnit::Nanosecond, .. }) => 9,
+        _ => 0,
+    }
+}
+
+/// A decimal of seconds with `whole` digits before the point and those of a microsecond, or of a nanosecond where the
+/// source has them.
+fn seconds_type(args: &[LogicalType], whole: fn(i32) -> i32) -> Result<LogicalType> {
+    let source = super::operand(args, 0)?;
+    if matches!(source, LogicalType::Null | LogicalType::Nothing) { return Ok(source.clone()); }
+    let bare = match source {
+        LogicalType::Maybe(inner) => inner.as_ref(),
+        bare => bare,
+    };
+    let digits = fraction_digits(bare);
+    let scale = digits.max(6);
+    let result = LogicalType::Scalar(ScalarType::Decimal { precision: whole(digits) + scale, scale, bit_width: 128 });
+    Ok(if source.nullable() { result.maybe() } else { result })
+}
+
+fn second_type(args: &[LogicalType]) -> Result<LogicalType> { seconds_type(args, |_| 2) }
+
+/// 19 digits hold every 64-bit count of ticks.
+fn epoch_type(args: &[LogicalType]) -> Result<LogicalType> { seconds_type(args, |digits| 19 - digits) }
+
+/// `ticks`, each a second divided by ten to the power `digits`, as a decimal of the type `ty`.
+fn seconds_value(ticks: i128, digits: i32, ty: LogicalType) -> Result<Value> {
+    let LogicalType::Scalar(ScalarType::Decimal { precision, scale, bit_width }) = ty else {
+        return Err(time_err("EXTRACT expects a date or a timestamp"));
+    };
+    let coefficient = ticks * 10_i128.pow((scale - digits).unsigned_abs());
+    DecimalValue::new(coefficient.to_be_bytes().to_vec(), precision, scale, bit_width).map(Value::Decimal)
+}
+
+/// SQL EXTRACT(SECOND ...): the second of the minute with its fraction.
+fn eval_sql_second(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
+    let [source] = args else { return Err(time_err("EXTRACT expects 1 source")); };
+    if is_null(source) { return Ok(Value::Null); }
+    let zone = match source {
+        Value::Timestamp { timezone: Some(zone), .. } => ZoneId::parse(zone)?,
+        _ => ctx.timezone,
+    };
+    let (local, _) = to_civil_datetime(source, zone)?;
+    let ty = second_type(&[source.logical_type()])?;
+    let nanos = i128::from(local.second_of_day() % 60) * 1_000_000_000 + i128::from(local.nano());
+    let digits = fraction_digits(&source.logical_type());
+    seconds_value(nanos / 10_i128.pow((9 - digits).unsigned_abs()), digits, ty)
+}
+
+/// SQL EXTRACT(EPOCH ...): the seconds since 1970 with their fraction.
+fn eval_sql_epoch(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
+    match args {
+        [Value::Null | Value::Undefined] => Ok(Value::Null),
+        [source @ Value::Timestamp { value, .. }] => {
+            let ty = source.logical_type();
+            seconds_value(i128::from(*value), fraction_digits(&ty), epoch_type(&[ty.clone()])?)
+        }
+        _ => Err(time_err("EXTRACT of EPOCH expects a timestamp")),
+    }
+}
+
+fn seconds_def(id: ScalarId, result: fn(&[LogicalType]) -> Result<LogicalType>, kernel: RowFn) -> FunctionDef {
+    FunctionDef {
+        id,
+        names: Nameable::SyntaxOnly,
+        body: Body::Compute(vec![ComputeOverload {
+            params: Params::fixed([TypePattern::Temporal]),
+            result: ResultRule::Derived(result),
+            kernel: Kernel::Elementwise(kernel),
+            volatility: Volatility::Stable,
+        }]),
     }
 }
 
@@ -427,6 +508,42 @@ fn eval_date_bin(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
     Ok(Value::Timestamp { value, unit: output_unit, timezone: origin_zone.map(str::to_owned) })
 }
 
+/// SQL DATE_BIN: the start of the bin that holds the source, at or before it. A day of the stride has 24 hours in every
+/// zone, so the bins have one width.
+fn eval_sql_date_bin(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
+    if args.iter().any(is_null) { return Ok(Value::Null); }
+    let (Some(stride), Some(source)) = (args.first(), args.get(1)) else {
+        return Err(time_err("DATE_BIN expects (stride, source[, origin])"));
+    };
+    let default_origin = Value::Timestamp { value: 0, unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) };
+    let origin = args.get(2).unwrap_or(&default_origin);
+    let (source_unit, source_zone) = bin_coordinate(source)?;
+    let (origin_unit, origin_zone) = bin_coordinate(origin)?;
+    let localize = (source_zone.is_some() != origin_zone.is_some()).then_some(&ctx.timezone);
+    let nanos_per = |unit: TimeUnit| i128::from(1_000_000_000 / unit.units_per_second());
+    let source_nanos = i128::from(bin_ticks(source, source_unit, localize)?) * nanos_per(source_unit);
+    let compared_origin = i128::from(bin_ticks(origin, origin_unit, localize)?) * nanos_per(origin_unit);
+
+    let stride_unit = bin_stride_type(&stride.logical_type()).ok_or_else(|| time_err("DATE_BIN requires a duration or day-time interval"))?;
+    let output_unit = if origin.date_days().is_some() { stride_unit } else { origin_unit.max(stride_unit) };
+    let (months, days, nanos) = bin_stride_parts(stride)?;
+    if months != 0 {
+        return Err(Anomaly::from_code(crate::errors::CANNOT_NORMALIZE_INTERVAL_WITH_MONTHS, "Cannot convert the stride's month component to a fixed number of ticks"));
+    }
+    let stride_nanos = i128::from(days) * 86_400_000_000_000 + nanos;
+    if stride_nanos == 0 {
+        return Err(Anomaly::from_code(crate::errors::DIVISION_BY_ZERO, "DATE_BIN stride is zero"));
+    }
+    if stride_nanos < 0 {
+        return Err(Anomaly::from_code(crate::errors::INVALID_ARGUMENT, "DATE_BIN stride must be greater than zero"));
+    }
+    let shift = bin_start(source_nanos, compared_origin, stride_nanos) - compared_origin;
+    let origin_nanos = i128::from(bin_ticks(origin, origin_unit, None)?) * nanos_per(origin_unit);
+    let ticks = (origin_nanos + shift).div_euclid(nanos_per(output_unit));
+    let value = i64::try_from(ticks).map_err(|_| overflow())?;
+    Ok(Value::Timestamp { value, unit: output_unit, timezone: origin_zone.map(str::to_owned) })
+}
+
 fn eval_integer_date_bin(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
     if args.iter().any(is_null) {
         return Ok(Value::Null);
@@ -673,6 +790,8 @@ pub fn defs() -> Vec<FunctionDef> {
                 volatility: Volatility::Stable,
             }]),
         },
+        seconds_def(ScalarId::SqlSecond, second_type, eval_sql_second),
+        seconds_def(ScalarId::SqlEpoch, epoch_type, eval_sql_epoch),
         FunctionDef {
             id: ScalarId::DateTrunc,
             names: Nameable::named("date_trunc"),
@@ -717,6 +836,24 @@ pub fn defs() -> Vec<FunctionDef> {
                     params: Params::fixed([TypePattern::Int, TypePattern::Int, TypePattern::Int]),
                     result: ResultRule::FixedNullable(LogicalType::Scalar(ScalarType::I64)),
                     kernel: Kernel::Elementwise(eval_integer_date_bin),
+                    volatility: Volatility::Immutable,
+                },
+            ]),
+        },
+        FunctionDef {
+            id: ScalarId::SqlDateBin,
+            names: Nameable::SyntaxOnly,
+            body: Body::Compute(vec![
+                ComputeOverload {
+                    params: Params::fixed([TypePattern::Any, TypePattern::Temporal]),
+                    result: ResultRule::Derived(date_bin_type),
+                    kernel: Kernel::Elementwise(eval_sql_date_bin),
+                    volatility: Volatility::Immutable,
+                },
+                ComputeOverload {
+                    params: Params::fixed([TypePattern::Any, TypePattern::Temporal, TypePattern::Temporal]),
+                    result: ResultRule::Derived(date_bin_type),
+                    kernel: Kernel::Elementwise(eval_sql_date_bin),
                     volatility: Volatility::Immutable,
                 },
             ]),

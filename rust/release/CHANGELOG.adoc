@@ -442,6 +442,11 @@ Put a `CASE` around a call whose argument can be outside, and look for NaN and i
 * `OVERLAY` refuses a start below one with `rtdb.lang/negative-substring-length`, and took it as one.
 A negative length repeats characters: `OVERLAY('abcdef' PLACING 'X' FROM 4 FOR -2)` is `abcXbcdef`, and was `abcXdef`.
 * `EXTRACT(TIMEZONE_HOUR ...)` and `EXTRACT(TIMEZONE_MINUTE ...)` of a date or a local timestamp are refused with the code of an unknown field, and were `0`.
+* `DATE_BIN` gives the bin that starts at or before the source, also where the source is before the origin.
+`DATE_BIN(INTERVAL '15' MINUTE, TIMESTAMP '1969-12-31T23:50:00Z')` is 23:45, and was midnight, after the source.
+A stride below zero is refused, and a stride with days counts 24 hours for each in every time zone. It moved by calendar days, so bins across a change of the clock differ.
+* `EXTRACT(SECOND ...)` and `EXTRACT(EPOCH ...)` keep the fraction: the second of 00:01:05.25 is `5.250000`, and was `5`.
+Their type is `DECIMAL`, and was `INTEGER` for `SECOND` and `BIGINT` for `EPOCH`. Cast to an integer type where a client needs one; the cast rounds, and `FLOOR` cuts off.
 
 No stored row changes. A row keeps its value until a statement computes it again.
 A job that derives `_id`, a key or a group from such an answer can name another row after the upgrade, so look at these jobs first.

@@ -1,0 +1,65 @@
+{
+  "summary": "A bin starts at or before the instant that it holds, less than one stride before it, and a whole number of strides from the origin, before the origin too.",
+  "caller_sources": [
+    "rust/crates/lang/src/functions/temporal.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::bin_start::bin_start": "rust/crates/value/src/bin_start.rs"
+  },
+  "controls": {
+    "a_bin_before_the_origin_starts_after_its_instant": {
+      "defect": "23:50 on the last day of 1969 falls in the bin that starts at the epoch.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/bin_start.rs",
+          "find": "source - (stride - short) }",
+          "replace": "source + short }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/bin_start.rs",
+          "function": "bin_start",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_instant_on_an_edge_falls_in_the_bin_before": {
+      "defect": "23:45 on the last day of 1969 falls in the 15-minute bin that starts at 23:30.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/bin_start.rs",
+          "find": "    if short == 0 { source } else { source - (stride - short) }",
+          "replace": "    source - (stride - short)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/bin_start.rs",
+          "function": "bin_start",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_bin_after_the_origin_starts_at_its_instant": {
+      "defect": "00:07 falls in a 15-minute bin that starts at 00:07.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/bin_start.rs",
+          "find": "        return source - into;",
+          "replace": "        return source;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/bin_start.rs",
+          "function": "bin_start",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

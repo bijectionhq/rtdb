@@ -689,7 +689,20 @@ impl ExpressionBinder<'_, '_> {
                         format!("EXTRACT {name} requires a timestamp with a time zone"),
                     ));
                 }
-                call(B::Extract, vec![Expr::Literal(Value::Utf8(name.into())), source])?
+                match field {
+                    ast::DateTimeField::Second => call(B::SqlSecond, vec![source])?,
+                    ast::DateTimeField::Epoch => {
+                        let source_type = source.data_type();
+                        if source_type.legs().iter().any(|leg| matches!(leg, LogicalType::Scalar(ScalarType::DateDay | ScalarType::DateMilli))) {
+                            return Err(Anomaly::from_code(
+                                rtdb_lang::errors::INVALID_FIELD,
+                                format!("EXTRACT {name} is unsupported for {source_type:?}"),
+                            ));
+                        }
+                        call(B::SqlEpoch, vec![source])?
+                    }
+                    _ => call(B::Extract, vec![Expr::Literal(Value::Utf8(name.into())), source])?,
+                }
             }
             ast::ExprKind::Array(elements) => {
                 let element_demand = if matches!(demand, EffectDemand::ArrayShape) { EffectDemand::NullOnly } else { EffectDemand::Scalar };
@@ -1372,7 +1385,7 @@ fn validate_temporal_function(name: B, args: &[ast::CallArg]) -> Result<()> {
     Ok(())
 }
 
-/// The function that SQL calls by a name whose shared function answers outside its domain or range.
+/// The function that SQL calls by a name whose shared function follows another rule than SQL.
 fn sql_rule(id: B) -> B {
     match id {
         B::Sqrt => B::SqlSqrt,
@@ -1387,6 +1400,7 @@ fn sql_rule(id: B) -> B {
         B::Asin => B::SqlAsin,
         B::Acos => B::SqlAcos,
         B::Replace => B::SqlReplace,
+        B::DateBin => B::SqlDateBin,
         id => id,
     }
 }
