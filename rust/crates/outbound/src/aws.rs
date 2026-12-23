@@ -1,5 +1,5 @@
 use std::{
-    fmt, num::NonZeroUsize, pin::Pin, sync::Mutex, task::{Context, Poll}, time::Duration,
+    fmt, num::NonZeroUsize, pin::Pin, sync::{Mutex, PoisonError}, task::{Context, Poll}, time::Duration,
 };
 
 use aws_credential_types::provider::SharedCredentialsProvider;
@@ -174,7 +174,7 @@ impl Body for ResponseBody {
         cx: &mut Context<'_>,
     ) -> Poll<Option<Result<Frame<Bytes>>>>
     {
-        self.get_mut().0.get_mut().expect("body is driven by exclusive access").as_mut().poll_next(cx)
+        self.get_mut().0.get_mut().unwrap_or_else(PoisonError::into_inner).as_mut().poll_next(cx)
     }
 }
 

@@ -117,12 +117,12 @@ impl Tracer for SpanRecorder {
         let span_id = self.shared.next_id().to_be_bytes();
         let mut span = OpenSpan {
             shared: Arc::clone(&self.shared),
-            span: Some(RecordedSpan {
+            span: RecordedSpan {
                 context: SpanContext { trace_id, span_id },
                 parent,
                 name: name.to_owned(),
                 attributes: Vec::new(),
-            }),
+            },
         };
         for (name, value) in attributes {
             span.attribute(name, *value);
@@ -133,32 +133,36 @@ impl Tracer for SpanRecorder {
 
 struct OpenSpan {
     shared: Arc<Shared>,
-    span: Option<RecordedSpan>,
+    span: RecordedSpan,
 }
 
 impl TraceSpan for OpenSpan {
     fn context(&self) -> SpanContext {
-        self.span.as_ref().expect("an open span owns its record").context
+        self.span.context
     }
 
     fn attribute(&mut self, name: &str, value: TraceValue<'_>) {
-        let span = self.span.as_mut().expect("an open span owns its record");
         let value = match value {
             TraceValue::Text(value) => value.to_owned(),
             TraceValue::Integer(value) => value.to_string(),
             TraceValue::Unsigned(value) => value.min(i64::MAX as u64).to_string(),
             TraceValue::Boolean(value) => value.to_string(),
         };
-        match span.attributes.iter_mut().find(|(existing, _)| existing == name) {
+        match self.span.attributes.iter_mut().find(|(existing, _)| existing == name) {
             Some((_, existing)) => *existing = value,
-            None => span.attributes.push((name.to_owned(), value)),
+            None => self.span.attributes.push((name.to_owned(), value)),
         }
     }
 }
 
 impl Drop for OpenSpan {
     fn drop(&mut self) {
-        let Some(span) = self.span.take() else { return };
+        let span = RecordedSpan {
+            context: self.span.context,
+            parent: self.span.parent,
+            name: std::mem::take(&mut self.span.name),
+            attributes: std::mem::take(&mut self.span.attributes),
+        };
         let waker = {
             let mut queue = self.shared.queue.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
             if queue.closed || queue.spans.len() == self.shared.capacity {

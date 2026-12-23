@@ -1,6 +1,7 @@
 //! What the kernel reports about itself: metric rows, execution and replica timings, and trace spans, as values and the traits that receive them.
 #![forbid(unsafe_code)]
 #![cfg_attr(not(test), deny(clippy::disallowed_types))]
+#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
 
 mod catalog;
 mod observer;

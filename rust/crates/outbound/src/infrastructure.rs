@@ -76,7 +76,7 @@ impl Infrastructure {
         metadata: Option<MetadataService>,
     ) -> Result<Self> {
         for (index, endpoint) in endpoints.iter().enumerate() {
-            if endpoints[..index].iter().any(|other| endpoint.origin.same_origin(&other.origin)) {
+            if endpoints.iter().take(index).any(|other| endpoint.origin.same_origin(&other.origin)) {
                 return Err(egress_denied("Infrastructure origin is configured more than once"));
             }
         }

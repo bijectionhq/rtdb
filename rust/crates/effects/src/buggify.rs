@@ -336,6 +336,7 @@ const fn mix64(mut z: u64) -> u64 {
 }
 
 #[cfg(feature = "buggify")]
+#[allow(clippy::indexing_slicing, reason = "The loop condition bounds the index. A `const fn` has no iterator.")]
 const fn fnv1a64(bytes: &[u8]) -> u64 {
     let mut hash = 0xcbf2_9ce4_8422_2325u64;
     let mut i = 0;

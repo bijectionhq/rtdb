@@ -5,6 +5,8 @@
 //! Connections use the injected network port and a [`NonZeroTimeout`].
 #![forbid(unsafe_code)]
 
+#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
+
 mod connection_pool;
 mod aws;
 pub mod binding;

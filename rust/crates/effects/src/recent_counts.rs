@@ -35,6 +35,7 @@ pub struct ObservedCounts<K> {
 }
 
 impl<K: Ord + Copy> RecentCounts<K> {
+    #[allow(clippy::indexing_slicing, reason = "A remainder is below `SECONDS`, the number of buckets.")]
     pub fn record(&mut self, second: u64, key: K, count: u64) {
         let bucket = &mut self.buckets[(second % SECONDS) as usize];
         if bucket.second != second {

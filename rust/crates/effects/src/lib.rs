@@ -6,6 +6,8 @@
 //! This crate defines no clock, timer or randomness port of its own.
 #![deny(unsafe_code)]
 
+#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
+
 pub mod actor;
 pub mod buggify;
 pub mod core_dumps;
@@ -115,6 +117,7 @@ impl HeldSince {
 }
 
 /// The statement instant a wall reading labels (SQL `now()`): a wall-defined label, never a decision.
+#[allow(clippy::expect_used, reason = "A remainder of whole microseconds is below one second.")]
 pub fn query_instant(wall: WallTime) -> QueryInstant {
     let micros = wall.as_micros();
     let seconds = micros.div_euclid(1_000_000);

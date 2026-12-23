@@ -240,7 +240,9 @@ impl HttpClient<Infrastructure> {
         let (destination, security) = self.connector.admit_url(&request.uri().to_string())?;
         let connect = self.connector.connect(&destination, security, connect_timeout);
         let (mut parts, body) = request.into_parts();
-        let authority = parts.uri.authority().expect("admitted absolute URI");
+        let Some(authority) = parts.uri.authority() else {
+            return Err(Anomaly::from_code(crate::errors::OUTBOUND_HTTP, "Invalid HTTP authority"));
+        };
         let authority = HeaderValue::from_str(authority.as_str())
             .map_err(|_| Anomaly::from_code(crate::errors::OUTBOUND_HTTP, "Invalid HTTP authority"))?;
         parts.headers.insert(http::header::HOST, authority);

@@ -6,6 +6,8 @@
 //! bucket, rendered from the register-family grant classes ([`iam`]).
 #![forbid(unsafe_code)]
 
+#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
+
 pub mod aws_credentials;
 pub mod errors;
 pub mod config;

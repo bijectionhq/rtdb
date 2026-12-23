@@ -12,6 +12,7 @@ use crate::{
 };
 use rtdb_value::error::{Anomaly, Result};
 
+#[allow(clippy::unwrap_used, reason = "The compiler evaluates it, so a zero limit does not build.")]
 pub const MAX_EXPORT_RESPONSE: NonZeroUsize = NonZeroUsize::new(65_536).unwrap();
 
 /// Deployment settings for one exact exporter endpoint.

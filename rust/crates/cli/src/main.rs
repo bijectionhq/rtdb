@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
 #![recursion_limit = "256"]
 
 //! The RTDB cell processes (SPEC §6.1, SPEC r4 §3.3): `rtdb run --config FILE` runs the node, worker, read follower,
@@ -60,7 +61,7 @@ fn main() -> std::process::ExitCode {
 }
 
 async fn run(arguments: Vec<String>) -> Result<()> {
-    let Some(command) = arguments.first().cloned() else { return Err(usage("A command is required".into())) };
+    let Some((command, arguments)) = arguments.split_first() else { return Err(usage("A command is required".into())) };
     if command == "--build-info" {
         #[derive(serde::Serialize)]
         struct BuildInfo {
@@ -74,7 +75,7 @@ async fn run(arguments: Vec<String>) -> Result<()> {
         });
     }
     if command == "iam-policy" {
-        let root = match &arguments[1..] {
+        let root = match arguments {
             [root] => rtdb_deploy::iam::Root::parse(root),
             _ => None,
         };
@@ -83,20 +84,20 @@ async fn run(arguments: Vec<String>) -> Result<()> {
         return Ok(());
     }
     if command == "grant-root" {
-        let Some(action) = arguments.get(1).filter(|action| grant_root::ACTIONS.contains(&action.as_str())) else {
+        let Some((action, arguments)) = arguments.split_first().filter(|(action, _)| grant_root::ACTIONS.contains(&action.as_str())) else {
             return Err(usage(format!("grant-root takes one of {}", grant_root::ACTIONS.join(", "))));
         };
-        let parsed = Arguments::parse(&format!("grant-root {action}"), &arguments[2..])?;
+        let parsed = Arguments::parse(&format!("grant-root {action}"), arguments)?;
         return grant_root::grant_root(action, &parsed, &rtdb_effects::system::effects()).await;
     }
     if command == "store-admission" {
-        let Some(action) = arguments.get(1).filter(|action| store_admission::ACTIONS.contains(&action.as_str())) else {
+        let Some((action, arguments)) = arguments.split_first().filter(|(action, _)| store_admission::ACTIONS.contains(&action.as_str())) else {
             return Err(usage(format!("store-admission takes one of {}", store_admission::ACTIONS.join(", "))));
         };
-        let parsed = Arguments::parse(&format!("store-admission {action}"), &arguments[2..])?;
+        let parsed = Arguments::parse(&format!("store-admission {action}"), arguments)?;
         return store_admission::store_admission(action, &parsed, &rtdb_effects::system::effects()).await;
     }
-    let arguments = Arguments::parse(&command, &arguments[1..])?;
+    let arguments = Arguments::parse(command, arguments)?;
     let effects = rtdb_effects::system::effects();
     match command.as_str() {
         "help" | "--help" | "-h" => { print!("{}", help()); Ok(()) }
@@ -268,20 +269,21 @@ fn install_process_logging(config: &Config) -> Result<()> {
 }
 
 fn node_ready_payload(addresses: &Addresses, control: Option<(&rtdb_net::NetAddress, &rtdb_net::NetAddress)>) -> serde_json::Value {
-    let mut payload = serde_json::json!({
-        "format": LOCAL_PROCESS_PROTOCOL,
-        "probe": addresses.probe.as_ref().map(ToString::to_string),
-        "peer": addresses.peer.as_ref().map(ToString::to_string),
-        "node": addresses.node,
-        "client": addresses.client.as_ref().map(ToString::to_string),
-        "localPgwire": addresses.local_pgwire.as_ref().map(ToString::to_string),
-        "localGrpc": addresses.local_grpc.as_ref().map(ToString::to_string),
-    });
+    let mut payload = serde_json::Map::new();
+    let mut set = |field: &str, value: serde_json::Value| payload.insert(field.to_owned(), value);
+    let text = |address: &Option<rtdb_net::NetAddress>| serde_json::json!(address.as_ref().map(ToString::to_string));
+    set("format", serde_json::json!(LOCAL_PROCESS_PROTOCOL));
+    set("probe", text(&addresses.probe));
+    set("peer", text(&addresses.peer));
+    set("node", serde_json::json!(addresses.node));
+    set("client", text(&addresses.client));
+    set("localPgwire", text(&addresses.local_pgwire));
+    set("localGrpc", text(&addresses.local_grpc));
     if let Some((peer, operator)) = control {
-        payload["controlPeer"] = serde_json::Value::String(peer.to_string());
-        payload["operator"] = serde_json::Value::String(operator.to_string());
+        set("controlPeer", serde_json::Value::String(peer.to_string()));
+        set("operator", serde_json::Value::String(operator.to_string()));
     }
-    payload
+    serde_json::Value::Object(payload)
 }
 
 fn now(effects: &rtdb_effects::Effects) -> SystemTime {

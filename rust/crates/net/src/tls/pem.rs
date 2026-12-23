@@ -21,9 +21,12 @@ pub fn identity(certificate: &[u8], private_key: &[u8]) -> Result<(Vec<Certifica
 pub fn encode(label: &str, der: &[u8]) -> String {
     let encoded = base64::engine::general_purpose::STANDARD.encode(der);
     let mut out = format!("-----BEGIN {label}-----\n");
-    for line in encoded.as_bytes().chunks(64) {
-        out.push_str(std::str::from_utf8(line).expect("base64 is ASCII"));
+    let mut rest = encoded.as_str();
+    while !rest.is_empty() {
+        let (line, after) = rest.split_at_checked(64).unwrap_or((rest, ""));
+        out.push_str(line);
         out.push('\n');
+        rest = after;
     }
     out.push_str(&format!("-----END {label}-----\n"));
     out

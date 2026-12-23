@@ -89,13 +89,12 @@ impl SecretRef {
                 Ok(Some(Self::File(PathBuf::from(path))))
             }
             Yaml::Mapping(entries) if entries.len() == 1 => {
-                let (key, entry) = entries.iter().next().expect("len checked");
-                match key.as_str() {
-                    Some("env") => {
+                match entries.iter().next().and_then(|(key, entry)| Some((key.as_str()?, entry))) {
+                    Some(("env", entry)) => {
                         let name = scalar(entry).ok_or_else(|| invalid("SecretRef env expects a variable name"))?;
                         Ok(Some(Self::Env(name)))
                     }
-                    Some("file") => {
+                    Some(("file", entry)) => {
                         let path = scalar(entry).ok_or_else(|| invalid("SecretRef file expects a file path"))?;
                         Ok(Some(Self::File(PathBuf::from(path))))
                     }

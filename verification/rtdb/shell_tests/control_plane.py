@@ -2465,8 +2465,8 @@ class ControlPlaneShellTests(ShellCase):
         )
         for original, mutant in (
             ("if advanced || !changes.is_empty() {", "if !changes.is_empty() {"),
-            (("pos.cursors[index] = next_cursor;\n"
-              "                        advanced = true;"), "pos.cursors[index] = next_cursor;"),
+            (("*held = next_cursor;\n"
+              "                        advanced = true;"), "*held = next_cursor;"),
             ("advanced |= next_pos != pos;", "advanced |= !changes.is_empty();"),
         ):
             self.check_rejected_replacements(

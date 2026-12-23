@@ -1049,6 +1049,7 @@ impl Consultation {
 pub mod replay {
     /// Zeller's ddmin, preserving order and returning a 1-minimal reproducer of `first_failure`.
     /// A single isolated cause takes logarithmically many trials, though arbitrary predicates can be quadratic.
+    #[allow(clippy::indexing_slicing, reason = "The boundaries split the plan into `parts` pieces, and the last is its length.")]
     pub fn reduce<Step, Failure: PartialEq, Error>(
         mut plan: Vec<Step>,
         first_failure: &Failure,
@@ -1106,6 +1107,7 @@ pub mod replay {
     /// Zero allows unlimited trials and yields a 1-minimal plan for deterministic replays.
     /// A positive cap counts every replay, including the empty plan, and returns the smallest
     /// reproducing plan found so far, which may still contain removable steps.
+    #[allow(clippy::indexing_slicing, reason = "The widths always sum to the length of the plan, so each partition ends inside it.")]
     pub fn reduce_hierarchical<Step, Failure: PartialEq, Error>(
         mut plan: Vec<Step>,
         first_failure: &Failure,

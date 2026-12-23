@@ -30,11 +30,10 @@ impl MetricName {
         let owner = segments.next();
         let rest: Vec<&str> = segments.collect();
         let valid_segment = |seg: &str| {
-            !seg.is_empty()
+            seg.as_bytes().first().is_some_and(u8::is_ascii_lowercase)
                 && seg
                     .bytes()
                     .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_')
-                && seg.as_bytes()[0].is_ascii_lowercase()
         };
         if first != Some("rtdb")
             || !owner.is_some_and(valid_segment)
@@ -229,15 +228,13 @@ pub fn parse_traceparent(header: &str) -> Option<SpanContext> {
 }
 
 fn decode_hex<const N: usize>(text: &str) -> Option<[u8; N]> {
-    if text.len() != N * 2 {
+    let (pairs, []) = text.as_bytes().as_chunks::<2>() else { return None };
+    if pairs.len() != N {
         return None;
     }
     let mut out = [0u8; N];
-    let bytes = text.as_bytes();
-    for i in 0..N {
-        let hi = hex_nibble(bytes[2 * i])?;
-        let lo = hex_nibble(bytes[2 * i + 1])?;
-        out[i] = (hi << 4) | lo;
+    for (byte, [hi, lo]) in out.iter_mut().zip(pairs) {
+        *byte = (hex_nibble(*hi)? << 4) | hex_nibble(*lo)?;
     }
     Some(out)
 }

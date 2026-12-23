@@ -1,6 +1,6 @@
 //! Network transport port (`Network`), real [`TcpNetwork`], in-memory [`MemoryNetwork`] running the
 //! same rustls mTLS over duplex streams, deterministic stream decorator [`faulty::Faulty`], and
-//! reusable [`contract`] suite (Pass O §2, §3.2, N5).
+//! the `contract` suite that every implementation passes in its tests (Pass O §2, §3.2, N5).
 //!
 //! A [`NetStream`] is the byte-stream seam (`logkeeper_net::WireStream`) every RTDB protocol codec and
 //! session takes: pgwire, gRPC and Flight SQL, cell ingress, health. Sockets are the leaves of
@@ -8,8 +8,11 @@
 //! every stream it accepts or dials.
 #![forbid(unsafe_code)]
 
+#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
+
 pub mod errors;
-pub mod contract;
+#[cfg(test)]
+mod contract;
 #[cfg(any(test, feature = "test-support"))]
 pub mod faulty;
 pub mod listen;
@@ -348,7 +351,7 @@ impl AsyncWrite for NetStream {
         buf: &[u8],
     ) -> Poll<io::Result<usize>> {
         let buf = if rtdb_effects::buggify!("net::short_write") && buf.len() > 1 {
-            &buf[..buf.len() / 2]
+            buf.split_at(buf.len() / 2).0
         } else {
             buf
         };

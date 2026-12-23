@@ -1,4 +1,4 @@
-//! Reusable behavioural contract suite for [`Network`] implementations and decorators
+//! Behavioural contract suite for [`Network`] implementations and decorators
 //! (Pass O §3.2, N10(b), N23).
 
 use std::{sync::Arc, time::Duration};
@@ -11,7 +11,7 @@ use crate::{NetAddress, Network};
 
 /// Exercises bind, dial, full-duplex echo, ephemeral bind, and unknown-address refusal
 /// over any [`Network`] implementation (memory, TCP, or decorated under an empty fault plan).
-pub async fn exercise(network: Arc<dyn Network>, bind_addr: NetAddress, missing_addr: NetAddress) {
+async fn exercise(network: Arc<dyn Network>, bind_addr: NetAddress, missing_addr: NetAddress) {
     // Dialing an unbound address fails.
     assert!(network.dial(&missing_addr, WITHIN).await.is_err());
 

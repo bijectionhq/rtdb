@@ -81,6 +81,7 @@ impl Default for EdgeBitmap {
 }
 
 impl EdgeBitmap {
+    #[allow(clippy::expect_used, reason = "The allocation has exactly `EDGE_BITMAP_SIZE` bytes.")]
     pub fn new() -> Self {
         Self {
             bytes: vec![0u8; EDGE_BITMAP_SIZE]
@@ -95,12 +96,14 @@ impl EdgeBitmap {
     }
 
     #[inline]
+    #[allow(clippy::indexing_slicing, reason = "The mask keeps the index below `EDGE_BITMAP_SIZE`, a power of two.")]
     pub fn record_edge(&mut self, edge_id: u32) {
         let idx = (mix_u32(edge_id) as usize) & (EDGE_BITMAP_SIZE - 1);
         self.bytes[idx] = self.bytes[idx].saturating_add(1);
     }
 
     #[inline]
+    #[allow(clippy::indexing_slicing, reason = "The mask keeps the index below `EDGE_BITMAP_SIZE`, a power of two.")]
     pub fn record_transition(&mut self, prev_location: u32, cur_location: u32) {
         let edge = (mix_u32(prev_location) >> 1) ^ mix_u32(cur_location);
         let idx = (edge as usize) & (EDGE_BITMAP_SIZE - 1);
@@ -243,6 +246,7 @@ pub unsafe extern "C" fn __sanitizer_cov_trace_pc_guard(guard: *mut u32) {
     x = x.wrapping_mul(0x846c_a68b);
     x ^= x >> 16;
     let idx = (x as usize) & (EDGE_BITMAP_SIZE - 1);
+    #[allow(clippy::indexing_slicing, reason = "The mask keeps the index below `EDGE_BITMAP_SIZE`, a power of two.")]
     let slot = &SANCOV_MAP[idx];
     let prev = slot.load(Ordering::Relaxed);
     if prev < u8::MAX {
@@ -295,8 +299,7 @@ pub fn sancov_snapshot_into(_dest: &mut EdgeBitmap, _clear: bool) -> usize {
     {
         let prev = SANCOV_RECORDING.swap(false, Ordering::AcqRel);
         let mut captured = 0usize;
-        let out = _dest.as_mut_slice();
-        for (idx, slot) in SANCOV_MAP.iter().enumerate() {
+        for (out, slot) in _dest.as_mut_slice().iter_mut().zip(&SANCOV_MAP) {
             let count = if _clear {
                 slot.swap(0, Ordering::Relaxed)
             } else {
@@ -304,7 +307,7 @@ pub fn sancov_snapshot_into(_dest: &mut EdgeBitmap, _clear: bool) -> usize {
             };
             if count != 0 {
                 captured += 1;
-                out[idx] = out[idx].saturating_add(count);
+                *out = out.saturating_add(count);
             }
         }
         SANCOV_RECORDING.store(prev, Ordering::Release);
@@ -453,6 +456,7 @@ impl FaultMutation {
     }
 
     #[inline]
+    #[allow(clippy::indexing_slicing, reason = "A remainder is below the length.")]
     pub const fn from_index(idx: usize) -> Self {
         Self::ALL[idx % Self::ALL.len()]
     }
@@ -864,7 +868,8 @@ impl<'a> JsonParser<'a> {
         if self.pos == start {
             return Err(format!("expected unsigned integer at byte {start}"));
         }
-        std::str::from_utf8(&self.bytes[start..self.pos])
+        let digits = self.bytes.get(start..self.pos).ok_or("the number ends after the input")?;
+        std::str::from_utf8(digits)
             .map_err(|e| e.to_string())?
             .parse::<u64>()
             .map_err(|e| format!("invalid u64: {e}"))

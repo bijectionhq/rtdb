@@ -25,6 +25,8 @@
 //!   [`Continuity::Reset`] with [`ResetReason::Gap`] and never advances past the gap silently.
 #![forbid(unsafe_code)]
 
+#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
+
 use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::Duration;
@@ -46,6 +48,7 @@ use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
 
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod advance;
 pub use advance::{IncompleteHistory, SealStep};
 mod following;
@@ -906,7 +909,10 @@ impl PoolFeed {
                     } else {
                         validate_more_range(&cursor.range_id, &next_cursor)
                             .map_err(|detail| FeedPollError::MalformedFrame { detail })?;
-                        pos.cursors[index] = next_cursor;
+                        let Some(held) = pos.cursors.get_mut(index) else {
+                            return Err(FeedPollError::MalformedFrame { detail: "The range that was read is gone from its position".into() });
+                        };
+                        *held = next_cursor;
                         advanced = true;
                     }
                 }
@@ -1041,6 +1047,7 @@ impl FeedSubscription {
         let most = self.config.max_consecutive_failures;
         let mut desk = FeedDesk { subscription: self, deliver, horizons: FeedHorizons::new(), page: None, broken: None };
         let followed = drive_exclusive(Following::new(most), &mut desk, &mut Cancel(cancellation)).await;
+        #[allow(clippy::expect_used, reason = "`drive_exclusive` answers only an ended core, and it is broken only by a refusal that the desk filed. A made-up end would tell the subscriber a wrong position.")]
         match followed.end().expect("the subscription has ended") {
             End::Cancelled => FeedEnd::Cancelled,
             End::Unavailable => FeedEnd::Unavailable { position: desk.subscription.position },
@@ -1092,10 +1099,12 @@ where
                 Err(error) => self.refused(error),
             },
             FeedAct::Deliver => {
+                #[allow(clippy::expect_used, reason = "Only a page that tells something is delivered, and the desk filed it. The position is past it already, so a lost page would be a silent gap.")]
                 let page = self.page.take().expect("a page to deliver");
                 FeedNews::Delivered { more: (self.deliver)(page).await }
             }
             FeedAct::Wait => {
+                #[allow(clippy::expect_used, reason = "A wait follows only a page, and each page sets the position.")]
                 let position = position.as_ref().expect("a page was read");
                 match feed.await_advance(position, config.advance_wait).await {
                     Ok(_) => FeedNews::Waited,

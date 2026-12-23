@@ -194,6 +194,7 @@ impl RegisterLocator {
             (ScopeKind::Domain, Reach::Scope) => RegisterScope::Domain,
             (ScopeKind::Pool, Reach::OwnPool) => RegisterScope::OwnPool,
             (ScopeKind::Pool, Reach::EveryPool) => RegisterScope::EveryPool,
+            #[allow(clippy::panic, reason = "The access tables of this module give each reach. A policy over a wrong scope must not be rendered.")]
             _ => panic!("register scope {:?} cannot use {reach:?}", namespace.scope_kind()),
         };
         Self { namespace, scope, selection }
@@ -214,6 +215,7 @@ impl RegisterLocator {
     }
 }
 
+#[allow(clippy::expect_used, reason = "The root and the register space are constants of this program.")]
 fn managed_register_prefix() -> rtdb_blob::ObjectKey {
     RegisterSpace::physical_prefix(&StorageRoot::root()).expect("the managed register mount uses the bucket root")
 }
@@ -500,6 +502,7 @@ pub struct Facts {
 }
 
 impl Resource {
+    #[allow(clippy::expect_used, reason = "`CellName` and `DomainName` admit only names that `CellId` and `DomainId` admit. `concrete` refuses a pool policy without a pool, and the cell root names an own pool only in its `member_` sections, which have one. A policy with a missing scope must not be rendered.")]
     fn paths(&self, facts: &Facts, pool: Option<&str>) -> Vec<String> {
         let cell = CellId::new(facts.cell.as_str()).expect("validated cell name");
         let domain = DomainId::new(facts.domain.as_str()).expect("validated domain name");

@@ -24,6 +24,7 @@ pub fn fill_random_bytes(dest: &mut [u8]) {
     if crate::deterministic::try_fill_thread_entropy(dest) {
         return;
     }
+    #[allow(clippy::expect_used, reason = "An identifier made from a buffer that was not filled would be given twice, so the caller must stop.")]
     crate::system::entropy()
         .fill_bytes(dest)
         .expect("system entropy is available");

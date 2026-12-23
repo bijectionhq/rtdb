@@ -135,11 +135,7 @@ impl logkeeper::Objects for LocalHints {
             match tokio::fs::read(self.0.join(key.as_str())).await {
                 Ok(data) => {
                     let digest = logkeeper_contract::root_digest(&data);
-                    let tag = digest.iter().fold(String::with_capacity(64), |mut tag, byte| {
-                        use std::fmt::Write as _;
-                        write!(&mut tag, "{byte:02x}").expect("writing to a string");
-                        tag
-                    });
+                    let tag: String = digest.iter().map(|byte| format!("{byte:02x}")).collect();
                     Ok(Some((data.into(), logkeeper::Tag(tag))))
                 }
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),

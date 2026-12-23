@@ -134,7 +134,10 @@ impl HttpStream {
             let needed = body.len() + chunk.len();
             if needed > body.capacity() {
                 let size = needed.max(body.capacity().saturating_mul(2).min(limit));
-                Arc::get_mut(&mut reservation).expect("body reservation is held only by its collector").grow_to(size)?;
+                let Some(held) = Arc::get_mut(&mut reservation) else {
+                    return Err(Anomaly::from_code(crate::errors::OUTBOUND_HTTP, "The memory of an HTTP response is shared before the response is complete"));
+                };
+                held.grow_to(size)?;
                 body.try_reserve_exact(size - body.len()).map_err(|_| response_too_large())?;
             }
             body.extend_from_slice(&chunk);
