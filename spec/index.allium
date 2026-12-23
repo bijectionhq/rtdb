@@ -856,7 +856,7 @@ rule DescribeStages {
 -- An expired row counts from the record of its sweep, as its bytes do. A row of a table with a TTL has no sweep (transaction.allium), so its bytes stay and its end is no change of the table.
 -- A maintenance pass erases every such model before it trains, activates or calibrates anything. It finds them in the lifecycle rows and loads only the models of the record that it writes, so no number of models and no failing place keeps one.
 -- Each step after that loads the model of one generation or the vectors of one place, and a place that fails is logged and holds up no other place.
--- After an erase took the model of a place, maintenance trains the place again once 15 minutes of the database's time have passed, and from standing rows only. A run of erases costs one training. Until then a search reads the flat section, as at a place without a model.
+-- After an erase took the model of a place, maintenance trains the place again once 15 minutes of the database's time have passed, and from standing rows only. A run of erases costs one training. Until then a search reads the flat section, as at a place without a model, so a typed approximate search over more candidates than the flat bound is refused (RankFlatVectorsAtCut).
 -- A stage is decided at the exact head at which its samples were read, so no erase lies between the samples and the model.
 -- Whether a table changed is known for the table and not for a place. So a table that is always written has each of its places trained again once per history window.
 
