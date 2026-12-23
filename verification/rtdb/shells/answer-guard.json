@@ -449,7 +449,7 @@
         "rust/crates/typed/src/text.rs"
       ],
       "require": {
-        "text orders its first chunk before consulting the pivot": "(?s)fn take_chunk.*?if from > self\\.resumed && beyond\\(&self\\.hits\\[from\\]\\).*?tail\\.select_nth_unstable_by\\(take, rank_order\\);.*?tail\\[\\.\\.take\\]\\.sort_unstable_by\\(rank_order\\);.*?if from == self\\.resumed && beyond\\(&chunk\\[0\\]\\).*?self\\.consumed = end;",
+        "text orders its first chunk before consulting the pivot": "(?s)fn take_chunk.*?if led && beyond\\(&self\\.hits\\[from\\]\\).*?tail\\.select_nth_unstable_by\\(take, rank_order\\);.*?tail\\[\\.\\.take\\]\\.sort_unstable_by\\(rank_order\\);.*?if !led && beyond\\(&chunk\\[0\\]\\).*?self\\.consumed = end;",
         "text scores each effective slice of a posting once": "(?s)scores\\.entry\\(\\(id, place, entry\\.version, slice\\)\\).*?document: Document::Stored \\{ version, partition, slice \\}"
       }
     },

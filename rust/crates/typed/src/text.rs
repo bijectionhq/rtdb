@@ -26,6 +26,9 @@ use super::{index_projection::CoveredFilter, filter::{Filter, ValidSelect}, mode
 use rtdb_index::{derive::sliced_entry_key, ranked_sections::RankedSectionSource};
 use rtdb_index_witness::witness::DerivedFootprint;
 
+mod chunk_step;
+use chunk_step::Progress;
+
 /// One text candidate with its score at the read cut.
 pub struct Hit<'r> {
     pub document: Document<'r>,
@@ -158,15 +161,14 @@ impl<'r> RankedText<'r> {
         self.take_chunk(128, |hit| window.beyond_page(hit.score, &hit.id, &hit.place))
     }
 
-    #[allow(clippy::indexing_slicing, reason = "`from <= end`, `ordered <= hits.len()` and `ordered + take <= hits.len()` hold, and the chunk is not empty.")]
+    #[allow(clippy::indexing_slicing, reason = "Verus proves that the chunk and the selection end within the hits, and the chunk is not empty.")]
     fn take_chunk(&mut self, count: usize, beyond: impl Fn(&Hit<'r>) -> bool) -> &[Hit<'r>] {
         let from = self.consumed;
-        let end = from.saturating_add(count).min(self.hits.len());
+        let chunk_step::Step { end, take, led } = chunk_step::step(
+            Progress { len: self.hits.len(), ordered: self.ordered, consumed: from, resumed: self.resumed }, count);
         if from == end { return &[]; }
-        if from > self.resumed && beyond(&self.hits[from]) { return &[]; }
-        if end > self.ordered {
-            let reach = self.ordered.saturating_add((end - self.ordered).max(self.ordered - self.resumed));
-            let take = reach.min(self.hits.len()) - self.ordered;
+        if led && beyond(&self.hits[from]) { return &[]; }
+        if take > 0 {
             let tail = &mut self.hits[self.ordered..];
             if take < tail.len() {
                 // Leave the least outsider in place for the next stop decision.
@@ -176,7 +178,7 @@ impl<'r> RankedText<'r> {
             self.ordered += take;
         }
         let chunk = &self.hits[from..end];
-        if from == self.resumed && beyond(&chunk[0]) { return &[]; }
+        if !led && beyond(&chunk[0]) { return &[]; }
         self.consumed = end;
         chunk
     }

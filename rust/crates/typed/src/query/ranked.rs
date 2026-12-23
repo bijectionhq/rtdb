@@ -527,7 +527,8 @@ impl<'q, R: Clone> RankedWindow<'q, R> {
         }
     }
 
-    /// Whether this and every later posting in rank order are past the lookahead or byte cutoff.
+    /// Whether this and every later posting in rank order are past the lookahead or byte cutoff. One tied with it in score,
+    /// id and place is not: the rest of its position decides (Lean `RTDB.Read.JoinPages.an_early_stop_has_the_page`).
     pub fn beyond_page(&self, score: impl Into<Rank>, id: &[u8], place: &[u8]) -> bool {
         self.page_boundary().is_some_and(|last| {
             self.order.compare_prefix(score.into(), None, id, place, last).is_gt()

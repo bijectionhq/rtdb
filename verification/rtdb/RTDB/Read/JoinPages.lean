@@ -21,9 +21,13 @@ The pages of a spatial join, of a nearest join and of a list of instant series.
   has the page of the whole radius. A page that also holds a hit past the reach need not be it
   (`a_hit_past_the_ring_hides_a_nearer_one`). `the_last_ring_is_whole` is the end at the radius, and
   `a_settled_read_has_its_page` joins both to the test that `widen` makes.
+* `an_early_stop_has_the_page`: a ranked read that stops at the first hit past the edge of its page has the page of the
+  whole read. A stop at a hit that only ties with the edge can lose it (`a_stop_at_a_tie_loses_a_hit`).
 * `a_finished_series`: the samples of every selected series come once, in the order of the series and then of time.
 
-Rust refinement: `rtdb_typed::query::spatial::SpatialProbe::widen` for the rings, with Verus and link area `leaf_cover` for
+Rust refinement: `rtdb_typed::text::RankedText::take_chunk` and `query::ranked::RankedWindow::beyond_page` for the early stop,
+with Verus area `text_chunk` for how far the hits are ordered; that a selection leaves the least remaining hit first is a
+premise on the standard library. `rtdb_typed::query::spatial::SpatialProbe::widen` for the rings, with Verus and link area `leaf_cover` for
 the leaves that each one seeks and for the test that settles the page; `rtdb_typed::read::{join_answer, nearest_answer}`, `query::ranked::RankedPosition` and
 `RankOrder::compare_position`, `read::series::select`. Premises, by reading: the order of positions is strict, since a
 page refuses two hits with one position; each right read is the ranked read of its left row at the cut of the join; and
@@ -79,6 +83,23 @@ theorem a_whole_list_or_a_full_one {rows rest : List H} {per : Nat} (within : ro
   cases rest with
   | nil => rw [List.append_nil, List.take_of_length_le within]
   | cons h t => rw [List.take_append_of_le_length (full (List.cons_ne_nil h t)), List.take_of_length_le within]
+
+/-- `edge` is the first hit that the page excludes, for its number of rows or its bytes, and `next` the least hit that is
+not read yet. When `next` comes after `edge`, the hits of the page are among those read. `kept` is what the row check
+leaves. The edge only moves forward to an earlier hit, so a stop stays right. -/
+theorem an_early_stop_has_the_page [DecidableRel before] (asymmetric : ∀ a b, before a b → ¬ before b a)
+    (transitive : ∀ a b c, before a b → before b c → before a c) (kept : H → Bool) (edge next : H) (read rest : List H)
+    (ordered : (next :: rest).Pairwise before) (past : before edge next) :
+    ((read ++ next :: rest).filter fun h => kept h && decide (before h edge)) =
+      read.filter fun h => kept h && decide (before h edge) := by
+  have none_left : ((next :: rest).filter fun h => kept h && decide (before h edge)) = [] := by
+    refine List.filter_eq_nil_iff.mpr fun h member on_page => ?_
+    have early : before h edge := of_decide_eq_true (Bool.and_eq_true_iff.mp on_page).2
+    rcases List.mem_cons.mp member with is | later
+    · rw [is] at early
+      exact asymmetric edge next past early
+    · exact asymmetric edge h (transitive edge next h past ((List.pairwise_cons.mp ordered).1 h later)) early
+  rw [List.filter_append, none_left, List.append_nil]
 
 /-! ## Rings of a distance read -/
 
@@ -315,6 +336,11 @@ and loses the second. -/
 theorem a_distance_alone_loses_a_tie :
     let whole : List (Nat × Nat) := [(5, 1), (5, 2)]
     whole.take 1 ++ whole.filter (fun h => decide (5 < h.1)) ≠ whole := by decide
+
+/-- The page excludes (5, 3), read from another source, and the next hit is (5, 2). A stop at an equal distance loses it. -/
+theorem a_stop_at_a_tie_loses_a_hit :
+    let page : List (Nat × Nat) → List (Nat × Nat) := List.filter fun h => decide (h.1 < 5 ∨ h.1 = 5 ∧ h.2 < 3)
+    page ([(4, 1)] ++ [(5, 2)]) ≠ page [(4, 1)] := by decide
 
 /-- A list of two that shows one hit and says that more follow is not the two nearest. -/
 theorem a_short_list_hides_a_neighbour : ([1] : List Nat) ≠ ([1] ++ [2]).take 2 := by decide

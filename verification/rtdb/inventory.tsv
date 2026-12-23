@@ -4042,6 +4042,13 @@ verification/verus/page_leaves/laws.rs	-	verus	keep	r-w1-core	Each data page of 
 verification/verus/page_leaves/laws.rs	page_leaves	verus	keep	r-w1-core	Each data page of a file has one leaf, by one rule for the run index and for plain metadata	design	active
 verification/verus/page_leaves/proof.rs	-	verus	keep	r-w1-core	Each data page of a file has one leaf, by one rule for the run index and for plain metadata	design	active
 verification/verus/page_leaves/proof.rs	page_leaves	verus	keep	r-w1-core	Each data page of a file has one leaf, by one rule for the run index and for plain metadata	design	active
+rust/crates/typed/src/text/chunk_step.rs	text_chunk	verus	keep	r-w4-query	RTDB.Read.JoinPages (an_early_stop_has_the_page): a ranked text read that stops at the first candidate past its page has the page of the whole read	design	active
+verification/verus/text_chunk/area.json	-	verus	keep	r-w4-query	RTDB.Read.JoinPages (an_early_stop_has_the_page): a ranked text read that stops at the first candidate past its page has the page of the whole read	design	active
+verification/verus/text_chunk/area.json	text_chunk	verus	keep	r-w4-query	RTDB.Read.JoinPages (an_early_stop_has_the_page): a ranked text read that stops at the first candidate past its page has the page of the whole read	design	active
+verification/verus/text_chunk/laws.rs	-	verus	keep	r-w4-query	RTDB.Read.JoinPages (an_early_stop_has_the_page): a ranked text read that stops at the first candidate past its page has the page of the whole read	design	active
+verification/verus/text_chunk/laws.rs	text_chunk	verus	keep	r-w4-query	RTDB.Read.JoinPages (an_early_stop_has_the_page): a ranked text read that stops at the first candidate past its page has the page of the whole read	design	active
+verification/verus/text_chunk/proof.rs	-	verus	keep	r-w4-query	RTDB.Read.JoinPages (an_early_stop_has_the_page): a ranked text read that stops at the first candidate past its page has the page of the whole read	design	active
+verification/verus/text_chunk/proof.rs	text_chunk	verus	keep	r-w4-query	RTDB.Read.JoinPages (an_early_stop_has_the_page): a ranked text read that stops at the first candidate past its page has the page of the whole read	design	active
 rust/crates/writer/src/pipeline/suspension.rs	suspended_drop	verus	keep	r-w1-core	Which rolled segments a suspended writer lets go (suspended_drop)	design	active
 rust/crates/writer/src/pipeline/suspension/read_frontier.rs	suspended_drop	verus	keep	r-w1-core	Which rolled segments a suspended writer lets go (suspended_drop)	design	active
 verification/verus/suspended_drop/area.json	-	verus	keep	r-w1-core	Which rolled segments a suspended writer lets go (suspended_drop)	design	active

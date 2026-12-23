@@ -1,0 +1,50 @@
+{
+  "summary": "How far a ranked text read orders its candidates for the next chunk. A chunk ends within the ordered part, every candidate comes in some chunk, and the stop test before a selection asks only a candidate that an earlier selection put in its place.",
+  "caller_sources": [
+    "rust/crates/typed/src/text.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::production::step": "rust/crates/typed/src/text/chunk_step.rs",
+    "proof::laws::the_chunks_reach_every_candidate": "verification/verus/text_chunk/laws.rs",
+    "proof::laws::no_candidate_is_asked_out_of_its_place": "verification/verus/text_chunk/laws.rs"
+  },
+  "controls": {
+    "a_chunk_runs_past_the_order": {
+      "defect": "The chunk ends after the ordered part, and the page lists hits that a better one still precedes.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/text/chunk_step.rs",
+          "find": "        let wanted = if needed < before { before } else { needed };",
+          "replace": "        let wanted = before;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/text/chunk_step.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_first_candidate_is_asked_unordered": {
+      "defect": "The first candidate of an unordered list lies past the page, and the read stops though a later one belongs on it.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/text/chunk_step.rs",
+          "find": "    Step { end, take, led: at.resumed < at.consumed }",
+          "replace": "    Step { end, take, led: at.resumed <= at.consumed }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/text/chunk_step.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

@@ -4739,7 +4739,7 @@ class TransactionShellTests(ShellCase):
             ("signed ranked continuations compare the valid start ahead of physical origin",
              "(valid_from, version, ordinal)", "(valid_from, ordinal, version)"),
             ("text orders its first chunk before consulting the pivot",
-             "from > self.resumed && beyond(&self.hits[from])", "beyond(&self.hits[from])"),
+             "led && beyond(&self.hits[from])", "beyond(&self.hits[from])"),
             ("exact vector scans every surviving masked source before finalizing",
              "let candidates = sources.iter().flat_map(|source| plan.score(source));",
              "let candidates = sources.iter().take(1).flat_map(|source| plan.score(source));"),
