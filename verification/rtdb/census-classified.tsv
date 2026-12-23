@@ -684,6 +684,9 @@ rust/crates/fold-core/src/publish.rs	covers_cut	shell	publish_step::covers_cut d
 rust/crates/fold-core/src/publish.rs	erase_since_plan	shell	publish_step::erase_since_plan decides
 rust/crates/fold-core/src/publish.rs	erase_witness_covers_input	shell	publish_step::erase_witness_covers_input decides
 rust/crates/fold-core/src/temporal/basis.rs	from_floor	shell	basis_step::from_floor decides
+rust/crates/fold-persisted/src/history/evidence.rs	archived_frame	shell	one read of the archive
+rust/crates/fold-persisted/src/history/evidence.rs	live_frame	shell	one read of the observed frame; open callees: observed_frame (log/src/segment_log/commitment.rs), into_option_or_loss (log/src/database_scope.rs)
+rust/crates/fold-persisted/src/history/evidence.rs	segment_frame	shell	one read of the retained frame; open callees: retained_frame (log/src/segment_log/commitment.rs), into_option_or_loss (log/src/database_scope.rs)
 rust/crates/grpc/src/admission.rs	drop	shell	one cancellation
 rust/crates/grpc/src/arrow.rs	batch	shell	passes the call to the encoder, or projects the record batch
 rust/crates/grpc/src/arrow.rs	build	shell	reserves the given bound and then runs the caller's builder
