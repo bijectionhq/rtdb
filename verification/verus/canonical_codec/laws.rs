@@ -10,6 +10,10 @@ use crate::{
     binding_unit::UnitImage, family_header::{First, Later}, generation_unit::GenerationUnit, lease_header::LeaseHeader,
     page_reference::{Allocation, Header}, stage_expiry::StageExpiry, timeline_entries::{Child, Point},
 };
+// The records of `each_register_and_token_reads_back`.
+use crate::{
+    restore_pointer::RestorePointer, token_payloads::{Generation, Page as PageToken, ScopedClaim}, witness_fence::Fence,
+};
 use crate::samples::{Act, Phase, Versioned, Wide};
 use vstd::prelude::*;
 
@@ -93,6 +97,17 @@ pub fn each_entry_reads_back(
     a_written_record_reads_back(later);
     a_written_record_reads_back(reference);
     a_written_record_reads_back(address);
+}
+
+/// The registers of restores and held answers, and what a token key wraps and seals.
+pub fn each_register_and_token_reads_back(
+    pointer: &RestorePointer, fence: &Fence, generation: &Generation, claim: &ScopedClaim, page: &PageToken,
+) {
+    a_written_record_reads_back(pointer);
+    a_written_record_reads_back(fence);
+    a_written_record_reads_back(generation);
+    a_written_record_reads_back(claim);
+    a_written_record_reads_back(page);
 }
 
 /// What follows a header is what was written behind it.

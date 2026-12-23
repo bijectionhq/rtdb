@@ -40,6 +40,9 @@ use rtdb_store::{ObjectRead, StoredObject};
 
 use crate::unit_name::{Custody, KeyFamily};
 use crate::unit_store::ProviderBackend;
+use rtdb_value::codec::{image, read_image};
+
+mod stored;
 
 /// The holder of records in ephemeral custody (read witnesses) on one provider, and a reader of what they are judged by.
 ///
@@ -68,16 +71,14 @@ impl WitnessFence {
 
     pub fn decode(key: &ObjectKey, bytes: Option<&[u8]>) -> Result<Self> {
         let Some(bytes) = bytes else { return Ok(Self::default()) };
-        let bytes: &[u8; 16] = rtdb_value::format_tag::body(WITNESS_FENCE, bytes)
-            .and_then(|body| body.try_into().ok())
+        let stored::Fence { floor, generation } = rtdb_value::format_tag::body(WITNESS_FENCE, bytes)
+            .and_then(|body| read_image(body).ok())
             .ok_or_else(|| Error::CorruptUnit { key: key.to_string(), reason: "invalid witness fence".into() })?;
-        // Two big-endian words: the floor, then the generation.
-        let words = u128::from_be_bytes(*bytes);
-        Ok(Self { floor: (words >> 64) as u64, generation: words as u64 })
+        Ok(Self { floor, generation })
     }
 
     pub fn encode(self) -> Bytes {
-        [WITNESS_FENCE, &self.floor.to_be_bytes(), &self.generation.to_be_bytes()].concat().into()
+        [WITNESS_FENCE, &image(&stored::Fence { floor: self.floor, generation: self.generation })].concat().into()
     }
 }
 
@@ -358,6 +359,7 @@ mod tests {
         let current = fence.encode();
         assert_eq!(WitnessFence::decode(&key, Some(&current)).unwrap(), fence);
         let untagged = &current[WITNESS_FENCE.len()..];
+        assert_eq!(untagged, [0, 0, 0, 0, 0, 0, 0, 7, 0, 0, 0, 0, 0, 0, 0, 2]);
         for other in [untagged.to_vec(), [b"rtdb/witness-fence/v2\0".as_slice(), untagged].concat()] {
             assert!(matches!(WitnessFence::decode(&key, Some(&other)), Err(Error::CorruptUnit { .. })));
         }

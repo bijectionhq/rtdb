@@ -46,6 +46,12 @@
     "--verify-module",
     "page_reference",
     "--verify-module",
+    "witness_fence",
+    "--verify-module",
+    "restore_pointer",
+    "--verify-module",
+    "token_payloads",
+    "--verify-module",
     "samples",
     "--verify-module",
     "laws"
@@ -63,7 +69,8 @@
     "proof::samples::a_hidden_record_reads_back": "verification/verus/canonical_codec/samples.rs",
     "proof::laws::each_record_reads_back": "verification/verus/canonical_codec/laws.rs",
     "proof::laws::a_header_ends_where_it_was_written": "verification/verus/canonical_codec/laws.rs",
-    "proof::laws::each_entry_reads_back": "verification/verus/canonical_codec/laws.rs"
+    "proof::laws::each_entry_reads_back": "verification/verus/canonical_codec/laws.rs",
+    "proof::laws::each_register_and_token_reads_back": "verification/verus/canonical_codec/laws.rs"
   },
   "controls": {
     "bytes_behind_a_record_are_ignored": {

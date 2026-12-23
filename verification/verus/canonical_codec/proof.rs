@@ -46,6 +46,12 @@ pub mod stage_expiry;
 pub mod family_header;
 #[path = "../../../rust/crates/format/src/cow_page/stored.rs"]
 pub mod page_reference;
+#[path = "../../../rust/crates/unit-store/src/ephemeral/stored.rs"]
+pub mod witness_fence;
+#[path = "../../../rust/crates/reclaim-ledger/src/receipt_seals/stored.rs"]
+pub mod restore_pointer;
+#[path = "../../../rust/crates/unit-store/src/crypt/tokens/stored.rs"]
+pub mod token_payloads;
 
 pub mod samples;
 mod laws;

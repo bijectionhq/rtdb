@@ -11,10 +11,13 @@ use {
     rtdb_keys::claims::{Claim, ClaimBinding, ClaimEvidence, ClaimVerifier},
     rtdb_value::coord::SpaceId,
 };
+use rtdb_value::codec::{CanonicalCodec as _, image, read_image};
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
 use {rtdb_keys::{KeyService, random_key, record_key_failure}, rtdb_keys::names::KeyName as ServiceGeneration};
+
+mod stored;
 
 const KEY_FORMAT: &[u8] = b"RTDBT\x02";
 const WRAPPING_CONTEXT: &[u8] = b"rtdb.v1/token-key/2";
@@ -54,27 +57,19 @@ impl TokenKey {
     }
 
     pub fn encode(&self) -> Vec<u8> {
-        let mut bytes = KEY_FORMAT.to_vec();
-        bytes.extend_from_slice(&self.generation.space.0);
-        bytes.extend_from_slice(&self.generation.generation.to_be_bytes());
-        bytes.extend_from_slice(&self.wrapped);
-        bytes
+        [KEY_FORMAT, &stored_generation(self.generation), &self.wrapped].concat()
     }
 
     pub fn decode(bytes: &[u8]) -> Result<Self> {
         let bytes = bytes.strip_prefix(KEY_FORMAT).ok_or_else(invalid_metadata)?;
-        let (domain, bytes) = bytes
-            .split_first_chunk::<32>()
-            .ok_or_else(invalid_metadata)?;
-        let (number, wrapped) = bytes
-            .split_first_chunk::<8>()
-            .ok_or_else(invalid_metadata)?;
+        let (stored::Generation { space, number }, wrapped) =
+            stored::Generation::restore(bytes).map_err(|_| invalid_metadata())?;
         if wrapped.is_empty() || wrapped.len() > MAX_WRAPPED_KEY_BYTES {
             return Err(invalid_metadata());
         }
         let generation = ServiceGeneration {
-            space: SpaceId(*domain),
-            generation: u64::from_be_bytes(*number),
+            space: SpaceId(space),
+            generation: number,
         };
         Ok(Self {
             generation,
@@ -83,11 +78,12 @@ impl TokenKey {
     }
 }
 
+fn stored_generation(generation: ServiceGeneration) -> Vec<u8> {
+    image(&stored::Generation { space: generation.space.0, number: generation.generation })
+}
+
 fn wrapping_context(generation: ServiceGeneration) -> Vec<u8> {
-    let mut context = WRAPPING_CONTEXT.to_vec();
-    context.extend_from_slice(&generation.space.0);
-    context.extend_from_slice(&generation.generation.to_be_bytes());
-    context
+    [WRAPPING_CONTEXT, &stored_generation(generation)].concat()
 }
 
 /// Backing store of wrapped per-generation token key metadata.
@@ -280,16 +276,14 @@ pub(crate) async fn open_scoped_claim(
 ) -> Result<ClaimEvidence> {
     let (payload, _) = open_token::<Claim>(database_id, keys, claim.as_bytes()).await?;
     let payload = payload.strip_prefix(SCOPED_CLAIM_DOMAIN).ok_or_else(|| Claim::invalid())?;
-    let (basis, rest) = payload.split_first_chunk::<{ Basis::WIDTH }>().ok_or_else(|| Claim::invalid())?;
-    let (valid_at, rest) = rest.split_first_chunk::<8>().ok_or_else(|| Claim::invalid())?;
-    let (namespace, nonce) = rest.split_first_chunk::<16>().ok_or_else(|| Claim::invalid())?;
-    let basis = Basis::from_bytes(basis).map_err(|_| Claim::invalid())?;
-    if nonce.len() != 16 || basis.database_id() != *database_id.as_bytes()
-        || *namespace != scope.main_read_database_id(*database_id.as_bytes())
+    let stored::ScopedClaim { basis, valid_at, namespace, nonce: _ } = read_image(payload).map_err(|_| Claim::invalid())?;
+    let basis = Basis::from_bytes(&basis).map_err(|_| Claim::invalid())?;
+    if basis.database_id() != *database_id.as_bytes()
+        || namespace != scope.main_read_database_id(*database_id.as_bytes())
     { return Err(Claim::invalid()); }
     Ok(ClaimEvidence {
         basis, footprint: Default::default(), binding: ClaimBinding::Unbound, live_at: None,
-        valid_at: Some(Timestamp(i64::from_be_bytes(*valid_at))),
+        valid_at: Some(Timestamp(valid_at)),
     })
 }
 
@@ -312,30 +306,23 @@ pub async fn resume_page_in(
 ) -> Result<(PageToken, TokenIssuer)> {
     let (bytes, material) = open_token::<QueryPage>(database_id, keys.as_ref(), token).await?;
     let invalid = || QueryPage::invalid();
-    let (basis, bytes) = bytes
-        .split_first_chunk::<{ Basis::WIDTH }>()
-        .ok_or_else(invalid)?;
-    let (clock, bytes) = bytes.split_first_chunk::<8>().ok_or_else(invalid)?;
-    let (offset, bytes) = bytes.split_first_chunk::<8>().ok_or_else(invalid)?;
-    let (request, bytes) = bytes.split_first_chunk::<32>().ok_or_else(invalid)?;
-    let (erasure, bytes) = bytes.split_first_chunk::<32>().ok_or_else(invalid)?;
-    let (sent, expires_at) = bytes.split_first_chunk::<32>().ok_or_else(invalid)?;
-    let expires_at = Timestamp(i64::from_be_bytes(expires_at.try_into().map_err(|_| invalid())?));
-    if now >= expires_at {
+    let stored::Page { basis, clock, offset, request, erasure, sent, expires_at } =
+        read_image(&bytes).map_err(|_| invalid())?;
+    if now >= Timestamp(expires_at) {
         return Err(page_token_expired());
     }
-    let basis = Basis::from_bytes(basis).map_err(|_| invalid())?;
+    let basis = Basis::from_bytes(&basis).map_err(|_| invalid())?;
     let db = *database_id.as_bytes();
     if basis.database_id() != scope.map_or(db, |scope| scope.main_read_database_id(db)) {
         return Err(invalid());
     }
     let page = PageToken {
         basis,
-        clock: Timestamp(i64::from_be_bytes(*clock)),
-        offset: u64::from_be_bytes(*offset),
-        request: *request,
-        erasure: *erasure,
-        sent: *sent,
+        clock: Timestamp(clock),
+        offset,
+        request,
+        erasure,
+        sent,
     };
     Ok((page, TokenIssuer { database_id, keys, material }))
 }
@@ -391,11 +378,10 @@ impl TokenIssuer {
         if basis.database_id() != database_id { return Err(Claim::invalid()); }
         let mut nonce = [0; 16];
         entropy.fill_bytes(&mut nonce).map_err(rtdb_effects::entropy_failed)?;
-        let mut bytes = Zeroizing::new(SCOPED_CLAIM_DOMAIN.to_vec());
-        bytes.extend_from_slice(&basis.to_bytes());
-        bytes.extend_from_slice(&valid_at.0.to_be_bytes());
-        bytes.extend_from_slice(&scope.main_read_database_id(database_id));
-        bytes.extend_from_slice(&nonce);
+        let claim = Zeroizing::new(image(&stored::ScopedClaim {
+            basis: basis.to_bytes(), valid_at: valid_at.0, namespace: scope.main_read_database_id(database_id), nonce,
+        }));
+        let bytes = Zeroizing::new([SCOPED_CLAIM_DOMAIN.as_slice(), claim.as_slice()].concat());
         Ok(Claim::from_bytes(seal_token::<Claim>(self.database_id, &self.material, &bytes)?))
     }
 
@@ -404,13 +390,10 @@ impl TokenIssuer {
         if page.basis.database_id() != scope.map_or(database_id, |scope| scope.main_read_database_id(database_id)) {
             return Err(QueryPage::invalid());
         }
-        let mut bytes = page.basis.to_bytes().to_vec();
-        bytes.extend_from_slice(&page.clock.0.to_be_bytes());
-        bytes.extend_from_slice(&page.offset.to_be_bytes());
-        bytes.extend_from_slice(&page.request);
-        bytes.extend_from_slice(&page.erasure);
-        bytes.extend_from_slice(&page.sent);
-        bytes.extend_from_slice(&expires_at.0.to_be_bytes());
+        let bytes = image(&stored::Page {
+            basis: page.basis.to_bytes(), clock: page.clock.0, offset: page.offset, request: page.request,
+            erasure: page.erasure, sent: page.sent, expires_at: expires_at.0,
+        });
         seal_token::<QueryPage>(self.database_id, &self.material, &bytes)
     }
 
@@ -462,6 +445,29 @@ mod tests {
     use super::*;
 
     struct Keys(Vec<Vec<u8>>);
+
+    #[test]
+    fn a_wrapped_key_is_its_format_its_generation_and_the_wrapped_bytes() {
+        let key = TokenKey { generation: ServiceGeneration { space: SpaceId([5; 32]), generation: 3 }, wrapped: vec![8, 9] };
+        let bytes = [&b"RTDBT\x02"[..], &[5; 32], &[0, 0, 0, 0, 0, 0, 0, 3], &[8, 9]].concat();
+        assert_eq!(key.encode(), bytes);
+        let read = TokenKey::decode(&bytes).unwrap();
+        assert_eq!((read.generation, read.wrapped), (key.generation, key.wrapped));
+        assert!(TokenKey::decode(&bytes[..bytes.len() - 2]).is_err());
+    }
+
+    #[test]
+    fn a_page_token_seals_its_fields_at_fixed_widths() {
+        let page = stored::Page {
+            basis: [1; 24], clock: -2, offset: 3, request: [4; 32], erasure: [5; 32], sent: [6; 32], expires_at: 7,
+        };
+        let bytes = [
+            &[1_u8; 24][..], &(-2_i64).to_be_bytes(), &3_u64.to_be_bytes(), &[4; 32], &[5; 32], &[6; 32], &7_i64.to_be_bytes(),
+        ].concat();
+        assert_eq!(image(&page), bytes);
+        let claim = stored::ScopedClaim { basis: [1; 24], valid_at: 2, namespace: [3; 16], nonce: [4; 16] };
+        assert_eq!(image(&claim), [&[1_u8; 24][..], &2_i64.to_be_bytes(), &[3; 16], &[4; 16]].concat());
+    }
 
     const DOMAIN: SpaceId = SpaceId([7; 32]);
 

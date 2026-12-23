@@ -22,7 +22,7 @@
         "rust/crates/unit-store/src/ephemeral.rs"
       ],
       "require": {
-        "a witness fence is decoded only behind its tag": "let bytes: &\\[u8; 16\\] = rtdb_value::format_tag::body\\(WITNESS_FENCE, bytes\\)"
+        "a witness fence is decoded only behind its tag": "let stored::Fence \\{ floor, generation \\} = rtdb_value::format_tag::body\\(WITNESS_FENCE, bytes\\)\\s*\\.and_then\\(\\|body\\| read_image\\(body\\)\\.ok\\(\\)\\)"
       }
     },
     {

@@ -7,8 +7,10 @@ use logkeeper_contract::Replication;
 use rtdb_blob::key::ObjectKey;
 use rtdb_log::sealed_frame::{Lsn, SealedRestore};
 use rtdb_history::frame_facts::FrameFacts;
-use rtdb_value::{coord::Version, error::Result, format_tag};
+use rtdb_value::{codec::{image, read_image}, coord::Version, error::Result, format_tag};
 use uuid::Uuid;
+
+mod stored;
 
 const RESTORE_VERSION: &[u8] = format_tag::named(b"rtdb/restore-version/v1\0");
 
@@ -54,7 +56,8 @@ pub async fn restore_marker(
     let database = rtdb_log::log_address::database(db);
     let Some(pointer) = read(store, &restore_version_key(domain, database, version)?).await? else { return Ok(None); };
     let pointer = format_tag::body(RESTORE_VERSION, &pointer).ok_or_else(rtdb_log::seal_pack::malformed)?;
-    let at = Lsn(u64::from_be_bytes(pointer.try_into().map_err(|_| rtdb_log::seal_pack::malformed())?));
+    let stored::RestorePointer { at } = read_image(pointer).map_err(|_| rtdb_log::seal_pack::malformed())?;
+    let at = Lsn(at);
     let restore = restore_opening(store, domain, db, at, facts, Replication::Standard).await?.ok_or_else(rtdb_log::seal_pack::malformed)?;
     if restore.marker_version() != version { return Err(rtdb_log::seal_pack::malformed()); }
     Ok(Some(restore))
@@ -85,7 +88,7 @@ pub async fn record_restore_opening(
     let at = restore.marker_position();
     let version = restore.marker_version();
     keep(sealing, restore_opening_key(domain, database, at)?, encoded.into()).await?;
-    keep(sealing, restore_version_key(domain, database, version)?, [RESTORE_VERSION, &at.0.to_be_bytes()].concat().into()).await
+    keep(sealing, restore_version_key(domain, database, version)?, [RESTORE_VERSION, &image(&stored::RestorePointer { at: at.0 })].concat().into()).await
 }
 
 /// Keeps `restore`, or answers the evidence another writer already kept for the same record. A batch signed again at a
