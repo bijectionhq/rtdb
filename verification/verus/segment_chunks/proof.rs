@@ -4,8 +4,15 @@ extern crate self as rtdb_value;
 
 #[path = "../../../rust/crates/format/src/segment_bitmap/chunks.rs"]
 mod chunks;
+#[path = "../../../rust/crates/format/src/field.rs"]
+mod field;
+#[path = "../../../rust/crates/format/src/segment_bitmap/wire.rs"]
+mod wire;
 
 mod laws;
+
+#[path = "../../../rust/crates/value/src/varint.rs"]
+pub mod varint;
 
 #[path = "../../../rust/crates/value/src/algebra/cut.rs"]
 pub mod algebra_cut;

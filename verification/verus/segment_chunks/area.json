@@ -1,5 +1,5 @@
 {
-  "summary": "A segment bitmap's chunks are kept in one canonical form by every change to them. Adding or removing an identifier changes only that one, a merge decides each identifier by itself, and canonical chunks that hold the same identifiers are the same chunks.",
+  "summary": "A segment bitmap's chunks are kept in one canonical form by every change to them. Adding or removing an identifier changes only that one, a merge decides each identifier by itself, and canonical chunks that hold the same identifiers are the same chunks. A set is read from bytes whole or not at all, and has one encoding (read_set, a_set_has_one_encoding).",
   "caller_sources": [
     "rust/crates/format/src/segment_bitmap.rs"
   ],
@@ -37,7 +37,15 @@
     "proof::chunks::Chunks::merged": "rust/crates/format/src/segment_bitmap/chunks.rs",
     "proof::laws::a_fill_is_whole": "verification/verus/segment_chunks/laws.rs",
     "proof::laws::equal_sets_have_equal_chunks": "verification/verus/segment_chunks/laws.rs",
-    "proof::laws::a_merge_decides_each_identifier": "verification/verus/segment_chunks/laws.rs"
+    "proof::laws::a_merge_decides_each_identifier": "verification/verus/segment_chunks/laws.rs",
+    "proof::wire::read_chunk": "rust/crates/format/src/segment_bitmap/wire.rs",
+    "proof::wire::read_set": "rust/crates/format/src/segment_bitmap/wire.rs",
+    "proof::laws::a_bit_names_one_word": "verification/verus/segment_chunks/laws.rs",
+    "proof::laws::eight_bytes_split": "verification/verus/segment_chunks/laws.rs",
+    "proof::laws::a_chunk_has_one_form": "verification/verus/segment_chunks/laws.rs",
+    "proof::laws::a_read_adds_its_count": "verification/verus/segment_chunks/laws.rs",
+    "proof::laws::chunks_have_one_form": "verification/verus/segment_chunks/laws.rs",
+    "proof::laws::a_set_has_one_encoding": "verification/verus/segment_chunks/laws.rs"
   },
   "controls": {
     "a_full_literal_is_kept": {
@@ -105,6 +113,40 @@
           "file": "rust/crates/format/src/segment_bitmap/chunks.rs",
           "function": "merge_word",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_single_identifier_is_read_as_a_literal": {
+      "defect": "A literal word with one identifier is read, which gives its set a second encoding.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/segment_bitmap/wire.rs",
+          "find": "        if bits != 0 && bits & (bits - 1) == 0 { return Err(Malformed::LiteralSingle); }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/segment_bitmap/wire.rs",
+          "function": "read_chunk",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_refused_chunk_is_passed_over": {
+      "defect": "A chunk that the form does not allow is left out of the set.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/segment_bitmap/wire.rs",
+          "find": "if !chunks.accept(chunk) { return Err(Malformed::Form); }",
+          "replace": "let _ = chunks.accept(chunk);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/segment_bitmap/wire.rs",
+          "function": "read_set",
+          "category": "invariant not satisfied at end of loop body"
         }
       ]
     }

@@ -18,17 +18,14 @@
 
 use rtdb_value::{error::{Anomaly, Result}, varint};
 
-use crate::field;
-
 use chunks::{Chunk, Chunks, Merge};
+use wire::{FILL, LITERAL, Malformed, SINGLE};
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod chunks;
+mod wire;
 
 const MAGIC: &[u8; 4] = b"RSB1";
-const SINGLE: u64 = 0;
-const LITERAL: u64 = 1;
-const FILL: u64 = 2;
 
 /// The compressed, canonical set of the segment identifiers one unit is stored in.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -119,33 +116,7 @@ impl UnitSegmentBitmap {
     /// Reads one set's wire form, without its magic, from the front of `input`, advancing it past the set.
     /// On any refusal the original cursor is unchanged.
     pub fn decode_from(cursor: &mut &[u8]) -> Result<Self> {
-        let mut input = *cursor;
-        let count = varint::read(&mut input, corrupt)?;
-        // Every chunk takes at least two bytes, so a count the bytes cannot carry is refused before it is allocated.
-        if count > input.len() as u64 / 2 { return Err(corrupt("its chunk count exceeds its bytes")); }
-        let mut chunks = Chunks::with_capacity(count as usize);
-        for _ in 0..count {
-            let gap = varint::read(&mut input, corrupt)?;
-            let word = chunks.end().checked_add(gap).ok_or_else(|| corrupt("a chunk starts past the identifier space"))?;
-            let header = varint::read(&mut input, corrupt)?;
-            let (kind, payload) = (header & 3, header >> 2);
-            let chunk = match kind {
-                SINGLE if payload < 64 => Chunk::Word { word, bits: 1 << payload },
-                SINGLE => return Err(corrupt("a single identifier's bit is past its word")),
-                LITERAL if payload == 0 => {
-                    let bits = field::u64_le(&mut input).ok_or_else(|| corrupt("a literal word is truncated"))?;
-                    if bits.count_ones() == 1 { return Err(corrupt("a literal word holds a single identifier")); }
-                    Chunk::Word { word, bits }
-                }
-                FILL => Chunk::Fill { word, words: payload },
-                _ => return Err(corrupt("a chunk's kind is unknown")),
-            };
-            if !chunks.accept(chunk) {
-                return Err(corrupt("a chunk is empty, is a full literal, touches a fill it belongs to or runs past the identifier space"));
-            }
-        }
-        *cursor = input;
-        Ok(Self { chunks })
+        wire::read_set(cursor).map(|chunks| Self { chunks }).map_err(malformed)
     }
 
     /// The standalone wire form: the magic `RSB1` and the set.
@@ -190,6 +161,19 @@ impl Iterator for Bits {
         self.0 &= self.0 - 1;
         Some(bit)
     }
+}
+
+fn malformed(why: Malformed) -> Anomaly {
+    corrupt(match why {
+        Malformed::Number(why) => why.reason(),
+        Malformed::Count => "its chunk count exceeds its bytes",
+        Malformed::PastSpace => "a chunk starts past the identifier space",
+        Malformed::Bit => "a single identifier's bit is past its word",
+        Malformed::LiteralLength => "a literal word is truncated",
+        Malformed::LiteralSingle => "a literal word holds a single identifier",
+        Malformed::Kind => "a chunk's kind is unknown",
+        Malformed::Form => "a chunk is empty, is a full literal, touches a fill it belongs to or runs past the identifier space",
+    })
 }
 
 fn corrupt(message: &str) -> Anomaly {

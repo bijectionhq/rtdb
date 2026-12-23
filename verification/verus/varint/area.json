@@ -5,6 +5,7 @@
     "rust/crates/catalog/src/unit_segments.rs",
     "rust/crates/catalog/src/cold_manifest.rs",
     "rust/crates/format/src/segment_bitmap.rs",
+    "rust/crates/format/src/segment_bitmap/wire.rs",
     "rust/crates/fold-persisted/src/history/staging/extensions.rs"
   ],
   "flags": [

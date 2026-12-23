@@ -7,7 +7,7 @@
     "rust/crates/format/src/event.rs",
     "rust/crates/format/src/page_directory.rs",
     "rust/crates/format/src/run_index.rs",
-    "rust/crates/format/src/segment_bitmap.rs",
+    "rust/crates/format/src/segment_bitmap/wire.rs",
     "rust/crates/format/src/series_pack.rs",
     "rust/crates/format/src/timeseries.rs",
     "rust/crates/format/src/timeseries/column_frame.rs",
