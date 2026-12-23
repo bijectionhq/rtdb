@@ -77,15 +77,23 @@ impl SeatLifecycle<'_> {
         let seat = self.database.db_log.seat().cloned().ok_or_else(no_writer)?;
         seat.writer.keep_votes().await;
         seat.stand().mark_fenced();
-        fenced_end(seat.log.verifier.as_ref(), &seat.segment(),
-            seat.log.maintenance.fence(&seat.segment()).await.map_err(write_anomaly)?)?;
-        let head = self.database.applied_head()?;
-        let (cut, schemas) = (head.cut(), head.meta.admitted_schemas().clone());
-        let version = super::seat::seat_version(&seat).await?.0;
+        // This writer appends nothing more, and its segment can be fenced, whatever stops the answer.
+        let (cut, version, schemas) = self.fence_for_successor(&seat).await.map_err(Anomaly::with_prior_use_unknown)?;
         let last_writer = seat.segment().genesis.writer;
         self.database.writes().withdraw_writer();
         self.database.seat.phase.hand_off();
         Ok(AdapterHandoff { epoch, cut, version, last_writer, schemas })
+    }
+
+    /// Fences the segment of `seat`. Returns the cut, the head version and the schemas that a successor starts from.
+    async fn fence_for_successor(
+        &self, seat: &rtdb_log::segment_log::SeatedLog,
+    ) -> Result<(rtdb_value::coord::TimedCut, u64, rtdb_history::admission::AdmittedSchemas)> {
+        fenced_end(seat.log.verifier.as_ref(), &seat.segment(),
+            seat.log.maintenance.fence(&seat.segment()).await.map_err(write_anomaly)?)?;
+        let head = self.database.applied_head()?;
+        let (cut, schemas) = (head.cut(), head.meta.admitted_schemas().clone());
+        Ok((cut, super::seat::seat_version(seat).await?.0, schemas))
     }
 }
 

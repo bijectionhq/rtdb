@@ -45,6 +45,13 @@ impl WriterCore {
             head.meta.fold_control(&section, head.meta.head().basis.position())?;
             self.writes().append_sections(writer_epoch, rtdb_history::Entry::new(vec![section])?).await?;
         }
+        // The raise is recorded, here or earlier. A later writer or a repeat finishes it, so an error does not undo it.
+        let floor = self.finish_ordered_raise(writer_epoch, raised_to).await.map_err(Anomaly::with_prior_use_unknown)?;
+        Ok(FloorRaise { requested, raised_to, floor, clamp })
+    }
+
+    /// Puts the recorded raise to `raised_to` in force and ends what it passed. Returns the floor in force.
+    async fn finish_ordered_raise(&mut self, writer_epoch: AppendAuthority, raised_to: u64) -> Result<RestorableFloor> {
         if let Err(refused) = self.flush_writer().finish_raised_floor(writer_epoch).await {
             if refused.code != rtdb_fold_persisted::errors::ROOT_PAGE_UNREADABLE || !self.cut_precedes_raise()? { return Err(refused); }
             // A database that stores no root takes no write in the end, and the raise is its way back.
@@ -57,9 +64,10 @@ impl WriterCore {
         let floor = history.in_force;
         self.end_passed_answers(floor.position).await?;
         if history.collected_before < raised_to.min(floor.position) {
-            self.flush_read().report_collection().await?;
+            // The next root or the park reports the collection again.
+            self.flush_read().arm_collect().await;
         }
-        Ok(FloorRaise { requested, raised_to, floor, clamp })
+        Ok(floor)
     }
 
     /// Whether the unpublished cut was taken before the last raise that this head folded.

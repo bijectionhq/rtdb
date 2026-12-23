@@ -654,6 +654,8 @@ entity IncarnationFloor {
 entity RaisedFloor {
     -- A database's history floor raised by one act (rtdb.data.v1 RaiseFloor, wave 46 R1): a HistoryFloorRaised control record at the batch it raises to, with that batch's system time, folded into the retention register and, in the same fold, into the head catalog's read floor.
     -- Hosted RaiseFloor orders the decoded cut on the bound database and accepts a reply only for that database and requested cut.
+    -- Once the raise is recorded, here or by an earlier call, an error of its later steps says that the outcome is open. A repeat or a later writer finishes the raise.
+    -- A collection that the act cannot report does not refuse the raise, because the next root or the park reports it again.
     -- From the record on, a read below the raised time or at an exact version below the raised version is refused, on the writer, on every follower that applied the record and on every later writer.
     -- An exact version before the raised version remains retired when both batches have the same system time.
     -- A sealed database's pinned floor is the restorable floor its seal left, which the raise already moved.
@@ -735,6 +737,8 @@ entity ReplayCursor {
 entity FeedPin {
     -- PinFeed records one named history pin on its database as its own control record.
     -- Hosted PinFeed and ReleaseFeedPin dispatch only after the decoded database id matches the admitted writer route.
+    -- A recorded release succeeds even if the floor can not advance past the pin at once, because every collection advances it again.
+    -- An error after a pin is recorded says that the outcome is open.
     -- PinFeed missing its expiry returns OutOfWindow before interpreting the database binding.
     -- The embedded database records the same principal-scoped pin, renewal and release on its own cut line and takes witnessed time from its caller.
     -- At one owner a durable keyed lane is an R62 history hold at its least advanced constituent frontier.

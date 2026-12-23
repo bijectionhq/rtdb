@@ -125,7 +125,7 @@
         "rust/crates/writer/src/pipeline/adapter_submit.rs"
       ],
       "require": {
-        "adapter handoff reports the fresh matching seat version": "let version = super::seat::seat_version\\(&seat\\)\\.await\\?\\.0;\\s*let last_writer = seat\\.segment\\(\\)\\.genesis\\.writer;\\s*self\\.database\\.writes\\(\\)\\.withdraw_writer\\(\\);\\s*self\\.database\\.seat\\.phase\\.hand_off\\(\\);\\s*Ok\\(AdapterHandoff \\{ epoch, cut, version, last_writer, schemas \\}\\)"
+        "adapter handoff reports the fresh matching seat version": "let \\(cut, version, schemas\\) = self\\.fence_for_successor\\(&seat\\)\\.await\\.map_err\\(Anomaly::with_prior_use_unknown\\)\\?;\\s*let last_writer = seat\\.segment\\(\\)\\.genesis\\.writer;\\s*self\\.database\\.writes\\(\\)\\.withdraw_writer\\(\\);\\s*self\\.database\\.seat\\.phase\\.hand_off\\(\\);\\s*Ok\\(AdapterHandoff \\{ epoch, cut, version, last_writer, schemas \\}\\)[\\s\\S]*?Ok\\(\\(cut, super::seat::seat_version\\(seat\\)\\.await\\?\\.0, schemas\\)\\)"
       }
     },
     {
@@ -222,7 +222,7 @@
         "rust/crates/writer/src/pipeline/adapter_submit.rs"
       ],
       "require": {
-        "an adapter handoff stores the seat's votes before its fence": "seat\\.writer\\.keep_votes\\(\\)\\.await;\\s*seat\\.stand\\(\\)\\.mark_fenced\\(\\);\\s*fenced_end\\("
+        "an adapter handoff stores the seat's votes before its fence": "seat\\.writer\\.keep_votes\\(\\)\\.await;\\s*seat\\.stand\\(\\)\\.mark_fenced\\(\\);\\s*(?://[^\\n]*\\s*)*let \\(cut, version, schemas\\) = self\\.fence_for_successor\\(&seat\\)[\\s\\S]*?async fn fence_for_successor\\([^{]*\\{\\s*fenced_end\\("
       }
     },
     {

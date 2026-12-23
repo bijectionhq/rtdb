@@ -188,8 +188,9 @@ impl Forks<'_> {
                     }
                     appended => {
                         appended?;
-                        let head = self.database.applied_head()?;
-                        return head.meta.pin(name).ok_or_else(|| expiry_refusal(expires, head.meta.index().witnessed_lo()));
+                        let head = self.database.applied_head().map_err(Anomaly::with_prior_use_unknown)?;
+                        return head.meta.pin(name)
+                            .ok_or_else(|| expiry_refusal(expires, head.meta.index().witnessed_lo()).with_prior_use_unknown());
                     }
                 }
             }
@@ -209,7 +210,11 @@ impl Forks<'_> {
                 })?;
                 self.database.writes().append_sections(writer_epoch, rtdb_history::Entry::new(vec![section])?).await?;
             }
-            self.database.flush_read().advance_history_floor(writer_epoch).await.map(drop)
+            // The pin is released. Every collection advances the floor again, so what stops this advance refuses nothing.
+            if let Err(error) = self.database.flush_read().advance_history_floor(writer_epoch).await {
+                tracing::warn!(database = %self.database.options.database, code = %error.code.name, "Could not advance the floor past a released pin");
+            }
+            Ok(())
         }).await
     }
 
@@ -285,6 +290,12 @@ impl Forks<'_> {
                 self.pin_from(name, time, until, Some(after), class, terms).await?
             }
         };
+        // The pin is held, by this call or an earlier one, whatever stops its answer.
+        self.held_cut(&held).await.map_err(Anomaly::with_prior_use_unknown)
+    }
+
+    /// The cut of the record that first set `held`.
+    async fn held_cut(&self, held: &HistoryPinState) -> Result<rtdb_value::coord::TimedCut> {
         let at = held.at.ok_or_else(|| Anomaly::from_code(crate::errors::PIN_POSITION, "A logged pin carries its record's position"))?;
         let system_time = rtdb_fold_persisted::persisted::batch_time(&self.database.applied_head()?, &self.database.buffers, rtdb_value::coord::Version(at)).await?;
         Ok(rtdb_value::coord::TimedCut { basis: Basis::new(self.database.database_id(), at), system_time })

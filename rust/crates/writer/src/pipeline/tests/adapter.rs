@@ -5436,6 +5436,27 @@ async fn a_handoff_fences_the_old_writer_so_the_successors_seal_lands_at_once() 
 }
 
 #[tokio::test]
+async fn a_handoff_whose_fence_has_no_answer_may_have_applied() {
+    use logkeeper_contract::{Refusal, WriteError};
+    use logkeeper_testkit::{FaultLog, LogCall};
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let faults = Arc::new(FaultLog::new(cell.logs.handle(1)));
+    let mut writer = cell.logs.writer_on(DATABASE, 1, Arc::clone(&faults)).await.unwrap();
+    writer.apply_transaction(&put(1, 1, "history")).await.unwrap();
+    let epoch = define_rows(&cell, &mut writer).await;
+
+    let elsewhere = writer.seat_lifecycle().adapter_handoff(Some(epoch + 1)).await.unwrap_err();
+    assert_eq!(elsewhere.effect(), OutcomeEffect::NotApplied, "nothing is fenced for another epoch");
+    faults.inject(LogCall::Fence, WriteError::Definite(Refusal::Unreachable));
+    let open = writer.seat_lifecycle().adapter_handoff(Some(epoch)).await.unwrap_err();
+    assert_eq!(faults.pending(LogCall::Fence), 0);
+    assert_eq!(open.effect(), OutcomeEffect::MayHaveApplied);
+    assert!(writer.apply_transaction(&put(2, 2, "after the fence")).await.is_err());
+}
+
+#[tokio::test]
 async fn a_writer_woken_again_on_a_handed_off_database_is_no_longer_handed_off() {
     let cell = Cell::new();
     cell.create(DATABASE).await;

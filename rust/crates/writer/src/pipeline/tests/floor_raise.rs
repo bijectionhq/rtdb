@@ -353,6 +353,32 @@ async fn a_raise_is_clamped_by_a_live_hold() {
 }
 
 #[tokio::test]
+async fn a_release_stands_when_the_floor_can_not_advance_past_it() {
+    use logkeeper_contract::{Refusal, WriteError};
+    use logkeeper_testkit::{FaultLog, LogCall};
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let faults = Arc::new(FaultLog::new(cell.logs.handle(1)));
+    let mut writer = cell.logs.writer_on(DATABASE, 1, Arc::clone(&faults)).await.unwrap();
+    let receipts = four_rooted_writes(&cell, &mut writer).await;
+    let held = receipts[0].basis.position();
+    writer.forks().pin_feed("feed", held, longest(receipts[0].system_time), rtdb_history::history_pin::PinClass::Read, rtdb_history::history_pin::PinTerms::default()).await.unwrap();
+    writer.set_history_window(Duration::from_micros(1)).await.unwrap();
+    writer.flush_read().collect().await.unwrap();
+    let floor = async || RestorableFloor::from_head(&cell.logs.observer(DATABASE).head().await.unwrap()).unwrap().position;
+    let before = floor().await;
+    assert!(before <= held);
+
+    faults.inject(LogCall::SetAnnex, WriteError::Definite(Refusal::Busy));
+    writer.forks().release_pin("feed").await.unwrap();
+    assert_eq!(faults.pending(LogCall::SetAnnex), 0, "the advance was refused");
+    assert!(writer.head().meta.pin("feed").is_none());
+    writer.flush_read().collect().await.unwrap();
+    assert!(floor().await > before, "a collection advances the floor");
+}
+
+#[tokio::test]
 async fn a_cursor_renewal_across_two_reseats_keeps_one_account_slot() {
     use rtdb_history::history_pin::{CursorPinCommand::{Acknowledge, Enroll}, PinAccount, refused_account};
     use rtdb_value::coord::Version;
@@ -817,7 +843,8 @@ async fn a_new_writer_ends_the_held_answers_of_a_raise_its_predecessor_did_not_f
     };
 
     cell.faults.fail_next_write(key.as_str());
-    writer.raise_floor(requested).await.unwrap_err();
+    let unfinished = writer.raise_floor(requested).await.unwrap_err();
+    assert_eq!(unfinished.effect(), rtdb_value::error::OutcomeEffect::MayHaveApplied, "the raise is recorded");
     assert_eq!(cell.faults.failures(), 1);
     let in_force = RestorableFloor::from_head(&cell.logs.observer(DATABASE).head().await.unwrap()).unwrap().position;
     assert!(in_force > receipts[0].basis.position(), "the keepers' floor is already raised");
