@@ -21,6 +21,8 @@ pub const INVALID_TOTAL_PARTITIONS: Code =
     Code::new("rtdb.unit-store/invalid-total-partitions", Kind::Incorrect(IncorrectKind::Invalid));
 pub const LINEAGE_DELETED: Code = Code::new("rtdb/lineage-deleted", Kind::Incorrect(IncorrectKind::Invalid));
 pub const NEGATIVE_POSITION: Code = Code::new("rtdb.format/negative-position", Kind::Incorrect(IncorrectKind::Invalid));
+/// The one code of a damaged stored object in the metrics. The incident names the code that its reader raised.
+pub const OBJECT_DAMAGED: Code = Code::new("rtdb.storage/object-damaged", Kind::Fault(FaultKind::CorruptObject));
 pub const PAGE_TOKEN_EXPIRED: Code = Code::new("rtdb/page-token-expired", Kind::Incorrect(IncorrectKind::Invalid));
 pub const PLAIN_COMMITMENT: Code = Code::new("rtdb.log/plain-commitment", Kind::Fault(FaultKind::PlainCommitment));
 pub const PUBLICATION_DESCRIPTOR: Code =

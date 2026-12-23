@@ -426,6 +426,8 @@
 -- So is a data file that is neither Arrow nor Parquet, or that has another length or another number of rows on a page than is recorded of it, and the refusal names its key.
 -- A read that decodes a page holds it to the number of rows that its leaf records, with a run index and without one.
 -- A read that failed before the bytes were seen is no corrupt object, unless the file ends before them.
+-- The first read on a node that finds a data file, a metadata file or a series block damaged raises an incident with the key and the kind of the object, and later reads of it raise none.
+-- A node remembers 1024 such objects and then forgets them all, so an object can be told again and none is missed.
 -- Each zone-map section includes a canonical sorted dictionary of full salted label digests and one 128-bit mask per page, or sorted full digest lists per page when the directory exceeds 128 distinct identities.
 -- For every nonempty page claiming complete label coverage, decoding rejects an empty tag set or a tag union inconsistent with the salted page Bloom summary.
 -- Compaction automatically computes salted per-page `PageZoneMap` summaries using a fresh per-run salt and emits `RTDBDIR3` page directories (indexing row `_place` with `FLAG_PLACE_LABELS` on ungoverned tables and the declared visibility column on governed tables, while widening `Erase` pages across all valid time).

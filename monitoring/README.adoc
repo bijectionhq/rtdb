@@ -330,6 +330,11 @@ The log line names the database, the erase and the descendants. The link:../dev/
 |An attempt to name the rows of an erase failed, or to remove copies under a legal hold whose erase never closed. The erase is the database's own, recorded in parts, or that of an ancestor, whose rows a fork names itself. The rows or copies are hidden and still stored, and the database takes no write until an attempt succeeds. The due `held_copies` tries again every minute, also when nobody asks for the database, so the alert stays while the failure lasts. The log line names the database, which of the two it is, the erase and the error code. An `Unavailable` or `Busy` code is of the log or the store: restore that service, and the next attempt succeeds. With `rtdb/index-rows-missing` no attempt succeeds, because the fork was born without the index entries of the rows it inherited: read from it, and fork its parent again. For any other code keep the database and its log and report the code. See "An erase of more rows than one record names" in `dev/architecture/erasure.md`.
 |`RtdbErasePartsStalled`
 
+|`rtdb_stored_object_damaged_total`
+|A read or an erase found a data file, a metadata file or a series block that is stored and does not decode, or differs from what is recorded of it. Each read that needs the object fails with a corrupt object, and other reads are served. Each node counts an object once, not once for each read, so the end of the alert does not say that the object is whole. The log line names the object, its kind and the error code.
+Restore its bytes from a version that the provider keeps, or from the recovery copy of the same name, which holds the same sealed bytes. RTDB does not do this by itself: `dev/architecture/damaged-object-repair-proposal.md` says how it could.
+|`RtdbStoredObjectDamaged`
+
 |`rtdb_root_object_damaged_total`
 |A writer opened a database whose newest root object, or birth object, does not open. Counted once for a recovery from an older root, and at each attempt that is refused. The section "A root object that does not open" of `dev/architecture/writer.md` says what to do.
 |`RtdbRootObjectDamaged`

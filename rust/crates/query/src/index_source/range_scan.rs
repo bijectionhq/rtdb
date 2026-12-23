@@ -3,7 +3,7 @@ use std::sync::Arc;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_fold_persisted::live::IndexBatch;
 use rtdb_query_scan::{MAX_SCAN_BATCH_BYTES, RangeFile, RangePageRead, RangeReadBatch};
-use {rtdb_value::error::Result, rtdb_blob::{key::ObjectKey}, rtdb_store::{self as store}};
+use {rtdb_value::error::{Anomaly, Result}, rtdb_store::{self as store}};
 
 use rtdb_fold_persisted::persisted::PageReader;
 
@@ -11,7 +11,7 @@ pub(super) struct PrimaryRangeFile(pub(super) PageReader);
 
 #[async_trait::async_trait]
 impl RangeFile for PrimaryRangeFile {
-    fn key(&self) -> &ObjectKey { self.0.key() }
+    fn damaged(&self, message: &str) -> Anomaly { self.0.damaged(message) }
 
     async fn read_grouped(
         &mut self, pages: &[usize], memory: &Arc<MemoryBudget>,

@@ -8,7 +8,7 @@ use async_trait::async_trait;
 use futures::StreamExt;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_catalog::{CatalogTrie, erasure_units_of};
-use rtdb_fold_persisted::{live::{IndexBatch, LiveTable, LocatedRows}, persisted::damaged_file};
+use rtdb_fold_persisted::live::{IndexBatch, LiveTable, LocatedRows};
 use rtdb_fold_core::temporal::{HistoryResolver, ResolvedRow, basis::Basis, repr::{PointCell as AsOfResolver, covers_history}};
 use rtdb_format::metadata::{LeafStatistics, MetadataNode, iid_path::{MAX_IID_DEPTH, path_range}};
 use rtdb_format::trie::{PageSummary, PruningOptions, TemporalSummary, select_pages_from_iter, select_pages_with_scratch};
@@ -845,7 +845,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
                     page: *page_index, columns, wire, memory: context.memory(),
                 }).await?;
                 if published.is_some_and(|rows| usize::try_from(rows).ok() != Some(batch.arrow().num_rows())) {
-                    return Err(damaged_file(self.files.file(*file).lock().await.key(), "Data page differs from its published row count"));
+                    return Err(self.files.file(*file).lock().await.damaged("Data page differs from its published row count"));
                 }
                 if self.observation.observes_projection() {
                     let mut delta = ScanCounts::default();
@@ -1583,7 +1583,9 @@ mod pruning_tests {
 
     #[async_trait]
     impl RangeFile for CountingRangeFile {
-        fn key(&self) -> &ObjectKey { &self.key }
+        fn damaged(&self, message: &str) -> rtdb_value::error::Anomaly {
+            rtdb_fold_persisted::errors::CORRUPT_DATA_FILE.because(message).with_context("key", self.key.to_string().into())
+        }
         async fn read_grouped(&mut self, _: &[usize], _: &Arc<MemoryBudget>) -> Result<Option<RangeReadBatch>> { Ok(None) }
         fn read_ahead(&self, _: &mut dyn Iterator<Item = usize>, _: usize, _: &Arc<MemoryBudget>) -> Result<Option<RangeReadBatch>> { Ok(None) }
         async fn decode(&mut self, read: RangePageRead<'_>) -> Result<Arc<IndexBatch>> {

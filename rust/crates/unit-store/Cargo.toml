@@ -12,6 +12,7 @@ test-support = []
 [dependencies]
 logkeeper-contract.workspace = true
 rtdb-domain.workspace = true
+rtdb-observe.workspace = true
 rtdb-layout.workspace = true
 rtdb-format.workspace = true
 rtdb-index = { workspace = true, features = ["token-sealing"] }

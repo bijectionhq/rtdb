@@ -56,7 +56,9 @@ fn telemetry(
         .transpose()?
         .into_iter()
         .collect();
-    let incidents = registry.register_incidents([(rtdb_maintenance::ROWS_OUTSIDE_BOUNDS_TOTAL, rtdb_maintenance::errors::OUTSIDE_BOUNDS)])?;
+    let incidents = registry.register_incidents(
+        [(rtdb_maintenance::ROWS_OUTSIDE_BOUNDS_TOTAL, rtdb_maintenance::errors::OUTSIDE_BOUNDS)].into_iter().chain(rtdb_unit_store::damaged::METRICS),
+    )?;
     let opened = MetricsExporter::open(
         &configuration.modules, configuration.cloudwatch.as_ref(), registry, process, effects, network,
     )?;

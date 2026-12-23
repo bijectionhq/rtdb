@@ -148,6 +148,10 @@ groups:
         expr: increase(rtdb_erase_parts_stalled_total{job="rtdb"}[15m]) > 0
         annotations:
           summary: A database could not name the rows of an erase of its own or of an ancestor, or could not remove copies under a legal hold whose erase never closed. They are hidden and still stored, and the database takes no write until it succeeds. For the rows of an erase the legal deadline runs. The log line names the database, which of the two it is, the erase and the error code. monitoring/README.adoc says what to do for a code
+      - alert: RtdbStoredObjectDamaged
+        expr: increase(rtdb_stored_object_damaged_total{job="rtdb"}[1h]) > 0
+        annotations:
+          summary: A data file, a metadata file or a series block of a database is stored and damaged, so each read that needs it fails. The log line names the object, its kind and the error code. A node tells an object once, so the alert ends although the object stays damaged
       - alert: RtdbRootObjectDamaged
         expr: increase(rtdb_root_object_damaged_total{job="rtdb"}[1h]) > 0
         annotations:

@@ -48,7 +48,7 @@ impl ScanSource for Source {
 
 #[async_trait]
 impl RangeFile for File {
-    fn key(&self) -> &ObjectKey { &self.key }
+    fn damaged(&self, message: &str) -> rtdb_value::error::Anomaly { unreachable!("The page {} has its published rows: {message}", self.key) }
 
     async fn read_grouped(&mut self, _: &[usize], _: &Arc<MemoryBudget>) -> Result<Option<RangeReadBatch>> { Ok(None) }
 

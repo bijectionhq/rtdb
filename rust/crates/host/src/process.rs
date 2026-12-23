@@ -117,7 +117,7 @@ pub fn node_domain(
         return Err(Anomaly::from_code(crate::errors::KEY_RETIREMENT_ROLE, "A node over a storage domain needs the provider's retirement handle"));
     };
     let keys = Arc::clone(retirement.service());
-    let mut opened = open_domain(configuration, &domain, opened, keyrings, memory, cache, effects)?;
+    let mut opened = open_domain(configuration, &domain, opened, keyrings, memory, cache, effects, Some(&incidents))?;
     if let Some(history) = recovery_history {
         opened.units = opened.units.with_recovery_history(rtdb_reclaim_ledger::recovery::RecoveryArchive(history));
     }
@@ -218,7 +218,7 @@ pub(crate) fn worker_jobs(
     if retirement.is_some() {
         return Err(Anomaly::from_code(crate::errors::KEY_RETIREMENT_ROLE, "A worker never deletes objects and takes no provider retirement handle"));
     }
-    let opened = open_domain(configuration, &domain, opened, keyrings, memory, cache, effects)?;
+    let opened = open_domain(configuration, &domain, opened, keyrings, memory, cache, effects, incidents.as_ref())?;
     let page_cache = rtdb_writer::page_cache(opened.settings.cache_bytes, &opened.settings.memory, effects.monotonic());
     let merge_config = crate::maintenance::merge_config(configuration)?;
     let erasure = erasure_policy(&configuration.domain_storage)?;
@@ -256,7 +256,7 @@ pub(crate) fn follower_opener(
     if retirement.is_some() {
         return Err(Anomaly::from_code(crate::errors::KEY_RETIREMENT_ROLE, "A read follower never deletes objects and takes no provider retirement handle"));
     }
-    let mut opened = open_domain(configuration, &domain, opened, keyrings, memory, cache, effects)?;
+    let mut opened = open_domain(configuration, &domain, opened, keyrings, memory, cache, effects, Some(&incidents))?;
     opened.units = seat.checking_statements(opened.units);
     let ports = runtime.pool_ports(seat.registers, &seat.cell, seat.pool, seat.node, &domain, Arc::clone(opened.units.keys().clock()));
     DatabaseOpener::new(OpenerParts {
@@ -291,7 +291,7 @@ pub(crate) fn analytical_reader_opener(
     let StorageMedia { domain, objects, keys, keyrings, .. } = media;
     let keys = Arc::clone(keys.service());
     let OpenedObjects { opened, retirement: _ } = objects;
-    let mut opened = open_domain(configuration, &domain, opened, keyrings, analytical_memory, cache, effects)?;
+    let mut opened = open_domain(configuration, &domain, opened, keyrings, analytical_memory, cache, effects, Some(&incidents))?;
     opened.units = seat.checking_statements(opened.units);
     let ports = runtime.pool_ports(seat.registers, &seat.cell, seat.pool, seat.node, &domain, Arc::clone(opened.units.keys().clock()));
     DatabaseOpener::new(OpenerParts {
@@ -354,6 +354,7 @@ struct OpenedDomain {
     families: KeyHomeLineageSecrets,
 }
 
+#[expect(clippy::too_many_arguments, reason = "the domain's media, caches and incidents are each the caller's")]
 fn open_domain(
     configuration: &NodeConfiguration,
     domain: &rtdb_keys::StorageDomain,
@@ -362,6 +363,7 @@ fn open_domain(
     memory: &Arc<MemoryBudget>,
     cache: Option<&Arc<DiskCache>>,
     effects: &rtdb_effects::Effects,
+    incidents: Option<&Arc<dyn rtdb_observe::IncidentSink>>,
 ) -> Result<OpenedDomain> {
     let settings = &configuration.domain_storage;
     if let Some(retirement) = &settings.erase_retirement { retirement.authorize()?; }
@@ -382,6 +384,10 @@ fn open_domain(
             let namespace = rtdb_blob::key::ObjectKey::new(format!("domain/{}", domain.as_str()))?;
             units.with_disk_cache(Arc::clone(cache), namespace)
         }
+        None => units,
+    };
+    let units = match incidents {
+        Some(incidents) => units.with_damage_told_to(Arc::clone(incidents)),
         None => units,
     };
     let registers = rtdb_log::terminal_register::Registers::new(spaces.registers);

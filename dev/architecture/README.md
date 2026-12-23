@@ -54,6 +54,7 @@ External connectors submit data through RTDB's transaction surface and own upstr
 [Who may write a new schema during an upgrade](schema-admission-proposal.md) is a proposal, and nothing in it is built.
 [What happens to a record that a suspension should not hold](suspension-evidence-proposal.md) is a proposal, and nothing in it is built.
 [How a writer opens from the root the log names](root-from-log-proposal.md) is a proposal, and nothing in it is built.
+[How a damaged object is repaired from its recovery copy](damaged-object-repair-proposal.md) is a proposal, and only the incident is built.
 [How to change the spatial cell recipe without refusing cold reads](spatial-recipe-proposal.md) is a proposal, and nothing in it is built.
 [How an operator lists and withdraws reaction enrollments](reaction-enrollment-proposal.md) is a proposal, and nothing in it is built.
 [What an audited read must prove](read-audit-proposal.md) is a proposal, and only its first step, the refusal, is built.
@@ -176,6 +177,7 @@ Filesystem and cloud providers are leaves named only by Roots, including in test
 - `rtdb-read-tiers -> rtdb-blob` for sealed-byte reads and `IoRegion` admission.
 - `rtdb-unit-store -> rtdb-blob`, `rtdb-keys`, `rtdb-read-tiers`, and `rtdb-scratch` for unit sealing, opening, read tiers, and plaintext-tier spill.
 - `rtdb-unit-store -> rtdb-store` for conditional storage of sealed units.
+- `rtdb-unit-store -> rtdb-observe` to tell an operator once of an object that its readers find damaged.
 - `rtdb-lineage -> rtdb-blob`, `rtdb-keys`, `rtdb-store` and `rtdb-unit-store` for lineage custody and register access.
 - `rtdb-reclaim-ledger -> rtdb-blob`, `rtdb-keys`, `rtdb-lineage`, `rtdb-log`, `rtdb-store` and `rtdb-unit-store` for collection and receipt evidence, plus `logkeeper-law` to settle a root register write by its stored bytes.
 - `rtdb-log -> rtdb-log-release` and `rtdb-reclaim-ledger -> rtdb-log-release` for the statements that release log records. No other crate may have an edge to it, in tests either.

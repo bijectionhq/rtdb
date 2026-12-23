@@ -5683,6 +5683,7 @@ dependencies = [
  "rtdb-index-witness",
  "rtdb-keys",
  "rtdb-layout",
+ "rtdb-observe",
  "rtdb-read-tiers",
  "rtdb-reclaim",
  "rtdb-scratch",

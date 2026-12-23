@@ -5,7 +5,7 @@ use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_format::metadata::{MetadataFile, OpenedPointDirectory};
 use rtdb_fold_persisted::live::IndexBatch;
 use rtdb_unit_store::cache::CacheLease;
-use rtdb_value::error::Result;
+use rtdb_value::error::{Anomaly, Result};
 
 pub const MAX_SCAN_BATCH_BYTES: u64 = 4 << 20;
 
@@ -45,7 +45,8 @@ pub struct RangeReadBatch {
 
 #[async_trait::async_trait]
 pub trait RangeFile: Send + Sync {
-    fn key(&self) -> &rtdb_blob::key::ObjectKey;
+    /// The error of this file for what `message` says of its stored bytes.
+    fn damaged(&self, message: &str) -> Anomaly;
 
     async fn read_grouped(
         &mut self, pages: &[usize], memory: &Arc<MemoryBudget>,

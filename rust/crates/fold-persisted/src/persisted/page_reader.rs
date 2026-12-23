@@ -23,7 +23,7 @@ use rtdb_format::{
 };
 use rtdb_format::table_keys::TableSlug;
 pub use rtdb_blob::key::ObjectKey;
-use rtdb_unit_store::cache::{BufferPool, CacheLease};
+use rtdb_unit_store::{cache::{BufferPool, CacheLease}, damaged::StoredKind};
 
 use rtdb_value::{error::{Anomaly, FaultKind, Kind, Result}, time::EventOp, id::Iid, timestamp::Timestamp};
 
@@ -279,7 +279,7 @@ fn data_projection_fingerprint(projection: DataProjection<'_>) -> [u8; 32] {
 }
 
 /// The refusal of a stored data file `key` that differs from what is recorded of it.
-pub fn damaged_file(key: &ObjectKey, message: impl std::fmt::Display) -> Anomaly {
+fn damaged_file(key: &ObjectKey, message: impl std::fmt::Display) -> Anomaly {
     crate::errors::CORRUPT_DATA_FILE.because(message).with_context("key", key.to_string().into())
 }
 
@@ -524,9 +524,9 @@ impl PageReader {
         projection: DataProjection<'_>,
     ) -> Result<(arrow_array::RecordBatch, Arc<MemoryReservation>)> {
         let decoded = match projection {
-            DataProjection::Full => parquet.read_row_group_reserved(page, None, true, memory)?,
-            DataProjection::PutColumns(columns) => parquet.read_row_group_reserved(page, Some(columns), false, memory)?,
-        };
+            DataProjection::Full => parquet.read_row_group_reserved(page, None, true, memory),
+            DataProjection::PutColumns(columns) => parquet.read_row_group_reserved(page, Some(columns), false, memory),
+        }.map_err(|error| self.told(error))?;
         self.storage.record_page_decode();
         Ok(decoded)
     }
@@ -540,6 +540,10 @@ impl PageReader {
         &self,
         memory: &Arc<MemoryBudget>,
     ) -> Result<(rtdb_format::EventFile, Arc<MemoryReservation>)> {
+        self.load_event_file(memory).await.map_err(|error| self.told(error))
+    }
+
+    async fn load_event_file(&self, memory: &Arc<MemoryBudget>) -> Result<(rtdb_format::EventFile, Arc<MemoryReservation>)> {
         let lease = match (self.published_size, &self.published) {
             (Some(length), Some(expected)) => {
                 let size = usize::try_from(length).map_err(|error| invalid(crate::errors::FILE_SIZE, error))?;
@@ -568,27 +572,33 @@ impl PageReader {
         }
     }
 
-    fn damaged(&self, message: impl std::fmt::Display) -> Anomaly { damaged_file(&self.key, message) }
+    /// The error of this data file for what `message` says of its stored bytes. It names the file and is told once.
+    pub fn damaged(&self, message: impl std::fmt::Display) -> Anomaly { self.told(damaged_file(&self.key, message)) }
+
+    /// `error` of a read of this data file, told to an operator where it says that the file is damaged.
+    fn told(&self, error: Anomaly) -> Anomaly {
+        self.storage.object_store().damaged_objects().found(&self.key, StoredKind::DataFile, error)
+    }
 
     fn require_leaf_per_page(&self, leaves: usize, pages: usize) -> Result<()> {
         rtdb_format::metadata::require_leaf_per_page(leaves, pages)
-            .map_err(|error| error.with_context("key", self.key.to_string().into()))
+            .map_err(|error| self.told(error))
     }
 
     fn with_page_directory(
-        mut self, metadata: &MetadataFile, required: bool, memory: &Arc<MemoryBudget>,
+        mut self, metadata: &OpenedTrieMetadata, required: bool, memory: &Arc<MemoryBudget>,
     ) -> Result<Self> {
         let mut query_charge = None;
-        let Some((directory, decoder)) = metadata.page_directory(|bound| {
+        let Some((directory, decoder)) = metadata.file.page_directory(|bound| {
             let opening = memory.reserve(bound)?;
             query_charge = Some(Arc::clone(&opening));
             Ok(opening)
-        })? else {
+        }).map_err(|error| metadata_told(&self.storage, &metadata.key, error))? else {
             if required { return Err(self.damaged("Published trie lacks its page directory")); }
-            self.leaves = Some(metadata.leaf_count());
+            self.leaves = Some(metadata.file.leaf_count());
             return Ok(self);
         };
-        self.require_leaf_per_page(metadata.leaf_count(), decoder.page_count())?;
+        self.require_leaf_per_page(metadata.file.leaf_count(), decoder.page_count())?;
         let file_size = directory.file_size();
         self.check_directory_length(file_size)?;
         let layout = Arc::new(CachedLayout {
@@ -615,7 +625,7 @@ impl PageReader {
     pub fn with_metadata(self, metadata: &OpenedTrieMetadata, required: bool, memory: &Arc<MemoryBudget>) -> Result<Self> {
         match &metadata.point {
             Some(point) => self.with_point_directory(&point.directory, Arc::clone(&point.reservation)),
-            None => self.with_page_directory(&metadata.file, required, memory),
+            None => self.with_page_directory(metadata, required, memory),
         }
     }
 
@@ -639,13 +649,13 @@ impl PageReader {
                 return Err(anomaly);
             }
         };
-        opened.layout.verify_page(page, &bytes)?;
+        opened.layout.verify_page(page, &bytes).map_err(|error| self.told(error))?;
         Ok(bytes)
     }
 
     pub async fn open(&mut self, memory: &Arc<MemoryBudget>) -> Result<&OpenedLayout> {
         if self.opened.is_none() {
-            let (layout, opening) = self.open_layout(memory).await?;
+            let (layout, opening) = self.open_layout(memory).await.map_err(|error| self.told(error))?;
             self.opened = Some(OpenedLayout { layout, _opening: opening });
         }
         self.open_layout_held()
@@ -666,7 +676,7 @@ impl PageReader {
 
     async fn opened_page_rows(&self, page: usize, memory: &Arc<MemoryBudget>, decoder: &PageDecoder) -> Result<usize> {
         let metadata = self.read_range(decoder.page_metadata_range(page)?, memory).await?;
-        decoder.page_rows(page, metadata.as_slice())
+        decoder.page_rows(page, metadata.as_slice()).map_err(|error| self.told(error))
     }
 
     pub async fn decode_event_page(
@@ -688,6 +698,13 @@ impl PageReader {
     }
 
     async fn decode_entry_prepared(
+        &self, page: usize, memory: &Arc<MemoryBudget>, prepared: PreparedProjection<'_>,
+        include_builder_bound: bool, wire: Option<CacheLease>, allowance: Option<&mut RowWindowAllowance>,
+    ) -> Result<(Arc<CachedEventPage>, Arc<MemoryReservation>)> {
+        self.load_entry(page, memory, prepared, include_builder_bound, wire, allowance).await.map_err(|error| self.told(error))
+    }
+
+    async fn load_entry(
         &self, page: usize, memory: &Arc<MemoryBudget>, prepared: PreparedProjection<'_>,
         include_builder_bound: bool, wire: Option<CacheLease>, allowance: Option<&mut RowWindowAllowance>,
     ) -> Result<(Arc<CachedEventPage>, Arc<MemoryReservation>)> {
@@ -820,6 +837,12 @@ impl PageReader {
     async fn decode_event_page_uncached(
         &mut self, page: usize, memory: &Arc<MemoryBudget>, projection: DataProjection<'_>, include_builder_bound: bool,
     ) -> Result<(arrow_array::RecordBatch, Arc<MemoryReservation>)> {
+        self.load_event_page(page, memory, projection, include_builder_bound).await.map_err(|error| self.told(error))
+    }
+
+    async fn load_event_page(
+        &mut self, page: usize, memory: &Arc<MemoryBudget>, projection: DataProjection<'_>, include_builder_bound: bool,
+    ) -> Result<(arrow_array::RecordBatch, Arc<MemoryReservation>)> {
         self.storage.record_batch_requested();
         self.open(memory).await?;
         let opened = self.open_layout_held()?;
@@ -837,6 +860,12 @@ impl PageReader {
     }
 
     pub async fn decode_scan_page(
+        &mut self, page: usize, memory: &Arc<MemoryBudget>, wire: Option<CacheLease>, put_columns: impl FnOnce() -> Vec<String>,
+    ) -> Result<Arc<IndexBatch>> {
+        self.load_scan_page(page, memory, wire, put_columns).await.map_err(|error| self.told(error))
+    }
+
+    async fn load_scan_page(
         &mut self, page: usize, memory: &Arc<MemoryBudget>, wire: Option<CacheLease>, put_columns: impl FnOnce() -> Vec<String>,
     ) -> Result<Arc<IndexBatch>> {
         self.storage.record_batch_requested();
@@ -882,6 +911,10 @@ impl PageReader {
     }
 
     pub async fn decode_iid_page(&mut self, page: usize, memory: &Arc<MemoryBudget>, expected_metadata: &[u8]) -> Result<(arrow_array::RecordBatch, Arc<MemoryReservation>)> {
+        self.load_iid_page(page, memory, expected_metadata).await.map_err(|error| self.told(error))
+    }
+
+    async fn load_iid_page(&mut self, page: usize, memory: &Arc<MemoryBudget>, expected_metadata: &[u8]) -> Result<(arrow_array::RecordBatch, Arc<MemoryReservation>)> {
         self.storage.record_batch_requested();
         self.open(memory).await?;
         let opened = self.open_layout_held()?;
@@ -1068,6 +1101,7 @@ async fn visit_trie_events_as(
 }
 
 pub struct OpenedTrieMetadata {
+    key: ObjectKey,
     length: u64,
     pub file: Arc<MetadataFile>,
     point: Option<OpenedPointDirectory>,
@@ -1080,7 +1114,18 @@ impl OpenedTrieMetadata {
     }
 }
 
+/// `error` of a read of the metadata file `key`, told to an operator where it says that the file is damaged.
+fn metadata_told(storage: &BufferPool, key: &ObjectKey, error: Anomaly) -> Anomaly {
+    storage.object_store().damaged_objects().found(key, StoredKind::Metadata, error)
+}
+
 pub async fn read_point_directory(
+    storage: &Arc<BufferPool>, key: &ObjectKey, trie: Option<&CatalogTrie>, memory: &Arc<MemoryBudget>,
+) -> Result<Option<(Arc<PointDirectory>, Arc<MemoryReservation>)>> {
+    load_point_directory(storage, key, trie, memory).await.map_err(|error| metadata_told(storage, key, error))
+}
+
+async fn load_point_directory(
     storage: &Arc<BufferPool>, key: &ObjectKey, trie: Option<&CatalogTrie>, memory: &Arc<MemoryBudget>,
 ) -> Result<Option<(Arc<PointDirectory>, Arc<MemoryReservation>)>> {
     let Some((index, length)) = trie.and_then(|trie| trie.run_index.zip(trie.metadata_file_size)) else { return Ok(None); };
@@ -1153,18 +1198,23 @@ pub async fn read_point_directory(
 
 pub async fn read_metadata(storage: &Arc<BufferPool>, key: ObjectKey, trie: Option<&CatalogTrie>,
     memory: &Arc<MemoryBudget>) -> Result<OpenedTrieMetadata> {
+    load_metadata(storage, &key, trie, memory).await.map_err(|error| metadata_told(storage, &key, error))
+}
+
+async fn load_metadata(storage: &Arc<BufferPool>, key: &ObjectKey, trie: Option<&CatalogTrie>,
+    memory: &Arc<MemoryBudget>) -> Result<OpenedTrieMetadata> {
     let length = trie.and_then(|trie| trie.metadata_file_size);
     let index = trie.and_then(|trie| trie.run_index.as_ref());
     let (lease, cache_owned) = match (length, trie.and_then(CatalogTrie::metadata_object)) {
         (Some(length), Some(expected)) => {
             let size = usize::try_from(length).map_err(|_| invalid(crate::errors::PAGE_METADATA,
                 "Published metadata length exceeds the address space"))?;
-            (storage.get_sealed_exact_or(&key, &expected, size, memory).await?, false)
+            (storage.get_sealed_exact_or(key, &expected, size, memory).await?, false)
         }
-        (Some(length), None) => (storage.scan_known_range(&key, length, 0..length, memory).await?, false),
-        (None, _) => match storage.get(&key).await {
+        (Some(length), None) => (storage.scan_known_range(key, length, 0..length, memory).await?, false),
+        (None, _) => match storage.get(key).await {
             Ok(lease) => (lease, true),
-            Err(rtdb_blob::error::Error::MemoryLimit { .. }) => (storage.get_or(&key, memory).await?, false),
+            Err(rtdb_blob::error::Error::MemoryLimit { .. }) => (storage.get_or(key, memory).await?, false),
             Err(error) => return Err(error.into()),
         },
     };
@@ -1181,11 +1231,10 @@ pub async fn read_metadata(storage: &Arc<BufferPool>, key: ObjectKey, trie: Opti
         } else {
             rtdb_format::ipc::ArrowFile::from_inspected_reader(cursor, None, layout)?
         };
-        let metadata = MetadataFile::read_file(file).map_err(|error| error.with_context("key", key.to_string().into()))?;
-        (metadata, None, reservation)
+        (MetadataFile::read_file(file)?, None, reservation)
     };
     let metadata = Arc::new(metadata);
-    Ok(OpenedTrieMetadata { length: measured, file: metadata, point, _reservation: reservation })
+    Ok(OpenedTrieMetadata { key: key.clone(), length: measured, file: metadata, point, _reservation: reservation })
 }
 
 enum PointRoute<'a> {
@@ -2026,6 +2075,7 @@ impl KeyedTrie {
                     reservation: Arc::clone(&caller_charge),
                 });
                 let metadata = OpenedTrieMetadata {
+                    key: meta_key.clone(),
                     length: cached.length,
                     file: Arc::clone(&cached.file),
                     point: opened_point,
@@ -2047,7 +2097,7 @@ impl KeyedTrie {
                         if anomaly.is(&Kind::Fault(FaultKind::KeyLost)) {
                             storage.budget().invalidate_decoded_unit(&meta_key);
                         }
-                        return Err(anomaly);
+                        return Err(metadata_told(storage, &meta_key, anomaly));
                     }
                 };
                 let decoded_lease = lease.decoded_lease().cloned();
@@ -2056,14 +2106,15 @@ impl KeyedTrie {
                 let decode_budget = memory.scope();
                 let mut cursor = Cursor::new(lease);
                 let (file_meta, point_dir, decoded) = if index.is_some() || MetadataFile::has_point_prefix(&mut cursor)? {
-                    let opened = MetadataFile::read_with_directory_cache(cursor, index.zip(Some(length)), &decode_budget, |_| None)?;
+                    let opened = MetadataFile::read_with_directory_cache(cursor, index.zip(Some(length)), &decode_budget, |_| None)
+                        .map_err(|error| metadata_told(storage, &meta_key, error))?;
                     let (point, point_charge) = opened.point.map(|point| (point.directory, point.reservation)).unzip();
                     (Arc::new(opened.file), point, [Some(opened.reservation), point_charge])
                 } else {
                     let layout = inspect_file_reserved(&mut cursor, |bytes| decode_budget.reserve(bytes))?;
                     let reservation = decode_budget.reserve(layout.full_allocation_bound()?)?;
                     let arrow_file = rtdb_format::ipc::ArrowFile::from_inspected_reader(cursor, None, layout)?;
-                    let metadata = MetadataFile::read_file(arrow_file).map_err(|error| error.with_context("key", meta_key.to_string().into()))?;
+                    let metadata = MetadataFile::read_file(arrow_file).map_err(|error| metadata_told(storage, &meta_key, error))?;
                     (Arc::new(metadata), None, [Some(reservation), None])
                 };
                 let decoded_bytes = decode_budget.used_bytes();
@@ -2106,6 +2157,7 @@ impl KeyedTrie {
                     reservation: Arc::clone(&caller_charge),
                 });
                 let metadata = OpenedTrieMetadata {
+                    key: meta_key.clone(),
                     length,
                     file: file_meta,
                     point: opened_point,
@@ -3515,6 +3567,23 @@ pub(in crate::persisted) mod zone_map_tests {
             assert_eq!(refused.context.get("page"), Some(&1usize.into()));
             assert_eq!(refused.context.get("key"), Some(&trie.data_key().to_string().into()));
         }
+    }
+
+    #[tokio::test]
+    async fn many_reads_of_a_damaged_file_raise_one_incident() {
+        let (pool, memory, descriptor) = sealed_parquet_fixture_with_leaves(1).await;
+        let recorder = Arc::new(rtdb_observe::recording::IncidentRecorder::default());
+        let store = pool.object_store().as_ref().clone().with_damage_told_to(recorder.clone());
+        let pool = Arc::new(BufferPool::new(Arc::new(store), 8 << 20, rtdb_effects::system::monotonic()));
+        let trie = CatalogTrie::published(&descriptor).unwrap();
+        let slug = TableSlug::recorded("public$cold").unwrap();
+        for _ in 0..2 {
+            let mut routed = route_pages(&pool, &memory, || Ok(()), &slug, &trie, |_, _| true).await.unwrap();
+            routed.file.page_rows(0, &memory).await.unwrap_err();
+        }
+        let told = recorder.take();
+        assert_eq!(told.len(), 1);
+        assert!(told[0].detail.contains(trie.data_key().as_str()), "{}", told[0].detail);
     }
 
     #[tokio::test]

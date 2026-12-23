@@ -22,7 +22,7 @@ use rtdb_format::{
     },
 };
 use rtdb_history::basis::UndoneSpan;
-use rtdb_unit_store::cache::BufferPool;
+use rtdb_unit_store::{cache::BufferPool, damaged::StoredKind};
 use rtdb_value::{
     coord::Version,
     error::{Anomaly, Result},
@@ -173,8 +173,9 @@ impl PersistedTimeSeriesBlock {
         storage.record_batch_requested();
         let lease = storage
             .scan_known_range(key, self.encoded_bytes, 0..self.encoded_bytes, memory)
-            .await?;
-        self.admit(lease.as_slice(), memory)
+            .await.map_err(Anomaly::from);
+        lease.and_then(|lease| self.admit(lease.as_slice(), memory))
+            .map_err(|error| storage.object_store().damaged_objects().found(key, StoredKind::SeriesBlock, error))
     }
 
     fn admit(&self, bytes: &[u8], memory: &Arc<MemoryBudget>) -> Result<(TimeSeriesBlock, Arc<MemoryReservation>)> {

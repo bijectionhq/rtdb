@@ -237,6 +237,7 @@ pub struct UnitStore {
     lineage: Option<LineageId>,
     read_ctx: ReadContextSource,
     local_io: Arc<rtdb_blob::IoRegion>,
+    damaged: Arc<crate::damaged::DamagedObjects>,
 }
 
 impl UnitStore {
@@ -276,9 +277,18 @@ impl UnitStore {
                 plaintext,
                 lineage: None,
                 read_ctx: ReadContextSource::fixed(ReadContext::foreground()),
+                damaged: Arc::default(),
             })
         })
     }
+
+    /// Counts each damaged object that a reader finds on `incidents`. Stores cloned from this one share what was told.
+    pub fn with_damage_told_to(self, incidents: Arc<dyn rtdb_observe::IncidentSink>) -> Self {
+        Self { damaged: Arc::new(crate::damaged::DamagedObjects::telling(incidents)), ..self }
+    }
+
+    /// What the readers of this storage domain tell of a damaged object.
+    pub fn damaged_objects(&self) -> &crate::damaged::DamagedObjects { &self.damaged }
 
     /// Attaches the recovery history medium to the node that publishes and retires closures.
     pub fn with_recovery_history(self, recovery_history: impl RecoveryCopies + 'static) -> Self {

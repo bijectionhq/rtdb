@@ -109,7 +109,7 @@ pub(crate) fn reclaim_incidents(registry: &Registry) -> Result<Arc<dyn rtdb_obse
     registry.register_incidents(
         rtdb_erasure::incidents::METRICS.into_iter().chain(rtdb_writer::incidents::METRICS).chain(rtdb_cell::agent::key_watch::METRICS)
             .chain(rtdb_cell::node_dues::METRICS).chain(rtdb_cell::agent::METRICS)
-            .chain(rtdb_cell::head_access::ended::METRICS).chain(rtdb_cell::lifecycle::seats::refused_open::METRICS),
+            .chain(rtdb_cell::head_access::ended::METRICS).chain(rtdb_cell::lifecycle::seats::refused_open::METRICS).chain(rtdb_unit_store::damaged::METRICS),
     )
 }
 
