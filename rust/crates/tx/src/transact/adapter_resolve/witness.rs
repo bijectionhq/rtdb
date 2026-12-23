@@ -250,6 +250,8 @@ pub async fn indexed_guard_part(
     Ok(part)
 }
 
+/// Whether the query of `answer` answers otherwise at `time`. It is told unchanged without an evaluation only before the first
+/// instant at which time alone can change it (spec/read.allium `UnchangedMeansTheSameAnswer`).
 pub(super) fn answer_changed(
     view: &View<'_>, definitions: &BTreeMap<TableName, Defined>, answer: &RecordedAnswer,
     scope: &rtdb_value::labels::ReaderScope, time: Timestamp,

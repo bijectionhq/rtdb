@@ -1272,7 +1272,8 @@ impl<'a> IndexRead<'a> {
         }
     }
 
-    /// The first clock boundary that can change the total without a new commit.
+    /// The first clock boundary that can change the total without a new commit. It may be early and never late
+    /// (spec/read.allium `UnchangedMeansTheSameAnswer`).
     pub fn total_boundary(&self, range: &KeyRange, window: ValidSlice, live_at: i64, moving: bool) -> Option<i64> {
         if !moving {
             return self.scan_valid(range, window, live_at).filter_map(temporal_bounds)
