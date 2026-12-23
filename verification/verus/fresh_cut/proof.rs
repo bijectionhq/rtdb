@@ -24,6 +24,10 @@ pub mod confirm_step;
 
 #[path = "../../../rust/crates/log/src/fresh/joining.rs"]
 pub mod joining;
+pub use joining::{Join as RoundJoin, join as join_round};
+
+#[path = "../../../rust/crates/database/src/view_cache/turns.rs"]
+pub mod turns;
 
 mod laws;
 

@@ -1,40 +1,33 @@
 use std::future::Future;
 use std::sync::Mutex;
 
-use rtdb_log::RoundJoin;
 use rtdb_value::error::Result;
 use tokio::sync::{Notify, watch};
 
-struct WaitingRound<T> {
-    id: u64,
-    extra: bool,
-    tx: watch::Sender<Option<Result<T>>>,
-    rx: watch::Receiver<Option<Result<T>>>,
-}
+mod turns;
 
-struct CoalescerState<T> {
-    next_id: u64,
-    in_flight: bool,
-    waiting: Option<WaitingRound<T>>,
-}
+use turns::Turns;
 
-impl<T> Default for CoalescerState<T> {
-    fn default() -> Self {
-        Self { next_id: 0, in_flight: false, waiting: None }
-    }
-}
+type Answer<T> = Option<Result<T>>;
+type Channel<T> = (watch::Sender<Answer<T>>, watch::Receiver<Answer<T>>);
 
 /// Monitor Object that coalesces concurrent head refreshes into
 /// linearizable two-phase single-flight rounds.
 /// Every caller receives a refresh started strictly after it entered `run`.
 pub struct FreshViewCoalescer<T> {
-    state: Mutex<CoalescerState<T>>,
+    turns: Mutex<Turns<Channel<T>>>,
     turn_free: Notify,
 }
 
 impl<T> Default for FreshViewCoalescer<T> {
     fn default() -> Self {
-        Self { state: Mutex::new(CoalescerState::default()), turn_free: Notify::new() }
+        Self { turns: Mutex::new(Turns::idle()), turn_free: Notify::new() }
+    }
+}
+
+impl<T> FreshViewCoalescer<T> {
+    fn turns(&self) -> std::sync::MutexGuard<'_, Turns<Channel<T>>> {
+        self.turns.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 }
 
@@ -42,7 +35,7 @@ struct ActiveRoundGuard<'a, T>(&'a FreshViewCoalescer<T>);
 
 impl<T> Drop for ActiveRoundGuard<'_, T> {
     fn drop(&mut self) {
-        self.0.state.lock().unwrap_or_else(|e| e.into_inner()).in_flight = false;
+        self.0.turns().land();
         self.0.turn_free.notify_waiters();
     }
 }
@@ -55,29 +48,9 @@ impl<T: Clone> FreshViewCoalescer<T> {
     {
         loop {
             let role = {
-                let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
-                if !state.in_flight
-                    && state.waiting.as_ref().is_some_and(|round| round.tx.receiver_count() <= 1)
-                {
-                    state.waiting = None;
-                }
-                match rtdb_log::join_round(state.waiting.is_some(), state.in_flight) {
-                    RoundJoin::Send => {
-                        state.in_flight = true;
-                        None
-                    }
-                    RoundJoin::Share | RoundJoin::Queue => {
-                        let CoalescerState { next_id, waiting, .. } = &mut *state;
-                        let round = waiting.get_or_insert_with(|| {
-                            let id = *next_id;
-                            *next_id = id.wrapping_add(1);
-                            let (tx, rx) = watch::channel(None);
-                            WaitingRound { id, extra, tx, rx }
-                        });
-                        round.extra |= extra;
-                        Some((round.id, round.rx.clone()))
-                    }
-                }
+                let mut turns = self.turns();
+                turns.drop_unheard(|(tx, _)| tx.receiver_count() > 1);
+                turns.enter(extra, || watch::channel(None), |(_, rx)| rx.clone())
             };
 
             let Some((my_id, mut rx)) = role else {
@@ -101,22 +74,17 @@ impl<T: Clone> FreshViewCoalescer<T> {
                     rtdb_effects::yield_now().await;
                 }
                 let promoted = {
-                    let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+                    let mut turns = self.turns();
                     if let Some(result) = rx.borrow().clone() {
                         return result;
                     }
-                    if !state.in_flight && state.waiting.as_ref().is_some_and(|round| round.id == my_id) {
-                        state.in_flight = true;
-                        state.waiting.take()
-                    } else {
-                        None
-                    }
+                    turns.promote(my_id)
                 };
 
                 if let Some(round) = promoted {
                     let _guard = ActiveRoundGuard(self);
                     let result = refresh(round.extra).await;
-                    let _ = round.tx.send(Some(result.clone()));
+                    let _ = round.channel.0.send(Some(result.clone()));
                     return result;
                 }
 

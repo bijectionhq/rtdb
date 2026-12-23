@@ -2,6 +2,7 @@
 
 use super::confirm_step::{confirm, leased, Confirm, Round};
 use super::joining::{join, Join};
+use super::turns::Turns;
 use crate::{cut::DatabaseId, owned::HeadOwnedNow};
 use vstd::prelude::*;
 
@@ -57,6 +58,29 @@ fn the_round_of_a_read_is_sent_after_it(
     match (join(waiting.is_some(), in_flight), waiting) {
         (Join::Share, Some(open)) => open,
         _ => opened,
+    }
+}
+
+/// FRESH-CUT-5: a round that callers join while a refresh runs starts only once that refresh is over, goes to one of them,
+/// and asks for all that they asked for.
+fn a_promoted_round_serves_all_its_joiners(first: bool, second: bool) {
+    let mut turns = Turns::<()>::idle();
+    let lead = turns.enter(false, || (), |_open: &()| ());
+    assert(lead is None);
+    let one = turns.enter(first, || (), |_open: &()| ());
+    let two = turns.enter(second, || (), |_open: &()| ());
+    match (one, two) {
+        (Some((one, _)), Some((two, _))) => {
+            assert(one == two);
+            let early = turns.promote(one);
+            assert(early is None);
+            turns.land();
+            let promoted = turns.promote(two);
+            assert(promoted matches Some(round) && round.extra == (first || second));
+            let again = turns.promote(one);
+            assert(again is None);
+        }
+        _ => { assert(false); }
     }
 }
 

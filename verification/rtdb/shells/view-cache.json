@@ -128,7 +128,7 @@
         "rust/crates/database/src/view_cache.rs"
       ],
       "require": {
-        "a waiting round leaves the monitor before its refresh result is published": "(?s)state\\.waiting\\.take\\(\\).*?if let Some\\(round\\) = promoted \\{\\s*let _guard = ActiveRoundGuard\\(self\\);\\s*let result = refresh\\(round\\.extra\\)\\.await;\\s*let _ = round\\.tx\\.send\\(Some\\(result\\.clone\\(\\)\\)\\);"
+        "a waiting round leaves the monitor before its refresh result is published": "(?s)turns\\.promote\\(my_id\\)\\s*\\};\\s*if let Some\\(round\\) = promoted \\{\\s*let _guard = ActiveRoundGuard\\(self\\);\\s*let result = refresh\\(round\\.extra\\)\\.await;\\s*let _ = round\\.channel\\.0\\.send\\(Some\\(result\\.clone\\(\\)\\)\\);"
       },
       "forbid": {
         "a retained plaintext snapshot cache": "\\bSnapshotCache\\b"

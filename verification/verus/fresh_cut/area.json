@@ -1,5 +1,5 @@
 {
-  "summary": "A fresh read answers only from an applied prefix that holds the head its round returned, and a writer only while that head is its own. It shares a round only while nobody has sent it. With no round, a writer answers only under a held lease.",
+  "summary": "A fresh read answers only from an applied prefix that holds the head its round returned, and a writer only while that head is its own. It shares a round only while nobody has sent it. With no round, a writer answers only under a held lease. A database that shares head refreshes runs one at a time, and a caller joins only a refresh that has yet to start.",
   "flags": [
     "--no-external-by-default",
     "--triggers-mode",
@@ -13,7 +13,13 @@
     "proof::laws::an_answer_holds_every_earlier_commit": "verification/verus/fresh_cut/laws.rs",
     "proof::laws::a_leased_answer_holds_every_earlier_commit": "verification/verus/fresh_cut/laws.rs",
     "proof::joining::join": "rust/crates/log/src/fresh/joining.rs",
-    "proof::laws::the_round_of_a_read_is_sent_after_it": "verification/verus/fresh_cut/laws.rs"
+    "proof::laws::the_round_of_a_read_is_sent_after_it": "verification/verus/fresh_cut/laws.rs",
+    "proof::turns::Turns::idle": "rust/crates/database/src/view_cache/turns.rs",
+    "proof::turns::Turns::enter": "rust/crates/database/src/view_cache/turns.rs",
+    "proof::turns::Turns::drop_unheard": "rust/crates/database/src/view_cache/turns.rs",
+    "proof::turns::Turns::promote": "rust/crates/database/src/view_cache/turns.rs",
+    "proof::turns::Turns::land": "rust/crates/database/src/view_cache/turns.rs",
+    "proof::laws::a_promoted_round_serves_all_its_joiners": "verification/verus/fresh_cut/laws.rs"
   },
   "controls": {
     "a_lapsed_lease_answers": {
@@ -131,6 +137,57 @@
         {
           "file": "rust/crates/log/src/fresh/joining.rs",
           "function": "join",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_refresh_overtakes_another": {
+      "defect": "A joiner starts the waiting refresh while another one runs.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/view_cache/turns.rs",
+          "find": "if self.running || !joined { return None; }",
+          "replace": "if !joined { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/view_cache/turns.rs",
+          "function": "promote",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_joiner_loses_its_extra": {
+      "defect": "A caller that joins a round drops what it asked the refresh for.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/view_cache/turns.rs",
+          "find": "extra: open.extra || extra,",
+          "replace": "extra: open.extra,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/view_cache/turns.rs",
+          "function": "enter",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_running_refresh_drops_the_round": {
+      "defect": "A round without joiners is dropped while a refresh runs.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/view_cache/turns.rs",
+          "find": "        if self.running { return; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/view_cache/turns.rs",
+          "function": "drop_unheard",
           "category": "postcondition not satisfied"
         }
       ]
