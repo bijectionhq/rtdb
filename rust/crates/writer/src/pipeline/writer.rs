@@ -167,7 +167,8 @@ enum Submission {
     },
 }
 
-/// Bypasses the ordered queue so withdrawal runs before the next group is admitted.
+/// Has its own channel, so it does not wait behind the queue. Between bursts a ready submission is heard first
+/// (`Turns::rank`). A burst takes no further submission once a control waits, and hears the control while it waits for the log.
 enum Control {
     Shutdown(leave::Leaving, Reply<()>),
     End(leave::Leaving, Reply<()>),
