@@ -16,7 +16,7 @@
     {
       "paths": ["rust/crates/keys/src/keyrings/keyring.rs"],
       "require": {
-        "a refused retry draw preserves a possibly landed mutation": "(?s)let preserve_doubt = .*?if sends\\.in_doubt\\(\\).*?Error::Unsettled.*?pending\\.finish\\(Sent::Unknown\\).*?let runtime = home\\.runtime\\(\\);\\s*let delay = jitter\\(attempt, runtime\\.entropy\\.as_ref\\(\\)\\)\\s*\\.map_err\\(\\|error\\| preserve_doubt\\(&sends, &unsettled_msg, error\\)\\)\\?;\\s*runtime\\.monotonic\\.sleep\\(delay\\)\\.await;"
+        "a refused retry draw preserves a possibly landed mutation": "(?s)fn keep\\(&self, error: Error\\) -> Error \\{\\s*if self\\.sends\\.in_doubt\\(\\) \\{ Error::Unsettled.*?pending\\.finish\\(Sent::Unknown\\);\\s*doubt\\.reason = message;.*?let runtime = home\\.runtime\\(\\);\\s*let delay = jitter\\(attempt, runtime\\.entropy\\.as_ref\\(\\)\\)\\.map_err\\(\\|error\\| doubt\\.keep\\(error\\)\\)\\?;\\s*runtime\\.monotonic\\.sleep\\(delay\\)\\.await;"
       }
     },
     {

@@ -23,8 +23,11 @@ use super::{
     page::PageKey,
 };
 
+mod commit_step;
 mod format;
 mod rotation;
+
+use commit_step::{BaseStep, Unanswered};
 
 pub use format::{Keyring, Successor};
 
@@ -100,6 +103,20 @@ impl super::UnitKeyrings {
             }
         };
         Ok(Some(RingInventory { owner: self, ring, inventory }))
+    }
+}
+
+/// The sends of one keyring change, and why the last unanswered one had no answer.
+#[derive(Default)]
+struct Doubt {
+    sends: MutationSends,
+    reason: String,
+}
+
+impl Doubt {
+    /// `error` as the end of the change: it says that nothing was written only while every send had an answer.
+    fn keep(&self, error: Error) -> Error {
+        if self.sends.in_doubt() { Error::Unsettled(self.reason.clone()) } else { error }
     }
 }
 
@@ -325,7 +342,7 @@ impl Keyrings {
     /// A lost compare-and-swap supplies the next base and a retry reapplies the change to it.
     /// Once a commit answered [`Error::Unsettled`], the change may stand at the primary while a read answers from a
     /// lagging secondary. Any subsequent refusal, error, absence or retry exhaustion preserves [`Error::Unsettled`]
-    /// via [`MutationSends`] rather than downgrading doubt to a definite failure.
+    /// via [`Doubt`] rather than downgrading doubt to a definite failure.
     pub(super) async fn update(
         &self,
         lineage: LineageId,
@@ -337,50 +354,30 @@ impl Keyrings {
         let path = path(lineage, name);
         let missing = || Error::NotFound(name.as_str().to_owned());
         let mut stored = self.stored(&path).await?.ok_or_else(missing)?;
-        let mut sends = MutationSends::default();
-        let mut unsettled_msg: Option<String> = None;
-        let preserve_doubt = |sends: &MutationSends, unsettled_msg: &Option<String>, error: Error| {
-            if sends.in_doubt() {
-                Error::Unsettled(unsettled_msg.clone().unwrap_or_default())
-            } else {
-                error
-            }
-        };
-        for attempt in 0..=RETRIES {
-            if stored.payload() == RETIRING {
-                return Err(preserve_doubt(&sends, &unsettled_msg, Error::Punctured));
-            }
+        let mut doubt = Doubt::default();
+        let mut attempt = 0;
+        loop {
             // The slot lock serializes local edits only. Never renew a swap when a
             // competing primary write supplied a newer base, even after unknown delivery.
-            if let Mutation::Swap(generation) = mutation && generation.get() <= stored.closed_through() {
-                if sends.in_doubt() {
-                    return Err(Error::Unsettled(unsettled_msg.clone().unwrap_or_default()));
-                }
-                return Ok(UpdateOutcome::SwapClosed { closed_through: stored.closed_through() });
-            }
+            let closed = matches!(mutation, Mutation::Swap(generation) if generation.get() <= stored.closed_through());
             // The final lost CAS can itself supply the closure witness.
-            if attempt == RETRIES {
-                break;
+            match commit_step::base_step(stored.payload() == RETIRING, closed, attempt == RETRIES, doubt.sends.in_doubt()) {
+                BaseStep::Send => {}
+                BaseStep::Retiring => return Err(Error::Punctured),
+                BaseStep::Closed => return Ok(UpdateOutcome::SwapClosed { closed_through: stored.closed_through() }),
+                BaseStep::Exhausted => return Err(Error::Conflict),
+                BaseStep::Unsettled => return Err(Error::Unsettled(doubt.reason)),
             }
-            let current = self
-                .open(lineage, name, stored.payload())
-                .await
-                .map_err(|error| preserve_doubt(&sends, &unsettled_msg, error))?;
+            let current = self.open(lineage, name, stored.payload()).await.map_err(|error| doubt.keep(error))?;
             let mut next = current.clone();
-            if let Err(refused) = change(&mut next) {
-                return Err(preserve_doubt(&sends, &unsettled_msg, refused));
-            }
+            change(&mut next).map_err(|refused| doubt.keep(refused))?;
             let sealed = if next == current {
                 None
             } else {
-                Some(
-                    self.seal(lineage, name, &next)
-                        .await
-                        .map_err(|error| preserve_doubt(&sends, &unsettled_msg, error))?,
-                )
+                Some(self.seal(lineage, name, &next).await.map_err(|error| doubt.keep(error))?)
             };
             let expected = sealed.as_deref().unwrap_or(stored.payload());
-            let pending = sends.begin();
+            let pending = doubt.sends.begin();
             let commit = if let Some(sealed) = &sealed {
                 let replacement = match mutation {
                     Mutation::Maintenance => Change::Replace { base: &stored, payload: sealed },
@@ -402,27 +399,28 @@ impl Keyrings {
                         pending.finish(Sent::Refused);
                         latest
                     }
-                    Held::Retired | Held::Absent => {
+                    Held::Retired => {
                         pending.finish(Sent::Refused);
-                        let error = if matches!(settled.held, Held::Retired) { Error::Punctured } else { missing() };
-                        return Err(preserve_doubt(&sends, &unsettled_msg, error));
+                        return Err(doubt.keep(Error::Punctured));
+                    }
+                    Held::Absent => {
+                        pending.finish(Sent::Refused);
+                        return Err(doubt.keep(missing()));
                     }
                 },
                 Err(Error::Unsettled(message) | Error::Unavailable(message)) => {
                     pending.finish(Sent::Unknown);
-                    if sealed.is_none() && matches!(mutation, Mutation::Maintenance) {
+                    doubt.reason = message;
+                    match commit_step::unanswered(sealed.is_some(), matches!(mutation, Mutation::Swap(_))) {
                         // A lagging secondary can repeat the pre-puncture base.
                         // A no-op registration needs a confirmed primary comparison.
-                        return Err(Error::Unsettled(message));
+                        Unanswered::Unsettled => return Err(Error::Unsettled(doubt.reason)),
+                        Unanswered::ReadBack => {}
                     }
-                    unsettled_msg = Some(message);
                     // Exact read-back settles the primary without inventing a second send
                     // or attesting that the recovery region caught up.
-                    let latest = home
-                        .read(&path)
-                        .await
-                        .map_err(|error| preserve_doubt(&sends, &unsettled_msg, error))?
-                        .ok_or_else(|| preserve_doubt(&sends, &unsettled_msg, missing()))?;
+                    let latest = home.read(&path).await.map_err(|error| doubt.keep(error))?
+                        .ok_or_else(|| doubt.keep(missing()))?;
                     if latest.payload() == expected {
                         return Ok(UpdateOutcome::Committed(KeyringCommit::Behind));
                     }
@@ -430,19 +428,17 @@ impl Keyrings {
                 }
                 Err(error) => {
                     pending.finish(Sent::Refused);
-                    return Err(preserve_doubt(&sends, &unsettled_msg, error));
+                    return Err(doubt.keep(error));
                 }
             };
             stored = latest;
-            if attempt + 1 == RETRIES {
-                continue;
+            if attempt + 1 < RETRIES {
+                let runtime = home.runtime();
+                let delay = jitter(attempt, runtime.entropy.as_ref()).map_err(|error| doubt.keep(error))?;
+                runtime.monotonic.sleep(delay).await;
             }
-            let runtime = home.runtime();
-            let delay = jitter(attempt, runtime.entropy.as_ref())
-                .map_err(|error| preserve_doubt(&sends, &unsettled_msg, error))?;
-            runtime.monotonic.sleep(delay).await;
+            attempt += 1;
         }
-        Err(preserve_doubt(&sends, &unsettled_msg, Error::Conflict))
     }
 
     pub async fn update_in_step(

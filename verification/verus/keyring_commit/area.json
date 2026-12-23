@@ -1,0 +1,70 @@
+{
+  "summary": "The compare-and-swap loop of a keyring. A send without an answer rules out every answer that says that nothing was written (base_step), nothing is sent over a retirement fence or a closed swap generation, and a change without bytes of its own is never confirmed by a read (unanswered).",
+  "caller_sources": [
+    "rust/crates/keys/src/keyrings/keyring.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::commit_step::base_step": "rust/crates/keys/src/keyrings/keyring/commit_step.rs",
+    "proof::commit_step::unanswered": "rust/crates/keys/src/keyrings/keyring/commit_step.rs",
+    "proof::laws::an_unanswered_send_is_never_refused": "verification/verus/keyring_commit/laws.rs",
+    "proof::laws::a_spent_loop_sends_nothing": "verification/verus/keyring_commit/laws.rs",
+    "proof::laws::a_fenced_base_takes_no_send": "verification/verus/keyring_commit/laws.rs",
+    "proof::laws::an_unwritten_change_is_not_read_back": "verification/verus/keyring_commit/laws.rs"
+  },
+  "controls": {
+    "a_doubtful_send_is_refused": {
+      "defect": "The loop answers that nothing was written although an earlier send may stand.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/keyrings/keyring/commit_step.rs",
+          "find": "    } else if in_doubt {\n        BaseStep::Unsettled\n    } else if retiring {",
+          "replace": "    } else if in_doubt && !closed {\n        BaseStep::Unsettled\n    } else if retiring {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/keyrings/keyring/commit_step.rs",
+          "function": "base_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_swap_is_sent_over_its_closure": {
+      "defect": "A swap is sent again over a base that closed its generation.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/keyrings/keyring/commit_step.rs",
+          "find": "if !retiring && !closed && !spent {",
+          "replace": "if !retiring && !spent {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/keyrings/keyring/commit_step.rs",
+          "function": "base_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unwritten_change_is_read_back": {
+      "defect": "A lagging region confirms a change that wrote nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/keyrings/keyring/commit_step.rs",
+          "find": "if writes || swap {",
+          "replace": "if writes || !swap {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/keyrings/keyring/commit_step.rs",
+          "function": "unanswered",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
