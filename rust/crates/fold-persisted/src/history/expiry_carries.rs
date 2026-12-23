@@ -198,7 +198,7 @@ impl DbHead {
         self.settle_grouped_contribution(event, carry, at, floor, true)
     }
 
-    fn settle_grouped_contribution(
+    pub(super) fn settle_grouped_contribution(
         &self, event: &KeptEvent, carry: &KeptContribution, at: TimedCut, floor: Timestamp, live_erase: bool,
     ) -> Result<Self> {
         if carry.projection() != event.projection

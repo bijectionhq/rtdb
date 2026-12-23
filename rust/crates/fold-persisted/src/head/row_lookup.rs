@@ -10,7 +10,7 @@ use std::{collections::BTreeSet, sync::Arc};
 
 use rtdb_format::event::StoredOperation;
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_value::{ error::Result, id::{EntityId, Iid, TableRef}, logical::TimeUnit, value::Value,
+use rtdb_value::{ error::Result, id::{EntityId, Iid, TableRef}, logical::TimeUnit, timestamp::Timestamp, value::Value,
 };
 use rtdb_value::cell::{Cell};
 
@@ -32,6 +32,26 @@ pub trait StoredKeptGroups: Send + Sync {
     ) -> Result<Option<rtdb_index::kept_total::KeptGroup>>;
 }
 
+/// What a head still tells of a row that an inherited mask ends.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RowEvidence {
+    /// The head shows no such row, or no total of its table can count it.
+    Uncounted,
+    /// A total can count the row, but the erase job has already emptied its image, so nothing tells which count it had.
+    Gone,
+    Held(RowLookup),
+}
+
+/// The evidence of the rows that inherited masks end.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct MaskedEvidence {
+    pub rows: Vec<MaskedRow>,
+    /// The rows whose image is gone ([`RowEvidence::Gone`]).
+    pub gone: u64,
+    /// The rows that were not looked up, because the evidence before them filled the room.
+    pub unread: u64,
+}
+
 /// What a head holds of one row, without its content.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RowLookup {
@@ -43,31 +63,32 @@ pub struct RowLookup {
     pub place: Vec<u8>,
     /// The row's admitted expiry deadline in microseconds, `None` where its table does not expire or the row has none.
     pub deadline: Option<i64>,
-    /// The kept-total sections counting the row, by projection identity.
+    /// The total sections that keep the row's count after the erase, by projection identity.
     pub projections: Vec<[u8; 32]>,
     /// The payload-free group of each grouped projection among `projections`.
     pub groups: Vec<MaskedGroup>,
 }
 
 impl HeadState {
-    /// The row `iid` of `table` as this head holds it: `None` where this head holds no visible version of it, or its table is
-    /// no typed table. The read is made under no lineage mask, so a row a mask will end is still found, and returns no content:
-    /// `groups` derives each grouped projection's payload-free group from the fields the table leaves uncovered.
+    /// The row `iid` of `table`, which an erase at `erased_at` ends. The read is made under no lineage mask, so a row a mask will
+    /// end is still found, and returns no content: `groups` derives each grouped projection's payload-free group from the
+    /// fields the table leaves uncovered. A row alive at the erase stays in the totals that keep erased rows, and one that had
+    /// expired by then in the totals that fold expired rows, as at the database that issued the erase.
     pub async fn row_lookup(
-        &self, storage: &Arc<BufferPool>, table: &TableRef, iid: Iid, groups: &dyn StoredKeptGroups,
-    ) -> Result<Option<RowLookup>> {
+        &self, storage: &Arc<BufferPool>, table: &TableRef, iid: Iid, erased_at: Timestamp, groups: &dyn StoredKeptGroups,
+    ) -> Result<RowEvidence> {
         use rtdb_index::{kept_total::{AdmittedKeptTotal, ErasedColumns}, projection::{Kind, Ordered, VersionId}};
         use rtdb_typed::{index_projection::{keeps_on_erase, maintained_keys}, model::{EXPIRES, TableName}};
 
         use crate::typed_definition::{decode_definition, definition_id, definitions};
 
         let registry = definitions();
-        let Some(name) = TableName::new(&table.schema, &table.table) else { return Ok(None) };
+        let Some(name) = TableName::new(&table.schema, &table.table) else { return Ok(RowEvidence::Uncounted) };
         if !self.snapshot().contains_table(&registry) || !self.snapshot().contains_table(table) {
-            return Ok(None);
+            return Ok(RowEvidence::Uncounted);
         }
         let table_id = crate::census::table_id(self.snapshot().lineage_keys(), table);
-        let Some(version) = self.meta.census_fold().visible_version(table_id, iid) else { return Ok(None) };
+        let Some(version) = self.meta.census_fold().visible_version(table_id, iid) else { return Ok(RowEvidence::Uncounted) };
         let definition_iid = self.snapshot().row_iid(&registry, &EntityId::Binary(definition_id(&name)), None)?;
         let unmasked = Arc::new(rtdb_fold_core::erasure::LineageErasures::default());
         let open = self.clone().with_snapshot(self.snapshot().clone().with_lineage_erasures(unmasked));
@@ -80,23 +101,24 @@ impl HeadState {
         let invalid = || rtdb_value::error::Anomaly::from_code(rtdb_catalog::errors::INVALID_ROW, "A typed row or its definition does not decode");
         let Some(StoredOperation::Put(definition)) = rows.point(&registry, definition_iid)?.iter()
             .max_by_key(|event| event.header().precedence()).map(|event| &event.operation)
-            else { return Ok(None) };
+            else { return Ok(RowEvidence::Uncounted) };
         let defined = decode_definition(definition)?;
         if defined.def.table != name { return Err(invalid()); }
-        // SHARD-v2 R44: every total kept on erase that the table's birth declaration admits, grouped and staged ones included.
-        let kept: Vec<_> = maintained_keys(&defined, 0, self.cut().system_time.0).filter(|(_, projection, ..)| {
-            keeps_on_erase(projection) && AdmittedKeptTotal::admit(projection, ErasedColumns::Except(&defined.uncovered_fields)).is_ok()
-        }).collect();
-        let projections: Vec<[u8; 32]> = kept.iter().map(|(.., key)| key.identity).collect();
+        let folds_expired = |projection: &rtdb_index::projection::Projection|
+            matches!(projection.kind, Kind::Ordered(Ordered::ExpiryFoldedTotal { .. }));
 
         let (from, version, ordinal) = version;
         let Some((cells, valid)) = rows.point(table, iid)?.iter()
             .filter(|event| event.system_from == from && event.header().version().transaction_version().0 == version
                 && event.header().ordinal() == ordinal)
             .find_map(|event| match &event.operation { StoredOperation::Put(cells) => Some((cells, event.valid_time)), _ => None })
-            else { return Ok(None) };
-        let Some(Value::Binary(key) | Value::FixedSizeBinary(key)) = cells.get("_id") else { return Ok(None) };
-        let Some((place, _)) = rtdb_value::place::split_key(key) else { return Ok(None) };
+        else {
+            let counted = maintained_keys(&defined, 0, self.cut().system_time.0)
+                .any(|(_, projection, ..)| keeps_on_erase(&projection) || folds_expired(&projection));
+            return Ok(if counted { RowEvidence::Gone } else { RowEvidence::Uncounted });
+        };
+        let Some(Value::Binary(key) | Value::FixedSizeBinary(key)) = cells.get("_id") else { return Ok(RowEvidence::Gone) };
+        let Some((place, _)) = rtdb_value::place::split_key(key) else { return Ok(RowEvidence::Gone) };
         let deadline = if defined.def.expires {
             match cells.get(EXPIRES) {
                 Some(Value::Timestamp { value, unit, .. }) => Some(unit.rescale_ticks(*value, TimeUnit::Microsecond).map_err(|_| invalid())?),
@@ -106,27 +128,37 @@ impl HeadState {
         } else {
             None
         };
+        // SHARD-v2 R44: every such total that the table's birth declaration admits, grouped and staged ones included.
+        let alive = deadline.is_none_or(|deadline| deadline > erased_at.0);
+        let kept: Vec<_> = maintained_keys(&defined, 0, self.cut().system_time.0).filter(|(_, projection, ..)| {
+            let counts = if alive { keeps_on_erase(projection) } else { folds_expired(projection) };
+            counts && AdmittedKeptTotal::admit(projection, ErasedColumns::Except(&defined.uncovered_fields)).is_ok()
+        }).collect();
+        let projections: Vec<[u8; 32]> = kept.iter().map(|(.., key)| key.identity).collect();
         let stored = VersionId { iid: iid.0, system_from: from.0, version, ordinal };
         let mut grouped = Vec::new();
         for (_, projection, added, section) in &kept {
             if let Some(group) = groups.group(&defined, projection, added, key, valid, stored, cells)? {
-                let expiry_folded = matches!(projection.kind, Kind::Ordered(Ordered::ExpiryFoldedTotal { .. }));
-                grouped.push(MaskedGroup { projection: section.identity, expiry_folded, group });
+                grouped.push(MaskedGroup { projection: section.identity, expiry_folded: folds_expired(projection), group });
             }
         }
         let cell = if self.snapshot().placement(table).is_home() { Cell::Home } else { Cell::At(iid.cell()) };
-        Ok(Some(RowLookup {
+        Ok(RowEvidence::Held(RowLookup {
             version: (from.0, version, ordinal), cell, place: place.to_vec(), deadline, projections, groups: grouped,
         }))
     }
 
-    /// The evidence of every row the inherited `masks` end on this head, captured before they apply: for each row a mask erases
-    /// whose visible version the census counts, its [`MaskedRow`] where a kept-total section counts it. No content.
+    /// The evidence of the rows the inherited `masks` end on this head, captured before they apply: for each row a mask erases
+    /// whose visible version the census counts, its [`MaskedRow`] where a total keeps its count. No content. A row that this
+    /// database changed or deleted itself is none of them, and neither is one that an earlier mask took out of the census.
+    /// No further row is looked up once the evidence takes `room` bytes.
     pub async fn capture_masked_rows(
         &self, storage: &Arc<BufferPool>, masks: &rtdb_fold_core::erasure::LineageErasures, groups: &dyn StoredKeptGroups,
-    ) -> Result<Vec<MaskedRow>> {
+        room: u64,
+    ) -> Result<MaskedEvidence> {
         let masks = self.meta.source_erasures(masks);
-        let mut captured = Vec::new();
+        let mut captured = MaskedEvidence::default();
+        let mut spent = 0u64;
         for entry in self.snapshot().table_catalog().entries() {
             let table = &entry.table;
             if !masks.inherits_erase_of(table) { continue; }
@@ -137,9 +169,23 @@ impl HeadState {
             for iid in subjects {
                 let Some((from, version, ordinal)) = self.meta.census_fold().visible_version(table_id, iid) else { continue };
                 if !erased.erases(iid, from, version, ordinal) { continue; }
-                let Some(row) = self.row_lookup(storage, table, iid, groups).await? else { continue };
-                if row.projections.is_empty() { continue; }
-                captured.push(MaskedRow {
+                let named = erased.tombstoned_at(iid, from, version, ordinal).map(|(time, _)| time);
+                let Some(erased_at) = named.or_else(|| erased.t_e(iid)) else { continue };
+                if spent >= room {
+                    captured.unread += 1;
+                    continue;
+                }
+                let row = match self.row_lookup(storage, table, iid, erased_at, groups).await? {
+                    RowEvidence::Uncounted => continue,
+                    RowEvidence::Gone => {
+                        captured.gone += 1;
+                        continue;
+                    }
+                    RowEvidence::Held(row) if row.projections.is_empty() => continue,
+                    RowEvidence::Held(row) => row,
+                };
+                spent = spent.saturating_add(evidence_bytes(table, &row));
+                captured.rows.push(MaskedRow {
                     table: table.clone(), generation: definition.generation, place: row.place, cell: row.cell, row: iid.0,
                     version: row.version, deadline: row.deadline, projections: row.projections, groups: row.groups,
                 });
@@ -166,6 +212,12 @@ impl HeadState {
         }
         Ok(rows)
     }
+}
+
+/// About how many bytes the record of a mask takes for the evidence of one row.
+fn evidence_bytes(table: &TableRef, row: &RowLookup) -> u64 {
+    let groups: usize = row.groups.iter().map(|group| 48 + group.group.key().len() + 18 * group.group.sums().len()).sum();
+    (96 + table.schema.len() + table.table.len() + row.place.len() + 34 * row.projections.len() + groups) as u64
 }
 
 /// The address of one row an erase ends at its owner without a row effect naming it (SHARD-v2 R73): its table and typed storage

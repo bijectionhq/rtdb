@@ -1917,7 +1917,7 @@ impl Committed {
 
     fn install_lineage_mask(
         &mut self, version: Version, erases: &[([u8; 16], u64)],
-        correction: Option<rtdb_fold_persisted::sections::TextEraseCorrections>,
+        correction: Option<rtdb_fold_persisted::sections::TextEraseCorrections>, rows: &[rtdb_fold_persisted::history::MaskedRow],
     ) -> Result<()> {
         let CensusTransition::Lineage { census, series, text } = self.take_prepared_fold(version)? else {
             return Err(invalid("The prepared census has no lineage projection"));
@@ -1932,7 +1932,7 @@ impl Committed {
         } else {
             head.with_folded_lineage_mask(version, erases, census)
         };
-        let meta = head.meta.with_instant_series(series);
+        let meta = head.meta.with_instant_series(series).settle_masked_rows(version, rows, head.catalog().fold().read_floor())?;
         self.transactions.rebase(head.with_meta(Arc::new(meta)))
     }
 
@@ -2194,7 +2194,7 @@ impl Committed {
                     if !self.rooted(frame_version) {
                         let erases: Vec<([u8; 16], u64)> = mask.erases.iter().map(|(id, pos)| (id.0, pos.0)).collect();
                         let evidence = entry.sections.decode_section::<rtdb_fold_persisted::sections::TextEraseCorrections>()?;
-                        self.install_lineage_mask(frame_version, &erases, evidence)?;
+                        self.install_lineage_mask(frame_version, &erases, evidence, &mask.rows)?;
                     }
                 }
                 SectionFamily::CensusRegisterEdit => {

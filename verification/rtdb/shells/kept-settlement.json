@@ -32,7 +32,7 @@
         "rust/crates/fold-persisted/src/history/erasure.rs"
       ],
       "require": {
-        "An inherited expiry carry uses its original erase time and settles once on Home": "(?s)pub fn settle_inherited_expiry\\(.*?row\\.deadline\\.is_none_or\\(\\|deadline\\| deadline > erased_at\\.0\\).*?let owner = HOME_OWNER;\\s*if owner != shard \\{ return Ok\\(self.clone\\(\\)\\); \\}.*?Projection::is_expiry_folded_count\\(projection\\).*?row.event\\(database, ending, owner, projection\\).*?next.settle_kept_event_at\\(&event, applying, floor\\)\\?;"
+        "the rows of an inherited mask settle once each at the unchanged row cut": "(?s)pub fn settle_masked_rows\\(.*?let applying = self\\.head\\(\\);.*?!= Some\\(row\\.generation\\) \\{ continue; \\}.*?row\\.event\\(applying\\.basis\\.database_id\\(\\), at\\.0, HOME_OWNER, projection\\);.*?next\\.settle_grouped_contribution\\(&event, &carry, applying, Timestamp::MIN, live\\)\\?.*?next\\.settle_kept_event_at\\(&event, applying, Timestamp::MIN\\)\\?,"
       }
     },
     {
@@ -82,6 +82,7 @@
       ],
       "require": {
         "the payload-free row lookup reads the head under no lineage mask, so the evidence of a row the mask will end is still found (SHARD-v2 R44)": "let\\s*open\\s*=\\s*self\\.clone\\(\\)\\.with_snapshot\\(self\\.snapshot\\(\\)\\.clone\\(\\)\\.with_lineage_erasures\\(unmasked\\)\\);",
+        "a masked row counts where it did at its erase: alive then in the totals that keep erased rows, expired then in those that fold": "(?s)let alive = deadline\\.is_none_or\\(\\|deadline\\| deadline > erased_at\\.0\\);.*?let counts = if alive \\{ keeps_on_erase\\(projection\\) \\} else \\{ folds_expired\\(projection\\) \\};.*?let named = erased\\.tombstoned_at\\(iid, from, version, ordinal\\)\\.map\\(\\|\\(time, _\\)\\| time\\);\\s*let Some\\(erased_at\\) = named\\.or_else\\(\\|\\| erased\\.t_e\\(iid\\)\\) else \\{ continue \\};",
         "inherited masks capture exact version erases and require the mask to end the selected source version": "(?s)erased\\.marks\\(\\)\\.map\\(\\|\\(iid, _\\)\\| iid\\)\\s*\\.chain\\(erased\\.exact\\(\\)\\.map\\(\\|\\(iid, _, _\\)\\| iid\\)\\)\\.collect\\(\\);.*?if !erased\\.erases\\(iid, from, version, ordinal\\) \\{ continue; \\}"
       }
     },
@@ -90,7 +91,7 @@
         "rust/crates/fold-persisted/src/head/row_lookup.rs"
       ],
       "require": {
-        "the masked row's evidence carries each grouped projection's payload-free group, derived from the stored version under the table's birth coverage (SHARD-v2 R44)": "(?s)maintained_keys\\(&defined, 0, self\\.cut\\(\\)\\.system_time\\.0\\).*?keeps_on_erase\\(projection\\) && AdmittedKeptTotal::admit\\(projection, ErasedColumns::Except\\(&defined\\.uncovered_fields\\)\\)\\.is_ok\\(\\).*?if let Some\\(group\\) = groups\\.group\\(&defined, projection, added, key, valid, stored, cells\\)\\? \\{\\s*let expiry_folded = matches!\\(projection\\.kind, Kind::Ordered\\(Ordered::ExpiryFoldedTotal \\{ \\.\\. \\}\\)\\);\\s*grouped\\.push\\(MaskedGroup \\{ projection: section\\.identity, expiry_folded, group \\}\\);"
+        "the masked row's evidence carries each grouped projection's payload-free group, derived from the stored version under the table's birth coverage (SHARD-v2 R44)": "(?s)maintained_keys\\(&defined, 0, self\\.cut\\(\\)\\.system_time\\.0\\).*?let counts = if alive \\{ keeps_on_erase\\(projection\\) \\} else \\{ folds_expired\\(projection\\) \\};\\s*counts && AdmittedKeptTotal::admit\\(projection, ErasedColumns::Except\\(&defined\\.uncovered_fields\\)\\)\\.is_ok\\(\\).*?if let Some\\(group\\) = groups\\.group\\(&defined, projection, added, key, valid, stored, cells\\)\\? \\{\\s*grouped\\.push\\(MaskedGroup \\{ projection: section\\.identity, expiry_folded: folds_expired\\(projection\\), group \\}\\);"
       }
     },
     {

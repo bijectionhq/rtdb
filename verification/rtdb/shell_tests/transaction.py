@@ -517,8 +517,8 @@ class TransactionShellTests(ShellCase):
              "let suffix = self.erasure_reader.inherited_subjects(uuid::Uuid::from_bytes(database), after, through).await?;",
              "let suffix = self.erasure_reader.inherited_subjects(uuid::Uuid::from_bytes(database), None, through).await?;"),
             ("mask replay installs correction and census before rebasing the unchanged cut",
-             "self.install_lineage_mask(frame_version, &erases, evidence)?;",
-             "self.install_lineage_mask(frame_version, &erases, None)?;"),
+             "self.install_lineage_mask(frame_version, &erases, evidence, &mask.rows)?;",
+             "self.install_lineage_mask(frame_version, &erases, None, &mask.rows)?;"),
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
 

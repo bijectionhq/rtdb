@@ -224,7 +224,7 @@
         "rust/crates/tx/src/replay.rs"
       ],
       "require": {
-        "mask replay installs correction and census before rebasing the unchanged cut": "(?s)fn install_lineage_mask\\(.*?let meta = head\\.meta\\.with_corrected_lineage_mask\\(version, erases, evidence\\)\\?\\.with_census_fold\\(census\\);.*?self\\.transactions\\.rebase\\(head\\.with_meta\\(Arc::new\\(meta\\)\\)\\).*?let evidence = entry\\.sections\\.decode_section::<rtdb_fold_persisted::sections::TextEraseCorrections>\\(\\)\\?;\\s*self\\.install_lineage_mask\\(frame_version, &erases, evidence\\)\\?;"
+        "mask replay installs correction and census before rebasing the unchanged cut": "(?s)fn install_lineage_mask\\(.*?let meta = head\\.meta\\.with_corrected_lineage_mask\\(version, erases, evidence\\)\\?\\.with_census_fold\\(census\\);.*?self\\.transactions\\.rebase\\(head\\.with_meta\\(Arc::new\\(meta\\)\\)\\).*?let evidence = entry\\.sections\\.decode_section::<rtdb_fold_persisted::sections::TextEraseCorrections>\\(\\)\\?;\\s*self\\.install_lineage_mask\\(frame_version, &erases, evidence, &mask\\.rows\\)\\?;"
       }
     },
     {

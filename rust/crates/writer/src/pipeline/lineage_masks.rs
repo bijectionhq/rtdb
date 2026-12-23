@@ -5,13 +5,19 @@
 use std::{collections::BTreeSet, sync::Arc};
 
 use rtdb_fold_core::erasure::LedgerMark;
-use rtdb_fold_persisted::{head::HeadState, history::{MaskedTextSubjects, record_masked_text_subjects}};
+use rtdb_fold_persisted::{head::{HeadState, MaskedEvidence}, history::{MaskedTextSubjects, record_masked_text_subjects}};
 use rtdb_row_deadlines::{RowDeadlineIndex, RowRemovals};
 use rtdb_log::deadline::RowDeadlineHead;
 use rtdb_store::register::Db;
 use rtdb_value::error::Result;
 
 use super::{WriterCore, writer::row_deadlines::reactions::MaskedPlaces};
+
+/// About how many bytes of row evidence one mask record carries, where the erases it names can be divided.
+const EVIDENCE_BYTES: u64 = 1 << 20;
+
+/// The same where one ledger entry names all the rows: its mask cannot be divided, and a log record holds 64 MiB.
+const ENTRY_EVIDENCE_BYTES: u64 = 32 << 20;
 
 impl WriterCore {
     fn unapplied_lineage_masks(&self, ledgers: &LedgerMark) -> Result<Vec<([u8; 16], u64)>> {
@@ -66,7 +72,16 @@ impl WriterCore {
     /// A mask record states that this history reflects the erases it names, and an image review takes it as proof that a
     /// later root holds none of their rows. So the family erases are resolved first, and the record covers exactly the
     /// ledger prefix that one capture shows resolved. An erase that lands during the resolution waits for the next pass.
+    ///
+    /// Erases that end many counted rows take several records. Each one reflects a prefix of the ledgers and settles exactly
+    /// the rows of that prefix, so a writer that opens between two of them goes on behind the last.
     pub async fn apply_lineage_masks(&mut self) -> Result<bool> {
+        let mut applied = false;
+        while self.apply_lineage_mask_part().await? { applied = true; }
+        Ok(applied)
+    }
+
+    async fn apply_lineage_mask_part(&mut self) -> Result<bool> {
         self.erasure_work().hold_family_closure().await?;
         let Some((masks, ledgers)) = self.erasure_reader.captured_masks() else { return Ok(false); };
         if masks.has_unresolved() { return Ok(false); }
@@ -79,6 +94,11 @@ impl WriterCore {
             let writer_epoch = self.authority()?;
             let census_moment = self.census_moment().await?;
             let head = self.applied_head()?;
+            let (erases, evidence) = self.masked_evidence(&head, erases).await?;
+            if evidence.gone + evidence.unread > 0 {
+                tracing::warn!(database = %self.options.database, gone = evidence.gone, unread = evidence.unread,
+                    "Totals that keep erased rows lose rows that an ancestor erased, because their evidence is gone or too large");
+            }
             let masks = head.open_lineage_masks(&self.erasure_reader, &erases).await?;
             let removals = self.masked_deadline_rows(&masks).await?;
             let fold = head.census_for_lineage_masks(census_moment, &masks)?;
@@ -101,7 +121,7 @@ impl WriterCore {
             let census = self.persist_census_snapshot(writer_epoch, next, &fold).await?;
             let mask_section = Framed::encode(&LineageMask {
                 erases: erases.into_iter().map(|(id, pos)| (DatabaseId(id), Version(pos))).collect(),
-                rows: Vec::new(),
+                rows: evidence.rows,
                 subjects: Default::default(),
             })?;
             let census_section = Framed::encode(&CensusSnapshot::base(census.digest))?;
@@ -115,6 +135,31 @@ impl WriterCore {
             return Ok(true);
         }
         Ok(false)
+    }
+
+    /// The erases that the next mask record names, with the evidence of the rows they end whose counts a total keeps. It is
+    /// read before the mask applies. A prefix of `erases` is taken where all of them end more rows than one record carries.
+    async fn masked_evidence(
+        &self, head: &HeadState, mut erases: Vec<([u8; 16], u64)>,
+    ) -> Result<(Vec<([u8; 16], u64)>, MaskedEvidence)> {
+        loop {
+            let shorter = self.shorter_prefix(head, &erases)?;
+            let room = if shorter.is_some() { EVIDENCE_BYTES } else { ENTRY_EVIDENCE_BYTES };
+            let masks = head.open_lineage_masks(&self.erasure_reader, &erases).await?;
+            let evidence = head.capture_masked_rows(&self.buffers, &masks, &rtdb_tx::typed::cells::StoredGroups, room).await?;
+            match shorter {
+                Some(prefix) if evidence.unread > 0 => erases = prefix,
+                _ => return Ok((erases, evidence)),
+            }
+        }
+    }
+
+    /// About half of `erases`, and none where they are one ledger entry.
+    fn shorter_prefix(&self, head: &HeadState, erases: &[([u8; 16], u64)]) -> Result<Option<Vec<([u8; 16], u64)>>> {
+        let [(database, through)] = erases else { return Ok(erases.get(..erases.len() / 2).map(<[_]>::to_vec)); };
+        let after = head.reflected_erase_prefix(*database);
+        let entries = self.erasure_reader.inherited_positions(uuid::Uuid::from_bytes(*database), after, *through)?;
+        Ok(entries.get(..entries.len() / 2).and_then(<[_]>::last).map(|through| vec![(*database, *through)]))
     }
 
     async fn lineage_text_subjects(&self, head: &HeadState, erases: &[([u8; 16], u64)]) -> Result<MaskedTextSubjects> {

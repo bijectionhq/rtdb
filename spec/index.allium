@@ -391,7 +391,14 @@ rule ReadTotal {
 -- Only a fresh table generation may establish this declaration.
 -- Evolving definitions and stages use the committed declaration, and a redefine with a different declaration refuses.
 -- Grouped carries use structural place visibility where governed and a total with no capacity bound.
--- An inherited mask's record carries each grouped row's payload-free group and coefficients, captured at its owner before the mask applies, and the owner of the row's cell at the record's cut settles it: into the erase residue while unexpired, into the expiry residue of an expiry-folding total once expired.
+-- An inherited mask's record names each row that it ends and whose count a total keeps, with the payload-free group and coefficients of a grouped total. The writer reads them before the mask applies, and the record settles them.
+-- A row counts there as it did at the issuer's erase: alive then in the totals that keep erased rows, expired then in the totals that fold expired rows, and in either case once.
+-- A row that the fork wrote again or deleted before the mask is not the ancestor's to count. A second mask over a row settles nothing, because the first one took it out of the census.
+-- The mask leaves the row cut in place, so its counts are admitted at that cut, and a total at the head reads the same before and after the record.
+-- Between the ancestor's erase and that record, a total of the fork hides the erased rows without their counts, so it reads too low.
+-- Counted rows that take more than about 1 MiB of evidence are divided over several records, each for a prefix of the ancestors' ledgers. One ledger entry is never divided.
+-- The erase job of the issuer does not wait for a fork. Where it emptied a row's page before the fork recorded its mask, or a compaction of the fork left the row out, the count of that row is lost to the fork's totals. The writer then warns and guesses no count.
+-- A mask record that carries no rows settles none. The totals of a fork that recorded such masks stay too low by the rows they ended: no later pass repairs them, because the images are gone.
 -- The admitted carry has no row identifier, source version, filter payload or unit.
 -- An exact unit erase moves the current unexpired contribution to the signed erasure summary of the projection and logical place at the erase cut.
 -- The carry contributes for valid selectors intersecting its interval from the erase time onward.

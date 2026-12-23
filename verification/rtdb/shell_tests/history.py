@@ -3732,6 +3732,12 @@ class HistoryShellTests(ShellCase):
              "                .chain(erased.exact().map(|(iid, _, _)| iid))", ""),
             ("inherited masks capture exact version erases and require the mask to end the selected source version",
              "if !erased.erases(iid, from, version, ordinal) { continue; }", ""),
+            ("a masked row counts where it did at its erase: alive then in the totals that keep erased rows, expired then in those that fold",
+             "let counts = if alive {", "let counts = if true {"),
+            ("a masked row counts where it did at its erase: alive then in the totals that keep erased rows, expired then in those that fold",
+             "named.or_else(|| erased.t_e(iid))", "Some(self.cut().system_time)"),
+            ("the rows of an inherited mask settle once each at the unchanged row cut",
+             "let applying = self.head();", "let applying = Cut { basis: rtdb_value::coord::Cut::new(self.head().basis.database_id(), at.0), ..self.head() };"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 

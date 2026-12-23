@@ -1705,24 +1705,27 @@ impl ErasureReader {
         Some((masks, mark))
     }
 
-    /// Reads the exact subjects of a newly reflected ancestor suffix from the captured committed prefix.
+    /// The entries of a newly reflected ancestor suffix in the captured committed prefix.
     /// The upper bound must name an entry in that prefix, even if a later refresh has advanced the capture.
     #[allow(clippy::indexing_slicing, reason = "Each bound is a cut that a search of the same slice returned.")]
+    pub fn inherited_positions(&self, issuer: Uuid, after: Option<u64>, through: u64) -> Result<Vec<u64>> {
+        let cache = self.cache.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let ledger = cache.ledgers.get(&issuer).filter(|_| issuer != self.own)
+            .ok_or_else(|| corrupt("The inherited erase suffix names an uncaptured ancestor ledger"))?;
+        if ledger.retired.is_some_and(|retired| Some(retired) > after) {
+            return Err(retirement::erase_retired());
+        }
+        let end = ledger.positions.binary_search(&through)
+            .map_err(|_| corrupt("The inherited erase suffix ends outside the captured ledger prefix"))? + 1;
+        let start = ledger.positions[..end].partition_point(|position| Some(*position) <= after);
+        Ok(ledger.positions[start..end].to_vec())
+    }
+
+    /// Reads the exact subjects of the entries that [`Self::inherited_positions`] names.
     pub async fn inherited_subjects(
         &self, issuer: Uuid, after: Option<u64>, through: u64,
     ) -> Result<Vec<ErasedSubjects>> {
-        let positions = {
-            let cache = self.cache.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-            let ledger = cache.ledgers.get(&issuer).filter(|_| issuer != self.own)
-                .ok_or_else(|| corrupt("The inherited erase suffix names an uncaptured ancestor ledger"))?;
-            if ledger.retired.is_some_and(|retired| Some(retired) > after) {
-                return Err(retirement::erase_retired());
-            }
-            let end = ledger.positions.binary_search(&through)
-                .map_err(|_| corrupt("The inherited erase suffix ends outside the captured ledger prefix"))? + 1;
-            let start = ledger.positions[..end].partition_point(|position| Some(*position) <= after);
-            ledger.positions[start..end].to_vec()
-        };
+        let positions = self.inherited_positions(issuer, after, through)?;
         let mut suffix = Vec::with_capacity(positions.len());
         for position in positions {
             let (_, entry_subjects) = subjects(self.store.as_ref(), &self.domain, issuer, position).await?;

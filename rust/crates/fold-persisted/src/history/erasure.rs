@@ -63,6 +63,7 @@ impl Erasure {
     /// above the floor may still be replayed, so its entry stays: the compaction never removes an entry at or above the
     /// floor, and the ledger is bounded by the history the head retains.
     pub(crate) fn compact_settlements(&mut self, floor: Timestamp) {
+        if floor == Timestamp::MIN { return; }
         if self.settled_events.values().any(|(time, _)| *time < floor) {
             self.settled_events = std::mem::take(&mut self.settled_events).into_iter().filter(|(_, (time, _))| *time >= floor).collect();
         }
@@ -135,29 +136,30 @@ impl MaskedRow {
 }
 
 impl DbHead {
-    /// Settles the expiry part of a payload-free inherited mask at the owner of the source cell.
-    /// `erased_at` is the original admission time of the ancestor erase that reached this version.
-    /// The caller already authenticated `row` as the evidence of the reflected `ending` record. The settlement is admitted at
-    /// `applying`, the global coordinate the mask applies at, never at this owner's data head, which an idle owner leaves
-    /// below it (SHARD-v2 V11, R70).
-    pub fn settle_inherited_expiry(
-        &self, shard: u32, ending: u64, erased_at: Timestamp, row: &MaskedRow, applying: Cut,
-        floor: Timestamp,
-    ) -> Result<Self> {
-        if row.deadline.is_none_or(|deadline| deadline > erased_at.0)
-            || self.table(&row.table).map(|definition| definition.generation) != Some(row.generation)
-        {
-            return Ok(self.clone());
-        }
-        let owner = HOME_OWNER;
-        if owner != shard { return Ok(self.clone()); }
-
-        let database = self.head().basis.database_id();
+    /// Settles the rows that the inherited mask at version `at` ends into the totals that keep their counts, each event once.
+    /// `rows` is the evidence that the mask's record carries, so its author has judged which totals count each row.
+    /// The mask leaves the row cut where it is and hides the rows at every cut, so the counts are admitted at that cut: a read
+    /// at the head answers the same number before and after the mask. A row of an earlier generation of its table is in no
+    /// section of this head.
+    pub fn settle_masked_rows(&self, at: Version, rows: &[MaskedRow], floor: Timestamp) -> Result<Self> {
+        if rows.is_empty() { return Ok(self.clone()); }
+        let applying = self.head();
         let mut next = self.clone();
-        for &projection in row.projections.iter().filter(|projection| Projection::is_expiry_folded_count(projection)) {
-            let event = row.event(database, ending, owner, projection);
-            next = next.settle_kept_event_at(&event, applying, floor)?;
+        for row in rows {
+            if self.table(&row.table).map(|definition| definition.generation) != Some(row.generation) { continue; }
+            for &projection in &row.projections {
+                let event = row.event(applying.basis.database_id(), at.0, HOME_OWNER, projection);
+                next = match row.group(&projection) {
+                    Some(grouped) => {
+                        let live = !grouped.expiry_folded || event.unexpired_at(applying.system_time.0);
+                        let carry = grouped.group.contribution(projection, !live);
+                        next.settle_grouped_contribution(&event, &carry, applying, Timestamp::MIN, live)?
+                    }
+                    None => next.settle_kept_event_at(&event, applying, Timestamp::MIN)?,
+                };
+            }
         }
+        next.index_mut().erasure.compact_settlements(floor);
         Ok(next)
     }
 
@@ -627,47 +629,52 @@ mod tests {
     }
 
     #[test]
-    fn an_inherited_expiry_carry_uses_the_original_erase_time_and_the_home_ordinal() {
-        use rtdb_format::log_record::scope::{PlaceRange};
-        use rtdb_index::projection::{Kind, Ordered};
-        use rtdb_value::cell::Cell;
+    fn an_inherited_mask_settles_each_row_once_at_the_unchanged_row_cut() {
+        use rtdb_index::{kept_total::KeptGroup, projection::{Kind, Ordered}};
+        use rtdb_value::{cell::Cell, index_key::{ordered_field, ordered_place, FieldValue}};
 
         let table = TableRef::new("app", "events");
-        let projection = |kind| Projection {
-            kind: Kind::Ordered(kind), filters: vec![], partitions: vec![], sums: vec![], typed_recipe: None,
+        let projection = |group_by: Vec<String>, folds| Projection {
+            kind: Kind::Ordered(if folds { Ordered::ExpiryFoldedTotal { group_by, keeps_erased: true } } else { Ordered::KeptTotal { group_by } }),
+            filters: vec![], partitions: vec![], sums: vec![], typed_recipe: None,
         }.identity();
-        let folded = projection(Ordered::ExpiryFoldedTotal { group_by: vec![], keeps_erased: true });
-        let drops_expiry = projection(Ordered::KeptTotal { group_by: vec![] });
-        let cell = 1u64 << 32;
+        let (folded, kept) = (projection(vec![], true), projection(vec![], false));
+        let (folded_groups, kept_groups) = (projection(vec!["kind".into()], true), projection(vec!["kind".into()], false));
         let meta = erase(&DbHead::genesis(INC), 5, 120)
             .define(table.clone(), crate::meta::BranchTable::default(), Timestamp::MIN).unwrap();
         let generation = meta.table(&table).unwrap().generation;
-        let mut iid = [7; 16];
-        iid[..8].copy_from_slice(&cell.to_be_bytes());
-        let row = MaskedRow {
-            table: table.clone(), generation, place: b"one".to_vec(), cell: Cell::At(cell), row: iid,
-            version: (80, 3, 2), deadline: Some(100), projections: vec![folded, drops_expiry], groups: Vec::new(),
+        let mut key = ordered_place(b"one");
+        assert!(ordered_field(&FieldValue::Int64(7), &mut key));
+        let group = |projection, expiry_folded| MaskedGroup {
+            projection, expiry_folded, group: KeptGroup::new(key.clone(), vec![]).unwrap(),
         };
-        let count = |head: &DbHead, identity| head.kept_erased_total(
-            &SectionKey { table: table.clone(), generation, identity }, &row.place, (Timestamp::MAX, u64::MAX), Timestamp::MAX,
-        ).unwrap().count;
-        // SHARD-v2 R70: the mask applies at its global record (version 7, time 130), above this idle owner's data head (6, 120).
-        let applying = Cut { basis: Basis::new(INC, 7), system_time: Timestamp(130) };
-        let early = meta.settle_inherited_expiry(HOME_OWNER, 7, Timestamp(99), &row, applying, Timestamp::MIN).unwrap();
-        assert_eq!(count(&early, folded), 0);
-        let foreign = meta.settle_inherited_expiry(1, 7, Timestamp(100), &row, applying, Timestamp::MIN).unwrap();
-        assert_eq!(count(&foreign, folded), 0);
-        let settled = meta.settle_inherited_expiry(HOME_OWNER, 7, Timestamp(100), &row, applying, Timestamp::MIN).unwrap();
-        assert_eq!(count(&settled, folded), 1);
-        assert_eq!(count(&settled, drops_expiry), 0);
-        let replayed = settled.settle_inherited_expiry(HOME_OWNER, 7, Timestamp(100), &row, applying, Timestamp::MIN).unwrap();
-        assert_eq!(count(&replayed, folded), 1);
-        let section = SectionKey { table: table.clone(), generation, identity: folded };
-        let at = |head: &DbHead, through: (Timestamp, u64)| head.kept_erased_total(&section, &row.place, through, Timestamp::MAX).unwrap().count;
-        assert_eq!(at(&settled, (Timestamp(120), 6)), 0, "a read at the owner's data head, below the mask, sees no settlement");
-        assert_eq!(at(&settled, (Timestamp(130), 7)), 1, "a read at the mask's applying coordinate sees it");
-        assert_eq!(settled.kept_event_admitted_at(&row.event(INC, 7, HOME_OWNER, folded)), Some((Timestamp(130), 7)),
-            "the settle-once ledger names the applying coordinate, not the data head's");
+        let row = |iid, deadline, projections: &[[u8; 32]], groups| MaskedRow {
+            table: table.clone(), generation, place: b"one".to_vec(), cell: Cell::Home, row: [iid; 16],
+            version: (80, 3, 2), deadline, projections: projections.to_vec(), groups,
+        };
+        // The second row was alive at the erase and expired before this head's cut, the third had expired by the erase.
+        let rows = [
+            row(1, None, &[folded, kept, folded_groups, kept_groups], vec![group(folded_groups, true), group(kept_groups, false)]),
+            row(2, Some(110), &[folded, kept, folded_groups, kept_groups], vec![group(folded_groups, true), group(kept_groups, false)]),
+            row(3, Some(90), &[folded, folded_groups], vec![group(folded_groups, true)]),
+            MaskedRow { generation: generation + 1, ..row(4, None, &[folded, kept], vec![]) },
+        ];
+        let cut = meta.head();
+        let through = (cut.system_time, cut.basis.position());
+        let section = |identity| SectionKey { table: table.clone(), generation, identity };
+        let counts = |head: &DbHead| [
+            head.kept_erased_total(&section(folded), b"one", through, Timestamp::MAX).unwrap().count as i128,
+            head.kept_erased_total(&section(kept), b"one", through, Timestamp::MAX).unwrap().count as i128,
+            head.grouped_carries_at(&section(folded_groups), &key, cut, Timestamp::MAX, 0).unwrap().0.rows,
+            head.grouped_carries_at(&section(kept_groups), &key, cut, Timestamp::MAX, 0).unwrap().0.rows,
+        ];
+        let settled = meta.settle_masked_rows(Version(7), &rows, Timestamp::MIN).unwrap();
+        assert_eq!(settled.head(), cut);
+        assert_eq!(counts(&settled), [3, 2, 3, 2]);
+        let again = settled.settle_masked_rows(Version(9), &rows, Timestamp::MIN).unwrap();
+        assert_eq!(counts(&again), counts(&settled), "a second mask over the same rows counts nothing");
+        assert_eq!(counts(&meta.settle_masked_rows(Version(7), &[], Timestamp::MIN).unwrap()), [0; 4]);
+        settled.snapshots().unwrap();
     }
 
     #[test]

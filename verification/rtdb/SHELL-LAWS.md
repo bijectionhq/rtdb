@@ -6777,3 +6777,4 @@ No writer changes an anchor and no head holds one. `effect_of` in `rtdb-tx` refu
 | Prior law | What enforces it now |
 | --- | --- |
 | `hosted-history-basis`: the loop over the restores in "AsOf refuses the signed open interval before using the observed Head" | The contract of `surviving_span` in the Verus area `time_span`. The shell law keeps the call and the refusal. |
+| `kept-settlement` / An inherited expiry carry uses its original erase time and settles once on Home | The laws `the rows of an inherited mask settle once each at the unchanged row cut` and `a masked row counts where it did at its erase: alive then in the totals that keep erased rows, expired then in those that fold` of `kept-settlement`. |

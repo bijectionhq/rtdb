@@ -20,8 +20,8 @@ const MASK: RecordReader = RecordReader::new(crate::errors::FOLD_INVALID_SECTION
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct LineageMask {
     pub erases: Vec<(DatabaseId, Version)>,
-    /// The counted rows the erases end, captured payload-free at their owners before the mask applied (SHARD-v2 R44). Additive:
-    /// empty at one shard and in a record written before it.
+    /// The rows the erases end whose counts a total keeps, captured payload-free before the mask applied (SHARD-v2 R44).
+    /// A record can carry none although it ended such rows: it then settles nothing.
     pub rows: Vec<MaskedRow>,
     /// The erase marks of the rows the erases name, which every owner retires from the text sources it holds when the record
     /// folds (SHARD-v2 R57 §3.1, R51): no owner can read the ancestor's ledger at a replay. Additive: empty at one shard, where

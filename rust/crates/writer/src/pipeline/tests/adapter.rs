@@ -648,17 +648,81 @@ async fn an_inherited_exact_mask_captures_the_source_deadline_and_every_kept_tot
     let head = writer.head();
     let table = definition.table.table_ref();
     let iid = head.snapshot().row_iid(&table, &EntityId::Binary(adapter_key(b"source")), None).unwrap();
-    let row = head.row_lookup(&writer.buffers(), &table, iid, &rtdb_tx::typed::cells::StoredGroups).await.unwrap().unwrap();
+    let looked = head.row_lookup(&writer.buffers(), &table, iid, Timestamp(1_500), &rtdb_tx::typed::cells::StoredGroups).await.unwrap();
+    let rtdb_fold_persisted::head::RowEvidence::Held(row) = looked else { panic!("expected the row, got {looked:?}") };
     let mut parent = LineageErasures::default();
-    parent.erase_version(&table, iid, EraseMark { time: Timestamp(row.version.0), version: row.version.1, ordinal: row.version.2 }, (Timestamp(2_000), 0));
+    parent.erase_version(&table, iid, EraseMark { time: Timestamp(row.version.0), version: row.version.1, ordinal: row.version.2 }, (Timestamp(1_500), 0));
     let mut masks = LineageErasures::default();
     masks.extend_inherited(&parent);
-    let evidence = head.capture_masked_rows(&writer.buffers(), &masks, &rtdb_tx::typed::cells::StoredGroups).await.unwrap();
-    let [ended] = evidence.as_slice() else { panic!("expected one ending, got {evidence:?}"); };
+    let evidence = head.capture_masked_rows(&writer.buffers(), &masks, &rtdb_tx::typed::cells::StoredGroups, 1).await.unwrap();
+    assert_eq!((evidence.gone, evidence.unread), (0, 0));
+    let full = head.capture_masked_rows(&writer.buffers(), &masks, &rtdb_tx::typed::cells::StoredGroups, 0).await.unwrap();
+    assert_eq!((full.rows.len(), full.unread), (0, 1));
+    let [ended] = evidence.rows.as_slice() else { panic!("expected one ending, got {evidence:?}"); };
     assert_eq!((ended.row, ended.version, ended.deadline), (iid.0, row.version, Some(2_000)));
     let generation = head.meta.table(&table).unwrap().generation;
     let identity = |name| rtdb_typed::index_projection::section_key(&target, name, generation).unwrap().identity;
     assert_eq!(ended.projections, [identity("events"), identity("building")]);
+    let late = head.row_lookup(&writer.buffers(), &table, iid, Timestamp(2_000), &rtdb_tx::typed::cells::StoredGroups).await.unwrap();
+    let rtdb_fold_persisted::head::RowEvidence::Held(late) = late else { panic!("expected the row, got {late:?}") };
+    assert_eq!(late.projections, [identity("events")], "a row that expired before the erase counts only where expired rows do");
+}
+
+/// erasure.allium, index.allium: a total that keeps the count of a row gives the same number in the database that erases the
+/// row and in a fork that inherited it. The erase reaches a live row, an expired one and one that the fork wrote again. (Unrun.)
+#[tokio::test(start_paused = true)]
+async fn a_forks_kept_totals_equal_its_parents_after_the_parents_erase() {
+    use rtdb_fold_persisted::persisted::history::ForkFrom;
+    use rtdb_typed::model::{IndexDef, IndexKind, OnExpire};
+    use rtdb_value::timestamp::Timestamp;
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut parent = cell.writer(DATABASE, 1).await;
+    let epoch = parent.writes().adapter_writer().await.unwrap().epoch;
+    cell.at(1_000);
+    let mut definition = adapter_definition();
+    definition.expires = true;
+    let total = |name: &str, keeps_erased, on_expire| IndexDef { name: name.into(), kind: IndexKind::Total {
+        group_by: vec![], sums: vec![], keeps_erased, overflow: Default::default(), on_expire, bound: None,
+    } };
+    definition.indexes.extend([
+        total("kept", true, OnExpire::Drop), total("folded", false, OnExpire::Fold), total("both", true, OnExpire::Fold),
+    ]);
+    let row = |id: &[u8], unit: &[u8], expires| {
+        let adapter::Mutation::Put { table, mut row } = put_unit(id, b"row", unit) else { unreachable!() };
+        row.expires = Some(adapter::Instant::At(expires));
+        adapter::Mutation::Put { table, row }
+    };
+    let write = submission(&cell, &parent, 1, vec![], vec![
+        adapter::Mutation::Define(definition.clone()),
+        row(b"live", UNIT, 90_000), row(b"expired", UNIT, 1_800), row(b"rewritten", UNIT, 90_000),
+    ]);
+    assert!(matches!(submit(&mut parent, epoch, write).await.adapter, Some(Evidence::Applied { .. })));
+    let (mut child, child_epoch) = forked_writer(&cell, &mut parent, CHILD, ForkFrom::Head).await;
+    cell.at(1_500);
+    let again = submission(&cell, &child, 2, vec![], vec![row(b"rewritten", b"other", 90_000)]);
+    assert!(matches!(submit(&mut child, child_epoch, again).await.adapter, Some(Evidence::Applied { .. })));
+
+    let kept = |head: &rtdb_fold_persisted::head::HeadState| {
+        let generation = head.meta.table(&definition.table.table_ref()).unwrap().generation;
+        let through = (head.cut().system_time, head.cut().basis.position());
+        ["kept", "folded", "both"].map(|name| {
+            let key = rtdb_typed::index_projection::section_key(&definition, name, generation).unwrap();
+            head.meta.kept_erased_total(&key, ADAPTER_PLACE, through, Timestamp::MAX).unwrap().count
+        })
+    };
+    end_idle_hold(&child).await;
+    cell.at(2_000);
+    let erase = submission(&cell, &parent, 42, vec![], vec![erase_unit(UNIT)]);
+    assert!(matches!(submit(&mut parent, epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
+    assert_eq!((kept(&parent.head()), stored_rows(&parent).await.len()), ([2, 1, 3], 0));
+
+    assert_eq!(kept(&child.head()), [0; 3]);
+    assert!(child.apply_lineage_masks().await.unwrap());
+    assert_eq!((kept(&child.head()), stored_rows(&child).await.len()), ([1, 1, 2], 1), "the row that the fork wrote counts as its own");
+    assert!(!child.apply_lineage_masks().await.unwrap());
+    assert_eq!(kept(&cell.reader(CHILD).await.head()), [1, 1, 2], "a replay settles the same rows once");
 }
 
 #[tokio::test]
