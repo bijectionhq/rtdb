@@ -45,23 +45,11 @@ pub proof fn number_order(a: Seq<u8>, b: Seq<u8>)
             assert(lex::shared(a, b, end));
             if a[end] == b[end] { assert(a =~= b); } else { lex::first_difference(a, b, end); }
         } else if lex::before(x, y) {
-            extended(a, b);
+            lex::before_extends(a, b);
         } else {
-            extended(b, a);
+            lex::before_extends(b, a);
         }
     }
-}
-
-/// The order of all bytes but the last decides.
-proof fn extended(a: Seq<u8>, b: Seq<u8>)
-    requires a.len() == b.len(), a.len() > 0, lex::before(a.drop_last(), b.drop_last()),
-    ensures lex::before(a, b),
-{
-    let (x, y) = (a.drop_last(), b.drop_last());
-    let i = choose|i: int| #[trigger] lex::shared(x, y, i) && lex::smaller(x, y, i);
-    assert forall|n: int| 0 <= n < i implies a[n] == b[n] by { assert(x[n] == y[n]); }
-    assert(x[i] == a[i] && y[i] == b[i]);
-    assert(lex::shared(a, b, i) && lex::smaller(a, b, i));
 }
 
 }

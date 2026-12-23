@@ -61,7 +61,7 @@ use logkeeper_contract::{
 };
 use rtdb_log::{Witnessed, fork_child};
 use rtdb_reclaim_ledger::collection::RootRegister;
-use rtdb_value::schema::Schema as _;
+use rtdb_value::{decimal20, ordered_hex::parse_hex_bytes, schema::Schema as _};
 use {rtdb_value::{coord::Version, error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_value::hash::Digest, rtdb_catalog::publish::RootPublish};
 use rtdb_keys::family_head::recovery::{family_state::FamilyEraseEffect, image::{AppliedClosure, CertifiedImage, ImageBinding}};
 use uuid::Uuid;
@@ -1321,33 +1321,11 @@ fn named_root(db: Uuid, key: &ObjectKey) -> Option<(Lsn, Option<[u8; 32]>)> {
     let (publisher, name) = suffix.split_once('/')?;
     let copy = name == rtdb_unit_store::passthrough::BIRTH_COPY_NAME;
     let (catalog, digest) = if copy { ("", "") } else { name.split_once('-')? };
-    if position.len() != 20 || !position.bytes().all(|b| b.is_ascii_digit())
-        || publisher.len() != 20 || !publisher.bytes().all(|b| b.is_ascii_digit())
-    {
-        return None;
-    }
-    // A twenty-digit overflow would sort ahead of every possible writer.
-    publisher.parse::<u64>().ok()?;
-    if copy { return position.bytes().all(|b| b == b'0').then_some((Lsn(0), None)); }
-    lower_hex_digest(digest)?;
-    Some((Lsn(position.parse().ok()?), Some(lower_hex_digest(catalog)?)))
-}
-
-fn lower_hex_digest(text: &str) -> Option<[u8; 32]> {
-    let nibble = |b: u8| match b {
-        b'0'..=b'9' => Some(b - b'0'),
-        b'a'..=b'f' => Some(b - b'a' + 10),
-        _ => None,
-    };
-    if text.len() != 64 {
-        return None;
-    }
-    let mut digest = [0; 32];
-    let (pairs, _) = text.as_bytes().as_chunks::<2>();
-    for (byte, &[high, low]) in digest.iter_mut().zip(pairs) {
-        *byte = nibble(high)? << 4 | nibble(low)?;
-    }
-    Some(digest)
+    let position = decimal20::parse(position.as_bytes())?;
+    decimal20::parse(publisher.as_bytes())?;
+    if copy { return (position == 0).then_some((Lsn(0), None)); }
+    parse_hex_bytes::<32>(digest)?;
+    Some((Lsn(position), Some(parse_hex_bytes(catalog)?)))
 }
 
 /// How a by-position lookup names the root object it wants: the digest of its root bytes, which a `Checkpoint` names,

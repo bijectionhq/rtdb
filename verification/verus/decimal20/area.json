@@ -1,0 +1,56 @@
+{
+  "summary": "A number of twenty decimal digits in the name of a stored object. parse accepts exactly the digits of a 64-bit number, one number has one spelling, and a store that lists objects by name lists them by the number that their names begin with.",
+  "caller_sources": [
+    "rust/crates/fold-persisted/src/durable_roots.rs",
+    "rust/crates/unit-store/src/publication/claims.rs",
+    "rust/crates/reclaim-ledger/src/collection.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::decimal20::room": "rust/crates/value/src/decimal20.rs",
+    "proof::decimal20::extent_is_positive": "rust/crates/value/src/decimal20.rs",
+    "proof::decimal20::number_order": "rust/crates/value/src/decimal20.rs",
+    "proof::decimal20::parse": "rust/crates/value/src/decimal20.rs",
+    "proof::lex::before_extends": "rust/crates/value/src/lex.rs",
+    "proof::laws::the_rest_of_a_name_follows": "verification/verus/decimal20/laws.rs",
+    "proof::laws::a_listing_by_name_is_a_listing_by_position": "verification/verus/decimal20/laws.rs"
+  },
+  "controls": {
+    "a_position_beyond_the_range_wraps": {
+      "defect": "A name beyond 64 bits is read as a low position.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/decimal20.rs",
+          "find": "if value <= u64::MAX as u128 { Some(value as u64) } else { None }",
+          "replace": "Some(value as u64)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/decimal20.rs",
+          "function": "parse",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_letter_is_a_digit": {
+      "defect": "A sign or a letter is read as a digit.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/decimal20.rs",
+          "find": "if byte < b'0' || b'9' < byte {",
+          "replace": "if byte < b'0' || b'z' < byte {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/decimal20.rs",
+          "function": "parse",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    }
+  }
+}

@@ -90,6 +90,8 @@
     "proof::fixed::same": "rust/crates/value/src/ordered_hex/fixed.rs",
     "proof::fixed::encode": "rust/crates/value/src/ordered_hex/fixed.rs",
     "proof::fixed::decode": "rust/crates/value/src/ordered_hex/fixed.rs",
+    "proof::fixed::digit_of": "rust/crates/value/src/ordered_hex/fixed.rs",
+    "proof::fixed::decode_bytes": "rust/crates/value/src/ordered_hex/fixed.rs",
     "proof::names::component": "verification/verus/page_reach/names.rs",
     "proof::names::canonical": "verification/verus/page_reach/names.rs",
     "proof::visits::one": "verification/verus/page_reach/visits.rs",
@@ -212,6 +214,23 @@
     "proof::owned::one_owner": "verification/verus/page_reach/owned.rs"
   },
   "controls": {
+    "a_capital_digit_spells_a_digest": {
+      "defect": "One digest has two names, so a name does not say which object it is.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/ordered_hex/fixed.rs",
+          "find": "    if b'0' <= byte && byte <= b'9' {\n        Some(byte - b'0')\n    } else if",
+          "replace": "    if b'0' <= byte && byte <= b'9' {\n        Some(byte - b'0')\n    } else if b'A' <= byte && byte <= b'F' {\n        Some(byte - b'A' + 10)\n    } else if"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/ordered_hex/fixed.rs",
+          "function": "digit_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_place_is_the_other_reading": {
       "defect": "Date two readings by the second of them.",
       "mutate": [
@@ -1951,8 +1970,8 @@
       "mutate": [
         {
           "file": "rust/crates/value/src/ordered_hex/fixed.rs",
-          "find": "            return None;\n        };",
-          "replace": "            return Some(0);\n        };"
+          "find": "proof! { assert(!valid(text@[i as int])); }\n            return None;",
+          "replace": "proof! { assert(!valid(text@[i as int])); }\n            return Some(0);"
         }
       ],
       "expect": [

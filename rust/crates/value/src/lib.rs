@@ -31,6 +31,8 @@ pub mod decimal_float;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 pub mod decimal_order;
 pub mod decimal_text;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+pub mod decimal20;
 pub mod ending;
 pub mod epoch_timestamp;
 pub mod epochs;

@@ -57,6 +57,18 @@ pub proof fn transitive(a: Seq<u8>, b: Seq<u8>, c: Seq<u8>)
     assert(smaller(a, c, k));
 }
 
+/// The order of all bytes but the last decides.
+pub proof fn before_extends(a: Seq<u8>, b: Seq<u8>)
+    requires a.len() == b.len(), a.len() > 0, before(a.drop_last(), b.drop_last()),
+    ensures before(a, b),
+{
+    let (x, y) = (a.drop_last(), b.drop_last());
+    let i = choose|i: int| #[trigger] shared(x, y, i) && smaller(x, y, i);
+    assert forall|n: int| 0 <= n < i implies a[n] == b[n] by { assert(x[n] == y[n]); }
+    assert(x[i] == a[i] && y[i] == b[i]);
+    assert(shared(a, b, i) && smaller(a, b, i));
+}
+
 proof fn compare_at(a: Seq<u8>, b: Seq<u8>, i: int)
     requires shared(a, b, i),
     ensures

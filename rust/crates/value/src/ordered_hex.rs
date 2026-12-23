@@ -29,6 +29,11 @@ pub fn parse_u64_hex16(text: &str) -> Option<u64> {
     fixed::decode(text.as_bytes())
 }
 
+/// The `N` bytes that [`hex_bytes`] writes as `text`. A capital digit, a sign or another length is refused.
+pub fn parse_hex_bytes<const N: usize>(text: &str) -> Option<[u8; N]> {
+    fixed::decode_bytes(text.as_bytes())
+}
+
 pub fn parse_lex_hex(value: &str) -> Result<u64> {
     let Some((length, digits)) = value.split_at_checked(1).filter(|_| value.bytes().all(|byte| byte.is_ascii_hexdigit())) else {
         return Err(invalid_storage_key(value));
@@ -46,4 +51,19 @@ pub fn parse_lex_hex(value: &str) -> Result<u64> {
 
 pub fn invalid_storage_key(value: &str) -> Anomaly {
     Anomaly::from_code(crate::errors::INVALID_KEY, format!("Invalid storage key: {value}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bytes_have_one_spelling() {
+        let bytes = [0x00, 0x0a, 0x9f, 0xff];
+        assert_eq!(parse_hex_bytes(&hex_bytes(&bytes)), Some(bytes));
+        for text in ["", "000a9f", "000a9fff0", "000A9fff", "00+a9fff", "000a9ffg"] {
+            assert_eq!(parse_hex_bytes::<4>(text), None, "{text}");
+        }
+        assert_eq!(parse_hex_bytes::<0>(""), Some([]));
+    }
 }

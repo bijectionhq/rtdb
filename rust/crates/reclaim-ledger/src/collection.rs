@@ -84,29 +84,11 @@ pub fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
-fn unhex<const N: usize>(text: &str) -> Option<[u8; N]> {
-    if text.len() != 2 * N {
-        return None;
-    }
-    let mut bytes = [0u8; N];
-    for (index, byte) in bytes.iter_mut().enumerate() {
-        *byte = u8::from_str_radix(text.get(2 * index..2 * index + 2)?, 16).ok()?;
-    }
-    Some(bytes)
-}
-
 fn parse_simple_uuid(text: &str) -> Option<Uuid> {
     if text.len() != 32 || !text.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()) {
         return None;
     }
     Uuid::try_parse(text).ok()
-}
-
-fn parse_u64_dec20(text: &str) -> Option<u64> {
-    if text.len() != 20 || !text.bytes().all(|b| b.is_ascii_digit()) {
-        return None;
-    }
-    text.parse().ok()
 }
 
 fn bad_key(key: &ObjectKey, detail: &str) -> Anomaly {
@@ -211,11 +193,8 @@ impl CollectionKey {
                 }
                 let database = parse_simple_uuid(db_seg).ok_or_else(|| bad_key(key, "invalid retirement database"))?;
                 let (at_seg, root_seg) = name_seg.split_once('-').ok_or_else(|| bad_key(key, "missing retirement root digest"))?;
-                let at = parse_u64_dec20(at_seg).ok_or_else(|| bad_key(key, "invalid retirement position"))?;
-                if root_seg.bytes().any(|b| b.is_ascii_uppercase()) {
-                    return Err(bad_key(key, "uppercase hex in retirement root digest"));
-                }
-                let root = unhex::<32>(root_seg).ok_or_else(|| bad_key(key, "invalid retirement root digest"))?;
+                let at = rtdb_value::decimal20::parse(at_seg.as_bytes()).ok_or_else(|| bad_key(key, "invalid retirement position"))?;
+                let root = rtdb_value::ordered_hex::parse_hex_bytes::<32>(root_seg).ok_or_else(|| bad_key(key, "invalid retirement root digest"))?;
                 Self::Retirement { database, identity: (at, root) }
             }
             "segment-drops" => {

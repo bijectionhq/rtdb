@@ -3,7 +3,7 @@
 use bytes::Bytes;
 use rtdb_blob::{ObjectKey, error::{Error, Result}};
 use rtdb_keys::names::{KeyringId, LineageId};
-use rtdb_value::{coord::{Version, WriterEpoch}, ordered_hex::{Hex16, hex_bytes as hex, parse_u64_hex16}};
+use rtdb_value::{coord::{Version, WriterEpoch}, decimal20, ordered_hex::{Hex16, hex_bytes as hex, parse_hex_bytes, parse_u64_hex16}};
 use uuid::Uuid;
 
 use crate::{passthrough::Passthrough, unit_name::exclusive_database, unit_store::UnitStore};
@@ -46,16 +46,16 @@ impl Claimant {
                 return None;
             };
             return Some(Self::WriterEpoch {
-                epoch: WriterEpoch(parse_u64_dec20(epoch)?),
-                projected: Version(parse_u64_dec20(projected)?),
-                expires: parse_u64_dec20(expires)?,
+                epoch: WriterEpoch(decimal20::parse(epoch.as_bytes())?),
+                projected: Version(decimal20::parse(projected.as_bytes())?),
+                expires: decimal20::parse(expires.as_bytes())?,
             });
         }
         if let Some(rest) = text.strip_prefix("log-tail.") {
             let (position, projected) = rest.split_once('.')?;
             return Some(Self::LogTail {
-                position: parse_u64_dec20(position)?,
-                projected: Version(parse_u64_dec20(projected)?),
+                position: decimal20::parse(position.as_bytes())?,
+                projected: Version(decimal20::parse(projected.as_bytes())?),
             });
         }
         if let Some(rest) = text.strip_prefix("rewrite.") {
@@ -69,7 +69,7 @@ impl Claimant {
             return Some(Self::EraseJob {
                 issuer: parse_simple_uuid(issuer)?,
                 position: parse_u64_hex16(position)?,
-                expires: parse_u64_dec20(expires)?,
+                expires: decimal20::parse(expires.as_bytes())?,
             });
         }
         None
@@ -90,24 +90,10 @@ fn parse_ring(text: &str) -> Option<Option<KeyringId>> {
         return Some(None);
     }
     let (lineage, keyring) = text.split_once('.')?;
-    if lineage.bytes().any(|b| b.is_ascii_uppercase()) || keyring.bytes().any(|b| b.is_ascii_uppercase()) {
-        return None;
-    }
     Some(Some(KeyringId {
-        lineage: LineageId(unhex(lineage)?),
-        keyring: unhex(keyring)?,
+        lineage: LineageId(parse_hex_bytes(lineage)?),
+        keyring: parse_hex_bytes(keyring)?,
     }))
-}
-
-fn unhex<const N: usize>(text: &str) -> Option<[u8; N]> {
-    if text.len() != 2 * N {
-        return None;
-    }
-    let mut bytes = [0u8; N];
-    for (index, byte) in bytes.iter_mut().enumerate() {
-        *byte = u8::from_str_radix(text.get(2 * index..2 * index + 2)?, 16).ok()?;
-    }
-    Some(bytes)
 }
 
 fn parse_simple_uuid(text: &str) -> Option<Uuid> {
@@ -115,13 +101,6 @@ fn parse_simple_uuid(text: &str) -> Option<Uuid> {
         return None;
     }
     Uuid::try_parse(text).ok()
-}
-
-fn parse_u64_dec20(text: &str) -> Option<u64> {
-    if text.len() != 20 || !text.bytes().all(|b| b.is_ascii_digit()) {
-        return None;
-    }
-    text.parse().ok()
 }
 
 /// Proof ticket returned by the create-only publication claim write.

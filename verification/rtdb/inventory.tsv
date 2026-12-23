@@ -4054,6 +4054,14 @@ verification/verus/feed_hold/laws.rs	-	verus	keep	r-w1-core	No page is read unde
 verification/verus/feed_hold/laws.rs	feed_hold	verus	keep	r-w1-core	No page is read under a named hold below what the hold keeps, or after another enrollment took its name [rtdb-database]	design	active
 verification/verus/feed_hold/proof.rs	-	verus	keep	r-w1-core	No page is read under a named hold below what the hold keeps, or after another enrollment took its name [rtdb-database]	design	active
 verification/verus/feed_hold/proof.rs	feed_hold	verus	keep	r-w1-core	No page is read under a named hold below what the hold keeps, or after another enrollment took its name [rtdb-database]	design	active
+rust/crates/value/src/decimal20.rs	decimal20	verus	keep	r-w2-fold	twenty decimal digits in the name of a stored object spell one number, and the names are listed in the order of the numbers	design	active
+rust/crates/value/src/lex.rs	decimal20	verus	keep	r-w2-fold	twenty decimal digits in the name of a stored object spell one number, and the names are listed in the order of the numbers	design	active
+verification/verus/decimal20/area.json	-	verus	keep	r-w2-fold	twenty decimal digits in the name of a stored object spell one number, and the names are listed in the order of the numbers	design	active
+verification/verus/decimal20/area.json	decimal20	verus	keep	r-w2-fold	twenty decimal digits in the name of a stored object spell one number, and the names are listed in the order of the numbers	design	active
+verification/verus/decimal20/laws.rs	-	verus	keep	r-w2-fold	twenty decimal digits in the name of a stored object spell one number, and the names are listed in the order of the numbers	design	active
+verification/verus/decimal20/laws.rs	decimal20	verus	keep	r-w2-fold	twenty decimal digits in the name of a stored object spell one number, and the names are listed in the order of the numbers	design	active
+verification/verus/decimal20/proof.rs	-	verus	keep	r-w2-fold	twenty decimal digits in the name of a stored object spell one number, and the names are listed in the order of the numbers	design	active
+verification/verus/decimal20/proof.rs	decimal20	verus	keep	r-w2-fold	twenty decimal digits in the name of a stored object spell one number, and the names are listed in the order of the numbers	design	active
 rust/crates/typed/src/fence/mark.rs	fence_mark	verus	keep	r-w1-core	How the mark of one fence moves	design	active
 verification/verus/fence_mark/area.json	-	verus	keep	r-w1-core	How the mark of one fence moves	design	active
 verification/verus/fence_mark/area.json	fence_mark	verus	keep	r-w1-core	How the mark of one fence moves	design	active

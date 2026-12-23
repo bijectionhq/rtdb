@@ -258,11 +258,7 @@ pub fn decode(text: &[u8]) -> Option<u64> {
     ))]
     while i < 16 {
         let byte = text[i];
-        let digit = if b'0' <= byte && byte <= b'9' {
-            byte - b'0'
-        } else if b'a' <= byte && byte <= b'f' {
-            byte - b'a' + 10
-        } else {
+        let Some(digit) = digit_of(byte) else {
             #[cfg(verus_keep_ghost)]
             proof! { assert(!valid(text@[i as int])); }
             return None;
@@ -278,4 +274,69 @@ pub fn decode(text: &[u8]) -> Option<u64> {
         i += 1;
     }
     Some(value)
+}
+
+/// The value of one digit, or none for another byte.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures (out is Some) == valid(byte), out matches Some(digit) ==> digit < 16 && byte == ascii(digit as int),
+))]
+fn digit_of(byte: u8) -> Option<u8> {
+    if b'0' <= byte && byte <= b'9' {
+        Some(byte - b'0')
+    } else if b'a' <= byte && byte <= b'f' {
+        Some(byte - b'a' + 10)
+    } else {
+        None
+    }
+}
+
+/// The bytes that [`append`] wrote as `text`, or none where it writes no such text for `N` bytes.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        (out is Some) == (text@.len() == 2 * N && forall|i: int| 0 <= i < text@.len() ==> valid(#[trigger] text@[i])),
+        out matches Some(bytes) ==> text@ == hex(bytes@),
+))]
+pub fn decode_bytes<const N: usize>(text: &[u8]) -> Option<[u8; N]> {
+    if text.len() / 2 != N || text.len() % 2 != 0 { return None; }
+    let mut out = [0u8; N];
+    let mut i = 0usize;
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(text@.take(0) =~= hex(out@.take(0))); }
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            i <= N, text@.len() == 2 * N,
+            text@.take(2 * i as int) == hex(out@.take(i as int)),
+            forall|j: int| 0 <= j < 2 * i ==> valid(#[trigger] text@[j]),
+        decreases N - i,
+    ))]
+    while i < N {
+        let Some(high) = digit_of(text[2 * i]) else {
+            #[cfg(verus_keep_ghost)]
+            proof! { assert(!valid(text@[2 * i as int])); }
+            return None;
+        };
+        let Some(low) = digit_of(text[2 * i + 1]) else {
+            #[cfg(verus_keep_ghost)]
+            proof! { assert(!valid(text@[2 * i as int + 1])); }
+            return None;
+        };
+        #[cfg(verus_keep_ghost)]
+        proof_decl! { let ghost held = out@.take(i as int); }
+        out[i] = high * 16 + low;
+        i += 1;
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            let part = out@.take(i as int);
+            assert(part.drop_last() =~= held);
+            assert(part.last() == high * 16 + low);
+            assert(part.last() as int / 16 == high && part.last() as int % 16 == low);
+            assert(text@.take(2 * i as int) =~= text@.take(2 * i as int - 2).push(text@[2 * i as int - 2]).push(text@[2 * i as int - 1]));
+        }
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(text@.take(2 * i as int) =~= text@);
+        assert(out@.take(i as int) =~= out@);
+    }
+    Some(out)
 }

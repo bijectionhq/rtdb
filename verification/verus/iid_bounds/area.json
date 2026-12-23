@@ -50,7 +50,7 @@
     "proof::page_walk::leaves_out": "rust/crates/format/src/page_walk.rs",
     "proof::page_walk::walk": "rust/crates/format/src/page_walk.rs",
     "proof::iid_native::number_order": "rust/crates/format/src/iid_native.rs",
-    "proof::iid_native::extended": "rust/crates/format/src/iid_native.rs",
+    "proof::lex::before_extends": "rust/crates/value/src/lex.rs",
     "proof::iid_native::before": "rust/crates/format/src/iid_native.rs",
     "proof::page_ids::may_stand": "rust/crates/format/src/page_ids.rs",
     "proof::page_ids::joined": "rust/crates/format/src/page_ids.rs",
