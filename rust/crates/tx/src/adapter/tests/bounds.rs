@@ -137,11 +137,11 @@ fn key(max: u64, sum: &str) -> LedgerKey {
 }
 
 fn with_parent(view: &mut View, key: &LedgerKey, parent: &BoundRow) {
-    view.rows.insert((bound::bounds_table().table, key.parent_key()), vec![bound::parent_row(key, parent).unwrap()]);
+    view.rows.insert((bound::bounds_table().table, key.parent_key()), vec![bound::parent_row(key, parent).unwrap().into_row()]);
 }
 
 fn with_block(view: &mut View, key: &LedgerKey, owner: u64, block: &BlockRow) {
-    view.rows.insert((bound::bound_blocks_table().table, key.block_key(owner)), vec![bound::block_row(key, owner, block).unwrap()]);
+    view.rows.insert((bound::bound_blocks_table().table, key.block_key(owner)), vec![bound::block_row(key, owner, block).unwrap().into_row()]);
 }
 
 /// The parent and the blocks a batch's writes moved.
@@ -1140,7 +1140,7 @@ fn a_definition_begins_a_bound_on_existing_rows_only_once_they_are_all_counted()
 #[test]
 fn a_seed_that_is_not_declared_ends_its_generation() {
     let held = seeded(5, &[seat(b"a", 5)], Some(b"a"), true);
-    let end = vec![bound::end_row(&seats(), "charges", 3).unwrap()];
+    let end = vec![bound::end_row(&seats(), "charges", 3).unwrap().into_row()];
     let withdraw = Mutation::PrepareIndex {
         def: unbounded(5, "amount"), lease: rtdb_index::lifecycle::StageLease { owner: b"builder".to_vec(), expires_at_micros: 300 },
     };
@@ -1178,7 +1178,7 @@ fn ended(writes: &[Write]) -> Vec<Row> {
 }
 
 /// The end of the bound the views open with.
-fn opening_end() -> Vec<Row> { vec![bound::end_row(&seats(), "charges", 0).unwrap()] }
+fn opening_end() -> Vec<Row> { vec![bound::end_row(&seats(), "charges", 0).unwrap().into_row()] }
 
 fn drop_seats() -> Mutation { Mutation::DropTable { table: seats(), permit: [4; 32] } }
 

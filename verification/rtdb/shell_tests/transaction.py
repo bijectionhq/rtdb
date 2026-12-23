@@ -1454,10 +1454,10 @@ class TransactionShellTests(ShellCase):
     def test_lineage_attachment_mutants(self):
         for law, original, mutant in (
             ("LW the exact descendant witness precedes ordered closure and attachment",
-             "if attachment.is_none() {", "if true {"),
+             "if !attached {", "if true {"),
             ("LW adoption removes the corresponding subject record only when it creates a binding",
-             "emitted.push(Ended::Attachment.write(attachments.clone(), key));",
-             "let _ = key;"),
+             "if attached { emitted.push(binding.end_attachment()); }",
+             ""),
             ("LW replay requires the exact recorded anchor-owner verdict",
              "if recorded != expected { return Err(invalid_record()); }", "if false { return Err(invalid_record()); }"),
             ("LW embedded shares exact probe admission before recording evidence",
@@ -3816,8 +3816,8 @@ class TransactionShellTests(ShellCase):
         self.check_rejected_replacements(
             shell,
             "an ended bound leaves one row naming its generation, and none of its ledger rows is read or deleted (SHARD-v2 R59)",
-            "ends.push(OwnTable::Ends.put(row));",
-            ("let _ = row;",),
+            "ends.push(bound::end_row(table, index, generation).ok_or(Refusal::EvidenceUnavailable)?.into());",
+            ("",),
             occurrences=2,
         )
         for law, original, mutants in (

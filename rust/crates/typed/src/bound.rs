@@ -382,20 +382,30 @@ fn read_int(row: &Row, column: &str) -> Option<u64> {
     }
 }
 
-fn row(place: &[u8], id: Vec<u8>, columns: Vec<(&str, Value)>) -> Row {
-    Row {
-        id,
-        place: place.to_vec(),
-        units: BTreeSet::new(),
-        valid: ValidTime::ALWAYS,
-        expires: None,
-        columns: columns.into_iter().map(|(name, value)| (name.to_owned(), value)).collect(),
+/// A row that the judge puts in a ledger. Only this module makes one, so it lies in the table of its kind and names no erasure
+/// unit. The check of a sweep admits a put on that ground alone.
+#[derive(Clone, Debug)]
+pub struct LedgerPut { table: OwnTable, row: Row }
+
+impl LedgerPut {
+    fn new(table: OwnTable, place: &[u8], id: Vec<u8>, columns: Vec<(&str, Value)>) -> Self {
+        Self { table, row: Row {
+            id,
+            place: place.to_vec(),
+            units: BTreeSet::new(),
+            valid: ValidTime::ALWAYS,
+            expires: None,
+            columns: columns.into_iter().map(|(name, value)| (name.to_owned(), value)).collect(),
+        } }
     }
+
+    pub(crate) fn into_parts(self) -> (OwnTable, Row) { (self.table, self.row) }
+    pub fn into_row(self) -> Row { self.row }
 }
 
 /// The parent row of `key` holding `bound`.
-pub fn parent_row(key: &LedgerKey, bound: &BoundRow) -> Option<Row> {
-    Some(row(BOUND_PLACE, key.id().to_vec(), vec![
+pub fn parent_row(key: &LedgerKey, bound: &BoundRow) -> Option<LedgerPut> {
+    Some(LedgerPut::new(OwnTable::Parents, BOUND_PLACE, key.id().to_vec(), vec![
         ("bound", Value::Id(key.id().to_vec())),
         ("table", Value::Utf8(key.bound.table.to_string())),
         ("index", Value::Utf8(key.bound.index.clone())),
@@ -455,8 +465,8 @@ pub fn ledger_table_prefix(row: &Row) -> Option<[u8; TABLE_PREFIX]> {
 }
 
 /// The timeline node of `key` at `place`.
-pub fn time_row(key: &LedgerKey, place: timeline::Place, node: &timeline::Node) -> Row {
-    row(BOUND_PLACE, key.time_id(place), vec![
+pub fn time_row(key: &LedgerKey, place: timeline::Place, node: &timeline::Node) -> LedgerPut {
+    LedgerPut::new(OwnTable::Times, BOUND_PLACE, key.time_id(place), vec![
         ("bound", Value::Id(key.id().to_vec())),
         ("table", Value::Utf8(key.bound.table.to_string())),
         ("node", Value::Binary(node.encode())),
@@ -471,9 +481,9 @@ pub fn read_time(key: &LedgerKey, place: timeline::Place, row: &Row) -> Option<t
 }
 
 /// The record that a definition ended the generation of `table`'s bound `index` begun at `generation`.
-pub fn end_row(table: &TableName, index: &str, generation: u64) -> Option<Row> {
+pub fn end_row(table: &TableName, index: &str, generation: u64) -> Option<LedgerPut> {
     let prefix = generation_prefix(table, index, generation).to_vec();
-    Some(row(BOUND_PLACE, prefix.clone(), vec![
+    Some(LedgerPut::new(OwnTable::Ends, BOUND_PLACE, prefix.clone(), vec![
         ("bound", Value::Id(prefix)),
         ("table", Value::Utf8(table.to_string())),
         ("index", Value::Utf8(index.to_owned())),
@@ -499,9 +509,9 @@ impl SeedRow {
     pub fn key(&self) -> Vec<u8> { seed_key(&self.table, &self.index, self.generation) }
 
     /// `None` for a generation no row can name.
-    pub fn row(&self) -> Option<Row> {
+    pub fn row(&self) -> Option<LedgerPut> {
         let prefix = generation_prefix(&self.table, &self.index, self.generation).to_vec();
-        Some(row(BOUND_PLACE, prefix.clone(), vec![
+        Some(LedgerPut::new(OwnTable::Seeds, BOUND_PLACE, prefix.clone(), vec![
             ("bound", Value::Id(prefix)),
             ("table", Value::Utf8(self.table.to_string())),
             ("index", Value::Utf8(self.index.clone())),
@@ -531,8 +541,8 @@ pub fn seed_key(table: &TableName, index: &str, generation: u64) -> Vec<u8> {
 }
 
 /// `owner`'s block row of `key` holding `block`.
-pub fn block_row(key: &LedgerKey, owner: u64, block: &BlockRow) -> Option<Row> {
-    Some(row(&owner.to_be_bytes(), key.id().to_vec(), vec![
+pub fn block_row(key: &LedgerKey, owner: u64, block: &BlockRow) -> Option<LedgerPut> {
+    Some(LedgerPut::new(OwnTable::Blocks, &owner.to_be_bytes(), key.id().to_vec(), vec![
         ("bound", Value::Id(key.id().to_vec())),
         ("owner", int(owner)?),
         ("spent", int(block.spent)?),
@@ -570,13 +580,13 @@ mod tests {
     fn a_parent_and_a_block_round_trip_through_their_rows_and_conform_to_their_tables() {
         for mode in [Mode::Lending, Mode::Exact] {
             let bound = BoundRow { mode, max: 10, free: 4, debt: 0, credits: BTreeMap::new(), blocks: BTreeMap::from([(0, 6)]) };
-            let parent = parent_row(&key(), &bound).unwrap();
+            let parent = parent_row(&key(), &bound).unwrap().into_row();
             parent.conforms(&bounds_table()).expect("a parent row conforms");
             assert_eq!(read_parent(&parent), Some(bound));
             assert_eq!(read_parent_key(&parent), Some(key()));
         }
         let block = BlockRow { spent: 5, headroom: 1, lease_until: 99, lent_under: 10 };
-        let stored = block_row(&key(), 3, &block).unwrap();
+        let stored = block_row(&key(), 3, &block).unwrap().into_row();
         stored.conforms(&bound_blocks_table()).expect("a block row conforms");
         assert_eq!((read_block(&stored), block_owner(&stored), block_bound(&stored)), (Some(block), Some(3), Some(key().id())));
         assert_ne!(key().block_key(3), key().block_key(4), "each owner has its own block");
@@ -586,7 +596,7 @@ mod tests {
 
     #[test]
     fn a_declared_total_parent_refuses_truncated_credits_and_unknown_modes() {
-        let parent = parent_row(&key(), &BoundRow::new(10)).unwrap();
+        let parent = parent_row(&key(), &BoundRow::new(10)).unwrap().into_row();
         assert_eq!(parent.columns.get("credits"), Some(&Value::Binary(vec![1])));
 
         let mut outstanding = parent.clone();
@@ -606,10 +616,10 @@ mod tests {
         let prefix = generation_prefix(&seats, "by_label", 4);
         let later = key().bound.begun(5);
         assert!(key().id().starts_with(&prefix) && !later.id().starts_with(&prefix), "a bound begun again shares no row");
-        assert_eq!(ledger_table_prefix(&end_row(&seats, "by_label", 4).unwrap()), Some(table_prefix(&seats)));
-        end_row(&seats, "by_label", 4).unwrap().conforms(&bound_ends_table()).expect("an end conforms");
+        assert_eq!(ledger_table_prefix(&end_row(&seats, "by_label", 4).unwrap().into_row()), Some(table_prefix(&seats)));
+        end_row(&seats, "by_label", 4).unwrap().into_row().conforms(&bound_ends_table()).expect("an end conforms");
         let node = timeline::Node::Leaf(vec![timeline::Point { at: timeline::At::new(3), change: 1 }]);
-        let stored = time_row(&key(), timeline::Place::ROOT, &node);
+        let stored = time_row(&key(), timeline::Place::ROOT, &node).into_row();
         stored.conforms(&bound_times_table()).expect("a timeline row conforms");
         assert_eq!(read_time(&key(), timeline::Place::ROOT, &stored), Some(node));
         assert_eq!(read_time(&later, timeline::Place::ROOT, &stored), None);
@@ -657,7 +667,7 @@ mod tests {
     #[test]
     fn each_scope_group_is_its_own_bound() {
         let def = TotalBound::new(String::new(), 3, vec!["label".into()]);
-        let mut row = row(BOUND_PLACE, b"r".to_vec(), vec![("label", Value::Int64(1))]);
+        let mut row = LedgerPut::new(OwnTable::Parents, BOUND_PLACE, b"r".to_vec(), vec![("label", Value::Int64(1))]).into_row();
         let seats = key().bound.table;
         let id = |def: &TotalBound, row: &Row| BoundKey::of(&seats, "by_label", def, row).unwrap().begun(4).id();
         let one = id(&def, &row);

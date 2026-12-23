@@ -1118,8 +1118,27 @@ impl OwnTable {
             Self::Attachments => crate::erase::binding::attachment_table(),
         }
     }
+}
 
-    fn put(self, row: Row) -> Write { Write::Put { table: self.table(), row } }
+impl From<crate::bound::LedgerPut> for Write {
+    fn from(put: crate::bound::LedgerPut) -> Self {
+        let (table, row) = put.into_parts();
+        Self::Put { table: table.table(), row }
+    }
+}
+
+/// What the judge writes for a binding that an operation names. The check of the record compares each with the same binding.
+impl crate::erase::binding::BindingRef {
+    fn put_live(&self, unit: crate::erase::binding::BoundUnit, issued: i64) -> Write {
+        Write::Put { table: OwnTable::LiveBindings.table(), row: self.live_row(unit, issued) }
+    }
+
+    fn put_attachment(&self, descendant: rtdb_value::coord::DatabaseId, issued: i64) -> Write {
+        Write::Put { table: OwnTable::Attachments.table(), row: self.attachment_row(descendant, issued) }
+    }
+
+    /// The end of the attachment whose place this binding takes.
+    fn end_attachment(&self) -> Write { Ended::Attachment.write(OwnTable::Attachments.table(), self.attachment_key()) }
 }
 
 impl Ended {
@@ -1455,7 +1474,7 @@ fn bind_carrier(
         if closing.contains(&bytes) { return Err(closed()); }
         let point = evidence.point().ok_or(Refusal::EvidenceUnavailable)?;
         let append_binding = matches!(decision, BindingDecision::Create(_)) && !binding.intent.attach_only();
-        let mut attachment = None;
+        let mut attached = false;
         if binding.intent.attach_only() || append_binding && descendant.is_some() {
             let definition = overlay.view.definition(&attachments)?;
             if definition.as_ref().is_some_and(|defined| defined.def != binding::attachment_definition()
@@ -1480,14 +1499,14 @@ fn bind_carrier(
                         return Err(invalid());
                     }
                 }
-                attachment = row.map(|_| key);
+                attached = row.is_some();
             }
         }
         let verdict = match binding.intent {
             BindingIntent::Attach { descendant, .. } => {
-                if attachment.is_none() {
+                if !attached {
                     let issued = i64::try_from(position.0).map_err(|_| invalid())?;
-                    emitted.push(OwnTable::Attachments.put(binding.attachment_row(descendant, issued)));
+                    emitted.push(binding.put_attachment(descendant, issued));
                 }
                 CarrierBindingVerdict::LineageAttach(LineageAttach { unit, descendant, witness: witness.ok_or_else(invalid)? })
             }
@@ -1498,10 +1517,8 @@ fn bind_carrier(
                     }
                     let issued_at = i64::try_from(position.0).map_err(|_| invalid())?;
                     issued.insert(key, unit);
-                    emitted.push(OwnTable::LiveBindings.put(binding.live_row(unit, issued_at)));
-                    if let Some(key) = attachment {
-                        emitted.push(Ended::Attachment.write(attachments.clone(), key));
-                    }
+                    emitted.push(binding.put_live(unit, issued_at));
+                    if attached { emitted.push(binding.end_attachment()); }
                 }
                 CarrierBindingVerdict::Binding { decision, adopted_from: descendant }
             }

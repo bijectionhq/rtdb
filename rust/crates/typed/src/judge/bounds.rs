@@ -363,7 +363,7 @@ impl GroupPlan {
             for (&at, &change) in &step.changes { timeline.shift(at, change).map_err(fault)?; }
         }
         Ok(Ok(timeline.moved().map(|(place, node)| match node {
-            Some(node) => OwnTable::Times.put(bound::time_row(&self.ledger, place, node)),
+            Some(node) => bound::time_row(&self.ledger, place, node).into(),
             None => Ended::Time.write(table.clone(), self.ledger.time_key(place)),
         }).collect()))
     }
@@ -960,22 +960,20 @@ pub(super) fn ended<V: Predecessor>(view: &AtCommit<'_, V>, overlay: &Overlay<'_
         let next = if overlay.fresh.contains(table) { None } else { overlay.definition(table)? };
         for index in bound::ending(&committed.def, next.as_ref()) {
             let generation = *committed.bounds.get(index).ok_or(Refusal::EvidenceUnavailable)?;
-            let row = bound::end_row(table, index, generation).ok_or(Refusal::EvidenceUnavailable)?;
-            ends.push(OwnTable::Ends.put(row));
+            ends.push(bound::end_row(table, index, generation).ok_or(Refusal::EvidenceUnavailable)?.into());
         }
         let evolved: Evolved = writes.iter().rev().find_map(|write| match write {
             Write::Define { def, lineage: Lineage::Evolves { staged, bounds, .. }, .. } if def.table == *table => Some((staged.clone(), bounds.clone())),
             _ => None,
         }).unwrap_or_default();
         for (index, generation) in abandoned(&committed.staged, &evolved) {
-            let row = bound::end_row(table, index, generation).ok_or(Refusal::EvidenceUnavailable)?;
-            ends.push(OwnTable::Ends.put(row));
+            ends.push(bound::end_row(table, index, generation).ok_or(Refusal::EvidenceUnavailable)?.into());
         }
         // A seed begun here has counted no row.
         for (index, generation) in evolved.0.iter().filter_map(|stage| Some((&stage.index.name, stage.seed?))) {
             if committed.staged.iter().any(|stage| stage.index.name == *index && stage.seed == Some(generation)) { continue; }
             let seed = SeedRow { table: table.clone(), index: index.clone(), generation, reached: None, whole: false };
-            ends.push(OwnTable::Seeds.put(seed.row().ok_or(Refusal::EvidenceUnavailable)?));
+            ends.push(seed.row().ok_or(Refusal::EvidenceUnavailable)?.into());
         }
     }
     Ok(ends)
@@ -999,7 +997,7 @@ pub(super) fn seed<V: Predecessor>(view: &AtCommit<'_, V>, head: Head, page: &Bo
     let held = seed_row(view, &page.table, &page.index, page.generation)?;
     if held.whole || held.reached != page.after { return Ok(Vec::new()); }
     let next = SeedRow { whole: page.through.is_none(), reached: page.through.clone().or(held.reached.clone()), ..held };
-    Ok(vec![OwnTable::Seeds.put(next.row().ok_or(Refusal::EvidenceUnavailable)?)])
+    Ok(vec![next.row().ok_or(Refusal::EvidenceUnavailable)?.into()])
 }
 
 /// The deletes of a reclamation page (SHARD-v2 R59): each nominated row that is stored and whose generation has ended. No judge reads
@@ -1087,7 +1085,7 @@ fn refusal(unread: Unread) -> Refusal {
 }
 
 fn parent_write(key: &LedgerKey, parent: &BoundRow) -> Result<Write, Refusal> {
-    Ok(OwnTable::Parents.put(bound::parent_row(key, parent).ok_or(Refusal::EvidenceUnavailable)?))
+    Ok(bound::parent_row(key, parent).ok_or(Refusal::EvidenceUnavailable)?.into())
 }
 
 /// The write of a block that moved. An emptied block is deleted, so a parent lists every block row there is.
@@ -1095,5 +1093,5 @@ fn block_write(key: &LedgerKey, parent: &BoundRow, owner: u64, block: &BlockRow)
     if !parent.stores(owner, block).ok_or(Refusal::EvidenceUnavailable)? {
         return Ok(Ended::Block.write(OwnTable::Blocks.table(), key.block_key(owner)));
     }
-    Ok(OwnTable::Blocks.put(bound::block_row(key, owner, block).ok_or(Refusal::EvidenceUnavailable)?))
+    Ok(bound::block_row(key, owner, block).ok_or(Refusal::EvidenceUnavailable)?.into())
 }

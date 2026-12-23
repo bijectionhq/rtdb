@@ -53,10 +53,11 @@ fn a_page_puts_only_refunds(sweeps: bool, owner: Owner, bare: bool) {
 }
 
 /// Each put that the judge makes on its own account is appended in a batch, and in a sweep where it goes to the ledger of a
-/// bound. No operation has to name it. A row of these tables depends on no unit.
-fn a_put_of_the_judge_is_appended(own: OwnTable) {
+/// bound. No operation has to name it. A batch puts it whatever units the row names, as a binding names one. A `LedgerPut` names
+/// none, so a sweep puts it too.
+fn a_put_of_the_judge_is_appended(own: OwnTable, bare: bool) {
     let owner = own.owner();
-    let batch = ruling(Occasion::BeforeAppend, licensed(By::Batch, owner, Change::Put, false, true));
+    let batch = ruling(Occasion::BeforeAppend, licensed(By::Batch, owner, Change::Put, false, bare));
     let sweep = ruling(Occasion::BeforeAppend, licensed(By::Sweep, owner, Change::Put, false, true));
     assert(batch is Pass);
     assert(owner is Bounds ==> sweep is Pass);
@@ -73,7 +74,7 @@ fn an_end_of_the_judge_is_appended(ended: Ended, owner: Owner) {
             let sweep = ruling(before, licensed(By::Sweep, Owner::Bounds, change, false, true));
             assert(batch is Pass && sweep is Pass);
         }
-        // The check matches it with the binding that takes its place, so it is named.
+        // `BindingRef::end_attachment` makes it from the binding that takes its place, and the check looks for that binding.
         Ended::Attachment => {
             let batch = ruling(before, licensed(By::Batch, OwnTable::Attachments.owner(), change, true, true));
             assert(batch is Pass);
