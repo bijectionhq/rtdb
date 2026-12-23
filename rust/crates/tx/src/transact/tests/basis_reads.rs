@@ -257,3 +257,31 @@ async fn a_receipt_names_the_unit_of_the_version_at_the_basis_and_of_no_older_on
     }
     Ok(())
 }
+
+/// The index entries of a unit and of an expiry name the row for each version that ever carried one. The guard asks what stands.
+#[tokio::test]
+async fn a_guard_that_no_row_matches_reads_only_what_stands_of_the_rows_that_an_index_names() -> Result<()> {
+    let absent = |filter: Option<Filter>| Guard::Absent { predicate: Predicate {
+        table: table(), places: [b"home".to_vec()].into(), families: Default::default(), valid: ValidSelect::All, filter,
+    } };
+    let carries = |at| Some(Filter::Contains { column: Column::Units, value: Typed::Binary(unit(at)) });
+    let ends_before = |end| Some(Filter::Compare { column: Column::Expires, op: Compare::Lt, value: Typed::Timestamp(end) });
+    let noted = |note| Some(Filter::Compare { column: Column::Field("note".into()), op: Compare::Eq, value: Typed::Int64(note) });
+    let (named, ending) = (named_row(6).await?, hot_row(6, |at| Some(10_000 + i64::from(at))).await?);
+    let stored = table().table_ref();
+    for (seats, passes, conflicts) in [
+        (&named, carries(3), carries(6)), (&named, noted(3), noted(6)), (&ending, ends_before(10_005), ends_before(10_007)),
+    ] {
+        assert!(!decide(seats, &request(7, vec![absent(conflicts)], vec![put_beside()]), 140).await?.0, "the row matches as it stands");
+        let (applies, reads) = decide(seats, &request(7, vec![absent(passes)], vec![put_beside()]), 140).await?;
+        assert!(applies, "only older versions of the row matched");
+        let iid = seats.author.head().snapshot()
+            .row_iid(&stored, &EntityId::Binary(rtdb_value::place::row_key(b"home", ID)), None)?;
+        let (lo, hi) = rtdb_typed::seek::place_rows(b"home");
+        let held = reads.believed(&stored, iid, Timestamp::MIN)
+            .or_else(|_| reads.seek(&stored, &lo, &hi).map(|rows| rows[0].1.as_slice()))?;
+        assert_eq!(held.iter().map(|event| event.system_from.0).collect::<Vec<_>>(), [120]);
+        assert!((3..6).all(|at| !reads.dependencies().contains(&unit(at))));
+    }
+    Ok(())
+}

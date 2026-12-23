@@ -4830,6 +4830,8 @@ class TransactionShellTests(ShellCase):
              "changed_points(view, &table, keys, at.basis.version())?", "changed_points(view, &table, keys, Version(latest))?"),
             ("a membership reads each changed registry row since the cut of its witness",
              "changed_points(view, table, keys, at.basis.version())?", "points(view, table, keys)?"),
+            ("a guard that no row matches judges the rows an index names as they stand",
+             "for (id, events) in standing(view, table, keys)? {", "for (id, events) in points(view, table, keys)? {"),
             ("a moving total replays its rows as they stood at the cut of the witness",
              "rows_since(view, &table, &index::place_rows(place), at.basis.version())",
              "rows_since(view, &table, &index::place_rows(place), view.cut.basis.version())"),

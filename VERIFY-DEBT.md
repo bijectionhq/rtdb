@@ -7720,3 +7720,5 @@ It may name a row as stale because `glue.py` certifies the function; delete such
   Steps 1 to 3 wait until `held/addresses-moved` has landed or was put off, since it rewrites the same readers.
 - fix(tx,fold-persisted), 2026-12-23: a decision's seek (`ReadKey::Seek`) holds of each row the versions that stand at the head, and of each index entry the newest one; a moving total reads the rows of its places since the witness's cut (`rows_since`). Not run:
   build, `cargo test --locked -p rtdb-fold-persisted --lib read_set`, `-p rtdb-tx --lib adapter_resolve`, `-p rtdb-writer --lib a_seek_at_the_head`, `-p rtdb-writer --lib speculation`, the shell checks of `answer-guard.json` and `group-commit.json`.
+- fix(tx), 2026-12-23: an absence guard by unit or by expiry, and one after a staged prefix, read of each row that the index names the versions that stand (`visible_points`). Not run:
+  build, `cargo test --locked -p rtdb-tx --lib basis_reads`, `-p rtdb-tx --lib adapter_resolve`, the shell checks of `answer-guard.json` and `staged-publication.json`.

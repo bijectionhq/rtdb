@@ -114,7 +114,7 @@ fn an_unreadable_family_member_is_not_an_empty_family() {
 
 fn visible_points(view: &View<'_>, defined: &Defined, table: &TableRef, keys: BTreeSet<Vec<u8>>) -> Result<Vec<typed::Row>> {
     let mut rows = Vec::new();
-    for (id, events) in points(view, table, keys)? {
+    for (id, events) in standing(view, table, keys)? {
         rows.extend(cells::visible_rows(defined, &id, unmasked(view, table, events).iter().map(Cow::as_ref))?);
     }
     Ok(rows)
