@@ -619,6 +619,15 @@ run "a_cell_gateway_cannot_publish_an_ipv4_range" {
 
 run "member_head_access_uses_the_cell_storage_domain" {
   command = apply
+  # The generated mock names are shorter than real ones, and this run measures the policy.
+  override_resource {
+    target = aws_s3_bucket.registers
+    values = { arn = "arn:aws:s3:::rtdb-test-reg-123456789012-eu-north-1" }
+  }
+  override_resource {
+    target = aws_iam_role.control
+    values = { arn = "arn:aws:iam::123456789012:role/rtdb.cell-a.control" }
+  }
   variables {
     serving_network = {
       vpc_id               = "vpc-22222222"
@@ -685,7 +694,7 @@ run "member_head_access_uses_the_cell_storage_domain" {
           ["${local.registers_arn}/head/${var.storage.domain}/*", "${local.registers_arn}/head-annex/${var.storage.domain}/*"],
           statement.Sid == "FollowerKeeperHeadsAndHints" ? ["${local.registers_arn}/hint/${var.cell}/*"] : []
         )) &&
-        statement.Condition.ArnLike["aws:PrincipalArn"] == "arn:aws:iam::*:role/rtdb.${var.cell}.${local.pool_tag}.${statement.Sid == "FollowerKeeperHeadsAndHints" ? "follower" : "node"}" &&
+        toset(statement.Condition.ArnLike["aws:PrincipalArn"]) == toset(["arn:aws:iam::*:role/rtdb.${var.cell}.${local.pool_tag}.${statement.Sid == "FollowerKeeperHeadsAndHints" ? "follower" : "node"}"]) &&
         statement.Condition.StringEquals["aws:PrincipalOrgID"] == "o-abcdefghij" &&
         statement.Condition.StringNotEquals["aws:PrincipalAccount"] == "123456789012" &&
         statement.Condition.StringLike["aws:PrincipalTag/rtdb_pool"] == "m-$${aws:PrincipalAccount}-*" &&
@@ -699,6 +708,35 @@ run "member_head_access_uses_the_cell_storage_domain" {
       length(aws_s3_bucket_policy.registers.policy) <= 20480
     )
     error_message = "The bucket grants account-scoped pool roles access to the cell's domain with constant-size statements and conditional writes."
+  }
+  assert {
+    condition = toset(flatten([
+      for statement in jsondecode(aws_s3_bucket_policy.registers.policy).Statement : [
+        for resource in statement.Resource : [
+          for action in statement.Action : [
+            for principal in try(flatten([statement.Condition.ArnLike["aws:PrincipalArn"]]), []) :
+            jsonencode([reverse(split(".", principal))[0], action, resource, try(statement.Condition.Null, {}), try(statement.Condition.StringEquals["s3:if-none-match"], ""), try(statement.Condition.StringLike["s3:prefix"], [])])
+          ]
+        ]
+      ] if statement.Effect == "Allow"
+      ])) == toset(flatten([
+      for role, statements in local.member_register_grants : [
+        for statement in statements : [
+          for resource in statement.Resource : [
+            for action in statement.Action :
+            jsonencode([role, action, resource, try(statement.Condition.Null, {}), try(statement.Condition.StringEquals["s3:if-none-match"], ""), try(statement.Condition.StringLike["s3:prefix"], [])])
+          ]
+        ]
+      ]
+    ]))
+    error_message = "The shared statements give each member role exactly the grants that its own section names."
+  }
+  assert {
+    condition = (
+      length(distinct(jsondecode(aws_s3_bucket_policy.registers.policy).Statement[*].Sid)) ==
+      length(jsondecode(aws_s3_bucket_policy.registers.policy).Statement)
+    )
+    error_message = "No two statements of the registers bucket policy share a name."
   }
 }
 

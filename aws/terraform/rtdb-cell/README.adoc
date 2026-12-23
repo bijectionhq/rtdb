@@ -468,6 +468,7 @@ The policies name roles by pattern, so they need no role to exist. In one apply,
 Both policies also refuse lifecycle configuration, from every principal, because an expiry rule deletes keys. They do not remove a rule that already exists: look for one before you first apply this version. If a key bucket ever needs a lifecycle rule, the role that applies this module must remove the bucket's policy first.
 That role can still change or remove the policies, so whoever holds it, or takes over a node, can still destroy keys. To retire a cell for good, remove the policies before you empty the buckets.
 S3 accepts a bucket policy of at most 20 KiB. With member accounts, the longest names and three recovery partners the key bucket policies fit; each further partner adds up to 600 bytes to the replica's. A plan above the limit fails and says which inputs to shorten.
+The registers bucket policy has the same limit. With member accounts it fits names of ordinary length, but not the longest `name`, `cell` and `storage.domain` together; the apply then stops and says so.
 Never copy a key bucket or its objects to any other place either, by a backup job, a sync, a batch copy or an export.
 A key object holds a wrapped key, and anyone who holds a copy and may use the domain key in KMS can open it for as long as that key lives. Such a copy undoes every erase that destroyed the original.
 The policies do not stop a principal who may read the objects and use the domain key, so this is a rule for the operators of the account.

@@ -45,37 +45,57 @@ locals {
     worker   = local.registers_policy.member_worker
     follower = local.registers_policy.member_follower
   }
-  member_register_policy = flatten([
-    for role, statements in local.member_register_grants : [
-      for statement in statements : merge(statement, {
-        Principal = "*"
-        Condition = {
-          for op in setunion(keys(local.member_conditions[role]), keys(try(statement.Condition, {}))) :
-          op => merge(try(statement.Condition[op], {}), try(local.member_conditions[role][op], {}))
-        }
-      })
-    ] if var.cell_accounts != null
-  ])
-  # Coalesce statements that share the same (Effect, Principal, Action, Condition) so the rendered S3 bucket policy
-  # stays within AWS's 20,480-byte limit while preserving exact permissions. Named head statements remain distinct.
+  # S3 refuses a bucket policy over 20,480 bytes, and each member statement repeats the member conditions. So roles that
+  # hold the same grant on the same resource share it, and grants that differ only in the resource become one statement,
+  # under the first one's name. The three head grants keep statements of their own.
   member_pinned_sids = toset(["FollowerKeeperHeadsAndHints", "NodeKeeperHeadCreate", "NodeKeeperHeadSwap"])
-  member_register_policy_compact = concat(
-    [for statement in local.member_register_policy : statement if contains(local.member_pinned_sids, statement.Sid)],
-    [
-      for group_key, group in {
-        for statement in local.member_register_policy :
-        jsonencode({
-          Effect    = statement.Effect
-          Principal = statement.Principal
-          Action    = statement.Action
-          Condition = statement.Condition
-        }) => statement...
-        if !contains(local.member_pinned_sids, statement.Sid)
-        } : merge(group[0], {
-          Resource = distinct(flatten([for s in group : s.Resource]))
-      })
-    ],
-  )
+  member_register_grant_roles = {
+    for key, grants in {
+      for grant in flatten([
+        for role, statements in local.member_register_grants : [
+          for statement in statements : [
+            for resource in statement.Resource : {
+              role = role
+              sid  = statement.Sid
+              rule = jsonencode({
+                Pinned    = contains(local.member_pinned_sids, statement.Sid) ? statement.Sid : ""
+                Effect    = statement.Effect
+                Action    = statement.Action
+                Condition = try(statement.Condition, {})
+              })
+              resource = resource
+            }
+          ]
+        ] if var.cell_accounts != null
+      ]) : jsonencode([grant.rule, grant.resource]) => grant...
+      } : key => {
+      sid      = grants[0].sid
+      rule     = grants[0].rule
+      resource = grants[0].resource
+      roles    = jsonencode(sort(distinct([for grant in grants : grant.role])))
+    }
+  }
+  member_register_policy = [
+    for key, grants in {
+      for grant in values(local.member_register_grant_roles) : jsonencode([grant.rule, grant.roles]) => grant...
+      } : {
+      Sid       = grants[0].sid
+      Effect    = jsondecode(grants[0].rule).Effect
+      Principal = "*"
+      Action    = jsondecode(grants[0].rule).Action
+      Resource  = [for grant in grants : grant.resource]
+      # The members' conditions differ only in the role name.
+      Condition = merge(
+        {
+          for op in setunion(keys(local.member_conditions[jsondecode(grants[0].roles)[0]]), keys(jsondecode(grants[0].rule).Condition)) :
+          op => merge(try(jsondecode(grants[0].rule).Condition[op], {}), try(local.member_conditions[jsondecode(grants[0].roles)[0]][op], {}))
+        },
+        { ArnLike = { "aws:PrincipalArn" = [
+          for role in jsondecode(grants[0].roles) : local.member_conditions[role].ArnLike["aws:PrincipalArn"]
+        ] } },
+      )
+    }
+  ]
   bucket_register_policy = [
     for group_key, group in {
       for statement in local.registers_policy.bucket :
@@ -89,6 +109,10 @@ locals {
         Resource = distinct(flatten([for s in group : s.Resource]))
     })
   ]
+  registers_bucket_policy = jsonencode({
+    Version   = "2012-10-17"
+    Statement = concat(local.bucket_register_policy, local.member_register_policy)
+  })
 }
 
 resource "aws_s3_bucket" "registers" {
@@ -134,8 +158,14 @@ resource "aws_s3_bucket_lifecycle_configuration" "registers" {
 
 resource "aws_s3_bucket_policy" "registers" {
   bucket     = aws_s3_bucket.registers.id
-  policy     = jsonencode({ Version = "2012-10-17", Statement = concat(local.bucket_register_policy, local.member_register_policy_compact) })
+  policy     = local.registers_bucket_policy
   depends_on = [aws_s3_bucket_public_access_block.registers]
+  lifecycle {
+    precondition {
+      condition     = length(local.registers_bucket_policy) <= 20480
+      error_message = "The registers bucket policy would be longer than the 20480 bytes that S3 accepts. With cell_accounts it grows with name, cell and storage.domain. Shorten one of them."
+    }
+  }
 }
 
 resource "aws_iam_role" "control" {
