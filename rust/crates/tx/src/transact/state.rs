@@ -14,6 +14,7 @@ use super::cut_step::{CutSource, cut_source, recorded_time};
 use super::held::{Held, Records};
 use super::judged::Judged;
 use crate::index_derive::EpochRows;
+use crate::text_place_step::{Asked, Rows, rows_to_read};
 use super::db_writer::{
     DbHead, HeadState, ReceiptKeys, ReceiptRow, Reads, RecordBody, RecordEndedLabels, RecordRowAddresses, RecordTextWrites, Staged,
     Version, head_cut, point, stage, whole_table,
@@ -1751,15 +1752,17 @@ impl TransactState {
             if index_targets(defined, generation, tx.receipt.system_time.0).any(|target| {
                 matches!(target.projection.kind, Kind::Text { .. })
                     && !text_erase.is_some_and(|evidence| evidence.covers(&target.key, &place))
-                    && (needs_legacy_typed_erase(tx, effect)
-                        || (!tx.text_writes().is_some_and(|updates| {
-                                derive::recorded_name(&target.key, &target.projection, updates.projections())
-                                    .is_some_and(|name| name != target.key || updates.covers(&name, &place))
-                            })
-                            && !text_erase.is_some_and(|evidence| evidence.has_sources() && evidence.covers_place(table, &place))
-                            && (begun.contains(&target.key)
-                                || derive::name_left_behind(&self.head.meta, &target.key, &target.projection)
-                                || self.head.meta.current_text_checkpoint(&target.key, &place, visibility).is_none())))
+                    && (needs_legacy_typed_erase(tx, effect) || Rows::All == rows_to_read(Asked {
+                        held: derive::typed_held(self.head.meta.current_text_checkpoint(&target.key, &place, visibility)),
+                        due: false,
+                        forgets: begun.contains(&target.key)
+                            || derive::name_left_behind(&self.head.meta, &target.key, &target.projection),
+                        told: tx.text_writes().is_some_and(|updates| {
+                            derive::recorded_name(&target.key, &target.projection, updates.projections())
+                                .is_some_and(|name| name != target.key || updates.covers(&name, &place))
+                        }),
+                        retiring: text_erase.is_some_and(|evidence| evidence.has_sources() && evidence.covers_place(table, &place)),
+                    }))
             }) {
                 let (lo, hi) = derive::epoch_place_range(&place);
                 keys.insert(ReadKey::Range { table: table.clone(), lo, hi });

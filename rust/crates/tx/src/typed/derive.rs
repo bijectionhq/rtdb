@@ -752,7 +752,7 @@ pub fn candidate_changes(
 }
 
 /// A typed index moves whatever counts it holds by the changes of single rows.
-fn typed_held(held: Option<&PlaceEpochs>) -> Held {
+pub(crate) fn typed_held(held: Option<&PlaceEpochs>) -> Held {
     if held.is_some() { Held::Rows } else { Held::Nothing }
 }
 
